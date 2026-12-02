@@ -3,8 +3,9 @@
  * `closeSync()` (useSync), the close sequence `runCloseSync` (timers injected), `useSyncOnClose`
  * over an injected `CloseWindowApi`, the record the next launch reads, and the overlay.
  */
-import { act, renderHook, screen, waitFor } from "@testing-library/react";
-import { clearMocks } from "@tauri-apps/api/mocks";
+import { act, cleanup, renderHook, screen, waitFor } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { vi } from "vitest";
@@ -294,6 +295,50 @@ describe("closeSync (the controller)", () => {
     expect(out).toBe("noChanges");
   });
 
+  it("leaves a failed record while still waiting for a sync already running", async () => {
+    const record = memoryCloseRecord();
+    const api = fakeApi({ syncCollection: () => new Promise(noop) });
+    const { result } = await signedIn(api, record);
+    act(() => {
+      void result.current.syncNow();
+    });
+    act(() => {
+      void result.current.closeSync();
+    });
+    await settle();
+    expect(record.read()).toEqual({
+      outcome: "failed",
+      reason: null,
+      error: "other",
+      account: ACCOUNT,
+    });
+  });
+
+  it("the record stays pessimistic after a waited-for sync succeeds, until its own round ends", async () => {
+    const first = deferred<{ status: "ok"; data: SyncOutcome }>();
+    let n = 0;
+    const record = memoryCloseRecord();
+    const api = fakeApi({
+      syncCollection: () => {
+        n += 1;
+        return n === 1 ? first.promise : new Promise(noop);
+      },
+    });
+    const { result } = await signedIn(api, record);
+    act(() => {
+      void result.current.syncNow();
+    });
+    act(() => {
+      void result.current.closeSync();
+    });
+    await act(async () => {
+      first.resolve({ status: "ok", data: "success" });
+      for (let i = 0; i < 30; i += 1) await Promise.resolve();
+    });
+    expect(n).toBe(2);
+    expect(record.read()?.outcome).toBe("failed");
+  });
+
   it("knows when a full sync is running: one the user chose, or one core runs inside a sync", async () => {
     const full = deferred<{ status: "ok"; data: null }>();
     const api = fakeApi({ syncFull: () => full.promise });
@@ -348,6 +393,77 @@ describe("the next launch reads what the close sync left (master change 4)", () 
     });
     expect(result.current.state.fullReason).toBe("sanityFailed");
     expect(result.current.state.fullOpen).toBe(false);
+  });
+
+  it("a restored fullRequired asks the server again before offering the choice", async () => {
+    const record = memoryCloseRecord({
+      outcome: "fullRequired",
+      reason: "sanityFailed",
+      error: null,
+      account: ACCOUNT,
+    });
+    // Another device has since synced: the server now takes a normal sync.
+    const api = fakeApi();
+    const { result } = await signedIn(api, record);
+    await waitFor(() => {
+      expect(result.current.state.status).toBe("needsFullSync");
+    });
+    await act(async () => {
+      result.current.reopenFull();
+      for (let i = 0; i < 30; i += 1) await Promise.resolve();
+    });
+    expect(api.calls).toEqual(["syncCollection", "syncMedia"]);
+    expect(result.current.state.status).toBe("idle");
+    expect(result.current.state.fullOpen).toBe(false);
+    expect(record.read()).toBeNull();
+  });
+
+  it("when the server still needs a full sync, the choice opens with its fresh reason", async () => {
+    const record = memoryCloseRecord({
+      outcome: "fullRequired",
+      reason: "sanityFailed",
+      error: null,
+      account: ACCOUNT,
+    });
+    const api = fakeApi({
+      syncCollection: () => ok<SyncOutcome>({ fullSyncRequired: "schemaChanged" }),
+    });
+    const { result } = await signedIn(api, record);
+    await waitFor(() => {
+      expect(result.current.state.status).toBe("needsFullSync");
+    });
+    await act(async () => {
+      result.current.reopenFull();
+      for (let i = 0; i < 30; i += 1) await Promise.resolve();
+    });
+    expect(result.current.state.fullOpen).toBe(true);
+    expect(result.current.state.fullReason).toBe("schemaChanged");
+    // Now the choice is current: reopening it after a dismiss doesn't sync again.
+    act(() => {
+      result.current.dismissFull();
+      result.current.reopenFull();
+    });
+    expect(result.current.state.fullOpen).toBe(true);
+    expect(api.calls).toEqual(["syncCollection"]);
+  });
+
+  it("a full sync is never run straight from a restored record (no upload over newer reviews)", async () => {
+    const record = memoryCloseRecord({
+      outcome: "fullRequired",
+      reason: "sanityFailed",
+      error: null,
+      account: ACCOUNT,
+    });
+    const api = fakeApi();
+    const { result } = await signedIn(api, record);
+    await waitFor(() => {
+      expect(result.current.state.status).toBe("needsFullSync");
+    });
+    await act(async () => {
+      await result.current.chooseFull("upload");
+    });
+    expect(api.calls).not.toContain("syncFull");
+    expect(api.calls).toEqual(["syncCollection", "syncMedia"]);
   });
 
   it("failed: the toolbar shows the error", async () => {
@@ -573,15 +689,24 @@ describe("runCloseSync", () => {
     expect(t.phases.at(-1)).not.toBe("syncing");
   });
 
-  it("a second close request is let through and cancels the sync", async () => {
+  it("a second close request cancels the sync and closes at once", async () => {
     const t = deps();
     const session = runCloseSync(t.d);
-    expect(session.closeAgain()).toBe(false);
+    // Held, so the platform doesn't destroy behind our back: we destroy, and see if it fails.
+    expect(session.closeAgain()).toBe(true);
     await flush();
-    expect(t.log).toEqual(["sync", "cancel"]);
-    // The platform destroys the window itself; nothing more from us.
+    expect(t.log).toEqual(["sync", "cancel", "destroy"]);
+    await expect(session.done).resolves.toBe("forced");
     await t.timers.tick(CLOSE_SYNC_LIMIT_MS * 2);
-    expect(t.log).toEqual(["sync", "cancel"]);
+    expect(t.log).toEqual(["sync", "cancel", "destroy"]);
+  });
+
+  it("a second close whose destroy is refused gives the window back (no stuck overlay)", async () => {
+    const t = deps({ destroy: () => Promise.reject(new Error("not allowed")) });
+    const session = runCloseSync(t.d);
+    session.closeAgain();
+    await expect(session.done).resolves.toBe("destroyFailed");
+    expect(t.phases.at(-1)).toBe("idle");
   });
 
   it("a second close during a full sync asks first; a third goes through", async () => {
@@ -590,9 +715,11 @@ describe("runCloseSync", () => {
     const session = runCloseSync(t.d);
     expect(session.closeAgain()).toBe(true);
     expect(t.phases.at(-1)).toBe("confirmAbandon");
-    expect(session.closeAgain()).toBe(false);
+    expect(t.log).toEqual(["sync"]);
+    session.closeAgain();
     await flush();
-    expect(t.log).toEqual(["sync", "cancel"]);
+    expect(t.log).toEqual(["sync", "cancel", "destroy"]);
+    await expect(session.done).resolves.toBe("forced");
   });
 
   it("a close after the window is being destroyed is let through", async () => {
@@ -621,7 +748,8 @@ interface FakeWindow extends CloseWindowApi {
   requestClose: () => boolean;
 }
 
-function fakeWindow(label = "main"): FakeWindow {
+/** `refuseDestroy`: destroying fails, as it does without `core:window:allow-destroy`. */
+function fakeWindow(label = "main", refuseDestroy = false): FakeWindow {
   let handler: ((e: { preventDefault: () => void }) => void) | null = null;
   const w: FakeWindow = {
     label,
@@ -636,17 +764,21 @@ function fakeWindow(label = "main"): FakeWindow {
       });
     },
     destroy: () => {
+      if (refuseDestroy) return Promise.reject(new Error("not allowed"));
       w.destroyed += 1;
       return Promise.resolve();
     },
     requestClose: () => {
-      let prevented = false;
-      handler?.({
+      if (!handler) return false;
+      const req = { prevented: false };
+      handler({
         preventDefault: () => {
-          prevented = true;
+          req.prevented = true;
         },
       });
-      return prevented;
+      // Like Tauri's onCloseRequested: a request the handler doesn't prevent destroys the window.
+      if (!req.prevented) w.destroy().catch(noop);
+      return req.prevented;
     },
   };
   return w;
@@ -659,7 +791,7 @@ function OnClose({
 }: {
   api: SyncApi;
   armed: boolean;
-  win: CloseWindowApi | null;
+  win: CloseWindowApi | null | undefined;
 }) {
   const [record] = useState(() => memoryCloseRecord());
   const sync = useSync(api, { closeRecord: record });
@@ -687,10 +819,53 @@ describe("useSyncOnClose", () => {
     expect(other.listeners).toBe(0);
   });
 
-  it("no window (browser, mock mode): nothing is registered", async () => {
-    renderThemed(<OnClose api={fakeApi()} armed win={null} />);
-    await settle();
-    expect(screen.queryByRole("dialog")).toBeNull();
+  describe("through the real window loader and a mocked Tauri close event", () => {
+    let invoked: string[] = [];
+    beforeEach(() => {
+      invoked = [];
+      mockWindows("main");
+      mockIPC(
+        (cmd) => {
+          invoked.push(cmd);
+          return null;
+        },
+        { shouldMockEvents: true },
+      );
+    });
+    afterEach(() => {
+      // Unmount (unlisten through the mocked event plugin) before the mocks go.
+      cleanup();
+      vi.unstubAllGlobals();
+      clearMocks();
+    });
+
+    const closeAndWait = async () => {
+      await act(async () => {
+        await emit("tauri://close-requested");
+        for (let i = 0; i < 30; i += 1) await Promise.resolve();
+      });
+    };
+
+    it("no Tauri (browser, mock mode): a close request is not held and no overlay shows", async () => {
+      const api = fakeApi({ syncCollection: () => new Promise(noop) });
+      renderThemed(<OnClose api={api} armed win={undefined} />);
+      await settle();
+      await closeAndWait();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(api.calls).toEqual([]);
+      expect(invoked).not.toContain("plugin:window|destroy");
+    });
+
+    it("inside Tauri the same close is held and syncs (the harness reaches the handler)", async () => {
+      vi.stubGlobal("isTauri", true);
+      const api = fakeApi({ syncCollection: () => new Promise(noop) });
+      renderThemed(<OnClose api={api} armed win={undefined} />);
+      await settle();
+      await closeAndWait();
+      expect(await screen.findByRole("dialog", { name: "Syncing before closing" })).toBeVisible();
+      expect(api.calls).toContain("syncCollection");
+      expect(invoked).not.toContain("plugin:window|destroy");
+    });
   });
 
   it("a close keeps the window, shows the overlay, syncs, then destroys it", async () => {
@@ -727,6 +902,27 @@ describe("useSyncOnClose", () => {
       expect(api.calls.some((c) => c.startsWith("cancel"))).toBe(true);
     });
   });
+
+  it("a second close while syncing, with destroy refused, hides the overlay and stops holding closes", async () => {
+    const win = fakeWindow("main", true);
+    const api = fakeApi({ syncCollection: () => new Promise(noop) });
+    renderThemed(<OnClose api={api} armed win={win} />);
+    await settle();
+    act(() => {
+      win.requestClose();
+    });
+    expect(await screen.findByRole("dialog", { name: "Syncing before closing" })).toBeVisible();
+    act(() => {
+      win.requestClose();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(api.calls.some((c) => c.startsWith("cancel"))).toBe(true);
+    await waitFor(() => {
+      expect(win.listeners).toBe(0);
+    });
+  });
 });
 
 describe("CloseSyncOverlay", () => {
@@ -746,6 +942,8 @@ describe("CloseSyncOverlay", () => {
     const dialog = await screen.findByRole("dialog", { name: "Syncing before closing" });
     expect(dialog).toHaveTextContent("A full sync is running");
     expect(dialog).toHaveTextContent("Uploading your collection");
+    // The step is spoken once (the live line), not also as the bar's changing name.
+    expect(screen.getByRole("progressbar", { name: "Syncing before closing" })).toBeVisible();
     view.rerender(
       <CloseSyncOverlay
         phase="confirmAbandon"

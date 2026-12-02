@@ -10,8 +10,9 @@
  * Bounds: an incremental sync gets 30 s, then it is cancelled and the window closes after a 2 s
  * grace. A full sync is not cut off (master change 3: cancelling one mid-transfer is not proven
  * safe, see the SYNC-ON-CLOSE report): it is waited for, and "Close now" asks before abandoning
- * it. A second close request while syncing is let through (and cancels), except during a full
- * sync, where it asks first; a third goes through.
+ * it. A second close request while syncing cancels and closes at once (no grace), except during a
+ * full sync, where it asks first; a third closes at once. Either way the window is destroyed by
+ * us, so a refused destroy gives the window back instead of leaving the overlay stuck.
  */
 import { useEffect, useRef, useState } from "react";
 import type { Progress } from "../../ipc/bindings";
@@ -146,12 +147,14 @@ export function runCloseSync(d: CloseSyncDeps): CloseSession {
         setPhase("confirmAbandon");
         return true;
       }
-      // Let the platform close the window; stop the job so the process can exit.
-      ending = true;
-      stopTimers();
-      if (!forcing) d.cancel().catch(noop);
-      resolveDone(forcing ?? "forced");
-      return false;
+      // Close at once, but through finish() rather than letting the request through: Tauri would
+      // destroy unobserved, and a refused destroy must still give the window back.
+      if (!forcing) {
+        forcing = "forced";
+        d.cancel().catch(noop);
+      }
+      void finish();
+      return true;
     },
   };
 }

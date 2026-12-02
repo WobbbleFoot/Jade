@@ -32,7 +32,8 @@ export function CloseSyncOverlay({
         footer={<Button onClick={closeNow}>{S.closeNow}</Button>}
       >
         <div className="flex flex-col gap-2">
-          <ProgressBar label={step ?? S.title} value={null} />
+          {/* The step is announced once, by the live line; the bar keeps a fixed name. */}
+          <ProgressBar label={S.title} value={null} />
           <p className="text-footnote text-label-2" aria-live="polite">
             {step}
           </p>

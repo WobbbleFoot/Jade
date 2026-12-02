@@ -31,7 +31,12 @@ export function accountKey(endpoint: string | null, username: string | null): st
 }
 
 const KEY = "jade.sync.closeResult";
-const REASONS: readonly string[] = ["schemaChanged", "firstSync", "sanityFailed", "serverReset"];
+const REASONS: readonly string[] = [
+  "schemaChanged",
+  "firstSync",
+  "sanityFailed",
+  "serverReset",
+] satisfies readonly FullSyncReason[];
 const ERRORS: readonly string[] = [
   "auth",
   "network",
@@ -43,7 +48,7 @@ const ERRORS: readonly string[] = [
   "weakPassword",
   "cancelled",
   "other",
-];
+] satisfies readonly SyncErrorKind[];
 
 /** Accepts only a well-formed record (anything else reads as "no record"). */
 function parse(raw: string | null): CloseRecord | null {

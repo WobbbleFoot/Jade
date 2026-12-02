@@ -127,6 +127,9 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
   const latest = useRef<SyncUiState>(INITIAL);
   // The sync now running (settles, never rejects), so a close sync can wait for it.
   const inflight = useRef<Promise<void> | null>(null);
+  // "Needs your choice" came from a close record, not from the server just now: the choice may be
+  // stale (another device may have synced since), so the next step asks the server first.
+  const restored = useRef(false);
 
   const patch = useCallback((p: Partial<SyncUiState>) => {
     latest.current = { ...latest.current, ...p };
@@ -169,11 +172,13 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
       if (r.status === "ok") {
         patch({ account: "signedIn", status: r.data, ...identity });
         // What the last close sync left unfinished (master change 4): the usual "needs your
-        // choice" or error state, as if that sync had just ended. Sync on open re-checks.
+        // choice" or error state, as if that sync had just ended. Sync on open re-checks, and so
+        // does opening a restored choice (reopenFull, chooseFull).
         const left = record.read();
         const mine = left?.account === accountKey(latest.current.endpoint, latest.current.username);
         if (r.data === "idle" && left && mine && !busy.current) {
           if (left.outcome === "fullRequired") {
+            restored.current = true;
             patch({ status: "needsFullSync", fullReason: left.reason, fullOpen: false });
           } else {
             patch({ status: "error", error: left.error ?? "other" });
@@ -242,6 +247,7 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
   const begin = useCallback(
     (full: boolean) => {
       busy.current = true;
+      restored.current = false;
       patch({
         status: "syncing",
         error: null,
@@ -301,6 +307,11 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
   const chooseFull = useCallback(
     async (direction: FullSyncDirection) => {
       if (busy.current) return;
+      if (restored.current) {
+        // Never a one-way sync on a stale choice: sync normally, which reopens it if still needed.
+        await syncNow();
+        return;
+      }
       const run = async () => {
         begin(true);
         const id = newJobId();
@@ -314,10 +325,23 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
       };
       await track(run());
     },
-    [api, begin, fail, media, track],
+    [api, begin, fail, media, syncNow, track],
   );
 
   const closeSync = useCallback(async (): Promise<CloseSyncOutcome> => {
+    // Pessimistic first: if the window goes before this sync ends, the next launch knows. Written
+    // before waiting on a running sync too, and again after it (its success clears the record).
+    const pessimistic = () => {
+      const s = latest.current;
+      if (s.account !== "signedIn") return;
+      record.write({
+        outcome: "failed",
+        reason: null,
+        error: "other",
+        account: accountKey(s.endpoint, s.username),
+      });
+    };
+    pessimistic();
     while (inflight.current) await inflight.current;
     const s = latest.current;
     if (s.account !== "signedIn") return "skipped";
@@ -326,8 +350,7 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
       record.write({ outcome: "fullRequired", reason: s.fullReason, error: null, account });
       return "fullRequired";
     }
-    // Pessimistic first: if the window goes before this sync ends, the next launch knows.
-    record.write({ outcome: "failed", reason: null, error: "other", account });
+    pessimistic();
     const round = await track(collection(false));
     switch (round.kind) {
       case "done":
@@ -393,8 +416,9 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
   }, [patch]);
 
   const reopenFull = useCallback(() => {
-    patch({ fullOpen: true });
-  }, [patch]);
+    if (restored.current) void syncNow();
+    else patch({ fullOpen: true });
+  }, [patch, syncNow]);
 
   return {
     state,
