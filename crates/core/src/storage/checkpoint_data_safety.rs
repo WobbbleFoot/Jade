@@ -1096,3 +1096,65 @@ fn a_full_upload_during_a_pass_pauses_it_instead_of_failing_busy() {
     assert!(copy.get_deck_by_name("Uploaded").unwrap().is_some());
     copy.close(false).unwrap();
 }
+
+// ---- PERF-CHECKPOINT-c item 2: a commit that lands during a pass is not marked done. -----------
+// The trigger used to record the signature read after the pass as "done", so a commit that
+// landed while the pass ran (after its copy) was never checkpointed by the idle rule: nothing
+// changed after it, and the signature matched "done" forever.
+
+use super::checkpointer::Pass;
+
+#[test]
+fn a_commit_during_a_pass_is_flushed_by_a_later_pass() {
+    let dir = TempDir::new("race");
+    let path = dir.path("collection.db");
+    let _off = NoCheckpointer::new();
+    let col = open(&path);
+    make_scratch(&col);
+    scratch_commit(&col);
+    let checkpointer = idle_checkpointer(&path);
+    // Once, right after the first pass's statement: one more commit on another connection.
+    let hook_path = path.clone();
+    let mut fired = false;
+    checkpointer.shared().after_pass(move || {
+        if !fired {
+            fired = true;
+            let conn = rusqlite::Connection::open(&hook_path).unwrap();
+            conn.execute("INSERT INTO scratch (x) VALUES (zeroblob(3000))", [])
+                .unwrap();
+            conn.close().unwrap();
+        }
+    });
+    let shared = Some(checkpointer.shared());
+    let t0 = Instant::now();
+    let mut trigger = Trigger::new(Policy::default(), t0);
+    assert!(poll_once_with(&path, &mut trigger, t0, shared).is_none());
+    let first = poll_once_with(&path, &mut trigger, tick(t0, 20), shared)
+        .unwrap()
+        .unwrap();
+    assert!(first.complete(), "{first:?}");
+    if let Some(backlog) = wal_backlog(&path) {
+        assert!(backlog > 0, "the hook's commit is waiting");
+    }
+    // The idle rule must flush it (within one more idle period), and then rest.
+    let later = (21..=60)
+        .filter_map(|t| poll_once_with(&path, &mut trigger, tick(t0, t), shared))
+        .collect::<Vec<_>>();
+    assert!(
+        !later.is_empty(),
+        "the commit made during the pass was never flushed"
+    );
+    assert!(
+        later.iter().all(|p| p.as_ref().is_ok_and(Pass::complete)),
+        "{later:?}"
+    );
+    if let Some(backlog) = wal_backlog(&path) {
+        assert_eq!(backlog, 0);
+    }
+    assert!(
+        poll_once_with(&path, &mut trigger, tick(t0, 600), shared).is_none(),
+        "a settled WAL is left alone"
+    );
+    drop(checkpointer);
+    col.close(false).unwrap();
+}

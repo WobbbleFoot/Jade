@@ -241,7 +241,8 @@ impl Trigger {
         big || now.saturating_duration_since(since) >= self.policy.idle
     }
 
-    /// Records the outcome of a pass: `after` is the WAL's signature once it ended.
+    /// Records the outcome of a pass: `after` is the WAL's signature once it ended, or `None`
+    /// when something new is waiting in it (see `settled_signature`): nothing is marked done.
     pub(crate) fn record(&mut self, after: Option<WalSig>, complete: bool, now: Instant) {
         if complete {
             self.done = after;
@@ -297,6 +298,7 @@ fn run_once_with(db: &Path, shared: Option<&Shared>) -> Result<Pass> {
             ok: pass.is_ok(),
             complete: pass.as_ref().is_ok_and(Pass::complete),
         });
+        shared.run_after_pass();
     }
     // The pass is over: a pause may stop waiting. The connection closes after, which is safe (an
     // interrupt handle does nothing once its connection is closed).
@@ -332,8 +334,23 @@ pub(crate) fn poll_once_with(
     }
     let outcome = run_once_with(db, shared);
     let complete = outcome.as_ref().is_ok_and(Pass::complete);
-    trigger.record(wal_signature(db), complete, now);
+    trigger.record(settled_signature(db, sig), complete, now);
     Some(outcome)
+}
+
+/// The WAL's signature after a pass, if nothing new is waiting in it: then the trigger may treat
+/// that signature as done. `None` when a commit landed while the pass ran (after its copy), so
+/// the idle rule flushes it later instead of the signature hiding it for good. With the backlog
+/// readable it decides (0 frames waiting); otherwise the signature must equal `before`, the one
+/// the pass was decided on. The signature is read first: a commit between the two reads makes
+/// the backlog non-zero, never a stale "done".
+fn settled_signature(db: &Path, before: Option<WalSig>) -> Option<WalSig> {
+    let after = wal_signature(db);
+    let settled = match after.filter(|s| s.len > 0).and_then(|_| wal_backlog(db)) {
+        Some(backlog) => backlog == 0,
+        None => after == before,
+    };
+    if settled { after } else { None }
 }
 
 /// How long a [`Pause`] waits for a pass it has interrupted. The interrupt is re-sent every few
@@ -353,6 +370,9 @@ struct State {
     /// Tests: told when a pass registers (just before its checkpoint statement).
     #[cfg(test)]
     on_pass_start: Option<Sender<()>>,
+    /// Tests: run on the pass's thread right after its checkpoint statement returned.
+    #[cfg(test)]
+    after_pass: Option<Box<dyn FnMut() + Send>>,
     /// Trace: interrupts sent by pauses, passes started, every finished pass, polls done.
     #[cfg(test)]
     interrupts_sent: u32,
@@ -443,6 +463,23 @@ impl Shared {
     #[cfg(test)]
     fn record_pass(&self, record: PassRecord) {
         self.lock().pass_log.push(record);
+    }
+
+    /// Tests: `f` runs on the pass's thread right after each checkpoint statement (a commit
+    /// that lands while the pass is still in progress, as far as the trigger can tell).
+    #[cfg(test)]
+    pub(crate) fn after_pass(&self, f: impl FnMut() + Send + 'static) {
+        self.lock().after_pass = Some(Box::new(f));
+    }
+
+    #[cfg(test)]
+    fn run_after_pass(&self) {
+        // Taken out so the hook does not run under the state lock.
+        let hook = self.lock().after_pass.take();
+        if let Some(mut hook) = hook {
+            hook();
+            self.lock().after_pass = Some(hook);
+        }
     }
 
     #[cfg(test)]
