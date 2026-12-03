@@ -169,6 +169,16 @@ fn r() -> String {
 }
 RS
 python3 -I "$HERE/../rdeps.py" --check-inputs "$WS" || { echo "FAIL: --check-inputs flagged a wrapped .expect() message" >&2; exit 1; }
+# ...and a wrapped panic!( message (round 2 nit).
+cat >"$WS/crates/d/src/lib.rs" <<'RS'
+fn r() -> String {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("d/src/lib.rs");
+    std::fs::read_to_string(p).unwrap_or_else(|_| panic!(
+        "read the data, a long message that rustfmt wraps"
+    ))
+}
+RS
+python3 -I "$HERE/../rdeps.py" --check-inputs "$WS" || { echo "FAIL: --check-inputs flagged a wrapped panic!() message" >&2; exit 1; }
 # ...while a real path in the same spot still counts.
 planted "a read after an .expect() message" 'fn p() { let b = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(); std::fs::read(b.join("a/data.txt")).expect("read a"); }' crates/a/data.txt
 : >"$WS/crates/d/src/lib.rs"

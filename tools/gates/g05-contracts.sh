@@ -32,7 +32,7 @@ if step_merged P01.10; then
   if [ "$n" -eq 0 ]; then
     # A -p run may hold none of them (they live in jade-core, a UI change runs jade-app): they
     # must still exist, which the sources show without building the workspace (round 1 SHOULD 3).
-    if [ -z "$sub" ] || ! grep -rqs --include='*.rs' 'op_changes_invariant' crates app/src-tauri; then
+    if [ -z "$sub" ] || ! defines_rust_fn op_changes_invariant crates app/src-tauri; then
       fail "P01.10 merged but no op_changes_invariant tests exist"
     fi
   elif [ -n "$sub" ] || g1_ran nextest; then

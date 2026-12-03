@@ -28,6 +28,12 @@ mkdir -p "$WS/app/src-tauri/src"
 printf 'export {};\n' >"$WS/app/src-tauri/src/sdk.js"
 printf 'fn f() {}\n' >"$WS/app/src-tauri/src/other.rs"
 printf 'import fs from "fs";\ntest("s", () => fs.readFileSync("src-tauri/src/sdk.js"));\n' >"$WS/app/src/feature/sdk.test.ts"
+# Round 2 (b): a dynamic node:fs import, and a readdir call with no node:fs import of its own.
+printf 'test("d", async () => (await import("node:fs")).existsSync("x"));\n' >"$WS/app/src/feature/dyn.test.ts"
+printf 'import { readdirSync } from "./walker";\ntest("w", () => readdirSync("src"));\n' >"$WS/app/src/design/walk.test.ts"
+# Round 2 (c): a src-tauri path built from parts; the test names the file's directory only.
+mkdir -p "$WS/app/src-tauri/src/protocols"
+printf 'import { readFileSync } from "node:fs";\nimport { join } from "node:path";\ntest("p", () => readFileSync(join("src-tauri", "src", "protocols", "a.js")));\n' >"$WS/app/src/feature/parts.test.ts"
 git -C "$WS" init -q
 
 sel() { # root, paths -> VITEST_ARGS, space-separated
@@ -42,7 +48,7 @@ has() { # description, needle, haystack
   case " $3 " in *" $2 "*) ;; *) echo "FAIL: $1: '$2' not in '$3'" >&2; exit 1 ;; esac
 }
 
-FS="src/design/scan.test.ts src/design/tokens.test.ts src/feature/sdk.test.ts"
+FS="src/design/scan.test.ts src/design/tokens.test.ts src/design/walk.test.ts src/feature/dyn.test.ts src/feature/parts.test.ts src/feature/sdk.test.ts"
 expect "a source file: its related tests plus every test that imports node:fs" \
   "related src/feature/a.ts $FS --run --passWithNoTests" "$(sel "$WS" app/src/feature/a.ts)"
 expect "only an e2e spec: the fs tests still run" \
@@ -58,6 +64,7 @@ tc() { (cd "$1" && GATE_LEVEL=quick GATE_PATHS="$2" GATE_LOGDIR="$SCRATCH/logs" 
 expect "app_tests_changed: src-tauri file a test reads" yes "$(tc "$WS" app/src-tauri/src/sdk.js)"
 expect "app_tests_changed: src-tauri file no test reads" no "$(tc "$WS" app/src-tauri/src/other.rs)"
 expect "app_tests_changed: an app source" yes "$(tc "$WS" app/src/feature/a.ts)"
+expect "app_tests_changed: a file in a directory a test names" yes "$(tc "$WS" app/src-tauri/src/protocols/new.js)"
 expect "app_tests_changed: docs" no "$(tc "$WS" docs/x.md)"
 expect "a config file: everything" "run" "$(sel "$WS" app/src/feature/a.ts app/vitest.config.ts)"
 expect "no app path: Vitest does not run" "" "$(sel "$WS" docs/x.md)"

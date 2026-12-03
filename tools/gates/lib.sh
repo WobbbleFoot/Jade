@@ -44,6 +44,13 @@ junit_passed() {
   python3 -I "$ROOT/tools/gates/junit_check.py" "$report" "$list"
 }
 
+# True when the Rust sources under the given directories define a function whose name contains $1
+# (a test, e.g. op_changes_invariant_deck_ops); a mention in a comment does not count (round 2 (a)).
+defines_rust_fn() {
+  local name="$1"; shift
+  grep -rqsE --include='*.rs' "fn [A-Za-z0-9_]*$name" "$@"
+}
+
 # How many tests match the filterset $2 in $1 ("-p a -p b" or --workspace). A failed list is a
 # failure, never "0 tests" (round 1 SHOULD 4): it prints the list's stderr tail and returns 1.
 nextest_count() {
@@ -324,22 +331,32 @@ rdeps_warn() { # exit code, what happens instead
 # `app/src-tauri/` is Rust (owner, 2026-11-30): backend-only changes skip the UI suites. Its
 # tauri.conf.json (CSP) and capabilities/ still count as app changes, since they affect what the
 # webview can load. Generated bindings live under app/src, so contract changes still run the UI.
-# Every Vitest test that imports node:fs, as paths relative to app/ (see vitest_selection).
+# Every Vitest test that reads files by path, as paths relative to app/ (see vitest_selection):
+# it imports node:fs (static, require or dynamic import) or calls readdir (round 2 (b)).
 fs_tests() {
   (cd "$ROOT/app" 2>/dev/null && grep -rlE --include='*.test.ts' --include='*.test.tsx' \
-    "from [\"'](node:)?fs(/promises)?[\"']|require\\([\"'](node:)?fs(/promises)?[\"']\\)" src) | LC_ALL=C sort
+    "from [\"'](node:)?fs(/promises)?[\"']|(require|import)\\([\"'](node:)?fs(/promises)?[\"']\\)|readdirSync|readdir\\(" src) \
+    | LC_ALL=C sort
 }
 # A changed file under app/src-tauri that a Vitest test reads by path: Rust to app_changed, but a
 # Vitest input (plugins/session.test.ts reads src-tauri/src/protocols/plugin_manifest.rs). Found
-# by name: a node:fs test that mentions "src-tauri" and the file's path below it (round 1 MUST 2).
+# by name: a test from fs_tests that mentions "src-tauri" and either the file's path below it
+# (round 1 MUST 2) or its directory, for paths built from parts like join("src-tauri", "src",
+# "protocols", name) (round 2 (c)). The directory counts quoted or followed by "/", and not when it
+# is just "src": every test names that.
 tauri_test_input() {
-  local p rel t tests
+  local p rel dir t tests pats
   mapfile -t tests < <(fs_tests)
   for p in $PATHS; do
     p="${p%/}"
     case "$p" in app/src-tauri) rel="" ;; app/src-tauri/*) rel="${p#app/src-tauri/}" ;; *) continue ;; esac
+    pats=(-e "$rel")
+    dir=$(dirname "$rel")
+    if [ "$dir" != . ] && [ "$dir" != src ]; then
+      for d in "$dir" "${dir##*/}"; do pats+=(-e "\"$d\"" -e "'$d'" -e "$d/"); done
+    fi
     for t in "${tests[@]}"; do
-      grep -qF "src-tauri" "$ROOT/app/$t" && grep -qF -- "$rel" "$ROOT/app/$t" && return 0
+      grep -qF "src-tauri" "$ROOT/app/$t" && grep -qF "${pats[@]}" "$ROOT/app/$t" && return 0
     done
   done
   return 1

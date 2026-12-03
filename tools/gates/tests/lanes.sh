@@ -72,10 +72,13 @@ must "rust-lint" "cargo clippy --workspace"; mustnt "rust-lint" "pnpm -C app lin
 
 out=$(gate app G0)
 says "app G0" "G0 PASS" "$out"
-# Round 1 SHOULD 7: a deleted test file still runs the scan-selection self-test.
-out=$(TEST_PATHS="app/src/design/gone.test.ts" gate app G0)
-says "deleted test file, G0" "scans" "$out"
 must "app" "pnpm -C app lint"; must "app" "pnpm -C app typecheck"; mustnt "app" "cargo clippy"
+# Round 1 SHOULD 7: a deleted test file still runs the scan-selection self-test; round 2 (d): so
+# do a stylesheet and a file under app/src-tauri.
+for p in app/src/design/gone.test.ts app/src/design/tokens.css app/src-tauri/src/protocols/plugin_sdk.js; do
+  out=$(TEST_PATHS="$p" gate app G0)
+  says "G0 scan-selection self-test for $p" "scans" "$out"
+done
 
 out=$(gate rust-test G1,G4)
 says "rust-test G1" "G1 PASS — rust 9000" "$out"; says "rust-test G4" "G4 PASS" "$out"
@@ -194,4 +197,11 @@ must "policy" "cargo deny check"; must "policy" "pnpm -C app audit"; must "polic
 out=$(gate all G0,G1)
 says "all G1" "rust 9000 vitest 9000 e2e 9000" "$out"
 must "all" "cargo clippy"; must "all" "pnpm -C app lint"; must "all" "playwright test --reporter=json"; mustnt "all" "--reporter=blob"
+# Round 2 (a): "the OpChanges tests still exist" needs a test function, not the name in a comment.
+mkdir -p "$SCRATCH/src-only"
+printf '//! `op_changes_invariant_*` tests feed gate G5.\n' >"$SCRATCH/src-only/doc.rs"
+defines() { (cd "$ROOT" && GATE_LOGDIR="$SCRATCH/logs" bash -c 'source tools/gates/lib.sh; if defines_rust_fn "$1" "$2"; then echo yes; else echo no; fi' _ "$@"); }
+[ "$(defines op_changes_invariant "$SCRATCH/src-only")" = no ] || { echo "FAIL: a doc comment counted as a test" >&2; exit 1; }
+printf '#[test]\nfn op_changes_invariant_deck_ops() {}\n' >"$SCRATCH/src-only/tests.rs"
+[ "$(defines op_changes_invariant "$SCRATCH/src-only")" = yes ] || { echo "FAIL: a test function was not found" >&2; exit 1; }
 echo "lanes self-test: ok"

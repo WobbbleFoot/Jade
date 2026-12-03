@@ -158,7 +158,7 @@ def check_inputs(root):
     """Out-of-crate reads in the Rust sources that EXTERNAL_INPUTS does not cover. Forms:
     include_str!/include_bytes!/#[path] (relative to the file); literals within 4 lines after
     CARGO_MANIFEST_DIR, `concat!(env!("CARGO_MANIFEST_DIR"), "/../x")` included, each `.parent()`
-    there going one directory up, `.expect("message")` literals left out; "../" path constants in files that use CARGO_MANIFEST_DIR; and
+    there going one directory up, `.expect("message")` and `panic!("message")` literals left out; "../" path constants in files that use CARGO_MANIFEST_DIR; and
     any other literal starting with "../" whose tail names a file or directory in the repo outside
     the crate: cwd-relative reads (fs::read("../x"): tests run in the crate directory) and helpers
     joining it onto some base (read("../docs/x.md")).
@@ -201,10 +201,10 @@ def check_inputs(root):
                     if i in window:
                         start = max(j for j in range(i + 1) if "CARGO_MANIFEST_DIR" in lines[j])
                         ups = sum(lines[j].count(".parent()") for j in range(start, i + 1))
-                        # An .expect() message is not a path (TEST-OPT-1ab-FOLLOW 5), also in
-                        # rustfmt's wrapped form: `.expect(` ends the line before.
-                        messages = set(re.findall(r"\.expect\(\s*" + LIT, line))
-                        if i > 0 and lines[i - 1].rstrip().endswith(".expect("):
+                        # An .expect() or panic!() message is not a path (TEST-OPT-1ab-FOLLOW 5),
+                        # also in rustfmt's wrapped form: the call opens at the end of the line before.
+                        messages = set(re.findall(r"(?:\.expect|panic!)\(\s*" + LIT, line))
+                        if i > 0 and lines[i - 1].rstrip().endswith((".expect(", "panic!(")):
                             messages.update(re.findall(r"^\s*" + LIT, line))
                         for lit in re.findall(LIT, line):
                             if lit in precise or lit in messages or not lit or "{" in lit or lit == "CARGO_MANIFEST_DIR":
