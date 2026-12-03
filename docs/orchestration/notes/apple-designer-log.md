@@ -2074,11 +2074,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Local G6: PASS (845 s); no picture changed in this run. Versus main the branch differs by exactly the reviewed pictures (6 loading + 21 settings* + 6 info-hover*).
 - §12: detached at `eb16376f`; merge --no-ff --no-commit; restored docs/orchestration from origin/main (0 diff); 58 paths (app + DESIGN_SYSTEM.md); commit **`d8b7d84c`** (parents eb16376f + 18157ae7; noreply); pushed `eb16376f..d8b7d84c`. MSG-OUT: MERGED. Watching CI.
 
+### 2026-12-03T10:38Z — AW-SETTINGS green on main; next step to choose
+- CI run 47086626027 (`d8b7d84c`): **success** (all lanes). MSG-IN (master [43ffba], resumed after a context clear at 10:34Z, same session): logged MERGED, MERGE-UNLOCK released; no PROGRESS rows (follow-up steps); post-merge audits (impeccable audit, design-review, accessibility-compliance) by one master helper in a quiet slot, findings to me and the owner. Asks which step next: P19.06 (AW-MOTION), DECK-H1-STATES, INFOHOVER-LAZY or WALK-ONBOARDING; P19.04c waits on CCR-STUDY-SUMMARY.
+- Asking the owner.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | DECK-H1-STATES (queued under me by the master): a visually hidden h1 on the deck page while loading or failed | me | 08:19Z |
-| **AW-SETTINGS + -b merged `d8b7d84c`**: watch CI; MERGE-UNLOCK | me | 10:30Z | 09:12Z | 06:57Z |
+| (closed: CI green, unlocked, MERGED logged) AW-SETTINGS + -b `d8b7d84c` | — | 10:30Z | 09:12Z | 06:57Z |
 | (closed: CI green, unlocked, MERGED logged) AW-REF-b `d0662820` | — | 08:10Z | 07:36Z | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
