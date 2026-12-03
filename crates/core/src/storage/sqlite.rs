@@ -256,20 +256,37 @@ impl SqliteStorage {
         Ok(attempts)
     }
 
-    /// Flushes the WAL into the main file with a `FULL` checkpoint while the connection stays
-    /// open (a full sync upload reads the main file right after). `Ok(false)` when SQLite reported
-    /// the checkpoint busy, exactly as the bare pragma did.
+    /// Copies the open collection, WAL pages included, into `dst` (an existing empty file the
+    /// caller created) with SQLite's online backup API, in one read transaction (STORAGE-FD-LOCKS).
     ///
-    /// Our own background pass is paused around it, as in `checkpoint_truncate_counted`: SQLite
-    /// takes the checkpoint lock without calling a busy handler, so a pass in flight would make
-    /// this return busy at once (PERF-CHECKPOINT-c). The pause adds at most `PAUSE_WAIT` (2 s).
-    pub(crate) fn checkpoint_full(&self) -> Result<bool> {
-        // Load-bearing named guard: the thread stays paused until this function returns.
-        let _pause = self.checkpointer.as_ref().map(Checkpointer::pause);
-        let busy: i64 = self
-            .db
-            .query_row("PRAGMA wal_checkpoint(FULL)", [], |row| row.get(0))?;
-        Ok(busy == 0)
+    /// Never read the live file with `std::fs` instead: closing that descriptor drops every POSIX
+    /// lock the process holds on the file, and in WAL mode SQLite never re-takes its SHARED lock,
+    /// so another process could then checkpoint and delete `-wal`/`-shm` under us
+    /// (sqlite.org/howtocorrupt.html §2.2). Refused inside a transaction (`Conflict`,
+    /// `transactionOpen`: the copy would carry uncommitted rows); `Conflict`, `checkpointBusy`
+    /// when SQLite cannot take the locks it needs now.
+    pub(crate) fn copy_to(&self, dst: &Path) -> Result<()> {
+        if !self.db.is_autocommit() {
+            return Err(AppError::conflict(
+                "cannot copy the collection while a transaction is open",
+            )
+            .with_details(serde_json::json!({ "reason": "transactionOpen" })));
+        }
+        // No CREATE (the caller made the file with `create_new`) and no URI parsing of the path.
+        let mut target = Connection::open_with_flags(
+            dst,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        // A scratch copy: if we crash mid-copy nobody reads it, so skip the fsyncs.
+        target.pragma_update(None, "synchronous", "OFF")?;
+        let step = rusqlite::backup::Backup::new(&self.db, &mut target)?.step(-1)?;
+        if step != rusqlite::backup::StepResult::Done {
+            return Err(
+                AppError::conflict("the collection is busy; it could not be copied")
+                    .with_details(serde_json::json!({ "reason": "checkpointBusy" })),
+            );
+        }
+        target.close().map_err(|(_, err)| AppError::from(err))
     }
 
     /// Flushes the WAL into the main file (`FULL` checkpoint, ADR-0008) and closes.

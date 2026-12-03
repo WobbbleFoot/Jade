@@ -536,3 +536,38 @@ fn data_safety_crash_at_every_stage_leaves_no_partial_backup() {
     let mut col = open_at(&target, &clock);
     assert_healthy(&mut col);
 }
+
+// STORAGE-FD-LOCKS: the snapshot is read through SQLite, never through a second descriptor on
+// the live file. Closing any descriptor drops every POSIX lock the process holds on the file, and
+// in WAL mode SQLite never re-takes its SHARED lock, so another process could then checkpoint
+// and delete the `-wal`/`-shm` under the open collection.
+#[cfg(target_os = "linux")]
+#[test]
+fn data_safety_a_backup_keeps_sqlites_lock_on_the_collection_file() {
+    use crate::storage::lock_observer::posix_locks_held_here;
+    let dir = TestDir::new();
+    let clock = Arc::new(FixedClock::at_secs(NOW));
+    let path = dir.file("col.anki2");
+    let mut col = open_at(&path, &clock);
+    col.add_deck("Locked").unwrap();
+    let held = posix_locks_held_here(&path);
+    assert!(
+        held >= 1,
+        "SQLite holds no lock on the collection file here"
+    );
+
+    let job = col
+        .start_backup(&dir.file("backups"), true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        posix_locks_held_here(&path),
+        held,
+        "taking the snapshot dropped SQLite's locks on the collection file"
+    );
+    let backup = job.run(&JobContext::none()).unwrap();
+    assert!(temp_files(path.parent().unwrap()).is_empty());
+    let mut restored = restore(&dir, "locked", &backup, &clock);
+    assert!(restored.get_deck_by_name("Locked").unwrap().is_some());
+    assert_healthy(&mut restored);
+}

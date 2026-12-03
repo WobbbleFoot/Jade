@@ -35,9 +35,9 @@
 //!   would otherwise make the backup's bounded TRUNCATE fail with `checkpointBusy`. An
 //!   interrupted pass keeps nothing: `nBackfill` only advances when a pass finishes (SQLite
 //!   `walCheckpoint`), so the next checkpoint copies those pages again.
-//! - A full sync upload pauses it the same way around its `FULL` checkpoint
-//!   (`SqliteStorage::checkpoint_full`): SQLite takes the checkpoint lock without calling a busy
-//!   handler, so a pass in flight would make that checkpoint report busy at once.
+//! - A full sync upload does not checkpoint at all: it copies the collection, WAL pages
+//!   included, with SQLite's backup API (`SqliteStorage::copy_to`, STORAGE-FD-LOCKS), which
+//!   needs only a read transaction, so a pass in flight cannot make it fail.
 //! - `SqliteStorage::close` and `Drop` stop and join the thread (a stop interrupts a pass in
 //!   flight like a pause does, and a `Condvar` wakes the thread at once) before the final `FULL`
 //!   checkpoint and before the connection closes, so no handle outlives the collection (Windows
@@ -546,9 +546,8 @@ impl Drop for PassGuard<'_> {
 
 /// A held pause of the checkpointer: no pass starts, and a running one was interrupted and has
 /// ended (or [`PAUSE_WAIT`] passed). Dropping resumes it at its next poll; pauses nest. A backup
-/// holds one around its TRUNCATE checkpoint (`SqliteStorage::checkpoint_truncate`) and a full
-/// upload around its FULL checkpoint (`SqliteStorage::checkpoint_full`), so neither queues behind
-/// nor fails against our own pass. It owns its state, so it may outlive the checkpointer; a stop
+/// holds one around its TRUNCATE checkpoint (`SqliteStorage::checkpoint_truncate`), so it neither
+/// queues behind nor fails against our own pass. It owns its state, so it may outlive the checkpointer; a stop
 /// wins over a pause.
 pub(crate) struct Pause {
     shared: Arc<Shared>,
@@ -813,7 +812,7 @@ pub(crate) mod trace {
         /// All TRUNCATE attempts together, and how many there were.
         pub(crate) truncate: Duration,
         pub(crate) attempts: u32,
-        /// `copy_file` of the main file.
+        /// The snapshot copy (`SqliteStorage::copy_to`).
         pub(crate) copy: Duration,
         /// Every pass the thread finished so far.
         pub(crate) passes: Vec<PassRecord>,

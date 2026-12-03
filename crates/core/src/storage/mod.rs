@@ -93,6 +93,8 @@ mod checkpoint_data_safety;
 #[cfg(test)]
 mod data_safety;
 #[cfg(test)]
+pub(crate) mod lock_observer;
+#[cfg(test)]
 mod note_card_tests;
 #[cfg(test)]
 mod notetype_tests;

@@ -27,6 +27,7 @@ use super::transport::SyncTransport;
 use super::{FullSyncDirection, FullSyncReason, SyncAuth, SyncOutcome};
 use crate::collection::Collection;
 use crate::error::{AppError, AppErrorKind, Result};
+use crate::import_export::package::tempfile::TempFile;
 use crate::ops::Op;
 use crate::progress::JobContext;
 use crate::storage::SqliteStorage;
@@ -397,11 +398,17 @@ impl Collection {
     fn full_upload(&mut self, client: &Client<'_>, job: &JobContext) -> Result<()> {
         let path = self.collection_file()?;
         job.report(label::FULL_UPLOAD, 0, None);
-        // Pauses our background checkpointer around the FULL checkpoint (PERF-CHECKPOINT-c).
-        if !self.storage.checkpoint_full()? {
-            return Err(AppError::db("collection busy; try again"));
-        }
-        let raw = std::fs::read(&path)?;
+        // Copied through SQLite (WAL pages included) into a private file: reading the live file
+        // with std::fs would drop SQLite's locks on it (STORAGE-FD-LOCKS). Anki closes first.
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let (copy, file) = TempFile::create_in(dir, ".upload.db")?;
+        drop(file);
+        self.storage.copy_to(copy.path())?;
+        let raw = std::fs::read(copy.path())?;
+        drop(copy);
         let body = compress(&raw).map_err(|_| AppError::internal("could not compress"))?;
         job.check_cancelled()?;
         let response = client.raw("POST", ep::SYNC_UPLOAD, body, Some(CONTENT_TYPE_ZSTD), None)?;
