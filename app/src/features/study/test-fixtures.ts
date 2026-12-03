@@ -99,7 +99,7 @@ export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]
    */
   const dayLearning = new Set<number>();
   /**
-   * The core's rule (CCR-STUDY-ANSWERABLE, Anki `pop_entry`): an intraday learning card is
+   * The core's rule (CCR-STUDY-ANSWERABLE, the reference's `pop_entry`): an intraday learning card is
    * answerable wherever it is, a main-queue card only at the head of the main queue.
    */
   const withAnswerable = (cards: QueuedCard[]): QueuedCard[] => {
