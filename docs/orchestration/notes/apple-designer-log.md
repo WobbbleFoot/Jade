@@ -2399,10 +2399,20 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - On `495fbd39`: palette + bus vitest 65/65; check-fast OK 3099; `e2e/nav` ×3 33/33 (6a, 6b 3/3 each); palette-opener ×3 12/12; quick gate `GATES_SCANS=all` PASS G0 G1 G8; **G7 startup 532435 B (baseline 532413, +22 B)**, total 2401277 B. No flakes.
 - Report: "Fix-forward" section added.
 
+### 2026-12-03T17:45Z — AW-MOTION-a MERGED to main as `22afc49a` (re-merge)
+- MSG-OUT (master): results sent; done with the slot.
+- Code-only `--no-ff`: detached origin/main `8fc40daf`, `merge --no-ff --no-commit` branch head `42db69ab`, restored docs/orchestration from main, took metrics.json's two approved lines only. Checked: outside `app/` only DESIGN_SYSTEM.md + metrics.json (2 lines); pictures 11. Plain push `8fc40daf..22afc49a`.
+- MSG-OUT (master): MERGED 22afc49a. Watching CI run 47165805466.
+
+### 2026-12-03T17:52Z — main CI SUCCESS on 22afc49a; MERGE-UNLOCK; AW-MOTION-a closed
+- Run 47165805466: success on every job (native nextest macOS + Windows, linux gates, app, policy, rust, e2e shards 1-3 + report).
+- MSG-OUT (master): CI green, MERGE-UNLOCK. Next: SCREEN-ERROR-BOUNDARY, ROW-MENU-BUBBLE, AW-MOTION-b.
+- Step handoff `handoffs/AW-MOTION-a.md` deleted in this commit.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| AW-MOTION-a merged `c5ae6a35`; CI watch → MERGE-UNLOCK. Next: SCREEN-ERROR-BOUNDARY, ROW-MENU-BUBBLE, AW-MOTION-b | me |
+| (closed 17:52Z: re-merged `22afc49a`, CI green, unlocked) AW-MOTION-a. Next: SCREEN-ERROR-BOUNDARY, ROW-MENU-BUBBLE, AW-MOTION-b | me |
 | SCREEN-ERROR-BOUNDARY: a failed screen import blanks the window (no error boundary); give it an error state with Retry | me (helper) |
 | ROW-MENU-BUBBLE (DeckList ••• click opens the deck): fix after AW-MOTION-a, red test in WIRE-P12.08 report Rev 1 | me (helper) | 10:43Z |
 | Review ui-authoring's DECKS-ROW-EXPORT-SCOPE diff (granted paths); approve WIRE-P12.08's deck-description* baselines | ui-authoring | 10:43Z |
