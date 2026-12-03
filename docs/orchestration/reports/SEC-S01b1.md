@@ -9,7 +9,7 @@
 - Wording in my paths updated from "expected to hold until SEC-S01b" to "two barriers on every OS; the real-WebView2 proof follows in SEC-S01b2": `protocols/csp.rs`, `protocols/plugin.rs`, `shell/capability_lock.rs`, `shell/frame_ipc.rs` (module doc and the comment in `frame_origins_refuse_every_command`), `app/src/platform/protocols.ts`.
 - F-21 was closed in round a (SEC-S01a): `protocols::csp::tests::csp_lists_only_the_url_form_this_target_serves` (green in this branch's run).
 - Red-green-red: commit c7f0e45a ("red on purpose") had the unguarded copy and no wiring; 2 Rust + 2 vitest cases red. Fix commit a73ed6b8 green. Revert-red re-run by regenerating the unguarded copy: the two frame cases red again, guard restored.
-- Quick gates: see "Gate output" below.
+- Quick gates: PASS (`GATES quick: PASS G0 G1 G8 · SKIP — · FAIL —`, rust 267, vitest 421); first run failed G0 on one eslint rule in the new test, fixed.
 
 ## Tests added
 | Test / suite | What it proves | RULE / doc § |
@@ -46,4 +46,11 @@ Skills loaded: red-green-proof, tauri-ipc. The other skills on the SKILLS line (
 - If a plugin ever calls `append_invoke_initialization_script`, it would append to our script; none does today.
 
 ## Gate output
-(filled below)
+Run 1 (on a73ed6b8): `GATES quick: PASS G1 G8 · SKIP — · FAIL G0 (757s)`. G0 eslint: `no-confusing-void-expression` in `ipc-bootstrap.test.ts:80` (a `vi.waitFor` arrow). Fixed in e0c4bad6 (braces, prettier).
+Run 2 (on e0c4bad6):
+```
+G0 PASS — rust app rename (195s)
+G1 PASS — rust 267 vitest 421 (177s)
+G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (232s)
+GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (604s)
+```
