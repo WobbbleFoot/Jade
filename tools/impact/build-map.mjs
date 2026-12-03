@@ -52,11 +52,24 @@ const addRan = (ran, path, spans) => {
 };
 
 let records = 0;
+// The e2e global setup's own record (impact.ts flush with setup): its pages' loaded files and runs.
+const setup = { loaded: new Set(), ran: new Map(), seen: false };
 for (const dir of args) {
   for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
     const rec = JSON.parse(readFileSync(join(dir, name), "utf8"));
     if (rec.version !== 1) throw new Error(`${name}: unknown record version ${rec.version}`);
     records++;
+    if (rec.setup) {
+      setup.seen = true;
+      for (const page of rec.pages) {
+        for (const [path, spans] of Object.entries(page.between)) addRan(setup.ran, path, spans);
+        for (const pathname of page.loaded) {
+          const path = repoPath(pathname);
+          if (path) setup.loaded.add(idx(path));
+        }
+      }
+      continue;
+    }
     const pages = new Map(rec.pages.map((p) => [p.id, p]));
     for (const t of rec.tests) {
       const key = keyOf(t.project, t.file, t.titlePath);
@@ -108,6 +121,12 @@ const map = {
     ran: [...t.ran].map(([f, spans]) => [f, merge(spans)]).sort((a, b) => a[0] - b[0]),
   })),
 };
+if (setup.seen) {
+  map.setup = {
+    loaded: [...setup.loaded].sort((a, b) => a - b),
+    ran: [...setup.ran].map(([f, spans]) => [f, merge(spans)]).sort((a, b) => a[0] - b[0]),
+  };
+}
 const json = JSON.stringify(map);
 writeFileSync(out, out.endsWith(".gz") ? gzipSync(json) : json);
 console.log(`build-map: ${map.tests.length} tests, ${files.length} files, ${records} records -> ${out} (${json.length} bytes)`);

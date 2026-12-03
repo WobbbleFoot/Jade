@@ -31,6 +31,7 @@ import {
   reachableFrom,
   readsAppSrc,
   serializedUses,
+  setupCheckTest,
   resolveImport as resolveIn,
   selectTests,
   specsReaching,
@@ -38,6 +39,7 @@ import {
   testListLine,
   tokensMatchOutside,
   walkReport,
+  needsSetupCheck,
 } from "./lib.mjs";
 
 const args = process.argv.slice(2);
@@ -229,6 +231,18 @@ for (const change of changes) {
 }
 const result = selectTests({ map, changes, e2eGraph, globs, current, srcReaders, srcPresence, setupReach, cssImported });
 if (result.all) finish({ lines: [], summary: { all: result.all, selected: total, total, mapCommit: map.commit } });
+// Nothing picked for an app source change: one smoke test still runs the e2e global setup, which
+// imports every lazy module (TEST-OPT-1c-SETUP (b)).
+if (needsSetupCheck(changes, result)) {
+  const weightsPath = join(root, "tools", "ci", "e2e-weights.json");
+  const weights = existsSync(weightsPath) ? JSON.parse(readFileSync(weightsPath, "utf8")) : {};
+  const key = setupCheckTest(map, weights.files ?? weights);
+  console.log("SETUP-CHECK: no test picked for an app source change; one smoke test runs the global setup");
+  finish({
+    lines: key ? [testListLine(key)] : [],
+    summary: { all: null, selected: key ? 1 : 0, total, setupCheck: true, mapCommit: map.commit, changed: changes.map((c) => `${c.status} ${c.path}`) },
+  });
+}
 
 const exists = current ? new Set(current) : undefined;
 const keys = new Set();

@@ -753,16 +753,25 @@ export function selectTests({
       if (specs.has(specOf(test))) pick(i, why);
     });
   };
+  // What the e2e global setup loaded and ran (map.setup, TEST-OPT-1c-SETUP): it imports every lazy
+  // module and walks the gallery before any test, and a failure there fails every test.
+  const setupLoaded = new Set(map.setup?.loaded ?? []);
+  const setupRan = new Map(map.setup?.ran ?? []);
+  const setupAll = (path, why) => {
+    out.all ??= `${path} ${why} during the e2e global setup, which every test waits on`;
+  };
   // Module-level change to `path`: every test whose pages loaded it (or ran any of it).
   const pickLoaders = (path, why) => {
     const idx = fileIndex.get(path);
     if (idx === undefined) return;
+    if (setupLoaded.has(idx)) setupAll(path, "loads");
     map.tests.forEach((test, i) => {
       if (test.loaded.includes(idx) || test.ran.some(([f]) => f === idx)) pick(i, why);
     });
   };
 
   for (const change of changes) {
+    if (out.all) return out;
     const kind = classifyPath(change.path);
     if (kind === "all") {
       out.all = `${change.path} shapes every test`;
@@ -845,6 +854,8 @@ export function selectTests({
     }
     const pickRan = (fn, file = idx, why = `${change.path}:${fn[0]}-${fn[1]} (a function it ran) changed`) => {
       if (file === null) return; // no test loaded that file
+      const ran = setupRan.get(file);
+      if (ran === "all" || ran?.some((span) => overlaps(span, fn))) setupAll(map.files[file], `has a function that runs`);
       map.tests.forEach((test, i) => {
         for (const [f, spans] of test.ran) {
           if (f !== file) continue;
@@ -886,11 +897,32 @@ export function selectTests({
       pickRan(fn);
     }
   }
+  if (out.all) return out;
   if (current) {
     const known = new Set(map.tests.map(testKey));
     for (const key of current) if (!known.has(key)) out.extra.add(key);
   }
   return out;
+}
+
+/**
+ * An app source script changed and nothing was picked (TEST-OPT-1c-SETUP (b)): the global setup
+ * still imports every lazy module, so one smoke test must run to exercise it. Stylesheets run no
+ * setup code.
+ */
+export function needsSetupCheck(changes, result) {
+  if (result.all || result.tests.size > 0 || result.extra.size > 0) return false;
+  return changes.some((c) => classifyPath(c.path) === "src" && SCRIPT_RE.test(c.path));
+}
+
+/** The smoke test for a setup check: the first test of the spec with the lowest weight. */
+export function setupCheckTest(map, weights) {
+  let best;
+  for (const test of map.tests) {
+    const w = weights[test.file] ?? Infinity;
+    if (!best || w < best.w) best = { test, w };
+  }
+  return best ? testKey(best.test) : undefined;
 }
 
 /**

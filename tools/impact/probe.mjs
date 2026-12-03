@@ -71,6 +71,14 @@ function plant() {
   const random = rng(seed);
   const shuffled = (list) => list.map((x) => [random(), x]).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
 
+  // Never plant in what the e2e global setup loaded or ran: a throw there fails every test before
+  // any runs, so no per-test pick can be checked (TEST-OPT-1c-SETUP; L0.2 runs 1-4 and 7).
+  const setupLoaded = new Set(map.setup?.loaded ?? []);
+  const setupRan = new Map(map.setup?.ran ?? []);
+  const setupRuns = (f, start) => {
+    const spans = setupRan.get(f);
+    return spans === "all" || (spans ?? []).some(([a, b]) => a <= start && start <= b);
+  };
   if (kind === "fn") {
     const ts = createRequire(join(root, "app", "package.json"))("typescript");
     const seen = new Set();
@@ -79,6 +87,7 @@ function plant() {
       for (const [f, spans] of test.ran) {
         if (spans === "all" || !/\.tsx?$/.test(map.files[f])) continue;
         for (const [start] of spans) {
+          if (setupRuns(f, start)) continue;
           const key = `${f}:${start}`;
           if (!seen.has(key)) {
             seen.add(key);
@@ -98,7 +107,9 @@ function plant() {
   }
   const want = kind === "css" ? /\.css$/ : /\.tsx?$/;
   const loaded = new Set();
-  for (const test of map.tests) for (const f of test.loaded) if (want.test(map.files[f]) && map.files[f].startsWith("app/src/")) loaded.add(map.files[f]);
+  for (const test of map.tests) {
+    for (const f of test.loaded) if (!setupLoaded.has(f) && want.test(map.files[f]) && map.files[f].startsWith("app/src/")) loaded.add(map.files[f]);
+  }
   const [file] = shuffled([...loaded].sort());
   if (!file) throw new Error(`probe: no loaded ${kind} file`);
   const source = readFileSync(join(root, file), "utf8");

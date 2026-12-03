@@ -1,7 +1,7 @@
 // Tests for tools/impact/probe.mjs (TEST-OPT B). Run: node --test tools/impact/*.test.mjs
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -144,7 +144,7 @@ test("shadow.sh uses the map's own commit and probe's JSON (TEST-OPT-1c-USE 10, 
   // The run's headSha is an ancestor, but its map was recorded at a commit that isn't (a merge commit).
   assert.match(shadow("f".repeat(40)).skipped ?? "", /no earlier main run/, "a map from a non-ancestor commit is skipped");
   const ok = shadow(parent);
-  assert.equal(ok.mapRun, 7);
+  assert.equal(ok.mapRun, 7, JSON.stringify(ok));
   assert.equal(ok.mapCommit, parent);
   assert.equal(ok.failedOrFlaky, 0);
   assert.deepEqual(ok.missed, []);
@@ -197,4 +197,80 @@ test("shadow-status: READY needs 10 clean reports since the last miss, 5 real pi
   // gh failing is an error, never READY.
   const broken = status([]);
   assert.notEqual(broken.code, 0, broken.out);
+});
+
+// ---- TEST-OPT-1c-SETUP ----
+
+test("build-map: a setup record becomes map.setup, never a test [1c-SETUP (a)]", () => {
+  const dir = mkdtempSync(join(tmpdir(), "setup-map-"));
+  const recs = join(dir, "records");
+  mkdirSync(recs);
+  writeFileSync(join(recs, "w0-1-1.json"), JSON.stringify({ version: 1, pages: [{ id: 1, late: false, loaded: ["/src/a.tsx"], between: {} }],
+    tests: [{ project: "chromium", file: "a.spec.ts", titlePath: ["a"], pages: [1], ran: { "app/src/a.tsx": [[1, 3]] } }] }));
+  writeFileSync(join(recs, "setup-1-1.json"), JSON.stringify({ version: 1, setup: true,
+    pages: [{ id: 1, late: false, loaded: ["/src/s.tsx", "/src/a.tsx"], between: { "app/src/s.tsx": [[5, 8]] } }], tests: [] }));
+  const BUILD = fileURLToPath(new URL("./build-map.mjs", import.meta.url));
+  execFileSync("node", [BUILD, "--commit", "c0", "--out", join(dir, "map.json"), recs]);
+  const map = JSON.parse(readFileSync(join(dir, "map.json"), "utf8"));
+  assert.equal(map.tests.length, 1);
+  const name = (i) => map.files[i];
+  assert.deepEqual(map.setup.loaded.map(name).sort(), ["app/src/a.tsx", "app/src/s.tsx"]);
+  assert.deepEqual(map.setup.ran.map(([f, spans]) => [name(f), spans]), [["app/src/s.tsx", [[5, 8]]]]);
+});
+
+test("shadow.sh: a run where no e2e test ran is skipped, never clean [1c-SETUP (c)]", () => {
+  const dir = mkdtempSync(join(tmpdir(), "shadow0-"));
+  writeFileSync(join(dir, "report.json"), JSON.stringify({ stats: { expected: 0, unexpected: 0, flaky: 0, skipped: 0 }, suites: [] }));
+  const env = { ...process.env, GITHUB_REPOSITORY: "o/r", GITHUB_STEP_SUMMARY: join(dir, "summary.md") };
+  execFileSync("bash", [fileURLToPath(new URL("./shadow.sh", import.meta.url)), join(dir, "report.json"), join(dir, "out.json")], { env, encoding: "utf8" });
+  assert.match(JSON.parse(readFileSync(join(dir, "out.json"), "utf8")).skipped ?? "", /no e2e test ran/);
+});
+
+test("ci.yml: the map step still writes a shadow report when there are no impact records [1c-SETUP (c)]", () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+  const step = ci.slice(ci.indexOf("- name: Test-impact map and shadow report"));
+  const run = step.slice(step.indexOf("run: |") + "run: |".length, step.indexOf("- name:", 10)).split("\n").map((l) => l.trim()).filter(Boolean).join("\n");
+  const dir = mkdtempSync(join(tmpdir(), "mapstep-"));
+  mkdirSync(join(dir, "target", "gates", "impact"), { recursive: true });
+  mkdirSync(join(dir, "tools"));
+  cpSync(join(root, "tools", "impact"), join(dir, "tools", "impact"), { recursive: true });
+  // GitHub runs `run:` with `bash -e`; no records and no merged report.
+  execFileSync("bash", ["-e", "-c", run], { cwd: dir, env: { ...process.env, GITHUB_SHA: "c0", GITHUB_REPOSITORY: "o/r", GITHUB_STEP_SUMMARY: join(dir, "s.md") }, stdio: "pipe" });
+  assert.ok(JSON.parse(readFileSync(join(dir, "target/gates/e2e-impact-shadow.json"), "utf8")).skipped);
+});
+
+test("probe plant: never in what the global setup loaded or ran [1c-SETUP]", () => {
+  const dir = mkdtempSync(join(tmpdir(), "plant-"));
+  const root = join(dir, "repo");
+  mkdirSync(join(root, "app", "src"), { recursive: true });
+  cpSync(fileURLToPath(new URL("../../app/package.json", import.meta.url)), join(root, "app", "package.json"));
+  symlinkSync(fileURLToPath(new URL("../../app/node_modules", import.meta.url)), join(root, "app", "node_modules"));
+  writeFileSync(join(root, "app/src/s.ts"), "export function s() {\n  return 1;\n}\n");
+  writeFileSync(join(root, "app/src/t.ts"), "export function t() {\n  return 2;\n}\n");
+  execFileSync("git", ["-C", root, "init", "-q"]);
+  const map = { commit: "c0", files: ["app/src/s.ts", "app/src/t.ts"], setup: { loaded: [0], ran: [[0, [[1, 3]]]] },
+    tests: [{ project: "chromium", file: "a.spec.ts", titlePath: ["a"], loaded: [0, 1], ran: [[0, [[1, 3]]], [1, [[1, 3]]]] }] };
+  writeFileSync(join(dir, "map.json"), JSON.stringify(map));
+  for (const kind of ["fn", "module"]) {
+    for (const seed of [1, 2, 3, 4]) {
+      const out = JSON.parse(execFileSync("node", [PROBE, "plant", "--map", join(dir, "map.json"), "--seed", String(seed), "--kind", kind], { cwd: root, encoding: "utf8" }));
+      assert.equal(out.file, "app/src/t.ts", `${kind} seed ${seed}`);
+      writeFileSync(join(root, "app/src/t.ts"), "export function t() {\n  return 2;\n}\n");
+      writeFileSync(join(root, "app/src/s.ts"), "export function s() {\n  return 1;\n}\n");
+    }
+  }
+  // The only function any test ran is one setup ran too: there is nothing to plant in.
+  const onlySetup = { ...map, tests: [{ ...map.tests[0], ran: [[0, [[1, 3]]]] }] };
+  writeFileSync(join(dir, "only.json"), JSON.stringify(onlySetup));
+  assert.throws(() => execFileSync("node", [PROBE, "plant", "--map", join(dir, "only.json"), "--seed", "1", "--kind", "fn"], { cwd: root, stdio: "pipe" }));
+  assert.equal(readFileSync(join(root, "app/src/s.ts"), "utf8"), "export function s() {\n  return 1;\n}\n", "s.ts untouched");
+});
+
+test("global-setup.ts: with PW_IMPACT unset it takes today's path; the recorder loads only under PW_IMPACT=1 [1c-SETUP]", () => {
+  const src = readFileSync(fileURLToPath(new URL("../../app/e2e/global-setup.ts", import.meta.url)), "utf8");
+  assert.doesNotMatch(src, /^import[^;]*["']\.\/impact["']/m, "no static import of the recorder");
+  assert.match(src, /process\.env\.PW_IMPACT === "1" \? await import\("\.\/impact"\)/, "loaded only under PW_IMPACT=1");
+  assert.match(src, /: await browser\.newPage\(\)/, "otherwise today's browser.newPage()");
+  assert.match(src, /finally \{\n\s*await recorder\?\.flushSetup\(\);\n\s*await browser\.close\(\);/, "flush before close, nothing else added");
 });

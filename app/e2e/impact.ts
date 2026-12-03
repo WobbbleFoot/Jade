@@ -20,6 +20,7 @@
  */
 import {
   test as base,
+  type Browser,
   type BrowserContext,
   type CDPSession,
   type Page,
@@ -237,9 +238,9 @@ class Recorder {
   }
 
   /** Writes this worker's records; if that fails, its tests stay unrecorded (never a failure). */
-  async flush(dir: string, workerIndex: number): Promise<void> {
+  async flush(dir: string, workerIndex: number, setup = false): Promise<void> {
     try {
-      await this.write(dir, workerIndex);
+      await this.write(dir, workerIndex, setup);
     } catch (error) {
       process.stderr.write(
         `impact: worker ${String(workerIndex)} left unrecorded: ${String(error)}\n`,
@@ -248,7 +249,7 @@ class Recorder {
   }
 
   /** Writes this worker's records, with spans mapped to source lines while the server is up. */
-  private async write(dir: string, workerIndex: number): Promise<void> {
+  private async write(dir: string, workerIndex: number, setup: boolean): Promise<void> {
     for (const watched of this.pages.values()) addSpans(watched.between, await this.take(watched));
     const pages = [...this.closed, ...this.pages.values()];
     const urls = new Set<string>();
@@ -284,6 +285,8 @@ class Recorder {
     mkdirSync(dir, { recursive: true });
     const record = {
       version: 1,
+      // The e2e global setup's record (TEST-OPT-1c-SETUP): build-map keeps it as map.setup.
+      ...(setup ? { setup: true } : {}),
       pages: pages.map((page) => ({
         id: page.id,
         late: page.late,
@@ -292,7 +295,7 @@ class Recorder {
       })),
       tests: this.tests.map((test) => ({ ...test, ran: mapSpans(test.ran) })),
     };
-    const name = `w${String(workerIndex)}-${String(process.pid)}-${String(Date.now())}.json`;
+    const name = `${setup ? "setup" : `w${String(workerIndex)}`}-${String(process.pid)}-${String(Date.now())}.json`;
     writeFileSync(join(dir, name), JSON.stringify(record));
   }
 }
@@ -433,6 +436,25 @@ const recording = base.extend<{ impactTest: undefined }, { impactWorker: Recorde
     { auto: true },
   ],
 });
+
+/**
+ * The recorder for the e2e global setup (TEST-OPT-1c-SETUP): global-setup.ts imports this module
+ * only when PW_IMPACT=1. Its page comes from a watched context, and flushSetup() writes one setup
+ * record (what setup loaded and ran); a failure there only prints, it never fails the setup.
+ */
+export async function setupRecorder(
+  browser: Browser,
+  baseURL: string,
+): Promise<{ newPage: () => Promise<Page>; flushSetup: () => Promise<void> } | undefined> {
+  if (!OUT_DIR) return undefined;
+  const recorder = new Recorder(new URL(baseURL).origin);
+  const context = await browser.newContext();
+  recorder.watchContext(context);
+  return {
+    newPage: () => context.newPage(),
+    flushSetup: () => recorder.flush(OUT_DIR, 0, true),
+  };
+}
 
 /** Playwright's own `test` unless PW_IMPACT=1 (with PW_IMPACT_DIR) turns the recorder on. */
 export const test: typeof base = OUT_DIR ? recording : base;

@@ -25,6 +25,8 @@ import {
   readsOf,
   serializedNames,
   serializedUses,
+  setupCheckTest,
+  needsSetupCheck,
   resolveImport,
   selectTests,
   sourceFile,
@@ -619,4 +621,37 @@ test("selectTests: a deleted file a glob matches picks the glob module's loaders
 test("readsAppSrc: getAttribute(\"src\") is not a path [R2 nit]", () => {
   assert.equal(readsAppSrc('import { readFileSync } from "node:fs";\nconst u = el.getAttribute("src");\nreadFileSync("out.json");\n'), null);
   assert.equal(readsAppSrc('import { readFileSync } from "node:fs";\nreadFileSync(join(root, "src", "a.ts"));\n'), "content");
+});
+
+// ---- TEST-OPT-1c-SETUP ----
+
+test("selectTests: what the e2e global setup loaded or ran picks everything [1c-SETUP (a)]", () => {
+  const map = { commit: "c0", files: ["app/src/a.tsx", "app/src/s.tsx", "app/src/s.css"], setup: { loaded: [1, 2], ran: [[1, [[5, 8]]]] }, tests: [
+    { project: "chromium", file: "a.spec.ts", titlePath: ["a"], loaded: [0], ran: [[0, [[1, 3]]]] },
+    { project: "chromium", file: "b.spec.ts", titlePath: ["s"], loaded: [1], ran: [[1, [[20, 25]]]] },
+  ] };
+  const all = (change) => selectTests({ map, changes: [change] }).all;
+  assert.match(all({ path: "app/src/s.tsx", status: "M", hunks: [{ start: 2, end: 2 }], oldRanges: [[5, 8], [20, 25]] }) ?? "", /global setup/, "top level of a setup-loaded module");
+  assert.match(all({ path: "app/src/s.tsx", status: "M", hunks: [], oldRanges: [], effects: [{ type: "fn", range: [5, 8] }] }) ?? "", /global setup/, "a function setup ran");
+  assert.match(all({ path: "app/src/s.tsx", status: "D" }) ?? "", /global setup/, "deleted");
+  assert.match(all({ path: "app/src/s.css", status: "M", hunks: [{ start: 1, end: 1 }] }) ?? "", /global setup/, "a stylesheet setup loaded");
+  const fnOnlyTests = selectTests({ map, changes: [{ path: "app/src/s.tsx", status: "M", hunks: [], oldRanges: [], effects: [{ type: "fn", range: [20, 25] }] }] });
+  assert.equal(fnOnlyTests.all, null, "a function setup never ran");
+  assert.deepEqual([...fnOnlyTests.tests], [1]);
+  assert.equal(selectTests({ map: { ...map, setup: undefined }, changes: [{ path: "app/src/s.tsx", status: "D" }] }).all, null, "a map without setup data");
+});
+
+test("needsSetupCheck and setupCheckTest: an app source change that picks nothing still runs one smoke test [1c-SETUP (b)]", () => {
+  const empty = { all: null, tests: new Set(), extra: new Set() };
+  assert.equal(needsSetupCheck([{ path: "app/src/x.ts", status: "M" }], empty), true);
+  assert.equal(needsSetupCheck([{ path: "app/src/x.css", status: "M" }], empty), false, "a stylesheet runs no setup code");
+  assert.equal(needsSetupCheck([{ path: "docs/x.md", status: "M" }], empty), false);
+  assert.equal(needsSetupCheck([{ path: "app/src/x.ts", status: "A" }], { ...empty, tests: new Set([0]) }), false, "something was picked");
+  assert.equal(needsSetupCheck([{ path: "app/src/x.ts", status: "D" }], { ...empty, all: "x" }), false);
+  const map = { tests: [
+    { project: "chromium", file: "slow.spec.ts", titlePath: ["s"] },
+    { project: "chromium", file: "fast.spec.ts", titlePath: ["f", "one"] },
+  ] };
+  assert.equal(setupCheckTest(map, { "slow.spec.ts": 30, "fast.spec.ts": 2 }), "chromium|fast.spec.ts|f›one");
+  assert.equal(setupCheckTest(map, {}), "chromium|slow.spec.ts|s", "no weights: the first test");
 });

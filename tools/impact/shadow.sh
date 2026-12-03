@@ -27,6 +27,14 @@ skip() {
 }
 
 [ -f "$report" ] || skip "no merged Playwright report"
+# No test ran (the e2e global setup failed, or every shard was empty): nothing to check, so the run
+# is skipped, never counted as clean (TEST-OPT-1c-SETUP (c)).
+ran=$(python3 -I -c '
+import json, sys
+def count(suite):
+    return sum(len(spec.get("tests", [])) for spec in suite.get("specs", [])) + sum(count(s) for s in suite.get("suites", []))
+print(sum(count(s) for s in json.load(open(sys.argv[1])).get("suites", [])))' "$report" 2>/dev/null) || ran=0
+[ "${ran:-0}" -gt 0 ] || skip "no e2e test ran (did the global setup fail?)"
 runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow CI --branch main --limit 30 --json databaseId,headSha,status \
   --jq '.[] | select(.status == "completed") | "\(.databaseId) \(.headSha)"' 2>/dev/null) || skip "cannot list CI runs"
 map="" map_run=""
