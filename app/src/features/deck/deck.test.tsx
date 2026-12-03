@@ -82,6 +82,26 @@ const dueDeck = () => {
 };
 
 describe("Deck overview", () => {
+  /** The rise of a forward screen change (§2.5): each mark once, on the loaded screen only. */
+  const enterMarks = () =>
+    [...document.querySelectorAll("[data-enter]")]
+      .map((el) => el.getAttribute("data-enter"))
+      .sort();
+
+  it("marks its two entrance steps once each when loaded, and none while loading", async () => {
+    setup(dueDeck().id);
+    expect(enterMarks()).toEqual([]);
+    await screen.findByRole("heading", { level: 2, name: "Coming up" });
+    // Two steps: the hero, then the whole Coming up tile (nothing rises inside a still tile).
+    expect(enterMarks()).toEqual(["1", "2"]);
+    expect(document.querySelector('[data-enter="1"]')).toContainElement(
+      screen.getByRole("heading", { level: 1 }),
+    );
+    expect(document.querySelector('[data-enter="2"]')).toBe(
+      screen.getByRole("region", { name: "Coming up" }),
+    );
+  });
+
   it("shows the counts from the backend and studies with Study Now, which carries the time", async () => {
     const deck = dueDeck();
     const onStudy = vi.fn();
@@ -109,6 +129,16 @@ describe("Deck overview", () => {
     await waitFor(() => {
       expect(onStudy).toHaveBeenCalledWith(deck.id);
     });
+  });
+
+  it("asks for Study's code on hover and focus of Study Now (§2.5 hold, then swap)", async () => {
+    const deck = dueDeck();
+    setup(deck.id);
+    await screen.findByRole("heading", { level: 1, name: /Japanese/ });
+    expect(screen.getByRole("button", { name: /^Study Now/ })).toHaveAttribute(
+      "data-screen-intent",
+      "study",
+    );
   });
 
   it("studies with Return", async () => {

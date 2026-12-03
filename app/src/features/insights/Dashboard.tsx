@@ -224,6 +224,7 @@ function DashboardTree({
   return (
     <div
       ref={scrollRef}
+      data-screen-scroller=""
       role="treegrid"
       tabIndex={-1}
       aria-label={STRINGS.treeLabel}
