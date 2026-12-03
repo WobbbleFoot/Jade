@@ -26,6 +26,7 @@ import { Form as BaseForm } from "@base-ui/react/form";
 import { CircleAlert } from "lucide-react";
 import { type ComponentProps, type ReactNode, type SyntheticEvent, useId } from "react";
 import { cx } from "./cx";
+import { InfoHover } from "./InfoHover";
 import { TILE } from "./Tile";
 
 export type ValidationMode = "onBlur" | "onChange" | "onSubmit";
@@ -36,6 +37,12 @@ export interface FormFieldProps {
   label?: ReactNode | undefined;
   /** Help text under the control (or under the label in `row` layout). */
   description?: ReactNode | undefined;
+  /**
+   * An explanation behind a Jade ⓘ beside the label (AW-SETTINGS), instead of visible help text:
+   * shown on hover, focus or click, and always the control's accessible description. `label` is
+   * the ⓘ's own name, already translated ("About Learn-ahead limit").
+   */
+  info?: { text: ReactNode; label: string } | undefined;
   /** An error decided elsewhere: marks the field invalid and shows the message. */
   error?: ReactNode | undefined;
   /** Inline validation: return a message (or messages) when invalid, `null` when valid. */
@@ -90,6 +97,7 @@ function FieldError({ error }: { error: ReactNode }) {
 export function FormField({
   label,
   description,
+  info,
   error,
   validate,
   validationMode = "onBlur",
@@ -99,11 +107,26 @@ export function FormField({
   children,
   className,
 }: FormFieldProps) {
-  const labelEl = label !== undefined && (
+  const labelText = label !== undefined && (
     <Field.Label className={FIELD_LABEL[layout]}>{label}</Field.Label>
   );
-  const descriptionEl = description !== undefined && (
-    <Field.Description className={FIELD_DESCRIPTION}>{description}</Field.Description>
+  // The ⓘ sits beside the label, outside it, so pressing it never moves focus to the control.
+  const labelEl =
+    info === undefined ? (
+      labelText
+    ) : (
+      <div className="flex items-center gap-1">
+        {labelText}
+        <InfoHover label={info.label}>{info.text}</InfoHover>
+      </div>
+    );
+  const descriptionEl = (description !== undefined || info !== undefined) && (
+    <>
+      {description !== undefined && (
+        <Field.Description className={FIELD_DESCRIPTION}>{description}</Field.Description>
+      )}
+      {info !== undefined && <Field.Description className="sr-only">{info.text}</Field.Description>}
+    </>
   );
   const hasError = error !== undefined && error !== null && error !== false;
   const errorEl = (hasError || validate !== undefined) && (
@@ -190,6 +213,13 @@ export function Form({
 export interface FormSectionProps {
   /** Section title above the group (already translated). Also the group's accessible name. */
   header?: ReactNode | undefined;
+  /**
+   * `caption` (default): a small secondary label above the group. `title`: an `h2` in
+   * `tile-title` (Settings, AW-SETTINGS: "Like Today's 'Decks'").
+   */
+  headerStyle?: "caption" | "title" | undefined;
+  /** An explanation of the whole group behind a Jade ⓘ beside the header; also its description. */
+  info?: { text: ReactNode; label: string } | undefined;
   /** Footnote under the group. */
   footer?: ReactNode | undefined;
   /** Accessible name when there's no header. */
@@ -200,6 +230,8 @@ export interface FormSectionProps {
 }
 
 export const FORM_SECTION_HEADER = "px-6 pb-2 text-ui font-semibold text-label-2 select-none";
+/** A group title (AW-SETTINGS): the size of a deck tile's name, in the label colour. */
+export const FORM_SECTION_TITLE = "px-3 pb-3 text-tile-title text-label";
 /**
  * The group is a tile (§3). Half the inset is the tile's, half the row's: text sits 24 px in,
  * level with the header and footer, and the hairlines between rows stop 12 px from the edges.
@@ -207,21 +239,57 @@ export const FORM_SECTION_HEADER = "px-6 pb-2 text-ui font-semibold text-label-2
 export const FORM_SECTION_BODY = cx(TILE, "flex flex-col divide-y divide-separator px-3");
 export const FORM_SECTION_FOOTER = "px-6 pt-2 text-fine text-label-2";
 
-export function FormSection({ header, footer, children, className, ...aria }: FormSectionProps) {
+export function FormSection({
+  header,
+  headerStyle = "caption",
+  info,
+  footer,
+  children,
+  className,
+  ...aria
+}: FormSectionProps) {
   const headerId = useId();
   const footerId = useId();
+  const infoId = useId();
+  const describedBy = [footer === undefined ? null : footerId, info === undefined ? null : infoId]
+    .filter((id) => id !== null)
+    .join(" ");
+  const headerEl =
+    header === undefined ? null : headerStyle === "title" ? (
+      <h2 id={headerId}>{header}</h2>
+    ) : (
+      <div id={headerId}>{header}</div>
+    );
   return (
     <div
       role="group"
       aria-label={header === undefined ? aria["aria-label"] : undefined}
       aria-labelledby={header === undefined ? undefined : headerId}
-      aria-describedby={footer === undefined ? undefined : footerId}
+      aria-describedby={describedBy === "" ? undefined : describedBy}
       className={cx("flex flex-col", className)}
     >
-      {header !== undefined && (
+      {header !== undefined && headerStyle === "caption" && info === undefined ? (
+        // Unchanged for every screen that doesn't opt in.
         <div id={headerId} className={FORM_SECTION_HEADER}>
           {header}
         </div>
+      ) : (
+        headerEl !== null && (
+          <div
+            className={cx(
+              "flex items-center gap-1",
+              headerStyle === "title" ? FORM_SECTION_TITLE : FORM_SECTION_HEADER,
+            )}
+          >
+            {headerEl}
+            {info !== undefined && <InfoHover label={info.label}>{info.text}</InfoHover>}
+          </div>
+        )
+      )}
+      {info !== undefined && (
+        <span id={infoId} className="sr-only">
+          {info.text}
+        </span>
       )}
       <div data-tile="" className={FORM_SECTION_BODY}>
         {children}

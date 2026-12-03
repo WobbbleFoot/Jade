@@ -27,6 +27,8 @@ export const SECTION_IDS = [
   "sheet-open",
   "alert-open",
   "popover-open",
+  "info-hover",
+  "info-hover-open",
   "menu-open",
   "toast",
   "tabs",

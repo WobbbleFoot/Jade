@@ -15,6 +15,7 @@ export * from "./Dialog";
 export * from "./Disclosure";
 export * from "./EmptyState";
 export * from "./Field";
+export * from "./InfoHover";
 export * from "./filter";
 export * from "./IconButton";
 export * from "./Kbd";

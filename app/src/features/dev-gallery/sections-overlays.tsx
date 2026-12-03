@@ -6,6 +6,9 @@ import {
   ContextMenu,
   Dialog,
   DialogClose,
+  FormRow,
+  FormSection,
+  InfoHover,
   Menu,
   MenuCheckboxItem,
   MenuGroup,
@@ -18,6 +21,7 @@ import {
   Sheet,
   Submenu,
   TextField,
+  Toggle,
   ToastViewport,
   createToaster,
 } from "../../design/primitives";
@@ -128,6 +132,36 @@ function PopoverDemo({ open }: { open: boolean }) {
   );
 }
 
+const LEARN_AHEAD =
+  "If nothing else is due, cards you are still learning are shown up to this many minutes early.";
+
+/** Settings-style rows with a titled group and ⓘ explanations (AW-SETTINGS). */
+function InfoHoverDemo({ open }: { open: boolean }) {
+  return (
+    <div className="flex w-full max-w-xl flex-col gap-6">
+      <FormSection
+        header="Study"
+        headerStyle="title"
+        info={{ text: "Applies to every deck.", label: "About Study" }}
+      >
+        <FormRow label="Learn ahead" info={{ text: LEARN_AHEAD, label: "About Learn ahead" }}>
+          <Toggle aria-label="Learn ahead" defaultChecked />
+        </FormRow>
+        <FormRow label="Show remaining counts">
+          <Toggle aria-label="Show remaining counts" />
+        </FormRow>
+      </FormSection>
+      {open && (
+        <div className="flex min-h-40 items-start">
+          <InfoHover label="About Learn ahead (open)" defaultOpen>
+            {LEARN_AHEAD}
+          </InfoHover>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ToastDemo() {
   const [toaster] = useState(() => createToaster({ maxVisible: 3 }));
   useEffect(() => {
@@ -233,6 +267,21 @@ export const OVERLAY_SECTIONS: GallerySection[] = [
         <PopoverDemo open />
       </Inline>
     ),
+  },
+  {
+    id: "info-hover",
+    title: "Info hover in a grouped form",
+    group: "Overlays",
+    covers: ["InfoHover", "FormSection", "FormRow"],
+    render: () => <InfoHoverDemo open={false} />,
+  },
+  {
+    id: "info-hover-open",
+    title: "Info hover (open)",
+    group: "Overlays",
+    covers: ["InfoHover"],
+    isolated: true,
+    render: () => <InfoHoverDemo open />,
   },
   {
     id: "menu-open",
