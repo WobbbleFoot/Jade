@@ -3,7 +3,10 @@
  * its new snapshot once the incoming screen has its first data, waiting at most what is left of
  * the hold (`screen-transition.ts`), so the snapshot shows the screen, not its loading state.
  *
- * - The frame calls `expectScreenReady(id)` just before the swap (`id` = `routeKey(route)`).
+ * - The frame calls `expectScreenReady(id, ended)` just before the swap, for the screen that will
+ *   show (`id` = `routeKey` of the shown route: Today for an Insights visit while it is off).
+ *   `changeScreen` aborts `ended` once it stops waiting (ready, out of time, or a commit that
+ *   threw), and the wait is dropped: a screen that never reports keeps no waiter.
  * - `Screen` wraps each screen in `ScreenReadyScope`. A screen that loads its own data calls
  *   `useScreenReady(loaded)`; any other screen counts as ready once mounted (`ReadyOnMount`).
  * - Only the expected screen's report counts: the leaving screen finishing its own load doesn't.
