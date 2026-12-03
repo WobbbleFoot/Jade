@@ -86,4 +86,4 @@ runs:
     - name: Playwright browser
       if: inputs.playwright == 'true'
       shell: bash
-      run: pnpm -C app exec playwright install --with-deps chromium
+      run: pnpm -C app exec playwright install --with-deps chromium webkit

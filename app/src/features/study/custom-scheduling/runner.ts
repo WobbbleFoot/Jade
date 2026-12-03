@@ -262,7 +262,18 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
       const id = nextId++;
       return new Promise<SandboxReply>((resolve) => {
         pending.set(id, resolve);
-        f.contentWindow?.postMessage({ type: "jade-sched-run", id, script, input, timeoutMs }, "*");
+        try {
+          f.contentWindow?.postMessage(
+            { type: "jade-sched-run", id, script, input, timeoutMs },
+            "*",
+          );
+        } catch (error) {
+          // A synchronous throw is the input failing to clone (DataCloneError): these states fail
+          // the same way every time, so it is the card's own failure, not a retry. (A rejected
+          // `run` stays the host's fault: `attempt` tags it retry.)
+          pending.delete(id);
+          resolve({ ok: false, error: String(error) });
+        }
       });
     },
     reset() {

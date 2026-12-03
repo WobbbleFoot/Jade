@@ -39,6 +39,13 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
     },
+    // STUDY-BACKSTOP-FOLLOW-b: the custom-scheduling sandbox behaves differently in WebKit (the
+    // engine of the Linux webview): its security spec runs there too, and only that spec.
+    {
+      name: "webkit",
+      testMatch: /custom-scheduling\.security\.spec\.ts/,
+      use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } },
+    },
   ],
   webServer: {
     command: `pnpm exec vite --port ${String(PORT)} --strictPort`,

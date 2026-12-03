@@ -179,3 +179,19 @@ test("a script that fails to compile is its own error, not a retry", async ({ pa
   const { reply } = await run(page, "(");
   expect(reply).toEqual({ ok: false, error: expect.stringContaining("SyntaxError") as unknown });
 });
+
+// STUDY-BACKSTOP-FOLLOW-b: WebKit (the Linux app's webview is webkit2gtk) reports a worker whose
+// source fails to compile as a plain Event, which the frame took for a failed load (retry). The
+// prelude now loads the script itself and reports the SyntaxError. Runs in the `webkit` project.
+test("a script that fails to compile reports SyntaxError on WebKit", async ({ page }) => {
+  for (const script of ["(", "}", "let let = 1;"]) {
+    const { reply } = await run(page, script);
+    expect(reply, script).toEqual({
+      ok: false,
+      error: expect.stringContaining("SyntaxError") as unknown,
+    });
+  }
+  // The sandbox still works for the next card.
+  const next = await run(page, "customData.good.ok = 'y';");
+  expect(next.reply).toMatchObject({ ok: true });
+});
