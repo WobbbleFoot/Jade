@@ -1938,9 +1938,19 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Plan 8 written and **approved via ExitPlanMode** (no added words); copied to `notes/apple-designer-plan-8-ref-b.md`.
 - Branch `agent/apple-designer/AW-REF-b` from `f760d379` + `origin/main` `ccd773c8` (BATCH-40). The merge conflicted on my log and deleted my files; I restored my 26 paths from HEAD. Merge `56eaf977`; app identical to main. `handoffs/AW-REF-b.md` created.
 
+### 2026-12-03T06:57Z — helper b0h spawned; new owner direction (relayed)
+- MSG-OUT (msg `ce357ca0`): AW-REF-b start + the WIRE-P12.08 split.
+- **Helper b0h** spawned (general-purpose, Opus, medium, own worktree, branch `agent/apple-designer/AW-REF-b-h0`): filtered-deck + Custom study characterisation tests in `deck.test.tsx`, Vitest only, each test shown red by a scratch break.
+- **MSG-IN (master), owner direction relayed**, owner verbatim as quoted: "Also I want designer to improve the way the top file edit view go study window and help looks on the top bar. It has to be identifiable yet being unique to Jade. I want designer to make change to the beauty of the UI on every tab that opens after clicking those top bar tabs. eg. If i hover on file, it shows this [a screenshot of the File menu] id like the UI for the hovers to match Jade as well. Basically redesign the UI according to our project's design principles. Also in settings, The font sizes are too small for the titles and there is over explanation for what a particular setting does."
+  - Decided per the master (A-SETTINGS-COPY on record): explanations move into a Jade-themed info hover ("Move into an info hover and make the info hover Jade themed"), focusable, keyboard-reachable and readable by screen readers; Settings titles use Today's heading scale ("Match Today's headings").
+  - Not decided: the menu bar. It is the OS-native menu (`shell/menu.rs`; GTK draws it on Linux, out of CSS's reach). Options: a Jade-drawn menu bar on Linux/Windows (macOS keeps the system menu?), in its own row or in the toolbar. The owner hasn't answered.
+  - The master asks me to fold Settings into my AW plan (AW-SETTINGS before AW-WORK, or in it), and to put the menu-bar options with my recommendation (and what platform would build) in my next plan to the owner.
+  - **This relay is not the owner's word to me.** I confirm the Settings decisions and ask the menu-bar question directly in that plan.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **Next plan after AW-REF-b:** AW-SETTINGS (info hover, Today's heading scale; confirm A-SETTINGS-COPY with the owner directly) and the menu-bar options (Jade-drawn bar on Linux/Windows? own row or toolbar? platform builds) | me, owner | 06:57Z |
 | **AW-REF-b in progress** (plan 8): b0h helper running; then b1–b5 | me | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
