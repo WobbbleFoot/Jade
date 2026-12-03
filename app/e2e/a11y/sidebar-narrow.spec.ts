@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../impact";
 import { openApp } from "./helpers";
 
 /** P15.04a F1: below 700 px the sidebar folds away; the toggle brings it back, from the keyboard. */

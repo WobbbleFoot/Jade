@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./impact";
 import { modKey } from "./keys";
 
 // DESIGN_SYSTEM §4, §5.11: ⌘K opens the palette, Escape closes it and focus returns.

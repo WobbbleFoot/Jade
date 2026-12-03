@@ -1,0 +1,106 @@
+# Planted-bug check for the Playwright test-impact selection (TEST-OPT B; owner A-TEST-OPT 3:
+# "planted bugs check that the pick never misses a failure"). Manual only; master-owned.
+#
+# Each probe checks out the commit of a CI run's e2e-impact-map, plants one bug the map saw run
+# (tools/impact/probe.mjs: a throw in a function, a throw in a module's top level, or a CSS rule),
+# asks tools/impact/select.mjs which tests it can affect, and runs EVERY OTHER test. A failure
+# there is a miss and fails the probe. Then it runs a few picked tests to show the bug bites.
+# The tools come from this workflow's own commit, so an older map commit works too.
+name: impact probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      map_run:
+        description: "CI run id whose e2e-impact-map artifact to test"
+        required: true
+      seeds:
+        description: "probes per kind (fn, module, css): seeds 1..n"
+        default: "3"
+
+permissions:
+  contents: read
+  actions: read # downloads the map artifact
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.run.outputs.sha }}
+      matrix: ${{ steps.run.outputs.matrix }}
+    steps:
+      - id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAP_RUN: ${{ inputs.map_run }}
+          SEEDS: ${{ inputs.seeds }}
+        run: |
+          [[ "$MAP_RUN" =~ ^[0-9]+$ && "$SEEDS" =~ ^[1-9][0-9]?$ ]] || { echo "bad inputs"; exit 1; }
+          sha=$(gh run view "$MAP_RUN" -R "$GITHUB_REPOSITORY" --json headSha -q .headSha)
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+          python3 -I -c 'import json,sys;print("matrix="+json.dumps({"kind":["fn","module","css"],"seed":list(range(1,int(sys.argv[1])+1))}))' "$SEEDS" >>"$GITHUB_OUTPUT"
+
+  probe:
+    name: probe ${{ matrix.kind }} ${{ matrix.seed }}
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.setup.outputs.sha }}
+          fetch-depth: 0 # select.mjs diffs against the map's commit
+      - uses: actions/checkout@v7
+        with:
+          path: probe-tools # this workflow's commit: tools/impact and the setup action
+      - uses: ./probe-tools/.github/actions/linux-setup
+        with:
+          node: "true"
+          playwright: "true"
+      - name: The map
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAP_RUN: ${{ inputs.map_run }}
+        run: gh run download "$MAP_RUN" -R "$GITHUB_REPOSITORY" -n e2e-impact-map -D "$RUNNER_TEMP/map"
+      - name: Plant the bug, pick the tests
+        id: pick
+        env:
+          KIND: ${{ matrix.kind }}
+          SEED: ${{ matrix.seed }}
+        run: |
+          map="$RUNNER_TEMP/map/e2e-impact-map.json.gz"
+          node probe-tools/tools/impact/probe.mjs plant --map "$map" --seed "$SEED" --kind "$KIND" | tee "$RUNNER_TEMP/planted.json"
+          git diff --stat
+          # Tests the map has no record of (new ones, the e2e/smooth timing probes) are always picked.
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/list.json" pnpm -C app exec playwright test --list --reporter=json >/dev/null
+          node probe-tools/tools/impact/select.mjs --map "$map" --list "$RUNNER_TEMP/list.json" --out "$RUNNER_TEMP/picked.txt" --json "$RUNNER_TEMP/summary.json" | tee "$RUNNER_TEMP/result.txt"
+          if grep -q '^ALL:' "$RUNNER_TEMP/result.txt"; then echo "all=true" >>"$GITHUB_OUTPUT"; else echo "all=false" >>"$GITHUB_OUTPUT"; fi
+      - name: Every test NOT picked must pass (a failure is a miss)
+        if: steps.pick.outputs.all == 'false'
+        run: |
+          export PW_PORT=$(python3 -I -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])")
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/rest.json" pnpm -C app exec playwright test \
+            --test-list-invert "$RUNNER_TEMP/picked.txt" --reporter=json >/dev/null || true
+          node probe-tools/tools/impact/probe.mjs check "$RUNNER_TEMP/rest.json" "$RUNNER_TEMP/picked.txt"
+      - name: The bug bites (a few picked tests; report only)
+        if: steps.pick.outputs.all == 'false'
+        run: |
+          [ -s "$RUNNER_TEMP/picked.txt" ] || { echo "nothing picked: the planted code never ran in a test"; exit 0; }
+          export PW_PORT=$(python3 -I -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])")
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/picked.json" pnpm -C app exec playwright test \
+            --test-list "$RUNNER_TEMP/picked.txt" --max-failures=5 --reporter=json >/dev/null || true
+          python3 -I -c 'import json,sys;s=json.load(open(sys.argv[1]))["stats"];print(f"picked tests: {s[\"expected\"]} passed, {s[\"unexpected\"]} failed, {s[\"skipped\"]} not run (max 5 failures)")' "$RUNNER_TEMP/picked.json"
+      - name: Probe record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ matrix.kind }}-${{ matrix.seed }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/planted.json
+            ${{ runner.temp }}/summary.json
+            ${{ runner.temp }}/picked.txt
