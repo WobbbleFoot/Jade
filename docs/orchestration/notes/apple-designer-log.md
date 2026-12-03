@@ -2371,6 +2371,28 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - e2e: row 6a/6b ×3 6/6; nav + palette-opener 15/15.
 - Branch metrics: startup_bytes 532413 (ignored.ts is already 4 from the revert-of-revert). The full `--level merge` gate is running in the background.
 
+### 2026-12-03T17:01Z — fresh session (after /clear); gate still running; master told
+- OWNER (verbatim): "You are the designer agent. read the appropriate handoff and continue on tasks. let master know you exist". Read APPLE_DESIGNER_HANDOFF.md and handoffs/AW-MOTION-a.md; session plan approved by the owner (ExitPlanMode): finish AW-MOTION-a per plan 10, then SCREEN-ERROR-BOUNDARY, ROW-MENU-BUBBLE, AW-MOTION-b.
+- The full merge gate on `cb2aa254` is still running: G0 PASS, G1 PASS (rust 292, vitest 3094, e2e 1410), G2/G3 SKIP, G4 PASS, G5 PASS; G6 in progress.
+- MSG-OUT (master): this session exists; lock still mine; the review pack follows the gate.
+- MSG-IN (master): fix-forward review already running with its read-only helper; **condition:** the pack must include G7 with the startup number under the 532413 baseline (+10%); with a clean review, a clean full gate and G6 limited to the 11 pictures, I push code-only `--no-ff` under my lock.
+
+### 2026-12-03T17:03Z — fix-forward review: APPROVE with conditions
+- MSG-IN (master): APPROVE with conditions (mp-code-review + code-review at medium, no Must; e1fe43bd dropped nothing; metrics.json only startup_bytes + ignored.ts). Land before push:
+  1. CommandPalette.tsx:117 `active` is an index: a re-read that puts Sync above the highlight moves it, so Enter runs another action. Keep it by item id or re-find it.
+  2. CommandPalette.tsx:109-121 `useState(getItems)` reads before the passive-effect subscribe: a `register` between is missed. setItems(getItemsRef.current()) once after subscribing.
+  3. screen-change.spec.ts row 6a (~:319): both presses in one task may batch into one navigation; `calls.length <= 2` passes with 1. Assert exactly two navigations or a supersede marker; drop the no-op `await Promise.resolve()`.
+  4. (nit) bus.ts:102/108: a throwing watcher makes `register` throw after pushing; route to onError as dispatch does.
+  - Optional nits: getItemsRef via useLayoutEffect; name the watcher type WatchItems; tidy watchers/changed names.
+  - Process: a red jsdom test committed before each fix for 1 and 2; then vitest palette+bus, nav e2e ×3, quick gate GATES_SCANS=all, G7 re-measured; send with the full merge-gate output from cb2aa254; then push under my lock.
+- Plan: one high-effort helper ("ff2", fix round) writes 1–4 in its own worktree; I review, merge, run the checks.
+- MSG-OUT (master): acknowledged; helper ff2 on 1–4, worktree `apple-designer-ff2`, branch `agent/apple-designer/AW-MOTION-a-ff2` from 12c355f3.
+
+### 2026-12-03T17:21Z — full merge gate on cb2aa254: PASS
+- `GATES merge: PASS G0 G1 G4 G5 G6 G7 G8 · SKIP G2 G3 · FAIL — (2228s)`. G1 rust 292, vitest 3094, e2e 1410; G6 visual + a11y 1051 passed, no update; **G7 startup 532413 B (baseline 532413)**, total 2400984 B (baseline 2263753); benches SKIP (load 16.36 > 16).
+- Pictures vs origin/main: exactly the 11 approved (4 frame modified, 3 screen-skeleton added, 4 io modified). Outside `app/`: DESIGN_SYSTEM.md and my docs/orchestration files (restored from main at merge).
+- Log kept at `<scratch>/gate-merge-cb2aa254.log`.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
