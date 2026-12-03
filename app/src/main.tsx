@@ -13,7 +13,8 @@ import { currentWindowKind, installCommandBus } from "./platform";
 markStartup("boot");
 const MAIN_WINDOW = currentWindowKind() === "main";
 // The main window opens on Today: fetch its code now, alongside everything below (SIZE-2).
-// `preloadScreen` never rejects: a failed fetch is retried when the screen renders.
+// `preloadScreen` never rejects: if this fetch fails, Today imports its code again when it first
+// renders (and shows the error state, with Try Again, if that fails too).
 if (MAIN_WINDOW) void preloadScreen("today");
 
 /** How long after first paint the Study screen's code is fetched, so "Study All" opens at once. */
