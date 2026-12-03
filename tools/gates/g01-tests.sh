@@ -36,9 +36,11 @@ if in_lane rust-test && { $every || rust_tests_changed; }; then
     # shellcheck disable=SC2086
     run_logged g1-nextest "${nextest[@]}" || fail "cargo nextest"
     rust=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/g1-nextest.log" | grep -oE '[0-9]+ tests? run' | tail -1 | grep -oE '^[0-9]+' || echo 0)
-    echo "RUST_TESTS=$rust" >>"$COUNTS"; summary+=("rust $rust")
+    summary+=("rust $rust")
     stamp_pass "$rust"
     if [ "$pkgs" = "--workspace" ]; then
+      # Only a whole-workspace run is comparable with the tests.rust baseline (a -p run is a subset).
+      echo "RUST_TESTS=$rust" >>"$COUNTS"
       cp "$(cargo_target_dir)/nextest/default/junit.xml" "$LOGDIR/nextest-junit.xml" \
         || fail "nextest JUnit report missing (.config/nextest.toml [profile.default.junit])"
       echo "nextest=1" >>"$RAN"
@@ -87,13 +89,16 @@ if $full && in_lane e2e && { $every || app_changed; }; then
     if [ -s "$LOGDIR/shard-files.txt" ]; then
       echo "  shard $GATES_PW_SHARD: $(wc -l <"$LOGDIR/shard-files.txt") files (tools/ci/e2e-shards.py)"
       # shellcheck disable=SC2046
+      pw_rc=0
       PLAYWRIGHT_BLOB_OUTPUT_DIR="$LOGDIR/blob" run_logged g1-playwright pnpm -C app exec playwright test \
-        --test-list "$LOGDIR/shard-files.txt" --reporter=blob $(pw_workers) || fail "playwright (shard $GATES_PW_SHARD)"
+        --test-list "$LOGDIR/shard-files.txt" --reporter=blob $(pw_workers) || pw_rc=$?
+      # Rename first, so a failed shard's report still uploads under its own name and merges.
       k=0
       for zip in "$LOGDIR"/blob/*.zip; do
         [ -e "$zip" ] || fail "playwright shard $GATES_PW_SHARD wrote no blob report"
         k=$((k + 1)); mv "$zip" "$LOGDIR/blob/shard-$shard_i-of-$shard_n-$k.zip"
       done
+      [ "$pw_rc" -eq 0 ] || fail "playwright (shard $GATES_PW_SHARD)"
     else
       echo "  shard $GATES_PW_SHARD: no files (fewer files than shards)"
       : >"$LOGDIR/blob/shard-$shard_i-of-$shard_n.empty"

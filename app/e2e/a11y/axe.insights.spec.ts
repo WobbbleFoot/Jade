@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../impact";
 import { AXE_DISABLED_RULES, AXE_EXCLUDE, AXE_TAGS, waitForCardFrames } from "../gallery-helpers";
 import { openLocale } from "../i18n/helpers";
 import {

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./impact";
 
 /**
  * ADR-0006 / ANALYSIS §14: card JS runs in `<iframe sandbox="allow-scripts">` (no

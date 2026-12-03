@@ -4,6 +4,7 @@
 
 mod check;
 mod files;
+pub(crate) use files::{normalize_filename, validate_filename};
 
 use std::path::{Path, PathBuf};
 

@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./impact";
 import { waitUntilSettled } from "./gallery-helpers";
 
 /**

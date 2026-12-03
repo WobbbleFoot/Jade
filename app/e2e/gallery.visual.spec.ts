@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./impact";
 import {
   GALLERY_NOW,
   GALLERY_PATH,
