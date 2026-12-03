@@ -2303,6 +2303,18 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Helpers (high effort): "r2x" (BLOCKING 1, item 4, swap finally, unmount cleanup, one Insights rule, ScreenReady doc) and "r2y" (BLOCKING 2 through the real preloadScreen, item 3, RO children, the cheaper hairline trigger, SCROLLER once). Worktrees apple-designer-r2{x,y} from `4429fbf8`.
 - Mine (`3fa55849`): row 6 uses the sidebarItem locators, hovers both, and focuses each in its in-page press; assertions unchanged; lint and tsc ok. It runs in the final short run.
 
+### 2026-12-03T14:07Z — r2y accepted and merged; plain-path save bug sent to r2x
+- "r2y" `ffd2c590`:
+  - BLOCKING 2: `preloadScreen` returns `Promise<boolean>` (false on failure, never rejects); the installer re-allows on false; tested through the REAL preloadScreen with a vi.mock'd failing Browser module (red, green, red on revert of each half);
+  - item 3: save keeps a restore's target while unfinished (2 cases plus a unit test; a guard proves it doesn't keep too much);
+  - RO observes rows added later;
+  - the hairline uses no MutationObserver, re-reading one frame after a click/keyup in main (a "no DOM-change reads" test);
+  - SCREEN_SCROLLER exported once.
+  - Existing tests changed: the tab-switch trigger (prop rerender → click; assertions the same, plus a keyboard twin), screen-preload `toBe(true)`, the supersede mock's return type. check-fast 0 (1352).
+- Read the diff. **Accepted.** Merged → `12632c57`; worktree removed.
+- Its finding (plain path: two navigations in a tick save the old DOM's position under the new entry) was sent to "r2x" (move owner).
+- Known limit, for the report: a lazily loaded tab panel, or a shortcut with focus outside main, isn't re-read until the next scroll.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
