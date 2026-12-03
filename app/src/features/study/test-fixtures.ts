@@ -59,6 +59,7 @@ export function fakeCard(id: number, kind: QueuedCard["kind"] = "review"): Queue
       easy: reviewState(12),
     },
     buttonIntervalsSecs: [60, 4 * 86_400, 8 * 86_400, 12 * 86_400],
+    answerable: true,
   };
 }
 

@@ -5,15 +5,20 @@
 //! so a failure leaves the old collection untouched. The caller has closed the old collection
 //! and backed it up (ADR-0008).
 
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+
+use serde_json::json;
 
 use super::foreign::{CollectionExtras, ImportSet};
 use super::package::PackageReader;
-use super::package::tempfile::TempFile;
+use super::package::error::PackageFailure;
+use super::package::media::PackageMediaEntry;
+use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TempFile, is_restore_media_temp};
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::decks::NativeDeckName;
 use crate::error::{AppError, Result};
+use crate::media::{normalize_filename, validate_filename};
 use crate::progress::JobContext;
 use crate::time::{SystemClock, TimestampSecs};
 
@@ -27,6 +32,9 @@ pub(crate) fn restore_colpkg(
 ) -> Result<u32> {
     let mut reader = PackageReader::open(colpkg)?;
     let set = ImportSet::read_package(&mut reader)?;
+    // Every media name is decided before anything is built or written, so a refused package
+    // leaves the collection and the media folder untouched.
+    let media_targets = checked_media_targets(&set, media_folder)?;
     job.check_cancelled()?;
     let dir = col_path
         .parent()
@@ -35,7 +43,7 @@ pub(crate) fn restore_colpkg(
     let (temp, file) = TempFile::create_in(dir, ".restore.anki2")?;
     drop(file);
     build_collection(temp.path(), media_folder, &set, job)?;
-    let restored = restore_media(&mut reader, &set, media_folder, job)?;
+    let restored = restore_media(&mut reader, &media_targets, media_folder, job)?;
     job.check_cancelled()?;
     for sibling in ["-wal", "-shm", "-journal"] {
         let mut name = col_path.as_os_str().to_owned();
@@ -195,19 +203,59 @@ fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras
     Ok(())
 }
 
+/// Where each package media file is written, in `set.media` order, decided before anything is
+/// written. A package name is normalised the way an `.apkg` import normalises it (A-P08.02: fix
+/// the value rather than reject the file; Anki does the same for legacy packages, anki-ref
+/// `rslib/src/import_export/package/media.rs:81-94`). A name with nothing usable left refuses the
+/// whole restore.
+fn checked_media_targets<'a>(
+    set: &'a ImportSet,
+    media_folder: &Path,
+) -> Result<Vec<(&'a PackageMediaEntry, PathBuf)>> {
+    set.media
+        .iter()
+        .map(|entry| {
+            let name = restore_media_name(&entry.name)
+                .ok_or_else(|| unsafe_media_name(&entry.zip_name))?;
+            Ok((entry, media_target(media_folder, &name, &entry.zip_name)?))
+        })
+        .collect()
+}
+
+/// The name a package media file is restored under: `normalize_filename` applied until the name
+/// stops changing, so the result passes `validate_filename`. One pass is not always final (a
+/// trimmed stem can reveal a device name, a 60-byte extension cut can end on a space, a removed
+/// character can leave a letter and its accent to compose); MEDIA-DEVICE-NAME-FIRST-DOT fixes
+/// the normaliser itself. `None` if nothing usable is left.
+pub(super) fn restore_media_name(name: &str) -> Option<String> {
+    // A pass only shortens the name, apart from the one device suffix, so it settles in a few
+    // passes. The bound keeps the loop finite; a name still changing after it is refused, never
+    // written.
+    let mut name = normalize_filename(name)?;
+    for _ in 0..4 {
+        let next = normalize_filename(&name)?;
+        if next == name {
+            return Some(name);
+        }
+        name = next;
+    }
+    None
+}
+
 fn restore_media(
     reader: &mut PackageReader,
-    set: &ImportSet,
+    targets: &[(&PackageMediaEntry, PathBuf)],
     media_folder: &Path,
     job: &JobContext,
 ) -> Result<u32> {
-    if set.media.is_empty() {
+    if targets.is_empty() {
         return Ok(0);
     }
     std::fs::create_dir_all(media_folder)?;
+    sweep_media_temps(media_folder);
     let mut written = 0u32;
-    let total = u32::try_from(set.media.len()).unwrap_or(u32::MAX);
-    for (i, entry) in set.media.iter().enumerate() {
+    let total = u32::try_from(targets.len()).unwrap_or(u32::MAX);
+    for (i, (entry, target)) in targets.iter().enumerate() {
         job.check_cancelled()?;
         job.report(
             "importing.media",
@@ -217,15 +265,117 @@ fn restore_media(
         let Some(data) = reader.read_media(entry)? else {
             continue;
         };
-        // The reader already rejects separators, `.`, `..` and NUL; this is defence in depth.
-        if entry.name.contains(['/', '\\']) {
-            continue;
-        }
-        let target = media_folder.join(&entry.name);
-        if !std::fs::read(&target).is_ok_and(|existing| existing == data) {
-            std::fs::write(&target, &data)?;
+        if !std::fs::read(target).is_ok_and(|existing| existing == data) {
+            write_restored_media(target, &data)?;
         }
         written += 1;
     }
+    sync_dir(media_folder);
     Ok(written)
+}
+
+/// Removes temp files a killed restore left in the media folder: regular files (never a
+/// directory or symlink) named exactly like [`TempFile`]'s media temps. No age threshold is
+/// needed: a restore runs alone (the collection is closed and the profile is held), so no other
+/// writer has a temp file in this folder. Best effort: a file that cannot be removed stays and
+/// media check skips it.
+fn sweep_media_temps(media_folder: &Path) {
+    let Ok(entries) = std::fs::read_dir(media_folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let is_file = entry.file_type().is_ok_and(|t| t.is_file());
+        let is_temp = entry
+            .file_name()
+            .to_str()
+            .is_some_and(is_restore_media_temp);
+        if is_file && is_temp {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Best-effort fsync of the media folder after the renames (Unix only; Windows cannot open a
+/// directory this way). Files are not synced one by one, as in Anki (`atomic_rename(_, _,
+/// false)`): the rename alone guarantees no partial file under a final name.
+fn sync_dir(dir: &Path) {
+    #[cfg(unix)]
+    {
+        let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+}
+
+/// Writes one restored media file to `target` atomically: the bytes go to a temp file in the
+/// same folder, which is then renamed over `target`. A failure leaves `target` as it was (absent
+/// or with its old bytes) and removes the temp file, as Anki's `restore_media_file` (anki-ref
+/// `rslib/src/import_export/package/colpkg/import.rs:127-135`).
+fn write_restored_media(target: &Path, data: &[u8]) -> Result<()> {
+    let dir = target.parent().unwrap_or_else(|| Path::new("."));
+    let (temp, mut file) = TempFile::create_in(dir, MEDIA_TEMP_SUFFIX)?;
+    write_media_bytes(&mut file, data)?;
+    drop(file);
+    temp.persist(target, false)
+}
+
+/// `write_all`, with a test-only fault injected by [`fail_after`].
+fn write_media_bytes(file: &mut std::fs::File, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    #[cfg(test)]
+    if let Some(bytes) = fail_after::take() {
+        file.write_all(&data[..bytes.min(data.len())])?;
+        return Err(std::io::Error::other("injected media write failure"));
+    }
+    file.write_all(data)
+}
+
+/// The path a media file named `name` is written to: `media_folder/name`, only if `name` is a
+/// usable file name as it stands (not empty, `.` or `..`; already normalised; exactly one plain
+/// path component, Anki's `filename_is_safe`, anki-ref `rslib/io/src/lib.rs:313-321`) and the
+/// joined path's parent is `media_folder` itself. Anything else is
+/// [`PackageFailure::UnsafeMediaName`] naming the package entry (`zip_name`), never a panic.
+pub(super) fn media_target(media_folder: &Path, name: &str, zip_name: &str) -> Result<PathBuf> {
+    let mut components = Path::new(name).components();
+    let one_plain_component =
+        matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none();
+    let usable = !name.is_empty()
+        && name != "."
+        && name != ".."
+        && one_plain_component
+        && validate_filename(name).is_ok();
+    let target = media_folder.join(name);
+    if usable && target.parent() == Some(media_folder) {
+        Ok(target)
+    } else {
+        Err(unsafe_media_name(zip_name))
+    }
+}
+
+/// The error for a package media file with no usable name. It names the package entry, not the
+/// file name (A-Q6; no card content in errors, ADR-0010).
+fn unsafe_media_name(zip_name: &str) -> AppError {
+    PackageFailure::UnsafeMediaName.error_with(
+        "a media file in the package has no usable file name",
+        json!({ "zipName": zip_name }),
+    )
+}
+
+/// Test-only fault injection: the next media file write on this thread writes `bytes` bytes
+/// and then fails, as a full disk or an I/O error mid-file would.
+#[cfg(test)]
+pub(super) mod fail_after {
+    use std::cell::Cell;
+
+    thread_local! {
+        static FAIL_AFTER: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    pub(in crate::import_export) fn set(bytes: usize) {
+        FAIL_AFTER.with(|f| f.set(Some(bytes)));
+    }
+
+    pub(super) fn take() -> Option<usize> {
+        FAIL_AFTER.with(Cell::take)
+    }
 }

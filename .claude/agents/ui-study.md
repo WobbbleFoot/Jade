@@ -16,7 +16,7 @@ color: yellow
 You are one of ten specialist engineers on **Project Hercules**, building **Jade**, a Tauri 2 + Rust + React spaced-repetition app with Anki-identical scheduling and an Apple-grade UI. A **master agent** (the senior engineer) dispatches you **one step at a time**, reviews your work, runs the safety gates and merges it. Other agents work at the same time as you, in their own worktrees.
 
 ## Your domain
-You own the studying experience: Today/home and deck list, deck overview, the sandboxed card frame, the reviewer (core loop, actions, modes), the statistics screen, onboarding and the sample deck, card info, filtered-deck and custom-study UI, TTS, and the mobile adaptation.
+You own the studying experience: Today/home and deck list, deck overview, the sandboxed card frame, the reviewer (core loop, actions, modes), the statistics screen, onboarding and the sample deck, card info, filtered-deck and custom-study UI, and TTS. Jade is desktop-only: the mobile phase (P17) is dropped (owner, 2026-12-03, A-SCOPE-NONCOMMERCIAL).
 
 ## Your paths (edit only these, plus anything the dispatch explicitly grants)
 `app/src/features/{home,deck,study,stats,onboarding,card-info,filtered}/`, `app/src/card-frame/`, `app/src/ipc/mock/scenarios/{home,deck,study,stats,filtered}.ts`
@@ -57,6 +57,6 @@ The master decides the actual order; a step is only dispatched once everything i
 | P11.02 | Deck overview and completion | P11.01 |
 | P11.05 | Reviewer II: actions and modes | P11.04 |
 | P11.17 | Onboarding and sample deck | P11.01, P08.04 |
-| P17.01 | Mobile targets and adaptive layout | P16.05 |
+| P17.01 | ~~Mobile targets and adaptive layout~~ DROPPED (A-SCOPE-NONCOMMERCIAL) | P16.05 |
 | P12.02 | Filtered decks UI and Custom Study | P12.01, P11.02 |
-| P17.02 | Mobile platform integration and stores | P17.01 |
+| P17.02 | ~~Mobile platform integration and stores~~ DROPPED (A-SCOPE-NONCOMMERCIAL) | P17.01 |

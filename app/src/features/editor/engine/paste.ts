@@ -3,7 +3,16 @@
  * reduced to the basic formatting stored fields use; everything else is unwrapped or dropped.
  * Parsing is inert (`<template>`): nothing pasted ever runs or loads (ADR-0006).
  */
-import { type HtmlAttrs, escapeText, isUnsafeAttr, openTag, parseFragment } from "./html";
+import { CARRIER, CARRIER_MAX_LENGTH, filterStyle, isHtmlAttrs, readCarrier } from "./display";
+import {
+  type HtmlAttrs,
+  escapeText,
+  getAttr,
+  isCssColor,
+  isUnsafeAttr,
+  openTag,
+  parseFragment,
+} from "./html";
 
 /** Elements dropped together with their content. */
 const DROP_TAGS: ReadonlySet<string> = new Set([
@@ -64,28 +73,35 @@ const RENAME: Readonly<Record<string, string>> = {
 
 const VOID: ReadonlySet<string> = new Set(["br", "img"]);
 
-/** Keeps only `color` and `background-color` from a style attribute. */
-function cleanStyle(style: string): string {
-  const kept: string[] = [];
-  for (const decl of style.split(";")) {
-    const colon = decl.indexOf(":");
-    if (colon < 0) continue;
-    const prop = decl.slice(0, colon).trim().toLowerCase();
-    const value = decl.slice(colon + 1).trim();
-    if ((prop === "color" || prop === "background-color") && /^[#\w\s(),.%-]+$/.test(value)) {
-      kept.push(`${prop}: ${value};`);
-    }
-  }
-  return kept.join(" ");
+const pastedColor = (value: string): string | null => (isCssColor(value) ? value : null);
+
+/** Style properties a paste keeps: colours only. */
+const PASTED_STYLES: ReadonlyMap<string, (value: string) => string | null> = new Map([
+  ["color", pastedColor],
+  ["background-color", pastedColor],
+]);
+
+/**
+ * The stored attributes of an element copied from a field, which travel in its carrier; none if
+ * the carrier is too long or unreadable (what the editor shows, such as a picture's description
+ * made from its file name, is never taken for what is stored). `null` without a carrier.
+ */
+function storedAttrs(el: Element): HtmlAttrs | null {
+  const raw = el.getAttribute(CARRIER);
+  if (raw === null) return null;
+  const carried = raw.length > CARRIER_MAX_LENGTH ? undefined : readCarrier(el)?.a["htmlAttrs"];
+  return isHtmlAttrs(carried) ? carried : [];
 }
 
 function cleanAttrs(el: Element, tag: string): HtmlAttrs {
   const allowed = KEEP[tag] ?? [];
+  // Stored attributes from a carrier pass the same allowlist as any other paste.
+  const stored = storedAttrs(el);
   const out: HtmlAttrs = [];
   for (const name of allowed) {
-    const raw = el.getAttribute(name);
+    const raw = stored ? getAttr(stored, name) : el.getAttribute(name);
     if (raw === null || isUnsafeAttr(name, raw)) continue;
-    const value = name === "style" ? cleanStyle(raw) : raw;
+    const value = name === "style" ? filterStyle(raw, PASTED_STYLES) : raw;
     if (value !== "") out.push([name, value]);
   }
   return out;

@@ -209,7 +209,14 @@ crates/core/src/import_export/mod.rs: pub fn import_csv( &mut self, path: &Path,
 crates/core/src/import_export/mod.rs: pub fn export_note_csv( &mut self, out_path: &Path, options: ExportNoteCsvOptions, job: &JobContext, ) -> Result<u32>
 crates/core/src/import_export/mod.rs: pub fn import_colpkg( colpkg: &Path, col_path: &Path, media_folder: &Path, backup: &Path, not_before: crate::time::TimestampSecs, job: &JobContext, ) -> Result<u32>
 crates/core/src/latex/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct LatexOutput { pub generated: u32, pub toolchain_available: bool, pub errors: Vec<(NoteId, String)>, }
+crates/core/src/latex/mod.rs: #[derive(Debug, Clone)] pub struct LatexPlan { }
+crates/core/src/latex/mod.rs: pub fn is_empty(&self) -> bool
+crates/core/src/latex/mod.rs: #[derive(Debug)] pub struct LatexRendered { }
+crates/core/src/latex/mod.rs: pub fn cancelled(&self) -> bool
+crates/core/src/latex/mod.rs: pub fn render_latex_plan(plan: &LatexPlan, job: &JobContext) -> Result<LatexRendered>
 crates/core/src/latex/mod.rs: pub fn generate_latex_images( &mut self, note_ids: &[NoteId], job: &JobContext, ) -> Result<LatexOutput>
+crates/core/src/latex/mod.rs: pub fn plan_latex_images( &mut self, note_ids: &[NoteId], job: &JobContext, ) -> Result<LatexPlan>
+crates/core/src/latex/mod.rs: pub fn store_latex_images(&mut self, rendered: LatexRendered) -> Result<LatexOutput>
 crates/core/src/lib.rs: pub mod brand;
 crates/core/src/lib.rs: pub mod error;
 crates/core/src/lib.rs: pub mod ids;
@@ -412,7 +419,7 @@ crates/core/src/scheduler/preview.rs: pub fn scheduler_today(&self) -> Result<u3
 crates/core/src/scheduler/preview.rs: pub fn steps_preview(&self, config: &DeckConfigInner) -> Result<StepsPreview>
 crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum QueueEntryKind { New, Learning, Review, }
 crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct QueueCounts { pub new: u32, pub learning: u32, pub review: u32, }
-crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct QueuedCard { pub card: Card, pub kind: QueueEntryKind, pub states: SchedulingStates, pub button_intervals_secs: [u32; 4], }
+crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct QueuedCard { pub card: Card, pub kind: QueueEntryKind, pub states: SchedulingStates, pub button_intervals_secs: [u32; 4], pub answerable: bool, }
 crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct QueuedCards { pub cards: Vec<QueuedCard>, pub counts: QueueCounts, }
 crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, Default, PartialEq)] pub struct CardQueues { }
 crates/core/src/scheduler/queue/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum StudyScope { CurrentDeck, Collection, }

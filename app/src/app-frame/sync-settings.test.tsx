@@ -10,7 +10,38 @@ import { renderThemed } from "../design/testing";
 import { type AppSettings, AppSettingsContext } from "../features/settings/AppSettings";
 import { DEFAULT_UI_PREFS, type UiPrefs } from "../features/settings/model";
 import type { SyncApi } from "../features/sync/api";
+import type { CloseRequest } from "../features/sync/closeWindow";
 import SyncMount from "./SyncMount";
+
+// The main window, as Tauri would give it (SYNC-ON-CLOSE): one close handler at most.
+const mainWindow = vi.hoisted(() => {
+  const w = {
+    handler: null as ((e: CloseRequest) => void) | null,
+    destroyed: 0,
+  };
+  return w;
+});
+vi.mock("../features/sync/closeWindow", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../features/sync/closeWindow")>()),
+  loadCloseWindow: () =>
+    Promise.resolve({
+      label: "main",
+      onCloseRequested: (h: (e: CloseRequest) => void) => {
+        mainWindow.handler = h;
+        return Promise.resolve(() => {
+          mainWindow.handler = null;
+        });
+      },
+      destroy: () => {
+        mainWindow.destroyed += 1;
+        return Promise.resolve();
+      },
+    }),
+}));
+beforeEach(() => {
+  mainWindow.handler = null;
+  mainWindow.destroyed = 0;
+});
 
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const noop = () => undefined;
@@ -88,6 +119,35 @@ describe("Sync when opening and closing", () => {
     open(api, { autoSyncOnOpenClose: true });
     await settle();
     expect(api.syncCollection).not.toHaveBeenCalled();
+  });
+
+  it("on: closing the window syncs first, then closes it", async () => {
+    const api = syncApi();
+    open(api, { autoSyncOnOpenClose: true });
+    await waitFor(() => {
+      expect(mainWindow.handler).not.toBeNull();
+    });
+    await settle();
+    let prevented = false;
+    act(() => {
+      mainWindow.handler?.({
+        preventDefault: () => {
+          prevented = true;
+        },
+      });
+    });
+    expect(prevented).toBe(true);
+    await waitFor(() => {
+      expect(mainWindow.destroyed).toBe(1);
+    });
+    // Once when the window opened, once before it closed.
+    expect(api.syncCollection).toHaveBeenCalledTimes(2);
+  });
+
+  it("off: closing is left to the platform (no close handler)", async () => {
+    open(syncApi(), { autoSyncOnOpenClose: false });
+    await settle();
+    expect(mainWindow.handler).toBeNull();
   });
 
   it("does nothing before the saved settings have arrived", async () => {

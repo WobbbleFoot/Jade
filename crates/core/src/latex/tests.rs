@@ -64,15 +64,16 @@ fn clozes_are_expanded_including_hints() {
 }
 
 #[test]
-fn forbidden_commands_follow_anki() {
+fn forbidden_commands_are_refused_by_name() {
     assert_eq!(forbidden_command(r"\input{x}"), Some(r"\input"));
     assert_eq!(forbidden_command(r"\write18{rm}"), Some(r"\write18"));
     assert_eq!(forbidden_command(r"\def\x{1}"), Some(r"\def"));
     assert_eq!(forbidden_command(r"\includegraphics{a.png}"), None);
     assert_eq!(forbidden_command(r"\inputenc "), None);
     assert_eq!(forbidden_command(r"\defined"), None);
-    // Anki's regex needs a following non-letter, so a trailing command is not caught.
-    assert_eq!(forbidden_command(r"x \input"), None);
+    // A command matches only when a non-letter follows. In the document a newline and the footer
+    // follow the expression, so a trailing command is caught too (LATEX-GEN-a R1-a round 3).
+    assert_eq!(forbidden_command(r"x \input"), Some(r"\input"));
 }
 
 #[test]

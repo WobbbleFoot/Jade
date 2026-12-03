@@ -2,7 +2,7 @@
  * Sync UI state machine (P13.07). It only sequences core commands (collection sync, then media)
  * and reflects their outcome; every decision about what to merge lives in the core engine.
  * Nothing runs automatically except the account check on mount; the host decides whether to
- * sync at launch (Settings › Sync, see app-frame/SyncMount.tsx).
+ * sync at launch and on close (Settings › Sync, see app-frame/SyncMount.tsx and closeSync.ts).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
@@ -13,10 +13,17 @@ import type {
   SyncStatus,
 } from "../../ipc/bindings";
 import { defaultApi, newJobId, type FullSyncSummary, type SyncApi } from "./api";
+import { accountKey, type CloseRecordStore, storageCloseRecord } from "./closeRecord";
 import { classifyError, type SyncErrorKind } from "./logic";
 
 export type Account = "unknown" | "signedOut" | "signedIn";
 export type Notice = "done" | "noChanges" | "cancelled" | null;
+
+/**
+ * How a sync on close ended. `skipped`: nothing to do (signed out). `fullRequired`: both sides
+ * have content and the user must choose; never asked while closing (SYNC_PROTOCOL §6).
+ */
+export type CloseSyncOutcome = "done" | "noChanges" | "skipped" | "failed" | "fullRequired";
 
 export interface SyncUiState {
   account: Account;
@@ -30,6 +37,8 @@ export interface SyncUiState {
   fullReason: FullSyncReason | null;
   /** The choice dialog is showing. */
   fullOpen: boolean;
+  /** A one-way full sync is running (the user's choice, or one core started inside a sync). */
+  fullRunning: boolean;
   notice: Notice;
 }
 
@@ -42,6 +51,7 @@ const INITIAL: SyncUiState = {
   error: null,
   fullReason: null,
   fullOpen: false,
+  fullRunning: false,
   notice: null,
 };
 
@@ -60,13 +70,32 @@ export interface SyncController {
   dismissFull: () => void;
   /** Reopen the choice after dismissing it. */
   reopenFull: () => void;
+  /** Cancels the running job (whichever sync step holds the current job id). */
   cancel: () => Promise<void>;
+  /**
+   * The sync before the window closes: waits for a sync already running, then syncs the
+   * collection and media. Never opens the full-sync choice; leaves a record the next launch
+   * reads when it does not succeed.
+   */
+  closeSync: () => Promise<CloseSyncOutcome>;
+  /** Whether a full sync is running right now (read at call time, not from the last render). */
+  isFullRunning: () => boolean;
 }
 
 export interface SyncOptions {
   /** Sync media after the collection (Settings › Sync › "Sync media"). Default true. */
   media?: boolean | undefined;
+  /** Where a close sync's unfinished result is kept for the next launch. Default localStorage. */
+  closeRecord?: CloseRecordStore | undefined;
 }
+
+/** How one collection round (plus media) ended. */
+type Round =
+  | { kind: "done" | "noChanges" }
+  | { kind: "fullRequired"; reason: FullSyncReason }
+  | { kind: "failed"; error: SyncErrorKind };
+
+const FULL_LABEL = "sync-full-";
 
 export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): SyncController {
   const [state, setState] = useState<SyncUiState>(INITIAL);
@@ -75,11 +104,35 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
   useEffect(() => {
     withMedia.current = options.media ?? true;
   }, [options.media]);
+  const [defaultRecord] = useState(storageCloseRecord);
+  // A stable handle on the latest store, so a store passed inline doesn't restart the effects.
+  const store = useRef(options.closeRecord ?? defaultRecord);
+  useEffect(() => {
+    store.current = options.closeRecord ?? defaultRecord;
+  }, [options.closeRecord, defaultRecord]);
+  const [record] = useState<CloseRecordStore>(() => ({
+    read: () => store.current.read(),
+    write: (r) => {
+      store.current.write(r);
+    },
+    clear: () => {
+      store.current.clear();
+    },
+  }));
   const job = useRef<number | null>(null);
   const alive = useRef(true);
   const busy = useRef(false);
+  // Every state change goes through `patch`, so this mirror is always the latest state (the
+  // close sequence reads it between renders).
+  const latest = useRef<SyncUiState>(INITIAL);
+  // The sync now running (settles, never rejects), so a close sync can wait for it.
+  const inflight = useRef<Promise<void> | null>(null);
+  // "Needs your choice" came from a close record, not from the server just now: the choice may be
+  // stale (another device may have synced since), so the next step asks the server first.
+  const restored = useRef(false);
 
   const patch = useCallback((p: Partial<SyncUiState>) => {
+    latest.current = { ...latest.current, ...p };
     if (alive.current) setState((s) => ({ ...s, ...p }));
   }, []);
 
@@ -94,7 +147,10 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
       });
     keep(
       api.listenProgress((id, progress) => {
-        if (id === job.current) patch({ progress });
+        if (id !== job.current) return;
+        patch(
+          progress.label.startsWith(FULL_LABEL) ? { progress, fullRunning: true } : { progress },
+        );
       }),
     );
     keep(
@@ -113,8 +169,22 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
           ? { endpoint: who.data.serverUrl, username: who.data.username }
           : {};
       const r = await api.syncStatus();
-      if (r.status === "ok") patch({ account: "signedIn", status: r.data, ...identity });
-      else
+      if (r.status === "ok") {
+        patch({ account: "signedIn", status: r.data, ...identity });
+        // What the last close sync left unfinished (master change 4): the usual "needs your
+        // choice" or error state, as if that sync had just ended. Sync on open re-checks, and so
+        // does opening a restored choice (reopenFull, chooseFull).
+        const left = record.read();
+        const mine = left?.account === accountKey(latest.current.endpoint, latest.current.username);
+        if (r.data === "idle" && left && mine && !busy.current) {
+          if (left.outcome === "fullRequired") {
+            restored.current = true;
+            patch({ status: "needsFullSync", fullReason: left.reason, fullOpen: false });
+          } else {
+            patch({ status: "error", error: left.error ?? "other" });
+          }
+        }
+      } else
         patch({
           account: classifyError(r.error) === "auth" ? "signedOut" : "signedIn",
           ...identity,
@@ -125,98 +195,182 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
       alive.current = false;
       for (const off of unsubs) off();
     };
-  }, [api, patch]);
+  }, [api, patch, record]);
 
   const fail = useCallback(
-    (e: AppError) => {
+    (e: AppError): SyncErrorKind => {
       const kind = classifyError(e);
       busy.current = false;
       job.current = null;
       if (kind === "cancelled") {
-        patch({ status: "idle", progress: null, error: null, notice: "cancelled" });
+        patch({
+          status: "idle",
+          progress: null,
+          error: null,
+          notice: "cancelled",
+          fullRunning: false,
+        });
       } else {
         patch({
           status: "error",
           progress: null,
           error: kind,
           notice: null,
+          fullRunning: false,
           ...(kind === "auth" ? { account: "signedOut" as const } : {}),
         });
       }
+      return kind;
     },
     [patch],
   );
 
-  /** Media sync after the collection is in step. */
+  /** Media sync after the collection is in step; the round's result. */
   const media = useCallback(
-    async (notice: Notice) => {
+    async (notice: "done" | "noChanges"): Promise<Round> => {
+      patch({ fullRunning: false });
       if (withMedia.current) {
         const id = newJobId();
         job.current = id;
         const r = await api.syncMedia(id);
-        if (r.status === "error") {
-          fail(r.error);
-          return;
-        }
+        if (r.status === "error") return { kind: "failed", error: fail(r.error) };
       }
       busy.current = false;
       job.current = null;
+      record.clear();
       patch({ status: "idle", progress: null, error: null, notice });
+      return { kind: notice };
     },
-    [api, fail, patch],
+    [api, fail, patch, record],
   );
 
-  const begin = useCallback(() => {
-    busy.current = true;
-    patch({
-      status: "syncing",
-      error: null,
-      notice: null,
-      progress: null,
-      fullReason: null,
-      fullOpen: false,
+  const begin = useCallback(
+    (full: boolean) => {
+      busy.current = true;
+      restored.current = false;
+      patch({
+        status: "syncing",
+        error: null,
+        notice: null,
+        progress: null,
+        fullReason: null,
+        fullOpen: false,
+        fullRunning: full,
+      });
+    },
+    [patch],
+  );
+
+  /** Remembers the running sync so a close sync can wait for it. */
+  const track = useCallback(<T>(p: Promise<T>): Promise<T> => {
+    const settled = p.then(
+      () => undefined,
+      () => undefined,
+    );
+    inflight.current = settled;
+    void settled.then(() => {
+      if (inflight.current === settled) inflight.current = null;
     });
-  }, [patch]);
+    return p;
+  }, []);
+
+  /** One collection round, then media. `ask`: open the full-sync choice when one is required. */
+  const collection = useCallback(
+    async (ask: boolean): Promise<Round> => {
+      begin(false);
+      const id = newJobId();
+      job.current = id;
+      const r = await api.syncCollection(id);
+      if (r.status === "error") return { kind: "failed", error: fail(r.error) };
+      if (typeof r.data === "object") {
+        busy.current = false;
+        job.current = null;
+        patch({
+          status: "needsFullSync",
+          progress: null,
+          fullReason: r.data.fullSyncRequired,
+          fullOpen: ask,
+          fullRunning: false,
+        });
+        return { kind: "fullRequired", reason: r.data.fullSyncRequired };
+      }
+      return media(r.data === "noChanges" ? "noChanges" : "done");
+    },
+    [api, begin, fail, media, patch],
+  );
 
   const syncNow = useCallback(async () => {
     if (busy.current) return;
-    begin();
-    const id = newJobId();
-    job.current = id;
-    const r = await api.syncCollection(id);
-    if (r.status === "error") {
-      fail(r.error);
-      return;
-    }
-    if (typeof r.data === "object") {
-      busy.current = false;
-      job.current = null;
-      patch({
-        status: "needsFullSync",
-        progress: null,
-        fullReason: r.data.fullSyncRequired,
-        fullOpen: true,
-      });
-      return;
-    }
-    await media(r.data === "noChanges" ? "noChanges" : "done");
-  }, [api, begin, fail, media, patch]);
+    await track(collection(true));
+  }, [collection, track]);
 
   const chooseFull = useCallback(
     async (direction: FullSyncDirection) => {
       if (busy.current) return;
-      begin();
-      const id = newJobId();
-      job.current = id;
-      const r = await api.syncFull(direction, id);
-      if (r.status === "error") {
-        fail(r.error);
+      if (restored.current) {
+        // Never a one-way sync on a stale choice: sync normally, which reopens it if still needed.
+        await syncNow();
         return;
       }
-      await media("done");
+      const run = async () => {
+        begin(true);
+        const id = newJobId();
+        job.current = id;
+        const r = await api.syncFull(direction, id);
+        if (r.status === "error") {
+          fail(r.error);
+          return;
+        }
+        await media("done");
+      };
+      await track(run());
     },
-    [api, begin, fail, media],
+    [api, begin, fail, media, syncNow, track],
   );
+
+  const closeSync = useCallback(async (): Promise<CloseSyncOutcome> => {
+    // Pessimistic first: if the window goes before this sync ends, the next launch knows. Written
+    // before waiting on a running sync too, and again after it (its success clears the record).
+    const pessimistic = () => {
+      const s = latest.current;
+      if (s.account !== "signedIn") return;
+      record.write({
+        outcome: "failed",
+        reason: null,
+        error: "other",
+        account: accountKey(s.endpoint, s.username),
+      });
+    };
+    pessimistic();
+    while (inflight.current) await inflight.current;
+    const s = latest.current;
+    if (s.account !== "signedIn") return "skipped";
+    const account = accountKey(s.endpoint, s.username);
+    if (s.status === "needsFullSync") {
+      record.write({ outcome: "fullRequired", reason: s.fullReason, error: null, account });
+      return "fullRequired";
+    }
+    pessimistic();
+    const round = await track(collection(false));
+    switch (round.kind) {
+      case "done":
+      case "noChanges":
+        return round.kind;
+      case "fullRequired":
+        record.write({ outcome: "fullRequired", reason: round.reason, error: null, account });
+        return "fullRequired";
+      case "failed":
+        record.write({
+          outcome: "failed",
+          reason: null,
+          error: round.error === "cancelled" ? "other" : round.error,
+          account,
+        });
+        return "failed";
+    }
+  }, [collection, record, track]);
+
+  const isFullRunning = useCallback(() => latest.current.fullRunning, []);
 
   const signIn = useCallback(
     async (endpoint: string, username: string, password: string) => {
@@ -246,11 +400,12 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
   const signOut = useCallback(async () => {
     const r = await api.syncLogout();
     if (r.status === "ok") {
+      record.clear();
       patch({ ...INITIAL, account: "signedOut" });
     } else {
       fail(r.error);
     }
-  }, [api, fail, patch]);
+  }, [api, fail, patch, record]);
 
   const cancel = useCallback(async () => {
     if (job.current !== null) await api.jobsCancel(job.current);
@@ -261,8 +416,9 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
   }, [patch]);
 
   const reopenFull = useCallback(() => {
-    patch({ fullOpen: true });
-  }, [patch]);
+    if (restored.current) void syncNow();
+    else patch({ fullOpen: true });
+  }, [patch, syncNow]);
 
   return {
     state,
@@ -275,5 +431,7 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
     dismissFull,
     reopenFull,
     cancel,
+    closeSync,
+    isFullRunning,
   };
 }

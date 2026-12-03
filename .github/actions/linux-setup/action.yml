@@ -1,0 +1,89 @@
+# Shared setup for the Linux CI lanes (TEST-OPT A1, owner A-TEST-OPT 1). Each lane job asks only
+# for what it uses, so the app and Playwright lanes never install Rust or the Tauri libraries.
+# Master-owned, like .github/workflows/ci.yml.
+name: Linux lane setup
+description: Disk, Tauri system libraries, Rust toolchain and cache, cargo tools, Node and pnpm, Playwright
+inputs:
+  rust:
+    description: "true: the pinned Rust toolchain (rust-toolchain.toml)"
+    default: "false"
+  rust-cache-key:
+    description: "Swatinem/rust-cache key for this lane (empty: no cache)"
+    default: ""
+  tauri-deps:
+    description: "true: free disk if needed and install the Tauri system libraries (anything that builds jade-app)"
+    default: "false"
+  cargo-tools:
+    description: "comma-separated cargo tools for taiki-e/install-action (empty: none)"
+    default: ""
+  node:
+    description: "true: pnpm, Node (.nvmrc) and the app's dependencies (frozen lockfile)"
+    default: "false"
+  playwright:
+    description: "true: Playwright's Chromium with its system dependencies"
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Free runner disk (only when short)
+      if: inputs.tauri-deps == 'true'
+      shell: bash
+      run: tools/ci/free-disk.sh
+    - name: Linux Tauri dependencies
+      if: inputs.tauri-deps == 'true'
+      shell: bash
+      # A mirror that answers "apt-get update" only in part leaves the package lists incomplete, and
+      # the install then fails with "Unable to locate package" (seen twice on main, 2026-11-30).
+      # Three attempts, each with a fresh update. A mirror can also answer slowly: one rust-tests lane
+      # spent 29 min fetching 84 MB at 49 kB/s (run 47006599963; normally ~6 s). So each attempt is
+      # capped at 5 min, and attempts 2 and 3 use the main archive instead of the runner's mirror
+      # (CI-APT-MIRROR).
+      run: |
+        apt_opts="-o Acquire::Retries=3 -o Acquire::http::Timeout=30"
+        for attempt in 1 2 3; do
+          if [ "$attempt" -gt 1 ]; then
+            echo "switching the Ubuntu mirror to archive.ubuntu.com"
+            sudo sed -i -E 's#https?://[a-z0-9.-]*archive\.ubuntu\.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' \
+              /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
+          fi
+          if sudo timeout 300 apt-get $apt_opts update \
+            && sudo timeout 300 apt-get $apt_opts install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf build-essential libssl-dev libxdo-dev; then
+            exit 0
+          fi
+          echo "apt attempt $attempt failed or took over 5 min; retrying in 20 s"
+          sleep 20
+        done
+        exit 1
+    - name: Rust toolchain (from rust-toolchain.toml)
+      if: inputs.rust == 'true'
+      shell: bash
+      run: rustup show active-toolchain || rustup toolchain install
+    - uses: Swatinem/rust-cache@v2
+      if: inputs.rust == 'true' && inputs.rust-cache-key != ''
+      with:
+        # v1 (DEPS-OPT-NAMED): bump it when [profile.dev] changes (an exact hit is never re-saved).
+        prefix-key: v1-rust
+        key: ${{ inputs.rust-cache-key }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - uses: taiki-e/install-action@v2
+      if: inputs.cargo-tools != ''
+      with:
+        tool: ${{ inputs.cargo-tools }}
+    - uses: pnpm/action-setup@v6
+      if: inputs.node == 'true'
+      with:
+        package_json_file: app/package.json
+    - uses: actions/setup-node@v7
+      if: inputs.node == 'true'
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+        cache-dependency-path: app/pnpm-lock.yaml
+    - name: Install app dependencies
+      if: inputs.node == 'true'
+      shell: bash
+      run: pnpm -C app install --frozen-lockfile
+    - name: Playwright browser
+      if: inputs.playwright == 'true'
+      shell: bash
+      run: pnpm -C app exec playwright install --with-deps chromium

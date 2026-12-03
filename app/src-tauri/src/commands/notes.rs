@@ -5,7 +5,8 @@
 use jade_core::AppError;
 use tauri::State;
 
-use crate::profile::{AppState, JobRegistry, mutate, with_col, with_col_job};
+use crate::profile::jobs::{emit_progress, job_context};
+use crate::profile::{AppState, JobRegistry, mutate, with_col};
 
 /// A blank note (sticky fields kept). (core step P02.07)
 #[tauri::command]
@@ -155,6 +156,12 @@ pub async fn notes_update_image_occlusion(
     .await
 }
 
+// LATEX-GEN-a. Three phases so the collection is free while TeX runs (up to 30 s per
+// expression): plan the missing images under the collection, render with no collection access,
+// store the results under the collection again. The job is registered (progress, cancel) like
+// `with_col_job`. Nothing to generate (switch off, no LaTeX, all images present) spawns
+// nothing and does not look for the programs. (A plain comment: the doc comment is part of
+// bindings.ts, and the contract text stays as it was.)
 /// Generates LaTeX images. (core step P12.04)
 #[tauri::command]
 #[specta::specta]
@@ -166,10 +173,31 @@ pub async fn notes_generate_latex(
     note_ids: Vec<jade_core::ids::NoteId>,
     job_id: u32,
 ) -> Result<jade_core::latex::LatexOutput, AppError> {
-    with_col_job(&window, &state, &jobs, job_id, move |col, job| {
-        col.generate_latex_images(&note_ids, job)
-    })
-    .await
+    let guard = jobs.start(job_id)?;
+    let job = job_context(&guard, emit_progress(&window, job_id));
+    state
+        .run_blocking(move |s| {
+            let _guard = guard; // unregisters when the job ends, even on error
+            generate_latex_in_three_phases(s, &note_ids, &job)
+        })
+        .await
+}
+
+/// The body of [`notes_generate_latex`]; the collection lock is taken twice, never across the
+/// render.
+fn generate_latex_in_three_phases(
+    state: &AppState,
+    note_ids: &[jade_core::ids::NoteId],
+    job: &jade_core::progress::JobContext,
+) -> Result<jade_core::latex::LatexOutput, AppError> {
+    let plan = state.with_col_blocking(|col| col.plan_latex_images(note_ids, job))?;
+    let rendered = jade_core::latex::render_latex_plan(&plan, job)?;
+    let cancelled = rendered.cancelled();
+    let out = state.with_col_blocking(|col| col.store_latex_images(rendered))?;
+    if cancelled {
+        return Err(AppError::interrupted());
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -364,6 +392,27 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(out.generated, 0);
+        assert!(out.errors.is_empty());
+    }
+
+    #[test]
+    fn three_phase_generation_with_nothing_to_do_looks_for_no_program() {
+        use jade_core::progress::JobContext;
+        let dir = TempDir::new("test-notes-latex-3p");
+        let st = open(&dir);
+        // Switch off: an empty plan.
+        let out = super::generate_latex_in_three_phases(&st, &[], &JobContext::none()).unwrap();
+        assert_eq!(out.generated, 0);
+        assert!(out.toolchain_available, "nothing was looked for");
+        // Switch on, no note has LaTeX: still nothing to do.
+        tauri::async_runtime::block_on(with_col(&st, |col| {
+            col.set_config_json("latexGenerationEnabled", serde_json::Value::Bool(true))
+                .map(|_| ())
+        }))
+        .unwrap();
+        let out = super::generate_latex_in_three_phases(&st, &[], &JobContext::none()).unwrap();
+        assert_eq!(out.generated, 0);
+        assert!(out.toolchain_available);
         assert!(out.errors.is_empty());
     }
 

@@ -59,4 +59,4 @@ The master decides the actual order; a step is only dispatched once everything i
 | P14.03 | Themes | P10.07 |
 | P15.04 | Accessibility audit | P11.18, P11.16, P11.13, P12.09, P12.07b, P13.07 |
 | P15.06 | Design polish pass | P15.04 |
-| P16.06 | Website and manual | P15.06 |
+| P16.06 | README and local manual (`README.md` + `docs/MANUAL.md`; no website, A-SCOPE-NONCOMMERCIAL) | P15.06 |

@@ -9,6 +9,7 @@ import { Variant } from "../dev-gallery/layout";
 import type { AppError, Progress, SyncOutcome, SyncStatus } from "../../ipc/bindings";
 import { noop, type SyncApi } from "./api";
 import { AccountSheet } from "./AccountSheet";
+import { CloseSyncOverlay } from "./CloseSyncOverlay";
 import { FullSyncDialog } from "./FullSyncDialog";
 import { SyncButton, type SyncButtonState } from "./SyncButton";
 import { SyncPanel } from "./SyncPanel";
@@ -178,6 +179,40 @@ export const SYNC_SECTIONS: GallerySection[] = [
             .syncFullSyncSummary()
             .then((r) => (r.status === "ok" ? r.data : null))
         }
+      />
+    ),
+  },
+  {
+    id: "sync-close-overlay",
+    title: "Sync — syncing before closing",
+    group: "Overlays",
+    covers: [],
+    isolated: true,
+    render: () => (
+      <CloseSyncOverlay
+        phase="syncing"
+        fullRunning={false}
+        progress={{ label: "sync-upload-chunk", current: 1, total: 3 }}
+        closeNow={noop}
+        confirmAbandon={noop}
+        keepWaiting={noop}
+      />
+    ),
+  },
+  {
+    id: "sync-close-full",
+    title: "Sync — closing during a full sync",
+    group: "Overlays",
+    covers: [],
+    isolated: true,
+    render: () => (
+      <CloseSyncOverlay
+        phase="confirmAbandon"
+        fullRunning
+        progress={{ label: "sync-full-upload", current: 0, total: null }}
+        closeNow={noop}
+        confirmAbandon={noop}
+        keepWaiting={noop}
       />
     ),
   },
