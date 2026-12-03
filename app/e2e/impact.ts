@@ -206,7 +206,8 @@ class Recorder {
   async beginTest(): Promise<void> {
     this.testBroken = this.broken.size > 0;
     try {
-      for (const watched of this.pages.values()) addSpans(watched.between, await this.take(watched));
+      for (const watched of this.pages.values())
+        addSpans(watched.between, await this.take(watched));
     } catch {
       this.testBroken = true;
     }
@@ -240,7 +241,9 @@ class Recorder {
     try {
       await this.write(dir, workerIndex);
     } catch (error) {
-      process.stderr.write(`impact: worker ${String(workerIndex)} left unrecorded: ${String(error)}\n`);
+      process.stderr.write(
+        `impact: worker ${String(workerIndex)} left unrecorded: ${String(error)}\n`,
+      );
     }
   }
 
