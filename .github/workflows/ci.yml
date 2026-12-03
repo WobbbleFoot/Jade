@@ -216,7 +216,7 @@ jobs:
           tools/gates/run.sh --level merge --only G1 "${args[@]}"
       - name: Upload the shard's blob report
         if: ${{ !cancelled() }} # a failed shard's report still merges (its failures show there)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-blob-${{ matrix.shard }}
           if-no-files-found: error
@@ -225,7 +225,7 @@ jobs:
       # A failing e2e test leaves its Playwright trace and page snapshot here.
       - name: Upload Playwright failure traces
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-failures-Linux-${{ matrix.shard }}
           if-no-files-found: ignore
@@ -244,7 +244,7 @@ jobs:
       - uses: ./.github/actions/linux-setup
         with:
           node: "true"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: playwright-blob-*
           merge-multiple: true
@@ -270,7 +270,7 @@ jobs:
           if [ -f "$f" ]; then python3 -I tools/ci/pw-slowest.py "$f" 15; else echo "no Playwright report in this run"; fi
       - name: Upload Playwright report (per-test times)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report-Linux
           if-no-files-found: ignore
@@ -498,7 +498,7 @@ jobs:
         # The unsigned Windows installer is not uploaded for now (master, 2026-11-30). The Windows
         # bundle is still built here, so a broken one is still caught.
         if: runner.os != 'Windows'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: jade-unsigned-${{ runner.os }}
           if-no-files-found: error
