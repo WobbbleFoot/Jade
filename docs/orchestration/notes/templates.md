@@ -56,3 +56,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 - IO writer parity (PARITY-IO/IO-WRITE): Anki writes IO text in TS (editor bundle `_aqt/.../sveltekit/_app/immutable/chunks/*.mjs` in the installed anki/aqt package; grep `image-occlusion:`), NOT the Python backend, so goldens come from the bundle (node-run `floatToDisplay`). Every shape is terminated by `<br>` (not separated). Property order: left, top, [angle], shape-specific, [fill]; text: text, scale, [fs], [fill]; `oi=1` last. `OcclusionShape` carries `angle`/`fill`/`fs` as Options (serde default); values are escaped (`\\`, `:`). Polygon left/top are derived from the points bbox on write, so a polygon whose stored left/top differs from its bbox is not byte-lossless.
 - Tooling: the gate/worktree guard rejects heredocs and compound commands mentioning git; write scripts with the Write tool and run them. Machine is busy: cargo test can take >10 min; `run.sh --paths` takes a comma-separated list.
+
+## FIX-LATEX-WINDOWS-TESTS (2026-12-03)
+- latex/process_tests.rs section 19 (KpathseaModel, canary tests) is `#[cfg(unix)]`: the model reads names as Unix paths, and Windows temp dirs (`C:\...`) slipped past its absolute check. Do not make it Windows-aware unless LaTeX ever runs on Windows. Host default gate covered by `the_host_os_sets_the_gate` (all hosts).
