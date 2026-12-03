@@ -216,3 +216,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - node:vm worker model: `createContext(scope)` + `runInContext` so `importScripts` can evaluate a blob in the same context; FakeBlob + a blob URL map.
 - Bash guard: `git -C ..` and `cd … && git …` are refused in a worktree; use `git -C <absolute worktree path>` as its own command.
 - No SendMessage channel to the master mid-step: a "ask for a machine slot" instruction can't be followed; keep e2e runs to one spec, `--workers=1`, and say so in the report.
+
+### STUDY-BACKSTOP-FOLLOW-b r1
+- Late-apply is customizer-wide: `rejectedSinceApply` set when customize throws for a timed-out read; ANY read that applies (changed or not, that read or a newer one) clears it, calls `onLateApply` (try/catch + warn) and resolves false. Per-read marks missed the restart-with-same-text case and the newer-read-applies case.
+- Residual logged, not built: a timed-out read that later FAILS leaves the flag set (cards keep core states till next showing; next applying read re-runs once).
+- Prelude: body starts `"use strict"; __began = true;` (top-level `let` shared across classic scripts, confirmed in real Chromium+WebKit by e2e). Load failure: SyntaxError or `__began` → `{loadError}`; else `{hostError}` → frame `retry(hostError)` before ready. Blob URL creation inside the try. `__describe(e, full)` caps at 500 chars.
+- Runner: only `DOMException` named `DataCloneError` from sync postMessage is untagged; else retry.
+- CI: Playwright shards spread webkit tests over all shards and impact-probe runs all, so "install WebKit only where needed" needs a separate job; chose `actions/cache` of ~/.cache/ms-playwright keyed by `playwright --version`; hit → `install-deps` only. Local: config drops the webkit project with a warning when `webkit.executablePath()` is missing and `CI` unset (`--list` with an empty `PLAYWRIGHT_BROWSERS_PATH` checks it).
+- A review that inverts a round-0 decision: invert the pinned test explicitly (I split the old `it.each` and turned its "unchanged" case into the new positive test), and mark the old decision superseded in the report.
+- Bash guard: a `$(git …)` substitution inside another command is refused; run `git diff --name-only` separately and paste the list.
