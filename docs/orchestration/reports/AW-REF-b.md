@@ -145,7 +145,7 @@ The deck had no core estimate, so the pill read "Study Now", as specified.
 | Nits taken | Loading announced once; one `home/model` import; `Deck` rendered once in `screens.tsx` |
 | Nits not taken | Two headings in the description sheet (`DeckDescription`'s own; editing it beyond the granted prop is ui-authoring's); `shortTime` vs `lead.about` (different outputs: "1 h 47 min" vs "About 1 h 47 min."); `max-h-[9lh]` (follows the description's own line height); rename's error kind (one clear message suffices for a name) |
 | Approvals given | `.skip` baseline 2 → 3; the three changed deck.test cases |
-| To confirm with the owner | Rename edits the deck's own name (leaf), as the Decks page does; plan 8 said the full name |
+| Confirmed by the owner | Rename edits the deck's own name (leaf), as the Decks page does. Owner, verbatim option: "Just its own name (Recommended)" |
 
 Code head after the round: `2a61be17` (check-fast exit 0, 871 tests; red first: 10 of the new tests).
 

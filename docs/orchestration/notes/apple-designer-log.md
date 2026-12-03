@@ -1980,11 +1980,16 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Tests first: 10 red (schedulerDay ×2, deckBack ×3, onDirtyChange, Back "Back", rename reopen, rename reject, discard confirm); 2 coverage tests passed already (Back "Decks", done •••).
 - Fixes as in the report's round-1 table. Lint caught setState-in-effect twice; switched to adjust-during-render and promise `.then(ok, fail)`. check-fast 0 (871). Commit `2a61be17`.
 
+### 2026-12-03T07:51Z — OWNER: rename edits the deck's own name; AW-REF-b APPROVED
+- **OWNER (AskUserQuestion)**, verbatim option: **"Just its own name (Recommended)"**. The plan-8 departure is confirmed: Rename… on the deck page edits the leaf, as the Decks page's inline rename does; "::" still nests.
+- MSG-IN (master): **AW-REF-b round 1 APPROVED**. The `onDirtyChange` change stays within the grant. MERGE-LOCK once main is green: BATCH-42 `2dd9748c` went red on a latent gate bug (SYNC-SIGTERM undeclared test input); fix `9c57bce2` CI is running.
+- Next: "MERGE-LOCK granted" → merge origin/main (keep my docs) → local G6 → §12 code-only merge → watch CI.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | **Next plan after AW-REF-b:** AW-SETTINGS (info hover, Today's heading scale; confirm A-SETTINGS-COPY with the owner directly) and the menu-bar options (Jade-drawn bar on Linux/Windows? own row or toolbar? platform builds) | me, owner | 06:57Z |
-| **AW-REF-b done, in review** (report `reports/AW-REF-b.md`; G1 `.skip` approval asked); then MERGE-LOCK, merge main, G6, §12 merge | master's review | 07:36Z | 06:56Z |
+| **AW-REF-b APPROVED** (round 1 `2a61be17`): when MERGE-LOCK comes, merge main, G6, §12 merge | main green | 07:36Z | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
