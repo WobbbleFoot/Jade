@@ -485,17 +485,18 @@
 
 /* ─────────────────────────────── Screen change ─────────────────────────────── */
 /* DESIGN_SYSTEM §2.5 "Screen change" (AW-MOTION). `changeScreen` (app-frame/screen-transition.ts)
-   runs `document.startViewTransition` and sets `data-nav="forward|back"` on <html>; it stays until
-   the next navigation. Only the main window's <main> takes part, so the sidebar and toolbar stay
-   live, and the overlay never takes clicks. The old screen fades out in `dur.micro`. The new one:
-   - forward to a title screen (`data-screen-kind="title"`): the snapshot only fades in; the live
-     parts marked `data-enter="1|2|3"` (opening block, next heading, the tiles) rise 8 px, a
-     stagger apart. They animate on insertion and screens remount per navigation, so a data
-     refresh never replays the rise;
+   runs `document.startViewTransition` and sets `data-nav="forward|back"` and the incoming screen's
+   `data-screen-kind="title|tool"` on <html>; they stay until the next navigation. (On <html>, not
+   read through `:has()`: a root `:has()` re-checks styles on every DOM change.) Only the main
+   window's <main> takes part, so the sidebar and toolbar stay live, and the overlay never takes
+   clicks. The old screen fades out in `dur.micro`. The new one:
+   - forward to a title screen: the snapshot only fades in; the live parts marked
+     `data-enter="1|2|3"` (opening block, next heading, the tiles) rise 8 px, a stagger apart.
+     They animate on insertion and screens remount per navigation, so a data refresh never
+     replays the rise;
    - Back, and forward to a tool screen: the whole snapshot fades in and settles 8 px on
      spring.smooth within 300 ms, from above on Back, from below forward.
-   Reduce Motion: the 150 ms crossfade only. Kind selectors use `:has()`: the pseudo-elements hang
-   off <html>, not <main>. */
+   Reduce Motion: the 150 ms crossfade only. */
 :root {
   view-transition-name: none;
 }
@@ -524,26 +525,26 @@
   animation: screen-settle-down var(--motion-dur-medium) var(--spring-smooth-easing) both;
 }
 
-:root[data-nav="forward"]:not(.reduce-motion):has(
-    [data-screen-main][data-screen-kind="tool"]
-  )::view-transition-new(screen) {
+:root[data-nav="forward"][data-screen-kind="tool"]:not(.reduce-motion)::view-transition-new(
+    screen
+  ) {
   animation: screen-settle-up var(--motion-dur-medium) var(--spring-smooth-easing) both;
 }
 
-:root[data-nav="forward"]:not(.reduce-motion)
-  [data-screen-main][data-screen-kind="title"]
+:root[data-nav="forward"][data-screen-kind="title"]:not(.reduce-motion)
+  [data-screen-main]
   [data-enter] {
   animation: screen-rise var(--motion-dur-enter) var(--motion-ease-out) both;
 }
 
-:root[data-nav="forward"]:not(.reduce-motion)
-  [data-screen-main][data-screen-kind="title"]
+:root[data-nav="forward"][data-screen-kind="title"]:not(.reduce-motion)
+  [data-screen-main]
   [data-enter="2"] {
   animation-delay: var(--motion-stagger);
 }
 
-:root[data-nav="forward"]:not(.reduce-motion)
-  [data-screen-main][data-screen-kind="title"]
+:root[data-nav="forward"][data-screen-kind="title"]:not(.reduce-motion)
+  [data-screen-main]
   [data-enter="3"] {
   animation-delay: calc(2 * var(--motion-stagger));
 }

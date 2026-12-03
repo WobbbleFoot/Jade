@@ -713,22 +713,20 @@ export function ComingUp({ counts, from }: { counts: readonly number[]; from: Da
   const max = Math.max(1, ...counts);
   const total = counts.reduce((a, b) => a + b, 0);
   return (
-    <Tile as="section" aria-labelledby="deck-coming-up" className="flex flex-col gap-4">
-      {/* The entrance's later steps (§2.5): this heading, then the bars. */}
-      <h2 id="deck-coming-up" data-enter="2" className="text-tile-title text-label">
+    // The entrance's second step (§2.5): the whole tile, after the hero.
+    <Tile
+      as="section"
+      aria-labelledby="deck-coming-up"
+      data-enter="2"
+      className="flex flex-col gap-4"
+    >
+      <h2 id="deck-coming-up" className="text-tile-title text-label">
         {STRINGS.comingUp.title}
       </h2>
       {total === 0 ? (
-        <p data-enter="3" className="text-reading text-label-2">
-          {STRINGS.comingUp.none}
-        </p>
+        <p className="text-reading text-label-2">{STRINGS.comingUp.none}</p>
       ) : (
-        <div
-          role="img"
-          aria-label={STRINGS.comingUp.label(counts)}
-          data-enter="3"
-          className="flex gap-2"
-        >
+        <div role="img" aria-label={STRINGS.comingUp.label(counts)} className="flex gap-2">
           {counts.map((n, i) => (
             <div
               key={i}

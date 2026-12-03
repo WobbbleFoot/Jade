@@ -14,7 +14,15 @@ const themeCss = readFileSync(new URL("./theme.css", import.meta.url), "utf8").r
 
 /** Every rule (selector + body) whose selector or body mentions the screen change. */
 const rules = [...themeCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-  .map((m) => ({ selector: (m[1] ?? "").trim().replace(/\s+/g, " "), body: m[2] ?? "" }))
+  .map((m) => ({
+    selector: (m[1] ?? "")
+      .trim()
+      .replace(/\s+/g, " ")
+      // Prettier may wrap a pseudo-element's argument: `::view-transition-new( screen )`.
+      .replace(/\(\s+/g, "(")
+      .replace(/\s+\)/g, ")"),
+    body: m[2] ?? "",
+  }))
   .filter(
     (r) =>
       /view-transition|data-screen-main|data-enter|data-nav|screen-/.test(r.selector) ||
@@ -57,8 +65,17 @@ describe("the screen change's CSS (§2.5)", () => {
     expect(enter?.body).toMatch(/animation:\s*none\s*;/);
   });
 
-  it("rises the marked parts only on a forward change, staggered by the token", () => {
-    const rise = ruleFor(/data-nav="forward"\].*data-enter/);
+  it("reads the kind from <html>, never with :has() (a root :has() re-checks styles on every DOM change)", () => {
+    expect(rules.filter((r) => r.selector.includes(":has("))).toEqual([]);
+    expect(
+      ruleFor(
+        /^:root\[data-nav="forward"\]\[data-screen-kind="tool"\].*::view-transition-new\(screen\)$/,
+      ).length,
+    ).toBe(1);
+  });
+
+  it("rises the marked parts only on a forward change to a title screen, staggered by the token", () => {
+    const rise = ruleFor(/^:root\[data-nav="forward"\]\[data-screen-kind="title"\].* \[data-enter/);
     expect(rise.length).toBeGreaterThan(0);
     const all = rise.map((r) => flat(r.body)).join(" ");
     expect(all).toContain("var(--motion-dur-enter)");

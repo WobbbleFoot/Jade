@@ -4,7 +4,8 @@
  *
  * 1. Hold: the incoming screen's code loads (`prepare`) while the old screen stays live, for at
  *    most `SCREEN_HOLD_MS`; a newer navigation in that time wins and this one never commits.
- * 2. Transition: `data-nav` on <html> gives the direction (it stays until the next navigation,
+ * 2. Transition: `data-nav` on <html> gives the direction and `data-screen-kind` the incoming
+ *    screen's kind (they stay until the next navigation,
  *    so the new screen's entrance keeps its direction while it runs); inside the update callback the swap
  *    commits (flushed synchronously), then waits for the new screen's first data
  *    (`ready`) for what is left of the hold, then `after` (scroll, focus).
@@ -22,6 +23,8 @@ export type ScreenDirection = "forward" | "back";
 
 export interface ScreenChange {
   direction: ScreenDirection;
+  /** How the incoming screen enters (theme.css): a title screen rises its parts, a tool screen settles. */
+  kind?: "title" | "tool" | undefined;
   /** Swaps the screen (a state update; inside a transition it is flushed synchronously). */
   commit: () => void;
   /** Loads the incoming screen's code; the old screen waits for it, within the hold. */
@@ -69,8 +72,9 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
   const mine = ++generation;
   if (start === null || level <= 0) {
     running?.skipTransition();
-    // An instant swap has no entrance: a direction left from an earlier change must not rise it.
+    // An instant swap has no entrance: marks left from an earlier change must not rise it.
     document.documentElement.removeAttribute("data-nav");
+    document.documentElement.removeAttribute("data-screen-kind");
     change.commit();
     change.after?.();
     return;
@@ -82,6 +86,8 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
   running?.skipTransition();
   const root = document.documentElement;
   root.setAttribute("data-nav", change.direction);
+  if (change.kind) root.setAttribute("data-screen-kind", change.kind);
+  else root.removeAttribute("data-screen-kind");
   const transition = start(async () => {
     // The new snapshot is taken when this callback settles: the swap must be in the DOM first.
     flushSync(change.commit);
@@ -89,7 +95,7 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     change.after?.();
   });
   running = transition;
-  // `data-nav` stays until the next navigation sets it: the new screen's `data-enter` parts rise
+  // `data-nav` and `data-screen-kind` stay until the next navigation sets them: the new screen's `data-enter` parts rise
   // under it (theme.css), and removing it here would cut a rise still running.
   void transition.finished
     .catch(() => undefined)

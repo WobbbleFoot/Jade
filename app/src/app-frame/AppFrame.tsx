@@ -293,6 +293,7 @@ export function AppFrame({
     let ready: Promise<void> | undefined;
     void changeScreen({
       direction,
+      kind: screenKind(target.screen),
       // Test registries bring their own components; only the app's screens have code to fetch.
       prepare: screens === undefined ? () => preloadScreen(target.screen) : undefined,
       commit: () => {
@@ -581,9 +582,8 @@ export function AppFrame({
       />
       <main
         aria-labelledby={titleId}
-        // The screen change's hooks (theme.css, §2.5): this element alone takes part.
+        // The screen change's hook (theme.css, §2.5): this element alone takes part.
         data-screen-main=""
-        data-screen-kind={screenKind(route.screen)}
         className="flex min-h-0 flex-1 flex-col overflow-auto"
       >
         <Screen

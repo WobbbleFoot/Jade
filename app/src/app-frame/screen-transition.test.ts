@@ -41,6 +41,7 @@ function installFakeApi() {
 afterEach(() => {
   Reflect.deleteProperty(document, "startViewTransition");
   document.documentElement.removeAttribute("data-nav");
+  document.documentElement.removeAttribute("data-screen-kind");
   vi.useRealTimers();
 });
 
@@ -68,6 +69,16 @@ describe("changeScreen", () => {
     expect(runs).toHaveLength(1);
     expect(commit).toHaveBeenCalledTimes(1);
     await runs[0]?.done;
+  });
+
+  it("marks the incoming screen's kind on <html>, and an instant swap clears both marks", async () => {
+    const runs = installFakeApi();
+    await changeScreen({ direction: "forward", kind: "tool", commit: vi.fn() });
+    expect(document.documentElement.getAttribute("data-screen-kind")).toBe("tool");
+    await runs[0]?.done;
+    void changeScreen({ direction: "forward", kind: "title", commit: vi.fn(), level: () => 0 });
+    expect(document.documentElement.hasAttribute("data-nav")).toBe(false);
+    expect(document.documentElement.hasAttribute("data-screen-kind")).toBe(false);
   });
 
   it("keeps the direction on <html> after the transition finishes, until the next navigation", async () => {

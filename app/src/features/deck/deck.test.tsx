@@ -82,19 +82,23 @@ const dueDeck = () => {
 };
 
 describe("Deck overview", () => {
-  /** The rise of a forward screen change (§2.5): marks 1, 2 and 3, once each, on the loaded screen only. */
+  /** The rise of a forward screen change (§2.5): each mark once, on the loaded screen only. */
   const enterMarks = () =>
     [...document.querySelectorAll("[data-enter]")]
       .map((el) => el.getAttribute("data-enter"))
       .sort();
 
-  it("marks its three entrance steps once each when loaded, and none while loading", async () => {
+  it("marks its two entrance steps once each when loaded, and none while loading", async () => {
     setup(dueDeck().id);
     expect(enterMarks()).toEqual([]);
     await screen.findByRole("heading", { level: 2, name: "Coming up" });
-    expect(enterMarks()).toEqual(["1", "2", "3"]);
+    // Two steps: the hero, then the whole Coming up tile (nothing rises inside a still tile).
+    expect(enterMarks()).toEqual(["1", "2"]);
     expect(document.querySelector('[data-enter="1"]')).toContainElement(
       screen.getByRole("heading", { level: 1 }),
+    );
+    expect(document.querySelector('[data-enter="2"]')).toBe(
+      screen.getByRole("region", { name: "Coming up" }),
     );
   });
 

@@ -360,7 +360,7 @@ const SCREENS_WITH_OWN_H1: ReadonlySet<ScreenId> = new Set([
 /**
  * How a screen enters on a screen change (DESIGN_SYSTEM §2.5): a screen that opens with its title
  * (the same set) rises its opening block, next heading and tiles on a forward change; a tool
- * screen settles as a whole. Marked on `<main>` as `data-screen-kind`, read by theme.css.
+ * screen settles as a whole. `changeScreen` marks it on <html> as `data-screen-kind` (theme.css).
  */
 export function screenKind(screen: ScreenId): "title" | "tool" {
   return SCREENS_WITH_OWN_H1.has(screen) ? "title" : "tool";
