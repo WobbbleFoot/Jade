@@ -1840,6 +1840,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **CI:** run 46996230548 for `5cdf81ec`: **cancelled** (linux gates, macOS, Windows all cancelled ~2 min in; nothing failed). Run 46985707209 for `38c72670` (22:30Z) still in progress. **MSG-OUT (msg `3dcfa96b`):** asked the master who cancelled it; I re-run it after 46985707209 finishes unless it objects.
 - **MSG-IN (master):** it cancelled my run by accident: re-running 38c72670's one failed Windows job (jade-sync-server `sync::first_sync_and_auth_rules`, Os 10053 ConnectionAborted; not mine) re-queued the older run in main's concurrency group. Asked me to re-run 46996230548 after 46985707209 finishes (GitHub runners, no local load). WIN-SYNC-ABORT queued for the sync agent. **Background watcher:** waits for 46985707209, `gh run rerun 46996230548`, waits for its result.
 
+**00:00Z on 2026-12-03 (`date -u` 00:00Z) | CI, MSG | AW-REF-a-fix green on main**
+- **CI:** 46985707209 (38c72670) success; `gh run rerun 46996230548`; **46996230548 for `5cdf81ec`: success** (linux gates, windows-latest, macos-latest; fork-build and heavy skipped). **MSG-OUT** to the master. Next: SIDEBAR-FOLD plan for the owner. Open owner question: the rest line ("2 decks have nothing due today. All 6 decks").
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
