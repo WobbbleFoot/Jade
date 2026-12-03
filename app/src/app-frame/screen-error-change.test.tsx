@@ -4,7 +4,7 @@
  * Run with a fake View Transitions API and without it (the plain swap).
  */
 import type { MockInstance } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../design/testing";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
@@ -89,7 +89,7 @@ describe.each([
     screen.getByRole("button", { name: "Open statistics" }).focus();
     await user.keyboard("{Enter}");
 
-    await screen.findByRole("alert");
+    await within(screen.getByRole("main")).findByRole("alert");
     const h1 = screen.getByRole("heading", { level: 1, name: STRINGS.screens.stats });
     await waitFor(() => {
       expect(document.activeElement).toBe(h1);

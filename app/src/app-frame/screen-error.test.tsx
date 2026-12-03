@@ -75,7 +75,7 @@ describe("a screen that throws while it renders", () => {
     await screen.findByRole("heading", { level: 1, name: "Today screen" });
 
     await user.click(sidebar("Statistics"));
-    const alert = await screen.findByRole("alert");
+    const alert = await within(screen.getByRole("main")).findByRole("alert");
     expect(
       within(alert).getByRole("heading", { level: 2, name: STRINGS.screenError.title }),
     ).toBeInTheDocument();
@@ -94,7 +94,7 @@ describe("a screen that throws while it renders", () => {
     // The rest of the frame is alive: the sidebar still navigates.
     await user.click(sidebar("Decks"));
     expect(await screen.findByRole("heading", { level: 1, name: "Decks screen" })).toBeVisible();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(screen.getByRole("main")).queryByRole("alert")).toBeNull();
   });
 
   it("Try Again remounts the screen once the cause is gone", async () => {
@@ -102,14 +102,14 @@ describe("a screen that throws while it renders", () => {
     renderFrame();
     await screen.findByRole("heading", { level: 1, name: "Today screen" });
     await user.click(sidebar("Statistics"));
-    const alert = await screen.findByRole("alert");
+    const alert = await within(screen.getByRole("main")).findByRole("alert");
 
     broken = false;
     await user.click(within(alert).getByRole("button", { name: STRINGS.screenError.retry }));
     expect(
       await screen.findByRole("heading", { level: 1, name: "Statistics screen" }),
     ).toBeVisible();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(screen.getByRole("main")).queryByRole("alert")).toBeNull();
   });
 
   it("starts clean when the user leaves and comes back", async () => {
@@ -117,7 +117,7 @@ describe("a screen that throws while it renders", () => {
     renderFrame();
     await screen.findByRole("heading", { level: 1, name: "Today screen" });
     await user.click(sidebar("Statistics"));
-    await screen.findByRole("alert");
+    await within(screen.getByRole("main")).findByRole("alert");
 
     await user.click(sidebar("Today"));
     await screen.findByRole("heading", { level: 1, name: "Today screen" });
@@ -126,7 +126,7 @@ describe("a screen that throws while it renders", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Statistics screen" }),
     ).toBeVisible();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(within(screen.getByRole("main")).queryByRole("alert")).toBeNull();
   });
 
   it("reports the screen ready, so a screen change into it doesn't wait", async () => {
