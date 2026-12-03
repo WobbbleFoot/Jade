@@ -348,3 +348,17 @@ fn cloze_field_names_follow_cloze_filters() {
     .unwrap();
     assert_eq!(parsed.cloze_field_names(), ["Text", "Extra", "Typed"]);
 }
+
+#[test]
+fn referenced_field_names_match_anki_all_referenced_field_names() {
+    // Keeps the empty key and conditional keys, skips cloze conditionals (`c<u32>`, `c+1` too),
+    // ignores comments; deduplicated in order of first appearance.
+    let parsed = ParsedTemplate::from_text(
+        "{{#c1}}{{B}}{{/c1}}{{^c+2}}{{/c+2}}{{}}{{#cx}}{{A}}{{/cx}}<!-- {{Z}} -->{{text:B}}{{^Tags}}{{/Tags}}",
+    )
+    .unwrap();
+    assert_eq!(
+        parsed.referenced_field_names(),
+        ["B", "", "cx", "A", "Tags"]
+    );
+}

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use criterion::{Criterion, criterion_group, criterion_main};
 use jade_core::collection::Collection;
 use jade_core::notes::Note;
-use jade_core::notetype::{CardTemplate, NoteField, Notetype};
+use jade_core::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype};
 use jade_core::time::FixedClock;
 
 const NOW: i64 = 1_710_084_600;
@@ -35,6 +35,11 @@ fn build(path: &PathBuf) -> Vec<i64> {
         }],
         templates: vec![CardTemplate {
             name: "C".into(),
+            // A front needs a field (template checks on save, ANALYSIS §11.7).
+            config: CardTemplateConfig {
+                q_format: "{{F}}".into(),
+                ..CardTemplateConfig::default()
+            },
             ..CardTemplate::default()
         }],
         ..Notetype::default()

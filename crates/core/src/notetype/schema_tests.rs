@@ -97,13 +97,17 @@ fn reordering_fields_keeps_data_aligned_and_bumps_schema() {
     assert!(col.schema_modified().unwrap() > scm);
 }
 
+/// Anki re-serialises every template that parses once any field is renamed or removed
+/// (mod.rs:560-608, `template_to_string`), even one that doesn't mention the field: spacing is
+/// normalised and legacy `<% %>` syntax becomes `{{ }}`. (Before NOTETYPE-SAVE-VALIDATION round
+/// 1, untouched templates kept their text; changed to match Anki, finding 3.)
 #[test]
-fn renaming_a_field_updates_templates_and_keeps_untouched_text() {
+fn renaming_a_field_rewrites_every_template_in_standard_syntax() {
     let mut col = col();
     let ntid = basic_reversed(&mut col);
     let mut nt = col.get_notetype(ntid).unwrap().unwrap();
     nt.templates[0].config.q_format = "{{#Front}}{{text:Front}}{{/Front}} {{ Back }}".into();
-    nt.templates[1].config.q_format = "{{=<% %>=}}<%Back%>".into();
+    nt.templates[1].config.q_format = "{{=<% %>=}}<% Back %>".into();
     col.update_notetype(nt).unwrap();
     let scm = col.schema_modified().unwrap();
 
@@ -116,10 +120,135 @@ fn renaming_a_field_updates_templates_and_keeps_untouched_text() {
         nt.templates[0].config.q_format,
         "{{#Question}}{{text:Question}}{{/Question}} {{Back}}"
     );
-    // No reference to the renamed field: text kept byte-for-byte.
-    assert_eq!(nt.templates[1].config.q_format, "{{=<% %>=}}<%Back%>");
+    assert_eq!(nt.templates[1].config.q_format, "{{Back}}");
     // A rename alone is not a schema change.
     assert_eq!(col.schema_modified().unwrap(), scm);
+}
+
+/// Round 1, finding 3: the duplicate check sees the re-serialised fronts, so two fronts that
+/// differ only in spacing become duplicates once a rename normalises them, as in Anki.
+#[test]
+fn a_rename_that_normalises_two_fronts_into_one_is_refused_as_a_duplicate() {
+    let mut col = col();
+    let ntid = col
+        .add_notetype(Notetype {
+            name: "Spaced".into(),
+            fields: vec![field("Front"), field("Back"), field("Extra")],
+            templates: vec![
+                template("Card 1", "{{Front}}"),
+                template("Card 2", "{{ Front }}"),
+            ],
+            ..Notetype::default()
+        })
+        .unwrap()
+        .output;
+    let before = col.get_notetype(ntid).unwrap().unwrap();
+    let mut nt = before.clone();
+    nt.fields[2].name = "More".into();
+    let err = col.update_notetype(nt).unwrap_err();
+    let details = err.details.expect("card type error details");
+    assert_eq!(
+        (
+            details["reason"].clone(),
+            details["template"].clone(),
+            details["duplicateOf"].clone()
+        ),
+        (
+            serde_json::json!("duplicate"),
+            serde_json::json!(1),
+            serde_json::json!(0)
+        )
+    );
+    assert_eq!(col.get_notetype(ntid).unwrap().unwrap(), before);
+}
+
+/// Round 1, finding 2: removing the only field of a front adds the first remaining field to it
+/// (Anki `add_missing_field_replacement`, mod.rs:567-574), so the save goes through.
+#[test]
+fn removing_basic_front_gives_the_front_the_first_remaining_field() {
+    let mut col = col();
+    let basic = col.stock_notetype(StockNotetypeKind::Basic).unwrap();
+    let ntid = col.add_notetype(basic).unwrap().output;
+    let nid = add(&mut col, ntid, &["f", "b"]);
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    nt.fields.remove(0);
+    col.update_notetype(nt).unwrap();
+
+    let nt = col.get_notetype(ntid).unwrap().unwrap();
+    assert_eq!(nt.templates[0].config.q_format, "{{Back}}");
+    assert_eq!(
+        nt.templates[0].config.a_format,
+        "{{FrontSide}}\n\n<hr id=answer>\n\n{{Back}}"
+    );
+    assert_eq!(fields(&col, nid), ["b"]);
+    assert_eq!(ords(&col, nid), [0]);
+}
+
+/// Round 1, finding 2, cloze: both sides need a cloze, so each gets `{{cloze:first field}}`
+/// (Anki mod.rs:567-583).
+#[test]
+fn removing_cloze_text_gives_both_sides_a_cloze_of_the_first_remaining_field() {
+    let mut col = col();
+    let cloze = col.stock_notetype(StockNotetypeKind::Cloze).unwrap();
+    let ntid = col.add_notetype(cloze).unwrap().output;
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    nt.fields.remove(0);
+    col.update_notetype(nt).unwrap();
+
+    let nt = col.get_notetype(ntid).unwrap().unwrap();
+    assert_eq!(nt.templates[0].config.q_format, "{{cloze:Back Extra}}");
+    assert_eq!(
+        nt.templates[0].config.a_format,
+        "<br>\n{{Back Extra}}{{cloze:Back Extra}}"
+    );
+}
+
+/// Round 1, finding 2: browser formats are renamed, repaired and re-serialised like the card
+/// templates (Anki mod.rs:596-607).
+#[test]
+fn browser_formats_are_rewritten_and_repaired_like_the_templates() {
+    let mut col = col();
+    let ntid = basic_reversed(&mut col);
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    nt.templates[0].config.q_format_browser = "{{Front}}".into();
+    nt.templates[0].config.a_format_browser = "{{ Back }} {{#Front}}+{{/Front}}".into();
+    nt.templates[1].config.q_format_browser = "{{ Back }}".into();
+    nt.templates[1].config.q_format = "Reverse {{Back}}{{Front}}".into();
+    col.update_notetype(nt).unwrap();
+
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    nt.fields.remove(0);
+    col.update_notetype(nt).unwrap();
+
+    let nt = col.get_notetype(ntid).unwrap().unwrap();
+    let browser = |i: usize| {
+        let c = &nt.templates[i].config;
+        (c.q_format_browser.as_str(), c.a_format_browser.as_str())
+    };
+    assert_eq!(browser(0), ("{{Back}}", "{{Back}} +"));
+    assert_eq!(browser(1), ("{{Back}}", ""));
+}
+
+/// Deviation from Anki (round 1, recorded in ANALYSIS §11.7): an empty browser format means
+/// "use the card template", so the repair leaves it empty. Anki parses "" as an empty template
+/// and appends `{{first field}}` to it, which changes the browser's question column. This pin
+/// passes before and after the port; it guards the deviation.
+#[test]
+fn empty_browser_formats_stay_empty_when_a_field_is_removed() {
+    let mut col = col();
+    let cloze = col.stock_notetype(StockNotetypeKind::Cloze).unwrap();
+    let ntid = col.add_notetype(cloze).unwrap().output;
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    nt.fields.remove(1);
+    col.update_notetype(nt).unwrap();
+
+    let nt = col.get_notetype(ntid).unwrap().unwrap();
+    let c = &nt.templates[0].config;
+    assert_eq!(
+        (c.q_format_browser.as_str(), c.a_format_browser.as_str()),
+        ("", "")
+    );
+    assert_eq!(c.a_format, "{{cloze:Text}}<br>\n");
 }
 
 #[test]
@@ -129,6 +258,9 @@ fn removing_a_field_drops_its_data_and_references() {
     let nid = add(&mut col, ntid, &["f", "b"]);
     let mut nt = col.get_notetype(ntid).unwrap().unwrap();
     nt.fields.remove(1);
+    // Card 2's front was only {{Back}}: the same save must give it a field, or the template
+    // checks refuse it (ANALYSIS §11.7; Anki refuses it too, as a duplicate of Card 1).
+    nt.templates[1].config.q_format = "Reverse: {{Front}}".into();
     col.update_notetype(nt).unwrap();
     let nt = col.get_notetype(ntid).unwrap().unwrap();
     assert_eq!(fields(&col, nid), ["f"]);
@@ -206,15 +338,17 @@ fn bad_ords_are_rejected() {
 fn change_notetype_maps_fields_and_templates() {
     let (mut col, clock) = col_with_clock();
     let from = basic_reversed(&mut col);
-    let to = col
-        .add_notetype(Notetype {
-            name: "Three".into(),
-            fields: vec![field("A"), field("B"), field("C")],
-            templates: vec![template("T1", "{{A}}"), template("T2", "{{B}}")],
-            ..Notetype::default()
-        })
-        .unwrap()
-        .output;
+    let mut three = Notetype {
+        name: "Three".into(),
+        fields: vec![field("A"), field("B"), field("C")],
+        templates: vec![template("T1", "{{A}}"), template("T2", "{{B}}")],
+        ..Notetype::default()
+    };
+    // The helper's back names {{Back}}, which "Three" doesn't have (template checks, §11.7).
+    for t in &mut three.templates {
+        t.config.a_format = "{{FrontSide}}<hr id=answer>{{C}}".into();
+    }
+    let to = col.add_notetype(three).unwrap().output;
     let nid = add(&mut col, from, &["front", "back"]);
     let card2 = col
         .get_cards_of_note(nid)

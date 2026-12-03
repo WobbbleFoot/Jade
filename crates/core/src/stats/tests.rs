@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::config::BoolKey;
-use crate::notetype::{CardTemplate, NoteField, Notetype};
+use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype};
 use crate::time::FixedClock;
 
 const NOW: i64 = 1_710_084_600;
@@ -68,6 +68,11 @@ impl Fixture {
             }],
             templates: vec![CardTemplate {
                 name: "Card 1".into(),
+                // A front needs a field (template checks on save, ANALYSIS §11.7).
+                config: CardTemplateConfig {
+                    q_format: "{{F}}".into(),
+                    ..CardTemplateConfig::default()
+                },
                 ..CardTemplate::default()
             }],
             ..Notetype::default()

@@ -167,6 +167,36 @@ impl ParsedTemplate {
         out
     }
 
+    /// Anki's `all_referenced_field_names` (template checks on save, ANALYSIS §11.7): keys of
+    /// replacements and conditionals, deduplicated, in order of first appearance. Unlike
+    /// [`Self::field_refs`] it keeps the empty key (`{{}}`) and skips cloze conditionals
+    /// (`{{#c1}}`), as Anki does.
+    pub(crate) fn referenced_field_names(&self) -> Vec<&str> {
+        fn walk<'a>(nodes: &'a [ParsedNode], out: &mut Vec<&'a str>) {
+            for node in nodes {
+                match node {
+                    ParsedNode::Text(_) | ParsedNode::Comment(_) => {}
+                    ParsedNode::Replacement { key, .. } => push_unique(out, key),
+                    ParsedNode::Conditional { key, children }
+                    | ParsedNode::NegatedConditional { key, children } => {
+                        if !is_cloze_conditional(key) {
+                            push_unique(out, key);
+                        }
+                        walk(children, out);
+                    }
+                }
+            }
+        }
+        fn push_unique<'a>(out: &mut Vec<&'a str>, key: &'a str) {
+            if !out.contains(&key) {
+                out.push(key);
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.0, &mut out);
+        out
+    }
+
     /// Anki's `renders_with_fields`: true if some replacement of a field in `nonempty` would be
     /// reached when rendering (card generation, ANALYSIS §11.5). Literal text never counts;
     /// conditionals and negated conditionals are evaluated against `nonempty`, so keys missing
@@ -198,49 +228,69 @@ impl ParsedTemplate {
     }
 }
 
+// Renaming and removing fields (Anki template.rs:727-822; used by note type saves, ANALYSIS
+// §11.7).
 impl ParsedTemplate {
-    /// Anki's `rename_and_remove_fields` + `template_to_string`: `fields` maps an old field
-    /// name to its new name (`Some`) or to removal (`None`). Removed replacements are dropped;
-    /// a removed conditional is replaced by its children. Returns `None` when no node changed,
-    /// so untouched templates keep their exact text (legacy `<% %>` syntax, spacing).
-    pub(crate) fn rename_and_remove_fields(
-        &self,
-        fields: &HashMap<String, Option<String>>,
-    ) -> Option<String> {
-        let mut changed = false;
-        let nodes = rename_nodes(self.0.clone(), fields, &mut changed);
-        if !changed {
-            return None;
-        }
-        let mut buf = String::new();
-        nodes_to_string(&mut buf, &nodes);
-        Some(buf)
+    /// Anki's `rename_and_remove_fields`: `fields` maps an old field name (case-sensitive) to
+    /// its new name (`Some`) or to removal (`None`). Removed replacements are dropped; a removed
+    /// conditional is replaced by its children.
+    pub(crate) fn rename_and_remove_fields(&mut self, fields: &HashMap<String, Option<String>>) {
+        let nodes = std::mem::take(&mut self.0);
+        self.0 = rename_nodes(nodes, fields);
     }
-}
 
-/// The renamed key, `Some(None)` if removed, `None` if untouched.
-fn renamed<'a>(
-    fields: &'a HashMap<String, Option<String>>,
-    key: &str,
-    changed: &mut bool,
-) -> Option<Option<&'a String>> {
-    let hit = fields.get(key).map(Option::as_ref);
-    if hit.is_some() {
-        *changed = true;
+    /// Anki's `contains_field_replacement`: some `{{…}}` replacement (any key, special fields
+    /// and `{{}}` included) anywhere, conditionals' children included; conditional keys don't
+    /// count.
+    pub(crate) fn contains_field_replacement(&self) -> bool {
+        fn any(nodes: &[ParsedNode]) -> bool {
+            nodes.iter().any(|node| match node {
+                ParsedNode::Text(_) | ParsedNode::Comment(_) => false,
+                ParsedNode::Replacement { .. } => true,
+                ParsedNode::Conditional { children, .. }
+                | ParsedNode::NegatedConditional { children, .. } => any(children),
+            })
+        }
+        any(&self.0)
     }
-    hit
+
+    /// Anki's `contains_cloze_replacement`: some replacement uses the `cloze` filter.
+    pub(crate) fn contains_cloze_replacement(&self) -> bool {
+        !self.cloze_field_names().is_empty()
+    }
+
+    /// Anki's `add_missing_field_replacement`: appends `{{field}}`, or `{{cloze:field}}` for a
+    /// cloze note type.
+    pub(crate) fn add_missing_field_replacement(&mut self, field: &str, is_cloze: bool) {
+        let filters = if is_cloze {
+            vec!["cloze".to_owned()]
+        } else {
+            Vec::new()
+        };
+        self.0.push(ParsedNode::Replacement {
+            key: field.to_owned(),
+            filters,
+        });
+    }
+
+    /// Anki's `template_to_string`: the template in standard `{{ }}` syntax (handles without
+    /// inner spacing; a legacy `<% %>` template loses its directive).
+    pub(crate) fn template_to_string(&self) -> String {
+        let mut buf = String::new();
+        nodes_to_string(&mut buf, &self.0);
+        buf
+    }
 }
 
 fn rename_nodes(
     nodes: Vec<ParsedNode>,
     fields: &HashMap<String, Option<String>>,
-    changed: &mut bool,
 ) -> Vec<ParsedNode> {
     let mut out = Vec::with_capacity(nodes.len());
     for node in nodes {
         match node {
             ParsedNode::Text(_) | ParsedNode::Comment(_) => out.push(node),
-            ParsedNode::Replacement { key, filters } => match renamed(fields, &key, changed) {
+            ParsedNode::Replacement { key, filters } => match fields.get(&key) {
                 Some(Some(new)) => out.push(ParsedNode::Replacement {
                     key: new.clone(),
                     filters,
@@ -249,8 +299,8 @@ fn rename_nodes(
                 None => out.push(ParsedNode::Replacement { key, filters }),
             },
             ParsedNode::Conditional { key, children } => {
-                let children = rename_nodes(children, fields, changed);
-                match renamed(fields, &key, changed) {
+                let children = rename_nodes(children, fields);
+                match fields.get(&key) {
                     Some(Some(new)) => out.push(ParsedNode::Conditional {
                         key: new.clone(),
                         children,
@@ -260,8 +310,8 @@ fn rename_nodes(
                 }
             }
             ParsedNode::NegatedConditional { key, children } => {
-                let children = rename_nodes(children, fields, changed);
-                match renamed(fields, &key, changed) {
+                let children = rename_nodes(children, fields);
+                match fields.get(&key) {
                     Some(Some(new)) => out.push(ParsedNode::NegatedConditional {
                         key: new.clone(),
                         children,
@@ -273,6 +323,13 @@ fn rename_nodes(
         }
     }
     out
+}
+
+/// Anki's `is_cloze_conditional`: `c` followed by anything `u32::from_str` accepts (so `c+1`
+/// counts too). Shared with the renderer.
+pub(super) fn is_cloze_conditional(key: &str) -> bool {
+    key.strip_prefix('c')
+        .is_some_and(|n| n.parse::<u32>().is_ok())
 }
 
 /// Serialises nodes in `{{ }}` syntax (Anki `nodes_to_string`).

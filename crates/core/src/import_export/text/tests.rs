@@ -58,7 +58,12 @@ fn add_notetype(
             name: "Card 1".into(),
             config: CardTemplateConfig {
                 q_format: front.into(),
-                a_format: "{{FrontSide}}".into(),
+                // A cloze back needs the cloze filter too (template checks on save, §11.7).
+                a_format: if kind == NotetypeKind::Cloze {
+                    front.into()
+                } else {
+                    "{{FrontSide}}".into()
+                },
                 ..CardTemplateConfig::default()
             },
             ..CardTemplate::default()

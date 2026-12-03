@@ -4,7 +4,8 @@
 //! template `ord`s are the item's position in the stored note type (`None` = new), exactly like
 //! Anki's `NoteField.ord` / `CardTemplate.ord` on save:
 //! - fields added/removed/reordered → every note's `flds` is rewritten (and `sfld`/`csum`);
-//! - a renamed or removed field is renamed/removed in every template (`{{Field}}` references);
+//! - a renamed or removed field is renamed/removed in every template and browser format, which
+//!   are re-serialised, and a side left without a field gets the first one (Anki, §11.7);
 //! - templates removed → their cards are deleted; reordered → card ords are remapped (normal
 //!   note types only; cloze ords are cloze numbers);
 //! - a changed sort field recomputes `sfld`;
@@ -19,6 +20,7 @@ use crate::error::{AppError, Result};
 use crate::ids::{CardId, NoteId, NotetypeId, Usn};
 use crate::notes::Note;
 use crate::template::ParsedTemplate;
+use crate::time::TimestampSecs;
 
 use super::{ChangeNotetypeRequest, Notetype};
 
@@ -53,6 +55,92 @@ fn remap_fields(old: &[String], map: &[Option<usize>]) -> Vec<String> {
     map.iter()
         .map(|o| o.and_then(|i| old.get(i)).cloned().unwrap_or_default())
         .collect()
+}
+
+/// Anki's `renamed_and_removed_fields` (rslib/src/notetype/mod.rs:530-556): old field name →
+/// new name (`Some`, renamed) or `None` (removed). `stored` is the normalised incoming note type
+/// whose field `i` was the original's field `field_map[i]` (`None` = new).
+fn renamed_and_removed_fields(
+    original: &Notetype,
+    stored: &Notetype,
+    field_map: &[Option<usize>],
+) -> HashMap<String, Option<String>> {
+    let mut fields = HashMap::new();
+    for (i, old) in original.fields.iter().enumerate() {
+        match field_map.iter().position(|o| *o == Some(i)) {
+            None => {
+                fields.insert(old.name.clone(), None);
+            }
+            Some(new_idx) => {
+                if let Some(new) = stored.fields.get(new_idx)
+                    && new.name != old.name
+                {
+                    fields.insert(old.name.clone(), Some(new.name.clone()));
+                }
+            }
+        }
+    }
+    fields
+}
+
+/// Anki's `update_templates_for_renamed_and_removed_fields` (rslib/src/notetype/mod.rs:558-608),
+/// run when some field was renamed or removed. Every side that parses, card templates and
+/// browser formats alike, is renamed/pruned and re-serialised in standard `{{ }}` syntax; a
+/// side that doesn't parse is left for the checks to refuse. Repair, with the first remaining
+/// field: a front with no `{{…}}` replacement left (or, for cloze, no cloze) gets `{{first}}`
+/// (`{{cloze:first}}`); a cloze back with no cloze gets `{{cloze:first}}`.
+///
+/// Deviation (ANALYSIS §11.7): an empty browser format means "use the card template", so it is
+/// left empty; Anki parses "" as an empty template and appends the first field to it.
+///
+/// A template whose text changes is stamped `mtime = now`, `usn = -1`, like any edited one.
+fn update_templates_for_renamed_and_removed_fields(
+    notetype: &mut Notetype,
+    fields: &HashMap<String, Option<String>>,
+    now: TimestampSecs,
+) {
+    let Some(first) = notetype.fields.first().map(|f| f.name.clone()) else {
+        return;
+    };
+    let is_cloze = notetype.is_cloze();
+    let rewrite = |text: &mut String, side: Side| {
+        let Ok(mut parsed) = ParsedTemplate::from_text(text) else {
+            return;
+        };
+        parsed.rename_and_remove_fields(fields);
+        let missing_cloze = is_cloze && !parsed.contains_cloze_replacement();
+        let missing = match side {
+            Side::Front => missing_cloze || !parsed.contains_field_replacement(),
+            Side::Back => missing_cloze,
+        };
+        if missing {
+            parsed.add_missing_field_replacement(&first, is_cloze);
+        }
+        *text = parsed.template_to_string();
+    };
+    for template in &mut notetype.templates {
+        let before = template.config.clone();
+        let config = &mut template.config;
+        rewrite(&mut config.q_format, Side::Front);
+        rewrite(&mut config.a_format, Side::Back);
+        if !config.q_format_browser.is_empty() {
+            rewrite(&mut config.q_format_browser, Side::Front);
+        }
+        if !config.a_format_browser.is_empty() {
+            rewrite(&mut config.a_format_browser, Side::Back);
+        }
+        if template.config != before {
+            template.mtime = now;
+            template.usn = Usn::PENDING;
+        }
+    }
+}
+
+/// Which side of a card type a template is (the repair differs).
+#[derive(Clone, Copy)]
+enum Side {
+    Front,
+    Back,
 }
 
 impl Collection {
@@ -122,46 +210,22 @@ impl Collection {
         let templates_changed =
             !original.is_cloze() && ords_changed(&template_map, original.templates.len());
 
-        // First save normalises names/ords; then fix template references to renamed fields.
-        self.update_notetype_inner(notetype)?;
-        let mut stored = self.require_nt(notetype.id)?;
-        let mut renames: HashMap<String, Option<String>> = HashMap::new();
-        for (i, old) in original.fields.iter().enumerate() {
-            match field_map.iter().position(|o| *o == Some(i)) {
-                None => {
-                    renames.insert(old.name.clone(), None);
-                }
-                Some(new_idx) => {
-                    if let Some(new) = stored.fields.get(new_idx)
-                        && new.name != old.name
-                    {
-                        renames.insert(old.name.clone(), Some(new.name.clone()));
-                    }
-                }
-            }
-        }
+        // Anki's `prepare_for_update` order: normalise names/ords, rewrite the templates for
+        // renamed/removed fields, check, and only then make the name unique and write. An Err
+        // rolls the whole op back.
+        let now = self.now_secs();
+        let mut stored = notetype.clone();
+        crate::storage::normalize_notetype_for_save(&mut stored, Some(&original), now)?;
+        let renames = renamed_and_removed_fields(&original, &stored, &field_map);
         if !renames.is_empty() {
-            for template in &mut stored.templates {
-                let config = &mut template.config;
-                for text in [
-                    &mut config.q_format,
-                    &mut config.a_format,
-                    &mut config.q_format_browser,
-                    &mut config.a_format_browser,
-                ] {
-                    if let Ok(parsed) = ParsedTemplate::from_text(text)
-                        && let Some(new) = parsed.rename_and_remove_fields(&renames)
-                    {
-                        *text = new;
-                    }
-                }
-            }
-            self.update_notetype_inner(&stored)?;
-            stored = self.require_nt(notetype.id)?;
+            update_templates_for_renamed_and_removed_fields(&mut stored, &renames, now);
         }
+        super::validate::check_templates(&stored)?;
+        let sort_field_idx = stored.config.sort_field_idx;
+        self.put_normalized_notetype(stored, &original, now)?;
 
         let sort_changed = field_map
-            .get(usize::try_from(stored.config.sort_field_idx).unwrap_or(usize::MAX))
+            .get(usize::try_from(sort_field_idx).unwrap_or(usize::MAX))
             .copied()
             .flatten()
             != usize::try_from(original.config.sort_field_idx).ok();
@@ -169,7 +233,6 @@ impl Collection {
         if fields_changed || templates_changed {
             self.set_schema_modified()?;
         }
-        let now = self.now_secs();
         for &nid in &note_ids {
             let mut note = self.require_note(nid)?;
             if fields_changed {
@@ -220,7 +283,7 @@ impl Collection {
         let mut notetype = self.require_nt(id)?;
         notetype.id = NotetypeId(0);
         new_name.clone_into(&mut notetype.name);
-        self.add_notetype_inner(&mut notetype)?;
+        self.add_notetype_with(&mut notetype, super::TemplateChecks::Run)?;
         Ok(notetype.id)
     }
 

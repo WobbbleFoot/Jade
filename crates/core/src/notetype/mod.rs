@@ -151,6 +151,17 @@ mod schema_tests;
 mod stock;
 #[cfg(test)]
 mod stock_tests;
+mod validate;
+#[cfg(test)]
+mod validate_tests;
+
+/// Whether a save runs the template checks (§11.7). Anki's `skip_checks`: only the user ops run
+/// them; import, sync, Check Database and stock types skip them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TemplateChecks {
+    Run,
+    Skip,
+}
 
 // Storage (core-storage, P01.06).
 impl Collection {
@@ -180,9 +191,18 @@ impl Collection {
     /// was stored (id, name, ords, `mtime = now`, `usn = -1`, template stamps). A non-zero id
     /// that is already taken is a `Conflict`.
     pub fn add_notetype_inner(&mut self, notetype: &mut Notetype) -> Result<()> {
+        self.add_notetype_with(notetype, TemplateChecks::Skip)
+    }
+
+    /// `add_notetype_inner`, with the template checks (§11.7) run where Anki's
+    /// `prepare_for_update` runs them: after normalising, before the id and the unique name.
+    fn add_notetype_with(&mut self, notetype: &mut Notetype, checks: TemplateChecks) -> Result<()> {
         let now = self.now_secs();
         let mut prepared = notetype.clone();
         crate::storage::normalize_notetype_for_save(&mut prepared, None, now)?;
+        if checks == TemplateChecks::Run {
+            validate::check_templates(&prepared)?;
+        }
         if prepared.id.0 == 0 {
             let Collection {
                 state,
@@ -220,8 +240,20 @@ impl Collection {
         let now = self.now_secs();
         let mut prepared = notetype.clone();
         crate::storage::normalize_notetype_for_save(&mut prepared, Some(&original), now)?;
+        self.put_normalized_notetype(prepared, &original, now)
+    }
+
+    /// The end of [`Collection::update_notetype_inner`]: `prepared` is already normalised
+    /// against `original` (and checked, for the user op); makes its name unique and writes it
+    /// unless nothing changed.
+    fn put_normalized_notetype(
+        &mut self,
+        mut prepared: Notetype,
+        original: &Notetype,
+        now: TimestampSecs,
+    ) -> Result<()> {
         self.unique_notetype_name(&mut prepared)?;
-        if crate::storage::same_content(&prepared, &original) {
+        if crate::storage::same_content(&prepared, original) {
             return Ok(());
         }
         prepared.mtime = now;
@@ -274,17 +306,19 @@ impl Collection {
         Ok(stock::stock_notetype(kind))
     }
 
-    /// Adds a note type as a user op.
+    /// Adds a note type as a user op. Its card templates must pass the template checks
+    /// (ANALYSIS §11.7): `TemplateError` with `details.code = "cardType"` otherwise.
     pub fn add_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<NotetypeId>> {
         self.transact(Op::AddNotetype, |col| {
             let mut notetype = notetype;
-            col.add_notetype_inner(&mut notetype)?;
+            col.add_notetype_with(&mut notetype, TemplateChecks::Run)?;
             Ok(notetype.id)
         })
     }
 
     /// Saves a note type: field/template add/rename/remove/reorder rewrite notes and cards;
-    /// renames update `{{Field}}` references; schema changes bump `col.scm`.
+    /// renames update `{{Field}}` references; schema changes bump `col.scm`. The saved card
+    /// templates must pass the template checks (ANALYSIS §11.7), even when nothing changed.
     pub fn update_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<()>> {
         self.transact(Op::UpdateNotetype, |col| {
             col.update_notetype_schema(&notetype)
@@ -296,7 +330,7 @@ impl Collection {
         self.card_removals_inner(notetype)
     }
 
-    /// Clones a note type under `new_name`.
+    /// Clones a note type under `new_name`; the copy must pass the template checks (§11.7).
     pub fn clone_notetype(
         &mut self,
         id: NotetypeId,
