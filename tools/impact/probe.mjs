@@ -3,12 +3,13 @@
 // Planted-bug check for the test-impact selection (TEST-OPT B; owner A-TEST-OPT 3: "planted bugs
 // check that the pick never misses a failure"). Two commands:
 //
-//   probe.mjs plant --map <map> --seed <n> --kind fn|module|css
+//   probe.mjs plant --map <map> --seed <n> --kind fn|css
 //       Plants one bug in the working tree, picked by the seed among what the map saw run:
 //         fn      `throw new Error("impact-probe")` as the first statement of a function some test
-//                 ran (block bodies only)
-//         module  the same throw at the end of a module's top level (a file some test loaded)
+//                 ran and the e2e global setup did not (block bodies only; needs map.setup)
 //         css     a rule that turns all text one fixed grey (a CSS file some test loaded)
+//       There is no module kind: the global setup imports every module, so a module-level throw
+//       fails it and every test before any runs, and no pick can be measured (TEST-OPT-1c-SETUP).
 //       Prints JSON { kind, file, line }. Run select.mjs afterwards for the expected pick.
 //
 //   probe.mjs check <playwright.json> <test-list file | ALL> [--json <out.json>]
@@ -71,6 +72,21 @@ function plant() {
   const random = rng(seed);
   const shuffled = (list) => list.map((x) => [random(), x]).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
 
+  // Never plant a throw where the e2e global setup runs it: setup fails, every test fails before
+  // any runs, and no per-test pick can be checked (TEST-OPT-1c-SETUP; L0.2 runs 1-4 and 7).
+  // Setup imports every module, so a module-level throw anywhere does that: the module kind can't
+  // be measured. A CSS rule can't break setup (it waits for elements, not colours).
+  if (kind === "module") {
+    throw new Error("probe: the global setup imports every module, so a module-level throw fails it and every test; this kind can't measure a pick (TEST-OPT-1c-SETUP)");
+  }
+  if (kind === "fn" && !map.setup) {
+    throw new Error(`probe: the map has no${map.setupBroken ? " complete" : ""} global setup record, so a planted function may be one setup runs; record the map with PW_IMPACT=1 first`);
+  }
+  const setupRan = new Map(map.setup?.ran ?? []); // repo path -> spans | "all"
+  const setupRuns = (f, start) => {
+    const spans = setupRan.get(map.files[f]);
+    return spans === "all" || (spans ?? []).some(([a, b]) => a <= start && start <= b);
+  };
   if (kind === "fn") {
     const ts = createRequire(join(root, "app", "package.json"))("typescript");
     const seen = new Set();
@@ -79,6 +95,7 @@ function plant() {
       for (const [f, spans] of test.ran) {
         if (spans === "all" || !/\.tsx?$/.test(map.files[f])) continue;
         for (const [start] of spans) {
+          if (setupRuns(f, start)) continue;
           const key = `${f}:${start}`;
           if (!seen.has(key)) {
             seen.add(key);
@@ -98,7 +115,9 @@ function plant() {
   }
   const want = kind === "css" ? /\.css$/ : /\.tsx?$/;
   const loaded = new Set();
-  for (const test of map.tests) for (const f of test.loaded) if (want.test(map.files[f]) && map.files[f].startsWith("app/src/")) loaded.add(map.files[f]);
+  for (const test of map.tests) {
+    for (const f of test.loaded) if (want.test(map.files[f]) && map.files[f].startsWith("app/src/")) loaded.add(map.files[f]);
+  }
   const [file] = shuffled([...loaded].sort());
   if (!file) throw new Error(`probe: no loaded ${kind} file`);
   const source = readFileSync(join(root, file), "utf8");
@@ -136,7 +155,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (command === "plant") console.log(JSON.stringify(plant()));
   else if (command === "check") process.exit(check() ? 0 : 1);
   else {
-    console.error("usage: probe.mjs plant --map <map> --seed <n> --kind fn|module|css | probe.mjs check <playwright.json> <list|ALL>");
+    console.error("usage: probe.mjs plant --map <map> --seed <n> --kind fn|css | probe.mjs check <playwright.json> <list|ALL>");
     process.exit(2);
   }
 }

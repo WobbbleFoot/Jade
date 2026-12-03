@@ -15,7 +15,7 @@ on:
         description: "CI run id whose e2e-impact-map artifact to test"
         required: true
       seeds:
-        description: "probes per kind (fn, module, css): seeds 1..n"
+        description: "probes per kind (fn, css; module is not measurable: global setup imports every module): seeds 1..n"
         default: "3"
 
 permissions:
@@ -38,7 +38,7 @@ jobs:
           [[ "$MAP_RUN" =~ ^[0-9]+$ && "$SEEDS" =~ ^[1-9][0-9]?$ ]] || { echo "bad inputs"; exit 1; }
           sha=$(gh run view "$MAP_RUN" -R "$GITHUB_REPOSITORY" --json headSha -q .headSha)
           echo "sha=$sha" >>"$GITHUB_OUTPUT"
-          python3 -I -c 'import json,sys;print("matrix="+json.dumps({"kind":["fn","module","css"],"seed":list(range(1,int(sys.argv[1])+1))}))' "$SEEDS" >>"$GITHUB_OUTPUT"
+          python3 -I -c 'import json,sys;print("matrix="+json.dumps({"kind":["fn","css"],"seed":list(range(1,int(sys.argv[1])+1))}))' "$SEEDS" >>"$GITHUB_OUTPUT"
 
   probe:
     name: probe ${{ matrix.kind }} ${{ matrix.seed }}

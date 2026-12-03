@@ -20,6 +20,7 @@
  */
 import {
   test as base,
+  type Browser,
   type BrowserContext,
   type CDPSession,
   type Page,
@@ -81,6 +82,8 @@ class Recorder {
   /** Open pages the recorder failed to attach to: a test that runs while one is open, or during
    * which an attach fails, gets no record (tools/impact then always runs it). */
   private readonly broken = new Set<Page>();
+  /** A coverage take failed (TEST-OPT-1c-SETUP round 2): a setup record is then incomplete. */
+  private lossy = false;
   private testBroken = false;
 
   private readonly origin: string;
@@ -182,12 +185,29 @@ class Recorder {
     addSpans(this.running ?? watched.between, await this.take(watched));
   }
 
+  /**
+   * Keeps what a page ran so far (its between-test spans). A full navigation drops the old
+   * document's scripts and their counts, so the setup recorder calls this before each goto
+   * (TEST-OPT-1c-SETUP round 1: the first of setup's three pages was lost).
+   */
+  async checkpoint(page: Page): Promise<void> {
+    const watched = this.pages.get(page);
+    if (watched) addSpans(watched.between, await this.take(watched));
+  }
+
+  /** Marks this recording as missing coverage, so a setup record says complete: false. */
+  markLossy(): void {
+    this.lossy = true;
+  }
+
   /** Functions that ran on a page since its last take (takePreciseCoverage resets the counts). */
   private async take(watched: WatchedPage): Promise<Spans> {
     const spans: Spans = new Map();
-    const result = await watched.session
-      .send("Profiler.takePreciseCoverage")
-      .catch(() => undefined); // the page closed meanwhile
+    const result = await watched.session.send("Profiler.takePreciseCoverage").catch(() => {
+      // The page closed meanwhile, or CDP broke: this page's spans are missing from the record.
+      this.lossy = true;
+      return undefined;
+    });
     if (!result) return spans;
     for (const script of result.result) {
       if (!script.url.startsWith(`${this.origin}/src/`)) continue;
@@ -237,9 +257,9 @@ class Recorder {
   }
 
   /** Writes this worker's records; if that fails, its tests stay unrecorded (never a failure). */
-  async flush(dir: string, workerIndex: number): Promise<void> {
+  async flush(dir: string, workerIndex: number, setup = false, complete = true): Promise<void> {
     try {
-      await this.write(dir, workerIndex);
+      await this.write(dir, workerIndex, setup, complete && this.broken.size === 0 && !this.lossy);
     } catch (error) {
       process.stderr.write(
         `impact: worker ${String(workerIndex)} left unrecorded: ${String(error)}\n`,
@@ -248,7 +268,12 @@ class Recorder {
   }
 
   /** Writes this worker's records, with spans mapped to source lines while the server is up. */
-  private async write(dir: string, workerIndex: number): Promise<void> {
+  private async write(
+    dir: string,
+    workerIndex: number,
+    setup: boolean,
+    complete: boolean,
+  ): Promise<void> {
     for (const watched of this.pages.values()) addSpans(watched.between, await this.take(watched));
     const pages = [...this.closed, ...this.pages.values()];
     const urls = new Set<string>();
@@ -284,6 +309,8 @@ class Recorder {
     mkdirSync(dir, { recursive: true });
     const record = {
       version: 1,
+      // The e2e global setup's record (TEST-OPT-1c-SETUP): build-map keeps it as map.setup.
+      ...(setup ? { setup: true, complete } : {}),
       pages: pages.map((page) => ({
         id: page.id,
         late: page.late,
@@ -292,7 +319,7 @@ class Recorder {
       })),
       tests: this.tests.map((test) => ({ ...test, ran: mapSpans(test.ran) })),
     };
-    const name = `w${String(workerIndex)}-${String(process.pid)}-${String(Date.now())}.json`;
+    const name = `${setup ? "setup" : `w${String(workerIndex)}`}-${String(process.pid)}-${String(Date.now())}.json`;
     writeFileSync(join(dir, name), JSON.stringify(record));
   }
 }
@@ -433,6 +460,48 @@ const recording = base.extend<{ impactTest: undefined }, { impactWorker: Recorde
     { auto: true },
   ],
 });
+
+/**
+ * The recorder for the e2e global setup (TEST-OPT-1c-SETUP): global-setup.ts imports this module
+ * only when PW_IMPACT=1. Its page comes from a watched context (coverage kept before each goto),
+ * and flushSetup(complete) writes one setup record (what setup loaded and ran; `complete: false`
+ * when setup stopped early or a page broke); a failure there only prints, never fails the setup.
+ */
+export async function setupRecorder(
+  browser: Browser,
+  baseURL: string,
+): Promise<
+  { newPage: () => Promise<Page>; flushSetup: (complete: boolean) => Promise<void> } | undefined
+> {
+  if (!OUT_DIR) return undefined;
+  const recorder = new Recorder(new URL(baseURL).origin);
+  let context: BrowserContext;
+  try {
+    context = await browser.newContext();
+    recorder.watchContext(context);
+  } catch (error) {
+    // Recording must never fail the setup (round 2): today's page, and an incomplete record.
+    process.stderr.write(`impact: setup recorded without coverage: ${String(error)}\n`);
+    return {
+      newPage: () => browser.newPage(),
+      flushSetup: () => recorder.flush(OUT_DIR, 0, true, false),
+    };
+  }
+  return {
+    newPage: async () => {
+      const page = await context.newPage();
+      const goto = page.goto.bind(page);
+      page.goto = async (...args) => {
+        await recorder.checkpoint(page).catch(() => {
+          recorder.markLossy(); // a lost checkpoint is missing coverage (round 2)
+        });
+        return goto(...args);
+      };
+      return page;
+    },
+    flushSetup: (complete: boolean) => recorder.flush(OUT_DIR, 0, true, complete),
+  };
+}
 
 /** Playwright's own `test` unless PW_IMPACT=1 (with PW_IMPACT_DIR) turns the recorder on. */
 export const test: typeof base = OUT_DIR ? recording : base;

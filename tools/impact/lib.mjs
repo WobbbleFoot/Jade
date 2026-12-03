@@ -723,7 +723,8 @@ export function analyzeChange({ ts, path, oldSource, newSource, hunks, resolve, 
  * hunks?, oldRanges? }] (oldRanges: functionRanges of the file at the map's commit); `e2eGraph`
  * comes from e2eImports over app/e2e at HEAD; `globs` is [{ module, regexps }] at HEAD;
  * `current` (optional) lists the tests that exist now as "project|file|title›path" keys.
- * Returns { all: reason | null, tests: Set<index>, extra: Set<key>, reasons: Map<index, string[]> }.
+ * Returns { all: reason | null, tests: Set<index>, extra: Set<key>, reasons: Map<index, string[]>,
+ * setupSmoke?: reason } (setupSmoke: add the setup smoke test, setupCheckTest, to the pick).
  */
 export function selectTests({
   map,
@@ -753,16 +754,29 @@ export function selectTests({
       if (specs.has(specOf(test))) pick(i, why);
     });
   };
+  // What the e2e global setup loaded and ran (map.setup, TEST-OPT-1c-SETUP): it imports every lazy
+  // module and walks the gallery before any test, and a failure there fails every test. It runs
+  // before every Playwright run with at least one test and hands the tests no state (no
+  // storageState, files or env; its own browser, closed; only the dev server's content-keyed
+  // compile cache is shared), so a change there needs a non-empty pick: the smoke test is added
+  // (out.setupSmoke; master's option (a'), 2026-12-03), not every test.
+  const setupLoaded = new Set(map.setup?.loaded ?? []); // repo paths
+  const setupRan = new Map(map.setup?.ran ?? []); // repo path -> spans | "all"
+  const setupTouched = (path, why) => {
+    out.setupSmoke ??= `${path} ${why} during the e2e global setup, which runs before any test`;
+  };
   // Module-level change to `path`: every test whose pages loaded it (or ran any of it).
   const pickLoaders = (path, why) => {
     const idx = fileIndex.get(path);
     if (idx === undefined) return;
+    if (setupLoaded.has(path)) setupTouched(path, "loads");
     map.tests.forEach((test, i) => {
       if (test.loaded.includes(idx) || test.ran.some(([f]) => f === idx)) pick(i, why);
     });
   };
 
   for (const change of changes) {
+    if (out.all) return out;
     const kind = classifyPath(change.path);
     if (kind === "all") {
       out.all = `${change.path} shapes every test`;
@@ -845,6 +859,8 @@ export function selectTests({
     }
     const pickRan = (fn, file = idx, why = `${change.path}:${fn[0]}-${fn[1]} (a function it ran) changed`) => {
       if (file === null) return; // no test loaded that file
+      const ran = setupRan.get(map.files[file]);
+      if (ran === "all" || ran?.some((span) => overlaps(span, fn))) setupTouched(map.files[file], `has a function that runs`);
       map.tests.forEach((test, i) => {
         for (const [f, spans] of test.ran) {
           if (f !== file) continue;
@@ -886,11 +902,38 @@ export function selectTests({
       pickRan(fn);
     }
   }
+  if (out.all) return out;
   if (current) {
     const known = new Set(map.tests.map(testKey));
     for (const key of current) if (!known.has(key)) out.extra.add(key);
   }
   return out;
+}
+
+/**
+ * An app source script changed and nothing was picked (TEST-OPT-1c-SETUP (b)): the global setup
+ * still imports every lazy module, so one smoke test must run to exercise it. Stylesheets run no
+ * setup code. `picked`: the size of the final pick, after tests that no longer exist are dropped
+ * (round 2 S1: deleting the only spec that ran an edit must not leave an empty pick).
+ */
+export function needsSetupCheck(changes, picked) {
+  if (picked > 0) return false;
+  return changes.some((c) => classifyPath(c.path) === "src" && SCRIPT_RE.test(c.path));
+}
+
+/**
+ * The smoke test for a setup check: the first test of the spec with the lowest weight, taken from
+ * `current` (the tests that exist now, "project|file|titles" keys) when given, else from the map.
+ */
+export function setupCheckTest(map, weights, current) {
+  // Never a whole-file "|*" key; sorted, so the choice doesn't depend on list order (round 2 nits).
+  const keys = (current ?? map.tests.map(testKey)).filter((k) => !k.endsWith("|*")).sort();
+  let best;
+  for (const key of keys) {
+    const w = weights[key.split("|")[1]] ?? Infinity;
+    if (!best || w < best.w) best = { key, w };
+  }
+  return best?.key;
 }
 
 /**
