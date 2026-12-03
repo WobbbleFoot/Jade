@@ -80,17 +80,15 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
     URL.revokeObjectURL(url);
   };
 
+  if (!adapter.available) return null;
+
   return (
     <section aria-labelledby="settings-custom-themes" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="settings-custom-themes" className="text-tile-title text-label">
           {s.sectionCustom}
         </h2>
-        <Button
-          variant="secondary"
-          disabled={!adapter.available}
-          onClick={() => input.current?.click()}
-        >
+        <Button variant="secondary" onClick={() => input.current?.click()}>
           {s.importTheme}
         </Button>
         <input
@@ -106,9 +104,7 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
           }}
         />
       </div>
-      {!adapter.available ? (
-        <p className="text-ui text-label-2">{s.customUnavailable}</p>
-      ) : themes.length === 0 ? (
+      {themes.length === 0 ? (
         <p className="text-ui text-label-2">{s.customEmpty}</p>
       ) : (
         <ul

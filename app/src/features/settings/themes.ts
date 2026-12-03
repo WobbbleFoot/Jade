@@ -1,7 +1,7 @@
 /**
  * Adapter between the Appearance tab and the custom-theme API that P14.03 adds to ThemeProvider
  * (`userThemes` / `importTheme` / `exportTheme`). That step isn't on `main` yet, so the default
- * adapter reports "unavailable" and the UI shows the section disabled. At merge the master
+ * adapter reports "unavailable" and the UI hides the section. At merge the master
  * replaces `useThemeAdapter()` with one that reads `useAppearance()` (see report P11.15).
  */
 

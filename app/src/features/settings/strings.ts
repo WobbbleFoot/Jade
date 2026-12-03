@@ -146,7 +146,6 @@ export const STRINGS = {
     accessNote: t("settings.appearance.accessNote"),
     reset: t("settings.appearance.reset"),
     sectionCustom: t("settings.appearance.sectionCustom"),
-    customUnavailable: t("settings.appearance.customUnavailable"),
     customEmpty: t("settings.appearance.customEmpty"),
     importTheme: t("settings.appearance.importTheme"),
     exportTheme: t("settings.appearance.exportTheme"),
