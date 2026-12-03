@@ -2047,6 +2047,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-03T09:36Z — AW-SETTINGS round 1 slot done
 - Slot 09:31–09:36Z (master's GO; alongside its G1 rerun and a Rust build): settings-appearance ×3 re-shot (viewed); keyboard.flows + walker 90 passed; no-update maintenance/check/backup/settings-loading 21 passed. Pictures committed. MSG-OUT: slot done + round-1 report.
 
+### 2026-12-03T09:44Z — AW-SETTINGS round 2 fixed (`158360b3`)
+- MSG-IN (master): round 1 APPROVED line by line; round 2 CHANGES_REQUESTED, the last round under the 2-round rule. Should A (a click-focus counted as keyboard), Should B (aria-hidden loading line, so silent), Should C (§3 and the outline justification), nits.
+- 4 tests red first. Should A, the Escape cancel and the readable line were each undone once and went red. `loading.test` first asserted exact `textContent`; the bar contributes an internal "x" glyph, so the test now counts the label once (the review's requirement).
+- The `Loading` default `fine` changes other screens' loading pictures. MSG-OUT `02e73a19`: a short slot to find and re-shoot them.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|

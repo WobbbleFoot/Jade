@@ -100,6 +100,16 @@ These build on A-SETTINGS-COPY ("Move into an info hover and make the info hover
 
 Code head after the round: `1f2a721e` (check-fast exit 0, 1,329 tests). Short slot (09:31–09:36Z): pictures re-shot, `settings-appearance` ×3 changed (the Insights group titled; viewed), all other settings/info-hover pictures unchanged; `keyboard.flows` + walker settings/info-hover 90 passed (first run, no timing re-run needed); no-update over maintenance/check/backup/settings-loading 21 passed (the shared Loading's aria-hidden line changes no picture). Pictures commit after `1f2a721e`.
 
+## Review round 2 (master: CHANGES_REQUESTED, last round; fixed 09:44Z)
+| Item | Done |
+|---|---|
+| Should A: a click-focused ⓘ kept later hover bubbles open (WebView2, WebKitGTK focus a clicked button) | Keyboard focus is tracked on its own: `:focus-visible` and no pointer press just before. Test: pin, unpin, then hover and leave closes it (red; red again with the fix undone) |
+| Should B: the shared `Loading` line was `aria-hidden` inside its live region, so nothing announced "Loading" | Readable again: the line is the region's one announcement (the bar has only an `aria-label`). `loading.test.tsx`: the label is in the live region once and isn't hidden (red with `aria-hidden` put back) |
+| Should C: §3 and the outline justification | §3 Info hover rewritten (focus pause, Tab closes, Escape cancels the pause, a click inside keeps a pinned bubble, the ⓘ without a header, scrolling, `spring.snappy`, what it describes). The bubble no longer sets `outline-none`, so a focused pinned bubble shows the app's focus ring; the disable comment is gone |
+| Nits | Escape during the pause cancels the opening (test, red undone); `INFO_HOVER_CLOSE_DELAY`; `useId()` for the Plugins intro and restore-note ids; one `noPlugins()` fake in `settings.test`; `PanelBody` wraps Plugins; the stale test comment removed; `Loading`'s default text is `fine` (the new scale), so the loading pictures that use it change (re-shot in a slot) |
+
+Code head after round 2: `158360b3` (check-fast exit 0, 1,333 tests).
+
 ## Head and spec
 - Code commits:
   - `8c0cc2a3` (primitive);
