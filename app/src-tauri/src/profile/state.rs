@@ -309,6 +309,69 @@ mod tests {
         assert_eq!(names, ["Other"]);
     }
 
+    /// SYNC-ON-CLOSE-P: quitting (`RunEvent::Exit` → `close`) never closes the collection under a
+    /// sync. A running sync job holds the collection, so `close` waits for it to return, and a
+    /// cancelled one is waited for too until it has unwound.
+    #[test]
+    fn exit_close_waits_for_a_running_and_a_cancelled_sync_job() {
+        use crate::profile::JobRegistry;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        for cancelled in [false, true] {
+            let dir = TempDir::new("state");
+            let st = state(&dir);
+            st.open_on_launch().unwrap();
+            let jobs = JobRegistry::new();
+            let guard = jobs.start(7).unwrap();
+            let token = guard.token().clone();
+            let finished = Arc::new(AtomicBool::new(false));
+            let (started_tx, started_rx) = mpsc::channel();
+            let (release_tx, release_rx) = mpsc::channel::<()>();
+            let job = {
+                let (st, finished) = (st.clone(), finished.clone());
+                std::thread::spawn(move || {
+                    st.with_col_blocking(|col| {
+                        started_tx.send(()).unwrap();
+                        if cancelled {
+                            while !token.is_cancelled() {
+                                std::thread::sleep(Duration::from_millis(5));
+                            }
+                            // Unwinding after the cancel still uses the collection.
+                            std::thread::sleep(Duration::from_millis(200));
+                        } else {
+                            release_rx.recv().unwrap();
+                        }
+                        col.creation_stamp()?;
+                        finished.store(true, Ordering::SeqCst);
+                        Ok(())
+                    })
+                })
+            };
+            started_rx.recv().unwrap();
+            let closer = {
+                let st = st.clone();
+                std::thread::spawn(move || st.close())
+            };
+            if cancelled {
+                jobs.cancel(7).unwrap();
+            } else {
+                std::thread::sleep(Duration::from_millis(200));
+                assert!(!closer.is_finished(), "close returned under a running sync");
+                release_tx.send(()).unwrap();
+            }
+            closer.join().unwrap().unwrap();
+            assert!(
+                finished.load(Ordering::SeqCst),
+                "closed before the sync (cancelled: {cancelled}) returned"
+            );
+            job.join().unwrap().unwrap();
+            assert_eq!(st.current().unwrap(), None);
+            drop(guard);
+        }
+    }
+
     #[test]
     fn with_col_runs_on_blocking_thread() {
         let dir = TempDir::new("state");
