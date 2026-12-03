@@ -10,7 +10,10 @@ const KEY = "k3y-0f-th1s-run";
 function bootstrap(): string {
   return readFileSync("src-tauri/src/shell/ipc_bootstrap.js", "utf8")
     .replace("__JADE_OS_NAME__", JSON.stringify("linux"))
-    .replace("__JADE_FETCH_CHANNEL_DATA_COMMAND__", JSON.stringify("plugin:__TAURI_CHANNEL__|fetch"))
+    .replace(
+      "__JADE_FETCH_CHANNEL_DATA_COMMAND__",
+      JSON.stringify("plugin:__TAURI_CHANNEL__|fetch"),
+    )
     .replace("__INVOKE_KEY__", JSON.stringify(KEY));
 }
 
@@ -77,7 +80,9 @@ describe("command bootstrap in the top-level document", () => {
   it("falls back to the message transport, still with the key, when fetch is refused", async () => {
     const { posted, send } = run({ framed: false, fetchFails: true });
     send?.(message);
-    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    await vi.waitFor(() => {
+      expect(posted).toHaveLength(1);
+    });
     expect(JSON.parse(posted[0] ?? "{}")).toMatchObject({
       cmd: "windows_open",
       __TAURI_INVOKE_KEY__: KEY,
