@@ -174,3 +174,8 @@ Code head: see the review request. DESIGN_SYSTEM §2.5 and §4 updated in this s
 **Known limits added:**
 - A lazily loaded tab panel, or a tab shortcut with focus outside `<main>`, re-reads the hairline at the next scroll.
 - Go › Today while a change waits adds a history entry, the same as if that change had finished.
+
+**Checks after round 2** (code head `31e2d474`):
+- check-fast 0 (1368);
+- e2e (Chromium, 1 worker, beside builds): nav ×2 20/20; smooth 27/27 and keyboard.flows 27/27 (54/54);
+- no server left.
