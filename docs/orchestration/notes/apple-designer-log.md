@@ -2102,6 +2102,10 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): the owner is asleep with no pre-approval; WIRE-P12.08 is up for sign-off; ROW-MENU-BUBBLE was found in my DeckList.tsx (a portalled menu click bubbles to the row's onClick).
 - Reviewed `d8b7d84c..cc881170` in features/home and four of the 12 baselines. **MSG-OUT: approved 1–4**; a note on the large error title in the narrow panel; ROW-MENU-BUBBLE stays in my lane after AW-MOTION-a; told the master that helpers are running.
 
+### 2026-12-03T11:06Z — SETTINGS-THEMES-LINE: B approved
+- MSG-IN (master): A (delete only the line, which leaves a header and a dead button) or B (CustomThemes returns null while the adapter is unavailable; master and ui-authoring recommend B; needs a grant for strings.ts:149 and the themes.ts:3-4 comment).
+- MSG-OUT: **B**, with the grant (CustomThemes, strings.ts:149, the themes.ts comment, the test renamed to "is hidden until…" with absent/present assertions). Condition: B goes past the owner's literal words, so it is on the owner's morning list as reversible.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
