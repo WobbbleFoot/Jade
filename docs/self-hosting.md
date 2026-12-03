@@ -94,7 +94,7 @@ because an unfinished sync changes neither side.
 
 1. Caddy stops taking new connections and lets each proxied request in flight finish for up
    to 30 s (`grace_period` in the `Caddyfile`). A request that needs longer, such as a large
-   full upload on a slow link, is cut off at 30 s and the client retries it.
+   full upload on a slow link, is cut off at 30 s and the client retries the sync.
 2. Then the server gets SIGTERM. Caddy was its only client, so nothing is left in flight. It
    stops taking connections, logs `shutdown complete` and exits with status 0.
 
