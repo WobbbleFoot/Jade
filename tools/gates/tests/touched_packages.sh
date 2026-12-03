@@ -91,6 +91,11 @@ expect "merge level runs only the reader crate" "-p jade-app" "$(readers app/src
 expect "merge level, two readers" "-p jade-app -p jade-sync-server" "$(readers app/src/main.tsx deploy/README.md)"
 # Readers bring their dependents, as at quick level (TEST-OPT-1ab-FOLLOW 6): every crate uses
 # jade-sync-types, so its input selects the workspace; jade-core's reaches all but jade-sync-types.
+# "No readers" is an answer (exit 3), not a failure (round 1 SHOULD 9).
+rc=0; cargo metadata --no-deps --offline --format-version 1 2>/dev/null | python3 -I "$HERE/../rdeps.py" --readers docs/ARCHITECTURE.md >/dev/null || rc=$?
+expect "--readers with no readers" 3 "$rc"
+noreaders=$(cd "$REAL" && GATE_LEVEL=merge GATE_PATHS=docs/ARCHITECTURE.md GATE_LOGDIR="$SCRATCH/logs" bash -c 'source "$1"; input_readers' _ "$LIB" 2>&1)
+expect "input_readers, no readers: whole workspace, no warning" "--workspace" "$noreaders"
 expect "readers add dependents: sync protocol doc" "--workspace" "$(readers docs/SYNC_PROTOCOL.md)"
 fixture=$(readers crates/testkit/fixtures/parity/next_states.json)
 has "readers add dependents: parity fixture" "$fixture" jade-app
@@ -154,6 +159,16 @@ fn r() -> String {
 }
 RS
 python3 -I "$HERE/../rdeps.py" --check-inputs "$WS" || { echo "FAIL: --check-inputs flagged an .expect() message" >&2; exit 1; }
+# rustfmt's wrapped form: `.expect(` ends a line and the message opens the next (round 1 SHOULD 6).
+cat >"$WS/crates/d/src/lib.rs" <<'RS'
+fn r() -> String {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("d/src/lib.rs");
+    std::fs::read_to_string(p).expect(
+        "read the data, a long message that rustfmt wraps",
+    )
+}
+RS
+python3 -I "$HERE/../rdeps.py" --check-inputs "$WS" || { echo "FAIL: --check-inputs flagged a wrapped .expect() message" >&2; exit 1; }
 # ...while a real path in the same spot still counts.
 planted "a read after an .expect() message" 'fn p() { let b = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(); std::fs::read(b.join("a/data.txt")).expect("read a"); }' crates/a/data.txt
 : >"$WS/crates/d/src/lib.rs"

@@ -21,7 +21,10 @@ cat >"$BIN/stub" <<'EOF'
 tool=$(basename "$0"); echo "$tool $*" >>"$STUB_LOG"
 case "$tool $*" in
   "cargo metadata"*) printf '{"target_directory":"%s","workspace_root":"/","workspace_members":["app","core"],"packages":[{"id":"app","name":"jade-app","manifest_path":"/app/src-tauri/Cargo.toml","dependencies":[{"name":"jade-core","path":"/crates/core"}]},{"id":"core","name":"jade-core","manifest_path":"/crates/core/Cargo.toml","dependencies":[]}]}\n' "$STUB_TARGET" ;;
-  "cargo nextest list"*) echo "jade-core security::stub_test" ;;
+  "cargo nextest list"*)
+    [ -n "${STUB_LIST_FAIL:-}" ] && { echo "error: could not compile" >&2; exit 101; }
+    # STUB_LIST_EMPTY=<text>: a filterset containing <text> matches no test.
+    case "$*" in *"${STUB_LIST_EMPTY:-@none@}"*) ;; *) echo "jade-core security::stub_test" ;; esac ;;
   "cargo nextest run"*)
     # A -p run is a subset: it prints fewer tests than the tests.rust baseline, so a -p count that
     # reached the count check would fail it (TEST-OPT-1ab-FOLLOW 2). -E is the csp.rs scan run.
@@ -69,6 +72,9 @@ must "rust-lint" "cargo clippy --workspace"; mustnt "rust-lint" "pnpm -C app lin
 
 out=$(gate app G0)
 says "app G0" "G0 PASS" "$out"
+# Round 1 SHOULD 7: a deleted test file still runs the scan-selection self-test.
+out=$(TEST_PATHS="app/src/design/gone.test.ts" gate app G0)
+says "deleted test file, G0" "scans" "$out"
 must "app" "pnpm -C app lint"; must "app" "pnpm -C app typecheck"; mustnt "app" "cargo clippy"
 
 out=$(gate rust-test G1,G4)
@@ -99,6 +105,9 @@ out=$(TEST_PATHS="docs/x.md" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1
 says "scans off, docs-only change" "G1 SKIP (no Rust or app paths changed; scans: skipped (GATES_SCANS unset))" "$out"
 out=$(TEST_PATHS="crates/core/src/lib.rs" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=all)
 says "scans inside a workspace run" "(scans: in the nextest run)" "$out"; mustnt "scans inside a workspace run" " -E "
+# Round 1 SHOULD 8: the scans ran inside nextest even without GATES_SCANS; no "skipped" then.
+out=$(TEST_PATHS="crates/core/src/lib.rs" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1)
+says "scans inside a workspace run, unset" "(scans: in the nextest run)" "$out"
 out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=all STUB_SCAN_N=1)
 says "a scan renamed away" "G1 FAIL — whole-tree scans: expected the 2 csp.rs scans, 1 ran" "$out"
 out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=yes)
@@ -114,6 +123,21 @@ must "input-only G4/G5" "cargo nextest list -p jade-app"
 says "input-only G4" "security tests (G1's -p run)" "$out"
 says "input-only G5" "bindings (G1's -p run)" "$out"; says "input-only G5" "(G1's -p run)" "$out"
 mustnt "input-only G5" "nextest run -p jade-app -E test(bindings_are_up_to_date)"
+# Round 1 SHOULD 3: in a -p run that holds none of them (jade-app; they live in jade-core), zero
+# OpChanges tests is fine only while the sources still define some; SHOULD 4: a failed list fails.
+out=$(TEST_PATHS="app/src/main.tsx" gate rust-test G1,G4,G5 STUB_LIST_EMPTY=op_changes_invariant)
+says "-p run without OpChanges tests" "G5 PASS" "$out"; says "-p run without OpChanges tests" "opchanges 0" "$out"
+out=$(TEST_PATHS="app/src/main.tsx" gate rust-test G1,G4,G5 STUB_LIST_FAIL=1)
+says "list fails, G4" "G4 FAIL — cargo nextest list" "$out"; says "list fails, G5" "G5 FAIL" "$out"
+out=$(gate rust-test G1,G4 STUB_LIST_FAIL=1)
+says "list fails, whole workspace" "G4 FAIL — cargo nextest list" "$out"
+
+# A file under app/src-tauri that a Vitest test reads (plugins/sdk-top-level.test.ts reads
+# plugin_sdk.js) runs Vitest; a Rust file no test reads does not (round 1 MUST 2).
+out=$(TEST_PATHS="app/src-tauri/src/protocols/plugin_sdk.js" gate app G1)
+says "src-tauri Vitest input" "G1 PASS — vitest 9000" "$out"; must "src-tauri Vitest input" "exec vitest run"
+out=$(TEST_PATHS="app/src-tauri/src/lib.rs" gate app G1)
+mustnt "src-tauri Rust file" "exec vitest"
 
 out=$(gate app G1)
 says "app G1" "G1 PASS — vitest 9000" "$out"

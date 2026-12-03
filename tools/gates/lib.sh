@@ -44,9 +44,18 @@ junit_passed() {
   python3 -I "$ROOT/tools/gates/junit_check.py" "$report" "$list"
 }
 
+# How many tests match the filterset $2 in $1 ("-p a -p b" or --workspace). A failed list is a
+# failure, never "0 tests" (round 1 SHOULD 4): it prints the list's stderr tail and returns 1.
+nextest_count() {
+  local out err="$LOGDIR/nextest-list-${GATE_ID:-gate}.err"
+  # shellcheck disable=SC2086 # $1 is "-p a -p b" or --workspace, split into words on purpose
+  out=$(cargo nextest list $1 -E "$2" --message-format oneline --color never 2>"$err") || { tail -n 20 "$err" >&2; return 1; }
+  if [ -z "$out" ]; then echo 0; else grep -c . <<<"$out"; fi
+}
+
 # G1's packages ("-p a -p b") when, in this invocation, it ran nextest on a subset: at merge level
-# that is an input-only change (only files some crates' tests read), and the crates outside it
-# cannot be affected (rdeps.py). Fails when G1 ran no nextest or the whole workspace (then
+# an input-only change (only files some crates' tests read), at quick level the touched crates and
+# their dependents; the crates outside it cannot be affected (rdeps.py). Fails when G1 ran no nextest or the whole workspace (then
 # `g1_ran nextest` holds). G4 and G5 check their tagged tests there (TEST-OPT-1ab-FOLLOW 3).
 g1_subset() {
   local f="$LOGDIR/g1-run.env" pkgs
@@ -98,15 +107,15 @@ vitest_selection() {
   done
   if $cfg; then
     VITEST_ARGS=(run)
-  elif app_changed; then
-    # `vitest related` follows imports only. A test that reads the tree through node:fs (a
-    # whole-tree scan, e.g. design/no-raw-values) imports nothing it checks, so it is never related
-    # to the file it would catch: any app change runs them all, found by name so a new scan joins
-    # without a list edit (TEST-OPT-1ab-FOLLOW 1; the BATCH-30 miss). import.meta.glob scans need
-    # nothing here: Vite resolves the glob, so they are related to every file it matches.
+  elif app_tests_changed; then
+    # `vitest related` follows imports only. A test that reads files through node:fs (a whole-tree
+    # scan such as design/no-raw-values, a stylesheet such as tokens.css, a file under
+    # app/src-tauri) imports nothing it checks, so it is never related to the file it would catch:
+    # every Vitest change runs them all (about 14 small files), found by their node:fs import so a
+    # new one joins without a list edit (TEST-OPT-1ab-FOLLOW 1, round 1; the BATCH-30 miss).
+    # import.meta.glob scans need nothing here: Vite resolves the glob, so they are related.
     local scans
-    mapfile -t scans < <(cd "$ROOT/app" && grep -rlE --include='*.test.ts' --include='*.test.tsx' \
-      'readdirSync|readdir\(' src 2>/dev/null | LC_ALL=C sort)
+    mapfile -t scans < <(fs_tests)
     rel+=("${scans[@]}")
     [ ${#rel[@]} -gt 0 ] && VITEST_ARGS=(related "${rel[@]}" --run --passWithNoTests)
   fi
@@ -300,20 +309,43 @@ rdeps_level() { if [ "$LEVEL" = quick ]; then echo quick; else echo merge; fi; }
 # that touches no Rust source: their tests run, not the whole workspace. "--workspace" if unsure.
 input_readers() {
   local out rc=0
-  # shellcheck disable=SC2086
+  # shellcheck disable=SC2086 # PATHS is a space-separated list by design
   out=$(cd "$ROOT" && cargo metadata --no-deps --offline --format-version 1 2>/dev/null \
     | python3 -I "$GATES_DIR/rdeps.py" --readers --level "$(rdeps_level)" $PATHS) || rc=$?
-  [ "$rc" -eq 0 ] || { rdeps_warn "$rc" "checking the whole workspace"; out=""; }
+  # Exit 3 is the answer "no readers" (round 1 SHOULD 9); the whole workspace runs, no warning.
+  case "$rc" in 0) ;; 3) out="" ;; *) rdeps_warn "$rc" "checking the whole workspace"; out="" ;; esac
   echo "${out:---workspace}"
 }
 # A failed rdeps.py (a crash, no python3) fails closed: more is checked, never less. It still says
 # so on stderr, so a broken selection doesn't pass as a quiet "everything" (TEST-OPT-1ab-FOLLOW 4).
 rdeps_warn() { # exit code, what happens instead
-  echo "warning: rdeps.py exited $1 (only 0, and 3 for --inputs-touched, are answers); $2" >&2
+  echo "warning: rdeps.py exited $1 (only 0, and 3 for \"none\", are answers); $2" >&2
 }
 # `app/src-tauri/` is Rust (owner, 2026-11-30): backend-only changes skip the UI suites. Its
 # tauri.conf.json (CSP) and capabilities/ still count as app changes, since they affect what the
 # webview can load. Generated bindings live under app/src, so contract changes still run the UI.
+# Every Vitest test that imports node:fs, as paths relative to app/ (see vitest_selection).
+fs_tests() {
+  (cd "$ROOT/app" 2>/dev/null && grep -rlE --include='*.test.ts' --include='*.test.tsx' \
+    "from [\"'](node:)?fs(/promises)?[\"']|require\\([\"'](node:)?fs(/promises)?[\"']\\)" src) | LC_ALL=C sort
+}
+# A changed file under app/src-tauri that a Vitest test reads by path: Rust to app_changed, but a
+# Vitest input (plugins/session.test.ts reads src-tauri/src/protocols/plugin_manifest.rs). Found
+# by name: a node:fs test that mentions "src-tauri" and the file's path below it (round 1 MUST 2).
+tauri_test_input() {
+  local p rel t tests
+  mapfile -t tests < <(fs_tests)
+  for p in $PATHS; do
+    p="${p%/}"
+    case "$p" in app/src-tauri) rel="" ;; app/src-tauri/*) rel="${p#app/src-tauri/}" ;; *) continue ;; esac
+    for t in "${tests[@]}"; do
+      grep -qF "src-tauri" "$ROOT/app/$t" && grep -qF -- "$rel" "$ROOT/app/$t" && return 0
+    done
+  done
+  return 1
+}
+# Vitest has work: an app change, or a file under app/src-tauri that a Vitest test reads.
+app_tests_changed() { app_changed || tauri_test_input; }
 app_changed() {
   [ -z "$PATHS" ] && return 0
   local p

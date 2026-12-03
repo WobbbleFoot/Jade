@@ -117,7 +117,8 @@ jobs:
             case $rc in 0) echo true ;; 3) echo false ;; *) echo "::error::lib.sh $1 failed ($rc)" >&2; return 1 ;; esac
           }
           if [ "$FULL" != true ]; then
-            app=$(ask app_changed)
+            # app_tests_changed: app_changed, or a src-tauri file a Vitest test reads (lib.sh).
+            app=$(ask app_tests_changed)
             rust=$(ask rust_changed)
           fi
           { echo "app=$app"; echo "rust=$rust"; } | tee -a "$GITHUB_OUTPUT"

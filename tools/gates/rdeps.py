@@ -13,7 +13,7 @@
   rdeps.py --readers [--level L] <paths>        (cargo metadata --no-deps on stdin)
       "-p a -p b": the crates whose tests read those external inputs, plus every member that
       depends on one of them, as above; "--workspace" when that is all (merge level, for a change
-      that touches only such files: lib.sh input_readers).
+      that touches only such files: lib.sh input_readers). Exit 3 when no path has a reader.
   rdeps.py --check-inputs <root>
       Scans the Rust sources for files their tests read outside their crate and fails on any that
       EXTERNAL_INPUTS does not cover (self-test: tools/gates/tests/touched_packages.sh).
@@ -201,8 +201,11 @@ def check_inputs(root):
                     if i in window:
                         start = max(j for j in range(i + 1) if "CARGO_MANIFEST_DIR" in lines[j])
                         ups = sum(lines[j].count(".parent()") for j in range(start, i + 1))
-                        # An .expect() message is not a path (TEST-OPT-1ab-FOLLOW 5).
+                        # An .expect() message is not a path (TEST-OPT-1ab-FOLLOW 5), also in
+                        # rustfmt's wrapped form: `.expect(` ends the line before.
                         messages = set(re.findall(r"\.expect\(\s*" + LIT, line))
+                        if i > 0 and lines[i - 1].rstrip().endswith(".expect("):
+                            messages.update(re.findall(r"^\s*" + LIT, line))
                         for lit in re.findall(LIT, line):
                             if lit in precise or lit in messages or not lit or "{" in lit or lit == "CARGO_MANIFEST_DIR":
                                 continue
@@ -267,7 +270,7 @@ if __name__ == "__main__":
         _, pkgs, names = loaded
         crates = set().union(*[external_readers(p, level) for p in paths]) & names
         if not crates:
-            sys.exit(1)
+            sys.exit(NO)  # the answer "no readers", not a failure
         print(with_dependents(pkgs, names, crates))
         sys.exit(0)
     if len(args) == 2 and args[0] in ("--check-inputs", "--check-ci"):

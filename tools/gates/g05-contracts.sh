@@ -4,15 +4,13 @@
 source "$(dirname "$0")/lib.sh"
 cd "$ROOT"
 notes=()
-# An input-only merge (G1 ran a -p subset): check the tests in that run (TEST-OPT-1ab-FOLLOW 3).
+# G1 ran a -p subset (lib.sh g1_subset; merge level: an input-only change, quick level: the
+# touched crates and their dependents): check the tests in that run (TEST-OPT-1ab-FOLLOW 3).
 sub=$(g1_subset) || sub=""
-if g1_ran nextest; then
+if g1_ran nextest || [[ " $sub " == *" jade-app "* ]]; then
   # Replaces the old CI "bindings drift" job: the test compares a fresh export with the file.
-  out=$(junit_passed 'test(bindings_are_up_to_date)') || { echo "$out"; fail "bindings.ts is stale — master runs \`just bindings\`"; }
-  notes+=("bindings (G1's run)")
-elif [[ " $sub " == *" jade-app "* ]]; then
   out=$(junit_passed 'test(bindings_are_up_to_date)' "$sub") || { echo "$out"; fail "bindings.ts is stale — master runs \`just bindings\`"; }
-  notes+=("bindings (G1's -p run)")
+  notes+=("bindings (G1's ${sub:+-p }run)")
 else
   run_logged g5-bindings cargo nextest run -p jade-app -E 'test(bindings_are_up_to_date)' || fail "bindings.ts is stale — master runs \`just bindings\`"
   notes+=("bindings")
@@ -29,21 +27,19 @@ if ! diff -u docs/contracts/public-api.txt "$LOGDIR/public-api.txt" >"$LOGDIR/pu
 else
   notes+=("api unchanged")
 fi
-if step_merged P01.10 && [ -n "$sub" ]; then
-  # shellcheck disable=SC2086
-  n=$(cargo nextest list $sub -E 'test(/op_changes_invariant/)' --message-format oneline 2>/dev/null | grep -c . || true)
-  if [ "$n" -gt 0 ]; then
-    out=$(junit_passed 'test(/op_changes_invariant/)' "$sub") || { echo "$out"; fail "OpChanges invariants (in G1's -p run)"; }
-  fi
-  notes+=("opchanges $n (G1's -p run)")
-elif step_merged P01.10; then
-  n=$(cargo nextest list --workspace -E 'test(/op_changes_invariant/)' --message-format oneline 2>/dev/null | grep -c . || true)
-  [ "$n" -eq 0 ] && fail "P01.10 merged but no op_changes_invariant tests exist"
-  if g1_ran nextest; then
-    out=$(junit_passed 'test(/op_changes_invariant/)') || { echo "$out"; fail "OpChanges invariants (in G1's run)"; }
+if step_merged P01.10; then
+  n=$(nextest_count "${sub:---workspace}" 'test(/op_changes_invariant/)') || fail "cargo nextest list (OpChanges invariants) failed"
+  if [ "$n" -eq 0 ]; then
+    # A -p run may hold none of them (they live in jade-core, a UI change runs jade-app): they
+    # must still exist, which the sources show without building the workspace (round 1 SHOULD 3).
+    if [ -z "$sub" ] || ! grep -rqs --include='*.rs' 'op_changes_invariant' crates app/src-tauri; then
+      fail "P01.10 merged but no op_changes_invariant tests exist"
+    fi
+  elif [ -n "$sub" ] || g1_ran nextest; then
+    out=$(junit_passed 'test(/op_changes_invariant/)' "$sub") || { echo "$out"; fail "OpChanges invariants (in G1's ${sub:+-p }run)"; }
   else
     run_logged g5-opchanges cargo nextest run --workspace -E 'test(/op_changes_invariant/)' || fail "OpChanges invariants"
   fi
-  notes+=("opchanges $n")
+  if [ -n "$sub" ]; then notes+=("opchanges $n (G1's -p run)"); else notes+=("opchanges $n"); fi
 fi
 pass "${notes[*]}"

@@ -54,7 +54,7 @@ if in_lane rust-test && { $every || rust_tests_changed; }; then
     fi
   fi
 fi
-# Whole-tree Rust scans (TEST-OPT-1ab-FOLLOW 1; master decision (b), 2026-12-03): jade-app's CSP
+# Whole-tree Rust scans (TEST-OPT-1ab-FOLLOW 1; LOG 2026-12-03 DECISION TEST-OPT-1ab-FOLLOW): jade-app's CSP
 # tests read all of app/src, so any change can break them, but building jade-app's tests is heavy.
 # At quick level they run only with GATES_SCANS=all (the master's integration gate), and a skip
 # says so on the result line. Merge and checkpoint level run them inside nextest whenever app
@@ -62,22 +62,25 @@ fi
 scan_note=""
 if [ "$LEVEL" = quick ] && in_lane rust-test; then
   case "${GATES_SCANS:-}" in
-    "") scan_note="scans: skipped (GATES_SCANS unset)" ;;
-    all)
-      if $jade_app_ran; then
-        scan_note="scans: in the nextest run"
-      else
+    "" | all) ;;
+    *) fail "GATES_SCANS must be 'all' or unset, got '$GATES_SCANS'" ;;
+  esac
+  if $jade_app_ran; then
+    # Checked first: the scans ran inside nextest, with or without GATES_SCANS (round 1 SHOULD 8).
+    scan_note="scans: in the nextest run"
+  elif [ -z "${GATES_SCANS:-}" ]; then
+    scan_note="scans: skipped (GATES_SCANS unset)"
+  else
         scans=(cargo nextest run -p jade-app --no-tests=fail --no-fail-fast
           -E 'test(frontend_source_makes_no_outbound_requests) | test(only_tests_use_fixture_folders)')
         run_logged g1-scans "${scans[@]}" || fail "whole-tree scans (app/src-tauri/src/protocols/csp.rs)"
         n=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/g1-scans.log" | grep -oE '[0-9]+ tests? run' | tail -1 | grep -oE '^[0-9]+' || echo 0)
         [ "$n" -ge 2 ] || fail "whole-tree scans: expected the 2 csp.rs scans, $n ran (renamed?)"
         scan_note="scans $n"
-      fi ;;
-    *) fail "GATES_SCANS must be 'all' or unset, got '$GATES_SCANS'" ;;
-  esac
+  fi
 fi
-if in_lane app && { $every || app_changed; }; then
+# app_tests_changed: an app change, or a file under app/src-tauri a Vitest test reads (round 1 MUST 2).
+if in_lane app && { $every || app_tests_changed; }; then
   vitest_args=(run)
   if $touched; then
     # Touched sources only, unless a config or manifest changed (then everything); none (e.g. only
