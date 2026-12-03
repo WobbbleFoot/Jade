@@ -32,7 +32,7 @@ import {
   normaliseShowDeckStreak,
 } from "./insightsModel";
 import { GroupRow, about } from "./panels";
-import { InfoHover } from "../../design/primitives/InfoHover";
+import { InfoBeside } from "../../design/primitives/InfoHover";
 import { STRINGS } from "./strings";
 
 export type InsightsApi = Pick<typeof commands, "configGetJson" | "configSetJson">;
@@ -127,6 +127,7 @@ function StatRows({
 }) {
   const s = STRINGS.insights;
   const titleId = useId();
+  const noteId = useId();
   const list = useRef<HTMLUListElement>(null);
   const refocus = useRef<{ id: CardStatRowId; dir: Direction } | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -160,11 +161,12 @@ function StatRows({
         <span id={titleId} className="text-reading text-label">
           {s.statRows}
         </span>
-        <InfoHover label={STRINGS.common.about(s.statRows)}>{s.statRowsNote}</InfoHover>
+        <InfoBeside info={about(s.statRows, s.statRowsNote)} descriptionId={noteId} />
       </span>
       <ul
         ref={list}
         aria-labelledby={titleId}
+        aria-describedby={noteId}
         className="mt-1 flex flex-col divide-y divide-separator rounded-sm bg-fill-3"
       >
         {rows.map((row, i) => {
@@ -240,7 +242,7 @@ export function InsightsSection({ api }: { api: InsightsApi }) {
   if (c.state.state !== "ok") {
     return (
       <FormSection headerStyle="title" header={s.section}>
-        <Loading label={STRINGS.common.loading} />
+        <Loading label={STRINGS.common.loading} textClass="text-ui" />
       </FormSection>
     );
   }
@@ -248,6 +250,7 @@ export function InsightsSection({ api }: { api: InsightsApi }) {
   const off = !data.enabled;
   return (
     <FormSection
+      headerStyle="title"
       header={s.section}
       footer={
         c.failed ? (

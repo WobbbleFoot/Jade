@@ -272,7 +272,7 @@ export const OVERLAY_SECTIONS: GallerySection[] = [
     id: "info-hover",
     title: "Info hover in a grouped form",
     group: "Overlays",
-    covers: ["InfoHover", "FormSection", "FormRow"],
+    covers: ["InfoHover", "InfoBeside", "FormSection", "FormRow"],
     render: () => <InfoHoverDemo open={false} />,
   },
   {

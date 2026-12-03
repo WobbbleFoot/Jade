@@ -107,9 +107,9 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
         />
       </div>
       {!adapter.available ? (
-        <p className="px-3 text-ui text-label-2">{s.customUnavailable}</p>
+        <p className="text-ui text-label-2">{s.customUnavailable}</p>
       ) : themes.length === 0 ? (
-        <p className="px-3 text-ui text-label-2">{s.customEmpty}</p>
+        <p className="text-ui text-label-2">{s.customEmpty}</p>
       ) : (
         <ul
           aria-label={s.sectionCustom}
@@ -134,12 +134,12 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
         </ul>
       )}
       {result.kind === "error" && (
-        <p role="alert" className="px-3 text-ui text-danger-text">
+        <p role="alert" className="text-ui text-danger-text">
           {s.importFailed}
         </p>
       )}
       {result.kind === "ok" && (
-        <div role="status" className="flex flex-col gap-1 px-3 text-ui">
+        <div role="status" className="flex flex-col gap-1 text-ui">
           <p className="text-label-2">{s.imported(result.name)}</p>
           {result.warnings.length > 0 && (
             <div className="flex flex-col gap-1 rounded-md bg-fill-3 p-3">

@@ -5,11 +5,11 @@
  */
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
-import { InfoHover } from "../../design/primitives/InfoHover";
+import { InfoBeside } from "../../design/primitives/InfoHover";
 import { Spinner } from "../../design/primitives/Spinner";
 import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
-import { ProgressBar } from "../../design/primitives/Progress";
 import type { PluginsApi } from "../plugins/api";
+import { Loading } from "../maintenance/shared";
 import { PluginsSettings } from "../plugins/PluginsSettings";
 import { STRINGS as PLUGINS } from "../plugins/strings";
 import { defaultApi, type SaveStatus, type SettingsApi, useSettings } from "./api";
@@ -21,6 +21,7 @@ import {
   GeneralPanel,
   SETTINGS_COLUMN,
   StudyPanel,
+  about,
   SyncPanel,
 } from "./panels";
 import { STRINGS } from "./strings";
@@ -28,6 +29,9 @@ import type { ThemeAdapter } from "./themes";
 
 /** Every tab panel fills the window (see MaintenanceWindow). */
 export const PANEL = "flex min-h-0 w-full min-w-0 flex-1 flex-col";
+
+/** The Plugins tab's introduction (behind the title's ⓘ) also describes the whole panel. */
+const PLUGINS_INTRO_ID = "settings-plugins-intro";
 
 export type SettingsTab =
   "general" | "study" | "editing" | "appearance" | "sync" | "backups" | "plugins" | "advanced";
@@ -42,18 +46,6 @@ const TABS: readonly SettingsTab[] = [
   "plugins",
   "advanced",
 ];
-
-/** The tab's loading state, in the new type (the maintenance windows' one is still `footnote`). */
-function SettingsLoading({ label }: { label: string }) {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 py-8" aria-live="polite">
-      <div className="w-64">
-        <ProgressBar label={label} value={null} />
-      </div>
-      <p className="text-ui text-label-2">{label}</p>
-    </div>
-  );
-}
 
 function SaveIndicator({ status }: { status: SaveStatus }) {
   const s = STRINGS.common;
@@ -94,7 +86,15 @@ export function SettingsWindow({
     // Appearance is device-local: it works even when the collection can't be read.
     if (tab === "appearance") return <AppearancePanel adapter={themeAdapter} api={api} />;
     // Plugins load through their own commands (P14.01b), not the collection config.
-    if (tab === "plugins") return <PluginsSettings {...(pluginsApi ? { api: pluginsApi } : {})} />;
+    if (tab === "plugins")
+      return (
+        // The same column as the tab's title (review round 1).
+        <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto">
+          <div className={`${SETTINGS_COLUMN} pt-4 pb-6`}>
+            <PluginsSettings {...(pluginsApi ? { api: pluginsApi } : {})} />
+          </div>
+        </div>
+      );
     if (state.state === "error") {
       return (
         <div
@@ -119,7 +119,7 @@ export function SettingsWindow({
         </div>
       );
     }
-    if (state.state !== "ok") return <SettingsLoading label={STRINGS.common.loading} />;
+    if (state.state !== "ok") return <Loading label={STRINGS.common.loading} textClass="text-ui" />;
     const props = { data: state.data, setPrefs, setUi };
     switch (tab) {
       case "general":
@@ -153,15 +153,21 @@ export function SettingsWindow({
         <SaveIndicator status={status} />
       </div>
       {TABS.map((tab) => (
-        <TabPanel key={tab} value={tab} className={PANEL}>
+        <TabPanel
+          key={tab}
+          value={tab}
+          className={PANEL}
+          aria-describedby={tab === "plugins" ? PLUGINS_INTRO_ID : undefined}
+        >
           {/* Each tab opens with its name, the size of "Decks" on Today (owner, AW-SETTINGS:
               "Like Today's 'Decks' (Recommended)"); it stays put while the settings scroll. */}
           <div className={`${SETTINGS_COLUMN} flex items-center gap-1 pt-6`}>
             <h1 className="text-section-title text-label">{STRINGS.tabs[tab]}</h1>
             {tab === "plugins" && (
-              <InfoHover label={STRINGS.common.about(STRINGS.tabs.plugins)}>
-                {PLUGINS.intro}
-              </InfoHover>
+              <InfoBeside
+                info={about(STRINGS.tabs.plugins, PLUGINS.intro)}
+                descriptionId={PLUGINS_INTRO_ID}
+              />
             )}
           </div>
           {body(tab)}

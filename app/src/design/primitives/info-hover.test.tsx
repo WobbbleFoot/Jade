@@ -84,6 +84,157 @@ describe("InfoHover", () => {
   });
 });
 
+// AW-SETTINGS review round 1.
+describe("InfoHover: pinning, timing and focus (review round 1)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stays open when its own text is clicked, once pinned (only outside or Escape closes it)", async () => {
+    const user = userEvent.setup();
+    renderThemed(<InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>);
+    await user.click(screen.getByRole("button", { name: "About Learn-ahead limit" }));
+    const text = await screen.findByText(TEXT);
+    // In a browser a click on the pinned bubble moves focus into it (it is a focusable dialog
+    // then); jsdom's click doesn't, so move it the same way.
+    const bubble = screen.getByRole("dialog", { name: "About Learn-ahead limit" });
+    await user.click(text);
+    act(() => {
+      bubble.focus();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    // The ⓘ's state, not the text: jsdom keeps a closing bubble's text mounted.
+    expect(screen.getByRole("button", { name: "About Learn-ahead limit" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  });
+
+  it("closes a pinned bubble on a click outside, however it was opened", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <>
+        <button type="button">before</button>
+        <p>elsewhere</p>
+        <InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>
+      </>,
+    );
+    // Opened by the keyboard, then pinned with Enter: Base UI didn't open it on a click, so its
+    // own outside-press doesn't apply; the component's does.
+    screen.getByRole("button", { name: "before" }).focus();
+    await user.tab();
+    const button = screen.getByRole("button", { name: "About Learn-ahead limit" });
+    expect(await screen.findByText(TEXT)).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByText("elsewhere"));
+    await waitFor(() => {
+      expect(button).toHaveAttribute("aria-expanded", "false");
+    });
+  });
+
+  it("stays open when focus moves into its bubble (a click on its text), even unpinned", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <>
+        <button type="button">before</button>
+        <InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>
+      </>,
+    );
+    screen.getByRole("button", { name: "before" }).focus();
+    await user.tab();
+    const button = screen.getByRole("button", { name: "About Learn-ahead limit" });
+    expect(await screen.findByText(TEXT)).toBeInTheDocument();
+    act(() => {
+      screen.getByRole("dialog", { name: "About Learn-ahead limit" }).focus();
+    });
+    expect(button).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("closes a bubble opened by hover and then pinned, on a click outside", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <>
+        <p>elsewhere</p>
+        <InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>
+      </>,
+    );
+    const button = screen.getByRole("button", { name: "About Learn-ahead limit" });
+    await user.hover(button);
+    expect(await screen.findByText(TEXT)).toBeInTheDocument();
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    await user.click(screen.getByText("elsewhere"));
+    await waitFor(() => {
+      expect(button).toHaveAttribute("aria-expanded", "false");
+    });
+  });
+
+  it("opens on keyboard focus after the same short pause as hover", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    renderThemed(
+      <>
+        <button type="button">before</button>
+        <InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>
+      </>,
+    );
+    screen.getByRole("button", { name: "before" }).focus();
+    await user.tab();
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(screen.queryByText(TEXT)).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(await screen.findByText(TEXT)).toBeInTheDocument();
+  });
+
+  it("pins with Enter: the bubble stays when focus then moves without a click", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <>
+        <button type="button">before</button>
+        <InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>
+      </>,
+    );
+    screen.getByRole("button", { name: "before" }).focus();
+    await user.tab();
+    expect(await screen.findByText(TEXT)).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    act(() => {
+      screen.getByRole("button", { name: "before" }).focus();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    expect(screen.getByText(TEXT)).toBeInTheDocument();
+  });
+
+  it("keeps a keyboard-opened bubble while the pointer passes over the ⓘ", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <>
+        <button type="button">before</button>
+        <InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>
+      </>,
+    );
+    screen.getByRole("button", { name: "before" }).focus();
+    await user.tab();
+    const button = screen.getByRole("button", { name: "About Learn-ahead limit" });
+    expect(await screen.findByText(TEXT)).toBeInTheDocument();
+    await user.hover(button);
+    await user.unhover(button);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 400));
+    });
+    expect(button).toHaveFocus();
+    expect(screen.getByText(TEXT)).toBeInTheDocument();
+  });
+});
+
 describe("FormRow info and FormSection title headers", () => {
   it("makes the explanation the control's description and puts an ⓘ named after the setting by the label", () => {
     renderThemed(
@@ -114,6 +265,23 @@ describe("FormRow info and FormSection title headers", () => {
       "Older backups are deleted.",
     );
     expect(screen.getByRole("button", { name: "About Backups" })).toBeInTheDocument();
+  });
+
+  it("draws the ⓘ even for a group without a visible header", () => {
+    renderThemed(
+      <FormSection
+        aria-label="Limits"
+        info={{ text: "Applies to every deck.", label: "About Limits" }}
+      >
+        <FormRow label="New cards/day">
+          <Toggle aria-label="New cards/day" />
+        </FormRow>
+      </FormSection>,
+    );
+    expect(screen.getByRole("button", { name: "About Limits" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Limits" })).toHaveAccessibleDescription(
+      "Applies to every deck.",
+    );
   });
 
   it("keeps the caption header on other screens (opt-in only)", () => {

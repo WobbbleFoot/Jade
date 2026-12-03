@@ -84,6 +84,10 @@ describe("InsightsSection", () => {
       "Adds an Insights screen to the sidebar with study statistics for each deck.",
     );
     expect(screen.getByRole("button", { name: "About Show Insights" })).toBeInTheDocument();
+    // The stat rows' ⓘ is also the list's description (review round 1, Must 2).
+    expect(screen.getByRole("list", { name: "Card statistics" })).toHaveAccessibleDescription(
+      "Choose which rows the card details show, and in what order.",
+    );
     expect(screen.getByText("Turn on Show Insights to change these.")).toBeVisible();
     expect(screen.getByRole("radio", { name: "Ratio" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("checkbox", { name: "Average time" })).toHaveAttribute(

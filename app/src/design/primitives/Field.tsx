@@ -26,7 +26,7 @@ import { Form as BaseForm } from "@base-ui/react/form";
 import { CircleAlert } from "lucide-react";
 import { type ComponentProps, type ReactNode, type SyntheticEvent, useId } from "react";
 import { cx } from "./cx";
-import { InfoHover } from "./InfoHover";
+import { InfoBeside, InfoHover, type InfoProp } from "./InfoHover";
 import { TILE } from "./Tile";
 
 export type ValidationMode = "onBlur" | "onChange" | "onSubmit";
@@ -42,7 +42,7 @@ export interface FormFieldProps {
    * shown on hover, focus or click, and always the control's accessible description. `label` is
    * the ⓘ's own name, already translated ("About Learn-ahead limit").
    */
-  info?: { text: ReactNode; label: string } | undefined;
+  info?: InfoProp | undefined;
   /** An error decided elsewhere: marks the field invalid and shows the message. */
   error?: ReactNode | undefined;
   /** Inline validation: return a message (or messages) when invalid, `null` when valid. */
@@ -219,7 +219,7 @@ export interface FormSectionProps {
    */
   headerStyle?: "caption" | "title" | undefined;
   /** An explanation of the whole group behind a Jade ⓘ beside the header; also its description. */
-  info?: { text: ReactNode; label: string } | undefined;
+  info?: InfoProp | undefined;
   /** Footnote under the group. */
   footer?: ReactNode | undefined;
   /** Accessible name when there's no header. */
@@ -282,14 +282,15 @@ export function FormSection({
             )}
           >
             {headerEl}
-            {info !== undefined && <InfoHover label={info.label}>{info.text}</InfoHover>}
+            {info !== undefined && <InfoBeside info={info} descriptionId={infoId} />}
           </div>
         )
       )}
-      {info !== undefined && (
-        <span id={infoId} className="sr-only">
-          {info.text}
-        </span>
+      {info !== undefined && header === undefined && (
+        // No visible header: the ⓘ still shows, at the header's place.
+        <div className={cx("flex items-center gap-1", FORM_SECTION_HEADER)}>
+          <InfoBeside info={info} descriptionId={infoId} />
+        </div>
       )}
       <div data-tile="" className={FORM_SECTION_BODY}>
         {children}

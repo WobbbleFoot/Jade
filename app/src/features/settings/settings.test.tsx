@@ -79,13 +79,60 @@ describe("Settings window", () => {
   });
 
   // AW-SETTINGS (owner: "Like Today's 'Decks' (Recommended)"): each tab opens with its name.
-  it("titles each tab with its name as the page's heading", async () => {
+  it("titles each tab with its name as the page's heading, and its groups as titles", async () => {
     const user = userEvent.setup();
-    renderThemed(<SettingsWindow />);
-    for (const name of ["General", "Study", "Editing", "Backups", "Advanced"]) {
+    const pluginsApi = {
+      pickPackage: () => Promise.resolve(null),
+      list: () => Promise.resolve({ status: "ok" as const, data: [] }),
+    } as unknown as PluginsApi;
+    renderThemed(<SettingsWindow pluginsApi={pluginsApi} />);
+    for (const name of [
+      "General",
+      "Study",
+      "Editing",
+      "Appearance",
+      "Sync",
+      "Backups",
+      "Plugins",
+      "Advanced",
+    ]) {
       await user.click(screen.getByRole("tab", { name }));
       expect(await screen.findByRole("heading", { level: 1, name })).toBeVisible();
     }
+    // Groups that load their own data keep the title once loaded (review round 1, Must 1).
+    await user.click(screen.getByRole("tab", { name: "Appearance" }));
+    expect(await screen.findByRole("switch", { name: "Show Insights" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Insights" })).toBeInTheDocument();
+  });
+
+  it("names Plugins once: the tab's title, not a second heading under it", async () => {
+    const user = userEvent.setup();
+    const pluginsApi = {
+      pickPackage: () => Promise.resolve(null),
+      list: () => Promise.resolve({ status: "ok" as const, data: [] }),
+    } as unknown as PluginsApi;
+    renderThemed(<SettingsWindow pluginsApi={pluginsApi} />);
+    await user.click(screen.getByRole("tab", { name: "Plugins" }));
+    await screen.findByText("No plugins installed");
+    expect(screen.getAllByRole("heading", { name: "Plugins" })).toHaveLength(1);
+  });
+
+  // Review round 1, Must 2: every ⓘ's text is also the description of what it explains.
+  it("describes the Plugins tab with its introduction and Recent backups with its note", async () => {
+    const user = userEvent.setup();
+    const pluginsApi = {
+      pickPackage: () => Promise.resolve(null),
+      list: () => Promise.resolve({ status: "ok" as const, data: [] }),
+    } as unknown as PluginsApi;
+    renderThemed(<SettingsWindow pluginsApi={pluginsApi} />);
+    await user.click(screen.getByRole("tab", { name: "Plugins" }));
+    expect(await screen.findByRole("tabpanel", { name: "Plugins" })).toHaveAccessibleDescription(
+      /^Plugins add features to .+\. Each one runs in its own sealed box/,
+    );
+    await user.click(screen.getByRole("tab", { name: "Backups" }));
+    expect(
+      await screen.findByRole("region", { name: "Recent backups" }),
+    ).toHaveAccessibleDescription("To restore a backup, use Switch Profile › Restore from Backup.");
   });
 
   // AW-SETTINGS (owner: "Move into an info hover…", "Hover, focus or click"): no explanation

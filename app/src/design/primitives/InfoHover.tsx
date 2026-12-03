@@ -2,30 +2,45 @@
  * InfoHover (DESIGN_SYSTEM §3; owner, 2026-12-03: "Move into an info hover and make the info hover
  * Jade themed", "Hover, focus or click (Recommended)"): a small Jade ⓘ beside a setting's name.
  *
- *   <InfoHover label={t("settings.about", { name })}>{t("settings.study.learnAheadNote")}</InfoHover>
+ *   <InfoHover label={t("settings.common.about", { name })}>{note}</InfoHover>
  *
- * - Pointing at it (300 ms) or reaching it with the keyboard shows the explanation in a soft
- *   Jade-tinted bubble; the bubble can be hovered too (WCAG 1.4.13), and it hides 150 ms after
- *   the pointer leaves both, or when focus moves on.
- * - A click (or Enter/Space) keeps it open until a click outside or Escape.
- * - Focus never moves into the bubble (it holds only text) and Escape leaves it on the ⓘ.
+ * - Pointing at it, or reaching it with the keyboard, shows the explanation after a short pause
+ *   (300 ms) in a soft Jade-tinted bubble. The bubble can be hovered too (WCAG 1.4.13); it hides
+ *   150 ms after the pointer leaves both, or when focus moves on. While the ⓘ has keyboard focus,
+ *   the pointer passing over it doesn't close it.
+ * - A press (click, Enter, Space) pins it: then only a click outside (Base UI's outside press),
+ *   Escape or another press closes it (clicking or selecting its own text doesn't). Tab closes
+ *   it and moves on.
+ * - Focus never moves into the bubble on its own, and Escape leaves it on the ⓘ.
  *
- * In a grouped-form row use `FormRow`'s `info`, which also makes the text the control's accessible
- * description, so screen readers hear it with the setting without opening anything.
+ * Wherever the ⓘ explains something, that thing must also carry the text as its accessible
+ * description, so screen readers hear it without opening anything: `FormRow` and `FormSection`
+ * do this through `info`; elsewhere use `InfoBeside`.
  */
 import { Popover as BasePopover } from "@base-ui/react/popover";
 import { Info } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { cx } from "./cx";
 import { IconButton } from "./IconButton";
 import type { MenuAlign, MenuSide } from "./Menu";
 import { POPOVER_OFFSET } from "./Popover";
 
-/** The bubble: the popover surface with a Jade edge and a faint Jade wash (solid in high contrast). */
+/** An explanation behind an ⓘ: its text, and the ⓘ's own name ("About Learn-ahead limit"). */
+export interface InfoProp {
+  text: ReactNode;
+  label: string;
+}
+
+/** Hover and keyboard focus wait this long before showing the bubble (ms). */
+export const INFO_HOVER_DELAY = 300;
+
+/**
+ * The bubble: the popover surface with a Jade edge and a faint Jade wash (solid in high contrast).
+ * A small element, so it moves on `spring.snappy` (§2.5), and it scrolls when the window is short.
+ */
 export const INFO_HOVER_POPUP =
   // eslint-disable-next-line jade/no-bare-outline-none -- text only: focus never enters the bubble
-  "max-w-72 rounded-lg bg-elevated bg-linear-to-b from-accent/8 to-accent/4 p-3 text-ui text-label shadow-popover ring-1 ring-accent/30 outline-none origin-(--transform-origin) transition-[opacity,scale] spring-smooth data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-96 data-ending-style:opacity-0 motion-reduce:scale-100 contrast-more:from-transparent contrast-more:to-transparent contrast-more:ring-accent";
+  "max-w-72 max-h-(--available-height) overflow-y-auto rounded-lg bg-elevated bg-linear-to-b from-accent/8 to-accent/4 p-3 text-ui text-label shadow-popover ring-1 ring-accent/30 outline-none origin-(--transform-origin) transition-[opacity,scale] spring-snappy data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-96 data-ending-style:opacity-0 motion-reduce:scale-100 contrast-more:from-transparent contrast-more:to-transparent contrast-more:ring-accent";
 
 /** The ⓘ: the accent colour, so it reads as part of the Jade look and as something to press. */
 export const INFO_HOVER_TRIGGER = "[&_svg]:text-accent-text";
@@ -51,56 +66,90 @@ export function InfoHover({
   defaultOpen = false,
 }: InfoHoverProps) {
   const [open, setOpen] = useState(defaultOpen);
-  /** How it opened: a press pins it; hover or keyboard focus only shows it. */
-  const how = useRef<"show" | "press" | null>(defaultOpen ? "press" : null);
+  const [pinned, setPinned] = useState(defaultOpen);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelFocusOpen = () => {
+    if (focusTimer.current !== null) clearTimeout(focusTimer.current);
+    focusTimer.current = null;
+  };
+  const close = () => {
+    cancelFocusOpen();
+    setPinned(false);
+    setOpen(false);
+  };
+  const inside = (node: EventTarget | null) =>
+    node instanceof Node &&
+    ((trigger.current?.contains(node) ?? false) || (popup.current?.contains(node) ?? false));
+
+  useEffect(
+    () => () => {
+      if (focusTimer.current !== null) clearTimeout(focusTimer.current);
+    },
+    [],
+  );
+
   return (
     <BasePopover.Root
       open={open}
       onOpenChange={(next, details) => {
         if (next) {
-          how.current = details.reason === "trigger-press" ? "press" : "show";
           setOpen(true);
+          if (details.reason === "trigger-press") setPinned(true);
           return;
         }
-        // A press on an ⓘ that hover or focus opened pins it instead of closing it.
-        if (details.reason === "trigger-press" && how.current === "show") {
-          how.current = "press";
-          return;
+        switch (details.reason) {
+          case "trigger-press":
+            // A press on a bubble that hover or focus opened pins it instead of closing it.
+            if (pinned) close();
+            else setPinned(true);
+            return;
+          case "trigger-hover":
+            // The pointer leaving doesn't close a pinned bubble, nor one the keyboard is reading.
+            if (pinned || document.activeElement === trigger.current) return;
+            break;
+          case "focus-out":
+            if (pinned) return;
+            break;
         }
-        // Pinned: the pointer leaving doesn't close it; a click outside, Escape or a press does.
-        if (details.reason === "trigger-hover" && how.current === "press") return;
-        how.current = null;
-        setOpen(false);
+        close();
       }}
     >
       <BasePopover.Trigger
         openOnHover
-        delay={300}
+        delay={INFO_HOVER_DELAY}
         closeDelay={150}
         render={
           <IconButton
+            ref={trigger}
             label={label}
             size="sm"
             tooltip={false}
             className={INFO_HOVER_TRIGGER}
-            // Reached with the keyboard: show it as hovering would (a click opens it anyway).
+            // Reached with the keyboard: show it after the same pause as hovering would.
             onFocus={(event) => {
               if (!event.currentTarget.matches(":focus-visible")) return;
-              how.current = "show";
-              setOpen(true);
+              cancelFocusOpen();
+              focusTimer.current = setTimeout(() => {
+                focusTimer.current = null;
+                setOpen(true);
+              }, INFO_HOVER_DELAY);
             }}
-            onBlur={() => {
-              how.current = null;
+            onBlur={(event) => {
+              cancelFocusOpen();
+              // Pinned, or focus went into the bubble (a click on its text): stay.
+              if (pinned || inside(event.relatedTarget)) return;
               setOpen(false);
             }}
             // Tab moves on: close first, so the bubble's focus guards are gone before the browser
             // picks the next stop (with them, Tab came straight back to the ⓘ: a trap).
             onKeyDown={(event) => {
-              if (event.key !== "Tab" || !open) return;
-              how.current = null;
-              flushSync(() => {
-                setOpen(false);
-              });
+              if (event.key !== "Tab") return;
+              cancelFocusOpen();
+              if (!open) return;
+              flushSync(close);
             }}
           >
             <Info aria-hidden />
@@ -115,14 +164,31 @@ export function InfoHover({
           className="z-50"
         >
           <BasePopover.Popup
+            ref={popup}
             initialFocus={false}
             aria-label={label}
-            className={cx(INFO_HOVER_POPUP)}
+            className={INFO_HOVER_POPUP}
           >
             {children}
           </BasePopover.Popup>
         </BasePopover.Positioner>
       </BasePopover.Portal>
     </BasePopover.Root>
+  );
+}
+
+/**
+ * An ⓘ beside a title or a label that isn't a form control's own (a list, a region, a tab), with
+ * the same text rendered visually hidden under `descriptionId`, for the described element's
+ * `aria-describedby`.
+ */
+export function InfoBeside({ info, descriptionId }: { info: InfoProp; descriptionId: string }) {
+  return (
+    <>
+      <InfoHover label={info.label}>{info.text}</InfoHover>
+      <span id={descriptionId} className="sr-only">
+        {info.text}
+      </span>
+    </>
   );
 }

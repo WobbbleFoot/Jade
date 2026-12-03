@@ -116,12 +116,9 @@ export function PluginsSettings({ api = defaultApi }: { api?: PluginsApi }) {
   };
 
   return (
-    <section className="flex w-full min-w-0 flex-col gap-4 p-5" aria-labelledby="plugins-title">
-      {/* Named for assistive tech only: the Settings tab shows "Plugins" as its title, with the
-          introduction behind its ⓘ (AW-SETTINGS). */}
-      <h2 id="plugins-title" className="sr-only">
-        {STRINGS.title}
-      </h2>
+    <div className="flex w-full min-w-0 flex-col gap-4">
+      {/* No heading of its own: the Settings tab's title names it, and its introduction is
+          behind the title's ⓘ (AW-SETTINGS). */}
       <div className="flex justify-end">
         <Button variant="primary" onClick={() => void install()} disabled={busy}>
           {STRINGS.install}
@@ -149,7 +146,7 @@ export function PluginsSettings({ api = defaultApi }: { api?: PluginsApi }) {
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <span className="text-headline text-label">{p.name}</span>
-                  <span className="text-footnote text-label-2">
+                  <span className="text-fine text-label-2">
                     {STRINGS.versionLabel(p.version)}
                     {p.author ? ` ${STRINGS.byAuthor(p.author)}` : ""}
                   </span>
@@ -205,6 +202,6 @@ export function PluginsSettings({ api = defaultApi }: { api?: PluginsApi }) {
           if (removing) await remove(removing);
         }}
       />
-    </section>
+    </div>
   );
 }

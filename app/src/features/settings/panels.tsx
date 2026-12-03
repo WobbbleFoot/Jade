@@ -4,7 +4,7 @@
  */
 import { type ReactNode, useId } from "react";
 import { EmptyState } from "../../design/primitives/EmptyState";
-import { InfoHover } from "../../design/primitives/InfoHover";
+import { InfoBeside, type InfoProp } from "../../design/primitives/InfoHover";
 import { FormRow, FormSection } from "../../design/primitives/Field";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Select } from "../../design/primitives/Select";
@@ -43,7 +43,7 @@ export function PanelBody({ children }: { children: ReactNode }) {
  * A setting's or a group's explanation, behind a Jade ⓘ (AW-SETTINGS; owner: "Move into an info
  * hover and make the info hover Jade themed").
  */
-export function about(name: string, text: string): { text: string; label: string } {
+export function about(name: string, text: string): InfoProp {
   return { text, label: STRINGS.common.about(name) };
 }
 
@@ -58,7 +58,7 @@ export function GroupRow({
 }: {
   label: string;
   /** An explanation behind an ⓘ; `children` gets its id for `aria-describedby`. */
-  info?: { text: string; label: string } | undefined;
+  info?: InfoProp | undefined;
   children: (labelId: string, describedById?: string) => ReactNode;
 }) {
   const id = useId();
@@ -69,14 +69,7 @@ export function GroupRow({
         <span id={id} className="text-reading text-label">
           {label}
         </span>
-        {info !== undefined && (
-          <>
-            <InfoHover label={info.label}>{info.text}</InfoHover>
-            <span id={infoId} className="sr-only">
-              {info.text}
-            </span>
-          </>
-        )}
+        {info !== undefined && <InfoBeside info={info} descriptionId={infoId} />}
       </span>
       {children(id, info === undefined ? undefined : infoId)}
     </div>
