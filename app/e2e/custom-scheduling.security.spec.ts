@@ -3,7 +3,8 @@ import { expect, test } from "./impact";
 /**
  * P14.02b: the custom scheduling script runs in a Web Worker inside a
  * `sandbox="allow-scripts"` srcdoc frame (opaque origin, CSP connect-src 'none'). These run the
- * real sandbox in Chromium through the app's own module (served by the Vite dev server).
+ * real sandbox in Chromium and WebKit (the `webkit` project) through the app's own module (served
+ * by the Vite dev server).
  */
 const RUNNER = "/src/features/study/custom-scheduling/runner.ts";
 
@@ -182,8 +183,11 @@ test("a script that fails to compile is its own error, not a retry", async ({ pa
 
 // STUDY-BACKSTOP-FOLLOW-b: WebKit (the Linux app's webview is webkit2gtk) reports a worker whose
 // source fails to compile as a plain Event, which the frame took for a failed load (retry). The
-// prelude now loads the script itself and reports the SyntaxError. Runs in the `webkit` project.
-test("a script that fails to compile reports SyntaxError on WebKit", async ({ page }) => {
+// prelude now loads the script itself and reports the SyntaxError. Runs in both projects; the
+// `webkit` run is the one that was red.
+test("every kind of compile error reports its SyntaxError, then the sandbox runs the next script", async ({
+  page,
+}) => {
   for (const script of ["(", "}", "let let = 1;"]) {
     const { reply } = await run(page, script);
     expect(reply, script).toEqual({
@@ -194,4 +198,12 @@ test("a script that fails to compile reports SyntaxError on WebKit", async ({ pa
   // The sandbox still works for the next card.
   const next = await run(page, "customData.good.ok = 'y';");
   expect(next.reply).toMatchObject({ ok: true });
+});
+
+// FOLLOW-b r1: the prelude tells the script's own load failures (it compiled and its top level
+// threw) from the host's (retry) by a flag the script's first line sets; a real engine must share
+// that binding with the imported script.
+test("a script whose top level throws is its own error, not a retry", async ({ page }) => {
+  const { reply } = await run(page, `}; throw new Error("mine"); {`);
+  expect(reply).toEqual({ ok: false, error: "Error: mine" });
 });

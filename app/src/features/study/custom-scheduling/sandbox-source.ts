@@ -47,15 +47,25 @@ export const HIDDEN_GLOBALS = [
  * its SyntaxError into the prelude's `try`, which posts `{ loadError }` instead of `ready`: the
  * script's own error, on every engine (STUDY-BACKSTOP-FOLLOW-b: webkit2gtk reports a worker whose
  * source fails to compile only as a plain `error` Event, which the frame takes for a failed load
- * and retries). The script still runs only inside the worker, inside the sandboxed frame; escaped
- * top-level code runs at import time, after the globals are hidden.
+ * and retries). The same goes for a throw from the script's own top level. Any other load failure
+ * (the blob refused by the network or CSP, the blob store failing) posts `{ hostError }`, which
+ * the frame tags retry (FOLLOW-b r1). The script still runs only inside the worker, inside the
+ * sandboxed frame; escaped top-level code runs at import time, after the globals are hidden.
  */
 export function workerSource(script: string, hidden: readonly string[]): string {
-  const body = `"use strict";\nconst __run = async (states, customData, ctx) => {\n${script}\n};\n`;
+  // `__began` marks that the script compiled and its top level started: a throw after that is
+  // the script's own, whatever its type.
+  const body = `"use strict";\n__began = true;\nconst __run = async (states, customData, ctx) => {\n${script}\n};\n`;
   return `"use strict";
 const __post = self.postMessage.bind(self);
 const __listen = self.addEventListener.bind(self);
-const __describe = (e) => { try { return String((e && e.message) || e); } catch (_) { return "error"; } };
+// Error text for a reply: its message, or with \`full\` its name too ("SyntaxError: …"); capped.
+const __describe = (e, full) => {
+  let s = "error";
+  try { s = String((!full && e && e.message) || e); } catch (_) {}
+  return s.length > 500 ? s.slice(0, 500) + "…" : s;
+};
+let __began = false;
 let __loaded = false;
 {
   // Block-scoped: the script (a separate script sharing only the top level) never sees it.
@@ -65,16 +75,22 @@ let __loaded = false;
       try { Object.defineProperty(o, name, { value: undefined, writable: false, configurable: false }); } catch (_) {}
     }
   }
-  const url = URL.createObjectURL(new Blob([${JSON.stringify(body)}], { type: "text/javascript" }));
+  let url = null;
   try {
+    url = URL.createObjectURL(new Blob([${JSON.stringify(body)}], { type: "text/javascript" }));
     __import(url);
     __loaded = true;
   } catch (e) {
-    let loadError = "error";
-    try { loadError = String(e); } catch (_) {}
-    __post({ loadError });
+    // The script's fault: it failed to compile, or its top level ran and threw. Anything else
+    // (the blob refused by the network or CSP, the blob store failing) is the host's: the frame
+    // tags it retry. (Escaped top-level code could fake this, but it can already force a retry by
+    // looping until the boot timeout; nothing it posts after ready is honoured.)
+    let compile = false;
+    try { compile = e.name === "SyntaxError"; } catch (_) {}
+    if (__began || compile) __post({ loadError: __describe(e, true) });
+    else __post({ hostError: __describe(e, true) });
   } finally {
-    URL.revokeObjectURL(url);
+    if (url !== null) URL.revokeObjectURL(url);
   }
 }
 if (__loaded) {
@@ -109,8 +125,9 @@ export const SANDBOX_CSP =
  *   `{ ok: true, states, customData }` / `{ ok: false, error }` rebuilt from those fields only, or
  *   a failure of the frame's own making `{ ok: false, error, retry: true }`
  *   (STUDY-BACKSTOP-FOLLOW): a timeout (also a worker that never starts), a Worker that can't be
- *   constructed, or the worker's prelude failing to load (a plain `error` Event). A later run
- *   may succeed. The script's own errors never carry the tag: a throw, a compile error (the
+ *   constructed, the worker's prelude failing to load (a plain `error` Event), or the prelude
+ *   failing to load the script for a host reason (its `{ hostError }` before ready, FOLLOW-b r1).
+ *   A later run may succeed. The script's own errors never carry the tag: a throw, a compile error (the
  *   prelude's `{ loadError }` before ready, STUDY-BACKSTOP-FOLLOW-b), or anything the worker
  *   posts (r1).
  */
@@ -153,11 +170,13 @@ addEventListener("message", (event) => {
       }
       // The script shares the worker with the prelude's __post: whatever the worker sends is the
       // script's word, so only the known fields pass, never a retry tag (r1 Must 1). Before ready
-      // the prelude posts only a load error (the script failed to compile: its own error);
-      // anything else then comes from a script that escaped its function body.
+      // the prelude posts only a load error (the script failed to compile or its top level threw:
+      // its own error) or a host error (it couldn't load the script: retry); anything else then
+      // comes from a script that escaped its function body.
       const d = m.data || {};
       const error = typeof d.error === "string" ? d.error : "error";
-      if (!started) finish({ ok: false, error: typeof d.loadError === "string" ? d.loadError : "protocol" });
+      if (!started && typeof d.hostError === "string") retry(d.hostError);
+      else if (!started) finish({ ok: false, error: typeof d.loadError === "string" ? d.loadError : "protocol" });
       else finish(d.ok === true ? { ok: true, states: d.states, customData: d.customData } : { ok: false, error });
     };
     // An ErrorEvent (it has a message) comes from running the worker's code; the prelude itself

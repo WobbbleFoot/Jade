@@ -268,11 +268,15 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
             "*",
           );
         } catch (error) {
-          // A synchronous throw is the input failing to clone (DataCloneError): these states fail
-          // the same way every time, so it is the card's own failure, not a retry. (A rejected
-          // `run` stays the host's fault: `attempt` tags it retry.)
+          // Input that fails to clone (DataCloneError) fails the same way every time for these
+          // states: the card's own failure, not a retry. Any other throw is the host's: retry.
           pending.delete(id);
-          resolve({ ok: false, error: String(error) });
+          const unclonable = error instanceof DOMException && error.name === "DataCloneError";
+          resolve(
+            unclonable
+              ? { ok: false, error: String(error) }
+              : { ok: false, error: String(error), retry: true },
+          );
         }
       });
     },

@@ -47,7 +47,12 @@ function blobStore() {
  * (with the network/IPC globals a worker might have, and `importScripts` of blob URLs). Returns
  * what it posted while starting and a way to send it the input message.
  */
-function bootFakeWorker(script: string, onPost: (data: unknown) => void = () => undefined) {
+function bootFakeWorker(
+  script: string,
+  onPost: (data: unknown) => void = () => undefined,
+  /** A host failure to inject: the blob store or the script load throws this. */
+  hostFails?: { at: "createObjectURL" | "importScripts"; error: () => unknown },
+) {
   const posts: unknown[] = [];
   let onMessage: ((e: { data: unknown }) => void) | null = null;
   const store = blobStore();
@@ -56,13 +61,22 @@ function bootFakeWorker(script: string, onPost: (data: unknown) => void = () => 
     XMLHttpRequest: () => "xhr!",
     WebSocket: () => "ws!",
     importScripts: (url: string) => {
+      if (hostFails?.at === "importScripts") throw hostFails.error();
       // A blob that fails to compile throws its SyntaxError here, as a browser's does.
       runInContext(store.blobs.get(url) ?? "", context);
     },
     __TAURI_INTERNALS__: { invoke: () => "ipc!" },
     __TAURI__: {},
     Blob: FakeBlob,
-    URL: store.URL,
+    URL:
+      hostFails?.at === "createObjectURL"
+        ? {
+            ...store.URL,
+            createObjectURL: () => {
+              throw hostFails.error();
+            },
+          }
+        : store.URL,
     postMessage: (data: unknown) => {
       posts.push(data);
       onPost(data);
@@ -160,6 +174,38 @@ describe("worker source (P14.02b)", () => {
     expect((reply as { customData: { good: { i: string } } }).customData.good.i).toBe(
       "undefinedundefined",
     );
+  });
+
+  // FOLLOW-b r1 Should 2: the prelude failing to load the script for a reason of the host's (the
+  // network/CSP refusing the blob, the blob store failing) is not the script's error: the frame
+  // tags it retry. Only a compile error or the script's own top-level throw is a load error.
+  it.each<[string, NonNullable<Parameters<typeof bootFakeWorker>[2]>]>([
+    [
+      "importScripts refuses the blob (NetworkError)",
+      {
+        at: "importScripts",
+        error: () => new DOMException("Failed to load 'blob:x'", "NetworkError"),
+      },
+    ],
+    [
+      "the blob URL can't be made",
+      { at: "createObjectURL", error: () => new TypeError("blob store gone") },
+    ],
+  ])("a host load failure (%s) posts a host error, and never ready", (_name, hostFails) => {
+    const w = bootFakeWorker("customData.good.x = 1;", undefined, hostFails);
+    expect(w.posts).toEqual([{ hostError: expect.any(String) as unknown }]);
+  });
+
+  it("the script's own top-level throw stays its load error, whatever it is named", () => {
+    const w = bootFakeWorker(`}; const e = new Error("mine"); e.name = "NetworkError"; throw e; {`);
+    expect(w.posts).toEqual([{ loadError: "NetworkError: mine" }]);
+  });
+
+  it("a very long load error is cut to 500 characters", () => {
+    const w = bootFakeWorker(`}; throw new Error("${"x".repeat(2000)}"); {`);
+    const [post] = w.posts as { loadError: string }[];
+    expect(post?.loadError.length).toBeLessThanOrEqual(501);
+    expect(post?.loadError.startsWith("Error: xxx")).toBe(true);
   });
 
   it("a script that compiles posts ready once, and nothing else before its input", () => {
@@ -413,6 +459,11 @@ describe("sandbox frame retry tags", () => {
     ],
     // A failed fetch of the worker script fires a plain Event (no message): not the script's fault.
     ["the worker fails to load", (f) => f.worker().onerror?.({ preventDefault: () => undefined })],
+    // FOLLOW-b r1 Should 2: the prelude could not load the script for a host reason.
+    [
+      "the prelude reports a host load failure",
+      (f) => f.worker().onmessage?.({ data: { hostError: "NetworkError: refused" } }),
+    ],
   ])("tags retry when %s", async (_name, act) => {
     vi.useFakeTimers();
     try {
@@ -656,6 +707,28 @@ describe("iframe sandbox host (createIframeSandbox)", () => {
       new MessageEvent("message", { data: { type: "jade-sched-ready" }, source: win }),
     );
     expect(await pending).toEqual({ ok: false, error: "DataCloneError: could not be cloned" });
+  });
+
+  // FOLLOW-b r1 Should 3: only a DataCloneError is the card's own failure; any other synchronous
+  // throw (the frame went away mid-send, a host bug) is the host's, worth another try.
+  it.each([
+    ["a TypeError", () => new TypeError("contentWindow is gone")],
+    ["another DOMException", () => new DOMException("detached", "InvalidStateError")],
+  ])("a postMessage that throws %s is tagged retry", async (_name, make) => {
+    const sb = createIframeSandbox(document);
+    onTestFinished(() => {
+      sb.reset();
+    });
+    const pending = sb.run("x", input(fakeCard(1)), 100);
+    const win = [...document.querySelectorAll("iframe")].at(-1)?.contentWindow;
+    if (!win) throw new Error("no frame");
+    vi.spyOn(win, "postMessage").mockImplementation(() => {
+      throw make();
+    });
+    window.dispatchEvent(
+      new MessageEvent("message", { data: { type: "jade-sched-ready" }, source: win }),
+    );
+    expect(await pending).toMatchObject({ ok: false, retry: true });
   });
 
   it("a reset run is worth retrying", async () => {
