@@ -59,7 +59,7 @@ export const CONTROL_SECTIONS: GallerySection[] = [
         </Variant>
         <Variant label="plain navigation link: chevron (mirrors in right to left)">
           <Button variant="plain" size="sm" chevron>
-            All 4 decks
+            All decks
           </Button>
           <Button variant="plain" chevron>
             Custom study

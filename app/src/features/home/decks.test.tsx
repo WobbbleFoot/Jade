@@ -57,10 +57,11 @@ describe("Decks page", () => {
     }
   });
 
-  it("leads with every deck, the same count Today's link gives", async () => {
+  it("leads with every deck in the collection, subdecks included", async () => {
     setup();
     await tree();
-    // Today's "All N decks" counts the same way (home.test); the AW-REF-a review found them apart.
+    // The whole tree's count lives here: Today's link says "All decks" with no number
+    // (A-HOME-DECKS-LINK), so Today and this page cannot disagree.
     expect(
       screen.getByText(new RegExp(`^${String(store.decks.length)} decks, `)),
     ).toBeInTheDocument();

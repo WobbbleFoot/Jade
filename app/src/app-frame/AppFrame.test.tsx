@@ -241,6 +241,21 @@ describe("AppFrame navigation (DESIGN_SYSTEM §4)", () => {
       expect(pane()).toHaveClass("fold:hidden");
     });
 
+    // Between a resize across the fold and its change event (~50 ms) the frame still thinks the
+    // window is wide; a toggle then must open the peek, not overwrite the wide window's choice.
+    it("never saves the wide choice from a toggle made before the narrow event arrives", async () => {
+      const user = userEvent.setup();
+      narrow = false;
+      const { storage } = renderFrame();
+      const toggle = screen.getByRole("button", { name: "Toggle Sidebar" });
+      narrow = true; // the window is narrow now; its change event has not fired yet
+      await user.click(toggle);
+      expect(storage.data.has(SIDEBAR_COLLAPSED_KEY)).toBe(false);
+      setNarrow(true);
+      setNarrow(false);
+      expect(toggle).toHaveAttribute("aria-pressed", "true");
+    });
+
     it("pads the macOS title bar where the sidebar is folded, by the same rule", () => {
       bus = createCommandBus();
       uninstall = installKeyboardShortcuts(bus, window, { platform: "mac", nativeMenu: false });

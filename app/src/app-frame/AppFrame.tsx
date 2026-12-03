@@ -36,6 +36,7 @@ import { cx } from "../design/primitives/cx";
 import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
 import { commands, type MenuAction } from "../ipc/bindings";
+import { NARROW_QUERY } from "../design/breakpoints";
 import { useNarrowWindow } from "./useNarrowWindow";
 import { MENU_ACTIONS, actionShortcut, actionTitle, shortcutToString } from "../platform";
 import menuTable from "../platform/actions.json";
@@ -283,9 +284,13 @@ export function AppFrame({
         go("study", name);
       });
   };
+  // The window's width as it is now, not as of the last change event: an action in the ~50 ms
+  // after a resize across the fold must not save a peek as the wide window's choice.
+  const narrowNow = () =>
+    typeof window.matchMedia === "function" ? window.matchMedia(NARROW_QUERY).matches : narrow;
   const changeCollapsed = (next: boolean) => {
     // In a narrow window the sidebar is a temporary peek: the saved choice is for wide windows.
-    if (narrow) {
+    if (narrowNow()) {
       setNarrowOpen(!next);
       return;
     }
@@ -332,7 +337,7 @@ export function AppFrame({
       go("stats");
     },
     toggleSidebar: () => {
-      changeCollapsed(!collapsed);
+      changeCollapsed(narrowNow() ? narrowOpen : !savedCollapsed);
     },
     commandPalette: () => {
       preload(commandPalette);
