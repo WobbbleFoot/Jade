@@ -31,6 +31,8 @@ import { STRINGS as FILTERED } from "../filtered/strings";
 import { estimateOf } from "../home/model";
 import { SCREEN } from "../home/layout";
 import { defaultApi, type DeckApi } from "./api";
+import { DeckMoreMenu, DescriptionSheet, RenameDeckDialog } from "./DeckMore";
+import { renamedFullName } from "../home/model";
 import { requestStudyScope } from "../study/scope";
 import { Description, descriptionBlocks } from "./markdown";
 import {
@@ -58,6 +60,8 @@ export interface DeckOverviewProps {
   onBack?: (() => void) | undefined;
   /** Where `onBack` returns, for its label: Today, or Decks (default; also when nothing to go back to). */
   backTo?: "today" | "decks" | undefined;
+  /** Open Statistics pinned to this deck. Default: make it current, then dispatch `openStats`. */
+  onOpenStats?: ((id: DeckId) => void) | undefined;
   /** The clock for "today / tomorrow" (tests, gallery). */
   now?: (() => Date) | undefined;
 }
@@ -85,6 +89,7 @@ export function DeckOverview({
   onStudy,
   onBack,
   backTo = "decks",
+  onOpenStats,
   now = () => new Date(),
 }: DeckOverviewProps) {
   const bus = useCommandBus();
@@ -93,6 +98,8 @@ export function DeckOverview({
   const [customOpen, setCustomOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [descriptionOpen, setDescriptionOpen] = useState(false);
 
   const fetchLoad = useCallback(async (): Promise<Load> => {
     try {
@@ -206,6 +213,15 @@ export function DeckOverview({
     await reload();
   };
 
+  /** Renames the deck's own name, keeping its parent (as the Decks page's inline rename). */
+  const rename = async (leaf: string): Promise<boolean> => {
+    if (load.state !== "ok") return false;
+    const r = await api.decksRename(deckId, renamedFullName(load.fullName, leaf));
+    if (r.status === "error") return false;
+    await reload();
+    return true;
+  };
+
   const emptyDeck = load.state === "ok" && !load.node.filtered && isEmptyDeck(load.node);
   const done = load.state === "ok" && !emptyDeck && isDone(load.node);
   const okId = load.state === "ok";
@@ -255,6 +271,25 @@ export function DeckOverview({
         )
       : STRINGS.actions.study;
 
+  const moreMenu =
+    load.state === "ok" ? (
+      <DeckMoreMenu
+        name={load.node.name}
+        filtered={load.node.filtered}
+        onStats={() => {
+          if (onOpenStats) onOpenStats(deckId);
+          else void current("openStats");
+        }}
+        onDescription={() => {
+          setDescriptionOpen(true);
+        }}
+        onExport={() => void current("export")}
+        onRename={() => {
+          setRenameOpen(true);
+        }}
+      />
+    ) : null;
+
   /** Plain links beside the pill (§5.2): a chevron where they go somewhere, "…" where they ask. */
   const links =
     load.state !== "ok" ? null : load.node.filtered ? (
@@ -276,6 +311,7 @@ export function DeckOverview({
         <Button variant="plain" chevron onClick={() => void current("openBrowse")}>
           {STRINGS.actions.browse}
         </Button>
+        {moreMenu}
       </>
     ) : (
       <>
@@ -293,6 +329,7 @@ export function DeckOverview({
         <Button variant="plain" chevron onClick={() => void current("openBrowse")}>
           {STRINGS.actions.browse}
         </Button>
+        {moreMenu}
       </>
     );
 
@@ -376,9 +413,12 @@ export function DeckOverview({
               </Button>
             }
             secondaryAction={
-              <Button variant="plain" onClick={() => dispatch("import")}>
-                {STRINGS.empty.import}
-              </Button>
+              <span className="flex flex-wrap items-center justify-center gap-1">
+                <Button variant="plain" onClick={() => dispatch("import")}>
+                  {STRINGS.empty.import}
+                </Button>
+                {moreMenu}
+              </span>
             }
           />
         </section>
@@ -453,6 +493,22 @@ export function DeckOverview({
           if (built) dispatch("studyNow");
           else void reload();
         }}
+      />
+      {load.state === "ok" && (
+        <RenameDeckDialog
+          open={renameOpen}
+          onOpenChange={setRenameOpen}
+          name={load.node.name}
+          onRename={rename}
+        />
+      )}
+      <DescriptionSheet
+        open={descriptionOpen}
+        onOpenChange={(open) => {
+          setDescriptionOpen(open);
+          if (!open) void reload();
+        }}
+        deckId={deckId}
       />
       <FilteredDeckSheet
         open={editOpen}

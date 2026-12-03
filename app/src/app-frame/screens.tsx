@@ -73,12 +73,17 @@ export type ScreenRegistry = Partial<Record<ScreenId, ScreenComponent>>;
 /** The props each feature module accepts (only what the frame passes). */
 interface FeatureProps {
   today: { onOpenDeck?: (id: number) => void; onStudy?: () => void };
-  decks: { onOpenDeck?: (id: number) => void; onStudy?: () => void };
+  decks: {
+    onOpenDeck?: (id: number) => void;
+    onStudy?: () => void;
+    onOpenStats?: (id: number) => void;
+  };
   deck: {
     deckId: number;
     onStudy?: () => void;
     onBack?: () => void;
     backTo?: "today" | "decks";
+    onOpenStats?: (id: number) => void;
   };
   notetypes: Record<string, never>;
   settings: Record<string, never>;
@@ -170,17 +175,23 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
     ),
   }),
   ...(Decks && {
-    decks: ({ onOpenDeck, onStudy }: ScreenContext) => (
-      <Decks onOpenDeck={onOpenDeck} onStudy={onStudy} />
+    decks: ({ onOpenDeck, onStudy, onOpenStats }: ScreenContext) => (
+      <Decks onOpenDeck={onOpenDeck} onStudy={onStudy} onOpenStats={onOpenStats} />
     ),
   }),
   ...(Deck && {
     // Back goes back in history when that is Today or Decks, and names it; otherwise to Decks.
-    deck: ({ param, onStudy, onExit, from }: ScreenContext) =>
+    deck: ({ param, onStudy, onExit, from, onOpenStats }: ScreenContext) =>
       from === "today" || from === "decks" ? (
-        <Deck deckId={Number(param)} onStudy={onStudy} onBack={onExit} backTo={from} />
+        <Deck
+          deckId={Number(param)}
+          onStudy={onStudy}
+          onBack={onExit}
+          backTo={from}
+          onOpenStats={onOpenStats}
+        />
       ) : (
-        <Deck deckId={Number(param)} onStudy={onStudy} />
+        <Deck deckId={Number(param)} onStudy={onStudy} onOpenStats={onOpenStats} />
       ),
   }),
   ...(Notetypes && { notetypes: () => <Notetypes /> }),

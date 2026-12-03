@@ -482,3 +482,122 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
     });
   });
 });
+
+// AW-REF-b part 2: the deck's ••• (owner, 2026-12-03: "A ••• More menu (Recommended)").
+describe("More actions (•••)", () => {
+  const more = () => screen.getByRole("button", { name: "More actions for Japanese" });
+
+  it("opens Statistics for this deck", async () => {
+    const onOpenStats = vi.fn();
+    const { user } = setup(dueDeck().id, { onOpenStats });
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "Statistics" }));
+    expect(onOpenStats).toHaveBeenCalledWith(dueDeck().id);
+  });
+
+  it("edits the description in a sheet, and shows the new text when it closes", async () => {
+    const { user } = setup(dueDeck().id);
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "Edit Description…" }));
+    const sheet = await screen.findByRole("dialog", { name: "Edit Description" });
+    const field = await within(sheet).findByRole("textbox");
+    await user.clear(field);
+    await user.type(field, "Words from the N4 list");
+    await user.click(within(sheet).getByRole("button", { name: "Save" }));
+    await user.click(within(sheet).getByRole("button", { name: "Done" }));
+    const region = await screen.findByRole("region", { name: "Description" });
+    expect(region).toHaveTextContent("Words from the N4 list");
+  });
+
+  it("exports through the app's export sheet: makes the deck current, then dispatches export", async () => {
+    const { user, dispatched } = setup(dueDeck().id);
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "Export…" }));
+    await waitFor(() => {
+      expect(dispatched).toEqual(["export"]);
+    });
+    expect(store.currentDeckId).toBe(dueDeck().id);
+  });
+
+  it("renames the deck in place, keeping its parent, and the title follows", async () => {
+    const { user } = setup(dueDeck().id);
+    await screen.findByRole("heading", { level: 1, name: "Japanese" });
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    const sheet = await screen.findByRole("dialog", { name: "Rename Deck" });
+    const field = within(sheet).getByRole("textbox", { name: "Name" });
+    expect(field).toHaveValue("Japanese");
+    await user.clear(field);
+    await user.type(field, "Nihongo");
+    await user.click(within(sheet).getByRole("button", { name: "Rename" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Nihongo" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Rename Deck" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the rename sheet open and says why when the rename fails", async () => {
+    const api: DeckApi = {
+      ...commands,
+      decksRename: () =>
+        Promise.resolve({ status: "error", error: { kind: "InvalidInput", message: "bad" } }),
+    };
+    const { user } = setup(dueDeck().id, { api });
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    const sheet = await screen.findByRole("dialog", { name: "Rename Deck" });
+    await user.type(within(sheet).getByRole("textbox", { name: "Name" }), "x");
+    await user.click(within(sheet).getByRole("button", { name: "Rename" }));
+    expect(await within(sheet).findByText(/Couldn’t rename the deck/)).toBeInTheDocument();
+  });
+
+  it("offers no description editor on a filtered deck", async () => {
+    const deck = dueDeck();
+    const api: DeckApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        const r = await commands.studyDeckTree();
+        if (r.status === "error") return r;
+        const mark = (n: typeof r.data): typeof r.data => ({
+          ...n,
+          filtered: n.deckId === deck.id ? true : n.filtered,
+          children: n.children.map(mark),
+        });
+        return { status: "ok", data: mark(r.data) };
+      },
+    };
+    const { user } = setup(deck.id, { api });
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(more());
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: "Statistics" })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: "Edit Description…" })).toBeNull();
+  });
+
+  it("offers the menu on an empty deck too, where renaming a new deck is common", async () => {
+    const empty = store.decks.find((d) => d.name === "Default");
+    if (!empty) throw new Error("no Default deck");
+    setup(empty.id, {
+      api: {
+        ...commands,
+        studyDeckTree: async () => {
+          const r = await commands.studyDeckTree();
+          if (r.status === "error") return r;
+          const none = (n: typeof r.data): typeof r.data => ({
+            ...n,
+            newCount: 0,
+            learnCount: 0,
+            reviewCount: 0,
+            totalCards: 0,
+            children: n.children.map(none),
+          });
+          return { status: "ok", data: none(r.data) };
+        },
+      },
+    });
+    await screen.findByRole("heading", { level: 2, name: "This deck has no cards yet" });
+    expect(screen.getByRole("button", { name: "More actions for Default" })).toBeInTheDocument();
+  });
+});

@@ -5,9 +5,9 @@
  *
  * Keyboard (one tab stop): ↑/↓/←/→/Home/End and typeahead from the tree; Space or a click opens
  * the deck; Return renames inline (macOS Finder); ⌘⌫ / Delete deletes (undoable via the toast);
- * the context-menu key opens Options · Rename · Export · Delete.
+ * the context-menu key opens Statistics · Options · Rename · Export · Delete.
  */
-import { Filter, MoreHorizontal, Play, Plus } from "lucide-react";
+import { BarChart3, Filter, MoreHorizontal, Play, Plus } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { CountPill } from "../../design/primitives/Badge";
 import { Button } from "../../design/primitives/Button";
@@ -25,6 +25,8 @@ export interface DeckActions {
   onAddCards: (id: DeckId) => void;
   onOptions: (id: DeckId) => void;
   onExport: (id: DeckId) => void;
+  /** Statistics pinned to this deck (AW-REF-b, as on the deck page's •••). */
+  onStats: (id: DeckId) => void;
   onDelete: (id: DeckId) => void;
   /** Inline rename commit: the new leaf name (trimmed, changed). */
   onRename: (id: DeckId, leaf: string) => void;
@@ -94,6 +96,14 @@ function DeckMenuItems({
       )}
       <MenuSeparator />
       <MenuItem
+        icon={<BarChart3 />}
+        onSelect={() => {
+          actions.onStats(id);
+        }}
+      >
+        {STRINGS.menu.stats}
+      </MenuItem>
+      <MenuItem
         onSelect={() => {
           actions.onOptions(id);
         }}
@@ -158,6 +168,9 @@ export function DeckList({ root, ...props }: DeckListProps) {
       },
       onExport: (id) => {
         latest.current.onExport(id);
+      },
+      onStats: (id) => {
+        latest.current.onStats(id);
       },
       onDelete: (id) => {
         latest.current.onDelete(id);

@@ -35,7 +35,27 @@ export const STRINGS = {
     options: t("deck.actions.options"),
     browse: t("deck.actions.browse"),
   },
-  description: { label: t("deck.description.label") },
+  description: {
+    label: t("deck.description.label"),
+    title: t("deck.description.title"),
+    done: t("deck.description.done"),
+  },
+  more: {
+    label: (name: string) => t("deck.more.label", { name }),
+    menu: t("deck.more.menu"),
+    stats: t("deck.more.stats"),
+    description: t("deck.more.description"),
+    export: t("deck.more.export"),
+    rename: t("deck.more.rename"),
+  },
+  rename: {
+    title: t("deck.rename.title"),
+    label: t("deck.rename.label"),
+    hint: t("deck.rename.hint"),
+    save: t("deck.rename.save"),
+    cancel: t("deck.rename.cancel"),
+    failed: t("deck.rename.failed"),
+  },
   comingUp: {
     title: t("deck.comingUp.title"),
     label: (counts: readonly number[]) =>
