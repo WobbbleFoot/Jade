@@ -2149,6 +2149,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
   - "fix" (`AW-MOTION-a-fix`): the hairline counts only `[data-screen-scroller]`; one h1 on Settings (into SCREENS_WITH_OWN_H1, sr-only h1 while loading, `screenKind` on its own set, `focusHeading` skips hidden);
   - "e2e" (`AW-MOTION-a-e2e`): writes `e2e/nav/screen-change.spec.ts` (checks 4, 5, 7, row 6, scroll, focus, rise/settle). It runs no browser until I get a slot.
 
+### 2026-12-03T11:25Z — BROWSER-ACTIVE-GEN design answer
+- MSG-IN (master): after a sort, search or mode change, the Browser clears the selection but the cursor (activeIndex) survives, so the inspector shows an unselected card and Toggle Suspend reads it. (a) reset or (b) follow by id?
+- Read Browser.tsx:135-145 (the selection is per generation; ops and undo carry `held` ids).
+- MSG-OUT: **sort → follow by id** (selection and cursor, via the existing held-ids path; scroll the active row into view); **new search or mode change → reset** (inspector "none"); refresh after an op or undo stays as is, and the cursor follows or resets. Asked for a test: after a reverse sort, the inspector and Toggle Suspend act on the card selected before. A controlled `activeIndex` on Table is fine if optional (design-system's path; the master grants it).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
