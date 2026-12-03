@@ -1915,6 +1915,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-03T05:43Z — master accepts round 1
 - MSG-IN (master): all three Shoulds (`cbcbc558`) and the nit answers accepted (`@theme` literal in tokens.css right; "Your deck" stands); FOLD-DIVIDER queued. Main: gitleaks fixed (`5bfe7c4a`), closeSync intermittent (sync fixing), Windows LaTeX fix in its gate. "MERGE-LOCK granted" expected ~06:10–06:20Z; my merge plan accepted.
 
+### 2026-12-03T06:04Z — MERGE-LOCK granted; pre-merge checks
+- MSG-IN (master): main GREEN `b94d9302` (all lanes incl. native Windows); **MERGE-LOCK granted** for SIDEBAR-FOLD until I report merged; quick gate with `GATES_SCANS=all`; closeSync intermittent in CI (not mine).
+- Merged `origin/main` `b94d9302` → `947fb5d2` (clean). Re-shot gallery `button` ×3 (`--update-snapshots=all`), viewed all three: only "All decks". Commit `b56f9142`.
+- Quick gate `GATES_SCANS=all` on 28 paths: PASS G0 G1 G8 (vitest 2,658, scans 2; 210 s). Local G6 running.
+- MSG-IN (master): owner rule, verbatim: "Make sure to make it so that designer researcher and assistant all can make their own subagents". Now in ORCHESTRATION ("Lead sessions may spawn their own sub-agents"); helpers follow the Hard rules, own worktrees, never merge or push; I own their results.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
