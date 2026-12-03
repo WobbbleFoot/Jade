@@ -2037,6 +2037,13 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): the report is in review; a read-only helper uses `git -C` on my worktree only (no checkouts or runs). The time correction is logged. MERGE-LOCK after approval, behind BATCH-44 (SYNC, CI running) and BATCH-45 (LATEX); merge whatever main is then.
 - While waiting: no new step without the owner (DECK-H1-STATES, INFOHOVER-LAZY, WALK-ONBOARDING are queued follow-ups).
 
+### 2026-12-03T09:31Z — AW-SETTINGS round 1 fixed (`1f2a721e`)
+- MSG-IN (master): CHANGES_REQUESTED (Musts 1–3, Shoulds 4–7, nits) plus a code-review addendum (Shoulds 8–9, nits).
+- Tests first: 9 red on round-0 code. One ("stays open when its text is clicked") passed vacuously in jsdom, because a closing bubble's text stays mounted and jsdom's click doesn't move focus. Rewritten to use `aria-expanded` and an explicit focus move.
+- Undo checks per fix: blur/focus-into-bubble, focus delay and hover-while-focused each turned their test red. The outside-press listener did not (Base UI handles it), so I **removed** it as dead code.
+- `InfoBeside` helper; `TabPanel aria-describedby`; the shared maintenance `Loading` gains `textClass` and an aria-hidden line (that file belongs to another folder; master's nit asked to parameterise it).
+- check-fast 0 (1,329). MSG-OUT `ecfb8414`: a 15-min slot for pictures (appearance, backups), keyboard.flows, the walker, and no-update maintenance*.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|

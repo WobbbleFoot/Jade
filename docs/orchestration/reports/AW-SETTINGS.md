@@ -82,6 +82,24 @@ These build on A-SETTINGS-COPY ("Move into an info hover and make the info hover
 - **Deck Options' `InfoButton`** (click-only, `text-callout`): adopt `InfoHover` in AW-WORK, so the app has one ⓘ.
 - **The Plugins list rows'** old type: AW-WORK.
 
+## Review round 1 (master: CHANGES_REQUESTED, mp-code-review + code-review addendum; fixed 09:31Z)
+| Item | Done |
+|---|---|
+| Must 1: the loaded Insights group fell back to the caption | `headerStyle="title"` on it. The tab test now covers all 8 tabs plus the Insights title after load (red before) |
+| Must 2: three ⓘs weren't descriptions | `InfoBeside` (the ⓘ and its hidden text together). Recent backups is a region described by the restore note; the card-statistics list by its note; the Plugins tab panel by the introduction (`TabPanel` passes `aria-describedby`). Tests for each (red before) |
+| Must 3: blur closed a pinned bubble / a click inside closed it | Pinning is explicit state; blur keeps a pinned bubble, or one whose focus moved into it. Tests: Enter pins and survives focus moving; focus moved into an unpinned bubble keeps it (each red with its fix undone) |
+| Should 4: focus opened at once | Opens after `INFO_HOVER_DELAY` (300 ms), like hover. Fake-timer test, absent at 100 ms and present after (red undone) |
+| Should 5: `spring-smooth` | `spring-snappy` |
+| Should 6: missing tests | Enter pins; an outside click closes a pinned bubble opened by the keyboard, and one opened by hover |
+| Should 7: "Plugins" heard twice | The Plugins section has no heading of its own; one "Plugins" heading (test) |
+| Should 8: Plugins full width under a centred title | Plugins sits in the tab's column |
+| Should 9: a keyboard-opened bubble closed on pointer pass-over | Hover-close is ignored while the ⓘ has focus (test, red undone) |
+| Nits | One `InfoProp` type; `about()` everywhere; the shared maintenance `Loading` takes `textClass` (Settings passes `text-ui`) and its visible line is `aria-hidden` (no double announcement, for every window that uses it); a group with `info` and no header still draws its ⓘ (test); the bubble scrolls in a short window (`max-h-(--available-height) overflow-y-auto`); status lines under the hand-built headers align; doc example key; `PluginsSettings` footnote → fine |
+| Unasked changes, listed as asked | `callout` → `ui`, `footnote` → `fine` and `body` → `reading` in Settings; `settings.json` re-sorted by key when `settings.common.about` was added |
+| Tried and removed | A component-level outside-press listener: with it undone no test failed (Base UI closes a pinned bubble on an outside press however it was opened, once focus waits 300 ms), so it was dead code |
+
+Code head after the round: `1f2a721e` (check-fast exit 0, 1,329 tests). Pictures and e2e re-run in a short slot (below).
+
 ## Head and spec
 - Code commits:
   - `8c0cc2a3` (primitive);
