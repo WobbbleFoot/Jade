@@ -92,6 +92,8 @@ pub enum GraveKind {
 mod checkpoint_data_safety;
 #[cfg(test)]
 mod data_safety;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod lock_observer;
 #[cfg(test)]
 mod note_card_tests;
 #[cfg(test)]

@@ -1092,6 +1092,84 @@ fn a_full_upload_during_a_pass_pauses_it_instead_of_failing_busy() {
     copy.close(false).unwrap();
 }
 
+// ---- STORAGE-FD-LOCKS: a full upload reads the collection through SQLite. --------------------
+// The upload used to `std::fs::read` the live main file. Closing that descriptor drops every
+// POSIX lock the process holds on the file, and in WAL mode SQLite never re-takes its SHARED
+// lock (`pager_unlock` leaves it alone), so another process could then checkpoint and delete the
+// `-wal`/`-shm` under the open collection. The upload now copies the collection with SQLite's
+// online backup API into a private temporary file and sends that file.
+
+/// Runs a full upload of `col` against `transport` and writes the uploaded collection to `dest`.
+fn upload_to(col: &mut Collection, transport: &UploadRecorder, dest: &Path) {
+    let auth = SyncAuth {
+        endpoint: "http://sync.invalid".into(),
+        access_token: "token".into(),
+        refresh_token: "refresh".into(),
+    };
+    col.full_sync_with(
+        transport,
+        &auth,
+        FullSyncDirection::Upload,
+        &JobContext::none(),
+    )
+    .unwrap();
+    let body = transport.0.lock().unwrap().take().unwrap();
+    let raw = jade_sync_types::codec::decompress_bounded(&body, 1 << 30).unwrap();
+    std::fs::write(dest, raw).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_upload_keeps_sqlites_lock_on_the_collection_file() {
+    let dir = TempDir::new("upload-locks");
+    let path = dir.path("collection.db");
+    let _off = NoCheckpointer::new();
+    let mut col = open(&path);
+    col.add_deck("Uploaded").unwrap();
+    let held = super::lock_observer::posix_locks_held_here(&path);
+    assert!(held >= 1, "SQLite holds no lock on the collection file here");
+
+    upload_to(&mut col, &UploadRecorder::default(), &dir.path("uploaded.db"));
+    assert_eq!(
+        super::lock_observer::posix_locks_held_here(&path),
+        held,
+        "the full upload dropped SQLite's locks on the collection file"
+    );
+    col.close(false).unwrap();
+}
+
+#[test]
+fn a_full_upload_carries_commits_that_are_still_only_in_the_wal() {
+    let dir = TempDir::new("upload-wal");
+    let path = dir.path("collection.db");
+    let _off = NoCheckpointer::new();
+    let mut col = open(&path);
+    col.storage.checkpoint_truncate().unwrap();
+    col.add_deck("Only in the WAL").unwrap();
+    let frames = wal_frames(&path).unwrap();
+    assert!(
+        frames.mx_frame > frames.n_backfill,
+        "the commit is not in the WAL: {frames:?}"
+    );
+
+    let uploaded = dir.path("uploaded.db");
+    upload_to(&mut col, &UploadRecorder::default(), &uploaded);
+    let leftovers: Vec<_> = std::fs::read_dir(dir.path(""))
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".athena-"))
+        .collect();
+    assert!(leftovers.is_empty(), "the upload left {leftovers:?} behind");
+    col.close(false).unwrap();
+    let copy = open(&uploaded);
+    assert!(
+        copy.get_deck_by_name("Only in the WAL").unwrap().is_some(),
+        "the upload left out a commit that was only in the WAL"
+    );
+    copy.close(false).unwrap();
+}
+
 // ---- PERF-CHECKPOINT-c item 3: stop interrupts a pass in flight before it joins. ---------------
 // `close` stops the thread before its final FULL checkpoint; a multi-second pass after a huge
 // write would otherwise hold the close up until it ends. The "pass" is an endless query that
@@ -1214,32 +1292,11 @@ fn a_commit_during_a_pass_is_flushed_by_a_later_pass() {
 // checkpointer must only ever reach the file through SQLite, which shares one descriptor per file
 // within the process. The test counts the locks the kernel lists on SQLite's descriptor.
 
-/// POSIX locks this process holds on `<db>-shm`: the `lock:` lines of `/proc/self/fdinfo/<fd>`
-/// for each of our descriptors on that file (SQLite keeps one). One fdinfo file is one record,
-/// built under the inode's lock-list lock, so it is a consistent snapshot. Not `/proc/locks`: it
-/// lists every lock on the machine and is read a page at a time by position, so other processes
-/// taking and dropping locks between two reads make it skip or repeat lines (PERF-CHECKPOINT-d r1:
-/// under load it showed 0 or 2 of our locks while fdinfo showed SQLite's 1). Descriptors are
-/// matched by `stat` (device and inode), so counting opens nothing.
+/// POSIX locks this process holds on `<db>-shm` (fdinfo, never `/proc/locks`: see
+/// `lock_observer`).
 #[cfg(target_os = "linux")]
 fn shm_locks_held_here(db: &Path) -> usize {
-    use std::os::unix::fs::MetadataExt;
-    let shm = std::fs::metadata(shm_of(db)).unwrap();
-    std::fs::read_dir("/proc/self/fd")
-        .unwrap()
-        .filter_map(Result::ok)
-        .filter(|fd| {
-            std::fs::metadata(fd.path()).is_ok_and(|m| m.dev() == shm.dev() && m.ino() == shm.ino())
-        })
-        .map(|fd| {
-            // A descriptor closed since the listing has no locks to count.
-            std::fs::read_to_string(Path::new("/proc/self/fdinfo").join(fd.file_name()))
-                .unwrap_or_default()
-                .lines()
-                .filter(|line| line.starts_with("lock:") && line.contains(" POSIX "))
-                .count()
-        })
-        .sum()
+    super::lock_observer::posix_locks_held_here(&shm_of(db))
 }
 
 #[cfg(target_os = "linux")]
