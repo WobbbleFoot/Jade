@@ -1373,3 +1373,176 @@ fn a_note_edit_then_undo_keeps_the_session_working() {
     assert_eq!(next.cards.len(), 4);
     assert_eq!(f.counts(), counts);
 }
+
+// --- QUEUE-ANSWER-NOT-AT-TOP: the answer is recorded at answer time ----------------------
+//
+// Anki updates its queues inside the answer, with the answered card in hand
+// (`update_queues_after_answering_card`, rslib/src/scheduler/queue/mod.rs:216-229): `pop_entry`
+// (mod.rs:164-177) takes the entry from anywhere in the intraday learning queue or from the head
+// of the main queue, else fails "not at top of queue" (InvalidInput, rolling the answer back);
+// then `maybe_requeue_learning_card` (learning.rs:72-90) requeues the card unless it was a
+// finished preview (answering/mod.rs:379-389). Jade checks the top before writing and records
+// the committed answer, with its finished-preview flag, for the next fetch.
+
+fn revlog_rows(col: &Collection) -> i64 {
+    col.storage
+        .db()
+        .query_row("SELECT COUNT(*) FROM revlog", [], |row| row.get(0))
+        .unwrap()
+}
+
+/// F1 of the QUEUE-MISSING-CARD r1 review: a finished preview answered in the same second as the
+/// card's last write changes neither its reps nor its mtime, so guessing "answered" from them
+/// missed it and the card was offered again, where answering it would be a counted answer on its
+/// home schedule inside a no-reschedule preview. The answer itself is recorded now, so the card
+/// leaves the session as in `a_finished_preview_answer_leaves_the_session_and_the_next_fetch_works`
+/// (mod.rs:224-228: a finished preview is not requeued).
+#[test]
+fn a_finished_preview_in_the_same_second_leaves_the_session() {
+    let (mut f, learn, new) = preview_fx();
+    let head = f.next().unwrap();
+    assert_eq!(head.card.id, learn);
+    let mtime_before = head.card.mtime;
+    f.answer(&head, Rating::Good); // same second: no clock advance
+    let card = f.col.get_card(learn).unwrap().unwrap();
+    assert_eq!(
+        (card.queue, card.mtime),
+        (CardQueue::Learn, mtime_before),
+        "the setup must hit the same-second case"
+    );
+    let next = f.col.get_queued_cards(10, false).unwrap();
+    let ids: Vec<_> = next.cards.iter().map(|c| c.card.id).collect();
+    assert_eq!(ids, new, "the previewed card must not be offered again");
+    assert_eq!(f.counts(), (0, 0, 2));
+    assert_eq!(revlog_rows(&f.col), 1, "only the preview's row");
+}
+
+/// Anki `pop_entry` (mod.rs:164-177): a main-queue card below the head cannot be answered; the
+/// answer fails with InvalidInput "not at top of queue" and nothing is written. The session goes
+/// on unchanged: the same cards in the same order, the same counts.
+#[test]
+fn answering_a_card_below_the_top_is_refused() {
+    let mut f = Fx::new(3, 0);
+    let shown = f.col.get_queued_cards(3, false).unwrap();
+    let ids: Vec<_> = shown.cards.iter().map(|c| c.card.id).collect();
+    let second = shown.cards[1].clone();
+    f.clock.advance_secs(5);
+    let err = f
+        .col
+        .answer_card(&CardAnswer {
+            card_id: second.card.id,
+            current_state: second.states.current,
+            new_state: second.states.easy,
+            rating: Rating::Easy,
+            answered_at: f.col.now_millis(),
+            milliseconds_taken: 4000,
+            custom_data: None,
+        })
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    assert_eq!(err.message, "not at top of queue");
+    assert_eq!(f.col.get_card(second.card.id).unwrap().unwrap(), second.card);
+    assert_eq!(revlog_rows(&f.col), 0);
+    let next = f.col.get_queued_cards(3, false).unwrap();
+    let next_ids: Vec<_> = next.cards.iter().map(|c| c.card.id).collect();
+    assert_eq!(next_ids, ids);
+    assert_eq!(next.counts, shown.counts);
+}
+
+/// An answer that fails after its card write rolls back, and the queues must not record it: a
+/// recorded answer is popped without a second look at the card. The leech tag is the last write
+/// of an answer; with the note gone it fails (NotFound) after the card was updated.
+#[test]
+fn a_failed_answer_records_nothing() {
+    let mut f = Fx::new(1, 1);
+    let review = f
+        .col
+        .get_queued_cards(2, false)
+        .unwrap()
+        .cards
+        .iter()
+        .find(|c| c.kind == QueueEntryKind::Review)
+        .unwrap()
+        .card
+        .id;
+    // Seven lapses: the next Again is the eighth, the default leech threshold.
+    f.col
+        .storage
+        .db()
+        .execute("UPDATE cards SET lapses = 7 WHERE id = ?", [review.0])
+        .unwrap();
+    f.col.clear_study_queues();
+    let head = f.next().unwrap();
+    assert_eq!(head.card.id, review, "the review must be at the top");
+    let before = f.col.state.card_queues.clone().unwrap();
+    f.col
+        .storage
+        .db()
+        .execute("DELETE FROM notes WHERE id = ?", [head.card.note_id.0])
+        .unwrap();
+    f.clock.advance_secs(5);
+    let err = f
+        .col
+        .answer_card(&CardAnswer {
+            card_id: head.card.id,
+            current_state: head.states.current,
+            new_state: head.states.again,
+            rating: Rating::Again,
+            answered_at: f.col.now_millis(),
+            milliseconds_taken: 4000,
+            custom_data: None,
+        })
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::NotFound);
+    assert_eq!(f.col.get_card(review).unwrap().unwrap(), head.card);
+    assert!(
+        f.col.state.card_queues.as_ref().unwrap().answered.is_empty(),
+        "a rolled-back answer is not recorded"
+    );
+    assert_eq!(f.next().unwrap().card.id, review);
+    let after = f.col.state.card_queues.as_ref().unwrap();
+    assert_eq!(after.main, before.main);
+    assert_eq!(after.intraday_learning, before.intraday_learning);
+    assert_eq!(after.counts, before.counts);
+}
+
+/// The reviewer prefetches the card after the one on screen and answers it only after its
+/// predecessor, without a fetch in between. The top check applies the pending answer first, so
+/// the prefetched card is at the top by then and its answer is accepted (a guard for the check).
+#[test]
+fn a_prefetched_next_card_answered_after_its_predecessor_is_accepted() {
+    let mut f = Fx::new(3, 0);
+    let shown = f.col.get_queued_cards(2, false).unwrap();
+    let (first, second) = (shown.cards[0].clone(), shown.cards[1].clone());
+    f.clock.advance_secs(5);
+    f.answer(&first, Rating::Easy);
+    f.clock.advance_secs(5);
+    f.answer(&second, Rating::Easy);
+    let next = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(next.cards.len(), 1);
+    assert!(
+        next.cards
+            .iter()
+            .all(|c| c.card.id != first.card.id && c.card.id != second.card.id)
+    );
+    assert_eq!(f.counts(), (1, 0, 0));
+}
+
+/// Rev 1 (item 4): a missing answered card is reported by the next fetch whichever call comes
+/// first. The counts call rebuilds the queues instead of failing (Anki's counts never fail) and
+/// keeps the error for the fetch, which returns it once; the fetch after that works.
+#[test]
+fn a_missing_answered_card_is_reported_even_when_counts_run_first() {
+    let mut f = Fx::new(3, 0);
+    let head = f.next().unwrap();
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Again);
+    delete_card_raw(&f.col, head.card.id);
+    assert_eq!(f.counts(), (2, 0, 0));
+    let err = f.col.get_queued_cards(10, false).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::NotFound);
+    assert_eq!(err.message, format!("card {} not found", head.card.id));
+    let next = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(next.cards.len(), 2);
+    assert!(next.cards.iter().all(|c| c.card.id != head.card.id));
+}
