@@ -183,7 +183,10 @@ worktree_id() {
     tmp=$(mktemp "${TMPDIR:-/tmp}/gates-index.XXXXXX") || exit 1
     trap 'rm -f "$tmp"' EXIT
     real=$(git rev-parse --path-format=absolute --git-path index) || exit 1
-    if [ -f "$real" ]; then cp "$real" "$tmp"; else rm -f "$tmp"; fi
+    # -p keeps the real index's mtime: git re-reads a file whose mtime is not older than the
+    # index ("racy git"); a fresh mtime on the copy would let a same-second, same-size edit pass
+    # as unchanged and reuse a stamp for different content (TEST-OPT-1c-SETUP).
+    if [ -f "$real" ]; then cp -p "$real" "$tmp"; else rm -f "$tmp"; fi
     export GIT_INDEX_FILE="$tmp"
     git --no-optional-locks add -A . >/dev/null 2>&1 || exit 1
     tree=$(git write-tree) || exit 1

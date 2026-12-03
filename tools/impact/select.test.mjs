@@ -25,6 +25,8 @@ import {
   readsOf,
   serializedNames,
   serializedUses,
+  setupCheckTest,
+  needsSetupCheck,
   resolveImport,
   selectTests,
   sourceFile,
@@ -619,4 +621,51 @@ test("selectTests: a deleted file a glob matches picks the glob module's loaders
 test("readsAppSrc: getAttribute(\"src\") is not a path [R2 nit]", () => {
   assert.equal(readsAppSrc('import { readFileSync } from "node:fs";\nconst u = el.getAttribute("src");\nreadFileSync("out.json");\n'), null);
   assert.equal(readsAppSrc('import { readFileSync } from "node:fs";\nreadFileSync(join(root, "src", "a.ts"));\n'), "content");
+});
+
+// ---- TEST-OPT-1c-SETUP ----
+
+test("selectTests: what the e2e global setup loaded or ran adds the setup smoke test to the pick [1c-SETUP (a')]", () => {
+  // Global setup runs before every Playwright run with at least one test, and hands the tests no
+  // state (no storageState, files, env; its own browser), so a non-empty pick that includes the
+  // smoke test catches a change that breaks it (master's option (a'), 2026-12-03).
+  const map = { commit: "c0", files: ["app/src/a.tsx", "app/src/s.tsx", "app/src/s.css"], setup: { loaded: ["app/src/s.tsx", "app/src/s.css"], ran: [["app/src/s.tsx", [[5, 8]]]] }, tests: [
+    { project: "chromium", file: "a.spec.ts", titlePath: ["a"], loaded: [0], ran: [[0, [[1, 3]]]] },
+    { project: "chromium", file: "b.spec.ts", titlePath: ["s"], loaded: [1], ran: [[1, [[20, 25]]]] },
+  ] };
+  const run = (change) => {
+    const out = selectTests({ map, changes: [change] });
+    return { all: out.all, tests: [...out.tests], smoke: out.setupSmoke ?? null };
+  };
+  const topLevel = run({ path: "app/src/s.tsx", status: "M", hunks: [{ start: 2, end: 2 }], oldRanges: [[5, 8], [20, 25]] });
+  assert.equal(topLevel.all, null);
+  assert.deepEqual(topLevel.tests, [1], "its loaders");
+  assert.match(topLevel.smoke ?? "", /global setup/, "plus the smoke test");
+  const setupFn = run({ path: "app/src/s.tsx", status: "M", hunks: [], oldRanges: [], effects: [{ type: "fn", range: [5, 8] }] });
+  assert.deepEqual([setupFn.all, setupFn.tests], [null, []], "no test ran that function");
+  assert.match(setupFn.smoke ?? "", /global setup/, "a function setup ran: the smoke test");
+  assert.match(run({ path: "app/src/s.tsx", status: "D" }).smoke ?? "", /global setup/, "deleted");
+  assert.match(run({ path: "app/src/s.css", status: "M", hunks: [{ start: 1, end: 1 }] }).smoke ?? "", /global setup/, "a stylesheet setup loaded");
+  const plainFn = run({ path: "app/src/s.tsx", status: "M", hunks: [], oldRanges: [], effects: [{ type: "fn", range: [20, 25] }] });
+  assert.deepEqual([plainFn.all, plainFn.tests, plainFn.smoke], [null, [1], null], "a function setup never ran: no smoke test");
+  assert.equal(selectTests({ map: { ...map, setup: undefined }, changes: [{ path: "app/src/s.tsx", status: "D" }] }).setupSmoke ?? null, null, "a map without setup data");
+});
+
+test("needsSetupCheck and setupCheckTest: an app source change that picks nothing still runs one smoke test [1c-SETUP (b)]", () => {
+  // Round 2 S1: decided on the final pick (after dropping tests that no longer exist).
+  assert.equal(needsSetupCheck([{ path: "app/src/x.ts", status: "M" }], 0), true);
+  assert.equal(needsSetupCheck([{ path: "app/src/x.css", status: "M" }], 0), false, "a stylesheet runs no setup code");
+  assert.equal(needsSetupCheck([{ path: "docs/x.md", status: "M" }], 0), false);
+  assert.equal(needsSetupCheck([{ path: "app/src/x.ts", status: "A" }], 1), false, "something was picked");
+  const map = { tests: [
+    { project: "chromium", file: "slow.spec.ts", titlePath: ["s"] },
+    { project: "chromium", file: "fast.spec.ts", titlePath: ["f", "one"] },
+  ] };
+  assert.equal(setupCheckTest(map, { "slow.spec.ts": 30, "fast.spec.ts": 2 }), "chromium|fast.spec.ts|f›one");
+  assert.equal(setupCheckTest(map, {}), "chromium|fast.spec.ts|f›one", "no weights: the first key in sorted order (round 2 nit)");
+  // Round 1 SHOULD 2: with the current test list, the smoke test is one that exists now.
+  assert.equal(setupCheckTest(map, { "fast.spec.ts": 2, "new.spec.ts": 1 }, ["chromium|new.spec.ts|n", "chromium|slow.spec.ts|s"]), "chromium|new.spec.ts|n");
+  // Round 2 nits: never a whole-file "|*" key; deterministic without weights (sorted, not list order).
+  assert.equal(setupCheckTest(map, { "star.spec.ts": 0 }, ["chromium|star.spec.ts|*", "chromium|b.spec.ts|t"]), "chromium|b.spec.ts|t");
+  assert.equal(setupCheckTest(map, {}, ["chromium|z.spec.ts|t", "chromium|a.spec.ts|t"]), "chromium|a.spec.ts|t");
 });

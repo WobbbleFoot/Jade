@@ -16,8 +16,20 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   const baseURL = config.projects[0]?.use.baseURL;
   if (!baseURL) throw new Error("playwright.config.ts sets no baseURL");
   const browser = await chromium.launch();
+  // TEST-OPT-1c-SETUP: with PW_IMPACT=1 the impact recorder notes what this setup loads and runs
+  // (the map's `setup`); otherwise the recorder module is never loaded and the page is the same.
+  let recorder: Awaited<ReturnType<typeof import("./impact").setupRecorder>>;
+  let complete = false;
   try {
-    const page = await browser.newPage();
+    try {
+      const impact = process.env.PW_IMPACT === "1" ? await import("./impact") : undefined;
+      recorder = await impact?.setupRecorder(browser, baseURL);
+    } catch (error) {
+      // Recording never fails the setup (round 2): no record, today's page.
+      process.stderr.write(`impact: setup unrecorded: ${String(error)}\n`);
+      recorder = undefined;
+    }
+    const page = recorder ? await recorder.newPage() : await browser.newPage();
     // The navigation itself gets the cold-start allowance too: on a busy machine the default
     // 30 s passed before the gallery had even loaded, and every test was then skipped.
     await page.goto(`${baseURL}${GALLERY_PATH}?theme=light&section=toggle`, {
@@ -53,7 +65,9 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     await map.waitFor({ timeout: COLD_START_MS });
     await map.getByRole("gridcell").first().click({ timeout: COLD_START_MS });
     await page.getByTitle("Card, question").waitFor({ timeout: COLD_START_MS });
+    complete = true;
   } finally {
+    await recorder?.flushSetup(complete);
     await browser.close();
   }
 }

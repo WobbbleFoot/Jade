@@ -1,7 +1,7 @@
 // Tests for tools/impact/probe.mjs (TEST-OPT B). Run: node --test tools/impact/*.test.mjs
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -144,7 +144,7 @@ test("shadow.sh uses the map's own commit and probe's JSON (TEST-OPT-1c-USE 10, 
   // The run's headSha is an ancestor, but its map was recorded at a commit that isn't (a merge commit).
   assert.match(shadow("f".repeat(40)).skipped ?? "", /no earlier main run/, "a map from a non-ancestor commit is skipped");
   const ok = shadow(parent);
-  assert.equal(ok.mapRun, 7);
+  assert.equal(ok.mapRun, 7, JSON.stringify(ok));
   assert.equal(ok.mapCommit, parent);
   assert.equal(ok.failedOrFlaky, 0);
   assert.deepEqual(ok.missed, []);
@@ -197,4 +197,208 @@ test("shadow-status: READY needs 10 clean reports since the last miss, 5 real pi
   // gh failing is an error, never READY.
   const broken = status([]);
   assert.notEqual(broken.code, 0, broken.out);
+});
+
+// ---- TEST-OPT-1c-SETUP ----
+
+test("build-map: a setup record becomes map.setup, never a test [1c-SETUP (a)]", () => {
+  const dir = mkdtempSync(join(tmpdir(), "setup-map-"));
+  const recs = join(dir, "records");
+  mkdirSync(recs);
+  writeFileSync(join(recs, "w0-1-1.json"), JSON.stringify({ version: 1, pages: [{ id: 1, late: false, loaded: ["/src/a.tsx"], between: {} }],
+    tests: [{ project: "chromium", file: "a.spec.ts", titlePath: ["a"], pages: [1], ran: { "app/src/a.tsx": [[1, 3]] } }] }));
+  writeFileSync(join(recs, "setup-1-1.json"), JSON.stringify({ version: 1, setup: true,
+    pages: [{ id: 1, late: false, loaded: ["/src/s.tsx", "/src/a.tsx"], between: { "app/src/s.tsx": [[5, 8]] } },
+      { id: 2, late: true, loaded: ["/src/popup.tsx"], between: {} }], tests: [] }));
+  const BUILD = fileURLToPath(new URL("./build-map.mjs", import.meta.url));
+  execFileSync("node", [BUILD, "--commit", "c0", "--out", join(dir, "map.json"), recs]);
+  const map = JSON.parse(readFileSync(join(dir, "map.json"), "utf8"));
+  assert.equal(map.tests.length, 1);
+  assert.deepEqual(map.setup.loaded, ["app/src/a.tsx", "app/src/popup.tsx", "app/src/s.tsx"]);
+  // A late page's (popup's) scripts count as fully run, as for tests (round 2 nit).
+  assert.deepEqual(map.setup.ran, [["app/src/popup.tsx", "all"], ["app/src/s.tsx", [[5, 8]]]]);
+  // Round 2 S4: setup's files stay apart: s.tsx, loaded only by setup, is not in map.files, so a
+  // change to a file no test loaded keeps its fallback.
+  assert.deepEqual(map.files, ["app/src/a.tsx"]);
+  // Round 1 SHOULD 3: an incomplete setup record (setup threw, or CDP attach broke) is flagged,
+  // never read as "setup touched nothing".
+  writeFileSync(join(recs, "setup-1-1.json"), JSON.stringify({ version: 1, setup: true, complete: false, pages: [], tests: [] }));
+  execFileSync("node", [BUILD, "--commit", "c0", "--out", join(dir, "map2.json"), recs]);
+  const broken = JSON.parse(readFileSync(join(dir, "map2.json"), "utf8"));
+  assert.equal(broken.setup, undefined);
+  assert.equal(broken.setupBroken, true);
+  // Round 1 nit: only the setup record is not a map; exit 3 means "no test records".
+  rmSync(join(recs, "w0-1-1.json"));
+  let code = 0;
+  try {
+    execFileSync("node", [BUILD, "--commit", "c0", "--out", join(dir, "map3.json"), recs], { stdio: "pipe" });
+  } catch (e) {
+    code = e.status;
+  }
+  assert.equal(code, 3);
+});
+
+test("shadow.sh: a run where no e2e test ran is skipped, never clean [1c-SETUP (c)]", () => {
+  const dir = mkdtempSync(join(tmpdir(), "shadow0-"));
+  writeFileSync(join(dir, "report.json"), JSON.stringify({ stats: { expected: 0, unexpected: 0, flaky: 0, skipped: 0 }, suites: [] }));
+  const env = { ...process.env, GITHUB_REPOSITORY: "o/r", GITHUB_STEP_SUMMARY: join(dir, "summary.md") };
+  execFileSync("bash", [fileURLToPath(new URL("./shadow.sh", import.meta.url)), join(dir, "report.json"), join(dir, "out.json")], { env, encoding: "utf8" });
+  assert.match(JSON.parse(readFileSync(join(dir, "out.json"), "utf8")).skipped ?? "", /no e2e test ran/);
+  // Round 1 SHOULD 1: a shard whose setup failed is missing from the merge (its error is a
+  // top-level `errors` entry), and skipped results are not runs.
+  const spec = (status) => ({ title: "a.spec.ts", file: "a.spec.ts", specs: [{ title: "t", file: "a.spec.ts", tests: [{ projectName: "chromium", status }] }] });
+  const run = (report) => {
+    writeFileSync(join(dir, "report.json"), JSON.stringify(report));
+    execFileSync("bash", [fileURLToPath(new URL("./shadow.sh", import.meta.url)), join(dir, "report.json"), join(dir, "out.json")], { env, encoding: "utf8" });
+    return JSON.parse(readFileSync(join(dir, "out.json"), "utf8")).skipped ?? "";
+  };
+  assert.match(run({ suites: [spec("expected")], errors: [{ message: "Error: warm-up import failed" }] }), /global setup|errors/);
+  assert.match(run({ suites: [spec("skipped")] }), /no e2e test ran/);
+});
+
+test("ci.yml: the map step still writes a shadow report when there are no impact records [1c-SETUP (c)]", () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+  const step = ci.slice(ci.indexOf("- name: Test-impact map and shadow report"));
+  const run = step.slice(step.indexOf("run: |") + "run: |".length, step.indexOf("- name:", 10)).split("\n").map((l) => l.trim()).filter(Boolean).join("\n");
+  const dir = mkdtempSync(join(tmpdir(), "mapstep-"));
+  mkdirSync(join(dir, "target", "gates", "impact"), { recursive: true });
+  mkdirSync(join(dir, "tools"));
+  cpSync(join(root, "tools", "impact"), join(dir, "tools", "impact"), { recursive: true });
+  // GitHub runs `run:` with `bash -e`; no records and no merged report.
+  execFileSync("bash", ["-e", "-c", run], { cwd: dir, env: { ...process.env, GITHUB_SHA: "c0", GITHUB_REPOSITORY: "o/r", GITHUB_STEP_SUMMARY: join(dir, "s.md") }, stdio: "pipe" });
+  assert.ok(JSON.parse(readFileSync(join(dir, "target/gates/e2e-impact-shadow.json"), "utf8")).skipped);
+});
+
+test("probe plant: never in what the global setup loaded or ran [1c-SETUP]", () => {
+  const dir = mkdtempSync(join(tmpdir(), "plant-"));
+  const root = join(dir, "repo");
+  mkdirSync(join(root, "app", "src"), { recursive: true });
+  cpSync(fileURLToPath(new URL("../../app/package.json", import.meta.url)), join(root, "app", "package.json"));
+  symlinkSync(fileURLToPath(new URL("../../app/node_modules", import.meta.url)), join(root, "app", "node_modules"));
+  writeFileSync(join(root, "app/src/s.ts"), "export function s() {\n  return 1;\n}\n");
+  writeFileSync(join(root, "app/src/t.ts"), "export function t() {\n  return 2;\n}\n");
+  execFileSync("git", ["-C", root, "init", "-q"]);
+  const map = { commit: "c0", files: ["app/src/s.ts", "app/src/t.ts"], setup: { loaded: ["app/src/s.ts"], ran: [["app/src/s.ts", [[1, 3]]]] },
+    tests: [{ project: "chromium", file: "a.spec.ts", titlePath: ["a"], loaded: [0, 1], ran: [[0, [[1, 3]]], [1, [[1, 3]]]] }] };
+  writeFileSync(join(dir, "map.json"), JSON.stringify(map));
+  {
+    const kind = "fn";
+    for (const seed of [1, 2, 3, 4]) {
+      const out = JSON.parse(execFileSync("node", [PROBE, "plant", "--map", join(dir, "map.json"), "--seed", String(seed), "--kind", kind], { cwd: root, encoding: "utf8" }));
+      assert.equal(out.file, "app/src/t.ts", `${kind} seed ${seed}`);
+      writeFileSync(join(root, "app/src/t.ts"), "export function t() {\n  return 2;\n}\n");
+      writeFileSync(join(root, "app/src/s.ts"), "export function s() {\n  return 1;\n}\n");
+    }
+  }
+  // The only function any test ran is one setup ran too: there is nothing to plant in.
+  const onlySetup = { ...map, tests: [{ ...map.tests[0], ran: [[0, [[1, 3]]]] }] };
+  writeFileSync(join(dir, "only.json"), JSON.stringify(onlySetup));
+  assert.throws(() => execFileSync("node", [PROBE, "plant", "--map", join(dir, "only.json"), "--seed", "1", "--kind", "fn"], { cwd: root, stdio: "pipe" }));
+  assert.equal(readFileSync(join(root, "app/src/s.ts"), "utf8"), "export function s() {\n  return 1;\n}\n", "s.ts untouched");
+  // Round 1 MUST: setup imports every module, so a top-level throw anywhere fails it and every
+  // test; the module kind refuses and says why. A CSS rule can't break setup: any loaded sheet.
+  const mod = (() => {
+    try {
+      execFileSync("node", [PROBE, "plant", "--map", join(dir, "map.json"), "--seed", "1", "--kind", "module"], { cwd: root, stdio: "pipe" });
+      return "planted";
+    } catch (e) {
+      return String(e.stderr);
+    }
+  })();
+  assert.match(mod, /global setup imports every module/);
+  writeFileSync(join(root, "app/src/s.css"), "a {}\n");
+  const cssMap = { ...map, files: [...map.files, "app/src/s.css"], setup: { loaded: ["app/src/s.ts", "app/src/s.css"], ran: [["app/src/s.ts", [[1, 3]]]] },
+    tests: [{ ...map.tests[0], loaded: [0, 1, 2] }] };
+  writeFileSync(join(dir, "css.json"), JSON.stringify(cssMap));
+  const css = JSON.parse(execFileSync("node", [PROBE, "plant", "--map", join(dir, "css.json"), "--seed", "1", "--kind", "css"], { cwd: root, encoding: "utf8" }));
+  assert.equal(css.file, "app/src/s.css", "a sheet setup loaded");
+  // Round 1 SHOULD 3: without setup data (no record, or a broken one) the probe can't tell what
+  // setup runs, so it refuses.
+  writeFileSync(join(dir, "nosetup.json"), JSON.stringify({ ...map, setup: undefined, setupBroken: true }));
+  assert.throws(() => execFileSync("node", [PROBE, "plant", "--map", join(dir, "nosetup.json"), "--seed", "1", "--kind", "fn"], { cwd: root, stdio: "pipe" }), /setup/);
+});
+
+test("global-setup.ts: with PW_IMPACT unset it takes today's path; the recorder loads only under PW_IMPACT=1 [1c-SETUP]", () => {
+  const src = readFileSync(fileURLToPath(new URL("../../app/e2e/global-setup.ts", import.meta.url)), "utf8");
+  assert.doesNotMatch(src, /^import[^;]*["']\.\/impact["']/m, "no static import of the recorder");
+  assert.match(src, /process\.env\.PW_IMPACT === "1" \? await import\("\.\/impact"\)/, "loaded only under PW_IMPACT=1");
+  assert.match(src, /: await browser\.newPage\(\)/, "otherwise today's browser.newPage()");
+  // Round 1 nit: the recorder is made inside the try, so a throw there still closes the browser;
+  // flushSetup is told whether the setup got to the end (SHOULD 3).
+  assert.match(src, /let recorder[^;]*;\n\s*let complete = false;\n\s*try \{\n[^]*?recorder = await impact\?\.setupRecorder/, "recorder made inside the try");
+  assert.match(src, /complete = true;\n\s*\} finally \{\n\s*await recorder\?\.flushSetup\(complete\);\n\s*await browser\.close\(\);/, "flush before close, nothing else added");
+});
+
+test("select.mjs: a change in what global setup loaded lists its loaders and the smoke test [1c-SETUP (a')]", () => {
+  const dir = mkdtempSync(join(tmpdir(), "smoke-"));
+  const root = join(dir, "repo");
+  mkdirSync(join(root, "app", "src"), { recursive: true });
+  mkdirSync(join(root, "tools"));
+  cpSync(fileURLToPath(new URL(".", import.meta.url)), join(root, "tools", "impact"), { recursive: true });
+  cpSync(fileURLToPath(new URL("../../app/package.json", import.meta.url)), join(root, "app", "package.json"));
+  symlinkSync(fileURLToPath(new URL("../../app/node_modules", import.meta.url)), join(root, "app", "node_modules"));
+  writeFileSync(join(root, "app/src/s.ts"), "export const S = 1;\nexport function s() {\n  return S;\n}\n");
+  const git = (...a) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "base");
+  const map = { commit: git("rev-parse", "HEAD"), files: ["app/src/s.ts"], setup: { loaded: ["app/src/s.ts"], ran: [] }, tests: [
+    { project: "chromium", file: "heavy.spec.ts", titlePath: ["loads s"], loaded: [0], ran: [] },
+    { project: "chromium", file: "light.spec.ts", titlePath: ["other"], loaded: [], ran: [] },
+  ] };
+  writeFileSync(join(dir, "map.json"), JSON.stringify(map));
+  mkdirSync(join(root, "tools", "ci"));
+  writeFileSync(join(root, "tools", "ci", "e2e-weights.json"), JSON.stringify({ "heavy.spec.ts": 50, "light.spec.ts": 1 }));
+  writeFileSync(join(root, "app/src/s.ts"), "export const S = 1;\nconsole.log(S);\nexport function s() {\n  return S;\n}\n");
+  const SELECT = join(root, "tools", "impact", "select.mjs");
+  const out = execFileSync("node", [SELECT, "--map", join(dir, "map.json"), "--out", join(dir, "list.txt")], { cwd: root, encoding: "utf8" });
+  const lines = readFileSync(join(dir, "list.txt"), "utf8").trim().split("\n").sort();
+  assert.deepEqual(lines, ["[chromium] › heavy.spec.ts › loads s", "[chromium] › light.spec.ts › other"], out);
+});
+
+test("select.mjs: the smoke test is decided on the final pick; a broken setup record adds it too [R2 S1, S5]", () => {
+  const dir = mkdtempSync(join(tmpdir(), "smoke2-"));
+  const root = join(dir, "repo");
+  mkdirSync(join(root, "app", "src"), { recursive: true });
+  mkdirSync(join(root, "tools"));
+  cpSync(fileURLToPath(new URL(".", import.meta.url)), join(root, "tools", "impact"), { recursive: true });
+  cpSync(fileURLToPath(new URL("../../app/package.json", import.meta.url)), join(root, "app", "package.json"));
+  symlinkSync(fileURLToPath(new URL("../../app/node_modules", import.meta.url)), join(root, "app", "node_modules"));
+  writeFileSync(join(root, "app/src/f.ts"), "export function f() {\n  return 1;\n}\n");
+  const git = (...a) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "base");
+  writeFileSync(join(root, "app/src/f.ts"), "export function f() {\n  return 2;\n}\n");
+  // The only test that ran f is in a spec that no longer exists (not in --list).
+  const list = { suites: [{ title: "keep.spec.ts", file: "keep.spec.ts", specs: [{ title: "k", file: "keep.spec.ts", tests: [{ projectName: "chromium", expectedStatus: "passed" }] }] },
+    { title: "a-skip.spec.ts", file: "a-skip.spec.ts", specs: [{ title: "s", file: "a-skip.spec.ts", tests: [{ projectName: "chromium", expectedStatus: "skipped" }] }] }] };
+  writeFileSync(join(dir, "list.json"), JSON.stringify(list));
+  const base = { commit: git("rev-parse", "HEAD"), files: ["app/src/f.ts"], tests: [
+    { project: "chromium", file: "gone.spec.ts", titlePath: ["ran f"], loaded: [0], ran: [[0, [[1, 3]]]] },
+    { project: "chromium", file: "keep.spec.ts", titlePath: ["k"], loaded: [], ran: [] },
+    { project: "chromium", file: "a-skip.spec.ts", titlePath: ["s"], loaded: [], ran: [] },
+  ] };
+  const run = (map) => {
+    writeFileSync(join(dir, "map.json"), JSON.stringify(map));
+    execFileSync("node", [join(root, "tools", "impact", "select.mjs"), "--map", join(dir, "map.json"), "--list", join(dir, "list.json"), "--out", join(dir, "out.txt"), "--json", join(dir, "s.json")], { cwd: root, encoding: "utf8" });
+    return { lines: readFileSync(join(dir, "out.txt"), "utf8").trim().split("\n").filter(Boolean), summary: JSON.parse(readFileSync(join(dir, "s.json"), "utf8")) };
+  };
+  const r1 = run({ ...base, setup: { loaded: [], ran: [] } });
+  assert.deepEqual(r1.lines, ["[chromium] › keep.spec.ts › k"], "the smoke test, not the skipped spec");
+  // A broken setup record: what setup runs is unknown, so an app change adds the smoke test even
+  // when something else was picked; the summary says so.
+  const r2 = run({ ...base, tests: [...base.tests, { project: "chromium", file: "keep.spec.ts", titlePath: ["k"], loaded: [0], ran: [[0, [[1, 3]]]] }].slice(1), setupBroken: true });
+  assert.match(r2.summary.setupBroken ?? "", /incomplete/);
+  assert.match(r2.summary.setupCheck ?? "", /setup record is incomplete/);
+});
+
+test("global-setup.ts hands the tests no state: no storageState, file writes or env writes [R2 S6, (a') condition]", () => {
+  const src = readFileSync(fileURLToPath(new URL("../../app/e2e/global-setup.ts", import.meta.url)), "utf8");
+  assert.doesNotMatch(src, /storageState/);
+  assert.doesNotMatch(src, /from\s*["'](node:)?fs(\/promises)?["']|\b(writeFile|appendFile|mkdir|copyFile|rename|rm)(Sync)?\(/);
+  assert.doesNotMatch(src, /process\.env\.[A-Za-z_]+\s*=(?!=)|process\.env\[[^\]]+\]\s*=(?!=)/);
+  assert.doesNotMatch(src, /launchPersistentContext|userDataDir/);
+  assert.doesNotMatch(src, /^\s*return\s+(?!errors)/m, "no teardown or value handed on (only page.evaluate returns)");
 });
