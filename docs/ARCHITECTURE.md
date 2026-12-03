@@ -91,6 +91,7 @@ Use the latest stable versions at build time, except where pinned above, and com
 
 **Test-impact selection (`tools/impact/`, TEST-OPT B, owner A-TEST-OPT 3).** With `PW_IMPACT=1` the e2e recorder (`app/e2e/impact.ts`) notes which app files and functions each Playwright test ran; CI turns that into a map per main commit. `select.mjs` reads a map and the change since its commit and names the tests the change can affect, failing closed (whole-run files, files the map never saw, specs that read `app/src` through `node:fs`). It is **shadow-only**: CI runs every test and only reports what the selection would have picked and whether it missed a failing test (`shadow.sh`). Local use (`e2e-affected.sh`) waits for zero misses; shortening PR runs needs the owner's decision with that data.
 Known narrow residual: Tailwind (`design/global.css`, `source("..")`) generates utilities from class names in every non-test file under `app/src`, loaded or not, comments included. A class added anywhere only styles elements that use it, and a class removed from one file stays generated while any loaded file still names it, so the selection ignores this. What it cannot see is a class name built at run time (`"p-" + n`), which Tailwind cannot see either.
+A second residual: a function turned into text by string concatenation (`"(" + fn + ")"`) is not detected; `fn.toString()`, `String(fn)` and `` `${fn}` `` are, in the same file or through an import (aliases and default imports included).
 
 ---
 

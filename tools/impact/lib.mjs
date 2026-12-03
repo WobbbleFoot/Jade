@@ -201,13 +201,45 @@ const overlaps = (a, b) => a[0] <= b[1] && b[0] <= a[1];
 function serializedRanges(ts, sf, names) {
   const out = [];
   if (names.size === 0) return out;
+  // "default": the module's default export, when another module serializes its default import.
+  if (names.has("default")) {
+    for (const stmt of sf.statements) {
+      if (ts.isExportAssignment(stmt) && ts.isIdentifier(stmt.expression)) names = new Set([...names, stmt.expression.text]);
+    }
+  }
+  const isDefault = (node) => node.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword);
   const visit = (node) => {
-    if (ts.isFunctionDeclaration(node) && node.name && names.has(node.name.text)) out.push(lineSpan(sf, node));
+    if (ts.isFunctionDeclaration(node) && ((node.name && names.has(node.name.text)) || (names.has("default") && isDefault(node)))) out.push(lineSpan(sf, node));
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && names.has(node.name.text) && node.initializer &&
       (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) out.push(lineSpan(sf, node));
     ts.forEachChild(node, visit);
   };
   visit(sf);
+  return out;
+}
+
+/**
+ * The exported names a module turns into text through its imports (round 2 M3): `import { worker
+ * as w }` then `${w}`, `w.toString()` or `String(w)` gives "worker"; a default import gives
+ * "default". Local names are left out (analyzeChange checks a file's own serializations), and only
+ * names in `functions` (or "default") are kept, so plain values (e, i, x) drop out.
+ */
+export function serializedUses(source, functions) {
+  const local = new Map(); // local name -> exported name
+  for (const m of source.matchAll(/import\s+(?:type\s+)?([A-Za-z_$][\w$]*)?\s*,?\s*(?:\{([^}]*)\})?\s*from\s*["'][^"']+["']/g)) {
+    if (m[1] && m[1] !== "type") local.set(m[1], "default");
+    for (const part of (m[2] ?? "").split(",")) {
+      const [orig, alias] = part.trim().replace(/^type\s+/, "").split(/\s+as\s+/);
+      if (orig) local.set(alias ?? orig, orig);
+    }
+  }
+  const out = new Set();
+  for (const m of source.matchAll(/\b([A-Za-z_$][\w$]*)\.toString\(\s*\)|\bString\(\s*([A-Za-z_$][\w$]*)\s*\)|\$\{\s*([A-Za-z_$][\w$]*)\s*\}/g)) {
+    const name = m[1] ?? m[2] ?? m[3];
+    if (!local.has(name)) continue;
+    const exported = local.get(name);
+    if (exported === "default" || functions.has(exported)) out.add(exported);
+  }
   return out;
 }
 
@@ -224,20 +256,27 @@ export function serializedNames(source) {
   return names;
 }
 
-/** The names a module exports (declarations, export lists, default). */
+/**
+ * What a module exports, as "exported<-local" pairs (declarations, export lists, default): a
+ * rebinding (`export { a as X }` to `{ b as X }`) or a move to the default export changes the set
+ * (round 2 M1, M2).
+ */
 export function exportedNames(ts, fileName, source) {
   const sf = sourceFile(ts, fileName, source);
   const names = new Set();
-  const exported = (node) => ts.getCombinedModifierFlags?.(node) & ts.ModifierFlags.Export || node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+  const has = (node, kind) => node.modifiers?.some((m) => m.kind === kind);
   for (const stmt of sf.statements) {
     if (ts.isExportDeclaration(stmt) && stmt.exportClause && ts.isNamedExports(stmt.exportClause)) {
-      for (const el of stmt.exportClause.elements) names.add(el.name.text);
-    } else if (ts.isExportDeclaration(stmt)) names.add(`* from ${stmt.moduleSpecifier?.getText(sf)}`);
-    else if (ts.isExportAssignment(stmt)) names.add("default");
-    else if (exported(stmt)) {
-      if (ts.isVariableStatement(stmt)) for (const d of stmt.declarationList.declarations) names.add(d.name.getText(sf));
-      else if (stmt.name) names.add(stmt.name.text);
-      else names.add("default");
+      const from = stmt.moduleSpecifier ? ` from ${stmt.moduleSpecifier.getText(sf)}` : "";
+      for (const el of stmt.exportClause.elements) names.add(`${el.name.text}<-${(el.propertyName ?? el.name).text}${from}`);
+    } else if (ts.isExportDeclaration(stmt)) names.add(`*<-${stmt.moduleSpecifier?.getText(sf)}`);
+    else if (ts.isExportAssignment(stmt)) names.add(`default<-${stmt.expression.getText(sf)}`);
+    else if (has(stmt, ts.SyntaxKind.ExportKeyword)) {
+      const local = ts.isVariableStatement(stmt)
+        ? stmt.declarationList.declarations.map((d) => d.name.getText(sf))
+        : [stmt.name?.text ?? "(anonymous)"];
+      const exported = has(stmt, ts.SyntaxKind.DefaultKeyword) ? ["default"] : local;
+      local.forEach((name, i) => names.add(`${exported[i] ?? exported[0]}<-${name}`));
     }
   }
   return names;
@@ -397,7 +436,8 @@ export function reachableFrom(e2eGraph, start) {
  */
 export function readsAppSrc(source) {
   const fs = /from\s*["'](node:)?fs(\/promises)?["']|require\(\s*["'](node:)?fs(\/promises)?["']\s*\)/.test(source);
-  if (!fs || !/\.\.\/src\b|app\/src\/|["']src["']/.test(source)) return null;
+  // "src" as a path part (join(root, "src"), resolve(APP, "src")), not getAttribute("src").
+  if (!fs || !/\.\.\/src\b|app\/src\/|\b(?:join|resolve)\([^)]*["']src["']/.test(source)) return null;
   return /\b(readFileSync|readdirSync|readFile|readdir|opendir|opendirSync|globSync|createReadStream)\b/.test(source) ? "content" : "presence";
 }
 
@@ -588,18 +628,20 @@ export function analyzeChange({ ts, path, oldSource, newSource, hunks, resolve, 
   const newRanges = functionRanges(ts, path, newSource);
   // A function whose source is turned into text (here or in another module, on either side) runs
   // where the recorder can't see it: any change in this file reaches every loader (round 1 MUST 5).
-  const names = new Set([...serializedNames(oldSource), ...serializedNames(newSource), ...elsewhere]);
-  if (serializedRanges(ts, oldSf, names).length > 0 || serializedRanges(ts, newSf, names).length > 0) {
-    return [{ type: "loaders", why: `${path} changed and serializes a function (.toString(), String(), \${}); its code runs elsewhere` }];
-  }
   const effects = [];
   // Exports read by name through import.meta.glob (feature-sections MODULES[...][name]): a changed
-  // export list is its own effect; selectTests gives it to the glob module's loaders (MUST 4).
+  // export list is its own effect; selectTests gives it to the file's loaders and the glob
+  // module's (MUST 4, round 2 S4).
   const exportsBefore = exportedNames(ts, path, oldSource);
   const exportsAfter = exportedNames(ts, path, newSource);
   const removed = [...exportsBefore].some((n) => !exportsAfter.has(n));
   if (removed || [...exportsAfter].some((n) => !exportsBefore.has(n))) {
     effects.push({ type: "exports", removed, why: `${path} changed what it exports` });
+  }
+  const names = new Set([...serializedNames(oldSource), ...serializedNames(newSource), ...elsewhere]);
+  if (serializedRanges(ts, oldSf, names).length > 0 || serializedRanges(ts, newSf, names).length > 0) {
+    // Kept together with the exports effect (round 2 S1).
+    return [...effects, { type: "loaders", why: `${path} changed and serializes a function (.toString(), String(), \${}); its code runs elsewhere` }];
   }
   // Pure-literal consts whose value changed: name -> { exported, line }.
   const consts = new Map();
@@ -740,13 +782,16 @@ export function selectTests({
       }
       // A screenshot baseline belongs to the spec named by its folder (playwright.config.ts
       // snapshotPathTemplate "{testDir}/__screenshots__/{testFileName}/{arg}{ext}"; round 1 MUST 2).
-      const shot = /^app\/e2e\/__screenshots__\/(.+\.spec\.[cm]?[jt]sx?)\//.exec(change.path);
+      // {testFileName} is the spec's base name (round 2 S3), so a folder names a spec only when
+      // exactly one spec has that base name.
+      const shot = /^app\/e2e\/__screenshots__\/([^/]+\.spec\.[cm]?[jt]sx?)\//.exec(change.path);
       if (change.path.startsWith("app/e2e/__screenshots__/")) {
-        const owner = shot && `app/e2e/${shot[1]}`;
-        if (!owner || !map.tests.some((t) => specOf(t) === owner)) {
-          out.all = `${change.path} is a baseline of no known spec`;
+        const owners = shot ? [...new Set(map.tests.map(specOf).filter((f) => f.split("/").pop() === shot[1]))] : [];
+        if (owners.length !== 1) {
+          out.all = `${change.path} is a baseline of ${owners.length ? "more than one spec" : "no known spec"}`;
           return out;
         }
+        const [owner] = owners;
         pickSpecs(new Set([owner]), `${change.path} is a screenshot baseline of ${owner}`);
         continue;
       }
@@ -769,6 +814,12 @@ export function selectTests({
         pickLoaders(target, `new ${change.path} can shadow ${target} in import resolution`);
       }
       continue;
+    }
+    if (change.status === "D") {
+      // A deleted file a glob matched leaves the glob module's list (round 2 S2).
+      for (const { module, regexps } of globs) {
+        if (regexps.some((re) => re.test(change.path))) pickLoaders(module, `deleted ${change.path} matched a glob in ${module}`);
+      }
     }
     const idx = fileIndex.get(change.path);
     if (idx === undefined) {
@@ -809,12 +860,11 @@ export function selectTests({
         if (effect.type === "fn") pickRan(effect.range, effect.path ? (fileIndex.get(effect.path) ?? null) : idx, effect.why);
         else if (effect.type === "loaders") pickLoaders(change.path, effect.why);
         else if (effect.type === "exports") {
-          // Read by name through import.meta.glob, an export list matters to the glob module's
-          // loaders (round 1 MUST 4). Elsewhere only a removed export can break an importer, and
-          // every importer's tests loaded this file.
-          const owners = change.globOwners ?? [];
-          if (owners.length > 0 || effect.removed) pickLoaders(change.path, effect.why);
-          for (const owner of owners) pickLoaders(owner, `${effect.why}; ${owner} reads it through import.meta.glob`);
+          // The file's loaders (an added export can collide in an `export *` barrel or show up in
+          // a namespace loop; round 2 S4), and, when an import.meta.glob reads the module by
+          // name, the glob module's loaders (round 1 MUST 4).
+          pickLoaders(change.path, effect.why);
+          for (const owner of change.globOwners ?? []) pickLoaders(owner, `${effect.why}; ${owner} reads it through import.meta.glob`);
         }
         else if (effect.type === "loadersWithout") {
           const other = fileIndex.get(effect.module);

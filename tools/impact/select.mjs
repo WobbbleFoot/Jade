@@ -30,6 +30,7 @@ import {
   parseHunks,
   reachableFrom,
   readsAppSrc,
+  serializedUses,
   resolveImport as resolveIn,
   selectTests,
   specsReaching,
@@ -164,6 +165,8 @@ for (const [file, source] of e2eSources) {
 const globs = [];
 const serialized = new Set();
 const cssImported = new Set();
+const scripts = [];
+const functions = new Set(); // every name app/src declares as a function (round 2 nit)
 for (const module of listFiles("app/src", /\.([cm]?[jt]sx?|css)$/)) {
   const source = readFileSync(join(root, module), "utf8");
   if (module.endsWith(".css")) {
@@ -176,11 +179,13 @@ for (const module of listFiles("app/src", /\.([cm]?[jt]sx?|css)$/)) {
     const dir = module.slice(0, module.lastIndexOf("/"));
     globs.push({ module, regexps: globPatterns(source).flat().map((p) => globToRegExp(dir, p)) });
   }
-  const imported = new Set([...source.matchAll(/import\s*\{([^}]*)\}/g)].flatMap((m) => m[1].split(",").map((n) => n.trim().split(/\s+as\s+/).pop())));
-  for (const m of source.matchAll(/\b([A-Za-z_$][\w$]*)\.toString\(\s*\)|\bString\(\s*([A-Za-z_$][\w$]*)\s*\)|\$\{\s*([A-Za-z_$][\w$]*)\s*\}/g)) {
-    if (m[3] === undefined || imported.has(m[3])) serialized.add(m[1] ?? m[2] ?? m[3]);
+  scripts.push(source);
+  for (const m of source.matchAll(/\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)/g)) {
+    functions.add(m[1] ?? m[2]);
   }
 }
+// Exported names other modules turn into text (aliases mapped back, default imports as "default").
+for (const source of scripts) for (const name of serializedUses(source, functions)) serialized.add(name);
 // Everything the e2e global setup reaches: a change there can fail every test (round 1 MUST 1).
 const setupReach = reachableFrom(e2eGraph, "app/e2e/global-setup.ts");
 
