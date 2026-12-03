@@ -43,6 +43,7 @@ All configuration is environment variables.
 | `ALLOW_REGISTRATION` | `true` | Allow new accounts. |
 | `QUOTA_BYTES` | `0` (unlimited) | Per-account storage limit. |
 | `MAX_COLLECTION_BYTES` | 2 GiB | Largest accepted full upload. |
+| `MAX_CONCURRENT_MEDIA_UPLOADS` | `2` | Media uploads running at once, all users together (1 to 1024); more get "server busy". |
 | `AUTH_RATE_PER_MINUTE` | `30` | Auth requests per client IP per minute. |
 | `LOCKOUT_THRESHOLD` | `5` | Failed logins before an account is locked. |
 | `TRUST_PROXY` | **off** | Honour `X-Forwarded-For`. See below. |

@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
-use axum::extract::{Query, State};
+use axum::extract::{FromRequest, Query, Request, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -32,6 +32,7 @@ use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 use crate::accounts::COLLECTION_FILE;
+use crate::admission::UPLOAD_BODY_DEADLINE;
 use crate::app::{AppState, AuthUser};
 use crate::wire::{ServerError, Wire, decode_body};
 pub use s3::{S3Config, S3Store};
@@ -352,16 +353,43 @@ fn hex_sha1(data: &[u8]) -> String {
 
 /// `POST /v1/media/upload` (zip with manifest): applies additions, changes and deletions with
 /// one new media usn.
+///
+/// The upload is admitted before its body is read ([`crate::admission`]): hyper sends
+/// `100 Continue` only once the body is polled, so a device that waits for its user's slot, or
+/// is refused busy, gets no `100 Continue`. Its client stops waiting for one after 1 s and
+/// sends the body anyway (SYNC_PROTOCOL §2); the server does not read it before admission, so
+/// it backs up in the connection, and a refusal reaches the client through the lingering close.
+/// An admitted body must arrive within [`UPLOAD_BODY_DEADLINE`] (`408`), so a stalled client
+/// can't keep the slots. The slots stay taken until the write ends, also when the client goes
+/// away during it (the write then finishes on its blocking thread).
 pub async fn upload(
     State(state): State<Arc<AppState>>,
     AuthUser(user): AuthUser,
-    body: Bytes,
-) -> Result<Wire<MediaUploadResponse>> {
+    request: Request,
+) -> Result<Response> {
+    let permit = state.uploads.admit(user).await?;
+    let body = match tokio::time::timeout(
+        UPLOAD_BODY_DEADLINE,
+        Bytes::from_request(request, &state),
+    )
+    .await
+    {
+        Ok(Ok(body)) => body,
+        // Over the route's body cap, or the connection failed: axum's own answer.
+        Ok(Err(rejection)) => return Ok(rejection.into_response()),
+        Err(_) => {
+            return Err(ServerError::invalid("media upload body took too long")
+                .with_status(StatusCode::REQUEST_TIMEOUT));
+        }
+    };
     let incoming = read_upload(&body)?;
     let quota = state.config.quota_bytes;
     let collection_bytes =
         std::fs::metadata(state.user_dir(user).join(COLLECTION_FILE)).map_or(0, |m| m.len());
     let response = with_user_db(&state, user, move |conn, media| {
+        // The permit lives on the blocking thread: a dropped handler (the client went away)
+        // must not free the slots while this write still holds the batch in memory.
+        let _permit = permit;
         // Quota: the account's total after this batch.
         if let Some(quota) = quota {
             let (_, mut bytes) = live_stats(conn)?;
@@ -415,7 +443,7 @@ pub async fn upload(
         })
     })
     .await?;
-    Ok(Wire(response))
+    Ok(Wire(response).into_response())
 }
 
 /// `POST /v1/media/sanity { file_count }`.
@@ -434,4 +462,83 @@ pub async fn sanity(
             server_file_count: count,
         }
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use axum::body::Body;
+
+    use super::*;
+    use crate::config::Config;
+
+    /// Waits (at most 10 s of real time) until `cond` holds, letting other tasks run.
+    async fn until(what: &str, cond: impl Fn() -> bool) {
+        let wait = async {
+            while !cond() {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), wait)
+            .await
+            .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+    }
+
+    /// An upload zip that only marks `fname` deleted: valid, and no blobs to write.
+    fn deletion_zip(fname: &str) -> Vec<u8> {
+        let manifest = MediaManifest {
+            entries: vec![MediaManifestEntry {
+                fname: fname.to_owned(),
+                sha1: None,
+            }],
+        };
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        writer
+            .start_file(MEDIA_MANIFEST_NAME, SimpleFileOptions::default())
+            .unwrap();
+        writer
+            .write_all(&serde_json::to_vec(&manifest).unwrap())
+            .unwrap();
+        writer.finish().unwrap().into_inner()
+    }
+
+    /// SYNC-EXPECT-FOLLOW-2b1 r1: a client that disconnects after its body was read drops the
+    /// handler, but the write it started keeps running on a blocking thread with the batch in
+    /// memory. Its slots stay taken until that write ends, so orphaned writes can never exceed
+    /// `MAX_CONCURRENT_MEDIA_UPLOADS`.
+    #[tokio::test]
+    // The test holds the media lock across awaits on purpose: it is the write gate.
+    #[allow(clippy::await_holding_lock)]
+    async fn a_dropped_upload_keeps_its_slots_until_its_write_ends() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-scratch")
+            .join(format!("media-orphan-write-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = AppState::with_system_clock(Config::for_tests(dir)).unwrap();
+        let user = 1;
+        // The write gate: the test holds the user's media lock, so the write blocks on it.
+        let lock = state.media.lock(user);
+        let gate = lock.lock().unwrap();
+        let handler = tokio::spawn(upload(
+            State(state.clone()),
+            AuthUser(user),
+            Request::new(Body::from(deletion_zip("a.jpg"))),
+        ));
+        // The table and the test hold the lock's handle; the blocking write takes the third.
+        until("the write to start", || Arc::strong_count(&lock) == 3).await;
+        handler.abort();
+        assert!(handler.await.unwrap_err().is_cancelled());
+        assert_eq!(
+            state.uploads.active(),
+            1,
+            "the orphaned write must keep its server slot"
+        );
+        drop(gate);
+        until("the orphaned write to end", || state.uploads.active() == 0).await;
+        let usn = with_user_db(&state, user, |c, _| Ok(media_usn(c)?))
+            .await
+            .unwrap();
+        assert_eq!(usn, 1, "the orphaned write still lands");
+    }
 }

@@ -156,6 +156,7 @@ fn env_example_only_names_variables_the_server_or_compose_reads() {
         "ALLOW_REGISTRATION",
         "QUOTA_BYTES",
         "MAX_COLLECTION_BYTES",
+        "MAX_CONCURRENT_MEDIA_UPLOADS",
         "AUTH_RATE_PER_MINUTE",
         "LOCKOUT_THRESHOLD",
         "RUST_LOG",

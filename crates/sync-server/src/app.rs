@@ -51,6 +51,8 @@ pub struct AppState {
     pub media: Arc<crate::media::Media>,
     /// Open collection sync sessions (one per user).
     pub sessions: Arc<crate::sync::Sessions>,
+    /// Media upload slots: one per user, `max_concurrent_media_uploads` in all.
+    pub uploads: crate::admission::UploadAdmission,
 }
 
 /// Why the server couldn't start.
@@ -93,6 +95,7 @@ impl AppState {
             dummy_hash,
             sessions: Arc::default(),
             media: Arc::new(crate::media::Media::new(media_store)),
+            uploads: crate::admission::UploadAdmission::new(config.max_concurrent_media_uploads),
             config,
         }))
     }
@@ -376,7 +379,7 @@ async fn metrics(State(state): State<Arc<AppState>>) -> Response {
         .unwrap_or(-1);
     (
         [(CONTENT_TYPE, "text/plain; version=0.0.4")],
-        state.metrics.render(users),
+        state.metrics.render(users, &state.uploads),
     )
         .into_response()
 }

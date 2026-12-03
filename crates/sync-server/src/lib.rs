@@ -5,6 +5,7 @@
 //! P13.03–P13.05.
 
 pub mod accounts;
+pub mod admission;
 pub mod app;
 pub mod clock;
 pub mod config;

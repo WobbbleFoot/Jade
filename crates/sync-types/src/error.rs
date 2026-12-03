@@ -17,7 +17,8 @@ use crate::collection::FullSyncReason;
 pub enum ErrorKind {
     /// Bad credentials, missing/expired/revoked token, registration disabled, rate limited.
     Auth,
-    /// Another sync holds the user's lock, unknown/expired session, out-of-order `seq`.
+    /// Another sync holds the user's lock, unknown/expired session, out-of-order `seq`, a media
+    /// upload busy (another device's upload, or the server's upload slots; SYNC_PROTOCOL §5).
     Conflict,
     /// The collections can't be merged; carries a [`FullSyncReason`] in `reason`.
     FullSyncRequired,
@@ -54,7 +55,9 @@ impl ErrorKind {
 
     /// The usual HTTP status for this kind (SYNC_PROTOCOL §2.1). The server may use a more
     /// specific one: `429` for rate-limited `auth`, `403` for disabled registration, `426` for an
-    /// unsupported protocol version (`invalid`), `404` for unknown resources (`invalid`).
+    /// unsupported protocol version (`invalid`), `404` for unknown resources (`invalid`), `503`
+    /// for a media upload when the server is busy (`conflict`), `408` for a media upload body
+    /// that took too long (`invalid`).
     pub fn default_status(self) -> u16 {
         match self {
             ErrorKind::Auth => 401,

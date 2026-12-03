@@ -415,7 +415,7 @@
         },
         {
           "const": "conflict",
-          "description": "Another sync holds the user's lock, unknown/expired session, out-of-order `seq`.",
+          "description": "Another sync holds the user's lock, unknown/expired session, out-of-order `seq`, a media\nupload busy (another device's upload, or the server's upload slots; SYNC_PROTOCOL §5).",
           "type": "string"
         },
         {
