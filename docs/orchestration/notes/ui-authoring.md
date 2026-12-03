@@ -85,6 +85,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   Inject `RecorderEnv` for tests; button handlers on Cancel must release the mic directly (parents may keep `open`).
   Tooling: never chain `cd && python - <<E`/`cd && cmd` with heredocs (guard refuses) — use Write tool for files.
   Worktrees need `pnpm -C app install --offline --frozen-lockfile`; `/home` disk can hit 100% (ENOSPC) — clean `.tmp`, `test-results`.
+- P11.06a WIP lives on its own branch — paused.
 - SEC-S03: what the editor renders goes through `engine/display.ts` only (per-tag attribute allowlist, links
   without href + click/auxclick guard, pictures from media/data:image only). Never render a field attribute
   directly in `schema.ts`: use `shown()`/`displayLink`/`displayImage`. Every rendered node/mark carries
@@ -93,6 +94,14 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
   Paste cleaner reads the carrier then applies KEEP. Corpus: `engine/__fixtures__/display-corpus.ts`;
   real-browser checks in `e2e/editor-field-display.security.spec.ts`. Red/green against the base: copy the
   fix to the scratchpad, `git checkout <base> -- <files>`, run, copy back, `git restore --staged`.
+- SEC-S03-r1: an element WITH a carrier never falls back to its shown attributes (`htmlAttrsSpec` gives
+  `[]`; paste `storedAttrs` gives `[]`). Own DOM is read with no length cap; `CARRIER_MAX_LENGTH` is a
+  paste-only limit. ProseMirror's DOMSerializer sets `style` via `cssText`, so the shown style string is
+  the CSS parser's form: assert on `el.style.x`, not the attribute text. One colour check: `isCssColor`
+  in `html.ts`. Links render `role="link"`. `__fixtures__` is out of the outbound scan (A-FIXTURE-SCAN);
+  `csp.rs` `only_tests_use_fixture_folders` fails if a non-test file names a fixture folder.
+  Python heredoc + `cd` in one Bash call is refused by the worktree guard (use Edit).
+  `tools/agent-target.sh` can sit for 15+ min on `du` of `~/.cache/jade-target`: start it first, in the background.
   Public repo: test names/commits state guarantees, never attack strings.
 
 - P11.12: FSRS in `features/options/FsrsOptions.tsx` (+ `fsrsJob.ts` useJob: id, progress listener, cancel;

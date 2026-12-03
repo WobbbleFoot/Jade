@@ -92,3 +92,62 @@ GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (60s)
 - `just check-fast`: OK (9 changed files; prettier, tsc app + node, vitest related 22 files / 530 tests).
 - Playwright, run once on the branch: `e2e/editor-field-display.security.spec.ts` 3/3 passed. With `PW_VISUAL=1`, `gallery.visual.spec.ts` + `gallery.a11y.spec.ts -g "add|note-editor|edit-note"` 36/36 passed.
 - Not run: the full Playwright suite and the full vitest suite (CI at merge, A-SHIP-FAST).
+
+---
+
+# Round 1 (SEC-S03-r1): stored HTML stays exact on re-read and copy; fixture folders leave the scan
+**Agent:** ui-authoring · **Branch:** agent/ui-authoring/SEC-S03-r1 from cfcc4e8f, merged with origin/main 61f9ca87 · **Commits:** d4ceaf68 (fix + tests), 6b861fdd (merge), 5113d055 (A-FIXTURE-SCAN), report commit on top
+**Status:** DONE
+
+## Summary
+- **(1) An element with a carrier never falls back to its shown attributes** (`schema.ts` `htmlAttrsSpec`: carrier present → its `htmlAttrs` or nothing). The editor's own DOM is read with no length limit, because its carriers were written by `carrierOf` and pasted HTML is cleaned before ProseMirror parses it, so it carries none. `CARRIER_MAX_LENGTH` now applies to pastes only (`paste.ts`). A field with an embedded picture over the old cap re-reads byte-identical.
+- **(2) `ATTR_NAME` refuses only ASCII whitespace, `/` and `>`.** A leading `=` and Unicode spaces (U+00A0, U+3000), which the HTML parser keeps in names, now pass, so such a field no longer loses its carrier.
+- **(3) Paste: when the carrier is too long or unreadable, the element gets no attributes from what the editor shows** (`storedAttrs`). That means no made-up picture description. A link copied between fields keeps its href whatever other attribute names it holds, because of (2).
+- **Nits:** (6) links render `role="link"`; their target stays the tooltip (title = description). (7) Font names show only with closed quotes, and the declarations after an unclosed one still show. (8) There is one colour check, `isCssColor`, which moved to `html.ts` and is re-exported from `formatting.ts`; commands, display and paste all use it, so a paste keeps only colours the editor can show. (11) The corpus has drawing (SVG with link and foreignObject) and formula (MathML with link in annotation-xml) rows.
+- **Missing tests added:** an Edit-sheet UI test (`edit-note.test.tsx`) and an end-to-end paste with a forged carrier through the running editor (`editor-field-display.security.spec.ts`).
+- **A-FIXTURE-SCAN** (`csp.rs`): `/__fixtures__/` is excluded from `frontend_source_makes_no_outbound_requests`. A new test, `only_tests_use_fixture_folders`, fails if any non-test frontend file (outside `.test.`, `/test/` and `__fixtures__` itself) names a fixture folder.
+
+## Findings → change → test
+| Finding | Change | Test (red on cfcc4e8f unless noted) |
+|---|---|---|
+| 1 | `schema.ts` htmlAttrsSpec; `display.ts` parseCarrier has no cap | `display.test.ts` › "reading back a field with a very large embedded picture keeps it byte-identical"; "an element whose bookkeeping can't be read is never saved with what the editor shows" |
+| 2 | `display.ts` ATTR_NAME | › "reading back keeps every attribute when one is named %s" (3 names) |
+| 3 | `paste.ts` storedAttrs (cap here; nothing from the shown DOM) | › "copying pictures between fields never adds a description they did not have"; "copying a link keeps its target whatever other attributes the link holds" |
+| 6 | `displayLink` role | › "a link is announced as a link, with its target as its description" |
+| 7 | `display.ts` family check | › "shows a font name only when its quotes are closed, and the styles after it either way" |
+| 8 | `isCssColor` shared | › "a pasted colour is kept only when the editor can show it" |
+| 11 | corpus rows | existing corpus tests (render inert, open+save and re-read byte-identical) now cover them. They pass on cfcc4e8f too: they pin the current behaviour |
+| Edit-sheet | `edit-note.test.tsx` › "shows a stored field's links and names inert, and saves it exactly as stored (SEC-S03)" | coverage, not a bug: passes on cfcc4e8f. Checked load-bearing: it fails when the link is given an href on purpose |
+| e2e paste | `e2e/…security.spec.ts` › "a paste into a field keeps only what any paste may keep, whatever bookkeeping it brings" | coverage: passes on cfcc4e8f. Checked load-bearing: it fails when the paste takes the carrier's attributes unfiltered |
+| A-FIXTURE-SCAN | `csp.rs` exclusion + `only_tests_use_fixture_folders` | scan red without the exclusion (`display-corpus.ts: https://`), green with it. Guard red with a probe file naming a fixture folder, green without |
+
+Red evidence: on cfcc4e8f's code, `display.test.ts` had 10 of 223 tests failing, and they were exactly the 10 new bug tests above (the made-up alt saved, the carrier saved into the field, `x` instead of the link, `var()`/`env()` colours kept, the unclosed quote swallowing `color`, no role). Each fix was also reverted alone for (1): the "can't be read" test went red again.
+
+## Decisions & assumptions
+Owner answers applied: A-FIXTURE-SCAN (exclusion + guard, in csp.rs's tests module), A-NAME-JADE (no product literal), A-SHIP-FAST (only the touched e2e and the editor/add gallery specs run locally), A-P16.01 (no dependency), A-Q6 (no ids read), A-ANKI-REF (not needed).
+Skills loaded: tdd, vitest-v4, react-best-practices, ponytail, verification-before-completion.
+
+1. **Where the cap lives.** The researcher's size cap stays, but only on paste, which is the only path where outside content can bring a carrier. A cap on the editor's own DOM can always be exceeded by a big enough embedded picture, and that is what caused finding 1.
+2. **When a carrier is present but unusable, the element keeps nothing from its shown DOM.** In the schema that means `htmlAttrs = []`. In paste it means no attributes, so a picture without its source is left out of the paste. An embedded picture of about 6 MB or more copied between fields is therefore not pasted, rather than pasted changed. If the master wants those copies to work, raise or drop `CARRIER_MAX_LENGTH` for paste: decoding is linear in bytes the clipboard already holds.
+3. **Font names:** each name is bare (words separated by spaces) or in closed single or double quotes, joined by commas, at most 120 characters. The pattern has no overlapping quantifiers, so it cannot backtrack badly.
+4. **Colour check:** paste now uses the display's stricter check, so a pasted `var(...)`/`env(...)` colour is dropped (the editor could never show it).
+5. **Report placement:** the review's finding 5 says this report belongs on `record`, not the code branch. The brief asked for it here; the master moves it as with SEC-S03.
+6. **Notes:** I restored the line "P11.06a WIP lives on its own branch — paused." in `notes/ui-authoring.md` (review nit 10).
+7. **Base:** I merged origin/main at 61f9ca87, the newest at merge time, later than 5cdf81ec. origin/main has since moved to ea515c49 (TEST-OPT-1ab gate tooling); I did not merge that.
+
+## Requests to master
+- Cross-lane: `app/src-tauri/src/protocols/csp.rs`, +32 lines in its tests module only (one exclusion line with an owner comment, one new test), as granted.
+- No CCRs, no dependencies.
+- Follow-ups stay as queued: COPY-OUT, MEDIA-URL-WIRE, SEC-UNSAFE-ATTR. New optional item: decide decision 2 (whether a paste may bring carriers over 8 MiB).
+
+## Gate results
+`tools/gates/run.sh --level quick --paths "<12 code paths changed vs 61f9ca87>"` at 5113d055:
+```
+G0 PASS — rust app rename (432s)
+G1 PASS — rust 249 vitest 551 (69s)
+G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (1s)
+GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (502s)
+```
+- `just check-fast`: OK (cargo fmt, clippy -p jade-app, nextest -p jade-app 249/249 including both csp tests, eslint, prettier, tsc app + node, vitest related 23 files / 551 tests).
+- Playwright, run once: `e2e/editor-field-display.security.spec.ts` 4/4 after the merge. `PW_VISUAL=1` `gallery.visual.spec.ts` + `gallery.a11y.spec.ts -g "add|note-editor|edit-note"` 36/36 (baselines unchanged).
+- Not run: the full Playwright and vitest suites (CI at merge, A-SHIP-FAST).
