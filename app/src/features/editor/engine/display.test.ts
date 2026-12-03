@@ -63,6 +63,11 @@ const SHOWN_STYLES: ReadonlySet<string> = new Set([
 ]);
 const CHIP = "[data-jade-sound], [data-jade-mathjax], [data-jade-raw]";
 
+/** An embedded picture big enough that its bookkeeping is longer than a paste may bring. */
+const BIG_PICTURE = `<img src="data:image/png;base64,${"A".repeat(6_400_000)}">`;
+/** Attribute names the HTML parser produces from stored fields (a leading `=`, Unicode spaces). */
+const PARSER_MADE_NAMES = ["=x", "a b", "a　b"] as const;
+
 /** Every attribute in the editor's DOM that a field could have chosen and that is not allowed. */
 function notAllowed(root: Element): string[] {
   const out: string[] = [];
@@ -73,6 +78,7 @@ function notAllowed(root: Element): string[] {
       const at = `${el.localName}[${name}=${value}]`;
       if (name === "contenteditable" && value === "false" && el.matches(CHIP)) continue;
       if (name === "draggable" && value === "true" && el.localName === "img") continue;
+      if (name === "role" && value === "link" && el.localName === "a") continue;
       if (!SHOWN.has(name)) out.push(at);
       if (name === "style") {
         for (const decl of value.split(";").filter((d) => d.trim() !== "")) {
@@ -117,6 +123,15 @@ function showAndReadBack(editor: Editor): string {
   return serializeFieldDoc(doc);
 }
 
+/** The HTML a copy out of the editor puts on the clipboard (its first block's content). */
+function copyOut(editor: Editor): string {
+  const content = editor.state.doc.firstChild?.content;
+  if (!content) throw new Error("empty field");
+  const copied = document.createElement("div");
+  copied.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(content));
+  return copied.innerHTML;
+}
+
 /** Images a field shows (not ProseMirror's separators). */
 const images = (editor: Editor) =>
   Array.from(editor.view.dom.querySelectorAll("img:not(.ProseMirror-separator)"));
@@ -150,6 +165,13 @@ describe("links in a field are visible but never followed", () => {
     expect(link?.textContent).toBe("Open");
     expect(link?.getAttribute("title")).toBe(ELSEWHERE);
     expect(link?.hasAttribute("href")).toBe(false);
+  });
+
+  it("a link is announced as a link, with its target as its description", () => {
+    const editor = make(element("a", { href: ELSEWHERE }, "Open"));
+    const link = editor.view.dom.querySelector("a");
+    expect(link?.getAttribute("role")).toBe("link");
+    expect(link?.getAttribute("title")).toBe(ELSEWHERE);
   });
 
   it("a click or a middle click on a link does nothing", () => {
@@ -196,6 +218,21 @@ describe("pictures and text styles", () => {
     expect(serif?.style.fontFamily).toMatch(/Times New Roman"?, serif$/);
   });
 
+  it("shows a font name only when its quotes are closed, and the styles after it either way", () => {
+    const open = element("span", { style: 'font-family: "Arial; color: red;' }, "a");
+    const closed = element("span", { style: "font-family: 'Arial', serif; color: red;" }, "b");
+    const editor = make(open + closed);
+    const styles = Array.from(editor.view.dom.querySelectorAll("span")).map((s) => [
+      s.style.fontFamily,
+      s.style.color,
+    ]);
+    expect(styles).toEqual([
+      ["", "red"],
+      ["Arial, serif", "red"],
+    ]);
+    expect(getFieldHtml(editor)).toBe(open + closed);
+  });
+
   it("shows very large text at a bounded size, and stores it unchanged", () => {
     const huge = element("span", { style: "font-size: 300px;" }, "huge");
     const editor = make(huge);
@@ -213,6 +250,33 @@ describe("showing a field never changes what is stored", () => {
 
   it.each(all.map((html) => [html]))("reading the shown field back keeps %j", (html) => {
     expect(showAndReadBack(make(html))).toBe(html);
+  });
+
+  it("reading back a field with a very large embedded picture keeps it byte-identical", () => {
+    expect(showAndReadBack(make(BIG_PICTURE))).toBe(BIG_PICTURE);
+  });
+
+  it.each(PARSER_MADE_NAMES.map((name) => [JSON.stringify(name), name]))(
+    "reading back keeps every attribute when one is named %s",
+    (_label, name) => {
+      const html = element("span", { [name]: "1", class: "hint", style: "color: red;" }, "t");
+      expect(showAndReadBack(make(html))).toBe(html);
+    },
+  );
+
+  it("an element whose bookkeeping can't be read is never saved with what the editor shows", () => {
+    const editor = make(`${element("span", { style: "color: red;" }, "t")}<img src="a.png">`);
+    const shown = document.createElement("div");
+    shown.append(
+      DOMSerializer.fromSchema(editor.schema).serializeFragment(editor.state.doc.content),
+    );
+    for (const el of Array.from(shown.querySelectorAll(`[${CARRIER}]`))) {
+      el.setAttribute(CARRIER, "not-a-carrier");
+    }
+    const doc = ModelParser.fromSchema(editor.schema).parse(shown, { preserveWhitespace: true });
+    const html = serializeFieldDoc(doc);
+    expect(html).not.toContain(CARRIER);
+    expect(html).not.toMatch(/draggable|alt=|style=/);
   });
 
   it("editing one part leaves the rest of the field as it was", () => {
@@ -235,6 +299,29 @@ describe("paste", () => {
     const copied = document.createElement("div");
     copied.append(DOMSerializer.fromSchema(from.schema).serializeFragment(text));
     expect(cleanPastedHtml(copied.innerHTML)).toBe('<a href="https://example.com/x">x</a>');
+  });
+
+  it("copying a link keeps its target whatever other attributes the link holds", () => {
+    for (const name of PARSER_MADE_NAMES) {
+      const from = make(element("a", { href: "https://example.com/x", [name]: "1" }, "x"));
+      expect(cleanPastedHtml(copyOut(from))).toBe('<a href="https://example.com/x">x</a>');
+    }
+  });
+
+  it("copying pictures between fields never adds a description they did not have", () => {
+    const small = '<img src="data:image/png;base64,iVBORw0KGgo=">';
+    const pasted = cleanPastedHtml(copyOut(make(small + BIG_PICTURE)));
+    expect(pasted.startsWith(small)).toBe(true);
+    expect(pasted).not.toContain("alt=");
+  });
+
+  it("a pasted colour is kept only when the editor can show it", () => {
+    const pasted =
+      element("span", { style: "color: var(--accent);" }, "a") +
+      element("span", { style: "color: rgb(0, 128, 0); background-color: env(x);" }, "b");
+    expect(cleanPastedHtml(pasted)).toBe(
+      `a${element("span", { style: "color: rgb(0, 128, 0);" }, "b")}`,
+    );
   });
 
   it("a pasted fragment gains nothing from a bookkeeping attribute it brings along", () => {

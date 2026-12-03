@@ -18,6 +18,7 @@
 import { Mark, Node } from "@tiptap/core";
 import type { Mark as PMMark, Node as PMNode } from "@tiptap/pm/model";
 import {
+  CARRIER,
   FieldLinkGuard,
   carried,
   carrierOf,
@@ -61,11 +62,12 @@ const isTag = (v: unknown): v is string | null =>
 const isWs = (v: unknown): v is string => typeof v === "string" && isWhitespace(v);
 const isDepth = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
 
+// An element with a carrier is the editor's own: what it shows is never read back as stored.
 const htmlAttrsSpec = (type: string) => ({
   default: [] as HtmlAttrs,
   rendered: false,
   parseHTML: (el: HTMLElement): HtmlAttrs =>
-    carried(el, type, "htmlAttrs", isHtmlAttrs) ?? attrsOf(el),
+    el.hasAttribute(CARRIER) ? (carried(el, type, "htmlAttrs", isHtmlAttrs) ?? []) : attrsOf(el),
 });
 
 // `null` (an implicit run) is returned as-is: TipTap then uses the default, which is `null` for

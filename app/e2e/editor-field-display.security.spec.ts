@@ -2,6 +2,7 @@ import { type Page, expect, test } from "@playwright/test";
 import { openSection } from "./gallery-helpers";
 import {
   ELSEWHERE,
+  PASTE_WITH_BOOKKEEPING,
   untrustedFields,
 } from "../src/features/editor/engine/__fixtures__/display-corpus";
 
@@ -71,6 +72,33 @@ test("a click, a middle click or a drag on a field's link leaves the window wher
   await expect(link).not.toHaveAttribute("href");
   expect(await link.evaluate((a) => Reflect.get(a, "draggable") === true)).toBe(false);
   await expect(link).toHaveAttribute("title", ELSEWHERE);
+});
+
+test("a paste into a field keeps only what any paste may keep, whatever bookkeeping it brings @security", async ({
+  page,
+}) => {
+  await openSection(page, "note-editor-empty", { reduceMotion: true });
+  const box = front(page);
+  await box.click();
+  await box.evaluate((el, html) => {
+    const data = new DataTransfer();
+    data.setData("text/html", html);
+    data.setData("text/plain", "tai");
+    el.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  }, PASTE_WITH_BOOKKEEPING.html);
+  await expect(box).toContainText("tai");
+  const shown = await box.evaluate((el) =>
+    Array.from(el.querySelectorAll("[class], [tabindex], [target], [id], [href], [style]"))
+      .filter((e) => !(e.getAttribute("class") ?? "").startsWith("ProseMirror-"))
+      .map((e) => e.outerHTML),
+  );
+  expect(shown).toEqual([]);
+  await page.getByRole("button", { name: "Edit HTML of Front" }).click();
+  await expect(page.getByRole("textbox", { name: "Front HTML" })).toHaveText(
+    PASTE_WITH_BOOKKEEPING.stored,
+  );
 });
 
 test("nothing a field shows paints outside the field's box @security", async ({ page }) => {

@@ -134,8 +134,71 @@ export function untrustedFields(members: readonly string[]): FieldCase[] {
       name: "a field that already holds the editor's bookkeeping attribute",
       html: element("span", { [CARRIER]: '[["href","x"]]', style: "color: red;" }, "c"),
     },
+    {
+      name: "a drawing with a link and page content inside",
+      html: element(
+        "svg",
+        { viewBox: "0 0 10 10" },
+        element("a", { href: ELSEWHERE }, element("text", {}, "d")) +
+          element(
+            "foreignObject",
+            { width: "10", height: "10" },
+            element("div", { id: first, style: WHOLE_WINDOW }, "e"),
+          ),
+      ),
+    },
+    {
+      name: "a formula with a link and page content inside",
+      html: element(
+        "math",
+        {},
+        element("mi", { id: second }, "x") +
+          element(
+            "annotation-xml",
+            { encoding: "text/html" },
+            element("a", { href: ELSEWHERE, style: WHOLE_WINDOW }, "f"),
+          ),
+      ),
+    },
   ];
 }
+
+/** A bookkeeping value as the editor writes it (base64 of its JSON; ASCII attributes only). */
+function bookkeeping(type: string, htmlAttrs: readonly (readonly [string, string])[]): string {
+  return btoa(JSON.stringify({ n: type, a: { htmlAttrs } }));
+}
+
+/**
+ * A pasted fragment whose bookkeeping claims more than a paste may keep, and the field HTML a
+ * paste of it stores (the paste allowlist applies to what the bookkeeping says).
+ */
+export const PASTE_WITH_BOOKKEEPING = {
+  html:
+    element(
+      "span",
+      {
+        [CARRIER]: bookkeeping("span", [
+          ["style", WHOLE_WINDOW],
+          ["class", "x"],
+          ["tabindex", "0"],
+        ]),
+      },
+      "t",
+    ) +
+    element(
+      "a",
+      {
+        [CARRIER]: bookkeeping("link", [
+          ["href", ELSEWHERE],
+          ["target", "_blank"],
+          ["id", "x"],
+        ]),
+      },
+      "a",
+    ) +
+    element("i", { [CARRIER]: bookkeeping("italic", [["style", "color: red;"]]) }, "i"),
+  stored: `t${element("a", { href: ELSEWHERE }, "a")}${element("i", {}, "i")}`,
+};
 
 /** The same kinds of attribute in mixed case (the parser lowercases them; render checks only). */
 export const MIXED_CASE_FIELD =

@@ -182,6 +182,16 @@ export function isWhitespace(text: string): boolean {
   return /^[ \t\n\r\f]*$/.test(text);
 }
 
+const COLOR_RE = /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla)\([\d\s.,%/]+\)|[a-z]{3,30})$/i;
+
+/**
+ * True if `value` is a plain CSS colour (no `;`, `url()` or other injection). The one colour
+ * check: the colour commands, what the editor shows and what a paste keeps all use it.
+ */
+export function isCssColor(value: string): boolean {
+  return COLOR_RE.test(value.trim());
+}
+
 /**
  * Event handlers, `srcdoc` and script URLs: never kept by a paste or a new link. (What the
  * editor shows in the app window is an allowlist instead, see `display.ts`.)

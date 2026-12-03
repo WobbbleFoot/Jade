@@ -14,11 +14,15 @@
 import { Extension } from "@tiptap/core";
 import type { Mark as PMMark, Node as PMNode } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
-import { type HtmlAttrs, getAttr, isUnsafeAttr } from "./html";
+import { type HtmlAttrs, getAttr, isCssColor, isUnsafeAttr } from "./html";
 
 /** The editor's bookkeeping attribute (see `encodeCarrier`). */
 export const CARRIER = "data-jade-attrs";
-/** Longer carriers are ignored when read (the largest real fields hold embedded pictures). */
+/**
+ * Longer carriers are ignored when a paste brings them (`paste.ts`). The editor's own DOM is read
+ * without a limit: its carriers were written by `carrierOf`, and a field with a large embedded
+ * picture has one as large as the picture.
+ */
 export const CARRIER_MAX_LENGTH = 8 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------------------------
@@ -32,10 +36,11 @@ const matching =
     re.test(value) ? value : null;
 const anyText: Check = (value) => value;
 
-const COLOR_RE = /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla)\([\d\s.,%/]+\)|[a-z]{3,30})$/i;
-const color = matching(COLOR_RE);
-/** A plain list of font names: no functions, escapes or comments. */
-const family = matching(/^[\p{L}\p{N} ,'"-]{1,120}$/u);
+const color: Check = (value) => (isCssColor(value) ? value : null);
+/** One font name, bare or in closed quotes: no functions, escapes or comments. */
+const FONT_NAME = String.raw` *(?:[\p{L}\p{N}-]+(?: +[\p{L}\p{N}-]+)*|"[\p{L}\p{N} -]+"|'[\p{L}\p{N} -]+') *`;
+/** A plain list of font names (an open quote would swallow the declarations shown after it). */
+const family = matching(new RegExp(`^(?=.{1,120}$)${FONT_NAME}(?:,${FONT_NAME})*$`, "u"));
 const decoration = matching(
   /^(none|underline|overline|line-through)( (underline|overline|line-through))*$/i,
 );
@@ -144,10 +149,11 @@ export function displayAttrs(tag: string, attrs: HtmlAttrs): Record<string, stri
 
 /**
  * A link shows as a link with its target as a tooltip (script URLs get none); it has no `href`,
- * so it goes nowhere.
+ * so it goes nowhere. Without an href it has no implicit role, so it is given the link role.
  */
 export function displayLink(attrs: HtmlAttrs): Record<string, string> {
   const out = displayAttrs("a", attrs);
+  out["role"] = "link";
   const href = getAttr(attrs, "href");
   if (out["title"] === undefined && href !== null && !isUnsafeAttr("href", href)) {
     out["title"] = href;
@@ -222,7 +228,6 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 const read = new WeakMap<Element, { raw: string; value: Carried | null }>();
 
 function parseCarrier(raw: string): Carried | null {
-  if (raw.length > CARRIER_MAX_LENGTH) return null;
   try {
     const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
     const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
@@ -245,8 +250,11 @@ export function readCarrier(el: Element, type?: string): Carried | null {
   return type === undefined || entry.value?.n === type ? entry.value : null;
 }
 
-/** An attribute name as the HTML parser can produce it (it turns NUL into U+FFFD). */
-const ATTR_NAME = /^[^\s/>=][^\s/>]*$/;
+/**
+ * An attribute name as the HTML parser can produce it: anything but ASCII whitespace, `/` and
+ * `>` (a leading `=` and other spaces are kept; NUL becomes U+FFFD).
+ */
+const ATTR_NAME = /^[^\t\n\f\r />]+$/;
 
 export function isHtmlAttrs(value: unknown): value is HtmlAttrs {
   return (

@@ -5,8 +5,10 @@
 import { Extension } from "@tiptap/core";
 import type { Mark as PMMark, MarkType } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { getAttr, isUnsafeAttr } from "./html";
+import { getAttr, isCssColor, isUnsafeAttr } from "./html";
 import { htmlAttrsOf } from "./schema";
+
+export { isCssColor };
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -34,13 +36,6 @@ declare module "@tiptap/core" {
       insertLineBreak: () => ReturnType;
     };
   }
-}
-
-const COLOR_RE = /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla)\([\d\s.,%/]+\)|[a-z]{3,30})$/i;
-
-/** True if `value` is a plain CSS colour (no `;`, `url()` or other injection). */
-export function isCssColor(value: string): boolean {
-  return COLOR_RE.test(value.trim());
 }
 
 function styleProperty(property: string) {
