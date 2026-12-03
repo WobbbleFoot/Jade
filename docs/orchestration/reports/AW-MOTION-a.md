@@ -151,3 +151,26 @@ Code head: see the review request. DESIGN_SYSTEM §2.5 and §4 updated in this s
 - e2e (Chromium, 1 worker, beside builds): nav ×2 19/20, then 10/10; smooth 27/27.
 - **The one nav failure was the row-6 test's own premise.** Runner clicks came 122–146 ms apart under load (1 of 3 on rerun). The presses are now dispatched in the page 40 ms apart (`8ea67ea7`); every assertion is unchanged; 5/5.
 - An earlier check-fast failure in `browser/paged.test.tsx` was the BROWSER-ACTIVE-GEN bug, fixed on main.
+
+## Review round 2 (master: CHANGES_REQUESTED, the last round; everything fixed now, nothing deferred)
+
+| # | Finding | Fix | Test (red → green → red on revert unless noted) |
+|---|---|---|---|
+| 1 BLOCKING | A committed change could lose its `after` when a later change was cancelled | `screen-transition.ts` keeps what the screen on show is `owed`. `settle()` runs that `after` once, at its own wait's end or at `cancelScreenChange()`, which runs before `navNow` moves. `stopFollow` moved into the commit, so a cancel can't cut the on-show heading follow (`b0569752`) | Frame (Today held loading): Forward then Back; Go › Today; sidebar Today; wait ended before the cancel. Unit: cancel during and after the wait (runs once). Focus-follow kept after a cancel |
+| 1b (found while fixing) | The cancel also cut the on-show screen's entrance (it skipped A's committed, still-running transition) | `running` records `committed`. `cancelScreenChange` skips only an uncommitted transition; a new change still ends any (`f0b9b063`) | "cancelling a change waiting in the hold doesn't cut the on-show screen's entrance"; guard: an uncommitted one is still skipped |
+| 2 BLOCKING | The preload retry was dead in the app (the real `preloadScreen` never rejected) | `preloadScreen` resolves to `false` when the code failed (never rejects; `main.tsx` uses `void`). The installer re-allows on `false` or a rejection (`ffd2c590`) | **Through the real `preloadScreen`** with a failing mocked Browser module: the second hover asks again; after a success it doesn't (each half reverted alone → red) |
+| 3 | `save()` overwrote a good position (a restore still clamped; two quick Backs) | `save` keeps the target while that entry's restore is unfinished and the scroller is where the restore left it; a real user scroll is saved as is | Leaving mid-restore; a second Back before the restore reached it; entry left before its restore started; guard: the user's own scroll is saved |
+| 4 | History index off by one with Insights off (the first branch tested `update(navNow)`) | The same-screen check uses `pending ?? navNow`, as the rest of `move` does | Insights off, Forward held, then Back: Back/Forward state and the next Forward are right |
+| — (found by a helper) | Plain path: two navigations in one tick saved the old DOM's position under the new entry | A `rendered` ref guards the save (the DOM must be the screen being saved) | Plain path, two in a tick, then Back/Back/Forward/Forward: 0/120/0/50 |
+| 5 nits | `swap` finally; ResizeObserver misses later rows; unmount cleanup; hairline MutationObserver over all of main; ScreenReady doc; `SCROLLER` duplicate; `ScrollMemory.cancel` unused; the Insights rule repeated | `try/finally`; new rows are observed as added; cleanup calls `cancelScreenChange()`, stops the follow and calls `scrollMemory.cancel()`; the hairline re-reads one frame after a click or keyup in `<main>` (no DOM observer); doc rewritten; `SCREEN_SCROLLER` exported once; `shownRoute()` once | "a commit that throws still drops the wait" (both modes); "follows a row that grows after it was added"; "unmount during the hold commits nothing"; "doesn't look for the scroller on DOM changes without input" |
+| 6 | Row 6 narrower | The sidebar's own items (`sidebarItem`), hovered first, each focused as its in-page press begins; assertions unchanged (`3fa55849`) | e2e |
+
+**Existing tests changed in round 2** (before → after):
+- `useScrolledUnder` "re-reads when a tab switch puts a new scroller in": the trigger was a prop rerender; now it's a click on a tab button in `<main>`. The assertions are the same, plus a keyboard twin.
+- `screen-preload` "loads every main-window screen's code": `resolves.toBeUndefined()` → `resolves.toBe(true)` (the new return type).
+- Two preload mocks now return a boolean.
+- No assertion was weakened.
+
+**Known limits added:**
+- A lazily loaded tab panel, or a tab shortcut with focus outside `<main>`, re-reads the hairline at the next scroll.
+- Go › Today while a change waits adds a history entry, the same as if that change had finished.
