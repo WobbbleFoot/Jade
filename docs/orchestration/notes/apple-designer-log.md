@@ -2000,11 +2000,21 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - §12: detached at origin/main; `merge --no-ff --no-commit agent/apple-designer/AW-REF-b`; restored docs/orchestration from origin/main; applied exactly `ignored.ts 2 → 3` in `docs/orchestration/metrics.json` (the master's option (b)); checked the orchestration diff is that one line. Quick gate on the merge tree with `GATES_SCANS=all`: PASS G0 G1 G8. Commit **`d0662820`** (parents 9c57bce2 + 8522551c; noreply); pushed `9c57bce2..d0662820`.
 - MSG-OUT: MERGED. Watching CI.
 
+### 2026-12-03T08:19Z — AW-REF-b green on main; AW-SETTINGS planned with two direct owner answers; approved
+- **CI run 47064010247 (`d0662820`): success** (all lanes; fork-build, heavy skipped). MSG-OUT (msg `82662036`): green, MERGE-UNLOCK, + the two owner answers. MSG-IN (master): AW-REF-b logged MERGED, lock released, PROGRESS ticked; ANSWERS has A-SETTINGS-TITLES and A-SETTINGS-HOVER verbatim; DECK-H1-STATES queued under me; GLOBAL-UNDO and MOCK-RENAME-PARENTS were already queued; WIRE-P12.08 goes to ui-authoring after its current step.
+- A read-only Explore survey of Settings (checked against files): 8 tabs, no page title; headers `text-ui font-semibold label-2` (14 px); 9 row notes, 3 footers, 3 hints, plus the Plugins intro; old tokens remain; `insights.test:77` asserts a visible note; no shared info-hover primitive (Deck Options has a click-only `InfoButton`); Base UI 1.9 `Popover.Trigger` has `openOnHover`.
+- **Finding:** A-SETTINGS-COPY's chosen option ("match 'Last 12 weeks'") names a 14 px caption, so it wouldn't make the titles bigger. Asked the owner directly (AskUserQuestion):
+  - **"Like Today's 'Decks' (Recommended)"**: page title `section-title` 28 px, group headers `tile-title` 21 px, names 17 px;
+  - **"Hover, focus or click (Recommended)"** for the ⓘ.
+- Plan 9 written; **approved via ExitPlanMode** (no added words); copied to `notes/apple-designer-plan-9-settings.md`.
+- Branch `agent/apple-designer/AW-SETTINGS` = `2957c02a` (from `91019752` + main `d0662820`; restored my 36 docs paths; app identical to main). `handoffs/AW-SETTINGS.md` created.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **Next plan after AW-REF-b:** AW-SETTINGS (info hover, Today's heading scale; confirm A-SETTINGS-COPY with the owner directly). Menu bar: dropped (A-MENUBAR-NATIVE) | me | 06:57Z |
-| **AW-REF-b merged `d0662820`**: watch CI; MERGE-UNLOCK | me | 08:10Z | 07:36Z | 06:56Z |
+| DECK-H1-STATES (queued under me by the master): a visually hidden h1 on the deck page while loading or failed | me | 08:19Z |
+| **AW-SETTINGS in progress** (plan 9): s1 next | me | 06:57Z |
+| (closed: CI green, unlocked, MERGED logged) AW-REF-b `d0662820` | — | 08:10Z | 07:36Z | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
