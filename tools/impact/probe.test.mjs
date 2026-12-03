@@ -139,3 +139,51 @@ test("shadow.sh uses the map's own commit and probe's JSON (TEST-OPT-1c-USE 10, 
   assert.deepEqual(ok.missed, []);
   assert.notEqual(parent, head);
 });
+
+test("shadow-status: READY needs 10 clean reports since the last miss, 5 real picks, 1 caught failure (A-TEST-OPT 3, L0.1)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "status-"));
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  // gh stub: "run list" prints STUB_RUNS (newest first); "run download <id>" copies reports/<id>.json if it exists.
+  writeFileSync(join(bin, "gh"), [
+    "#!/usr/bin/env bash",
+    'if [ "$1 $2" = "run list" ]; then printf "%s\\n" $STUB_RUNS; exit 0; fi',
+    'if [ "$1 $2" = "run download" ]; then id=$3; while [ $# -gt 0 ]; do [ "$1" = -D ] && d=$2; shift; done',
+    '  [ -f "$STUB_DIR/$id.json" ] || exit 1; mkdir -p "$d"; cp "$STUB_DIR/$id.json" "$d/e2e-impact-shadow.json"; exit 0; fi',
+    "exit 1",
+  ].join("\n"), { mode: 0o755 });
+  const reports = join(dir, "reports");
+  mkdirSync(reports);
+  const status = (runs) => {
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, STUB_DIR: reports, STUB_RUNS: runs.map(String).join(" "), XDG_CACHE_HOME: join(dir, `cache-${Math.random()}`) };
+    try {
+      return { code: 0, out: execFileSync("bash", [fileURLToPath(new URL("./shadow-status.sh", import.meta.url))], { env, encoding: "utf8" }) };
+    } catch (e) {
+      return { code: e.status, out: e.stdout };
+    }
+  };
+  const put = (id, r) => writeFileSync(join(reports, `${id}.json`), JSON.stringify({ mapRun: 1, mapCommit: "c", total: 100, ...r }));
+  const pickOk = { all: null, selected: 20, failedOrFlaky: 0, missed: [] };
+  // 12 runs, newest first: 112..101. 101 has no artifact (no app change); 102 skipped.
+  for (let id = 103; id <= 112; id++) put(id, id <= 107 ? { all: "app/package.json shapes every test", selected: 100, failedOrFlaky: 0, missed: [] } : pickOk);
+  put(102, { skipped: "no earlier main run with a map" });
+  const runs = Array.from({ length: 12 }, (_, i) => 112 - i);
+  let r = status(runs);
+  assert.equal(r.code, 3, r.out);
+  assert.match(r.out, /NOT READY/);
+  assert.match(r.out, /a failing test inside a real pick: 0 of 1/, r.out);
+  assert.match(r.out, /READY when: /, "the rule is printed");
+  // A caught failure inside a real pick makes it READY: 10 clean, 5 real picks.
+  put(110, { all: null, selected: 20, failedOrFlaky: 2, missed: [] });
+  r = status(runs);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^READY/m, r.out);
+  // A miss resets the count: only the runs after it count.
+  put(108, { all: null, selected: 20, failedOrFlaky: 1, missed: ["[chromium] › a.spec.ts › t"] });
+  r = status(runs);
+  assert.equal(r.code, 3, r.out);
+  assert.match(r.out, /clean reports since the last miss \(run 108\): 4 of 10/, r.out);
+  // gh failing is an error, never READY.
+  const broken = status([]);
+  assert.notEqual(broken.code, 0, broken.out);
+});
