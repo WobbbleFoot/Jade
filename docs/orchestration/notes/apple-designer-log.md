@@ -2444,6 +2444,21 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - My worktree is busy (SEB gate), so the step branch `agent/apple-designer/ROW-MENU-BUBBLE` lives in worktree `apple-designer-rmb`: from `42b66843`, merged rmb `89c8c935`, report `cc591f8a`. Its log copy there is stale; this log (SEB branch) is the record, merged forward with "keep mine".
 - Next for it: check-fast + quick gate (after the SEB gate frees the machine), e2e decks/deck-export in a slot, full merge gate, master review.
 
+### 2026-12-03T18:57Z — SEB r1 merged; stale gate stopped; re-verification running
+- seb-r1 report read; diff read in full; accepted. Per-feature failed-import renewers (`FAILED_IMPORTS`), renewed by any successful fetch (or at once if a concurrent fetch already loaded); `reloadScreen`/`RENEW` gone; focus via `followHeading` in `componentDidUpdate`; SrH1; comments fixed (incl. main.tsx:16, comment only). Reds `ce5e6066` → `047a4e23`, `4b6761ba` → `1af32571`, red again on revert. Item 3's two-instance test passed on the old code (React keeps the fiber when a new lazy resolves to the same type), so none. e2e: 2 tests (still-aborted return kept; recovered away-and-back; Try Again path). Merged `4046b196`; worktree removed.
+- Stopped the stale merge gate on bf95746c (at G1). **Mistake:** my first `pkill -f` pattern matched my own shell (exit 144) so the second never ran; nobody else's process was touched. Then killed only my worktree's orphaned Playwright by PID (cwd checked). Rule: stop processes by PID after checking their cwd, never by a broad pattern.
+- Merged origin/main `931cea20` (`a515a096`). Running: vitest app-frame, e2e screen-error ×3, full `--level merge` GATES_SCANS=all. MSG-OUT (master): r1 merged, results to follow.
+- MSG-IN (master): **SEB r1 APPROVED**, pending my gate on `a515a096` (G6 only the 3 approved pictures; G7 within baseline +10%). BATCH-65 (core media_sync + SYNC_PROTOCOL.md, no app/) may land first: then merge origin/main again + quick gate only. After my merge the master batches JOBID-UI (two app-frame test fakes).
+- MSG-IN (master): **HOLD the SEB push**: main red on `f9631b85` (BATCH-65); the Windows hidden-window IPC probe step (from BATCH-63) reported STALL, not BATCH-65's code; job rerun; the master tells me when main is green. Gate keeps running.
+- MSG-IN (master): main green again on `f9631b85`; merge origin/main, quick gate, then push once my gate is clean.
+
+### 2026-12-03T19:16Z — SEB gate: G1 FAIL, a real race; helper seb-r2
+- Gate on `a515a096`: vitest app-frame 241/241; screen-error ×3 6/6 (workers=1); full merge: G0 PASS, **G1 FAIL** (Playwright 1 failed / 1416 passed: `screen-error.spec.ts:48` line 44, alert still present on the recovered return visit), G4/G5 PASS, G6/G7 still running.
+- **Diagnosis:** on the return visit the hold's preload waits ≤150 ms; under parallel load the dev server's first real compile of StatsScreen.tsx takes longer, so the new boundary mounts the feature's old rejected lazy → error; the fetch then renews `current` but nothing re-renders. Real for a slow load too.
+- **Decision:** a new boundary mount of a feature whose import failed starts a fresh attempt (renew once per mount, never in render: React retries failed renders). Fetch-success renewal stays for Try Again.
+- MSG-OUT (master): push held, diagnosis, plan. Helper "seb-r2" (Opus **high**, debugging), worktree `apple-designer-seb-r2`, branch `agent/apple-designer/SCREEN-ERROR-BOUNDARY-r2` from `a515a096`; jsdom red (return visit while the fetch pends), a no-loop test, and an e2e delay route forcing the race at workers=1.
+- MSG-IN (master): plan OK; review when done; **MERGE-LOCK taken back** for its batches (2b2 drain budget, JOBID-UI, MEDIA-CHECK-ATOMIC); ask again for lock + slot when ready to gate.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
