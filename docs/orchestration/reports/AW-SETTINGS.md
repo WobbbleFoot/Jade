@@ -108,7 +108,7 @@ Code head after the round: `1f2a721e` (check-fast exit 0, 1,329 tests). Short sl
 | Should C: §3 and the outline justification | §3 Info hover rewritten (focus pause, Tab closes, Escape cancels the pause, a click inside keeps a pinned bubble, the ⓘ without a header, scrolling, `spring.snappy`, what it describes). The bubble no longer sets `outline-none`, so a focused pinned bubble shows the app's focus ring; the disable comment is gone |
 | Nits | Escape during the pause cancels the opening (test, red undone); `INFO_HOVER_CLOSE_DELAY`; `useId()` for the Plugins intro and restore-note ids; one `noPlugins()` fake in `settings.test`; `PanelBody` wraps Plugins; the stale test comment removed; `Loading`'s default text is `fine` (the new scale), so the loading pictures that use it change (re-shot in a slot) |
 
-Code head after round 2: `158360b3` (check-fast exit 0, 1,333 tests).
+Code head after round 2: `158360b3` (check-fast exit 0, 1,333 tests). Slot (09:44–09:55Z): a full no-update gallery pass, 452 passed (the 1 px change is within the threshold). Then every `loading` section re-shot with `--update-snapshots=all`; **changed pictures, by name:** `add-window-loading-light.png`, `add-window-loading-dark.png`, `add-window-loading-light-hc.png`, `deck-options-loading-light.png`, `deck-options-loading-dark.png`, `deck-options-loading-light-hc.png`. Viewed: only the "Loading…" line moves from 11 to 12 px. Pictures commit after `158360b3`.
 
 ## Head and spec
 - Code commits:

@@ -2052,6 +2052,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - 4 tests red first. Should A, the Escape cancel and the readable line were each undone once and went red. `loading.test` first asserted exact `textContent`; the bar contributes an internal "x" glyph, so the test now counts the label once (the review's requirement).
 - The `Loading` default `fine` changes other screens' loading pictures. MSG-OUT `02e73a19`: a short slot to find and re-shoot them.
 
+### 2026-12-03T09:55Z — AW-SETTINGS round 2 slot done
+- Slot 09:44–09:55Z: full no-update 452 passed. Loading sections re-shot with `=all`: 6 changed (add-window-loading ×3, deck-options-loading ×3), viewed, committed. MSG-OUT: slot done + round-2 report.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
