@@ -2243,6 +2243,23 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Quick gate (GATES_SCANS=all, 58 paths): G0 PASS, G8 PASS, **G1 FAIL 4 > 3**: the conditional chromium-only skip in `e2e/nav/screen-change.spec.ts:31` (CDP slow-down; WebKit is in -c). Asked the master to approve a metrics.json bump to 4 in the merge.
 - MSG-OUT: REVIEW REQUEST AW-MOTION-a (summary, checks, two bugs found and fixed, the gate, test changes, helpers, SCREEN-ERROR-BOUNDARY).
 
+### 2026-12-03T13:06Z — review round 1: CHANGES_REQUESTED; two high-effort fix helpers; my doc items
+- MSG-IN (master):
+  - MUST 1: re-choosing the current screen doesn't cancel a pending change;
+  - MUST 2: the first focus move steals a field's focus;
+  - SHOULD 3: scroll restored once (clamps);
+  - SHOULD 4: target computed at call time vs update at commit; a skipped change still restores scroll;
+  - SHOULD 5: hairline per scroller, per-tab saved offsets;
+  - SHOULD 6: the §2.5 spinner-page wording;
+  - SHOULD 7: the a1 lab section not built;
+  - NITs 8–11 and two unverified items.
+  - **The skip baseline 3→4 is APPROVED for my merge.**
+- Helpers (high effort, fix round): "r1nav" (MUST 1, MUST 2 with the new rule "follow only when focus is on body", SHOULD 4, NIT 8); "r1scroll" (SHOULD 3 retry with observers, SHOULD 5 hairline and named scrollers, NIT 11 preload retry). Worktrees apple-designer-r1{nav,scroll} from `c5e95da2`.
+- Mine, done (`ac6359af`, DESIGN_SYSTEM): 6 (no error state yet → SCREEN-ERROR-BOUNDARY); 10 (ladder not wired until -b); 9 (late-appearing parts rise once, a refresh of shown parts never replays: documented as intended); the focus rule rewritten (nowhere → h1; somewhere → stays) with the WCAG 2.4.7 note.
+- Decisions for the round-1 table:
+  - 7: defer the lab section to -b (b3 builds the motion-lab panel), declared as a departure;
+  - 11: `screenIntent` stays `string` (a generic primitive must not import app-frame types); SCREEN_HOLD_MS = SKELETON_DELAY_MS on purpose (the skeleton appears when the hold ends); screens.tsx tables deferred.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
