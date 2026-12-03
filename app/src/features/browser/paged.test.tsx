@@ -173,7 +173,7 @@ describe("paged search", { timeout: 20_000 }, () => {
     expect(second).toHaveAttribute("aria-selected", "true");
     // (Scrolling to the end needs real layout; the window-follows-the-cursor part is in e2e.)
     release();
-    expect(await screen.findByText("sortField 2")).toBeInTheDocument();
+    expect(await within(grid).findByText("sortField 2")).toBeInTheDocument();
     expect(second).not.toHaveAttribute("aria-busy");
     expect(second).toHaveAttribute("aria-selected", "true");
     expect(page.mock.calls.every((c) => c[4] <= 200)).toBe(true);
@@ -369,7 +369,7 @@ describe("paged selection is safe (apple-designer, binding)", { timeout: 20_000 
     await waitFor(() => {
       expect(screen.queryByText("2 selected")).not.toBeInTheDocument();
     });
-    await screen.findByText("sortField 1");
+    await within(grid).findByText("sortField 1");
     for (const r of within(grid).getAllByRole("row").slice(1))
       expect(r).toHaveAttribute("aria-selected", "false");
   });
@@ -388,7 +388,7 @@ describe("paged selection is safe (apple-designer, binding)", { timeout: 20_000 
     // Toggle Mark converts the selection to notes (async). The results move while it waits.
     fireEvent.keyDown(grid, { key: "k", code: "KeyK", ctrlKey: true, shiftKey: true });
     await user.click(screen.getByRole("button", { name: "Deck" }));
-    await screen.findByText("sortField 1");
+    await within(grid).findByText("sortField 1");
     await act(async () => {
       release([9]);
       await Promise.resolve();
