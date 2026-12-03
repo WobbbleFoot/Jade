@@ -2157,6 +2157,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-03T11:26Z — MSG-IN (master): BROWSER-ACTIVE-GEN adopted
 - My split was adopted as given, with the Toggle Suspend test in the step. ui-authoring has the design-system grant for an optional Table `activeIndex`. Planned after the flake fix; on the owner's morning list ("sort now keeps the selection"). No reply needed.
 
+### 2026-12-03T11:29Z — helper "fix" reported; accepted plus one follow-up
+- `f922c4c5`; check-fast 0 (1265 tests). The hairline counts only `[data-screen-scroller]`; "settings" in SCREENS_WITH_OWN_H1; `screenKind` on its own TITLE_SCREENS (Settings stays tool); `focusHeading` skips `[hidden]`/`[inert]`.
+- Tests: Settings has one h1 when loaded and while loading (red first, 2 h1s); `focusHeading` in both modes (red first); the inner scroller test was written after the fix, and the helper proved it by restoring the old line (red, then green); `screenKind("settings")` is a guard (never red).
+- The helper found that Settings' loading state already renders the tab h1, so the brief's sr-only h1 for loading wasn't needed (it would have made two). Full diff read. **Accepted.**
+- Sent back: the Suspense fallback of own-h1 screens has no h1 while code loads, so add the sr-only h1 there (test first).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
