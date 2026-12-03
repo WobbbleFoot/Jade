@@ -487,6 +487,19 @@ mod tests {
         assert!(budget.try_start(client("198.51.100.7")).is_some());
     }
 
+    /// Reveals bug (SYNC-EXPECT-FOLLOW-2b2 review): with no per-IP places, every refusal left an
+    /// empty entry behind, so the map grew with each new address and never shrank.
+    #[test]
+    fn a_refusal_by_the_per_ip_cap_tracks_no_address() {
+        let budget = DrainBudget::new(0, 256);
+        for i in 0..100u32 {
+            let key = DrainKey::Client(IpAddr::from(std::net::Ipv4Addr::from(0x0a00_0000 + i)));
+            assert!(budget.try_start(key).is_none());
+        }
+        assert_eq!(budget.running(), 0);
+        assert_eq!(budget.tracked_addresses(), 0, "refused addresses kept");
+    }
+
     #[test]
     fn a_trusted_proxy_counts_toward_the_total_only() {
         let budget = DrainBudget::new(8, 10);
@@ -581,13 +594,44 @@ mod tests {
             Arc::clone(&budget),
         );
         let (mut server, client) = accept_pair(&mut listener).await;
+        let started = Instant::now();
         assert!(poll_shutdown_once(&mut server).await.is_pending());
         assert_eq!(budget.running(), 1);
         // The client reads the reply and closes: the drain ends at its EOF.
         drop(client);
         server.shutdown().await.unwrap();
+        // Paused time never moved, so the EOF ended the drain, not the end of its 5 s window.
+        assert_eq!(
+            started.elapsed(),
+            Duration::ZERO,
+            "the drain outlived the client's close"
+        );
         assert_eq!(budget.running(), 0);
         // The place is free for the next connection from the same address.
+        let (mut next, _next_client) = accept_pair(&mut listener).await;
+        assert!(poll_shutdown_once(&mut next).await.is_pending());
+        assert_eq!(budget.running(), 1);
+    }
+
+    /// Guard (green on arrival): a connection dropped while it drains (its task aborted, for
+    /// example when graceful shutdown gives up) frees its place at once.
+    #[tokio::test(start_paused = true)]
+    async fn dropping_a_connection_mid_drain_frees_its_place() {
+        let budget = DrainBudget::new(1, 256);
+        let config = Config::for_tests(std::path::PathBuf::new());
+        let mut listener = LingerListener::new(
+            TcpListener::bind("127.0.0.1:0").await.unwrap(),
+            &config,
+            Arc::clone(&budget),
+        );
+        // The client stays connected and idle, so the drain would run its whole window.
+        let (mut server, _idle) = accept_pair(&mut listener).await;
+        assert!(poll_shutdown_once(&mut server).await.is_pending());
+        assert_eq!(budget.running(), 1);
+        drop(server);
+        assert_eq!(budget.running(), 0);
+        assert_eq!(budget.tracked_addresses(), 0);
+        // The next close from the same address drains again.
         let (mut next, _next_client) = accept_pair(&mut listener).await;
         assert!(poll_shutdown_once(&mut next).await.is_pending());
         assert_eq!(budget.running(), 1);
