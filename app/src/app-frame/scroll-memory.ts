@@ -12,12 +12,19 @@
  * resizes, and stops once the offset is reached, once the user takes over (wheel, touch, a key or
  * a pointer press in the page, or a scroll this code didn't cause), on the next save or restore
  * (the next screen change), or after `RESTORE_CAP_MS`.
+ *
+ * Leaving the screen before its restore reached the offset (the rows hadn't come, or Back again
+ * before the restore even ran) keeps the saved offset: the clamped position is where the content
+ * stopped, not where the user was. Only a scroll is the user's: once the scroller has moved from
+ * where the restore left it (the top, if the restore never placed it), the real position is saved.
+ * A key or a click that doesn't scroll (Back from the page) keeps the saved offset.
  */
 
 /** How long a restore keeps waiting for the content to reach the saved offset. */
 export const RESTORE_CAP_MS = 3000;
 
-const SCROLLER = "[data-screen-scroller]";
+/** A screen's own scroller (`useScrolledUnder` reads it too). */
+export const SCREEN_SCROLLER = "[data-screen-scroller]";
 /** Input that means the user has taken over the page's position. */
 const USER_INPUT = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
@@ -25,6 +32,8 @@ interface Saved {
   /** The scroller's `data-screen-scroller` value. */
   name: string;
   top: number;
+  /** Where the last restore of this position left a scroller (set by `follow`). */
+  placed?: { scroller: HTMLElement; top: number } | undefined;
 }
 
 export interface ScrollMemory {
@@ -36,8 +45,18 @@ export interface ScrollMemory {
   cancel: () => void;
 }
 
-const screenScroller = (page: HTMLElement) => page.querySelector<HTMLElement>(SCROLLER);
+const screenScroller = (page: HTMLElement) => page.querySelector<HTMLElement>(SCREEN_SCROLLER);
 const nameOf = (scroller: HTMLElement) => scroller.dataset["screenScroller"] ?? "";
+
+/**
+ * True while `scroller` shows `position` unmoved by the user: the same scroller name, still where
+ * the restore left it, or at the top if the restore hasn't placed this scroller (not run yet).
+ */
+function untouched(position: Saved, scroller: HTMLElement): boolean {
+  if (nameOf(scroller) !== position.name) return false;
+  const left = position.placed?.scroller === scroller ? position.placed.top : 0;
+  return Math.abs(scroller.scrollTop - left) < 1;
+}
 
 /** Keeps the positions of the last `limit` entries saved. */
 export function createScrollMemory(limit: number, capMs = RESTORE_CAP_MS): ScrollMemory {
@@ -53,8 +72,15 @@ export function createScrollMemory(limit: number, capMs = RESTORE_CAP_MS): Scrol
       cancel();
       const scroller = page ? screenScroller(page) : null;
       if (!scroller) return;
+      const previous = saved.get(entry);
       saved.delete(entry);
-      saved.set(entry, { name: nameOf(scroller), top: scroller.scrollTop });
+      // A restore the user didn't take over keeps its target (see the header).
+      saved.set(
+        entry,
+        previous && untouched(previous, scroller)
+          ? { name: previous.name, top: previous.top }
+          : { name: nameOf(scroller), top: scroller.scrollTop },
+      );
       // A Map iterates in insertion order: the first key is the least recently saved.
       for (const old of saved.keys()) {
         if (saved.size <= limit) break;
@@ -70,7 +96,8 @@ export function createScrollMemory(limit: number, capMs = RESTORE_CAP_MS): Scrol
 }
 
 /** Scrolls to `top` now, or as soon as the content allows; returns how to stop waiting. */
-function follow(page: HTMLElement, { name, top }: Saved, capMs: number): (() => void) | null {
+function follow(page: HTMLElement, position: Saved, capMs: number): (() => void) | null {
+  const { name, top } = position;
   let scroller: HTMLElement | null = null;
   /** Where this code last left the scroller: a scroll elsewhere is the user's. */
   let placed: number | null = null;
@@ -95,6 +122,7 @@ function follow(page: HTMLElement, { name, top }: Saved, capMs: number): (() => 
     // The browser clamps the offset to what the content allows: short content lands short.
     current.scrollTop = top;
     placed = current.scrollTop;
+    position.placed = { scroller: current, top: placed };
     return Math.abs(placed - top) < 1;
   }
   if (tryOnce()) {
@@ -102,7 +130,11 @@ function follow(page: HTMLElement, { name, top }: Saved, capMs: number): (() => 
     return null;
   }
 
-  const content = new MutationObserver(() => {
+  const content = new MutationObserver((records) => {
+    // A row added later can grow later (an image, a reflow) with no DOM change: watch its size.
+    for (const record of records)
+      if (record.target === scroller)
+        for (const node of record.addedNodes) if (node instanceof Element) sizes?.observe(node);
     attempt();
   });
   const onScroll = (event: Event) => {
