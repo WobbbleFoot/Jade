@@ -121,8 +121,7 @@ describe("InfoHover: pinning, timing and focus (review round 1)", () => {
         <InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>
       </>,
     );
-    // Opened by the keyboard, then pinned with Enter: Base UI didn't open it on a click, so its
-    // own outside-press doesn't apply; the component's does.
+    // Opened by the keyboard, then pinned with Enter.
     screen.getByRole("button", { name: "before" }).focus();
     await user.tab();
     const button = screen.getByRole("button", { name: "About Learn-ahead limit" });
@@ -190,6 +189,52 @@ describe("InfoHover: pinning, timing and focus (review round 1)", () => {
       vi.advanceTimersByTime(300);
     });
     expect(await screen.findByText(TEXT)).toBeInTheDocument();
+  });
+
+  // Round 2, Should A: a click focuses the ⓘ in WebView2 and WebKitGTK; that isn't keyboard focus,
+  // so later hover bubbles must still close when the pointer leaves.
+  it("closes a hover bubble when the pointer leaves, even after clicks left focus on the ⓘ", async () => {
+    const user = userEvent.setup();
+    renderThemed(<InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>);
+    const button = screen.getByRole("button", { name: "About Learn-ahead limit" });
+    await user.click(button); // pin
+    await user.click(button); // unpin
+    await waitFor(() => {
+      expect(button).toHaveAttribute("aria-expanded", "false");
+    });
+    act(() => {
+      button.focus();
+    });
+    await user.unhover(button);
+    await user.hover(button);
+    await waitFor(() => {
+      expect(button).toHaveAttribute("aria-expanded", "true");
+    });
+    await user.unhover(button);
+    await waitFor(() => {
+      expect(button).toHaveAttribute("aria-expanded", "false");
+    });
+  });
+
+  it("Escape during the focus pause cancels the opening", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    renderThemed(
+      <>
+        <button type="button">before</button>
+        <InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>
+      </>,
+    );
+    screen.getByRole("button", { name: "before" }).focus();
+    await user.tab();
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    await user.keyboard("{Escape}");
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(screen.queryByText(TEXT)).not.toBeInTheDocument();
   });
 
   it("pins with Enter: the bubble stays when focus then moves without a click", async () => {

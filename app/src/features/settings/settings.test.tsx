@@ -15,6 +15,12 @@ import { formatBytes } from "./strings";
 import type { ThemeAdapter } from "./themes";
 
 const ERR: AppError = { kind: "Db", message: "boom" };
+/** A plugins backend with nothing installed (the Plugins tab's tests). */
+const noPlugins = () =>
+  ({
+    pickPackage: () => Promise.resolve(null),
+    list: () => Promise.resolve({ status: "ok" as const, data: [] }),
+  }) as unknown as PluginsApi;
 const fail = () => Promise.resolve({ status: "error" as const, error: ERR });
 const withApi = (over: Partial<SettingsApi>): SettingsApi => ({ ...commands, ...over });
 
@@ -81,11 +87,7 @@ describe("Settings window", () => {
   // AW-SETTINGS (owner: "Like Today's 'Decks' (Recommended)"): each tab opens with its name.
   it("titles each tab with its name as the page's heading, and its groups as titles", async () => {
     const user = userEvent.setup();
-    const pluginsApi = {
-      pickPackage: () => Promise.resolve(null),
-      list: () => Promise.resolve({ status: "ok" as const, data: [] }),
-    } as unknown as PluginsApi;
-    renderThemed(<SettingsWindow pluginsApi={pluginsApi} />);
+    renderThemed(<SettingsWindow pluginsApi={noPlugins()} />);
     for (const name of [
       "General",
       "Study",
@@ -107,11 +109,7 @@ describe("Settings window", () => {
 
   it("names Plugins once: the tab's title, not a second heading under it", async () => {
     const user = userEvent.setup();
-    const pluginsApi = {
-      pickPackage: () => Promise.resolve(null),
-      list: () => Promise.resolve({ status: "ok" as const, data: [] }),
-    } as unknown as PluginsApi;
-    renderThemed(<SettingsWindow pluginsApi={pluginsApi} />);
+    renderThemed(<SettingsWindow pluginsApi={noPlugins()} />);
     await user.click(screen.getByRole("tab", { name: "Plugins" }));
     await screen.findByText("No plugins installed");
     expect(screen.getAllByRole("heading", { name: "Plugins" })).toHaveLength(1);
@@ -120,11 +118,7 @@ describe("Settings window", () => {
   // Review round 1, Must 2: every ⓘ's text is also the description of what it explains.
   it("describes the Plugins tab with its introduction and Recent backups with its note", async () => {
     const user = userEvent.setup();
-    const pluginsApi = {
-      pickPackage: () => Promise.resolve(null),
-      list: () => Promise.resolve({ status: "ok" as const, data: [] }),
-    } as unknown as PluginsApi;
-    renderThemed(<SettingsWindow pluginsApi={pluginsApi} />);
+    renderThemed(<SettingsWindow pluginsApi={noPlugins()} />);
     await user.click(screen.getByRole("tab", { name: "Plugins" }));
     expect(await screen.findByRole("tabpanel", { name: "Plugins" })).toHaveAccessibleDescription(
       /^Plugins add features to .+\. Each one runs in its own sealed box/,
@@ -153,11 +147,7 @@ describe("Settings window", () => {
   });
 
   it("has a Plugins tab that lists installed plugins (SHELL-WIRE-1)", async () => {
-    const pluginsApi = {
-      pickPackage: () => Promise.resolve(null),
-      list: () => Promise.resolve({ status: "ok" as const, data: [] }),
-    } as unknown as PluginsApi;
-    renderThemed(<SettingsWindow pluginsApi={pluginsApi} />);
+    renderThemed(<SettingsWindow pluginsApi={noPlugins()} />);
     await userEvent.click(screen.getByRole("tab", { name: "Plugins" }));
     expect(await screen.findByText("No plugins installed")).toBeInTheDocument();
   });

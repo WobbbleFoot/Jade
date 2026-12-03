@@ -25,24 +25,17 @@ export function Panel({
 }
 
 /**
- * `textClass`: the visible line's type (Settings uses the new `ui`; the maintenance windows keep
- * theirs until AW-WORK). The line repeats the bar's name, so it is hidden from screen readers.
+ * The visible line is the one thing the polite live region announces (the bar has only an
+ * aria-label), so it stays readable: "Loading…" is heard once. `textClass` is the line's type,
+ * `fine` by default (§2.2).
  */
-export function Loading({
-  label,
-  textClass = "text-footnote",
-}: {
-  label: string;
-  textClass?: string;
-}) {
+export function Loading({ label, textClass = "text-fine" }: { label: string; textClass?: string }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 py-8" aria-live="polite">
       <div className="w-64">
         <ProgressBar label={label} value={null} />
       </div>
-      <p aria-hidden="true" className={`${textClass} text-label-2`}>
-        {label}
-      </p>
+      <p className={`${textClass} text-label-2`}>{label}</p>
     </div>
   );
 }

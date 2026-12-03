@@ -1,5 +1,5 @@
 /** Backups tab: schedule, retention counts, recent backups and "Back Up Now" (§5.9, ADR-0008). */
-import { useState } from "react";
+import { useState, useId } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { FormSection } from "../../design/primitives/Field";
@@ -17,6 +17,7 @@ type Notice = { tone: "ok" | "error"; text: string } | null;
 export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: SettingsApi }) {
   const s = STRINGS.backups;
   const b = data.prefs.backups;
+  const restoreNoteId = useId();
   const [list, reloadList] = useAsync(() => api.exportListBackups(), true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
@@ -66,7 +67,7 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
       </FormSection>
       <section
         aria-labelledby="settings-backups-list"
-        aria-describedby="settings-backups-restore"
+        aria-describedby={restoreNoteId}
         className="flex flex-col gap-2"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -74,10 +75,7 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
             <h2 id="settings-backups-list" className="text-tile-title text-label">
               {s.sectionList}
             </h2>
-            <InfoBeside
-              info={about(s.sectionList, s.restoreNote)}
-              descriptionId="settings-backups-restore"
-            />
+            <InfoBeside info={about(s.sectionList, s.restoreNote)} descriptionId={restoreNoteId} />
           </span>
           <Button
             variant="secondary"

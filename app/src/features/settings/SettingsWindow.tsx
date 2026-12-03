@@ -3,6 +3,7 @@
  * Appearance / Sync / Backups / Advanced. Collection settings are bound to config through IPC;
  * Appearance is per-device and applies live through ThemeProvider.
  */
+import { useId } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { InfoBeside } from "../../design/primitives/InfoHover";
@@ -19,6 +20,7 @@ import {
   AdvancedPanel,
   EditingPanel,
   GeneralPanel,
+  PanelBody,
   SETTINGS_COLUMN,
   StudyPanel,
   about,
@@ -29,9 +31,6 @@ import type { ThemeAdapter } from "./themes";
 
 /** Every tab panel fills the window (see MaintenanceWindow). */
 export const PANEL = "flex min-h-0 w-full min-w-0 flex-1 flex-col";
-
-/** The Plugins tab's introduction (behind the title's ⓘ) also describes the whole panel. */
-const PLUGINS_INTRO_ID = "settings-plugins-intro";
 
 export type SettingsTab =
   "general" | "study" | "editing" | "appearance" | "sync" | "backups" | "plugins" | "advanced";
@@ -81,6 +80,8 @@ export function SettingsWindow({
   pluginsApi?: PluginsApi;
 }) {
   const { state, reload, status, setPrefs, setUi } = useSettings(api);
+  /** The Plugins tab's introduction (behind the title's ⓘ) also describes the whole panel. */
+  const pluginsIntroId = useId();
 
   const body = (tab: SettingsTab) => {
     // Appearance is device-local: it works even when the collection can't be read.
@@ -89,11 +90,9 @@ export function SettingsWindow({
     if (tab === "plugins")
       return (
         // The same column as the tab's title (review round 1).
-        <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto">
-          <div className={`${SETTINGS_COLUMN} pt-4 pb-6`}>
-            <PluginsSettings {...(pluginsApi ? { api: pluginsApi } : {})} />
-          </div>
-        </div>
+        <PanelBody>
+          <PluginsSettings {...(pluginsApi ? { api: pluginsApi } : {})} />
+        </PanelBody>
       );
     if (state.state === "error") {
       return (
@@ -157,7 +156,7 @@ export function SettingsWindow({
           key={tab}
           value={tab}
           className={PANEL}
-          aria-describedby={tab === "plugins" ? PLUGINS_INTRO_ID : undefined}
+          aria-describedby={tab === "plugins" ? pluginsIntroId : undefined}
         >
           {/* Each tab opens with its name, the size of "Decks" on Today (owner, AW-SETTINGS:
               "Like Today's 'Decks' (Recommended)"); it stays put while the settings scroll. */}
@@ -166,7 +165,7 @@ export function SettingsWindow({
             {tab === "plugins" && (
               <InfoBeside
                 info={about(STRINGS.tabs.plugins, PLUGINS.intro)}
-                descriptionId={PLUGINS_INTRO_ID}
+                descriptionId={pluginsIntroId}
               />
             )}
           </div>
