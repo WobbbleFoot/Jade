@@ -8,7 +8,7 @@ use std::time::Instant;
 use axum::Router;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Request, State};
 use axum::http::StatusCode;
-use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
+use axum::http::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::request::Parts;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -128,6 +128,16 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(accounts::password_reset),
         )
         .route_layer(middleware::from_fn_with_state(state.clone(), rate_limit));
+    let auth_routes = body_limit(auth_routes, state.config.max_auth_body_bytes);
+    let account_routes = body_limit(
+        Router::new()
+            .route(
+                ep::ACCOUNT,
+                get(accounts::account_info).delete(accounts::delete_account),
+            )
+            .route(ep::ACCOUNT_EXPORT, get(accounts::export)),
+        state.config.max_auth_body_bytes,
+    );
     let sync_routes = Router::new()
         .route(ep::SYNC_META, post(sync::meta))
         .route(ep::SYNC_START, post(sync::start))
@@ -137,34 +147,29 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(ep::SYNC_SANITY, post(sync::sanity))
         .route(ep::SYNC_FINISH, post(sync::finish))
         .route(ep::SYNC_ABORT, post(sync::abort))
-        .route(ep::SYNC_DOWNLOAD, get(full::download))
-        // Chunks are far bigger than account requests.
-        .layer(DefaultBodyLimit::max(state.config.max_sync_body_bytes));
+        .route(ep::SYNC_DOWNLOAD, get(full::download));
+    // Chunks are far bigger than account requests.
+    let sync_routes = body_limit(sync_routes, state.config.max_sync_body_bytes);
     // Uploads are streamed and capped by `max_collection_bytes` after decompression; the
     // compressed body gets the same cap.
-    let upload_route = Router::new()
-        .route(ep::SYNC_UPLOAD, post(full::upload))
-        .layer(DefaultBodyLimit::max(
-            usize::try_from(state.config.max_collection_bytes).unwrap_or(usize::MAX),
-        ));
+    let upload_route = body_limit(
+        Router::new().route(ep::SYNC_UPLOAD, post(full::upload)),
+        usize::try_from(state.config.max_collection_bytes).unwrap_or(usize::MAX),
+    );
     let media_routes = Router::new()
         .route(ep::MEDIA_BEGIN, post(media::begin))
         .route(ep::MEDIA_CHANGES, get(media::changes))
         .route(ep::MEDIA_DOWNLOAD, post(media::download))
         .route(ep::MEDIA_UPLOAD, post(media::upload))
-        .route(ep::MEDIA_SANITY, post(media::sanity))
-        // A batch holds up to 100 MiB of files plus zip overhead.
-        .layer(DefaultBodyLimit::max(
-            usize::try_from(jade_sync_types::MAX_MEDIA_ZIP_BYTES).unwrap_or(usize::MAX)
-                + 1024 * 1024,
-        ));
+        .route(ep::MEDIA_SANITY, post(media::sanity));
+    // A batch holds up to 100 MiB of files plus zip overhead.
+    let media_routes = body_limit(
+        media_routes,
+        usize::try_from(jade_sync_types::MAX_MEDIA_ZIP_BYTES).unwrap_or(usize::MAX) + 1024 * 1024,
+    );
     let v1 = Router::new()
         .merge(auth_routes)
-        .route(
-            ep::ACCOUNT,
-            get(accounts::account_info).delete(accounts::delete_account),
-        )
-        .route(ep::ACCOUNT_EXPORT, get(accounts::export))
+        .merge(account_routes)
         .merge(sync_routes)
         .merge(upload_route)
         .merge(media_routes)
@@ -177,6 +182,34 @@ pub fn router(state: Arc<AppState>) -> Router {
         .layer(DefaultBodyLimit::max(state.config.max_auth_body_bytes))
         .layer(middleware::from_fn_with_state(state.clone(), access_log))
         .with_state(state)
+}
+
+/// Caps the request bodies of `routes` at `limit` bytes: a declared `Content-Length` over it is
+/// refused from the headers (before the body is polled, so hyper never sends `100 Continue` and
+/// an `Expect` client never uploads it), and `DefaultBodyLimit` stops bodies without one
+/// (SYNC_PROTOCOL §2).
+fn body_limit(routes: Router<Arc<AppState>>, limit: usize) -> Router<Arc<AppState>> {
+    routes
+        .layer(DefaultBodyLimit::max(limit))
+        .route_layer(middleware::from_fn_with_state(
+            u64::try_from(limit).unwrap_or(u64::MAX),
+            declared_length_limit,
+        ))
+}
+
+/// `413` when the request declares a body longer than the route's limit.
+async fn declared_length_limit(State(limit): State<u64>, request: Request, next: Next) -> Response {
+    let declared = request
+        .headers()
+        .get(CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > limit) {
+        return ServerError::new(ErrorKind::Quota, "request body is larger than allowed")
+            .with_status(StatusCode::PAYLOAD_TOO_LARGE)
+            .into_response();
+    }
+    next.run(request).await
 }
 
 /// Serves on `config.bind_addr` until `shutdown` resolves.
