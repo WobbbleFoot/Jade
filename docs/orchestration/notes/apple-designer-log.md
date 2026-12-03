@@ -2182,6 +2182,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-OUT (master): slot finished early, partial results, a second slot to come.
 - A new **high-effort** helper "focus" (owner rule: fix rounds at high) in the `apple-designer-e2e` worktree, branch `AW-MOTION-a-focus`: confirm the causes (h1 absent at `after` when the hold is spent; an h1 replaced after focus?), jsdom repro, red/green/red-on-revert, fix (focus a late heading, or a stable h1).
 
+### 2026-12-03T11:47Z — MSG-IN (master): gap used
+- Three agent builds started (2 Rust, 1 vitest). The second ~25 min slot is mine on request; running builds finish alongside it, so rerun smooth/* once if noisy. No reply needed.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
