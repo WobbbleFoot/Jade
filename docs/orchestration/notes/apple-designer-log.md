@@ -2109,6 +2109,16 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-03T11:07Z — MSG-IN (master): confirmations
 - SETTINGS-THEMES-LINE B is building in ui-authoring under my grant, and is on the owner's morning list in BOARD.md (reversible). WIRE-P12.08 is queued as BATCH-52, after BATCH-51's CI. ROW-MENU-BUBBLE is noted in my lane. The helpers are fine; the master will ask for a pause only for G6. No reply needed.
 
+### 2026-12-03T11:15Z — helper "bar" reported; diff reviewed
+- `848b659b` on `AW-MOTION-a-bar`; check-fast reported 0 (1054 tests).
+- **Changes:**
+  - Toolbar `scrolled` prop (default true): the colour and hairline move to an aria-hidden backdrop layer that fades opacity over dur.micro on ease.fade, crossfade under Reduce Motion; the bar keeps the blur and a transparent 1 px border.
+  - `useScrolledUnder`: a capture scroll listener on `<main>`, reset per route.
+  - `preload-intent.ts`: delegated pointerover/focusin, once per screen.
+  - Intent attributes on sidebar nodes (`TreeNode.screenIntent`), deck tiles and deck-list rows; Study buttons.
+- I read the full diff. **Accepted.** Tweak at merge: `useScrolledUnder` will only count `[data-screen-scroller]` targets (from the scroll helper), so an inner scroller at 0 can't hide the hairline.
+- Expected picture changes: frame-{light,dark,light-hc,reduced-motion} (the hairline is hidden at the top); toolbar-* should match, possibly a 1 px AA difference. Re-shoot in the a5 slot.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
