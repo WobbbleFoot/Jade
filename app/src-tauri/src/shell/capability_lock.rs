@@ -201,9 +201,9 @@ pub(crate) mod tests {
     /// No capability may ever have a `remote` entry, and none may target a frame label. Why it
     /// matters (SEC-S01a): on Windows the frames of our protocols are expected to be kept from
     /// commands because Tauri counts their origin (`http://<scheme>.frame.localhost`) as remote
-    /// (one of two barriers on every OS; the real-WebView2 proof follows in SEC-S01b2), and a
-    /// remote origin gets exactly
-    /// what a `remote` capability grants, which is nothing while none exists.
+    /// (one of two barriers expected on every OS; what is proven is stated in `shell/frame_ipc.rs`,
+    /// "Proof status"), and a remote origin gets exactly what a `remote` capability grants, which
+    /// is nothing while none exists.
     /// A `remote` entry matching those hosts would give every card and plugin frame commands, so
     /// this assertion is a security barrier, not housekeeping. The frames' CSPs carry no IPC
     /// source either, but a CSP is not the IPC barrier (it stops exfiltration).
