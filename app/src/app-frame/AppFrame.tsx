@@ -18,7 +18,7 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import { Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { IconButton } from "../design/primitives/IconButton";
 import { preload, useLazyModule } from "../design/primitives/lazy-popup";
 import { Menu, MenuItem, MenuSeparator, Submenu } from "../design/primitives/Menu";
@@ -506,6 +506,12 @@ export function AppFrame({
     },
   });
 
+  // The palette lists only handled actions; one registered while it is open (the sync button's
+  // code loads after first paint, and ⌘K works from the moment the screen shows) joins the list.
+  const watchPaletteItems = useCallback(
+    (onChange: () => void) => bus.onHandlersChange(onChange),
+    [bus],
+  );
   const getPaletteItems = (): PaletteItem[] => [
     ...sidebarScreens.map((screen): PaletteItem => {
       const action = SCREEN_ACTIONS[screen];
@@ -749,6 +755,7 @@ export function AppFrame({
           open={paletteOpen}
           onOpenChange={setPaletteOpen}
           getItems={getPaletteItems}
+          watchItems={watchPaletteItems}
           recentsStorage={store}
         />
       )}
