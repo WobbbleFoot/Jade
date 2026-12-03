@@ -2409,6 +2409,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-OUT (master): CI green, MERGE-UNLOCK. Next: SCREEN-ERROR-BOUNDARY, ROW-MENU-BUBBLE, AW-MOTION-b.
 - Step handoff `handoffs/AW-MOTION-a.md` deleted in this commit.
 
+### 2026-12-03T17:54Z — SCREEN-ERROR-BOUNDARY started (plan 11)
+- MSG-IN (master): CI green logged, MERGE-LOCK released; its read-only helper runs UI audits (impeccable audit, design-review, accessibility-compliance) on the merged screens, polish findings to me and the owner; my lane next; ask for a slot before Playwright.
+- Branch `agent/apple-designer/SCREEN-ERROR-BOUNDARY` from `e445a9c4`; merged origin/main `22afc49a` (`42b66843`; my log kept from HEAD). App diff vs main empty.
+- Plan 11 written (`notes/apple-designer-plan-11-error-boundary.md`): per-screen boundary keyed by route, EmptyState error with "Try Again" (fresh lazy after a re-fetch), h1 kept, reports ready; tests 1–4; gallery `screen-error` (3 new pictures). Copy is my design call: "This screen couldn’t open" / "Something went wrong while opening it. Try again; if it keeps happening, restart the app." / "Try Again".
+- Mistake 17:54Z: a heredoc with backticks ran them as commands (no harm: the edit didn't apply); redone with Edit. Rule: quoted heredocs (`<<'EOF'`) for any text with backticks.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
