@@ -297,6 +297,11 @@ export function AppFrame({
   const stopFollow = useRef<(() => void) | null>(null);
   /** The state the screen change in progress commits, until it does (null: none waiting). */
   const pending = useRef<NavigationState | null>(null);
+  /**
+   * The screen that change shows, for the sidebar: its selection moves at the click, so choosing
+   * the screen on show is a selection again (and cancels the change). The title waits for the swap.
+   */
+  const [waitingFor, setWaitingFor] = useState<Route | null>(null);
   useEffect(
     () => () => {
       stopFollow.current?.();
@@ -318,6 +323,7 @@ export function AppFrame({
     if (sameRoute(shown(update(navNow.current)), onShow)) {
       if (pending.current !== null) cancelScreenChange();
       pending.current = null;
+      setWaitingFor(null);
       setNav(update);
       return;
     }
@@ -330,10 +336,12 @@ export function AppFrame({
     if (sameRoute(target, onShow)) {
       cancelScreenChange();
       pending.current = null;
+      setWaitingFor(null);
       setNav(next);
       return;
     }
     pending.current = next;
+    setWaitingFor(target);
     // A newer navigation ends the last one's wait for its heading.
     stopFollow.current?.();
     stopFollow.current = null;
@@ -349,6 +357,8 @@ export function AppFrame({
         // A navigation before React renders this state starts from it.
         navNow.current = next;
         pending.current = null;
+        // One render: the sidebar's selection and the screen arrive together.
+        setWaitingFor(null);
         setNav(next);
       },
       // Runs for the latest change only (`changeScreen`).
@@ -631,7 +641,11 @@ export function AppFrame({
       <Sidebar
         label={STRINGS.sidebar.label}
         nodes={nodes}
-        selectedId={sidebarScreens.includes(route.screen as SidebarScreen) ? route.screen : null}
+        selectedId={
+          sidebarScreens.includes((waitingFor ?? route).screen as SidebarScreen)
+            ? (waitingFor ?? route).screen
+            : null
+        }
         onSelect={(id) => {
           go(id as SidebarScreen);
           setNarrowOpen(false);
