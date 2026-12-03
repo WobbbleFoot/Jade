@@ -308,6 +308,40 @@ describe("SplitView", () => {
     expect(separator).toHaveAttribute("aria-valuenow", "240");
   });
 
+  // SIDEBAR-FOLD: with `fold`, where the pane shows is the stylesheet's call at the `fold`
+  // breakpoint (no wait for a change event); `collapsed` still drives ARIA and the divider.
+  it("folds by breakpoint when given `fold`, and only then", () => {
+    const pane = (container: HTMLElement) => container.querySelector("[data-pane=fixed]");
+    const view = (fold?: { showWide: boolean; showNarrow: boolean }, collapsed = false) => (
+      <SplitView
+        separatorLabel="Resize"
+        start={<div>A</div>}
+        end={<div>B</div>}
+        collapsible
+        collapsed={collapsed}
+        fold={fold}
+      />
+    );
+    const { container, rerender } = renderThemed(view({ showWide: true, showNarrow: false }, true));
+    // Shown wide, folded narrow: no `hidden`, whatever `collapsed` says this instant.
+    expect(pane(container)).not.toHaveAttribute("hidden");
+    expect(pane(container)).toHaveClass("max-fold:hidden");
+    expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "0");
+    rerender(view({ showWide: false, showNarrow: true }, false));
+    expect(pane(container)).not.toHaveAttribute("hidden");
+    expect(pane(container)).toHaveClass("fold:hidden");
+    rerender(view({ showWide: false, showNarrow: false }, false));
+    expect(pane(container)).toHaveAttribute("hidden");
+    rerender(view({ showWide: true, showNarrow: true }, true));
+    expect(pane(container)).not.toHaveAttribute("hidden");
+    expect(pane(container)).not.toHaveClass("max-fold:hidden");
+    expect(pane(container)).not.toHaveClass("fold:hidden");
+    // Without `fold`: as before, `collapsed` alone.
+    rerender(view(undefined, true));
+    expect(pane(container)).toHaveAttribute("hidden");
+    expect(pane(container)).not.toHaveClass("max-fold:hidden");
+  });
+
   it("ignores corrupt persisted data", async () => {
     const storage = memoryStorage({ "athena.split.x": "{not json" });
     renderThemed(

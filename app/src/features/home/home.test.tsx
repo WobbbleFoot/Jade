@@ -189,13 +189,11 @@ describe("Today screen", () => {
     expect(within(tile("Spanish")).getByText("18,204")).toBeInTheDocument();
   });
 
-  it("links to the Decks page for the whole tree, counting every deck as that page does", async () => {
+  it("links to the Decks page for the whole tree", async () => {
     const { user, dispatched } = setup();
     await tiles();
-    // Every deck, subdecks included (the Decks page's lead says the same number, decks.test).
-    await user.click(
-      screen.getByRole("button", { name: `All ${String(store.decks.length)} decks` }),
-    );
+    // No count in the link (A-HOME-DECKS-LINK): the Decks page leads with it (decks.test).
+    await user.click(screen.getByRole("button", { name: "All decks" }));
     expect(dispatched).toEqual(["goDecks"]);
   });
 

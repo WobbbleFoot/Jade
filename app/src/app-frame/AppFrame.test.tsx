@@ -215,6 +215,47 @@ describe("AppFrame navigation (DESIGN_SYSTEM §4)", () => {
       expect(frame).toHaveAttribute("data-narrow", "true");
     });
 
+    // SIDEBAR-FOLD: the pane's place in the layout is the stylesheet's (`fold:` / `max-fold:`), so it
+    // folds in the same layout as the resize; script state only says which of the four cases holds.
+    it("leaves the fold to the stylesheet: the saved choice for wide, the peek for narrow", async () => {
+      const user = userEvent.setup();
+      const { container } = renderFrame();
+      const pane = () => container.querySelector("[data-pane=fixed]");
+      const toggle = screen.getByRole("button", { name: "Toggle Sidebar" });
+      // Narrow, sidebar kept for wide windows: folded below `fold` only.
+      expect(pane()).not.toHaveAttribute("hidden");
+      expect(pane()).toHaveClass("max-fold:hidden");
+      // The peek: shown at both widths.
+      await user.click(toggle);
+      expect(pane()).not.toHaveClass("max-fold:hidden");
+      expect(pane()).not.toHaveClass("fold:hidden");
+      // Wide, hidden by choice: hidden at both widths.
+      setNarrow(false);
+      await user.click(toggle);
+      expect(pane()).toHaveAttribute("hidden");
+      // Narrow again, peek open over a hidden choice: hidden from `fold` up, so widening restores
+      // the choice in the same layout.
+      setNarrow(true);
+      await user.click(toggle);
+      expect(pane()).not.toHaveAttribute("hidden");
+      expect(pane()).toHaveClass("fold:hidden");
+    });
+
+    it("pads the macOS title bar where the sidebar is folded, by the same rule", () => {
+      bus = createCommandBus();
+      uninstall = installKeyboardShortcuts(bus, window, { platform: "mac", nativeMenu: false });
+      renderThemed(
+        <CommandBusContext value={bus}>
+          <AppFrame platform="mac" tauri storage={memoryStorage()} screens={{}} overlays={{}} />
+        </CommandBusContext>,
+        { platform: "mac" },
+      );
+      // Narrow, sidebar kept for wide windows: the traffic lights need room below `fold` only.
+      const leading = screen.getByRole("button", { name: "Toggle Sidebar" }).parentElement;
+      expect(leading).toHaveClass("max-fold:ps-16");
+      expect(leading).not.toHaveClass("ps-16");
+    });
+
     it("closes the peeking sidebar after a choice", async () => {
       const user = userEvent.setup();
       renderFrame();

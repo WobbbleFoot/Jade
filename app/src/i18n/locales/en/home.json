@@ -1,5 +1,5 @@
 {
-  "home.decks.all": "{n, plural, one {Your deck} other {All # decks}}",
+  "home.decks.all": "{n, plural, one {Your deck} other {All decks}}",
   "home.decks.column.learning": "Learning",
   "home.decks.column.new": "New",
   "home.decks.column.review": "To review",

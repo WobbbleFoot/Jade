@@ -1,7 +1,6 @@
 /// <reference lib="dom" />
 /**
- * Smoothness of Today (AW-REF-a plan change 2, rows 3, 7, 16, 21, 22), in the mock app. Row 17
- * comes with the sidebar-fold fix.
+ * Smoothness of Today (AW-REF-a plan change 2, rows 3, 7, 16, 17, 21, 22), in the mock app.
  * The `control:` tests inject the defect each check exists for and show the probe reports it;
  * they live here once, since Decks uses the same probes.
  */
@@ -9,6 +8,7 @@ import { type Page, expect, test } from "@playwright/test";
 import { waitUntilSettled } from "../gallery-helpers";
 import {
   CHROMIUM_ONLY,
+  WIDTHS,
   hoverLift,
   longTasks,
   markTime,
@@ -79,10 +79,47 @@ test.describe("Today: layout shift", () => {
     expect(sum, JSON.stringify(entries)).toBeLessThan(0.05);
   });
 
-  // Row 17 (the width sweep) lands with the sidebar-fold fix, not here (owner, 2026-12-02: "Merge
-  // now, fix next"): a big jump narrower lays the content out twice, because the sidebar folds
-  // one change event after the first layout. Every screen has it; the fix is in the app frame.
-  // The test is on agent/apple-designer/AW-REF-a-h1 (5ef2054a); `sweep` and its control stay.
+  test("row 17: resizing from 600 to 1600 px reflows once per step", async ({ page }) => {
+    await openSmooth(page);
+    await waitForScreen(page, "Today");
+    await waitUntilSettled(page);
+    const steps = await sweep(page, WIDTHS);
+    note(
+      "entries-per-step",
+      steps.map((s) => `${String(s.width)}:${String(s.entries.length)}`),
+    );
+    const twice = steps.filter((s) => s.entries.length > 1);
+    expect(twice, JSON.stringify(twice)).toEqual([]);
+    const late = steps.flatMap((s) => s.entries).filter((e) => !e.input);
+    expect(late, "a shift no resize explains").toEqual([]);
+  });
+
+  // The other way into the fold: the sidebar hidden by choice in a wide window, then opened as a
+  // narrow window's peek. Widening must restore the hidden sidebar in the same layout.
+  test("row 17: widening from an open peek lays out once", async ({ page }) => {
+    await openSmooth(page);
+    await waitForScreen(page, "Today");
+    const frame = page.locator("[data-app-frame]");
+    const toggle = page.getByRole("button", { name: "Toggle Sidebar" });
+    const today = page.getByRole("treeitem", { name: "Today", exact: true });
+    await toggle.click();
+    await expect(today).toBeHidden();
+    await page.setViewportSize({ width: 600, height: 800 });
+    await expect(frame).toHaveAttribute("data-narrow", "true");
+    await toggle.click();
+    await expect(today).toBeVisible();
+    await waitUntilSettled(page);
+    // One big step: across 699/700 alone the content barely moves before the fold, so a late
+    // fold would show as one entry, not two. Jumping to 1280 moves it first, as row 17's 600 does.
+    const steps = await sweep(page, [1280]);
+    note(
+      "entries-per-step",
+      steps.map((s) => `${String(s.width)}:${String(s.entries.length)}`),
+    );
+    const twice = steps.filter((s) => s.entries.length > 1);
+    expect(twice, JSON.stringify(twice)).toEqual([]);
+    await expect(today).toBeHidden();
+  });
 
   test("control: an injected shift is counted, inside main", async ({ page }) => {
     await openSmooth(page);

@@ -1012,3 +1012,11 @@
     background-color: #000000;
   }
 }
+
+/* ─────────────────────────────── Breakpoints ─────────────────────────────── */
+/* Below `fold` the main window's sidebar folds away (DESIGN_SYSTEM §4). Tailwind makes `fold:`
+   (width >= 700px) and `max-fold:` (width < 700px) from it, so the fold happens in the same layout
+   as the resize. Script reads the same width from design/breakpoints.ts (breakpoints.test.ts). */
+@theme {
+  --breakpoint-fold: 700px;
+}

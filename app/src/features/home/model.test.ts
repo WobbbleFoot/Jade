@@ -230,6 +230,14 @@ describe("Today's lead sentence (DESIGN_SYSTEM §5.1)", () => {
     expect(STRINGS.progress.value(25)).toBe("25 answers today");
   });
 
+  // A-HOME-DECKS-LINK (owner, 2026-12-03, "pick 3"): the link under the tiles has no number, so
+  // every number left on Today counts top-level decks; one deck is still "Your deck".
+  it("names the link to the Decks page without a count", () => {
+    expect(STRINGS.decks.all(1)).toBe("Your deck");
+    expect(STRINGS.decks.all(6)).toBe("All decks");
+    expect(STRINGS.decks.all(1000)).toBe("All decks");
+  });
+
   it("lists subdecks in the locale's list style", () => {
     expect(STRINGS.decks.subdecks(["Kanji", "Vocab N5"])).toBe("Kanji, Vocab N5");
     expect(STRINGS.decks.subdecks(["Cells"])).toBe("Cells");

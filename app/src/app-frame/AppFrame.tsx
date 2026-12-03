@@ -24,7 +24,12 @@ import { preload, useLazyModule } from "../design/primitives/lazy-popup";
 import { Menu, MenuItem, MenuSeparator, Submenu } from "../design/primitives/Menu";
 import { PageTint } from "../design/primitives/PageTint";
 import { Sidebar, type TreeNode } from "../design/primitives/Sidebar";
-import { SplitView, type SplitViewStorage } from "../design/primitives/SplitView";
+import {
+  type FoldState,
+  SplitView,
+  type SplitViewStorage,
+  foldState,
+} from "../design/primitives/SplitView";
 import { ToastViewport, toast } from "../design/primitives/Toast";
 import { Toolbar, type ToolbarAction } from "../design/primitives/Toolbar";
 import { cx } from "../design/primitives/cx";
@@ -70,6 +75,17 @@ import { WINDOWS_MENU, type MenuEntry } from "./windows-menu";
 export const SIDEBAR_MIN = 180;
 export const SIDEBAR_MAX = 320;
 export const SIDEBAR_DEFAULT = 220;
+/**
+ * Room for the macOS traffic lights over the toolbar wherever the sidebar is folded, by the same
+ * rule as the sidebar's own fold (SplitView `fold`), so the two change in the same layout.
+ */
+const TITLE_BAR_PAD: Readonly<Record<FoldState, string>> = {
+  none: "ps-16",
+  wide: "max-fold:ps-16",
+  narrow: "fold:ps-16",
+  both: "",
+};
+
 export const SIDEBAR_COLLAPSED_KEY = "athena.frame.sidebarCollapsed";
 /** The value of Settings › "Show sidebar" this device last acted on (see `AppFrame`). */
 export const SIDEBAR_SETTING_KEY = "athena.frame.sidebarSetting";
@@ -192,6 +208,10 @@ export function AppFrame({
     setNarrowOpen(false);
   }
   const collapsed = narrow ? !narrowOpen : savedCollapsed;
+  // Where the sidebar shows is the stylesheet's call at the `fold` breakpoint (SIDEBAR-FOLD): the
+  // saved choice above it, the peek below it. `narrow` arrives one change event after the first
+  // layout at a new width; the stylesheet needs no event, so the fold and the resize are one layout.
+  const fold = { showWide: !savedCollapsed, showNarrow: narrowOpen };
 
   // Settings › General, read back from the collection (`useAppSettings`).
   const settings = useAppSettings();
@@ -448,7 +468,12 @@ export function AppFrame({
   ];
 
   const leading = (
-    <div className={cx("flex min-w-0 items-center gap-1", overlayTitleBar && collapsed && "ps-16")}>
+    <div
+      className={cx(
+        "flex min-w-0 items-center gap-1",
+        overlayTitleBar && TITLE_BAR_PAD[foldState(fold)],
+      )}
+    >
       {os === "win" && <WindowsMenu os={os} onRun={run} />}
       <IconButton
         label={STRINGS.toolbar.toggleSidebar}
@@ -567,6 +592,7 @@ export function AppFrame({
         collapsible
         collapsed={collapsed}
         onCollapsedChange={changeCollapsed}
+        fold={fold}
         persistKey="main.sidebar"
         storage={store ?? undefined}
         start={sidebar}

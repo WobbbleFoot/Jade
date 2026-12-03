@@ -15,6 +15,11 @@
  * collapses/expands (when `collapsible`), double-click resets to the default size. Dragging far
  * below the minimum collapses (macOS sidebars). With `persistKey`, size and collapsed state are
  * saved to `storage` (localStorage by default) and restored on mount.
+ *
+ * `fold` (the main window's sidebar, SIDEBAR-FOLD): below the `fold` breakpoint the fixed pane
+ * shows only as a peek. The stylesheet decides it (`foldState`, `FOLD_PANE`), so the pane folds in
+ * the same layout as the resize instead of one change event later; `collapsed` keeps driving ARIA
+ * and the divider.
  */
 import {
   type KeyboardEvent,
@@ -61,6 +66,11 @@ export interface SplitViewProps {
   persistKey?: string | undefined;
   /** Where to persist. Default `localStorage` (when available). */
   storage?: SplitViewStorage | undefined;
+  /**
+   * Fold the fixed pane by window width (the `fold` breakpoint): `showWide` above it, `showNarrow`
+   * (a peek) below it. Without it, the pane follows `collapsed` alone.
+   */
+  fold?: FoldInput | undefined;
   className?: string | undefined;
 }
 
@@ -81,6 +91,27 @@ export const SPLIT_DIVIDER_ORIENTATION: Readonly<Record<SplitOrientation, string
     "-mx-1 w-2 cursor-col-resize before:inset-y-0 before:start-1 before:w-(--hairline) focus-visible:before:w-0.5",
   vertical:
     "-my-1 h-2 cursor-row-resize before:inset-x-0 before:top-1 before:h-(--hairline) focus-visible:before:h-0.5",
+};
+
+export interface FoldInput {
+  showWide: boolean;
+  showNarrow: boolean;
+}
+
+/** Where a folding pane shows: at no width, above the `fold` breakpoint, below it, or at both. */
+export type FoldState = "none" | "wide" | "narrow" | "both";
+
+export function foldState({ showWide, showNarrow }: FoldInput): FoldState {
+  if (showWide) return showNarrow ? "both" : "wide";
+  return showNarrow ? "narrow" : "none";
+}
+
+/** The pane's classes per state (`none` uses the `hidden` attribute, so it hides without CSS too). */
+export const FOLD_PANE: Readonly<Record<FoldState, string>> = {
+  none: "",
+  wide: "max-fold:hidden",
+  narrow: "fold:hidden",
+  both: "",
 };
 
 export interface ClampOptions {
@@ -141,6 +172,7 @@ export function SplitView({
   onCollapsedChange,
   persistKey,
   storage,
+  fold,
   className,
 }: SplitViewProps) {
   const paneId = useId();
@@ -243,12 +275,13 @@ export function SplitView({
     if (handled) event.preventDefault();
   };
 
+  const folded = fold ? foldState(fold) : null;
   const fixedPane = (
     <div
       id={paneId}
-      hidden={isCollapsed}
+      hidden={folded ? folded === "none" : isCollapsed}
       data-pane="fixed"
-      className="min-h-0 min-w-0 shrink-0 overflow-hidden"
+      className={cx("min-h-0 min-w-0 shrink-0 overflow-hidden", folded && FOLD_PANE[folded])}
       style={horizontal ? { width: current } : { height: current }}
     >
       {fixed === "start" ? start : end}
