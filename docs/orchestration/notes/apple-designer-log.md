@@ -2078,9 +2078,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - CI run 47086626027 (`d8b7d84c`): **success** (all lanes). MSG-IN (master [43ffba], resumed after a context clear at 10:34Z, same session): logged MERGED, MERGE-UNLOCK released; no PROGRESS rows (follow-up steps); post-merge audits (impeccable audit, design-review, accessibility-compliance) by one master helper in a quiet slot, findings to me and the owner. Asks which step next: P19.06 (AW-MOTION), DECK-H1-STATES, INFOHOVER-LAZY or WALK-ONBOARDING; P19.04c waits on CCR-STUDY-SUMMARY.
 - Asking the owner.
 
+### 2026-12-03T10:43Z — OWNER: next is AW-MOTION; export-scope paths granted
+- **OWNER (AskUserQuestion)**, verbatim option: **"Screen-change motion (Recommended)"** → P19.06 AW-MOTION next (plan to the owner first). Small follow-ups stay queued after it.
+- MSG-IN (master): DECKS-ROW-EXPORT-SCOPE (a Decks row's Export… exports the whole collection: no deck id). MSG-OUT (`5cf7d43b`): granted to ui-authoring for that fix only (`home/DecksScreen.tsx` onExport passes the id; the export dispatch in `AppFrame.tsx` if needed; the Decks-row case in `e2e/deck-export.spec.ts`); I read its diff; I'll approve the deck-description* baselines from WIRE-P12.08.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **AW-MOTION (P19.06)**: plan to the owner | me | 10:43Z |
+| Review ui-authoring's DECKS-ROW-EXPORT-SCOPE diff (granted paths); approve WIRE-P12.08's deck-description* baselines | ui-authoring | 10:43Z |
 | DECK-H1-STATES (queued under me by the master): a visually hidden h1 on the deck page while loading or failed | me | 08:19Z |
 | (closed: CI green, unlocked, MERGED logged) AW-SETTINGS + -b `d8b7d84c` | — | 10:30Z | 09:12Z | 06:57Z |
 | (closed: CI green, unlocked, MERGED logged) AW-REF-b `d0662820` | — | 08:10Z | 07:36Z | 06:56Z |
