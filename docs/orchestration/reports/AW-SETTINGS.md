@@ -1,0 +1,92 @@
+# Report AW-SETTINGS: bigger titles, and explanations behind a Jade ⓘ
+**Agent:** apple-designer · **Branch:** agent/apple-designer/AW-SETTINGS · **Code head:** `5bbf83f7` · **Base:** origin/main `c5499e28` (merged in as `e4be2df0`)
+**Status:** DONE, for the master's review. Merge by ORCHESTRATION §12 (code-only `--no-ff`). The owner looks afterwards (A-OWNER-0205).
+**Plan:** plan 9 (`notes/apple-designer-plan-9-settings.md`), owner-approved 2026-12-03 via ExitPlanMode.
+**Owner answers, asked directly**, verbatim options:
+- **"Like Today's 'Decks' (Recommended)"** (A-SETTINGS-TITLES);
+- **"Hover, focus or click (Recommended)"** (A-SETTINGS-HOVER).
+These build on A-SETTINGS-COPY ("Move into an info hover and make the info hover Jade themed"). A-MENUBAR-NATIVE: no menu-bar work.
+
+![before](assets/AW-SETTINGS/study-before.png) ![after](assets/AW-SETTINGS/study-after.png)
+![before](assets/AW-SETTINGS/backups-before.png) ![after](assets/AW-SETTINGS/backups-after.png)
+
+## Summary
+| Part | What |
+|---|---|
+| **InfoHover** (new primitive) | A Jade ⓘ (the icon in the accent), named "About {name}". <br>• Hover (300 ms) or keyboard focus shows the explanation; the bubble is hoverable and hides 150 ms after the pointer leaves. <br>• A press (click, Enter, Space) pins it until a click outside or Escape; Tab closes it and moves on. <br>• Focus never enters the bubble, and Escape leaves it on the ⓘ. <br>• The bubble: the popover surface with a Jade edge (`ring-accent/30`) and a faint Jade wash, `ui` text, 18 rem wide, growing from the ⓘ on `spring.smooth`. Opacity only under Reduce Motion; a solid accent edge, no wash, in high contrast. |
+| **FormRow `info`** | The ⓘ beside the label (outside it). The text is the control's accessible description (a visually hidden `Field.Description`). |
+| **FormSection** | `headerStyle="title"` (an `h2` in `tile-title`, label colour, aligned with the page title and the tiles' edge) and `info` (an ⓘ beside the title, also the group's description). Both opt-in: the caption markup is byte-identical when they aren't used (the no-update pass over Deck Options, Add/Edit, the form and the fields is unchanged). |
+| **Settings** | Each tab opens with its name as an `h1` in `section-title` (28 px), in the page column; it stays put while the settings scroll. Group headers are titles (21 px), including the hand-built Custom themes and Recent backups. |
+| **Explanations** | 16 moved behind ⓘs: <br>• 9 row notes; <br>• 3 group footers (paste, accessibility, keep); <br>• 3 hints: card-map colours via `GroupRow info`, which is also the segmented control's description; stat rows and Recent backups beside their titles; <br>• the Plugins introduction, beside the tab title. <br>State messages stay visible: Insights off, nothing shown, no custom themes, theme API unavailable, failures. |
+| **Type** | Settings' old tokens move to the new scale: `body` → `reading`, `callout` → `ui`, `footnote` → `fine`, `subheadline` headers → `tile-title`. Settings draws its own loading line in `ui` (the shared maintenance one is 11 px). |
+| **Plugins tab** (cross-path, granted, look only) | Its own title is visually hidden (the tab title shows it), and its introduction is behind the tab title's ⓘ. Its list rows keep their old type until AW-WORK. |
+
+## Checks (code head `5bbf83f7`)
+- `just check-fast`: exit 0 (1,223 tests). Quick gate (`GATES_SCANS=all`, 46 paths): PASS G0 G1 G8.
+- **G7: PASS.** Total 2,378,764 B; startup 519,128 B. The startup chunk grew about 3.5 KB since AW-REF-b, because `Field.tsx` now imports Base UI Popover for `InfoHover`. Within budget; a possible follow-up is lazy-loading the bubble as Tooltip does (INFOHOVER-LAZY).
+- Playwright, in the master's slot (08:49–09:19Z):
+  - **Walker red first:** on the old Settings, 12 failures of the smallest-text rule (11 px "Custom themes" and "Recent backups", the loading line). On the new: green (walker settings/info-hover, 63 + re-run).
+  - **Found and fixed in the slot:**
+    1. **a keyboard trap.** `keyboard.flows` "Tab walks the page and never traps" went red on Settings: with the bubble opened by focus, Tab hit its focus guard and came back to the ⓘ. Tab now closes the bubble first (`flushSync`), and the test is green;
+    2. the 11 px loading line;
+    3. the ⓘ rendered grey (the button's colour won), so the icon now takes the accent;
+    4. group titles were inset 12 px from the page title.
+  - `keyboard.flows`, `rtl`, `axe.screens`, `insights-flow`, `insights-states`: green (123, then the trap re-run 69).
+  - **No-update pass** (settings, info-hover, form, deck-options, add/edit, popover, fields): 78 passed, so no other screen changed.
+- **Pictures:** `settings*` (21) changed, `info-hover*` (6) new. I viewed every one in light, dark and light-hc. The class snapshot gains `FORM_SECTION_TITLE`.
+
+![open](assets/AW-SETTINGS/info-hover-open-light.png)
+
+## Tests
+- **Primitive (`info-hover.test.tsx`):**
+  - hover shows and leaving hides; keyboard focus shows without taking focus; a press pins until Escape and focus stays on the ⓘ;
+  - Tab closes it (the mechanism; jsdom chooses its next stop before the bubble closes, so the trap itself is `keyboard.flows`' job);
+  - FormRow's description and the ⓘ's name; a titled group is an `h2` that names it; the caption is unchanged when not opted in.
+  - Load shown by breaking: focus-open, the hidden description, and the Tab close each made their test fail with the behaviour removed. The pin test failed for real until the hover-close guard went in.
+- **Settings:** each tab is titled by an `h1`; an explanation is the field's description and opens from its ⓘ.
+- **Changed** (the master's second approval, with its condition): `insights.test` "is off on a fresh profile…" now asserts the full text as the switch's accessible description and the ⓘ's name "About Show Insights", instead of the visible paragraph.
+- **The slip:** I wrote the Settings code (part 2) before its tests. To make up for it, I swapped the six old files back in and saw all three new or changed tests fail, then restored them. I also found that the old `insights.test` assertion still passed on the new code, because jsdom counts screen-reader-only text as visible, which is why it was rewritten.
+
+## break-ui (scratch, screenshots, 1 worker)
+| Case | Result |
+|---|---|
+| The Plugins introduction (~160 characters) at 560 × 420 | Inside the window (x 175–451, y 262–362) |
+| The same in `ar-XB` (RTL) | Mirrored, inside the window |
+| Extra Large text, dark, 800 × 600 | Inside the window, opaque, above the page (a first screenshot caught it mid-fade) |
+
+![xlarge](assets/AW-SETTINGS/break-xlarge-plugins.png)
+
+## Real window (WebKitGTK debug build): partly confirmed, stated plainly
+- **Confirmed in both runs:**
+  - the tab title is 28 px and the group title 21 px;
+  - the field's `aria-describedby` reads the explanation;
+  - Tab reaches the ⓘ and shows the bubble with focus on the ⓘ;
+  - Enter keeps it open;
+  - Escape closes it with focus on the ⓘ (one exception, below).
+  - The dark run's picture shows the bubble beside "Show learning cards early by".
+- **Not clean:** across two runs, a hover-open, two hover-close checks and one Escape-focus check (focus on `BODY`) failed, each in a different place. In the second run's light pass the **onboarding sheet came back over Settings** (a modal), so that pass tested a blocked page. The walk script is at fault there, not the ⓘ.
+- **The same sequence in Playwright** (hover, move away, Tab, Enter, Escape with focus check), 5 times each: WebKit 4/5 (the fifth was a cold dev server's `page.goto` timeout) and Chromium 5/5.
+- I read the real-window flakes as the walk (the WebDriver pointer under Hyprland, and the returning onboarding sheet), not the component. I'm listing it so it can be re-walked once the walk closes the onboarding reliably.
+
+![real](assets/AW-SETTINGS/real-hover-dark.png)
+
+## Departures from plan 9
+- **The bubble is not `aria-hidden`.** It is a named popup ("About {name}") that a screen-reader user can read on purpose. The setting's description already carries the text, so nothing is read twice unless they open it.
+- **Group titles align with the page title** (no inset), seen in the pictures.
+- **Settings has its own loading line** (the shared one in `maintenance/shared.tsx` is another folder's).
+- **Extra:** Tab closes an open bubble (the trap fix).
+
+## Follow-ups
+- **INFOHOVER-LAZY** (mine, small): lazy-load the bubble like Tooltip to win back the ~3.5 KB of startup.
+- **WALK-ONBOARDING** (mine, scratch tooling): the real-window walk must dismiss onboarding reliably before testing hover.
+- **Deck Options' `InfoButton`** (click-only, `text-callout`): adopt `InfoHover` in AW-WORK, so the app has one ⓘ.
+- **The Plugins list rows'** old type: AW-WORK.
+
+## Head and spec
+- Code commits:
+  - `8c0cc2a3` (primitive);
+  - `82dc50f2` (Settings);
+  - `7860c257` (spec + walker);
+  - `5bbf83f7` (slot fixes + pictures).
+- Spec: DESIGN_SYSTEM §3 (grouped-form title headers; Info hover), §5.9 (the Settings look).
+- Answers: A-SETTINGS-COPY, A-SETTINGS-TITLES, A-SETTINGS-HOVER, A-MENUBAR-NATIVE, A-OWNER-0205.

@@ -2021,11 +2021,23 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **s3** (the docs commit after this log): §3 info hover + grouped-form title headers; §5.9 the look; the walker gains settings* (screen list) and info-hover* (MIGRATED).
 - check-fast 0 (1,222).
 
+### 2026-12-03T09:12Z — AW-SETTINGS done; report for review
+- Merged main `c5499e28` → `e4be2df0`. Slot 08:49–09:19Z (MSG-OUT `10eff1e5` done):
+  - walker red on the old Settings (smallest text: 11 px headers + loading);
+  - **keyboard trap found** by keyboard.flows (Tab returned to an open ⓘ) → fixed with flushSync close on Tab; jsdom couldn't reproduce, so the unit test checks the mechanism (red with the fix removed);
+  - 11 px shared Loading → Settings' own; ⓘ grey → accent on the icon; titles aligned;
+  - pictures settings* 21 + info-hover* 6, all viewed; no-update over the shared-primitive screens 78 passed;
+  - break-ui in three cases inside the window (one shot was mid-fade; re-shot settled);
+  - commit `5bbf83f7`.
+- **Real window:** confirmed titles, description, Tab/Enter/Escape. Flaky hover/close/one Escape-focus across two runs; in run 2 the **onboarding sheet reappeared over Settings** (the walk's fault). Playwright WebKit 4/5 (1 cold-server timeout) and Chromium 5/5 on the same sequence. Reported as partly confirmed.
+- Quick gate `GATES_SCANS=all` PASS G0 G1 G8; G7 PASS (startup +3.5 KB from InfoHover in Field: follow-up INFOHOVER-LAZY).
+- Report `reports/AW-SETTINGS.md` + 7 assets; `handoffs/AW-SETTINGS.md` deleted.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | DECK-H1-STATES (queued under me by the master): a visually hidden h1 on the deck page while loading or failed | me | 08:19Z |
-| **AW-SETTINGS in progress** (plan 9): s1–s3 done; s4 waits for a slot (walker red on old Settings, pictures, real window, break-ui) | master's slot | 06:57Z |
+| **AW-SETTINGS done, in review** (report `reports/AW-SETTINGS.md`); then MERGE-LOCK, merge main, G6, §12 merge | master's review | 09:12Z | 06:57Z |
 | (closed: CI green, unlocked, MERGED logged) AW-REF-b `d0662820` | — | 08:10Z | 07:36Z | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
