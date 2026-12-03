@@ -82,6 +82,22 @@ const dueDeck = () => {
 };
 
 describe("Deck overview", () => {
+  /** The rise of a forward screen change (§2.5): marks 1, 2 and 3, once each, on the loaded screen only. */
+  const enterMarks = () =>
+    [...document.querySelectorAll("[data-enter]")]
+      .map((el) => el.getAttribute("data-enter"))
+      .sort();
+
+  it("marks its three entrance steps once each when loaded, and none while loading", async () => {
+    setup(dueDeck().id);
+    expect(enterMarks()).toEqual([]);
+    await screen.findByRole("heading", { level: 2, name: "Coming up" });
+    expect(enterMarks()).toEqual(["1", "2", "3"]);
+    expect(document.querySelector('[data-enter="1"]')).toContainElement(
+      screen.getByRole("heading", { level: 1 }),
+    );
+  });
+
   it("shows the counts from the backend and studies with Study Now, which carries the time", async () => {
     const deck = dueDeck();
     const onStudy = vi.fn();

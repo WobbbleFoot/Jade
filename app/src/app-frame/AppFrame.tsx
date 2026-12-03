@@ -69,6 +69,7 @@ import {
   Screen,
   type ScreenRegistry,
   preloadScreen,
+  screenKind,
 } from "./screens";
 import { deckSearch } from "../features/deck/model";
 import { useAppSettings } from "../features/settings/AppSettings";
@@ -578,7 +579,13 @@ export function AppFrame({
         }
         dragRegion={overlayTitleBar}
       />
-      <main aria-labelledby={titleId} className="flex min-h-0 flex-1 flex-col overflow-auto">
+      <main
+        aria-labelledby={titleId}
+        // The screen change's hooks (theme.css, §2.5): this element alone takes part.
+        data-screen-main=""
+        data-screen-kind={screenKind(route.screen)}
+        className="flex min-h-0 flex-1 flex-col overflow-auto"
+      >
         <Screen
           key={routeKey(route)}
           screen={route.screen}

@@ -70,6 +70,20 @@ describe("changeScreen", () => {
     await runs[0]?.done;
   });
 
+  it("keeps the direction on <html> after the transition finishes, until the next navigation", async () => {
+    const runs = installFakeApi();
+    await changeScreen({ direction: "forward", commit: vi.fn() });
+    await runs[0]?.done;
+    await runs[0]?.finished;
+    // Let the `finished` handler run.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The live screen's `data-enter` parts rise under `html[data-nav="forward"]`; removing it when
+    // the snapshot finishes would cancel a rise still running (a jump to the end).
+    expect(document.documentElement.getAttribute("data-nav")).toBe("forward");
+    await changeScreen({ direction: "back", commit: vi.fn() });
+    expect(document.documentElement.getAttribute("data-nav")).toBe("back");
+  });
+
   it("lets a newer navigation win: the first is skipped or never commits", async () => {
     const runs = installFakeApi();
     const first = vi.fn();
