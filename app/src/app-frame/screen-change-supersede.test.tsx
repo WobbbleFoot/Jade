@@ -123,13 +123,31 @@ describe("overlapping screen changes", () => {
     await screen.findByRole("heading", { level: 1, name: "Today screen" });
     app.loading.add("decks");
     await user.click(screen.getByRole("treeitem", { name: "Decks" }));
-    // Go › Today (the sidebar's Today row is still the selected one, so a click on it does nothing).
+    // Go › Today (a shortcut or the menu).
     await act(async () => {
       bus.dispatch("goToday", "menu");
       await Promise.resolve();
     });
     await wait(SCREEN_HOLD_MS + 50);
     expect(heading()).toHaveTextContent("Today screen");
+  });
+
+  it("reveals bug: Today in the sidebar while a change to Decks waits in the hold stays on Today", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await screen.findByRole("heading", { level: 1, name: "Today screen" });
+    const row = (name: string) => screen.getByRole("treeitem", { name });
+    app.loading.add("decks");
+    await user.click(row("Decks"));
+    // The sidebar follows the click at once; the title names the screen on show until the swap.
+    expect(row("Decks")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("main", { name: "Today" })).toBeInTheDocument();
+    await user.click(row("Today"));
+    expect(row("Today")).toHaveAttribute("aria-selected", "true");
+    await wait(SCREEN_HOLD_MS + 50);
+    expect(heading()).toHaveTextContent("Today screen");
+    expect(row("Today")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("main", { name: "Today" })).toBeInTheDocument();
   });
 
   it("reveals bug: two Backs during the hold land two steps back", async () => {
