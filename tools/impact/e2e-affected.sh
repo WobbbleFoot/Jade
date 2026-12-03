@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SHADOW-ONLY (owner A-TEST-OPT 3): this tool never skips a test in CI or a gate; see tools/impact/lib.mjs.
 # Runs only the Playwright tests that the working tree's changes can affect (TEST-OPT B).
 # Owner, A-TEST-OPT 3: local use once shadow mode shows zero misses; CI keeps running everything.
 #
@@ -10,7 +11,7 @@
 # "everything" (a manifest or config changed, no map, an unknown app file) it runs nothing and says
 # so, unless --all-ok: the full suite belongs in CI.
 set -euo pipefail
-cd "$(git rev-parse --show-toplevel)"
+here=$PWD
 
 map=""; dry=false; all_ok=false; pw_args=()
 while [ $# -gt 0 ]; do
@@ -19,10 +20,13 @@ while [ $# -gt 0 ]; do
     --dry-run) dry=true; shift ;;
     --all-ok) all_ok=true; shift ;;
     --) shift; pw_args=("$@"); break ;;
-    -h | --help) sed -n 2,11p "$0"; exit 0 ;;
+    -h | --help) sed -n 2,12p "$0"; exit 0 ;;
     *) echo "e2e-affected: unknown argument $1" >&2; exit 2 ;;
   esac
 done
+# --map is relative to where the script was run, not to the repo root (TEST-OPT-1c-USE finding 12).
+case "$map" in "" | /*) ;; *) map="$here/$map" ;; esac
+cd "$(git rev-parse --show-toplevel)"
 
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/jade-impact"
 if [ -z "$map" ]; then
@@ -34,6 +38,10 @@ if [ -z "$map" ]; then
     if [ ! -f "$cache/$sha/e2e-impact-map.json.gz" ]; then
       gh run download "$id" -n e2e-impact-map -D "$cache/$sha" >/dev/null 2>&1 || continue
     fi
+    # The map's own commit can differ from the run's headSha (a pull_request run records its merge
+    # commit): that one must be an ancestor too (TEST-OPT-1c-USE finding 11).
+    mc=$(node tools/impact/select.mjs --map "$cache/$sha/e2e-impact-map.json.gz" --print-commit 2>/dev/null) || continue
+    git merge-base --is-ancestor "$mc" HEAD 2>/dev/null || continue
     map="$cache/$sha/e2e-impact-map.json.gz"
     break
   done <<<"$runs"

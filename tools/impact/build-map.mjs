@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SHADOW-ONLY (owner A-TEST-OPT 3): this tool never skips a test in CI or a gate; see tools/impact/lib.mjs.
 // Builds the test-impact map (TEST-OPT B) from app/e2e/impact.ts records.
 // Usage: node tools/impact/build-map.mjs --commit <sha> --out <map.json[.gz]> <records dir>...
 // Per test it keeps the files its pages loaded and the source line spans of the functions that
