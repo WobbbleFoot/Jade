@@ -1,6 +1,6 @@
 //! Tests for the hardened process layer (LATEX-GEN-a). No test runs TeX. Most fake the
 //! [`ProgramRunner`] seam, and the supervision loop runs against a fake child. Containment is
-//! proved against `KpathseaModel`, a MODEL of TeX Live's read check (from memory, unverified:
+//! proved against `KpathseaModel`, a MODEL of TeX Live's read check per release (unverified:
 //! manual check M1), by calling the renderer directly. On Unix two tests spawn `/bin/sh` through
 //! the real `OsRunner`: one reads a child's exit, the other runs `/bin/sh` stand-ins for the
 //! toolchain so the read limit is shown to reach a real child process.
@@ -204,9 +204,10 @@ fn latex_argv_contains_no_shell_escape() {
 #[test]
 fn dvipng_argv_is_exact_and_hands_nothing_to_ghostscript() {
     // Round 2, finding 2. Names from the security researcher's reading of the dvipng sources and
-    // manual (public documentation, UNVERIFIED here): `--strict` first makes every later unknown
-    // option an error (otherwise dvipng only warns and carries on), `--nogs` and `--norawps` keep
-    // PostScript specials away from Ghostscript, `-M` stops PK font generation.
+    // manual (public documentation, UNVERIFIED here): `--strict` has no effect (nothing reads its
+    // flag; an unknown option only warns) and is pinned only as part of the exact list;
+    // `--nogs` and `--norawps` keep PostScript specials away from Ghostscript, `-M` stops PK
+    // font generation.
     let (r, base) = renderer(FakeRunner::with_toolchain());
     r.render("x", false).unwrap();
     let calls = r.runner().calls.borrow();
@@ -617,24 +618,25 @@ fn texlive_year_floor_refuses_old_releases() {
 }
 
 #[test]
-fn year_floor_is_load_bearing_because_cnf_line_needs_texlive_2020_and_unknown_options_do_not_stop_pdftex()
- {
+fn year_floor_is_load_bearing_at_2024_because_unknown_options_do_not_stop_pdftex() {
     // Round 2, finding 3. pdfTeX skips an option it does not know (researcher's reading of
     // texmfmp.c, UNVERIFIED here), so on a release without `-cnf-line` the three limits on the
-    // command line would be silently ignored. `-cnf-line` arrived in TeX Live 2020. The years are
-    // literals on purpose: lowering the constant must fail this test, not follow it.
-    let recipe = Recipe::for_distribution(&Distribution::TexLive { year: 2020 }, false).unwrap();
+    // command line would be silently ignored. `-cnf-line` arrived in TeX Live 2020.
+    // LATEX-GEN-a-FOLLOW: the floor is 2024; releases before it are refused because their read
+    // restriction is not known to hold for every name (see M1). The years are literals on
+    // purpose: lowering the constant must fail this test, not follow it.
+    let recipe = Recipe::for_distribution(&Distribution::TexLive { year: 2024 }, false).unwrap();
     assert!(
         recipe
             .latex_args()
             .iter()
             .any(|a| a.starts_with("-cnf-line=")),
-        "the recipe passes -cnf-line, so the floor must stay at 2020 or above"
+        "the recipe passes -cnf-line, so the floor must stay at 2024"
     );
-    for year in [2019u32, 2015, 2000] {
-        // `-cnf-line` does not exist before TeX Live 2020: these must stay refused.
+    for year in [2023u32, 2022, 2021, 2020, 2019, 2015, 2000] {
+        // Below the floor: these must stay refused.
         let err = Recipe::for_distribution(&Distribution::TexLive { year }, false)
-            .expect_err("-cnf-line does not exist before TeX Live 2020");
+            .expect_err("TeX Live releases before 2024 are refused");
         assert_eq!(reason(&err), Some("latexToolchainTooOld"), "{year}");
     }
 }
@@ -801,15 +803,45 @@ fn unknown_distribution_is_refused_and_nothing_is_spawned() {
         let (r, base) = renderer(FakeRunner::with_version(version));
         let err = r.render("x", true).unwrap_err();
         assert_eq!(err.kind, AppErrorKind::Conflict, "{version:?}");
-        let want = if version == Some(OLD_TL2019) {
-            "latexToolchainTooOld"
-        } else {
-            "latexToolchainUnknown"
+        let want = match version {
+            Some(OLD_TL2019) => "latexToolchainTooOld",
+            None => "latexToolchainProbeFailed",
+            Some(_) => "latexToolchainUnknown",
         };
         assert_eq!(reason(&err), Some(want), "{version:?}");
         assert!(r.runner().calls.borrow().is_empty(), "{version:?}");
         let _ = std::fs::remove_dir_all(base);
     }
+}
+
+#[test]
+fn a_failed_probe_is_its_own_refusal() {
+    // A probe that could not run to the end (a crash, a timeout, a program gone at run time) is
+    // refused under its own reason; a probe that ran but printed no supported banner stays
+    // "unknown". A cancel during the probe stays a cancel (its own test).
+    let (r, base) = renderer(FakeRunner::with_version(None));
+    for svg in [false, true] {
+        let err = r.render("x", svg).unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::Conflict);
+        assert_eq!(reason(&err), Some("latexToolchainProbeFailed"));
+        // Review round 1, finding 4: the underlying error stays readable, so a problem in our
+        // own work folder (disk full, no permission) does not read as a toolchain problem.
+        let details = err.details.as_ref().unwrap();
+        assert_eq!(details["cause"], "probe failed");
+        assert_eq!(details["causeKind"], "Io");
+    }
+    assert!(r.runner().calls.borrow().is_empty(), "only the probe ran");
+    assert_eq!(r.runner().version_specs.borrow().len(), 1, "probed once");
+    let job = render_latex_plan_with(&plan_with_one_render(), &JobContext::none(), &r, &|| false);
+    assert_eq!(reason(&job.unwrap_err()), Some("latexToolchainProbeFailed"));
+    assert!(r.runner().calls.borrow().is_empty());
+    let (ran, base2) = renderer(FakeRunner::with_version(Some("")));
+    assert_eq!(
+        reason(&ran.render("x", false).unwrap_err()),
+        Some("latexToolchainUnknown")
+    );
+    let _ = std::fs::remove_dir_all(base);
+    let _ = std::fs::remove_dir_all(base2);
 }
 
 #[test]
@@ -1434,60 +1466,159 @@ enum Sees {
     Neither,
 }
 
-/// **A MODEL, not TeX.** A test-only runner standing in for the TeX Live toolchain. Its `latex`
-/// reads `tmp.tex`, opens each `\input{name}` only when the modelled kpathsea check allows it,
-/// and writes the bytes it read into `tmp.dvi`; its converter copies `tmp.dvi` into the image.
-/// So a file the check lets through shows up in the image the renderer returns.
+/// **A MODEL, not TeX.** A test-only runner standing in for the TeX Live toolchain of one
+/// release (`year`; its `latex --version` banner carries that year, so the renderer's gate
+/// decides on it). Its `latex` reads `tmp.tex`, opens each `\input{name}` only when the modelled
+/// kpathsea check allows it, and writes the bytes it read into `tmp.dvi`; its converter copies
+/// `tmp.dvi` into the image. So a file the check lets through shows up in the image the renderer
+/// returns. Its host has only `HOME` (= `home`), see [`ProgramRunner::host_var`].
 ///
-/// The check mirrors kpathsea's `kpathsea_name_ok` as described in TeX Live's documentation,
-/// from memory and unverified here (manual check M1): the setting comes from the environment,
-/// else from `-cnf-line`, else `texmf.cnf`'s default `a`; `a`/`y`/`1` allow everything; any
-/// other value refuses dot files; `p` (paranoid) also refuses absolute names outside
-/// `TEXMFOUTPUT` and names with a `..` component. The same rule runs in a real child process in
-/// `a_real_child_gets_the_read_limit_through_both_layers`.
+/// The check follows kpathsea's `kpathsea_name_ok` per release (the security researcher's reading
+/// of the TeX Live sources; no TeX was run here: manual check M1), see [`read_target`] and
+/// [`openin_any`]. Known gaps, where real kpathsea differs and this model does not follow:
+/// - a name equal to `TEXMFOUTPUT` itself, and `TEXMF_OUTPUT_DIRECTORY`, are not modelled; nor is
+///   `TEXMFOUTPUT` from `texmf.cnf`;
+/// - relative names are opened in the work folder only: real TeX also searches `TEXINPUTS` and
+///   the texmf trees, and never checks font reads or what the converters read.
 #[cfg(unix)]
 struct KpathseaModel {
     toolchain: FakeRunner,
     sees: Sees,
+    year: u32,
+    home: Option<PathBuf>,
 }
 
+#[cfg(unix)]
+impl KpathseaModel {
+    fn new(sees: Sees, year: u32, home: Option<PathBuf>) -> Self {
+        Self {
+            toolchain: FakeRunner::with_toolchain(),
+            sees,
+            year,
+            home,
+        }
+    }
+}
+
+/// The `openin_any` value a modelled `latex` acts on. kpathsea looks up `openin_any.latex`, then
+/// `openin_any_latex`, then `openin_any` in the environment, then `texmf.cnf` (whose default is
+/// `a`); an empty value counts as unset. `-cnf-line=openin_any=v` sets both `openin_any` and
+/// `openin_any_latex` after the environment is read, so it beats a plain environment value.
 #[cfg(unix)]
 fn openin_any(spec: &RunSpec, sees: Sees) -> String {
-    let env = matches!(sees, Sees::Both | Sees::EnvOnly)
-        .then(|| value(&spec.env, "openin_any"))
-        .flatten()
-        .map(|v| v.to_string_lossy().into_owned());
-    let argv = matches!(sees, Sees::Both | Sees::ArgvOnly)
-        .then(|| {
-            spec.args
-                .iter()
-                .find_map(|a| a.strip_prefix("-cnf-line=openin_any="))
-        })
-        .flatten()
-        .map(str::to_owned);
-    env.or(argv).unwrap_or_else(|| "a".to_owned())
+    const FORMS: [&str; 3] = ["openin_any.latex", "openin_any_latex", "openin_any"];
+    let mut vars: BTreeMap<&str, String> = BTreeMap::new();
+    if matches!(sees, Sees::Both | Sees::EnvOnly) {
+        for form in FORMS {
+            if let Some(v) = value(&spec.env, form) {
+                vars.insert(form, v.to_string_lossy().into_owned());
+            }
+        }
+    }
+    if matches!(sees, Sees::Both | Sees::ArgvOnly)
+        && let Some(v) = spec
+            .args
+            .iter()
+            .find_map(|a| a.strip_prefix("-cnf-line=openin_any="))
+    {
+        vars.insert("openin_any", v.to_owned());
+        vars.insert("openin_any_latex", v.to_owned());
+    }
+    FORMS
+        .iter()
+        .find_map(|form| vars.get(form).filter(|v| !v.is_empty()).cloned())
+        .unwrap_or_else(|| "a".to_owned())
 }
 
+/// `~` at the start and `$NAME` / `${NAME}` anywhere, from the child's variables (`var`); an
+/// unset variable expands to nothing.
 #[cfg(unix)]
-fn read_allowed(choice: &str, name: &str, texmfoutput: Option<&str>) -> bool {
+fn expand(name: &str, var: &dyn Fn(&str) -> Option<String>) -> String {
+    let mut out = String::new();
+    let mut rest = name;
+    if let Some(after) = rest.strip_prefix('~')
+        && (after.is_empty() || after.starts_with('/'))
+    {
+        out.push_str(&var("HOME").unwrap_or_default());
+        rest = after;
+    }
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let (var_name, tail) = if let Some(braced) = after.strip_prefix('{') {
+            let end = braced.find('}').unwrap_or(braced.len());
+            (&braced[..end], braced.get(end + 1..).unwrap_or(""))
+        } else {
+            let end = after
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(after.len());
+            (&after[..end], &after[end..])
+        };
+        out.push_str(&var(var_name).unwrap_or_default());
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The modelled per-release name check on `name` under `choice` (`out` = `TEXMFOUTPUT`).
+#[cfg(unix)]
+fn name_ok(year: u32, choice: &str, name: &str, out: Option<&str>) -> bool {
     let mode = choice.chars().next();
     if matches!(mode, Some('a' | 'y' | '1')) {
         return true;
     }
-    let base = name.rsplit('/').next().unwrap_or("");
-    if base.is_empty() || (base.starts_with('.') && base != ".tex") {
-        return false;
+    // Dot parts, anywhere in the name: refused unless `./` or `../`; a last part `.tex` is
+    // allowed up to the 2024 release.
+    let parts: Vec<&str> = name.split('/').collect();
+    let last = parts.len() - 1;
+    for (i, part) in parts.iter().enumerate() {
+        if !part.starts_with('.') {
+            continue;
+        }
+        let dir_part = i < last && (*part == "." || *part == "..");
+        let tex_exception = i == last && *part == ".tex" && year <= 2024;
+        if !(dir_part || tex_exception) {
+            return false;
+        }
     }
     if matches!(mode, Some('r' | 'n' | '0')) {
         return true;
     }
-    let inside_output = texmfoutput
-        .and_then(|out| name.strip_prefix(out))
-        .is_some_and(|rest| rest.starts_with('/'));
-    if name.starts_with('/') && !inside_output {
-        return false;
+    if name.starts_with('/') {
+        let inside_output = out
+            .and_then(|out| name.strip_prefix(out))
+            .is_some_and(|rest| rest.starts_with('/'));
+        if !inside_output {
+            return false;
+        }
     }
-    !name.split('/').any(|part| part == "..")
+    !(name.starts_with("../") || name.contains("/../"))
+}
+
+/// What a modelled `latex` of release `year` opens for `\input{name}`, or `None` when its read
+/// check refuses the name. In the accepted range (2024 to 2025) the check runs on the expanded
+/// name. Release outside the accepted range: read rule differs; see M1.
+#[cfg(unix)]
+fn read_target(
+    year: u32,
+    choice: &str,
+    name: &str,
+    out: Option<&str>,
+    var: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let expanded = expand(name, var);
+    if year >= 2026 {
+        return Some(expanded);
+    }
+    let checked = if year >= 2024 { &expanded } else { name };
+    name_ok(year, choice, checked, out).then_some(expanded)
+}
+
+/// The model's check for the release the plain canary tests use (2024), as a yes/no.
+#[cfg(unix)]
+fn read_allowed(choice: &str, name: &str, texmfoutput: Option<&str>) -> bool {
+    read_target(2024, choice, name, texmfoutput, &|_| None).is_some()
 }
 
 #[cfg(unix)]
@@ -1499,9 +1630,19 @@ impl ProgramRunner for KpathseaModel {
         self.toolchain.search_path()
     }
     fn version_text(&self, spec: &RunSpec) -> Result<String> {
-        self.toolchain.version_text(spec)
+        self.toolchain.version_specs.borrow_mut().push(spec.clone());
+        Ok(format!(
+            "pdfTeX 3.141592653-2.6-1.40.26 (TeX Live {})\n",
+            self.year
+        ))
+    }
+    fn host_var(&self, name: &str) -> Option<OsString> {
+        (name == "HOME")
+            .then(|| self.home.clone().map(PathBuf::into_os_string))
+            .flatten()
     }
     fn run(&self, spec: &RunSpec) -> Result<()> {
+        self.toolchain.calls.borrow_mut().push(spec.clone());
         let in_dir = |f: &str| spec.dir.join(f);
         if !spec.program.ends_with("latex") {
             let mut image = PNG.to_vec();
@@ -1512,11 +1653,12 @@ impl ProgramRunner for KpathseaModel {
         let tex = std::fs::read_to_string(in_dir("tmp.tex")).unwrap();
         let choice = openin_any(spec, self.sees);
         let out = value(&spec.env, "TEXMFOUTPUT").and_then(|v| v.to_str());
+        let var = |name: &str| value(&spec.env, name).map(|v| v.to_string_lossy().into_owned());
         let mut dvi = b"DVI".to_vec();
         for chunk in tex.split(r"\input{").skip(1) {
             let name = chunk.split('}').next().unwrap_or("");
-            if read_allowed(&choice, name, out) {
-                dvi.extend(std::fs::read(in_dir(name)).unwrap_or_default());
+            if let Some(target) = read_target(self.year, &choice, name, out, &var) {
+                dvi.extend(std::fs::read(in_dir(&target)).unwrap_or_default());
             }
         }
         std::fs::write(in_dir("tmp.dvi"), dvi).unwrap();
@@ -1525,8 +1667,9 @@ impl ProgramRunner for KpathseaModel {
 }
 
 /// The documents that read the canary at `base/canary.tex` from outside the work folder (a
-/// fresh folder inside `base`): by absolute name and through `..`. Each is refused by the text
-/// filter; the tests call the renderer directly, so only containment stands in the way.
+/// fresh folder inside `base`): by absolute name, through `..`, and (with `HOME` = `base`)
+/// through `~` and `$HOME`. Each is refused by the text filter; the tests call the renderer
+/// directly, so only containment stands in the way.
 #[cfg(unix)]
 fn canary_documents(base: &Path) -> Vec<String> {
     let absolute = base.join("canary.tex");
@@ -1542,6 +1685,21 @@ fn canary_documents(base: &Path) -> Vec<String> {
         .collect()
 }
 
+/// [`canary_documents`] plus the two that name the canary through the home folder.
+#[cfg(unix)]
+fn canary_documents_with_home(base: &Path) -> Vec<String> {
+    let mut docs = canary_documents(base);
+    for name in ["~/canary.tex", "$HOME/canary.tex"] {
+        let tex = format!(r"\input{{{name}}}");
+        assert!(
+            super::forbidden_command(&tex).is_some(),
+            "the text filter refuses {tex}"
+        );
+        docs.push(tex);
+    }
+    docs
+}
+
 /// Renders each canary document with a modelled `latex` that sees `sees`; `true` per document
 /// when the canary's text is in the returned image.
 #[cfg(unix)]
@@ -1550,10 +1708,7 @@ fn canary_reaches_image(sees: Sees) -> Vec<bool> {
     std::fs::create_dir_all(&base).unwrap();
     let secret = format!("CANARY-{}", unique());
     std::fs::write(base.join("canary.tex"), &secret).unwrap();
-    let model = KpathseaModel {
-        toolchain: FakeRunner::with_toolchain(),
-        sees,
-    };
+    let model = KpathseaModel::new(sees, 2024, None);
     let r = ProcessRenderer::new(model, base.clone()).for_os(false);
     let leaked = canary_documents(&base)
         .iter()
@@ -1564,6 +1719,135 @@ fn canary_reaches_image(sees: Sees) -> Vec<bool> {
         .collect();
     let _ = std::fs::remove_dir_all(base);
     leaked
+}
+
+#[cfg(unix)]
+#[test]
+fn the_read_limit_holds_on_every_release_the_recipe_accepts() {
+    // Every release from 2019 to 2027, with the host's HOME outside the work folder: the gate
+    // refuses the release (and nothing but the probe runs), or the rendered image holds no byte
+    // of the canary. Literal years on purpose: moving either bound of the range must fail here.
+    for year in 2019u32..=2027 {
+        let base = std::env::temp_dir().join(format!("jade-latex-release-{}", unique()));
+        std::fs::create_dir_all(&base).unwrap();
+        let secret = format!("CANARY-{}", unique());
+        std::fs::write(base.join("canary.tex"), &secret).unwrap();
+        let model = KpathseaModel::new(Sees::Both, year, Some(base.clone()));
+        let r = ProcessRenderer::new(model, base.clone()).for_os(false);
+        for (row, tex) in canary_documents_with_home(&base).iter().enumerate() {
+            match r.render(tex, false) {
+                Ok(image) => assert!(
+                    !image.windows(secret.len()).any(|w| w == secret.as_bytes()),
+                    "TeX Live {year}, canary row {row}: accepted, but the read rule does not hold; \
+                     see M1"
+                ),
+                Err(err) => {
+                    let why = reason(&err);
+                    assert!(
+                        matches!(why, Some("latexToolchainTooOld" | "latexToolchainTooNew")),
+                        "TeX Live {year}, canary row {row}: unexpected refusal {why:?}"
+                    );
+                    assert!(
+                        r.runner().toolchain.calls.borrow().is_empty(),
+                        "TeX Live {year}: a refused release runs nothing but the probe"
+                    );
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(base);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_model_follows_kpathsea_per_release() {
+    // Characterisation of the model (the control for the test above): per-release rule, see M1.
+    let var = |name: &str| (name == "HOME").then(|| "/h".to_owned());
+    let out = Some("/w");
+    let target = |year, choice, name| read_target(year, choice, name, out, &var);
+    let s = |p: &str| Some(p.to_owned());
+    for (year, choice, name, want) in [
+        // Release outside the accepted range: read rule differs; see M1.
+        (2023, "p", "~/x", s("/h/x")),
+        (2023, "p", "$HOME/x", s("/h/x")),
+        (2023, "p", "${HOME}/x", s("/h/x")),
+        // Accepted range: the check runs on the expanded name.
+        (2024, "p", "~/x", None),
+        (2025, "p", "$HOME/x", None),
+        (2025, "p", "${HOME}/x", None),
+        (2024, "a", "~/x", s("/h/x")),
+        // A dot folder is refused.
+        (2023, "p", "~/.ssh/k", None),
+        (2024, "p", "~/.ssh/k", None),
+        // Release outside the accepted range: read rule differs; see M1.
+        (2026, "p", "/etc/x", s("/etc/x")),
+        (2027, "p", "../x", s("../x")),
+        (2026, "p", "a/.git/config", s("a/.git/config")),
+        // Absolute names: only inside TEXMFOUTPUT, as a prefix followed by `/`.
+        (2024, "p", "/w/x", s("/w/x")),
+        (2024, "p", "/wx", None),
+        (2024, "p", "/etc/x", None),
+        (2024, "r", "/etc/x", s("/etc/x")),
+        // Dot parts anywhere, under `r` and `p`; `./` and `../` are not dot files.
+        (2024, "p", "a/.hidden/x", None),
+        (2024, "r", "a/.hidden/x", None),
+        (2024, "a", "a/.hidden/x", s("a/.hidden/x")),
+        (2024, "p", "./x", s("./x")),
+        (2024, "p", "a/./x", s("a/./x")),
+        (2024, "p", ".x", None),
+        // The `.tex` exception ends with the 2025 release.
+        (2024, "p", ".tex", s(".tex")),
+        (2025, "p", ".tex", None),
+        // `..` is a string test: a leading `../` or an inner `/../`.
+        (2024, "p", "../x", None),
+        (2024, "p", "a/../x", None),
+        (2024, "r", "../x", s("../x")),
+        (2024, "p", "a..b/x", s("a..b/x")),
+    ] {
+        assert_eq!(target(year, choice, name), want, "{year} {choice} {name}");
+    }
+
+    // Which setting applies: `-cnf-line` beats the plain environment form, the `.latex` form
+    // beats both, an empty value is unset, and nothing set means `a`.
+    let spec = |env: &[(&str, &str)], argv: Option<&str>| RunSpec {
+        program: PathBuf::from("/fake/bin/latex"),
+        args: argv
+            .map(|v| vec![format!("-cnf-line=openin_any={v}")])
+            .unwrap_or_default(),
+        dir: PathBuf::from("/w"),
+        env: env
+            .iter()
+            .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+            .collect(),
+        timeout: PROGRAM_TIMEOUT,
+        max_dir_bytes: MAX_DIR_BYTES,
+    };
+    for (spec, sees, want) in [
+        (spec(&[("openin_any", "a")], Some("p")), Sees::Both, "p"),
+        (
+            spec(&[("openin_any_latex", "a")], Some("p")),
+            Sees::Both,
+            "p",
+        ),
+        (
+            spec(&[("openin_any.latex", "a")], Some("p")),
+            Sees::Both,
+            "a",
+        ),
+        (spec(&[("openin_any", "a")], Some("p")), Sees::EnvOnly, "a"),
+        (spec(&[("openin_any", "a")], Some("p")), Sees::ArgvOnly, "p"),
+        (spec(&[("openin_any", "")], None), Sees::Both, "a"),
+        (spec(&[("openin_any", "p")], Some("")), Sees::Both, "a"),
+        (spec(&[("openin_any", "p")], Some("p")), Sees::Neither, "a"),
+    ] {
+        assert_eq!(
+            openin_any(&spec, sees),
+            want,
+            "{sees:?} {:?} {:?}",
+            spec.env,
+            spec.args
+        );
+    }
 }
 
 #[cfg(unix)]
@@ -1660,11 +1944,25 @@ fn os_runner_reads_a_real_childs_exit_through_the_group_leader() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The real [`OsRunner`] running `/bin/sh` stand-ins for the toolchain, found in `bin`.
+/// The real [`OsRunner`] running `/bin/sh` stand-ins for the toolchain, found in `bin`. Each
+/// stand-in is a script that `/bin/sh` reads (`/bin/sh <script> args...`), never executed itself:
+/// executing a file this process has just written can fail with ETXTBSY while another test thread
+/// forks with the write handle still open.
 #[cfg(unix)]
 struct StandIns<'a> {
     os: OsRunner<'a>,
     bin: PathBuf,
+}
+
+#[cfg(unix)]
+fn through_sh(spec: &RunSpec) -> RunSpec {
+    let mut args = vec![spec.program.to_string_lossy().into_owned()];
+    args.extend(spec.args.iter().cloned());
+    RunSpec {
+        program: PathBuf::from("/bin/sh"),
+        args,
+        ..spec.clone()
+    }
 }
 
 #[cfg(unix)]
@@ -1676,22 +1974,25 @@ impl ProgramRunner for StandIns<'_> {
         vec![self.bin.clone()]
     }
     fn version_text(&self, spec: &RunSpec) -> Result<String> {
-        self.os.version_text(spec)
+        self.os.version_text(&through_sh(spec))
     }
     fn run(&self, spec: &RunSpec) -> Result<()> {
-        self.os.run(spec)
+        self.os.run(&through_sh(spec))
     }
 }
 
-/// The [`KpathseaModel`] rule as a `/bin/sh` script (shell builtins only: the child's `PATH`
-/// holds nothing else). `sees` picks which layer's setting the script reads.
+/// The [`KpathseaModel`] rule as a POSIX `/bin/sh` script (shell builtins only: the child's
+/// `PATH` holds nothing else; CI's `/bin/sh` is dash, so no bash features). `sees` picks which
+/// layer's setting the script reads. As in kpathsea, an empty value counts as unset and the
+/// command line is read last, so `-cnf-line` beats the environment. The release, dot-part and
+/// expansion rules are tested in the Rust model only.
 #[cfg(unix)]
 fn latex_stand_in(sees: Sees) -> String {
     const PROBE: &str = "#!/bin/sh\n[ \"$1\" = --version ] && \
         { printf 'pdfTeX 3.141592653-2.6-1.40.26 (TeX Live 2024)\\n'; exit 0; }\nc=a\n";
     const ARGV: &str = "for a in \"$@\"; do case $a in -cnf-line=openin_any=*) \
-        c=${a#-cnf-line=openin_any=};; esac; done\n";
-    const ENV: &str = "[ -n \"${openin_any+x}\" ] && c=$openin_any\n";
+        c=${a#-cnf-line=openin_any=};; esac; done\n[ -n \"$c\" ] || c=a\n";
+    const ENV: &str = "[ -n \"${openin_any-}\" ] && c=$openin_any\n";
     const RULE: &str = r#"read -r t < tmp.tex; n=${t#?input?}; n=${n%?}; ok=1
 case $c in a*|y*|1*) ;; *) case ${n##*/} in .tex) ;; .*) ok=0;; esac
   case $c in r*|n*|0*) ;; *) case $n in "$TEXMFOUTPUT"/*) ;; /*) ok=0;; esac
@@ -1701,11 +2002,11 @@ exit 0
 "#;
     let argv = matches!(sees, Sees::Both | Sees::ArgvOnly);
     let env = matches!(sees, Sees::Both | Sees::EnvOnly);
-    // The environment is read last, so it wins, as in the model.
+    // The command line is read last, so it wins, as in the model.
     [
         PROBE,
-        if argv { ARGV } else { "" },
         if env { ENV } else { "" },
+        if argv { ARGV } else { "" },
         RULE,
     ]
     .concat()
@@ -1733,7 +2034,8 @@ fn a_real_child_gets_the_read_limit_through_both_layers() {
             ("dvipng", dvipng.to_owned()),
         ] {
             std::fs::write(bin.join(name), script).unwrap();
-            std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o700))
+            // Read by `/bin/sh`, never executed itself (see `StandIns`).
+            std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o600))
                 .unwrap();
         }
         let secret = format!("CANARY-{}", unique());

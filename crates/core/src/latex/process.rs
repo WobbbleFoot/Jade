@@ -25,13 +25,14 @@
 //!   children get the same filtered `PATH` that `find` uses, so helpers are not found in the
 //!   work folder, the working directory, the media folder or a world-writable folder.
 //! - What TeX Live's own restriction gives, per release (researcher's reading of public
-//!   documentation, UNVERIFIED here). **Releases 2020 to 2025:** file reads and writes are
+//!   documentation, UNVERIFIED here). **Releases 2024 to 2025:** file reads and writes are
 //!   restricted (`openin_any=p`, `openout_any=p`) and shell escape is off (`shell_escape=f`),
 //!   given twice, in the environment and on the command line (`-cnf-line=...`,
 //!   `-no-shell-escape`), see [`TEXLIVE_LATEX_ARGS`]. **From 2026 on:** the read restriction has
 //!   no effect (`openin_any` is ignored), so reads are not confined. That is why those releases
 //!   are refused (owner decision A-LATEX-TL-NEW) until LATEX-SANDBOX gives an OS-level file
-//!   sandbox.
+//!   sandbox. **Before 2024:** refused, because their read restriction is not known to hold for
+//!   every name (see [`MIN_TEXLIVE_YEAR`]).
 //! - The converters are given argument lists that keep specials away from Ghostscript and turn
 //!   off font generation ([`DVIPNG_ARGS`], [`DVISVGM_ARGS`]). Converter inputs named by the
 //!   document are not yet confined; tracked by LATEX-SANDBOX.
@@ -77,12 +78,15 @@ pub(crate) const MAX_DIR_BYTES: u64 = 20 * 1024 * 1024;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Only this much of the probe's output is read.
 const PROBE_READ_BYTES: u64 = 4096;
-/// Oldest TeX Live release a recipe exists for. LOAD-BEARING: `-cnf-line` arrived in TeX Live
-/// 2020 (web2c NEWS "New cross-engine option -cnf-line=STR", kpathsea 6.3.2; source: the security
-/// researcher's reading of public documentation, UNVERIFIED here), and pdfTeX does not stop on an
-/// option it does not know (see [`TEXLIVE_LATEX_ARGS`]). Before 2020 the three `-cnf-line`
-/// arguments would be silently ignored and only the environment would remain.
-pub(crate) const MIN_TEXLIVE_YEAR: u32 = 2020;
+/// Oldest TeX Live release a recipe exists for. LOAD-BEARING, for two reasons (source: the
+/// security researcher's reading of the TeX Live sources, UNVERIFIED here: manual check M1):
+/// - `-cnf-line` arrived in TeX Live 2020 (web2c NEWS "New cross-engine option -cnf-line=STR",
+///   kpathsea 6.3.2), and pdfTeX does not stop on an option it does not know (see
+///   [`TEXLIVE_LATEX_ARGS`]). Before 2020 the three `-cnf-line` arguments would be silently
+///   ignored and only the environment would remain.
+/// - Releases before 2024 are refused because their read restriction is not known to hold for
+///   every name a document can give. The guarantee starts with the 2024 release.
+pub(crate) const MIN_TEXLIVE_YEAR: u32 = 2024;
 /// Newest TeX Live release a recipe exists for: the newest one the recipe was written against.
 /// The read restriction (`openin_any=p`) has no effect from the 2026 release on (kpathsea 6.4.2
 /// NEWS: the setting "no longer has any effect; any filename is always considered ok for
@@ -102,7 +106,7 @@ pub(crate) const MAX_TEXLIVE_YEAR: u32 = 2025;
 ///
 /// **An unknown option does NOT stop pdfTeX**: its option parser skips it (texmfmp.c
 /// `parse_options`: `if (g == '?') { /* Unknown option. */ continue; }`). What protects is the
-/// year floor: `-cnf-line` exists from TeX Live 2020, which is why [`MIN_TEXLIVE_YEAR`] is
+/// year floor: `-cnf-line` exists from TeX Live 2020, which is one reason [`MIN_TEXLIVE_YEAR`] is
 /// load-bearing and a test pins it. The risk that matters is an option that is accepted but
 /// ineffective, or silently skipped: manual check M1.
 ///
@@ -129,12 +133,13 @@ const TEXLIVE_LATEX_ARGS: &[&str] = &[
     "-interaction=nonstopmode",
     "tmp.tex",
 ];
-/// The `dvipng` argument list (names from the security researcher's reading of public
-/// documentation, UNVERIFIED here). `--strict` comes first, so every option after it is checked
-/// (an unknown option is an error; by default dvipng only warns and carries on, which would turn a
-/// misspelt or removed option into silent exposure). Then `--nogs` (no Ghostscript) and
-/// `--norawps` (no raw PostScript) keep the document's specials away from Ghostscript, and `-M`
-/// stops PK font generation (no `mktexpk`).
+/// The `dvipng` argument list (names from the security researcher's reading of the dvipng
+/// sources, UNVERIFIED here). `--strict` has no effect: dvipng sets a flag for it that nothing
+/// reads, and an unknown option only prints a warning, so a misspelt or removed option is
+/// silently ignored (manual check M1 runs a misspelt one). It stays only so the argument list
+/// is unchanged; nothing relies on it. `--nogs` (no Ghostscript) and `--norawps` (no raw
+/// PostScript) keep the document's specials away from Ghostscript, and `-M` stops PK font
+/// generation (no `mktexpk`).
 ///
 /// Converter inputs named by the document are not yet confined; tracked by LATEX-SANDBOX.
 const DVIPNG_ARGS: &[&str] = &[
@@ -205,6 +210,12 @@ pub(crate) trait ProgramRunner {
     /// Runs `spec` (`latex --version`) and returns the first [`PROBE_READ_BYTES`] of its
     /// standard output.
     fn version_text(&self, spec: &RunSpec) -> Result<String>;
+    /// The host's value of the environment variable `name`, for the allowlist in [`build_env`]
+    /// (`PATH` is not asked: the child's `PATH` comes from [`Self::search_path`]). The real
+    /// runner reads the process environment; a test runner can give a fixed host.
+    fn host_var(&self, name: &str) -> Option<OsString> {
+        std::env::var_os(name)
+    }
 }
 
 /// A running child, as far as the supervision loop cares.
@@ -312,6 +323,7 @@ pub(crate) fn classify_distribution(version_text: &str) -> Distribution {
 /// Reasons for `details.reason` of a toolchain refusal; the UI maps them to its own text.
 const REASON_MIKTEX: &str = "latexToolchainMiktex";
 const REASON_UNKNOWN: &str = "latexToolchainUnknown";
+const REASON_PROBE_FAILED: &str = "latexToolchainProbeFailed";
 const REASON_TOO_OLD: &str = "latexToolchainTooOld";
 const REASON_TOO_NEW: &str = "latexToolchainTooNew";
 const REASON_UNSUPPORTED_OS: &str = "latexToolchainUnsupportedOs";
@@ -389,7 +401,7 @@ fn is_absolute_for(windows: bool, path: &str) -> bool {
 }
 
 /// The environment for a LaTeX program: the allowlisted host variables, TeX's file-access limits
-/// (which restrict reads and writes on releases 2020 to 2025 only, see the module doc), no
+/// (the recipe relies on them for releases 2024 to 2025 only, see the module doc), no
 /// on-the-fly font generation, and the work folder as the only writable place. `host` looks up
 /// host variables.
 ///
@@ -952,7 +964,7 @@ impl<R: ProgramRunner> ProcessRenderer<R> {
             if name == "PATH" {
                 Some(path.clone())
             } else {
-                std::env::var_os(name)
+                self.runner.host_var(name)
             }
         }))
     }
@@ -984,11 +996,24 @@ impl<R: ProgramRunner> ProcessRenderer<R> {
                     timeout: PROBE_TIMEOUT,
                     max_dir_bytes: MAX_DIR_BYTES,
                 };
-                // A failed probe is "unknown" (refused); a cancel is a cancel, not a refusal.
+                // A probe that did not run to the end is refused under its own reason; a cancel
+                // is a cancel, not a refusal.
                 let text = match self.runner.version_text(&spec) {
                     Ok(text) => text,
                     Err(err) if err.kind == AppErrorKind::Interrupted => return Err(err),
-                    Err(_) => String::new(),
+                    // The underlying error rides along, so a problem in the work folder (disk
+                    // full, no permission) does not read as a toolchain problem.
+                    Err(err) => {
+                        return Err(AppError::conflict(
+                            "the LaTeX toolchain could not be checked (`latex --version` did not \
+                             run to the end), so nothing was run",
+                        )
+                        .with_details(json!({
+                            "reason": REASON_PROBE_FAILED,
+                            "causeKind": err.kind,
+                            "cause": err.message,
+                        })));
+                    }
                 };
                 Recipe::for_distribution(&classify_distribution(&text), self.windows)
                     .map(|recipe| Probed { latex, recipe })

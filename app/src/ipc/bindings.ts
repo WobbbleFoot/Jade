@@ -1334,7 +1334,10 @@ export type LastResult = "none" | "wrong" | "right";
 export type LatexOutput = {
 	/**  Images generated. */
 	generated: number,
-	/**  Toolchain found (`latex` + `dvisvgm`/`dvipng`). */
+	/**
+	 *  `false` only when an image needed rendering and a program it needs (`latex`, or
+	 *  `dvisvgm`/`dvipng`) was looked for and not found; `true` when nothing was looked for.
+	 */
 	toolchainAvailable: boolean,
 	/**  Per-expression errors (no card content beyond the failing snippet's note id). */
 	errors: ([NoteId, string])[],

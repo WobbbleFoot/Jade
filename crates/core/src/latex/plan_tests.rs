@@ -481,14 +481,7 @@ fn a_failed_media_write_is_reported_for_its_note_and_the_rest_are_stored() {
     let plan = col.plan_latex_images(&[], &JobContext::none()).unwrap();
     let rendered = render_latex_plan_with(&plan, &JobContext::none(), &working(), &never).unwrap();
     assert_eq!(rendered.images[0].2, blocked);
-    // The media API writes through `<name>.athena-tmp` (media/files.rs `write_atomically`); a
-    // folder there makes the first write fail while its name still reads as "not found".
-    let mut tmp = col
-        .media_file_path(&rendered.images[0].0)
-        .unwrap()
-        .into_os_string();
-    tmp.push(".athena-tmp");
-    std::fs::create_dir_all(&tmp).unwrap();
+    block_media_write(&col, &rendered.images[0].0);
     let out = col.store_latex_images(rendered).unwrap();
     assert_eq!(
         out.generated, 1,
@@ -547,5 +540,230 @@ fn store_refuses_a_taken_name_and_keeps_no_copy() {
         names,
         [fname],
         "the renamed copy is gone; the other file is untouched"
+    );
+}
+
+/// Makes the media API's write of `fname` fail: it writes through `<name>.athena-tmp`
+/// (media/files.rs `write_atomically`), and a folder there makes that write fail while the name
+/// itself still reads as "not found".
+fn block_media_write(col: &Collection, fname: &str) {
+    let mut tmp = col.media_file_path(fname).unwrap().into_os_string();
+    tmp.push(".athena-tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+}
+
+#[test]
+fn every_image_failing_to_store_is_a_job_error() {
+    // When not one image could be written, the media folder itself is the problem: one job
+    // error, not the same message on every note.
+    let (mut col, _dir) = file_col("store-all-fail");
+    enable(&mut col);
+    let nt = notetype_with(&mut col, "T", "PRE", "POST");
+    add(&mut col, nt, "[$]one[/$]", "");
+    add(&mut col, nt, "[$]two[/$]", "");
+    let plan = col.plan_latex_images(&[], &JobContext::none()).unwrap();
+    let rendered = render_latex_plan_with(&plan, &JobContext::none(), &working(), &never).unwrap();
+    assert_eq!(rendered.images.len(), 2);
+    for (fname, _, _) in &rendered.images {
+        block_media_write(&col, fname);
+    }
+    let err = col.store_latex_images(rendered).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Io);
+    assert!(
+        err.message
+            .starts_with("No LaTeX image could be saved to the media folder: "),
+        "{}",
+        err.message
+    );
+    let details = err.details.as_ref().unwrap();
+    assert_eq!(details["reason"], "latexStoreFailed");
+    assert_eq!(details["failed"], 2);
+    assert_eq!(details["droppedNoteErrors"], 0, "nothing else to drop");
+}
+
+#[test]
+fn the_job_error_counts_the_other_note_errors_it_drops() {
+    // Review round 1, finding 2: a phase-two refusal on another note is not lost silently when
+    // every write fails; the job error says how many per-note errors it replaces.
+    let (mut col, _dir) = file_col("store-all-fail-dropped");
+    enable(&mut col);
+    let nt = notetype_with(&mut col, "T", "PRE", "POST");
+    add(&mut col, nt, "[$]one[/$]", "");
+    add(&mut col, nt, "[$]two[/$]", "");
+    add(&mut col, nt, "[latex]\\input{x}[/latex]", "");
+    let plan = col.plan_latex_images(&[], &JobContext::none()).unwrap();
+    let rendered = render_latex_plan_with(&plan, &JobContext::none(), &working(), &never).unwrap();
+    assert_eq!((rendered.images.len(), rendered.errors.len()), (2, 1));
+    for (fname, _, _) in &rendered.images {
+        block_media_write(&col, fname);
+    }
+    let err = col.store_latex_images(rendered).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Io);
+    let details = err.details.as_ref().unwrap();
+    assert_eq!(details["reason"], "latexStoreFailed");
+    assert_eq!(details["failed"], 2);
+    assert_eq!(details["droppedNoteErrors"], 1);
+}
+
+#[test]
+fn a_cancelled_run_stays_interrupted_when_its_one_image_cannot_be_saved() {
+    // Review round 1, finding 1: cancel after one image is rendered, then that one write fails.
+    // The cancel outcome wins over the "nothing could be saved" job error.
+    let (mut col, _dir) = file_col("cancel-store-fails");
+    enable(&mut col);
+    let nt = notetype_with(&mut col, "T", "PRE", "POST");
+    add(&mut col, nt, "[$]one[/$]", "");
+    add(&mut col, nt, "[$]two[/$]", "");
+    // The file names are fixed by the content, so the write can be blocked before the run.
+    let plan = col.plan_latex_images(&[], &JobContext::none()).unwrap();
+    for item in &plan.items {
+        if let PlanItem::Render { fname, .. } = item {
+            block_media_write(&col, fname);
+        }
+    }
+    let token = CancellationToken::new();
+    let (job, _) = recording_job(token.clone());
+    let r = Counting {
+        cancel_on_render: Some(token),
+        ..working()
+    };
+    let err = col.generate_latex_images_with(&[], &job, &r).unwrap_err();
+    assert_eq!(r.rendered.borrow().len(), 1, "cancelled after one image");
+    assert_eq!(err.kind, AppErrorKind::Interrupted, "{err:?}");
+}
+
+#[test]
+fn a_cancelled_store_leaves_the_cancel_to_its_caller() {
+    // The same run through phase three alone (the app command's path): no job error, so the
+    // caller's own cancel check decides; the failed write stays reported for its note.
+    let (mut col, _dir) = file_col("cancel-store-alone");
+    enable(&mut col);
+    let nt = notetype_with(&mut col, "T", "PRE", "POST");
+    let first = add(&mut col, nt, "[$]one[/$]", "");
+    add(&mut col, nt, "[$]two[/$]", "");
+    let plan = col.plan_latex_images(&[], &JobContext::none()).unwrap();
+    let token = CancellationToken::new();
+    let (job, _) = recording_job(token.clone());
+    let r = Counting {
+        cancel_on_render: Some(token),
+        ..working()
+    };
+    let rendered = render_latex_plan_with(&plan, &job, &r, &never).unwrap();
+    assert!(rendered.cancelled());
+    assert_eq!(rendered.images.len(), 1);
+    block_media_write(&col, &rendered.images[0].0);
+    let out = col.store_latex_images(rendered).unwrap();
+    assert_eq!(out.generated, 0);
+    assert_eq!(out.errors.len(), 1);
+    assert_eq!(out.errors[0].0, first);
+}
+
+#[test]
+fn a_taken_name_and_a_failed_write_stay_per_note() {
+    // Review round 1, finding 7: not every image failed in the write, so no job error.
+    let (mut col, _dir) = file_col("taken-and-fail");
+    enable(&mut col);
+    let nt = notetype_with(&mut col, "T", "PRE", "POST");
+    let taken_note = add(&mut col, nt, "[$]one[/$]", "");
+    let failed_note = add(&mut col, nt, "[$]two[/$]", "");
+    let plan = col.plan_latex_images(&[], &JobContext::none()).unwrap();
+    let rendered = render_latex_plan_with(&plan, &JobContext::none(), &working(), &never).unwrap();
+    assert_eq!(rendered.images[0].2, taken_note);
+    assert_eq!(rendered.images[1].2, failed_note);
+    let taken = col.media_file_path(&rendered.images[0].0).unwrap();
+    std::fs::create_dir_all(taken.parent().unwrap()).unwrap();
+    std::fs::write(taken, b"OTHER").unwrap();
+    block_media_write(&col, &rendered.images[1].0);
+    let out = col.store_latex_images(rendered).unwrap();
+    assert_eq!(out.generated, 0);
+    let notes: Vec<_> = out.errors.iter().map(|(note, _)| *note).collect();
+    assert_eq!(notes, [taken_note, failed_note]);
+}
+
+/// Progress reports seen so far, as `(label, current, total)`.
+type Reports = Arc<Mutex<Vec<(String, u32, Option<u32>)>>>;
+
+/// Every progress report of a job.
+fn recording_job(token: CancellationToken) -> (JobContext, Reports) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&seen);
+    let job = JobContext::new(token, move |p| {
+        sink.lock()
+            .unwrap()
+            .push((p.label.clone(), p.current, p.total));
+    });
+    (job, seen)
+}
+
+#[test]
+fn scan_and_render_report_under_their_own_labels() {
+    let (mut col, _dir) = file_col("labels");
+    enable(&mut col);
+    let nt = notetype_with(&mut col, "T", "PRE", "POST");
+    add(&mut col, nt, "[$]one[/$]", "[$]two[/$]");
+    let (scan, scanned) = recording_job(CancellationToken::new());
+    let plan = col.plan_latex_images(&[], &scan).unwrap();
+    // A completed scan ends at n/n (review round 1, finding 6).
+    assert_eq!(
+        *scanned.lock().unwrap(),
+        [
+            ("latex.progress.scan".to_owned(), 0, Some(1)),
+            ("latex.progress.scan".to_owned(), 1, Some(1))
+        ]
+    );
+    let (render, rendered_reports) = recording_job(CancellationToken::new());
+    render_latex_plan_with(&plan, &render, &working(), &never).unwrap();
+    let label = "latex.progress.render".to_owned();
+    assert_eq!(
+        *rendered_reports.lock().unwrap(),
+        [
+            (label.clone(), 0, Some(2)),
+            (label.clone(), 1, Some(2)),
+            (label, 2, Some(2))
+        ]
+    );
+}
+
+#[test]
+fn a_cancelled_scan_reports_no_finished_scan() {
+    let (mut col, _dir) = file_col("cancel-scan");
+    enable(&mut col);
+    let nt = notetype_with(&mut col, "T", "PRE", "POST");
+    add(&mut col, nt, "[$]one[/$]", "");
+    let token = CancellationToken::new();
+    token.cancel();
+    let (job, seen) = recording_job(token);
+    let err = col.plan_latex_images(&[], &job).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Interrupted);
+    let reports = seen.lock().unwrap();
+    assert!(
+        reports
+            .iter()
+            .all(|(_, current, total)| Some(*current) != *total),
+        "a cancelled scan never reports itself finished: {reports:?}"
+    );
+}
+
+#[test]
+fn a_cancel_reports_no_finished_render() {
+    let (mut col, _dir) = file_col("cancel-report");
+    enable(&mut col);
+    let nt = notetype_with(&mut col, "T", "PRE", "POST");
+    add(&mut col, nt, "[$]one[/$]", "[$]two[/$]");
+    let plan = col.plan_latex_images(&[], &JobContext::none()).unwrap();
+    let token = CancellationToken::new();
+    let (job, seen) = recording_job(token.clone());
+    let r = Counting {
+        cancel_on_render: Some(token),
+        ..working()
+    };
+    let rendered = render_latex_plan_with(&plan, &job, &r, &never).unwrap();
+    assert!(rendered.cancelled());
+    let reports = seen.lock().unwrap();
+    assert!(
+        reports
+            .iter()
+            .all(|(_, current, total)| Some(*current) != *total),
+        "a cancelled render never reports itself finished: {reports:?}"
     );
 }
