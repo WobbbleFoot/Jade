@@ -19,8 +19,8 @@ export interface ScriptCustomizer {
   /**
    * CUSTOM-SCRIPT-LIVE: re-reads the script. Resolves `true` when the text changed and the new
    * script is now the one that runs; `false` when it is unchanged, the read failed (the current
-   * script stays), a newer refresh already applied its text, the customizer was disposed, or the
-   * read had timed out on a card and `onLateApply` was called for it instead.
+   * script stays), a newer refresh already applied its text, the customizer was disposed, or a
+   * customize had been rejected for a timed-out read and `onLateApply` was called instead.
    */
   refresh(): Promise<boolean>;
   /** Removes the sandbox frame (the reviewer unmounted). */
@@ -49,8 +49,9 @@ export function scriptCustomizer(
     loadTimeoutMs?: number;
     warn?: (message: string) => void;
     /**
-     * A read that timed out and so rejected a `customize` applied changed text later: the cards
-     * that ran without it should run again (the study screen calls `session.recustomize()`).
+     * A `customize` was rejected because a read timed out, and a read has applied since (that one
+     * or a newer one; changed text or not): the cards that ran with the core's states should run
+     * again (the study screen calls `session.recustomize()`). Called once per rejected stretch.
      */
     onLateApply?: () => void;
   } = {},
@@ -64,16 +65,28 @@ export function scriptCustomizer(
    * (CUSTOM-SCRIPT-RECONCILE: an older load can still apply new text after a newer one failed);
    * an older one can never apply, so it is not waited for. A load stays here until it settles,
    * also past its timeout (`timedOut`), so no card is cached from a load that may still apply new
-   * text (r1 Must 2). `rejected`: a customize was rejected because of it.
+   * text (r1 Must 2).
    */
-  const pending = new Map<
-    number,
-    { capped: Promise<unknown>; timedOut: boolean; rejected: boolean }
-  >();
+  const pending = new Map<number, { capped: Promise<unknown>; timedOut: boolean }>();
   let seq = 0;
   /** The `seq` of the load whose text runs now. */
   let applied = 0;
   let disposed = false;
+  /**
+   * A customize was rejected for a timed-out read and no read has applied since. Customizer-wide,
+   * not per read: the read that applies may be the timed-out one (changed text or not, e.g. a
+   * restart's re-read) or a newer one that was still pending (FOLLOW-b r1 Must 1).
+   */
+  let rejectedSinceApply = false;
+
+  const lateApply = (): void => {
+    try {
+      onLateApply?.();
+    } catch (error) {
+      // A broken listener must not reject the load, `refresh` or a customize waiting on it.
+      warn(`Custom scheduling re-run after a late script read failed (${String(error)}).`);
+    }
+  };
 
   const swap = (next: string): boolean => {
     if (next === text) return false;
@@ -91,11 +104,7 @@ export function scriptCustomizer(
   const reload = (): Promise<boolean> => {
     seq += 1;
     const mine = seq;
-    const entry = {
-      capped: Promise.resolve() as Promise<unknown>,
-      timedOut: false,
-      rejected: false,
-    };
+    const entry = { capped: Promise.resolve() as Promise<unknown>, timedOut: false };
     const done = load().then(
       // Newest wins: an older answer arriving late never replaces a newer script, but it still
       // applies while the newer load is pending (that one may fail and must not lose the text).
@@ -103,10 +112,11 @@ export function scriptCustomizer(
         if (disposed || mine < applied) return false;
         applied = mine;
         const changed = swap(next);
-        // Cards ran without this text because it came late: they run again, once (so the
-        // caller of `refresh` is told false and doesn't re-run them too).
-        if (changed && entry.rejected && onLateApply) {
-          onLateApply();
+        // Cards gave up waiting and kept the core's states: they run again, once (so the caller
+        // of `refresh` is told false and doesn't re-run them too).
+        if (rejectedSinceApply && onLateApply) {
+          rejectedSinceApply = false;
+          lateApply();
           return false;
         }
         return changed;
@@ -144,11 +154,10 @@ export function scriptCustomizer(
         if (disposed) return null;
         const waiting = [...pending].filter(([s]) => s > applied).map(([, e]) => e);
         if (waiting.length === 0) break;
-        const late = waiting.filter((e) => e.timedOut);
-        if (late.length > 0) {
-          // The late text still applies when it arrives (then `onLateApply`); until then this
-          // card keeps the core's states, not cached, and retries on its next showing.
-          for (const e of late) e.rejected = true;
+        if (waiting.some((e) => e.timedOut)) {
+          // The late text still applies when it arrives, or a newer read's does (then
+          // `onLateApply`); until then this card keeps the core's states, not cached.
+          rejectedSinceApply = true;
           throw new Error("script load timeout");
         }
         await Promise.race(waiting.map((e) => e.capped));
