@@ -1134,9 +1134,16 @@ fn a_full_upload_keeps_sqlites_lock_on_the_collection_file() {
     let mut col = open(&path);
     col.add_deck("Uploaded").unwrap();
     let held = super::lock_observer::posix_locks_held_here(&path);
-    assert!(held >= 1, "SQLite holds no lock on the collection file here");
+    assert!(
+        held >= 1,
+        "SQLite holds no lock on the collection file here"
+    );
 
-    upload_to(&mut col, &UploadRecorder::default(), &dir.path("uploaded.db"));
+    upload_to(
+        &mut col,
+        &UploadRecorder::default(),
+        &dir.path("uploaded.db"),
+    );
     assert_eq!(
         super::lock_observer::posix_locks_held_here(&path),
         held,

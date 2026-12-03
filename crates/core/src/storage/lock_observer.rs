@@ -5,6 +5,7 @@
 //! §2.2), and in WAL mode SQLite never re-takes its SHARED lock on the main file. So nothing in
 //! the process may open one of those files outside SQLite while SQLite has it open; tests assert
 //! it by comparing this count before and after an operation.
+#![cfg(target_os = "linux")]
 
 use std::path::Path;
 

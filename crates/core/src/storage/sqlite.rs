@@ -267,10 +267,10 @@ impl SqliteStorage {
     /// when SQLite cannot take the locks it needs now.
     pub(crate) fn copy_to(&self, dst: &Path) -> Result<()> {
         if !self.db.is_autocommit() {
-            return Err(
-                AppError::conflict("cannot copy the collection while a transaction is open")
-                    .with_details(serde_json::json!({ "reason": "transactionOpen" })),
-            );
+            return Err(AppError::conflict(
+                "cannot copy the collection while a transaction is open",
+            )
+            .with_details(serde_json::json!({ "reason": "transactionOpen" })));
         }
         // No CREATE (the caller made the file with `create_new`) and no URI parsing of the path.
         let mut target = Connection::open_with_flags(

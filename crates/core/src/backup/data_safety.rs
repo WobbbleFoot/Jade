@@ -551,9 +551,15 @@ fn data_safety_a_backup_keeps_sqlites_lock_on_the_collection_file() {
     let mut col = open_at(&path, &clock);
     col.add_deck("Locked").unwrap();
     let held = posix_locks_held_here(&path);
-    assert!(held >= 1, "SQLite holds no lock on the collection file here");
+    assert!(
+        held >= 1,
+        "SQLite holds no lock on the collection file here"
+    );
 
-    let job = col.start_backup(&dir.file("backups"), true).unwrap().unwrap();
+    let job = col
+        .start_backup(&dir.file("backups"), true)
+        .unwrap()
+        .unwrap();
     assert_eq!(
         posix_locks_held_here(&path),
         held,
