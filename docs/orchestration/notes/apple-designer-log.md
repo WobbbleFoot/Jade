@@ -2167,6 +2167,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - `d380a07e`: the Suspense fallback of own-h1 screens carries the sr-only h1 (test with a never-resolving lazy: 0 h1s before, red; 1 after). check-fast 0 (1266). Diff read; accepted.
 - Merged `AW-MOTION-a-fix` → `284c980b`; worktree removed. Waiting for helper "e2e" (specs only), then a Playwright slot.
 
+### 2026-12-03T11:35Z — e2e helper reported; specs merged; slot GO
+- Helper "e2e" `10bc8727`: `e2e/nav/helpers.ts` (an init probe wrapping startViewTransition, the pseudo animations at ready, animationstart, fallback observer, inputs during a transition, CDP slow-down) and `screen-change.spec.ts` (9 tests: check 4, scroll, check 5 keys and clicks, focus tile and sidebar, check 7, row 6, rise/settle). Listed, tsc and eslint clean, no browser yet.
+- I read the helpers and the spec's assertions. **Accepted.** Merged → `f25c717b`; the helper worktree fast-forwarded.
+- The helper's findings, sent back as fixes: Study Now has no `data-screen-intent="study"`; `::view-transition-group(screen)` keeps the default 250 ms animation → `animation: none` (main doesn't move between screens).
+- MSG-OUT: slot request. MSG-IN (master): **GO** (~25 min; Rust dispatches held; sync build, scheduler tests and the BATCH-54 quick gate still running; expected re-shoots frame-* only). Run plan sent to the helper: nav spec ×3, smooth/lazy-modules/keyboard/rtl, visual no-update, then re-shoot frame-* only.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
