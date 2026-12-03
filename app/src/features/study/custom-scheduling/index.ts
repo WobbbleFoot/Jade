@@ -11,8 +11,9 @@ export interface ScriptCustomizer {
   /**
    * Resolves `null` when no script is set or it threw or returned bad output (keep the core's
    * states; safe to cache: the same states fail the same way). Rejects when the run timed out or
-   * was cut short (a warning was logged), or a script read it waits for took longer than the load
-   * timeout: the core's states apply and the caller must not keep that fallback.
+   * was cut short (a warning was logged), or a script read that may still apply new text is past
+   * the load timeout and hasn't answered yet (warned once per read): the core's states apply and
+   * the caller must not keep that fallback.
    */
   customize(queued: QueuedCard): Promise<CustomizedStates | null>;
   /**
@@ -25,19 +26,24 @@ export interface ScriptCustomizer {
   dispose(): void;
 }
 
+/** How long `customize` waits for a script read (STUDY-BACKSTOP-FOLLOW Q3). */
+export const LOAD_TIMEOUT_MS = 5000;
+
 /**
  * Loads the script (config `cardStateCustomizer`) on first use or on `refresh()`, creates the
  * sandbox only when a script is set, and runs it per card. A failed first load means "no script";
  * a failed refresh keeps the script already loaded.
  */
-/** How long `customize` waits for a script read (STUDY-BACKSTOP-FOLLOW Q3). */
-export const LOAD_TIMEOUT_MS = 5000;
-
 export function scriptCustomizer(
   load: () => Promise<string>,
   deckName: string,
   makeSandbox: () => ScriptSandbox = () => createIframeSandbox(),
-  { loadTimeoutMs = LOAD_TIMEOUT_MS }: { loadTimeoutMs?: number } = {},
+  {
+    loadTimeoutMs = LOAD_TIMEOUT_MS,
+    warn = (m) => {
+      console.warn(m);
+    },
+  }: { loadTimeoutMs?: number; warn?: (message: string) => void } = {},
 ): ScriptCustomizer {
   /** The text that runs now; `null` until a load has succeeded. */
   let text: string | null = null;
@@ -46,7 +52,9 @@ export function scriptCustomizer(
   /**
    * Loads not settled yet, by `seq`, each capped at the load timeout. `customize` waits for those
    * newer than the applied one (CUSTOM-SCRIPT-RECONCILE: an older load can still apply new text
-   * after a newer one failed); an older one can never apply, so it is not waited for.
+   * after a newer one failed); an older one can never apply, so it is not waited for. A load stays
+   * here until it settles, also past its timeout, so no card is cached from a load that may still
+   * apply new text (r1 Must 2).
    */
   const pending = new Map<number, Promise<"settled" | "timeout">>();
   let seq = 0;
@@ -84,13 +92,18 @@ export function scriptCustomizer(
     const capped = Promise.race([
       done.then(() => "settled" as const),
       new Promise<"timeout">((resolve) => {
-        timer = setTimeout(resolve, loadTimeoutMs, "timeout");
+        timer = setTimeout(() => {
+          warn(
+            `Custom scheduling script read timed out (load timeout, ${String(loadTimeoutMs)} ms); cards use the original states until it answers.`,
+          );
+          resolve("timeout");
+        }, loadTimeoutMs);
       }),
     ]).finally(() => {
       clearTimeout(timer);
-      pending.delete(mine);
     });
     pending.set(mine, capped);
+    void done.finally(() => pending.delete(mine));
     return done;
   };
 

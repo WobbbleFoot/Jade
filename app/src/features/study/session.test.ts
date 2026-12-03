@@ -275,6 +275,34 @@ describe("StudySession", () => {
     expect(t.snap().phase).toBe("question");
   });
 
+  // r1 Should 3: only an answer of the current generation ends a refusal streak.
+  it("an answer from before a restart that succeeds late does not re-arm the restart", async () => {
+    const t = setup(5);
+    await t.session.start();
+    await settle();
+    let land: (v: { leeched: boolean }) => void = () => undefined;
+    t.api.answer = () =>
+      new Promise((res) => {
+        land = res;
+      });
+    t.session.reveal();
+    t.session.answer("good"); // in flight across the restart below
+    await settle();
+    await t.session.start(); // Undo restarts the session
+    await settle();
+    t.api.answer = refuse;
+    t.session.reveal();
+    t.session.answer("good"); // refused: the one restart of this streak
+    await settle();
+    expect(t.snap().phase).toBe("question");
+    land({ leeched: false }); // the old answer lands now
+    await settle();
+    t.session.reveal();
+    t.session.answer("good"); // refused again in a row
+    await settle();
+    expect(t.snap().phase).toBe("error");
+  });
+
   it("a refused answer, and the answers queued after it, leave the session history", async () => {
     const t = setup(4);
     await t.session.start();

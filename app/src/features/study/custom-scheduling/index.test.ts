@@ -207,7 +207,10 @@ describe("scriptCustomizer.refresh (CUSTOM-SCRIPT-LIVE)", () => {
     vi.useFakeTimers();
     try {
       const store = scriptStore();
-      const c = scriptCustomizer(store.load, "D", echoSandbox, { loadTimeoutMs: 50 });
+      const c = scriptCustomizer(store.load, "D", echoSandbox, {
+        loadTimeoutMs: 50,
+        warn: vi.fn(),
+      });
       const first = c.customize(fakeCard(1));
       const outcome = first.then(
         () => "resolved",
@@ -222,6 +225,83 @@ describe("scriptCustomizer.refresh (CUSTOM-SCRIPT-LIVE)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // r1 Must 2: a card is never cached from a load that hasn't settled. A timed-out read stays
+  // pending, so every customize keeps rejecting (not cached) until it settles.
+  describe("after a load timed out but before it settles", () => {
+    const timedOut = async (initial: string | null) => {
+      const store = scriptStore();
+      const warn = vi.fn();
+      const c = scriptCustomizer(store.load, "D", echoSandbox, { loadTimeoutMs: 50, warn });
+      if (initial !== null) {
+        const first = c.customize(fakeCard(1));
+        store.loads[0]?.resolve(initial);
+        await first;
+        void c.refresh(); // the Undo / backstop restart re-read, which hangs
+      }
+      const waiting = c.customize(fakeCard(2)).catch(() => "rejected");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await waiting).toBe("rejected");
+      return { c, store, warn, late: store.loads.at(-1) };
+    };
+    const outcome = (p: Promise<unknown>) =>
+      p.then(
+        (r) => r,
+        () => "rejected",
+      );
+
+    it("first load: customize rejects rather than caching 'no script'", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = await timedOut(null);
+        expect(await outcome(t.c.customize(fakeCard(3)))).toBe("rejected");
+        t.late?.resolve("customData.good.v = 1");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scriptOf(await t.c.customize(fakeCard(4)))).toBe('{"s":"customData.good.v = 1"}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("restart refresh: customize rejects rather than caching the old script's result", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = await timedOut("customData.good.v = 1");
+        expect(await outcome(t.c.customize(fakeCard(3)))).toBe("rejected");
+        t.late?.resolve("customData.good.v = 2");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scriptOf(await t.c.customize(fakeCard(4)))).toBe('{"s":"customData.good.v = 2"}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a late read that fails keeps the current script", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = await timedOut("customData.good.v = 1");
+        t.late?.reject(new Error("ipc down"));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scriptOf(await t.c.customize(fakeCard(4)))).toBe('{"s":"customData.good.v = 1"}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // r1 Should 6: a load timeout warns like a run timeout does, once per timed-out read.
+    it("warns once per timed-out read, however many cards wait on it", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = await timedOut(null);
+        await outcome(t.c.customize(fakeCard(3)));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(t.warn).toHaveBeenCalledOnce();
+        expect(t.warn.mock.calls[0]?.[0]).toContain("timeout");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("first load: a refresh that fails first does not make customize answer 'no script'", async () => {

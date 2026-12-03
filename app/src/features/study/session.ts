@@ -325,7 +325,8 @@ export class StudySession {
       if (gen !== this.generation) return;
       try {
         const result = await this.api.answer(answer);
-        this.backstopArmed = true;
+        // Only this generation's answer ends its refusal streak (an older one may land after Undo).
+        if (gen === this.generation) this.backstopArmed = true;
         if (result?.leeched) this.onLeech?.(answer.cardId);
         this.pendingAnswers -= 1;
         // A later answer is already queued: it will refresh with fresher data.
