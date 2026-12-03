@@ -420,6 +420,30 @@ jobs:
           tool: cargo-nextest
       - name: cargo nextest
         run: cargo nextest run --workspace --no-tests=pass --no-fail-fast
+      - name: hidden-window IPC probe unit tests (SYNC-CLOSE-BG)
+        run: cargo test -p jade-app --example hidden_ipc_probe
+      - name: hidden-window IPC probe (SYNC-CLOSE-BG)
+        # A hidden window must keep IPC round-trips and Rust events (exit 1: a gap over 10 s
+        # while hidden). Blocking on both OSes: SYNC-CLOSE-BG-b relies on the default policy.
+        id: probe-default
+        timeout-minutes: 6
+        run: cargo run -p jade-app --example hidden_ipc_probe
+      - name: hidden-window IPC probe self-test, must exit 1 (SYNC-CLOSE-BG)
+        # Proves the check can go red on this engine (WKWebView, WebView2). Runs even when the
+        # probe step above failed, so one run shows both.
+        if: ${{ !cancelled() && steps.probe-default.outcome != 'skipped' }}
+        timeout-minutes: 6
+        run: |
+          code=0
+          cargo run -p jade-app --example hidden_ipc_probe -- --self-test-stall || code=$?
+          if [ "$code" -ne 1 ]; then
+            echo "::error::hidden_ipc_probe --self-test-stall exited $code, expected 1 (STALL)"
+            exit 1
+          fi
+      - name: hidden-window IPC probe, throttling disabled (SYNC-CLOSE-BG)
+        if: ${{ runner.os == 'macOS' && !cancelled() && steps.probe-default.outcome != 'skipped' }}
+        timeout-minutes: 6
+        run: cargo run -p jade-app --example hidden_ipc_probe -- --throttling disabled
 
   heavy:
     name: heavy cases (full size)
