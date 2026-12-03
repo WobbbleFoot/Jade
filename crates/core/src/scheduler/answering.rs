@@ -59,8 +59,29 @@ pub struct AnswerResult {
 impl Collection {
     /// Writes the card, appends revlog, updates deck counters, handles leeches and sibling
     /// burying; one undoable "Answer Card" op.
+    ///
+    /// A card below the head of the main queue is refused before anything is written
+    /// (InvalidInput "not at top of queue", Anki `pop_entry`). The study queues learn of the
+    /// answer only once the op has committed (Anki `update_queues_after_answering_card`,
+    /// queue/mod.rs:216-229), so a failed answer leaves them alone. Never call it inside another
+    /// op (debug builds assert it): the queues would record an answer the enclosing op could
+    /// still roll back. A batch that answers inside its own op, like Anki's Grade Now
+    /// (reviews.rs:185-202), must call `answer_card_inner` and leave the queues alone, as Anki
+    /// does with `from_queue = false` (answering/mod.rs:378-389).
     pub fn answer_card(&mut self, answer: &CardAnswer) -> Result<OpOutput<AnswerResult>> {
-        self.transact(Op::AnswerCard, |col| col.answer_card_inner(answer))
+        debug_assert!(
+            self.storage.db().is_autocommit(),
+            "answer_card must not run inside an open transaction"
+        );
+        self.check_answer_at_top(answer.card_id)?;
+        let output = self.transact(Op::AnswerCard, |col| col.answer_card_inner(answer))?;
+        // Anki answering/mod.rs:379-389: a finished preview is not requeued.
+        let finished_preview = matches!(
+            answer.new_state,
+            CardState::Filtered(FilteredState::Preview(PreviewState { finished: true, .. }))
+        );
+        self.record_committed_answer(answer.card_id, finished_preview);
+        Ok(output)
     }
 }
 
@@ -139,14 +160,7 @@ impl Collection {
         self.update_card(&card)?;
         // Anki keeps the session load balancer current after each answer (P04.05).
         self.update_load_balancer_after_answer(&card)?;
-        // Tell the cached queues which card to re-read on the next fetch (PERF-LEARN-QUEUE; Anki
-        // `update_queues_after_answering_card`). A rolled-back answer leaves the card unchanged,
-        // so its stale id is harmless.
-        // The answer time is the collection clock, as Anki's `TimestampSecs::now()` in
-        // `update_learning_cutoff_and_count` (it moves the learning cutoff to it).
-        if let Some(queues) = self.session_queues_mut() {
-            queues.answered.push((card.id, timing.now));
-        }
+        // The study queues are told in `answer_card`, after the commit.
         let leeched = answer.new_state.leeched();
         if leeched {
             self.add_leech_tag(card.note_id)?;

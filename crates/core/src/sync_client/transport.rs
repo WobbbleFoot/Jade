@@ -52,6 +52,15 @@ pub trait SyncTransport: Send + Sync {
 /// Largest response accepted (a full collection download).
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(120);
+/// Bodies at least this big are sent with `Expect: 100-continue`, so a refusal (401, 413, …)
+/// arrives before the body is uploaded (SYNC_PROTOCOL §2).
+const EXPECT_CONTINUE_MIN_BYTES: usize = 1024 * 1024;
+/// How long the `http://` client waits for `100 Continue` before sending the body anyway (a
+/// server or proxy that ignores `Expect`). Same as ureq's default for `https://`.
+const AWAIT_100: Duration = Duration::from_secs(1);
+/// Most interim (1xx) responses accepted before the final one, so a broken or hostile server
+/// cannot keep the client reading them forever.
+const MAX_INTERIM: usize = 16;
 
 /// Blocking HTTP client: `http://` over `std::net`, `https://` over rustls (verified).
 #[derive(Debug, Clone)]
@@ -160,6 +169,10 @@ fn send_tls(agent: &ureq::Agent, base: &str, request: SyncRequest) -> Result<Syn
     if let Some(token) = &request.bearer {
         builder = builder.header("Authorization", format!("Bearer {token}"));
     }
+    if request.body.len() >= EXPECT_CONTINUE_MIN_BYTES {
+        // ureq waits for `100 Continue` (up to 1 s) and skips the body on a final status.
+        builder = builder.header("Expect", "100-continue");
+    }
     let http_request = builder
         .body(request.body)
         .map_err(|_| AppError::invalid_input("bad sync request"))?;
@@ -219,20 +232,87 @@ impl SyncTransport for HttpTransport {
         if let Some(token) = &request.bearer {
             head.push_str(&format!("Authorization: Bearer {token}\r\n"));
         }
+        let expect = request.body.len() >= EXPECT_CONTINUE_MIN_BYTES;
+        if expect {
+            head.push_str("Expect: 100-continue\r\n");
+        }
         head.push_str("\r\n");
         stream.write_all(head.as_bytes()).map_err(net_err)?;
+        stream.flush().map_err(net_err)?;
+        let mut reader = BufReader::new(stream.try_clone().map_err(net_err)?);
+        if expect && let Some(refusal) = await_100(&mut reader, &stream)? {
+            // The server answered from the headers: the body is never sent.
+            return read_body(reader, refusal);
+        }
         stream.write_all(&request.body).map_err(net_err)?;
         stream.flush().map_err(net_err)?;
-        read_response(BufReader::new(stream))
+        read_response(reader)
     }
+}
+
+/// After a request head with `Expect: 100-continue`: `None` when the body should be sent (the
+/// server sent `100 Continue`, or nothing within [`AWAIT_100`]), or the final response head
+/// the server sent instead.
+fn await_100(reader: &mut BufReader<TcpStream>, stream: &TcpStream) -> Result<Option<Head>> {
+    for _ in 0..=MAX_INTERIM {
+        stream.set_read_timeout(Some(AWAIT_100)).map_err(net_err)?;
+        let waited = reader.fill_buf().map(|buf| buf.is_empty());
+        stream.set_read_timeout(Some(IO_TIMEOUT)).map_err(net_err)?;
+        match waited {
+            // Silence: a server or proxy that ignores `Expect`.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(e) => return Err(net_err(e)),
+            Ok(true) => return Err(bad_response()),
+            Ok(false) => {}
+        }
+        let head = read_head(&mut *reader)?;
+        match head.status {
+            100 => return Ok(None),
+            // Another interim response (103 Early Hints, …): keep waiting.
+            status if is_interim(status) => {}
+            _ => return Ok(Some(head)),
+        }
+    }
+    Err(bad_response())
 }
 
 fn bad_response() -> AppError {
     AppError::io("malformed response from the sync server")
 }
 
-/// Parses an HTTP/1.1 response (content-length, chunked, or read-to-close bodies).
+/// A 1xx response that a final response follows. 101 (an upgrade we never ask for) is final.
+fn is_interim(status: u16) -> bool {
+    (100..200).contains(&status) && status != 101
+}
+
+/// A parsed response status line and the headers we use.
+struct Head {
+    status: u16,
+    length: Option<usize>,
+    chunked: bool,
+    content_encoding: Option<String>,
+}
+
+/// Parses an HTTP/1.1 response (content-length, chunked, or read-to-close bodies), skipping
+/// interim 1xx responses.
 pub(crate) fn read_response(mut reader: impl BufRead) -> Result<SyncResponse> {
+    for _ in 0..=MAX_INTERIM {
+        let head = read_head(&mut reader)?;
+        if !is_interim(head.status) {
+            return read_body(reader, head);
+        }
+    }
+    Err(bad_response())
+}
+
+fn read_head(mut reader: impl BufRead) -> Result<Head> {
     let mut line = String::new();
     reader.read_line(&mut line).map_err(net_err)?;
     let status: u16 = line
@@ -264,6 +344,22 @@ pub(crate) fn read_response(mut reader: impl BufRead) -> Result<SyncResponse> {
             content_encoding = Some(value.to_owned());
         }
     }
+    Ok(Head {
+        status,
+        length,
+        chunked,
+        content_encoding,
+    })
+}
+
+fn read_body(mut reader: impl BufRead, head: Head) -> Result<SyncResponse> {
+    let Head {
+        status,
+        length,
+        chunked,
+        content_encoding,
+    } = head;
+    let mut line = String::new();
     let mut body = Vec::new();
     if chunked {
         loop {
@@ -349,6 +445,172 @@ mod tests {
             bearer: Some("secret-token".into()),
         };
         assert!(!format!("{req:?}").contains("secret-token"));
+    }
+
+    // ---- Expect: 100-continue (SYNC-EXPECT-CONTINUE, SYNC_PROTOCOL §2) ----------------------
+
+    #[test]
+    fn interim_responses_are_skipped() {
+        let raw = b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\n\
+                    HTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\nhi";
+        let r = read_response(&raw[..]).unwrap();
+        assert_eq!((r.status, r.body.as_slice()), (201, &b"hi"[..]));
+        // A server that never stops sending interim responses is cut off.
+        let mut endless = b"HTTP/1.1 100 Continue\r\n\r\n".repeat(MAX_INTERIM + 1);
+        endless.extend_from_slice(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        assert!(read_response(&endless[..]).is_err());
+    }
+
+    /// What a fake server saw: the request head (lowercased) and the body bytes it received.
+    struct Seen {
+        head: String,
+        body_bytes: usize,
+    }
+
+    /// Reads one request head, byte by byte so no body byte is consumed.
+    fn read_request_head(stream: &mut TcpStream) -> String {
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            head.push(byte[0]);
+        }
+        String::from_utf8(head).unwrap().to_ascii_lowercase()
+    }
+
+    fn content_length(head: &str) -> usize {
+        head.lines()
+            .find_map(|l| l.strip_prefix("content-length: "))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
+    }
+
+    /// Reads what the client still sends until it closes (or 5 s pass).
+    fn drain(stream: &mut TcpStream) -> usize {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut total = 0;
+        let mut buf = [0u8; 65536];
+        while let Ok(n) = stream.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            total += n;
+        }
+        total
+    }
+
+    /// A one-connection `http://` server: `reply` gets the stream after the head was read and
+    /// returns the body bytes it read.
+    fn fake_server(
+        reply: impl FnOnce(&mut TcpStream, &str) -> usize + Send + 'static,
+    ) -> (String, std::sync::mpsc::Receiver<Seen>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let head = read_request_head(&mut stream);
+            let body_bytes = reply(&mut stream, &head);
+            let _ = tx.send(Seen { head, body_bytes });
+        });
+        (endpoint, rx)
+    }
+
+    fn post(len: usize) -> SyncRequest {
+        SyncRequest {
+            method: "POST",
+            path: "/v1/sync/upload".into(),
+            body: vec![7u8; len],
+            content_type: None,
+            content_encoding: None,
+            bearer: None,
+        }
+    }
+
+    const BIG: usize = 2 * 1024 * 1024;
+
+    #[test]
+    fn a_big_body_refused_from_the_headers_is_never_sent() {
+        let (endpoint, seen) = fake_server(|stream, _| {
+            stream
+                .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\n\r\nno")
+                .unwrap();
+            drain(stream)
+        });
+        let r = HttpTransport::new(&endpoint)
+            .unwrap()
+            .send(post(BIG))
+            .unwrap();
+        assert_eq!((r.status, r.body.as_slice()), (401, &b"no"[..]));
+        let seen = seen.recv().unwrap();
+        assert!(seen.head.contains("expect: 100-continue"), "{}", seen.head);
+        assert_eq!(seen.body_bytes, 0);
+    }
+
+    #[test]
+    fn a_big_body_is_sent_after_100_continue() {
+        let (endpoint, seen) = fake_server(|stream, head| {
+            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+            let mut body = vec![0u8; content_length(head)];
+            stream.read_exact(&mut body).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .unwrap();
+            body.len()
+        });
+        let started = std::time::Instant::now();
+        let r = HttpTransport::new(&endpoint)
+            .unwrap()
+            .send(post(BIG))
+            .unwrap();
+        assert_eq!((r.status, r.body.as_slice()), (200, &b"ok"[..]));
+        assert!(started.elapsed() < AWAIT_100, "waited for nothing");
+        let seen = seen.recv().unwrap();
+        assert!(seen.head.contains("expect: 100-continue"), "{}", seen.head);
+        assert_eq!(seen.body_bytes, BIG);
+    }
+
+    #[test]
+    fn a_server_that_ignores_expect_still_gets_the_body() {
+        let (endpoint, seen) = fake_server(|stream, head| {
+            let mut body = vec![0u8; content_length(head)];
+            stream.read_exact(&mut body).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .unwrap();
+            body.len()
+        });
+        let r = HttpTransport::new(&endpoint)
+            .unwrap()
+            .send(post(BIG))
+            .unwrap();
+        assert_eq!((r.status, r.body.as_slice()), (200, &b"ok"[..]));
+        assert_eq!(seen.recv().unwrap().body_bytes, BIG);
+    }
+
+    #[test]
+    fn small_bodies_are_sent_without_expect() {
+        let (endpoint, seen) = fake_server(|stream, head| {
+            let mut body = vec![0u8; content_length(head)];
+            stream.read_exact(&mut body).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .unwrap();
+            body.len()
+        });
+        let small = EXPECT_CONTINUE_MIN_BYTES - 1;
+        let r = HttpTransport::new(&endpoint)
+            .unwrap()
+            .send(post(small))
+            .unwrap();
+        assert_eq!(r.status, 200);
+        let seen = seen.recv().unwrap();
+        assert!(!seen.head.contains("expect"), "{}", seen.head);
+        assert_eq!(seen.body_bytes, small);
     }
 
     // ---- https: a local rustls server; verification must reject untrusted certs -------------
@@ -441,6 +703,67 @@ mod tests {
             (response.status, response.body.as_slice()),
             (200, &b"ok"[..])
         );
+    }
+
+    /// `https://`: ureq sends `Expect` for a big body and skips the body on a final status.
+    #[test]
+    fn https_big_body_refused_from_the_headers_is_never_sent() {
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![CertificateDer::from(LEAF)],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(LEAF_KEY)),
+            )
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut tcp, _) = listener.accept().unwrap();
+            tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut conn = rustls::ServerConnection::new(Arc::new(config)).unwrap();
+            let mut tls = rustls::Stream::new(&mut conn, &mut tcp);
+            // The head, byte by byte so no body byte is consumed.
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                tls.read_exact(&mut byte).unwrap();
+                head.push(byte[0]);
+            }
+            tls.write_all(b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 3\r\n\r\nbig")
+                .unwrap();
+            tls.flush().unwrap();
+            // Close the way the sync server (hyper) does after refusing an unread body:
+            // close_notify and FIN, then keep reading. ureq 3.4.2 only notices a final status
+            // sent during its Await100 wait once more bytes (here the close) arrive.
+            tls.conn.send_close_notify();
+            tls.flush().unwrap();
+            tls.sock.shutdown(std::net::Shutdown::Write).unwrap();
+            // Count what the client still sends until it closes.
+            let mut body_bytes = 0;
+            let mut buf = [0u8; 65536];
+            while let Ok(n) = tls.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                body_bytes += n;
+            }
+            let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+            let _ = tx.send(Seen { head, body_bytes });
+        });
+        let transport = HttpTransport::new(&format!("https://localhost:{port}"))
+            .unwrap()
+            .with_test_roots(&[CA]);
+        let r = transport.send(post(BIG)).unwrap();
+        drop(transport);
+        assert_eq!((r.status, r.body.as_slice()), (413, &b"big"[..]));
+        let seen = rx.recv().unwrap();
+        assert!(seen.head.contains("expect: 100-continue"), "{}", seen.head);
+        assert_eq!(seen.body_bytes, 0);
     }
 
     #[test]

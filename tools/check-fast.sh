@@ -68,6 +68,9 @@ if app_changed; then
   fi
   step "tsc"
   run_once - pnpm -C app typecheck
+fi
+# Also for a file under app/src-tauri that a Vitest test reads (lib.sh app_tests_changed).
+if app_tests_changed; then
   vitest_selection
   if [ ${#VITEST_ARGS[@]} -gt 0 ]; then
     step "vitest ${VITEST_ARGS[*]:0:1} (${#VITEST_ARGS[@]} args)"

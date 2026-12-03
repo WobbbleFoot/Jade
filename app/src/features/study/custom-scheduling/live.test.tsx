@@ -98,6 +98,32 @@ describe("useConfigChanged (CUSTOM-SCRIPT-LIVE)", () => {
     expect(again).not.toHaveBeenCalled();
   });
 
+  // STUDY-BACKSTOP-FOLLOW: a config change while no study screen was open left the signal
+  // invalidated; mounting must not refetch it and report a change (the mount reads the script).
+  it("a remount after an invalidation made while unmounted does not fire, later ones do", async () => {
+    const { client, unmount } = mount(vi.fn());
+    await flush();
+    unmount();
+    await act(() => client.invalidateQueries({ queryKey: ["config"] }));
+    const again = vi.fn();
+    renderHook(
+      () => {
+        useConfigChanged(again);
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    await flush();
+    expect(again).not.toHaveBeenCalled();
+    await act(() => client.invalidateQueries({ queryKey: ["config"] }));
+    await waitFor(() => {
+      expect(again).toHaveBeenCalledOnce();
+    });
+  });
+
   it("does nothing without a query client (tests, gallery) or without a callback", async () => {
     const onChange = vi.fn();
     expect(() =>

@@ -3,8 +3,10 @@
 
 pub mod actions;
 pub mod capability_lock;
+pub mod close;
 #[cfg(test)]
 mod frame_ipc;
+pub(crate) mod ipc_bootstrap;
 pub mod legal;
 pub mod media_permission;
 pub mod menu;

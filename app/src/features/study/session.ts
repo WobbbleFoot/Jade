@@ -17,6 +17,7 @@
  * for the chosen button (`SchedulingStates`), never computes one.
  */
 import type {
+  AppError,
   CardAnswer,
   CardId,
   QueueCounts,
@@ -108,6 +109,12 @@ function message(error: unknown): string {
   return String(error);
 }
 
+/** The core's refusal of an answer to a card below the top of the queue (reference parity). */
+function notAtTop(error: unknown): boolean {
+  const app = (error as { appError?: Partial<AppError> } | null)?.appError;
+  return app?.kind === "InvalidInput" && app.message === "not at top of queue";
+}
+
 export class StudySession {
   private snapshot: StudySnapshot = {
     phase: "loading",
@@ -137,11 +144,18 @@ export class StudySession {
     CardId,
     { original: string; result: CustomizedStates | null }
   >();
-  /** Bumped when the script changes or the session restarts: older script results are dropped. */
-  private customGen = 0;
-  /** Script runs of the current `customGen` not answered yet: card id → the states they got. */
-  private readonly customizing = new Map<CardId, string>();
+  private runSeq = 0;
+  /**
+   * The newest script run per card not answered yet: the states it got and its `runSeq`. Only
+   * that run may write the card's result; clearing the map (new script, restart) drops older runs.
+   */
+  private readonly customizing = new Map<CardId, { original: string; run: number }>();
   private readonly onStart: StudySessionOptions["onStart"];
+  /**
+   * The not-at-top backstop restarts once per refusal streak: a second refusal before any answer
+   * succeeds shows the error. A successful answer or the user's `start()` re-arms it.
+   */
+  private backstopArmed = true;
   /** When the answer side of the current card was shown (A-P11.04). */
   private revealedAt: number | null = null;
 
@@ -176,11 +190,15 @@ export class StudySession {
   // ───────────────────────────── commands ─────────────────────────────
 
   /** Loads (or reloads after an error) the session from the queue head. */
-  async start(): Promise<void> {
+  start(): Promise<void> {
+    this.backstopArmed = true;
+    return this.restart();
+  }
+
+  private async restart(): Promise<void> {
     this.generation += 1;
     const gen = this.generation;
     // An Undo of a script save restarts the session: no result of the old script may survive it.
-    this.customGen += 1;
     this.custom.clear();
     this.customizing.clear();
     this.onStart?.();
@@ -245,7 +263,6 @@ export class StudySession {
    */
   recustomize(): void {
     if (!this.customizer) return;
-    this.customGen += 1;
     this.custom.clear();
     this.customizing.clear();
     const { current, next } = this.snapshot;
@@ -289,6 +306,8 @@ export class StudySession {
       customData,
     };
     this.onAnswer?.(queued.card.id, rating);
+    // A refused answer (and the ones queued after it) was never written: history drops back here.
+    const historyBefore = this.snapshot.history.length;
     const history = [...this.snapshot.history, queued];
     const counts = {
       ...this.snapshot.counts,
@@ -306,6 +325,8 @@ export class StudySession {
       if (gen !== this.generation) return;
       try {
         const result = await this.api.answer(answer);
+        // Only this generation's answer ends its refusal streak (an older one may land after Undo).
+        if (gen === this.generation) this.backstopArmed = true;
         if (result?.leeched) this.onLeech?.(answer.cardId);
         this.pendingAnswers -= 1;
         // A later answer is already queued: it will refresh with fresher data.
@@ -314,10 +335,18 @@ export class StudySession {
         if (gen !== this.generation || this.pendingAnswers > 0) return;
         await this.reconcile(queue, gen);
       } catch (error) {
-        if (gen === this.generation) {
-          this.generation += 1;
-          this.fail(error);
+        if (gen !== this.generation) return;
+        if (notAtTop(error)) {
+          this.set({ history: this.snapshot.history.slice(0, historyBefore) });
+          // A rebuild put another card ahead of the one answered (a day-learning card, which
+          // `reconcile` can't tell apart): nothing was written, so re-read from the head.
+          if (this.backstopArmed) {
+            this.backstopArmed = false;
+            return this.restart();
+          }
         }
+        this.generation += 1;
+        this.fail(error);
       }
     });
   }
@@ -356,19 +385,26 @@ export class StudySession {
     if (!this.customizer) return;
     const original = JSON.stringify(queued.states);
     const id = queued.card.id;
-    if (this.custom.get(id)?.original === original || this.customizing.get(id) === original) return;
-    const gen = this.customGen;
-    this.customizing.set(id, original);
+    if (
+      this.custom.get(id)?.original === original ||
+      this.customizing.get(id)?.original === original
+    )
+      return;
+    const run = ++this.runSeq;
+    this.customizing.set(id, { original, run });
+    // A newer run for the card (new states, a new script or a restart) owns its entry now.
+    const newest = () => this.customizing.get(id)?.run === run;
     this.customizer(queued).then(
       (result) => {
-        if (gen !== this.customGen) return; // an older script (or session) computed this
+        if (!newest()) return;
         this.customizing.delete(id);
-        // `null` (no script) is cached too, so showing the card doesn't re-run it.
+        // `null` (no script, or a script that fails these states) is cached too, so showing the
+        // card doesn't re-run it.
         this.custom.set(id, { original, result });
       },
       () => {
         // A failed run is not cached: the core's states apply until a later run succeeds.
-        if (gen === this.customGen) this.customizing.delete(id);
+        if (newest()) this.customizing.delete(id);
       },
     );
   }
@@ -437,12 +473,15 @@ export class StudySession {
       return;
     }
     const index = queue.cards.findIndex((c) => c.card.id === shown.queued.card.id);
-    if (index < 0) {
-      // The shown card left the queue (e.g. buried with its sibling): start from the new head.
+    // The shown card left the queue (e.g. buried with its sibling), or a rebuild put a new or
+    // review card ahead of it, which the core refuses to let it be answered past: show the head.
+    if (index < 0 || queue.cards.slice(0, index).some((c) => c.kind !== "learning")) {
       await this.showFromQueue(queue, gen);
       return;
     }
     const fresh = queue.cards[index];
+    // New states for the shown card get their own script run (a no-op when unchanged).
+    if (fresh) this.runCustomizer(fresh);
     this.set({
       counts: queue.counts,
       current: fresh ? { queued: fresh, rendered: shown.rendered } : shown,

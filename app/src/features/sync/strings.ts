@@ -154,4 +154,14 @@ export const STRINGS = {
     retry: t("sync.errors.retry"),
   },
   toolbar: { label: t("sync.toolbar.label") },
+  close: {
+    title: t("sync.close.title"),
+    body: t("sync.close.body"),
+    fullBody: t("sync.close.fullBody"),
+    closeNow: t("sync.close.closeNow"),
+    confirmTitle: t("sync.close.confirmTitle"),
+    confirmBody: t("sync.close.confirmBody"),
+    confirmAction: t("sync.close.confirmAction"),
+    keepWaiting: t("sync.close.keepWaiting"),
+  },
 } as const;

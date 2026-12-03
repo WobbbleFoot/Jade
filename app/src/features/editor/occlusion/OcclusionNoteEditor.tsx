@@ -5,8 +5,7 @@
  */
 import { useState } from "react";
 import { commands, type ImageOcclusionNote, type NoteId, type DeckId } from "../../../ipc/bindings";
-import { mediaUrl } from "../../../card-frame/media-url";
-import { mediaBase } from "../../../platform/protocols";
+import { editorMediaUrl } from "../media";
 import { Button } from "../../../design/primitives/Button";
 import { Spinner } from "../../../design/primitives/Spinner";
 import { TextField } from "../../../design/primitives/TextField";
@@ -35,7 +34,7 @@ export interface OcclusionNoteEditorProps {
 export function OcclusionNoteEditor({
   target,
   api = commands,
-  imageUrl = (f) => mediaUrl(f, new URL(mediaBase(), document.baseURI).href),
+  imageUrl = editorMediaUrl,
   onImage,
   onSaved,
 }: OcclusionNoteEditorProps) {

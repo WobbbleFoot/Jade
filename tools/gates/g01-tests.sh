@@ -17,6 +17,7 @@ touched=false; [ "$LEVEL" = quick ] && [ -n "$PATHS" ] && touched=true
 # CI lanes (lib.sh in_lane, TEST-OPT A1): rust-test runs nextest, app runs Vitest, each e2e job one
 # Playwright shard, and e2e-report merges the shards. Locally (no GATES_LANE) all of it runs.
 
+jade_app_ran=false
 if in_lane rust-test && { $every || rust_tests_changed; }; then
   # Quick level with --paths: the touched crates and every crate that depends on them (TEST-OPT D).
   # Merge level: the whole workspace, unless no Rust source changed and only files some crates'
@@ -28,6 +29,7 @@ if in_lane rust-test && { $every || rust_tests_changed; }; then
   # check-fast or an earlier quick gate) is reused; merge and checkpoint level always run.
   # shellcheck disable=SC2086
   nextest=(cargo nextest run $pkgs --no-tests=pass --no-fail-fast)
+  case " $pkgs " in *" --workspace "* | *" jade-app "*) jade_app_ran=true ;; esac
   if stamp_begin "${nextest[@]}"; then
     summary+=("rust ${STAMP_NOTE:+$STAMP_NOTE }(reused)")
   else
@@ -44,10 +46,41 @@ if in_lane rust-test && { $every || rust_tests_changed; }; then
       cp "$(cargo_target_dir)/nextest/default/junit.xml" "$LOGDIR/nextest-junit.xml" \
         || fail "nextest JUnit report missing (.config/nextest.toml [profile.default.junit])"
       echo "nextest=1" >>"$RAN"
+    else
+      # A subset: G4 and G5 check their tagged tests in it (lib.sh g1_subset; TEST-OPT-1ab-FOLLOW 3).
+      cp "$(cargo_target_dir)/nextest/default/junit.xml" "$LOGDIR/nextest-junit-subset.xml" \
+        || fail "nextest JUnit report missing (.config/nextest.toml [profile.default.junit])"
+      echo "nextest_pkgs=$pkgs" >>"$RAN"
     fi
   fi
 fi
-if in_lane app && { $every || app_changed; }; then
+# Whole-tree Rust scans (TEST-OPT-1ab-FOLLOW 1; LOG 2026-12-03 DECISION TEST-OPT-1ab-FOLLOW): jade-app's CSP
+# tests read all of app/src, so any change can break them, but building jade-app's tests is heavy.
+# At quick level they run only with GATES_SCANS=all (the master's integration gate), and a skip
+# says so on the result line. Merge and checkpoint level run them inside nextest whenever app
+# sources change (rdeps.py EXTERNAL_INPUTS). Self-test: tools/gates/tests/lanes.sh.
+scan_note=""
+if [ "$LEVEL" = quick ] && in_lane rust-test; then
+  case "${GATES_SCANS:-}" in
+    "" | all) ;;
+    *) fail "GATES_SCANS must be 'all' or unset, got '$GATES_SCANS'" ;;
+  esac
+  if $jade_app_ran; then
+    # Checked first: the scans ran inside nextest, with or without GATES_SCANS (round 1 SHOULD 8).
+    scan_note="scans: in the nextest run"
+  elif [ -z "${GATES_SCANS:-}" ]; then
+    scan_note="scans: skipped (GATES_SCANS unset)"
+  else
+        scans=(cargo nextest run -p jade-app --no-tests=fail --no-fail-fast
+          -E 'test(frontend_source_makes_no_outbound_requests) | test(only_tests_use_fixture_folders)')
+        run_logged g1-scans "${scans[@]}" || fail "whole-tree scans (app/src-tauri/src/protocols/csp.rs)"
+        n=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/g1-scans.log" | grep -oE '[0-9]+ tests? run' | tail -1 | grep -oE '^[0-9]+' || echo 0)
+        [ "$n" -ge 2 ] || fail "whole-tree scans: expected the 2 csp.rs scans, $n ran (renamed?)"
+        scan_note="scans $n"
+  fi
+fi
+# app_tests_changed: an app change, or a file under app/src-tauri a Vitest test reads (round 1 MUST 2).
+if in_lane app && { $every || app_tests_changed; }; then
   vitest_args=(run)
   if $touched; then
     # Touched sources only, unless a config or manifest changed (then everything); none (e.g. only
@@ -158,5 +191,7 @@ if in_lane rust-test; then
   [ -n "$bs" ] && [ "$skp" -gt "$bs" ] && fail "new .skip/.only/.todo tests ($skp > baseline $bs) — needs a master-approved reason"
 fi
 
-[ ${#summary[@]} -eq 0 ] && skip "no Rust or app paths changed"
-pass "${summary[*]}"
+# Scans that ran count as a result; a skip or "in the nextest run" is only a note on the line.
+case "$scan_note" in "scans "[0-9]*) summary+=("$scan_note"); scan_note="" ;; esac
+[ ${#summary[@]} -eq 0 ] && skip "no Rust or app paths changed${scan_note:+; $scan_note}"
+pass "${summary[*]}${scan_note:+ ($scan_note)}"

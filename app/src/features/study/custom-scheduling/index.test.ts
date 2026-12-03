@@ -1,9 +1,9 @@
 // CUSTOM-SCRIPT-LIVE: a script saved while studying replaces the one the reviewer runs, without
 // leaving the study screen. `refresh()` re-reads it; only changed text swaps the sandbox.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeCard } from "../test-fixtures";
 import { scriptCustomizer } from ".";
-import type { ScriptSandbox } from "./runner";
+import type { SandboxReply, ScriptSandbox } from "./runner";
 
 /** A sandbox that "runs" a script by echoing its text into `customData.good.s`. */
 function echoSandbox(): ScriptSandbox & { resets: number } {
@@ -170,6 +170,162 @@ describe("scriptCustomizer.refresh (CUSTOM-SCRIPT-LIVE)", () => {
     expect(scriptOf(await t.c.customize(fakeCard(3)))).toBe('{"s":"customData.good.v = 2"}');
   });
 
+  // CUSTOM-SCRIPT-RECONCILE (a): waiting only for the newest load let customize run the old script
+  // when that load failed first, and the older load then applied new text nobody re-ran.
+  it("customize waits for every pending load: an older load's new text runs when the newer one fails first", async () => {
+    const t = setup("customData.good.v = 1");
+    await t.first;
+    void t.c.refresh();
+    void t.c.refresh();
+    const during = t.c.customize(fakeCard(2)); // starts after both reads
+    t.store.loads[2]?.reject(new Error("ipc down"));
+    for (let i = 0; i < 10; i += 1) await Promise.resolve(); // the newer load settles first
+    t.store.loads[1]?.resolve("customData.good.v = 2");
+    expect(scriptOf(await during)).toBe('{"s":"customData.good.v = 2"}');
+  });
+
+  // STUDY-BACKSTOP-FOLLOW (item 5): a load older than the applied one can never apply, so a hung
+  // one must not hold every card's script run.
+  it("customize does not wait for an older load once a newer one applied", async () => {
+    const t = setup("customData.good.v = 1");
+    await t.first;
+    void t.c.refresh(); // never answers
+    const newer = t.c.refresh();
+    t.store.loads[2]?.resolve("customData.good.v = 3");
+    expect(await newer).toBe(true);
+    const during = t.c.customize(fakeCard(2));
+    const settled = await Promise.race([
+      during.then(scriptOf),
+      new Promise((r) => setTimeout(r, 20, "waiting")),
+    ]);
+    expect(settled).toBe('{"s":"customData.good.v = 3"}');
+  });
+
+  // Q3: a read that never answers rejects customize after the load timeout (not cached, the
+  // card retries on its next showing); its text still applies if it arrives later.
+  it("a load that hangs past the timeout rejects customize; a late answer still applies", async () => {
+    vi.useFakeTimers();
+    try {
+      const store = scriptStore();
+      const c = scriptCustomizer(store.load, "D", echoSandbox, {
+        loadTimeoutMs: 50,
+        warn: vi.fn(),
+      });
+      const first = c.customize(fakeCard(1));
+      const outcome = first.then(
+        () => "resolved",
+        () => "rejected",
+      );
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await outcome).toBe("rejected");
+      store.loads[0]?.resolve("customData.good.v = 1");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(scriptOf(await c.customize(fakeCard(2)))).toBe('{"s":"customData.good.v = 1"}');
+      expect(store.loads).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // r1 Must 2: a card is never cached from a load that hasn't settled. A timed-out read stays
+  // pending, so every customize keeps rejecting (not cached) until it settles.
+  describe("after a load timed out but before it settles", () => {
+    const timedOut = async (initial: string | null) => {
+      const store = scriptStore();
+      const warn = vi.fn();
+      const c = scriptCustomizer(store.load, "D", echoSandbox, { loadTimeoutMs: 50, warn });
+      if (initial !== null) {
+        const first = c.customize(fakeCard(1));
+        store.loads[0]?.resolve(initial);
+        await first;
+        void c.refresh(); // the Undo / backstop restart re-read, which hangs
+      }
+      const waiting = c.customize(fakeCard(2)).catch(() => "rejected");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await waiting).toBe("rejected");
+      return { c, store, warn, late: store.loads.at(-1) };
+    };
+    const outcome = (p: Promise<unknown>) =>
+      p.then(
+        (r) => r,
+        () => "rejected",
+      );
+
+    it("first load: customize rejects rather than caching 'no script'", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = await timedOut(null);
+        expect(await outcome(t.c.customize(fakeCard(3)))).toBe("rejected");
+        t.late?.resolve("customData.good.v = 1");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scriptOf(await t.c.customize(fakeCard(4)))).toBe('{"s":"customData.good.v = 1"}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("restart refresh: customize rejects rather than caching the old script's result", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = await timedOut("customData.good.v = 1");
+        expect(await outcome(t.c.customize(fakeCard(3)))).toBe("rejected");
+        t.late?.resolve("customData.good.v = 2");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scriptOf(await t.c.customize(fakeCard(4)))).toBe('{"s":"customData.good.v = 2"}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a late read that fails keeps the current script", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = await timedOut("customData.good.v = 1");
+        t.late?.reject(new Error("ipc down"));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(scriptOf(await t.c.customize(fakeCard(4)))).toBe('{"s":"customData.good.v = 1"}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // r1 Should 6: a load timeout warns like a run timeout does, once per timed-out read.
+    it("warns once per timed-out read, however many cards wait on it", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = await timedOut(null);
+        await outcome(t.c.customize(fakeCard(3)));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(t.warn).toHaveBeenCalledOnce();
+        expect(t.warn.mock.calls[0]?.[0]).toContain("timeout");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it("first load: a refresh that fails first does not make customize answer 'no script'", async () => {
+    const store = scriptStore();
+    const c = scriptCustomizer(store.load, "D", echoSandbox);
+    const first = c.customize(fakeCard(1)); // starts the first read
+    void c.refresh(); // the session restarted (onStart)
+    const during = c.customize(fakeCard(2));
+    store.loads[1]?.reject(new Error("ipc down"));
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    store.loads[0]?.resolve("customData.good.v = 1");
+    expect(scriptOf(await during)).toBe('{"s":"customData.good.v = 1"}');
+    expect(scriptOf(await first)).toBe('{"s":"customData.good.v = 1"}');
+  });
+
+  it("customize after dispose answers null without reading the script", async () => {
+    const store = scriptStore();
+    const c = scriptCustomizer(store.load, "D", echoSandbox);
+    c.dispose();
+    const r = c.customize(fakeCard(1));
+    expect(store.loads).toHaveLength(0);
+    expect(await r).toBeNull();
+  });
+
   it("refresh after dispose answers false without reading the script", async () => {
     const t = setup("customData.good.v = 1");
     await t.first;
@@ -181,17 +337,31 @@ describe("scriptCustomizer.refresh (CUSTOM-SCRIPT-LIVE)", () => {
 });
 
 describe("scriptCustomizer.customize results (CUSTOM-SCRIPT-LIVE)", () => {
-  it("a failed run rejects, so the session does not keep its fallback", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const c = scriptCustomizer(
+  const replying = (reply: SandboxReply) =>
+    scriptCustomizer(
       () => Promise.resolve("customData.good.v = 1"),
       "D",
-      () => ({
-        run: () => Promise.resolve({ ok: false, error: "timeout" }),
-        reset: () => undefined,
-      }),
+      () => ({ run: () => Promise.resolve(reply), reset: () => undefined }),
     );
-    await expect(c.customize(fakeCard(1))).rejects.toThrow();
+
+  // Guard: a run that timed out or was cut short may succeed next time.
+  it.each(["timeout", "reset"])(
+    "a run that ended in %s (tagged retry) rejects, so the session does not keep its fallback",
+    async (error) => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      await expect(
+        replying({ ok: false, error, retry: true }).customize(fakeCard(1)),
+      ).rejects.toThrow();
+    },
+  );
+
+  // CUSTOM-SCRIPT-RECONCILE (b): the same states fail the same way again, so the session keeps it.
+  it.each<[string, SandboxReply]>([
+    ["throws", { ok: false, error: "boom" }],
+    ["returns bad output", { ok: true, states: {}, customData: 5 }],
+  ])("a script that %s resolves null (the session caches it)", async (_name, reply) => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await replying(reply).customize(fakeCard(1))).toBeNull();
   });
 
   it("no script set resolves null (nothing to run, safe to keep)", async () => {

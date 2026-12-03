@@ -191,6 +191,8 @@ pub(crate) struct MainQueueEntry {
     pub kind: QueueEntryKind,
     /// `reps` when queued: a different value means the card was answered since.
     pub reps: u32,
+    /// The card's mtime when queued; the fetch fails if storage differs (Anki `QueueEntry::mtime`).
+    pub mtime: TimestampSecs,
 }
 
 /// An intraday learning card (due is a timestamp).
@@ -201,6 +203,8 @@ pub(crate) struct LearningQueueEntry {
     pub due: TimestampSecs,
     /// `reps` when queued (see `MainQueueEntry::reps`).
     pub reps: u32,
+    /// The card's mtime when queued (see `MainQueueEntry::mtime`).
+    pub mtime: TimestampSecs,
 }
 
 fn main_entry(card: GatheredCard, kind: QueueEntryKind) -> MainQueueEntry {
@@ -209,6 +213,7 @@ fn main_entry(card: GatheredCard, kind: QueueEntryKind) -> MainQueueEntry {
         note_id: card.note_id,
         kind,
         reps: card.reps,
+        mtime: TimestampSecs(card.mtime),
     }
 }
 
@@ -281,6 +286,7 @@ impl Collection {
                     note_id: c.note_id,
                     reps: c.reps,
                     due: TimestampSecs(i64::from(c.due)),
+                    mtime: TimestampSecs(c.mtime),
                 })
                 .collect(),
             counts,

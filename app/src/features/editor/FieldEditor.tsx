@@ -2,7 +2,9 @@
  * One note field (P11.06b, DESIGN_SYSTEM §5.4): label row (pin, collapse, HTML toggle), the
  * headless engine mounted with `createFieldEditor`, a format bar while the field is focused, an
  * HTML source view (⌘⇧X), plain-text and RTL fields, and drag & drop / paste of media.
- * Field HTML is rendered by the engine's schema, never injected raw (ADR-0006).
+ * Field HTML is rendered by the engine's schema, never injected raw (ADR-0006): element names
+ * from fixed lists and presentational attributes only (`engine/display.ts`), links that go
+ * nowhere, and nothing a field shows can paint outside the field's own box.
  */
 import type { Editor } from "@tiptap/core";
 import {
@@ -49,6 +51,7 @@ import {
   setFieldHtml,
 } from "./engine";
 import { useAppSettings } from "../settings/AppSettings";
+import { editorMediaUrl } from "./media";
 import { pasteMode } from "./paste";
 import { RecorderDialog } from "./recording/RecorderDialog";
 import type { RecorderEnv } from "./recording/recorder";
@@ -75,6 +78,7 @@ export interface FieldEditorProps {
   onCollapsedChange?: ((collapsed: boolean) => void) | undefined;
   /** HTML of the note's other fields (cloze numbering). */
   otherFields?: () => readonly string[];
+  /** Media filename → shown URL. Default: the media protocol (`editorMediaUrl`). */
   mediaUrl?: ((filename: string) => string) | undefined;
   mediaApi?: MediaApi | undefined;
   /** Test/gallery override of the microphone environment (P12.06). */
@@ -438,7 +442,7 @@ export function FieldEditor({
   collapsed = false,
   onCollapsedChange,
   otherFields,
-  mediaUrl,
+  mediaUrl = editorMediaUrl,
   mediaApi,
   recorderEnv,
   focusOnMount,
@@ -473,7 +477,7 @@ export function FieldEditor({
     const ed = createFieldEditor({
       element: host.current,
       html: latest.current.html,
-      ...(mediaUrl ? { mediaUrl } : {}),
+      mediaUrl,
       otherFields: () => latest.current.otherFields?.() ?? [],
       onChange: (next) => {
         latest.current.html = next;
@@ -653,6 +657,10 @@ export function FieldEditor({
               }}
               className={cx(
                 "field-editor rounded-md bg-content text-body text-label ring-1 ring-separator focus-within:ring-2 focus-within:ring-accent [&_.ProseMirror]:min-h-9 [&_.ProseMirror]:px-3 [&_.ProseMirror]:py-2 [&_.ProseMirror]:outline-none",
+                // Whatever a field shows stays inside the field's box (SEC-S03).
+                "overflow-auto contain-paint [&_img]:max-w-full",
+                // Links are shown as links but go nowhere (no href); the tooltip shows the target.
+                "[&_a]:text-accent-text [&_a]:underline",
                 // The field description as a visible placeholder while the field is empty.
                 "[&_.ProseMirror[data-empty]]:before:pointer-events-none [&_.ProseMirror[data-empty]]:before:float-start [&_.ProseMirror[data-empty]]:before:h-0 [&_.ProseMirror[data-empty]]:before:text-label-3 [&_.ProseMirror[data-empty]]:before:content-[attr(aria-placeholder)]",
                 // Sound, MathJax and unmodelled HTML are atoms: show them as quiet chips.

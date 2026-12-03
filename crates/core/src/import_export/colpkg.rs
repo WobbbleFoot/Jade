@@ -14,7 +14,7 @@ use super::foreign::{CollectionExtras, ImportSet};
 use super::package::PackageReader;
 use super::package::error::PackageFailure;
 use super::package::media::PackageMediaEntry;
-use super::package::tempfile::TempFile;
+use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TempFile, is_restore_media_temp};
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::decks::NativeDeckName;
 use crate::error::{AppError, Result};
@@ -252,6 +252,7 @@ fn restore_media(
         return Ok(0);
     }
     std::fs::create_dir_all(media_folder)?;
+    sweep_media_temps(media_folder);
     let mut written = 0u32;
     let total = u32::try_from(targets.len()).unwrap_or(u32::MAX);
     for (i, (entry, target)) in targets.iter().enumerate() {
@@ -265,11 +266,68 @@ fn restore_media(
             continue;
         };
         if !std::fs::read(target).is_ok_and(|existing| existing == data) {
-            std::fs::write(target, &data)?;
+            write_restored_media(target, &data)?;
         }
         written += 1;
     }
+    sync_dir(media_folder);
     Ok(written)
+}
+
+/// Removes temp files a killed restore left in the media folder: regular files (never a
+/// directory or symlink) named exactly like [`TempFile`]'s media temps. No age threshold is
+/// needed: a restore runs alone (the collection is closed and the profile is held), so no other
+/// writer has a temp file in this folder. Best effort: a file that cannot be removed stays and
+/// media check skips it.
+fn sweep_media_temps(media_folder: &Path) {
+    let Ok(entries) = std::fs::read_dir(media_folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let is_file = entry.file_type().is_ok_and(|t| t.is_file());
+        let is_temp = entry
+            .file_name()
+            .to_str()
+            .is_some_and(is_restore_media_temp);
+        if is_file && is_temp {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Best-effort fsync of the media folder after the renames (Unix only; Windows cannot open a
+/// directory this way). Files are not synced one by one, as in Anki (`atomic_rename(_, _,
+/// false)`): the rename alone guarantees no partial file under a final name.
+fn sync_dir(dir: &Path) {
+    #[cfg(unix)]
+    {
+        let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+}
+
+/// Writes one restored media file to `target` atomically: the bytes go to a temp file in the
+/// same folder, which is then renamed over `target`. A failure leaves `target` as it was (absent
+/// or with its old bytes) and removes the temp file, as Anki's `restore_media_file` (anki-ref
+/// `rslib/src/import_export/package/colpkg/import.rs:127-135`).
+fn write_restored_media(target: &Path, data: &[u8]) -> Result<()> {
+    let dir = target.parent().unwrap_or_else(|| Path::new("."));
+    let (temp, mut file) = TempFile::create_in(dir, MEDIA_TEMP_SUFFIX)?;
+    write_media_bytes(&mut file, data)?;
+    drop(file);
+    temp.persist(target, false)
+}
+
+/// `write_all`, with a test-only fault injected by [`fail_after`].
+fn write_media_bytes(file: &mut std::fs::File, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    #[cfg(test)]
+    if let Some(bytes) = fail_after::take() {
+        file.write_all(&data[..bytes.min(data.len())])?;
+        return Err(std::io::Error::other("injected media write failure"));
+    }
+    file.write_all(data)
 }
 
 /// The path a media file named `name` is written to: `media_folder/name`, only if `name` is a
@@ -301,4 +359,23 @@ fn unsafe_media_name(zip_name: &str) -> AppError {
         "a media file in the package has no usable file name",
         json!({ "zipName": zip_name }),
     )
+}
+
+/// Test-only fault injection: the next media file write on this thread writes `bytes` bytes
+/// and then fails, as a full disk or an I/O error mid-file would.
+#[cfg(test)]
+pub(super) mod fail_after {
+    use std::cell::Cell;
+
+    thread_local! {
+        static FAIL_AFTER: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    pub(in crate::import_export) fn set(bytes: usize) {
+        FAIL_AFTER.with(|f| f.set(Some(bytes)));
+    }
+
+    pub(super) fn take() -> Option<usize> {
+        FAIL_AFTER.with(Cell::take)
+    }
 }

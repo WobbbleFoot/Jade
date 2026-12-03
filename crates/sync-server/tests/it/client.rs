@@ -59,10 +59,15 @@ struct Server {
 
 impl Server {
     fn start() -> Self {
+        Self::start_with(|_| {})
+    }
+
+    fn start_with(tweak: impl FnOnce(&mut Config)) -> Self {
         let dir = scratch();
         let rt = tokio::runtime::Runtime::new().unwrap();
         let mut config = Config::for_tests(dir.join("server"));
         config.sync_idle_timeout = Duration::from_secs(60);
+        tweak(&mut config);
         let state = AppState::with_system_clock(config).unwrap();
         let listener = rt
             .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
@@ -630,4 +635,153 @@ fn shell_flow_register_login_sync_whoami_logout_clears_the_store() {
     store.clear().unwrap();
     assert!(!store.path().exists());
     assert_eq!(account::sync_whoami(&store).unwrap(), None);
+}
+
+// ---- WIN-SYNC-ABORT: a refusal sent before the body was read still reaches the client ----
+
+#[test]
+fn refused_requests_still_get_their_reply() {
+    let server = Server::start();
+    let transport = HttpTransport::new(&server.auth.endpoint).unwrap();
+    // Far more than the socket buffers hold, so the server refuses while most of it is unread.
+    let body = vec![0x55u8; 32 * 1024 * 1024];
+    let upload = |bearer: Option<String>| {
+        transport.send(SyncRequest {
+            method: "POST",
+            path: ep::SYNC_UPLOAD.into(),
+            body: body.clone(),
+            content_type: Some(jade_sync_types::codec::CONTENT_TYPE_ZSTD),
+            content_encoding: None,
+            bearer,
+        })
+    };
+    // Refused from the headers alone.
+    let anonymous = upload(None).expect("the 401 reply was lost");
+    assert_eq!(anonymous.status, 401);
+    // Refused after the first bytes: not a zstd stream.
+    let garbage = upload(Some(server.auth.access_token.clone())).expect("the 400 reply was lost");
+    assert_eq!(garbage.status, 400);
+}
+
+// ---- SYNC-EXPECT-CONTINUE: refusals of big bodies reach the client without the body ----
+
+/// `host:port` of a server endpoint.
+fn addr(server: &Server) -> String {
+    server
+        .auth
+        .endpoint
+        .strip_prefix("http://")
+        .unwrap()
+        .to_owned()
+}
+
+/// Sends `head` (no body) and returns everything the server sends before it closes or 10 s
+/// pass, and whether it closed.
+fn raw_reply(server: &Server, head: &str) -> (String, bool) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(addr(server)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    stream.write_all(head.as_bytes()).unwrap();
+    let mut got = Vec::new();
+    // A timeout leaves what arrived in `got`; the assertions say what was missing.
+    let closed = stream.read_to_end(&mut got).is_ok();
+    (String::from_utf8_lossy(&got).into_owned(), closed)
+}
+
+/// Each body-limited route group refuses an oversized `Content-Length` from the headers, with
+/// the JSON quota error, before the body is polled, so hyper never sends `100 Continue` and an
+/// `Expect` client never uploads the body.
+#[test]
+fn oversized_content_length_is_refused_before_100_continue() {
+    let server = Server::start();
+    let token = server.auth.access_token.clone();
+    let cases = [
+        (ep::AUTH_LOGIN, 1024 * 1024u64),
+        (ep::SYNC_META, 512 * 1024 * 1024),
+        (ep::SYNC_UPLOAD, 3 * 1024 * 1024 * 1024),
+        (ep::MEDIA_UPLOAD, 200 * 1024 * 1024),
+    ];
+    for (path, length) in cases {
+        // No `Connection: close`, as ureq sends it.
+        let (reply, closed) = raw_reply(
+            &server,
+            &format!(
+                "POST {path} HTTP/1.1\r\nHost: x\r\n\
+                 X-Jade-Sync-Version: 1\r\nAuthorization: Bearer {token}\r\n\
+                 Content-Type: application/json\r\nContent-Length: {length}\r\n\
+                 Expect: 100-continue\r\n\r\n"
+            ),
+        );
+        assert!(reply.starts_with("HTTP/1.1 413"), "{path}: {reply:?}");
+        assert!(reply.contains("\"kind\":\"quota\""), "{path}: {reply:?}");
+        // ureq 3.4.2 only notices a refusal sent during its 100-continue wait once the server
+        // closes, so the server must close rather than wait for the body.
+        assert!(closed, "{path}: the server kept the connection open");
+    }
+}
+
+/// An error hyper writes itself (here 431, headers too large) while the client is still
+/// sending: hyper's own shutdown path must linger too, or the reply is lost to a reset.
+#[test]
+fn hyper_error_replies_still_reach_an_uploading_client() {
+    use std::io::{Read, Write};
+    let server = Server::start();
+    let mut stream = std::net::TcpStream::connect(addr(&server)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut writer = stream.try_clone().unwrap();
+    let uploader = std::thread::spawn(move || -> std::io::Result<()> {
+        // Far past hyper's header buffer (~400 KiB), then more, as an upload would.
+        writer.write_all(b"POST /v1/sync/upload HTTP/1.1\r\nHost: x\r\nX-Pad: ")?;
+        let pad = vec![b'a'; 1024 * 1024];
+        for _ in 0..32 {
+            writer.write_all(&pad)?;
+        }
+        Ok(())
+    });
+    // Like a real client: read the reply only once the upload is done. A reset fails the
+    // upload (and, on Windows, also discards the reply), which `HttpTransport` reports as a
+    // connection error instead of the server's answer.
+    let upload = uploader.join().unwrap();
+    let mut got = Vec::new();
+    let _ = stream.read_to_end(&mut got);
+    let reply = String::from_utf8_lossy(&got);
+    assert!(upload.is_ok(), "upload reset: {upload:?}; reply {reply:?}");
+    assert!(reply.starts_with("HTTP/1.1 431"), "{reply:?}");
+}
+
+/// 80 MiB bodies are beyond the 64 MiB the lingering close drains, so without
+/// `Expect: 100-continue` these replies are lost to a reset.
+#[test]
+fn refusals_of_80_mib_bodies_reach_the_client() {
+    let body = vec![0x55u8; 80 * 1024 * 1024];
+    let upload = |server: &Server, bearer: Option<String>| {
+        let started = std::time::Instant::now();
+        let reply = HttpTransport::new(&server.auth.endpoint)
+            .unwrap()
+            .send(SyncRequest {
+                method: "POST",
+                path: ep::SYNC_UPLOAD.into(),
+                body: body.clone(),
+                content_type: Some(jade_sync_types::codec::CONTENT_TYPE_ZSTD),
+                content_encoding: None,
+                bearer,
+            });
+        eprintln!("80 MiB refusal took {:?}", started.elapsed());
+        reply
+    };
+    // Under the size cap, refused by auth.
+    let roomy = Server::start();
+    let anonymous = upload(&roomy, None).expect("the 401 reply was lost");
+    assert_eq!(anonymous.status, 401);
+    // Over the size cap (checked before auth).
+    let tight = Server::start_with(|c| c.max_collection_bytes = 1024 * 1024);
+    let token = Some(tight.auth.access_token.clone());
+    let too_big = upload(&tight, token).expect("the 413 reply was lost");
+    assert_eq!(too_big.status, 413);
+    let error: serde_json::Value = serde_json::from_slice(&too_big.body).unwrap();
+    assert_eq!(error["error"]["kind"], "quota");
 }

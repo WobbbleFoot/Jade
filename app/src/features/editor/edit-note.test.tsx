@@ -14,6 +14,7 @@ import { Reviewer } from "../study/Reviewer";
 import { StudySession } from "../study/session";
 import { fakeApi } from "../study/test-fixtures";
 import { type EditNoteApi, EditNoteSheet, useEditNoteSheet } from "./EditNoteSheet";
+import { untrustedFields } from "./engine/__fixtures__/display-corpus";
 
 const NOTE_ID = 1_790_000_000_000;
 
@@ -133,6 +134,50 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     expect(onSaved).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Reload Note" })).toBeInTheDocument();
+  });
+
+  it("shows a stored field's links and names inert, and saves it exactly as stored (SEC-S03)", async () => {
+    const [link, , named] = untrustedFields(["createElement"]);
+    const stored = `${link?.html ?? ""}${named?.html ?? ""}`;
+    const notesGet = vi.fn<typeof commands.notesGet>(async (id) => {
+      const r = await commands.notesGet(id);
+      if (r.status !== "ok" || r.data === null) return r;
+      const fields = r.data.fields.map((f, i) => (i === 1 ? stored : f));
+      return { ...r, data: { ...r.data, fields } };
+    });
+    const notesUpdate = vi.fn(commands.notesUpdate);
+    renderSheet({ api: withApi({ notesGet, notesUpdate }) });
+    const back = await screen.findByRole("textbox", { name: "Back" }, { timeout: 10_000 });
+    await waitFor(() => {
+      expect(back.textContent).toContain("Open");
+    });
+    expect(back.querySelectorAll("[href], [target], [name], [id], [tabindex]")).toHaveLength(0);
+    expect(typeof Reflect.get(document, "createElement")).toBe("function");
+    await typeInto("Front", "edited");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(notesUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ fields: expect.arrayContaining(["edited", stored]) as unknown }),
+      );
+    });
+  });
+
+  it("shows a stored picture through the media protocol, not the app document (MEDIA-URL-WIRE)", async () => {
+    const notesGet = vi.fn<typeof commands.notesGet>(async (id) => {
+      const r = await commands.notesGet(id);
+      if (r.status !== "ok" || r.data === null) return r;
+      const fields = r.data.fields.map((f, i) => (i === 1 ? '<img src="x.png">' : f));
+      return { ...r, data: { ...r.data, fields } };
+    });
+    renderSheet({ api: withApi({ notesGet }) });
+    const back = await screen.findByRole("textbox", { name: "Back" }, { timeout: 10_000 });
+    // The mock IPC defines __TAURI_INTERNALS__ and jsdom's user agent is not Windows: the WebKit form.
+    await waitFor(() => {
+      expect(back.querySelector("img:not(.ProseMirror-separator)")).toHaveAttribute(
+        "src",
+        "jade-media://localhost/x.png",
+      );
+    });
   });
 
   it("shows a retryable error when the note can't be loaded", async () => {

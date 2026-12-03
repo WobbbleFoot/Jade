@@ -43,11 +43,20 @@ if in_lane app && app_changed; then
   fi
   did+=(app)
 fi
-if in_lane rust-lint && paths_match '^tools/gates/' '^tools/agent-target\.sh$'; then
+if in_lane rust-lint && paths_match '^tools/gates/' '^tools/agent-target\.sh$' '^\.github/workflows/ci\.yml$'; then
   # The gates' own self-tests (seconds): run_logged, the JUnit reuse check (CI-SPEED) and the
   # per-agent target dir slots (TOOLING-2), quick-level reuse and crate selection (TEST-OPT C, D) and the CI lanes (A1).
-  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/agent_target.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh && bash tools/gates/tests/reuse.sh && bash tools/gates/tests/touched_packages.sh && bash tools/gates/tests/lanes.sh' || fail "gate self-tests"
+  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/agent_target.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh && bash tools/gates/tests/reuse.sh && bash tools/gates/tests/touched_packages.sh && bash tools/gates/tests/vitest_selection.sh && bash tools/gates/tests/lanes.sh && bash tools/gates/tests/ci_fanout.sh' || fail "gate self-tests"
   did+=(gates)
+fi
+# `/?$`: paths_match gives a deleted file a trailing slash (round 1 SHOULD 7). Stylesheets and
+# app/src-tauri files are inputs some of those tests read (round 2 (d)).
+if in_lane app && paths_match '^app/src/.*\.test\.tsx?/?$' '\.css/?$' '^app/src-tauri/'; then
+  # The fs-reading tests are found by name (lib.sh fs_tests: tests that import node:fs).
+  # A scan test edited so it no longer matches would drop out of every quick gate unnoticed; the
+  # self-test names the ones that must stay selected (TEST-OPT-1ab-FOLLOW 1). Seconds, no build.
+  run_logged g0-scan-selection bash tools/gates/tests/vitest_selection.sh || fail "whole-tree scan selection"
+  did+=(scans)
 fi
 # The Playwright test-impact selector's and recorder's own tests (TEST-OPT B; seconds, needs
 # app/node_modules for the TypeScript parser and Playwright).

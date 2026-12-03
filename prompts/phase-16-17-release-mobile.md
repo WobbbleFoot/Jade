@@ -1,5 +1,7 @@
 # Phase 16 — Public release · Phase 17 — Mobile (optional)
 
+> **Scope (owner, 2026-12-03, A-SCOPE-NONCOMMERCIAL):** Jade is a non-commercial, personal project. There is no public release pipeline, no distribution infrastructure and no launch. **DROPPED:** P16.03 code signing, P16.04 auto-update, P16.05 release pipeline, P16.07 beta and launch checklist, and all of Phase 17 (mobile). **Changed:** P16.06 is now a README plus a local manual in the repo (no website). **Still planned:** P16.06, P16.08 (fork-ready build from source); P16.01 and P16.02 are done.
+
 ---
 
 ## Phase 16 — Public release
@@ -13,22 +15,29 @@
 **Commit:** `build: platform packages (P16.02)`
 
 ### P16.03 — Code signing
+> **Status: DROPPED — project is non-commercial, no public release pipeline** (owner, 2026-12-03, A-SCOPE-NONCOMMERCIAL). The text below is kept for reference; the step is not dispatched and blocks nothing.
 **Do:** macOS Developer ID signing + notarization (hardened runtime entitlements for audio input); Windows signing (Azure Trusted Signing or an OV/EV certificate); Linux artifacts with SHA-256 checksums signed by a GPG key. Document every secret in `docs/release.md`; secrets only in CI.
 **Commit:** `build: code signing (P16.03)`
 
 ### P16.04 — Auto-update
+> **Status: DROPPED — project is non-commercial, no public release pipeline** (owner, 2026-12-03, A-SCOPE-NONCOMMERCIAL). The text below is kept for reference; the step is not dispatched and blocks nothing.
 **Do:** `tauri-plugin-updater` with an Ed25519 key pair (private key only in CI secrets; public key in config), `latest.json` on GitHub Releases, stable/beta channels, quiet in-app update UI (badge + "Restart to update", never interrupts a review session), signature verification failure handling.
 **Commit:** `feat(app): auto-update (P16.04)`
 
 ### P16.05 — Release pipeline
+> **Status: DROPPED — project is non-commercial, no public release pipeline** (owner, 2026-12-03, A-SCOPE-NONCOMMERCIAL). The text below is kept for reference; the step is not dispatched and blocks nothing.
 **Do:** Tag-triggered workflow with `tauri-apps/tauri-action` matrix (macOS arm64 + x64, Windows x64, Linux x64 + arm64), draft release → manual publish, changelog with `git-cliff` from Conventional Commits, SBOM (CycloneDX), sync-server container image to GHCR, version bump script keeping Cargo/package.json/tauri.conf in sync.
 **Commit:** `ci: release pipeline (P16.05)`
 
-### P16.06 — Website and manual
-**Do:** Static site (Astro) with the design system's tokens: landing page (hero screenshot, features, honest comparison/compatibility notes), downloads (auto-detect OS), user manual (getting started, importing from Anki, study, editing, browsing, options, FSRS explained, sync, self-hosting), privacy policy (no telemetry; sync data handling), changelog; deploy to GitHub Pages or Cloudflare Pages via CI.
-**Commit:** `docs: website and manual (P16.06)`
+### P16.06 — README and local manual
+_Changed 2026-12-03 (owner, A-SCOPE-NONCOMMERCIAL): no website. The old goal was a static Astro site with downloads, a hosted manual and a changelog, deployed by CI._
+**Needs:** P15.06 (unchanged).
+**Do:** A good `README.md` (what Jade is, a screenshot, Anki compatibility in plain factual words, how to build and run it from source with a pointer to `docs/BUILDING.md` from P16.08, how to self-host sync with a pointer to `docs/self-hosting.md`, licence) and a local usage manual `docs/MANUAL.md` (getting started, importing from Anki, studying, editing, browsing, deck options, FSRS explained, sync and self-hosting, backups, privacy: no telemetry and how sync data is handled). Plain Markdown in the repo; no site generator, no hosting, no deploy job. The product name goes through the same rules as the app ("Jade" in prose is fine in docs; never "Anki" as the product name).
+**Done when:** a newcomer can build, run, import an Anki deck, study and set up sync using only `README.md` and `docs/MANUAL.md`; every manual section matches the shipped screens after P15.06.
+**Commit:** `docs: README and local manual (P16.06)`
 
 ### P16.07 — Beta and launch checklist
+> **Status: DROPPED — project is non-commercial, no public release pipeline** (owner, 2026-12-03, A-SCOPE-NONCOMMERCIAL). The text below is kept for reference; the step is not dispatched and blocks nothing.
 **Do:** `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, issue/PR templates (bug report asks for version, OS, steps, optional anonymised `.apkg`), opt-in crash reporting (scrubbed), a beta channel run with real Anki users' collections (import checklist), a release checklist (`docs/release.md`): all CI green, parity suite green, budgets met, a11y audit clean, signed artifacts verified on clean VMs, update from previous version tested, sync server deployed and monitored.
 **Done when:** v1.0.0 is published.
 **Commit:** `chore(release): launch readiness (P16.07)`
@@ -47,12 +56,15 @@ _Added 2026-11-26 at the owner's request: anyone must be able to fork the reposi
 ---
 
 ## Phase 17 — Mobile (optional; iOS builds require a Mac with Xcode)
+> **Status: DROPPED — project is non-commercial, no public release pipeline** (owner, 2026-12-03, A-SCOPE-NONCOMMERCIAL). The text below is kept for reference; the step is not dispatched and blocks nothing.
 
 ### P17.01 — Mobile targets and adaptive layout
+> **Status: DROPPED — project is non-commercial, no public release pipeline** (owner, 2026-12-03, A-SCOPE-NONCOMMERCIAL). The text below is kept for reference; the step is not dispatched and blocks nothing.
 **Do:** `tauri android init` / `tauri ios init`; compact-width layouts for every screen (single column, tab bar: Today · Decks · Browse · Stats · Settings), safe areas, touch targets ≥ 44 px, reviewer with bottom answer bar, tap-to-reveal, optional swipe gestures, haptics plugin on answers, share-sheet/open-in import of `.apkg`, keyboard avoidance in the editor.
 **Crate type (SIZE-CRATETYPE, 2026-11-30):** `app/src-tauri/Cargo.toml` builds the desktop lib as `crate-type = ["rlib"]` only. Mobile needs `["staticlib", "cdylib", "rlib"]` (cargo-mobile2 requires all three; cargo has no target-conditional `crate-type`). This step restores the three types, or adds a small mobile wrapper crate, and proves its choice. Verify the cargo-mobile2 source citation (`src/android/target.rs:74`, unverified offline) when you have it. See `docs/orchestration/notes/platform.md`.
 **Commit:** `feat(mobile): targets and adaptive layout (P17.01)`
 
 ### P17.02 — Mobile platform integration and stores
+> **Status: DROPPED — project is non-commercial, no public release pipeline** (owner, 2026-12-03, A-SCOPE-NONCOMMERCIAL). The text below is kept for reference; the step is not dispatched and blocks nothing.
 **Do:** Background-safe sync (sync on foreground/background), storage paths, audio session handling, app lifecycle (pause timers), store assets and listings, TestFlight / Play internal testing pipelines.
 **Commit:** `feat(mobile): platform integration and store builds (P17.02)`

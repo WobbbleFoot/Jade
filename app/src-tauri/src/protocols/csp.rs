@@ -9,13 +9,14 @@
 //! or (on Windows and Android) its host minus `.localhost` is a protocol the app registered. With
 //! `x.frame.localhost` the host minus `.localhost` is `x.frame`, which is not registered, so Tauri
 //! is expected to treat every document on our protocols as remote and its access control to refuse
-//! every command (no capability has a `remote` entry); that is expected to hold until the Windows
-//! proof of SEC-S01b has run. wry still routes the request to our handler, because it only tests
-//! the prefix `http://x.`. Both halves are pinned by tests in `shell/frame_ipc.rs`, against the
-//! vendored sources. The old host `x.localhost` is answered by nothing. On macOS and Linux Tauri
-//! counts any URL of a registered scheme as local, so there is one barrier: the engine keeps
-//! Tauri's script (and with it the invoke key) out of sub-frames. The navigation guard
-//! (`shell/navigation.rs`) keeps our documents from being the window's own page.
+//! every command (no capability has a `remote` entry). wry still routes the request to our
+//! handler, because it only tests the prefix `http://x.`. Both halves are pinned by tests in
+//! `shell/frame_ipc.rs`, against the vendored sources. The old host `x.localhost` is answered by
+//! nothing. On macOS and Linux Tauri counts any URL of a registered scheme as local, and the
+//! engine keeps Tauri's scripts out of sub-frames. On every OS the command bootstrap runs only in
+//! a window's top-level document (`shell/ipc_bootstrap.rs`), so frames face two barriers on every
+//! OS; the real-WebView2 proof follows in SEC-S01b2. The navigation guard (`shell/navigation.rs`)
+//! keeps our documents from being the window's own page.
 //!
 //! Each policy names only the running platform's form of our origins (`sources_for`): the
 //! `x:` scheme sources on WebKit, the frame host on Windows and Android. The per-platform config
@@ -336,6 +337,8 @@ mod tests {
                 // Owner-approved (2026-11-29): the custom-scheduling sandbox's deny-list names the
                 // request APIs it hides from user scripts; it blocks requests, it doesn't make them.
                 || name.ends_with("custom-scheduling/sandbox-source.ts")
+                // Owner-approved (A-FIXTURE-SCAN, 2026-12-02): test data; only tests use it.
+                || name.contains("/__fixtures__/")
             {
                 continue;
             }
@@ -356,6 +359,38 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "outbound-request patterns: {bad:#?}");
+    }
+
+    /// Owner-approved (A-FIXTURE-SCAN, 2026-12-02): `__fixtures__` folders hold test data and are
+    /// left out of the scan above, so only tests may use them. No other frontend file names one,
+    /// so fixture data never ships in the app.
+    #[test]
+    fn only_tests_use_fixture_folders() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                let name = p.to_string_lossy().replace('\\', "/");
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if !name.contains(".test.")
+                    && !name.contains("/test/")
+                    && !name.contains("/__fixtures__/")
+                    && matches!(
+                        p.extension().and_then(|x| x.to_str()),
+                        Some("ts" | "tsx" | "js" | "jsx" | "mjs")
+                    )
+                    && std::fs::read_to_string(&p)
+                        .unwrap_or_default()
+                        .contains("__fixtures__")
+                {
+                    out.push(name);
+                }
+            }
+        }
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src");
+        let mut bad = Vec::new();
+        walk(&src, &mut bad);
+        assert!(bad.is_empty(), "fixture folder in app files: {bad:#?}");
     }
 
     fn directive<'a>(csp: &'a str, name: &str) -> &'a str {

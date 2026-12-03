@@ -2,9 +2,9 @@
 
 > Generated from the build plan. Every one of the **155 steps** has exactly one owner. `Needs` = steps that must be **merged into `main`** before this step may be dispatched (sub-agent worktrees branch from `main`). `Depth` = earliest dependency level (0 = master's Wave 0); it is a planning hint, not a lockstep wave — the master dispatches any step whose needs are merged and whose owner is idle. `Unblocks` = how many later steps transitively depend on it (higher = dispatch first).
 
-## Critical path (24 steps)
+## Critical path (23 steps; P16.07 dropped 2026-12-03, A-SCOPE-NONCOMMERCIAL)
 
-P00.01 → P00.02 → P00.03 → P00.04 → P00.05 → P01.01 → P00.07 → P00.08 → P00.06 → P01.02 → P01.03 → P01.04 → P01.05 → P03.02 → P03.05 → P03.06 → P03.07 → P03.08 → P12.07a → P12.07b → P15.04 → P15.06 → P16.06 → P16.07
+P00.01 → P00.02 → P00.03 → P00.04 → P00.05 → P01.01 → P00.07 → P00.08 → P00.06 → P01.02 → P01.03 → P01.04 → P01.05 → P03.02 → P03.05 → P03.06 → P03.07 → P03.08 → P12.07a → P12.07b → P15.04 → P15.06 → P16.06
 
 Keep this chain moving: when two ready steps compete for attention (review, gates, retries), the one on the critical path wins.
 
@@ -128,11 +128,11 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P09.07 | Day rollover and periodic tasks | P03.01, P09.02 | 4 | 0 |
 | P14.01 | Plugin system | P11.03, P09.04 | 4 | 2 |
 | P16.02 | Packaging | P16.01, P09.06 | 5 | 6 |
-| P16.03 | Code signing | P16.02 | 6 | 5 |
-| P16.04 | Auto-update | P16.03 | 7 | 4 |
+| P16.03 | ~~Code signing~~ DROPPED (A-SCOPE-NONCOMMERCIAL) | P16.02 | 6 | 5 |
+| P16.04 | ~~Auto-update~~ DROPPED (A-SCOPE-NONCOMMERCIAL) | P16.03 | 7 | 4 |
 | P15.03 | Security review | P14.01, P11.05, P13.08 | 9 | 1 |
-| P16.05 | Release pipeline | P16.04, P13.08 | 9 | 3 |
-| P16.07 | Beta and launch checklist | P16.05, P16.06, P15.03, P15.04, P15.05, P15.06, P15.07, P15.01, P15.02 | 15 | 0 |
+| P16.05 | ~~Release pipeline~~ DROPPED (A-SCOPE-NONCOMMERCIAL) | P16.04, P13.08 | 9 | 3 |
+| P16.07 | ~~Beta and launch checklist~~ DROPPED (A-SCOPE-NONCOMMERCIAL) | P16.05, P16.06, P15.03, P15.04, P15.05, P15.06, P15.07, P15.01, P15.02 | 15 | 0 |
 | P18.10 | Strict CSP | P00.06 | 1 | 0 |
 | P14.01b | Plugin install, permissions, settings, hooks | P14.01 | 11 | 1 |
 | P16.08 | Fork-ready build from source | P16.01 | 2 | 1 |
@@ -152,7 +152,7 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P14.03 | Themes | P10.07 | 5 | 0 |
 | P15.04 | Accessibility audit | P11.18, P11.16, P11.13, P12.09, P12.07b, P13.07, P19.10 | 12 | 3 |
 | P15.06 | Design polish pass | P15.04, P19.10 | 13 | 2 |
-| P16.06 | Website and manual | P15.06 | 14 | 1 |
+| P16.06 | README and local manual (no website) | P15.06 | 14 | 0 |
 | P18.04 | Insights design components and tokens | P10.07 | 5 | 5 |
 | P18.06 | Insights navigation | P18.05 | 15 | 2 |
 | P18.08 | Insights e2e, axe and visual baselines | P18.05, P18.06, P18.07 | 16 | 1 |
@@ -170,9 +170,9 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P11.02 | Deck overview and completion | P11.01 | 6 | 3 |
 | P11.05 | Reviewer II: actions and modes | P11.04 | 6 | 4 |
 | P11.17 | Onboarding and sample deck | P11.01, P08.04 | 9 | 0 |
-| P17.01 | Mobile targets and adaptive layout | P16.05 | 10 | 1 |
+| P17.01 | ~~Mobile targets and adaptive layout~~ DROPPED (A-SCOPE-NONCOMMERCIAL) | P16.05 | 10 | 1 |
 | P12.02 | Filtered decks UI and Custom Study | P12.01, P11.02 | 11 | 2 |
-| P17.02 | Mobile platform integration and stores | P17.01 | 11 | 0 |
+| P17.02 | ~~Mobile platform integration and stores~~ DROPPED (A-SCOPE-NONCOMMERCIAL) | P17.01 | 11 | 0 |
 | P18.05 | Insights screens | P18.03, P18.04, P09.02, P11.14, P11.18, P02.09 | 15 | 4 |
 | P11.05b | Reviewer II-b: modes | P11.05 | 9 | 1 |
 | P14.02b | Custom scheduling script runner | P14.02, P11.05 | 11 | 1 |
@@ -215,7 +215,7 @@ Keep this chain moving: when two ready steps compete for attention (review, gate
 | P13.07 | Sync UI | P13.06, P10.08 | 8 | 5 |
 | P13.08 | Deployment kit | P13.05, P13.04 | 8 | 5 |
 | P15.02 | Reliability and fuzzing | P08.05, P13.06 | 10 | 1 |
-| P13.02b | Postgres account store (deferred after 1.0) | P13.02 | 6 | 0 |
+| P13.02b | ~~Postgres account store (deferred after 1.0)~~ DROPPED (A-SCOPE-NONCOMMERCIAL) | P13.02 | 6 | 0 |
 | P13.05b | S3 media store | P13.05 | 8 | 0 |
 
 ## `apple-designer` — 11 steps

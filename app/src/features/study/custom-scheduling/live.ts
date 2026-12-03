@@ -32,6 +32,8 @@ export function useConfigChanged(onChange: (() => void) | null): void {
     const observer = new QueryObserver(client, {
       queryKey: KEY,
       queryFn: () => Promise.resolve((fetches += 1)),
+      // An invalidation made while no study screen listened is not a change for this one.
+      refetchOnMount: false,
     });
     // The value already cached (a previous study screen) or the first fetch is the baseline.
     let seen = observer.getCurrentResult().data;

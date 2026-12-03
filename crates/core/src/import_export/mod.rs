@@ -15,6 +15,8 @@ use crate::progress::JobContext;
 mod apkg;
 mod colpkg;
 #[cfg(test)]
+mod colpkg_atomic_tests;
+#[cfg(test)]
 mod colpkg_guard_tests;
 #[cfg(test)]
 mod colpkg_media_name_tests;

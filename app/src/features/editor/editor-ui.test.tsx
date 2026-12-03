@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { Editor } from "@tiptap/core";
 import { EditorView } from "@codemirror/view";
 import { useState } from "react";
 import { renderThemed } from "../../design/testing";
@@ -311,5 +312,59 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
     renderThemed(<One />);
     await focusField("Solo");
     expect(await screen.findByRole("toolbar", { name: "Formatting for Solo" })).toBeInTheDocument();
+  });
+});
+
+// MEDIA-URL-WIRE: a stored `<img src="x.png">` names a collection media file. The editor shows it
+// through the media protocol, never relative to the app document, and stores the name unchanged.
+describe("FieldEditor media pictures", { timeout: 20_000 }, () => {
+  const shown = (name: string) => {
+    const img = textbox(name).querySelector("img:not(.ProseMirror-separator)");
+    if (!img) throw new Error(`no picture in ${name}`);
+    return img.getAttribute("src");
+  };
+
+  function inTauri(userAgent: string) {
+    Reflect.set(window, "__TAURI_INTERNALS__", {});
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
+  }
+  afterEach(() => {
+    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+  });
+
+  it("shows a media file from the dev media base outside the webview", () => {
+    renderThemed(<Harness fields={FIELDS} initial={['<img src="x.png">', ""]} />);
+    expect(shown("Front")).toBe("http://localhost:3000/media/x.png");
+  });
+
+  it("shows a media file through jade-media:// in the WebKit webview, encoding the name", () => {
+    inTauri("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15");
+    renderThemed(
+      <Harness fields={FIELDS} initial={['<img src="x.png">', '<img src="a b#1.png">']} />,
+    );
+    expect(shown("Front")).toBe("jade-media://localhost/x.png");
+    expect(shown("Back")).toBe("jade-media://localhost/a%20b%231.png");
+  });
+
+  it("shows a media file through http://jade-media.frame.localhost on Windows", () => {
+    inTauri("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/131.0");
+    renderThemed(<Harness fields={FIELDS} initial={['<img src="x.png">', ""]} />);
+    expect(shown("Front")).toBe("http://jade-media.frame.localhost/x.png");
+  });
+
+  it("stores the bare filename after an edit", async () => {
+    const onValues = vi.fn();
+    renderThemed(
+      <Harness fields={FIELDS} initial={['<img src="x.png">', ""]} onValues={onValues} />,
+    );
+    const editor = (textbox("Front") as HTMLElement & { editor?: Editor }).editor;
+    if (!editor) throw new Error("no editor");
+    await act(async () => {
+      editor.chain().focus("end").insertContent("cat").run();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(onValues).toHaveBeenLastCalledWith(['<img src="x.png">cat', ""]);
+    });
   });
 });
