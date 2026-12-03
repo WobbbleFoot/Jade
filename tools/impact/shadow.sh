@@ -8,7 +8,8 @@
 # HEAD, asks tools/impact/select.mjs which tests this commit's changes could affect, and checks the
 # run's real failures against that pick (tools/impact/probe.mjs check). Tests the map has no
 # record of (new ones, and the e2e/smooth timing probes, which run without the recorder) are always
-# picked: that needs the --list JSON (G1 writes target/gates/playwright-list.json in e2e-report).
+# picked: that needs the --list JSON (G1 writes target/gates/playwright-list.json in e2e-report;
+# when it is missing, this lists the tests itself, and skips the report if it can't).
 # A failure outside the pick is a MISS: the selection would have let a broken test through. Writes { mapRun, mapCommit,
 # selected, total, all, failedOrFlaky, missed: [...] } to <out.json> and a line to the job summary.
 # Local use (tools/impact/e2e-affected.sh) waits until these reports show zero misses.
@@ -37,7 +38,13 @@ while read -r id sha; do
 done <<<"$runs"
 [ -n "$map" ] || skip "no earlier main run with a map that is an ancestor of HEAD"
 
-list_arg=(); [ -n "$list_json" ] && [ -f "$list_json" ] && list_arg=(--list "$list_json")
+# G1 writes the list only when its merge got that far; on a run with failures it may not have.
+if [ -z "$list_json" ] || [ ! -s "$list_json" ]; then
+  list_json="$tmp/list.json"
+  PLAYWRIGHT_JSON_OUTPUT_NAME="$list_json" pnpm -C app exec playwright test --list --reporter=json >/dev/null 2>&1 \
+    || skip "cannot list the e2e tests (needed to count unrecorded tests as picked)"
+fi
+list_arg=(--list "$list_json")
 node tools/impact/select.mjs --map "$map" "${list_arg[@]}" --out "$tmp/picked.txt" --json "$tmp/select.json" >"$tmp/select.txt" 2>&1 \
   || skip "select.mjs failed: $(tail -1 "$tmp/select.txt")"
 if grep -q '^ALL:' "$tmp/select.txt"; then list=ALL; else list="$tmp/picked.txt"; fi
