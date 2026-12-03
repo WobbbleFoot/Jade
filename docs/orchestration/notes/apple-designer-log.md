@@ -2070,11 +2070,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): AW-SETTINGS-b round 1 **APPROVED**; **MERGE-LOCK granted** for AW-SETTINGS + -b together; main `eb16376f` green; code-only merge; stop and report before pushing if G6 shows any picture change beyond the 6 loading PNGs.
 - Merged origin/main → `c4b56156` (clean). Quick gate `GATES_SCANS=all` on 58 paths: PASS G0 G1 G8. Local G6 running.
 
+### 2026-12-03T10:30Z — MERGED AW-SETTINGS + -b `d8b7d84c`
+- Local G6: PASS (845 s); no picture changed in this run. Versus main the branch differs by exactly the reviewed pictures (6 loading + 21 settings* + 6 info-hover*).
+- §12: detached at `eb16376f`; merge --no-ff --no-commit; restored docs/orchestration from origin/main (0 diff); 58 paths (app + DESIGN_SYSTEM.md); commit **`d8b7d84c`** (parents eb16376f + 18157ae7; noreply); pushed `eb16376f..d8b7d84c`. MSG-OUT: MERGED. Watching CI.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | DECK-H1-STATES (queued under me by the master): a visually hidden h1 on the deck page while loading or failed | me | 08:19Z |
-| **AW-SETTINGS + -b APPROVED, under MERGE-LOCK**: G6, §12 code-only merge, push, report the sha | me | 09:12Z | 06:57Z |
+| **AW-SETTINGS + -b merged `d8b7d84c`**: watch CI; MERGE-UNLOCK | me | 10:30Z | 09:12Z | 06:57Z |
 | (closed: CI green, unlocked, MERGED logged) AW-REF-b `d0662820` | — | 08:10Z | 07:36Z | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
