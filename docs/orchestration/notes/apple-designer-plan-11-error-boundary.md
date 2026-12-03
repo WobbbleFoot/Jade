@@ -50,3 +50,10 @@ that it isn't built. Agreed with the master as mine; listed in the owner-approve
 ## Done when
 Tests 1–4 green and seen red; the 3 new pictures looked at and approved; full merge gate PASS with
 G6 changing only those 3; §2.5 updated; master APPROVE; main CI green.
+
+## Review r1 (master: CHANGES_REQUESTED, 2026-12-03)
+- Must: a failed lazy is renewed on the next successful fetch by any path (not only Try Again), so away-and-back starts clean. jsdom red first + e2e step (unroute, away, back, no Try Again).
+- Should: after a successful Try Again, focus goes to the h1 (`followHeading`).
+- Should: the re-fetch is proven in Chromium only. **Carried to AW-MOTION-c**: when the master adds the `webkit` testMatch (D8) for `e2e/nav`, `screen-error.spec.ts` runs there too (it has no Chromium-only skip), and the real WebKitGTK window check includes a forced chunk failure + Try Again.
+- Nits: §2.5 "First data" sentences moved back into "Hold, then swap"; "a successful Retry" → the data Try again; optional `SrH1`, `{Component, renew}`.
+- Not mine: "Try Again" title case vs §8 sentence case (master queues it for the owner).

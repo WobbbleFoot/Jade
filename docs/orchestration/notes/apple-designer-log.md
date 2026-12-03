@@ -2426,6 +2426,18 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - check-fast OK 3108. Quick gate run 1: G1 FAIL (new .skip 5 > baseline 4): eb's Chromium-only `test.skip` in screen-error.spec.ts. It wasn't needed (only chromium runs e2e/nav; nothing Chromium-only), so I removed it (`b79a24aa`). Run 2: PASS G0 G1 G8.
 - Report `reports/SCREEN-ERROR-BOUNDARY.md` sent to the master for review.
 
+### 2026-12-03T18:37Z — SEB merge gate running; MERGE-LOCK granted; ROW-MENU-BUBBLE helper started
+- MSG-IN (master): review started (read-only helper: mp-code-review, code-review medium, accessibility-compliance, the 3 pictures); GO for the full merge gate while it runs; BATCH-64 (sync-server) being pushed, merge origin/main before my push; **MERGE-LOCK granted** for the SEB push once gate and review are clean.
+- Full `--level merge` running on `bf95746c` (started 18:36Z).
+- ROW-MENU-BUBBLE: helper "rmb" (Opus medium), worktree `apple-designer-rmb`, branch `agent/apple-designer/ROW-MENU-BUBBLE-h` from `42b66843`. My design call: the row ignores click/keydown whose target isn't inside its own DOM (portalled menu), in the shared tree primitive if the handlers live there; red test from WIRE-P12.08 report (record branch) first; keyboard Enter checked. vitest only during the gate. MSG-OUT (master): gate started, step notice (I wrote "~18:40Z"; it was 18:36Z).
+
+### 2026-12-03T18:40Z — SEB review: CHANGES_REQUESTED (1 Must); fix round r1
+- MSG-IN (master): pictures **approved** (3; HC tokens and AA contrast fine); a11y otherwise good. **Must:** away-and-back after a failed import shows the error again even once the code is loaded (the rejected lazy is only renewed by Try Again). Should: focus to h1 after Try Again; Should: WebKit not exercised (OPEN_QUESTIONS or AW-MOTION-c); nits: §2.5 sentences moved, "successful Retry"; optional SrH1, `{Component, renew}`; title case vs §8 queued for the owner by the master. Rerun touched vitest + e2e, quick gate all scans, G6/G7 on the new head; the pictures must not change.
+- MSG-IN (master, second reviewer): e2e :44 add the recovered case; fix comments claiming rendering refetches (screens.tsx:213, main.tsx:16, boundary header, "new visit starts clean"); renew only after an import failure, keyed path+export (render-error Try Again remounted every instance); the log comment's "parameter stays out" claim is false; role=alert vs status my call.
+- Helper "seb-r1" (Opus **high**, fix round), worktree `apple-designer-seb-r1`, branch `agent/apple-designer/SCREEN-ERROR-BOUNDARY-r1` from `bf95746c`: Must + focus + SrH1 (+ items 1-4 of the second reviewer, sent as a follow-up).
+- Mine: §2.5 fixed (First-data sentences back in "Hold, then swap"; "a successful Retry" → the data Try again; Try Again → focus to h1; away-and-back clean after a preload). WebKit carried to **AW-MOTION-c** (plan 11 "Review r1"). **Decision: keep role="alert"**: an error is what alert is for; it is the only thing that says the screen failed; the h1 focus speaks only the screen name.
+- The running merge gate on bf95746c no longer covers the head; left running for early G6 signal.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
