@@ -10,8 +10,11 @@
  *    update callback, after the old snapshot, then the swap commits (flushed synchronously), then waits for the new screen's first data
  *    (`ready`) for what is left of the hold, then `after` (scroll, focus).
  * 3. A newer navigation (or `cancelScreenChange`) skips the running transition. A change that is
- *    no longer the latest does nothing more: it doesn't commit (the browser still calls a skipped
- *    transition's update callback) and runs no `after`.
+ *    no longer the latest doesn't commit (the browser still calls a skipped transition's update
+ *    callback), and one that has committed holds back its `after`: the newer change brings its own.
+ * 4. The screen on show is owed its `after` until it runs. If the newer changes never commit
+ *    (`cancelScreenChange`: the screen on show was chosen again), the cancel runs it, once; a newer
+ *    commit replaces the screen, and the old `after` never runs.
  *
  * Without the API, or at motion level 0, it is a plain swap: commit at once, then `after` once the
  * new screen is ready (within the hold), since the commit is not flushed synchronously there.
@@ -53,6 +56,20 @@ type StartViewTransition = (update: () => Promise<void> | void) => ViewTransitio
 let running: ViewTransitionLike | null = null;
 let generation = 0;
 
+/** A committed change's `after`, owed to its screen while that screen is on show. */
+interface Owed {
+  after: (() => void) | undefined;
+}
+/** What the screen on show is still owed: set at each commit, cleared once its `after` runs. */
+let owed: Owed | null = null;
+
+/** Runs `entry`'s `after` if it is still the one owed; never twice. */
+function settle(entry: Owed | null): void {
+  if (entry === null || owed !== entry) return;
+  owed = null;
+  entry.after?.();
+}
+
 const within = (work: Promise<unknown>, ms: number) =>
   ms <= 0
     ? Promise.resolve()
@@ -74,22 +91,34 @@ function startApi(): StartViewTransition | null {
 }
 
 /**
- * Cancels the change in progress, if any: one still in the hold never commits, a running
- * transition is skipped, and no `after` runs. For a navigation that needs no screen change (the
- * screen on show was chosen again).
+ * Cancels the change in progress, if any: one still in the hold never commits, and a running
+ * transition is skipped. For a navigation that needs no screen change (the screen on show was
+ * chosen again). The screen on show stays, so the `after` its change still owes it (held back for
+ * the cancelled change) runs now, once; its own wait, if still going, then runs nothing.
  */
 export function cancelScreenChange(): void {
   generation += 1;
   running?.skipTransition();
+  settle(owed);
 }
 
-/** Commits the swap, then waits for the new screen within `left()` ms; the wait is then dropped. */
-async function swap(change: ScreenChange, commit: () => void, left: () => number): Promise<void> {
+/**
+ * Commits the swap, then waits for the new screen within `left()` ms; the wait is then dropped,
+ * even when the commit throws. Returns what the new screen is owed.
+ */
+async function swap(change: ScreenChange, commit: () => void, left: () => number): Promise<Owed> {
   const wait = new AbortController();
-  const ready = change.ready?.(wait.signal);
-  commit();
-  if (ready) await within(ready, left());
-  wait.abort();
+  try {
+    const ready = change.ready?.(wait.signal);
+    commit();
+    // The new screen is on show: the old one's `after`, if it never ran, is void.
+    const entry: Owed = { after: change.after };
+    owed = entry;
+    if (ready) await within(ready, left());
+    return entry;
+  } finally {
+    wait.abort();
+  }
 }
 
 export async function changeScreen(change: ScreenChange): Promise<void> {
@@ -104,8 +133,8 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     document.documentElement.removeAttribute("data-screen-kind");
     // The commit is a state update React has not flushed yet: `after` (scroll, focus) waits for
     // the new screen, within the hold, so it acts on the new DOM. A newer navigation wins.
-    await swap(change, change.commit, () => SCREEN_HOLD_MS);
-    if (latest()) change.after?.();
+    const entry = await swap(change, change.commit, () => SCREEN_HOLD_MS);
+    if (latest()) settle(entry);
     return;
   }
   const began = performance.now();
@@ -124,14 +153,14 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     if (change.kind) root.setAttribute("data-screen-kind", change.kind);
     else root.removeAttribute("data-screen-kind");
     // The new snapshot is taken when this callback settles: the swap must be in the DOM first.
-    await swap(
+    const entry = await swap(
       change,
       () => {
         flushSync(change.commit);
       },
       () => SCREEN_HOLD_MS - (performance.now() - began),
     );
-    if (latest()) change.after?.();
+    if (latest()) settle(entry);
   });
   running = transition;
   // `data-nav` and `data-screen-kind` stay until the next navigation sets them: the new screen's `data-enter` parts rise

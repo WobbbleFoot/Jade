@@ -263,6 +263,77 @@ describe("changeScreen", () => {
   );
 
   it.each([
+    ["while its wait goes on", false],
+    ["after its wait ended", true],
+  ])(
+    "reveals bug: cancelling a newer change runs the on-show change's `after` once (%s)",
+    async (_label, readyFirst) => {
+      const runs = installFakeApi();
+      const after = vi.fn();
+      let release: () => void = () => undefined;
+      const ready = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      // A commits (the fake API runs the update at once) and waits for its screen.
+      const a = changeScreen({ direction: "back", commit: vi.fn(), ready: () => ready, after });
+      // B starts and waits for its code: A is no longer the latest.
+      const commitB = vi.fn();
+      void changeScreen({
+        direction: "forward",
+        commit: commitB,
+        prepare: () => new Promise<void>(() => undefined),
+        after: vi.fn(),
+      });
+      if (readyFirst) {
+        release();
+        await Promise.all([a, runs[0]?.done]);
+        expect(after, "withheld while B waits").not.toHaveBeenCalled();
+      }
+      cancelScreenChange();
+      expect(after).toHaveBeenCalledTimes(1);
+      release();
+      await Promise.all([a, runs[0]?.done]);
+      cancelScreenChange();
+      expect(after).toHaveBeenCalledTimes(1);
+      expect(commitB).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a cancel after a newer change committed runs no `after` for the screen it replaced", async () => {
+    const runs = installFakeApi();
+    const first = vi.fn();
+    const second = vi.fn();
+    await changeScreen({ direction: "forward", commit: vi.fn(), after: first });
+    await changeScreen({ direction: "forward", commit: vi.fn(), after: second });
+    await Promise.all(runs.map((run) => run.done));
+    cancelScreenChange();
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["with the View Transitions API", installFakeApi],
+    ["without the View Transitions API", () => undefined],
+  ])(
+    "reveals bug: a commit that throws still drops the wait for readiness (%s)",
+    async (_label, setup) => {
+      const runs = setup();
+      const signals: AbortSignal[] = [];
+      const ready = (signal: AbortSignal) => {
+        signals.push(signal);
+        return new Promise<void>(() => undefined);
+      };
+      const commit = () => {
+        throw new Error("commit failed");
+      };
+      const p = changeScreen({ direction: "forward", commit, ready });
+      // Without the API the change itself rejects; with it, the transition's update does.
+      await Promise.allSettled([p, ...(runs ?? []).map((run) => run.done)]);
+      expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+    },
+  );
+
+  it.each([
     ["with the View Transitions API", installFakeApi],
     ["without the View Transitions API", () => undefined],
   ])(

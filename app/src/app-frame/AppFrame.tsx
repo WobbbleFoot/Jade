@@ -182,6 +182,11 @@ function defaultStorage(): FrameStorage | null {
 /** How many history entries keep their scroll position (the navigation stack's own cap). */
 const SCROLL_ENTRIES = MAX_HISTORY;
 
+/** The screen a route shows: a route to Insights while it is switched off shows Today. */
+function shownRoute(route: Route, insightsEnabled: boolean): Route {
+  return route.screen === "insights" && !insightsEnabled ? { screen: "today" } : route;
+}
+
 /** Keys typed right after the shortcut wait for the palette instead of going to the page. */
 function armPaletteTypeAhead(): void {
   // Already open (or fading out): the shortcut closes it, nothing is typed ahead.
@@ -278,10 +283,7 @@ export function AppFrame({
   const [paletteOpen, setPaletteOpen] = useState(false);
   // The palette's code loads after first paint (SIZE-2); asking for it earlier loads it at once.
   const palette = useLazyModule(commandPalette);
-  // A route to Insights while it is switched off shows Today.
-  const current = currentRoute(nav);
-  const route: Route =
-    current.screen === "insights" && !insightsEnabled ? { screen: "today" } : current;
+  const route = shownRoute(currentRoute(nav), insightsEnabled);
   const sidebarScreens = SIDEBAR_SCREENS.filter((id) => id !== "insights" || insightsEnabled);
 
   // Every route change after launch is a screen change (DESIGN_SYSTEM §2.5): the old screen holds
@@ -290,8 +292,15 @@ export function AppFrame({
   const mainRef = useRef<HTMLElement>(null);
   /** Each history entry's scroll position, by `entryKey`, kept for the last `SCROLL_ENTRIES`. */
   const [scrollMemory] = useState(() => createScrollMemory(SCROLL_ENTRIES));
+  /**
+   * The screen in `<main>` (its `routeKey`, set once React has rendered it). Without the View
+   * Transitions API a commit isn't rendered at once, so two navigations in one tick find the DOM
+   * still on the screen before both.
+   */
+  const rendered = useRef(routeKey(route));
   useLayoutEffect(() => {
     navNow.current = nav;
+    rendered.current = routeKey(route);
   });
   /** The last screen change's wait for its heading (`followHeading`), if any. */
   const stopFollow = useRef<(() => void) | null>(null);
@@ -302,39 +311,34 @@ export function AppFrame({
    * the screen on show is a selection again (and cancels the change). The title waits for the swap.
    */
   const [waitingFor, setWaitingFor] = useState<Route | null>(null);
+  // Unmounted: a change still waiting never commits, and nothing goes on restoring or focusing.
   useEffect(
     () => () => {
+      cancelScreenChange();
       stopFollow.current?.();
+      scrollMemory.cancel();
     },
-    [],
+    [scrollMemory],
   );
   const move = (
     update: (state: NavigationState) => NavigationState,
     direction: ScreenDirection,
   ) => {
-    // The screen a state shows: a route to Insights while it is off shows Today.
-    const shown = (state: NavigationState): Route => {
-      const at = currentRoute(state);
-      return at.screen === "insights" && !insightsEnabled ? { screen: "today" } : at;
-    };
+    const shown = (state: NavigationState) => shownRoute(currentRoute(state), insightsEnabled);
     const onShow = shown(navNow.current);
-    // Choosing the screen on show again changes no screen, and cancels a change still waiting to
-    // commit (Today, while a change to Decks waits for its code).
-    if (sameRoute(shown(update(navNow.current)), onShow)) {
-      if (pending.current !== null) cancelScreenChange();
-      pending.current = null;
-      setWaitingFor(null);
-      setNav(update);
-      return;
-    }
     // A change still waiting to commit (in the hold, or its transition not yet swapped) gives way:
     // this one starts from the state that change would commit, so two Backs go two steps back, and
-    // commits its own state whole. A navigation that leads back to the screen on show (Back, then
-    // Forward) just cancels it.
+    // commits its own state whole. The history is the same as if each change had finished.
     const next = update(pending.current ?? navNow.current);
     const target = shown(next);
+    // A navigation that leads to the screen on show (choosing it again, or Forward then Back)
+    // changes no screen and cancels a change still waiting (Today, while one to Decks waits for its
+    // code); the cancel runs the `after` the screen on show may still be owed (`changeScreen`),
+    // so it comes first, while `navNow` is still the entry on show.
     if (sameRoute(target, onShow)) {
-      cancelScreenChange();
+      if (pending.current !== null) cancelScreenChange();
+      // A navigation before React renders this state starts from it.
+      navNow.current = next;
       pending.current = null;
       setWaitingFor(null);
       setNav(next);
@@ -342,9 +346,6 @@ export function AppFrame({
     }
     pending.current = next;
     setWaitingFor(target);
-    // A newer navigation ends the last one's wait for its heading.
-    stopFollow.current?.();
-    stopFollow.current = null;
     void changeScreen({
       direction,
       kind: screenKind(target.screen),
@@ -353,7 +354,14 @@ export function AppFrame({
       // The screen that will show (Today for an Insights visit while it is off): it reports ready.
       ready: (ended) => expectScreenReady(routeKey(target), ended),
       commit: () => {
-        scrollMemory.save(entryKey(navNow.current), mainRef.current);
+        // The new screen goes in: the old one's wait for its heading ends. (A change that never
+        // commits leaves it running: the screen on show stays.)
+        stopFollow.current?.();
+        stopFollow.current = null;
+        // Saved only from the entry's own screen: an entry whose screen never showed has no
+        // position (the DOM is still the screen before it).
+        if (rendered.current === routeKey(shown(navNow.current)))
+          scrollMemory.save(entryKey(navNow.current), mainRef.current);
         // A navigation before React renders this state starts from it.
         navNow.current = next;
         pending.current = null;
@@ -361,7 +369,8 @@ export function AppFrame({
         setWaitingFor(null);
         setNav(next);
       },
-      // Runs for the latest change only (`changeScreen`).
+      // Runs once, for the screen on show: when its change is the latest, or when the changes
+      // after it are cancelled (`changeScreen`).
       after: () => {
         const page = mainRef.current;
         if (!page) return;
@@ -370,6 +379,7 @@ export function AppFrame({
         // Focus with nowhere to be (it was on the old screen, now gone, or nowhere) goes to the
         // new screen's heading, now or when it comes (code or data still loading); focus anywhere
         // else (the sidebar, the toolbar, a field in the new screen) stays (§4).
+        stopFollow.current?.();
         stopFollow.current = followHeading(page);
       },
     });
