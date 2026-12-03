@@ -4,6 +4,7 @@
  */
 import { type ReactNode, useId } from "react";
 import { EmptyState } from "../../design/primitives/EmptyState";
+import { InfoBeside, type InfoProp } from "../../design/primitives/InfoHover";
 import { FormRow, FormSection } from "../../design/primitives/Field";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Select } from "../../design/primitives/Select";
@@ -26,13 +27,24 @@ export interface PanelProps {
   setUi: (patch: Partial<UiPrefs>) => void;
 }
 
+/** The page column every tab shares (its title sits in the same column, SettingsWindow). */
+export const SETTINGS_COLUMN = "mx-auto w-full max-w-2xl px-5";
+
 /** Scrolling column of FormSections that fills its tab. */
 export function PanelBody({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-5">{children}</div>
+      <div className={`${SETTINGS_COLUMN} flex flex-col gap-8 pt-4 pb-6`}>{children}</div>
     </div>
   );
+}
+
+/**
+ * A setting's or a group's explanation, behind a Jade ⓘ (AW-SETTINGS; owner: "Move into an info
+ * hover and make the info hover Jade themed").
+ */
+export function about(name: string, text: string): InfoProp {
+  return { text, label: STRINGS.common.about(name) };
 }
 
 /**
@@ -41,18 +53,25 @@ export function PanelBody({ children }: { children: ReactNode }) {
  */
 export function GroupRow({
   label,
+  info,
   children,
 }: {
   label: string;
-  children: (labelId: string) => ReactNode;
+  /** An explanation behind an ⓘ; `children` gets its id for `aria-describedby`. */
+  info?: InfoProp | undefined;
+  children: (labelId: string, describedById?: string) => ReactNode;
 }) {
   const id = useId();
+  const infoId = useId();
   return (
     <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2">
-      <span id={id} className="min-w-0 flex-1 basis-40 text-body text-label">
-        {label}
+      <span className="flex min-w-0 flex-1 basis-40 items-center gap-1">
+        <span id={id} className="text-reading text-label">
+          {label}
+        </span>
+        {info !== undefined && <InfoBeside info={info} descriptionId={infoId} />}
       </span>
-      {children(id)}
+      {children(id, info === undefined ? undefined : infoId)}
     </div>
   );
 }
@@ -69,7 +88,7 @@ function ToggleRow({
   onChange: (value: boolean) => void;
 }) {
   return (
-    <FormRow label={label} description={description}>
+    <FormRow label={label} info={description === undefined ? undefined : about(label, description)}>
       <Toggle checked={checked} onCheckedChange={onChange} />
     </FormRow>
   );
@@ -93,7 +112,7 @@ function NumberRow({
   onChange: (value: number) => void;
 }) {
   return (
-    <FormRow label={label} description={description}>
+    <FormRow label={label} info={description === undefined ? undefined : about(label, description)}>
       <Stepper
         value={value}
         min={min}
@@ -113,8 +132,8 @@ export function GeneralPanel({ data, setUi }: PanelProps) {
   const s = STRINGS.general;
   return (
     <PanelBody>
-      <FormSection header={s.sectionApp}>
-        <FormRow label={s.language} description={s.languageNote}>
+      <FormSection headerStyle="title" header={s.sectionApp}>
+        <FormRow label={s.language} info={about(s.language, s.languageNote)}>
           <Select
             options={LANGUAGES.map((value) => ({ value, label: s.languages[value] ?? value }))}
             value={data.ui.language}
@@ -151,8 +170,8 @@ export function StudyPanel({ data, setPrefs, setUi }: PanelProps) {
   const s = STRINGS.study;
   return (
     <PanelBody>
-      <FormSection header={s.sectionDay}>
-        <FormRow label={s.rollover} description={s.rolloverNote}>
+      <FormSection headerStyle="title" header={s.sectionDay}>
+        <FormRow label={s.rollover} info={about(s.rollover, s.rolloverNote)}>
           <Select
             options={Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: s.hour(h) }))}
             value={String(data.prefs.rollover)}
@@ -182,7 +201,7 @@ export function StudyPanel({ data, setPrefs, setUi }: PanelProps) {
           }}
         />
       </FormSection>
-      <FormSection header={s.sectionReview}>
+      <FormSection headerStyle="title" header={s.sectionReview}>
         <ToggleRow
           label={s.remaining}
           checked={data.ui.showRemainingCounts}
@@ -236,7 +255,11 @@ export function EditingPanel({ data, setPrefs, setUi }: PanelProps) {
   const s = STRINGS.editing;
   return (
     <PanelBody>
-      <FormSection header={s.sectionPaste} footer={s.pasteNote}>
+      <FormSection
+        headerStyle="title"
+        header={s.sectionPaste}
+        info={about(s.sectionPaste, s.pasteNote)}
+      >
         <FormRow label={s.paste}>
           <Select<PasteBehavior>
             options={[
@@ -250,7 +273,7 @@ export function EditingPanel({ data, setPrefs, setUi }: PanelProps) {
           />
         </FormRow>
       </FormSection>
-      <FormSection header={s.sectionAdding}>
+      <FormSection headerStyle="title" header={s.sectionAdding}>
         <ToggleRow
           label={s.addToCurrent}
           description={s.addToCurrentNote}
@@ -269,7 +292,7 @@ export function SyncPanel({ data, setUi }: PanelProps) {
   return (
     <PanelBody>
       <EmptyState size="inline" title={s.title} description={s.body} />
-      <FormSection header={s.sectionOptions}>
+      <FormSection headerStyle="title" header={s.sectionOptions}>
         <ToggleRow
           label={s.auto}
           checked={data.ui.autoSyncOnOpenClose}
@@ -293,7 +316,7 @@ export function AdvancedPanel({ data, setPrefs, setUi }: PanelProps) {
   const s = STRINGS.advanced;
   return (
     <PanelBody>
-      <FormSection header={s.sectionScheduler}>
+      <FormSection headerStyle="title" header={s.sectionScheduler}>
         <ToggleRow
           label={s.fsrs}
           description={s.fsrsNote}
@@ -311,7 +334,7 @@ export function AdvancedPanel({ data, setPrefs, setUi }: PanelProps) {
           }}
         />
       </FormSection>
-      <FormSection header={s.sectionLimits}>
+      <FormSection headerStyle="title" header={s.sectionLimits}>
         <ToggleRow
           label={s.ignoreReviewLimit}
           checked={data.prefs.newCardsIgnoreReviewLimit}
@@ -328,7 +351,7 @@ export function AdvancedPanel({ data, setPrefs, setUi }: PanelProps) {
           }}
         />
       </FormSection>
-      <FormSection header={s.sectionDev}>
+      <FormSection headerStyle="title" header={s.sectionDev}>
         <ToggleRow
           label={s.devTools}
           checked={data.ui.developerTools}

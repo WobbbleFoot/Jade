@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -24,13 +25,42 @@ export function Panel({
   );
 }
 
-export function Loading({ label }: { label: string }) {
+/**
+ * The loading state: the bar, and under it a status line whose text arrives just after mount (two
+ * frames, or 100 ms in a hidden window), so
+ * screen readers that announce only changes to a live region hear it (once: the bar sits outside
+ * the region). `textClass` is the line's type, `fine` by default (§2.2).
+ */
+export function Loading({ label, textClass = "text-fine" }: { label: string; textClass?: string }) {
+  const [announced, setAnnounced] = useState(false);
+  useEffect(() => {
+    // Two frames, so the region and its text never land in the same accessibility update; a
+    // timer too, because frames don't run in a hidden window. Whichever comes first.
+    let second = 0;
+    const done = () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+      clearTimeout(timer);
+      setAnnounced(true);
+    };
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(done);
+    });
+    const timer = setTimeout(done, 100);
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+      clearTimeout(timer);
+    };
+  }, []);
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 py-8" aria-live="polite">
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 py-8">
       <div className="w-64">
         <ProgressBar label={label} value={null} />
       </div>
-      <p className="text-footnote text-label-2">{label}</p>
+      <p role="status" className={`${textClass} min-h-[1lh] text-label-2`}>
+        {announced ? label : ""}
+      </p>
     </div>
   );
 }

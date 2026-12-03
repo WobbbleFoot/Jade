@@ -3,17 +3,29 @@
  * Appearance / Sync / Backups / Advanced. Collection settings are bound to config through IPC;
  * Appearance is per-device and applies live through ThemeProvider.
  */
+import { useId } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
+import { InfoBeside } from "../../design/primitives/InfoHover";
 import { Spinner } from "../../design/primitives/Spinner";
 import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
-import { Loading } from "../maintenance/shared";
 import type { PluginsApi } from "../plugins/api";
+import { Loading } from "../maintenance/shared";
 import { PluginsSettings } from "../plugins/PluginsSettings";
+import { STRINGS as PLUGINS } from "../plugins/strings";
 import { defaultApi, type SaveStatus, type SettingsApi, useSettings } from "./api";
 import { AppearancePanel } from "./AppearancePanel";
 import { BackupsPanel } from "./BackupsPanel";
-import { AdvancedPanel, EditingPanel, GeneralPanel, StudyPanel, SyncPanel } from "./panels";
+import {
+  AdvancedPanel,
+  EditingPanel,
+  GeneralPanel,
+  PanelBody,
+  SETTINGS_COLUMN,
+  StudyPanel,
+  about,
+  SyncPanel,
+} from "./panels";
 import { STRINGS } from "./strings";
 import type { ThemeAdapter } from "./themes";
 
@@ -37,7 +49,7 @@ const TABS: readonly SettingsTab[] = [
 function SaveIndicator({ status }: { status: SaveStatus }) {
   const s = STRINGS.common;
   return (
-    <div className="flex min-h-6 items-center gap-2 text-footnote" aria-live="polite">
+    <div className="flex min-h-6 items-center gap-2 text-fine" aria-live="polite">
       {status === "saving" && (
         <>
           <Spinner className="text-label-2" />
@@ -68,12 +80,20 @@ export function SettingsWindow({
   pluginsApi?: PluginsApi;
 }) {
   const { state, reload, status, setPrefs, setUi } = useSettings(api);
+  /** The Plugins tab's introduction (behind the title's ⓘ) also describes the whole panel. */
+  const pluginsIntroId = useId();
 
   const body = (tab: SettingsTab) => {
     // Appearance is device-local: it works even when the collection can't be read.
     if (tab === "appearance") return <AppearancePanel adapter={themeAdapter} api={api} />;
     // Plugins load through their own commands (P14.01b), not the collection config.
-    if (tab === "plugins") return <PluginsSettings {...(pluginsApi ? { api: pluginsApi } : {})} />;
+    if (tab === "plugins")
+      return (
+        // The same column as the tab's title (review round 1).
+        <PanelBody>
+          <PluginsSettings {...(pluginsApi ? { api: pluginsApi } : {})} />
+        </PanelBody>
+      );
     if (state.state === "error") {
       return (
         <div
@@ -98,7 +118,7 @@ export function SettingsWindow({
         </div>
       );
     }
-    if (state.state !== "ok") return <Loading label={STRINGS.common.loading} />;
+    if (state.state !== "ok") return <Loading label={STRINGS.common.loading} textClass="text-ui" />;
     const props = { data: state.data, setPrefs, setUi };
     switch (tab) {
       case "general":
@@ -132,7 +152,23 @@ export function SettingsWindow({
         <SaveIndicator status={status} />
       </div>
       {TABS.map((tab) => (
-        <TabPanel key={tab} value={tab} className={PANEL}>
+        <TabPanel
+          key={tab}
+          value={tab}
+          className={PANEL}
+          aria-describedby={tab === "plugins" ? pluginsIntroId : undefined}
+        >
+          {/* Each tab opens with its name, the size of "Decks" on Today (owner, AW-SETTINGS:
+              "Like Today's 'Decks' (Recommended)"); it stays put while the settings scroll. */}
+          <div className={`${SETTINGS_COLUMN} flex items-center gap-1 pt-6`}>
+            <h1 className="text-section-title text-label">{STRINGS.tabs[tab]}</h1>
+            {tab === "plugins" && (
+              <InfoBeside
+                info={about(STRINGS.tabs.plugins, PLUGINS.intro)}
+                descriptionId={pluginsIntroId}
+              />
+            )}
+          </div>
           {body(tab)}
         </TabPanel>
       ))}

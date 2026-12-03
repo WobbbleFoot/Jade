@@ -37,6 +37,14 @@ const SCREEN_SECTIONS = [
   "deck-worst",
   "deck-loading",
   "deck-error",
+  // AW-SETTINGS: the Settings window's titles and explanations.
+  "settings",
+  "settings-study",
+  "settings-appearance",
+  "settings-backups-worst",
+  "settings-advanced",
+  "settings-loading",
+  "settings-error",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 
@@ -66,6 +74,8 @@ export const MIGRATED = [
   "sheet-open",
   "alert-open",
   "popover-open",
+  "info-hover",
+  "info-hover-open",
   "menu-open",
   "toast",
   "tabs",

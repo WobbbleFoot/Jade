@@ -79,11 +79,15 @@ describe("InsightsSection", () => {
     renderThemed(<InsightsSection api={commands} />);
     const show = await screen.findByRole("switch", { name: "Show Insights" });
     expect(show).not.toBeChecked();
-    expect(
-      screen.getByText(
-        "Adds an Insights screen to the sidebar with study statistics for each deck.",
-      ),
-    ).toBeVisible();
+    // The explanation lives behind the ⓘ and is the switch's description (AW-SETTINGS).
+    expect(show).toHaveAccessibleDescription(
+      "Adds an Insights screen to the sidebar with study statistics for each deck.",
+    );
+    expect(screen.getByRole("button", { name: "About Show Insights" })).toBeInTheDocument();
+    // The stat rows' ⓘ is also the list's description (review round 1, Must 2).
+    expect(screen.getByRole("list", { name: "Card statistics" })).toHaveAccessibleDescription(
+      "Choose which rows the card details show, and in what order.",
+    );
     expect(screen.getByText("Turn on Show Insights to change these.")).toBeVisible();
     expect(screen.getByRole("radio", { name: "Ratio" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("checkbox", { name: "Average time" })).toHaveAttribute(
@@ -155,7 +159,7 @@ describe("InsightsSection", () => {
   it("shows loading first, then a plain error with a retry", async () => {
     const api: InsightsApi = { ...commands, configGetJson: fail };
     renderThemed(<InsightsSection api={api} />);
-    expect(screen.getByText("Loading settings…", { selector: "p" })).toBeVisible();
+    expect(screen.getByRole("progressbar", { name: "Loading settings…" })).toBeVisible();
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Insights settings couldn’t be loaded.",
     );

@@ -1,5 +1,5 @@
 /** Backups tab: schedule, retention counts, recent backups and "Back Up Now" (§5.9, ADR-0008). */
-import { useState } from "react";
+import { useState, useId } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { FormSection } from "../../design/primitives/Field";
@@ -8,7 +8,8 @@ import { TILE } from "../../design/primitives/Tile";
 import { useAsync } from "../maintenance/api";
 import type { SettingsApi } from "./api";
 import { LIMITS } from "./model";
-import { NumberRow, PanelBody, type PanelProps } from "./panels";
+import { NumberRow, PanelBody, type PanelProps, about } from "./panels";
+import { InfoBeside } from "../../design/primitives/InfoHover";
 import { formatBytes, formatDate, STRINGS } from "./strings";
 
 type Notice = { tone: "ok" | "error"; text: string } | null;
@@ -16,6 +17,7 @@ type Notice = { tone: "ok" | "error"; text: string } | null;
 export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: SettingsApi }) {
   const s = STRINGS.backups;
   const b = data.prefs.backups;
+  const restoreNoteId = useId();
   const [list, reloadList] = useAsync(() => api.exportListBackups(), true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
@@ -35,7 +37,7 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
 
   return (
     <PanelBody>
-      <FormSection header={s.sectionSchedule}>
+      <FormSection headerStyle="title" header={s.sectionSchedule}>
         <NumberRow
           label={s.interval}
           value={b.minimumIntervalMins}
@@ -46,7 +48,11 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
           }}
         />
       </FormSection>
-      <FormSection header={s.sectionKeep} footer={s.keepNote}>
+      <FormSection
+        headerStyle="title"
+        header={s.sectionKeep}
+        info={about(s.sectionKeep, s.keepNote)}
+      >
         {(["daily", "weekly", "monthly"] as const).map((k) => (
           <NumberRow
             key={k}
@@ -59,11 +65,18 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
           />
         ))}
       </FormSection>
-      <section aria-labelledby="settings-backups-list" className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3">
-          <h2 id="settings-backups-list" className="text-subheadline font-semibold text-label-2">
-            {s.sectionList}
-          </h2>
+      <section
+        aria-labelledby="settings-backups-list"
+        aria-describedby={restoreNoteId}
+        className="flex flex-col gap-2"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-1">
+            <h2 id="settings-backups-list" className="text-tile-title text-label">
+              {s.sectionList}
+            </h2>
+            <InfoBeside info={about(s.sectionList, s.restoreNote)} descriptionId={restoreNoteId} />
+          </span>
           <Button
             variant="secondary"
             loading={busy}
@@ -78,16 +91,14 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
           <p
             role={notice.tone === "error" ? "alert" : "status"}
             className={
-              notice.tone === "error"
-                ? "px-3 text-callout text-danger-text"
-                : "px-3 text-callout text-label-2"
+              notice.tone === "error" ? "text-ui text-danger-text" : "text-ui text-label-2"
             }
           >
             {notice.text}
           </p>
         )}
         {list.state === "loading" || list.state === "idle" ? (
-          <div className="flex flex-col gap-2 px-3" aria-busy="true">
+          <div className="flex flex-col gap-2" aria-busy="true">
             <Skeleton className="h-8 w-full" />
             <Skeleton className="h-8 w-full" />
           </div>
@@ -120,17 +131,16 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
                 key={backup.path}
                 className="flex min-h-11 items-center justify-between gap-4 px-3 py-2"
               >
-                <span className="min-w-0 truncate text-body text-label" title={backup.path}>
+                <span className="min-w-0 truncate text-reading text-label" title={backup.path}>
                   {formatDate(backup.created)}
                 </span>
-                <span className="shrink-0 text-callout text-label-2 tabular-nums">
+                <span className="shrink-0 text-ui text-label-2 tabular-nums">
                   {formatBytes(backup.sizeBytes)}
                 </span>
               </li>
             ))}
           </ul>
         )}
-        <p className="px-3 text-callout text-label-2">{s.restoreNote}</p>
       </section>
     </PanelBody>
   );

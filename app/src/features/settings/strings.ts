@@ -57,6 +57,8 @@ export const STRINGS = {
     saved: t("settings.common.saved"),
     minutes: t("settings.common.minutes"),
     decrement: (label: string) => t("settings.common.decrement", { label }),
+    /** The ⓘ's name beside a setting or a group (AW-SETTINGS). */
+    about: (name: string) => t("settings.common.about", { name }),
     increment: (label: string) => t("settings.common.increment", { label }),
   },
   general: {

@@ -31,7 +31,8 @@ import {
   normaliseMapTheme,
   normaliseShowDeckStreak,
 } from "./insightsModel";
-import { GroupRow } from "./panels";
+import { GroupRow, about } from "./panels";
+import { InfoBeside } from "../../design/primitives/InfoHover";
 import { STRINGS } from "./strings";
 
 export type InsightsApi = Pick<typeof commands, "configGetJson" | "configSetJson">;
@@ -126,6 +127,7 @@ function StatRows({
 }) {
   const s = STRINGS.insights;
   const titleId = useId();
+  const noteId = useId();
   const list = useRef<HTMLUListElement>(null);
   const refocus = useRef<{ id: CardStatRowId; dir: Direction } | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -155,13 +157,16 @@ function StatRows({
 
   return (
     <div className="flex flex-col gap-1 px-3 py-2">
-      <span id={titleId} className="text-body text-label">
-        {s.statRows}
+      <span className="flex items-center gap-1">
+        <span id={titleId} className="text-reading text-label">
+          {s.statRows}
+        </span>
+        <InfoBeside info={about(s.statRows, s.statRowsNote)} descriptionId={noteId} />
       </span>
-      <p className="text-callout text-label-2">{s.statRowsNote}</p>
       <ul
         ref={list}
         aria-labelledby={titleId}
+        aria-describedby={noteId}
         className="mt-1 flex flex-col divide-y divide-separator rounded-sm bg-fill-3"
       >
         {rows.map((row, i) => {
@@ -204,7 +209,7 @@ function StatRows({
         })}
       </ul>
       {rows.every((r) => !r.visible) && (
-        <p className="text-callout text-label-2">{s.statRowsNoneShown}</p>
+        <p className="text-ui text-label-2">{s.statRowsNoneShown}</p>
       )}
       <div role="status" className="sr-only">
         {announcement}
@@ -219,9 +224,9 @@ export function InsightsSection({ api }: { api: InsightsApi }) {
 
   if (c.state.state === "error") {
     return (
-      <FormSection header={s.section}>
+      <FormSection headerStyle="title" header={s.section}>
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-          <p className="min-w-0 flex-1 text-callout text-label-2">{s.loadFailed}</p>
+          <p className="min-w-0 flex-1 text-ui text-label-2">{s.loadFailed}</p>
           <Button
             variant="secondary"
             onClick={() => {
@@ -236,8 +241,8 @@ export function InsightsSection({ api }: { api: InsightsApi }) {
   }
   if (c.state.state !== "ok") {
     return (
-      <FormSection header={s.section}>
-        <Loading label={STRINGS.common.loading} />
+      <FormSection headerStyle="title" header={s.section}>
+        <Loading label={STRINGS.common.loading} textClass="text-ui" />
       </FormSection>
     );
   }
@@ -245,6 +250,7 @@ export function InsightsSection({ api }: { api: InsightsApi }) {
   const off = !data.enabled;
   return (
     <FormSection
+      headerStyle="title"
       header={s.section}
       footer={
         c.failed ? (
@@ -254,19 +260,20 @@ export function InsightsSection({ api }: { api: InsightsApi }) {
         ) : undefined
       }
     >
-      <FormRow label={s.enabled} description={s.enabledNote}>
+      <FormRow label={s.enabled} info={about(s.enabled, s.enabledNote)}>
         <Toggle checked={data.enabled} onCheckedChange={c.setEnabled} />
       </FormRow>
       {off && (
-        <p role="status" className="px-3 py-2 text-callout text-label-2">
+        <p role="status" className="px-3 py-2 text-ui text-label-2">
           {s.offReason}
         </p>
       )}
       <div>
-        <GroupRow label={s.mapTheme}>
-          {(labelId) => (
+        <GroupRow label={s.mapTheme} info={about(s.mapTheme, s.mapThemeNote)}>
+          {(labelId, describedById) => (
             <SegmentedControl<MapTheme>
               aria-labelledby={labelId}
+              aria-describedby={describedById}
               options={[
                 { value: "lastAnswer", label: s.mapThemeLastAnswer },
                 { value: "ratio", label: s.mapThemeRatio },
@@ -277,7 +284,6 @@ export function InsightsSection({ api }: { api: InsightsApi }) {
             />
           )}
         </GroupRow>
-        <p className="px-3 pb-2 text-callout text-label-2">{s.mapThemeNote}</p>
       </div>
       <StatRows rows={data.cardStatRows} disabled={off} onChange={c.setRows} />
       <FormRow label={s.streak}>

@@ -58,6 +58,8 @@ export interface TabPanelProps {
   children: ReactNode;
   /** Keep the panel mounted while hidden (preserves editor state). Default false. */
   keepMounted?: boolean | undefined;
+  /** An explanation of the whole panel (e.g. an ⓘ's hidden text). */
+  "aria-describedby"?: string | undefined;
   className?: string | undefined;
 }
 
@@ -135,9 +137,20 @@ export function Tab({ value, children, icon, disabled, className }: TabProps) {
   );
 }
 
-export function TabPanel({ value, children, keepMounted = false, className }: TabPanelProps) {
+export function TabPanel({
+  value,
+  children,
+  keepMounted = false,
+  className,
+  "aria-describedby": describedBy,
+}: TabPanelProps) {
   return (
-    <BaseTabs.Panel value={value} keepMounted={keepMounted} className={cx(TAB_PANEL, className)}>
+    <BaseTabs.Panel
+      value={value}
+      keepMounted={keepMounted}
+      aria-describedby={describedBy}
+      className={cx(TAB_PANEL, className)}
+    >
       {children}
     </BaseTabs.Panel>
   );

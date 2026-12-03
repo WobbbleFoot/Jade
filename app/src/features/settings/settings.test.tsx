@@ -15,6 +15,12 @@ import { formatBytes } from "./strings";
 import type { ThemeAdapter } from "./themes";
 
 const ERR: AppError = { kind: "Db", message: "boom" };
+/** A plugins backend with nothing installed (the Plugins tab's tests). */
+const noPlugins = () =>
+  ({
+    pickPackage: () => Promise.resolve(null),
+    list: () => Promise.resolve({ status: "ok" as const, data: [] }),
+  }) as unknown as PluginsApi;
 const fail = () => Promise.resolve({ status: "error" as const, error: ERR });
 const withApi = (over: Partial<SettingsApi>): SettingsApi => ({ ...commands, ...over });
 
@@ -78,12 +84,70 @@ describe("Settings window", () => {
     expect(await screen.findByRole("switch", { name: "Show sidebar" })).toBeChecked();
   });
 
+  // AW-SETTINGS (owner: "Like Today's 'Decks' (Recommended)"): each tab opens with its name.
+  it("titles each tab with its name as the page's heading, and its groups as titles", async () => {
+    const user = userEvent.setup();
+    renderThemed(<SettingsWindow pluginsApi={noPlugins()} />);
+    for (const name of [
+      "General",
+      "Study",
+      "Editing",
+      "Appearance",
+      "Sync",
+      "Backups",
+      "Plugins",
+      "Advanced",
+    ]) {
+      await user.click(screen.getByRole("tab", { name }));
+      expect(await screen.findByRole("heading", { level: 1, name })).toBeVisible();
+    }
+    // Groups that load their own data keep the title once loaded (review round 1, Must 1).
+    await user.click(screen.getByRole("tab", { name: "Appearance" }));
+    expect(await screen.findByRole("switch", { name: "Show Insights" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Insights" })).toBeInTheDocument();
+  });
+
+  it("names Plugins once: the tab's title, not a second heading under it", async () => {
+    const user = userEvent.setup();
+    renderThemed(<SettingsWindow pluginsApi={noPlugins()} />);
+    await user.click(screen.getByRole("tab", { name: "Plugins" }));
+    await screen.findByText("No plugins installed");
+    expect(screen.getAllByRole("heading", { name: "Plugins" })).toHaveLength(1);
+  });
+
+  // Review round 1, Must 2: every ⓘ's text is also the description of what it explains.
+  it("describes the Plugins tab with its introduction and Recent backups with its note", async () => {
+    const user = userEvent.setup();
+    renderThemed(<SettingsWindow pluginsApi={noPlugins()} />);
+    await user.click(screen.getByRole("tab", { name: "Plugins" }));
+    expect(await screen.findByRole("tabpanel", { name: "Plugins" })).toHaveAccessibleDescription(
+      /^Plugins add features to .+\. Each one runs in its own sealed box/,
+    );
+    await user.click(screen.getByRole("tab", { name: "Backups" }));
+    expect(
+      await screen.findByRole("region", { name: "Recent backups" }),
+    ).toHaveAccessibleDescription("To restore a backup, use Switch Profile › Restore from Backup.");
+  });
+
+  // AW-SETTINGS (owner: "Move into an info hover…", "Hover, focus or click"): no explanation
+  // under a setting; it is behind the setting's ⓘ and is the control's description.
+  it("puts each explanation behind an ⓘ and makes it the setting's description", async () => {
+    const user = userEvent.setup();
+    const note =
+      "If nothing else is due, cards you are still learning are shown up to this many minutes early.";
+    renderThemed(<SettingsWindow initialTab="study" />);
+    const field = await screen.findByRole("textbox", { name: "Show learning cards early by" });
+    expect(field).toHaveAccessibleDescription(note);
+    // Only the hidden description is on the page until the ⓘ opens.
+    expect(screen.getAllByText(note).every((el) => el.classList.contains("sr-only"))).toBe(true);
+    await user.click(screen.getByRole("button", { name: "About Show learning cards early by" }));
+    await waitFor(() => {
+      expect(screen.getAllByText(note).some((el) => !el.classList.contains("sr-only"))).toBe(true);
+    });
+  });
+
   it("has a Plugins tab that lists installed plugins (SHELL-WIRE-1)", async () => {
-    const pluginsApi = {
-      pickPackage: () => Promise.resolve(null),
-      list: () => Promise.resolve({ status: "ok" as const, data: [] }),
-    } as unknown as PluginsApi;
-    renderThemed(<SettingsWindow pluginsApi={pluginsApi} />);
+    renderThemed(<SettingsWindow pluginsApi={noPlugins()} />);
     await userEvent.click(screen.getByRole("tab", { name: "Plugins" }));
     expect(await screen.findByText("No plugins installed")).toBeInTheDocument();
   });
@@ -97,7 +161,7 @@ describe("Settings window", () => {
       },
     });
     renderThemed(<SettingsWindow api={api} />);
-    expect(screen.getByText("Loading settings…")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Loading settings…" })).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Try Again" }));
     expect(await screen.findByRole("switch", { name: "Show sidebar" })).toBeInTheDocument();
   });

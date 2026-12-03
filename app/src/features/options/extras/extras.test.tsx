@@ -128,7 +128,9 @@ describe("DeckDescription", () => {
     await waitFor(() => {
       expect(g.waiting).toBe(true);
     });
-    expect(screen.queryByText("Loading description…")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("progressbar", { name: "Loading description…" }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Deck description" })).toBe(box);
     expect(box).toHaveValue("hello");
     await g.release(deck.id);

@@ -97,7 +97,7 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       expect(g.waiting).toBe(true);
     });
     expect(update).toHaveBeenCalled();
-    expect(screen.queryByText("Loading options…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar", { name: "Loading options…" })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: STEPS })).toBe(field);
     // Busy: the button is inert (aria-disabled) but keeps focus.
     expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "true");
@@ -178,7 +178,7 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       expect(unsaved()).toHaveLength(0);
     });
     expect(screen.getByRole("textbox", { name: STEPS })).toBe(steps);
-    expect(screen.queryByText("Loading options…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar", { name: "Loading options…" })).not.toBeInTheDocument();
   });
 
   it("Add keeps the form mounted and selects the new preset once it lands", async () => {
@@ -199,7 +199,7 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
     await waitFor(() => {
       expect(g.waiting).toBe(true);
     });
-    expect(screen.queryByText("Loading options…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar", { name: "Loading options…" })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: STEPS, hidden: true })).toBe(field);
     await g.release();
     await waitFor(() => {
@@ -267,7 +267,7 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
     await waitFor(() => {
       expect(g.waiting).toBe(true);
     });
-    expect(screen.queryByText("Loading options…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar", { name: "Loading options…" })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: STEPS, hidden: true })).toBe(field);
     await g.release();
     await waitFor(() => {
