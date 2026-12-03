@@ -7,6 +7,9 @@
 # differs from `playwright --list`; and with no lane (local runs) everything runs as before.
 # Run: bash tools/gates/tests/lanes.sh
 set -euo pipefail
+# The cases set GATES_SCANS themselves; the caller's value (the master's integration gate runs with
+# GATES_SCANS=all) must not leak into the cases that test it unset.
+unset GATES_SCANS
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE" && git rev-parse --show-toplevel)"
