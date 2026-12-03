@@ -2087,6 +2087,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Plan 10 written, **approved via ExitPlanMode** (no added words), copied to `notes/apple-designer-plan-10-motion.md`. Three merges: AW-MOTION-a (change, hold, scroll, focus), -b (shared element, reveal, probe, ladder, throttle), -c (WebKit, owner check).
 - Branch `agent/apple-designer/AW-MOTION-a` = `2e3fd3b5` (from `80b3cbd6` + main `41cb985e`; restored my 45 docs paths). Handoff created.
 
+### 2026-12-03T10:52Z — a1 motion-lab probe: the card iframe survives a snapshot
+- MSG-IN (master): slot GO (1 worker; a core-storage Rust build alongside, so no timing numbers). D8 noted for AW-MOTION-c. Owner changed item 12: Sync and Plugins stay; only the "custom themes … later update" line goes (SETTINGS-THEMES-LINE).
+- Probe (scratch spec, gallery `study-reviewer`): live card-area colours vs the paused old view-transition snapshot (the live host hidden inside the callback): Chromium 180/180, Playwright WebKit 27.2 246/246; WebKit's capture shows "el perro". **The iframe is captured in both; overflow: clip on the group is fine.** Study needs no plain-fade fallback in these engines; the real WebKitGTK window is checked in AW-MOTION-c. First run failed on my selector (a hidden slot's iframe); fixed to the visible drawn frame.
+- MSG-OUT: probe done; SETTINGS-THEMES-LINE granted to ui-authoring (`AppearancePanel.tsx` line + its string + any test naming it; I approve any settings-appearance* baselines).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
