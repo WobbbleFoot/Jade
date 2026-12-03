@@ -2281,6 +2281,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - check-fast on the merge: 1 fail, `features/browser/paged.test.tsx` "(b) a bulk action whose results moved…" (duplicate "sortField 1": the BROWSER-ACTIVE-GEN inspector bug). It passed alone 3/3. Merged origin/main `b51cb58e` (BROWSER-ACTIVE-GEN fix) → `79c112ee`, no conflicts, no docs of mine affected. **check-fast 0 (1343).**
 - Helper "r1nav" resumed on a new branch `AW-MOTION-a-r1-side` at `79c112ee`: the sidebar follows a waiting change (its follow-up 1: a sidebar click on the screen on show never reached `move`).
 
+### 2026-12-03T13:41Z — sidebar follow-up merged; quick gate; short run asked
+- "r1side" `0b7fa27f`: `waitingFor` state feeds the sidebar's `selectedId` while a change waits (cleared on commit in the same render, and on cancel); the toolbar title still follows the route. Test "Today in the sidebar while a change to Decks waits stays on Today" (red aria-selected, green, red on revert; the user symptom is also shown on revert). check-fast 1344. Diff read. **Accepted.** Merged → `6fc70539`; worktree removed.
+- Quick gate (GATES_SCANS=all, 65 paths): G0 PASS, G8 PASS, G1 FAIL 4>3, the approved conditional skip (baseline bump APPROVED by the master for my merge).
+- MSG-OUT: asked for a short Playwright run (nav ×2 + smooth) before sending the round-1 table.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
