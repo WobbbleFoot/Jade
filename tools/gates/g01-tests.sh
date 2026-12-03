@@ -46,6 +46,11 @@ if in_lane rust-test && { $every || rust_tests_changed; }; then
       cp "$(cargo_target_dir)/nextest/default/junit.xml" "$LOGDIR/nextest-junit.xml" \
         || fail "nextest JUnit report missing (.config/nextest.toml [profile.default.junit])"
       echo "nextest=1" >>"$RAN"
+    else
+      # A subset: G4 and G5 check their tagged tests in it (lib.sh g1_subset; TEST-OPT-1ab-FOLLOW 3).
+      cp "$(cargo_target_dir)/nextest/default/junit.xml" "$LOGDIR/nextest-junit-subset.xml" \
+        || fail "nextest JUnit report missing (.config/nextest.toml [profile.default.junit])"
+      echo "nextest_pkgs=$pkgs" >>"$RAN"
     fi
   fi
 fi

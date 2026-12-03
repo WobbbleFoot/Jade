@@ -31,14 +31,29 @@ g1_ran() {
 # Checks, without re-running them, that every test matching the nextest filterset $1 passed in
 # G1's JUnit report of this invocation (owner CI speed policy, 2026-11-29). Prints the count on
 # success; on failure prints what is missing or failed and returns 1. An empty match fails too.
+# With $2 (G1's packages, from g1_subset) it lists and checks only those crates, in the subset report.
 junit_passed() {
-  local list="$LOGDIR/junit-list-${GATE_ID:-gate}.txt"
+  local list="$LOGDIR/junit-list-${GATE_ID:-gate}.txt" pkgs="${2:---workspace}" report="$LOGDIR/nextest-junit.xml"
+  [ -n "${2:-}" ] && report="$LOGDIR/nextest-junit-subset.xml"
   # --color never: CI sets CARGO_TERM_COLOR=always, and coloured names never match the report.
-  if ! cargo nextest list --workspace -E "$1" --message-format oneline --color never >"$list" 2>"$list.err"; then
+  # shellcheck disable=SC2086 # pkgs is "-p a -p b" or --workspace
+  if ! cargo nextest list $pkgs -E "$1" --message-format oneline --color never >"$list" 2>"$list.err"; then
     cat "$list.err"
     return 1
   fi
-  python3 -I "$ROOT/tools/gates/junit_check.py" "$LOGDIR/nextest-junit.xml" "$list"
+  python3 -I "$ROOT/tools/gates/junit_check.py" "$report" "$list"
+}
+
+# G1's packages ("-p a -p b") when, in this invocation, it ran nextest on a subset: at merge level
+# that is an input-only change (only files some crates' tests read), and the crates outside it
+# cannot be affected (rdeps.py). Fails when G1 ran no nextest or the whole workspace (then
+# `g1_ran nextest` holds). G4 and G5 check their tagged tests there (TEST-OPT-1ab-FOLLOW 3).
+g1_subset() {
+  local f="$LOGDIR/g1-run.env" pkgs
+  g1_ran nextest && return 1
+  [ -n "$RUN_ID" ] && [ -f "$f" ] && grep -qx "RUN_ID=$RUN_ID" "$f" || return 1
+  pkgs=$(sed -n 's/^nextest_pkgs=//p' "$f" | tail -1)
+  [ -n "$pkgs" ] && echo "$pkgs"
 }
 
 # Cargo package arguments for the touched crates (quick level: `just check-fast`, the quick gate's

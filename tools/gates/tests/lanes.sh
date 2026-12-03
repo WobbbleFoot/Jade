@@ -104,6 +104,17 @@ says "a scan renamed away" "G1 FAIL — whole-tree scans: expected the 2 csp.rs 
 out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=yes)
 says "GATES_SCANS typo" "G1 FAIL — GATES_SCANS must be 'all' or unset" "$out"
 
+# An input-only merge (TEST-OPT-1ab-FOLLOW 3): G1 runs only the crates that read the changed
+# files, and G4/G5 check their tagged tests in that run instead of listing and running the whole
+# workspace (which would build every crate's tests for a UI change).
+out=$(TEST_PATHS="app/src/main.tsx" gate rust-test G1,G4,G5)
+says "input-only G4" "G4 PASS" "$out"; says "input-only G5" "G5 PASS" "$out"
+mustnt "input-only G4/G5" "cargo nextest run --workspace"; mustnt "input-only G4/G5" "cargo nextest list --workspace"
+must "input-only G4/G5" "cargo nextest list -p jade-app"
+says "input-only G4" "security tests (G1's -p run)" "$out"
+says "input-only G5" "bindings (G1's -p run)" "$out"; says "input-only G5" "(G1's -p run)" "$out"
+mustnt "input-only G5" "nextest run -p jade-app -E test(bindings_are_up_to_date)"
+
 out=$(gate app G1)
 says "app G1" "G1 PASS — vitest 9000" "$out"
 must "app" "exec vitest run"; mustnt "app" "cargo nextest"; mustnt "app" "playwright"
