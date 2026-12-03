@@ -13,3 +13,10 @@ path = "junit.xml"
 filter = 'package(jade-sync-server) & test(=client::refusals_of_80_mib_bodies_reach_the_client)'
 success-output = "final"
 junit = { store-success-output = true }
+
+# PERF-CHECKPOINT-FOLLOW: this test prints whether an in-place commit changed the WAL's
+# signature on this OS (WAL-SIG-MEASURE); show it on a passing run and keep it in JUnit.
+[[profile.default.overrides]]
+filter = 'package(jade-core) & test(=storage::checkpoint_data_safety::an_in_place_commit_is_flushed_whether_or_not_it_changes_the_signature)'
+success-output = "final"
+junit = { store-success-output = true }

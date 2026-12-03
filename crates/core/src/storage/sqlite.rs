@@ -36,6 +36,26 @@ pub(crate) fn unicase_compare(a: &str, b: &str) -> Ordering {
     UniCase::new(a).cmp(&UniCase::new(b))
 }
 
+/// The file the checkpointer watches: the one SQLite opened (`sqlite_path`, `given` when SQLite
+/// reports none), absolute and with symlinks resolved, so the thread watches the `-wal` SQLite
+/// writes (it lives beside the real file) whatever the cwd does. Resolved first; a path that
+/// cannot be resolved (it does not exist yet) is made absolute as it is.
+///
+/// Unix only resolves: on Windows `canonicalize` returns a `\\?\` verbatim path, a different
+/// string for the same file than the one SQLite opened, and SQLite keys its shared wal-index
+/// mapping by that string; SQLite's own full path is used there as it is.
+pub(super) fn watched_file(sqlite_path: Option<&str>, given: &Path) -> std::path::PathBuf {
+    let path = match sqlite_path {
+        Some(real) if !real.is_empty() => Path::new(real),
+        _ => given,
+    };
+    #[cfg(unix)]
+    if let Ok(real) = std::fs::canonicalize(path) {
+        return real;
+    }
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 impl SqliteStorage {
     /// Opens (creating if missing) the database file and prepares the connection.
     /// Does not touch the schema; see `upgrade_or_create`.
@@ -44,12 +64,7 @@ impl SqliteStorage {
     /// it is stopped and joined by `close` and by dropping the storage.
     pub(crate) fn open_file(path: &Path) -> Result<Self> {
         let mut storage = Self::prepare(Connection::open(path)?)?;
-        // The file SQLite itself opened: absolute, with symlinks resolved, so the thread watches
-        // the `-wal` SQLite writes (it lives beside the real file) whatever the cwd does.
-        let file = match storage.db.path() {
-            Some(real) if !real.is_empty() => std::path::PathBuf::from(real),
-            _ => std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()),
-        };
+        let file = watched_file(storage.db.path(), path);
         storage.checkpointer = Checkpointer::spawn(file, Policy::default());
         Ok(storage)
     }
