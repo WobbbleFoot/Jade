@@ -1985,6 +1985,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): **AW-REF-b round 1 APPROVED**. The `onDirtyChange` change stays within the grant. MERGE-LOCK once main is green: BATCH-42 `2dd9748c` went red on a latent gate bug (SYNC-SIGTERM undeclared test input); fix `9c57bce2` CI is running.
 - Next: "MERGE-LOCK granted" → merge origin/main (keep my docs) → local G6 → §12 code-only merge → watch CI.
 
+### 2026-12-03T07:55Z — AW-REF-b under MERGE-LOCK
+- MSG-IN (master): main GREEN `9c57bce2`; **MERGE-LOCK granted**; A-DECK-RENAME-LEAF recorded.
+- Merged origin/main → `fc0f04d1` (clean). Quick gate `GATES_SCANS=all`: G0 PASS; **G8 FAIL: "Anki" in two code comments of mine** (`deck/model.ts`, `DeckOverview.tsx`): reworded, check-fast 0, commit `7fa1cd71`. **G1 FAIL: `.skip` 3 > baseline 2**: the baseline is `ignored.ts` in `docs/orchestration/metrics.json` on main (the master's file).
+- MSG-OUT (`4f681145`): options (a) the master bumps it, or (b) I carry the line. **MSG-IN: (b)**, verbatim instruction: "Include exactly that one line, docs/orchestration/metrics.json ignored.ts 2 → 3, in your code-only merge commit (approved skip: e2e/smooth/deck.spec.ts:35 CHROMIUM_ONLY). No other line of that file and no other docs/orchestration path. Say it in the merge commit message".
+- Local G6 running on the branch. Then: detach at origin/main, code-only merge, apply the one line, quick gate on the merge tree, commit, push.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
