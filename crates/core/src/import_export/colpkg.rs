@@ -265,11 +265,48 @@ fn restore_media(
             continue;
         };
         if !std::fs::read(target).is_ok_and(|existing| existing == data) {
-            std::fs::write(target, &data)?;
+            write_restored_media(target, &data)?;
         }
         written += 1;
     }
     Ok(written)
+}
+
+/// Writes one restored media file to `target`.
+fn write_restored_media(target: &Path, data: &[u8]) -> Result<()> {
+    let mut file = std::fs::File::create(target)?;
+    write_media_bytes(&mut file, data)?;
+    Ok(())
+}
+
+/// `write_all`, with a test-only fault injected by [`fail_after`].
+fn write_media_bytes(file: &mut std::fs::File, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    #[cfg(test)]
+    if let Some(bytes) = fail_after::take() {
+        file.write_all(&data[..bytes.min(data.len())])?;
+        return Err(std::io::Error::other("injected media write failure"));
+    }
+    file.write_all(data)
+}
+
+/// Test-only fault injection: the next media file write on this thread writes `bytes` bytes
+/// and then fails, as a full disk or an I/O error mid-file would.
+#[cfg(test)]
+pub(super) mod fail_after {
+    use std::cell::Cell;
+
+    thread_local! {
+        static FAIL_AFTER: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    pub(in crate::import_export) fn set(bytes: usize) {
+        FAIL_AFTER.with(|f| f.set(Some(bytes)));
+    }
+
+    pub(super) fn take() -> Option<usize> {
+        FAIL_AFTER.with(Cell::take)
+    }
 }
 
 /// The path a media file named `name` is written to: `media_folder/name`, only if `name` is a

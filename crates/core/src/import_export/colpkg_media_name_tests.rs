@@ -22,7 +22,7 @@ use crate::progress::JobContext;
 use crate::time::TimestampSecs;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Fixture {
+pub(super) enum Fixture {
     Latest,
     Legacy,
 }
@@ -38,7 +38,7 @@ fn fixture_path(fixture: Fixture) -> PathBuf {
 }
 
 /// The fixture package with its media map and media files replaced by `media`.
-fn package_with_media(dir: &Path, fixture: Fixture, media: &[(&str, &[u8])]) -> PathBuf {
+pub(super) fn package_with_media(dir: &Path, fixture: Fixture, media: &[(&str, &[u8])]) -> PathBuf {
     let mut archive =
         zip::ZipArchive::new(std::fs::File::open(fixture_path(fixture)).unwrap()).unwrap();
     let mut kept: Vec<(String, Vec<u8>)> = Vec::new();
@@ -89,15 +89,15 @@ fn package_with_media(dir: &Path, fixture: Fixture, media: &[(&str, &[u8])]) -> 
     out
 }
 
-struct Profile {
-    dir: PathBuf,
-    col: PathBuf,
-    media: PathBuf,
-    backup: PathBuf,
+pub(super) struct Profile {
+    pub(super) dir: PathBuf,
+    pub(super) col: PathBuf,
+    pub(super) media: PathBuf,
+    pub(super) backup: PathBuf,
 }
 
 /// A profile folder with an existing collection and a backup written for this restore.
-fn profile(root: &Path) -> Profile {
+pub(super) fn profile(root: &Path) -> Profile {
     let dir = root.join("profile");
     std::fs::create_dir_all(&dir).unwrap();
     let col = dir.join("collection.anki2");
@@ -117,7 +117,7 @@ fn profile(root: &Path) -> Profile {
     }
 }
 
-fn restore(package: &Path, profile: &Profile) -> crate::error::Result<u32> {
+pub(super) fn restore(package: &Path, profile: &Profile) -> crate::error::Result<u32> {
     import_colpkg(
         package,
         &profile.col,
@@ -151,7 +151,7 @@ fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 }
 
 /// The media folder's files (name → bytes); empty if the folder does not exist.
-fn media_files(profile: &Profile) -> BTreeMap<String, Vec<u8>> {
+pub(super) fn media_files(profile: &Profile) -> BTreeMap<String, Vec<u8>> {
     if profile.media.exists() {
         snapshot(&profile.media)
     } else {
