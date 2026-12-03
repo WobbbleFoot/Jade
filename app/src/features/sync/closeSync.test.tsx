@@ -821,8 +821,14 @@ describe("useSyncOnClose", () => {
 
   describe("through the real window loader and a mocked Tauri close event", () => {
     let invoked: string[] = [];
+    // The close listeners registered with the mocked event plugin right now (by callback id).
+    // The hook registers asynchronously (a dynamic import of the window module, then a listen
+    // call); an emit before that reaches no handler, and settle() is no proof it has happened
+    // (FIX-CLOSESYNC-CI: under CI load the import outlasts settle() and the close was lost).
+    let closeListeners = new Set<unknown>();
     beforeEach(() => {
       invoked = [];
+      closeListeners = new Set();
       mockWindows("main");
       mockIPC(
         (cmd) => {
@@ -831,6 +837,23 @@ describe("useSyncOnClose", () => {
         },
         { shouldMockEvents: true },
       );
+      // The mocked event plugin answers listen/unlisten itself, never through the handler above:
+      // observe them at the IPC entry point instead (removed again by clearMocks).
+      const internals = Reflect.get(window, "__TAURI_INTERNALS__") as {
+        invoke: (
+          cmd: string,
+          args?: { event?: unknown; handler?: unknown; eventId?: unknown },
+          options?: unknown,
+        ) => Promise<unknown>;
+      };
+      const inner = internals.invoke;
+      internals.invoke = (cmd, args, options) => {
+        if (args?.event === "tauri://close-requested") {
+          if (cmd === "plugin:event|listen") closeListeners.add(args.handler);
+          if (cmd === "plugin:event|unlisten") closeListeners.delete(args.eventId);
+        }
+        return inner(cmd, args, options);
+      };
     });
     afterEach(() => {
       // Unmount (unlisten through the mocked event plugin) before the mocks go.
@@ -860,7 +883,10 @@ describe("useSyncOnClose", () => {
       vi.stubGlobal("isTauri", true);
       const api = fakeApi({ syncCollection: () => new Promise(noop) });
       renderThemed(<OnClose api={api} armed win={undefined} />);
-      await settle();
+      // Close only once the real loader has registered the close listener.
+      await waitFor(() => {
+        expect(closeListeners.size).toBe(1);
+      });
       await closeAndWait();
       expect(await screen.findByRole("dialog", { name: "Syncing before closing" })).toBeVisible();
       expect(api.calls).toContain("syncCollection");
