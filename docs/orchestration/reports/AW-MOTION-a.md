@@ -179,3 +179,12 @@ Code head: see the review request. DESIGN_SYSTEM §2.5 and §4 updated in this s
 - check-fast 0 (1368);
 - e2e (Chromium, 1 worker, beside builds): nav ×2 20/20; smooth 27/27 and keyboard.flows 27/27 (54/54);
 - no server left.
+
+## Merge (§12)
+
+**Pictures changed in this step:**
+- frame-light, frame-dark, frame-light-hc, frame-reduced-motion (the toolbar hairline shows only when scrolled);
+- io-question-light, io-question-dark, io-answer-light, io-answer-dark;
+- new: screen-skeleton-light, screen-skeleton-dark, screen-skeleton-light-hc.
+
+**The IO pictures** were found by the local merge G6, not by my slot-2 run, which covered the gallery spec only (my miss). They show the same toolbar-only change, measured at 2% fuzz as rows 0–48 only (light 1030 px, dark 3340 px; 0 px below). The master approved them before the merge.
