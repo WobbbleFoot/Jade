@@ -65,3 +65,28 @@ Full suite at head: `cargo nextest run -p jade-sync-server` → 162 run, 162 pas
 ### Assumptions (logged)
 - Behind Caddy, a refusal lost on the upstream connection is assumed to show up as a connection error or a proxy error at the client. Caddy's behaviour is not tested here, so the docs say "connection or proxy error" and don't name a status code.
 - The listener keeps a `Config` clone rather than a separate proxy-trust struct. That gives one rule in one place, and the cost is a single clone at start.
+
+## Round 2 (SYNC-EXPECT-FOLLOW-2b2-r2, 2026-12-03): the macOS flake
+
+Main CI run 47174789317 (c2859de5, the squashed r0+r1) failed on macos-latest: `a_drain_holds_its_place_until_the_client_closes`, "the drain outlived the client's close", left 4.992s, right 0ns. The master reverted the batch (931cea20).
+
+**Base.** Branch from fdc5f5fb, then a plain `git merge origin/main` (no `-s ours`, no rebase). The squash c2859de5 and its revert 931cea20 cancel out (`git diff c2859de5~1 931cea20` is empty), so the three-way merge keeps the 2b2 code. Checked: `git diff c2859de5 HEAD -- crates docs/SYNC_PROTOCOL.md docs/self-hosting.md` is empty before the round-2 edit, and `git diff --stat origin/main` lists only the 2b2 files plus this report and the notes.
+
+**Cause: confirmed, with a model on Linux (the macOS run itself is not reproduced here).** The test ran with `start_paused = true` over real loopback TCP. When the drain's `poll_read` returned `Pending` before the client's FIN had reached the server's socket, the runtime went idle, and tokio's auto-advance moved paused time towards the 5 s drain timer. The FIN then ended the drain partway through that jump. The 4.992 s value fits: tokio's timer wheel advances a 5 s timer in steps (4096 ms, then 64 ms slots, then 1 ms), and 4992 = 78 × 64 is one of those stops.
+- Linux loopback queues the FIN inside `close`, so the original test passed 200/200 here (`--stress-count 200`).
+- Model harness (throwaway, removed; tagged `[DEBUG-flake]`, and `grep` now finds 0): the same test, but the client closes from another thread 20 ms later. Paused time failed: `left: 5s, right: 0ns`, after 8 ms of real time. The same harness in real time passed in 28 ms.
+
+**Fix (option (a), real time; tests only, `linger.rs`).** Option (c), an in-memory duplex stream, would mean making `Lingering` generic over its stream, which is a production change, so I didn't take it.
+- `a_drain_holds_its_place_until_the_client_closes`: real time; it times the shutdown with `timed_shutdown` (std clock, 20 s timeout) and asserts `< 2 s` against the 5 s window. The budget asserts are unchanged.
+- `a_close_over_budget_ends_at_once_without_draining` was the same pattern (paused time, real sockets, `elapsed == 0`). It passed only because the refused close never yields. It now runs in real time and asserts that the **first poll** of the shutdown is `Ready(Ok)`, with no timing at all.
+- `dropping_a_connection_mid_drain_frees_its_place`: real time. It times nothing; its asserts are single polls.
+- The other paused tests in the crate (`admission.rs`, `tests/it/media.rs`) use no real sockets (the admission logic, and the in-memory router), so they are out of this hazard and unchanged.
+
+### Red / green / revert (round 2)
+- Mutation 1, the drain's EOF arm returns `Poll::Pending` (linger.rs:285, the diff checked): `a_drain_holds_its_place_until_the_client_closes` FAIL, "the drain outlived the client's close: 5.001376819s".
+- Mutation 2, the close ignores the budget (`DrainBudget::new(usize::MAX, usize::MAX).try_start`, linger.rs:337, the diff checked): `a_close_over_budget_ends_at_once_without_draining` FAIL, "an over-budget close drained".
+- Restored from the backup: 17/17 linger tests pass.
+
+### Stability
+- `cargo nextest run -p jade-sync-server --retries 0 --stress-count 100 linger::`: 100/100 iterations passed (17 tests each, 1700 runs).
+- The same with `--stress-count 50`, alongside 16 busy loops on 8 CPUs (load average 18.9): 50/50 iterations passed (850 runs).

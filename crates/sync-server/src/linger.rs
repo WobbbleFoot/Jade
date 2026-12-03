@@ -549,9 +549,10 @@ mod tests {
         );
     }
 
-    /// Over budget, a close sends the whole reply and FIN, then ends at once: paused time
-    /// never moves, though the client stays idle (a drain would wait out a 5 s window).
-    #[tokio::test(start_paused = true)]
+    /// Over budget, a close sends the whole reply and FIN, then ends at once: its first poll is
+    /// `Ready`, though the client stays idle (a drain would be `Pending` on it). Real time and no
+    /// timing (SYNC-EXPECT-FOLLOW-2b2-r2): see `a_drain_holds_its_place_until_the_client_closes`.
+    #[tokio::test]
     async fn a_close_over_budget_ends_at_once_without_draining() {
         let config = Config::for_tests(std::path::PathBuf::new());
         let mut listener = LingerListener::new(
@@ -564,11 +565,8 @@ mod tests {
         // The first close takes the address's only place and keeps it while it drains.
         assert!(poll_shutdown_once(&mut draining).await.is_pending());
         refused.write_all(b"reply").await.unwrap();
-        let started = Instant::now();
-        refused.shutdown().await.unwrap();
-        assert_eq!(
-            started.elapsed(),
-            Duration::ZERO,
+        assert!(
+            matches!(poll_shutdown_once(&mut refused).await, Poll::Ready(Ok(()))),
             "an over-budget close drained"
         );
         let mut got = Vec::new();
@@ -577,7 +575,11 @@ mod tests {
     }
 
     /// A drain keeps its place until it ends, then frees it for the next close.
-    #[tokio::test(start_paused = true)]
+    ///
+    /// Real time, not paused (SYNC-EXPECT-FOLLOW-2b2-r2): over real sockets the client's FIN can
+    /// reach the server after the runtime goes idle (macOS CI did this), and paused time then
+    /// jumps to the 5 s window, so the test failed though the drain ended at the EOF.
+    #[tokio::test]
     async fn a_drain_holds_its_place_until_the_client_closes() {
         let budget = DrainBudget::new(1, 256);
         let config = Config::for_tests(std::path::PathBuf::new());
@@ -587,17 +589,16 @@ mod tests {
             Arc::clone(&budget),
         );
         let (mut server, client) = accept_pair(&mut listener).await;
-        let started = Instant::now();
         assert!(poll_shutdown_once(&mut server).await.is_pending());
         assert_eq!(budget.running(), 1);
         // The client reads the reply and closes: the drain ends at its EOF.
         drop(client);
-        server.shutdown().await.unwrap();
-        // Paused time never moved, so the EOF ended the drain, not the end of its 5 s window.
-        assert_eq!(
-            started.elapsed(),
-            Duration::ZERO,
-            "the drain outlived the client's close"
+        let took = timed_shutdown(&mut server).await;
+        // Well inside the 5 s window, with room for a slow machine: the EOF ended the drain,
+        // not the window.
+        assert!(
+            took < Duration::from_secs(2),
+            "the drain outlived the client's close: {took:?}"
         );
         assert_eq!(budget.running(), 0);
         // The place is free for the next connection from the same address.
@@ -607,8 +608,9 @@ mod tests {
     }
 
     /// Guard (green on arrival): a connection dropped while it drains (its task aborted, for
-    /// example when graceful shutdown gives up) frees its place at once.
-    #[tokio::test(start_paused = true)]
+    /// example when graceful shutdown gives up) frees its place at once. Real time: it times
+    /// nothing, and paused time over real sockets made the test above flaky.
+    #[tokio::test]
     async fn dropping_a_connection_mid_drain_frees_its_place() {
         let budget = DrainBudget::new(1, 256);
         let config = Config::for_tests(std::path::PathBuf::new());
