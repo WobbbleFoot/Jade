@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use super::*;
 use crate::cards::{CardType, Flag};
 use crate::deckconfig::DeckConfigInner;
+use crate::error::AppErrorKind;
 use crate::ids::{CardId, DeckId, NoteId};
 use crate::notes::Note;
 use crate::notetype::{CardTemplate, NoteField, Notetype};
@@ -605,16 +606,25 @@ impl Collection {
                 continue;
             }
             let card = self.read_queue_card(entry.id)?;
-            match self.fate(card.as_ref(), entry.reps, next_day_at) {
+            let fate = card.as_ref().map_or(Fate::Drop, |card| {
+                self.fate(card, entry.reps, entry.mtime, next_day_at)
+            });
+            match fate {
                 Fate::Keep => kept.push_back(entry),
                 Fate::Drop => {}
                 Fate::Requeue(new_entry) => requeue.push(new_entry),
             }
         }
         queues.intraday_learning = kept;
+        // Answered-path only: with one answer per fetch, only an answered head changes, so this
+        // scan is the oracle's pop of an answered main entry, not a net for cards changed without
+        // an answer (the session has none: such a card fails the fetch, QUEUE-MISSING-CARD).
         while let Some(entry) = queues.main.front().copied() {
             let card = self.read_queue_card(entry.id)?;
-            match self.fate(card.as_ref(), entry.reps, next_day_at) {
+            let fate = card.as_ref().map_or(Fate::Drop, |card| {
+                self.fate(card, entry.reps, entry.mtime, next_day_at)
+            });
+            match fate {
                 Fate::Keep => break,
                 Fate::Drop => {
                     queues.main.pop_front();
@@ -1069,4 +1079,297 @@ fn intraday_only_ignores_the_fetch_limit() {
     let all = f.col.get_queued_cards(2, false).unwrap();
     assert_eq!(all.cards.len(), 2);
     assert_eq!(all.counts, unlimited.counts);
+}
+
+// --- QUEUE-MISSING-CARD: a queued card missing or changed in storage ---------------------
+//
+// Anki 26.09.4 `get_queued_cards` (rslib/src/scheduler/queue/mod.rs:106-120) reads every fetched
+// entry: a card missing from storage is `or_not_found`, a card whose mtime differs from its queue
+// entry fails `require!(card.mtime == entry.mtime())`, and the whole fetch fails. Jade returns the
+// same errors and then (A-QUEUE-MISSING-CARD, option B, a deliberate deviation) clears the cached
+// queues, so the next fetch rebuilds them; Anki's error repeats until something else clears them.
+
+/// Deletes a card behind the queues' back (no op, so nothing clears them): only a bug or a raw
+/// writer can do this.
+fn delete_card_raw(col: &Collection, id: CardId) {
+    col.storage
+        .db()
+        .execute("DELETE FROM cards WHERE id = ?", [id.0])
+        .unwrap();
+}
+
+/// Changes a card's mtime behind the queues' back.
+fn touch_card_raw(col: &Collection, id: CardId) {
+    col.storage
+        .db()
+        .execute("UPDATE cards SET mod = mod + 1 WHERE id = ?", [id.0])
+        .unwrap();
+}
+
+/// mod.rs:109-111: `get_card(..).or_not_found(id)` for a main-queue entry.
+#[test]
+fn a_queued_card_missing_from_storage_is_not_found() {
+    let mut f = Fx::new(3, 0);
+    let head = f.next().unwrap();
+    delete_card_raw(&f.col, head.card.id);
+    let err = f.col.get_queued_cards(1, false).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::NotFound);
+    assert_eq!(err.message, format!("card {} not found", head.card.id));
+}
+
+/// The same for an intraday learning entry; one missing card fails the whole fetch, here the
+/// "ahead" card behind one that is due now (mod.rs:106-120 collects into one `Result`).
+#[test]
+fn a_missing_intraday_learning_card_fails_the_whole_fetch() {
+    let mut f = Fx::new(0, 0);
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &[-30, 300], 2002);
+    assert_eq!(f.counts(), (0, 2, 0));
+    delete_card_raw(&f.col, ids[1]);
+    let err = f.col.get_queued_cards(10, true).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::NotFound);
+    assert_eq!(err.message, format!("card {} not found", ids[1]));
+}
+
+/// mod.rs:112-118: `require!(card.mtime == entry.mtime(), "bug: card modified without updating
+/// queue: ...")`. Anki's kind is InvalidInput; Jade's is Internal (this state is a bug, and the
+/// kinds do not map one to one). The cards were added at NOW, so the entry's mtime is NOW.
+#[test]
+fn a_card_changed_without_updating_the_queue_is_an_internal_error() {
+    let mut f = Fx::new(2, 0);
+    let head = f.next().unwrap();
+    touch_card_raw(&f.col, head.card.id);
+    let err = f.col.get_queued_cards(1, false).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Internal);
+    assert_eq!(
+        err.message,
+        format!(
+            "card modified without updating queue: id:{} card:{} entry:{NOW}",
+            head.card.id,
+            NOW + 1
+        )
+    );
+}
+
+/// An answer changes the card's mtime; the requeued learning entry carries the new one (Anki
+/// `maybe_requeue_learning_card` builds the entry from the answered card, learning.rs:72-90), so
+/// the check passes on the next fetches.
+#[test]
+fn a_requeued_learning_card_carries_its_new_mtime() {
+    let mut f = Fx::new(2, 0);
+    let head = f.next().unwrap();
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Again);
+    let learning = f.col.get_queued_cards(10, true).unwrap();
+    assert_eq!(learning.cards.len(), 1);
+    assert_eq!(learning.cards[0].card.id, head.card.id);
+    assert_eq!(learning.cards[0].card.mtime, TimestampSecs(NOW + 5));
+    assert_eq!(f.col.get_queued_cards(10, false).unwrap().cards.len(), 2);
+}
+
+/// An answered card that is gone before the next fetch: Anki pops the entry at answer time with
+/// the card in hand (mod.rs:216-229), so a missing card can only show up in its fetch; Jade's
+/// lazy sync reads the card first and gives the same not-found error instead of dropping the
+/// entry silently.
+#[test]
+fn an_answered_card_missing_from_storage_is_not_found() {
+    let mut f = Fx::new(2, 0);
+    let head = f.next().unwrap();
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Again);
+    delete_card_raw(&f.col, head.card.id);
+    let err = f.col.get_queued_cards(1, false).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::NotFound);
+    assert_eq!(err.message, format!("card {} not found", head.card.id));
+}
+
+/// A-QUEUE-MISSING-CARD (option B, Jade's deviation): each of the errors clears the cached queues,
+/// and the next fetch rebuilds them from storage with correct counts. Anki keeps the stale queues,
+/// so its error repeats until an op, a deck change or the day rollover clears them.
+#[test]
+fn the_error_clears_the_queues_and_the_next_fetch_rebuilds() {
+    let new_only = |new| QueueCounts {
+        new,
+        learning: 0,
+        review: 0,
+    };
+    let ids_of = |q: &QueuedCards| q.cards.iter().map(|c| c.card.id).collect::<Vec<_>>();
+    let mut f = Fx::new(3, 0);
+
+    // A changed card: the rebuilt queues hold it again, with its new mtime.
+    let head = f.next().unwrap();
+    touch_card_raw(&f.col, head.card.id);
+    assert_eq!(
+        f.col.get_queued_cards(1, false).unwrap_err().kind,
+        AppErrorKind::Internal
+    );
+    assert!(f.col.state.card_queues.is_none());
+    let rebuilt = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(rebuilt.counts, new_only(3));
+    assert_eq!(rebuilt.cards.len(), 3);
+    assert!(ids_of(&rebuilt).contains(&head.card.id));
+
+    // A missing card in the fetch: gone from the rebuilt queues.
+    delete_card_raw(&f.col, head.card.id);
+    assert_eq!(
+        f.col.get_queued_cards(1, false).unwrap_err().kind,
+        AppErrorKind::NotFound
+    );
+    assert!(f.col.state.card_queues.is_none());
+    let rebuilt = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(rebuilt.counts, new_only(2));
+    assert_eq!(rebuilt.cards.len(), 2);
+    assert!(!ids_of(&rebuilt).contains(&head.card.id));
+
+    // A missing answered card, found by the fetch's sync. (The counts call rebuilds instead of
+    // failing: `a_missing_answered_card_does_not_fail_the_counts`.)
+    let answered = rebuilt.cards[0].clone();
+    f.clock.advance_secs(5);
+    f.answer(&answered, Rating::Again);
+    delete_card_raw(&f.col, answered.card.id);
+    assert_eq!(
+        f.col.get_queued_cards(1, false).unwrap_err().kind,
+        AppErrorKind::NotFound
+    );
+    assert!(f.col.state.card_queues.is_none());
+    let rebuilt = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(rebuilt.counts, new_only(1));
+    assert_eq!(rebuilt.cards.len(), 1);
+    assert!(!ids_of(&rebuilt).contains(&answered.card.id));
+}
+
+/// QUEUE-ANSWER-NOT-AT-TOP: documents today's behaviour; changing it is a follow-up for the
+/// scheduler lane. Anki refuses to answer a card that is not at the top of the main queue:
+/// `pop_entry` (mod.rs:164-177) returns InvalidInput "not at top of queue" and the answer fails.
+/// Until that lands, Jade accepts the answer and the sync pops the card's main entry wherever it
+/// is, so the next fetch works without a rebuild: the other two cards, in their order, and the
+/// counts without the answered card.
+#[test]
+fn answering_a_card_below_the_top_pops_it_from_the_main_queue() {
+    let mut f = Fx::new(3, 0);
+    let shown = f.col.get_queued_cards(3, false).unwrap();
+    let ids: Vec<_> = shown.cards.iter().map(|c| c.card.id).collect();
+    let second = shown.cards[1].clone();
+    f.clock.advance_secs(5);
+    f.answer(&second, Rating::Easy); // new -> review in days: not due today
+    let next = f.col.get_queued_cards(3, false).unwrap();
+    assert_eq!(
+        next.counts,
+        QueueCounts {
+            new: 2,
+            learning: 0,
+            review: 0
+        }
+    );
+    let next_ids: Vec<_> = next.cards.iter().map(|c| c.card.id).collect();
+    assert_eq!(next_ids, vec![ids[0], ids[2]]);
+}
+
+/// Item 3 of round 1: Anki's counts never fail (they pop at answer time with the card in hand,
+/// mod.rs:216-229), so Jade's counts call does not return the sync's not-found: it clears the
+/// queues and rebuilds them. Only the fetch reports the error (option B).
+#[test]
+fn a_missing_answered_card_does_not_fail_the_counts() {
+    let mut f = Fx::new(3, 0);
+    let head = f.next().unwrap();
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Again);
+    delete_card_raw(&f.col, head.card.id);
+    assert_eq!(f.counts(), (2, 0, 0));
+    let next = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(next.cards.len(), 2);
+    assert!(next.cards.iter().all(|c| c.card.id != head.card.id));
+}
+
+/// A preview filtered deck (reschedule off, Custom Study "preview new cards") over deck `S`:
+/// one intraday learning card added first, then two new cards; the filtered deck is selected.
+/// Returns `(fx, learning card, new cards)`. Every card is in the review queue there.
+fn preview_fx() -> (Fx, CardId, Vec<CardId>) {
+    let mut f = Fx::new(0, 0);
+    let home = f.deck;
+    let learn = add_learning_cards(&mut f.col, home, &[-30], 2002)[0];
+    let new = add_new_cards(&mut f.col, home, 2);
+    let preview = f
+        .col
+        .add_or_update_filtered_deck(crate::scheduler::filtered::FilteredDeckForUpdate {
+            id: DeckId(0),
+            name: "Preview".into(),
+            config: crate::decks::FilteredDeck {
+                reschedule: false,
+                search_terms: vec![crate::decks::FilteredSearchTerm {
+                    search: "deck:S".into(),
+                    limit: 100,
+                    order: crate::decks::FilteredSearchOrder::Added,
+                }],
+                preview_again_secs: 60,
+                preview_hard_secs: 600,
+                preview_good_secs: 0,
+            },
+        })
+        .unwrap()
+        .output;
+    f.col.set_current_deck(preview).unwrap();
+    (f, learn, new)
+}
+
+/// Item 1 of round 1: a preview answer leaves `reps` alone (answering.rs apply_preview_state, as
+/// Anki) but writes the card. Anki pops the entry at answer time and requeues the card, now in
+/// queue 4 (PreviewRepeat), as intraday learning (mod.rs:216-229, learning.rs:72-90). The next
+/// fetch works: the other two cards, then the previewed card in the learn-ahead window.
+#[test]
+fn a_preview_again_answer_requeues_the_card_and_the_next_fetch_works() {
+    let (mut f, learn, new) = preview_fx();
+    let head = f.next().unwrap();
+    assert_eq!(head.card.id, learn);
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Again); // previewed again in 60 s
+    let next = f.col.get_queued_cards(10, false).unwrap();
+    let ids: Vec<_> = next.cards.iter().map(|c| c.card.id).collect();
+    assert_eq!(ids, vec![new[0], new[1], learn]);
+    let previewed = &next.cards[2].card;
+    assert_eq!(previewed.queue, CardQueue::PreviewRepeat);
+    assert_eq!(previewed.mtime, TimestampSecs(NOW + 5));
+    assert_eq!(f.counts(), (0, 1, 2));
+}
+
+/// Item 1 of round 1: a finished preview (Good, 0 s delay) sends the card home with its old queue
+/// and due, here intraday learning due before now. Anki pops the entry and does not requeue a
+/// finished preview (`is_finished_preview`, mod.rs:224-228; answering/mod.rs:380-389), so the
+/// card leaves this session; the next fetch works with the other two cards.
+#[test]
+fn a_finished_preview_answer_leaves_the_session_and_the_next_fetch_works() {
+    let (mut f, learn, new) = preview_fx();
+    let home = f.deck;
+    let head = f.next().unwrap();
+    assert_eq!(head.card.id, learn);
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Good);
+    let card = f.col.get_card(learn).unwrap().unwrap();
+    assert_eq!((card.deck_id, card.queue), (home, CardQueue::Learn));
+    let next = f.col.get_queued_cards(10, false).unwrap();
+    let ids: Vec<_> = next.cards.iter().map(|c| c.card.id).collect();
+    assert_eq!(ids, new);
+    assert_eq!(f.counts(), (0, 0, 2));
+}
+
+/// Research lead (an Anki client sees Anki's error after a note edit followed by Undo): a session
+/// is fetched, a queued card's note is edited, the edit is undone, and the next fetch works with
+/// the same counts and the same head card. The edit and its undo are ops, so neither leaves a
+/// queue entry whose card changed behind its back.
+#[test]
+fn a_note_edit_then_undo_keeps_the_session_working() {
+    let mut f = Fx::new(3, 1);
+    let head = f.next().unwrap();
+    let counts = f.counts();
+    let mut note = f.col.get_note(head.card.note_id).unwrap().unwrap();
+    note.fields[0] = "edited".into();
+    f.clock.advance_secs(5);
+    f.col.update_note(&mut note).unwrap();
+    assert_eq!(f.next().unwrap().card.id, head.card.id);
+    f.clock.advance_secs(5);
+    f.col.undo().unwrap();
+    let next = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(next.cards[0].card.id, head.card.id);
+    assert_eq!(next.cards.len(), 4);
+    assert_eq!(f.counts(), counts);
 }
