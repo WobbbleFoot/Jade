@@ -311,6 +311,74 @@ describe("changeScreen", () => {
     expect(second).toHaveBeenCalledTimes(1);
   });
 
+  /**
+   * A fake API whose transitions keep running after their update (the entrance animates) until
+   * the test ends them. `deferUpdate` holds the update callback back as a later frame would.
+   */
+  function installRunningApi(deferUpdate = false) {
+    const runs: { skipped: boolean; update: () => Promise<void> | void }[] = [];
+    const api = (update: () => Promise<void> | void) => {
+      const run = { skipped: false, update };
+      runs.push(run);
+      if (!deferUpdate) void update();
+      return {
+        skipTransition: () => {
+          run.skipped = true;
+        },
+        finished: new Promise<void>(() => undefined),
+      };
+    };
+    Object.defineProperty(document, "startViewTransition", { value: api, configurable: true });
+    return runs;
+  }
+
+  it("reveals bug: cancelling a change waiting in the hold doesn't cut the on-show screen's entrance", async () => {
+    const runs = installRunningApi();
+    const afterA = vi.fn();
+    let release: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // A commits (its update runs at once) and its transition is still running.
+    const commitA = vi.fn();
+    const a = changeScreen({
+      direction: "back",
+      commit: commitA,
+      ready: () => ready,
+      after: afterA,
+    });
+    expect(commitA).toHaveBeenCalledTimes(1);
+    // B waits in the hold for its code; then the screen on show (A's) is chosen again.
+    const commitB = vi.fn();
+    void changeScreen({
+      direction: "forward",
+      commit: commitB,
+      prepare: () => new Promise<void>(() => undefined),
+    });
+    cancelScreenChange();
+    expect(
+      runs.map((run) => run.skipped),
+      "A's transition",
+    ).toEqual([false]);
+    expect(afterA).toHaveBeenCalledTimes(1);
+    release();
+    await a;
+    expect(afterA).toHaveBeenCalledTimes(1);
+    expect(commitB).not.toHaveBeenCalled();
+    expect(runs).toHaveLength(1);
+  });
+
+  it("cancelling still skips a transition whose change hasn't committed", async () => {
+    const runs = installRunningApi(true);
+    const commit = vi.fn();
+    await changeScreen({ direction: "forward", commit });
+    cancelScreenChange();
+    expect(runs.map((run) => run.skipped)).toEqual([true]);
+    // The browser still calls a skipped transition's update: it commits nothing.
+    await runs[0]?.update();
+    expect(commit).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["with the View Transitions API", installFakeApi],
     ["without the View Transitions API", () => undefined],
