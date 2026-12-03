@@ -1,0 +1,480 @@
+//! `search_positions` / `browser_index_of` (BROWSER-INDEX-OF): every answer must agree with the
+//! position in the full sorted search (`browser_search`), on both the rank and the walk path.
+
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
+
+use super::positions::{PositionPath, RANK_MAX_IDS};
+use super::sqlwriter::SearchMode;
+use crate::browser::{BrowserColumn, BrowserMode};
+use crate::cards::Card;
+use crate::collection::Collection;
+use crate::error::AppErrorKind;
+use crate::ids::{DeckId, NotetypeId};
+use crate::notes::Note;
+use crate::notetype::{CardTemplate, NoteField, Notetype};
+use crate::ops::Op;
+use crate::time::{FixedClock, TimestampSecs};
+
+/// 2024-03-10 15:30 UTC.
+const NOW: i64 = 1_710_084_600;
+/// Sort-field values: case and accent ties, numbers that `notes.sfld` (integer affinity) stores
+/// as INTEGER / REAL next to TEXT, an empty field and a space.
+const SFLD: [&str; 10] = ["", "a", "A", "10", "9", "007", "1.5", "é", "É", "z z"];
+const TAGS: [&str; 4] = ["t1", "t2", "T1", "x"];
+/// `cards.data`: no memory state, stability (REAL, INTEGER, TEXT), original position, bad JSON.
+const DATA: [&str; 7] = [
+    "",
+    "{}",
+    r#"{"s":1.5}"#,
+    r#"{"s":2,"pos":3}"#,
+    r#"{"pos":1}"#,
+    "not json",
+    r#"{"s":"txt"}"#,
+];
+const SEARCHES: [&str; 5] = ["", "tag:t1", "deck:b", "a", "nomatchword"];
+const MISSING: [i64; 5] = [0, -1, 999, i64::MAX, i64::MIN];
+
+const EVERY_COLUMN: [BrowserColumn; 21] = [
+    BrowserColumn::SortField,
+    BrowserColumn::Question,
+    BrowserColumn::Answer,
+    BrowserColumn::Deck,
+    BrowserColumn::Due,
+    BrowserColumn::Interval,
+    BrowserColumn::Ease,
+    BrowserColumn::Stability,
+    BrowserColumn::Retrievability,
+    BrowserColumn::Reps,
+    BrowserColumn::Lapses,
+    BrowserColumn::CardCreated,
+    BrowserColumn::CardModified,
+    BrowserColumn::NoteModified,
+    BrowserColumn::Notetype,
+    BrowserColumn::Template,
+    BrowserColumn::Tags,
+    BrowserColumn::Position,
+    BrowserColumn::Flag,
+    BrowserColumn::OriginalPosition,
+    BrowserColumn::CardCount,
+];
+
+struct World {
+    col: Collection,
+    cards: Vec<i64>,
+    notes: Vec<i64>,
+}
+
+fn notetype(col: &mut Collection, name: &str, fields: &[&str], templates: &[&str]) -> NotetypeId {
+    let mut nt = Notetype {
+        name: name.into(),
+        fields: fields
+            .iter()
+            .map(|n| NoteField {
+                name: (*n).into(),
+                ..NoteField::default()
+            })
+            .collect(),
+        templates: templates
+            .iter()
+            .map(|n| CardTemplate {
+                name: (*n).into(),
+                ..CardTemplate::default()
+            })
+            .collect(),
+        ..Notetype::default()
+    };
+    col.transact(Op::AddNotetype, |col| col.add_notetype_inner(&mut nt))
+        .unwrap();
+    nt.id
+}
+
+fn add_note(
+    col: &mut Collection,
+    ntid: NotetypeId,
+    fields: Vec<String>,
+    tags: Vec<String>,
+    mtime: i64,
+    cards: &[(DeckId, u16)],
+) -> (i64, Vec<i64>) {
+    let mut note = Note {
+        mtime: TimestampSecs(mtime),
+        notetype_id: ntid,
+        fields,
+        tags,
+        ..Note::default()
+    };
+    let mut ids = Vec::new();
+    col.transact(Op::AddNote, |col| {
+        col.add_note_only(&mut note)?;
+        for &(deck_id, ord) in cards {
+            let mut card = Card {
+                note_id: note.id,
+                deck_id,
+                template_idx: ord,
+                ..Card::default()
+            };
+            col.add_card(&mut card)?;
+            ids.push(card.id.0);
+        }
+        Ok(())
+    })
+    .unwrap();
+    (note.id.0, ids)
+}
+
+fn pick<'a, T>(rng: &mut StdRng, items: &'a [T]) -> &'a T {
+    &items[rng.random_range(0..items.len())]
+}
+
+/// A small random collection with many sort-key ties and mixed storage classes.
+fn world(seed: u64) -> World {
+    let mut rng = StdRng::seed_from_u64(seed);
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    col.remove_all_notetypes_for_test().unwrap();
+    let two = notetype(&mut col, "Basic", &["Front", "Back"], &["Card 1", "Card 2"]);
+    let one = notetype(&mut col, "vocab", &["Word"], &["Recognition"]);
+    let decks = [
+        col.add_deck("b").unwrap().output,
+        col.add_deck("B").unwrap().output,
+    ];
+    let (mut cards, mut notes) = (Vec::new(), Vec::new());
+    for _ in 0..30 {
+        let front = (*pick(&mut rng, &SFLD)).to_string();
+        let tags: Vec<String> = TAGS
+            .iter()
+            .filter(|_| rng.random_bool(0.3))
+            .map(|t| (*t).to_string())
+            .collect();
+        let mtime = NOW - rng.random_range(0..3);
+        let (ntid, fields, ords) = if rng.random_bool(0.5) {
+            let ords: &[u16] = match rng.random_range(0..3) {
+                0 => &[0],
+                1 => &[1],
+                _ => &[0, 1],
+            };
+            (two, vec![front, "x".to_string()], ords)
+        } else {
+            (one, vec![front], &[0][..])
+        };
+        let placed: Vec<(DeckId, u16)> =
+            ords.iter().map(|&o| (*pick(&mut rng, &decks), o)).collect();
+        let (nid, cids) = add_note(&mut col, ntid, fields, tags, mtime, &placed);
+        notes.push(nid);
+        cards.extend(cids);
+    }
+    for &cid in &cards {
+        col.storage
+            .db()
+            .execute(
+                "UPDATE cards SET type = ?1, queue = ?2, due = ?3, ivl = ?4, factor = ?5, \
+                 reps = ?6, lapses = ?7, flags = ?8, mod = ?9, data = ?10 WHERE id = ?11",
+                rusqlite::params![
+                    rng.random_range(0..4),
+                    rng.random_range(-3..5),
+                    rng.random_range(-2..5),
+                    rng.random_range(0..4),
+                    *pick(&mut rng, &[0, 1300, 2500]),
+                    rng.random_range(0..3),
+                    rng.random_range(0..2),
+                    rng.random_range(0..10),
+                    rng.random_range(0..3),
+                    *pick(&mut rng, &DATA),
+                    cid
+                ],
+            )
+            .unwrap();
+    }
+    World { col, cards, notes }
+}
+
+/// The answer read off the full sorted search.
+fn expected(full: &[i64], targets: &[i64]) -> Vec<Option<u32>> {
+    targets
+        .iter()
+        .map(|id| {
+            full.iter()
+                .position(|x| x == id)
+                .map(|p| u32::try_from(p).unwrap())
+        })
+        .collect()
+}
+
+/// 1-12 targets mixing matches, non-matches, missing ids and duplicates.
+fn targets(rng: &mut StdRng, full: &[i64], all: &[i64]) -> Vec<i64> {
+    let n = rng.random_range(1..=12);
+    let mut out: Vec<i64> = Vec::new();
+    for _ in 0..n {
+        let id = match rng.random_range(0..4) {
+            0 if !full.is_empty() => *pick(rng, full),
+            2 => *pick(rng, &MISSING),
+            3 if !out.is_empty() => *pick(rng, &out),
+            _ => *pick(rng, all),
+        };
+        out.push(id);
+    }
+    out
+}
+
+#[test]
+fn index_of_agrees_with_full_search() {
+    for seed in 0..6_u64 {
+        let mut w = world(seed);
+        let mut rng = StdRng::seed_from_u64(seed ^ 0x00B1_D30F);
+        for mode in [BrowserMode::Cards, BrowserMode::Notes] {
+            let all = match mode {
+                BrowserMode::Cards => w.cards.clone(),
+                BrowserMode::Notes => w.notes.clone(),
+            };
+            for column in EVERY_COLUMN {
+                for reverse in [false, true] {
+                    for search in SEARCHES {
+                        let full = w.col.browser_search(search, mode, column, reverse).unwrap();
+                        let ids = targets(&mut rng, &full, &all);
+                        let want = expected(&full, &ids);
+                        for strategy in [PositionPath::Rank, PositionPath::Walk] {
+                            let ctx = format!(
+                                "seed {seed} {mode:?} {column:?} reverse {reverse} \
+                                 search {search:?} {strategy:?} ids {ids:?}"
+                            );
+                            let (got, total) = w
+                                .col
+                                .search_positions(
+                                    search,
+                                    SearchMode::from(mode),
+                                    column,
+                                    reverse,
+                                    &ids,
+                                    Some(strategy),
+                                )
+                                .unwrap_or_else(|e| panic!("{ctx}: {e:?}"));
+                            assert_eq!(got, want, "{ctx}");
+                            assert_eq!(total as usize, full.len(), "{ctx}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn index_of_public_switches_path_above_cap() {
+    assert_eq!(
+        PositionPath::resolve(None, 1),
+        PositionPath::Rank,
+        "one id ranks"
+    );
+    assert_eq!(
+        PositionPath::resolve(None, RANK_MAX_IDS),
+        PositionPath::Rank
+    );
+    assert_eq!(
+        PositionPath::resolve(None, RANK_MAX_IDS + 1),
+        PositionPath::Walk
+    );
+    // A forced strategy is kept whatever the count.
+    assert_eq!(
+        PositionPath::resolve(Some(PositionPath::Rank), RANK_MAX_IDS + 1),
+        PositionPath::Rank
+    );
+    assert_eq!(
+        PositionPath::resolve(Some(PositionPath::Walk), 1),
+        PositionPath::Walk
+    );
+
+    // The public API answers correctly just below and above the cap (duplicates count once).
+    let mut w = world(42);
+    let column = BrowserColumn::SortField;
+    let full = w
+        .col
+        .browser_search("", BrowserMode::Cards, column, true)
+        .unwrap();
+    for n in [RANK_MAX_IDS, RANK_MAX_IDS + 1] {
+        let mut ids: Vec<i64> = full.iter().rev().take(n).copied().collect();
+        ids.push(ids[0]);
+        let got = w
+            .col
+            .browser_index_of("", BrowserMode::Cards, column, true, &ids)
+            .unwrap();
+        assert_eq!(got.positions, expected(&full, &ids), "{n} ids");
+        assert_eq!(got.total as usize, full.len());
+    }
+}
+
+#[test]
+fn index_of_empty_ids() {
+    let mut w = world(7);
+    for mode in [BrowserMode::Cards, BrowserMode::Notes] {
+        let full = w
+            .col
+            .browser_search("tag:t1", mode, BrowserColumn::Due, false)
+            .unwrap();
+        let got = w
+            .col
+            .browser_index_of("tag:t1", mode, BrowserColumn::Due, false, &[])
+            .unwrap();
+        assert!(got.positions.is_empty());
+        assert_eq!(got.total as usize, full.len(), "{mode:?}");
+    }
+}
+
+#[test]
+fn index_of_hostile_text_stays_a_parameter() {
+    let mut w = world(3);
+    let hostile = [
+        "x'); DROP TABLE notes; --",
+        "' OR 1=1 --",
+        "?1 ?2 :a @b $c",
+        "\"quoted\" `tick`",
+    ];
+    let vocab = w
+        .col
+        .get_notetype_names()
+        .unwrap()
+        .into_iter()
+        .find(|n| n.name == "vocab")
+        .unwrap()
+        .id;
+    let deck = w.col.add_deck("Hostile").unwrap().output;
+    let mut planted = Vec::new();
+    for text in hostile {
+        let (_, cids) = add_note(
+            &mut w.col,
+            vocab,
+            vec![text.to_string()],
+            vec![],
+            NOW,
+            &[(deck, 0)],
+        );
+        planted.extend(cids);
+    }
+    let before = w
+        .col
+        .browser_search("", BrowserMode::Cards, BrowserColumn::SortField, false)
+        .unwrap();
+    // Hostile sort keys (bound back as parameters) on both paths.
+    for strategy in [PositionPath::Rank, PositionPath::Walk] {
+        for reverse in [false, true] {
+            let full = w
+                .col
+                .browser_search("", BrowserMode::Cards, BrowserColumn::SortField, reverse)
+                .unwrap();
+            let (got, total) = w
+                .col
+                .search_positions(
+                    "",
+                    SearchMode::Cards,
+                    BrowserColumn::SortField,
+                    reverse,
+                    &planted,
+                    Some(strategy),
+                )
+                .unwrap();
+            assert_eq!(got, expected(&full, &planted), "{strategy:?} {reverse}");
+            assert_eq!(total as usize, full.len());
+        }
+    }
+    // Hostile search text matches nothing and runs nothing.
+    for search in [r#""x' OR 1=1 --""#, r#""'); DROP TABLE cards; --""#] {
+        let got = w
+            .col
+            .browser_index_of(
+                search,
+                BrowserMode::Cards,
+                BrowserColumn::Deck,
+                false,
+                &planted,
+            )
+            .unwrap();
+        assert_eq!(got.total, 0, "{search}");
+        assert!(got.positions.iter().all(Option::is_none), "{search}");
+    }
+    let after = w
+        .col
+        .browser_search("", BrowserMode::Cards, BrowserColumn::SortField, false)
+        .unwrap();
+    assert_eq!(before, after, "the tables survived");
+}
+
+#[test]
+fn index_of_bad_search_is_search_error() {
+    let mut w = world(1);
+    let some = [w.cards[0]];
+    for ids in [&some[..], &[]] {
+        let err = w
+            .col
+            .browser_index_of(
+                "(unclosed",
+                BrowserMode::Cards,
+                BrowserColumn::SortField,
+                false,
+                ids,
+            )
+            .unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::SearchError);
+        for strategy in [PositionPath::Rank, PositionPath::Walk] {
+            let err = w
+                .col
+                .search_positions(
+                    "(unclosed",
+                    SearchMode::Notes,
+                    BrowserColumn::Deck,
+                    true,
+                    ids,
+                    Some(strategy),
+                )
+                .unwrap_err();
+            assert_eq!(err.kind, AppErrorKind::SearchError);
+        }
+    }
+}
+
+/// Cards in decks and notes of note types that no longer exist all share the last name rank
+/// (the `ELSE` of the rank CASE), so ties fall to the id. Every row is a target, on both paths,
+/// in every mode and direction (BROWSER-INDEX-OF r1: the rank comparison as id sets).
+#[test]
+fn index_of_dangling_deck_and_notetype_ids() {
+    let mut w = world(11);
+    let db = w.col.storage.db();
+    for (k, cid) in w.cards.iter().enumerate().filter(|(k, _)| k % 3 == 0) {
+        let did = if k % 2 == 0 { 777_i64 } else { 778 };
+        db.execute("UPDATE cards SET did = ?1 WHERE id = ?2", [did, *cid])
+            .unwrap();
+    }
+    for (k, nid) in w.notes.iter().enumerate().filter(|(k, _)| k % 4 == 0) {
+        let mid = if k % 8 == 0 { 555_i64 } else { 556 };
+        db.execute("UPDATE notes SET mid = ?1 WHERE id = ?2", [mid, *nid])
+            .unwrap();
+    }
+    for mode in [BrowserMode::Cards, BrowserMode::Notes] {
+        let all = match mode {
+            BrowserMode::Cards => w.cards.clone(),
+            BrowserMode::Notes => w.notes.clone(),
+        };
+        for column in [BrowserColumn::Deck, BrowserColumn::Notetype] {
+            for reverse in [false, true] {
+                let full = w.col.browser_search("", mode, column, reverse).unwrap();
+                for chunk in all.chunks(5) {
+                    let want = expected(&full, chunk);
+                    for strategy in [PositionPath::Rank, PositionPath::Walk] {
+                        let (got, total) = w
+                            .col
+                            .search_positions(
+                                "",
+                                SearchMode::from(mode),
+                                column,
+                                reverse,
+                                chunk,
+                                Some(strategy),
+                            )
+                            .unwrap();
+                        let ctx = format!("{mode:?} {column:?} {reverse} {strategy:?}");
+                        assert_eq!(got, want, "{ctx}");
+                        assert_eq!(total as usize, full.len(), "{ctx}");
+                    }
+                }
+            }
+        }
+    }
+}

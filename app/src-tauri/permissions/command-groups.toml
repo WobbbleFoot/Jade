@@ -45,7 +45,7 @@ permissions = ["allow-editor-carriers-known", "allow-editor-carriers-remember"]
 [[set]]
 identifier = "cmds-search"
 description = "Search and browse queries (read only)."
-permissions = ["allow-browser-columns", "allow-browser-rows", "allow-browser-search", "allow-browser-search-page", "allow-search-build", "allow-search-cards", "allow-search-normalize", "allow-search-notes"]
+permissions = ["allow-browser-columns", "allow-browser-index-of", "allow-browser-rows", "allow-browser-search", "allow-browser-search-page", "allow-search-build", "allow-search-cards", "allow-search-normalize", "allow-search-notes"]
 
 [[set]]
 identifier = "cmds-browse-actions"

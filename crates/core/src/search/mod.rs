@@ -6,6 +6,9 @@
 
 mod builder;
 pub(crate) mod parser;
+pub(crate) mod positions;
+#[cfg(test)]
+mod positions_tests;
 pub(crate) mod sqlfuncs;
 pub(crate) mod sqlwriter;
 #[cfg(test)]

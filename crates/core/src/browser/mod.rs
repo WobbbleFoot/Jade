@@ -146,6 +146,16 @@ pub struct BrowserPage {
     pub total: u32,
 }
 
+/// Where some ids sit in a sorted search (`browser_index_of`): `positions[i]` is the 0-based
+/// row of `ids[i]`, `None` when it does not match; `total` is the match count.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserPositions {
+    pub positions: Vec<Option<u32>>,
+    pub total: u32,
+}
+
 /// Find & Replace (P06.04).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -191,13 +201,25 @@ impl Collection {
         offset: u32,
         limit: u32,
     ) -> Result<BrowserPage> {
-        let mode = match mode {
-            BrowserMode::Cards => crate::search::sqlwriter::SearchMode::Cards,
-            BrowserMode::Notes => crate::search::sqlwriter::SearchMode::Notes,
-        };
         let order = crate::search::SearchOrder::Column { column, reverse };
-        let (ids, total) = self.search_ids_page(search, mode, &order, offset, limit)?;
+        let (ids, total) = self.search_ids_page(search, mode.into(), &order, offset, limit)?;
         Ok(BrowserPage { ids, total })
+    }
+
+    /// Positions of `ids` in the search as `browser_search` / `browser_search_page` sort it,
+    /// plus the match count, without materialising the id list (CCR-BROWSER-INDEX-OF-1). Ids
+    /// that do not match (or do not exist) get `None`; they are never an error.
+    pub fn browser_index_of(
+        &mut self,
+        search: &str,
+        mode: BrowserMode,
+        column: BrowserColumn,
+        reverse: bool,
+        ids: &[i64],
+    ) -> Result<BrowserPositions> {
+        let (positions, total) =
+            self.search_positions(search, mode.into(), column, reverse, ids, None)?;
+        Ok(BrowserPositions { positions, total })
     }
 
     /// Rows for a visible slice of ids (virtualised table).
