@@ -29,6 +29,8 @@ export interface ScreenProbe {
   finished: number;
   /** The `::view-transition-old/new(screen)` animations, read when the transition is `ready`. */
   pseudo: SeenAnimation[];
+  /** Animations on `::view-transition-group(screen)`, read at `ready` (there should be none). */
+  groups: SeenAnimation[];
   /** The computed `translate` of every `[data-enter]` part in <main>, read at `ready`. */
   enterTranslates: { call: number; enter: string; translate: string }[];
   /** CSS animations as they start (`animationstart`), screen parts and pseudo-elements alike. */
@@ -47,6 +49,7 @@ function installScreenProbe(loading: string) {
     calls: [],
     finished: 0,
     pseudo: [],
+    groups: [],
     enterTranslates: [],
     starts: [],
     fallbacks: [],
@@ -109,6 +112,7 @@ function installScreenProbe(loading: string) {
           for (const a of document.getAnimations()) {
             const s = seen(a, call);
             if (s && /^::view-transition-(old|new)\(screen\)$/.test(s.pseudo)) probe.pseudo.push(s);
+            if (s?.pseudo === "::view-transition-group(screen)") probe.groups.push(s);
           }
           for (const el of document.querySelectorAll("main [data-enter]")) {
             probe.enterTranslates.push({

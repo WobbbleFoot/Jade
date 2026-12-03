@@ -52,6 +52,14 @@ describe("the screen change's CSS (§2.5)", () => {
     ).toBe(true);
   });
 
+  it("runs no group animation: <main> keeps its place and size, so only the crossfade times the change", () => {
+    expect(
+      ruleFor(/^::view-transition-group\(screen\)$/).some((r) =>
+        /animation:\s*none\s*;/.test(r.body),
+      ),
+    ).toBe(true);
+  });
+
   it("is a plain crossfade under Reduce Motion: no movement, no rise", () => {
     // Under `.reduce-motion` itself, not the `:not(.reduce-motion)` rules that carry the motion.
     const reduced = rules.filter((r) => /(?<!:not\()\.reduce-motion/.test(r.selector));

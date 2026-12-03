@@ -509,8 +509,11 @@
   pointer-events: none;
 }
 
+/* <main> keeps its place and size between screens: the group's default size and position
+   animation would only stretch the change past the crossfade. */
 ::view-transition-group(screen) {
   overflow: clip;
+  animation: none;
 }
 
 :root:not(.reduce-motion)::view-transition-old(screen) {
