@@ -2327,6 +2327,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Read the diff. **Accepted.** Merged → `2907a8b4`. Fixed its supersede-style mock to `Promise<boolean>` (`77b40f04`); **check-fast 0 (1366)**.
 - Follow-up (its own flag, fixed now since there's no round 3): `cancelScreenChange` skips the on-show change's still-running transition, cutting its entrance. Sent to the same helper on `AW-MOTION-a-r2-z`.
 
+### 2026-12-03T14:26Z — r2z merged; final run green; round 2 sent
+- "r2z" `f0b9b063`: `running` records `committed`; cancel skips only an uncommitted transition (red, green, red on revert; plus a guard). check-fast 1368. Diff read. **Accepted.** Merged → `31e2d474`; worktree removed.
+- MSG-IN (master): GO for the final short run. Ran it myself: check-fast 1368; nav ×2 20/20; smooth + keyboard.flows 54/54; no server left.
+- Report: "Review round 2" table and checks added. MSG-OUT: round 2 done; asked for APPROVE and MERGE-LOCK.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
