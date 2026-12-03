@@ -30,10 +30,10 @@ import {
 import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
 import { pinnedDeck } from "../features/stats/pinned-deck";
 import { EmptyState } from "../design/primitives/EmptyState";
-import { Spinner } from "../design/primitives/Spinner";
 import { type ScreenId, routeKey } from "./navigation";
 import { STRINGS } from "./strings";
 import { ReadyOnMount, ScreenReadyScope } from "./ScreenReady";
+import { ScreenSkeleton } from "./ScreenSkeleton";
 
 export const SCREEN_ICONS: Readonly<Record<ScreenId, ReactNode>> = {
   today: <CalendarCheck aria-hidden="true" />,
@@ -388,18 +388,6 @@ export function PlaceholderScreen({ screen }: { screen: ScreenId }) {
   );
 }
 
-function Loading() {
-  return (
-    <p
-      aria-busy="true"
-      className="flex min-h-full items-center justify-center gap-2 p-8 text-ui text-label-2"
-    >
-      <Spinner />
-      {STRINGS.loading}
-    </p>
-  );
-}
-
 /**
  * Screens that report their own readiness (`useScreenReady`, when their first data is in); every
  * other screen is ready once its code has loaded and it has mounted.
@@ -420,11 +408,12 @@ export function Screen({
       {!ownsH1 && <h1 className="sr-only">{title}</h1>}
       {Component ? (
         // A screen that owns its h1 has none while its code loads: the fallback carries one.
+        // The fallback is a skeleton shaped like the screen, after 150 ms (§2.5 "Hold, then swap").
         <Suspense
           fallback={
             <>
               {ownsH1 && <h1 className="sr-only">{title}</h1>}
-              <Loading />
+              <ScreenSkeleton kind={screenKind(screen)} />
             </>
           }
         >
