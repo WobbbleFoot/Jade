@@ -75,7 +75,7 @@ const worstRoot: DeckTreeNodeWithCounts = {
             "Neurology",
             "Pathology",
             "Physiology",
-          ].map((name, i) => deck(14 + i, name, [i, 0, i * 3])),
+          ].map((name, i) => deck(40 + i, name, [i, 0, i * 3])),
         ],
       ),
       deck(20, "Filtered: overdue leeches", [0, 0, 57], [], true),
@@ -96,14 +96,27 @@ const worstRoot: DeckTreeNodeWithCounts = {
 };
 
 const emptyApi: HomeApi = { ...commands, studyDeckTree: () => ok(emptyRoot) };
-const worstApi: HomeApi = { ...commands, studyDeckTree: () => ok(worstRoot) };
-const doneApi: HomeApi = {
+/** The mock's stats with today's answer count set (the ring's "N studied"). */
+const answeredToday =
+  (answerCount: number): HomeApi["statsGraphs"] =>
+  async (search, days) => {
+    const r = await commands.statsGraphs(search, days);
+    return r.status === "ok"
+      ? { status: "ok", data: { ...r.data, today: { ...r.data.today, answerCount } } }
+      : r;
+  };
+const nothingDue = () =>
+  ok(deck(0, "", [0, 0, 0], [deck(1001, "Japanese", [0, 0, 0]), deck(1004, "Spanish", [0, 0, 0])]));
+/** The worst case also answers thousands of cards a day: the ring's number must still fit. */
+const worstApi: HomeApi = {
   ...commands,
-  studyDeckTree: () =>
-    ok(
-      deck(0, "", [0, 0, 0], [deck(1001, "Japanese", [0, 0, 0]), deck(1004, "Spanish", [0, 0, 0])]),
-    ),
+  studyDeckTree: () => ok(worstRoot),
+  statsGraphs: answeredToday(12_345),
 };
+/** Everything due was studied today. */
+const doneApi: HomeApi = { ...commands, studyDeckTree: nothingDue, statsGraphs: answeredToday(42) };
+/** Nothing was due and nothing was studied. */
+const noneApi: HomeApi = { ...commands, studyDeckTree: nothingDue, statsGraphs: answeredToday(0) };
 const failingApi: HomeApi = {
   ...commands,
   studyDeckTree: () =>
@@ -167,6 +180,13 @@ export const HOME_SECTIONS: GallerySection[] = [
     render: () => frame(<TodayScreen api={failingApi} now={morning} />),
   },
   {
+    id: "today-none",
+    title: "Today — nothing due, nothing studied",
+    group: "Frame",
+    covers: [],
+    render: () => frame(<TodayScreen api={noneApi} now={morning} />),
+  },
+  {
     id: "decks",
     title: "Decks",
     group: "Frame",
@@ -193,5 +213,12 @@ export const HOME_SECTIONS: GallerySection[] = [
     group: "Frame",
     covers: [],
     render: () => frame(<DecksScreen api={failingApi} />),
+  },
+  {
+    id: "decks-empty",
+    title: "Decks — empty collection",
+    group: "Frame",
+    covers: [],
+    render: () => frame(<DecksScreen api={emptyApi} />),
   },
 ];

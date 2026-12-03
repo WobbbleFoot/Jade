@@ -40,6 +40,23 @@ check "long: tail marker" "$out" "---- tail ----" yes
 check "long: last line" "$out" "after 600" yes
 check "long: early noise skipped" "$out" "noise 1" no
 
+# Long log without nextest markers (cargo deny: the error, then hundreds of tree lines): the error
+# line itself must still be printed (TEST-OPT: a yanked-crate error was lost this way in CI).
+deny_like() {
+  for i in $(seq 1 50); do echo "fetching $i"; done
+  echo "error[yanked]: detected yanked crate (try \`cargo update -p pin-project-lite\`)"
+  echo "  ┌─ Cargo.lock:300:1"
+  for i in $(seq 1 600); do echo "      ├── tree line $i"; done
+  echo "advisories FAILED, bans ok, licenses ok, sources ok"
+  return 1
+}
+if out=$(run_logged t-deny deny_like 2>&1 >/dev/null); then echo "FAIL: deny_like passed" >&2; exit 1; fi
+check "no markers: first-errors header" "$out" "first errors + last 40" yes
+check "no markers: the error line" "$out" "error[yanked]: detected yanked crate" yes
+check "no markers: its context" "$out" "Cargo.lock:300:1" yes
+check "no markers: last line" "$out" "advisories FAILED" yes
+check "no markers: early noise skipped" "$out" "fetching 1" no
+
 # Success prints nothing.
 ok() { echo hidden; }
 [ -z "$(run_logged t-ok ok 2>&1)" ] || { echo "FAIL: success printed output" >&2; exit 1; }

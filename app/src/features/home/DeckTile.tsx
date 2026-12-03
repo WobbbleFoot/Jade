@@ -27,7 +27,7 @@ const KINDS = [
 ] as const;
 
 export function DeckTile({ deck, onOpen, onStudy }: DeckTileProps) {
-  const subdecks = subdeckNames(deck).join(" · ");
+  const subdecks = STRINGS.decks.subdecks(subdeckNames(deck));
   return (
     <li className="flex min-w-0">
       <Tile

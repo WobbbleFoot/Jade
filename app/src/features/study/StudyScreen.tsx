@@ -11,6 +11,8 @@ import { useAppSettings } from "../settings/AppSettings";
 import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { ipcStudyApi } from "./api";
 import { scriptCustomizer } from "./custom-scheduling";
+import { useConfigChanged } from "./custom-scheduling/live";
+import type { ScriptSandbox } from "./custom-scheduling/runner";
 import { Reviewer } from "./Reviewer";
 import { peekStudyScope, resetStudyScope } from "./scope";
 import { type StudyApi, StudySession } from "./session";
@@ -25,21 +27,52 @@ export interface StudyScreenProps {
   /** Card Info's Browse: open Browse on a search (`cid:<id>`). Without it Card Info has no Browse. */
   onBrowse?: (search: string) => void;
   api?: StudyApi;
+  /** The custom scheduling script's sandbox (tests; the app uses the hidden iframe). */
+  makeSandbox?: () => ScriptSandbox;
 }
 
-export function StudyScreen({ deckName, onExit, onBrowse, api = ipcStudyApi }: StudyScreenProps) {
-  const [{ session, customizer, scope }] = useState(() => {
+export function StudyScreen({
+  deckName,
+  onExit,
+  onBrowse,
+  api = ipcStudyApi,
+  makeSandbox,
+}: StudyScreenProps) {
+  const [{ session, customizer, scope, reread }] = useState(() => {
     const scope = peekStudyScope();
     const scoped: StudyApi = { ...api, queuedCards: (limit) => api.queuedCards(limit, scope) };
     const c = api.customScript
-      ? scriptCustomizer(() => api.customScript?.() ?? Promise.resolve(""), deckName)
+      ? scriptCustomizer(() => api.customScript?.() ?? Promise.resolve(""), deckName, makeSandbox)
       : null;
-    return {
-      customizer: c,
-      scope,
-      session: new StudySession(scoped, c ? { customizer: (q) => c.customize(q) } : {}),
-    };
+    // CUSTOM-SCRIPT-LIVE: re-read the script; a changed one applies to the shown card and later
+    // ones. `refresh` answers false once disposed, so an unmount mid-refresh touches nothing.
+    const reread = c
+      ? () => {
+          void c.refresh().then((changed) => {
+            if (changed) session.recustomize();
+          });
+        }
+      : null;
+    let starts = 0;
+    const session: StudySession = new StudySession(
+      scoped,
+      c
+        ? {
+            customizer: (q) => c.customize(q),
+            // Undo/Redo and retry restart the session; Undo of a script save made in this window
+            // reaches it only that way. The first start loads the script on first use anyway.
+            // No recustomize: start() just dropped every result and each run from here on waits
+            // for this read, so a recustomize would only run the restarted cards a second time.
+            onStart: () => {
+              starts += 1;
+              if (starts > 1) void c.refresh();
+            },
+          }
+        : {},
+    );
+    return { customizer: c, scope, session, reread };
   });
+  useConfigChanged(reread);
   useEffect(() => {
     resetStudyScope();
     void session.start();
