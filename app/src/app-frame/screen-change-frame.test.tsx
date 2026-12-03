@@ -1,7 +1,8 @@
 /**
  * AW-MOTION in the frame: every route change goes through `changeScreen`. Where the View
- * Transitions API exists, each navigation is one transition with its direction on <html>, the swap
- * commits inside it, and the new screen is in the DOM by the time the update callback returns.
+ * Transitions API exists, each navigation is one transition with its direction on <html>, set
+ * inside the update callback (the old snapshot is taken under the previous one), the swap commits
+ * inside it, and the new screen is in the DOM by the time the update callback returns.
  */
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -17,19 +18,22 @@ const registry: ScreenRegistry = {
 };
 
 let uninstall: (() => void) | undefined;
-let runs: { direction: string | null; h1After: string | null }[] = [];
+let runs: { atSnapshot: string | null; direction: string | null; h1After: string | null }[] = [];
 
 beforeEach(() => {
   runs = [];
   Object.defineProperty(document, "startViewTransition", {
     configurable: true,
     value: (update: () => Promise<void> | void) => {
+      const nav = () => document.documentElement.getAttribute("data-nav");
       const run = {
-        direction: document.documentElement.getAttribute("data-nav"),
+        atSnapshot: nav(),
+        direction: null as string | null,
         h1After: null as string | null,
       };
       runs.push(run);
       const done = Promise.resolve(update()).then(() => {
+        run.direction = nav();
         run.h1After = document.querySelector("h1")?.textContent ?? null;
       });
       return {
@@ -81,8 +85,8 @@ describe("screen changes in the frame", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(runs).toEqual([
-      { direction: "forward", h1After: "Decks screen" },
-      { direction: "back", h1After: "Today screen" },
+      { atSnapshot: null, direction: "forward", h1After: "Decks screen" },
+      { atSnapshot: "forward", direction: "back", h1After: "Today screen" },
     ]);
   });
 });
