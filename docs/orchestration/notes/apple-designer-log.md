@@ -2198,6 +2198,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): GO, ~25 min, Chromium, 1 worker; dispatches held; COLPKG and SYNC-CLOSE-BG-a builds, a sync fix round and the Browser vitest build run alongside. Rerun smooth once if noisy; re-shoot frame-* only.
 - Run plan resumed on helper "e2e" at `69e5edd7`, plus a one-line check of which h1 first gets focus (stand-in or `#deck-title`).
 
+### 2026-12-03T12:29Z — slot 2 results; baselines merged; spec text; skeleton helper
+- Helper "e2e" (slot 2, Chromium, 1 worker):
+  - nav ×3 27/27; smooth 27/27; lazy-modules 4/4; keyboard.flows 27/27; rtl 38/38;
+  - visual no-update: 448 passed, 4 failed (exactly frame-light/dark/light-hc/reduced-motion);
+  - re-shot those 4 (`9aa9ac33`), confirmed on a no-update rerun of the 4;
+  - focus path in the real run: the stand-in sr-only h1 first, then `#deck-title`, so cause 2 is the live path and follow-heading covers it.
+- I compared the old and new frame-light: only the toolbar hairline and fill are gone at the top, as designed. **Approved**; merged → `c17bfdfb`.
+- MSG-OUT (master): slot 2 done, results and the picture list. MSG-IN: the review comes after the spec, report, contact sheet and skeleton.
+- DESIGN_SYSTEM §2.5/§4 updated by me (`531fce51`): the marks on <html>, title/tool kinds, the data-enter steps, no group animation, the readiness signal, per-entry scroll, the hairline, the focus rule with a late heading, one h1 per state.
+- Helper "skel" (`AW-MOTION-a-skel`, worktree apple-designer-e2e): a screen-shaped delayed skeleton as the Suspense fallback, no spinner. Worktree `apple-designer-sheet` made for the contact-sheet capture (waiting for the master's OK).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
