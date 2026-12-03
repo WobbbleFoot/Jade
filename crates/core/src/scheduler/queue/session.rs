@@ -17,8 +17,13 @@
 //! - **Missing or changed card:** a fetched entry whose card is gone or whose mtime differs is
 //!   an error, as in Anki (NotFound / Internal); the queues are cleared so the next fetch
 //!   rebuilds them (A-QUEUE-MISSING-CARD, Jade's deviation: Anki's error repeats). The counts
-//!   call never fails on a missing answered card, as Anki's: it rebuilds, and the next fetch
-//!   reports the card once.
+//!   call never fails on a missing answered card, as Anki's: it rebuilds and keeps the card, and
+//!   each later fetch reports one kept card, oldest first, until none is left
+//!   (NOT-AT-TOP-FOLLOW). Rebuilds carry the kept cards; an op that clears the queues drops them.
+//! - **Counts refresh:** only the fetch and the counts bring an all-zero session's learning
+//!   cutoff up to the clock (Anki `counts()`); the answer's top check never moves it.
+//! - **Answerable:** each fetched card says whether `answer_card` would take it now, by the
+//!   same rule as the top check (CCR-STUDY-ANSWERABLE).
 
 use std::any::Any;
 use std::sync::Arc;
