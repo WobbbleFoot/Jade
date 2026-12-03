@@ -14,7 +14,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 git -c advice.detachedHead=false clone -q --depth 1 --branch "$TAG" --filter=blob:none --sparse "$UPSTREAM" "$work/anki"
-git -C "$work/anki" sparse-checkout set --no-cone '/rslib/src/**' '/rslib/io/**' '/proto/anki/**' '/ts/**' '/qt/aqt/reviewer.py' '/pylib/anki/latex.py' '/LICENSE' '/CONTRIBUTORS'
+git -C "$work/anki" sparse-checkout set --no-cone '/rslib/src/**' '/rslib/io/**' '/proto/anki/**' '/ts/**' '/qt/aqt/reviewer.py' '/pylib/anki/latex.py' '/qt/aqt/webview.py' '/qt/aqt/utils.py' '/LICENSE' '/CONTRIBUTORS'
 
 got="$(git -C "$work/anki" rev-parse HEAD)"
 if [ "$got" != "$COMMIT" ]; then
@@ -32,6 +32,8 @@ mkdir -p "$dest/rslib" "$dest/proto" "$dest/qt/aqt" "$dest/pylib/anki"
 cp -R "$work/anki/rslib/src" "$dest/rslib/src"
 cp -R "$work/anki/rslib/io" "$dest/rslib/io"
 cp "$work/anki/qt/aqt/reviewer.py" "$dest/qt/aqt/reviewer.py"
+cp "$work/anki/qt/aqt/webview.py" "$dest/qt/aqt/webview.py"
+cp "$work/anki/qt/aqt/utils.py" "$dest/qt/aqt/utils.py"
 cp "$work/anki/pylib/anki/latex.py" "$dest/pylib/anki/latex.py"
 cp -R "$work/anki/proto/anki" "$dest/proto/anki"
 cp -R "$work/anki/ts" "$dest/ts"
