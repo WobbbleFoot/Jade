@@ -289,11 +289,17 @@ test("row 6a: two presses in one task (within 100 ms) end on the second, with no
   const second = await decks.elementHandle();
   // Both presses are made inside the page, one straight after the other in one task: round trips
   // from the test runner, or a timer between them, can't promise the 100 ms of the premise on a
-  // loaded CI runner (they came 106–146 ms apart). This row proves that of two navigations started
-  // together, the newer wins; row 6b does it with real clicks mid-change. Each item takes focus
-  // as its press begins, as a real mouse press gives it.
+  // loaded CI runner (they came 106–146 ms apart). Each item takes focus as its press begins, as a
+  // real mouse press gives it. Row 6b does the same with real clicks mid-change.
+  //
+  // Each press starts its own navigation at once (`move` in AppFrame works from refs, so React
+  // batching the two renders does not merge them). The first is still in the hold (its screen's
+  // code is awaited, at least a microtask) when the second starts, so it gives way there and never
+  // reaches `startViewTransition`: exactly one transition, the second's. That it did start shows in
+  // the history: the second navigation builds on the state the first would have committed, so Back
+  // from Decks goes to Statistics, not Today.
   await page.evaluate(
-    async ([a, b]) => {
+    ([a, b]) => {
       const press = (el: HTMLElement) => {
         const box = el.getBoundingClientRect();
         const at = {
@@ -317,7 +323,6 @@ test("row 6a: two presses in one task (within 100 ms) end on the second, with no
       };
       press(a as HTMLElement);
       press(b as HTMLElement);
-      await Promise.resolve();
     },
     [first, second] as const,
   );
@@ -335,7 +340,16 @@ test("row 6a: two presses in one task (within 100 ms) end on the second, with no
   ]);
   const [a, b] = presses;
   expect((b?.at ?? Infinity) - (a?.at ?? 0), "the premise: both within 100 ms").toBeLessThan(100);
-  expect(probe.calls.length).toBeLessThanOrEqual(2);
+  expect(
+    probe.calls.map((c) => c.nav),
+    "one transition: the first navigation gave way in the hold",
+  ).toEqual(["forward"]);
+
+  // Two navigations started: the first one's entry is in the history, under the second's.
+  await toolbarBack(page).click();
+  await waitForScreen(page, "Statistics");
+  await transitionsDone(page, 2);
+  expect((await readProbe(page)).calls.map((c) => c.nav)).toEqual(["forward", "back"]);
 });
 
 test("forward to a title screen, the old screen is captured as it stands: none of its parts rise", async ({
