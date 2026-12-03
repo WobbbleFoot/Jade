@@ -131,6 +131,16 @@ describe("Deck overview", () => {
     });
   });
 
+  it("asks for Study's code on hover and focus of Study Now (§2.5 hold, then swap)", async () => {
+    const deck = dueDeck();
+    setup(deck.id);
+    await screen.findByRole("heading", { level: 1, name: /Japanese/ });
+    expect(screen.getByRole("button", { name: /^Study Now/ })).toHaveAttribute(
+      "data-screen-intent",
+      "study",
+    );
+  });
+
   it("studies with Return", async () => {
     const onStudy = vi.fn();
     const { user } = setup(dueDeck().id, { onStudy });

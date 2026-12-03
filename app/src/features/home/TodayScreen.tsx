@@ -314,6 +314,7 @@ export function TodayScreen({
             <Button
               variant="primary"
               size="lg"
+              data-screen-intent="study"
               onClick={() => {
                 study.all();
               }}

@@ -239,6 +239,10 @@ test("check 7: under Reduce Motion a screen change is the 150 ms crossfade only"
   );
   expect(screenParts.filter((a) => a.moves)).toEqual([]);
   expect(probe.pseudo.filter((a) => a.moves)).toEqual([]);
+  expect(
+    probe.groups.filter((g) => g.call === 1 || g.call === 2),
+    "the group runs no animation",
+  ).toEqual([]);
   expect(probe.enterTranslates.filter((t) => t.translate !== "none")).toEqual([]);
 });
 

@@ -113,6 +113,11 @@ describe("Today screen", () => {
     expect(within(hero).getByText(/cards? (is|are) waiting\./)).toBeInTheDocument();
     // A-P11.01: the main button studies the whole collection.
     expect(within(hero).getByRole("button", { name: "Study All" })).toBeInTheDocument();
+    // §2.5: hover or focus preloads Study's code before the click.
+    expect(within(hero).getByRole("button", { name: "Study All" })).toHaveAttribute(
+      "data-screen-intent",
+      "study",
+    );
     expect(within(hero).getByRole("progressbar", { name: "Today’s progress" })).toBeVisible();
   });
 

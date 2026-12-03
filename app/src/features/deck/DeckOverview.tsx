@@ -459,6 +459,7 @@ export function DeckOverview({
             size="lg"
             className="me-3"
             aria-keyshortcuts="Enter"
+            data-screen-intent="study"
             onClick={() => void study()}
           >
             {studyLabel}
