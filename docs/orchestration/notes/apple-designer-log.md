@@ -2216,6 +2216,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Report draft written (`reports/AW-MOTION-a.md`, placeholders for the skeleton, sheet and final counts).
 - New **high-effort** helper "snap" in the `apple-designer-sheet` worktree: confirm the cause, unit test (marks unchanged at the snapshot, new inside the callback; red/green/red), an e2e assertion (no `screen-rise` on old-screen elements), the fix, one short Playwright run (nav spec + re-capture of the sheets).
 
+### 2026-12-03T12:32Z — MSG-IN (master): GO for the snap helper's short run
+- ~10 min, Chromium, 1 worker, beside the builds, once the fix is in (the helper's brief already allows exactly this run).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
