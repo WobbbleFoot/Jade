@@ -2341,6 +2341,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - I looked at the diff, actual and expected: only the toolbar strip changed (the Study screen is at the top, so no hairline or fill), the same intended change as frame-*. **My miss:** the slot-2 visual run covered gallery.visual.spec.ts only.
 - Per the condition, stopped before the merge. MSG-OUT: asked to re-shoot exactly those 2, then re-run G6 in full with no update.
 
+### 2026-12-03T14:47Z — IO re-shoot; the io-answer pair also rewritten (flagged); G6 rerun
+- MSG-IN (master): approved re-shooting io-question-light/dark only; view them; then full G6 with no update; list them in the merge commit and the report.
+- The re-shoot (`-g "IO review visual" --update-snapshots=all`) also rewrote **io-answer-light/dark** (the same test takes both; G6 had stopped at the question one).
+- Measured at 2% fuzz against HEAD, split at y=48: all four change only inside the toolbar strip (light 1030 px, dark 3340 px; below 48: 0 px). I looked at io-answer-dark myself: the toolbar blends into the tint, the rest is unchanged.
+- MSG-OUT: flagged the io-answer pair and asked to keep it. Not merging until OK and a clean G6. Full no-update G6 running in the background.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
