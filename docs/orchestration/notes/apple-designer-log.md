@@ -2286,6 +2286,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Quick gate (GATES_SCANS=all, 65 paths): G0 PASS, G8 PASS, G1 FAIL 4>3, the approved conditional skip (baseline bump APPROVED by the master for my merge).
 - MSG-OUT: asked for a short Playwright run (nav ×2 + smooth) before sending the round-1 table.
 
+### 2026-12-03T13:46Z — short run; row-6 premise made reliable; round 1 sent
+- MSG-IN (master): GO for the short run. Ran it myself (Chromium, 1 worker): nav ×2 → 19/20; smooth 27/27.
+- The failure was row 6's premise: runner clicks were 122 ms apart (then 146 ms in 1 of 3 on rerun; load avg 6–11 from the builds). The app result (lands on Decks) was correct. Fix (`8ea67ea7`): both presses dispatched in the page 40 ms apart; every assertion unchanged; 5/5; full nav 10/10; no server left.
+- Report: "Review round 1" table added (`c13a872c`). MSG-OUT: round 1 done, with the table summary and checks.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
