@@ -162,6 +162,24 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     });
   });
 
+  it("shows a stored picture through the media protocol, not the app document (MEDIA-URL-WIRE)", async () => {
+    const notesGet = vi.fn<typeof commands.notesGet>(async (id) => {
+      const r = await commands.notesGet(id);
+      if (r.status !== "ok" || r.data === null) return r;
+      const fields = r.data.fields.map((f, i) => (i === 1 ? '<img src="x.png">' : f));
+      return { ...r, data: { ...r.data, fields } };
+    });
+    renderSheet({ api: withApi({ notesGet }) });
+    const back = await screen.findByRole("textbox", { name: "Back" }, { timeout: 10_000 });
+    // The mock IPC defines __TAURI_INTERNALS__ and jsdom's user agent is not Windows: the WebKit form.
+    await waitFor(() => {
+      expect(back.querySelector("img:not(.ProseMirror-separator)")).toHaveAttribute(
+        "src",
+        "jade-media://localhost/x.png",
+      );
+    });
+  });
+
   it("shows a retryable error when the note can't be loaded", async () => {
     const notesGet = vi.fn(() =>
       Promise.resolve({ status: "error" as const, error: { kind: "Db" as const, message: "x" } }),
