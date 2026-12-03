@@ -205,3 +205,17 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `page.addInitScript` runs in the sandboxed card frame too: a deterministic way to hold the reveal fade at 60 ms (patch `Element.prototype.animate`: pause, set `currentTime`).
 - Unit-proving "nothing awaits X": give the fake `finished`/`ready` getters that count reads.
 - Bash guard refused `python3 - <<EOF` and chained commands again: use Edit.
+
+## CUSTOM-SCRIPT-LIVE (current state after CUSTOM-SCRIPT-RECONCILE)
+
+- `scriptCustomizer.refresh()` re-reads the script: a load applies unless a newer one already applied (`applied` seq), swaps (and resets the old sandbox) only on changed text, a failed read keeps the current script. Returns false once disposed.
+- `customize` waits for EVERY load started so far (`loads = Promise.all([loads, done])`, loop until no new load started), so an older load that applies new text after a newer one failed is never skipped. That also covers the restart path: `onStart` → `refresh()`, and every run after `start()` waits for it (no `.then` re-run needed: master Q1 option A). After dispose: `null`, no read.
+- Results: `null` = no script, or the script threw / returned bad output (cached per card states: it fails the same way again). Rejection = timeout or reset (not cached; retried on the card's next showing). `CustomScheduler.attempt()` makes that split; `customize()` = `attempt().catch(() => null)`.
+- `StudySession`: `customizing` maps card id → `{original, run}`; only the run still registered there writes or clears the entry (`runSeq`; `customGen` is gone). `start()` and `recustomize()` clear `custom` + `customizing`. `advanceTo`, the prefetch slot and `reconcile` (fresh states) call `runCustomizer` (no-op when cached or in flight).
+- `reconcile` shows the queue head when the shown card left the queue OR has a non-`learning` card ahead of it (the core refuses that answer, QUEUE-ANSWER-NOT-AT-TOP). Backstop: an answer failing with InvalidInput "not at top of queue" (exact text, rslib queue/mod.rs:175) calls `start()` instead of `fail()`; covers a day-learning card (kind "learning") in main ahead of the shown card. `api.ts` throws `CommandError` (ipc/queries) so the kind survives.
+- `custom-scheduling/live.ts` `useConfigChanged(cb|null)`: QueryObserver on ["config","cardStateCustomizer"]; no QueryClient = no-op. StudyScreen has a `makeSandbox` prop (the iframe sandbox doesn't run in jsdom).
+- The reference desktop reads `cardStateCustomizer` only in `Reviewer.show()` (qt/aqt/reviewer.py:182); Jade is live (A-CUSTOM-SCRIPT-LIVE).
+- Tests: two loads settled in the same tick hide order bugs (microtask order); let one settle with a few `await Promise.resolve()` first. For "customize waiting on the newest load", start customize AFTER both refreshes, or it is still waiting on the older one and the test passes on the bug.
+- Observing internals at a public seam: `vi.spyOn(StudySession.prototype, "start").mock.contexts[0]` gives the session; `vi.mock(import("./custom-scheduling"), { spy: true })` + `mock.results` gives the real customizer. Restore spies with `onTestFinished`.
+- Revert-red checks: a scratchpad `revert.py` with named (file, old, new) cases + a loop that backs up, applies, runs `vitest run src/features/study`, restores, `cmp`s. Run the script file, never a heredoc.
+- G8 flags "Anki" in any comment of a non-test source file: say "reference" in comments.
