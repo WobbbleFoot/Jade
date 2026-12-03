@@ -13,7 +13,9 @@
  *  - A page that opens on its own (a popup, window.open) is watched late, so its loaded files count
  *    as fully run.
  *  - A test that ran without the recorder (another browser, a spec that imports `test` elsewhere)
- *    has no record, and tools/impact always runs it. The timing probes in e2e/smooth/ do that on
+ *    has no record, and tools/impact always runs it. So does a test the recorder could not follow
+ *    (a page it failed to attach to was open, or its worker's records failed to write): the
+ *    recorder never fails a test, it only leaves it unrecorded. The timing probes in e2e/smooth/ do that on
  *    purpose (apple-designer): coverage slows page JS, so they import Playwright's `test` directly.
  */
 import {
@@ -76,6 +78,10 @@ class Recorder {
   /** While a test runs: what ran in it so far, and the pages open during it. */
   private running: Spans | undefined;
   private current: number[] = [];
+  /** Open pages the recorder failed to attach to: a test that runs while one is open, or during
+   * which an attach fails, gets no record (tools/impact then always runs it). */
+  private readonly broken = new Set<Page>();
+  private testBroken = false;
 
   private readonly origin: string;
 
@@ -127,10 +133,21 @@ class Recorder {
     if (this.pages.has(page)) return Promise.resolve();
     let pending = this.attaching.get(page);
     if (!pending) {
-      pending = this.doAttach(page, late).finally(() => this.attaching.delete(page));
+      pending = this.doAttach(page, late)
+        .catch(() => {
+          this.markBroken(page);
+        })
+        .finally(() => this.attaching.delete(page));
       this.attaching.set(page, pending);
     }
     return pending;
+  }
+
+  private markBroken(page: Page): void {
+    if (page.isClosed()) return;
+    this.broken.add(page);
+    if (this.running) this.testBroken = true;
+    page.once("close", () => this.broken.delete(page));
   }
 
   private async doAttach(page: Page, late: boolean): Promise<void> {
@@ -187,27 +204,48 @@ class Recorder {
   }
 
   async beginTest(): Promise<void> {
-    for (const watched of this.pages.values()) addSpans(watched.between, await this.take(watched));
+    this.testBroken = this.broken.size > 0;
+    try {
+      for (const watched of this.pages.values()) addSpans(watched.between, await this.take(watched));
+    } catch {
+      this.testBroken = true;
+    }
     this.running = new Map();
     this.current = [...this.pages.values()].map(({ id }) => id);
   }
 
   async endTest(testInfo: TestInfo): Promise<void> {
     const ran: Spans = this.running ?? new Map<string, Set<string>>();
-    for (const watched of this.pages.values()) addSpans(ran, await this.take(watched));
-    this.tests.push({
-      file: relative(testInfo.project.testDir, testInfo.file).split("\\").join("/"),
-      titlePath: testInfo.titlePath.slice(1),
-      project: testInfo.project.name,
-      pages: [...new Set(this.current)],
-      ran,
-    });
+    try {
+      for (const watched of this.pages.values()) addSpans(ran, await this.take(watched));
+    } catch {
+      this.testBroken = true;
+    }
+    if (!this.testBroken && this.broken.size === 0) {
+      this.tests.push({
+        file: relative(testInfo.project.testDir, testInfo.file).split("\\").join("/"),
+        titlePath: testInfo.titlePath.slice(1),
+        project: testInfo.project.name,
+        pages: [...new Set(this.current)],
+        ran,
+      });
+    }
     this.running = undefined;
     this.current = [];
+    this.testBroken = false;
+  }
+
+  /** Writes this worker's records; if that fails, its tests stay unrecorded (never a failure). */
+  async flush(dir: string, workerIndex: number): Promise<void> {
+    try {
+      await this.write(dir, workerIndex);
+    } catch (error) {
+      process.stderr.write(`impact: worker ${String(workerIndex)} left unrecorded: ${String(error)}\n`);
+    }
   }
 
   /** Writes this worker's records, with spans mapped to source lines while the server is up. */
-  async flush(dir: string, workerIndex: number): Promise<void> {
+  private async write(dir: string, workerIndex: number): Promise<void> {
     for (const watched of this.pages.values()) addSpans(watched.between, await this.take(watched));
     const pages = [...this.closed, ...this.pages.values()];
     const urls = new Set<string>();

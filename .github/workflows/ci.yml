@@ -228,6 +228,7 @@ jobs:
           path: target/gates/blob/* # shard-i-of-n-k.zip, or shard-i-of-n.empty for an empty shard
       - name: Upload the shard's test-impact records
         if: ${{ !cancelled() }}
+        continue-on-error: true # shadow data: an artifact hiccup never turns a green shard red
         uses: actions/upload-artifact@v4
         with:
           name: impact-${{ matrix.shard }}
@@ -298,6 +299,7 @@ jobs:
       # have missed a failing test. Report only: never fails the run; every test above ran.
       - uses: actions/download-artifact@v4
         if: ${{ !cancelled() }}
+        continue-on-error: true # shadow data
         with:
           pattern: impact-*
           merge-multiple: true
@@ -312,6 +314,7 @@ jobs:
           tools/impact/shadow.sh target/gates/playwright.json target/gates/e2e-impact-shadow.json target/gates/playwright-list.json
       - name: Upload the test-impact map and shadow report
         if: ${{ !cancelled() }}
+        continue-on-error: true # shadow data
         uses: actions/upload-artifact@v4
         with:
           name: e2e-impact-map
