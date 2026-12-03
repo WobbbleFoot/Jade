@@ -56,6 +56,9 @@ function installScreenProbe(loading: string) {
     inputs: [],
   };
   (window as ProbeWindow).__screenProbe = probe;
+  // The dev server serves the app as hundreds of modules: past the default 250 resource entries
+  // the browser drops new ones, and `hoverAndDwell` would never see a screen's module requested.
+  performance.setResourceTimingBufferSize(100_000);
   const IDENTITY = new Set(["none", "0px", "0px 0px", "0px 0px 0px", "1", "0deg"]);
   const moves = (effect: KeyframeEffect) => {
     const frames = effect.getKeyframes();
