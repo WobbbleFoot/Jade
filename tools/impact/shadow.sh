@@ -2,16 +2,18 @@
 # Shadow selection report (TEST-OPT B; owner A-TEST-OPT 3: "shadow mode first"). CI only, report
 # only: CI still runs every test, and this step never fails the run.
 #
-#   tools/impact/shadow.sh <merged playwright.json> <out.json>
+#   tools/impact/shadow.sh <merged playwright.json> <out.json> [<playwright --list JSON>]
 #
 # Takes the newest e2e-impact-map from an earlier CI run on main whose commit is an ancestor of
 # HEAD, asks tools/impact/select.mjs which tests this commit's changes could affect, and checks the
-# run's real failures against that pick (tools/impact/probe.mjs check). A failure outside the pick
-# is a MISS: the selection would have let a broken test through. Writes { mapRun, mapCommit,
+# run's real failures against that pick (tools/impact/probe.mjs check). Tests the map has no
+# record of (new ones, and the e2e/smooth timing probes, which run without the recorder) are always
+# picked: that needs the --list JSON (G1 writes target/gates/playwright-list.json in e2e-report).
+# A failure outside the pick is a MISS: the selection would have let a broken test through. Writes { mapRun, mapCommit,
 # selected, total, all, failedOrFlaky, missed: [...] } to <out.json> and a line to the job summary.
 # Local use (tools/impact/e2e-affected.sh) waits until these reports show zero misses.
 set -uo pipefail
-report=$1 out=$2
+report=$1 out=$2 list_json=${3:-}
 summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -35,7 +37,8 @@ while read -r id sha; do
 done <<<"$runs"
 [ -n "$map" ] || skip "no earlier main run with a map that is an ancestor of HEAD"
 
-node tools/impact/select.mjs --map "$map" --out "$tmp/picked.txt" --json "$tmp/select.json" >"$tmp/select.txt" 2>&1 \
+list_arg=(); [ -n "$list_json" ] && [ -f "$list_json" ] && list_arg=(--list "$list_json")
+node tools/impact/select.mjs --map "$map" "${list_arg[@]}" --out "$tmp/picked.txt" --json "$tmp/select.json" >"$tmp/select.txt" 2>&1 \
   || skip "select.mjs failed: $(tail -1 "$tmp/select.txt")"
 if grep -q '^ALL:' "$tmp/select.txt"; then list=ALL; else list="$tmp/picked.txt"; fi
 node tools/impact/probe.mjs check "$report" "$list" >"$tmp/check.txt" 2>&1

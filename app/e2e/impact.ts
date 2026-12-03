@@ -13,7 +13,8 @@
  *  - A page that opens on its own (a popup, window.open) is watched late, so its loaded files count
  *    as fully run.
  *  - A test that ran without the recorder (another browser, a spec that imports `test` elsewhere)
- *    has no record, and tools/impact always runs it.
+ *    has no record, and tools/impact always runs it. The timing probes in e2e/smooth/ do that on
+ *    purpose (apple-designer): coverage slows page JS, so they import Playwright's `test` directly.
  */
 import {
   test as base,
