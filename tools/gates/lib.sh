@@ -68,7 +68,8 @@ touched_packages() {
 
 # Vitest arguments for the touched paths at quick level, in VITEST_ARGS (check-fast and G1 share
 # this, so the quick gate can reuse check-fast's pass): all of Vitest when a manifest or config
-# changed, `vitest related` on the touched app/src paths, or nothing (empty array).
+# changed, `vitest related` on the touched app/src paths plus every whole-tree scan, or nothing
+# (empty array) when no app path changed. Self-test: tools/gates/tests/vitest_selection.sh.
 vitest_selection() {
   VITEST_ARGS=()
   local p rel=() cfg=false
@@ -80,9 +81,19 @@ vitest_selection() {
   done
   if $cfg; then
     VITEST_ARGS=(run)
-  elif [ ${#rel[@]} -gt 0 ]; then
-    VITEST_ARGS=(related "${rel[@]}" --run --passWithNoTests)
+  elif app_changed; then
+    # `vitest related` follows imports only. A test that reads the tree through node:fs (a
+    # whole-tree scan, e.g. design/no-raw-values) imports nothing it checks, so it is never related
+    # to the file it would catch: any app change runs them all, found by name so a new scan joins
+    # without a list edit (TEST-OPT-1ab-FOLLOW 1; the BATCH-30 miss). import.meta.glob scans need
+    # nothing here: Vite resolves the glob, so they are related to every file it matches.
+    local scans
+    mapfile -t scans < <(cd "$ROOT/app" && grep -rlE --include='*.test.ts' --include='*.test.tsx' \
+      'readdirSync|readdir\(' src 2>/dev/null | LC_ALL=C sort)
+    rel+=("${scans[@]}")
+    [ ${#rel[@]} -gt 0 ] && VITEST_ARGS=(related "${rel[@]}" --run --passWithNoTests)
   fi
+  return 0
 }
 
 # App lint and format targets at quick level, shared by check-fast and G0 so the quick gate can

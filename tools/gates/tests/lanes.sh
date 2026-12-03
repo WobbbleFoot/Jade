@@ -23,7 +23,10 @@ case "$tool $*" in
   "cargo metadata"*) printf '{"target_directory":"%s","workspace_root":"/","workspace_members":[],"packages":[]}\n' "$STUB_TARGET" ;;
   "cargo nextest list"*) echo "jade-core security::stub_test" ;;
   "cargo nextest run"*)
-    echo "Summary [ 1.000s] 9000 tests run: 9000 passed, 0 skipped"
+    # A -p run is a subset: it prints fewer tests than the tests.rust baseline, so a -p count that
+    # reached the count check would fail it (TEST-OPT-1ab-FOLLOW 2). -E is the csp.rs scan run.
+    case " $* " in *" -E "*) n=${STUB_SCAN_N-2} ;; *" -p "*) n=12 ;; *) n=9000 ;; esac
+    echo "Summary [ 1.000s] $n tests run: $n passed, 0 skipped"
     cat >"$STUB_TARGET/nextest/default/junit.xml" <<'XML'
 <testsuites><testsuite name="jade-core"><testcase name="security::stub_test" classname="jade-core"/></testsuite></testsuites>
 XML
@@ -77,8 +80,29 @@ mustnt "rust-test" "exec vitest"; mustnt "rust-test" "playwright"; mustnt "rust-
 # (the CSP scan), not the workspace; the quick gate runs no Rust at all.
 out=$(TEST_PATHS="app/src/main.tsx" gate rust-test G1)
 must "app-only merge" "cargo nextest run -p jade-app"; mustnt "app-only merge" "cargo nextest run --workspace"
-out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1)
+# The -p run's smaller count is not compared with the workspace baseline (only --workspace runs
+# write RUST_TESTS), so it neither fails the count check nor lands in counts.env.
+says "app-only merge" "G1 PASS — rust 12" "$out"
+! grep -q '^RUST_TESTS=' "$SCRATCH/logs/counts.env" || { echo "FAIL: a -p run wrote RUST_TESTS" >&2; exit 1; }
+out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1)
 mustnt "app-only quick" "cargo nextest"
+says "app-only quick, scans off" "scans: skipped (GATES_SCANS unset)" "$out"
+
+# Whole-tree Rust scans at quick level (TEST-OPT-1ab-FOLLOW 1): only with GATES_SCANS=all, as one
+# filtered jade-app run that must run both csp.rs scans, or inside a nextest run that has jade-app.
+out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=all)
+must "scans on" "cargo nextest run -p jade-app --no-tests=fail --no-fail-fast -E test(frontend_source_makes_no_outbound_requests) | test(only_tests_use_fixture_folders)"
+says "scans on" "G1 PASS — scans 2" "$out"
+out=$(TEST_PATHS="docs/x.md" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=all)
+says "scans on, docs-only change" "G1 PASS — scans 2" "$out"
+out=$(TEST_PATHS="docs/x.md" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1)
+says "scans off, docs-only change" "G1 SKIP (no Rust or app paths changed; scans: skipped (GATES_SCANS unset))" "$out"
+out=$(TEST_PATHS="crates/core/src/lib.rs" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=all)
+says "scans inside a workspace run" "(scans: in the nextest run)" "$out"; mustnt "scans inside a workspace run" " -E "
+out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=all STUB_SCAN_N=1)
+says "a scan renamed away" "G1 FAIL — whole-tree scans: expected the 2 csp.rs scans, 1 ran" "$out"
+out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=yes)
+says "GATES_SCANS typo" "G1 FAIL — GATES_SCANS must be 'all' or unset" "$out"
 
 out=$(gate app G1)
 says "app G1" "G1 PASS — vitest 9000" "$out"

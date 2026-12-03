@@ -46,8 +46,15 @@ fi
 if in_lane rust-lint && paths_match '^tools/gates/' '^tools/agent-target\.sh$'; then
   # The gates' own self-tests (seconds): run_logged, the JUnit reuse check (CI-SPEED) and the
   # per-agent target dir slots (TOOLING-2), quick-level reuse and crate selection (TEST-OPT C, D) and the CI lanes (A1).
-  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/agent_target.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh && bash tools/gates/tests/reuse.sh && bash tools/gates/tests/touched_packages.sh && bash tools/gates/tests/lanes.sh' || fail "gate self-tests"
+  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/agent_target.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh && bash tools/gates/tests/reuse.sh && bash tools/gates/tests/touched_packages.sh && bash tools/gates/tests/vitest_selection.sh && bash tools/gates/tests/lanes.sh' || fail "gate self-tests"
   did+=(gates)
+fi
+if in_lane app && paths_match '^app/src/.*\.test\.tsx?$'; then
+  # The whole-tree scans are found by name (lib.sh vitest_selection: tests that call readdirSync).
+  # A scan test edited so it no longer matches would drop out of every quick gate unnoticed; the
+  # self-test names the ones that must stay selected (TEST-OPT-1ab-FOLLOW 1). Seconds, no build.
+  run_logged g0-scan-selection bash tools/gates/tests/vitest_selection.sh || fail "whole-tree scan selection"
+  did+=(scans)
 fi
 # JADE-RENAME (A-NAME-JADE): the old product name must not come back anywhere, so --check scans the
 # whole tree at every level (a few seconds). The script's own unit tests run when it changes.
