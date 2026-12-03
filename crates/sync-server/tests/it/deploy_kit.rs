@@ -59,6 +59,95 @@ fn caddy_hides_metrics_and_proxies_to_the_server() {
     assert!(c.contains("/metrics"));
 }
 
+/// The body of the top-level compose service `name`: the lines after `\n  name:\n` up to the
+/// next non-blank line indented less than four spaces. Anchored on a whole line, so a nested key
+/// with the same name (`depends_on:` then `server:`) never matches.
+fn compose_service<'a>(compose: &'a str, name: &str) -> Option<&'a str> {
+    let header = format!("\n  {name}:\n");
+    let start = compose.find(&header)? + header.len();
+    let body = &compose[start..];
+    let mut end = 0;
+    for line in body.split_inclusive('\n') {
+        if !(line.trim().is_empty() || line.starts_with("    ")) {
+            break;
+        }
+        end += line.len();
+    }
+    Some(&body[..end])
+}
+
+#[test]
+fn compose_service_matches_the_top_level_service_not_a_depends_on_key() {
+    // `caddy` comes first and names `server` under `depends_on`; the real server block has no
+    // grace period, so a substring match on `  server:` would find caddy's instead.
+    let c = concat!(
+        "services:\n",
+        "  caddy:\n",
+        "    stop_grace_period: 40s\n",
+        "    depends_on:\n",
+        "      server:\n",
+        "        condition: service_healthy\n",
+        "\n",
+        "  server:\n",
+        "    image: x\n",
+        "\n",
+        "    restart: always\n",
+        "  # next\n",
+        "  other:\n",
+        "    image: y\n",
+    );
+    let server = compose_service(c, "server").unwrap();
+    assert_eq!(server, "    image: x\n\n    restart: always\n");
+    let caddy = compose_service(c, "caddy").unwrap();
+    assert!(caddy.contains("depends_on:") && caddy.contains("stop_grace_period: 40s"));
+    assert!(!caddy.contains("image: x"));
+    // Only a nested `server:` key: no top-level service of that name.
+    let nested_only = "services:\n  caddy:\n    depends_on:\n      server:\n";
+    assert_eq!(compose_service(nested_only, "server"), None);
+}
+
+/// `docker stop` sends SIGTERM and kills after the grace period (default 10 s). Compose stops
+/// caddy first (it depends on the server): caddy lets proxied requests finish for up to 30 s,
+/// then the server gets SIGTERM with no proxied clients left. Stopped on its own (`docker stop`
+/// on the server, systemd), the server's shutdown can take up to 30 s past the last reply
+/// (lingering close, SYNC_PROTOCOL §2). Both containers get 40 s (SYNC-SIGTERM).
+#[test]
+fn stop_grace_periods_cover_the_drain() {
+    assert!(read("Dockerfile").contains("\nSTOPSIGNAL SIGTERM\n"));
+    let packaged = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/sync-server/Dockerfile"),
+    )
+    .unwrap();
+    assert!(
+        packaged.contains("\nSTOPSIGNAL SIGTERM\n"),
+        "packaging/sync-server/Dockerfile needs STOPSIGNAL SIGTERM too"
+    );
+    let c = read("docker-compose.yml");
+    for name in ["server", "caddy"] {
+        let svc = compose_service(&c, name).expect(name);
+        assert!(
+            svc.contains("stop_grace_period: 40s"),
+            "{name} needs stop_grace_period: 40s"
+        );
+    }
+    // The global options block is the first block in the file and starts with a bare `{`.
+    let caddy: String = read("Caddyfile")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let caddy = caddy.trim_start();
+    assert!(
+        caddy.starts_with("{\n")
+            && caddy
+                .split('}')
+                .next()
+                .unwrap()
+                .contains("grace_period 30s"),
+        "Caddyfile needs a global options block with grace_period 30s"
+    );
+}
+
 #[test]
 fn env_example_only_names_variables_the_server_or_compose_reads() {
     let known = [
