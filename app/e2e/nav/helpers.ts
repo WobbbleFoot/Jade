@@ -23,7 +23,10 @@ export interface SeenAnimation {
 }
 
 export interface ScreenProbe {
-  /** One entry per `startViewTransition` call, with the marks on <html> at that moment. */
+  /**
+   * One entry per `startViewTransition` call: the marks on <html> the change sets, read once its
+   * update callback has set them (they change after the old snapshot, not before the call).
+   */
   calls: { nav: string | null; kind: string | null }[];
   /** Transitions whose `finished` settled (skipped ones included). */
   finished: number;
@@ -35,12 +38,22 @@ export interface ScreenProbe {
   enterTranslates: { call: number; enter: string; translate: string }[];
   /** CSS animations as they start (`animationstart`), screen parts and pseudo-elements alike. */
   starts: SeenAnimation[];
+  /**
+   * The animations not yet finished on <main>'s `data-enter` parts at each `startViewTransition`
+   * call: the OLD screen's parts (the swap commits later, in the update callback), as the browser
+   * captures them for the old snapshot.
+   */
+  atSnapshot: { call: number; enter: string; name: string }[];
   /** The navigation during which the frame's loading fallback mounted, once per mount. */
   fallbacks: number[];
   /** Keys and pointer presses, with whether a view transition was running at that moment. */
   inputs: { kind: "key" | "press"; what: string; call: number; during: boolean; at: number }[];
 }
-type ProbeWindow = Window & { __screenProbe?: ScreenProbe };
+type ProbeWindow = Window & {
+  __screenProbe?: ScreenProbe;
+  /** The target of each entry in `starts`, same index (elements don't serialise). */
+  __screenProbeTargets?: (Element | null)[];
+};
 
 /** Init script (top frame only). `loading` is the frame's "Loading…" text in the page's locale. */
 function installScreenProbe(loading: string) {
@@ -52,10 +65,13 @@ function installScreenProbe(loading: string) {
     groups: [],
     enterTranslates: [],
     starts: [],
+    atSnapshot: [],
     fallbacks: [],
     inputs: [],
   };
+  const targets: (Element | null)[] = [];
   (window as ProbeWindow).__screenProbe = probe;
+  (window as ProbeWindow).__screenProbeTargets = targets;
   // The dev server serves the app as hundreds of modules: past the default 250 resource entries
   // the browser drops new ones, and `hoverAndDwell` would never see a screen's module requested.
   performance.setResourceTimingBufferSize(100_000);
@@ -105,11 +121,35 @@ function installScreenProbe(loading: string) {
     ) {
       const root = document.documentElement;
       // 1-based: the number of calls so far, this one included.
-      const call = probe.calls.push({
-        nav: root.getAttribute("data-nav"),
-        kind: root.getAttribute("data-screen-kind"),
-      });
-      const transition = native(...args);
+      const entry = { nav: null as string | null, kind: null as string | null };
+      const call = probe.calls.push(entry);
+      // `getAnimations` brings style up to date: what the old snapshot will be taken with.
+      for (const el of document.querySelectorAll("main [data-enter]")) {
+        for (const a of el.getAnimations()) {
+          if (a instanceof CSSAnimation && a.playState !== "finished") {
+            probe.atSnapshot.push({
+              call,
+              enter: el.getAttribute("data-enter") ?? "",
+              name: a.animationName,
+            });
+          }
+        }
+      }
+      const [update] = args;
+      const markRead = () => {
+        entry.nav = root.getAttribute("data-nav");
+        entry.kind = root.getAttribute("data-screen-kind");
+      };
+      // The app passes the update callback itself; its synchronous part sets the marks.
+      const transition =
+        typeof update === "function"
+          ? native(() => {
+              const result: unknown = update();
+              markRead();
+              return result;
+            })
+          : native(...args);
+      if (typeof update !== "function") markRead();
       void transition.ready.then(
         () => {
           for (const a of document.getAnimations()) {
@@ -151,7 +191,10 @@ function installScreenProbe(loading: string) {
             (x.effect.pseudoElement ?? "") === e.pseudoElement,
         );
       const s = a ? seen(a, probe.calls.length) : null;
-      if (s) probe.starts.push(s);
+      if (s) {
+        probe.starts.push(s);
+        targets.push(e.pseudoElement ? null : target);
+      }
     },
     true,
   );
@@ -207,6 +250,23 @@ export function readProbe(page: Page): Promise<ScreenProbe> {
     if (!probe) throw new Error("screen probe not installed");
     return JSON.parse(JSON.stringify(probe)) as ScreenProbe;
   });
+}
+
+/**
+ * The `animationstart`s in navigation `call` whose target is no longer in the document: parts of
+ * the screen the change took away (read once the change has ended).
+ */
+export function startsOnGoneParts(page: Page, call: number): Promise<SeenAnimation[]> {
+  return page.evaluate((n) => {
+    const w = window as ProbeWindow;
+    const probe = w.__screenProbe;
+    const targets = w.__screenProbeTargets;
+    if (!probe || !targets) throw new Error("screen probe not installed");
+    return probe.starts.filter((s, i) => {
+      const t = targets[i];
+      return s.call === n && t != null && !t.isConnected;
+    });
+  }, call);
 }
 
 /** Waits until `count` screen changes have started and every one of them has finished. */

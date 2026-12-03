@@ -18,6 +18,7 @@ import {
   readProbe,
   sidebarItem,
   slowAnimations,
+  startsOnGoneParts,
   toolbarBack,
   transitionRunning,
   transitionsDone,
@@ -270,6 +271,41 @@ test("row 6: two navigations within 100 ms end on the second, with nothing left 
   const [a, b] = presses;
   expect((b?.at ?? Infinity) - (a?.at ?? 0), "the premise: both within 100 ms").toBeLessThan(100);
   expect(probe.calls.length).toBeLessThanOrEqual(2);
+});
+
+test("forward to a title screen, the old screen is captured as it stands: none of its parts rise", async ({
+  page,
+}) => {
+  // Today has `data-enter` parts too. The marks for the change must land after the old snapshot:
+  // set before it, the rise would restart Today's parts from opacity 0 and the old screen would
+  // be captured blank, so it never visibly fades out.
+  await openToday(page);
+  await sidebarItem(page, "Decks").hover();
+  await sidebarItem(page, "Decks").click();
+  await waitForScreen(page, "Decks");
+  await transitionsDone(page, 1);
+
+  const probe = await readProbe(page);
+  expect(probe.calls[0], "the premise: forward to a title screen").toEqual({
+    nav: "forward",
+    kind: "title",
+  });
+  expect(
+    probe.atSnapshot.filter((a) => a.call === 1),
+    "animations on Today's parts while the old snapshot is taken",
+  ).toEqual([]);
+  expect(
+    (await startsOnGoneParts(page, 1)).filter((a) => a.name === "screen-rise"),
+    "rises started on parts of the screen that left",
+  ).toEqual([]);
+  // The new screen's parts still rise (they run under the marks set inside the update callback).
+  await expect
+    .poll(
+      async () =>
+        (await readProbe(page)).starts.filter((a) => a.call === 1 && a.name === "screen-rise")
+          .length,
+    )
+    .toBe(3);
 });
 
 test("forward to a title screen its parts rise 30 ms apart; Back settles from above", async ({

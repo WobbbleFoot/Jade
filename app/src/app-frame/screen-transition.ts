@@ -6,8 +6,8 @@
  *    most `SCREEN_HOLD_MS`; a newer navigation in that time wins and this one never commits.
  * 2. Transition: `data-nav` on <html> gives the direction and `data-screen-kind` the incoming
  *    screen's kind (they stay until the next navigation,
- *    so the new screen's entrance keeps its direction while it runs); inside the update callback the swap
- *    commits (flushed synchronously), then waits for the new screen's first data
+ *    so the new screen's entrance keeps its direction while it runs). Both are set inside the
+ *    update callback, after the old snapshot, then the swap commits (flushed synchronously), then waits for the new screen's first data
  *    (`ready`) for what is left of the hold, then `after` (scroll, focus).
  * 3. A newer navigation skips the running transition.
  *
@@ -88,11 +88,14 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
   // A newer navigation started while this one waited: it wins.
   if (mine !== generation) return;
   running?.skipTransition();
-  const root = document.documentElement;
-  root.setAttribute("data-nav", change.direction);
-  if (change.kind) root.setAttribute("data-screen-kind", change.kind);
-  else root.removeAttribute("data-screen-kind");
   const transition = start(async () => {
+    // The marks change only now, after the old snapshot: set before `start`, a forward change to
+    // a title screen would restart the OLD screen's `data-enter` rises from opacity 0 and capture
+    // it blank. The pseudo-elements' animations are resolved after this callback, so they see them.
+    const root = document.documentElement;
+    root.setAttribute("data-nav", change.direction);
+    if (change.kind) root.setAttribute("data-screen-kind", change.kind);
+    else root.removeAttribute("data-screen-kind");
     // The new snapshot is taken when this callback settles: the swap must be in the DOM first.
     flushSync(change.commit);
     if (change.ready) await within(change.ready(), SCREEN_HOLD_MS - (performance.now() - began));

@@ -121,6 +121,48 @@ describe("changeScreen", () => {
     expect(document.documentElement.getAttribute("data-nav")).toBe("back");
   });
 
+  it("reveals bug: the old snapshot is taken under the previous marks, the swap under the new ones", async () => {
+    // The browser captures the old screen after `startViewTransition` is called and before the
+    // update callback runs. Marks set before the call restart the old screen's `data-enter` parts
+    // (theme.css: a forward change to a title screen rises them from opacity 0), so the old
+    // snapshot would be blank.
+    const root = document.documentElement;
+    root.setAttribute("data-nav", "back");
+    root.setAttribute("data-screen-kind", "title");
+    const marks = () =>
+      `${String(root.getAttribute("data-nav"))}/${String(root.getAttribute("data-screen-kind"))}`;
+    const atSnapshot: string[] = [];
+    const atCommit: string[] = [];
+    let update: () => Promise<void> | void = () => undefined;
+    const api = (cb: () => Promise<void> | void) => {
+      atSnapshot.push(marks());
+      update = cb;
+      return { skipTransition: () => undefined, finished: Promise.resolve() };
+    };
+    Object.defineProperty(document, "startViewTransition", { value: api, configurable: true });
+
+    await changeScreen({
+      direction: "forward",
+      kind: "title",
+      commit: () => atCommit.push(marks()),
+    });
+    expect(atSnapshot, "marks while the old screen is captured").toEqual(["back/title"]);
+    await update();
+    expect(atCommit, "marks when the new screen goes in").toEqual(["forward/title"]);
+
+    // From no marks at all (the first navigation), the old screen is captured with none.
+    root.removeAttribute("data-nav");
+    root.removeAttribute("data-screen-kind");
+    await changeScreen({
+      direction: "forward",
+      kind: "tool",
+      commit: () => atCommit.push(marks()),
+    });
+    expect(atSnapshot.at(-1)).toBe("null/null");
+    await update();
+    expect(atCommit.at(-1)).toBe("forward/tool");
+  });
+
   it("lets a newer navigation win: the first is skipped or never commits", async () => {
     const runs = installFakeApi();
     const first = vi.fn();
