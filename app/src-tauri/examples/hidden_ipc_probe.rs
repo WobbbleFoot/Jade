@@ -30,7 +30,7 @@
 //! shows that the check can fail.
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
@@ -50,6 +50,7 @@ const EXIT_WATCHDOG: i32 = 2;
 const EXIT_START: i32 = 3;
 const EXIT_NOT_HIDDEN: i32 = 4;
 const EXIT_EARLY_END: i32 = 5;
+const EXIT_SLOW_START: i32 = 6;
 const EXIT_USAGE: i32 = 64;
 
 const PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>probe</title></head>
@@ -86,12 +87,40 @@ impl<R: Runtime> Assets<R> for PageAssets {
     }
 }
 
+/// One report from the page: what, when Rust received it (ms since start), and the page's own
+/// `performance.now()` when it sent it (none for reports Rust makes itself).
+struct Report {
+    kind: String,
+    at: u128,
+    page: Option<f64>,
+}
+
+/// How a run ended, judged from the reports and phase marks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    Pass,
+    Stall,
+    SlowStart,
+}
+
+impl Verdict {
+    fn code(self) -> i32 {
+        match self {
+            Verdict::Pass => EXIT_PASS,
+            Verdict::Stall => EXIT_STALL,
+            Verdict::SlowStart => EXIT_SLOW_START,
+        }
+    }
+}
+
 /// What the page reported, by Rust receipt time (ms since start), and the phase boundaries.
 struct Probe {
     start: Instant,
     stall: bool,
     hidden: AtomicBool,
-    seen: Mutex<Vec<(String, u128)>>,
+    /// When the page's first "ready" report arrived, ms since start.
+    ready: OnceLock<u128>,
+    seen: Mutex<Vec<Report>>,
     /// (hidden at, shown again at, ended at), ms since start.
     phases: Mutex<[u128; 3]>,
 }
@@ -101,6 +130,11 @@ impl Probe {
         self.start.elapsed().as_millis()
     }
 
+    /// When the visible phase starts: at launch.
+    fn wait_ready(&self, _timeout: Duration) -> Option<u128> {
+        Some(0)
+    }
+
     /// Count and largest gap of `kind` in `[from, to]`, the boundaries counting as points.
     /// Reports can be stored out of order (`probe_seen` reads the clock before the lock), so the
     /// times are sorted; a window that ends before it starts has no gap.
@@ -108,8 +142,8 @@ impl Probe {
         let seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         let mut times: Vec<u128> = seen
             .iter()
-            .filter(|(k, t)| k == kind && (from..=to).contains(t))
-            .map(|(_, t)| *t)
+            .filter(|r| r.kind == kind && (from..=to).contains(&r.at))
+            .map(|r| r.at)
             .collect();
         times.sort_unstable();
         let mut gap = 0;
@@ -123,7 +157,7 @@ impl Probe {
 
     /// The observation table and whether the hidden phase stalled. A phase mark that was never
     /// reached (0) ends at "now", and a run that never got to show is a STALL.
-    fn report(&self, throttling: &str) -> (String, bool) {
+    fn report(&self, throttling: &str) -> (String, Verdict) {
         let [hide, show, end] = *self.phases.lock().unwrap_or_else(PoisonError::into_inner);
         let now = self.now();
         let reached = |mark: u128| if mark == 0 { now } else { mark };
@@ -156,11 +190,12 @@ impl Probe {
         let seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         let other: Vec<_> = seen
             .iter()
-            .filter(|(k, _)| !matches!(k.as_str(), "ipc" | "event" | "timer"))
+            .filter(|r| !matches!(r.kind.as_str(), "ipc" | "event" | "timer"))
+            .map(|r| (r.kind.as_str(), r.at))
             .collect();
         out.push_str(&format!("other reports (kind, ms): {other:?}\n"));
         // The page starts visible, so any "hidden" report means it saw the hide.
-        let saw_hidden = seen.iter().any(|(k, _)| k == "visibility-hidden");
+        let saw_hidden = seen.iter().any(|r| r.kind == "visibility-hidden");
         out.push_str(&format!(
             "page saw hidden: {} ({}, visibilitychange; informational)\n",
             if saw_hidden { "yes" } else { "no" },
@@ -173,7 +208,12 @@ impl Probe {
         } else {
             "RESULT: PASS\n"
         });
-        (out, stalled)
+        let verdict = if stalled {
+            Verdict::Stall
+        } else {
+            Verdict::Pass
+        };
+        (out, verdict)
     }
 }
 
@@ -196,7 +236,11 @@ fn probe_seen(kind: String, state: State<'_, Arc<Probe>>) {
         .seen
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .push((kind, at));
+        .push(Report {
+            kind,
+            at,
+            page: None,
+        });
 }
 
 fn main() {
@@ -241,6 +285,7 @@ fn run(dir: &Path, throttling: &str, stall: bool) -> i32 {
         start: Instant::now(),
         stall,
         hidden: AtomicBool::new(false),
+        ready: OnceLock::new(),
         seen: Mutex::new(Vec::new()),
         phases: Mutex::new([0; 3]),
     });
@@ -284,7 +329,11 @@ fn run(dir: &Path, throttling: &str, stall: bool) -> i32 {
                     .seen
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
-                    .push((format!("eval-error: {e}"), at));
+                    .push(Report {
+                        kind: format!("eval-error: {e}"),
+                        at,
+                        page: None,
+                    });
             }
         }
     });
@@ -304,6 +353,7 @@ fn run(dir: &Path, throttling: &str, stall: bool) -> i32 {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)[i] = at;
         };
+        let _ready = ph_probe.wait_ready(Duration::ZERO);
         std::thread::sleep(VISIBLE);
         let hid = match (window.hide(), window.is_visible()) {
             (Err(e), _) => Err(format!("hide() failed: {e}")),
@@ -354,7 +404,7 @@ fn run(dir: &Path, throttling: &str, stall: bool) -> i32 {
 
     let code = app.run_return(|_, _| {});
     returned.store(true, Ordering::SeqCst);
-    let (table, stalled) = probe.report(throttling);
+    let (table, verdict) = probe.report(throttling);
     println!("{table}");
     if let Some(why) = not_hidden
         .lock()
@@ -369,7 +419,7 @@ fn run(dir: &Path, throttling: &str, stall: bool) -> i32 {
             println!("EARLY END: the event loop ended before the phases did");
             EXIT_EARLY_END
         }
-        EXIT_PASS if stalled => EXIT_STALL,
+        EXIT_PASS => verdict.code(),
         other => other,
     }
 }
@@ -378,15 +428,33 @@ fn run(dir: &Path, throttling: &str, stall: bool) -> i32 {
 mod tests {
     use super::*;
 
-    /// A probe that started `ago` before now, with these reports and phase marks.
+    /// A probe that started `ago` before now, whose page was ready at 0, with these reports
+    /// (no page times) and phase marks.
     fn probe(ago: Duration, seen: &[(&str, u128)], phases: [u128; 3]) -> Probe {
         Probe {
             start: Instant::now().checked_sub(ago).unwrap_or_else(Instant::now),
             stall: false,
             hidden: AtomicBool::new(false),
-            seen: Mutex::new(seen.iter().map(|(k, t)| ((*k).to_owned(), *t)).collect()),
+            ready: OnceLock::from(0),
+            seen: Mutex::new(
+                seen.iter()
+                    .map(|(k, t)| Report {
+                        kind: (*k).to_owned(),
+                        at: *t,
+                        page: None,
+                    })
+                    .collect(),
+            ),
             phases: Mutex::new(phases),
         }
+    }
+
+    /// A full-rate page between `from` and `to`: IPC every 3 s, events every 2 s, timer every 1 s.
+    fn full_rate(from: u128, to: u128) -> Vec<(&'static str, u128)> {
+        let mut seen = every("ipc", from, to, 3000);
+        seen.extend(every("event", from, to, 2000));
+        seen.extend(every("timer", from, to, 1000));
+        seen
     }
 
     /// Reports every `step` ms in `[from, to)`.
@@ -415,11 +483,105 @@ mod tests {
         let mut seen = every("ipc", 5000, 20_000, 3000);
         seen.extend(every("event", 5000, 20_000, 2000));
         let p = probe(Duration::from_secs(20), &seen, [5000, 0, 0]);
-        let (table, stalled) = p.report("default");
-        assert!(
-            stalled,
+        let (table, verdict) = p.report("default");
+        assert_eq!(
+            verdict,
+            Verdict::Stall,
             "a run that never reached show must be a STALL:\n{table}"
         );
+    }
+
+    #[test]
+    fn reveals_bug_a_page_that_never_got_ready_is_a_stall() {
+        // CI run 47179653411: the page script started late. Now the probe never hides before
+        // ready; a page that is not ready in time ends the run before any phase (marks 0).
+        let p = Probe {
+            ready: OnceLock::new(),
+            ..probe(Duration::from_secs(60), &[], [0; 3])
+        };
+        let (table, verdict) = p.report("default");
+        assert_eq!(verdict, Verdict::SlowStart, "{table}");
+        assert_eq!(verdict.code(), 6);
+        assert!(table.contains("RESULT: SLOW START"), "{table}");
+    }
+
+    #[test]
+    fn reveals_bug_the_visible_phase_starts_before_the_page_is_ready() {
+        let p = Probe {
+            ready: OnceLock::new(),
+            ..probe(Duration::ZERO, &[], [0; 3])
+        };
+        let started = Instant::now();
+        assert_eq!(p.wait_ready(Duration::from_millis(200)), None);
+        assert!(started.elapsed() >= Duration::from_millis(200));
+
+        let p = Probe {
+            ready: OnceLock::from(1234),
+            ..probe(Duration::ZERO, &[], [0; 3])
+        };
+        assert_eq!(p.wait_ready(Duration::from_millis(200)), Some(1234));
+    }
+
+    #[test]
+    fn reveals_bug_report_has_no_per_report_times() {
+        let p = probe(Duration::from_secs(60), &[], [5000, 50_000, 55_000]);
+        p.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend([
+                Report {
+                    kind: "timer".to_owned(),
+                    at: 6000,
+                    page: Some(5950.4),
+                },
+                Report {
+                    kind: "timer".to_owned(),
+                    at: 7001,
+                    page: Some(6951.0),
+                },
+                Report {
+                    kind: "ready".to_owned(),
+                    at: 1200,
+                    page: Some(150.0),
+                },
+            ]);
+        let (table, _) = p.report("default");
+        assert!(
+            table.contains("timer (rust/page ms): 6000/5950 7001/6951\n"),
+            "{table}"
+        );
+        assert!(table.contains("ready 1200/150"), "{table}");
+    }
+
+    #[test]
+    fn reveals_bug_report_has_no_summary_line() {
+        let p = probe(
+            Duration::from_secs(60),
+            &full_rate(0, 55_000),
+            [5000, 50_000, 55_000],
+        );
+        let (table, verdict) = p.report("default");
+        assert_eq!(verdict, Verdict::Pass, "{table}");
+        assert!(
+            table.contains("SUMMARY PASS ready_ms 0 hidden_gaps_ms 3000 2000 1000\n"),
+            "{table}"
+        );
+    }
+
+    #[test]
+    fn a_live_page_that_goes_quiet_while_hidden_is_a_stall() {
+        // Ready at 1 s, full rate while visible, nothing once hidden: the real STALL.
+        let p = Probe {
+            ready: OnceLock::from(1000),
+            ..probe(
+                Duration::from_secs(60),
+                &full_rate(1000, 6000),
+                [6000, 51_000, 56_000],
+            )
+        };
+        let (table, verdict) = p.report("default");
+        assert_eq!(verdict, Verdict::Stall, "{table}");
+        assert!(table.contains("SUMMARY STALL ready_ms 1000"), "{table}");
     }
 
     #[test]
