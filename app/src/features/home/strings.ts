@@ -117,6 +117,7 @@ export const STRINGS = {
     addCards: t("home.menu.addCards"),
     options: t("home.menu.options"),
     rename: t("home.menu.rename"),
+    stats: t("home.menu.stats"),
     export: t("home.menu.export"),
     delete: t("home.menu.delete"),
     renameLabel: t("home.menu.renameLabel"),

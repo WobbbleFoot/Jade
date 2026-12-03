@@ -67,6 +67,18 @@ describe("DeckDescription", () => {
     expect(sent && descriptionOf(sent)?.text).toContain("hello");
   });
 
+  // AW-REF-b review: the deck page's sheet asks before closing over an unsaved draft.
+  it("reports when its draft starts and stops differing from the saved description", async () => {
+    const deck = await firstDeck();
+    const onDirtyChange = vi.fn();
+    renderThemed(<DeckDescription deckId={deck.id} onDirtyChange={onDirtyChange} />);
+    const box = await screen.findByRole("textbox", { name: "Deck description" });
+    await userEvent.type(box, "x");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    await userEvent.click(screen.getByRole("button", { name: "Revert" }));
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  });
+
   it("keeps the draft and shows an alert when saving fails", async () => {
     const deck = await firstDeck();
     const decksUpdate = () => Promise.resolve({ status: "error" as const, error: ERR });

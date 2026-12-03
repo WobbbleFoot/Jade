@@ -10,6 +10,7 @@ export type DeckApi = Pick<
   | "statsGraphs"
   | "schedulerUnburyDeck"
   | "collectionUndo"
+  | "decksRename"
 >;
 
 export const defaultApi: DeckApi = commands;

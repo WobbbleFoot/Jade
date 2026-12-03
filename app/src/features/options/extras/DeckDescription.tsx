@@ -2,7 +2,7 @@
  * Deck description editor (P12.08): text plus an HTML / Markdown switch. Edits are a local draft
  * until Save. Rendering the Markdown is the overview's job (core); the editor shows source.
  */
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "../../../design/primitives/Button";
 import { EmptyState } from "../../../design/primitives/EmptyState";
 import { SegmentedControl } from "../../../design/primitives/SegmentedControl";
@@ -28,9 +28,12 @@ async function load(api: DescriptionApi, id: DeckId): Promise<Result<Deck>> {
 export function DeckDescription({
   deckId,
   api = commands,
+  onDirtyChange,
 }: {
   deckId: DeckId;
   api?: DescriptionApi;
+  /** Told when the draft starts or stops differing from the saved text (a host's close guard). */
+  onDirtyChange?: ((dirty: boolean) => void) | undefined;
 }) {
   const s = EXTRAS.description;
   const [state, reload, setState, refresh] = useAsync(() => load(api, deckId), true);
@@ -40,6 +43,11 @@ export function DeckDescription({
   /** Written, but the re-read after it failed: the editor shows what was written. */
   const [stale, setStale] = useState(false);
   const labelId = useId();
+  const server0 = state.state === "ok" ? descriptionOf(state.data) : null;
+  const dirtyNow = server0 !== null && draft !== null && !sameDescription(draft, server0);
+  useEffect(() => {
+    onDirtyChange?.(dirtyNow);
+  }, [dirtyNow, onDirtyChange]);
 
   if (state.state === "error") {
     return (

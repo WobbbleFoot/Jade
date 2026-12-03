@@ -219,6 +219,16 @@ describe("Decks page", () => {
     );
   });
 
+  it("opens Statistics for a deck from its menu (AW-REF-b)", async () => {
+    const onOpenStats = vi.fn();
+    const { user } = setup({ onOpenDeck: vi.fn(), onOpenStats });
+    await tree();
+    await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
+    const menu = await screen.findByRole("menu", { name: "Deck actions" });
+    await user.click(within(menu).getByRole("menuitem", { name: "Statistics" }));
+    expect(onOpenStats).toHaveBeenCalledWith(store.decks.find((d) => d.name === "Japanese")?.id);
+  });
+
   it("cancelling the delete confirmation keeps the deck", async () => {
     const { user } = setup({ onOpenDeck: vi.fn() });
     await tree();

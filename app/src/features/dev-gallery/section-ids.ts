@@ -94,6 +94,7 @@ export const FEATURE_GALLERIES = [
     exportName: "DECK_SECTIONS",
     ids: [
       "deck-overview",
+      "deck-filtered",
       "deck-done",
       "deck-done-learning",
       "deck-done-limits",
@@ -101,6 +102,7 @@ export const FEATURE_GALLERIES = [
       "deck-worst",
       "deck-loading",
       "deck-error",
+      "deck-coming-up",
     ],
   },
   {

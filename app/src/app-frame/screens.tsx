@@ -52,6 +52,8 @@ export interface ScreenContext {
   param?: string | undefined;
   /** Leave the screen (Back). */
   onExit: () => void;
+  /** The screen Back returns to; undefined when there is nothing to go back to. */
+  from?: ScreenId | undefined;
   /** Open Browse on a search, in this window. */
   onBrowse: (search: string) => void;
   /** Open a deck's overview (`deck/<id>`). */
@@ -64,6 +66,18 @@ export interface ScreenContext {
   onOpenCardInfo: (cardId: number) => void;
 }
 
+/**
+ * The deck page's Back (AW-REF-b): with history it always goes back, whichever screen or overlay
+ * opened the deck, and its label names Today or Decks, else just "Back"; with none it goes to Decks.
+ */
+export function deckBack(from: ScreenId | undefined): {
+  back: boolean;
+  backTo: "today" | "decks" | "back";
+} {
+  if (from === undefined) return { back: false, backTo: "decks" };
+  return { back: true, backTo: from === "today" || from === "decks" ? from : "back" };
+}
+
 /** A screen component as the frame mounts it. */
 export type ScreenComponent = ComponentType<ScreenContext>;
 export type ScreenRegistry = Partial<Record<ScreenId, ScreenComponent>>;
@@ -71,8 +85,18 @@ export type ScreenRegistry = Partial<Record<ScreenId, ScreenComponent>>;
 /** The props each feature module accepts (only what the frame passes). */
 interface FeatureProps {
   today: { onOpenDeck?: (id: number) => void; onStudy?: () => void };
-  decks: { onOpenDeck?: (id: number) => void; onStudy?: () => void };
-  deck: { deckId: number; onStudy?: () => void; onBack?: () => void };
+  decks: {
+    onOpenDeck?: (id: number) => void;
+    onStudy?: () => void;
+    onOpenStats?: (id: number) => void;
+  };
+  deck: {
+    deckId: number;
+    onStudy?: () => void;
+    onBack?: () => void;
+    backTo?: "today" | "decks" | "back";
+    onOpenStats?: (id: number) => void;
+  };
   notetypes: Record<string, never>;
   settings: Record<string, never>;
   study: { deckName: string; onExit?: () => void; onBrowse?: (search: string) => void };
@@ -163,14 +187,23 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
     ),
   }),
   ...(Decks && {
-    decks: ({ onOpenDeck, onStudy }: ScreenContext) => (
-      <Decks onOpenDeck={onOpenDeck} onStudy={onStudy} />
+    decks: ({ onOpenDeck, onStudy, onOpenStats }: ScreenContext) => (
+      <Decks onOpenDeck={onOpenDeck} onStudy={onStudy} onOpenStats={onOpenStats} />
     ),
   }),
   ...(Deck && {
-    deck: ({ param, onStudy, onExit }: ScreenContext) => (
-      <Deck deckId={Number(param)} onStudy={onStudy} onBack={onExit} />
-    ),
+    deck: ({ param, onStudy, onExit, from, onOpenStats }: ScreenContext) => {
+      const { back, backTo } = deckBack(from);
+      return (
+        <Deck
+          deckId={Number(param)}
+          onStudy={onStudy}
+          backTo={backTo}
+          onOpenStats={onOpenStats}
+          {...(back && { onBack: onExit })}
+        />
+      );
+    },
   }),
   ...(Notetypes && { notetypes: () => <Notetypes /> }),
   ...(Settings_ && { settings: () => <Settings_ /> }),

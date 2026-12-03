@@ -441,6 +441,45 @@ describe("AppFrame screens (FRAME-WIRE-1)", () => {
     expect(await screen.findByText("fake today")).toBeInTheDocument();
   });
 
+  // AW-REF-b: the deck page names its Back link after the screen Back returns to.
+  it("tells a screen which screen Back returns to", async () => {
+    const froms: (string | undefined)[] = [];
+    const opens: ((id: number) => void)[] = [];
+    const withDeck: ScreenRegistry = {
+      today: ({ onOpenDeck }: ScreenContext) => {
+        opens.push(onOpenDeck);
+        return <Fake name="today" />;
+      },
+      deck: ({ from }: ScreenContext) => {
+        froms.push(from);
+        return <Fake name="deck" />;
+      },
+    };
+    renderFrame(memoryStorage(), withDeck);
+    expect(screen.getByText("fake today")).toBeInTheDocument();
+    act(() => {
+      opens.at(-1)?.(7);
+    });
+    expect(await screen.findByText("fake deck")).toBeInTheDocument();
+    expect(froms.at(-1)).toBe("today");
+  });
+
+  it("tells a screen opened first that there is nothing to go back to", () => {
+    const froms: (string | undefined)[] = [];
+    renderFrame(
+      memoryStorage(),
+      {
+        deck: ({ from }: ScreenContext) => {
+          froms.push(from);
+          return <Fake name="deck" />;
+        },
+      },
+      {},
+      { screen: "deck", param: "7" },
+    );
+    expect(froms.at(-1)).toBeUndefined();
+  });
+
   it("passes the viewed deck's full name to Study", async () => {
     mockIPC((cmd, args) =>
       cmd === "decks_get" && (args as { id: number }).id === 42

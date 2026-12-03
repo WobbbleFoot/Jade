@@ -5,7 +5,7 @@
 import { commands, type CongratsInfo } from "../../ipc/bindings";
 import type { GallerySection } from "../dev-gallery/layout";
 import type { DeckApi } from "./api";
-import { DeckOverview } from "./DeckOverview";
+import { ComingUp, DeckOverview } from "./DeckOverview";
 
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const now = () => new Date(2026, 10, 25, 22, 0);
@@ -53,6 +53,21 @@ const doneApi = (congrats: CongratsInfo): DeckApi => ({
   },
   studyCongratsInfo: () => ok(congrats),
 });
+
+/** Japanese as a filtered deck with cards due: Rebuild, Empty and Edit in place of the links. */
+const filteredApi: DeckApi = {
+  ...commands,
+  studyDeckTree: async () => {
+    const r = await commands.studyDeckTree();
+    if (r.status === "error") return r;
+    const mark = (n: typeof r.data): typeof r.data => ({
+      ...n,
+      filtered: n.deckId === JAPANESE ? true : n.filtered,
+      children: n.children.map(mark),
+    });
+    return { status: "ok", data: mark(r.data) };
+  },
+};
 
 /** A deck with no cards at all, in any queue: the "Add cards" empty state. */
 const emptyApi: DeckApi = {
@@ -119,6 +134,7 @@ const entry = (id: string, title: string, api: DeckApi, deckId = JAPANESE): Gall
 
 export const DECK_SECTIONS: GallerySection[] = [
   entry("deck-overview", "Deck overview", describe_(commands)),
+  entry("deck-filtered", "Deck overview — filtered deck", filteredApi),
   entry("deck-done", "Deck overview — done (next day)", doneApi(info())),
   entry(
     "deck-done-learning",
@@ -134,4 +150,16 @@ export const DECK_SECTIONS: GallerySection[] = [
   entry("deck-worst", "Deck overview — worst case", worstApi),
   entry("deck-loading", "Deck overview — loading", loadingApi),
   entry("deck-error", "Deck overview — error", failingApi),
+  {
+    // The page's frame cuts Coming up off below the hero; here it is whole, with a zero day.
+    id: "deck-coming-up",
+    title: "Deck overview — Coming up",
+    group: "Frame",
+    covers: [],
+    render: () => (
+      <div className="w-full max-w-4xl">
+        <ComingUp counts={[0, 14, 3, 0, 27, 9, 1]} from={now()} />
+      </div>
+    ),
+  },
 ];

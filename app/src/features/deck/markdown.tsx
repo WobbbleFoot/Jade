@@ -88,7 +88,7 @@ function renderInline(parts: readonly Inline[]): ReactNode {
     if (p.kind === "em") return <em key={i}>{p.text}</em>;
     if (p.kind === "code")
       return (
-        <code key={i} className="rounded-sm bg-fill-3 px-1 font-mono text-footnote">
+        <code key={i} className="rounded-sm bg-fill-3 px-1 font-mono text-fine">
           {p.text}
         </code>
       );
@@ -98,11 +98,11 @@ function renderInline(parts: readonly Inline[]): ReactNode {
 
 export function Description({ blocks }: { blocks: readonly Block[] }) {
   return (
-    <div className="flex flex-col gap-2 text-body text-label-2 [overflow-wrap:anywhere]">
+    <div className="flex flex-col gap-2 text-reading text-label-2 [overflow-wrap:anywhere]">
       {blocks.map((b, i) => {
         if (b.kind === "h")
           return (
-            <p key={i} className="text-headline text-label">
+            <p key={i} className="text-tile-title text-label">
               {renderInline(b.inline)}
             </p>
           );

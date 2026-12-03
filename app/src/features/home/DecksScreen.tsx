@@ -42,6 +42,8 @@ export interface DecksScreenProps {
   onStudy?: ((id: DeckId | null) => void) | undefined;
   /** "Try a Sample Deck" on the empty state (P11.17). Default: dispatch `showOnboarding`. */
   onTrySample?: (() => void) | undefined;
+  /** Open Statistics pinned to a deck. Default: make it current, then dispatch `openStats`. */
+  onOpenStats?: ((id: DeckId) => void) | undefined;
 }
 
 type Load =
@@ -54,6 +56,7 @@ export function DecksScreen({
   onOpenDeck,
   onStudy,
   onTrySample,
+  onOpenStats,
 }: DecksScreenProps) {
   const bus = useCommandBus();
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -234,6 +237,10 @@ export function DecksScreen({
           onAddCards={(id) => void withCurrent(id, "openAdd")}
           onOptions={(id) => void withCurrent(id, "openDeckOptions")}
           onExport={(id) => void withCurrent(id, "export")}
+          onStats={(id) => {
+            if (onOpenStats) onOpenStats(id);
+            else void withCurrent(id, "openStats");
+          }}
           onDelete={(id) => {
             setPendingDelete(id);
           }}
