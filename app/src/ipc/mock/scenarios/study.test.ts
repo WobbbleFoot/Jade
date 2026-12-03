@@ -13,10 +13,38 @@ function setup() {
   if (deck !== undefined) store.currentDeckId = deck;
   const fetch = (fetchLimit: number) =>
     handlers.studyQueuedCards({ scope: "currentDeck", fetchLimit, intradayLearningOnly: false });
-  return { handlers, fetch };
+  return { handlers, store, fetch };
 }
 
 const flags = (cards: QueuedCard[]) => cards.map((c) => [c.card.id, c.answerable] as const);
+
+type Handlers = ReturnType<typeof buildMockHandlers>["handlers"];
+
+/** Answers card `id` from its current state (a mock handler throws a plain AppError). */
+function answer(handlers: Handlers, id: number, rating: "again" | "good", answeredAt: number) {
+  const states = handlers.schedulerStates({ cardId: id }) as QueuedCard["states"];
+  return handlers.schedulerAnswerCard({
+    answer: {
+      cardId: id,
+      currentState: states.current,
+      newState: states[rating],
+      rating,
+      answeredAt,
+      millisecondsTaken: 1000,
+      customData: null,
+    },
+  });
+}
+
+/** What `fn` throws, or `undefined`. */
+function thrown(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
 
 describe("study mock answerable rule (CCR-STUDY-ANSWERABLE)", () => {
   it("marks learning cards and the main head answerable, lower main cards not", async () => {
@@ -42,6 +70,44 @@ describe("study mock answerable rule (CCR-STUDY-ANSWERABLE)", () => {
     expect(learning.map((c) => c.card.id)).toEqual([head.card.id]);
     expect(main.map((c) => c.answerable)).toEqual([true, ...main.slice(1).map(() => false)]);
     expect(learning.every((c) => c.answerable)).toBe(true);
+  });
+
+  it("refuses a lower main card and a card that is not queued, changing nothing", async () => {
+    const { handlers, store, fetch } = setup();
+    const before = await fetch(100);
+    // Any card of the store that this deck's queue does not hold.
+    const lower = before.cards[1];
+    const stranger = store.cards.find((c) => !before.cards.some((q) => q.card.id === c.id));
+    if (!lower || !stranger) throw new Error("typical dataset has due and other cards");
+    const snapshot = structuredClone(store.cards);
+    for (const card of [lower.card, stranger]) {
+      expect(thrown(() => answer(handlers, card.id, "good", 0))).toEqual({
+        kind: "InvalidInput",
+        message: "not at top of queue",
+      });
+    }
+    expect(store.cards).toEqual(snapshot);
+    expect(await fetch(100)).toEqual(before);
+  });
+
+  // Anki `iter()` (queue/mod.rs:146-151): learning due by the cutoff (the last answer's time)
+  // comes before the main queue; learning due later comes after it.
+  it("orders learning due by the cutoff first and learning ahead last", async () => {
+    const { handlers, fetch } = setup();
+    const head = (await fetch(1)).cards[0];
+    if (!head) throw new Error("typical dataset has due cards");
+    const t = 1_800_000_000;
+    await answer(handlers, head.card.id, "again", t * 1000);
+    const ahead = await fetch(100);
+    expect(ahead.cards.at(-1)?.card.id).toBe(head.card.id);
+    expect(ahead.cards[0]?.card.id).not.toBe(head.card.id);
+
+    const next = ahead.cards[0];
+    if (!next) throw new Error("typical dataset has several due cards");
+    await answer(handlers, next.card.id, "good", (t + 3600) * 1000);
+    const now = await fetch(100);
+    expect(now.cards[0]?.card.id).toBe(head.card.id);
+    expect(now.cards[0]?.kind).toBe("learning");
   });
 
   it("does not depend on the fetch limit", async () => {

@@ -685,6 +685,11 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     // Scheduler
     schedulerAnswerCard: ({ answer }) => {
       const card = findCard(answer.cardId);
+      // The reference `pop_entry` (rslib queue/mod.rs:164-177; A-ANSWER-NOT-QUEUED): only the
+      // head of the queue, the one card `studyQueuedCards` marks answerable, may be answered;
+      // nothing changes else.
+      if (dueCards(store, childIds(store, store.currentDeckId))[0]?.id !== card.id)
+        return fail("InvalidInput", "not at top of queue");
       card.reps += 1;
       card.queue = "review";
       card.ctype = "review";

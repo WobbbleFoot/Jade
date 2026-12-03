@@ -149,27 +149,37 @@ export const studyScenario: Scenario = (store) => {
   const io = "location" in globalThis && globalThis.location.search.includes("io=1");
   if (io) addIoDeck(store);
   const base = baseHandlers(store);
-  /** Cards answered Again this session, in the order they come back. */
-  const learning: number[] = [];
+  /** Cards answered Again this session, with the second they are due again, sorted by due. */
+  let learning: { id: number; due: number }[] = [];
+  /** The reference's learning cutoff (`current_learning_cutoff`): the last answer's time (s). */
+  let cutoff = 0;
 
+  /**
+   * The reference `CardQueues::iter()` (queue/mod.rs:146-151): learning due by the cutoff, then
+   * the main queue, then learning due later (the mock shows every later one, not only the
+   * learn-ahead window).
+   */
   const queue = (): QueuedCard[] => {
     const ids = deckIds(store);
+    const inLearning = new Set(learning.map((l) => l.id));
     const due = store.cards.filter(
       (c) =>
         ids.includes(c.deckId) &&
-        !learning.includes(c.id) &&
+        !inLearning.has(c.id) &&
         (c.queue === "new" || (c.queue === "review" && c.due <= TODAY)),
     );
-    const back = learning
-      .map((id) => store.cards.find((c) => c.id === id))
-      .filter((c): c is Card => c !== undefined);
+    const cards = (entries: typeof learning) =>
+      entries
+        .map(({ id }) => store.cards.find((c) => c.id === id))
+        .filter((c): c is Card => c !== undefined);
     const main = [
       ...due.filter((c) => c.queue === "review"),
       ...due.filter((c) => c.queue === "new"),
     ];
     return [
+      ...cards(learning.filter((l) => l.due <= cutoff)).map((c) => toQueued(c, true, true)),
       ...main.map((c, i) => toQueued(c, false, i === 0)),
-      ...back.map((c) => toQueued(c, true, true)),
+      ...cards(learning.filter((l) => l.due > cutoff)).map((c) => toQueued(c, true, true)),
     ];
   };
 
@@ -196,17 +206,24 @@ export const studyScenario: Scenario = (store) => {
     schedulerAnswerCard: ({ answer }) => {
       const card = store.cards.find((c) => c.id === answer.cardId);
       if (!card) return fail("NotFound", "card not found");
-      const at = learning.indexOf(card.id);
-      if (at >= 0) learning.splice(at, 1);
+      // The reference `pop_entry` (rslib queue/mod.rs:164-177; A-ANSWER-NOT-QUEUED): a card that
+      // is neither in learning nor at the head of the main queue is refused; nothing changes.
+      if (!queue().some((q) => q.card.id === card.id && q.answerable))
+        return fail("InvalidInput", "not at top of queue");
+      learning = learning.filter((l) => l.id !== card.id);
       card.reps += 1;
+      const answeredAt = Math.floor(answer.answeredAt / 1000);
       if (answer.rating === "again") {
         card.lapses += card.ctype === "review" ? 1 : 0;
-        learning.push(card.id);
+        learning.push({ id: card.id, due: answeredAt + secsOf(answer.newState) });
+        learning.sort((a, b) => a.due - b.due);
       } else {
         card.queue = "review";
         card.ctype = "review";
         card.due = TODAY + Math.max(1, Math.round(secsOf(answer.newState) / DAY));
       }
+      // The reference moves the cutoff after the requeue (learning.rs:51-67).
+      cutoff = answeredAt;
       return op(store, "answerCard", { leeched: false }, "cards", "studyQueues", "browserTable");
     },
   };

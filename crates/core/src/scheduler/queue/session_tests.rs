@@ -679,7 +679,8 @@ fn oracle_one_answer_per_fetch_matches_the_full_scan() {
     let mut answered = 0;
     for step in 0..400 {
         let queued = new_fx.next();
-        old_fx.col.ensure_queues(StudyScope::CurrentDeck).unwrap();
+        let deck = old_fx.col.session_deck(StudyScope::CurrentDeck).unwrap();
+        old_fx.col.ensure_queues(deck).unwrap();
         old_fx.col.old_sync_answered_entries().unwrap();
         let (qa, qb) = (
             new_fx.col.state.card_queues.as_ref().unwrap(),
@@ -773,9 +774,10 @@ fn several_answers_between_fetches_follow_anki_answer_order() {
     assert_eq!(got, vec![(x, NOW + 301), (y, NOW + 302)]);
 }
 
-/// A recorded answer to a card that has no entry in these queues (answered while the queues
-/// exist but without its entry; Jade accepts it, OPEN_QUESTIONS) moves nothing: no entry, no
-/// cutoff. (A rolled-back answer is never recorded: `a_failed_answer_records_nothing`.)
+/// Defensive: `answer_card` refuses a card with no entry while queues exist (A-ANSWER-NOT-QUEUED,
+/// `a_card_from_another_deck_is_refused_while_queues_exist`), so no such answer is recorded. If
+/// one were, the sync moves nothing: no entry, no cutoff. (A rolled-back answer is never
+/// recorded: `a_failed_answer_records_nothing`.)
 #[test]
 fn a_recorded_answer_to_an_unqueued_card_moves_nothing() {
     let (mut f, _) = learning_fx();
@@ -1646,10 +1648,6 @@ fn an_op_that_clears_the_queues_drops_the_kept_missing_ids() {
     assert!(next.cards.iter().all(|c| c.card.id != head.card.id));
 }
 
-/// Item 5: `answer_card` records the answer for the queues once its own op has committed, so it
-/// must not run inside another op (the outer op could still roll the answer back). Debug builds
-/// catch the misuse. Anki's Grade Now answers inside its op through `answer_card_inner` with
-/// `from_queue = false` (reviews.rs:185-202, answering/mod.rs:378-389), never the queue path.
 /// CCR-STUDY-ANSWERABLE: a session with an intraday learning card due now, three main-queue
 /// cards and one learning card within learn-ahead (order now → main → ahead, learning.rs:33-47).
 /// Returns `(fx, now card, ahead card)`.
@@ -1714,6 +1712,10 @@ fn answerable_does_not_depend_on_the_fetch_limit() {
     }
 }
 
+/// Item 5: `answer_card` records the answer for the queues once its own op has committed, so it
+/// must not run inside another op (the outer op could still roll the answer back). Debug builds
+/// catch the misuse. Anki's Grade Now answers inside its op through `answer_card_inner` with
+/// `from_queue = false` (reviews.rs:185-202, answering/mod.rs:378-389), never the queue path.
 #[cfg(debug_assertions)]
 #[test]
 #[should_panic(expected = "answer_card must not run inside an open transaction")]
@@ -1731,4 +1733,165 @@ fn answering_inside_another_op_is_caught_in_debug_builds() {
             custom_data: None,
         })
     });
+}
+
+// QUEUE-ANSWER-REFUSE (A-ANSWER-NOT-QUEUED, ANALYSIS §9.5) ------------------------------------
+//
+// Anki `pop_entry` (rslib/src/scheduler/queue/mod.rs:164-177) refuses any card that is neither
+// in the intraday learning queue nor at the head of the main queue, including a card with no
+// entry at all, with InvalidInput "not at top of queue"; the answer rolls back. With no queues
+// built it accepts any card (`update_queues_after_answering_card`, mod.rs:216-235). A card gone
+// from storage is NotFound first (answering/mod.rs:321-324). Jade checks before any write.
+
+/// Answers `id` Good from its current state, as a client that fetched the states just now.
+fn answer_now(col: &mut Collection, id: CardId) -> crate::error::Result<()> {
+    let states = col.get_scheduling_states(id)?;
+    let answered_at = col.now_millis();
+    col.answer_card(&CardAnswer {
+        card_id: id,
+        current_state: states.current,
+        new_state: states.good,
+        rating: Rating::Good,
+        answered_at,
+        milliseconds_taken: 4000,
+        custom_data: None,
+    })
+    .map(|_| ())
+}
+
+/// Asserts the answer to `id` is refused as Anki's `pop_entry` refuses it and writes nothing.
+fn assert_refused_not_at_top(col: &mut Collection, id: CardId) {
+    let before = col.get_card(id).unwrap().unwrap();
+    let rows = revlog_rows(col);
+    let err = answer_now(col, id).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    assert_eq!(err.message, "not at top of queue");
+    assert_eq!(
+        col.get_card(id).unwrap().unwrap(),
+        before,
+        "nothing written"
+    );
+    assert_eq!(revlog_rows(col), rows, "no revlog row");
+}
+
+/// §9.5: a prefetched card that a rebuild left out (here the preset's new limit drops to 1) has
+/// no entry in the rebuilt queues. Anki refuses its answer (`pop_entry`, mod.rs:175); so does
+/// Jade, and the session goes on with the card that is queued.
+#[test]
+fn a_card_dropped_from_rebuilt_queues_is_refused_like_anki() {
+    let mut f = Fx::new(3, 0);
+    let shown = f.col.get_queued_cards(3, false).unwrap();
+    let (head, last) = (shown.cards[0].card.id, shown.cards[2].card.id);
+    f.clock.advance_secs(5);
+    let mut config = f.col.config_for_deck(f.deck).unwrap();
+    config.inner = DeckConfigInner {
+        new_per_day: 1,
+        ..config.inner
+    };
+    f.col.update_deck_config(config).unwrap();
+    assert_eq!(f.counts(), (1, 0, 0));
+    assert_refused_not_at_top(&mut f.col, last);
+    assert_eq!(f.counts(), (1, 0, 0));
+    assert_eq!(f.next().unwrap().card.id, head);
+}
+
+/// §9.5: while the queues of deck S exist, a card of another deck has no entry in them and its
+/// answer is refused (Anki `pop_entry`, mod.rs:175).
+#[test]
+fn a_card_from_another_deck_is_refused_while_queues_exist() {
+    let mut f = Fx::new(2, 0);
+    let other = f.col.add_deck("Other").unwrap().output;
+    let stranger = add_new_cards(&mut f.col, other, 1)[0];
+    let head = f.next().unwrap();
+    f.clock.advance_secs(5);
+    assert_refused_not_at_top(&mut f.col, stranger);
+    assert_eq!(f.next().unwrap().card.id, head.card.id);
+}
+
+/// Guard (§9.5, mod.rs:216-235 "we currently allow the queues to be empty"): with no queues
+/// built, any card may be answered, queued or not.
+#[test]
+fn without_queues_any_card_is_accepted() {
+    let mut f = Fx::new(2, 0);
+    let other = f.col.add_deck("Other").unwrap().output;
+    let stranger = add_new_cards(&mut f.col, other, 1)[0];
+    assert!(f.col.state.card_queues.is_none());
+    answer_now(&mut f.col, stranger).unwrap();
+    assert_eq!(revlog_rows(&f.col), 1);
+}
+
+/// Guard (answering/mod.rs:321-324 runs before `pop_entry`): a card gone from storage is
+/// NotFound "card {id} not found", not "not at top of queue", while queues exist.
+#[test]
+fn a_missing_card_is_not_found_before_the_queue_check() {
+    let mut f = Fx::new(2, 0);
+    let other = f.col.add_deck("Other").unwrap().output;
+    let gone = add_new_cards(&mut f.col, other, 1)[0];
+    let states = f.col.get_scheduling_states(gone).unwrap();
+    f.next().unwrap();
+    delete_card_raw(&f.col, gone);
+    let answered_at = f.col.now_millis();
+    let err = f
+        .col
+        .answer_card(&CardAnswer {
+            card_id: gone,
+            current_state: states.current,
+            new_state: states.good,
+            rating: Rating::Good,
+            answered_at,
+            milliseconds_taken: 4000,
+            custom_data: None,
+        })
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::NotFound);
+    assert_eq!(err.message, format!("card {gone} not found"));
+}
+
+/// §9.5 previews: a preview Again puts the card back in intraday learning (queue 4,
+/// learning.rs:72-90), so it may be answered again; a finished preview is not requeued
+/// (mod.rs:224-228), so answering it again in the same session is refused as in Anki.
+#[test]
+fn a_finished_preview_answered_again_is_refused() {
+    let (mut f, learn, new) = preview_fx();
+    let head = f.next().unwrap();
+    assert_eq!(head.card.id, learn);
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Again);
+    // The preview-Again repeat is in intraday learning: answerable (Good finishes it).
+    f.clock.advance_secs(5);
+    answer_now(&mut f.col, learn).unwrap();
+    f.clock.advance_secs(5);
+    assert_refused_not_at_top(&mut f.col, learn);
+    let ids: Vec<_> = f
+        .col
+        .get_queued_cards(10, false)
+        .unwrap()
+        .cards
+        .iter()
+        .map(|c| c.card.id)
+        .collect();
+    assert_eq!(ids, new);
+}
+
+/// NOT-AT-TOP-FOLLOW-2: a missing answered card kept by the counts belongs to the session of
+/// that deck and scope. A fetch for another scope ("Study All") does not report it, and the
+/// rebuild for that scope does not carry it, so coming back to the deck reports nothing either.
+#[test]
+fn kept_missing_ids_do_not_cross_a_scope_change() {
+    let mut f = Fx::new(3, 0);
+    let head = f.next().unwrap();
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Again);
+    delete_card_raw(&f.col, head.card.id);
+    assert_eq!(f.counts(), (2, 0, 0));
+    let all = f
+        .col
+        .get_queued_cards_in(StudyScope::Collection, 10, false)
+        .unwrap();
+    assert_eq!(all.cards.len(), 2);
+    // Back in the deck: neither this fetch nor the next reports it (the rebuild did not carry it).
+    for _ in 0..2 {
+        let back = f.col.get_queued_cards(10, false).unwrap();
+        assert_eq!(back.cards.len(), 2);
+    }
 }

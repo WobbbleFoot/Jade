@@ -88,10 +88,11 @@ pub struct CardQueues {
     /// preview (never requeued).
     pub(crate) answered: Vec<session::AnsweredCard>,
     /// Answered cards found missing by calls that rebuilt the queues instead of failing (the
-    /// counts, the answer's top check), oldest first; each fetch reports one, once
-    /// (A-QUEUE-MISSING-CARD). Carried over to rebuilt queues; an op that clears the queues
-    /// drops them (the rebuild reads storage, where the cards are gone, NOT-AT-TOP-FOLLOW).
-    pub(crate) missing_answered: Vec<crate::ids::CardId>,
+    /// counts, the answer's top check), oldest first; each fetch of this session reports one,
+    /// once (A-QUEUE-MISSING-CARD). Carried over to queues rebuilt for the same deck and scope;
+    /// a rebuild for another, or an op that clears the queues, drops them (the rebuild reads
+    /// storage, where the cards are gone, NOT-AT-TOP-FOLLOW, NOT-AT-TOP-FOLLOW-2).
+    pub(crate) missing_answered: std::collections::VecDeque<crate::ids::CardId>,
     /// Anki's `current_learning_cutoff` (`scheduler/queue/mod.rs:37-40`): "now" for the intraday
     /// learning queue. Set at build, moved to the answer time by every answer, and to the clock
     /// when all counts are zero. Time passing alone does not move it.

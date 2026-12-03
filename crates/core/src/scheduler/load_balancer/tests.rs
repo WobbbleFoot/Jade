@@ -323,7 +323,9 @@ fn session_balancer_is_kept_in_the_queue_slot_and_updated_after_answers() {
     col.add_card(&mut card).unwrap();
     assert!(col.session_load_balancer().unwrap().is_none());
 
-    col.state.card_queues = Some(CardQueues::default());
+    // The card answered below is at the head of the queues (Anki `pop_entry` refuses any other,
+    // A-ANSWER-NOT-QUEUED).
+    col.state.card_queues = Some(CardQueues::with_main_head(&card));
     let states = col.get_scheduling_states(card.id).unwrap();
     let slot = col
         .session_queues_mut()

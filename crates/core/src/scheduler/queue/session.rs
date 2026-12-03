@@ -5,8 +5,9 @@
 //!   intraday learning due within the learn-ahead window past it. The learning cutoff is Anki's
 //!   `current_learning_cutoff`: set at build, moved to the answer time by each answer and to the
 //!   clock when all counts are zero; time passing alone does not move it (LEARN-QUEUE-PARITY).
-//! - **Answering:** a card in the main queue below its head cannot be answered (Anki's "not at
-//!   top of queue", checked before any write). Answer Card doesn't invalidate the queues: the
+//! - **Answering:** while queues exist, only an intraday learning card or the main head can be
+//!   answered; a card below the head or not queued at all is refused (Anki's "not at top of
+//!   queue", A-ANSWER-NOT-QUEUED), checked before any write. Answer Card doesn't invalidate the queues: the
 //!   committed answer is recorded (with a finished-preview flag) and the next call pops its
 //!   entry and — if the card is now in intraday learning and was not a finished preview —
 //!   requeues it by `(reps == 0, due)`, seeing the cutoff as the previous answer left it, with
@@ -19,13 +20,15 @@
 //!   rebuilds them (A-QUEUE-MISSING-CARD, Jade's deviation: Anki's error repeats). The counts
 //!   call never fails on a missing answered card, as Anki's: it rebuilds and keeps the card, and
 //!   each later fetch reports one kept card, oldest first, until none is left
-//!   (NOT-AT-TOP-FOLLOW). Rebuilds carry the kept cards; an op that clears the queues drops them.
+//!   (NOT-AT-TOP-FOLLOW). Rebuilds for the same deck and scope carry the kept cards; a rebuild
+//!   for another, or an op that clears the queues, drops them (NOT-AT-TOP-FOLLOW-2).
 //! - **Counts refresh:** only the fetch and the counts bring an all-zero session's learning
 //!   cutoff up to the clock (Anki `counts()`); the answer's top check never moves it.
 //! - **Answerable:** each fetched card says whether `answer_card` would take it now, by the
 //!   same rule as the top check (CCR-STUDY-ANSWERABLE).
 
 use std::any::Any;
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use super::builder::LearningQueueEntry;
@@ -115,6 +118,21 @@ fn requeued_entry(card: &Card, next_day_at: i64) -> Option<LearningQueueEntry> {
 }
 
 impl CardQueues {
+    /// Test queues that hold only `card`, at the head of the main queue: what a session shows
+    /// before answering it (tests that need "queues built" without building them).
+    #[cfg(test)]
+    pub(crate) fn with_main_head(card: &Card) -> Self {
+        let mut queues = Self::default();
+        queues.main.push_back(super::builder::MainQueueEntry {
+            id: card.id,
+            note_id: card.note_id,
+            kind: QueueEntryKind::Review,
+            reps: card.reps,
+            mtime: card.mtime,
+        });
+        queues
+    }
+
     /// The end of the learn-ahead window: `learning_cutoff + learn_ahead`
     /// (Anki `current_learn_ahead_cutoff`, learning.rs:174-177).
     fn learn_ahead_cutoff(&self) -> i64 {
@@ -167,21 +185,13 @@ impl CardQueues {
         counts
     }
 
-    /// Anki `pop_entry`'s rule (mod.rs:164-177): may `id` be answered now? `Some(true)` for an
-    /// intraday learning card wherever it is and for the head of the main queue, `Some(false)`
-    /// for a main-queue card further down, `None` for a card with no entry (Jade accepts its
-    /// answer, OPEN_QUESTIONS). The one rule behind `check_answer_at_top` and
-    /// `QueuedCard::answerable` (CCR-STUDY-ANSWERABLE).
-    fn answerable(&self, id: CardId) -> Option<bool> {
-        if self.intraday_learning.iter().any(|e| e.id == id)
+    /// Anki `pop_entry`'s rule (mod.rs:164-177): may `id` be answered now? Yes for an intraday
+    /// learning card wherever it is and for the head of the main queue; no for a main-queue card
+    /// further down and for a card with no entry at all (A-ANSWER-NOT-QUEUED). The one rule
+    /// behind `check_answer_at_top` and `QueuedCard::answerable` (CCR-STUDY-ANSWERABLE).
+    fn answerable(&self, id: CardId) -> bool {
+        self.intraday_learning.iter().any(|e| e.id == id)
             || self.main.front().is_some_and(|e| e.id == id)
-        {
-            Some(true)
-        } else if self.main.iter().any(|e| e.id == id) {
-            Some(false)
-        } else {
-            None
-        }
     }
 
     /// Anki `CardQueues::counts` (mod.rs:186-195): the counts, and when they are all zero the
@@ -208,12 +218,19 @@ impl Collection {
         )?)
     }
 
-    /// The queues for the current deck and day, rebuilt when missing or stale.
-    fn ensure_queues(&mut self, scope: StudyScope) -> Result<()> {
-        let deck = match scope {
+    /// The deck a session for `scope` is built for (`CardQueues::selected_deck`).
+    fn session_deck(&self, scope: StudyScope) -> Result<DeckId> {
+        Ok(match scope {
             StudyScope::CurrentDeck => self.current_deck_id()?,
             StudyScope::Collection => COLLECTION_ROOT,
-        };
+        })
+    }
+
+    /// The queues for `deck` (`session_deck`) and today, rebuilt when missing or stale. The
+    /// missing answered cards still to be reported belong to their deck's session: a rebuild
+    /// for the same deck carries them, one for another deck or scope drops them
+    /// (NOT-AT-TOP-FOLLOW-2).
+    fn ensure_queues(&mut self, deck: DeckId) -> Result<()> {
         let day = self.timing_today()?.days_elapsed;
         let stamp = self.settings_stamp()?;
         let fresh = self.state.card_queues.as_ref().is_some_and(|q| {
@@ -224,6 +241,7 @@ impl Collection {
                 .state
                 .card_queues
                 .as_ref()
+                .filter(|q| q.selected_deck == deck)
                 .map(|q| q.missing_answered.clone())
                 .unwrap_or_default();
             self.rebuild_queues(deck, kept)?;
@@ -233,7 +251,7 @@ impl Collection {
 
     /// Builds fresh queues for `deck`, carrying the missing answered cards still to be reported
     /// (`CardQueues::missing_answered`, oldest first) over to them.
-    fn rebuild_queues(&mut self, deck: DeckId, missing_answered: Vec<CardId>) -> Result<()> {
+    fn rebuild_queues(&mut self, deck: DeckId, missing_answered: VecDeque<CardId>) -> Result<()> {
         // Rolling over to a new day also unburies (ANALYSIS §10).
         self.unbury_if_day_rolled_over()?;
         let mut queues = self.build_queues(deck)?;
@@ -264,7 +282,7 @@ impl Collection {
     /// When an answered card is gone from storage, returns the missing answered cards still to
     /// be reported, oldest first: those kept on the queues, then this one. The queues are then
     /// left cleared (A-QUEUE-MISSING-CARD).
-    fn sync_answered_entries(&mut self) -> Result<Option<Vec<CardId>>> {
+    fn sync_answered_entries(&mut self) -> Result<Option<VecDeque<CardId>>> {
         let timing = self.timing_today()?;
         let next_day_at = timing.next_day_at.0;
         let Some(mut queues) = self.state.card_queues.take() else {
@@ -281,14 +299,14 @@ impl Collection {
                 // A committed answer still never leaves its stale entry behind.
                 queues.main.remove(pos);
             } else {
-                // Not queued here: answered while the queues exist but without its entry (Jade
-                // accepts it, OPEN_QUESTIONS; Anki's `pop_entry` refuses it). Nothing moves.
+                // Not reachable either: `check_answer_at_top` refuses a card with no entry, as
+                // Anki's `pop_entry` does (A-ANSWER-NOT-QUEUED). Defensive: nothing moves.
                 continue;
             }
             let Some(card) = self.read_queue_card(id)? else {
                 // The queues were taken above, so they stay cleared.
                 let mut missing = std::mem::take(&mut queues.missing_answered);
-                missing.push(id);
+                missing.push_back(id);
                 return Ok(Some(missing));
             };
             if !answer.finished_preview
@@ -334,10 +352,11 @@ impl Collection {
 
     /// Anki `pop_entry`'s refusal (queue/mod.rs:164-177; answering/mod.rs:379-380), checked
     /// before the answer writes anything: with the pending answers applied, a card in the
-    /// intraday learning queue (anywhere) or at the head of the main queue may be answered; one
-    /// further down the main queue is InvalidInput "not at top of queue". Without queues there
-    /// is nothing to check (Anki: "we currently allow the queues to be empty"), and a card that
-    /// is not queued at all is accepted (Jade's leniency, recorded in OPEN_QUESTIONS).
+    /// intraday learning queue (anywhere) or at the head of the main queue may be answered; any
+    /// other card, one further down the main queue or one with no entry at all, is InvalidInput
+    /// "not at top of queue" (A-ANSWER-NOT-QUEUED). A card gone from storage is NotFound first,
+    /// as Anki reads the card before it pops (answering/mod.rs:321-324). Without queues there is
+    /// nothing to check (Anki: "we currently allow the queues to be empty", mod.rs:216-235).
     ///
     /// Call it outside any op: a rebuild here (a missing answered card) unburies on a new day
     /// through `transact_no_undo`, which would join an enclosing op.
@@ -346,10 +365,14 @@ impl Collection {
         let Some(queues) = self.state.card_queues.as_ref() else {
             return Ok(());
         };
-        if queues.answerable(id) == Some(false) {
-            return Err(AppError::invalid_input("not at top of queue"));
+        if queues.answerable(id) {
+            return Ok(());
         }
-        Ok(())
+        // Only a refused card is read: an accepted answer reads it anyway.
+        if self.get_card(id)?.is_none() {
+            return Err(missing_card(id));
+        }
+        Err(AppError::invalid_input("not at top of queue"))
     }
 
     /// Records a committed answer for the next sync (call it after the answer's op returned
@@ -376,18 +399,21 @@ impl Collection {
         intraday_learning_only: bool,
     ) -> Result<QueuedCards> {
         // Missing answered cards met by the counts or the top check: they rebuilt the queues;
-        // each fetch reports one, oldest first (A-QUEUE-MISSING-CARD). Taken before any rebuild
-        // here, which would carry them anyway.
+        // each fetch of the same session reports one, oldest first (A-QUEUE-MISSING-CARD). Taken
+        // before any rebuild here, which would carry them anyway. A fetch for another deck or
+        // scope does not report them, and its rebuild drops them (NOT-AT-TOP-FOLLOW-2).
+        let deck = self.session_deck(scope)?;
         if let Some(queues) = self.state.card_queues.as_mut()
-            && !queues.missing_answered.is_empty()
+            && queues.selected_deck == deck
+            && let Some(id) = queues.missing_answered.pop_front()
         {
-            return Err(missing_card(queues.missing_answered.remove(0)));
+            return Err(missing_card(id));
         }
-        self.ensure_queues(scope)?;
+        self.ensure_queues(deck)?;
         if let Some(missing) = self.sync_answered_entries()? {
             // The sync left the queues cleared: the next fetch rebuilds them. Nothing was kept
             // (the fetch reports kept ids above, before syncing), so this is the one just found.
-            if let Some(&id) = missing.first() {
+            if let Some(&id) = missing.front() {
                 return Err(missing_card(id));
             }
         }
@@ -423,10 +449,10 @@ impl Collection {
             order.truncate(usize::try_from(fetch_limit).unwrap_or(usize::MAX));
         }
         // From the card's place in the queues, never from its place in this fetch
-        // (CCR-STUDY-ANSWERABLE). Every fetched card has an entry, so the rule gives Some.
+        // (CCR-STUDY-ANSWERABLE).
         let answerable: Vec<bool> = order
             .iter()
-            .map(|&(id, _, _)| queues.answerable(id) != Some(false))
+            .map(|&(id, _, _)| queues.answerable(id))
             .collect();
         let counts = queues.counts;
 
@@ -459,7 +485,8 @@ impl Collection {
     }
 
     pub(crate) fn queue_counts_inner(&mut self, scope: StudyScope) -> Result<QueueCounts> {
-        self.ensure_queues(scope)?;
+        let deck = self.session_deck(scope)?;
+        self.ensure_queues(deck)?;
         // Anki's counts never fail (its answer pops the entry with the card in hand,
         // mod.rs:216-229): a missing answered card rebuilds the queues, and only the next fetch
         // reports it (A-QUEUE-MISSING-CARD).
