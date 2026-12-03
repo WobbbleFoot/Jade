@@ -227,7 +227,9 @@ impl Collection {
     /// off the head of the main queue; `maybe_requeue_learning_card` (learning.rs:72) requeues the
     /// card, seeing the queue and the cutoff as the previous answer left them, unless it was a
     /// finished preview; then the cutoff moves to the answer time (learning.rs:51). Reads one card
-    /// per answer, never the other queued cards.
+    /// per answer, never the other queued cards. The counts follow the queues, but the all-zero
+    /// refresh is not made here: only the fetch and the counts make it
+    /// (`refresh_session_counts`, NOT-AT-TOP-FOLLOW).
     ///
     /// Returns the id of an answered card that is gone from storage; the queues are then left
     /// cleared (A-QUEUE-MISSING-CARD).
@@ -266,9 +268,21 @@ impl Collection {
 
         // No scan of the main queue for cards changed without an answer: Anki has none. Such a
         // card fails the fetch's mtime check (QUEUE-MISSING-CARD).
-        queues.counts = queues.refreshed_counts(timing.now);
+        queues.counts = queues.current_counts();
         self.state.card_queues = Some(queues);
         Ok(None)
+    }
+
+    /// Anki `counts()` (mod.rs:186-195) for the calls that make it, the fetch
+    /// (`get_queued_cards`, mod.rs:95-96) and the counts: with every count zero, the learning
+    /// cutoff is brought up to the clock first. The answer's top check never calls it (Anki's
+    /// `pop_entry` leaves the cutoff alone), so a refused or failed answer moves nothing.
+    fn refresh_session_counts(&mut self) -> Result<()> {
+        let now = self.timing_today()?.now;
+        if let Some(queues) = self.state.card_queues.as_mut() {
+            queues.counts = queues.refreshed_counts(now);
+        }
+        Ok(())
     }
 
     /// `sync_answered_entries` for callers that must not fail on a missing answered card (the
@@ -347,6 +361,7 @@ impl Collection {
             // The sync left the queues cleared: the next fetch rebuilds them.
             return Err(missing_card(id));
         }
+        self.refresh_session_counts()?;
         let Some(queues) = self.state.card_queues.as_ref() else {
             return Ok(QueuedCards {
                 cards: Vec::new(),
@@ -412,6 +427,7 @@ impl Collection {
         // mod.rs:216-229): a missing answered card rebuilds the queues, and only the next fetch
         // reports it (A-QUEUE-MISSING-CARD).
         self.sync_or_rebuild()?;
+        self.refresh_session_counts()?;
         Ok(self
             .state
             .card_queues

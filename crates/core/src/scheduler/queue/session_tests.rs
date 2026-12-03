@@ -1543,3 +1543,37 @@ fn a_missing_answered_card_is_reported_even_when_counts_run_first() {
     assert_eq!(next.cards.len(), 2);
     assert!(next.cards.iter().all(|c| c.card.id != head.card.id));
 }
+
+// NOT-AT-TOP-FOLLOW ----------------------------------------------------------------------------
+
+/// Item 2: only the fetch and the counts refresh the learning cutoff when every count is zero
+/// (Anki `counts()`, mod.rs:186-195, called from `get_queued_cards`, mod.rs:95-96). An answer's
+/// top check is Anki's `pop_entry` (mod.rs:164-177), which never touches the cutoff; an answer
+/// that then fails (here a stale current state: Conflict) leaves it where it was. Anki: built at
+/// NOW (cutoff NOW, window NOW+1200), the failed answer at +200 changes nothing, the counts at
+/// +400 are all zero so the cutoff becomes NOW+400 and both cards (NOW+1300, NOW+1500) count.
+#[test]
+fn a_failed_answer_check_does_not_move_the_learning_cutoff() {
+    let mut f = Fx::new(0, 0);
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &[1300, 1500], 2002);
+    assert_eq!(f.counts(), (0, 0, 0));
+    f.clock.advance_secs(200);
+    let states = f.col.get_scheduling_states(ids[0]).unwrap();
+    let err = f
+        .col
+        .answer_card(&CardAnswer {
+            card_id: ids[0],
+            // A review state for a learning card: the state check fails after the top check.
+            current_state: states.easy,
+            new_state: states.good,
+            rating: Rating::Good,
+            answered_at: f.col.now_millis(),
+            milliseconds_taken: 4000,
+            custom_data: None,
+        })
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Conflict);
+    f.clock.advance_secs(200);
+    assert_eq!(f.counts(), (0, 2, 0));
+}
