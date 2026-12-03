@@ -1957,11 +1957,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
   - tsc 0; check-fast exit 0 (693). Commit `da0d0cc8`.
 - **Helper b0h** report: 6 tests, each shown red by a scratch break, checks 0. I read the whole diff (role/name queries, real mock IPC, per-test fakes). Cherry-picked as `48acbee6`; **all 38 deck tests pass on the new page.** Its notes for later: Custom Study's built deck bypasses `onStudy` (dispatches `studyNow` without `decksSetCurrent`/scope; the dialog built the deck as current, kept as is); the Edit sheet's save is not pinned; failure toasts are not covered. Helper worktree removed.
 
+### 2026-12-03T07:10Z — AW-REF-b part 2, smooth spec, spec text
+- **b2:** 8 tests red first (7 deck ••• tests, 1 Decks row menu). New `features/deck/DeckMore.tsx`: `DeckMoreMenu`, `RenameDeckDialog` (leaf name, `renamedFullName`, failure inline via `FormField` error), `DescriptionSheet` (P12.08's `DeckDescription` imported directly, not through the extras index, so the gallery and the retired dialogs stay out of the chunk). The ••• appears in normal, done, filtered and empty states. Statistics → `onOpenStats` (the frame's existing deck-pinned route). The Decks row menu gains Statistics (`DeckActions.onStats`). check-fast 0 (767). Commit `674c1fb8`.
+- **Departure from plan 8 (small; for the report):** Rename edits the deck's own name (the leaf), not the full name, so it behaves like the Decks page's inline rename; "::" still nests. The Study pill's accessible name is its visible text "Study Now · 1 min" (label-in-name, WCAG 2.5.3), not "about 1 minute".
+- **b3:** `e2e/smooth/deck.spec.ts` (rows 3, 7, 17, 21 + LTR control), not run yet. **b4:** DESIGN_SYSTEM §5.2 and §5.1a. Commit `86399982`.
+- MSG-OUT (msg `2b7ef69c`): a ~50-min quiet slot for walker/smooth red→green, pictures, the real-window walk.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | **Next plan after AW-REF-b:** AW-SETTINGS (info hover, Today's heading scale; confirm A-SETTINGS-COPY with the owner directly) and the menu-bar options (Jade-drawn bar on Linux/Windows? own row or toolbar? platform builds) | me, owner | 06:57Z |
-| **AW-REF-b in progress** (plan 8): b1 done (`da0d0cc8`, h0 `48acbee6`); next b2 (••• menu + extras), b3, b4, b5 | me | 06:56Z |
+| **AW-REF-b in progress** (plan 8): b1–b4 committed (`86399982`); b5 waits for the master's slot (walker/smooth red→green, pictures, real window), then critique, report | master's slot | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
