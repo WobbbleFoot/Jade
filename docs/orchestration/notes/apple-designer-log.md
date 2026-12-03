@@ -2363,6 +2363,14 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Helpers (high effort): "pal" (palette regression, a red test first, Playwright allowed) and "g7" (measure per chunk against 6e255eb2, find the cause, code fix, a guard test).
 - Mine: row 6 split into 6a (presses in one task; newer wins) and 6b (real clicks mid-change, animations slowed, premise "during"). Lint ok; browser run waits until "pal" is done (same port).
 
+### 2026-12-03T16:44Z — G7 owner answer; palette fix merged; main 8fc40daf merged; full merge gate running
+- Helper "g7" (no commit): AW-MOTION-a adds **12,789 B** to startup (+10.4 KB JS, every byte new frame code, mapped per file; +2.4 KB CSS for the VT rules). Main at 6e255eb2 was 519,462, only 3.6 KB under the limit; ~44 KB drifted in since SIZE-2. There is no accidental import and no code fix with margin.
+- **OWNER (AskUserQuestion in this session), verbatim option: "Re-lock at today's size (Recommended)".** Relayed to the master, who logged A-G7-RELOCK (`3dc7117c`) and approved the line `bundle.startup_bytes 475509 → 532413` (measured on my branch) in my merge commit. Follow-up STARTUP-SIZE-CREEP queued by the master.
+- Helper "pal" `a2be722f`: **cause**, the palette read its items once at open; SyncMount registers `sync` later; AW-MOTION-a's fallback h1 made `openApp` return earlier, so this is a real race. **Fix:** `bus.onHandlersChange` (platform/bus.ts, additive; cross-path GRANTED by the master), and an open palette re-reads its items. jsdom red test (red, green, red on revert); spec 40/40. Read the diff; **accepted**; merged → `6156b89a`.
+- Merged origin/main `8fc40daf` → `e1fe43bd` (clean).
+- e2e: row 6a/6b ×3 6/6; nav + palette-opener 15/15.
+- Branch metrics: startup_bytes 532413 (ignored.ts is already 4 from the revert-of-revert). The full `--level merge` gate is running in the background.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|

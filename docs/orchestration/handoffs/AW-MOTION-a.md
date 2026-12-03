@@ -1,7 +1,16 @@
 # Handoff: AW-MOTION-a (open step; delete in the step's final commit)
 
-- **Plan:** `notes/apple-designer-plan-10-motion.md` (plan 10, owner-approved 2026-12-03 ~10:49Z via ExitPlanMode; owner chose "Screen-change motion (Recommended)").
-- **Branch:** `agent/apple-designer/AW-MOTION-a` = `2e3fd3b5` (merge of origin/main `41cb985e`; app identical to main).
-- **Done:** a0, a1 (probe: the card iframe IS captured in Chromium and Playwright WebKit; no Study fallback needed; real WebKitGTK in -c).
-- **Next:** a1 motion lab probe (real view transitions; card iframe in a snapshot in Chromium + Playwright WebKit; overflow clip) → a2 changeScreen/keys/hold/preload/ready → a3 CSS → a4 scroll/focus/hairline → a5 e2e nav/first-key/reduced/double-nav → a6 spec, report.
-- **Requests out:** D8 webkit project in playwright.config.ts (master's file).
+- **Plan:** `notes/apple-designer-plan-10-motion.md` (plan 10). **Report:** `reports/AW-MOTION-a.md`.
+- **State (2026-12-03T16:57Z):**
+  - approved after review round 2;
+  - merged as `c5ae6a35`, reverted as `44ba3728` (CI red: G7, palette-opener, row 6);
+  - fix-forward on the branch: revert-of-revert `18cd92b9`; `568bd0a5` row 6a/6b; `a2be722f` palette (merged `6156b89a`); origin/main `8fc40daf` merged `e1fe43bd`; `cb2aa254` metrics `startup_bytes 532413` (owner A-G7-RELOCK).
+  - **MERGE-LOCK is with me.**
+- **Next:**
+  1. full `--level merge` gate clean (G6: only the 11 approved pictures);
+  2. send the master the fix-forward commits and the gate output for review;
+  3. code-only `--no-ff` merge with the two approved metrics lines (`ignored.ts 3 → 4`, `startup_bytes 475509 → 532413`);
+  4. watch CI and report MERGED;
+  5. add a "Fix-forward" section to the report;
+  6. delete this file in the step's final commit.
+- See `handoffs/APPLE_DESIGNER_HANDOFF.md` §2.

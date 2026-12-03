@@ -1,59 +1,196 @@
-# Handoff — apple-designer (the AW redesign of Jade)    (2026-12-01T05:48Z)
+# Handoff: apple-designer (the AW redesign of Jade)    (2026-12-03T16:57Z)
 
-**For:** a fresh apple-designer session (`claude --agent apple-designer`), starting in plan mode, Opus, high effort. Address the owner as **wobbblefoot**; plain, short words ("talk to me like I'm 5"), one ask at a time.
-**Worktree:** `/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer` · **Branch:** `agent/apple-designer/AW-PRIM` (local only; it holds my docs for the master's private record; never push it) · **main:** `3be3e771` (AW-PRIM + JADE-RENAME-a, CI green on Linux, Windows, macOS: run `46574018635`).
+**For:** a fresh apple-designer session (`claude --agent apple-designer`). It starts in plan mode, on Opus at high effort.
+
+**The owner** is **wobbblefoot**. Use plain, short words ("talk to me like I'm 5"), and ask one thing at a time.
+
+**Where:**
+- **Worktree:** `/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer`
+- **Branch:** `agent/apple-designer/AW-MOTION-a`, head `cb2aa254`. It's local only; never push the branch itself.
+- **main:** `8fc40daf`. AW-MOTION-a was merged as `c5ae6a35`, then reverted as `44ba3728` because CI went red. main is green without it.
+
+**How the owner wants you to work** (owner, 2026-12-03, verbatim): "Can you assign more smaller chunk coding work to your own subagents insead of coding everything yourself?" and "and you act more as their overseer".
+- **Helpers write the code**, in small, bounded chunks.
+- **You:**
+  - write the briefs;
+  - read every diff;
+  - send back what's wrong;
+  - merge the helper branches into your step branch;
+  - run the final checks;
+  - talk to the master.
+- **You still do yourself:** design calls, spec text (DESIGN_SYSTEM), reports, and small integration fixes such as merge conflicts or a test's mechanics.
 
 ## 1. Read first, in this order
-1. `CLAUDE.md` (Hard rules bind you and every helper).
+
+1. `CLAUDE.md`. Its Hard rules bind you and every helper.
 2. This file.
-3. `docs/orchestration/notes/apple-designer-plan-4-build.md`: **the approved build plan** (plan 4) with its three approved changes as boxes on top: **change 3** a moodier Deep Jade (done), **change 2** the 23 smoothness parameters (each AW-REF step adds `e2e/smooth/<screen>.spec.ts`; a "Smoothness" table in every report), the part-b work plan, **change 1** the Jade and Deep Jade themes. Plan 4 §3 (steps), §5 (the three screens, the Decks page, the tests that change, before/after), §6 (motion), §7 (risks and disagreements) are what AW-REF builds from. The same text is in `~/.claude/plans/tidy-booping-curry-of-ae8250b5-0ab3-4c83-8125-fa72fd27a793.md`.
-4. `docs/DESIGN_SYSTEM.md` (the only design source; §2 tokens, §3 components, §5.1–5.3 the reference screens).
-5. `docs/orchestration/reports/AW-PRIM.md`: what was built, the gates, review rounds 1–2, **every follow-up with the step that takes it**.
-6. `docs/orchestration/notes/apple-designer-log.md`: the full record; its "Open items" table at the end is current. `notes/apple-designer.md` is older background (its top block of 18:42Z is stale on AW-PRIM's state; this file wins).
-7. `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` entries: A-APPLE-WEB (D1–D10), A-APPLE-WEB-2/-3, A-NAME-JADE, A-DEEP-JADE-MOODIER, A-SHIP-FAST, A-OWNER-0205, A-OWNER-2130. The master's live record (LOG, BOARD, ORCHESTRATION, MASTER_HANDOFF) is on branch **`record`** in the main checkout `/home/wobbblefoot/Projects/project-hercules` and in a private repository; origin's `docs/orchestration` is frozen.
-8. `docs/orchestration/handoffs/APPLE_WEB_HANDOFF.md` (history; §9 "Done when" and §10 the owner gate still apply).
+3. `docs/orchestration/notes/apple-designer-plan-10-motion.md`: **plan 10, AW-MOTION**, owner-approved. It has three merges:
+   - a: the change, the hold, scroll and focus;
+   - b: the shared element, the reveal, the frame probe and the ladder, a 4× throttle;
+   - c: WebKit runs and the owner's real-machine check.
+4. `docs/orchestration/reports/AW-MOTION-a.md`: what was built, the helper table, review rounds 1 and 2 (finding, fix, test), the merge section, and the picture list.
+5. `docs/DESIGN_SYSTEM.md` §2.5 "Screen change" and §4 (the focus rule). AW-MOTION-a updated both, and they are the only design source.
+6. `docs/orchestration/notes/apple-designer-log.md`: the full record. Its "Open items" table at the end is current.
+7. `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` (the master writes it): A-APPLE-WEB (D1–D10), A-SHIP-FAST, A-SETTINGS-*, A-HOME-DECKS-LINK, A-DECK-RENAME-LEAF, A-MENUBAR-NATIVE, A-RETIRED-TESTS, and **A-G7-RELOCK** (new: the owner chose "Re-lock at today's size (Recommended)", startup baseline 532413).
+8. `docs/orchestration/handoffs/APPLE_WEB_HANDOFF.md`: history; its §9 checks and §10 owner gate still apply.
 
 ## 2. Where things stand
-- **Done and merged:** AW-SPEC, AW-TOKENS, AW-EXPLORE (earlier); **AW-PRIM (P19.03a–f) on main as `146324dc`** (code-only merge by the master's decision). The owner approved the look as seen ("it looks perfect!") and the moodier Deep Jade ("its perfect"); the owner looks at the merged result afterwards (A-OWNER-0205 point 4).
-- **AW-REF-a (P19.04a) on main as `34e6ed3d`** (Today in the new look, a real Decks page; CI green, run 46934153516).
-- **Now: AW-REF-a-fix** (plan 6, `notes/apple-designer-plan-6-ref-a-fix.md`, owner-approved 2026-12-02): the review's five points (ring "N studied", "Nothing is due today.", one deck count, Decks empty state, one-message sentences), Retry without the h1 jump, and the checks plan 5 promised. Branch `agent/apple-designer/AW-REF-a-fix`. Then SIDEBAR-FOLD (row-17 tests on `agent/apple-designer/AW-REF-a-h1` @ `5ef2054a`), then AW-REF-b, AW-REF-c, AW-MOTION, AW-GATE, AW-READ / AW-WORK / AW-REST, AW-CLEAN.
-- **Merging `origin/main` into an AW branch** reverts my `docs/orchestration` files (AW merges are code-only, so main's side reads as deleting them): after the merge, restore every `docs/orchestration` path it changed from the branch side (`git restore --source=HEAD^1`) and amend the merge.
-- **AW-GATE:** the owner's chat agent relayed a pre-approval ("Approve if checks pass"). A relay is not the owner's word to you: confirm with the owner directly when AW-GATE comes. AW-GATE waits for CCR-STUDY-SUMMARY (the end screen's numbers) per the owner's earlier choice.
 
-## 3. AW-PRIM follow-ups and the step that takes each (also in the report)
-| Item | Step |
-|---|---|
-| Resting `shadow-raised` on `Reviewer.tsx` (3), `TodayScreen.tsx`, `DeckOverview.tsx` | AW-REF-a/b/c |
-| Today: the empty progress ring's track faint (today-worst, light-hc); the hero ring; the ring's sweep (two half rings by transform, sequenced across 50 %) | AW-REF-a (ring), AW-REF-c (sweep) |
-| `DeckList` takes `Sidebar size="list"` (44 px rows) when it moves to the Decks page | AW-REF-a |
-| Reviewer's inline exit timing (a `KNOWN` entry in `design/motion-rules.test.ts`) | AW-REF-c |
-| Insights card-map hover `scale-110` (a `KNOWN` entry); `DeckScreen.tsx` skeleton (no `data-tile`, old bar heights); Stats answer-buttons axis labels overlap (worst case) | AW-READ |
-| Table stripes stop at the last column; ~7 hand-built tiles → `<Tile>` | AW-WORK (Browse), each screen's step |
-| Settings' theme picker reads imported themes from the stubbed `useThemeAdapter()`; imported names have no Light/Dark suffix | P14.03, or AW-WORK (Settings) |
-| `themes.ts` duplicates `ACCENT_COLORS`; old type utilities and `shadow-raised` deleted; walker over every section | AW-CLEAN |
-| 112 dark and 111 high-contrast baselines not looked at one by one | each screen's step for its own pictures; AW-CLEAN all |
-| THEME-BOOT (start-up flash): my measurement (colour and duration of the blank first frame, Chromium and the real window) is owed to the master | when asked |
-| `browser/paged.test.tsx` flakes inside whole runs (PAGED-TEST-SORT, queued for ui-authoring; my 4 sightings are in its brief) | not mine |
-| A local branch `aw-prim-merge` (its commit is on main) remains: deleting it was refused; leave it unless the owner allows | — |
+**Merged to main this week:**
+- SIDEBAR-FOLD `3d8401c7`
+- AW-REF-b `d0662820`
+- AW-SETTINGS and AW-SETTINGS-b `d8b7d84c`
 
-## 4. Two baseline traps (the master adds them to its procedure)
-1. **Any `--update-snapshots` run must add `--grep-invert "gate itself"`**: the screenshot gate's self-test writes a row-removed page over `segmented-light.png`.
-2. **A targeted re-shoot needs `--update-snapshots=all`**: plain `--update-snapshots` rewrites only pictures beyond the threshold, so small light-mode changes stay stale.
-Also: `-g` matches titles joined by spaces (not "›"), and `--list` shows visual tests only with `PW_VISUAL=1`.
+**AW-MOTION-a: approved after review round 2, then merged as `c5ae6a35`, then reverted as `44ba3728`.** main's CI went red on three things:
+1. **G7, startup size:** 532 KB against a 523 KB limit. My work adds 12.8 KB; about 44 KB had drifted in since the SIZE-2 baseline. **The owner re-locked the baseline** at 532413.
+2. **`a11y/palette-opener.spec.ts`:** a real race. The palette read its actions once, at open, so an action registered later was missing. Fixed by `a2be722f`: `bus.onHandlersChange`, and an open palette re-reads its items. The master granted the cross-path change to `platform/bus.ts`.
+3. **Row 6 of `e2e/nav/screen-change.spec.ts`:** the test's own premise failed (two presses within 100 ms) on the CI runner. Split into two tests:
+   - 6a: presses in one task, so the newer navigation wins;
+   - 6b: real clicks, the second mid-change, with the premise asserted (`568bd0a5`).
 
-## 5. Merge procedure for an AW step (ORCHESTRATION §12 "The AW merge procedure", under A-SHIP-FAST; read the current text on `record`)
-1. Report `docs/orchestration/reports/<STEP>.md` on your branch; the master reviews (it may run mp-code-review and code-review); fix rounds until APPROVE.
-2. Before merging: quick gate (`tools/gates/run.sh --level quick --paths <changed>`) and your **local G6** (gallery and image-occlusion pictures, the walker) on the merge tree. No PR CI wait.
-3. MERGE-LOCK from the master. **Code-only `--no-ff` merge**: `git switch -c <tmp> origin/main`; `git merge --no-ff --no-commit agent/apple-designer/<STEP>`; `git restore --source=origin/main --staged --worktree -- docs/orchestration`; check `git diff --cached --name-only origin/main -- docs/orchestration` is empty; commit (the trailer below); `git push origin HEAD:main` (plain, never force, never `gh pr merge`).
-4. Tell the master MERGED with the commit; release MERGE-UNLOCK when it asks (CI is post-merge); watch main's run (`gh run list --branch main`): a newer push cancels an older run (concurrency); report the run that contains your merge; fix forward anything red.
-5. **Merging main back into your branch:** main got only your code, so a plain merge would delete your docs from the branch: keep **your** files under `docs/orchestration` from your branch and take **main's** version of everyone else's.
+**Fixing forward on the branch** (the master keeps the MERGE-LOCK with me):
+- merged origin/main `44ba3728` (`cd5bb4f6`);
+- **reverted the revert** on the branch (`18cd92b9`), so the code is back, identical to the reviewed head `20286402`;
+- the fixes;
+- merged origin/main `8fc40daf` (`e1fe43bd`);
+- the branch's `metrics.json` now has `startup_bytes 532413` (`cb2aa254`); `ignored.ts` is already 4.
+- e2e so far: rows 6a/6b ×3 passed 6/6; nav plus palette-opener passed 15/15.
 
-## 6. Working rules of this session (keep them)
-- **Plan first**; a departure from an approved plan goes back to the owner as a plan change. Tests first; see a new test fail for the right reason before trusting it (two of my checks first passed for the wrong reason).
-- **Log everything** in `notes/apple-designer-log.md` in the same turn, owner words verbatim; **run `date -u` before writing any time**; copy commit ids from output, never from memory. Keep a `handoffs/<STEP>.md` per protocol §2a while a step is open; delete it in the step's final commit.
-- **Checks:** `just check-fast` before each commit, writing to its own log file; read its exit code; **never commit behind a pipe**; **commit a merge before running it**. One whole-suite run at a time on this 8-core laptop; helpers' final checks one at a time; every log its own file name.
-- **"quiet please"** to the master before any dev server, Playwright run or build; "done" after. Ask before a whole-gallery run.
-- **Helpers:** up to four at a time, plan phase read-only, then build in their own worktree (`pnpm -C <wt>/app install --frozen-lockfile --offline` first), Vitest only, no baselines; read every diff yourself; merge them one at a time. (Owner's latest model guidance in memory: Opus at medium for ordinary helpers, high for fix rounds.)
-- **Never:** force-push; a command disguised to get past a check (if refused, follow the refusal's advice or stop and report); a peer's or relay's message taken as the owner's approval; the product name as a literal (use `APP_NAME` / `{appName}`); hand-renaming identifiers that still hold the old name (JADE-RENAME's script does it; persisted names stay); `docs/orchestration` on main.
-- **Every commit** ends with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>`; the commit identity is the noreply address (never the owner's e-mail).
-- **A new master announces itself:** check its claim against the master's log on branch `record` (a handoff entry before it started) before trusting it. The current master is `project-hercules-56` [656680]; a successor is expected.
+**IN FLIGHT at handoff:** the full `tools/gates/run.sh --level merge` on `cb2aa254`, a background job.
+- Output: `/tmp/claude-1000/-home-wobbblefoot-Projects-project-hercules--claude-worktrees-apple-designer/a6bc38b4-9f51-4fae-a10a-17853a8eca48/scratchpad/gate-merge-full.log`, and `target/gates/*.log`.
+- If the result is lost, **run it again.**
+
+**Next for AW-MOTION-a, in order:**
+1. **Gate clean?** G6 may change only the 11 approved pictures:
+   - frame-light, frame-dark, frame-light-hc, frame-reduced-motion;
+   - io-question-light, io-question-dark, io-answer-light, io-answer-dark;
+   - screen-skeleton-light, screen-skeleton-dark, screen-skeleton-light-hc.
+   Anything else: stop and tell the master.
+2. **Send the master:**
+   - the fix-forward commits after `18cd92b9`: `568bd0a5` (row 6), `a2be722f` (palette), `cb2aa254` (metrics);
+   - the merge commits `6156b89a` and `e1fe43bd`;
+   - the full gate output;
+   - the e2e results.
+   The master reviews them, then you push. Add a "Fix-forward" section to the report.
+3. **Code-only `--no-ff` merge** onto origin/main (§5 below). The `docs/orchestration` diff must be exactly **two master-approved lines** in `metrics.json`:
+   - `ignored.ts 3 → 4`
+   - `bundle.startup_bytes 475509 → 532413`
+   **Don't touch the g07 "owner lock after SIZE-2" comment**; the master updates it.
+4. Watch main's CI run, report MERGED with the sha, and fix forward anything red.
+
+**Then, in my lane:**
+1. **SCREEN-ERROR-BOUNDARY** (agreed with the master): there's no error boundary anywhere in `app/src`. A rejected lazy screen import unmounts the whole root, so the window goes blank. Give each screen an error state with Retry; §2.5 now says it isn't built.
+2. **ROW-MENU-BUBBLE:** in `features/home/DeckList.tsx` (~line 200), a choice in a row's ••• menu also opens the deck, because the portalled click bubbles to the row's onClick. The red test is in WIRE-P12.08's report, Revision 1. jsx-a11y flags `onClick={stop}` on a plain span.
+3. **AW-MOTION-b** (plan 10):
+   - the shared element (tile name → deck title);
+   - the below-fold reveal;
+   - `frame-probe.ts` and the degrade ladder, plus the CSS levels (`level` isn't wired yet; §2.5 says so);
+   - the motion-lab panel, **including the a1 lab section deferred from -a**;
+   - the 4× CPU throttle spec.
+   Then **AW-MOTION-c**:
+   - WebKit runs of `e2e/nav` and `e2e/smooth`: D8, the master adds a `webkit` testMatch;
+   - the real WebKitGTK window, which also checks the card iframe in a snapshot;
+   - the owner's check: `just dev`, read the probe line; budget worst ≤ 34 ms, median ≤ 17 ms.
+4. **Queued, mine:** DECK-H1-STATES, INFOHOVER-LAZY (startup +3.5 KB; now relevant to STARTUP-SIZE-CREEP), WALK-ONBOARDING.
+5. **The master's:** STARTUP-SIZE-CREEP (lazy Toast, lazy navigation machinery, splitting `ipc/bindings`); BROWSER-ACTIVE-GEN (done); SETTINGS-THEMES-LINE option B (on the owner's morning list as reversible).
+6. **AW-GATE and AW-REF-c** wait on CCR-STUDY-SUMMARY. A relayed pre-approval for AW-GATE is not the owner's word: confirm with the owner directly.
+
+## 3. What AW-MOTION-a built (so -b and -c build on it)
+
+- **`app-frame/screen-transition.ts`**, `changeScreen({direction, kind, commit, prepare, ready, after})`:
+  - feature-detected `startViewTransition`;
+  - a hold of ≤ 150 ms for code;
+  - the marks (`data-nav`, `data-screen-kind` on `<html>`) are set **inside the update callback, after the old snapshot**;
+  - a `flushSync` commit, then a readiness wait within the hold;
+  - `owed`/`settle`: the screen on show gets its `after` once;
+  - `cancelScreenChange()` skips only an uncommitted transition;
+  - the plain path for no API or level 0.
+- **AppFrame `move`:**
+  - a `pending` chain (each change commits its whole `next`; a superseded change does nothing);
+  - `waitingFor` (the sidebar's selection follows a waiting change);
+  - the save is guarded by `rendered`;
+  - `followHeading`;
+  - unmount cleanup;
+  - `shownRoute` (Insights off → Today).
+- **Other new modules:**
+  - `ScreenReady.tsx`: `useScreenReady` for Today, Decks and the deck page; `ReadyOnMount` elsewhere; waiters dropped through `AbortSignal`;
+  - `scroll-memory.ts`: per entry plus scroller name, retry until reached, keeps a restore's target;
+  - `useScrolledUnder.ts`: the toolbar hairline, re-read one frame after a click or keyup in main;
+  - `follow-heading.ts`: focus that is on `<body>` goes to the h1, for up to 3 s;
+  - `preload-intent.ts`: `data-screen-intent`; a failed preload resolves `false` and is asked again;
+  - `ScreenSkeleton.tsx`: the delayed, screen-shaped Suspense fallback.
+- **`screens.tsx`:** `preloadScreen` returns `Promise<boolean>`; a sync thenable for fetched modules; `screenKind` uses its own `TITLE_SCREENS`; Settings is in `SCREENS_WITH_OWN_H1`.
+- **Styles:**
+  - theme.css "Screen change": the old screen fades; `data-enter` 1/2/3 rise with a stagger; Back and forward-tool settle; no group animation; Reduce Motion is a linear crossfade;
+  - Toolbar `scrolled` prop (default true).
+
+## 4. Lessons from this step (keep them)
+
+1. **Run `tools/gates/run.sh --level merge` in full before every push to main.** The quick gate has no G7, and my plan said "G7 per merge". Skipping it turned main red.
+2. **A picture run must cover every `@visual` spec, not just `gallery.visual.spec.ts`.** The image-occlusion pictures were missed until the merge G6.
+3. **One test can take several pictures.** With `-g` plus `--update-snapshots=all`, it rewrites all of them: check and measure each one, and get the extra ones approved.
+4. **Measure picture changes by region** at the gate's threshold: crop with `magick`, `compare -metric AE -fuzz 2%`. Process substitution doesn't work with magick; use temp files.
+5. **Re-merging after main reverted your merge:**
+   1. merge origin/main into the branch (the code disappears);
+   2. `git revert <revert-sha>` on the branch;
+   3. put the fixes on top;
+   4. show the master that the diff against your reviewed head is empty before the fixes.
+6. **A test's premise isn't proof of the behaviour.** When CI timing breaks a premise, make the premise hold by construction, or assert the meaningful premise (e.g. "the click landed mid-change"). Never loosen the assertion.
+7. **A helper's merge or other git action may be refused in its session.** Then you integrate from your own worktree (your routine merge of its branch). Don't ask it, or anyone, to retry the refused command. Log it plainly.
+8. **Disk can fill** (it reached 355 MB free once). Check `df -h /home` before big runs; never delete other lanes' files.
+
+## 5. Merge procedure for an AW step (ORCHESTRATION §12; the current text is on branch `record`)
+
+1. Report `docs/orchestration/reports/<STEP>.md` on your branch. The master reviews, with mp-code-review plus code-review; at most two fix rounds, and a third is a re-plan.
+2. Merge origin/main into the branch: keep **your** `docs/orchestration` files (notes/apple-designer*, reports/AW-*, assets, handoffs) from HEAD, and take main's for everyone else's.
+3. Run `just check-fast`, the quick gate with `GATES_SCANS=all`, and **the full `--level merge` gate** (G6 visual and a11y, G7) on the merge tree.
+4. Get the MERGE-LOCK from the master. Then:
+   1. `git switch --detach origin/main`
+   2. `git merge --no-ff --no-commit agent/apple-designer/<STEP>`
+   3. `git restore --source=origin/main --staged --worktree -- docs/orchestration`
+   4. add only master-approved lines (e.g. metrics.json)
+   5. check: the files outside `app/` are only DESIGN_SYSTEM.md and the approved lines, and the pictures are exactly the approved set
+   6. commit, with the picture list in the message
+   7. `git push origin HEAD:main`: plain, never force
+5. Report MERGED with the sha. Watch the run (`gh run watch <id> --exit-status`). On red, tell the master at once and offer fix-forward or revert; the master decides.
+6. `git switch` back to your branch.
+
+## 6. Helpers (how this session ran them)
+
+- **Model and effort:** Opus at medium for building; at **high** for fix rounds and debugging (owner rule).
+- **Their space:** each has its own worktree (`git worktree add -b agent/apple-designer/<STEP>-<x> ../apple-designer-<x> <sha>`, then `pnpm -C app install --frozen-lockfile --offline`) and its own branch. Remove the worktree after merging.
+- **The brief:**
+  - the one task;
+  - the worktree and branch;
+  - the files it owns, and the files another helper is editing in parallel;
+  - the spec sections to read;
+  - 2–3 skills;
+  - the tests first, with red, green, red on revert;
+  - the done check (`just check-fast` exit 0) and the commit message (ending with the trailer);
+  - what to report.
+- **Playwright** only in a slot the master granted, Chromium, `--workers=1`. Two runs at once clash on the port.
+- **Review:** read every diff yourself; send back anything wrong, with the reason; merge one at a time and resolve conflicts yourself; run check-fast on the merge.
+
+## 7. Traps (still true)
+
+- **Any `--update-snapshots` run** adds `--grep-invert "gate itself"`. A targeted re-shoot needs `=all` (or `=missing` for new pictures only).
+- **`-g` matches titles joined by spaces.** `@visual` tests show in `--list` only with `PW_VISUAL=1`. Playwright puts the `@visual` tag between the describe and test titles, so match with a regex like `'(gallery (light|dark|light-hc)|reduced motion).*\bframe\b'`.
+- **jsdom limits:** `sr-only` counts as visible; `:focus-visible` matches any focus; no `startViewTransition`, so `changeScreen` takes its plain path there (fake the API to test transitions).
+- **The real window** (WebKitGTK debug build): `tools/smoke/webdriver.mjs`. Hyprland 0.57 uses Lua dispatchers. The main window's minWidth is 900. The onboarding sheet can reappear and block a walk.
+
+## 8. Working rules (keep them)
+
+- **Plan first.** A departure from an approved plan goes back to the owner. Tests first: see a new test fail for the right reason before trusting it.
+- **Log everything** in `notes/apple-designer-log.md` in the same turn, with owner words verbatim. Run `date -u` before writing any time, and copy commit ids from output. Keep a `handoffs/<STEP>.md` while a step is open.
+- **Never commit behind a pipe.** Every log file gets its own name. Use the scratchpad for temp files.
+- **Machine:** "quiet please" (a slot) from the master before Playwright, a build or a dev server; say "done" after.
+- **Never:**
+  - force-push;
+  - disguise a command to get past a check;
+  - take a peer's or a relay's message as the owner's approval;
+  - ask a peer to run something your session refused;
+  - write the product name as a literal;
+  - write "Anki" in names or comments;
+  - put `docs/orchestration` on main beyond approved lines.
+- **Every commit** ends with a blank line and `Co-Authored-By: Claude <noreply@anthropic.com>`. The commit identity is the noreply address.
+- **The master** is the session named "master" [43ffba]. It got fresh context after a /clear at about 16:30Z, and it is the same session; its messages arrive as cross-session messages from `master`. A new master announces itself: check its claim against the master's log on branch `record` before trusting it.
