@@ -8,6 +8,7 @@
  * protocol's animation rate and the probes' animation reads are taken from it.
  */
 import { type Page, expect, test } from "@playwright/test";
+import { RESTORE_CAP_MS } from "../../src/app-frame/scroll-memory";
 import { nav, openSmooth, runningAnimations, waitForScreen } from "../smooth/helpers";
 import {
   MODULES,
@@ -31,10 +32,10 @@ test.beforeEach(({ browserName }) => {
   test.skip(browserName !== "chromium", "view transitions and the CDP animation rate: Chromium");
 });
 
-/** Opens Today with the probe installed and its tiles in. */
-async function openToday(page: Page, size?: readonly [number, number]) {
+/** Opens Today with the probe installed and its tiles in; `latency` delays each mock IPC call. */
+async function openToday(page: Page, size?: readonly [number, number], latency = 0) {
   await installProbe(page);
-  await openSmooth(page, size ? { size } : {});
+  await openSmooth(page, { ...(size ? { size } : {}), latency });
   await waitForScreen(page, "Today");
   await expect(japaneseTile(page).name).toBeVisible();
 }
@@ -92,13 +93,23 @@ test("check 4: one view transition per navigation, and the loading fallback neve
   ).toEqual([]);
 });
 
-test("Back restores the scroll position; a forward visit starts at the top", async ({ page }) => {
-  await openToday(page, [1280, 420]);
+/**
+ * Back restores the Decks list where it was left; a new visit starts at the top. At `latency` the
+ * deck list arrives after the hold: the screen shows first, then its rows (rising in), and on Back
+ * its placeholder comes before the rows.
+ */
+async function backRestoresScroll(page: Page, latency: number) {
+  await openToday(page, [1280, 420], latency);
   await nav(page, "Decks");
   await waitForScreen(page, "Decks");
   await transitionsDone(page, 1);
 
   const scroller = page.getByRole("main", { name: "Decks" }).locator("[data-screen-scroller]");
+  // The rows in and still: they rise in after the transition (later still when the list arrives
+  // after the hold). A click on a moving row is retried by Playwright, which first scrolls the row
+  // into view with a forced alignment, moving the offset this test leaves the list at.
+  await expect(scroller.getByRole("treeitem").first()).toBeVisible();
+  await expect.poll(async () => (await runningAnimations(page)).finite).toEqual([]);
   const room = await scroller.evaluate((el) => el.scrollHeight - el.clientHeight);
   expect(room, "the deck list must scroll at this height").toBeGreaterThanOrEqual(60);
   await scroller.evaluate(
@@ -122,19 +133,36 @@ test("Back restores the scroll position; a forward visit starts at the top", asy
     return row?.dataset.treeId ?? null;
   });
   expect(rowId, "a deck row in view").not.toBeNull();
+  // Where the list is when the press lands: the position the screen change saves.
+  await scroller.evaluate((el) => {
+    el.addEventListener(
+      "pointerdown",
+      () => {
+        (window as Window & { __pressedAt?: number }).__pressedAt = el.scrollTop;
+      },
+      { capture: true, once: true },
+    );
+  });
   await scroller.locator(`[data-tree-id="${String(rowId)}"]`).click();
   await waitForScreen(page, "Deck");
   await transitionsDone(page, 2);
   expect(await scrollTop(page, "Deck"), "the deck page, a forward visit").toBe(0);
+  const pressedAt = await page.evaluate(
+    () => (window as Window & { __pressedAt?: number }).__pressedAt,
+  );
+  expect(pressedAt, "the test's premise: the click left the list where it was put").toBe(saved);
 
   await toolbarBack(page).click();
   await waitForScreen(page, "Decks");
   await transitionsDone(page, 3);
-  const restored = await scrollTop(page, "Decks");
-  expect(
-    Math.abs(restored - saved),
-    `restored ${String(restored)}, left at ${String(saved)}`,
-  ).toBeLessThanOrEqual(2);
+  // The restore keeps trying until the content reaches the offset, for up to RESTORE_CAP_MS
+  // (scroll-memory.ts): the list may still show its placeholder when the transition ends.
+  await expect
+    .poll(async () => Math.abs((await scrollTop(page, "Decks")) - saved), {
+      message: `restored to within 2 px of ${String(saved)}, where the list was left`,
+      timeout: RESTORE_CAP_MS,
+    })
+    .toBeLessThanOrEqual(2);
 
   // A new visit to the same screen is a new history entry: it starts at the top.
   await nav(page, "Today");
@@ -144,6 +172,16 @@ test("Back restores the scroll position; a forward visit starts at the top", asy
   await waitForScreen(page, "Decks");
   await transitionsDone(page, 5);
   expect(await scrollTop(page, "Decks")).toBe(0);
+}
+
+test("Back restores the scroll position; a forward visit starts at the top", async ({ page }) => {
+  await backRestoresScroll(page, 0);
+});
+
+test("Back restores the scroll position when the deck list arrives after the hold", async ({
+  page,
+}) => {
+  await backRestoresScroll(page, 300);
 });
 
 test.describe("check 5: input lands on the new screen", () => {
