@@ -48,6 +48,12 @@ pub struct QueuedCard {
     pub states: SchedulingStates,
     /// Seconds until due again for Again/Hard/Good/Easy (button labels).
     pub button_intervals_secs: [u32; 4],
+    /// Whether `answer_card` accepts an answer to this card now: true for an intraday learning
+    /// card wherever it is and for the head of the main queue, false for a main-queue card
+    /// further down, which is refused with "not at top of queue" (Anki `pop_entry`,
+    /// scheduler/queue/mod.rs:164-177; CCR-STUDY-ANSWERABLE). As of this fetch: once the cards
+    /// before it are answered, a prefetched card is at the top and may be answered.
+    pub answerable: bool,
 }
 
 /// The next cards of the session plus counts.

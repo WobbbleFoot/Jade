@@ -758,6 +758,7 @@ fn several_answers_between_fetches_follow_anki_answer_order() {
         kind: QueueEntryKind::Learning,
         button_intervals_secs: [0; 4],
         states: f.col.get_scheduling_states(y).unwrap(),
+        answerable: true,
     };
     f.answer(&queued_y, Rating::Again);
     f.col.queue_counts().unwrap();
@@ -1649,6 +1650,70 @@ fn an_op_that_clears_the_queues_drops_the_kept_missing_ids() {
 /// must not run inside another op (the outer op could still roll the answer back). Debug builds
 /// catch the misuse. Anki's Grade Now answers inside its op through `answer_card_inner` with
 /// `from_queue = false` (reviews.rs:185-202, answering/mod.rs:378-389), never the queue path.
+/// CCR-STUDY-ANSWERABLE: a session with an intraday learning card due now, three main-queue
+/// cards and one learning card within learn-ahead (order now → main → ahead, learning.rs:33-47).
+/// Returns `(fx, now card, ahead card)`.
+fn answerable_fx() -> (Fx, CardId, CardId) {
+    let mut f = Fx::new(2, 1);
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &[-100, 600], 2002);
+    (f, ids[0], ids[1])
+}
+
+fn answerable_by_id(cards: &QueuedCards) -> Vec<(CardId, bool)> {
+    cards
+        .cards
+        .iter()
+        .map(|c| (c.card.id, c.answerable))
+        .collect()
+}
+
+/// CCR-STUDY-ANSWERABLE: `QueuedCard.answerable` is Anki's `pop_entry` rule (mod.rs:164-177),
+/// the same one `answer_card`'s top check applies: every intraday learning card (now or ahead)
+/// and the main head are answerable, the main cards below the head are not. Each flag agrees
+/// with the check itself. An intraday-learning-only fetch (master Q4) has only answerable cards.
+#[test]
+fn answerable_matches_the_top_check() {
+    let (mut f, now, ahead) = answerable_fx();
+    let all = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(all.cards.len(), 5);
+    assert_eq!(all.cards[0].card.id, now);
+    assert_eq!(all.cards[4].card.id, ahead);
+    let flags: Vec<bool> = all.cards.iter().map(|c| c.answerable).collect();
+    assert_eq!(flags, vec![true, true, false, false, true]);
+    for card in &all.cards {
+        assert_eq!(
+            f.col.check_answer_at_top(card.card.id).is_ok(),
+            card.answerable,
+            "card {} ({:?})",
+            card.card.id,
+            card.kind
+        );
+    }
+    let intraday = f.col.get_queued_cards(10, true).unwrap();
+    assert_eq!(
+        answerable_by_id(&intraday),
+        vec![(now, true), (ahead, true)]
+    );
+}
+
+/// CCR-STUDY-ANSWERABLE: the flag is a property of the card's place in the queues, not of the
+/// fetch: whatever the fetch limit, a card gets the flag the full fetch gives it (the main head
+/// is answerable even when it is the last card of a short fetch, a lower main card never).
+#[test]
+fn answerable_does_not_depend_on_the_fetch_limit() {
+    let (mut f, _, _) = answerable_fx();
+    let full = answerable_by_id(&f.col.get_queued_cards(10, false).unwrap());
+    for limit in 1..=5 {
+        let part = answerable_by_id(&f.col.get_queued_cards(limit, false).unwrap());
+        assert_eq!(
+            part,
+            full[..usize::try_from(limit).unwrap()],
+            "fetch limit {limit}"
+        );
+    }
+}
+
 #[cfg(debug_assertions)]
 #[test]
 #[should_panic(expected = "answer_card must not run inside an open transaction")]

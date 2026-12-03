@@ -162,6 +162,23 @@ impl CardQueues {
         counts
     }
 
+    /// Anki `pop_entry`'s rule (mod.rs:164-177): may `id` be answered now? `Some(true)` for an
+    /// intraday learning card wherever it is and for the head of the main queue, `Some(false)`
+    /// for a main-queue card further down, `None` for a card with no entry (Jade accepts its
+    /// answer, OPEN_QUESTIONS). The one rule behind `check_answer_at_top` and
+    /// `QueuedCard::answerable` (CCR-STUDY-ANSWERABLE).
+    fn answerable(&self, id: CardId) -> Option<bool> {
+        if self.intraday_learning.iter().any(|e| e.id == id)
+            || self.main.front().is_some_and(|e| e.id == id)
+        {
+            Some(true)
+        } else if self.main.iter().any(|e| e.id == id) {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
     /// Anki `CardQueues::counts` (mod.rs:186-195): the counts, and when they are all zero the
     /// learning cutoff is first brought up to `now` so newly due learning cards are counted.
     fn refreshed_counts(&mut self, now: TimestampSecs) -> QueueCounts {
@@ -324,9 +341,7 @@ impl Collection {
         let Some(queues) = self.state.card_queues.as_ref() else {
             return Ok(());
         };
-        let at_top = queues.intraday_learning.iter().any(|e| e.id == id)
-            || queues.main.front().is_some_and(|e| e.id == id);
-        if !at_top && queues.main.iter().any(|e| e.id == id) {
+        if queues.answerable(id) == Some(false) {
             return Err(AppError::invalid_input("not at top of queue"));
         }
         Ok(())
@@ -402,10 +417,16 @@ impl Collection {
         if !intraday_learning_only {
             order.truncate(usize::try_from(fetch_limit).unwrap_or(usize::MAX));
         }
+        // From the card's place in the queues, never from its place in this fetch
+        // (CCR-STUDY-ANSWERABLE). Every fetched card has an entry, so the rule gives Some.
+        let answerable: Vec<bool> = order
+            .iter()
+            .map(|&(id, _, _)| queues.answerable(id) != Some(false))
+            .collect();
         let counts = queues.counts;
 
         let mut cards = Vec::with_capacity(order.len());
-        for (id, kind, entry_mtime) in order {
+        for ((id, kind, entry_mtime), answerable) in order.into_iter().zip(answerable) {
             // Anki mod.rs:109-118: a missing card is not found, a changed one is a bug. Clearing
             // the queues so the next fetch rebuilds them is Jade's deviation (A-QUEUE-MISSING-CARD).
             let Some(card) = self.get_card(id)? else {
@@ -426,6 +447,7 @@ impl Collection {
                 kind,
                 states,
                 button_intervals_secs,
+                answerable,
             });
         }
         Ok(QueuedCards { cards, counts })
