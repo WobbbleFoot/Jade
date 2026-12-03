@@ -16,7 +16,6 @@ mod linger;
 pub mod media;
 pub mod metrics;
 pub mod password;
-mod peer;
 pub mod sync;
 pub mod wire;
 

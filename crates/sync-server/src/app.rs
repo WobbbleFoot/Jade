@@ -24,10 +24,9 @@ use crate::db::{DbError, Store};
 use crate::limiter::{
     GLOBAL_LOCKOUT_FACTOR, IP_LOCKOUT_FACTOR, KnownClients, Lockout, RateLimiter,
 };
-use crate::linger::{DRAINS_PER_IP, DRAINS_TOTAL, DrainBudget, LingerListener, Lingering};
+use crate::linger::{LingerListener, Lingering};
 use crate::metrics::Metrics;
 use crate::password::{self, HashError};
-use crate::peer::{canonical, is_trusted_proxy};
 use crate::wire::ServerError;
 use crate::{accounts, full, media, sync};
 
@@ -264,19 +263,23 @@ pub async fn serve(
     // ConnectInfo<SocketAddr> only for TcpListener and TapIo, and the orphan rule stops us
     // implementing it for LingerListener.
     axum::serve(
-        LingerListener::new(
-            listener,
-            &state.config,
-            DrainBudget::new(DRAINS_PER_IP, DRAINS_TOTAL),
-        )
-        .tap_io(|_: &mut Lingering| {}),
+        LingerListener(listener).tap_io(|_: &mut Lingering| {}),
         router(state).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown)
     .await
 }
 
-/// The client address used for per-IP limits (see `peer::canonical`). This is the TCP peer, or (0.0.0.0 for in-process
+/// Canonical form for limits: IPv4-mapped IPv6 becomes IPv4 (so it matches IPv4 CIDRs) and an
+/// IPv6 client is reduced to its /64, so rotating addresses inside one prefix share a bucket.
+fn canonical(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6((u128::from(v6) & !(u128::MAX >> 64)).into()),
+        v4 => v4,
+    }
+}
+
+/// The client address used for per-IP limits (see `canonical`). This is the TCP peer, or (0.0.0.0 for in-process
 /// requests without connection info). With `TRUST_PROXY` on and the peer inside
 /// `TRUSTED_PROXIES`, `X-Forwarded-For` is walked right to left past trusted proxies and the
 /// first untrusted hop is the client. From any other peer the header is ignored.
@@ -297,7 +300,11 @@ fn raw_client_ip(
         .get::<ConnectInfo<SocketAddr>>()
         .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), |info| info.0.ip());
     let peer = peer.to_canonical();
-    if !is_trusted_proxy(config, peer) {
+    let trusted = |ip: IpAddr| {
+        let ip = ip.to_canonical();
+        config.trusted_proxies.iter().any(|c| c.contains(ip))
+    };
+    if !config.trust_proxy || !trusted(peer) {
         return peer;
     }
     let mut hop = peer;
@@ -310,7 +317,7 @@ fn raw_client_ip(
                 return hop;
             };
             hop = ip;
-            if !is_trusted_proxy(config, ip) {
+            if !trusted(ip) {
                 return ip;
             }
         }
