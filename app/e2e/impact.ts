@@ -82,6 +82,8 @@ class Recorder {
   /** Open pages the recorder failed to attach to: a test that runs while one is open, or during
    * which an attach fails, gets no record (tools/impact then always runs it). */
   private readonly broken = new Set<Page>();
+  /** A coverage take failed (TEST-OPT-1c-SETUP round 2): a setup record is then incomplete. */
+  private lossy = false;
   private testBroken = false;
 
   private readonly origin: string;
@@ -183,7 +185,6 @@ class Recorder {
     addSpans(this.running ?? watched.between, await this.take(watched));
   }
 
-  /** Functions that ran on a page since its last take (takePreciseCoverage resets the counts). */
   /**
    * Keeps what a page ran so far (its between-test spans). A full navigation drops the old
    * document's scripts and their counts, so the setup recorder calls this before each goto
@@ -194,11 +195,19 @@ class Recorder {
     if (watched) addSpans(watched.between, await this.take(watched));
   }
 
+  /** Marks this recording as missing coverage, so a setup record says complete: false. */
+  markLossy(): void {
+    this.lossy = true;
+  }
+
+  /** Functions that ran on a page since its last take (takePreciseCoverage resets the counts). */
   private async take(watched: WatchedPage): Promise<Spans> {
     const spans: Spans = new Map();
-    const result = await watched.session
-      .send("Profiler.takePreciseCoverage")
-      .catch(() => undefined); // the page closed meanwhile
+    const result = await watched.session.send("Profiler.takePreciseCoverage").catch(() => {
+      // The page closed meanwhile, or CDP broke: this page's spans are missing from the record.
+      this.lossy = true;
+      return undefined;
+    });
     if (!result) return spans;
     for (const script of result.result) {
       if (!script.url.startsWith(`${this.origin}/src/`)) continue;
@@ -250,7 +259,7 @@ class Recorder {
   /** Writes this worker's records; if that fails, its tests stay unrecorded (never a failure). */
   async flush(dir: string, workerIndex: number, setup = false, complete = true): Promise<void> {
     try {
-      await this.write(dir, workerIndex, setup, complete && this.broken.size === 0);
+      await this.write(dir, workerIndex, setup, complete && this.broken.size === 0 && !this.lossy);
     } catch (error) {
       process.stderr.write(
         `impact: worker ${String(workerIndex)} left unrecorded: ${String(error)}\n`,
@@ -466,14 +475,26 @@ export async function setupRecorder(
 > {
   if (!OUT_DIR) return undefined;
   const recorder = new Recorder(new URL(baseURL).origin);
-  const context = await browser.newContext();
-  recorder.watchContext(context);
+  let context: BrowserContext;
+  try {
+    context = await browser.newContext();
+    recorder.watchContext(context);
+  } catch (error) {
+    // Recording must never fail the setup (round 2): today's page, and an incomplete record.
+    process.stderr.write(`impact: setup recorded without coverage: ${String(error)}\n`);
+    return {
+      newPage: () => browser.newPage(),
+      flushSetup: () => recorder.flush(OUT_DIR, 0, true, false),
+    };
+  }
   return {
     newPage: async () => {
       const page = await context.newPage();
       const goto = page.goto.bind(page);
       page.goto = async (...args) => {
-        await recorder.checkpoint(page).catch(() => undefined);
+        await recorder.checkpoint(page).catch(() => {
+          recorder.markLossy(); // a lost checkpoint is missing coverage (round 2)
+        });
         return goto(...args);
       };
       return page;

@@ -21,8 +21,14 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   let recorder: Awaited<ReturnType<typeof import("./impact").setupRecorder>>;
   let complete = false;
   try {
-    const impact = process.env.PW_IMPACT === "1" ? await import("./impact") : undefined;
-    recorder = await impact?.setupRecorder(browser, baseURL);
+    try {
+      const impact = process.env.PW_IMPACT === "1" ? await import("./impact") : undefined;
+      recorder = await impact?.setupRecorder(browser, baseURL);
+    } catch (error) {
+      // Recording never fails the setup (round 2): no record, today's page.
+      process.stderr.write(`impact: setup unrecorded: ${String(error)}\n`);
+      recorder = undefined;
+    }
     const page = recorder ? await recorder.newPage() : await browser.newPage();
     // The navigation itself gets the cold-start allowance too: on a busy machine the default
     // 30 s passed before the gallery had even loaded, and every test was then skipped.

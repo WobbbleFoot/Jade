@@ -26,20 +26,20 @@ import {
   globToRegExp,
   isTriviaHunk,
   keyOf,
+  needsSetupCheck,
   normalizePath,
   parseHunks,
   reachableFrom,
   readsAppSrc,
-  serializedUses,
-  setupCheckTest,
   resolveImport as resolveIn,
   selectTests,
+  serializedUses,
+  setupCheckTest,
   specsReaching,
   testKey,
   testListLine,
   tokensMatchOutside,
   walkReport,
-  needsSetupCheck,
 } from "./lib.mjs";
 
 const args = process.argv.slice(2);
@@ -75,10 +75,15 @@ function finish(result) {
 
 // Current tests, from `playwright test --list --reporter=json` (optional).
 let current;
+let runnable;
 const listPath = opt("--list");
 if (listPath) {
   current = [];
-  walkReport(JSON.parse(readFileSync(listPath, "utf8")), (key) => current.push(key));
+  runnable = [];
+  walkReport(JSON.parse(readFileSync(listPath, "utf8")), (key, test) => {
+    current.push(key);
+    if (test.expectedStatus !== "skipped") runnable.push(key); // smoke test candidates (round 2 nit)
+  });
 }
 const total = current?.length ?? map.tests.length;
 
@@ -231,18 +236,6 @@ for (const change of changes) {
 }
 const result = selectTests({ map, changes, e2eGraph, globs, current, srcReaders, srcPresence, setupReach, cssImported });
 if (result.all) finish({ lines: [], summary: { all: result.all, selected: total, total, mapCommit: map.commit } });
-// The smoke test runs the e2e global setup, which imports every lazy module: added when the change
-// touches what setup loaded or ran (result.setupSmoke, (a')) and when an app source change picked
-// nothing (needsSetupCheck, (b)), so such a pick is never empty (TEST-OPT-1c-SETUP).
-let smoke;
-const smokeWhy = result.setupSmoke ?? (needsSetupCheck(changes, result) ? "no test picked for an app source change" : undefined);
-if (smokeWhy) {
-  const weightsPath = join(root, "tools", "ci", "e2e-weights.json");
-  const weights = existsSync(weightsPath) ? JSON.parse(readFileSync(weightsPath, "utf8")) : {};
-  smoke = setupCheckTest(map, weights.files ?? weights, current);
-  console.log(`SETUP-CHECK: ${smokeWhy}; one smoke test runs the global setup`);
-}
-
 const exists = current ? new Set(current) : undefined;
 const keys = new Set();
 for (const i of result.tests) {
@@ -250,6 +243,23 @@ for (const i of result.tests) {
   if (!exists || exists.has(key)) keys.add(key);
 }
 for (const key of result.extra) keys.add(key);
+
+// The smoke test runs the e2e global setup, which imports every lazy module. Added, on the final
+// pick, when the change touches what setup loaded or ran (result.setupSmoke, (a')), when an app
+// source change picked nothing (needsSetupCheck, (b); round 2 S1), and when the map's setup record
+// is incomplete, so what setup runs is unknown (round 2 S5). Such a pick is never empty.
+let smoke;
+const setupBroken = map.setupBroken ? "the map's global setup record is incomplete (setup stopped early or lost coverage)" : null;
+const smokeWhy =
+  result.setupSmoke ??
+  (needsSetupCheck(changes, keys.size) ? "no test picked for an app source change" : undefined) ??
+  (setupBroken && changes.some((c) => classifyPath(c.path) === "src") ? "the map's setup record is incomplete" : undefined);
+if (smokeWhy) {
+  const weightsPath = join(root, "tools", "ci", "e2e-weights.json");
+  const weights = existsSync(weightsPath) ? JSON.parse(readFileSync(weightsPath, "utf8")) : {};
+  smoke = setupCheckTest(map, weights.files ?? weights, runnable);
+  console.log(`SETUP-CHECK: ${smokeWhy}; one smoke test runs the global setup`);
+}
 if (smoke) keys.add(smoke);
 const why = {};
 for (const [i, reasons] of result.reasons) why[testKey(map.tests[i])] = reasons;
@@ -264,5 +274,6 @@ finish({
     changed: changes.map((c) => `${c.status} ${c.path}`),
     reasons: why,
     setupCheck: smoke ? smokeWhy : null,
+    setupBroken,
   },
 });

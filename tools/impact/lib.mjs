@@ -760,16 +760,16 @@ export function selectTests({
   // storageState, files or env; its own browser, closed; only the dev server's content-keyed
   // compile cache is shared), so a change there needs a non-empty pick: the smoke test is added
   // (out.setupSmoke; master's option (a'), 2026-12-03), not every test.
-  const setupLoaded = new Set(map.setup?.loaded ?? []);
-  const setupRan = new Map(map.setup?.ran ?? []);
-  const setupAll = (path, why) => {
+  const setupLoaded = new Set(map.setup?.loaded ?? []); // repo paths
+  const setupRan = new Map(map.setup?.ran ?? []); // repo path -> spans | "all"
+  const setupTouched = (path, why) => {
     out.setupSmoke ??= `${path} ${why} during the e2e global setup, which runs before any test`;
   };
   // Module-level change to `path`: every test whose pages loaded it (or ran any of it).
   const pickLoaders = (path, why) => {
     const idx = fileIndex.get(path);
     if (idx === undefined) return;
-    if (setupLoaded.has(idx)) setupAll(path, "loads");
+    if (setupLoaded.has(path)) setupTouched(path, "loads");
     map.tests.forEach((test, i) => {
       if (test.loaded.includes(idx) || test.ran.some(([f]) => f === idx)) pick(i, why);
     });
@@ -859,8 +859,8 @@ export function selectTests({
     }
     const pickRan = (fn, file = idx, why = `${change.path}:${fn[0]}-${fn[1]} (a function it ran) changed`) => {
       if (file === null) return; // no test loaded that file
-      const ran = setupRan.get(file);
-      if (ran === "all" || ran?.some((span) => overlaps(span, fn))) setupAll(map.files[file], `has a function that runs`);
+      const ran = setupRan.get(map.files[file]);
+      if (ran === "all" || ran?.some((span) => overlaps(span, fn))) setupTouched(map.files[file], `has a function that runs`);
       map.tests.forEach((test, i) => {
         for (const [f, spans] of test.ran) {
           if (f !== file) continue;
@@ -913,10 +913,11 @@ export function selectTests({
 /**
  * An app source script changed and nothing was picked (TEST-OPT-1c-SETUP (b)): the global setup
  * still imports every lazy module, so one smoke test must run to exercise it. Stylesheets run no
- * setup code.
+ * setup code. `picked`: the size of the final pick, after tests that no longer exist are dropped
+ * (round 2 S1: deleting the only spec that ran an edit must not leave an empty pick).
  */
-export function needsSetupCheck(changes, result) {
-  if (result.all || result.tests.size > 0 || result.extra.size > 0) return false;
+export function needsSetupCheck(changes, picked) {
+  if (picked > 0) return false;
   return changes.some((c) => classifyPath(c.path) === "src" && SCRIPT_RE.test(c.path));
 }
 
@@ -925,7 +926,8 @@ export function needsSetupCheck(changes, result) {
  * `current` (the tests that exist now, "project|file|titles" keys) when given, else from the map.
  */
 export function setupCheckTest(map, weights, current) {
-  const keys = current ?? map.tests.map(testKey);
+  // Never a whole-file "|*" key; sorted, so the choice doesn't depend on list order (round 2 nits).
+  const keys = (current ?? map.tests.map(testKey)).filter((k) => !k.endsWith("|*")).sort();
   let best;
   for (const key of keys) {
     const w = weights[key.split("|")[1]] ?? Infinity;

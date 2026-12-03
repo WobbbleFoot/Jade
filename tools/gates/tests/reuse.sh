@@ -145,6 +145,7 @@ expect "back to the recorded tree" hit "$(probe)"
 # the real index no newer than both. Git trusts a file's stat data when it is older than the index;
 # the throwaway index copy must keep the real index's mtime (cp -p), or the edit passes as
 # unchanged. Times are pinned (touch -d), ctime is left out (core.trustctime), so no timing luck.
+# `touch -d @<epoch>` is GNU coreutils: Linux CI and the dev machines have it (BSD touch does not).
 git -C "$REPO" config core.trustctime false
 T=$(( $(date +%s) - 100 ))
 echo four >"$REPO/src/a.txt"

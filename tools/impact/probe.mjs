@@ -3,12 +3,13 @@
 // Planted-bug check for the test-impact selection (TEST-OPT B; owner A-TEST-OPT 3: "planted bugs
 // check that the pick never misses a failure"). Two commands:
 //
-//   probe.mjs plant --map <map> --seed <n> --kind fn|module|css
+//   probe.mjs plant --map <map> --seed <n> --kind fn|css
 //       Plants one bug in the working tree, picked by the seed among what the map saw run:
 //         fn      `throw new Error("impact-probe")` as the first statement of a function some test
-//                 ran (block bodies only)
-//         module  the same throw at the end of a module's top level (a file some test loaded)
+//                 ran and the e2e global setup did not (block bodies only; needs map.setup)
 //         css     a rule that turns all text one fixed grey (a CSS file some test loaded)
+//       There is no module kind: the global setup imports every module, so a module-level throw
+//       fails it and every test before any runs, and no pick can be measured (TEST-OPT-1c-SETUP).
 //       Prints JSON { kind, file, line }. Run select.mjs afterwards for the expected pick.
 //
 //   probe.mjs check <playwright.json> <test-list file | ALL> [--json <out.json>]
@@ -81,9 +82,9 @@ function plant() {
   if (kind === "fn" && !map.setup) {
     throw new Error(`probe: the map has no${map.setupBroken ? " complete" : ""} global setup record, so a planted function may be one setup runs; record the map with PW_IMPACT=1 first`);
   }
-  const setupRan = new Map(map.setup?.ran ?? []);
+  const setupRan = new Map(map.setup?.ran ?? []); // repo path -> spans | "all"
   const setupRuns = (f, start) => {
-    const spans = setupRan.get(f);
+    const spans = setupRan.get(map.files[f]);
     return spans === "all" || (spans ?? []).some(([a, b]) => a <= start && start <= b);
   };
   if (kind === "fn") {
@@ -154,7 +155,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (command === "plant") console.log(JSON.stringify(plant()));
   else if (command === "check") process.exit(check() ? 0 : 1);
   else {
-    console.error("usage: probe.mjs plant --map <map> --seed <n> --kind fn|module|css | probe.mjs check <playwright.json> <list|ALL>");
+    console.error("usage: probe.mjs plant --map <map> --seed <n> --kind fn|css | probe.mjs check <playwright.json> <list|ALL>");
     process.exit(2);
   }
 }
