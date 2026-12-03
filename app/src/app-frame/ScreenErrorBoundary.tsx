@@ -2,8 +2,8 @@
  * A screen that failed to open (SCREEN-ERROR-BOUNDARY, DESIGN_SYSTEM §2.5 "Screen change"): its
  * code didn't load (a rejected lazy import) or it threw while rendering. `Screen` wraps each screen
  * in one boundary, keyed by its route, so the rest of the frame (sidebar, toolbar) stays usable and
- * leaving the screen and coming back mounts it again: it opens once the cause is gone (a lazy whose
- * import failed is renewed by the module's next successful fetch, `screens.tsx` `feature`).
+ * leaving the screen and coming back mounts it again: it opens once the cause is gone (a new visit
+ * makes a fresh attempt at code that failed to load, `renewIfFailed`; `screens.tsx` `feature`).
  *
  * The error state stands in for the screen in the content area: a page-size EmptyState in an
  * alert, with Try Again. It reports the screen ready (a screen change into it doesn't wait on it),
@@ -68,6 +68,11 @@ interface BoundaryProps {
    * failed); true once it is, and the screen can be mounted again. Never rejects.
    */
   reload: () => Promise<boolean>;
+  /**
+   * A fresh attempt at the screen's code if its last one failed (a no-op otherwise); called once
+   * as the boundary mounts, a new visit, before the screen first renders.
+   */
+  renewIfFailed?: (() => void) | undefined;
   children: ReactNode;
 }
 
@@ -77,6 +82,15 @@ interface BoundaryState {
 
 export class ScreenErrorBoundary extends Component<BoundaryProps, BoundaryState> {
   override state: BoundaryState = { failed: false };
+
+  constructor(props: BoundaryProps) {
+    super(props);
+    // A new visit: once per mount, before the children first render, so the screen renders a fresh
+    // lazy (it loads as on any visit) instead of the failed one. Not in a render: React retries a
+    // failed render, and each fresh lazy fetches. StrictMode's second construction finds nothing
+    // failed and does nothing.
+    props.renewIfFailed?.();
+  }
 
   static getDerivedStateFromError(): BoundaryState {
     return { failed: true };

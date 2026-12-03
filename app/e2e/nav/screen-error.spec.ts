@@ -2,8 +2,8 @@
  * SCREEN-ERROR-BOUNDARY (DESIGN_SYSTEM §2.5 "Screen change": a failed screen), in the mock app:
  * Statistics' code fails to download (its module request is aborted), so the screen shows the
  * error state in the content area while the sidebar keeps working. Once the code can load again,
- * leaving and coming back opens Statistics (the screen change fetches the code, which renews the
- * failed lazy), and so does Try Again. Nothing here is Chromium-only: in WebKit (AW-MOTION-c) it
+ * leaving and coming back opens Statistics (a new visit makes a fresh attempt, and waits for code
+ * still on its way), and so does Try Again. Nothing here is Chromium-only: in WebKit (AW-MOTION-c) it
  * also shows whether a failed dynamic import is retried.
  */
 import { expect, type Page, test } from "@playwright/test";
@@ -24,6 +24,21 @@ async function failStatistics(page: Page) {
     return route.abort();
   });
   return requests;
+}
+
+/** How long the first request for Statistics' code takes: well past the screen change's hold. */
+const SLOW_LOAD_MS = 400;
+
+/** Lets Statistics' code load again, its first request only after `SLOW_LOAD_MS`. */
+async function delayFirstStatistics(page: Page) {
+  let first = true;
+  await page.route(STATS_MODULE, async (route) => {
+    if (first) {
+      first = false;
+      await new Promise((resolve) => setTimeout(resolve, SLOW_LOAD_MS));
+    }
+    await route.continue();
+  });
 }
 
 /** Opens Statistics from Today while its code fails; returns the error state's parts. */
@@ -72,8 +87,11 @@ test("a screen whose code fails to load shows the error state; coming back opens
   await expect(retry).toBeEnabled();
   await expect(alert.getByRole("heading", { level: 2, name: TITLE })).toBeVisible();
 
-  // The code can load now: leaving and coming back opens Statistics, with no Try Again.
+  // The code can load now, but slowly: its first request takes longer than the screen change's
+  // hold (150 ms) waits, so the visit mounts before the code arrives, as on a busy machine.
+  // Leaving and coming back still opens Statistics, with no Try Again.
   await page.unroute(STATS_MODULE);
+  await delayFirstStatistics(page);
   await sidebarItem(page, "Decks").click();
   await waitForScreen(page, "Decks");
   await sidebarItem(page, "Statistics").click();
