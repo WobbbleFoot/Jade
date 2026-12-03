@@ -9,9 +9,10 @@
  * alert, with Try Again. It reports the screen ready (a screen change into it doesn't wait on it),
  * and carries the page's h1 when the screen would have brought its own (§4: focus follows to it).
  */
-import { Component, type ReactNode, useState } from "react";
+import { Component, type MouseEvent, type ReactNode, useState } from "react";
 import { Button } from "../design/primitives/Button";
 import { EmptyState } from "../design/primitives/EmptyState";
+import { followHeading } from "./follow-heading";
 import type { ScreenId } from "./navigation";
 import { ReadyOnMount } from "./ScreenReady";
 import { STRINGS } from "./strings";
@@ -19,16 +20,19 @@ import { STRINGS } from "./strings";
 export interface ScreenErrorProps {
   /** The page's h1, when the screen would have shown its own (screen-reader only). */
   heading?: string | undefined;
-  /** Asks for the screen again; resolves false while it still can't open. Never rejects. */
-  onRetry: () => Promise<boolean>;
+  /**
+   * Asks for the screen again, from the Try Again button pressed; resolves false while it still
+   * can't open. Never rejects.
+   */
+  onRetry: (from: HTMLElement) => Promise<boolean>;
 }
 
 /** The error state as it shows in the content area (the gallery renders it too). */
 export function ScreenError({ heading, onRetry }: ScreenErrorProps) {
   const [retrying, setRetrying] = useState(false);
-  const retry = () => {
+  const retry = (event: MouseEvent<HTMLElement>) => {
     setRetrying(true);
-    void onRetry().then((opened) => {
+    void onRetry(event.currentTarget).then((opened) => {
       // Opened: the boundary has put the screen back, and this state is gone.
       if (!opened) setRetrying(false);
     });
@@ -77,15 +81,36 @@ export class ScreenErrorBoundary extends Component<BoundaryProps, BoundaryState>
     return { failed: true };
   }
 
+  /** The page (`<main>`) a successful Try Again was pressed in, until the screen is back. */
+  private page: HTMLElement | null = null;
+  /** Ends the wait for the reopened screen's h1 (`followHeading`). */
+  private stopFollow: (() => void) | undefined;
+
   override componentDidCatch(error: unknown): void {
     // Frame context and the screen id only: the route's parameter (a search, a deck) stays out.
     console.error(`frame: the ${this.props.screen} screen failed to open`, error);
   }
 
-  private retry = async (): Promise<boolean> => {
+  override componentDidUpdate(_: BoundaryProps, previous: BoundaryState): void {
+    if (!previous.failed || this.state.failed || !this.page) return;
+    // The screen is back and the pressed button is gone, so focus fell to <body>: it goes to the
+    // screen's h1, now or when it appears (§4). Focus the user has moved elsewhere stays.
+    this.stopFollow?.();
+    this.stopFollow = followHeading(this.page);
+    this.page = null;
+  }
+
+  override componentWillUnmount(): void {
+    this.stopFollow?.();
+  }
+
+  private retry = async (from: HTMLElement): Promise<boolean> => {
     const opened = await this.props.reload();
     // The screen mounts again (a lazy whose import failed was renewed by the fetch).
-    if (opened) this.setState({ failed: false });
+    if (opened) {
+      this.page = from.closest("main");
+      this.setState({ failed: false });
+    }
     return opened;
   };
 
