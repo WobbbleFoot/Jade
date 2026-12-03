@@ -2484,6 +2484,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-03T20:31Z — ROW-MENU-BUBBLE moved into my worktree; checks running
 - Removed worktree `apple-designer-rmb`; its branch renamed `-h`. New step branch `agent/apple-designer/ROW-MENU-BUBBLE` from `7e9e89b9`; merged origin/main `c4b37b51` (`4a9ad152`): main's code-only merge read as deleting my plan 11 and SEB report, so I kept my docs/orchestration files from HEAD (procedure); merged `-h` (`21282c1e`; app diff vs main = Sidebar.tsx + 2 test files). check-fast + quick gate running.
 - check-fast OK (1148); quick gate GATES_SCANS=all PASS G0 G1 G8. MSG-OUT (master): ROW-MENU-BUBBLE for review; slot ask (decks e2e, full merge gate).
+- MSG-IN (master): **ROW-MENU-BUBBLE APPROVED** (head 21282c1e); code-only merge; GO for the slot (decks e2e, full merge GATES_SCANS=all; running); MERGE-LOCK after BATCH-68 CI is green; merge origin/main before push; deck-export.spec.ts follow-up queued for ui-authoring.
+- MSG-IN (master): BATCH-68 `50b2dba7` green on main; **MERGE-LOCK granted** for ROW-MENU-BUBBLE; after the full gate: merge origin/main, quick gate, push, SHA, unlock after CI.
+- e2e deck-export + smooth/decks + smooth/deck + nav: 27/27. Full merge GATES_SCANS=all on `38f2d4b1`: **PASS G0 G1 G4 G5 G6 G7 G8** (rust 296, vitest 3156, e2e 1417; G6 no picture change; G7 startup 535127 B, baseline 532413).
 
 ## Open items (kept current)
 | Item | Waiting on | Since |

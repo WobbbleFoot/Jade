@@ -25,7 +25,8 @@ A tree row answers only events that happened inside its own DOM. `design/primiti
 
 ## Checks
 - Helper: vitest `src/design/primitives src/features/home src/features/deck` 27 files, 414 tests; eslint `--max-warnings 0`; typecheck.
-- Mine: (below, as they land)
+- Mine: check-fast OK (1148); quick gate GATES_SCANS=all PASS. e2e deck-export + smooth/decks + smooth/deck + nav 27/27. Full `--level merge` GATES_SCANS=all PASS G0 G1 G4 G5 G6 G7 G8 (rust 296, vitest 3156, e2e 1417; no picture change; G7 startup 535127 B).
+- **Master: APPROVED** (head `21282c1e`).
 
 ## Follow-up
 - `e2e/deck-export.spec.ts` opens the row's context menu (right-click) because of this bug (WIRE-P12.08). It could now use the ••• menu again; left as is (both paths work), noted for ui-authoring.
