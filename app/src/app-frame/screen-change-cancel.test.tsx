@@ -33,7 +33,7 @@ vi.mock(import("./screens"), async (importOriginal) => ({
   ...(await importOriginal()),
   DEFAULT_SCREENS: app.screens as ScreenRegistry,
   preloadScreen: (id: ScreenId) =>
-    app.loading.has(id) ? new Promise<void>(() => undefined) : Promise.resolve(),
+    app.loading.has(id) ? new Promise<boolean>(() => undefined) : Promise.resolve(true),
 }));
 
 /** While set, Today is still loading (it suspends until the promise settles). */
