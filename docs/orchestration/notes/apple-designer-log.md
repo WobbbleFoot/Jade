@@ -2291,6 +2291,18 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - The failure was row 6's premise: runner clicks were 122 ms apart (then 146 ms in 1 of 3 on rerun; load avg 6–11 from the builds). The app result (lands on Decks) was correct. Fix (`8ea67ea7`): both presses dispatched in the page 40 ms apart; every assertion unchanged; 5/5; full nav 10/10; no server left.
 - Report: "Review round 1" table added (`c13a872c`). MSG-OUT: round 1 done, with the table summary and checks.
 
+### 2026-12-03T13:55Z — review round 2 (the last): CHANGES_REQUESTED; two helpers; row 6 by me
+- MSG-IN (master):
+  - BLOCKING 1: a committed change can lose its `after` when a later change is cancelled;
+  - BLOCKING 2: the preload retry is dead in the app (the real preloadScreen never rejects);
+  - fix-or-defer: 3 save overwrites a good position; 4 history base with Insights off;
+  - 5 nits: swap finally, ResizeObserver children, unmount cleanup, hairline MO cost, ScreenReady doc, SCROLLER duplicate, cancel unused, Insights rule repeated;
+  - 6 row 6 narrower: hover, focus, sidebarItem guard.
+  - A third round would be a re-plan.
+- **Decision: fix all now, defer nothing.**
+- Helpers (high effort): "r2x" (BLOCKING 1, item 4, swap finally, unmount cleanup, one Insights rule, ScreenReady doc) and "r2y" (BLOCKING 2 through the real preloadScreen, item 3, RO children, the cheaper hairline trigger, SCROLLER once). Worktrees apple-designer-r2{x,y} from `4429fbf8`.
+- Mine (`3fa55849`): row 6 uses the sidebarItem locators, hovers both, and focuses each in its in-page press; assertions unchanged; lint and tsc ok. It runs in the final short run.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
