@@ -1931,9 +1931,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-OUT to the master: green; MERGE-UNLOCK.
 - Next (owner to choose order): HOME-LOAD-HOOK nits, I18N-LEAD-GUARD + the "studied" translator note, DECKLIST-NARROW, DECKS-200-MEASURE, taller gallery frames, expand-after-drop; then AW-REF-b.
 
+### 2026-12-03T06:56Z — AW-REF-b planned (plan 8), approved; branch made
+- MSG-IN (master, ~06:47Z): SIDEBAR-FOLD MERGED and logged; MERGE-UNLOCK released; next P19.04b, plan to the owner first; WIRE-P12.08 (ui-authoring) waits on my placement of the deck extras.
+- Two read-only Explore surveys (deck page code; the P12.08 extras); I checked their key claims against the files. Two extras already exist elsewhere: Export (Decks row menu → `ExportSheet`) and the template deck override (`notetypes/CardsTab.tsx`).
+- **OWNER (AskUserQuestion)**, verbatim option: **"A ••• More menu (Recommended)"**. Preview: Study Now · 1 min, Custom study ›, Options ›, Browse deck ›, ••• → Statistics, Edit Description…, Export…, separator, Rename.
+- Plan 8 written and **approved via ExitPlanMode** (no added words); copied to `notes/apple-designer-plan-8-ref-b.md`.
+- Branch `agent/apple-designer/AW-REF-b` from `f760d379` + `origin/main` `ccd773c8` (BATCH-40). The merge conflicted on my log and deleted my files; I restored my 26 paths from HEAD. Merge `56eaf977`; app identical to main. `handoffs/AW-REF-b.md` created.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| **AW-REF-b in progress** (plan 8): b0h helper running; then b1–b5 | me | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
