@@ -128,7 +128,8 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(accounts::password_reset),
         )
         .route_layer(middleware::from_fn_with_state(state.clone(), rate_limit));
-    let auth_routes = body_limit(auth_routes, state.config.max_auth_body_bytes);
+    let auth_cap = u64::try_from(state.config.max_auth_body_bytes).unwrap_or(u64::MAX);
+    let auth_routes = body_limit(auth_routes, auth_cap);
     let account_routes = body_limit(
         Router::new()
             .route(
@@ -136,7 +137,7 @@ pub fn router(state: Arc<AppState>) -> Router {
                 get(accounts::account_info).delete(accounts::delete_account),
             )
             .route(ep::ACCOUNT_EXPORT, get(accounts::export)),
-        state.config.max_auth_body_bytes,
+        auth_cap,
     );
     let sync_routes = Router::new()
         .route(ep::SYNC_META, post(sync::meta))
@@ -149,23 +150,30 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(ep::SYNC_ABORT, post(sync::abort))
         .route(ep::SYNC_DOWNLOAD, get(full::download));
     // Chunks are far bigger than account requests.
-    let sync_routes = body_limit(sync_routes, state.config.max_sync_body_bytes);
+    let sync_routes = body_limit(
+        sync_routes,
+        u64::try_from(state.config.max_sync_body_bytes).unwrap_or(u64::MAX),
+    );
     // Uploads are streamed and capped by `max_collection_bytes` after decompression; the
     // compressed body gets the same cap.
     let upload_route = body_limit(
         Router::new().route(ep::SYNC_UPLOAD, post(full::upload)),
-        usize::try_from(state.config.max_collection_bytes).unwrap_or(usize::MAX),
+        state.config.max_collection_bytes,
     );
-    let media_routes = Router::new()
-        .route(ep::MEDIA_BEGIN, post(media::begin))
-        .route(ep::MEDIA_CHANGES, get(media::changes))
-        .route(ep::MEDIA_DOWNLOAD, post(media::download))
-        .route(ep::MEDIA_UPLOAD, post(media::upload))
-        .route(ep::MEDIA_SANITY, post(media::sanity));
-    // A batch holds up to 100 MiB of files plus zip overhead.
+    // The media JSON requests are small (at most 25 names); their handlers decode at most
+    // `max_auth_body_bytes`, so the router reads no more than that either.
     let media_routes = body_limit(
-        media_routes,
-        usize::try_from(jade_sync_types::MAX_MEDIA_ZIP_BYTES).unwrap_or(usize::MAX) + 1024 * 1024,
+        Router::new()
+            .route(ep::MEDIA_BEGIN, post(media::begin))
+            .route(ep::MEDIA_CHANGES, get(media::changes))
+            .route(ep::MEDIA_DOWNLOAD, post(media::download))
+            .route(ep::MEDIA_SANITY, post(media::sanity)),
+        auth_cap,
+    );
+    // A batch holds up to 100 MiB of files plus zip overhead.
+    let media_upload_route = body_limit(
+        Router::new().route(ep::MEDIA_UPLOAD, post(media::upload)),
+        jade_sync_types::MAX_MEDIA_ZIP_BYTES + 1024 * 1024,
     );
     let v1 = Router::new()
         .merge(auth_routes)
@@ -173,6 +181,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(sync_routes)
         .merge(upload_route)
         .merge(media_routes)
+        .merge(media_upload_route)
         .route_layer(middleware::from_fn(require_version));
     Router::new()
         .merge(v1)
@@ -188,13 +197,12 @@ pub fn router(state: Arc<AppState>) -> Router {
 /// refused from the headers (before the body is polled, so hyper never sends `100 Continue` and
 /// an `Expect` client never uploads it), and `DefaultBodyLimit` stops bodies without one
 /// (SYNC_PROTOCOL §2).
-fn body_limit(routes: Router<Arc<AppState>>, limit: usize) -> Router<Arc<AppState>> {
+fn body_limit(routes: Router<Arc<AppState>>, limit: u64) -> Router<Arc<AppState>> {
     routes
-        .layer(DefaultBodyLimit::max(limit))
-        .route_layer(middleware::from_fn_with_state(
-            u64::try_from(limit).unwrap_or(u64::MAX),
-            declared_length_limit,
+        .layer(DefaultBodyLimit::max(
+            usize::try_from(limit).unwrap_or(usize::MAX),
         ))
+        .route_layer(middleware::from_fn_with_state(limit, declared_length_limit))
 }
 
 /// `413` when the request declares a body longer than the route's limit.

@@ -544,6 +544,9 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
 
     // Media & maintenance
     mediaAddFile: ({ desiredName }) => desiredName,
+    // The carrier ledger knows nothing here; the editor scenario keeps one (SEC-UNSAFE-ATTR-b1).
+    editorCarriersRemember: () => null,
+    editorCarriersKnown: ({ carriers }) => carriers.map(() => false),
     mediaCheck: () => ({
       missing: [],
       unused: ["old-diagram.png"],

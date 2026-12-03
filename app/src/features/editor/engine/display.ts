@@ -155,7 +155,7 @@ export function displayLink(attrs: HtmlAttrs): Record<string, string> {
   const out = displayAttrs("a", attrs);
   out["role"] = "link";
   const href = getAttr(attrs, "href");
-  if (out["title"] === undefined && href !== null && !isUnsafeAttr("href", href)) {
+  if (out["title"] === undefined && href !== null && !isUnsafeAttr("a", "href", href)) {
     out["title"] = href;
   }
   return out;
@@ -201,7 +201,9 @@ export function displayImage(
 
 /**
  * A carrier value: `{"n": type, "a": attrs}` as JSON, base64 of its UTF-8. Opaque on purpose: no
- * stored value (a handler, a URL) appears as text anywhere in the editor's DOM.
+ * stored value (a handler, a URL) appears as text anywhere in the editor's DOM. It holds nothing
+ * else, so a copy puts nothing on the clipboard that could vouch for another carrier: whether a
+ * pasted carrier was copied out of a field is the carrier ledger's to say (`carrier-check.ts`).
  */
 export function encodeCarrier(type: string, attrs: Readonly<Record<string, unknown>>): string {
   const bytes = new TextEncoder().encode(JSON.stringify({ n: type, a: attrs }));

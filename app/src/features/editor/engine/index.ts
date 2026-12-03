@@ -10,6 +10,7 @@ export {
   FieldHistory,
   type FieldEditorOptions,
 } from "./editor";
+export { CarrierCheck, defaultCarrierLedger, type CarrierLedger } from "./carrier-check";
 export { highestCloze, nextClozeNumber, FieldCloze } from "./cloze";
 export { FieldFormatting, isCssColor } from "./formatting";
 export {

@@ -14,9 +14,10 @@
 //! `shell/frame_ipc.rs`, against the vendored sources. The old host `x.localhost` is answered by
 //! nothing. On macOS and Linux Tauri counts any URL of a registered scheme as local, and the
 //! engine keeps Tauri's scripts out of sub-frames. On every OS the command bootstrap runs only in
-//! a window's top-level document (`shell/ipc_bootstrap.rs`), so frames face two barriers on every
-//! OS; the real-WebView2 proof follows in SEC-S01b2. The navigation guard (`shell/navigation.rs`)
-//! keeps our documents from being the window's own page.
+//! a window's top-level document (`shell/ipc_bootstrap.rs`), so frames are expected to face two
+//! barriers on every OS; what the real-webview tests prove is stated once, in
+//! `shell/frame_ipc.rs` ("Proof status"). The navigation guard
+//! (`shell/navigation.rs`) keeps our documents from being the window's own page.
 //!
 //! Each policy names only the running platform's form of our origins (`sources_for`): the
 //! `x:` scheme sources on WebKit, the frame host on Windows and Android. The per-platform config

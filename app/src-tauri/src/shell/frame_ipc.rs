@@ -1,8 +1,8 @@
 //! Frames and the command ACL (SEC-S01a). Tauri gives a URL the hosting window's command
 //! authority when it counts the URL as local to the app. These tests pin, from both sides, why the
 //! documents of our custom protocols (card, plugin, media) are expected to get no authority on
-//! Windows. With the top-frame-only command bootstrap (`shell/ipc_bootstrap.rs`) that makes two
-//! barriers on every OS; the real-WebView2 proof follows in SEC-S01b2:
+//! Windows. With the top-frame-only command bootstrap (`shell/ipc_bootstrap.rs`) frames are
+//! expected to face two barriers on every OS (see "Proof status" below for what is proven):
 //!
 //! * Tauri's side: the Windows origins of our protocols are not local (`is_local_url`, modelled in
 //!   [`tauri_counts_as_local`] and checked against the real `Webview::on_message` of the running
@@ -12,6 +12,21 @@
 //!
 //! The URL classification is a pure function of the platform, so the Windows behaviour is tested on
 //! every OS. What only the Windows CI job can assert is marked "WINDOWS-ONLY" below.
+//!
+//! Proof status (SEC-S01b2; the one statement of it, the other places point here). The tests in
+//! this file check models against the vendored sources, not a webview. In a real webview only
+//! `shell/webview_proof.rs` proves anything, and on Windows only once its tests pass on a Windows
+//! runner. Then it proves exactly this:
+//!
+//! * The bootstrap barrier: with the real shell only a window's top-level document gets
+//!   `postMessage` and reaches a command (`with_the_shell_only_the_top_frame_calls_commands`).
+//! * Card and plugin frames, as the app embeds them, do not reach a command, and why is asserted
+//!   per frame (`default_bootstrap_frames_on_our_protocols_are_refused`). On Windows their CSP
+//!   (`connect-src 'none'`) blocks the IPC request before Tauri sees it, so these two frames do
+//!   not test the host barrier.
+//! * The host/ACL barrier (the frame host counted as remote, then refused by Tauri's access
+//!   control) is proven only by that test's host-only frame, a page on the card frame host with
+//!   no sandbox and no CSP, whose call Tauri must refuse. Nothing else proves it.
 
 use std::collections::BTreeSet;
 
@@ -116,7 +131,7 @@ fn window(app: &App<MockRuntime>, label: &str) -> WebviewWindow<MockRuntime> {
 /// Any other error, such as "Command x not found", an argument error of a real handler, a
 /// handler's own message that happens to say "not allowed", or a refusal of another command, is
 /// NOT a refusal of `cmd`.
-fn is_acl_refusal(cmd: &str, msg: &str) -> bool {
+pub(super) fn is_acl_refusal(cmd: &str, msg: &str) -> bool {
     if msg == format!("Command {cmd} not allowed by ACL") {
         return true;
     }

@@ -11,6 +11,7 @@
     "cmds-catalog-read",
     "cmds-render",
     "cmds-notes",
+    "cmds-editor-carriers",
     "cmds-search",
     "cmds-browse-actions"
   ]

@@ -2,15 +2,16 @@
 //! docs/PLUGINS.md). Plugins run in `<iframe sandbox="allow-scripts">` (opaque origin, no
 //! `allow-same-origin`) loaded from `/<id>/__frame.html`, a document the host generates; its CSP
 //! has `connect-src 'none'`, no IPC source and a `sandbox` directive, which keep a hostile bundle
-//! off the network (not off IPC: see below). Tauri IPC is refused by other means (SEC-S01a): on
-//! Windows the frame is served from a host Tauri counts as remote (`csp.rs`), so its access
-//! control refuses every command; on macOS and Linux the engine injects Tauri's scripts only into
-//! the top frame; on every OS the command bootstrap runs only in the top-level document
-//! (`shell/ipc_bootstrap.rs`). Two barriers on every OS; the real-WebView2 proof follows in
-//! SEC-S01b2. Only the frame host is answered (`http_util::refuse_other_hosts`). The frame
-//! document loads only the host's SDK (`plugin_sdk.js`); the SDK adds the plugin's entry script,
-//! named in the tag's `data-entry`, only inside a frame, so the document does nothing as a top-level page. Pure
-//! `serve`, unit-tested without a runtime.
+//! off the network (not off IPC: see below). Tauri IPC is expected to be refused by other means
+//! (SEC-S01a): on Windows the frame is served from a host Tauri counts as remote (`csp.rs`), so its
+//! access control is expected to refuse every command; on macOS and Linux the engine injects
+//! Tauri's scripts only into the top frame; on every OS the command bootstrap runs only in the
+//! top-level document (`shell/ipc_bootstrap.rs`). That is two barriers expected on every OS; what
+//! the real-webview tests prove is stated once, in `shell/frame_ipc.rs` ("Proof status"). Only
+//! the frame host is answered (`http_util::refuse_other_hosts`).
+//! The frame document loads only the host's SDK (`plugin_sdk.js`); the SDK adds the plugin's
+//! entry script, named in the tag's `data-entry`, only inside a frame, so the document does
+//! nothing as a top-level page. Pure `serve`, unit-tested without a runtime.
 
 use std::path::{Path, PathBuf};
 

@@ -52,9 +52,23 @@ pub trait SyncTransport: Send + Sync {
 /// Largest response accepted (a full collection download).
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(120);
-/// Bodies at least this big are sent with `Expect: 100-continue`, so a refusal (401, 413, …)
-/// arrives before the body is uploaded (SYNC_PROTOCOL §2).
+/// Bodies at least this big are sent with `Expect: 100-continue` (except on Windows, see
+/// [`sends_expect`]), so a refusal (401, 413, …) arrives before the body is uploaded
+/// (SYNC_PROTOCOL §2).
 const EXPECT_CONTINUE_MIN_BYTES: usize = 1024 * 1024;
+
+/// Whether a body of `len` bytes is announced with `Expect: 100-continue`, on both the `http://`
+/// and the `https://` path. Never on Windows: waiting for `100 Continue` means a socket read
+/// that may time out, and Windows leaves a socket whose receive hit `SO_RCVTIMEO` in an
+/// indeterminate state (Microsoft's SOL_SOCKET documentation), yet the body would then be sent
+/// on it. ureq 3.4.2 reuses the socket the same way (`tcp.rs:267-284`, `run.rs:441-480`).
+fn sends_expect(len: usize) -> bool {
+    !cfg!(windows) && len >= EXPECT_CONTINUE_MIN_BYTES
+}
+
+/// `417 Expectation Failed`: the server or a proxy refused `Expect`. The request is repeated
+/// once without it (RFC 9110 §10.1.1).
+const EXPECTATION_FAILED: u16 = 417;
 /// How long the `http://` client waits for `100 Continue` before sending the body anyway (a
 /// server or proxy that ignores `Expect`). Same as ureq's default for `https://`.
 const AWAIT_100: Duration = Duration::from_secs(1);
@@ -70,6 +84,8 @@ pub struct HttpTransport {
     prefix: String,
     /// `Some` for `https://`: the TLS agent and the base URL (`https://host[:port]/prefix`).
     tls: Option<(ureq::Agent, String)>,
+    /// How long the `http://` client waits for `100 Continue` ([`AWAIT_100`]; tests change it).
+    await_100: Duration,
 }
 
 impl HttpTransport {
@@ -110,7 +126,15 @@ impl HttpTransport {
             port,
             prefix: prefix.to_owned(),
             tls,
+            await_100: AWAIT_100,
         })
+    }
+
+    /// Tests only: wait `wait` for `100 Continue` over `http://`.
+    #[cfg(test)]
+    fn with_await_100(mut self, wait: Duration) -> Self {
+        self.await_100 = wait;
+        self
     }
 
     /// Tests only: trust `roots` (DER certificates) instead of the webpki store. Not available
@@ -155,7 +179,12 @@ fn tls_failed() -> AppError {
     AppError::io("secure connection to the sync server failed (certificate not trusted?)")
 }
 
-fn send_tls(agent: &ureq::Agent, base: &str, request: SyncRequest) -> Result<SyncResponse> {
+fn send_tls(
+    agent: &ureq::Agent,
+    base: &str,
+    request: &SyncRequest,
+    expect: bool,
+) -> Result<SyncResponse> {
     let mut builder = ureq::http::Request::builder()
         .method(request.method)
         .uri(format!("{base}{}", request.path))
@@ -169,12 +198,12 @@ fn send_tls(agent: &ureq::Agent, base: &str, request: SyncRequest) -> Result<Syn
     if let Some(token) = &request.bearer {
         builder = builder.header("Authorization", format!("Bearer {token}"));
     }
-    if request.body.len() >= EXPECT_CONTINUE_MIN_BYTES {
+    if expect {
         // ureq waits for `100 Continue` (up to 1 s) and skips the body on a final status.
         builder = builder.header("Expect", "100-continue");
     }
     let http_request = builder
-        .body(request.body)
+        .body(request.body.as_slice())
         .map_err(|_| AppError::invalid_input("bad sync request"))?;
     let response = agent.run(http_request).map_err(|e| tls_err(&e))?;
     let status = response.status().as_u16();
@@ -206,9 +235,26 @@ fn net_err_kind(kind: std::io::ErrorKind) -> AppError {
 
 impl SyncTransport for HttpTransport {
     fn send(&self, request: SyncRequest) -> Result<SyncResponse> {
-        if let Some((agent, base)) = &self.tls {
-            return send_tls(agent, base, request);
+        let expect = sends_expect(request.body.len());
+        let response = self.send_once(&request, expect)?;
+        if expect && response.status == EXPECTATION_FAILED {
+            // Once only: a 417 to the plain request is the server's answer.
+            return self.send_once(&request, false);
         }
+        Ok(response)
+    }
+}
+
+impl HttpTransport {
+    /// One attempt on a new connection (or ureq's pool), with or without `Expect`.
+    fn send_once(&self, request: &SyncRequest, expect: bool) -> Result<SyncResponse> {
+        match &self.tls {
+            Some((agent, base)) => send_tls(agent, base, request, expect),
+            None => self.send_http(request, expect),
+        }
+    }
+
+    fn send_http(&self, request: &SyncRequest, expect: bool) -> Result<SyncResponse> {
         let mut stream = TcpStream::connect((self.host.as_str(), self.port)).map_err(net_err)?;
         stream.set_read_timeout(Some(IO_TIMEOUT)).map_err(net_err)?;
         stream
@@ -232,7 +278,6 @@ impl SyncTransport for HttpTransport {
         if let Some(token) = &request.bearer {
             head.push_str(&format!("Authorization: Bearer {token}\r\n"));
         }
-        let expect = request.body.len() >= EXPECT_CONTINUE_MIN_BYTES;
         if expect {
             head.push_str("Expect: 100-continue\r\n");
         }
@@ -240,7 +285,7 @@ impl SyncTransport for HttpTransport {
         stream.write_all(head.as_bytes()).map_err(net_err)?;
         stream.flush().map_err(net_err)?;
         let mut reader = BufReader::new(stream.try_clone().map_err(net_err)?);
-        if expect && let Some(refusal) = await_100(&mut reader, &stream)? {
+        if expect && let Some(refusal) = await_100(&mut reader, &stream, self.await_100)? {
             // The server answered from the headers: the body is never sent.
             return read_body(reader, refusal);
         }
@@ -251,14 +296,18 @@ impl SyncTransport for HttpTransport {
 }
 
 /// After a request head with `Expect: 100-continue`: `None` when the body should be sent (the
-/// server sent `100 Continue`, or nothing within [`AWAIT_100`]), or the final response head
-/// the server sent instead.
-fn await_100(reader: &mut BufReader<TcpStream>, stream: &TcpStream) -> Result<Option<Head>> {
+/// server sent `100 Continue`, or nothing within `wait`), or the final response head the
+/// server sent instead.
+fn await_100(
+    reader: &mut BufReader<TcpStream>,
+    stream: &TcpStream,
+    wait: Duration,
+) -> Result<Option<Head>> {
     for _ in 0..=MAX_INTERIM {
-        stream.set_read_timeout(Some(AWAIT_100)).map_err(net_err)?;
-        let waited = reader.fill_buf().map(|buf| buf.is_empty());
+        stream.set_read_timeout(Some(wait)).map_err(net_err)?;
+        let eof = reader.fill_buf().map(|buf| buf.is_empty());
         stream.set_read_timeout(Some(IO_TIMEOUT)).map_err(net_err)?;
-        match waited {
+        match eof {
             // Silence: a server or proxy that ignores `Expect`.
             Err(e)
                 if matches!(
@@ -533,6 +582,11 @@ mod tests {
 
     const BIG: usize = 2 * 1024 * 1024;
 
+    const EXPECT: &str = "expect: 100-continue";
+
+    /// Off Windows a big body is announced with `Expect` and a refusal from the headers means
+    /// the body is never sent. On Windows no `Expect` is sent (SYNC_PROTOCOL §2), so the body
+    /// goes out and the refusal is read after it.
     #[test]
     fn a_big_body_refused_from_the_headers_is_never_sent() {
         let (endpoint, seen) = fake_server(|stream, _| {
@@ -547,14 +601,24 @@ mod tests {
             .unwrap();
         assert_eq!((r.status, r.body.as_slice()), (401, &b"no"[..]));
         let seen = seen.recv().unwrap();
-        assert!(seen.head.contains("expect: 100-continue"), "{}", seen.head);
-        assert_eq!(seen.body_bytes, 0);
+        if cfg!(windows) {
+            assert!(!seen.head.contains("expect"), "{}", seen.head);
+            assert_eq!(seen.body_bytes, BIG);
+        } else {
+            assert!(seen.head.contains(EXPECT), "{}", seen.head);
+            assert_eq!(seen.body_bytes, 0);
+        }
     }
 
+    /// Off Windows the body goes out as soon as `100 Continue` arrives, not after the wait (30 s
+    /// here, so the bound below has room on a slow machine). On Windows no `Expect` is sent and
+    /// the body goes out at once.
     #[test]
     fn a_big_body_is_sent_after_100_continue() {
         let (endpoint, seen) = fake_server(|stream, head| {
-            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+            if head.contains(EXPECT) {
+                stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+            }
             let mut body = vec![0u8; content_length(head)];
             stream.read_exact(&mut body).unwrap();
             stream
@@ -565,13 +629,129 @@ mod tests {
         let started = std::time::Instant::now();
         let r = HttpTransport::new(&endpoint)
             .unwrap()
+            .with_await_100(Duration::from_secs(30))
             .send(post(BIG))
             .unwrap();
         assert_eq!((r.status, r.body.as_slice()), (200, &b"ok"[..]));
-        assert!(started.elapsed() < AWAIT_100, "waited for nothing");
+        let took = started.elapsed();
+        assert!(
+            took < Duration::from_secs(10),
+            "waited for nothing: {took:?}"
+        );
         let seen = seen.recv().unwrap();
-        assert!(seen.head.contains("expect: 100-continue"), "{}", seen.head);
+        assert_eq!(seen.head.contains(EXPECT), !cfg!(windows), "{}", seen.head);
         assert_eq!(seen.body_bytes, BIG);
+    }
+
+    /// Pins the platform rule (SYNC_PROTOCOL §2): big bodies carry `Expect: 100-continue`
+    /// everywhere except Windows, where a socket whose read timed out may not be reused.
+    #[test]
+    fn big_bodies_send_expect_except_on_windows() {
+        let (endpoint, seen) = fake_server(|stream, head| {
+            if head.contains(EXPECT) {
+                stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+            }
+            let mut body = vec![0u8; content_length(head)];
+            stream.read_exact(&mut body).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .unwrap();
+            body.len()
+        });
+        let r = HttpTransport::new(&endpoint)
+            .unwrap()
+            .send(post(EXPECT_CONTINUE_MIN_BYTES))
+            .unwrap();
+        assert_eq!(r.status, 200);
+        let seen = seen.recv().unwrap();
+        assert_eq!(
+            seen.head.contains("expect"),
+            !cfg!(windows),
+            "{}",
+            seen.head
+        );
+        assert_eq!(seen.body_bytes, EXPECT_CONTINUE_MIN_BYTES);
+    }
+
+    /// A `http://` server for up to `connections` connections, one after the other. `accepted`
+    /// counts them as they are accepted; a client gets a reply only after its connection was
+    /// accepted, so the count is exact once `send` returns.
+    fn fake_server_n(
+        connections: usize,
+        reply: impl Fn(&mut TcpStream, &str) -> usize + Send + 'static,
+    ) -> (String, std::sync::mpsc::Receiver<Seen>, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let count = accepted.clone();
+        std::thread::spawn(move || {
+            for _ in 0..connections {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                count.fetch_add(1, SeqCst);
+                let head = read_request_head(&mut stream);
+                let body_bytes = reply(&mut stream, &head);
+                let _ = tx.send(Seen { head, body_bytes });
+            }
+        });
+        (endpoint, rx, accepted)
+    }
+
+    const REPLY_417: &[u8] =
+        b"HTTP/1.1 417 Expectation Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+    /// A server (or proxy) that refuses `Expect` with 417 and takes the body otherwise.
+    fn refuse_expect(stream: &mut TcpStream, head: &str) -> usize {
+        if head.contains(EXPECT) {
+            stream.write_all(REPLY_417).unwrap();
+            return drain(stream);
+        }
+        let mut body = vec![0u8; content_length(head)];
+        stream.read_exact(&mut body).unwrap();
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            .unwrap();
+        body.len()
+    }
+
+    /// RFC 9110 §10.1.1: a client that gets 417 for `Expect` repeats the request without it.
+    #[test]
+    fn a_417_is_retried_once_without_expect() {
+        let (endpoint, seen, accepted) = fake_server_n(3, refuse_expect);
+        let r = HttpTransport::new(&endpoint)
+            .unwrap()
+            .send(post(BIG))
+            .unwrap();
+        assert_eq!((r.status, r.body.as_slice()), (200, &b"ok"[..]));
+        // On Windows no `Expect` is sent, so there is no 417 and no second attempt.
+        let attempts = if cfg!(windows) { 1 } else { 2 };
+        assert_eq!(accepted.load(SeqCst), attempts);
+        let seen: Vec<Seen> = (0..attempts).map(|_| seen.recv().unwrap()).collect();
+        if !cfg!(windows) {
+            assert!(seen[0].head.contains(EXPECT), "{}", seen[0].head);
+            assert_eq!(seen[0].body_bytes, 0);
+        }
+        let last = &seen[attempts - 1];
+        assert!(!last.head.contains("expect"), "{}", last.head);
+        assert_eq!(last.body_bytes, BIG);
+    }
+
+    /// The resend happens once: a 417 to the request without `Expect` is the answer.
+    #[test]
+    fn a_second_417_is_returned_not_retried() {
+        let (endpoint, _seen, accepted) = fake_server_n(3, |stream, _| {
+            stream.write_all(REPLY_417).unwrap();
+            drain(stream)
+        });
+        let r = HttpTransport::new(&endpoint)
+            .unwrap()
+            .send(post(BIG))
+            .unwrap();
+        assert_eq!(r.status, 417);
+        let attempts = if cfg!(windows) { 1 } else { 2 };
+        assert_eq!(accepted.load(SeqCst), attempts);
     }
 
     #[test]
@@ -617,6 +797,8 @@ mod tests {
 
     use std::net::TcpListener;
     use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering::SeqCst;
 
     const CA: &[u8] = include_bytes!("testdata/ca.der");
     const LEAF: &[u8] = include_bytes!("testdata/leaf.der");
@@ -734,6 +916,14 @@ mod tests {
                 tls.read_exact(&mut byte).unwrap();
                 head.push(byte[0]);
             }
+            let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+            // Without `Expect` (Windows) the client sends the body first; read all of it.
+            let mut body_bytes = 0;
+            if !head.contains(EXPECT) {
+                let mut body = vec![0u8; content_length(&head)];
+                tls.read_exact(&mut body).unwrap();
+                body_bytes = body.len();
+            }
             tls.write_all(b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 3\r\n\r\nbig")
                 .unwrap();
             tls.flush().unwrap();
@@ -744,7 +934,6 @@ mod tests {
             tls.flush().unwrap();
             tls.sock.shutdown(std::net::Shutdown::Write).unwrap();
             // Count what the client still sends until it closes.
-            let mut body_bytes = 0;
             let mut buf = [0u8; 65536];
             while let Ok(n) = tls.read(&mut buf) {
                 if n == 0 {
@@ -752,7 +941,6 @@ mod tests {
                 }
                 body_bytes += n;
             }
-            let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
             let _ = tx.send(Seen { head, body_bytes });
         });
         let transport = HttpTransport::new(&format!("https://localhost:{port}"))
@@ -762,8 +950,96 @@ mod tests {
         drop(transport);
         assert_eq!((r.status, r.body.as_slice()), (413, &b"big"[..]));
         let seen = rx.recv().unwrap();
-        assert!(seen.head.contains("expect: 100-continue"), "{}", seen.head);
-        assert_eq!(seen.body_bytes, 0);
+        if cfg!(windows) {
+            // No `Expect` on Windows (SYNC_PROTOCOL §2): the body was sent, then refused.
+            assert!(!seen.head.contains("expect"), "{}", seen.head);
+            assert_eq!(seen.body_bytes, BIG);
+        } else {
+            assert!(seen.head.contains(EXPECT), "{}", seen.head);
+            assert_eq!(seen.body_bytes, 0);
+        }
+    }
+
+    /// `https://` (ureq): a 417 gets one resend without `Expect`, as over `http://`.
+    #[test]
+    fn https_417_is_retried_once_without_expect() {
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![CertificateDer::from(LEAF)],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(LEAF_KEY)),
+            )
+            .unwrap();
+        let config = Arc::new(config);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let count = accepted.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for _ in 0..3 {
+                let Ok((mut tcp, _)) = listener.accept() else {
+                    return;
+                };
+                count.fetch_add(1, SeqCst);
+                tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut conn = rustls::ServerConnection::new(config.clone()).unwrap();
+                let mut tls = rustls::Stream::new(&mut conn, &mut tcp);
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    tls.read_exact(&mut byte).unwrap();
+                    head.push(byte[0]);
+                }
+                let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+                let mut body_bytes = 0;
+                if head.contains(EXPECT) {
+                    tls.write_all(REPLY_417).unwrap();
+                } else {
+                    let mut body = vec![0u8; content_length(&head)];
+                    tls.read_exact(&mut body).unwrap();
+                    body_bytes = body.len();
+                    tls.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                    )
+                    .unwrap();
+                }
+                tls.flush().unwrap();
+                // Close as hyper does (see the test above): ureq notices a final status sent
+                // during its Await100 wait only once the close arrives.
+                tls.conn.send_close_notify();
+                tls.flush().unwrap();
+                let _ = tls.sock.shutdown(std::net::Shutdown::Write);
+                let mut buf = [0u8; 65536];
+                while let Ok(n) = tls.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let _ = tx.send(Seen { head, body_bytes });
+            }
+        });
+        let transport = HttpTransport::new(&format!("https://localhost:{port}"))
+            .unwrap()
+            .with_test_roots(&[CA]);
+        let r = transport.send(post(BIG)).unwrap();
+        drop(transport);
+        assert_eq!((r.status, r.body.as_slice()), (200, &b"ok"[..]));
+        // On Windows no `Expect` is sent, so there is no 417 and no second attempt.
+        let attempts = if cfg!(windows) { 1 } else { 2 };
+        assert_eq!(accepted.load(SeqCst), attempts);
+        let seen: Vec<Seen> = (0..attempts).map(|_| rx.recv().unwrap()).collect();
+        if !cfg!(windows) {
+            assert!(seen[0].head.contains(EXPECT), "{}", seen[0].head);
+            assert_eq!(seen[0].body_bytes, 0);
+        }
+        let last = &seen[attempts - 1];
+        assert!(!last.head.contains("expect"), "{}", last.head);
+        assert_eq!(last.body_bytes, BIG);
     }
 
     #[test]

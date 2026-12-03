@@ -137,7 +137,7 @@ export const FieldFormatting = Extension.create({
         ({ state, tr, dispatch }) => {
           const url = href.trim();
           const type = state.schema.marks["link"];
-          if (url === "" || isUnsafeAttr("href", url) || !type) return false;
+          if (url === "" || isUnsafeAttr("a", "href", url) || !type) return false;
           if (!dispatch) return true;
           const mark = type.create({ tag: "a", htmlAttrs: [["href", url]] });
           if (state.selection.empty) {

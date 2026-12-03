@@ -2,9 +2,10 @@
 //! the top-level document of a window (`ipc_bootstrap.js`). Installed by `shell_builder` through
 //! `Builder::invoke_system`, which fills the invoke-key slot; [`script`] fills the rest.
 //!
-//! Card and plugin frames are kept from commands by two barriers on every OS: this bootstrap
-//! (no frame gets `postMessage` or the key) and the frame origins (`protocols/csp.rs`,
-//! `shell/frame_ipc.rs`). The real-WebView2 proof follows in SEC-S01b2.
+//! Card and plugin frames are expected to face two barriers on every OS: this bootstrap (no
+//! frame gets `postMessage` or the key) and the frame origins (`protocols/csp.rs`,
+//! `shell/frame_ipc.rs`). What the real-webview tests prove is stated once, in
+//! `shell/frame_ipc.rs` ("Proof status").
 
 /// The bootstrap source, with Tauri's key slot and our two slots still open.
 const SOURCE: &str = include_str!("ipc_bootstrap.js");
@@ -77,7 +78,120 @@ mod tests {
             assert!(!s.contains(open), "{open} left open");
         }
         assert!(s.contains(&format!("const osName = \"{}\"\n", std::env::consts::OS)));
-        assert!(s.contains("const fetchChannelDataCommand = \"plugin:__TAURI_CHANNEL__|fetch\"\n"));
+        assert!(s.contains(&format!(
+            "const fetchChannelDataCommand = \"{FETCH_CHANNEL_DATA_COMMAND}\"\n"
+        )));
+    }
+
+    /// `text` without its inline test modules, one line per kept line. A test module is a line
+    /// `#[cfg(test)]` followed, at the same indent, by `… mod <name> {`; it is skipped through the
+    /// first later line that is exactly `}` at that indent (`cargo fmt` closes every module that
+    /// way, so braces inside strings do not matter). Everything else is kept: code after a test
+    /// module, a `#[cfg(test)] mod x;` declaration, a test-only helper. A module whose closing
+    /// line is missing is kept whole (the scan then reads more, never less).
+    fn without_test_modules(text: &str) -> String {
+        let lines: Vec<&str> = text.lines().collect();
+        let mut kept = String::new();
+        let mut i = 0;
+        while i < lines.len() {
+            let line = lines[i];
+            let indent = &line[..line.len() - line.trim_start().len()];
+            let opens_test_module = line.trim_end() == format!("{indent}#[cfg(test)]")
+                && lines.get(i + 1).is_some_and(|next| {
+                    next.strip_prefix(indent).is_some_and(|rest| {
+                        !rest.starts_with(char::is_whitespace)
+                            && rest.contains("mod ")
+                            && rest.trim_end().ends_with('{')
+                    })
+                });
+            if opens_test_module {
+                let close = format!("{indent}}}");
+                if let Some(end) = lines[i + 2..].iter().position(|l| l.trim_end() == close) {
+                    i += 2 + end + 1;
+                    continue;
+                }
+            }
+            kept.push_str(line);
+            kept.push('\n');
+            i += 1;
+        }
+        kept
+    }
+
+    #[test]
+    fn the_test_module_cut_keeps_declarations_and_helpers() {
+        let text = concat!(
+            "a\n#[cfg(test)]\nmod frame_ipc;\nb\n#[cfg(test)]\nfn helper() {}\n",
+            "c\n#[cfg(test)]\npub(crate) mod tests {\nd\n}\n"
+        );
+        assert_eq!(
+            without_test_modules(text),
+            "a\n#[cfg(test)]\nmod frame_ipc;\nb\n#[cfg(test)]\nfn helper() {}\nc\n"
+        );
+        assert_eq!(without_test_modules("x\n"), "x\n");
+    }
+
+    /// Only the test module's own lines go: code after it stays, a nested test module goes, a
+    /// brace inside a string does not end a module early, and an unclosed module stays.
+    #[test]
+    fn the_test_module_cut_skips_only_the_modules_lines() {
+        let text = concat!(
+            "mod outer {\n    #[cfg(test)]\n    mod tests {\n        const S: &str = \"}\";\n",
+            "    }\n    fn kept() {}\n}\n",
+            "#[cfg(test)]\nmod tests {\n    fn f() {\n    }\n    const T: &str = \"\n}\n\";\n}\n",
+            "after();\n"
+        );
+        assert_eq!(
+            without_test_modules(text),
+            "mod outer {\n    fn kept() {}\n}\n\";\n}\nafter();\n",
+            "a `}}` line inside a string is the one case the line rule cannot see; it ends the \
+             skip early, so the scan reads more, never less"
+        );
+        let unclosed = "#[cfg(test)]\nmod tests {\n    call();\n";
+        assert_eq!(without_test_modules(unclosed), unclosed);
+        let after = "#[cfg(test)]\nmod tests {\n}\nreal();\n";
+        assert_eq!(without_test_modules(after), "real();\n");
+    }
+
+    /// The bootstrap is the only command script a window gets: outside tests, the one
+    /// `invoke_system(` call (method `.invoke_system(` or the UFCS form
+    /// `Builder::invoke_system(b, ..)`) is `shell_builder`'s and nothing appends to the invoke
+    /// script (a plugin or a second call would replace or extend the guarded copy). Every `.rs`
+    /// file under this crate's `src/` is read, all of it but its inline test modules. Out of scope:
+    /// dependencies and the workspace's other crates, which are not read. `JADE_PIN_SRC=<dir>`
+    /// scans another tree instead (for red proofs on a scratch copy without a rebuild).
+    #[test]
+    fn the_bootstrap_is_the_only_invoke_script() {
+        // Built from parts so this test's own text is not a hit.
+        let install = concat!("invoke_", "system(");
+        let append = concat!("append_invoke_", "initialization_script");
+        let src = std::env::var_os("JADE_PIN_SRC").map_or_else(
+            || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            std::path::PathBuf::from,
+        );
+        println!("scanning {}", src.display());
+        let mut installs = Vec::new();
+        let mut appends = Vec::new();
+        let mut dirs = vec![src.clone()];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                    continue;
+                }
+                if path.extension().is_none_or(|e| e != "rs") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                let code = without_test_modules(&text);
+                let rel = path.strip_prefix(&src).unwrap().display().to_string();
+                installs.extend(code.matches(install).map(|_| rel.clone()));
+                appends.extend(code.matches(append).map(|_| rel.clone()));
+            }
+        }
+        assert_eq!(installs, ["lib.rs"], "`{install}` calls outside tests");
+        assert!(appends.is_empty(), "`{append}` outside tests: {appends:?}");
     }
 
     /// Drift pin: the whole body is Tauri's, unchanged, inside the one top-frame guard. Re-render

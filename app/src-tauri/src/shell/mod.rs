@@ -3,6 +3,7 @@
 
 pub mod actions;
 pub mod capability_lock;
+pub mod carriers;
 pub mod close;
 #[cfg(test)]
 mod frame_ipc;
@@ -12,6 +13,8 @@ pub mod media_permission;
 pub mod menu;
 pub mod navigation;
 pub mod open;
+#[cfg(test)]
+mod webview_proof;
 pub mod windows;
 
 /// The two shortcut/menu flavours of DESIGN_SYSTEM §6: macOS (⌘, full App menu) and everything

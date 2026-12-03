@@ -14,7 +14,8 @@
 //! **The text check is a first filter, not the security boundary.** It catches honest mistakes
 //! and the obvious spellings; TeX can build any command name without writing it. The boundary is
 //! the containment in `process.rs`: a pdfTeX-based TeX Live inside the checked release range
-//! (2020 to 2025; newer releases are refused because their read restriction has no effect),
+//! (2024 to 2025; newer releases are refused because their read restriction has no effect, older
+//! ones because it is not known to hold for every name),
 //! restricted file access and no shell escape on those releases, converter argument lists without
 //! Ghostscript for specials, a filtered `PATH`, a private work folder, a killed process tree and
 //! validated output. Every statement about TeX's behaviour there is unverified: it comes from
@@ -62,7 +63,8 @@ mod tests;
 pub struct LatexOutput {
     /// Images generated.
     pub generated: u32,
-    /// Toolchain found (`latex` + `dvisvgm`/`dvipng`).
+    /// `false` only when an image needed rendering and a program it needs (`latex`, or
+    /// `dvisvgm`/`dvipng`) was looked for and not found; `true` when nothing was looked for.
     pub toolchain_available: bool,
     /// Per-expression errors (no card content beyond the failing snippet's note id).
     pub errors: Vec<(NoteId, String)>,
@@ -70,6 +72,10 @@ pub struct LatexOutput {
 
 /// Config key (JSON bool) that enables image generation. Absent = disabled.
 pub(crate) const LATEX_ENABLED_KEY: &str = "latexGenerationEnabled";
+
+/// Progress labels (i18n keys): phase one reports notes scanned, phase two images rendered.
+const PROGRESS_SCAN: &str = "latex.progress.scan";
+const PROGRESS_RENDER: &str = "latex.progress.render";
 
 static LATEX: LazyLock<Regex> = LazyLock::new(|| {
     regex(
@@ -383,7 +389,7 @@ pub(crate) fn render_latex_plan_with(
             out.cancelled = true;
             break;
         }
-        job.report("latex", done, Some(total));
+        job.report(PROGRESS_RENDER, done, Some(total));
         match item {
             PlanItem::Refused { note, message } => out.errors.push((*note, message.clone())),
             PlanItem::Render {
@@ -425,7 +431,10 @@ pub(crate) fn render_latex_plan_with(
             }
         }
     }
-    job.report("latex", total, Some(total));
+    // A cancelled render is not finished: no 100% report.
+    if !out.cancelled {
+        job.report(PROGRESS_RENDER, total, Some(total));
+    }
     Ok(out)
 }
 
@@ -512,7 +521,7 @@ impl Collection {
         let total = u32::try_from(ids.len()).unwrap_or(u32::MAX);
         for (done, id) in (0u32..).zip(ids) {
             job.check_cancelled()?;
-            job.report("latex", done, Some(total));
+            job.report(PROGRESS_SCAN, done, Some(total));
             let Some(note) = self.get_note(id)? else {
                 continue;
             };
@@ -564,6 +573,8 @@ impl Collection {
                 }
             }
         }
+        // A completed scan ends at n/n (a cancel returned above, with no such report).
+        job.report(PROGRESS_SCAN, total, Some(total));
         Ok(LatexPlan {
             media_folder: folder,
             items,
@@ -577,9 +588,17 @@ impl Collection {
     /// content holds, that cannot be read, or whose image cannot be written is reported for its
     /// note (with the reason, for the last two) and the other images are still stored: phase
     /// three writes no renamed copy and never removes a file.
+    ///
+    /// When there were images to store and every one of them failed to be written by the media
+    /// API, the media folder itself is the problem: the job fails once with `Io`
+    /// (`details.reason: "latexStoreFailed"`, `details.failed`: how many,
+    /// `details.droppedNoteErrors`: how many other per-note errors this error replaces), instead
+    /// of the same message on every note. Mixed outcomes stay per note. A cancelled run never
+    /// gets this error: the failures stay per note and the caller reports the cancel.
     pub fn store_latex_images(&mut self, rendered: LatexRendered) -> Result<LatexOutput> {
         const NAME_TAKEN: &str = "A different media file already uses this LaTeX image's name.";
         let has_results = !rendered.images.is_empty() || !rendered.errors.is_empty();
+        let cancelled = rendered.cancelled;
         if has_results && rendered.media_folder != self.media_folder()? {
             return Err(AppError::conflict(
                 "These LaTeX images were made for a different collection; generate them again.",
@@ -591,6 +610,10 @@ impl Collection {
             toolchain_available: rendered.toolchain_available,
             errors: rendered.errors,
         };
+        let attempted = rendered.images.len();
+        // Media-write failures: how many, and the first reason.
+        let mut failed = 0usize;
+        let mut first_failure: Option<String> = None;
         for (fname, bytes, note) in rendered.images {
             let taken = match std::fs::read(self.media_file_path(&fname)?) {
                 Ok(existing) => existing != bytes,
@@ -612,14 +635,34 @@ impl Collection {
             match self.add_media_file(&fname, &bytes) {
                 Ok(stored) if stored == fname => out.generated += 1,
                 Ok(_) => out.errors.push((note, NAME_TAKEN.to_owned())),
-                Err(e) => out.errors.push((
-                    note,
-                    format!(
-                        "This LaTeX image could not be saved to the media folder: {}",
-                        e.message
-                    ),
-                )),
+                Err(e) => {
+                    failed += 1;
+                    out.errors.push((
+                        note,
+                        format!(
+                            "This LaTeX image could not be saved to the media folder: {}",
+                            e.message
+                        ),
+                    ));
+                    first_failure.get_or_insert(e.message);
+                }
             }
+        }
+        if let Some(first) = first_failure
+            && failed == attempted
+            && !cancelled
+        {
+            // Every other per-note error (phase-two refusals and render errors) is dropped with
+            // the per-note write failures; the count says so.
+            let dropped = out.errors.len().saturating_sub(failed);
+            return Err(AppError::io(format!(
+                "No LaTeX image could be saved to the media folder: {first}"
+            ))
+            .with_details(serde_json::json!({
+                "reason": "latexStoreFailed",
+                "failed": failed,
+                "droppedNoteErrors": dropped,
+            })));
         }
         Ok(out)
     }

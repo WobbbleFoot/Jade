@@ -755,33 +755,155 @@ fn hyper_error_replies_still_reach_an_uploading_client() {
 
 /// 80 MiB bodies are beyond the 64 MiB the lingering close drains, so without
 /// `Expect: 100-continue` these replies are lost to a reset.
+///
+/// On Windows the client sends no `Expect` (SYNC_PROTOCOL §2, known limit): the body goes out,
+/// and the refusal either arrives or is lost to the reset as a connection error. Both outcomes
+/// are accepted there and the test output says which one happened.
 #[test]
 fn refusals_of_80_mib_bodies_reach_the_client() {
-    let body = vec![0x55u8; 80 * 1024 * 1024];
     let upload = |server: &Server, bearer: Option<String>| {
-        let started = std::time::Instant::now();
-        let reply = HttpTransport::new(&server.auth.endpoint)
+        HttpTransport::new(&server.auth.endpoint)
             .unwrap()
             .send(SyncRequest {
                 method: "POST",
                 path: ep::SYNC_UPLOAD.into(),
-                body: body.clone(),
+                // Each request owns its 80 MiB: no clone of a shared body.
+                body: vec![0x55u8; 80 * 1024 * 1024],
                 content_type: Some(jade_sync_types::codec::CONTENT_TYPE_ZSTD),
                 content_encoding: None,
                 bearer,
-            });
-        eprintln!("80 MiB refusal took {:?}", started.elapsed());
-        reply
+            })
     };
     // Under the size cap, refused by auth.
     let roomy = Server::start();
-    let anonymous = upload(&roomy, None).expect("the 401 reply was lost");
-    assert_eq!(anonymous.status, 401);
+    let anonymous = upload(&roomy, None);
     // Over the size cap (checked before auth).
     let tight = Server::start_with(|c| c.max_collection_bytes = 1024 * 1024);
     let token = Some(tight.auth.access_token.clone());
-    let too_big = upload(&tight, token).expect("the 413 reply was lost");
+    let too_big = upload(&tight, token);
+    if cfg!(windows) {
+        for (what, reply, status) in [("401", &anonymous, 401), ("413", &too_big, 413)] {
+            match reply {
+                Ok(reply) => {
+                    assert_eq!(reply.status, status);
+                    println!("windows: the {what} refusal arrived");
+                }
+                Err(err) => {
+                    assert_eq!(err.kind, AppErrorKind::Io, "{err:?}");
+                    println!("windows: the {what} refusal was lost (known limit): {err:?}");
+                }
+            }
+        }
+        return;
+    }
+    let anonymous = anonymous.expect("the 401 reply was lost");
+    assert_eq!(anonymous.status, 401);
+    let too_big = too_big.expect("the 413 reply was lost");
     assert_eq!(too_big.status, 413);
     let error: serde_json::Value = serde_json::from_slice(&too_big.body).unwrap();
     assert_eq!(error["error"]["kind"], "quota");
+}
+
+// ---- SYNC-EXPECT-FOLLOW: the media JSON routes take small bodies only --------------------
+
+/// Sends `head` and returns the first response head the server sends (up to the blank line),
+/// or what arrived before the server closed or 10 s passed.
+fn first_reply_head(server: &Server, head: &str) -> String {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(addr(server)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    stream.write_all(head.as_bytes()).unwrap();
+    let mut got = Vec::new();
+    let mut byte = [0u8; 1];
+    while !got.ends_with(b"\r\n\r\n") {
+        match stream.read(&mut byte) {
+            Ok(1) => got.push(byte[0]),
+            _ => break,
+        }
+    }
+    String::from_utf8_lossy(&got).into_owned()
+}
+
+/// `media/begin`, `changes`, `download` and `sanity` decode at most `max_auth_body_bytes`, so
+/// they refuse a bigger declared body from the headers (no `100 Continue`, nothing buffered).
+/// Only `media/upload` takes a zip batch.
+#[test]
+fn media_json_routes_refuse_bodies_over_the_auth_cap_from_the_headers() {
+    let server = Server::start();
+    let token = server.auth.access_token.clone();
+    // Just over the 64 KiB auth cap, far under the 101 MiB upload cap.
+    let length = 128 * 1024;
+    for (method, path) in [
+        ("POST", ep::MEDIA_BEGIN),
+        ("GET", ep::MEDIA_CHANGES),
+        ("POST", ep::MEDIA_DOWNLOAD),
+        ("POST", ep::MEDIA_SANITY),
+    ] {
+        let (reply, closed) = raw_reply(
+            &server,
+            &format!(
+                "{method} {path} HTTP/1.1\r\nHost: x\r\n\
+                 X-Jade-Sync-Version: 1\r\nAuthorization: Bearer {token}\r\n\
+                 Content-Type: application/json\r\nContent-Length: {length}\r\n\
+                 Expect: 100-continue\r\n\r\n"
+            ),
+        );
+        assert!(reply.starts_with("HTTP/1.1 413"), "{path}: {reply:?}");
+        assert!(reply.contains("\"kind\":\"quota\""), "{path}: {reply:?}");
+        assert!(closed, "{path}: the server kept the connection open");
+    }
+    // A media batch of 2 MiB is still welcome: the server asks for the body.
+    let reply = first_reply_head(
+        &server,
+        &format!(
+            "POST {} HTTP/1.1\r\nHost: x\r\n\
+             X-Jade-Sync-Version: 1\r\nAuthorization: Bearer {token}\r\n\
+             Content-Type: application/zip\r\nContent-Length: {}\r\n\
+             Expect: 100-continue\r\n\r\n",
+            ep::MEDIA_UPLOAD,
+            2 * 1024 * 1024
+        ),
+    );
+    assert!(reply.starts_with("HTTP/1.1 100"), "{reply:?}");
+}
+
+/// A chunked body declares no length; the media JSON routes stop reading it at the auth cap
+/// instead of buffering up to the upload cap.
+#[test]
+fn chunked_media_requests_stop_at_the_auth_cap() {
+    use std::io::{Read, Write};
+    let server = Server::start();
+    let token = server.auth.access_token.clone();
+    let mut stream = std::net::TcpStream::connect(addr(&server)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    stream
+        .write_all(
+            format!(
+                "POST {} HTTP/1.1\r\nHost: x\r\n\
+                 X-Jade-Sync-Version: 1\r\nAuthorization: Bearer {token}\r\n\
+                 Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n",
+                ep::MEDIA_DOWNLOAD
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+    // 1 MiB in 16 KiB chunks, and no final chunk: a server that buffers up to the upload cap
+    // keeps waiting for more.
+    let chunk = vec![b' '; 16 * 1024];
+    for _ in 0..64 {
+        stream
+            .write_all(format!("{:x}\r\n", chunk.len()).as_bytes())
+            .unwrap();
+        stream.write_all(&chunk).unwrap();
+        stream.write_all(b"\r\n").unwrap();
+    }
+    let mut got = Vec::new();
+    // A timeout leaves what arrived in `got`; the assertion says what was missing.
+    let _ = stream.read_to_end(&mut got);
+    let reply = String::from_utf8_lossy(&got);
+    assert!(reply.starts_with("HTTP/1.1 413"), "{reply:?}");
 }

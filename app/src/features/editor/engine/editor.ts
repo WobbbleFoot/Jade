@@ -6,6 +6,7 @@
 import { Editor, Extension } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { history, redo, undo } from "@tiptap/pm/history";
+import { type CarrierLedger, CarrierCheck } from "./carrier-check";
 import { FieldCloze } from "./cloze";
 import { FieldFormatting } from "./formatting";
 import { type MediaApi, addMediaFile, defaultMediaApi } from "./media";
@@ -37,6 +38,8 @@ export interface FieldEditorOptions {
   /** Called with the new field HTML after every document change. */
   onChange?: (html: string) => void;
   editable?: boolean;
+  /** Where copies note, and pastes ask about, stored link targets (default: the app's ledger). */
+  carrierLedger?: CarrierLedger;
 }
 
 /** Converts HTML to inline/block content for insertion at the selection. */
@@ -64,11 +67,14 @@ export function createFieldEditor(options: FieldEditorOptions = {}): Editor {
       FieldFormatting,
       FieldCloze.configure({ otherFields: options.otherFields ?? (() => []) }),
       FieldHistory,
+      // Clipboard HTML is cleaned before ProseMirror parses it. The ledger check acts only on the
+      // very slice it parsed: a plugin after it that returns a new slice from `transformPasted`
+      // turns the check off (fail-safe: a stored tel:, ftp: or file: target pastes under the
+      // strict rules; see carrier-check.test.ts, "a later plugin that replaces the pasted slice").
+      options.carrierLedger
+        ? CarrierCheck.configure({ ledger: options.carrierLedger })
+        : CarrierCheck,
     ],
-    editorProps: {
-      // Clipboard HTML is cleaned before ProseMirror parses it.
-      transformPastedHTML: cleanPastedHtml,
-    },
     ...(onChange
       ? {
           onUpdate: ({ editor }: { editor: Editor }) => {

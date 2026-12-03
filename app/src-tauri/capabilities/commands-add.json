@@ -11,6 +11,7 @@
     "cmds-catalog-read",
     "cmds-config-write",
     "cmds-render",
-    "cmds-notes"
+    "cmds-notes",
+    "cmds-editor-carriers"
   ]
 }

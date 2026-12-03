@@ -3,6 +3,7 @@
  * Typical commands: notes*, renderNotePreview, mediaAddFile. Base behaviour lives in `../base.ts` (master);
  * override here to add richer data, error cases or latency for this feature's screens.
  */
+import type { MockStore } from "../base";
 import type { Scenario } from "./types";
 
 /** First-field comparison text, like core's `sfld` (HTML stripped, trimmed). */
@@ -15,7 +16,20 @@ const plain = (html: string) =>
 
 const CLOZE = /\{\{c\d+::/;
 
-export const editorScenario: Scenario = (store) => ({
+export const editorScenario: Scenario = (store) => {
+  // The carrier ledger (SEC-UNSAFE-ATTR-b1): one per mock backend, as Rust keeps one per process.
+  const carriers = new Set<string>();
+  return {
+    editorCarriersRemember: ({ carriers: copied }) => {
+      for (const c of copied) carriers.add(c);
+      return null;
+    },
+    editorCarriersKnown: ({ carriers: pasted }) => pasted.map((c) => carriers.has(c)),
+    ...fieldsCheck(store),
+  };
+};
+
+const fieldsCheck = (store: MockStore): ReturnType<Scenario> => ({
   // The Add window's warnings (P11.07): empty, duplicate, cloze problems.
   notesFieldsCheck: ({ note }) => {
     const first = plain(note.fields[0] ?? "");

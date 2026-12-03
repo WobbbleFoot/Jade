@@ -123,6 +123,10 @@ export const commands = {
 	mediaEmptyTrash: (options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("media_empty_trash", undefined, options)),
 	/**  Tags notes with missing media. (core step P07.02) */
 	mediaTagMissing: (output: MediaCheckOutput, options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("media_tag_missing", { output }, options)),
+	/**  Remembers carriers a field editor put on the clipboard (copy, cut, drag). */
+	editorCarriersRemember: (carriers: string[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("editor_carriers_remember", { carriers }, options)),
+	/**  For each pasted carrier, whether a field editor of this process put it on the clipboard. */
+	editorCarriersKnown: (carriers: string[], options?: InvokeOptions) => typedError<boolean[], AppError>(__TAURI_INVOKE("editor_carriers_known", { carriers }, options)),
 	/**  Check Database. (core step P12.07a) */
 	maintenanceCheckDatabase: (jobId: number, options?: InvokeOptions) => typedError<OpOutput<CheckDatabaseOutput>, AppError>(__TAURI_INVOKE("maintenance_check_database", { jobId }, options)),
 	/**  Cards whose question is now empty. (core step P12.07a) */
@@ -1334,7 +1338,10 @@ export type LastResult = "none" | "wrong" | "right";
 export type LatexOutput = {
 	/**  Images generated. */
 	generated: number,
-	/**  Toolchain found (`latex` + `dvisvgm`/`dvipng`). */
+	/**
+	 *  `false` only when an image needed rendering and a program it needs (`latex`, or
+	 *  `dvisvgm`/`dvipng`) was looked for and not found; `true` when nothing was looked for.
+	 */
 	toolchainAvailable: boolean,
 	/**  Per-expression errors (no card content beyond the failing snippet's note id). */
 	errors: ([NoteId, string])[],
@@ -2198,6 +2205,8 @@ export type MockCommandHandlers = {
     mediaRestoreTrash: () => number | Promise<number>,
     mediaEmptyTrash: () => number | Promise<number>,
     mediaTagMissing: (args: { output: MediaCheckOutput }) => OpOutput<number> | Promise<OpOutput<number>>,
+    editorCarriersRemember: (args: { carriers: string[] }) => null | Promise<null>,
+    editorCarriersKnown: (args: { carriers: string[] }) => boolean[] | Promise<boolean[]>,
     maintenanceCheckDatabase: (args: { jobId: number }) => OpOutput<CheckDatabaseOutput> | Promise<OpOutput<CheckDatabaseOutput>>,
     maintenanceEmptyCardsReport: () => EmptyCardsNote[] | Promise<EmptyCardsNote[]>,
     maintenanceRemoveEmptyCards: (args: { cardIds: CardId[] }) => OpOutput<number> | Promise<OpOutput<number>>,
@@ -2377,6 +2386,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "media_restore_trash": return mockCommandHandler(mockHandlers.mediaRestoreTrash, "media_restore_trash", args);
             case "media_empty_trash": return mockCommandHandler(mockHandlers.mediaEmptyTrash, "media_empty_trash", args);
             case "media_tag_missing": return mockCommandHandler(mockHandlers.mediaTagMissing, "media_tag_missing", args);
+            case "editor_carriers_remember": return mockCommandHandler(mockHandlers.editorCarriersRemember, "editor_carriers_remember", args);
+            case "editor_carriers_known": return mockCommandHandler(mockHandlers.editorCarriersKnown, "editor_carriers_known", args);
             case "maintenance_check_database": return mockCommandHandler(mockHandlers.maintenanceCheckDatabase, "maintenance_check_database", args);
             case "maintenance_empty_cards_report": return mockCommandHandler(mockHandlers.maintenanceEmptyCardsReport, "maintenance_empty_cards_report", args);
             case "maintenance_remove_empty_cards": return mockCommandHandler(mockHandlers.maintenanceRemoveEmptyCards, "maintenance_remove_empty_cards", args);

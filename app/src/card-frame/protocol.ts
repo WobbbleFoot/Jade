@@ -137,7 +137,7 @@ const THEMES = ["light", "dark"] as const;
 const PLATFORMS = ["mac", "win", "linux", "ios", "android"] as const;
 
 /** Only these schemes may be handed to the app's "open link" confirmation. */
-const LINK_SCHEMES = ["http:", "https:", "mailto:"];
+export const LINK_SCHEMES: readonly string[] = ["http:", "https:", "mailto:"];
 
 export function isSafeExternalUrl(url: string): boolean {
   try {

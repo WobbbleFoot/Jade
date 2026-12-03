@@ -105,6 +105,8 @@ pub fn run() {
         // Windows; forwarded by single-instance) or `RunEvent::Opened` (macOS), both handled in
         // `shell::open`, so no `on_open_url` handler (it would deliver each link twice).
         .plugin(tauri_plugin_deep_link::init())
+        // Carriers copied out of a field editor in this process (SEC-UNSAFE-ATTR-b1).
+        .manage(shell::carriers::CarrierLedger::new())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);

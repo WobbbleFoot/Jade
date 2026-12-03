@@ -20,7 +20,8 @@ export interface ScriptCustomizer {
    * CUSTOM-SCRIPT-LIVE: re-reads the script. Resolves `true` when the text changed and the new
    * script is now the one that runs; `false` when it is unchanged, the read failed (the current
    * script stays), a newer refresh already applied its text, the customizer was disposed, or a
-   * customize had been rejected for a timed-out read and `onLateApply` was called instead.
+   * customize had been rejected for a timed-out read and `onLateApply` was called instead (a
+   * read applied, or the read that failed was the last one that could apply).
    */
   refresh(): Promise<boolean>;
   /** Removes the sandbox frame (the reviewer unmounted). */
@@ -50,8 +51,10 @@ export function scriptCustomizer(
     warn?: (message: string) => void;
     /**
      * A `customize` was rejected because a read timed out, and a read has applied since (that one
-     * or a newer one; changed text or not): the cards that ran with the core's states should run
-     * again (the study screen calls `session.recustomize()`). Called once per rejected stretch.
+     * or a newer one; changed text or not), or the read that failed was the last one that could
+     * apply (STUDY-LATE-READ-FAIL; the current script stays): the cards that ran with the core's
+     * states should run again (the study screen calls `session.recustomize()`). Called once per
+     * rejected stretch.
      */
     onLateApply?: () => void;
   } = {},
@@ -121,7 +124,19 @@ export function scriptCustomizer(
         }
         return changed;
       },
-      () => false,
+      // A failed read keeps the current script. If cards gave up waiting and no other read can
+      // still apply (and re-run them itself), they run again now (STUDY-LATE-READ-FAIL). `mine`
+      // is still in `pending` here: it leaves in `done.finally`.
+      () => {
+        if (!disposed && rejectedSinceApply && onLateApply) {
+          const otherCanApply = [...pending.keys()].some((s) => s !== mine && s > applied);
+          if (!otherCanApply) {
+            rejectedSinceApply = false;
+            lateApply();
+          }
+        }
+        return false;
+      },
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
     entry.capped = Promise.race([
