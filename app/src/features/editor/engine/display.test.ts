@@ -325,8 +325,9 @@ describe("paste", () => {
   });
 
   it("a pasted fragment gains nothing from a bookkeeping attribute it brings along", () => {
-    const carried = (htmlAttrs: [string, string][]) => ({
-      [CARRIER]: encodeCarrier("span", { htmlAttrs }),
+    // Each element brings a carrier of its own type (a link's href comes only from a link's).
+    const carried = (htmlAttrs: [string, string][], type = "span") => ({
+      [CARRIER]: encodeCarrier(type, { htmlAttrs }),
     });
     const pasted =
       element(
@@ -340,11 +341,14 @@ describe("paste", () => {
       ) +
       element(
         "a",
-        carried([
-          ["href", ELSEWHERE],
-          ["target", "_blank"],
-          ["id", "x"],
-        ]),
+        carried(
+          [
+            ["href", ELSEWHERE],
+            ["target", "_blank"],
+            ["id", "x"],
+          ],
+          "link",
+        ),
         "a",
       ) +
       element("i", carried([["style", "color: red;"]]), "i");

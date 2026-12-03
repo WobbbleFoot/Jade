@@ -3,6 +3,7 @@
 
 pub mod actions;
 pub mod capability_lock;
+pub mod carriers;
 pub mod close;
 #[cfg(test)]
 mod frame_ipc;

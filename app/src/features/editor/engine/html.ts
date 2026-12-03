@@ -5,6 +5,8 @@
  * whatever its contenteditable produced: emitting the same escapes keeps round-trips exact.
  */
 
+import { LINK_SCHEMES } from "../../../card-frame/protocol";
+
 /** Ordered attribute list (`[name, value]`), so attribute order survives a round-trip. */
 export type HtmlAttrs = [string, string][];
 
@@ -192,15 +194,61 @@ export function isCssColor(value: string): boolean {
   return COLOR_RE.test(value.trim());
 }
 
+const URL_ATTRS: ReadonlySet<string> = new Set([
+  "href",
+  "src",
+  "xlink:href",
+  "action",
+  "formaction",
+]);
+/** Base for relative URLs (file names, `#anchor`): they resolve to http and are kept. */
+const RELATIVE_BASE = "http://relative.invalid/";
+const DATA_IMAGE_SRC = /^data:image\//i;
+// eslint-disable-next-line no-control-regex -- leading C0 controls are stripped like spaces
+const SCRIPT_SCHEME = /^[\x00-\x20]*(javascript|vbscript|data):/i;
+
 /**
- * Event handlers, `srcdoc` and script URLs: never kept by a paste or a new link. (What the
- * editor shows in the app window is an allowlist instead, see `display.ts`.)
+ * How an attribute's value is judged: `safe` (not a URL attribute, a scheme the card frame opens
+ * (`LINK_SCHEMES`: http:, https:, mailto:), a relative URL, or an embedded `data:image/` on the
+ * `src` of an `img` only: on `iframe`, `embed`, `object` or any other tag it is a `script` URL),
+ * `script` (an event handler, `srcdoc`, javascript:, vbscript:, any other data: URL) or `other`
+ * (any other scheme: tel:, ftp:, file:…, or a URL that does not parse). The URL is read the way a
+ * browser reads it (WHATWG parsing drops tabs and newlines anywhere and control characters at the
+ * ends), so `java\tscript:` is a script URL here too. `tag` is the element's lower-case name;
+ * values are decoded attribute values.
  */
-export function isUnsafeAttr(name: string, value: string): boolean {
+function judgeAttr(tag: string, name: string, value: string): "safe" | "script" | "other" {
   const lower = name.toLowerCase();
-  if (lower.startsWith("on") || lower === "srcdoc") return true;
-  if (lower === "href" || lower === "src" || lower === "xlink:href" || lower === "action") {
-    return /^\s*(javascript|vbscript):/i.test(value);
+  if (lower.startsWith("on") || lower === "srcdoc") return "script";
+  if (!URL_ATTRS.has(lower)) return "safe";
+  let url: URL;
+  try {
+    url = new URL(value, RELATIVE_BASE);
+  } catch {
+    // These schemes have opaque paths, which always parse; checked anyway, read the same way.
+    return SCRIPT_SCHEME.test(value.replace(/[\t\n\r]/g, "")) ? "script" : "other";
   }
-  return false;
+  if (LINK_SCHEMES.includes(url.protocol)) return "safe";
+  if (url.protocol === "data:") {
+    return tag === "img" && lower === "src" && DATA_IMAGE_SRC.test(url.href) ? "safe" : "script";
+  }
+  return url.protocol === "javascript:" || url.protocol === "vbscript:" ? "script" : "other";
+}
+
+/**
+ * Anything but a `safe` value (see `judgeAttr`): never kept by a paste from outside the editor, a
+ * new link or the link tooltip (as in the card frame). Stored field HTML never passes through
+ * here. (What the editor shows in the app window is an allowlist instead, see `display.ts`.)
+ */
+export function isUnsafeAttr(tag: string, name: string, value: string): boolean {
+  return judgeAttr(tag, name, value) !== "safe";
+}
+
+/**
+ * A `script` value (see `judgeAttr`): the one check on stored attributes the carrier ledger says
+ * were copied out of a field in this run of the app (`carrier-check.ts`), so a stored tel:, ftp:
+ * or file: link, or one that does not parse, keeps its target when it is moved.
+ */
+export function isScriptAttr(tag: string, name: string, value: string): boolean {
+  return judgeAttr(tag, name, value) === "script";
 }

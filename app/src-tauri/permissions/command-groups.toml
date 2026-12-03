@@ -38,6 +38,11 @@ description = "Create, read, edit and delete notes; add media files."
 permissions = ["allow-media-add-file", "allow-notes-add", "allow-notes-add-image-occlusion", "allow-notes-card-ids", "allow-notes-fields-check", "allow-notes-find-duplicates", "allow-notes-generate-latex", "allow-notes-get", "allow-notes-get-image-occlusion", "allow-notes-new", "allow-notes-remove", "allow-notes-update", "allow-notes-update-image-occlusion"]
 
 [[set]]
+identifier = "cmds-editor-carriers"
+description = "Field editors: remember carriers they copy, and ask whether a pasted one was copied in this process (SEC-UNSAFE-ATTR-b1). Main, Add and Browse only, never a card or plugin frame."
+permissions = ["allow-editor-carriers-known", "allow-editor-carriers-remember"]
+
+[[set]]
 identifier = "cmds-search"
 description = "Search and browse queries (read only)."
 permissions = ["allow-browser-columns", "allow-browser-rows", "allow-browser-search", "allow-browser-search-page", "allow-search-build", "allow-search-cards", "allow-search-normalize", "allow-search-notes"]

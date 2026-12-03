@@ -20,6 +20,7 @@
     "cmds-config-write",
     "cmds-render",
     "cmds-notes",
+    "cmds-editor-carriers",
     "cmds-search",
     "cmds-browse-actions",
     "cmds-deck-admin",
