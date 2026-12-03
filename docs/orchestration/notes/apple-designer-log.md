@@ -1843,6 +1843,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 **00:00Z on 2026-12-03 (`date -u` 00:00Z) | CI, MSG | AW-REF-a-fix green on main**
 - **CI:** 46985707209 (38c72670) success; `gh run rerun 46996230548`; **46996230548 for `5cdf81ec`: success** (linux gates, windows-latest, macos-latest; fork-build and heavy skipped). **MSG-OUT** to the master. Next: SIDEBAR-FOLD plan for the owner. Open owner question: the rest line ("2 decks have nothing due today. All 6 decks").
 
+**00:34Z on 2026-12-03 | REVIEW, MSG | TEST-OPT-b app/e2e diff (researcher OP, condition 3)**
+- **MSG-IN (researcher OP):** `research/test-opt-b` @ `c361b3a9` on main `ea515c49`: `app/e2e/impact.ts` (new, ~400 lines, shadow only) + 31 one-line import swaps; recorder.test.mjs for condition 1; condition 2 runs pending; CI with recorder on green on an earlier base (46989381349), 47003641620 running.
+- **REVIEW (read-only):** imports: 31 swaps, same names (15/10/2/1/1/1/1 patterns); `export * from "@playwright/test"` + local `test` (local wins); off path = `base`. **CONCERN:** `ci.yml` sets `PW_IMPACT=1` for every e2e shard, so the `e2e/smooth` timing probes would run under CDP precise coverage.
+- **MSG-OUT:** OK with one ask: keep `e2e/smooth/*` importing `@playwright/test` (unrecorded tests are always run by its own rule), or show smooth ×3 with the recorder on and long-task numbers beside the off run; my OK waits for condition 2's results.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
