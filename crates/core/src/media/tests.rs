@@ -43,7 +43,9 @@ fn normalize_table() {
         ("foo.jpg", Some("foo.jpg")),
         ("a/b\\c:d*e?f\"g<h>i|j.png", Some("abcdefghij.png")),
         ("tab\there\n.mp3", Some("tabhere.mp3")),
-        ("trailing. . ", Some("trailing")),
+        // Changed per A-COLPKG-MEDIA-ANKI-NAMES: Anki appends `_` to a trailing space or dot
+        // (anki-ref `rslib/src/media/files.rs:120-122`) instead of trimming.
+        ("trailing. . ", Some("trailing. . _")),
         ("con", Some("con_")),
         ("CON.txt", Some("CON_.txt")),
         ("lpt9.wav", Some("lpt9_.wav")),
@@ -52,8 +54,26 @@ fn normalize_table() {
         (".hidden", Some(".hidden")),
         // NFD "é" becomes NFC.
         ("cafe\u{301}.jpg", Some("caf\u{e9}.jpg")),
+        // Anki's device rule: a device name followed by `.` or the end (`files.rs:32-47`).
+        ("con .png", Some("con .png")),
+        ("nul .txt", Some("nul .txt")),
+        ("con..png", Some("con_..png")),
+        ("con.tar.gz", Some("con_.tar.gz")),
+        ("COM1", Some("COM1_")),
+        ("aux_.png", Some("aux_.png")),
+        // No stem trim; only the end of the whole name gets `_`.
+        ("foo .png", Some("foo .png")),
+        ("...", Some("..._")),
+        (". .", Some(". ._")),
+        ("x.png.", Some("x.png._")),
+        // Only ASCII controls are removed (`files.rs:77`); C1 controls stay.
+        ("a\u{85}b.png", Some("a\u{85}b.png")),
+        ("a\u{7f}b.png", Some("ab.png")),
         ("", None),
+        (".", None),
         ("..", None),
+        ("*?", None),
+        ("./", None),
         ("/", None),
         ("../", None),
     ];
@@ -73,6 +93,72 @@ fn long_names_are_truncated_keeping_extension() {
     assert!(out.len() <= MAX_FILENAME_LENGTH);
     assert!(out.ends_with(".jpeg"));
     assert!(out.starts_with("éé"));
+}
+
+#[test]
+fn long_names_are_truncated_like_anki() {
+    // Anki `truncate_filename` (anki-ref `rslib/src/media/files.rs:221-268`): extension capped
+    // at 10 bytes, stem at 120 - ext - 2 bytes, `_` appended if the cut ends on a space or dot.
+    let long = format!("{}.jpeg", "a".repeat(200));
+    assert_eq!(
+        normalize_filename(&long).as_deref(),
+        Some(format!("{}.jpeg", "a".repeat(114)).as_str())
+    );
+    let long_ext = format!("x.{}", "e".repeat(130));
+    assert_eq!(
+        normalize_filename(&long_ext).as_deref(),
+        Some(format!("x.{}", "e".repeat(10)).as_str())
+    );
+    // No extension: the stem is cut at 118 bytes, ending on the space.
+    let cut_on_space = format!("{} {}", "a".repeat(117), "b".repeat(10));
+    assert_eq!(
+        normalize_filename(&cut_on_space).as_deref(),
+        Some(format!("{} _", "a".repeat(117)).as_str())
+    );
+}
+
+#[cfg(not(windows))]
+#[test]
+fn a_name_anki_keeps_is_added_as_it_is_off_windows() {
+    let dir = TempDir::new("anki-names");
+    let mut col = open(&dir);
+    let folder = col.paths().media_folder.clone();
+    assert_eq!(col.add_media_file("con .png", b"c").unwrap(), "con .png");
+    assert_eq!(std::fs::read(folder.join("con .png")).unwrap(), b"c");
+    assert_eq!(
+        col.media_file_path("con .png").unwrap(),
+        folder.join("con .png")
+    );
+}
+
+#[test]
+fn a_name_the_os_maps_to_a_device_is_added_under_the_fallback_name() {
+    let dir = TempDir::new("device-add");
+    let mut col = open(&dir);
+    let folder = col.paths().media_folder.clone();
+    let _probe = super::fake_device_probe::install(super::fake_device_probe::windows_10_rule);
+    // Anki keeps `nul .tar.gz`; Windows 10 reads it as NUL.
+    assert_eq!(
+        col.add_media_file("nul .tar.gz", b"n").unwrap(),
+        "nul_.tar.gz"
+    );
+    assert_eq!(std::fs::read(folder.join("nul_.tar.gz")).unwrap(), b"n");
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    // The path of a device name is refused, never handed to a reader.
+    let err = col.media_file_path("nul .tar.gz").unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    assert!(col.media_file_path("nul_.tar.gz").is_ok());
+}
+
+#[test]
+fn a_name_that_stays_a_device_after_the_fallback_is_refused_and_nothing_is_written() {
+    let dir = TempDir::new("device-refuse");
+    let mut col = open(&dir);
+    let folder = col.paths().media_folder.clone();
+    let _probe = super::fake_device_probe::install(|_| true);
+    let err = col.add_media_file("con .png", b"c").unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    assert!(!folder.exists() || std::fs::read_dir(&folder).unwrap().count() == 0);
 }
 
 #[test]

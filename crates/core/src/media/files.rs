@@ -4,7 +4,9 @@ use std::borrow::Cow;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
+use regex::Regex;
 use sha1::{Digest, Sha1};
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
@@ -16,23 +18,19 @@ pub(crate) const MAX_FILENAME_LENGTH: usize = 120;
 /// Name of the trash folder, created beside the media folder as `<media folder>.trash`.
 const TRASH_SUFFIX: &str = ".trash";
 
-const WINDOWS_DEVICE_NAMES: [&str; 4] = ["con", "prn", "aux", "nul"];
+/// A Windows device name at the start of a name, followed by a `.` or the end (anki-ref
+/// `rslib/src/media/files.rs:32-47`).
+static WINDOWS_DEVICE_NAME: LazyLock<Regex> =
+    LazyLock::new(|| crate::text::regex(r"(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)"));
 
+/// Removed from media names. Anki also removes `[`, `]`, `^` and unassigned code points
+/// (`files.rs:74-81`); Jade keeps them (ANALYSIS §18, `.colpkg` media names row).
 fn is_illegal_char(c: char) -> bool {
-    c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+    c.is_ascii_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
 }
 
-/// `con`, `prn`, `aux`, `nul`, `com1`–`com9`, `lpt1`–`lpt9` (case-insensitive), with or
-/// without an extension.
-fn is_windows_device_stem(stem: &str) -> bool {
-    let lower = stem.to_ascii_lowercase();
-    if WINDOWS_DEVICE_NAMES.contains(&lower.as_str()) {
-        return true;
-    }
-    let bytes = lower.as_bytes();
-    bytes.len() == 4
-        && (lower.starts_with("com") || lower.starts_with("lpt"))
-        && (b'1'..=b'9').contains(&bytes[3])
+fn ends_with_space_or_dot(name: &str) -> bool {
+    name.ends_with([' ', '.'])
 }
 
 /// Splits at the last `.` (a leading dot is part of the stem, like `.hidden`).
@@ -55,35 +53,55 @@ fn truncate_bytes(s: &str, max: usize) -> &str {
     &s[..end]
 }
 
-/// Makes `name` a valid, portable media filename: NFC, illegal and control characters removed,
-/// trailing dots/spaces trimmed, Windows device names suffixed with `_`, length-limited with the
-/// extension kept. Returns `None` if nothing usable remains.
+/// Anki's `truncate_filename` (anki-ref `rslib/src/media/files.rs:221-268`): a name over
+/// [`MAX_FILENAME_LENGTH`] bytes keeps at most 10 bytes of extension (after the last `.`) and
+/// `max - ext - 2` bytes of stem, then gets `_` if it ends with a space or dot.
+fn truncate_filename(name: String) -> String {
+    if name.len() <= MAX_FILENAME_LENGTH {
+        return name;
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) => (stem, ext),
+        None => (name.as_str(), ""),
+    };
+    let ext = truncate_bytes(ext, 10);
+    let stem = truncate_bytes(stem, MAX_FILENAME_LENGTH - ext.len() - 2);
+    let mut out = if ext.is_empty() {
+        stem.to_owned()
+    } else {
+        format!("{stem}.{ext}")
+    };
+    if ends_with_space_or_dot(&out) {
+        out.push('_');
+    }
+    out
+}
+
+/// Makes `name` a media filename the way Anki 26.09.4 does (`normalize_filename`,
+/// `files.rs:92-125`): NFC; ASCII controls and `/ \ : * ? " < > |` removed; a leading Windows
+/// device name followed by `.` or the end gets `_` (`con.png` → `con_.png`, `con .png` is
+/// kept); `_` appended to a trailing space or dot; long names cut as Anki does. Returns `None`
+/// if what is left after the removal is empty, `.` or `..` (no file name).
+///
+/// One pass is not always final (a removed character can leave a letter and a combining accent
+/// to compose); callers that need a stable name normalise until it stops changing.
 pub(crate) fn normalize_filename(name: &str) -> Option<String> {
     let nfc: Cow<'_, str> = if is_nfc(name) {
         Cow::Borrowed(name)
     } else {
         Cow::Owned(name.nfc().collect())
     };
-    let cleaned: String = nfc.chars().filter(|c| !is_illegal_char(*c)).collect();
-    let trimmed = cleaned.trim_end_matches(['.', ' ']);
-    if trimmed.is_empty() {
+    let mut out: String = nfc.chars().filter(|c| !is_illegal_char(*c)).collect();
+    if matches!(out.as_str(), "" | "." | "..") {
         return None;
     }
-    let (stem, ext) = split_extension(trimmed);
-    let mut stem = stem.to_string();
-    if is_windows_device_stem(&stem) {
-        stem.push('_');
+    if let Cow::Owned(suffixed) = WINDOWS_DEVICE_NAME.replace(&out, "${1}_${2}") {
+        out = suffixed;
     }
-    let mut ext = ext.to_string();
-    if ext.len() > MAX_FILENAME_LENGTH / 2 {
-        ext = truncate_bytes(&ext, MAX_FILENAME_LENGTH / 2).to_string();
+    if ends_with_space_or_dot(&out) {
+        out.push('_');
     }
-    let stem_max = MAX_FILENAME_LENGTH - ext.len();
-    let stem = truncate_bytes(&stem, stem_max).trim_end_matches(['.', ' ']);
-    if stem.is_empty() {
-        return None;
-    }
-    Some(format!("{stem}{ext}"))
+    Some(truncate_filename(out))
 }
 
 /// Validates an existing media name: it must already be in normalised form (rejects traversal
@@ -99,14 +117,40 @@ pub(crate) fn validate_filename(name: &str) -> Result<()> {
 
 /// Hex SHA-1 of `data`.
 pub(crate) fn sha1_hex(data: &[u8]) -> String {
-    let digest = Sha1::digest(data);
+    sha1_digest_hex(&Sha1::digest(data))
+}
+
+/// Lowercase hex of a SHA-1 digest already computed (a package's media entry carries one).
+pub(crate) fn sha1_digest_hex(digest: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// `stem-<sha1>.ext`.
-fn add_hash_suffix(name: &str, hash: &str) -> String {
+pub(crate) fn add_hash_suffix(name: &str, hash: &str) -> String {
     let (stem, ext) = split_extension(name);
     format!("{stem}-{hash}{ext}")
+}
+
+/// Anki's `add_hash_suffix_to_file_stem` (anki-ref `rslib/src/media/files.rs:212-218,
+/// 243-264`): `stem-<sha1>.ext`, with the name first cut so the result fits in
+/// [`MAX_FILENAME_LENGTH`] bytes (extension at most 10 bytes, stem at most
+/// `120 - 41 - ext - 2`). Two deviations, both because a name ending in a space or dot is not
+/// valid: where Anki writes `stem-<sha1>.` for a name with no extension, Jade leaves the dot
+/// out; and an extension that ends in spaces once cut (`abcdefghi jk` → `abcdefghi `) loses
+/// them, where Anki keeps them.
+pub(crate) fn add_hash_suffix_to_file_stem(name: &str, hash: &str) -> String {
+    let max = MAX_FILENAME_LENGTH - 40 - 1;
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) => (stem, ext),
+        None => (name, ""),
+    };
+    let ext = truncate_bytes(ext, 10).trim_end_matches(' ');
+    let stem = truncate_bytes(stem, max - ext.len() - 2);
+    if ext.is_empty() {
+        format!("{stem}-{hash}")
+    } else {
+        format!("{stem}-{hash}.{ext}")
+    }
 }
 
 /// SHA-1 of the file at `path`, or `None` if it doesn't exist.
@@ -118,16 +162,17 @@ pub(crate) fn file_sha1(path: &Path) -> Result<Option<String>> {
     }
 }
 
-/// Writes `data` into `folder` under a normalised form of `desired_name`. Identical content
-/// already stored under that name is reused; different content gets `stem-<sha1>.ext`.
+/// Writes `data` into `folder` under a normalised form of `desired_name` ([`normalize_filename`],
+/// then [`windows_device_safe_name`] before anything is read). Identical content already stored
+/// under that name is reused; different content gets `stem-<sha1>.ext`.
 pub(crate) fn add_data_to_folder_uniquely(
     folder: &Path,
     desired_name: &str,
     data: &[u8],
 ) -> Result<String> {
-    let name = normalize_filename(desired_name).ok_or_else(|| {
-        AppError::invalid_input(format!("invalid media filename: {desired_name:?}"))
-    })?;
+    let invalid = || AppError::invalid_input(format!("invalid media filename: {desired_name:?}"));
+    let name = normalize_filename(desired_name).ok_or_else(invalid)?;
+    let name = windows_device_safe_name(folder, &name).ok_or_else(invalid)?;
     fs::create_dir_all(folder)?;
     let hash = sha1_hex(data);
     let target = match file_sha1(&folder.join(&name))? {
@@ -194,6 +239,49 @@ pub(crate) fn trash_files(media_folder: &Path, names: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// True if this OS reads `path` as a DOS device rather than a file. Windows 10 and Server
+/// 2022 read `C:\m\con .png` as the console; Windows 11 and Server 2025 do not (research
+/// WINDOWS-CON-SPACE-DEVICE). Elsewhere always false. Opens nothing.
+pub(crate) fn names_a_device(path: &Path) -> bool {
+    #[cfg(test)]
+    if let Some(fake) = fake_device_probe::get() {
+        return fake(path);
+    }
+    os_names_a_device(path)
+}
+
+/// Asks the OS: `std::path::absolute` is `GetFullPathNameW` on Windows, which turns a device
+/// name into `\\.\NAME`. A path it cannot resolve counts as a device (refused, never opened).
+#[cfg(windows)]
+fn os_names_a_device(path: &Path) -> bool {
+    match std::path::absolute(path) {
+        Ok(abs) => abs.as_os_str().as_encoded_bytes().starts_with(br"\\.\"),
+        Err(_) => true,
+    }
+}
+
+#[cfg(not(windows))]
+fn os_names_a_device(_path: &Path) -> bool {
+    false
+}
+
+/// The name to store a media file `name` (already normalised) under in `folder` on this OS:
+/// `name` itself unless the OS reads `folder/name` as a device (A-COLPKG-MEDIA-ANKI-NAMES,
+/// Windows amendment). Then the fallback: the device word before the first `.` gets `_` and
+/// loses its trailing spaces (`con .png` → `con_.png`, `nul .tar.gz` → `nul_.tar.gz`).
+/// `None` if the fallback is still a device or not a valid name. Checked before `folder/name`
+/// is read or written: reading a device such as `CON` would block on the console.
+pub(crate) fn windows_device_safe_name(folder: &Path, name: &str) -> Option<String> {
+    if !names_a_device(&folder.join(name)) {
+        return Some(name.to_owned());
+    }
+    let first_dot = name.find('.').unwrap_or(name.len());
+    let device = name[..first_dot].trim_end_matches(' ');
+    let fallback = format!("{device}_{}", &name[first_dot..]);
+    let usable = validate_filename(&fallback).is_ok() && !names_a_device(&folder.join(&fallback));
+    usable.then_some(fallback)
+}
+
 /// Renames, falling back to copy + delete across filesystems.
 fn move_file(src: &Path, dest: &Path) -> Result<()> {
     if fs::rename(src, dest).is_ok() {
@@ -202,4 +290,53 @@ fn move_file(src: &Path, dest: &Path) -> Result<()> {
     fs::copy(src, dest)?;
     fs::remove_file(src)?;
     Ok(())
+}
+
+/// Test seam for the device probe: while the returned guard lives, [`names_a_device`] on this
+/// thread answers with `probe` instead of asking the OS, so the Windows fallback is tested on
+/// every OS.
+#[cfg(test)]
+pub(crate) mod fake_device_probe {
+    use std::cell::Cell;
+    use std::path::Path;
+
+    /// Answers "is this path a device?" in place of the OS.
+    pub(crate) type Probe = fn(&Path) -> bool;
+
+    thread_local! {
+        static FAKE: Cell<Option<Probe>> = const { Cell::new(None) };
+    }
+
+    /// Removes the fake probe when dropped.
+    pub(crate) struct Guard(());
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            FAKE.with(|f| f.set(None));
+        }
+    }
+
+    /// The Windows 10 / Server 2022 device rule (research WINDOWS-CON-SPACE-DEVICE, Chris
+    /// Denton's "Special Dos Device Names"): the last component is cut at its first `.`,
+    /// trailing spaces are dropped, and the rest is compared with the device names. A fake for
+    /// the probe; the real one asks the OS.
+    pub(crate) fn windows_10_rule(path: &Path) -> bool {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let first = name.split('.').next().unwrap_or("").trim_end_matches(' ');
+        let lower = first.to_ascii_lowercase();
+        matches!(lower.as_str(), "con" | "prn" | "aux" | "nul")
+            || (lower.len() == 4
+                && (lower.starts_with("com") || lower.starts_with("lpt"))
+                && (b'1'..=b'9').contains(&lower.as_bytes()[3]))
+    }
+
+    #[must_use]
+    pub(crate) fn install(probe: Probe) -> Guard {
+        FAKE.with(|f| f.set(Some(probe)));
+        Guard(())
+    }
+
+    pub(super) fn get() -> Option<Probe> {
+        FAKE.with(Cell::get)
+    }
 }

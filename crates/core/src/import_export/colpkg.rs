@@ -5,6 +5,8 @@
 //! so a failure leaves the old collection untouched. The caller has closed the old collection
 //! and backed it up (ADR-0008).
 
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -18,8 +20,13 @@ use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TempFile, is_restore_media_tem
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::decks::NativeDeckName;
 use crate::error::{AppError, Result};
-use crate::media::{normalize_filename, validate_filename};
+use crate::ids::Usn;
+use crate::media::{
+    add_hash_suffix_to_file_stem, file_sha1, normalize_filename, sha1_digest_hex, sha1_hex,
+    validate_filename, windows_device_safe_name,
+};
 use crate::progress::JobContext;
+use crate::text::rewrite_media_refs;
 use crate::time::{SystemClock, TimestampSecs};
 
 /// Replaces `col_path` with the collection in `colpkg`; restores its media into
@@ -34,7 +41,7 @@ pub(crate) fn restore_colpkg(
     let set = ImportSet::read_package(&mut reader)?;
     // Every media name is decided before anything is built or written, so a refused package
     // leaves the collection and the media folder untouched.
-    let media_targets = checked_media_targets(&set, media_folder)?;
+    let media = plan_media(&mut reader, &set, media_folder)?;
     job.check_cancelled()?;
     let dir = col_path
         .parent()
@@ -42,8 +49,8 @@ pub(crate) fn restore_colpkg(
         .unwrap_or_else(|| Path::new("."));
     let (temp, file) = TempFile::create_in(dir, ".restore.anki2")?;
     drop(file);
-    build_collection(temp.path(), media_folder, &set, job)?;
-    let restored = restore_media(&mut reader, &media_targets, media_folder, job)?;
+    build_collection(temp.path(), media_folder, &set, &media.renamed, job)?;
+    let restored = restore_media(&mut reader, &media.targets, media_folder, job)?;
     job.check_cancelled()?;
     for sibling in ["-wal", "-shm", "-journal"] {
         let mut name = col_path.as_os_str().to_owned();
@@ -87,10 +94,15 @@ pub(crate) fn verify_fresh_backup(
         .map_err(|e| refuse(format!("the backup is unreadable ({})", e.message)))
 }
 
+/// Builds the restored collection at `path`. Notes referencing a media file the Windows device
+/// fallback renamed (`renamed`: package name → stored name) get the new name in their fields,
+/// mtime now, usn -1 and a recomputed sort field and checksum; every other row is copied as it
+/// is.
 fn build_collection(
     path: &Path,
     media_folder: &Path,
     set: &ImportSet,
+    renamed: &HashMap<String, String>,
     job: &JobContext,
 ) -> Result<()> {
     let mut paths = CollectionPaths::beside(path);
@@ -125,15 +137,26 @@ fn build_collection(
             if i % 256 == 0 {
                 job.check_cancelled()?;
             }
+            let mut note = Cow::Borrowed(note);
             if extras.tags.is_empty() {
                 // A package without a tag list: rebuild it from the notes.
-                let mut note = note.clone();
+                let note = note.to_mut();
                 note.tags = col.register_tags(&note.tags)?;
                 note.usn = set.notes[i].usn;
-                col.storage.put_note(&note)?;
-            } else {
-                col.storage.put_note(note)?;
             }
+            if let Some(fields) = rewritten_fields(&note.fields, renamed) {
+                let now = col.now_secs();
+                let note = note.to_mut();
+                note.fields = fields;
+                note.mtime = now;
+                note.usn = Usn::PENDING;
+                // A note whose type is missing from the package (a broken package) keeps the
+                // stored sort field and checksum.
+                if let Some(nt) = set.notetypes.iter().find(|nt| nt.id == note.notetype_id) {
+                    crate::storage::fill_sort_field_and_checksum(note, nt);
+                }
+            }
+            col.storage.put_note(&note)?;
         }
         for card in &set.cards {
             col.storage.put_card(card)?;
@@ -203,36 +226,135 @@ fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras
     Ok(())
 }
 
-/// Where each package media file is written, in `set.media` order, decided before anything is
-/// written. A package name is normalised the way an `.apkg` import normalises it (A-P08.02: fix
-/// the value rather than reject the file; Anki does the same for legacy packages, anki-ref
-/// `rslib/src/import_export/package/media.rs:81-94`). A name with nothing usable left refuses the
-/// whole restore.
-fn checked_media_targets<'a>(
-    set: &'a ImportSet,
-    media_folder: &Path,
-) -> Result<Vec<(&'a PackageMediaEntry, PathBuf)>> {
-    set.media
-        .iter()
-        .map(|entry| {
-            let name = restore_media_name(&entry.name)
-                .ok_or_else(|| unsafe_media_name(&entry.zip_name))?;
-            Ok((entry, media_target(media_folder, &name, &entry.zip_name)?))
-        })
-        .collect()
+/// Each field with renamed media references rewritten, or `None` if no field changed.
+fn rewritten_fields(fields: &[String], renamed: &HashMap<String, String>) -> Option<Vec<String>> {
+    if renamed.is_empty() {
+        return None;
+    }
+    let mut out: Option<Vec<String>> = None;
+    for (i, field) in fields.iter().enumerate() {
+        if let Some(new) = rewrite_media_refs(field, renamed) {
+            out.get_or_insert_with(|| fields.to_vec())[i] = new;
+        }
+    }
+    out
 }
 
-/// The name a package media file is restored under: `normalize_filename` applied until the name
-/// stops changing, so the result passes `validate_filename`. One pass is not always final (a
-/// trimmed stem can reveal a device name, a 60-byte extension cut can end on a space, a removed
-/// character can leave a letter and its accent to compose); MEDIA-DEVICE-NAME-FIRST-DOT fixes
-/// the normaliser itself. `None` if nothing usable is left.
+/// Where the package's media goes, decided before anything is written.
+struct MediaPlan<'a> {
+    /// Each media entry with the path it is written to, in `set.media` order.
+    targets: Vec<(&'a PackageMediaEntry, PathBuf)>,
+    /// Package name → stored name, for the names the Windows device fallback changed.
+    renamed: HashMap<String, String>,
+}
+
+/// Decides every media name before anything is written (SEC-COLPKG-MEDIA-NAME). A package name
+/// must be one plain path component (Anki `filename_is_safe`, anki-ref `rslib/io/src/lib.rs:
+/// 313-321`) and is normalised as Anki does (A-COLPKG-MEDIA-ANKI-NAMES; A-P08.02: fix the value
+/// rather than reject the file, as Anki does for legacy packages, `package/media.rs:81-94`). On
+/// an OS that reads the name as a device (Windows 10: `con .png`) the device fallback is used
+/// and the notes follow (see [`device_fallback_target`]). A name with nothing usable refuses
+/// the whole restore.
+fn plan_media<'a>(
+    reader: &mut PackageReader,
+    set: &'a ImportSet,
+    media_folder: &Path,
+) -> Result<MediaPlan<'a>> {
+    let names = set
+        .media
+        .iter()
+        .map(|entry| {
+            is_one_plain_component(&entry.name)
+                .then(|| restore_media_name(&entry.name))
+                .flatten()
+                .ok_or_else(|| unsafe_media_name(&entry.zip_name))
+        })
+        .collect::<Result<Vec<String>>>()?;
+    // A name is probed (which opens nothing) before any file of that name is read. Names are
+    // compared case-folded: NTFS and APFS ignore case, so `CON_.png` and `con_.png` are one file.
+    let mut taken: HashSet<String> = names.iter().map(|name| name.to_lowercase()).collect();
+    let mut plan = MediaPlan {
+        targets: Vec::with_capacity(names.len()),
+        renamed: HashMap::new(),
+    };
+    for (entry, name) in set.media.iter().zip(names) {
+        let safe = windows_device_safe_name(media_folder, &name)
+            .ok_or_else(|| unsafe_media_name(&entry.zip_name))?;
+        let stored = if safe == name {
+            name
+        } else {
+            let Some(stored) = device_fallback_target(reader, entry, media_folder, safe, &taken)?
+            else {
+                // Listed but absent from the zip: nothing is restored and no note is rewritten.
+                continue;
+            };
+            taken.insert(stored.to_lowercase());
+            plan.renamed.insert(name, stored.clone());
+            plan.renamed.insert(entry.name.clone(), stored.clone());
+            stored
+        };
+        let target = media_target(media_folder, &stored, &entry.zip_name)?;
+        plan.targets.push((entry, target));
+    }
+    Ok(plan)
+}
+
+/// The name for a media file whose own name is a device on this OS: the `fallback`
+/// (`con_.png`) when it is free, else `con_-<sha1>.png` (Anki's `add_hash_suffix_to_file_stem`,
+/// which cuts a long name to fit). Free = no other package entry is stored under it (case
+/// ignored, as NTFS does; `taken` holds lowercased names), and the media folder has no file of
+/// that name or one with the same bytes. Neither free (or the hashed name a device too) refuses
+/// the restore; a file there that cannot be read is an I/O error. `None` if the entry is listed
+/// but absent from the zip (Legacy). The entry's bytes are read only to compare or hash;
+/// nothing is written.
+fn device_fallback_target(
+    reader: &mut PackageReader,
+    entry: &PackageMediaEntry,
+    media_folder: &Path,
+    fallback: String,
+    taken: &HashSet<String>,
+) -> Result<Option<String>> {
+    let hash = match entry.sha1 {
+        Some(sha1) => sha1_digest_hex(&sha1),
+        None => match reader.read_media(entry)? {
+            Some(data) => sha1_hex(&data),
+            None => return Ok(None),
+        },
+    };
+    let hashed = add_hash_suffix_to_file_stem(&fallback, &hash);
+    for name in [fallback, hashed] {
+        // Probed before the file is read: reading a device could block.
+        if taken.contains(&name.to_lowercase())
+            || windows_device_safe_name(media_folder, &name).as_deref() != Some(name.as_str())
+        {
+            continue;
+        }
+        match file_sha1(&media_folder.join(&name))? {
+            None => return Ok(Some(name)),
+            Some(existing) if existing == hash => return Ok(Some(name)),
+            Some(_) => {}
+        }
+    }
+    Err(unsafe_media_name(&entry.zip_name))
+}
+
+/// One plain path component: Anki's `filename_is_safe` (`rslib/io/src/lib.rs:313-321`).
+fn is_one_plain_component(name: &str) -> bool {
+    let mut components = Path::new(name).components();
+    matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none()
+}
+
+/// The name a package media file is restored under: `normalize_filename` (Anki's rules) applied
+/// until the name stops changing, so the result passes `validate_filename`. One pass is not
+/// always final (a removed character can leave a letter and its accent to compose, and Anki's
+/// own `filename_if_normalized` would then refuse the name). `None` if nothing usable is left.
 pub(super) fn restore_media_name(name: &str) -> Option<String> {
-    // A pass only shortens the name, apart from the one device suffix, so it settles in a few
-    // passes. The bound keeps the loop finite; a name still changing after it is refused, never
-    // written.
+    // The second pass only recomposes (NFC after a removal); its output contains no character
+    // the normaliser removes, no device prefix, no trailing space or dot and fits in 120 bytes,
+    // so a third pass changes nothing. The bound keeps the loop finite: a name still changing
+    // after it is refused, never written.
     let mut name = normalize_filename(name)?;
-    for _ in 0..4 {
+    for _ in 0..2 {
         let next = normalize_filename(&name)?;
         if next == name {
             return Some(name);
@@ -336,13 +458,10 @@ fn write_media_bytes(file: &mut std::fs::File, data: &[u8]) -> std::io::Result<(
 /// joined path's parent is `media_folder` itself. Anything else is
 /// [`PackageFailure::UnsafeMediaName`] naming the package entry (`zip_name`), never a panic.
 pub(super) fn media_target(media_folder: &Path, name: &str, zip_name: &str) -> Result<PathBuf> {
-    let mut components = Path::new(name).components();
-    let one_plain_component =
-        matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none();
     let usable = !name.is_empty()
         && name != "."
         && name != ".."
-        && one_plain_component
+        && is_one_plain_component(name)
         && validate_filename(name).is_ok();
     let target = media_folder.join(name);
     if usable && target.parent() == Some(media_folder) {

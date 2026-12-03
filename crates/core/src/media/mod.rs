@@ -4,7 +4,14 @@
 
 mod check;
 mod files;
-pub(crate) use files::{normalize_filename, validate_filename};
+#[cfg(test)]
+pub(crate) use files::fake_device_probe;
+#[cfg(all(test, windows))]
+pub(crate) use files::names_a_device;
+pub(crate) use files::{
+    add_hash_suffix_to_file_stem, file_sha1, normalize_filename, sha1_digest_hex, sha1_hex,
+    validate_filename, windows_device_safe_name,
+};
 
 use std::path::{Path, PathBuf};
 
@@ -49,10 +56,17 @@ impl Collection {
         files::trash_files(&folder, names)
     }
 
-    /// Absolute path of a media file; rejects traversal and invalid names.
+    /// Absolute path of a media file; rejects traversal, invalid names and a name this OS reads
+    /// as a device (`con .png` on Windows 10), so no caller opens a device.
     pub fn media_file_path(&self, name: &str) -> Result<PathBuf> {
         files::validate_filename(name)?;
-        Ok(self.media_folder()?.join(name))
+        let path = self.media_folder()?.join(name);
+        if files::names_a_device(&path) {
+            return Err(crate::error::AppError::invalid_input(format!(
+                "media filename names a device on this system: {name:?}"
+            )));
+        }
+        Ok(path)
     }
 
     /// Scans notes and templates for missing/unused/badly named files.

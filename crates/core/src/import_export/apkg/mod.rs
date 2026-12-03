@@ -32,6 +32,7 @@ use crate::notetype::Notetype;
 use crate::ops::{Op, OpOutput};
 use crate::progress::JobContext;
 use crate::revlog::RevlogEntry;
+use crate::text::rewrite_media_refs;
 use crate::time::TimestampSecs;
 
 /// Characters of the first field kept in an import-log preview.
@@ -136,34 +137,6 @@ fn round_memory_state(data: &mut CardData) {
     }
     data.fsrs_stability = data.fsrs_stability.map(|s| round(s, 4));
     data.fsrs_difficulty = data.fsrs_difficulty.map(|d| round(d, 3));
-}
-
-/// Escapes a filename the way it appears inside an HTML attribute.
-fn html_escape(name: &str) -> String {
-    name.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
-/// Rewrites references to renamed media in one field.
-fn rewrite_media_refs(field: &str, renamed: &HashMap<String, String>) -> Option<String> {
-    let mut out = field.to_owned();
-    let mut changed = false;
-    for media in crate::text::extract_media_refs(field) {
-        if let Some(new) = renamed.get(&media.fname) {
-            for (from, to) in [
-                (media.fname.clone(), new.clone()),
-                (html_escape(&media.fname), html_escape(new)),
-            ] {
-                if from != to && out.contains(&from) {
-                    out = out.replace(&from, &to);
-                    changed = true;
-                }
-            }
-        }
-    }
-    changed.then_some(out)
 }
 
 fn log_note(id: NoteId, fields: &[String]) -> LogNote {

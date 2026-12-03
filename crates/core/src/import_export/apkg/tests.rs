@@ -349,6 +349,52 @@ fn media_reference_rewrite_handles_sound_and_escaped_names() {
     assert_eq!(rewrite_media_refs("<img src=\"x.png\">", &renamed), None);
 }
 
+#[test]
+fn media_reference_rewrite_replaces_whole_references_only() {
+    // COLPKG-MEDIA-ANKI-NAMES (master Must): `con .png` → `con_.png` must not touch
+    // `falcon .png`, nor text that merely contains the name.
+    let renamed: HashMap<String, String> = [("con .png".to_owned(), "con_.png".to_owned())].into();
+    assert_eq!(
+        rewrite_media_refs(
+            "<img src=\"falcon .png\"><img alt=\"con .png\" src=\"con .png\"> \
+             [sound:falcon .png][sound:con .png] see con .png",
+            &renamed
+        )
+        .unwrap(),
+        "<img src=\"falcon .png\"><img alt=\"con .png\" src=\"con_.png\"> \
+         [sound:falcon .png][sound:con_.png] see con .png"
+    );
+    // Only a longer name contains the renamed one: nothing to rewrite.
+    assert_eq!(
+        rewrite_media_refs("<img src=\"falcon .png\"> [sound:falcon .png]", &renamed),
+        None
+    );
+    // Quoting styles and CSS `url()` (Jade counts it as a reference, A-Q12).
+    assert_eq!(
+        rewrite_media_refs(
+            "<img src='con .png'><div style=\"background: url('con .png')\"></div>",
+            &renamed
+        )
+        .unwrap(),
+        "<img src='con_.png'><div style=\"background: url('con_.png')\"></div>"
+    );
+}
+
+#[test]
+fn media_reference_rewrite_is_linear_in_the_field_size() {
+    // COLPKG-MEDIA-ANKI-NAMES round 1, finding 4: fields are untrusted package input. A 1 MB
+    // field with 10,000 references (and the name 10,000 more times as plain text) is rewritten
+    // with a bounded amount of scanning: at most four times the field's size, where checking
+    // each occurrence against the whole field would scan it once per occurrence.
+    let renamed: HashMap<String, String> = [("x.mp3".to_owned(), "y.mp3".to_owned())].into();
+    let unit = format!("[sound:x.mp3] x.mp3 {}", "z".repeat(80));
+    assert_eq!(unit.len(), 100);
+    let field = unit.repeat(10_000);
+    let expected = format!("[sound:y.mp3] x.mp3 {}", "z".repeat(80)).repeat(10_000);
+    let _budget = crate::text::scan_budget::limit(4 * field.len());
+    assert!(rewrite_media_refs(&field, &renamed) == Some(expected));
+}
+
 // --- PERF-IMPORT-GUID: the guid map is built once, like Anki (`notes.rs:338`) ---
 
 /// `(guid, first field)` of every note in id order (the shape of `dup_guid.json`).

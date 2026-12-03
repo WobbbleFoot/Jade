@@ -16,7 +16,7 @@ use crate::ids::Usn;
 use crate::notes::{FIELD_SEPARATOR, Note};
 use crate::ops::Op;
 use crate::progress::JobContext;
-use crate::text::extract_media_refs;
+use crate::text::{extract_media_refs, rewrite_media_refs};
 
 /// Tag added to notes that reference missing files (Anki's `missing-media`).
 pub(crate) const MISSING_MEDIA_TAG: &str = "missing-media";
@@ -48,34 +48,6 @@ pub(crate) fn list_files(folder: &Path) -> Result<Vec<String>> {
     }
     names.sort();
     Ok(names)
-}
-
-/// Minimal HTML escaping, for references written with entities (`&amp;`).
-fn html_escape(name: &str) -> String {
-    name.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
-/// Rewrites references to renamed files in one field. Returns `None` if nothing changed.
-fn rewrite_field(field: &str, renamed: &HashMap<String, String>) -> Option<String> {
-    let mut out = field.to_string();
-    let mut changed = false;
-    for media in extract_media_refs(field) {
-        if let Some(new) = renamed.get(&media.fname) {
-            for (from, to) in [
-                (media.fname.clone(), new.clone()),
-                (html_escape(&media.fname), html_escape(new)),
-            ] {
-                if from != to && out.contains(&from) {
-                    out = out.replace(&from, &to);
-                    changed = true;
-                }
-            }
-        }
-    }
-    changed.then_some(out)
 }
 
 impl Collection {
@@ -128,7 +100,7 @@ impl Collection {
             let mut note_changed = false;
             if !renamed.is_empty() {
                 for field in &mut fields {
-                    if let Some(new) = rewrite_field(field, &renamed) {
+                    if let Some(new) = rewrite_media_refs(field, &renamed) {
                         *field = new;
                         note_changed = true;
                     }
