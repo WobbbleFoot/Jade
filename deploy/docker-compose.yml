@@ -8,6 +8,9 @@ services:
       dockerfile: deploy/Dockerfile
     image: jade-sync-server:local
     restart: unless-stopped
+    # `docker compose stop` sends SIGTERM, then kills after this. The server finishes in-flight
+    # requests and can drain a closing connection for up to 30 s; the default 10 s cuts uploads off.
+    stop_grace_period: 40s
     env_file: .env
     environment:
       BIND_ADDR: 0.0.0.0:8080
@@ -28,6 +31,8 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    # Caddy drains proxied requests for 30 s (grace_period in the Caddyfile) before it exits.
+    stop_grace_period: 40s
     depends_on:
       server:
         condition: service_healthy

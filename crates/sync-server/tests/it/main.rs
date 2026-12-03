@@ -9,5 +9,6 @@ mod logging;
 mod media;
 mod media_store;
 mod reliability;
+mod shutdown;
 mod support;
 mod sync;

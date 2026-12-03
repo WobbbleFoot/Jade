@@ -59,6 +59,40 @@ fn caddy_hides_metrics_and_proxies_to_the_server() {
     assert!(c.contains("/metrics"));
 }
 
+/// `docker stop` sends SIGTERM and kills after the grace period (default 10 s). The server's
+/// graceful shutdown can take up to 30 s past the last reply (lingering close, SYNC_PROTOCOL §2),
+/// and Caddy must keep proxying while it drains, so both get 40 s and Caddy drains for 30 s
+/// (SYNC-SIGTERM).
+#[test]
+fn stop_grace_periods_cover_the_drain() {
+    assert!(read("Dockerfile").contains("STOPSIGNAL SIGTERM"));
+    let c = read("docker-compose.yml");
+    for name in ["  server:", "  caddy:"] {
+        let svc = c.split(name).nth(1).expect(name);
+        let svc = svc.split("\n\n").next().unwrap();
+        assert!(
+            svc.contains("stop_grace_period: 40s"),
+            "{name} needs stop_grace_period: 40s"
+        );
+    }
+    // The global options block is the first block in the file and starts with a bare `{`.
+    let caddy: String = read("Caddyfile")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let caddy = caddy.trim_start();
+    assert!(
+        caddy.starts_with("{\n")
+            && caddy
+                .split('}')
+                .next()
+                .unwrap()
+                .contains("grace_period 30s"),
+        "Caddyfile needs a global options block with grace_period 30s"
+    );
+}
+
 #[test]
 fn env_example_only_names_variables_the_server_or_compose_reads() {
     let known = [

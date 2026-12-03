@@ -1,3 +1,9 @@
+# Global options. On stop or reload, let requests in flight (a slow upload) finish for up to
+# 30 s; compose gives the container 40 s before it kills it.
+{
+	grace_period 30s
+}
+
 {$SYNC_DOMAIN} {
 	# Automatic HTTPS (Let's Encrypt via the ACME email in the global options of your setup).
 	encode zstd gzip

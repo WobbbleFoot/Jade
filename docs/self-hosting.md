@@ -83,6 +83,20 @@ Never put `0.0.0.0/0` there.
 * `GET /metrics` (Prometheus) is reachable inside the compose network only. Scrape it from a
   container on the `internal` network.
 
+### Stopping and restarting
+
+`docker compose stop`, `down` and `restart` send SIGTERM. The server then stops taking new
+connections, finishes the requests already in flight (a sync or upload in progress completes
+instead of failing), logs `shutdown complete` and exits with status 0. Caddy drains its
+proxied requests the same way for up to 30 s (`grace_period` in the `Caddyfile`).
+
+This can take up to about 30 s after the last reply, so the compose file gives both
+containers `stop_grace_period: 40s`; Docker's default of 10 s would kill a slow upload half way.
+If you run the server another way (systemd, a bare `docker run`), allow it at least 40 s too
+(`TimeoutStopSec=40`, `docker stop -t 40`). A client whose sync is cut off anyway (a killed
+container, a power cut) loses nothing: an unfinished sync changes neither side, and the next
+sync starts again from the beginning.
+
 ## Backups
 
 The data volume holds SQLite databases in WAL mode, so do not copy the files while the server
