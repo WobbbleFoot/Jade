@@ -89,3 +89,5 @@ Local media tracking table: `media(fname PRIMARY KEY, sha1, mtime, dirty)`, refr
 ## 7. Security & privacy checklist
 
 TLS only · argon2id · hashed tokens · per-user path isolation (no user-controlled paths) · zip-slip and size limits on uploads · request body limits · CORS disabled (desktop client) · account deletion & export · no analytics · server logs never contain card content.
+
+**Connection close (WIN-SYNC-ABORT, 2026-12-03).** The server closes every connection lingering: after the full reply it sends FIN, then reads and discards whatever the client still sends, up to 5 s or 64 MiB, so a refusal sent before the request body was read (401, 426, 429, 413, an invalid upload) still reaches the client instead of a connection reset. Bodies beyond that limit are covered by the client sending `Expect: 100-continue` (SYNC-EXPECT-CONTINUE).
