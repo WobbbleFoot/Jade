@@ -1974,6 +1974,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master, FYI): assistant may edit `app/e2e/impact.ts` and `global-setup.ts` (recording only). I have no changes there.
 - Report `reports/AW-REF-b.md` + 8 assets; `handoffs/AW-REF-b.md` deleted (protocol §2a).
 
+### 2026-12-03T07:45Z — AW-REF-b review round 1 fixed (`2a61be17`)
+- MSG-IN (master): **CHANGES_REQUESTED**. MUST 1 rename stale text; MUST 2 description draft lost on close. SHOULDs: Back goDecks for other origins; Back tests; rename spin on reject; weekday from midnight vs rollover; parent path RTL; §5.2 chart-1; done-state ••• test. Nits. Approvals given: `.skip` 2 → 3, the three deck.test changes. Note: confirm the leaf rename with the owner.
+- MSG-OUT (`55761ca4`): asked to add `onDirtyChange` to `DeckDescription` (ui-authoring's file). **MSG-IN: granted**, "No other edits to the extras folder"; Escape and the backdrop go through the confirm; focus sensible on Keep Editing.
+- Tests first: 10 red (schedulerDay ×2, deckBack ×3, onDirtyChange, Back "Back", rename reopen, rename reject, discard confirm); 2 coverage tests passed already (Back "Decks", done •••).
+- Fixes as in the report's round-1 table. Lint caught setState-in-effect twice; switched to adjust-during-render and promise `.then(ok, fail)`. check-fast 0 (871). Commit `2a61be17`.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|

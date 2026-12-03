@@ -130,6 +130,25 @@ The deck had no core estimate, so the pill read "Study Now", as specified.
 - Custom Study's built deck dispatches `studyNow` without `decksSetCurrent`/scope, as before (pinned by the characterisation test; the dialog leaves the new deck current).
 - The filtered sheet's save reload and the failure toasts are not pinned (helper's note).
 
+## Review round 1 (master: CHANGES_REQUESTED, mp-code-review + code-review medium; 07:45Z)
+| Item | Done |
+|---|---|
+| MUST 1: Rename kept old text (the dialog stays mounted; `open` set directly never calls `onOpenChange(true)`) | Resets whenever `open` turns true (adjust-during-render, as AppFrame's narrow state). Test: open → type → Cancel → reopen shows the name |
+| MUST 2: Done / Escape / backdrop dropped an unsaved description | `DeckDescription` gains optional `onDirtyChange` (granted by the master; additive; test in `extras.test.tsx`). The sheet asks **"Discard your changes?"** (Keep Editing / Discard) on all three. Test covers Done → Keep Editing (the draft stays) and Escape → Discard |
+| SHOULD 1: Back used `goDecks` for other origins | `deckBack(from)` in `screens.tsx`: any history means go back; the label is Today, Decks or "Back"; with none, Decks |
+| SHOULD 2: Back-label tests | `deck-back.test.ts` (today, decks, browse, stats, deck, none) + deck.test for "Decks" and "Back" |
+| SHOULD 3: Rename spins forever on a rejected call | A rejection counts as a failure: spinner ends, error shown. Test |
+| SHOULD 4: weekday labels counted from midnight | `schedulerDay(now, rolloverHour)` (rollover from `statsGraphs`), tested at 02:00 and 04:00 with rollover 4 |
+| SHOULD 5: parent path RTL | Each parent in `<bdi>`, joined by "›" (Bidi_Mirrored); the "In …" frame from the message split around a mark |
+| SHOULD 6: §5.2 said chart-1 | §5.2 says fill-1, the third Back label and the sheets' behaviour |
+| SHOULD 7: the done state's ••• | Test |
+| Nits taken | Loading announced once; one `home/model` import; `Deck` rendered once in `screens.tsx` |
+| Nits not taken | Two headings in the description sheet (`DeckDescription`'s own; editing it beyond the granted prop is ui-authoring's); `shortTime` vs `lead.about` (different outputs: "1 h 47 min" vs "About 1 h 47 min."); `max-h-[9lh]` (follows the description's own line height); rename's error kind (one clear message suffices for a name) |
+| Approvals given | `.skip` baseline 2 → 3; the three changed deck.test cases |
+| To confirm with the owner | Rename edits the deck's own name (leaf), as the Decks page does; plan 8 said the full name |
+
+Code head after the round: `2a61be17` (check-fast exit 0, 871 tests; red first: 10 of the new tests).
+
 ## Head and spec
 - Code commits:
   - `da0d0cc8` (page);
