@@ -2130,6 +2130,18 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
   2. Deck page marks: hero = 1, the whole Coming up tile = 2, no 3 (parts rising inside a still tile background look like a glitch).
 - Accepted as is: Decks mark 2 = New Deck; a late rise when data arrives after the hold; the spring over 300 ms. The degrade ladder CSS comes in -b.
 
+### 2026-12-03T11:16Z — helper "scroll" reported; diff reviewed, accepted
+- `87eb92ac` on `AW-MOTION-a-scroll`; check-fast reported 0 (1215 tests).
+- **Changes:**
+  - AppFrame `move`: `focusWasOnPage`; inside commit, `rememberScroll` under `entryKey`, capped at 50; `after` restores the position and focuses the new h1 (tabIndex -1, preventScroll);
+  - global.css: no ring on `h1[tabindex="-1"]:focus-visible`;
+  - Table `screenScroller` prop; `data-screen-scroller` on Today, Decks, deck, Stats, the Insights Dashboard, Settings PanelBody, the Notetypes tabs, Browse results and the Reviewer card area;
+  - the plain path awaits ready (≤ hold) before `after`, and a newer navigation wins.
+- Tests: scroll restore and focus to h1, red first in both modes (fake API and none); a new visit at top and sidebar focus kept (green from the start, regression guards); plain-path after-ready ×2 (red first).
+- Full diff read. **Accepted.** Found by the helper, mine to fix at merge: **Settings has two h1s** (Screen's sr-only one plus each tab's visible one, from AW-SETTINGS). Fix: add settings to `SCREENS_WITH_OWN_H1`, and keep `screenKind` on its own set so Settings stays a tool screen.
+- Known limits, to record in the report: Insights sub-views and the wide Notetypes CardsTab have no marked outer scroller (no restore there); without the API, focus and scroll land up to 150 ms after the commit.
+- Merge conflicts expected: helpers "bar" and "scroll" both add `mainRef` in AppFrame; one ref kept.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
