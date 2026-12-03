@@ -18,7 +18,7 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import { Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useId, useState } from "react";
 import { IconButton } from "../design/primitives/IconButton";
 import { preload, useLazyModule } from "../design/primitives/lazy-popup";
 import { Menu, MenuItem, MenuSeparator, Submenu } from "../design/primitives/Menu";
@@ -51,17 +51,10 @@ import {
   canGoBack,
   canGoForward,
   currentRoute,
-  entryKey,
   forward,
   initialNavigation,
-  MAX_HISTORY,
   navigate,
-  routeKey,
-  sameRoute,
 } from "./navigation";
-import { followHeading } from "./follow-heading";
-import { type ScreenDirection, cancelScreenChange, changeScreen } from "./screen-transition";
-import { expectScreenReady } from "./ScreenReady";
 import type { PaletteItem, RecentsStorage } from "./palette-model";
 import {
   DEFAULT_OVERLAYS,
@@ -71,12 +64,7 @@ import {
   SCREEN_ICONS,
   Screen,
   type ScreenRegistry,
-  preloadScreen,
-  screenKind,
 } from "./screens";
-import { installPreloadIntent } from "./preload-intent";
-import { createScrollMemory } from "./scroll-memory";
-import { useScrolledUnder } from "./useScrolledUnder";
 import { deckSearch } from "../features/deck/model";
 import { useAppSettings } from "../features/settings/AppSettings";
 import { markStartup } from "./startup-marks";
@@ -179,14 +167,6 @@ function defaultStorage(): FrameStorage | null {
   }
 }
 
-/** How many history entries keep their scroll position (the navigation stack's own cap). */
-const SCROLL_ENTRIES = MAX_HISTORY;
-
-/** The screen a route shows: a route to Insights while it is switched off shows Today. */
-function shownRoute(route: Route, insightsEnabled: boolean): Route {
-  return route.screen === "insights" && !insightsEnabled ? { screen: "today" } : route;
-}
-
 /** Keys typed right after the shortcut wait for the palette instead of going to the page. */
 function armPaletteTypeAhead(): void {
   // Already open (or fading out): the shortcut closes it, nothing is typed ahead.
@@ -283,110 +263,15 @@ export function AppFrame({
   const [paletteOpen, setPaletteOpen] = useState(false);
   // The palette's code loads after first paint (SIZE-2); asking for it earlier loads it at once.
   const palette = useLazyModule(commandPalette);
-  const route = shownRoute(currentRoute(nav), insightsEnabled);
+  // A route to Insights while it is switched off shows Today.
+  const current = currentRoute(nav);
+  const route: Route =
+    current.screen === "insights" && !insightsEnabled ? { screen: "today" } : current;
   const sidebarScreens = SIDEBAR_SCREENS.filter((id) => id !== "insights" || insightsEnabled);
 
-  // Every route change after launch is a screen change (DESIGN_SYSTEM §2.5): the old screen holds
-  // while the new one's code loads, then one view transition swaps them (`screen-transition.ts`).
-  const navNow = useRef(nav);
-  const mainRef = useRef<HTMLElement>(null);
-  /** Each history entry's scroll position, by `entryKey`, kept for the last `SCROLL_ENTRIES`. */
-  const [scrollMemory] = useState(() => createScrollMemory(SCROLL_ENTRIES));
-  /**
-   * The screen in `<main>` (its `routeKey`, set once React has rendered it). Without the View
-   * Transitions API a commit isn't rendered at once, so two navigations in one tick find the DOM
-   * still on the screen before both.
-   */
-  const rendered = useRef(routeKey(route));
-  useLayoutEffect(() => {
-    navNow.current = nav;
-    rendered.current = routeKey(route);
-  });
-  /** The last screen change's wait for its heading (`followHeading`), if any. */
-  const stopFollow = useRef<(() => void) | null>(null);
-  /** The state the screen change in progress commits, until it does (null: none waiting). */
-  const pending = useRef<NavigationState | null>(null);
-  /**
-   * The screen that change shows, for the sidebar: its selection moves at the click, so choosing
-   * the screen on show is a selection again (and cancels the change). The title waits for the swap.
-   */
-  const [waitingFor, setWaitingFor] = useState<Route | null>(null);
-  // Unmounted: a change still waiting never commits, and nothing goes on restoring or focusing.
-  useEffect(
-    () => () => {
-      cancelScreenChange();
-      stopFollow.current?.();
-      scrollMemory.cancel();
-    },
-    [scrollMemory],
-  );
-  const move = (
-    update: (state: NavigationState) => NavigationState,
-    direction: ScreenDirection,
-  ) => {
-    const shown = (state: NavigationState) => shownRoute(currentRoute(state), insightsEnabled);
-    const onShow = shown(navNow.current);
-    // A change still waiting to commit (in the hold, or its transition not yet swapped) gives way:
-    // this one starts from the state that change would commit, so two Backs go two steps back, and
-    // commits its own state whole. The history is the same as if each change had finished.
-    const next = update(pending.current ?? navNow.current);
-    const target = shown(next);
-    // A navigation that leads to the screen on show (choosing it again, or Forward then Back)
-    // changes no screen and cancels a change still waiting (Today, while one to Decks waits for its
-    // code); the cancel runs the `after` the screen on show may still be owed (`changeScreen`),
-    // so it comes first, while `navNow` is still the entry on show.
-    if (sameRoute(target, onShow)) {
-      if (pending.current !== null) cancelScreenChange();
-      // A navigation before React renders this state starts from it.
-      navNow.current = next;
-      pending.current = null;
-      setWaitingFor(null);
-      setNav(next);
-      return;
-    }
-    pending.current = next;
-    setWaitingFor(target);
-    void changeScreen({
-      direction,
-      kind: screenKind(target.screen),
-      // Test registries bring their own components; only the app's screens have code to fetch.
-      prepare: screens === undefined ? () => preloadScreen(target.screen) : undefined,
-      // The screen that will show (Today for an Insights visit while it is off): it reports ready.
-      ready: (ended) => expectScreenReady(routeKey(target), ended),
-      commit: () => {
-        // The new screen goes in: the old one's wait for its heading ends. (A change that never
-        // commits leaves it running: the screen on show stays.)
-        stopFollow.current?.();
-        stopFollow.current = null;
-        // Saved only from the entry's own screen: an entry whose screen never showed has no
-        // position (the DOM is still the screen before it).
-        if (rendered.current === routeKey(shown(navNow.current)))
-          scrollMemory.save(entryKey(navNow.current), mainRef.current);
-        // A navigation before React renders this state starts from it.
-        navNow.current = next;
-        pending.current = null;
-        // One render: the sidebar's selection and the screen arrive together.
-        setWaitingFor(null);
-        setNav(next);
-      },
-      // Runs once, for the screen on show: when its change is the latest, or when the changes
-      // after it are cancelled (`changeScreen`).
-      after: () => {
-        const page = mainRef.current;
-        if (!page) return;
-        // A visit Back or Forward returns to comes back where it was left; a new one at the top.
-        scrollMemory.restore(entryKey(navNow.current), page);
-        // Focus with nowhere to be (it was on the old screen, now gone, or nowhere) goes to the
-        // new screen's heading, now or when it comes (code or data still loading); focus anywhere
-        // else (the sidebar, the toolbar, a field in the new screen) stays (§4).
-        stopFollow.current?.();
-        stopFollow.current = followHeading(page);
-      },
-    });
-  };
   const go = (screen: ScreenId, param?: string) => {
     if (screen === "insights" && !insightsEnabled) return;
-    move((state) => navigate(state, { screen, param }), "forward");
+    setNav((state) => navigate(state, { screen, param }));
   };
   // Study opens on the deck being looked at, else the collection's current deck; its full name is
   // the Reviewer's heading. A name that cannot be read leaves the heading out.
@@ -432,10 +317,10 @@ export function AppFrame({
 
   useActionHandlers({
     goBack: () => {
-      move(back, "back");
+      setNav(back);
     },
     goForward: () => {
-      move(forward, "forward");
+      setNav(forward);
     },
     goToday: () => {
       go("today");
@@ -546,22 +431,10 @@ export function AppFrame({
     ),
   ];
 
-  // §2.5 Scroll: the toolbar's hairline and material appear once the screen scrolls beneath it.
-  const scrolledUnder = useScrolledUnder(mainRef, routeKey(route));
-  // §2.5 Hold, then swap: a screen's code loads on hover or focus of whatever leads to it. Test
-  // registries bring their own components, so only the app's screens are preloaded.
-  const frameRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const root = frameRef.current;
-    if (screens !== undefined || !root) return;
-    return installPreloadIntent(root, preloadScreen);
-  }, [screens]);
-
   const nodes: TreeNode[] = sidebarScreens.map((screen) => ({
     id: screen,
     label: STRINGS.screens[screen],
     icon: SCREEN_ICONS[screen],
-    screenIntent: screen,
   }));
 
   const toolbarActions: ToolbarAction[] = [
@@ -651,11 +524,7 @@ export function AppFrame({
       <Sidebar
         label={STRINGS.sidebar.label}
         nodes={nodes}
-        selectedId={
-          sidebarScreens.includes((waitingFor ?? route).screen as SidebarScreen)
-            ? (waitingFor ?? route).screen
-            : null
-        }
+        selectedId={sidebarScreens.includes(route.screen as SidebarScreen) ? route.screen : null}
         onSelect={(id) => {
           go(id as SidebarScreen);
           setNarrowOpen(false);
@@ -676,23 +545,16 @@ export function AppFrame({
           frameMounts.sync && <SyncMount api={frameMounts.sync.api} shortcut={shortcutOf("sync")} />
         }
         dragRegion={overlayTitleBar}
-        scrolled={scrolledUnder}
       />
-      <main
-        ref={mainRef}
-        aria-labelledby={titleId}
-        // The screen change's hook (theme.css, §2.5): this element alone takes part.
-        data-screen-main=""
-        className="flex min-h-0 flex-1 flex-col overflow-auto"
-      >
+      <main aria-labelledby={titleId} className="flex min-h-0 flex-1 flex-col overflow-auto">
         <Screen
-          key={routeKey(route)}
+          key={`${route.screen}:${route.param ?? ""}`}
           screen={route.screen}
           param={route.param}
           registry={screenRegistry}
           from={nav.index > 0 ? nav.stack[nav.index - 1]?.screen : undefined}
           onExit={() => {
-            move(back, "back");
+            setNav(back);
           }}
           onBrowse={(search) => {
             go("browse", search);
@@ -722,7 +584,6 @@ export function AppFrame({
 
   return (
     <div
-      ref={frameRef}
       data-app-frame=""
       data-narrow={narrow ? "true" : "false"}
       className="relative isolate h-dvh w-full overflow-hidden bg-window text-label"

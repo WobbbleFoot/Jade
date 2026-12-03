@@ -1,6 +1,5 @@
 import { AboutView } from "../../app-frame/AboutWindow";
 import { AppFrame } from "../../app-frame/AppFrame";
-import { ScreenSkeleton } from "../../app-frame/ScreenSkeleton";
 import { APP_NAME } from "../../config/brand";
 import { type GallerySection } from "./layout";
 import { galleryHref, parseGalleryParams } from "./params";
@@ -65,22 +64,6 @@ export const FRAME_SECTIONS: GallerySection[] = [
         })}
         className="h-96 w-full max-w-4xl rounded-lg border border-separator"
       />
-    ),
-  },
-  {
-    id: "screen-skeleton",
-    title: "Screen loading skeleton",
-    group: "Frame",
-    covers: ["ScreenSkeleton"],
-    // What a screen shows while its code loads (after 150 ms): a title screen, then a tool screen.
-    render: () => (
-      <div className="grid w-full max-w-4xl gap-4">
-        {(["title", "tool"] as const).map((kind) => (
-          <div key={kind} className="flex h-96 flex-col rounded-lg border border-separator">
-            <ScreenSkeleton kind={kind} />
-          </div>
-        ))}
-      </div>
     ),
   },
 ];

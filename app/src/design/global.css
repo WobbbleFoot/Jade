@@ -48,12 +48,6 @@
     outline-offset: var(--focus-ring-offset);
   }
 
-  /* A screen's heading takes focus from the program after a screen change (AW-MOTION, §4): it is
-     not a control, so it draws no ring. */
-  h1[tabindex="-1"]:focus-visible {
-    outline: none;
-  }
-
   /* Reduce Motion (§2.5): no smooth scrolling; component motion is handled in motion.ts. */
   .reduce-motion {
     scroll-behavior: auto;

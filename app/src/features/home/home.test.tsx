@@ -86,25 +86,6 @@ afterEach(() => {
 });
 
 describe("Today screen", () => {
-  /** The rise of a forward screen change (§2.5): marks 1, 2 and 3, once each, on the loaded screen only. */
-  const enterMarks = () =>
-    [...document.querySelectorAll("[data-enter]")]
-      .map((el) => el.getAttribute("data-enter"))
-      .sort();
-
-  it("marks its three entrance steps once each when loaded, and none while loading", async () => {
-    setup();
-    expect(enterMarks()).toEqual([]);
-    await tiles();
-    expect(enterMarks()).toEqual(["1", "2", "3"]);
-    expect(document.querySelector('[data-enter="1"]')).toContainElement(
-      screen.getByRole("heading", { level: 1 }),
-    );
-    expect(document.querySelector('[data-enter="3"]')).toBe(
-      screen.getByRole("list", { name: "Decks with cards due" }),
-    );
-  });
-
   it("greets in the hero tile with the ring, one sentence and Study All", async () => {
     setup();
     expect(screen.getByRole("heading", { level: 1, name: "Good morning" })).toBeInTheDocument();
@@ -113,11 +94,6 @@ describe("Today screen", () => {
     expect(within(hero).getByText(/cards? (is|are) waiting\./)).toBeInTheDocument();
     // A-P11.01: the main button studies the whole collection.
     expect(within(hero).getByRole("button", { name: "Study All" })).toBeInTheDocument();
-    // §2.5: hover or focus preloads Study's code before the click.
-    expect(within(hero).getByRole("button", { name: "Study All" })).toHaveAttribute(
-      "data-screen-intent",
-      "study",
-    );
     expect(within(hero).getByRole("progressbar", { name: "Today’s progress" })).toBeVisible();
   });
 

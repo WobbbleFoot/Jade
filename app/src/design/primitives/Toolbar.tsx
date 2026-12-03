@@ -56,30 +56,12 @@ export interface ToolbarProps {
   showLabels?: boolean | undefined;
   /** Drags the window (Tauri `data-tauri-drag-region`), for toolbars under a macOS overlay title bar. */
   dragRegion?: boolean | undefined;
-  /**
-   * Content is scrolled beneath the bar: shows its material and hairline. Default true (always
-   * shown); the main window passes false while its screen is at the top (§2.5, Scroll).
-   */
-  scrolled?: boolean | undefined;
   className?: string | undefined;
 }
 
-/**
- * The bar: 48 px tall, with the backdrop blur of the in-app bar material. Its colour and its
- * hairline sit on `TOOLBAR_BACKDROP`, behind the content (`isolate`); the bar keeps a transparent
- * 1 px bottom border so its height is the same with or without them.
- */
+/** The bar: in-app bar material (opaque under Reduce Transparency), 48 px tall, hairline below. */
 export const TOOLBAR =
-  "material relative isolate flex min-h-12 shrink-0 items-center gap-2 border-b border-transparent px-3 text-label";
-
-/**
- * The bar material (opaque under Reduce Transparency) and its hairline, one layer covering the bar
- * and its bottom border. It appears once content scrolls beneath the bar (DESIGN_SYSTEM §2.5,
- * Scroll) by fading its opacity, never its colours: dur.micro on ease.fade in, the same 120 ms out;
- * the crossfade under Reduce Motion.
- */
-export const TOOLBAR_BACKDROP =
-  "pointer-events-none absolute inset-x-0 top-0 -bottom-px -z-1 border-b border-separator bg-material-bar transition-opacity duration-(--motion-dur-micro) ease-fade motion-reduce:crossfade";
+  "material relative flex min-h-12 shrink-0 items-center gap-2 border-b border-separator bg-material-bar px-3 text-label";
 
 export const TOOLBAR_TITLE = "min-w-0 shrink truncate text-ui font-semibold text-label";
 
@@ -130,7 +112,6 @@ export function Toolbar({
   trailing,
   showLabels = false,
   dragRegion = false,
-  scrolled = true,
   className,
 }: ToolbarProps) {
   const zoneRef = useRef<HTMLDivElement>(null);
@@ -170,11 +151,6 @@ export function Toolbar({
       data-tauri-drag-region={dragRegion ? "" : undefined}
       className={cx(TOOLBAR, className)}
     >
-      <span
-        aria-hidden
-        data-toolbar-backdrop=""
-        className={cx(TOOLBAR_BACKDROP, scrolled ? "opacity-100" : "opacity-0")}
-      />
       {leading}
       {title !== undefined && <span className={TOOLBAR_TITLE}>{title}</span>}
       <div ref={zoneRef} className={TOOLBAR_ACTIONS}>

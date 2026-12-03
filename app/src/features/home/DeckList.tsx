@@ -202,7 +202,6 @@ export function DeckList({ root, ...props }: DeckListProps) {
               size="sm"
               tabIndex={-1}
               aria-label={STRINGS.decks.study(deck.name)}
-              data-screen-intent="study"
               onPointerDown={stop}
               onClick={(event) => {
                 event.stopPropagation();
@@ -247,7 +246,6 @@ export function DeckList({ root, ...props }: DeckListProps) {
         renamable: true,
         draggable: true,
         droppable: !deck.filtered,
-        screenIntent: "deck",
         children: deck.children.map(toNode),
       };
     };

@@ -36,7 +36,7 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
   };
 
   return (
-    <PanelBody name="backups">
+    <PanelBody>
       <FormSection headerStyle="title" header={s.sectionSchedule}>
         <NumberRow
           label={s.interval}

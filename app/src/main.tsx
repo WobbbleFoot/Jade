@@ -13,8 +13,7 @@ import { currentWindowKind, installCommandBus } from "./platform";
 markStartup("boot");
 const MAIN_WINDOW = currentWindowKind() === "main";
 // The main window opens on Today: fetch its code now, alongside everything below (SIZE-2).
-// `preloadScreen` never rejects: a failed fetch is retried when the screen renders.
-if (MAIN_WINDOW) void preloadScreen("today");
+if (MAIN_WINDOW) preloadScreen("today");
 
 /** How long after first paint the Study screen's code is fetched, so "Study All" opens at once. */
 const STUDY_PRELOAD_DELAY_MS = 1500;
@@ -43,7 +42,7 @@ async function start() {
   if (MAIN_WINDOW) {
     afterPaint(() => {
       setTimeout(() => {
-        void preloadScreen("study");
+        preloadScreen("study");
       }, STUDY_PRELOAD_DELAY_MS);
     });
   }

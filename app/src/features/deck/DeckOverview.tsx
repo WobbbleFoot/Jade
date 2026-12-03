@@ -48,7 +48,6 @@ import {
   waitOf,
 } from "./model";
 import { STRINGS } from "./strings";
-import { useScreenReady } from "../../app-frame/ScreenReady";
 
 export interface DeckOverviewProps {
   deckId: DeckId;
@@ -99,8 +98,6 @@ export function DeckOverview({
   const bus = useCommandBus();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const showSkeleton = useDelayedFlag(load.state === "loading");
-  // The screen change waits for this (within its hold) before showing the screen (AW-MOTION).
-  useScreenReady(load.state !== "loading");
   const [customOpen, setCustomOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -459,7 +456,6 @@ export function DeckOverview({
             size="lg"
             className="me-3"
             aria-keyshortcuts="Enter"
-            data-screen-intent="study"
             onClick={() => void study()}
           >
             {studyLabel}
@@ -469,7 +465,7 @@ export function DeckOverview({
       );
     }
     hero = (
-      <Tile as="section" padding="lg" aria-labelledby="deck-title" data-enter="1">
+      <Tile as="section" padding="lg" aria-labelledby="deck-title">
         {backLink}
         {/* The text keeps at least 22rem; when the counts don't fit beside it they go below
             (§5.2: "When the tile is narrow the numbers go below and may wrap"). */}
@@ -505,7 +501,7 @@ export function DeckOverview({
   }
 
   return (
-    <div data-screen-scroller="" className={SCREEN}>
+    <div className={SCREEN}>
       <div className={COLUMN}>
         {hero}
         {load.state === "ok" && !emptyDeck && load.upcoming && (
@@ -714,13 +710,7 @@ export function ComingUp({ counts, from }: { counts: readonly number[]; from: Da
   const max = Math.max(1, ...counts);
   const total = counts.reduce((a, b) => a + b, 0);
   return (
-    // The entrance's second step (§2.5): the whole tile, after the hero.
-    <Tile
-      as="section"
-      aria-labelledby="deck-coming-up"
-      data-enter="2"
-      className="flex flex-col gap-4"
-    >
+    <Tile as="section" aria-labelledby="deck-coming-up" className="flex flex-col gap-4">
       <h2 id="deck-coming-up" className="text-tile-title text-label">
         {STRINGS.comingUp.title}
       </h2>

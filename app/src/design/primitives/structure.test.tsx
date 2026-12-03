@@ -170,31 +170,6 @@ describe("Toolbar", () => {
     expect(screen.getByRole("textbox", { name: "Search" })).toHaveFocus();
   });
 
-  it("shows its hairline and material by default and hides them with scrolled={false} (§2.5)", () => {
-    const { unmount } = renderThemed(<Toolbar label="Browse" overflowLabel="More" />);
-    const toolbar = screen.getByRole("toolbar", { name: "Browse" });
-    // The hairline and the bar colour live on one layer that fades, so the bar itself has none.
-    expect(toolbar).not.toHaveClass("border-separator", "bg-material-bar");
-    const backdrop = toolbar.querySelector("[data-toolbar-backdrop]");
-    expect(backdrop).toHaveClass("border-b", "border-separator", "bg-material-bar");
-    expect(backdrop).toHaveAttribute("aria-hidden", "true");
-    expect(backdrop).toHaveClass("opacity-100");
-    expect(backdrop).toHaveClass(
-      "transition-opacity",
-      "duration-(--motion-dur-micro)",
-      "ease-fade",
-    );
-
-    unmount();
-
-    renderThemed(<Toolbar label="Browse" overflowLabel="More" scrolled={false} />);
-    const hidden = screen
-      .getByRole("toolbar", { name: "Browse" })
-      .querySelector("[data-toolbar-backdrop]");
-    expect(hidden).toHaveClass("opacity-0");
-    expect(hidden).not.toHaveClass("opacity-100");
-  });
-
   it("moves actions that don't fit into the More menu", async () => {
     // jsdom has no layout: fake the zone (100 px) and every item (40 px).
     vi.stubGlobal(

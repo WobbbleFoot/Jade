@@ -32,32 +32,18 @@ export interface Route {
 export interface NavigationState {
   readonly stack: readonly Route[];
   readonly index: number;
-  /** One key per entry, parallel to `stack` (AW-MOTION: a screen's scroll is kept per visit). */
-  readonly keys: readonly number[];
-  /** The next unused key. */
-  readonly nextKey: number;
 }
 
 /** Oldest entries are dropped beyond this many. */
 export const MAX_HISTORY = 50;
 
 export function initialNavigation(route: Route = { screen: "today" }): NavigationState {
-  return { stack: [route], index: 0, keys: [0], nextKey: 1 };
-}
-
-/** The current entry's key: the same for a visit Back or Forward returns to, new for a new visit. */
-export function entryKey(state: NavigationState): number {
-  return state.keys[state.index] ?? 0;
+  return { stack: [route], index: 0 };
 }
 
 export function currentRoute(state: NavigationState): Route {
   // The stack is never empty and index stays within it (every transition preserves that).
   return state.stack[state.index] ?? { screen: "today" };
-}
-
-/** A route as one string: the screen's React key and its readiness id (`ScreenReady.tsx`). */
-export function routeKey(route: Route): string {
-  return `${route.screen}:${route.param ?? ""}`;
 }
 
 export function sameRoute(a: Route, b: Route): boolean {
@@ -67,8 +53,7 @@ export function sameRoute(a: Route, b: Route): boolean {
 export function navigate(state: NavigationState, route: Route): NavigationState {
   if (sameRoute(currentRoute(state), route)) return state;
   const stack = [...state.stack.slice(0, state.index + 1), route].slice(-MAX_HISTORY);
-  const keys = [...state.keys.slice(0, state.index + 1), state.nextKey].slice(-MAX_HISTORY);
-  return { stack, index: stack.length - 1, keys, nextKey: state.nextKey + 1 };
+  return { stack, index: stack.length - 1 };
 }
 
 export const canGoBack = (state: NavigationState) => state.index > 0;
