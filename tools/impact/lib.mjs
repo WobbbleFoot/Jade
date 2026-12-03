@@ -723,7 +723,8 @@ export function analyzeChange({ ts, path, oldSource, newSource, hunks, resolve, 
  * hunks?, oldRanges? }] (oldRanges: functionRanges of the file at the map's commit); `e2eGraph`
  * comes from e2eImports over app/e2e at HEAD; `globs` is [{ module, regexps }] at HEAD;
  * `current` (optional) lists the tests that exist now as "project|file|title›path" keys.
- * Returns { all: reason | null, tests: Set<index>, extra: Set<key>, reasons: Map<index, string[]> }.
+ * Returns { all: reason | null, tests: Set<index>, extra: Set<key>, reasons: Map<index, string[]>,
+ * setupSmoke?: reason } (setupSmoke: add the setup smoke test, setupCheckTest, to the pick).
  */
 export function selectTests({
   map,
@@ -754,11 +755,15 @@ export function selectTests({
     });
   };
   // What the e2e global setup loaded and ran (map.setup, TEST-OPT-1c-SETUP): it imports every lazy
-  // module and walks the gallery before any test, and a failure there fails every test.
+  // module and walks the gallery before any test, and a failure there fails every test. It runs
+  // before every Playwright run with at least one test and hands the tests no state (no
+  // storageState, files or env; its own browser, closed; only the dev server's content-keyed
+  // compile cache is shared), so a change there needs a non-empty pick: the smoke test is added
+  // (out.setupSmoke; master's option (a'), 2026-12-03), not every test.
   const setupLoaded = new Set(map.setup?.loaded ?? []);
   const setupRan = new Map(map.setup?.ran ?? []);
   const setupAll = (path, why) => {
-    out.all ??= `${path} ${why} during the e2e global setup, which every test waits on`;
+    out.setupSmoke ??= `${path} ${why} during the e2e global setup, which runs before any test`;
   };
   // Module-level change to `path`: every test whose pages loaded it (or ran any of it).
   const pickLoaders = (path, why) => {

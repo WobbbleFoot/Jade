@@ -625,20 +625,30 @@ test("readsAppSrc: getAttribute(\"src\") is not a path [R2 nit]", () => {
 
 // ---- TEST-OPT-1c-SETUP ----
 
-test("selectTests: what the e2e global setup loaded or ran picks everything [1c-SETUP (a)]", () => {
+test("selectTests: what the e2e global setup loaded or ran adds the setup smoke test to the pick [1c-SETUP (a')]", () => {
+  // Global setup runs before every Playwright run with at least one test, and hands the tests no
+  // state (no storageState, files, env; its own browser), so a non-empty pick that includes the
+  // smoke test catches a change that breaks it (master's option (a'), 2026-12-03).
   const map = { commit: "c0", files: ["app/src/a.tsx", "app/src/s.tsx", "app/src/s.css"], setup: { loaded: [1, 2], ran: [[1, [[5, 8]]]] }, tests: [
     { project: "chromium", file: "a.spec.ts", titlePath: ["a"], loaded: [0], ran: [[0, [[1, 3]]]] },
     { project: "chromium", file: "b.spec.ts", titlePath: ["s"], loaded: [1], ran: [[1, [[20, 25]]]] },
   ] };
-  const all = (change) => selectTests({ map, changes: [change] }).all;
-  assert.match(all({ path: "app/src/s.tsx", status: "M", hunks: [{ start: 2, end: 2 }], oldRanges: [[5, 8], [20, 25]] }) ?? "", /global setup/, "top level of a setup-loaded module");
-  assert.match(all({ path: "app/src/s.tsx", status: "M", hunks: [], oldRanges: [], effects: [{ type: "fn", range: [5, 8] }] }) ?? "", /global setup/, "a function setup ran");
-  assert.match(all({ path: "app/src/s.tsx", status: "D" }) ?? "", /global setup/, "deleted");
-  assert.match(all({ path: "app/src/s.css", status: "M", hunks: [{ start: 1, end: 1 }] }) ?? "", /global setup/, "a stylesheet setup loaded");
-  const fnOnlyTests = selectTests({ map, changes: [{ path: "app/src/s.tsx", status: "M", hunks: [], oldRanges: [], effects: [{ type: "fn", range: [20, 25] }] }] });
-  assert.equal(fnOnlyTests.all, null, "a function setup never ran");
-  assert.deepEqual([...fnOnlyTests.tests], [1]);
-  assert.equal(selectTests({ map: { ...map, setup: undefined }, changes: [{ path: "app/src/s.tsx", status: "D" }] }).all, null, "a map without setup data");
+  const run = (change) => {
+    const out = selectTests({ map, changes: [change] });
+    return { all: out.all, tests: [...out.tests], smoke: out.setupSmoke ?? null };
+  };
+  const topLevel = run({ path: "app/src/s.tsx", status: "M", hunks: [{ start: 2, end: 2 }], oldRanges: [[5, 8], [20, 25]] });
+  assert.equal(topLevel.all, null);
+  assert.deepEqual(topLevel.tests, [1], "its loaders");
+  assert.match(topLevel.smoke ?? "", /global setup/, "plus the smoke test");
+  const setupFn = run({ path: "app/src/s.tsx", status: "M", hunks: [], oldRanges: [], effects: [{ type: "fn", range: [5, 8] }] });
+  assert.deepEqual([setupFn.all, setupFn.tests], [null, []], "no test ran that function");
+  assert.match(setupFn.smoke ?? "", /global setup/, "a function setup ran: the smoke test");
+  assert.match(run({ path: "app/src/s.tsx", status: "D" }).smoke ?? "", /global setup/, "deleted");
+  assert.match(run({ path: "app/src/s.css", status: "M", hunks: [{ start: 1, end: 1 }] }).smoke ?? "", /global setup/, "a stylesheet setup loaded");
+  const plainFn = run({ path: "app/src/s.tsx", status: "M", hunks: [], oldRanges: [], effects: [{ type: "fn", range: [20, 25] }] });
+  assert.deepEqual([plainFn.all, plainFn.tests, plainFn.smoke], [null, [1], null], "a function setup never ran: no smoke test");
+  assert.equal(selectTests({ map: { ...map, setup: undefined }, changes: [{ path: "app/src/s.tsx", status: "D" }] }).setupSmoke ?? null, null, "a map without setup data");
 });
 
 test("needsSetupCheck and setupCheckTest: an app source change that picks nothing still runs one smoke test [1c-SETUP (b)]", () => {

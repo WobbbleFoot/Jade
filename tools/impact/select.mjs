@@ -231,17 +231,16 @@ for (const change of changes) {
 }
 const result = selectTests({ map, changes, e2eGraph, globs, current, srcReaders, srcPresence, setupReach, cssImported });
 if (result.all) finish({ lines: [], summary: { all: result.all, selected: total, total, mapCommit: map.commit } });
-// Nothing picked for an app source change: one smoke test still runs the e2e global setup, which
-// imports every lazy module (TEST-OPT-1c-SETUP (b)).
-if (needsSetupCheck(changes, result)) {
+// The smoke test runs the e2e global setup, which imports every lazy module: added when the change
+// touches what setup loaded or ran (result.setupSmoke, (a')) and when an app source change picked
+// nothing (needsSetupCheck, (b)), so such a pick is never empty (TEST-OPT-1c-SETUP).
+let smoke;
+const smokeWhy = result.setupSmoke ?? (needsSetupCheck(changes, result) ? "no test picked for an app source change" : undefined);
+if (smokeWhy) {
   const weightsPath = join(root, "tools", "ci", "e2e-weights.json");
   const weights = existsSync(weightsPath) ? JSON.parse(readFileSync(weightsPath, "utf8")) : {};
-  const key = setupCheckTest(map, weights.files ?? weights);
-  console.log("SETUP-CHECK: no test picked for an app source change; one smoke test runs the global setup");
-  finish({
-    lines: key ? [testListLine(key)] : [],
-    summary: { all: null, selected: key ? 1 : 0, total, setupCheck: true, mapCommit: map.commit, changed: changes.map((c) => `${c.status} ${c.path}`) },
-  });
+  smoke = setupCheckTest(map, weights.files ?? weights);
+  console.log(`SETUP-CHECK: ${smokeWhy}; one smoke test runs the global setup`);
 }
 
 const exists = current ? new Set(current) : undefined;
@@ -251,6 +250,7 @@ for (const i of result.tests) {
   if (!exists || exists.has(key)) keys.add(key);
 }
 for (const key of result.extra) keys.add(key);
+if (smoke) keys.add(smoke);
 const why = {};
 for (const [i, reasons] of result.reasons) why[testKey(map.tests[i])] = reasons;
 finish({
@@ -263,5 +263,6 @@ finish({
     mapCommit: map.commit,
     changed: changes.map((c) => `${c.status} ${c.path}`),
     reasons: why,
+    setupCheck: smoke ? smokeWhy : null,
   },
 });

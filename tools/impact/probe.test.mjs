@@ -274,3 +274,30 @@ test("global-setup.ts: with PW_IMPACT unset it takes today's path; the recorder 
   assert.match(src, /: await browser\.newPage\(\)/, "otherwise today's browser.newPage()");
   assert.match(src, /finally \{\n\s*await recorder\?\.flushSetup\(\);\n\s*await browser\.close\(\);/, "flush before close, nothing else added");
 });
+
+test("select.mjs: a change in what global setup loaded lists its loaders and the smoke test [1c-SETUP (a')]", () => {
+  const dir = mkdtempSync(join(tmpdir(), "smoke-"));
+  const root = join(dir, "repo");
+  mkdirSync(join(root, "app", "src"), { recursive: true });
+  mkdirSync(join(root, "tools"));
+  cpSync(fileURLToPath(new URL(".", import.meta.url)), join(root, "tools", "impact"), { recursive: true });
+  cpSync(fileURLToPath(new URL("../../app/package.json", import.meta.url)), join(root, "app", "package.json"));
+  symlinkSync(fileURLToPath(new URL("../../app/node_modules", import.meta.url)), join(root, "app", "node_modules"));
+  writeFileSync(join(root, "app/src/s.ts"), "export const S = 1;\nexport function s() {\n  return S;\n}\n");
+  const git = (...a) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "base");
+  const map = { commit: git("rev-parse", "HEAD"), files: ["app/src/s.ts"], setup: { loaded: [0], ran: [] }, tests: [
+    { project: "chromium", file: "heavy.spec.ts", titlePath: ["loads s"], loaded: [0], ran: [] },
+    { project: "chromium", file: "light.spec.ts", titlePath: ["other"], loaded: [], ran: [] },
+  ] };
+  writeFileSync(join(dir, "map.json"), JSON.stringify(map));
+  mkdirSync(join(root, "tools", "ci"));
+  writeFileSync(join(root, "tools", "ci", "e2e-weights.json"), JSON.stringify({ "heavy.spec.ts": 50, "light.spec.ts": 1 }));
+  writeFileSync(join(root, "app/src/s.ts"), "export const S = 1;\nconsole.log(S);\nexport function s() {\n  return S;\n}\n");
+  const SELECT = join(root, "tools", "impact", "select.mjs");
+  const out = execFileSync("node", [SELECT, "--map", join(dir, "map.json"), "--out", join(dir, "list.txt")], { cwd: root, encoding: "utf8" });
+  const lines = readFileSync(join(dir, "list.txt"), "utf8").trim().split("\n").sort();
+  assert.deepEqual(lines, ["[chromium] › heavy.spec.ts › loads s", "[chromium] › light.spec.ts › other"], out);
+});
