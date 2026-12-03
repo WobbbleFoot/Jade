@@ -414,11 +414,20 @@ export function Screen({
   const Component = registry[screen];
   const ownsH1 = Component !== undefined && SCREENS_WITH_OWN_H1.has(screen);
   const reportsOwn = registry === DEFAULT_SCREENS && SCREENS_REPORTING_READY.has(screen);
+  const title = STRINGS.screens[screen];
   return (
     <ScreenReadyScope id={routeKey({ screen, param: context.param })}>
-      {!ownsH1 && <h1 className="sr-only">{STRINGS.screens[screen]}</h1>}
+      {!ownsH1 && <h1 className="sr-only">{title}</h1>}
       {Component ? (
-        <Suspense fallback={<Loading />}>
+        // A screen that owns its h1 has none while its code loads: the fallback carries one.
+        <Suspense
+          fallback={
+            <>
+              {ownsH1 && <h1 className="sr-only">{title}</h1>}
+              <Loading />
+            </>
+          }
+        >
           <Component {...context} />
           {!reportsOwn && <ReadyOnMount />}
         </Suspense>

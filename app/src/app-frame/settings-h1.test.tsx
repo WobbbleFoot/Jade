@@ -4,11 +4,13 @@
  */
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { screen } from "@testing-library/react";
+import { lazy } from "react";
 import { renderThemed } from "../design/testing";
 import { commands } from "../ipc/bindings";
 import { installMockIpc } from "../ipc/mock/install";
 import { SettingsWindow } from "../features/settings/SettingsWindow";
 import { Screen, screenKind } from "./screens";
+import { STRINGS } from "./strings";
 
 beforeEach(() => {
   installMockIpc("?dataset=typical");
@@ -58,5 +60,18 @@ describe("Settings in the main window", () => {
 
   it("enters as a tool screen", () => {
     expect(screenKind("settings")).toBe("tool");
+  });
+});
+
+describe("a screen that owns its h1, while its code loads", () => {
+  it("still has exactly one h1, named after the screen", () => {
+    const NeverLoads = lazy(() => new Promise<never>(() => undefined));
+    renderThemed(
+      <main>
+        <Screen screen="today" registry={{ today: NeverLoads }} {...context} />
+      </main>,
+    );
+    expect(h1s()).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(STRINGS.screens.today);
   });
 });
