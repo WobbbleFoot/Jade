@@ -16,8 +16,11 @@ use sha1::{Digest, Sha1};
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
 mod entities;
+mod media_rewrite;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use media_rewrite::rewrite_media_refs;
 
 /// Kinds of media references found in HTML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -352,27 +355,79 @@ pub(crate) fn remove_invalid_field_chars(text: &str) -> Cow<'_, str> {
 /// `url()` and `[sound:]` tags, in document order (duplicates kept). Names are
 /// entity-decoded. Remote (`http(s)://`, `//…`) and inline (`data:`) URLs are skipped.
 pub fn extract_media_refs(html: &str) -> Vec<MediaRef> {
-    let mut found: Vec<(usize, MediaRef)> = Vec::new();
-    let mut collect = |regex: &Regex, kind: MediaRefKind| {
-        for caps in regex.captures_iter(html) {
+    locate_media_refs(html)
+        .into_iter()
+        .map(|found| found.media)
+        .collect()
+}
+
+/// The pattern that found a media reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum RefPattern {
+    Tag,
+    CssUrl,
+    Sound,
+}
+
+impl RefPattern {
+    const ALL: [Self; 3] = [Self::Tag, Self::CssUrl, Self::Sound];
+
+    fn regex(self) -> &'static Regex {
+        match self {
+            Self::Tag => &HTML_MEDIA_TAGS,
+            Self::CssUrl => &CSS_URL,
+            Self::Sound => &AV_TAGS,
+        }
+    }
+
+    fn kind(self) -> MediaRefKind {
+        match self {
+            Self::Sound => MediaRefKind::Sound,
+            Self::Tag | Self::CssUrl => MediaRefKind::Html,
+        }
+    }
+}
+
+/// A media reference and where it sits in the HTML: the pattern's whole match and the capture
+/// holding the name.
+#[derive(Debug)]
+struct LocatedRef {
+    whole: std::ops::Range<usize>,
+    name: std::ops::Range<usize>,
+    pattern: RefPattern,
+    media: MediaRef,
+}
+
+/// [`extract_media_refs`] with positions: one scan of `html` per pattern, in document order.
+fn locate_media_refs(html: &str) -> Vec<LocatedRef> {
+    #[cfg(test)]
+    scan_budget::spend(html.len());
+    let mut found = Vec::new();
+    for pattern in RefPattern::ALL {
+        for caps in pattern.regex().captures_iter(html) {
             if let (Some(whole), Some(name)) = (caps.get(0), first_group(&caps))
-                && let Some(fname) = media_filename(name)
+                && let Some(fname) = media_filename(name.as_str())
             {
-                found.push((whole.start(), MediaRef { fname, kind }));
+                found.push(LocatedRef {
+                    whole: whole.range(),
+                    name: name.range(),
+                    pattern,
+                    media: MediaRef {
+                        fname,
+                        kind: pattern.kind(),
+                    },
+                });
             }
         }
-    };
-    collect(&HTML_MEDIA_TAGS, MediaRefKind::Html);
-    collect(&CSS_URL, MediaRefKind::Html);
-    collect(&AV_TAGS, MediaRefKind::Sound);
+    }
     // Stable sort: equal starts cannot occur across patterns, so order is by position.
-    found.sort_by_key(|(start, _)| *start);
-    found.into_iter().map(|(_, media)| media).collect()
+    found.sort_by_key(|found| found.whole.start);
+    found
 }
 
 /// The first participating capture group.
-fn first_group<'t>(caps: &Captures<'t>) -> Option<&'t str> {
-    caps.iter().skip(1).flatten().next().map(|m| m.as_str())
+fn first_group<'t>(caps: &Captures<'t>) -> Option<regex::Match<'t>> {
+    caps.iter().skip(1).flatten().next()
 }
 
 /// Decodes a captured reference into a local filename, or `None` if it isn't one.
@@ -413,4 +468,44 @@ pub(crate) fn checksum_of_stripped(stripped: &str) -> u32 {
     // A SHA-1 digest is always 20 bytes, so the first four exist.
     prefix.copy_from_slice(&digest[..4]);
     u32::from_be_bytes(prefix)
+}
+
+/// Test-only work bound for media-reference scanning: while a [`scan_budget::limit`] guard
+/// lives, every scan of HTML for media references on this thread spends the bytes it scans,
+/// and every search for a name inside a reference spends the bytes it compares; work past the
+/// budget panics. A test proves a rewrite is linear in the field size without timing it.
+#[cfg(test)]
+pub(crate) mod scan_budget {
+    use std::cell::Cell;
+
+    thread_local! {
+        static LEFT: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    /// Removes the budget when dropped.
+    pub(crate) struct Guard(());
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            LEFT.with(|left| left.set(None));
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn limit(bytes: usize) -> Guard {
+        LEFT.with(|left| left.set(Some(bytes)));
+        Guard(())
+    }
+
+    pub(super) fn spend(bytes: usize) {
+        LEFT.with(|left| {
+            if let Some(budget) = left.get() {
+                let Some(rest) = budget.checked_sub(bytes) else {
+                    left.set(None);
+                    panic!("media reference scanning went over its budget");
+                };
+                left.set(Some(rest));
+            }
+        });
+    }
 }

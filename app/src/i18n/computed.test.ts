@@ -237,7 +237,10 @@ describe("selects at every branch", () => {
       "The front template doesn’t show any field, so no cards would be created.",
     );
     expect(lintMessage({ kind: "noCloze" })).toBe(
-      "A cloze front template needs a {{cloze:Field}} replacement.",
+      "A cloze card type needs a {{cloze:Field}} replacement on the front and the back.",
+    );
+    expect(lintMessage({ kind: "duplicateFront", name: "Card 1" })).toBe(
+      "This front is the same as the front of “\u2068Card 1\u2069”. Each card type needs its own front.",
     );
   });
   it("note type change lists", () => {

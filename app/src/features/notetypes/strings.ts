@@ -158,6 +158,9 @@ export const STOCK_NAMES: Record<StockNotetypeKind, string> = {
   imageOcclusion: t("notetypes.STOCK_NAMES.imageOcclusion"),
 };
 
+/** First-strong isolate around a name, so a right-to-left name can't reorder the sentence. */
+export const isolate = (s: string) => `\u2068${s}\u2069`;
+
 export function lintMessage(issue: LintIssue): string {
   switch (issue.kind) {
     case "unknownField":
@@ -172,5 +175,29 @@ export function lintMessage(issue: LintIssue): string {
       return t("notetypes.lint.noFrontField");
     case "noCloze":
       return t("notetypes.lint.noCloze");
+    case "duplicateFront":
+      return t("notetypes.lint.duplicateFront", { name: isolate(issue.name) });
   }
 }
+
+/** Sentences for a save the core refused (NOTETYPE-SAVE-ERROR-UI); built by `saveError.ts`. */
+export const SAVE_ERROR = {
+  cardName: (name: string) => t("notetypes.saveError.cardName", { name }),
+  cardNumber: (n: number) => t("notetypes.saveError.cardNumber", { n }),
+  duplicate: (card: string, other: string) => t("notetypes.saveError.duplicate", { card, other }),
+  noFrontField: (card: string) => t("notetypes.saveError.noFrontField", { card }),
+  noSuchField: (card: string, field: string) =>
+    t("notetypes.saveError.noSuchField", { card, field }),
+  noSuchFieldNumbered: (n: number, field: string) =>
+    t("notetypes.saveError.noSuchFieldNumbered", { n, field }),
+  missingCloze: (card: string) => t("notetypes.saveError.missingCloze", { card }),
+  templateParse: (card: string, problem: string) =>
+    t("notetypes.saveError.templateParse", { card, problem }),
+  templateParseNumbered: (n: number, problem: string) =>
+    t("notetypes.saveError.templateParseNumbered", { n, problem }),
+  templateParseGeneric: (card: string) => t("notetypes.saveError.templateParseGeneric", { card }),
+  wrongClose: (found: string, expected: string) =>
+    t("notetypes.saveError.wrongClose", { found, expected }),
+  emptyName: () => t("notetypes.saveError.emptyName"),
+  generic: () => t("notetypes.saveError.generic"),
+} as const;

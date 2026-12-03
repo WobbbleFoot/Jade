@@ -25,6 +25,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::filters::{FilterContext, apply_filters};
+use super::parser::is_cloze_conditional;
 use super::{ParsedNode, ParsedTemplate, RenderContext, TemplateError};
 use crate::error::{AppError, Result};
 use crate::text::regex;
@@ -179,12 +180,6 @@ fn flag_name(flag: u8) -> Cow<'static, str> {
         1..=7 => Cow::Owned(format!("flag{flag}")),
         _ => Cow::Borrowed(""),
     }
-}
-
-/// `c` followed by a number (`{{#c1}}`).
-fn is_cloze_conditional(key: &str) -> bool {
-    key.strip_prefix('c')
-        .is_some_and(|n| n.parse::<u32>().is_ok())
 }
 
 /// Only whitespace and bare `<br>`/`<div>` tags (Anki's `field_is_empty`).

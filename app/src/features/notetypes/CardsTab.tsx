@@ -17,6 +17,7 @@ import { useAsync } from "../maintenance/api";
 import type { NotetypesApi } from "./api";
 import { ItemList } from "./ItemList";
 import {
+  freshFrontField,
   lintTemplate,
   moveItem,
   nameProblem,
@@ -67,7 +68,13 @@ export function CardsTab({
       : part === "back"
         ? template.config.aFormat
         : draft.config.css;
-  const issues = part === "styling" ? [] : lintTemplate(source, fieldNames, { side: part, cloze });
+  const otherFronts = draft.templates.flatMap((t, i) =>
+    i === sel ? [] : [{ name: t.name, front: t.config.qFormat }],
+  );
+  const issues =
+    part === "styling"
+      ? []
+      : lintTemplate(source, fieldNames, { side: part, cloze, template: sel, otherFronts });
   const partLabel = part === "front" ? S.front : part === "back" ? S.back : S.styling;
   const deckOptions = [
     { value: "none", label: S.deckOverrideNone },
@@ -125,7 +132,13 @@ export function CardsTab({
                   ...draft,
                   templates: [
                     ...draft.templates,
-                    newTemplate(uniqueName(S.newName, names), fieldNames[0] ?? ""),
+                    newTemplate(
+                      uniqueName(S.newName, names),
+                      freshFrontField(
+                        fieldNames,
+                        draft.templates.map((t) => t.config.qFormat),
+                      ),
+                    ),
                   ],
                 });
                 setSelected(draft.templates.length);

@@ -17,11 +17,15 @@ mod colpkg;
 #[cfg(test)]
 mod colpkg_atomic_tests;
 #[cfg(test)]
+mod colpkg_device_tests;
+#[cfg(test)]
 mod colpkg_guard_tests;
 #[cfg(test)]
 mod colpkg_media_name_tests;
 mod export;
 mod foreign;
+#[cfg(test)]
+mod media_name_parity_tests;
 mod other_store;
 pub(crate) mod package;
 mod text;

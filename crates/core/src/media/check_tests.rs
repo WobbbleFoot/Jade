@@ -136,6 +136,41 @@ fn renames_bad_names_and_rewrites_references() {
 }
 
 #[test]
+fn a_rename_rewrites_whole_references_only() {
+    // COLPKG-MEDIA-ANKI-NAMES round 1, finding 5 (MEDIA-CHECK-REWRITE-WHOLE): Anki's
+    // normaliser renames `con.tar.gz` to `con_.tar.gz`; `falcon.tar.gz` contains the old name
+    // but is another file, and text that merely mentions the name is not a reference. (Windows
+    // 11 and Server 2025, CI's runner, store `con.tar.gz` as an ordinary file.)
+    let dir = TempDir::new("whole");
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    let nid = add_note(
+        &mut col,
+        ntid,
+        "<img src=\"con.tar.gz\"><img src=\"falcon.tar.gz\">",
+        "[sound:falcon.tar.gz] [sound:con.tar.gz] see con.tar.gz",
+    );
+    write(&col, "con.tar.gz", b"console");
+    write(&col, "falcon.tar.gz", b"bird");
+
+    let out = col.check_media(&JobContext::none()).unwrap();
+    assert_eq!(
+        out.renamed,
+        vec![("con.tar.gz".to_string(), "con_.tar.gz".to_string())]
+    );
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(
+        note.fields,
+        vec![
+            "<img src=\"con_.tar.gz\"><img src=\"falcon.tar.gz\">".to_string(),
+            "[sound:falcon.tar.gz] [sound:con_.tar.gz] see con.tar.gz".to_string(),
+        ]
+    );
+    assert!(out.missing.is_empty(), "{:?}", out.missing);
+    assert!(out.unused.is_empty(), "{:?}", out.unused);
+}
+
+#[test]
 fn tags_notes_with_missing_media_undoably() {
     let dir = TempDir::new("tag");
     let mut col = open(&dir);

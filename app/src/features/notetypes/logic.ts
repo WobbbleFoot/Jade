@@ -115,6 +115,18 @@ export function newTemplate(name: string, firstField: string): CardTemplate {
   };
 }
 
+/**
+ * The field a new card type's front shows: the first whose plain `{{Field}}` isn't already a
+ * front, so the new front doesn't duplicate one (the core refuses that on save). Falls back to the
+ * first field.
+ */
+export function freshFrontField(
+  fieldNames: readonly string[],
+  existingFronts: readonly string[],
+): string {
+  return fieldNames.find((f) => !existingFronts.includes(`{{${f}}}`)) ?? fieldNames[0] ?? "";
+}
+
 /** Removes field `idx`, keeping the sort field pointing at the same field (or the first one). */
 export function removeField(nt: Notetype, idx: number): Notetype {
   const sort = nt.config.sortFieldIdx;
@@ -151,7 +163,11 @@ export const SPECIAL_FIELDS = [
   "Card",
   "CardFlag",
   "Type",
+  "CardID",
 ] as const;
+
+/** The core's `mentions_card` (`{{ Card }}`, any spacing): such a front may repeat another. */
+const MENTIONS_CARD = /\{\{\s*Card\s*\}\}/u;
 
 /**
  * Field-name completion after an unclosed `{{` (also after a filter prefix or `#`/`^`/`/`).
@@ -178,16 +194,25 @@ export type LintIssue =
   | { kind: "unexpectedClose"; name: string }
   | { kind: "unclosedTag" }
   | { kind: "noFrontField" }
-  | { kind: "noCloze" };
+  | { kind: "noCloze" }
+  | { kind: "duplicateFront"; name: string };
 
 /**
  * Quick template checks shown as an inline banner while typing. The core still validates on save
- * (`TemplateError`); this only catches the common mistakes early.
+ * (`TemplateError`); this only catches the common mistakes early. `otherFronts` are the other
+ * card types' fronts: a front with the same raw text is refused on save unless it mentions
+ * `{{Card}}`.
  */
 export function lintTemplate(
   source: string,
   fieldNames: readonly string[],
-  opts: { side: "front" | "back"; cloze: boolean },
+  opts: {
+    side: "front" | "back";
+    cloze: boolean;
+    /** 0-based index of the card type being checked; absent means the first. */
+    template?: number;
+    otherFronts?: readonly { name: string; front: string }[];
+  },
 ): LintIssue[] {
   const issues: LintIssue[] = [];
   const known = new Set<string>([...fieldNames, ...SPECIAL_FIELDS]);
@@ -225,7 +250,12 @@ export function lintTemplate(
   const stripped = source.replace(re, "");
   if (stripped.includes("{{")) issues.push({ kind: "unclosedTag" });
   if (opts.side === "front" && !opts.cloze && !usesField) issues.push({ kind: "noFrontField" });
-  if (opts.side === "front" && opts.cloze && !usesCloze) issues.push({ kind: "noCloze" });
+  // The core needs cloze on the first card type only (notetype/validate.rs).
+  if (opts.cloze && (opts.template ?? 0) === 0 && !usesCloze) issues.push({ kind: "noCloze" });
+  if (opts.side === "front" && !MENTIONS_CARD.test(source)) {
+    const twin = opts.otherFronts?.find((o) => o.front === source);
+    if (twin) issues.push({ kind: "duplicateFront", name: twin.name });
+  }
   return issues;
 }
 

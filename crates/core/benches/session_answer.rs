@@ -10,7 +10,7 @@ use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use jade_core::collection::Collection;
 use jade_core::ids::CardId;
 use jade_core::notes::Note;
-use jade_core::notetype::{CardTemplate, NoteField, Notetype};
+use jade_core::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype};
 use jade_core::scheduler::answering::CardAnswer;
 use jade_core::scheduler::states::Rating;
 use jade_core::time::{FixedClock, TimestampMillis};
@@ -31,6 +31,11 @@ fn session_answer(c: &mut Criterion) {
         }],
         templates: vec![CardTemplate {
             name: "C".into(),
+            // A front needs a field (template checks on save, ANALYSIS §11.7).
+            config: CardTemplateConfig {
+                q_format: "{{F}}".into(),
+                ..CardTemplateConfig::default()
+            },
             ..CardTemplate::default()
         }],
         ..Notetype::default()
@@ -109,6 +114,11 @@ fn session_learning(c: &mut Criterion) {
         }],
         templates: vec![CardTemplate {
             name: "C".into(),
+            // A front needs a field (template checks on save, ANALYSIS §11.7).
+            config: CardTemplateConfig {
+                q_format: "{{F}}".into(),
+                ..CardTemplateConfig::default()
+            },
             ..CardTemplate::default()
         }],
         ..Notetype::default()

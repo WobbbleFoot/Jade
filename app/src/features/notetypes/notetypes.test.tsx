@@ -2,12 +2,26 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
-import { type AppError, commands, type Notetype } from "../../ipc/bindings";
+import { errorSentence } from "../../i18n/errors";
+import { type AppError, commands, type Notetype, type Value } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { NotetypesApi } from "./api";
 import { NotetypesManager } from "./NotetypesManager";
 
 const ERR: AppError = { kind: "Db", message: "boom" };
+/** The core's English message: it must never reach the screen. */
+const RAW = "RAW-ENGLISH Card template 1 in note type 'Basic' has a problem.";
+const refusal = (reason: string, extra: Record<string, Value> = {}) =>
+  Promise.resolve({
+    status: "error" as const,
+    error: {
+      kind: "TemplateError" as const,
+      message: RAW,
+      details: { code: "cardType", reason, template: 0, notetype: "Basic", ...extra },
+    },
+  });
+/** Text without the bidi isolates names are wrapped in. */
+const plain = (el: HTMLElement) => el.textContent.replace(/[\u2068\u2069]/g, "");
 const withApi = (over: Partial<NotetypesApi>): NotetypesApi => ({ ...commands, ...over });
 
 beforeEach(() => {
@@ -212,5 +226,358 @@ describe("note type detail", () => {
     await userEvent.type(field, "2");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Couldn’t save the note type")).toBeInTheDocument();
+  });
+});
+
+describe("refused saves (NOTETYPE-SAVE-ERROR-UI)", () => {
+  const editAndSave = async () => {
+    const field = await screen.findByRole("textbox", { name: "Field name: Front" });
+    await userEvent.type(field, "2");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    return field;
+  };
+
+  it("explains a refused save in plain words, naming the card type", async () => {
+    const api = withApi({ notetypesUpdate: () => refusal("noSuchField", { field: "Extra" }) });
+    renderThemed(<NotetypesManager api={api} />);
+    await editAndSave();
+    const title = await screen.findByText("Couldn’t save the note type");
+    const row = title.closest<HTMLElement>("[role=alert]");
+    expect(row).not.toBeNull();
+    expect(plain(row ?? title)).toContain(
+      "“Card 1” uses a field called “Extra”, but there’s no such field. Fix the name or add the field.",
+    );
+    expect(document.body.innerHTML).not.toContain("RAW-ENGLISH");
+  });
+
+  it("clears the message once the draft changes", async () => {
+    const api = withApi({ notetypesUpdate: () => refusal("noFrontField") });
+    renderThemed(<NotetypesManager api={api} />);
+    const field = await editAndSave();
+    expect(await screen.findByText("Couldn’t save the note type")).toBeInTheDocument();
+    await userEvent.type(field, "3");
+    expect(screen.queryByText("Couldn’t save the note type")).not.toBeInTheDocument();
+  });
+
+  it("shows the generic sentence for a reason it doesn't know", async () => {
+    const api = withApi({ notetypesUpdate: () => refusal("somethingNew") });
+    renderThemed(<NotetypesManager api={api} />);
+    await editAndSave();
+    expect(
+      await screen.findByText(
+        "A card type has a problem, so the note type wasn’t saved. Check each card type and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain("RAW-ENGLISH");
+  });
+
+  it("gives a new card type on Basic a front that saves", async () => {
+    const update = vi.fn(commands.notetypesUpdate);
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add Card Type" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Save and Require Full Sync",
+      }),
+    );
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    expect(savedArg(update).templates.map((t) => t.config.qFormat)).toEqual([
+      "{{Front}}",
+      "{{Back}}",
+    ]);
+    expect(await update.mock.results[0]?.value).toMatchObject({ status: "ok" });
+    expect(screen.queryByText("Couldn’t save the note type")).not.toBeInTheDocument();
+  });
+
+  it("the mock refuses duplicate fronts like the core", async () => {
+    const got = await commands.notetypesGet(1_700_000_000_001);
+    if (got.status !== "ok" || !got.data) throw new Error("no Basic");
+    const basic = got.data;
+    const first = basic.templates[0];
+    if (!first) throw new Error("no card type");
+    const second = { ...structuredClone(first), ord: null, name: "Card 2" };
+    const r = await commands.notetypesUpdate({ ...basic, templates: [first, second] });
+    expect(r).toMatchObject({
+      status: "error",
+      error: {
+        kind: "TemplateError",
+        details: { code: "cardType", reason: "duplicate", template: 1, duplicateOf: 0 },
+      },
+    });
+    const withCard = { ...second, config: { ...second.config, qFormat: "{{Front}}{{ Card }}" } };
+    const ok = await commands.notetypesUpdate({ ...basic, templates: [first, withCard] });
+    expect(ok.status).toBe("ok");
+  });
+
+  it("keeps the Add dialog open and explains a refusal there", async () => {
+    const add = vi.fn(() => refusal("missingCloze"));
+    renderThemed(<NotetypesManager api={withApi({ notetypesAdd: add })} />);
+    await list();
+    await userEvent.click(screen.getByRole("button", { name: "Add Note Type" }));
+    const dialog = await screen.findByRole("dialog");
+    const name = within(dialog).getByRole("textbox", { name: "Name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Vocab");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(plain(alert)).toBe(
+      "The front and back of “Card 1” each need a cloze field, such as {{cloze:Text}}.",
+    );
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(within(dialog).getByRole("button", { name: "Add" })).toBeEnabled();
+    expect(document.body.innerHTML).not.toContain("RAW-ENGLISH");
+  });
+
+  it("numbers the card types when a duplicate note type is refused", async () => {
+    const clone = vi.fn(() => refusal("noFrontField"));
+    renderThemed(<NotetypesManager api={withApi({ notetypesClone: clone })} />);
+    await list();
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Cloze" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Duplicate…" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(plain(alert)).toBe("The front of card type 1 doesn’t show any field. Add one.");
+  });
+
+  it("explains a refused rename in the dialog", async () => {
+    const update = vi.fn(() => refusal("duplicate", { template: 1, duplicateOf: 0 }));
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
+    await list();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Actions for Basic (and reversed card)" }),
+    );
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Note type name" }), "!");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(plain(alert)).toBe(
+      "The front of “Card 2” is the same as the front of “Card 1”. Change one of them.",
+    );
+    expect(document.body.innerHTML).not.toContain("RAW-ENGLISH");
+  });
+});
+
+describe("cloze lint (NOTETYPE-SAVE-ERROR-UI r1)", () => {
+  it("reveals bug: flagged a missing cloze on a cloze note type's second card type", async () => {
+    const got = await commands.notetypesGet(1_700_000_000_003);
+    if (got.status !== "ok" || !got.data) throw new Error("no Cloze");
+    const cloze = got.data;
+    const first = cloze.templates[0];
+    if (!first) throw new Error("no card type");
+    const second = {
+      ...structuredClone(first),
+      ord: 1,
+      name: "Card 2",
+      config: { ...first.config, qFormat: "{{Text}}", aFormat: "{{Text}}" },
+    };
+    const api = withApi({
+      notetypesGet: () =>
+        Promise.resolve({ status: "ok", data: { ...cloze, templates: [first, second] } }),
+    });
+    renderThemed(<NotetypesManager api={api} initialId={1_700_000_000_003} />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
+    await userEvent.click(await screen.findByRole("textbox", { name: "Card type name: Card 2" }));
+    await screen.findByRole("textbox", { name: /Front Template of Card 2/ }, { timeout: 5000 });
+    expect(screen.queryByRole("status", { name: "Template problems" })).not.toBeInTheDocument();
+  });
+});
+
+/** A promise the test opens when it chooses, to hold a call in flight. */
+function gate() {
+  let open: () => void = () => undefined;
+  const shut = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return {
+    shut,
+    open: () => {
+      open();
+    },
+  };
+}
+/** A real Error, as the IPC layer throws when the call itself fails (not a refusal). */
+const thrown = () => Promise.reject(new Error("IPC-DOWN socket closed"));
+const INTERNAL = errorSentence("Internal");
+
+const openAdd = async () => {
+  await list();
+  await userEvent.click(screen.getByRole("button", { name: "Add Note Type" }));
+  const dialog = await screen.findByRole("dialog");
+  const name = within(dialog).getByRole("textbox", { name: "Name" });
+  await userEvent.clear(name);
+  await userEvent.type(name, "Vocab");
+  return { dialog, name };
+};
+const openRename = async (label: string) => {
+  await userEvent.click(screen.getByRole("button", { name: `Actions for ${label}` }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+  const dialog = await screen.findByRole("dialog");
+  const name = within(dialog).getByRole("textbox", { name: "Note type name" });
+  return { dialog, name };
+};
+/** The selected list item's text; `hidden` because an open dialog hides the window behind it. */
+const currentItem = () =>
+  within(screen.getByRole("list", { name: "Note types", hidden: true })).getByRole("button", {
+    current: true,
+    hidden: true,
+  }).textContent;
+
+describe("calls that throw or come back late (NOTETYPE-SAVE-ERROR-UI r1)", () => {
+  it("reveals bug: a thrown add left the Add button spinning", async () => {
+    renderThemed(<NotetypesManager api={withApi({ notetypesAdd: thrown })} />);
+    const { dialog } = await openAdd();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    expect(plain(await within(dialog).findByRole("alert"))).toBe(INTERNAL);
+    const add = within(dialog).getByRole("button", { name: "Add" });
+    expect(add).toBeEnabled();
+    expect(add).not.toHaveAttribute("aria-busy");
+    expect(document.body.innerHTML).not.toContain("IPC-DOWN");
+  });
+
+  it("reveals bug: a thrown rename left the Rename button spinning", async () => {
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: thrown })} />);
+    await list();
+    const { dialog, name } = await openRename("Basic (and reversed card)");
+    await userEvent.type(name, "!");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+    expect(plain(await within(dialog).findByRole("alert"))).toBe(INTERNAL);
+    const rename = within(dialog).getByRole("button", { name: "Rename" });
+    expect(rename).toBeEnabled();
+    expect(rename).not.toHaveAttribute("aria-busy");
+  });
+
+  it("reveals bug: a thrown save left the editor's Save button spinning", async () => {
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: thrown })} />);
+    const field = await screen.findByRole("textbox", { name: "Field name: Front" });
+    await userEvent.type(field, "2");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const row = (await screen.findByText("Couldn’t save the note type")).closest<HTMLElement>(
+      "[role=alert]",
+    );
+    expect(row?.textContent).toContain(INTERNAL);
+    expect(screen.getByRole("button", { name: "Save" })).not.toHaveAttribute("aria-busy");
+    expect(document.body.innerHTML).not.toContain("IPC-DOWN");
+  });
+
+  it("reveals bug: a thrown card-removal count was dropped silently", async () => {
+    const api = withApi({ notetypesCardRemovals: thrown });
+    renderThemed(<NotetypesManager api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Move Back up" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const row = (await screen.findByText("Couldn’t save the note type")).closest<HTMLElement>(
+      "[role=alert]",
+    );
+    expect(row?.textContent).toContain(INTERNAL);
+  });
+
+  it("reveals bug: an add that lands after Cancel closed the Rename dialog and moved the selection", async () => {
+    const held = gate();
+    const add = vi.fn<typeof commands.notetypesAdd>((nt) =>
+      held.shut.then(() => commands.notetypesAdd(nt)),
+    );
+    renderThemed(<NotetypesManager api={withApi({ notetypesAdd: add })} />);
+    const { dialog } = await openAdd();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(add).toHaveBeenCalled();
+    });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    const before = currentItem();
+    const rename = await openRename("Basic (and reversed card)");
+    held.open();
+    // The add still happened: the list shows it once the result lands.
+    expect(await screen.findByRole("button", { name: /^Vocab/, hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBe(rename.dialog);
+    expect(currentItem()).toBe(before);
+  });
+
+  it("reveals bug: a rename that lands after Cancel closed the Add dialog", async () => {
+    const held = gate();
+    const update = vi.fn<typeof commands.notetypesUpdate>((nt) =>
+      held.shut.then(() => commands.notetypesUpdate(nt)),
+    );
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
+    await list();
+    const { dialog, name } = await openRename("Basic (and reversed card)");
+    await userEvent.type(name, "!");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    const added = await openAdd();
+    held.open();
+    expect(
+      await screen.findByRole("button", { name: /^Basic \(and reversed card\)!/, hidden: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBe(added.dialog);
+  });
+
+  it("reveals bug: an add refusal that lands after the name changed still showed", async () => {
+    const held = gate();
+    const add = vi.fn(() => held.shut.then(() => refusal("missingCloze")));
+    renderThemed(<NotetypesManager api={withApi({ notetypesAdd: add })} />);
+    const { dialog, name } = await openAdd();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(add).toHaveBeenCalled();
+    });
+    await userEvent.type(name, "2");
+    held.open();
+    await waitFor(() => {
+      expect(within(dialog).getByRole("button", { name: "Add" })).not.toHaveAttribute("aria-busy");
+    });
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("reveals bug: a rename refusal that lands after the name changed still showed", async () => {
+    const held = gate();
+    const update = vi.fn(() => held.shut.then(() => refusal("noFrontField")));
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
+    await list();
+    const { dialog, name } = await openRename("Basic (and reversed card)");
+    await userEvent.type(name, "!");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    await userEvent.type(name, "?");
+    held.open();
+    await waitFor(() => {
+      expect(within(dialog).getByRole("button", { name: "Rename" })).not.toHaveAttribute(
+        "aria-busy",
+      );
+    });
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("reveals bug: a save refusal that lands after the draft changed still showed", async () => {
+    const held = gate();
+    const update = vi.fn(() => held.shut.then(() => refusal("noFrontField")));
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
+    const field = await screen.findByRole("textbox", { name: "Field name: Front" });
+    await userEvent.type(field, "2");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    await userEvent.type(field, "3");
+    held.open();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save" })).not.toHaveAttribute("aria-busy");
+    });
+    expect(screen.queryByText("Couldn’t save the note type")).not.toBeInTheDocument();
   });
 });

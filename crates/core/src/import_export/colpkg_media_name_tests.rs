@@ -39,8 +39,31 @@ fn fixture_path(fixture: Fixture) -> PathBuf {
 
 /// The fixture package with its media map and media files replaced by `media`.
 pub(super) fn package_with_media(dir: &Path, fixture: Fixture, media: &[(&str, &[u8])]) -> PathBuf {
-    let mut archive =
-        zip::ZipArchive::new(std::fs::File::open(fixture_path(fixture)).unwrap()).unwrap();
+    package_from(&fixture_path(fixture), fixture, dir, media)
+}
+
+/// The package at `source` (in `format`) with its media map and media files replaced by
+/// `media`, written to `dir/in/package.colpkg`.
+pub(super) fn package_from(
+    source: &Path,
+    format: Fixture,
+    dir: &Path,
+    media: &[(&str, &[u8])],
+) -> PathBuf {
+    package_listing(source, format, dir, media, &[])
+}
+
+/// [`package_from`], except that the entries at the `absent` indexes are listed in the media
+/// map but have no file in the zip (a damaged or hand-made package).
+pub(super) fn package_listing(
+    source: &Path,
+    format: Fixture,
+    dir: &Path,
+    media: &[(&str, &[u8])],
+    absent: &[usize],
+) -> PathBuf {
+    let fixture = format;
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(source).unwrap()).unwrap();
     let mut kept: Vec<(String, Vec<u8>)> = Vec::new();
     for i in 0..archive.len() {
         let mut file = archive.by_index(i).unwrap();
@@ -76,6 +99,9 @@ pub(super) fn package_with_media(dir: &Path, fixture: Fixture, media: &[(&str, &
     };
     kept.push(("media".into(), map));
     for (i, (_, data)) in media.iter().enumerate() {
+        if absent.contains(&i) {
+            continue;
+        }
         let data = if latest { zstd(data) } else { data.to_vec() };
         kept.push((i.to_string(), data));
     }
@@ -218,7 +244,72 @@ fn a_package_media_name_with_illegal_characters_is_restored_under_its_normalised
     for fixture in [Fixture::Latest, Fixture::Legacy] {
         restores_as(fixture, "chart: one.png", "chart one.png");
         restores_as(fixture, "a*b?.png", "ab.png");
-        restores_as(fixture, "trailing.png. ", "trailing.png");
+        // Changed per A-COLPKG-MEDIA-ANKI-NAMES: Anki appends `_` to a trailing space or dot
+        // (anki-ref `rslib/src/media/files.rs:120-122`) instead of trimming.
+        restores_as(fixture, "trailing.png. ", "trailing.png. _");
+    }
+}
+
+/// A-COLPKG-MEDIA-ANKI-NAMES: names Anki keeps are restored as they are. Off Windows only: on
+/// Windows 10 the OS reads `con .png` as the console (the fallback, `colpkg_device_tests.rs`).
+#[cfg(not(windows))]
+#[test]
+fn a_package_media_name_anki_keeps_is_restored_under_that_name() {
+    for fixture in [Fixture::Latest, Fixture::Legacy] {
+        restores_as(fixture, "con .png", "con .png");
+        restores_as(fixture, "foo .png", "foo .png");
+        restores_as(fixture, "nul .txt", "nul .txt");
+    }
+}
+
+/// Documented deviation (ANALYSIS §15 RULE, §18 `.colpkg` media names row): Anki removes
+/// `[`, `]` and `^` and turns NBSP into a space; Jade keeps the name as it is (round 1,
+/// finding 6). `media_name_parity_tests` pins Anki's side of each row.
+#[test]
+fn a_package_media_name_with_brackets_a_caret_or_nbsp_is_restored_as_it_is() {
+    for fixture in [Fixture::Latest, Fixture::Legacy] {
+        for name in [
+            "a[1].png",
+            "[x].png",
+            "x^2.png",
+            "a\u{a0}b.png",
+            "con[].png",
+        ] {
+            restores_as(fixture, name, name);
+        }
+    }
+}
+
+#[test]
+fn restoring_con_space_png_leaves_an_existing_con_underscore_png_byte_identical() {
+    for fixture in [Fixture::Latest, Fixture::Legacy] {
+        let root = TestDir::new();
+        let package = package_with_media(root.path(), fixture, &[("con .png", b"package")]);
+        let profile = profile(root.path());
+        std::fs::create_dir_all(&profile.media).unwrap();
+        std::fs::write(profile.media.join("con_.png"), b"mine").unwrap();
+        assert_eq!(restore(&package, &profile).unwrap(), 1);
+        let files = media_files(&profile);
+        assert_eq!(files["con_.png"], b"mine");
+        assert_eq!(files.len(), 2, "{:?}", files.keys());
+    }
+}
+
+#[test]
+fn a_package_media_name_with_a_path_is_refused_like_anki_filename_is_safe() {
+    // Anki `filename_is_safe` (anki-ref `rslib/io/src/lib.rs:313-321`) on the raw name.
+    for fixture in [Fixture::Latest, Fixture::Legacy] {
+        refused_with_nothing_written(fixture, "x/y.png");
+        refused_with_nothing_written(fixture, "x\\y.png");
+    }
+}
+
+/// On Windows `C:x.png` starts with a drive prefix, so it is not one plain component.
+#[cfg(windows)]
+#[test]
+fn a_package_media_name_with_a_drive_prefix_is_refused_on_windows() {
+    for fixture in [Fixture::Latest, Fixture::Legacy] {
+        refused_with_nothing_written(fixture, "C:x.png");
     }
 }
 
@@ -249,13 +340,17 @@ fn a_package_media_name_already_in_normal_form_is_restored_unchanged() {
 #[test]
 fn a_package_media_name_with_nothing_usable_refuses_the_restore_and_writes_nothing() {
     for fixture in [Fixture::Latest, Fixture::Legacy] {
-        // Names the normaliser empties: dots only, illegal characters only.
-        for name in ["...", ". .", "*?<>|"] {
+        // Names the normaliser empties: illegal characters only.
+        for name in ["*?<>|", "*", ":"] {
             let err = refused_with_nothing_written(fixture, name);
             // The error names the package entry (A-Q6), not the file name.
             let details = err.details.as_ref().unwrap();
             assert_eq!(details["zipName"], "1", "{name:?}");
         }
+        // Changed per A-COLPKG-MEDIA-ANKI-NAMES: dots and spaces only are usable in Anki
+        // (`...` → `..._`, anki-ref `rslib/src/media/files.rs:120-122`).
+        restores_as(fixture, "...", "..._");
+        restores_as(fixture, ". .", ". ._");
         // Empty, `.`, `..` and separators only.
         for name in ["", ".", "..", "/", "\\", "//", "\\/"] {
             refused_with_nothing_written(fixture, name);
@@ -281,24 +376,28 @@ fn a_media_target_outside_the_media_folder_is_an_error_not_a_panic() {
 fn a_package_media_name_the_normaliser_changes_twice_is_restored_under_its_stable_name() {
     // One normaliser pass is not always final (SEC-COLPKG-MEDIA-NAME round 1): the restore
     // stores the name that a further pass leaves unchanged, so a real-Anki package restores.
+    // Changed per A-COLPKG-MEDIA-ANKI-NAMES (Anki's normaliser, anki-ref
+    // `rslib/src/media/files.rs:92-125`): the device rule looks at the first `.` only
+    // (`con..png` → `con_..png`; `con .png` is kept, see
+    // `a_package_media_name_anki_keeps_is_restored_under_that_name`); a short extension is never
+    // cut; C1 controls such as U+0085 stay. NFC after a removed character still needs a second
+    // pass: `e*` replaces `e:` because `e:` is a drive prefix on Windows (refused there by
+    // `filename_is_safe`).
     let long_ext = format!("file.{} bbbb", "a".repeat(58));
-    let long_ext_stable = format!("file.{}", "a".repeat(58));
     for fixture in [Fixture::Latest, Fixture::Legacy] {
-        // A device name revealed by the stem trim gets its suffix.
-        restores_as(fixture, "con .png", "con_.png");
-        restores_as(fixture, "con..png", "con_.png");
-        // An extension cut at 60 bytes that ends on a space.
-        restores_as(fixture, &long_ext, &long_ext_stable);
+        restores_as(fixture, "con..png", "con_..png");
+        restores_as(fixture, &long_ext, &long_ext);
+        restores_as(fixture, "e\u{85}\u{301}.png", "e\u{85}\u{301}.png");
         // A removed character between a letter and its combining accent: NFC after removal.
-        restores_as(fixture, "e\u{85}\u{301}.png", "\u{e9}.png");
-        restores_as(fixture, "e:\u{301}.png", "\u{e9}.png");
+        restores_as(fixture, "e*\u{301}.png", "\u{e9}.png");
+        restores_as(fixture, "e\u{7f}\u{301}.png", "\u{e9}.png");
     }
 }
 
 /// Awkward package media names: every combination of a stem, a join, an extension and a tail
 /// (device names, trailing dots and spaces, 60-byte extension cuts, NFC/NFD, control
 /// characters, path separators).
-fn awkward_names() -> Vec<String> {
+pub(super) fn awkward_names() -> Vec<String> {
     let long_stem = "s".repeat(130);
     let ext_cut_on_space = format!(".{} bbbb", "a".repeat(58));
     let ext_cut_in_char = format!(".{}\u{65e5}\u{672c}", "a".repeat(58));

@@ -394,3 +394,111 @@ fn encode_attribute_matches_htmlescape() {
         assert_eq!(encode_attribute(input), expected, "{input:?}");
     }
 }
+
+#[test]
+fn rewrite_media_refs_leaves_a_field_whose_neighbours_would_read_differently() {
+    // COLPKG-MEDIA-ANKI-NAMES round 1: each reference is checked inside its own match, then
+    // the whole result once. If the new name changes how another reference reads, the field is
+    // left as it is (the old per-occurrence check refused these too).
+    use std::collections::HashMap;
+    let renamed: HashMap<String, String> = [("a.png".to_owned(), "b.png".to_owned())].into();
+    // A CSS `url()` inside an `<img src>`: renaming it would rename the tag's reference too.
+    assert_eq!(
+        rewrite_media_refs("<img src=\"url(a.png)\">", &renamed),
+        None
+    );
+    // A new name holding `]` would close an earlier unterminated `[sound:`.
+    let bracket: HashMap<String, String> = [("a.png".to_owned(), "a].png".to_owned())].into();
+    assert_eq!(
+        rewrite_media_refs("[sound:x <img src=\"a.png\">", &bracket),
+        None
+    );
+    // The same new name is fine where nothing else can read it.
+    assert_eq!(
+        rewrite_media_refs("<img src=\"a.png\">", &bracket).as_deref(),
+        Some("<img src=\"a].png\">")
+    );
+    // Nothing renamed, or a name renamed to itself: no change.
+    assert_eq!(
+        rewrite_media_refs("<img src=\"a.png\">", &HashMap::new()),
+        None
+    );
+    let same: HashMap<String, String> = [("a.png".to_owned(), "a.png".to_owned())].into();
+    assert_eq!(rewrite_media_refs("<img src=\"a.png\">", &same), None);
+}
+
+#[test]
+fn rewrite_media_refs_renames_a_css_url_inside_a_tag_whose_src_is_renamed_too() {
+    // COLPKG-MEDIA-ANKI-NAMES round 2, finding 1: references are ordered by where their whole
+    // match starts, so the `<img>` (start 0) comes before the `url()` inside its `style`, but
+    // the `url()` name sits earlier in the field. Both are renamed.
+    use std::collections::HashMap;
+    let renamed: HashMap<String, String> = [
+        ("a.png".to_owned(), "c.png".to_owned()),
+        ("b.png".to_owned(), "d.png".to_owned()),
+    ]
+    .into();
+    assert_eq!(
+        rewrite_media_refs(
+            "<img style=\"background:url(a.png)\" src=\"b.png\">",
+            &renamed
+        )
+        .as_deref(),
+        Some("<img style=\"background:url(c.png)\" src=\"d.png\">")
+    );
+}
+
+#[test]
+fn rewrite_media_refs_keeps_the_safe_renames_when_one_new_name_is_unsafe() {
+    // COLPKG-MEDIA-ANKI-NAMES round 2, finding 3: Check Media renames files on disk before it
+    // rewrites notes, so a field must keep every rename that is safe. Only the edit whose new
+    // name changes how a neighbour reads (`]` closing the earlier `[sound:`) is dropped.
+    use std::collections::HashMap;
+    let renamed: HashMap<String, String> = [
+        ("a.png".to_owned(), "a].png".to_owned()),
+        ("b.png".to_owned(), "c.png".to_owned()),
+    ]
+    .into();
+    assert_eq!(
+        rewrite_media_refs("[sound:x <img src=\"a.png\"> <img src=\"b.png\">", &renamed).as_deref(),
+        Some("[sound:x <img src=\"a.png\"> <img src=\"c.png\">")
+    );
+}
+
+#[test]
+fn rewrite_media_refs_does_bounded_byte_work_inside_one_long_reference() {
+    // COLPKG-MEDIA-ANKI-NAMES round 2, finding 2: an `.apkg` renamed key is a raw entry name
+    // (no length cap). A 1.2 MB `[sound:]` whose name decodes to that 400,000-byte key, but is
+    // written half with `&#97;`, holds no occurrence of the key; looking for one must not
+    // compare the key at every start. The budget counts bytes compared as well as scanned.
+    use std::collections::HashMap;
+    let renamed: HashMap<String, String> = [
+        ("a".repeat(400_000), "b.mp3".to_owned()),
+        ("x.mp3".to_owned(), "y.mp3".to_owned()),
+    ]
+    .into();
+    let tail = format!("[sound:{}{}]", "a".repeat(200_000), "&#97;".repeat(200_000));
+    let field = format!("[sound:x.mp3]{tail}");
+    let expected = format!("[sound:y.mp3]{tail}");
+    let _budget = scan_budget::limit(4 * field.len());
+    assert!(rewrite_media_refs(&field, &renamed) == Some(expected));
+}
+
+#[test]
+fn rewrite_media_refs_checks_a_bounded_number_of_name_occurrences_per_reference() {
+    // COLPKG-MEDIA-ANKI-NAMES round 2, finding 2: a name can occur many times inside one
+    // reference without being its name: `&#xa0;` (a space once decoded, then trimmed) holds an
+    // `a`. Each occurrence checked re-reads the whole reference, so only a few are checked; a
+    // reference whose name hides behind more padding than that is left as it is.
+    use std::collections::HashMap;
+    let renamed: HashMap<String, String> = [
+        ("a".to_owned(), "b.mp3".to_owned()),
+        ("x.mp3".to_owned(), "y.mp3".to_owned()),
+    ]
+    .into();
+    let tail = format!("[sound:{}a]", "&#xa0;".repeat(100_000));
+    let field = format!("[sound:x.mp3]{tail}");
+    let expected = format!("[sound:y.mp3]{tail}");
+    let _budget = scan_budget::limit(12 * field.len());
+    assert!(rewrite_media_refs(&field, &renamed) == Some(expected));
+}

@@ -18,13 +18,13 @@ use jade_sync_types::{
     MediaChange, MediaChangesResponse, MediaDownloadRequest, MediaManifest, MediaManifestEntry,
     MediaSanityRequest, MediaSanityResponse, MediaUploadResponse, is_safe_media_filename,
 };
-use sha1::{Digest, Sha1};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 use super::{MediaDb, MediaEntry, mtime_millis};
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
+use crate::media::{sha1_hex, validate_filename};
 use crate::progress::JobContext;
 use crate::sync_client::SyncAuth;
 use crate::sync_client::client::Client;
@@ -36,13 +36,6 @@ pub const MEDIA_UPLOAD_LABEL: &str = "media-sync-upload";
 
 /// Largest download zip accepted.
 const MAX_DOWNLOAD_ZIP: usize = 2 * MAX_MEDIA_ZIP_BYTES as usize;
-
-fn sha1_hex(data: &[u8]) -> String {
-    Sha1::digest(data)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
 
 fn bad_zip() -> AppError {
     AppError::io("malformed media zip from the sync server")
@@ -244,7 +237,7 @@ impl Collection {
     }
 
     /// Uploads dirty entries. Returns the server's media usn after the last batch.
-    fn media_upload(
+    pub(super) fn media_upload(
         &mut self,
         client: &Client<'_>,
         mdb: &mut MediaDb,
@@ -266,14 +259,27 @@ impl Collection {
                 if manifest.entries.len() >= MAX_MEDIA_FILES_PER_ZIP {
                     break;
                 }
-                let path = self.media_file_path(&entry.fname)?;
+                // As Anki's `gather_zip_data_for_upload` (anki-ref
+                // `rslib/src/sync/media/upload.rs:36-73`): a deletion is sent by name alone, so a
+                // name the normaliser no longer accepts (`con.tar.gz`, synced before Jade took
+                // Anki's rules) still reaches the server; an addition under such a name is
+                // dropped from tracking (`:75-81`; the scan never adds one; Check Media renames
+                // the file). Any other failure to reach the file is an error.
                 let data = match &entry.sha1 {
-                    Some(_) => match std::fs::read(&path) {
-                        Ok(data) => Some(data),
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                        Err(e) => return Err(e.into()),
-                    },
                     None => None,
+                    Some(_) => {
+                        if validate_filename(&entry.fname).is_err() {
+                            mdb.remove(&entry.fname)?;
+                            pending.next();
+                            continue;
+                        }
+                        let path = self.media_file_path(&entry.fname)?;
+                        match std::fs::read(&path) {
+                            Ok(data) => Some(data),
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                            Err(e) => return Err(e.into()),
+                        }
+                    }
                 };
                 let size = data.as_ref().map_or(0, |d| d.len() as u64);
                 if size > MAX_MEDIA_ZIP_BYTES {
@@ -298,6 +304,12 @@ impl Collection {
                     sha1,
                 });
                 pending.next();
+            }
+            if manifest.entries.is_empty() {
+                // Every entry was dropped: nothing to send. Anki discards such a batch and
+                // asks for the next one, stopping when none is left (anki-ref
+                // `rslib/src/sync/media/syncer.rs:193-211`).
+                continue;
             }
             let body = zip_with_manifest(&manifest, &files)?;
             let response =
