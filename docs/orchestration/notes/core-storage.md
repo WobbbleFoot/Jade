@@ -98,6 +98,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Opening a non-Jade SQLite file (tables but no app_meta) is refused untouched; import goes through P08.
 - `close(downgrade=true)` → `NotImplemented("P08.04")`.
 - Test helpers need `use crate::time::Clock;` to call `now_millis()` on `FixedClock`.
+- PERF-CHECKPOINT-d r1 (2026-12-03): never count our POSIX locks from `/proc/locks` in a test. It is machine-wide and read by position a page at a time, so lock churn from other processes skips or repeats lines (flaked 1/1120 at integration, 6-13% under a churn helper). Use `/proc/self/fdinfo/<fd>` `lock:` lines of our descriptor (`shm_locks_held_here`). Repro harness: nextest `--stress-count` + python processes holding and churning `lockf` locks. `wal_frames` (cfg(test)) is now a NOOP probe like `wal_backlog` (`wal_counters`); `WalFrames` has no `n_backfill_attempted`. No build opens `-shm`/`-wal` with std::fs; the main db is still opened by `take_snapshot`/`full_upload` (STORAGE-FD-LOCKS, open). Worktree sandbox: `git -C <worktree> ...` one command per call works; `cd X && git ...` chains are refused.
 
 ## Ideas for later steps
 - P12.01: replace the `P12.01 HOOK` refusal in `remove_decks_inner` with emptying the filtered deck.

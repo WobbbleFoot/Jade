@@ -61,3 +61,40 @@ Other checks:
 - `just check-fast`: exit 0 ("check-fast: OK (9 changed files)"); nextest -p jade-core: 1099 tests run, 1099 passed (1 slow), 4 skipped.
 - `cargo nextest run -p jade-core data_safety`: 85 tests run, 85 passed (3 slow), 1018 skipped.
 - `cargo nextest run -p jade-core checkpoint` after the fix: 39 passed.
+
+## Round d-r1 — the flaky lock test (2026-12-03)
+**Branch:** agent/core-storage/PERF-CHECKPOINT-d-r1 · **From:** e996c5e0 + origin/main ea515c49 (merge ae2b2559) · **Status:** DONE
+
+### Cause (proven): the `/proc/locks` scan, not a lock loss
+- **Repro.** `cargo nextest run -p jade-core --lib -E 'test(=storage::checkpoint_data_safety::reading_the_backlog_and_a_whole_poll_keep_sqlites_wal_index_locks)' --stress-count N`, with 4 helper processes that each hold 200 POSIX locks and keep taking and dropping 50 more (like a machine full of SQLite tests; `/proc/locks` then has about 1 000 lines). Machine load was 14-18 throughout.
+  - With lock churn: **12/200, 26/200 and 37/300 failed.** Without churn, under the same CPU load: **0/300 failed**. CPU load alone does not trigger it.
+  - The panics went both ways: `left: 0, right: 1`, `left: 1, right: 2`, `left: 2, right: 1`, `held = 0` ("SQLite holds no lock on its wal-index here") and `held = 3`. A real lock loss can only lower the count. A count of 2 or 3, while SQLite holds one lock range, means the scan saw lines that were not there.
+- **Instrumented** (tagged `[DEBUG-shm7]`, removed before commit). At each check, the test also counted the `lock:` lines in `/proc/self/fdinfo/<fd>` of SQLite's own `-shm` descriptor. That is one record, built under the inode's lock-list lock. In 200 runs with churn, every failing check showed `MISMATCH /proc/locks=0 fdinfo=1` (9 times) or `MISMATCH /proc/locks=2 fdinfo=1` (17 times). The fdinfo count was always 1: SQLite never lost its lock.
+- **Mechanism.** `/proc/locks` lists every lock on the machine and is read a page at a time (seq_file, by position). When other processes add or remove locks between two `read()` calls, the entries shift, so a line is skipped or read twice. The integration gate runs 1 120 tests, many of them SQLite, at the same time. That is the same condition as the churn.
+- **The master's hypothesis does not apply to this test.** It holds `NoCheckpointer` (so it starts no thread), runs no backup, and never calls `wal_frames`/`trace_wal_frames`. nextest runs each test in its own process. A tagged `eprintln` in `wal_frames` appeared in none of the 26 failing runs' output. The std::fs read it pointed at was real, though (see item 3).
+
+### Changes
+| # | What | Change | Test and proof |
+|---|---|---|---|
+| A | The lock test's count was unreliable under load | `shm_locks_held_here` now sums the `lock:` POSIX lines of `/proc/self/fdinfo/<fd>` for our descriptors on `-shm` (matched by `stat` dev+inode, so it opens nothing). The assertions are unchanged. | Same churn command. Before (FROM-SHA): 12/200, 26/200 red. After: **1000/1000 green**. Revert (old counter restored with `git checkout HEAD -- file`): **37/300 red** (`left: 1, right: 2` and `left: 0, right: 1`). With the new counter and a `std::fs::read` of `-shm` put back into `wal_backlog`: **50/50 red**, `left: 0, right: 1` "reading the backlog dropped SQLite's locks". So the test still catches the real bug. |
+| B | Test builds read `-shm` with `std::fs` (`wal_frames`, reached by every backup through `trace_wal_frames`) | `wal_frames` now uses the NOOP checkpoint that `wal_backlog` uses (shared `wal_counters`). `WalFrames` drops `n_backfill_attempted`, because NOOP does not report it. The bench prints `mx/backfill` (`backup/perf_bench.rs`, 4 lines). No code in any build opens `-shm` or `-wal` with `std::fs` any more (grep). | New `the_backup_checkpoint_and_its_frame_trace_keep_sqlites_wal_index_locks` (Linux). Red on the old reader: `left: 0, right: 1` "reading the WAL counters dropped…". Red again with only `trace_wal_frames`' read put back: `left: 0, right: 1` "a backup's checkpoint dropped…". Green on the fix. Both lock tests: **500/500 green** under churn. |
+| C | Review round d, finding 1: probe only after complete passes | `poll_once_with` calls `settled_signature` only when the pass was complete. `Trigger::record` ignores the signature otherwise, so behaviour is unchanged. | No new test (it saves one probe, behaviour is the same). The existing trigger and poll tests pass. |
+
+### Decisions and assumptions
+1. **Rewritten tests, not weakened.** `wal_frames_reads_the_shm_header` is renamed `wal_frames_reads_sqlites_counters`. It guarded byte offsets that no longer exist. It loses the `n_backfill_attempted` assertion along with the field, and keeps every other assertion. `the_backlog_follows_the_real_wal_index` compared NOOP with the header bytes. Both sides would now be NOOP, so it got an oracle that does not come from SQLite: before any checkpoint, `mxFrame == (wal length - 32) / (page size + 24)` and `nBackfill == 0`. It passes.
+2. **`nBackfillAttempted` is gone from the bench traces.** No test or decision used it. It was a diagnostic in R2. Reading it needs the `-shm` bytes, which is exactly what this round removes.
+3. **The NOOP probe in a backup's test-build trace** opens a private connection for about 0.2 ms before and after the pause, then closes it before the TRUNCATE. It holds no checkpoint lock, so the TRUNCATE is unaffected (the backup and checkpoint tests pass).
+4. **Out of scope:** the main db file is still opened with `std::fs` by `take_snapshot` (`backup/job.rs`) and `full_upload` (sync). Those are not my paths. Round d proposed this as `STORAGE-FD-LOCKS` and it is still open.
+
+### Checks
+- `just check-fast`: fmt and clippy clean. Its nextest step **failed 12 tests, all on a full disk**: `/home` was at 100% (784 MB free) and the errors were "database or disk is full", "No space left on device" (os error 28) and "disk I/O error", in `jade-sync-server::it` (client, media, media_store, deploy_kit, reliability) and in `jade-core::it` (`data_safety_kill_during_backup…`, `data_safety_fuzz_import_apkg…`). None of them touch this change. After the disk freed up, re-running those test groups gave **23/23 passed**. 1483 of the 1495 tests passed in the check-fast run itself.
+- Quick gate, on the 5 touched paths (`checkpointer.rs`, `checkpoint_data_safety.rs`, `backup/perf_bench.rs`, this report, my notes):
+  - G0 PASS — rust rename
+  - G1 FAIL — new #[ignore] tests (4 > baseline 3) — needs a master-approved reason (28s). This is the same 4th ignore as round d (round 2's quiet timing probe, already approved). This round adds no `#[ignore]`. G1's nextest itself: **1495 tests run, 1495 passed, 4 skipped**.
+  - G8 PASS — brand clean · Rust licences ok (2s)
+  - GATES quick: PASS G0 G8 · SKIP — · FAIL G1 (110s)
+- Stress, final code, with the churn helper: the original test 1000/1000, both lock tests 500/500, `test(/data_safety/)` (lib) 10/10 stress iterations passed.
+
+Owner answers applied: A-SHIP-FAST (quick gate only; no full suites or benches). Nothing else in the "all" rows applies to a test-only fix.
+Skills loaded: diagnosing-bugs, red-green-proof, m07-concurrency, ponytail, verification-before-completion.
+Requests: none (no dependency, CCR or cross-path edit; `backup/perf_bench.rs` is core-storage's own bench from PERF-BACKUP/PERF-CHECKPOINT). Follow-up: `STORAGE-FD-LOCKS`, still open from round d. Possible tooling follow-up for the master: a test anywhere that parses `/proc/locks` will flake the same way under the gate's load. No test parses it now (grep: only this doc comment mentions it).
