@@ -3,9 +3,11 @@
  * scrolling re-render only this component, not the sidebar, search bar or inspector. Rows are
  * addressed by index (`getRowKey` is the index): ids come from the generation's `ResultPages`, so
  * an index only ever means the row the user saw in this result set. Row heights are the Table's
- * (`--table-row-*` tokens); nothing here knows pixels or rows per screen.
+ * (`--table-row-*` tokens); nothing here knows pixels or rows per screen. The keyboard cursor is
+ * the Browser's (it follows its card through a sort and resets on a new search); this component
+ * shows it, fetches its row when it lands off screen, and reports its cells.
  */
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import {
   type RowKey,
   Table,
@@ -28,8 +30,22 @@ export interface ResultsTableProps {
   /** Selected row indices of `pages`' generation. */
   selection: ReadonlySet<RowKey>;
   onSelectionChange: (selection: ReadonlySet<RowKey>) => void;
-  /** The active row and its cells once loaded (inspector, Toggle Suspend). */
-  onActiveChange: (id: number | null, row: BrowserRow | null) => void;
+  /** The keyboard cursor's row index in `pages`' generation (-1 = none). */
+  activeIndex: number;
+  /** The cursor's id when the Browser knows it (carried over), else read from `pages`. */
+  activeId: number | null;
+  /** The user moved the cursor; `id` is null while that row's page has not loaded. */
+  onActiveIndexChange: (index: number, id: number | null) => void;
+  /**
+   * The active row and its cells once loaded (inspector, Toggle Suspend). Reported only while
+   * there is a cursor, so the inspector stays put while a sort looks up where its card went.
+   * `failed`: the row's cells could not be loaded (`row` is null), as opposed to still loading.
+   */
+  onActiveChange: (id: number | null, row: BrowserRow | null, failed: boolean) => void;
+  /** The active card is gone (the row reply left it out): the Browser resets the cursor. */
+  onActiveGone: () => void;
+  /** Bumped to fetch a failed active row again (the inspector's Try Again). */
+  retry: number;
   sort: TableSort;
   onSortChange: (sort: TableSort) => void;
   headerContextMenu: ReactNode;
@@ -48,23 +64,45 @@ export function ResultsTable({
   mode,
   columns,
   tableColumns,
+  activeIndex,
+  activeId: knownId,
+  onActiveIndexChange,
   onActiveChange,
+  onActiveGone,
+  retry,
   ...table
 }: ResultsTableProps) {
-  const { rows, loadRange } = useRowCache(api, pages, columns, mode);
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const activeId = activeIndex === null ? null : (pages?.idAt(activeIndex) ?? null);
+  const {
+    rows,
+    failed: failedIds,
+    gone: goneIds,
+    loadRange,
+    loadIndex,
+  } = useRowCache(api, pages, columns, mode);
+  const activeId = activeIndex < 0 ? null : (knownId ?? pages?.idAt(activeIndex) ?? null);
   const activeRow = activeId === null ? null : (rows.get(activeId) ?? null);
+  const missing = activeIndex >= 0 && activeRow === null;
+  const failed = missing && activeId !== null && failedIds.has(activeId);
+  const gone = missing && activeId !== null && goneIds.has(activeId);
 
   // Report the active row whenever its cells change: when it becomes active, when its page
   // arrives after that, and when a refresh replaces it. The inspector never shows stale blanks.
-  const report = useRef(onActiveChange);
+  const report = useRef({ onActiveChange, onActiveGone });
+  const load = useRef(loadIndex);
   useEffect(() => {
-    report.current = onActiveChange;
+    report.current = { onActiveChange, onActiveGone };
+    load.current = loadIndex;
   });
   useEffect(() => {
-    report.current(activeId, activeRow);
-  }, [activeId, activeRow]);
+    if (activeIndex < 0) return;
+    if (gone) report.current.onActiveGone();
+    else report.current.onActiveChange(activeId, activeRow, failed);
+  }, [activeIndex, activeId, activeRow, failed, gone]);
+  // A cursor carried far off screen (a reverse sort) needs its own page and cells; Try Again
+  // (`retry`) asks for a failed one again.
+  useEffect(() => {
+    if (missing) load.current(activeIndex);
+  }, [missing, activeIndex, pages, retry]);
   return (
     <Table<BrowserRow>
       label={label}
@@ -75,7 +113,10 @@ export function ResultsTable({
         return id === undefined ? undefined : rows.get(id);
       }}
       getRowKey={identity}
-      onActiveIndexChange={setActiveIndex}
+      activeIndex={activeIndex}
+      onActiveIndexChange={(index) => {
+        onActiveIndexChange(index, pages?.idAt(index) ?? null);
+      }}
       onVisibleRangeChange={loadRange}
       className="min-h-0 flex-1"
       {...table}

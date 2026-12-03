@@ -5,7 +5,7 @@
  */
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   EmptyState,
   MenuItem,
@@ -47,6 +47,26 @@ function Example(props: Partial<TableProps<Note>> & { count?: number }) {
       getRowKey={(i) => i + 1}
       selection={selection}
       onSelectionChange={setSelection}
+      {...rest}
+    />
+  );
+}
+
+/** A Table whose cursor the owner holds; `moveCursor` is the owner moving it (an outside change). */
+let moveCursor: (index: number) => void = () => undefined;
+function Controlled(props: Partial<TableProps<Note>> & { count?: number; initial?: number }) {
+  const { initial = -1, onActiveIndexChange, ...rest } = props;
+  const [active, setActive] = useState(initial);
+  useEffect(() => {
+    moveCursor = setActive;
+  }, []);
+  return (
+    <Example
+      activeIndex={active}
+      onActiveIndexChange={(index) => {
+        onActiveIndexChange?.(index);
+        setActive(index);
+      }}
       {...rest}
     />
   );
@@ -306,6 +326,70 @@ describe("Table", () => {
     const cell = screen.getByRole("gridcell");
     expect(cell).toContainElement(screen.getByRole("heading", { name: "No cards match" }));
     expect(cell).toHaveAttribute("aria-colspan", "3");
+  });
+
+  it("T1: a controlled cursor shows the owner's row and only reports the user's moves", async () => {
+    const user = userEvent.setup();
+    const onActiveIndexChange = vi.fn();
+    renderThemed(<Example count={20} activeIndex={5} onActiveIndexChange={onActiveIndexChange} />);
+    expect(row(5)).toHaveAttribute("data-active");
+    expect(grid()).toHaveAttribute("aria-activedescendant", row(5).id);
+    act(() => {
+      grid().focus();
+    });
+    await user.keyboard("{ArrowDown}");
+    expect(onActiveIndexChange).toHaveBeenLastCalledWith(6);
+    // The owner did not move it: the cursor stays where the owner holds it.
+    expect(row(5)).toHaveAttribute("data-active");
+    expect(row(6)).not.toHaveAttribute("data-active");
+    await user.click(row(9));
+    expect(onActiveIndexChange).toHaveBeenLastCalledWith(9);
+    expect(grid()).toHaveAttribute("aria-activedescendant", row(5).id);
+  });
+
+  it("T2: an outside cursor change resets the Shift anchor (none for -1)", async () => {
+    const user = userEvent.setup();
+    renderThemed(<Controlled count={20} />);
+    await user.click(row(2));
+    act(() => {
+      moveCursor(7);
+    });
+    expect(row(7)).toHaveAttribute("data-active");
+    await user.keyboard("{Shift>}");
+    await user.click(row(9));
+    await user.keyboard("{/Shift}");
+    expect(selectedIndices()).toEqual([7, 8, 9]);
+    act(() => {
+      moveCursor(-1);
+    });
+    expect(grid().querySelector("[data-active]")).toBeNull();
+    expect(grid()).not.toHaveAttribute("aria-activedescendant");
+    await user.keyboard("{Shift>}");
+    await user.click(row(4));
+    await user.keyboard("{/Shift}");
+    expect(selectedIndices()).toEqual([4]);
+    // The user's own moves are not outside changes: the anchor stays on row 2 throughout.
+    await user.click(row(2));
+    await user.keyboard("{Shift>}");
+    await user.click(row(5));
+    await user.keyboard("{ArrowDown}{/Shift}");
+    expect(selectedIndices()).toEqual([2, 3, 4, 5, 6]);
+  });
+
+  it("T3: an outside cursor change scrolls its row into view; the first render does not", () => {
+    renderThemed(<Controlled count={1000} initial={300} />);
+    const table = grid();
+    // jsdom has no layout: a 440 px viewport (10 rows of the 44 px fallback, no header height).
+    Object.defineProperty(table, "clientHeight", { configurable: true, value: 440 });
+    expect(table.scrollTop).toBe(0);
+    act(() => {
+      moveCursor(100);
+    });
+    expect(table.scrollTop).toBe(101 * 44 - 440);
+    act(() => {
+      moveCursor(2);
+    });
+    expect(table.scrollTop).toBe(2 * 44);
   });
 
   it("sets rows in `reading` at regular density and in `ui` at compact; the header is `ui` semibold", () => {

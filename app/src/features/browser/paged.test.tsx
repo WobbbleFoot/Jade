@@ -355,6 +355,111 @@ describe("paged selection is safe (apple-designer, binding)", { timeout: 20_000 
     if (!el) throw new Error(`row ${String(index)} not rendered`);
     return el;
   };
+  const inspector = () => screen.getByRole("complementary", { name: "Inspector" });
+  const search = async (query: string) => {
+    const box = screen.getByRole("combobox", { name: /Search (cards|notes)/ });
+    await userEvent.clear(box);
+    await userEvent.type(box, `${query}{Enter}`);
+  };
+  /** Ids `1..total` in order, reversed for a descending sort; rows carry `suspended`. */
+  function sortedWorld(total: number, suspended = new Set<number>()) {
+    const order = (reverse: boolean) => {
+      const ids = Array.from({ length: total }, (_, i) => i + 1);
+      return reverse ? ids.reverse() : ids;
+    };
+    const page = vi.fn(
+      (_s: string, _m: BrowserMode, _c: BrowserColumn, r: boolean, offset: number, limit: number) =>
+        ok<BrowserPage>({ ids: order(r).slice(offset, offset + limit), total }),
+    );
+    let gate: Promise<void> = Promise.resolve();
+    const unpaged = vi.fn(async (_s: string, _m: BrowserMode, _c: BrowserColumn, r: boolean) => {
+      await gate;
+      return { status: "ok" as const, data: order(r) };
+    });
+    const s = {
+      schedulerBuryOrSuspend: vi.fn((ids: number[]) => {
+        for (const id of ids) suspended.add(id);
+        return op(ids.length);
+      }),
+      schedulerUnsuspend: vi.fn((ids: number[]) => {
+        for (const id of ids) suspended.delete(id);
+        return op(ids.length);
+      }),
+    };
+    let rowsFail = false;
+    let holdNext: Promise<void> | null = null;
+    const deleted = new Set<number>();
+    const rows = vi.fn(async (want: number[], _m: BrowserMode, cols: BrowserColumn[]) => {
+      const held = holdNext;
+      holdNext = null;
+      if (held) await held;
+      return rowsFail
+        ? { status: "error" as const, error: ERR("Internal") }
+        : {
+            status: "ok" as const,
+            data: want
+              .filter((id) => !deleted.has(id))
+              .map((id) => ({
+                ...rowOf(id, cols),
+                state: suspended.has(id) ? ("suspended" as const) : ("default" as const),
+              })),
+          };
+    });
+    const api = withApi({
+      browserSearchPage: page,
+      browserSearch: unpaged,
+      browserRows: rows,
+      ...(s as unknown as Partial<BrowserApi>),
+    });
+    return {
+      api,
+      page,
+      unpaged,
+      rows,
+      s,
+      /** Every later `browserRows` call fails. */
+      failRows: () => {
+        rowsFail = true;
+      },
+      /** Later `browserRows` calls succeed again. */
+      recoverRows: () => {
+        rowsFail = false;
+      },
+      /** The next `browserRows` call waits until the returned function is called. */
+      holdNextRows: () => {
+        let release: () => void = () => undefined;
+        holdNext = new Promise<void>((r) => {
+          release = r;
+        });
+        return () => {
+          release();
+        };
+      },
+      /** `browserRows` leaves this card out (deleted elsewhere), as core does for a missing id. */
+      deleteRow: (id: number) => {
+        deleted.add(id);
+      },
+      /** Holds the unpaged search until the returned function is called. */
+      hold: () => {
+        let release: () => void = () => undefined;
+        gate = new Promise<void>((r) => {
+          release = r;
+        });
+        return () => {
+          release();
+        };
+      },
+    };
+  }
+  /** How many times page 0 was asked for in ascending order (the first load, then each sort back). */
+  const ascendingPage0 = (page: { mock: { calls: unknown[][] } }) =>
+    page.mock.calls.filter((c) => c[3] === false && c[4] === 0).length;
+  const sortDescending = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Sort Field" }));
+  };
+  const ctrlJ = (grid: HTMLElement) => {
+    fireEvent.keyDown(grid, { key: "j", code: "KeyJ", ctrlKey: true, metaKey: true });
+  };
 
   it("(a) the selection is cleared when the search generation changes", async () => {
     const { api } = world(300);
@@ -365,7 +470,8 @@ describe("paged selection is safe (apple-designer, binding)", { timeout: 20_000 
     await user.click(rowAt(grid, 1));
     await user.keyboard("{/Shift}");
     expect((await screen.findAllByText("2 selected")).length).toBeGreaterThan(0);
-    await user.click(screen.getByRole("button", { name: "Deck" }));
+    // A new search starts a new generation (a sort keeps the selection by id: see (g)).
+    await search("dog");
     await waitFor(() => {
       expect(screen.queryByText("2 selected")).not.toBeInTheDocument();
     });
@@ -475,6 +581,440 @@ describe("paged selection is safe (apple-designer, binding)", { timeout: 20_000 
     });
     expect(rowAt(grid, 2)).toHaveAttribute("aria-selected", "false");
     expect(screen.getAllByText("1 selected").length).toBeGreaterThan(0);
+    // The cursor follows its card too: the inspector still shows card 3, now on row 0.
+    expect(rowAt(grid, 0)).toHaveAttribute("data-active");
+    expect(rowAt(grid, 2)).not.toHaveAttribute("data-active");
+    expect(within(inspector()).getByText("sortField 3")).toBeInTheDocument();
+  });
+
+  it("(g) a reverse sort keeps the same card selected, active and in the inspector", async () => {
+    const w = sortedWorld(20);
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await within(inspector()).findByText("sortField 3");
+    const release = w.hold();
+    await sortDescending();
+    await within(grid).findByText("sortField 20");
+    // While the new order is looked up, the inspector keeps the card and the count stays.
+    expect(within(inspector()).getByText("sortField 3")).toBeInTheDocument();
+    expect(screen.getAllByText("1 selected").length).toBeGreaterThan(0);
+    release();
+    await waitFor(() => {
+      expect(rowAt(grid, 17)).toHaveAttribute("aria-selected", "true");
+    });
+    expect(rowAt(grid, 17)).toHaveAttribute("data-active");
+    expect(grid).toHaveAttribute("aria-activedescendant", rowAt(grid, 17).id);
+    expect(rowAt(grid, 2)).toHaveAttribute("aria-selected", "false");
+    expect(rowAt(grid, 2)).not.toHaveAttribute("data-active");
+    expect(screen.getAllByText("1 selected").length).toBeGreaterThan(0);
+    expect(within(inspector()).getByText("sortField 3")).toBeInTheDocument();
+    expect(w.unpaged).toHaveBeenCalledTimes(1);
+    expect(w.unpaged).toHaveBeenCalledWith("", "cards", "sortField", true);
+  });
+
+  it("(h) after a reverse sort Ctrl+J suspends the selected card, then unsuspends it", async () => {
+    const w = sortedWorld(20);
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await sortDescending();
+    await waitFor(() => {
+      expect(rowAt(grid, 17)).toHaveAttribute("aria-selected", "true");
+    });
+    ctrlJ(grid);
+    await waitFor(() => {
+      expect(w.s.schedulerBuryOrSuspend).toHaveBeenCalledWith([3], "suspend");
+    });
+    await waitFor(() => {
+      expect(within(rowAt(grid, 17)).getByRole("img", { name: "Suspended" })).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(rowAt(grid, 17)).toHaveAttribute("aria-selected", "true");
+    });
+    ctrlJ(grid);
+    await waitFor(() => {
+      expect(w.s.schedulerUnsuspend).toHaveBeenCalledWith([3]);
+    });
+    expect(w.s.schedulerBuryOrSuspend).toHaveBeenCalledTimes(1);
+  });
+
+  it("(i) clicking row 0 after a new search or a sort shows that row's card", async () => {
+    const w = sortedWorld(20);
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 0));
+    await within(inspector()).findByText("sortField 1");
+    // A new search drops the cursor; clicking the same row index again still reports it.
+    await search("dog");
+    await within(inspector()).findByText("No selection");
+    await within(grid).findByText("sortField 1");
+    await user.click(rowAt(grid, 0));
+    await within(inspector()).findByText("sortField 1");
+    // A sort moves the cursor with card 1 (to row 19); clicking row 0 then shows card 20.
+    await sortDescending();
+    await waitFor(() => {
+      expect(rowAt(grid, 19)).toHaveAttribute("data-active");
+    });
+    expect(within(inspector()).getByText("sortField 1")).toBeInTheDocument();
+    await user.click(rowAt(grid, 0));
+    await within(inspector()).findByText("sortField 20");
+    expect(rowAt(grid, 0)).toHaveAttribute("aria-selected", "true");
+    expect(rowAt(grid, 19)).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("(j) Toggle Suspend after a reverse sort reads the selected card's state", async () => {
+    // Card 3 is suspended, card 300 (row 0 after the sort) is not.
+    const w = sortedWorld(300, new Set([3]));
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    expect(
+      await within(rowAt(grid, 2)).findByRole("img", { name: "Suspended" }),
+    ).toBeInTheDocument();
+    await sortDescending();
+    // Card 3 is now row 297: its page (offset 200) is fetched for the cursor.
+    await waitFor(() => {
+      expect(w.page).toHaveBeenCalledWith("", "cards", "sortField", true, 200, 100);
+    });
+    ctrlJ(grid);
+    await waitFor(() => {
+      expect(w.s.schedulerUnsuspend).toHaveBeenCalledWith([3]);
+    });
+    expect(w.s.schedulerBuryOrSuspend).not.toHaveBeenCalled();
+  });
+
+  it("paging: a cursor carried to row 297 loads its page and keeps its card in the inspector", async () => {
+    const w = sortedWorld(300);
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await within(inspector()).findByText("sortField 3");
+    await sortDescending();
+    await waitFor(() => {
+      expect(w.page).toHaveBeenCalledWith("", "cards", "sortField", true, 200, 100);
+    });
+    // Only the pages near row 0 and the cursor's page: never the whole result.
+    expect(w.page.mock.calls.filter((c) => c[3]).map((c) => c[4])).not.toContain(300);
+    await waitFor(() => {
+      expect(w.rows.mock.calls.some((c) => c[0].includes(3))).toBe(true);
+    });
+    expect(within(inspector()).getByText("sortField 3")).toBeInTheDocument();
+    expect(screen.getAllByText("1 selected").length).toBeGreaterThan(0);
+    expect(within(grid).queryByText("sortField 3")).toBeNull();
+  });
+
+  it("a new search clears the selection, the cursor and the inspector", async () => {
+    const w = sortedWorld(20);
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await within(inspector()).findByText("sortField 3");
+    await search("dog");
+    await within(inspector()).findByText("No selection");
+    await within(grid).findByText("sortField 1");
+    expect(grid.querySelector("[data-active]")).toBeNull();
+    expect(grid.querySelector('[aria-selected="true"]')).toBeNull();
+    expect(screen.queryByText("1 selected")).not.toBeInTheDocument();
+    expect(w.unpaged).not.toHaveBeenCalled();
+  });
+
+  it("a mode change (Ctrl+Alt+T) clears the selection, the cursor and the inspector", async () => {
+    const w = sortedWorld(20);
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await within(inspector()).findByText("sortField 3");
+    fireEvent.keyDown(grid, { key: "t", code: "KeyT", ctrlKey: true, altKey: true });
+    const notes = await screen.findByRole("grid", { name: "Notes" });
+    await within(notes).findByText("sortField 1");
+    await within(inspector()).findByText("No selection");
+    expect(notes.querySelector("[data-active]")).toBeNull();
+    expect(notes.querySelector('[aria-selected="true"]')).toBeNull();
+    expect(screen.queryByText("1 selected")).not.toBeInTheDocument();
+  });
+
+  it("after an op that removes the active card, the cursor and the inspector clear", async () => {
+    let gone = false;
+    const all = Array.from({ length: 300 }, (_, i) => i + 1);
+    const without3 = all.filter((id) => id !== 3);
+    const list = () => (gone ? without3 : all);
+    const { api, s } = world(300, {
+      browserSearchPage: (_q, _m, _c, _r, o, l) =>
+        ok<BrowserPage>({ ids: list().slice(o, o + l), total: list().length }),
+      browserSearch: () => ok(list()),
+    });
+    const grid = await open(api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await within(inspector()).findByText("sortField 3");
+    s.schedulerBuryOrSuspend.mockImplementation(() => {
+      gone = true;
+      return op(1);
+    });
+    ctrlJ(grid);
+    await screen.findByText("299 cards shown");
+    await within(inspector()).findByText("No selection");
+    expect(grid.querySelector("[data-active]")).toBeNull();
+    expect(grid.querySelector('[aria-selected="true"]')).toBeNull();
+    expect(screen.queryByText("1 selected")).not.toBeInTheDocument();
+  });
+
+  // Round 1 (review of BROWSER-ACTIVE-GEN): a second carry that starts before the first one has
+  // looked up its new indices must take over what the first was carrying.
+  it("(k) two sorts in a row, the first still looking up, keep the card selected and active", async () => {
+    const w = sortedWorld(20, new Set([3]));
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await within(inspector()).findByText("sortField 3");
+    const release = w.hold();
+    await sortDescending();
+    await within(grid).findByText("sortField 20");
+    // Second sort (back to ascending) while the first sort's lookup is still held.
+    await sortDescending();
+    await waitFor(() => {
+      expect(ascendingPage0(w.page)).toBe(2);
+    });
+    release();
+    await waitFor(() => {
+      expect(rowAt(grid, 2)).toHaveAttribute("data-active");
+    });
+    expect(grid).toHaveAttribute("aria-activedescendant", rowAt(grid, 2).id);
+    expect(rowAt(grid, 2)).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByText("1 selected").length).toBeGreaterThan(0);
+    expect(within(inspector()).getByText("sortField 3")).toBeInTheDocument();
+    ctrlJ(grid);
+    await waitFor(() => {
+      expect(w.s.schedulerUnsuspend).toHaveBeenCalledWith([3]);
+    });
+    expect(w.s.schedulerBuryOrSuspend).not.toHaveBeenCalled();
+  });
+
+  it("(l) Ctrl+J during a sort's lookup keeps the cursor, and the next Ctrl+J reads the new state", async () => {
+    const w = sortedWorld(20);
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await within(inspector()).findByText("sortField 3");
+    const release = w.hold();
+    await sortDescending();
+    await within(grid).findByText("sortField 20");
+    // An op while the sort is still looking up where card 3 went: its refresh is a second carry.
+    ctrlJ(grid);
+    await waitFor(() => {
+      expect(w.s.schedulerBuryOrSuspend).toHaveBeenCalledWith([3], "suspend");
+    });
+    release();
+    await waitFor(() => {
+      expect(rowAt(grid, 17)).toHaveAttribute("data-active");
+    });
+    expect(grid).toHaveAttribute("aria-activedescendant", rowAt(grid, 17).id);
+    expect(rowAt(grid, 17)).toHaveAttribute("aria-selected", "true");
+    expect(within(inspector()).getByText("sortField 3")).toBeInTheDocument();
+    expect(
+      await within(rowAt(grid, 17)).findByRole("img", { name: "Suspended" }),
+    ).toBeInTheDocument();
+    // Card 3 is suspended now: Toggle Suspend unsuspends it.
+    ctrlJ(grid);
+    await waitFor(() => {
+      expect(w.s.schedulerUnsuspend).toHaveBeenCalledWith([3]);
+    });
+    expect(w.s.schedulerBuryOrSuspend).toHaveBeenCalledTimes(1);
+  });
+
+  it("(m) select all, then two sorts while the first resolves the selection: all stay selected", async () => {
+    const w = sortedWorld(300);
+    const grid = await open(w.api);
+    grid.focus();
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    fireEvent.keyDown(grid, { key: "a", ctrlKey: true, metaKey: true });
+    await waitFor(() => {
+      expect(screen.getAllByText("300 selected").length).toBeGreaterThan(0);
+    });
+    // The first sort must ask core for the whole order to turn 300 indices into ids: hold it.
+    const release = w.hold();
+    await sortDescending();
+    await within(grid).findByText("sortField 300");
+    await sortDescending();
+    await waitFor(() => {
+      expect(ascendingPage0(w.page)).toBe(2);
+    });
+    release();
+    await waitFor(() => {
+      expect(rowAt(grid, 0)).toHaveAttribute("aria-selected", "true");
+    });
+    expect(rowAt(grid, 5)).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByText("300 selected").length).toBeGreaterThan(0);
+  });
+
+  it("(n) when the rows fail to load after an op, the inspector says so and Toggle Suspend is off", async () => {
+    const w = sortedWorld(20, new Set([3]));
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await within(inspector()).findByText("sortField 3");
+    expect(
+      await within(rowAt(grid, 2)).findByRole("img", { name: "Suspended" }),
+    ).toBeInTheDocument();
+    // From now on the row cells cannot be read.
+    w.failRows();
+    ctrlJ(grid);
+    await waitFor(() => {
+      expect(w.s.schedulerUnsuspend).toHaveBeenCalledWith([3]);
+    });
+    await within(inspector()).findByText("This item couldn’t be loaded.");
+    expect(within(inspector()).queryByText("sortField 3")).toBeNull();
+    // Its state is unknown: Toggle Suspend neither guesses "suspend" nor reuses the old
+    // "suspended" (review ae7cec0b, finding 3). The shortcut does nothing, the item is disabled.
+    ctrlJ(grid);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(w.s.schedulerBuryOrSuspend).not.toHaveBeenCalled();
+    expect(w.s.schedulerUnsuspend).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "Actions" }));
+    expect(await screen.findByRole("menuitem", { name: /Toggle Suspend/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  // Round 2 (review ae7cec0b25a7ff7fe).
+  it("(p) a late row reply for an older sort does not blank the rows on screen", async () => {
+    const w = sortedWorld(20);
+    const grid = await open(w.api);
+    // The first sort's rows are slow; the second sort's come at once.
+    const release = w.holdNextRows();
+    await sortDescending();
+    await waitFor(() => {
+      expect(w.rows).toHaveBeenCalledTimes(2);
+    });
+    await sortDescending();
+    await within(grid).findByText("sortField 1");
+    // The first sort's reply lands last.
+    await act(async () => {
+      release();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(within(rowAt(grid, 0)).getByText("sortField 1")).toBeInTheDocument();
+  });
+
+  it("(q) a failed row that reloads shows it is loading, not the old failure", async () => {
+    const w = sortedWorld(20);
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await within(inspector()).findByText("sortField 3");
+    w.failRows();
+    ctrlJ(grid);
+    await within(inspector()).findByText("This item couldn’t be loaded.");
+    // The rows work again, but slowly; another op refreshes the same card.
+    w.recoverRows();
+    const release = w.holdNextRows();
+    const calls = w.rows.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Bury" }));
+    await waitFor(() => {
+      expect(w.s.schedulerBuryOrSuspend).toHaveBeenCalledWith([3], "buryUser");
+    });
+    await waitFor(() => {
+      expect(w.rows.mock.calls.length).toBeGreaterThan(calls);
+    });
+    await waitFor(() => {
+      expect(within(inspector()).queryByText("This item couldn’t be loaded.")).toBeNull();
+    });
+    release();
+    await within(inspector()).findByText("sortField 3");
+  });
+
+  it("(r) Try Again in the inspector reloads a failed row", async () => {
+    const w = sortedWorld(20, new Set([3]));
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await within(inspector()).findByText("sortField 3");
+    w.failRows();
+    ctrlJ(grid);
+    await within(inspector()).findByText("This item couldn’t be loaded.");
+    w.recoverRows();
+    const release = w.holdNextRows();
+    await user.click(within(inspector()).getByRole("button", { name: "Try Again" }));
+    // While it reloads the inspector shows the card loading, not the failure.
+    await waitFor(() => {
+      expect(within(inspector()).queryByText("This item couldn’t be loaded.")).toBeNull();
+    });
+    release();
+    await within(inspector()).findByText("sortField 3");
+    expect(rowAt(grid, 2)).toHaveAttribute("data-active");
+    // Its state is known again (not suspended): Toggle Suspend suspends it.
+    ctrlJ(grid);
+    await waitFor(() => {
+      expect(w.s.schedulerBuryOrSuspend).toHaveBeenCalledWith([3], "suspend");
+    });
+  });
+
+  it("(s) a failed row is retried when the cursor comes back to it", async () => {
+    const w = sortedWorld(20);
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await within(inspector()).findByText("sortField 3");
+    w.failRows();
+    ctrlJ(grid);
+    await within(inspector()).findByText("This item couldn’t be loaded.");
+    w.recoverRows();
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    fireEvent.keyDown(grid, { key: "ArrowUp" });
+    await within(inspector()).findByText("sortField 3");
+    expect(rowAt(grid, 2)).toHaveAttribute("data-active");
+  });
+
+  it("(t) a card that is gone from the row reply resets the cursor and the inspector", async () => {
+    const w = sortedWorld(20);
+    const grid = await open(w.api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await within(inspector()).findByText("sortField 3");
+    // Deleted elsewhere: the search still lists it, but core returns no row for it.
+    w.deleteRow(3);
+    ctrlJ(grid);
+    await waitFor(() => {
+      expect(w.s.schedulerBuryOrSuspend).toHaveBeenCalledWith([3], "suspend");
+    });
+    await within(inspector()).findByText("No selection");
+    expect(grid.querySelector("[data-active]")).toBeNull();
+    expect(within(inspector()).queryByText("sortField 3")).toBeNull();
+  });
+
+  it("(o) after an op whose new order cannot be trusted, the selection is kept by id", async () => {
+    let shrunk = false;
+    const all = Array.from({ length: 300 }, (_, i) => i + 1);
+    const { api, s } = world(300, {
+      // Pages still report 300, but the unpaged order lost a card: the order is not trusted.
+      browserSearch: () => ok(shrunk ? all.slice(0, 299) : all),
+    });
+    const grid = await open(api);
+    const user = userEvent.setup();
+    await user.click(rowAt(grid, 2));
+    await within(inspector()).findByText("sortField 3");
+    s.schedulerBuryOrSuspend.mockImplementation(() => {
+      shrunk = true;
+      return op(1);
+    });
+    ctrlJ(grid);
+    await waitFor(() => {
+      expect(s.schedulerBuryOrSuspend).toHaveBeenCalledWith([3], "suspend");
+    });
+    // The cursor goes (its row can't be placed); the selection stays on card 3, by id.
+    await within(inspector()).findByText("No selection");
+    expect(grid.querySelector("[data-active]")).toBeNull();
+    expect(screen.getAllByText("1 selected").length).toBeGreaterThan(0);
+    ctrlJ(grid);
+    await waitFor(() => {
+      expect(s.schedulerBuryOrSuspend).toHaveBeenCalledTimes(2);
+    });
+    expect(s.schedulerBuryOrSuspend).toHaveBeenLastCalledWith([3], "suspend");
   });
 
   it("(d) a selected index acts on the id that was in that row", async () => {

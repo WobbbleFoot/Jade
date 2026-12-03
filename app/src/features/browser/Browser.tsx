@@ -23,7 +23,7 @@ import type { TableColumn, TableDensity, TableSort } from "../../design/primitiv
 import type { BrowserColumn, BrowserMode, BrowserRow, RowState } from "../../ipc/bindings";
 import { type Result, useAsync } from "../maintenance/api";
 import { selectionIds } from "./bulk";
-import type { Stale } from "./pages";
+import type { ResultPages, Stale } from "./pages";
 import { type BrowserApi, buildSearch, defaultApi, loadSidebar, useBrowserTable } from "./api";
 import { ACTIONS } from "./actions-strings";
 import { useBulkActions } from "./BulkActions";
@@ -93,7 +93,25 @@ interface Picked {
   held: readonly number[] | null;
 }
 const NO_PICKED: Picked = { generation: -1, keys: NO_SELECTION, held: null };
-const NO_ACTIVE = { id: null, row: null } as const;
+/** The cursor's card for the inspector and Toggle Suspend; `failed`: its cells could not load. */
+interface Active {
+  id: number | null;
+  row: BrowserRow | null;
+  failed: boolean;
+}
+const NO_ACTIVE: Active = { id: null, row: null, failed: false };
+
+/**
+ * The keyboard cursor: a row index of one search generation and, once known, its id. Like the
+ * selection it is only valid in its own generation; a sort or a refresh carries it to the new
+ * index of the same id (`carryOver`), a new search or a mode switch drops it.
+ */
+interface Cursor {
+  generation: number;
+  index: number;
+  id: number | null;
+}
+const NO_CURSOR: Cursor = { generation: -1, index: -1, id: null };
 
 export function Browser({
   api = defaultApi,
@@ -135,16 +153,21 @@ export function Browser({
   // The selection is a set of row indices and belongs to one search generation: when the results
   // are searched, sorted, switched or refreshed it is gone, so an index can never reach a
   // different card than the one the user selected.
-  // After an operation or an undo the search re-runs; the selection then rides along as `held`
-  // ids (by id, not by index) until the new generation's indices are known, so nothing is lost
-  // and nothing can point at another card.
+  // After a sort, an operation or an undo the search re-runs; the selection then rides along as
+  // `held` ids (by id, not by index) until the new generation's indices are known, so nothing is
+  // lost and nothing can point at another card. The cursor follows its card the same way. A new
+  // search or a mode switch is a different set of results: both are cleared.
   const [picked, setPicked] = useState<Picked>(NO_PICKED);
   const current = picked.generation === t.generation;
   const selection = current ? picked.keys : NO_SELECTION;
   const setSelection = (keys: ReadonlySet<number | string>) => {
     setPicked({ generation: t.generationRef.current, keys, held: null });
   };
-  const [active, setActive] = useState<{ id: number | null; row: BrowserRow | null }>(NO_ACTIVE);
+  const [active, setActive] = useState<Active>(NO_ACTIVE);
+  const [cursor, setCursor] = useState<Cursor>(NO_CURSOR);
+  /** Bumped by the inspector's Try Again: the table fetches the failed active row again. */
+  const [rowRetry, setRowRetry] = useState(0);
+  const cursorLive = cursor.generation === t.generation;
   const [recents, setRecents] = useState<string[]>([]);
   const searchInput = useRef<HTMLInputElement>(null);
   /** Modifier keys of the last sidebar press (the Sidebar's onSelect has no event). */
@@ -155,9 +178,9 @@ export function Browser({
   const total = t.search.state === "ok" ? t.search.total : 0;
   const selectedCount = current ? (picked.held?.length ?? selection.size) : 0;
   // Latest state for code that runs after an await.
-  const latest = useRef({ picked, pages });
+  const latest = useRef({ picked, pages, cursor });
   useEffect(() => {
-    latest.current = { picked, pages };
+    latest.current = { picked, pages, cursor };
   });
 
   /** The selected ids as cards or notes, or `stale` when the results moved since selecting. */
@@ -182,40 +205,114 @@ export function Browser({
     return fresh() ? converted : { status: "stale" };
   };
 
-  /** After an op or undo: re-run the search and carry the selection over by id. */
-  const refreshKeepingSelection = () => {
-    const { picked: sel, pages: old } = latest.current;
-    const next = t.refresh();
-    if (sel.generation !== t.generationRef.current - 1) return;
-    const held = sel.held
-      ? Promise.resolve<Result<number[]> | Stale>({ status: "ok", data: [...sel.held] })
-      : old?.generation === sel.generation
-        ? old.resolve(new Set([...sel.keys].filter((k): k is number => typeof k === "number")))
-        : Promise.resolve<Result<number[]> | Stale>({ status: "stale" });
-    void held.then(async (r) => {
-      if (r.status !== "ok" || r.data.length === 0) return;
-      const kept = r.data;
+  /**
+   * What an unfinished carry is carrying (the new generation, the selected ids, the cursor's id).
+   * A second sort or refresh can start before the first has looked up its new indices; it takes
+   * these over, so nothing is lost when carries overlap. Once a carry ends it holds the outcome.
+   */
+  const carrying = useRef<{
+    generation: number;
+    ids: Promise<number[]>;
+    cursorId: number | null;
+  } | null>(null);
+
+  /**
+   * After a sort, an op or an undo (`next` is the new generation, the same set of results): the
+   * selection and the cursor stay on the same cards, by id. The inspector keeps its card while
+   * the new indices are looked up (one unpaged search, as for select-all); a card that is gone,
+   * or an order that cannot be trusted, drops the cursor and the inspector shows nothing. When
+   * the order cannot be trusted the selection stays as held ids (by id, so still the user's
+   * cards), just without rows to show it on.
+   */
+  const carryOver = (next: ResultPages) => {
+    const { picked: sel, pages: old, cursor: cur } = latest.current;
+    const before = next.generation - 1;
+    const oldPages = old?.generation === before ? old : null;
+    const pending = carrying.current?.generation === before ? carrying.current : null;
+    // What the user did in `before` wins; else what an unfinished carry into `before` was carrying.
+    const cursorId =
+      cur.generation === before && cur.index >= 0
+        ? (cur.id ?? oldPages?.idAt(cur.index) ?? null)
+        : (pending?.cursorId ?? null);
+    if (cursorId === null) setActive(NO_ACTIVE);
+    let ids: Promise<number[]> | null = null;
+    if (sel.generation === before) {
+      if (sel.held) {
+        if (sel.held.length > 0) ids = Promise.resolve([...sel.held]);
+      } else if (sel.keys.size > 0) {
+        const indices = new Set([...sel.keys].filter((k): k is number => typeof k === "number"));
+        ids = oldPages
+          ? oldPages.resolve(indices).then((r) => (r.status === "ok" ? r.data : []))
+          : Promise.resolve([]);
+      }
+    } else if (pending) ids = pending.ids;
+    if (ids === null && cursorId === null) {
+      carrying.current = null;
+      return;
+    }
+    const carry = { generation: next.generation, ids: ids ?? Promise.resolve([]), cursorId };
+    carrying.current = carry;
+    const settle = (kept: number[], cursorKept: number | null) => {
+      if (carrying.current === carry)
+        carrying.current = { ...carry, ids: Promise.resolve(kept), cursorId: cursorKept };
+    };
+    void carry.ids.then(async (kept) => {
       const alive = () => t.generationRef.current === next.generation;
+      // Superseded: the next carry has taken `carry` over.
       if (!alive()) return;
-      setPicked({ generation: next.generation, keys: NO_SELECTION, held: kept });
+      if (kept.length === 0 && cursorId === null) {
+        settle([], null);
+        return;
+      }
+      // The user may have selected in the new results meanwhile: theirs wins.
+      if (kept.length > 0)
+        setPicked((p) =>
+          p.generation === next.generation
+            ? p
+            : { generation: next.generation, keys: NO_SELECTION, held: kept },
+        );
       const q = next.query;
       const [all] = await Promise.all([
         api.browserSearch(q.text, q.mode, q.column, q.reverse),
         next.loadPage(0),
       ]);
       if (!alive()) return;
-      const want = new Set(kept);
-      const keys = new Set<number>();
       // Only trust the order if it is the one page 0 reported (the collection did not move).
-      if (all.status === "ok" && all.data.length === next.total) {
-        for (const [i, id] of all.data.entries()) if (want.has(id)) keys.add(i);
+      const trusted = all.status === "ok" && all.data.length === next.total;
+      const order = trusted ? all.data : [];
+      if (trusted && kept.length > 0) {
+        const want = new Set(kept);
+        const keys = new Set<number>();
+        for (const [i, id] of order.entries()) if (want.has(id)) keys.add(i);
+        setPicked((p) =>
+          p.generation === next.generation && p.held === kept
+            ? { generation: next.generation, keys, held: null }
+            : p,
+        );
       }
-      setPicked((p) =>
-        p.generation === next.generation && p.held === kept
-          ? { generation: next.generation, keys, held: null }
-          : p,
-      );
+      // The user may have moved the cursor in the new results meanwhile: theirs wins.
+      if (cursorId === null || latest.current.cursor.generation === next.generation) {
+        settle(kept, null);
+        return;
+      }
+      const index = order.indexOf(cursorId);
+      if (index >= 0) setCursor({ generation: next.generation, index, id: cursorId });
+      else {
+        setCursor(NO_CURSOR);
+        setActive(NO_ACTIVE);
+      }
+      settle(kept, index >= 0 ? cursorId : null);
     });
+  };
+  const refreshKeepingSelection = () => {
+    carryOver(t.refresh());
+  };
+  /** A different set of results (new search, mode, retry): nothing carries over. */
+  const resetSelectionAndCursor = () => {
+    carrying.current = null;
+    setSelection(NO_SELECTION);
+    setCursor(NO_CURSOR);
+    setActive(NO_ACTIVE);
   };
 
   const bulk = useBulkActions({
@@ -225,6 +322,8 @@ export function Browser({
     generation: t.generation,
     resolve: resolveSelection,
     activeState: active.row?.state ?? null,
+    // The active card's cells failed to load: its state is unknown, so Toggle Suspend is off.
+    activeUnknown: active.failed,
     onChanged: refreshKeepingSelection,
     onSearch: (next) => {
       runText(next);
@@ -234,8 +333,7 @@ export function Browser({
 
   const runText = (next: string) => {
     setText(next);
-    setSelection(NO_SELECTION);
-    setActive(NO_ACTIVE);
+    resetSelectionAndCursor();
     if (next.trim() !== "") setRecents((r) => [next, ...r.filter((x) => x !== next)].slice(0, 10));
     t.apply({ ...t.query, text: next });
   };
@@ -250,8 +348,7 @@ export function Browser({
   };
 
   const setMode = (mode: BrowserMode) => {
-    setSelection(NO_SELECTION);
-    setActive(NO_ACTIVE);
+    resetSelectionAndCursor();
     t.apply({ ...t.query, mode });
   };
 
@@ -340,7 +437,10 @@ export function Browser({
             <Button
               onClick={() => {
                 if (t.search.state === "error" && t.search.invalid) runText("");
-                else t.retry();
+                else {
+                  resetSelectionAndCursor();
+                  t.retry();
+                }
               }}
             >
               {t.search.invalid ? STRINGS.table.clearSearch : STRINGS.search.retry}
@@ -360,16 +460,40 @@ export function Browser({
         tableColumns={tableColumns}
         selection={selection}
         onSelectionChange={setSelection}
-        onActiveChange={(id, row) => {
-          setActive({ id, row });
+        activeIndex={cursorLive ? cursor.index : -1}
+        activeId={cursorLive ? cursor.id : null}
+        onActiveIndexChange={(index, id) => {
+          setCursor({ generation: t.generationRef.current, index, id });
         }}
+        onActiveChange={(id, row, failed) => {
+          // The same card whose cells are still being refetched (after a sort or an op) keeps
+          // the ones it had, so the inspector does not blank. A fetch that failed drops them:
+          // stale cells (and a stale state for Toggle Suspend) never stand in for the card. A
+          // failure is never kept either: a card loading again shows that it is loading.
+          setActive((prev) =>
+            row === null && !failed && !prev.failed && id !== null && id === prev.id
+              ? prev
+              : { id, row, failed },
+          );
+        }}
+        onActiveGone={() => {
+          // The card was deleted since the search ran: the cursor and the inspector reset, and
+          // a later carry does not bring the cursor back from what a carry remembered.
+          if (carrying.current) carrying.current = { ...carrying.current, cursorId: null };
+          setCursor(NO_CURSOR);
+          setActive(NO_ACTIVE);
+        }}
+        retry={rowRetry}
         sort={sort}
         onSortChange={(next) => {
-          t.apply({
-            ...t.query,
-            column: next.columnId as BrowserColumn,
-            reverse: next.direction === "descending",
-          });
+          // The same results in another order: the selection and the cursor follow their cards.
+          carryOver(
+            t.apply({
+              ...t.query,
+              column: next.columnId as BrowserColumn,
+              reverse: next.direction === "descending",
+            }),
+          );
         }}
         headerContextMenu={columnsMenu}
         contextMenu={() => bulk.items}
@@ -556,6 +680,10 @@ export function Browser({
                 selectedCount={selectedCount}
                 activeId={selectedCount <= 1 ? active.id : null}
                 row={activeRow}
+                failed={active.failed}
+                onRetry={() => {
+                  setRowRetry((n) => n + 1);
+                }}
                 columns={t.columns.map((c) => columnLabel(infoFor(c)?.labelKey ?? c))}
               />
             }

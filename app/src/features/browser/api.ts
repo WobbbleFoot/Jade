@@ -120,10 +120,11 @@ export function useBrowserTable(
     startRef.current(queryRef.current);
   }, []);
 
-  const apply = (next: Query) => {
+  /** Runs `next` as a new generation and returns its result set (a sort carries ids over). */
+  const apply = (next: Query): ResultPages => {
     queryRef.current = next;
     setQuery(next);
-    start(next);
+    return start(next);
   };
 
   const setColumns = (next: BrowserColumn[]) => {
@@ -150,11 +151,15 @@ export function useBrowserTable(
 }
 
 const EMPTY_ROWS: ReadonlyMap<number, BrowserRow> = new Map();
+const NO_IDS: ReadonlySet<number> = new Set();
 
 /**
  * Row cells for one search generation, a page at a time. `key` identifies what the cells depend
  * on (generation, mode, columns); rows from an older key are ignored, so no effect is needed to
- * clear the cache. Ids come from `pages`; cells from `browser_rows`.
+ * clear the cache. Ids come from `pages`; cells from `browser_rows`. `failed` holds the ids whose
+ * last fetch failed (until a later fetch for them starts), so a caller can tell "still loading"
+ * from "could not be loaded". `gone` holds the ids an ok reply left out (the card or note was
+ * deleted since the search ran); they are not asked for again under this key.
  */
 export function useRowCache(
   api: Pick<BrowserApi, "browserRows">,
@@ -163,12 +168,17 @@ export function useRowCache(
   mode: BrowserMode,
 ) {
   const key = `${String(pages?.generation ?? -1)}|${mode}|${columns.join(",")}`;
-  const [cache, setCache] = useState<{ key: string; rows: ReadonlyMap<number, BrowserRow> }>({
-    key,
-    rows: EMPTY_ROWS,
-  });
-  const rows = cache.key === key ? cache.rows : EMPTY_ROWS;
-  const latest = useRef({ key, rows });
+  const [cache, setCache] = useState<{
+    key: string;
+    rows: ReadonlyMap<number, BrowserRow>;
+    failed: ReadonlySet<number>;
+    gone: ReadonlySet<number>;
+  }>({ key, rows: EMPTY_ROWS, failed: NO_IDS, gone: NO_IDS });
+  const current = cache.key === key;
+  const rows = current ? cache.rows : EMPTY_ROWS;
+  const failed = current ? cache.failed : NO_IDS;
+  const gone = current ? cache.gone : NO_IDS;
+  const latest = useRef({ key, rows, failed, gone });
   const inflight = useRef<{ key: string; ids: Set<number> }>({ key, ids: new Set() });
   /** Last window the table showed; before the first report, assume the first screen. */
   const lastRange = useRef({ start: 0, end: 40 });
@@ -176,19 +186,53 @@ export function useRowCache(
   const fetchRows = (ids: readonly number[]) => {
     if (inflight.current.key !== key) inflight.current = { key, ids: new Set() };
     const pending = inflight.current.ids;
-    const want = ids.filter((id) => !latest.current.rows.has(id) && !pending.has(id));
+    const known = latest.current;
+    const want = ids.filter((id) => !known.rows.has(id) && !known.gone.has(id) && !pending.has(id));
     if (want.length === 0) return;
     for (const id of want) pending.add(id);
+    // A retry of a failed row is loading again, not failed, until its reply says otherwise.
+    if (want.some((id) => known.failed.has(id)))
+      setCache((c) => {
+        if (c.key !== key) return c;
+        const lost = new Set(c.failed);
+        for (const id of want) lost.delete(id);
+        return { ...c, failed: lost };
+      });
     void api.browserRows(want, mode, [...columns]).then((r) => {
       for (const id of want) pending.delete(id);
-      if (r.status === "error") return;
       setCache((c) => {
-        const base = c.key === key ? c.rows : EMPTY_ROWS;
+        // A reply for an older generation, mode or column set never replaces the current cache.
+        if (key !== latest.current.key) return c;
+        const same = c.key === key;
+        const lost = new Set(same ? c.failed : NO_IDS);
+        const base = same ? c.rows : EMPTY_ROWS;
+        const wasGone = same ? c.gone : NO_IDS;
+        if (r.status === "error") {
+          for (const id of want) lost.add(id);
+          return { key, rows: base, failed: lost, gone: wasGone };
+        }
         const n = new Map(base);
         for (const row of r.data) n.set(row.id, row);
-        return { key, rows: n };
+        const left = want.filter((id) => !n.has(id));
+        for (const id of want) lost.delete(id);
+        return {
+          key,
+          rows: n,
+          failed: lost,
+          gone: left.length ? new Set([...wasGone, ...left]) : wasGone,
+        };
       });
     });
+  };
+
+  /** One page's ids (fetched first if needed), then their cells. */
+  const loadPageRows = (p: ResultPages, page: number) => {
+    const have = p.loaded(page);
+    if (have) fetchRows(have);
+    else
+      void p.loadPage(page).then((r) => {
+        if (r.status === "ok") fetchRows(r.data);
+      });
   };
 
   const loadRange = (range: { start: number; end: number }) => {
@@ -197,27 +241,29 @@ export function useRowCache(
     // Prefetch one page either side so scrolling rarely waits for a fetch.
     const first = Math.max(0, Math.floor(range.start / PAGE_SIZE) - 1);
     const last = Math.min(pages.pageCount() - 1, Math.floor((range.end - 1) / PAGE_SIZE) + 1);
-    for (let p = first; p <= last; p++) {
-      const have = pages.loaded(p);
-      if (have) fetchRows(have);
-      else
-        void pages.loadPage(p).then((r) => {
-          if (r.status === "ok") fetchRows(r.data);
-        });
-    }
+    for (let p = first; p <= last; p++) loadPageRows(pages, p);
+  };
+
+  /**
+   * The page and cells of row `index` alone (the cursor carried off screen by a sort), without
+   * moving the window the next result set fills.
+   */
+  const loadIndex = (index: number) => {
+    if (!pages || index < 0) return;
+    loadPageRows(pages, Math.floor(index / PAGE_SIZE));
   };
 
   // A new result set or column set fills the window the table is showing.
   const loadRef = useRef(loadRange);
   useEffect(() => {
-    latest.current = { key, rows };
+    latest.current = { key, rows, failed, gone };
     loadRef.current = loadRange;
   });
   useEffect(() => {
     loadRef.current(lastRange.current);
   }, [key, pages]);
 
-  return { rows, loadRange };
+  return { rows, failed, gone, loadRange, loadIndex };
 }
 
 export type BrowserTableController = ReturnType<typeof useBrowserTable>;
