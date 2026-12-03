@@ -44,9 +44,15 @@ export const commands = {
 	/**  Deletes a plugin (UI confirms first). */
 	pluginsUninstall: (id: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("plugins_uninstall", { id }, options)),
 	/**
+	 *  Issues a job id for the calling window, unique for the life of the process. Pass it to the
+	 *  job command; only this window can then cancel the job, provided it also starts it (the starting window is checked from JOBID-STRICT on). (JOBID-CROSS-WINDOW)
+	 */
+	jobsNewId: (options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("jobs_new_id", undefined, options)),
+	/**
 	 *  Requests cooperative cancellation of a running job. (core step P09.03)
-	 *  Unknown or already finished ids are a no-op; the job's own command then fails with
-	 *  `Interrupted` (or completes, if it was already past its last cancellation check).
+	 *  Unknown or already finished ids, and jobs started by another window, are a no-op; the job's
+	 *  own command then fails with `Interrupted` (or completes, if it was already past its last
+	 *  cancellation check).
 	 */
 	jobsCancel: (jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("jobs_cancel", { jobId }, options)),
 	/**  Undoes the last op; result carries changes and the op label. (core step P01.10) */
@@ -2167,6 +2173,7 @@ export type MockCommandHandlers = {
     pluginsApprove: (args: { id: string; approved: Permission[] }) => PluginInfo | Promise<PluginInfo>,
     pluginsSetEnabled: (args: { id: string; enabled: boolean }) => PluginInfo | Promise<PluginInfo>,
     pluginsUninstall: (args: { id: string }) => null | Promise<null>,
+    jobsNewId: () => number | Promise<number>,
     jobsCancel: (args: { jobId: number }) => null | Promise<null>,
     collectionUndo: () => OpOutput<null> | Promise<OpOutput<null>>,
     collectionRedo: () => OpOutput<null> | Promise<OpOutput<null>>,
@@ -2348,6 +2355,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "plugins_approve": return mockCommandHandler(mockHandlers.pluginsApprove, "plugins_approve", args);
             case "plugins_set_enabled": return mockCommandHandler(mockHandlers.pluginsSetEnabled, "plugins_set_enabled", args);
             case "plugins_uninstall": return mockCommandHandler(mockHandlers.pluginsUninstall, "plugins_uninstall", args);
+            case "jobs_new_id": return mockCommandHandler(mockHandlers.jobsNewId, "jobs_new_id", args);
             case "jobs_cancel": return mockCommandHandler(mockHandlers.jobsCancel, "jobs_cancel", args);
             case "collection_undo": return mockCommandHandler(mockHandlers.collectionUndo, "collection_undo", args);
             case "collection_redo": return mockCommandHandler(mockHandlers.collectionRedo, "collection_redo", args);

@@ -360,6 +360,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
   const findCard = (id: number) =>
     store.cards.find((c) => c.id === id) ?? fail("NotFound", `card ${String(id)} not found`);
   const newId = () => ++store.nextId;
+  // Issued job ids start at 2^20, as in the registry, so a literal id in a test stands out.
+  let nextJobId = 1 << 20;
 
   return {
     appInfo: () => ({ name: APP_NAME, version: "0.1.0", coreVersion: "0.1.0", platform: "mock" }),
@@ -397,6 +399,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     profilesCreate: () => null,
     profilesRename: () => null,
     profilesRemove: () => null,
+    jobsNewId: () => nextJobId++,
     jobsCancel: () => null,
     // Windows (platform, P09.05): the browser has one page, so opening a window is a no-op.
     windowsOpen: () => null,

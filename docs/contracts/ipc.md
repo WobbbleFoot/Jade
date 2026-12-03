@@ -6,7 +6,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 - Commands are `async`, grouped by feature prefix, and return `Result<T, AppError>`. In TypeScript each returns `{ status: "ok", data: T } | { status: "error", error: AppError }` (tauri-specta `ErrorHandlingMode::Result`). Framework failures (unknown command, bad arguments) reject the promise instead.
 - Mutations return `OpOutput<T> { output, changes: OpChanges, op }`. The UI maps `changes` to query invalidations (P09.02 `invalidateFor`); the shell also emits `op_changes` to all windows.
-- **Long jobs** take a caller-chosen `jobId: number` (unique per window), emit `progress { jobId, progress }` while running, resolve with the final result and can be cancelled with `jobs_cancel(jobId)` (P09.03).
+- **Long jobs** take a `jobId: number` issued by `jobs_new_id` (unique per process; ids below 2^20 are a legacy range accepted until JOBID-STRICT, CCR-JOBID-1; cancel scoping protects UI jobs once JOBID-UI switches the app to issued ids), emit `progress { jobId, progress }` while running, resolve with the final result and can be cancelled with `jobs_cancel(jobId)` (P09.03).
 - **Bodies** are thin adapters over `jade-core`, run on `spawn_blocking` with the collection lock (ADR-0007). The feature owner wires a body once both its core step and P09.02 (collection-access helper) are merged; anything merged earlier is wired by platform in P09.02.
 - i64 values (ids, timestamps) are TS `number` (OPEN_QUESTIONS Q6). Field names are camelCase. Paths are strings validated by the shell.
 - **Registering a command (PER-COMMAND-CAPS).** A command is callable only when it is in the registry (`commands/mod.rs`, master) **and** in a `cmds-*` set in `app/src-tauri/permissions/command-groups.toml` (platform's file; the master edits it at registration). The lock test `shell/capability_lock.rs` fails the build for a command in no set, a stale set entry, or a window without a command capability. Secondary windows get only the sets their screens call.
@@ -43,7 +43,8 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `jobs_cancel` | job_id: u32 | `()` | P09.03 | Requests cooperative cancellation of a running job. |
+| `jobs_new_id` | — | `u32` | JOBID-CROSS-WINDOW | Issues a job id for the calling window, unique per process (CCR-JOBID-1). |
+| `jobs_cancel` | job_id: u32 | `()` | P09.03 | Requests cooperative cancellation of a running job. Only the window that was issued the id (or anyone, for legacy ids below 2^20 and Rust-owned system ids) can cancel; otherwise a silent no-op (CCR-JOBID-1). |
 
 ### `collection_*` — `commands/collection.rs` — owner: core-storage
 

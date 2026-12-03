@@ -41,6 +41,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         crate::protocols::plugin_commands::plugins_approve,
         crate::protocols::plugin_commands::plugins_set_enabled,
         crate::protocols::plugin_commands::plugins_uninstall,
+        jobs::jobs_new_id,
         jobs::jobs_cancel,
         collection::collection_undo,
         collection::collection_redo,

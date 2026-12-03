@@ -139,8 +139,8 @@ permissions = ["allow-sync-collection", "allow-sync-full", "allow-sync-full-sync
 
 [[set]]
 identifier = "cmds-jobs"
-description = "Cancel background jobs."
-permissions = ["allow-jobs-cancel"]
+description = "Get job ids and cancel background jobs."
+permissions = ["allow-jobs-cancel", "allow-jobs-new-id"]
 
 [[set]]
 identifier = "cmds-plugins"
