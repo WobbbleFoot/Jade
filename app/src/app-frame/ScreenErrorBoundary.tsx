@@ -87,7 +87,8 @@ export class ScreenErrorBoundary extends Component<BoundaryProps, BoundaryState>
   private stopFollow: (() => void) | undefined;
 
   override componentDidCatch(error: unknown): void {
-    // Frame context and the screen id only: the route's parameter (a search, a deck) stays out.
+    // To the local console only (nothing leaves the machine), with the error as React caught it:
+    // its message or stack may name what the screen showed (a deck, a search).
     console.error(`frame: the ${this.props.screen} screen failed to open`, error);
   }
 
