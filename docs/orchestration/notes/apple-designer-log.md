@@ -1847,6 +1847,7 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **MSG-IN (researcher OP):** `research/test-opt-b` @ `c361b3a9` on main `ea515c49`: `app/e2e/impact.ts` (new, ~400 lines, shadow only) + 31 one-line import swaps; recorder.test.mjs for condition 1; condition 2 runs pending; CI with recorder on green on an earlier base (46989381349), 47003641620 running.
 - **REVIEW (read-only):** imports: 31 swaps, same names (15/10/2/1/1/1/1 patterns); `export * from "@playwright/test"` + local `test` (local wins); off path = `base`. **CONCERN:** `ci.yml` sets `PW_IMPACT=1` for every e2e shard, so the `e2e/smooth` timing probes would run under CDP precise coverage.
 - **MSG-OUT:** OK with one ask: keep `e2e/smooth/*` importing `@playwright/test` (unrecorded tests are always run by its own rule), or show smooth ×3 with the recorder on and long-task numbers beside the off run; my OK waits for condition 2's results.
+- **00:40Z | MSG-IN (researcher OP):** smooth/* back on `@playwright/test` (`5edeb054`), header names them deliberately unrecorded; shadow report and probe now pass the Playwright list (unrecorded = always picked). **Checked** (3 one-line swaps back). **MSG-OUT:** ask met; OK waits only on condition 2 (gallery.visual zero diffs + walker, recorder off, on `5edeb054`).
 
 ## Open items (kept current)
 | Item | Waiting on | Since |
