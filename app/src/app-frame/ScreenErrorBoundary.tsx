@@ -2,7 +2,8 @@
  * A screen that failed to open (SCREEN-ERROR-BOUNDARY, DESIGN_SYSTEM §2.5 "Screen change"): its
  * code didn't load (a rejected lazy import) or it threw while rendering. `Screen` wraps each screen
  * in one boundary, keyed by its route, so the rest of the frame (sidebar, toolbar) stays usable and
- * leaving the screen and coming back starts clean.
+ * leaving the screen and coming back mounts it again: it opens once the cause is gone (a lazy whose
+ * import failed is renewed by the module's next successful fetch, `screens.tsx` `feature`).
  *
  * The error state stands in for the screen in the content area: a page-size EmptyState in an
  * alert, with Try Again. It reports the screen ready (a screen change into it doesn't wait on it),
@@ -57,7 +58,10 @@ interface BoundaryProps {
   screen: ScreenId;
   /** See `ScreenErrorProps.heading`. */
   heading?: string | undefined;
-  /** Fetches the screen's code again (fresh, past a rejected import); true once it can render. */
+  /**
+   * Fetches the screen's code if it isn't in (a successful fetch renews a lazy whose import
+   * failed); true once it is, and the screen can be mounted again. Never rejects.
+   */
   reload: () => Promise<boolean>;
   children: ReactNode;
 }
@@ -80,7 +84,7 @@ export class ScreenErrorBoundary extends Component<BoundaryProps, BoundaryState>
 
   private retry = async (): Promise<boolean> => {
     const opened = await this.props.reload();
-    // The screen renders again: a fresh lazy component after a failed import, or a remount.
+    // The screen mounts again (a lazy whose import failed was renewed by the fetch).
     if (opened) this.setState({ failed: false });
     return opened;
   };
