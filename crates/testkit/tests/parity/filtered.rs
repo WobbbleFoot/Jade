@@ -1,5 +1,6 @@
 //! `filtered_custom_study` (P12.01 / P15.07): filtered deck build and empty, the save-with-empty-
-//! search error, the defaults of a new filtered deck and Custom Study (limit bump and cram).
+//! search error, the defaults of a new filtered deck, Custom Study (limit bump and cram) and the
+//! error kinds of refused requests (PARITY-ERROR-KINDS-a).
 
 use jade_core::collection::Collection;
 use jade_core::decks::{FilteredDeck, FilteredSearchOrder, FilteredSearchTerm};
@@ -11,7 +12,9 @@ use jade_core::time::FixedClock;
 use serde_json::{Value, json};
 
 use crate::queues::{add_note, deck_id, deck_preset, notetype, tree_json};
-use crate::support::{Report, card_state, collection, craft, diff, int, load, scenarios};
+use crate::support::{
+    Report, card_state, collection, craft, diff, error_parity, int, load, scenarios,
+};
 
 fn order(n: i64) -> FilteredSearchOrder {
     match n {
@@ -137,10 +140,11 @@ pub fn filtered_custom_study() {
             let mut col = collection(&clock, false);
             let mut d = col.get_or_create_filtered_deck(DeckId(0)).unwrap();
             d.config.search_terms[0].search = "tag:nomatch".into();
-            let failed = col.add_or_update_filtered_deck(d).is_err();
+            // Anki: FilteredDeckError SearchReturnedNoCards; Jade marks the search field.
+            let err = col.add_or_update_filtered_deck(d).err();
             report.scenario(
                 name,
-                diff(&json!({"error": failed}), &json!({"error": true}), 0.0),
+                error_parity(err.as_ref(), &s["output"], &[("field", "search")]),
             );
         } else if name == "new_filtered_defaults" {
             let mut col = collection(&clock, false);
@@ -173,10 +177,34 @@ pub fn filtered_custom_study() {
             report.scenario(name, diff(&ours, &anki, 0.0));
             let _ = &mut col;
         } else if name == "custom_study/kinds" {
-            report.scenario(
-                name,
-                diff(&custom_study_kinds(&clock, s), &s["output"], 0.0),
-            );
+            report.scenario(name, custom_study_kinds(&clock, s));
+        } else if name == "custom_study/existing_normal_deck" {
+            // Anki: CustomStudyError ExistingDeck (a normal deck holds the session's name).
+            let mut col = collection(&clock, false);
+            let d = deck_id(&mut col, "D");
+            deck_id(&mut col, "Custom Study Session");
+            let nt = notetype(&mut col, 1);
+            for n in 0..3 {
+                add_note(&mut col, &nt, 1001 + n, d, i32::try_from(n + 1).unwrap());
+            }
+            let err = col
+                .custom_study(
+                    d,
+                    CustomStudyRequest::Cram(CustomStudyCram {
+                        kind: CramKind::New,
+                        card_limit: u32::try_from(int(&s["input"]["cram"], "limit")).unwrap(),
+                        tags_to_include: vec![],
+                        tags_to_exclude: vec![],
+                    }),
+                )
+                .err();
+            report.scenario(name, error_parity(err.as_ref(), &s["output"], &[]));
+        } else if name == "rebuild_normal_deck" {
+            // Anki: FilteredDeckError FilteredDeckRequired.
+            let mut col = collection(&clock, false);
+            let d = deck_id(&mut col, "D");
+            let err = col.rebuild_filtered_deck(d).err();
+            report.scenario(name, error_parity(err.as_ref(), &s["output"], &[]));
         } else if name == "custom_study/extend_nested" {
             report.scenario(name, diff(&extend_nested(&clock, s), &s["output"], 0.0));
         } else if name.starts_with("custom_study/") {
@@ -278,8 +306,9 @@ fn order_n(o: FilteredSearchOrder) -> i64 {
 }
 
 /// Notes 1..6 alternate `D` / `D::Sub` with tags a / a b / a b c repeating; the three `D` cards
-/// are reviews with one ease-1 revlog row; then every request in order on one collection.
-fn custom_study_kinds(clock: &FixedClock, s: &Value) -> Value {
+/// are reviews with one ease-1 revlog row; then every request in order on one collection. Returns
+/// the differences from Anki (errors compared by kind, `error_parity`).
+fn custom_study_kinds(clock: &FixedClock, s: &Value) -> Vec<String> {
     use jade_core::cards::{Card, CardQueue, CardType};
     use jade_core::ids::{NoteId, RevlogId};
     use jade_core::notes::Note;
@@ -346,6 +375,7 @@ fn custom_study_kinds(clock: &FixedClock, s: &Value) -> Value {
             .unwrap_or_default()
     };
     let mut results = Vec::new();
+    let mut diffs = Vec::new();
     for request in s["input"]["requests"].as_array().unwrap() {
         let name = request["name"].as_str().unwrap();
         let req = if let Some(n) = request.get("forgotDays") {
@@ -368,9 +398,17 @@ fn custom_study_kinds(clock: &FixedClock, s: &Value) -> Value {
                 tags_to_exclude: strs(&c["exclude"]),
             })
         };
-        if col.custom_study(d, req).is_err() {
-            // Anki: CustomStudyError (no cards matched).
-            results.push(json!({"name": name, "error": "CustomStudyError"}));
+        let anki = &s["output"][results.len()];
+        assert_eq!(anki["name"], name);
+        // Anki: CustomStudyError NoMatchingCards on the requests that match nothing.
+        let err = col.custom_study(d, req).err();
+        if err.is_some() || anki.get("error").is_some() {
+            diffs.extend(
+                error_parity(err.as_ref(), anki, &[])
+                    .into_iter()
+                    .map(|d| format!("{name}: {d}")),
+            );
+            results.push(anki.clone());
             continue;
         }
         let cs = col
@@ -388,7 +426,8 @@ fn custom_study_kinds(clock: &FixedClock, s: &Value) -> Value {
                 .collect::<Vec<_>>(),
         }));
     }
-    Value::Array(results)
+    diffs.extend(diff(&Value::Array(results), &s["output"], 0.0));
+    diffs
 }
 
 /// A (new limit 3) / A::B (4) / A::B::C (5), 12 cards each; bump A::B by +2 then -3: only A::B

@@ -548,6 +548,56 @@ SEARCHES = [
     "\"front:<b>*\"", "nid:1001", "cid:100100", "added:1", "rated:1", "rated:1:3", "introduced:1",
     "dupe:{mid},dog",
 ]
+# PARITY-ERROR-KINDS-a: invalid and edge searches. Each error records Anki's class, its message
+# (recorded, never compared: ARCHITECTURE §5) and the SearchErrorKind behind it (`reason`).
+SEARCH_ERRORS = [
+    "and dog", "dog or", "dog and and cat", "()", "dog)", "(dog", "re:(", '""', '"dog', 'front:"dog',
+    ":dog", "dog\\q", "is:foo", "is:", "flag:8", "flag:x", "prop:foo>1", "prop:ivl~1", "prop:ease>x",
+    "prop:ivl>1.5", "prop:ivl>-1", "prop:due>x", "prop:rated>1", "prop:resched>1", "prop:rated=-1:5",
+    "prop:pos>x", "added:x", "added:-1", "edited:x", "introduced:x", "rated:x", "rated:1:5",
+    "resched:x", "nid:abc", "nid:1,x", "cid:x", "mid:x", "dupe:abc,x", "dupe:abc", "dupe:123",
+    "re:a[", "front:re:[", "back:re:a[", "*:re:a[", "\"re:a(b\"", "deck:re:a[", "note:re:a[", "card:re:a[",
+    "nid:123456789012345678901",
+    "deck:", "tag:", "nc:", "w:",
+]
+# SearchErrorKind (rslib/src/error/search.rs:20-40) from a fragment of its English message
+# (Anki's pylib only passes the text). Other{info} carries an untranslated text: "expected only
+# digits and commas" (search/parser.rs:671-675) and "invalid 'dupe:' search" (:690-694);
+# Other{None} is tr.search_invalid_other(). Exactly one fragment must match, or the generator stops.
+SEARCH_REASONS = [
+    ("an `and` was found", "misplacedAnd"),
+    ("an `or` was found", "misplacedOr"),
+    ("a group `(...)` was found", "emptyGroup"),
+    ("a closing bracket `)` was found", "unopenedGroup"),
+    ("an opening bracket `(` was found", "unclosedGroup"),
+    ("a pair of double quotes", "emptyQuote"),
+    ("an opening double quote", "unclosedQuote"),
+    ("a colon `:` was found", "missingKey"),
+    ("the escape sequence", "unknownEscape"),
+    ("`⁨is:⁩` was given an invalid argument", "invalidState"),
+    ("`flag:` must be followed by a valid flag number", "invalidFlag"),
+    ("`⁨prop:⁩` was given an invalid argument", "invalidPropProperty"),
+    ("must be followed by one of the following comparison operators", "invalidPropOperator"),
+    ("expected a number in", "invalidNumber"),
+    ("expected a whole number in", "invalidWholeNumber"),
+    ("expected a positive whole number in", "invalidPositiveWholeNumber"),
+    ("expected a whole number less than or equal to 0", "invalidNegativeWholeNumber"),
+    ("expected an answer button between 1-4", "invalidAnswerButton"),
+    ("expected only digits and commas in", "invalidIdList"),
+    ("invalid 'dupe:' search", "invalidDupe"),
+    ("please check for typing mistakes", "unexpected"),
+]
+
+
+def search_error(e: Exception) -> dict:
+    """{error: class, message, reason (SearchError only)} for a failed search."""
+    res = {"error": type(e).__name__, "message": str(e)}
+    if res["error"] == "SearchError":
+        hits = [reason for fragment, reason in SEARCH_REASONS if fragment in res["message"]]
+        if len(hits) != 1:
+            raise RuntimeError(f"search error reason: {len(hits)} fragments match {res['message']!r}")
+        res["reason"] = hits[0]
+    return res
 
 
 def scenario_search(tmp: str) -> list:
@@ -570,8 +620,14 @@ def scenario_search(tmp: str) -> list:
         try:
             res = {"cards": sorted(col.find_cards(query)), "notes": sorted(col.find_notes(query))}
         except Exception as e:  # invalid searches are fixtures too
-            res = {"error": type(e).__name__}
+            res = search_error(e)
         out.append({"name": q or "<empty>", "input": {"query": q.replace("{mid}", "<Basic notetype id>")}, "output": res})
+    for q in SEARCH_ERRORS:
+        try:
+            res = {"cards": sorted(col.find_cards(q)), "notes": sorted(col.find_notes(q))}
+        except Exception as e:  # noqa: BLE001 - the error is the fixture
+            res = search_error(e)
+        out.append({"name": f"{'error' if 'error' in res else 'edge'}/{q}", "input": {"query": q}, "output": res})
     ctx.close()
     return [{"name": "corpus", "input": {"notes": [
         {"notetype": n, "fields": f, "deck": d, "tags": t} for n, f, d, t in SEARCH_NOTES],
@@ -694,6 +750,7 @@ def scenario_filtered(tmp: str) -> list:
             result["rebuildCount"] = col.sched.rebuild_filtered_deck(did).count
         except Exception as e:
             result["error"] = type(e).__name__
+            result["message"] = str(e)
         now = int(time.time())
         result["cards"] = [card_state(ctx, cid, now) for cid in col.db.list("select id from cards order by id")]
         out.append({"name": f"build/{name}", "input": {**s, "crafted": {str(k): v for k, v in crafted.items()}}, "output": result})
@@ -789,7 +846,7 @@ def _custom_study_extra(tmp: str) -> list:
         try:
             col.sched.custom_study(req)
         except Exception as e:  # noqa: BLE001 - an error is a fixture too
-            results.append({"name": name, "error": type(e).__name__})
+            results.append({"name": name, "error": type(e).__name__, "message": str(e)})
             continue
         cs = col.decks.get(col.decks.id_for_name("Custom Study Session"))
         results.append({"name": name, "terms": cs["terms"], "resched": cs["resched"]})
@@ -813,6 +870,32 @@ def _custom_study_extra(tmp: str) -> list:
     out.append({"name": "custom_study/extend_nested", "input": {"deck": "A::B", "limits": {"A": 3, "A::B": 4, "A::B::C": 5},
                                                                 "deltas": [2, -3]},
                 "output": {"before": before, "after+2": plus2, "after-3": minus3}})
+    ctx.close()
+    # (c) PARITY-ERROR-KINDS-a: the error kinds of two refusals. Custom study when a normal deck
+    # already has the session's name (CustomStudyError ExistingDeck), and rebuilding a normal deck
+    # (FilteredDeckError FilteredDeckRequired).
+    ctx = Ctx(tmp, "cs_errors")
+    col = ctx.col
+    for i in range(3):
+        ctx.add("Basic", [f"e{i}", "b"], "D")
+    ctx.deck("Custom Study Session")
+    ctx.renumber()
+    did = ctx.deck("D")
+    req = CustomStudyRequest(deck_id=did, cram=CustomStudyRequest.Cram(
+        kind=CustomStudyRequest.Cram.CRAM_KIND_NEW, card_limit=5))
+    try:
+        col.sched.custom_study(req)
+        res = {"ok": True}
+    except Exception as e:  # noqa: BLE001 - the error is the fixture
+        res = {"error": type(e).__name__, "message": str(e)}
+    out.append({"name": "custom_study/existing_normal_deck",
+                "input": {"deck": "D", "normalDeck": "Custom Study Session", "cram": {"kind": "new", "limit": 5}},
+                "output": res})
+    try:
+        res = {"count": col.sched.rebuild_filtered_deck(did).count}
+    except Exception as e:  # noqa: BLE001 - the error is the fixture
+        res = {"error": type(e).__name__, "message": str(e)}
+    out.append({"name": "rebuild_normal_deck", "input": {"deck": "D"}, "output": res})
     ctx.close()
     return out
 

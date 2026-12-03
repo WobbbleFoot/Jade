@@ -6,6 +6,7 @@ use std::sync::Arc;
 use jade_core::cards::{Card, CardQueue, CardType};
 use jade_core::collection::{Collection, CollectionBuilder};
 use jade_core::config::BoolKey;
+use jade_core::error::{AppError, AppErrorKind};
 use jade_core::ids::{CardId, DeckId, NoteId};
 use jade_core::notes::Note;
 use jade_core::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype};
@@ -62,9 +63,98 @@ pub struct Report {
     /// Scenarios where Jade deliberately differs from Anki (owner answers; documented in
     /// ANKI_ANALYSIS "Parity departures"): the differing field is asserted, never ignored.
     departures: Vec<String>,
+    /// Scenarios that still differ from Anki in a way recorded as a finding (`PEK-n`, written
+    /// into OPEN_QUESTIONS by the master): `(finding, scenario)`.
+    noted: Vec<(String, String)>,
+}
+
+/// A known mismatch: scenario `case` differs from Anki by exactly the `diffs` lines, recorded as
+/// `finding` (e.g. "PEK-1"). When Jade is fixed the replay goes red until the entry is removed.
+pub struct Noted {
+    pub case: &'static str,
+    pub finding: &'static str,
+    pub diffs: &'static [&'static str],
 }
 
 impl Report {
+    /// [`Report::scenario`], or [`Report::known_mismatch`] when `known` lists `name`.
+    pub fn compare(&mut self, name: &str, known: &[Noted], diffs: Vec<String>) {
+        match known.iter().find(|k| k.case == name) {
+            Some(k) => self.known_mismatch(name, k.finding, k.diffs, diffs),
+            None => self.scenario(name, diffs),
+        }
+    }
+
+    /// Records that `name` still differs from Anki by exactly the `noted` lines (finding
+    /// `finding`). A noted line that no longer appears (fixed) or any other difference fails.
+    pub fn known_mismatch(
+        &mut self,
+        name: &str,
+        finding: &str,
+        noted: &[&str],
+        diffs: Vec<String>,
+    ) {
+        let mut unexpected: Vec<String> = diffs
+            .iter()
+            .filter(|d| !noted.contains(&d.as_str()))
+            .cloned()
+            .collect();
+        for gone in noted.iter().filter(|n| !diffs.iter().any(|d| d == *n)) {
+            unexpected.push(format!(
+                "{finding} no longer differs here (fixed?): remove it from the known mismatches: {gone}"
+            ));
+        }
+        if unexpected.is_empty() {
+            self.total += 1;
+            self.noted.push((finding.to_owned(), name.to_owned()));
+        } else {
+            self.scenario(name, unexpected);
+        }
+    }
+
+    /// The summary line G2 prints (`g02-parity.sh`: an unnoted MISMATCH fails the gate).
+    pub fn summary(&self, kind: &str) -> String {
+        let passed = self.total - self.failures.len() - self.noted.len();
+        let mut line = if !self.failures.is_empty() {
+            format!("{kind} MISMATCH {passed}/{} (unnoted)", self.total)
+        } else if !self.noted.is_empty() {
+            let mut findings: Vec<&str> = Vec::new();
+            for (f, _) in &self.noted {
+                if !findings.contains(&f.as_str()) {
+                    findings.push(f);
+                }
+            }
+            let groups: Vec<String> = findings
+                .iter()
+                .map(|f| {
+                    let cases: Vec<&str> = self
+                        .noted
+                        .iter()
+                        .filter(|(g, _)| g == f)
+                        .map(|(_, c)| c.as_str())
+                        .collect();
+                    format!("{f}: {}", cases.join(", "))
+                })
+                .collect();
+            format!(
+                "{kind} MISMATCH {passed}/{} noted in OPEN_QUESTIONS ({})",
+                self.total,
+                groups.join("; ")
+            )
+        } else {
+            format!("{kind} REPLAYED {passed}/{}", self.total)
+        };
+        if self.failures.is_empty() && !self.departures.is_empty() {
+            line.push_str(&format!(
+                " ({} with an intentional departure: {})",
+                self.departures.len(),
+                self.departures.join(", ")
+            ));
+        }
+        line.push('\n');
+        line
+    }
+
     pub fn scenario(&mut self, name: &str, diffs: Vec<String>) {
         self.total += 1;
         if !diffs.is_empty() {
@@ -89,22 +179,7 @@ impl Report {
 
     /// Writes the summary line and fails with every mismatch listed.
     pub fn finish(self, kind: &str) {
-        let passed = self.total - self.failures.len();
-        let line = if self.failures.is_empty() {
-            if self.departures.is_empty() {
-                format!("{kind} REPLAYED {passed}/{}\n", self.total)
-            } else {
-                format!(
-                    "{kind} REPLAYED {passed}/{} ({} with an intentional departure: {})\n",
-                    self.total,
-                    self.departures.len(),
-                    self.departures.join(", ")
-                )
-            }
-        } else {
-            format!("{kind} MISMATCH {passed}/{} (unnoted)\n", self.total)
-        };
-        std::fs::write(summary_path(kind), line).unwrap();
+        std::fs::write(summary_path(kind), self.summary(kind)).unwrap();
         assert!(
             self.failures.is_empty(),
             "{kind}: {} of {} scenarios differ from Anki 26.09.4:\n  {}",
@@ -167,6 +242,190 @@ fn walk(ours: &Value, anki: &Value, rel: f64, at: &str, out: &mut Vec<String>) {
 
 fn show(v: Option<&Value>) -> String {
     v.map_or_else(|| "(missing)".to_owned(), Value::to_string)
+}
+
+/// What a Jade error must look like when Anki 26.09.4 raises one pylib exception class
+/// (ANKI_ANALYSIS §18.2). Messages are never compared (ARCHITECTURE §5: the UI owns the text).
+#[derive(Debug, Clone, Copy)]
+pub enum Expect {
+    /// Jade fails with this kind.
+    Kind(AppErrorKind),
+    /// pylib folds several backend kinds into this class (`_backend.py:203-264`), so only "it
+    /// failed" can be compared.
+    AnyError,
+    /// No replayed operation can raise it (sync, network, OS); a fixture holding it is a bug.
+    Exception,
+}
+
+/// One row of the kind table: Anki's pylib class, the `BackendError.Kind`s behind it
+/// (`proto/anki/backend.proto:24-51`) and Jade's counterpart.
+pub struct ErrorKindRow {
+    pub class: &'static str,
+    pub backend: &'static [&'static str],
+    pub expect: Expect,
+}
+
+/// Anki error class → Jade `AppErrorKind` (ANKI_ANALYSIS §18.2, the same table).
+pub const ERROR_KINDS: &[ErrorKindRow] = &[
+    row(
+        "InvalidInput",
+        &["INVALID_INPUT"],
+        Expect::Kind(AppErrorKind::InvalidInput),
+    ),
+    row(
+        "UndoEmpty",
+        &["UNDO_EMPTY"],
+        Expect::Kind(AppErrorKind::InvalidInput),
+    ),
+    row(
+        "Interrupted",
+        &["INTERRUPTED"],
+        Expect::Kind(AppErrorKind::Interrupted),
+    ),
+    row(
+        "TemplateError",
+        &["TEMPLATE_PARSE"],
+        Expect::Kind(AppErrorKind::TemplateError),
+    ),
+    row(
+        "CardTypeError",
+        &["CARD_TYPE_ERROR"],
+        Expect::Kind(AppErrorKind::TemplateError),
+    ),
+    row(
+        "BackendIOError",
+        &["IO_ERROR"],
+        Expect::Kind(AppErrorKind::Io),
+    ),
+    row("DBError", &["DB_ERROR"], Expect::Kind(AppErrorKind::Db)),
+    row(
+        "NotFoundError",
+        &["NOT_FOUND_ERROR"],
+        Expect::Kind(AppErrorKind::NotFound),
+    ),
+    row(
+        "ExistsError",
+        &["EXISTS"],
+        Expect::Kind(AppErrorKind::Conflict),
+    ),
+    row(
+        "FilteredDeckError",
+        &["FILTERED_DECK_ERROR"],
+        Expect::Kind(AppErrorKind::InvalidInput),
+    ),
+    row(
+        "SearchError",
+        &["SEARCH_ERROR"],
+        Expect::Kind(AppErrorKind::SearchError),
+    ),
+    row(
+        "CustomStudyError",
+        &["CUSTOM_STUDY_ERROR"],
+        Expect::Kind(AppErrorKind::InvalidInput),
+    ),
+    row(
+        "BackendError",
+        &[
+            "JSON_ERROR",
+            "PROTO_ERROR",
+            "IMPORT_ERROR",
+            "DELETED",
+            "OS_ERROR",
+            "SYNC_SERVER_MESSAGE",
+            "ANKIDROID_PANIC_ERROR",
+            "INVALID_CERTIFICATE_FORMAT",
+            "INVALID_CHECKSUM",
+        ],
+        Expect::AnyError,
+    ),
+    row("NetworkError", &["NETWORK_ERROR"], Expect::Exception),
+    row(
+        "SyncError",
+        &["SYNC_AUTH_ERROR", "SYNC_OTHER_ERROR"],
+        Expect::Exception,
+    ),
+    row(
+        "SchedulerUpgradeRequired",
+        &["SCHEDULER_UPGRADE_REQUIRED"],
+        Expect::Exception,
+    ),
+];
+
+const fn row(
+    class: &'static str,
+    backend: &'static [&'static str],
+    expect: Expect,
+) -> ErrorKindRow {
+    ErrorKindRow {
+        class,
+        backend,
+        expect,
+    }
+}
+
+/// Compares Jade's outcome (`None` = it succeeded) with a fixture output that may hold Anki's
+/// error (`{"error": class, "message": …, "reason": …}`). Checks the kind from [`ERROR_KINDS`],
+/// the discriminator in `details` (SearchError: `reason`; CardTypeError: `code = cardType`) and
+/// `extra` details the caller knows from the scenario. Panics on a class the table doesn't know.
+pub fn error_parity(ours: Option<&AppError>, anki: &Value, extra: &[(&str, &str)]) -> Vec<String> {
+    let class = anki.get("error").and_then(Value::as_str);
+    match (ours, class) {
+        (None, None) => Vec::new(),
+        (Some(e), None) => vec![format!(
+            "$.error: ours {:?} ({}), anki ok",
+            e.kind, e.message
+        )],
+        (None, Some(class)) => {
+            expectation(class);
+            vec![format!("$.error: ours ok, anki {class}")]
+        }
+        (Some(e), Some(class)) => {
+            let Expect::Kind(kind) = expectation(class) else {
+                return Vec::new();
+            };
+            let mut out = Vec::new();
+            if e.kind != kind {
+                out.push(format!(
+                    "$.error.kind: ours {:?}, anki {class} (Jade {kind:?})",
+                    e.kind
+                ));
+            }
+            let reason = match class {
+                "SearchError" => Some((
+                    "reason",
+                    anki["reason"]
+                        .as_str()
+                        .unwrap_or_else(|| panic!("SearchError without a reason: {anki}")),
+                )),
+                "CardTypeError" => Some(("code", "cardType")),
+                _ => None,
+            };
+            for (key, want) in reason.iter().chain(extra) {
+                let got = e
+                    .details
+                    .as_ref()
+                    .and_then(|d| d.get(*key))
+                    .unwrap_or(&Value::Null);
+                if got.as_str() != Some(*want) {
+                    out.push(format!(
+                        "$.error.details.{key}: ours {got}, anki \"{want}\""
+                    ));
+                }
+            }
+            out
+        }
+    }
+}
+
+fn expectation(class: &str) -> Expect {
+    let row = ERROR_KINDS
+        .iter()
+        .find(|r| r.class == class)
+        .unwrap_or_else(|| panic!("Anki error class {class} is not in the kind table (§18.2)"));
+    if let Expect::Exception = row.expect {
+        panic!("Anki error class {class} is a listed exception: no replay can raise it");
+    }
+    row.expect
 }
 
 pub fn int(v: &Value, key: &str) -> i64 {

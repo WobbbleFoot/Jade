@@ -710,6 +710,32 @@ Where Jade deliberately differs from Anki 26.09.4. Each is asserted by the parit
 | Custom scheduling script (`cardStateCustomizer`) | read once per reviewer entry (`qt/aqt/reviewer.py:182`, `Reviewer.show()`), kept until the reviewer is shown again | a saved or cleared script applies at once to the card on screen and every later card; an Undo/Redo restart re-reads it; a run that timed out or was cut short is retried on the card's next showing; a script that throws or returns bad output is not run again for that card's states | owner A-CUSTOM-SCRIPT-LIVE | CUSTOM-SCRIPT-LIVE r1 tests (`app/src/features/study/session-custom.test.ts`, `custom-scheduling/index.test.ts`) |
 | `.colpkg` restore of media names | Latest packages: a name that needs normalising is refused (`Corrupt`, `package/media.rs:64-79`); Legacy: renamed (`:81-94`); the normaliser removes `[ ] ^` and unassigned code points and turns NBSP into a space (`media/files.rs:74-112`); `.` → `._`; note references are never rewritten on a colpkg restore (`colpkg/import.rs:81-136`) | Anki's names (A-COLPKG-MEDIA-ANKI-NAMES: `con .png`, `...` → `..._` kept as Anki keeps them), but every package is renamed like a Legacy one, normalised until stable (a name that never settles refuses the whole restore before any write); `[ ] ^`, NBSP and unassigned code points are kept; a name empty, `.` or `..` after the removal is refused; on an OS that reads a name as a device (Windows 10: `con .png`) the name becomes `con_.png` (or `con_-<sha1>.png`) and the notes' references are rewritten (usn -1) | F-05 (nothing written outside the media folder on any OS) + A-P08.02 (real-Anki packages restore) + the owner's Windows amendment | `colpkg_media_name_tests.rs` (end-to-end Latest+Legacy, property over 7,392 names, guarantee test), `media_name_parity_tests.rs` (Jade = a port of Anki's normaliser over the 7,392 names), `colpkg_device_tests.rs` (fake probe on every OS; real probe on Windows) |
 
+### 18.2 Error kinds (Anki → Jade)
+
+How an error Anki 26.09.4 raises maps to Jade's `AppErrorKind` (PARITY-ERROR-KINDS). The parity replay compares the **kind** and its **discriminator** in `details`; the **message is not promised** (ARCHITECTURE §5: the UI and i18n own the text). Fixtures still record Anki's message. Sources: `proto/anki/backend.proto:24-51` (the `BackendError.Kind`s), `rslib/src/backend/error.rs:17-53` (`AnkiError` → kind), and pylib's `_backend.py:203-264` in the pinned wheel (kind → Python class; the fixtures record the class). The table lives in code as `ERROR_KINDS` (`crates/testkit/tests/parity/support.rs`), compared by `error_parity`; a test keeps it covering every backend kind.
+
+| Anki pylib class | Backend kind(s) | Jade kind | Discriminator compared |
+|---|---|---|---|
+| `InvalidInput` | `INVALID_INPUT` (also invalid regex, `ParseNumError`, FSRS input errors…) | `InvalidInput` | — |
+| `UndoEmpty` | `UNDO_EMPTY` | `InvalidInput` | — |
+| `Interrupted` | `INTERRUPTED` | `Interrupted` | — |
+| `TemplateError` | `TEMPLATE_PARSE` | `TemplateError` | — |
+| `CardTypeError` | `CARD_TYPE_ERROR` | `TemplateError` | `details.code = "cardType"` (PARITY-CARDTYPE-ERRORS) |
+| `BackendIOError` | `IO_ERROR` | `Io` | — |
+| `DBError` | `DB_ERROR` | `Db` | — |
+| `NotFoundError` | `NOT_FOUND_ERROR` | `NotFound` | — |
+| `ExistsError` | `EXISTS` | `Conflict` | — |
+| `FilteredDeckError` | `FILTERED_DECK_ERROR` | `InvalidInput` | `details.field = "search"` for SearchReturnedNoCards (given by the replay) |
+| `SearchError` | `SEARCH_ERROR` | `SearchError` | `details.reason` = Anki's `SearchErrorKind` in camelCase; `Other{expected only digits and commas}` → `invalidIdList`, `Other{invalid 'dupe:' search}` → `invalidDupe`, `Other{None}` → `unexpected` |
+| `CustomStudyError` | `CUSTOM_STUDY_ERROR` | `InvalidInput` | — |
+| `BackendError` | `JSON_ERROR`, `PROTO_ERROR`, `IMPORT_ERROR`, `DELETED`, `OS_ERROR`, `SYNC_SERVER_MESSAGE`, `ANKIDROID_PANIC_ERROR`, `INVALID_CERTIFICATE_FORMAT`, `INVALID_CHECKSUM` | any error | pylib folds all of these into `BackendError` (it never builds `DeletedError`), so only "it failed" is comparable. Intended Jade kinds where they apply: import → `ImportFailed`, deleted → `NotFound` |
+| `NetworkError`, `SyncError`, `SchedulerUpgradeRequired` | `NETWORK_ERROR`, `SYNC_AUTH_ERROR`, `SYNC_OTHER_ERROR`, `SCHEDULER_UPGRADE_REQUIRED` | listed exception | no replayed operation raises them (sync has its own protocol, Jade has only the v3 scheduler); a fixture holding one fails the replay |
+
+- **Search reasons from pylib.** pylib passes only the message, so the generator (`tools/parity/generate.py`, `SEARCH_REASONS`) maps a fixed English fragment of each `SearchErrorKind` message (`rslib/src/error/search.rs:82-134`) to the reason and stops when zero or several fragments match.
+- **An invalid regex is not a search error in Anki.** The `regexp` SQL function fails at run time and `error/db.rs:53-56` turns "regex parse error" into `InvalidRegex` → `INVALID_INPUT`. It needs rows to evaluate: on an empty collection `re:a[` succeeds. `deck:re:a[`, `note:re:a[`, `card:re:a[` and `nid:` with 21 digits succeed in Anki (no match) and in Jade.
+- **`dupe:` note type id** is read with `parse_i64` (`search/parser.rs:680-682`): a non-number is `InvalidWholeNumber`; only a missing comma is `Other{invalid 'dupe:' search}`.
+- **Open findings** (known mismatches in the replay, `Report::known_mismatch`; each goes red when fixed): PEK-1 invalid regex is `SearchError`/`invalidRegex` in Jade (`search/sqlwriter.rs` `user_regex`), Anki `InvalidInput`; PEK-2 `dupe:abc[,x]` is `invalidDupe` in Jade, Anki `invalidWholeNumber`.
+
 ---
 
 ## 19. Image Occlusion

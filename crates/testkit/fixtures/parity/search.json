@@ -962,6 +962,616 @@
      1001
     ]
    }
+  },
+  {
+   "input": {
+    "query": "and dog"
+   },
+   "name": "error/and dog",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨an `and` was found but it is not connecting two search terms. If you want to search for the word itself, wrap it in double quotes: `\"and\"`.⁩",
+    "reason": "misplacedAnd"
+   }
+  },
+  {
+   "input": {
+    "query": "dog or"
+   },
+   "name": "error/dog or",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨an `or` was found but it is not connecting two search terms. If you want to search for the word itself, wrap it in double quotes: `\"or\"`.⁩",
+    "reason": "misplacedOr"
+   }
+  },
+  {
+   "input": {
+    "query": "dog and and cat"
+   },
+   "name": "error/dog and and cat",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨an `and` was found but it is not connecting two search terms. If you want to search for the word itself, wrap it in double quotes: `\"and\"`.⁩",
+    "reason": "misplacedAnd"
+   }
+  },
+  {
+   "input": {
+    "query": "()"
+   },
+   "name": "error/()",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨a group `(...)` was found, but there was nothing between the brackets to search for. If you want to search for literal brackets, wrap them in double quotes: `\"( )\"`.⁩",
+    "reason": "emptyGroup"
+   }
+  },
+  {
+   "input": {
+    "query": "dog)"
+   },
+   "name": "error/dog)",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨a closing bracket `)` was found, but there was no opening bracket `(` preceding it. If you want to search for a literal `)`, wrap it in double quotes or prepend a backslash: `\")\"` or `\\)`.⁩",
+    "reason": "unopenedGroup"
+   }
+  },
+  {
+   "input": {
+    "query": "(dog"
+   },
+   "name": "error/(dog",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨an opening bracket `(` was found, but there was no closing bracket `)` following it. If you want to search for a literal `(`, wrap it in double quotes or prepend a backslash: `\"(\"` or `\\(` .⁩",
+    "reason": "unclosedGroup"
+   }
+  },
+  {
+   "input": {
+    "query": "re:("
+   },
+   "name": "error/re:(",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨an opening bracket `(` was found, but there was no closing bracket `)` following it. If you want to search for a literal `(`, wrap it in double quotes or prepend a backslash: `\"(\"` or `\\(` .⁩",
+    "reason": "unclosedGroup"
+   }
+  },
+  {
+   "input": {
+    "query": "\"\""
+   },
+   "name": "error/\"\"",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨a pair of double quotes `\"\"` was found, but there was nothing between them to search for. If you want to search for literal double quotes, prepend backslashes: `\\\"\\\"`.⁩",
+    "reason": "emptyQuote"
+   }
+  },
+  {
+   "input": {
+    "query": "\"dog"
+   },
+   "name": "error/\"dog",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨an opening double quote `\"` was found, but there was no second one to close it. If you want to search for a literal `\"`, prepend a backslash: `\\\"`.⁩",
+    "reason": "unclosedQuote"
+   }
+  },
+  {
+   "input": {
+    "query": "front:\"dog"
+   },
+   "name": "error/front:\"dog",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨an opening double quote `\"` was found, but there was no second one to close it. If you want to search for a literal `\"`, prepend a backslash: `\\\"`.⁩",
+    "reason": "unclosedQuote"
+   }
+  },
+  {
+   "input": {
+    "query": ":dog"
+   },
+   "name": "error/:dog",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨a colon `:` was found, but there was no keyword preceding it. If you want to search for a literal `:`, prepend a backslash: `\\:`.⁩",
+    "reason": "missingKey"
+   }
+  },
+  {
+   "input": {
+    "query": "dog\\q"
+   },
+   "name": "error/dog\\q",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨the escape sequence `⁨\\q⁩` is not defined. If you want to search for a literal backslash `\\`, prepend another one: `\\\\`.⁩",
+    "reason": "unknownEscape"
+   }
+  },
+  {
+   "input": {
+    "query": "is:foo"
+   },
+   "name": "error/is:foo",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨`⁨is:⁩` was given an invalid argument '`⁨foo⁩`'.⁩",
+    "reason": "invalidState"
+   }
+  },
+  {
+   "input": {
+    "query": "is:"
+   },
+   "name": "error/is:",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨`⁨is:⁩` was given an invalid argument '`⁨⁩`'.⁩",
+    "reason": "invalidState"
+   }
+  },
+  {
+   "input": {
+    "query": "flag:8"
+   },
+   "name": "error/flag:8",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨`flag:` must be followed by a valid flag number: `1` (red), `2` (orange), `3` (green), `4` (blue), `5` (pink), `6` (turquoise), `7` (purple) or `0` (no flag).⁩",
+    "reason": "invalidFlag"
+   }
+  },
+  {
+   "input": {
+    "query": "flag:x"
+   },
+   "name": "error/flag:x",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨`flag:` must be followed by a valid flag number: `1` (red), `2` (orange), `3` (green), `4` (blue), `5` (pink), `6` (turquoise), `7` (purple) or `0` (no flag).⁩",
+    "reason": "invalidFlag"
+   }
+  },
+  {
+   "input": {
+    "query": "prop:foo>1"
+   },
+   "name": "error/prop:foo>1",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨`⁨prop:⁩` was given an invalid argument '`⁨foo>1⁩`'.⁩",
+    "reason": "invalidPropProperty"
+   }
+  },
+  {
+   "input": {
+    "query": "prop:ivl~1"
+   },
+   "name": "error/prop:ivl~1",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨`prop:⁨ivl⁩` must be followed by one of the following comparison operators: `=`, `!=`, `<`, `>`, `<=` or `>=`.⁩",
+    "reason": "invalidPropOperator"
+   }
+  },
+  {
+   "input": {
+    "query": "prop:ease>x"
+   },
+   "name": "error/prop:ease>x",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a number in \"`⁨ease>x⁩`\", but found \"`⁨x⁩`\".⁩",
+    "reason": "invalidNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "prop:ivl>1.5"
+   },
+   "name": "error/prop:ivl>1.5",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a positive whole number in \"`⁨ivl>1.5⁩`\", but found \"`⁨1.5⁩`\".⁩",
+    "reason": "invalidPositiveWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "prop:ivl>-1"
+   },
+   "name": "error/prop:ivl>-1",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a positive whole number in \"`⁨ivl>-1⁩`\", but found \"`⁨-1⁩`\".⁩",
+    "reason": "invalidPositiveWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "prop:due>x"
+   },
+   "name": "error/prop:due>x",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a whole number in \"`⁨due>x⁩`\", but found \"`⁨x⁩`\".⁩",
+    "reason": "invalidWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "prop:rated>1"
+   },
+   "name": "error/prop:rated>1",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a whole number less than or equal to 0 in \"`⁨rated>1⁩`\", but found \"`⁨1⁩`\".⁩",
+    "reason": "invalidNegativeWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "prop:resched>1"
+   },
+   "name": "error/prop:resched>1",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a whole number less than or equal to 0 in \"`⁨resched>1⁩`\", but found \"`⁨1⁩`\".⁩",
+    "reason": "invalidNegativeWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "prop:rated=-1:5"
+   },
+   "name": "error/prop:rated=-1:5",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected an answer button between 1-4 in \"`⁨rated=-1:5⁩`\", but found \"`⁨5⁩`\".⁩",
+    "reason": "invalidAnswerButton"
+   }
+  },
+  {
+   "input": {
+    "query": "prop:pos>x"
+   },
+   "name": "error/prop:pos>x",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a positive whole number in \"`⁨pos>x⁩`\", but found \"`⁨x⁩`\".⁩",
+    "reason": "invalidPositiveWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "added:x"
+   },
+   "name": "error/added:x",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a positive whole number in \"`⁨added:⁩`\", but found \"`⁨x⁩`\".⁩",
+    "reason": "invalidPositiveWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "added:-1"
+   },
+   "name": "error/added:-1",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a positive whole number in \"`⁨added:⁩`\", but found \"`⁨-1⁩`\".⁩",
+    "reason": "invalidPositiveWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "edited:x"
+   },
+   "name": "error/edited:x",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a positive whole number in \"`⁨edited:⁩`\", but found \"`⁨x⁩`\".⁩",
+    "reason": "invalidPositiveWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "introduced:x"
+   },
+   "name": "error/introduced:x",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a positive whole number in \"`⁨introduced:⁩`\", but found \"`⁨x⁩`\".⁩",
+    "reason": "invalidPositiveWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "rated:x"
+   },
+   "name": "error/rated:x",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a positive whole number in \"`⁨rated:⁩`\", but found \"`⁨x⁩`\".⁩",
+    "reason": "invalidPositiveWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "rated:1:5"
+   },
+   "name": "error/rated:1:5",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected an answer button between 1-4 in \"`⁨1:5⁩`\", but found \"`⁨5⁩`\".⁩",
+    "reason": "invalidAnswerButton"
+   }
+  },
+  {
+   "input": {
+    "query": "resched:x"
+   },
+   "name": "error/resched:x",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a positive whole number in \"`⁨resched:⁩`\", but found \"`⁨x⁩`\".⁩",
+    "reason": "invalidPositiveWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "nid:abc"
+   },
+   "name": "error/nid:abc",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected only digits and commas in nid:⁩",
+    "reason": "invalidIdList"
+   }
+  },
+  {
+   "input": {
+    "query": "nid:1,x"
+   },
+   "name": "error/nid:1,x",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected only digits and commas in nid:⁩",
+    "reason": "invalidIdList"
+   }
+  },
+  {
+   "input": {
+    "query": "cid:x"
+   },
+   "name": "error/cid:x",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected only digits and commas in cid:⁩",
+    "reason": "invalidIdList"
+   }
+  },
+  {
+   "input": {
+    "query": "mid:x"
+   },
+   "name": "error/mid:x",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a whole number in \"`⁨mid:⁩`\", but found \"`⁨x⁩`\".⁩",
+    "reason": "invalidWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "dupe:abc,x"
+   },
+   "name": "error/dupe:abc,x",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a whole number in \"`⁨abc,x⁩`\", but found \"`⁨abc⁩`\".⁩",
+    "reason": "invalidWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "dupe:abc"
+   },
+   "name": "error/dupe:abc",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨expected a whole number in \"`⁨abc⁩`\", but found \"`⁨abc⁩`\".⁩",
+    "reason": "invalidWholeNumber"
+   }
+  },
+  {
+   "input": {
+    "query": "dupe:123"
+   },
+   "name": "error/dupe:123",
+   "output": {
+    "error": "SearchError",
+    "message": "Invalid search: ⁨invalid 'dupe:' search⁩",
+    "reason": "invalidDupe"
+   }
+  },
+  {
+   "input": {
+    "query": "re:a["
+   },
+   "name": "error/re:a[",
+   "output": {
+    "error": "InvalidInput",
+    "message": "<pre>regex parse error:\n    (?i)a[\n         ^\nerror: unclosed character class</pre>"
+   }
+  },
+  {
+   "input": {
+    "query": "front:re:["
+   },
+   "name": "error/front:re:[",
+   "output": {
+    "error": "InvalidInput",
+    "message": "<pre>regex parse error:\n    (?i)[\n        ^\nerror: unclosed character class</pre>"
+   }
+  },
+  {
+   "input": {
+    "query": "back:re:a["
+   },
+   "name": "error/back:re:a[",
+   "output": {
+    "error": "InvalidInput",
+    "message": "<pre>regex parse error:\n    (?i)a[\n         ^\nerror: unclosed character class</pre>"
+   }
+  },
+  {
+   "input": {
+    "query": "*:re:a["
+   },
+   "name": "error/*:re:a[",
+   "output": {
+    "error": "InvalidInput",
+    "message": "<pre>regex parse error:\n    (?i)a[\n         ^\nerror: unclosed character class</pre>"
+   }
+  },
+  {
+   "input": {
+    "query": "\"re:a(b\""
+   },
+   "name": "error/\"re:a(b\"",
+   "output": {
+    "error": "InvalidInput",
+    "message": "<pre>regex parse error:\n    (?i)a(b\n         ^\nerror: unclosed group</pre>"
+   }
+  },
+  {
+   "input": {
+    "query": "deck:re:a["
+   },
+   "name": "edge/deck:re:a[",
+   "output": {
+    "cards": [],
+    "notes": []
+   }
+  },
+  {
+   "input": {
+    "query": "note:re:a["
+   },
+   "name": "edge/note:re:a[",
+   "output": {
+    "cards": [],
+    "notes": []
+   }
+  },
+  {
+   "input": {
+    "query": "card:re:a["
+   },
+   "name": "edge/card:re:a[",
+   "output": {
+    "cards": [],
+    "notes": []
+   }
+  },
+  {
+   "input": {
+    "query": "nid:123456789012345678901"
+   },
+   "name": "edge/nid:123456789012345678901",
+   "output": {
+    "cards": [],
+    "notes": []
+   }
+  },
+  {
+   "input": {
+    "query": "deck:"
+   },
+   "name": "edge/deck:",
+   "output": {
+    "cards": [],
+    "notes": []
+   }
+  },
+  {
+   "input": {
+    "query": "tag:"
+   },
+   "name": "edge/tag:",
+   "output": {
+    "cards": [],
+    "notes": []
+   }
+  },
+  {
+   "input": {
+    "query": "nc:"
+   },
+   "name": "edge/nc:",
+   "output": {
+    "cards": [
+     100100,
+     100200,
+     100300,
+     100400,
+     100401,
+     100500,
+     100501,
+     100600,
+     100700,
+     100800
+    ],
+    "notes": [
+     1001,
+     1002,
+     1003,
+     1004,
+     1005,
+     1006,
+     1007,
+     1008
+    ]
+   }
+  },
+  {
+   "input": {
+    "query": "w:"
+   },
+   "name": "edge/w:",
+   "output": {
+    "cards": [
+     100100,
+     100200,
+     100300,
+     100400,
+     100401,
+     100500,
+     100501,
+     100600,
+     100700,
+     100800
+    ],
+    "notes": [
+     1001,
+     1002,
+     1003,
+     1004,
+     1005,
+     1006,
+     1007,
+     1008
+    ]
+   }
   }
  ]
 }
