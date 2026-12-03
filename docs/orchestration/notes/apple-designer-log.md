@@ -2022,7 +2022,7 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - check-fast 0 (1,222).
 
 ### 2026-12-03T09:12Z — AW-SETTINGS done; report for review
-- Merged main `c5499e28` → `e4be2df0`. Slot 08:49–09:19Z (MSG-OUT `10eff1e5` done):
+- Merged main `c5499e28` → `e4be2df0`. Slot 08:49Z to about 09:04Z (MSG-OUT `10eff1e5` done; I first wrote "09:19Z" there and in that message without reading the clock: a guessed time, corrected at 09:12Z):
   - walker red on the old Settings (smallest text: 11 px headers + loading);
   - **keyboard trap found** by keyboard.flows (Tab returned to an open ⓘ) → fixed with flushSync close on Tab; jsdom couldn't reproduce, so the unit test checks the mechanism (red with the fix removed);
   - 11 px shared Loading → Settings' own; ⓘ grey → accent on the icon; titles aligned;

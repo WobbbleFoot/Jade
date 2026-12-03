@@ -24,7 +24,7 @@ These build on A-SETTINGS-COPY ("Move into an info hover and make the info hover
 ## Checks (code head `5bbf83f7`)
 - `just check-fast`: exit 0 (1,223 tests). Quick gate (`GATES_SCANS=all`, 46 paths): PASS G0 G1 G8.
 - **G7: PASS.** Total 2,378,764 B; startup 519,128 B. The startup chunk grew about 3.5 KB since AW-REF-b, because `Field.tsx` now imports Base UI Popover for `InfoHover`. Within budget; a possible follow-up is lazy-loading the bubble as Tooltip does (INFOHOVER-LAZY).
-- Playwright, in the master's slot (08:49–09:19Z):
+- Playwright, in the master's slot (08:49Z to about 09:04Z):
   - **Walker red first:** on the old Settings, 12 failures of the smallest-text rule (11 px "Custom themes" and "Recent backups", the loading line). On the new: green (walker settings/info-hover, 63 + re-run).
   - **Found and fixed in the slot:**
     1. **a keyboard trap.** `keyboard.flows` "Tab walks the page and never traps" went red on Settings: with the bubble opened by focus, Tab hit its focus guard and came back to the ⓘ. Tab now closes the bubble first (`flushSync`), and the test is green;
