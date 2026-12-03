@@ -48,6 +48,7 @@
 **Commit:** `feat(sync-server): deployment kit (P13.08)`
 
 ### P13.02b — Postgres account store (deferred after 1.0)
+> **Status: DROPPED — project is non-commercial, no public release pipeline; the SQLite account store is final** (owner, 2026-12-03, A-SCOPE-NONCOMMERCIAL). The text below is kept for reference; the step is not dispatched and blocks nothing.
 **Read:** ANSWERS A-P13.02
 **Do:** Only after 1.0 and on request: store trait + tokio-postgres backend (no sqlx).
 **Tests:** Shared store test suite on both backends.
