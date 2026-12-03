@@ -31,6 +31,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{Instant, Sleep};
 
+use crate::app::canonical;
 use crate::config::{Cidr, Config};
 
 /// How a closing connection drains the client.
@@ -74,19 +75,22 @@ pub(crate) enum DrainKey {
 /// The peers whose connections count toward the total drain budget only: `TRUSTED_PROXIES`
 /// when `TRUST_PROXY` is on, else none (the proxy-trust rules of `app::client_ip`).
 pub(crate) fn exempt_peers(config: &Config) -> Vec<Cidr> {
-    let _ = config;
-    Vec::new()
+    if config.trust_proxy {
+        config.trusted_proxies.clone()
+    } else {
+        Vec::new()
+    }
 }
 
 /// The drain key of a connection from `peer`. The forwarded client address is a per-request
 /// header and the drain starts after the last request, so a proxy's connections are not split
 /// by client: they share the total budget.
 pub(crate) fn drain_key(exempt: &[Cidr], peer: IpAddr) -> DrainKey {
-    // Stub (red commit).
-    if exempt.is_empty() {
-        DrainKey::Client(peer)
-    } else {
+    let peer = peer.to_canonical();
+    if exempt.iter().any(|c| c.contains(peer)) {
         DrainKey::TrustedProxy
+    } else {
+        DrainKey::Client(canonical(peer))
     }
 }
 
@@ -116,8 +120,19 @@ impl DrainBudget {
 
     /// A ticket for one drain, or `None` when `key` or the server is over budget.
     pub(crate) fn try_start(self: &Arc<Self>, key: DrainKey) -> Option<DrainTicket> {
-        // Stub (red commit): no limits yet.
-        let _ = (self.per_ip, self.total);
+        let mut counts = self.lock();
+        if counts.total >= self.total {
+            return None;
+        }
+        if let DrainKey::Client(ip) = key {
+            let n = counts.per_ip.entry(ip).or_insert(0);
+            if *n >= self.per_ip {
+                return None;
+            }
+            *n += 1;
+        }
+        counts.total += 1;
+        drop(counts);
         Some(DrainTicket {
             budget: Arc::clone(self),
             key,
@@ -127,7 +142,7 @@ impl DrainBudget {
     /// Drains running now.
     #[cfg(test)]
     fn running(&self) -> usize {
-        0
+        self.lock().total
     }
 
     /// Client addresses with a running drain.
@@ -152,7 +167,16 @@ pub(crate) struct DrainTicket {
 
 impl Drop for DrainTicket {
     fn drop(&mut self) {
-        let _ = (&self.budget, self.key);
+        let mut counts = self.budget.lock();
+        counts.total = counts.total.saturating_sub(1);
+        if let DrainKey::Client(ip) = self.key
+            && let Some(n) = counts.per_ip.get_mut(&ip)
+        {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                counts.per_ip.remove(&ip);
+            }
+        }
     }
 }
 
@@ -520,7 +544,7 @@ mod tests {
     }
 
     /// Over budget, a close sends the whole reply and FIN, then ends at once: paused time
-    /// never moves, though the window is an hour and the client stays idle.
+    /// never moves, though the client stays idle (a drain would wait out a 5 s window).
     #[tokio::test(start_paused = true)]
     async fn a_close_over_budget_ends_at_once_without_draining() {
         let config = Config::for_tests(std::path::PathBuf::new());

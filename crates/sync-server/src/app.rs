@@ -277,7 +277,7 @@ pub async fn serve(
 
 /// Canonical form for limits: IPv4-mapped IPv6 becomes IPv4 (so it matches IPv4 CIDRs) and an
 /// IPv6 client is reduced to its /64, so rotating addresses inside one prefix share a bucket.
-fn canonical(ip: IpAddr) -> IpAddr {
+pub(crate) fn canonical(ip: IpAddr) -> IpAddr {
     match ip.to_canonical() {
         IpAddr::V6(v6) => IpAddr::V6((u128::from(v6) & !(u128::MAX >> 64)).into()),
         v4 => v4,
