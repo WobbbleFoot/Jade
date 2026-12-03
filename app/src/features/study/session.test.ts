@@ -222,6 +222,86 @@ describe("StudySession", () => {
     expect(t.snap().current?.queued.card.id).toBe(1); // the refused card is still the head
   });
 
+  // STUDY-BACKSTOP-FOLLOW: one restart per refusal streak, so a core that keeps refusing the
+  // head ends on the error screen instead of restarting on every answer.
+  const refuse = () =>
+    Promise.reject(new CommandError({ kind: "InvalidInput", message: "not at top of queue" }));
+
+  it("a second refusal in a row shows the error screen instead of restarting again", async () => {
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    t.api.answer = refuse;
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().phase).toBe("question");
+    const fetches = t.calls.queuedCards;
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().phase).toBe("error");
+    expect(t.calls.queuedCards).toBe(fetches);
+  });
+
+  it("a successful answer, or a retry, re-arms the restart", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    const ok = t.api.answer.bind(t.api);
+    t.api.answer = refuse;
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    t.api.answer = ok;
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    t.api.answer = refuse;
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().phase).toBe("question");
+    // Refused twice in a row → error; the user's retry re-arms it.
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().phase).toBe("error");
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().phase).toBe("question");
+  });
+
+  it("a refused answer, and the answers queued after it, leave the session history", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    const ok = t.api.answer.bind(t.api);
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
+    let reject: (e: unknown) => void = () => undefined;
+    t.api.answer = () =>
+      new Promise((_, rej) => {
+        reject = rej;
+      });
+    t.session.reveal();
+    t.session.answer("good"); // card 2, refused below
+    t.session.reveal();
+    t.session.answer("good"); // card 3, queued behind it, never sent
+    expect(t.snap().history.map((q) => q.card.id)).toEqual([1, 2, 3]);
+    await settle(); // card 2's answer is now in flight
+    t.api.answer = ok;
+    reject(new CommandError({ kind: "InvalidInput", message: "not at top of queue" }));
+    await settle();
+    expect(t.snap().phase).toBe("question");
+    expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
+  });
+
   it("reports answer errors and recovers with retry", async () => {
     const t = setup(3);
     await t.session.start();

@@ -21,3 +21,14 @@ it("a refused answer keeps the AppError kind", async () => {
   await expect(answer).rejects.toBeInstanceOf(CommandError);
   await expect(answer).rejects.toMatchObject({ appError: error });
 });
+
+// STUDY-BACKSTOP-FOLLOW: every read goes through the shared `call`, so all of them keep the kind.
+it.each([
+  ["studyQueuedCards", () => ipcStudyApi.queuedCards(3)],
+  ["renderCard", () => ipcStudyApi.render(1)],
+  ["schedulerCustomScriptGet", () => ipcStudyApi.customScript?.() ?? Promise.resolve("")],
+] as const)("%s errors reject with CommandError", async (name, run) => {
+  const error = { kind: "NotFound", message: "gone" } as const;
+  vi.spyOn(commands, name).mockResolvedValue({ status: "error", error });
+  await expect(run()).rejects.toMatchObject({ appError: error });
+});
