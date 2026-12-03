@@ -1991,10 +1991,13 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-OUT (`4f681145`): options (a) the master bumps it, or (b) I carry the line. **MSG-IN: (b)**, verbatim instruction: "Include exactly that one line, docs/orchestration/metrics.json ignored.ts 2 → 3, in your code-only merge commit (approved skip: e2e/smooth/deck.spec.ts:35 CHROMIUM_ONLY). No other line of that file and no other docs/orchestration path. Say it in the merge commit message".
 - Local G6 running on the branch. Then: detach at origin/main, code-only merge, apply the one line, quick gate on the merge tree, commit, push.
 
+### 2026-12-03T07:59Z — owner (relayed): native menu bar stays
+- MSG-IN (master): owner decision A-MENUBAR-NATIVE, verbatim as relayed: "Menu bar: redraw? NO". The OS-native menu bar stays on every platform; AW-MENUBAR dropped; leave menu-bar options out of the next plan. AW-SETTINGS stands (A-SETTINGS-COPY). A relay, but recorded in the answers file by the master; nothing to build, so no confirmation needed.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **Next plan after AW-REF-b:** AW-SETTINGS (info hover, Today's heading scale; confirm A-SETTINGS-COPY with the owner directly) and the menu-bar options (Jade-drawn bar on Linux/Windows? own row or toolbar? platform builds) | me, owner | 06:57Z |
+| **Next plan after AW-REF-b:** AW-SETTINGS (info hover, Today's heading scale; confirm A-SETTINGS-COPY with the owner directly). Menu bar: dropped (A-MENUBAR-NATIVE) | me | 06:57Z |
 | **AW-REF-b APPROVED** (round 1 `2a61be17`): when MERGE-LOCK comes, merge main, G6, §12 merge | main green | 07:36Z | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
