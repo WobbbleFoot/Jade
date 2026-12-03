@@ -251,19 +251,19 @@ test("row 6: two navigations within 100 ms end on the second, with nothing left 
   page,
 }) => {
   await openToday(page);
-  await expect(sidebarItem(page, "Statistics")).toBeVisible();
-  await expect(sidebarItem(page, "Decks")).toBeVisible();
+  // The same items a user would reach: the sidebar's (not a treeitem inside the screen), hovered
+  // first as a pointer user does (which also asks for their screens' code).
+  const statistics = sidebarItem(page, "Statistics");
+  const decks = sidebarItem(page, "Decks");
+  await statistics.hover();
+  await decks.hover();
+  const first = await statistics.elementHandle();
+  const second = await decks.elementHandle();
   // Both presses are made inside the page, 40 ms apart: two round trips from the test runner can't
-  // promise the 100 ms of the premise on a loaded machine (they came 122–146 ms apart).
+  // promise the 100 ms of the premise on a loaded machine (they came 122–146 ms apart). Each item
+  // takes focus as its press begins, as a real mouse press gives it.
   await page.evaluate(
-    async (names) => {
-      const item = (name: string) => {
-        const found = Array.from(document.querySelectorAll<HTMLElement>("[role='treeitem']")).find(
-          (el) => el.textContent.trim() === name,
-        );
-        if (!found) throw new Error(`no sidebar item ${name}`);
-        return found;
-      };
+    async ([a, b]) => {
       const press = (el: HTMLElement) => {
         const box = el.getBoundingClientRect();
         const at = {
@@ -278,19 +278,18 @@ test("row 6: two navigations within 100 ms end on the second, with nothing left 
           new PointerEvent("pointerdown", { ...at, pointerType: "mouse", isPrimary: true }),
         );
         el.dispatchEvent(new MouseEvent("mousedown", at));
+        el.focus();
         el.dispatchEvent(
           new PointerEvent("pointerup", { ...at, pointerType: "mouse", isPrimary: true }),
         );
         el.dispatchEvent(new MouseEvent("mouseup", at));
         el.dispatchEvent(new MouseEvent("click", at));
       };
-      const [first, second] = names.map(item);
-      if (!first || !second) throw new Error("sidebar items missing");
-      press(first);
+      press(a as HTMLElement);
       await new Promise((resolve) => setTimeout(resolve, 40));
-      press(second);
+      press(b as HTMLElement);
     },
-    ["Statistics", "Decks"],
+    [first, second] as const,
   );
   await waitForScreen(page, "Decks");
   await expect
