@@ -1,0 +1,99 @@
+/**
+ * Plain-language sentence for a note type save the core refused (NOTETYPE-SAVE-ERROR-UI).
+ * The core's `check_templates` (crates/core/src/notetype/validate.rs) returns
+ * `TemplateError` with `details = { code: "cardType", reason, template, notetype, … }`; this reads
+ * those details and never shows `error.message` (developer English). Anything it can't read
+ * safely gets a generic sentence.
+ */
+import { errorSentence } from "../../i18n/errors";
+import type { AppError, Value } from "../../ipc/bindings";
+import { isolate, lintMessage, SAVE_ERROR } from "./strings";
+
+type Obj = Readonly<Record<string, Value>>;
+
+const isObj = (v: Value | undefined): v is Obj =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: Value | undefined): string | null => (typeof v === "string" ? v : null);
+const index = (v: Value | undefined): number | null =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
+
+/** The sentence about one template mistake, or null when the parse details aren't readable. */
+function parseProblem(parse: Value | undefined): string | null {
+  if (!isObj(parse)) return null;
+  const name = (key: string) => {
+    const v = str(parse[key]);
+    return v === null ? null : isolate(v);
+  };
+  switch (parse["code"]) {
+    case "conditionalNotClosed": {
+      const missing = name("missing");
+      return missing === null ? null : lintMessage({ kind: "unclosedSection", name: missing });
+    }
+    case "wrongConditionalClosed": {
+      const found = name("found");
+      const expected = name("expected");
+      return found === null || expected === null ? null : SAVE_ERROR.wrongClose(found, expected);
+    }
+    case "conditionalNotOpen": {
+      const found = name("found");
+      return found === null ? null : lintMessage({ kind: "unexpectedClose", name: found });
+    }
+    case "emptyFieldName":
+      return SAVE_ERROR.emptyName();
+    case "noSuchField": {
+      const field = name("field");
+      return field === null ? null : lintMessage({ kind: "unknownField", name: field });
+    }
+    default:
+      return null;
+  }
+}
+
+/** The card-type sentence, or null when the details don't hold what the reason needs. */
+function cardTypeSentence(details: Obj, cardNames?: readonly string[]): string | null {
+  if (details["code"] !== "cardType") return null;
+  const template = index(details["template"]);
+  if (template === null) return null;
+  const nameAt = (i: number) => cardNames?.[i] ?? null;
+  const card = (i: number) => {
+    const name = nameAt(i);
+    return name === null ? SAVE_ERROR.cardNumber(i + 1) : SAVE_ERROR.cardName(isolate(name));
+  };
+  const named = nameAt(template) !== null;
+  switch (details["reason"]) {
+    case "duplicate": {
+      const other = index(details["duplicateOf"]);
+      return other === null ? null : SAVE_ERROR.duplicate(card(template), card(other));
+    }
+    case "noFrontField":
+      return SAVE_ERROR.noFrontField(card(template));
+    case "noSuchField": {
+      const field = str(details["field"]);
+      if (field === null) return null;
+      return named
+        ? SAVE_ERROR.noSuchField(card(template), isolate(field))
+        : SAVE_ERROR.noSuchFieldNumbered(template + 1, isolate(field));
+    }
+    case "missingCloze":
+      return SAVE_ERROR.missingCloze(card(template));
+    case "templateParse": {
+      const problem = parseProblem(details["parse"]);
+      if (problem === null) return SAVE_ERROR.templateParseGeneric(card(template));
+      return named
+        ? SAVE_ERROR.templateParse(card(template), problem)
+        : SAVE_ERROR.templateParseNumbered(template + 1, problem);
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * What to tell the user about a refused save. `cardNames` are the card type names of the note
+ * type that was sent (by position); without them card types are numbered from 1.
+ */
+export function saveErrorMessage(error: AppError, cardNames?: readonly string[]): string {
+  if (error.kind !== "TemplateError") return errorSentence(error.kind);
+  const details = error.details ?? null;
+  return (isObj(details) ? cardTypeSentence(details, cardNames) : null) ?? SAVE_ERROR.generic();
+}

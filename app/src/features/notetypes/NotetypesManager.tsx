@@ -3,7 +3,7 @@
  * rename, delete with note counts) + detail tabs Fields / Cards / Options. Edits are a draft;
  * Save warns when the change needs a full sync (ANALYSIS §23) and when cards would be deleted.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Alert, Dialog, DialogClose } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -20,6 +20,7 @@ import type {
   NotetypeNameIdUse,
   StockNotetypeKind,
 } from "../../ipc/bindings";
+import { errorSentence } from "../../i18n/errors";
 import { useAsync } from "../maintenance/api";
 import { ErrorView, Loading } from "./shared";
 import { defaultApi, type NotetypesApi } from "./api";
@@ -27,6 +28,7 @@ import { CardsTab } from "./CardsTab";
 import { FieldsTab } from "./FieldsTab";
 import { isDirty, isSchemaChange } from "./logic";
 import { OptionsTab } from "./OptionsTab";
+import { saveErrorMessage } from "./saveError";
 import { STOCK_NAMES, STRINGS } from "./strings";
 
 /** Panels fill their container whatever they hold (P12.07b review). */
@@ -48,7 +50,13 @@ export function NotetypesManager({
 }) {
   const [list, reload] = useAsync(() => api.notetypesNames(), true);
   const [chosen, setChosen] = useState<NotetypeId | null>(initialId ?? null);
-  const [pending, setPending] = useState<Pending>(null);
+  const [pending, setPendingState] = useState<Pending>(null);
+  /** Bumped whenever a dialog opens or closes: a call that started under another dialog is stale. */
+  const dialogSeq = useRef(0);
+  const setPending = (next: Pending) => {
+    dialogSeq.current++;
+    setPendingState(next);
+  };
   const [version, setVersion] = useState(0);
   const items = list.state === "ok" ? list.data : [];
   const selected = items.some((n) => n.id === chosen) ? chosen : (items[0]?.id ?? null);
@@ -199,22 +207,33 @@ export function NotetypesManager({
               setPending(null);
             }}
             onAdd={async (from, name) => {
-              setPending(null);
+              // The dialog stays open until the core accepts; a refusal is explained there.
+              const mine = dialogSeq.current;
+              let id: NotetypeId;
               if (from.startsWith("clone:")) {
-                const r = await after(
-                  api.notetypesClone(Number(from.slice(6)), name),
-                  STRINGS.add.added,
-                );
-                if (r.status === "ok") setChosen(r.data.output as NotetypeId);
-                return;
+                // The clone's card types aren't loaded here, so the sentence numbers them.
+                const r = await api.notetypesClone(Number(from.slice(6)), name);
+                if (r.status !== "ok") return saveErrorMessage(r.error);
+                id = r.data.output;
+              } else {
+                const stock = await api.notetypesStock(from as StockNotetypeKind);
+                if (stock.status !== "ok") return saveErrorMessage(stock.error);
+                const r = await api.notetypesAdd({ ...stock.data, name });
+                if (r.status !== "ok")
+                  return saveErrorMessage(
+                    r.error,
+                    stock.data.templates.map((t) => t.name),
+                  );
+                id = r.data.output;
               }
-              const stock = await api.notetypesStock(from as StockNotetypeKind);
-              if (stock.status !== "ok") {
-                toast.show({ title: STRINGS.common.errorTitle, kind: "error" });
-                return;
-              }
-              const r = await after(api.notetypesAdd({ ...stock.data, name }), STRINGS.add.added);
-              if (r.status === "ok") setChosen(r.data.output as NotetypeId);
+              // The note type exists whatever the user did meanwhile, so say so and list it; but
+              // once its dialog was closed, don't close the next dialog or move the selection.
+              toast.show({ title: STRINGS.add.added, kind: "success" });
+              refresh();
+              if (dialogSeq.current !== mine) return null;
+              setPending(null);
+              setChosen(id);
+              return null;
             }}
           />
         )}
@@ -225,14 +244,20 @@ export function NotetypesManager({
               setPending(null);
             }}
             onRename={async (name) => {
-              const id = pending.nt.id;
-              setPending(null);
-              const got = await api.notetypesGet(id);
-              if (got.status !== "ok" || !got.data) {
-                toast.show({ title: STRINGS.common.errorTitle, kind: "error" });
-                return;
-              }
-              await after(api.notetypesUpdate({ ...got.data, name }), STRINGS.rename.done);
+              const mine = dialogSeq.current;
+              const got = await api.notetypesGet(pending.nt.id);
+              if (got.status !== "ok") return saveErrorMessage(got.error);
+              if (!got.data) return errorSentence("NotFound");
+              const r = await api.notetypesUpdate({ ...got.data, name });
+              if (r.status !== "ok")
+                return saveErrorMessage(
+                  r.error,
+                  got.data.templates.map((t) => t.name),
+                );
+              toast.show({ title: STRINGS.rename.done, kind: "success" });
+              refresh();
+              if (dialogSeq.current === mine) setPending(null);
+              return null;
             }}
           />
         )}
@@ -257,6 +282,35 @@ export function NotetypesManager({
   );
 }
 
+/**
+ * A dialog's save call: `busy` while it runs, cleared however it ends, and the sentence it
+ * resolves to. A call that throws (the IPC itself failed, not a refusal) reads as the Internal
+ * sentence. `edited()` makes the call in flight stale, so a refusal of the old input never shows.
+ */
+function useDialogCall() {
+  const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const seq = useRef(0);
+  const run = (call: () => Promise<string | null>) => {
+    const mine = ++seq.current;
+    setBusy(true);
+    setRefused(null);
+    void call()
+      .catch(() => errorSentence("Internal"))
+      .then((sentence) => {
+        if (seq.current === mine) setRefused(sentence);
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+  const edited = () => {
+    seq.current++;
+    setRefused(null);
+  };
+  return { busy, refused, run, edited };
+}
+
 function AddDialog({
   items,
   cloneFrom,
@@ -266,10 +320,12 @@ function AddDialog({
   items: readonly NotetypeNameIdUse[];
   cloneFrom: NotetypeId | null;
   onClose: () => void;
-  onAdd: (from: string, name: string) => Promise<void>;
+  /** Resolves to the sentence explaining a refusal, or null once added. */
+  onAdd: (from: string, name: string) => Promise<string | null>;
 }) {
   const initial = cloneFrom !== null ? `clone:${cloneFrom}` : "basic";
   const [from, setFrom] = useState(initial);
+  const { busy, refused, run, edited } = useDialogCall();
   const labelFor = (v: string) =>
     v.startsWith("clone:")
       ? STRINGS.add.copyName(items.find((n) => `clone:${n.id}` === v)?.name ?? "")
@@ -297,8 +353,9 @@ function AddDialog({
           <Button
             variant="primary"
             disabled={!valid}
+            loading={busy}
             onClick={() => {
-              void onAdd(from, name.trim());
+              run(() => onAdd(from, name.trim()));
             }}
           >
             {STRINGS.add.confirm}
@@ -314,12 +371,21 @@ function AddDialog({
             onValueChange={(v) => {
               setFrom(v);
               setName(labelFor(v));
+              edited();
             }}
           />
         </FormField>
         <FormField label={STRINGS.add.name} error={taken ? STRINGS.name.duplicate : undefined}>
-          <TextField value={name} onValueChange={setName} invalid={!valid} />
+          <TextField
+            value={name}
+            onValueChange={(v) => {
+              setName(v);
+              edited();
+            }}
+            invalid={!valid}
+          />
         </FormField>
+        {refused !== null && <SaveErrorText sentence={refused} />}
       </div>
     </Dialog>
   );
@@ -332,9 +398,11 @@ function RenameDialog({
 }: {
   nt: NotetypeNameIdUse;
   onClose: () => void;
-  onRename: (name: string) => Promise<void>;
+  /** Resolves to the sentence explaining a refusal, or null once renamed. */
+  onRename: (name: string) => Promise<string | null>;
 }) {
   const [name, setName] = useState(nt.name);
+  const { busy, refused, run, edited } = useDialogCall();
   const valid = name.trim() !== "";
   return (
     <Dialog
@@ -352,8 +420,9 @@ function RenameDialog({
           <Button
             variant="primary"
             disabled={!valid || name.trim() === nt.name}
+            loading={busy}
             onClick={() => {
-              void onRename(name.trim());
+              run(() => onRename(name.trim()));
             }}
           >
             {STRINGS.rename.save}
@@ -364,10 +433,14 @@ function RenameDialog({
       <TextField
         aria-label={STRINGS.rename.field}
         value={name}
-        onValueChange={setName}
+        onValueChange={(v) => {
+          setName(v);
+          edited();
+        }}
         invalid={!valid}
       />
       {!valid && <p className="pt-1 text-footnote text-danger-text">{STRINGS.rename.invalid}</p>}
+      {refused !== null && <SaveErrorText sentence={refused} className="pt-2" />}
     </Dialog>
   );
 }
@@ -406,17 +479,40 @@ function Editor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const dirty = isDirty(saved, draft);
   const schema = isSchemaChange(saved, draft);
+  /** Bumped by every save and every edit: a refusal that lands after an edit is stale. */
+  const saveSeq = useRef(0);
+  /** Any edit (or Discard) makes the last refusal stale. */
+  const change = (next: Notetype) => {
+    saveSeq.current++;
+    setDraft(next);
+    setSaveError(null);
+  };
 
   const commit = async () => {
+    const mine = ++saveSeq.current;
+    const refuse = (sentence: string) => {
+      if (saveSeq.current === mine) setSaveError(sentence);
+    };
     setSaving(true);
     setSaveError(null);
-    const r = await api.notetypesUpdate(draft);
-    setSaving(false);
-    if (r.status === "ok") {
-      toast.show({ title: STRINGS.detail.saved, kind: "success" });
-      onSaved();
-    } else {
-      setSaveError(r.error.message);
+    try {
+      const r = await api.notetypesUpdate(draft);
+      if (r.status === "ok") {
+        toast.show({ title: STRINGS.detail.saved, kind: "success" });
+        onSaved();
+      } else {
+        refuse(
+          saveErrorMessage(
+            r.error,
+            draft.templates.map((t) => t.name),
+          ),
+        );
+      }
+    } catch {
+      // The IPC call itself failed (a thrown Error, not a refusal).
+      refuse(errorSentence("Internal"));
+    } finally {
+      setSaving(false);
     }
   };
   const save = async () => {
@@ -424,8 +520,12 @@ function Editor({
       await commit();
       return;
     }
-    const removals = await api.notetypesCardRemovals(draft);
-    setConfirm({ removals: removals.status === "ok" ? removals.data : 0 });
+    try {
+      const removals = await api.notetypesCardRemovals(draft);
+      setConfirm({ removals: removals.status === "ok" ? removals.data : 0 });
+    } catch {
+      setSaveError(errorSentence("Internal"));
+    }
   };
 
   return (
@@ -433,11 +533,6 @@ function Editor({
       <header className="flex flex-wrap items-center gap-3 border-b border-separator px-5 pt-3">
         <h2 className="text-title-3 text-label">{saved.name}</h2>
         <div className="flex-1" />
-        {saveError !== null && (
-          <span role="alert" className="text-footnote text-danger-text" title={saveError}>
-            {STRINGS.common.saveFailed}
-          </span>
-        )}
         {dirty && (
           <span className="text-footnote text-label-2" role="status">
             {schema ? STRINGS.schema.badge : STRINGS.detail.unsaved}
@@ -446,7 +541,7 @@ function Editor({
         <Button
           disabled={!dirty || saving}
           onClick={() => {
-            setDraft(saved);
+            change(saved);
           }}
         >
           {STRINGS.detail.discard}
@@ -469,14 +564,21 @@ function Editor({
           </TabList>
         </div>
       </header>
+      {saveError !== null && (
+        <SaveErrorText
+          title={STRINGS.common.saveFailed}
+          sentence={saveError}
+          className="shrink-0 border-b border-separator px-5 py-2"
+        />
+      )}
       <TabPanel value="fields" className={PANEL}>
-        <FieldsTab draft={draft} onChange={setDraft} />
+        <FieldsTab draft={draft} onChange={change} />
       </TabPanel>
       <TabPanel value="cards" className={PANEL}>
-        <CardsTab api={api} saved={saved} draft={draft} onChange={setDraft} />
+        <CardsTab api={api} saved={saved} draft={draft} onChange={change} />
       </TabPanel>
       <TabPanel value="options" className={PANEL}>
-        <OptionsTab draft={draft} onChange={setDraft} />
+        <OptionsTab draft={draft} onChange={change} />
       </TabPanel>
       <Alert
         open={confirm !== null}
@@ -498,6 +600,27 @@ function Editor({
         }}
       />
     </Tabs>
+  );
+}
+
+/** A refused save, in plain words; wraps whatever the names hold. */
+function SaveErrorText({
+  title,
+  sentence,
+  className = "",
+}: {
+  title?: string;
+  sentence: string;
+  className?: string;
+}) {
+  return (
+    <div
+      role="alert"
+      className={`min-w-0 text-footnote text-danger-text [overflow-wrap:anywhere] ${className}`}
+    >
+      {title !== undefined && <p className="font-semibold">{title}</p>}
+      <p>{sentence}</p>
+    </div>
   );
 }
 
