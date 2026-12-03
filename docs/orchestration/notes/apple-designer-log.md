@@ -1901,10 +1901,13 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Quick gate PASS G0 G1 G8; G7 PASS. Helper worktree `apple-designer-h1` removed (clean, at `5ef2054a`); its branch stays.
 - Report `reports/SIDEBAR-FOLD.md` + assets; `handoffs/SIDEBAR-FOLD.md` deleted (protocol §2a). Next: MSG-OUT done + report to the master for review.
 
+### 2026-12-03T05:31Z — master: review running; merge freeze
+- MSG-IN (master): a review of SIDEBAR-FOLD is running. Main CI has been red since BATCH-36 (its words: not waiting on each run). Causes: gitleaks on SEC-S01b1's made-up key (fixed, `5bfe7c4a`); `closeSync.test.tsx` "inside Tauri the same close is held and syncs" fails in the full CI Vitest run (sync owns it); two LaTeX model tests on native Windows (templates owns them). **Merge freeze until main is green: MERGE-LOCK after that, even with an APPROVE.** closeSync failures in my runs are that cause, not mine. ZOOM-WIRE noted.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **SIDEBAR-FOLD done, in review** (report `reports/SIDEBAR-FOLD.md`); then MERGE-LOCK and the §12 merge | master's review | 04:34Z |
+| **SIDEBAR-FOLD done, in review** (report `reports/SIDEBAR-FOLD.md`); then MERGE-LOCK (after main is green again: merge freeze) and the §12 merge; merge origin/main once more before merging | master's review, main green | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
 | **AW-REF-a-fix** (the master's five + h1 on Retry + the promised checks): plan it after the merge, then SIDEBAR-FOLD | me | 17:19Z |
