@@ -1,5 +1,6 @@
 import { AboutView } from "../../app-frame/AboutWindow";
 import { AppFrame } from "../../app-frame/AppFrame";
+import { ScreenError } from "../../app-frame/ScreenErrorBoundary";
 import { ScreenSkeleton } from "../../app-frame/ScreenSkeleton";
 import { APP_NAME } from "../../config/brand";
 import { type GallerySection } from "./layout";
@@ -80,6 +81,27 @@ export const FRAME_SECTIONS: GallerySection[] = [
             <ScreenSkeleton kind={kind} />
           </div>
         ))}
+      </div>
+    ),
+  },
+  {
+    id: "screen-error",
+    title: "Screen error state",
+    group: "Frame",
+    covers: ["ScreenError"],
+    // What a screen that failed to open shows in the content area (its code didn't load, or it
+    // threw). Try Again loads for a second here, then fails again.
+    render: () => (
+      <div className="flex h-96 w-full max-w-4xl flex-col rounded-lg border border-separator">
+        <ScreenError
+          onRetry={() =>
+            new Promise<boolean>((resolve) => {
+              setTimeout(() => {
+                resolve(false);
+              }, 1000);
+            })
+          }
+        />
       </div>
     ),
   },

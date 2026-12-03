@@ -54,6 +54,7 @@ export const SECTION_IDS = [
   "about",
   "frame-preview",
   "screen-skeleton",
+  "screen-error",
   "motion-lab",
   "type",
   "maintenance",
