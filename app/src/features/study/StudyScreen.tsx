@@ -41,8 +41,13 @@ export function StudyScreen({
   const [{ session, customizer, scope, reread }] = useState(() => {
     const scope = peekStudyScope();
     const scoped: StudyApi = { ...api, queuedCards: (limit) => api.queuedCards(limit, scope) };
+    // A read that answered after the load timeout re-runs the cards that gave up on it.
     const c = api.customScript
-      ? scriptCustomizer(() => api.customScript?.() ?? Promise.resolve(""), deckName, makeSandbox)
+      ? scriptCustomizer(() => api.customScript?.() ?? Promise.resolve(""), deckName, makeSandbox, {
+          onLateApply: () => {
+            session.recustomize();
+          },
+        })
       : null;
     // CUSTOM-SCRIPT-LIVE: re-read the script; a changed one applies to the shown card and later
     // ones. `refresh` answers false once disposed, so an unmount mid-refresh touches nothing.
