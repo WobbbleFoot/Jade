@@ -124,8 +124,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `scheduler/preview.rs`: `scheduler_today`, `steps_preview` (SM-2 state machine, fuzz off), `interval_label` = Anki answer_button_time_collapsible (structured; UI does i18n). Command stubs in commands/scheduler.rs need registering in commands/mod.rs (master).
 
 ## PERF-LEARN-QUEUE (answered-ids sync)
-- Superseded by QUEUE-ANSWER-NOT-AT-TOP (below): answers are recorded in `answer_card` after the commit, not in `answer_card_inner`. `sync_answered_entries` handles only those ids (one card read each, via `read_queue_card`, counted in tests). Requeue is per answer, in answer order (Anki mod.rs:216).
-- Oracle test keeps a full scan as `old_sync_answered_entries` in session_tests.rs (own reps/mtime detection + Anki pop/requeue); one answer per fetch is identical to it.
+- `CardQueues.answered` (answer order) is pushed by `answer_card_inner` after `update_card`; `sync_answered_entries` handles only those ids (one card read each, via `read_queue_card`, counted in tests) plus the 1-card main-head safety check. Requeue is per answer, in answer order (Anki mod.rs:216).
+- Oracle test keeps the old full scan as `old_sync_answered_entries` in session_tests.rs; one answer per fetch is identical to it.
 - Lazy `take(limit)` DROPPED: the order vec is ids only (no SQL), so it is not measurable next to the per-card reads; not parity-relevant.
 - Findings (1)-(2) below were FIXED in LEARN-QUEUE-PARITY; (3) kept on purpose (defensive).
 
@@ -136,14 +136,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Fixture `learning_session.json`: generator runs ops at `T0 + k + 0.05` on real seconds and reruns on a second-boundary slip; ~40 s; two runs byte-identical. `ANKI_TEST_MODE=1 python3 -I tools/parity/generate.py <dir> learning_session` (the system `anki` 26.9.4 works). Replay `queues.rs::learning_session` on a FixedClock at `NOW + k`.
 - Test-writing trap: heredoc + `;` chains with python in one Bash call is refused by the worktree guard; use `python3 -I - <<EOF` alone or a script file in the scratchpad.
 - Still differs from Anki: counts derived (equal unless the clock goes backwards); undo clears queues. (`intraday_learning_only` vs `fetch_limit`: fixed in LEARN-FETCH-LIMIT.)
-
-## QUEUE-ANSWER-NOT-AT-TOP (granted queue/session.rs + tests, queue/mod.rs two fields)
-- `answer_card` = `check_answer_at_top` → `transact` → `record_committed_answer(id, finished_preview)`. A recorded `AnsweredCard {id, at, finished_preview}` (session.rs) means a committed answer; no reps/mtime guessing (`Fate`/`fate` are gone, `requeued_entry` = Anki maybe_requeue_learning_card).
-- Top rule (Anki pop_entry): pending answers applied first; intraday anywhere or main head OK; lower in main → InvalidInput "not at top of queue" before any write; no queues or no entry → accepted (Q1 leniency, master decision; flip the else branch to refuse).
-- Missing answered card: the fetch's own sync → NotFound with queues cleared; counts / top check (`sync_or_rebuild`) → rebuild + `CardQueues.missing_answered`, reported once by the next fetch.
-- Test trick: an answer that fails after its card write = leech (lapses 7, Again) with the note row deleted raw → `add_leech_tag` NotFound.
-- Revert-red with a committed fix: `sed` the one line, run, `git checkout -- <file>` (no stash).
-- `agent-target.sh` took ~15 min here (du over ~/.cache/jade-target under load); the scheduler slot had been deleted, so the first build was cold.
 
 ## LEARN-FETCH-LIMIT
 - `get_queued_cards_inner`: `truncate(fetch_limit)` only when `!intraday_learning_only` (Anki `queue/mod.rs:104`; branch 97-102 has no `take`). Intraday-only = every now entry, then every ahead entry, no main, no cap. Counts unaffected (computed before).
