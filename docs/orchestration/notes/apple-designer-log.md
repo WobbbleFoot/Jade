@@ -1867,10 +1867,16 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Owner, verbatim: "pick 3".
 - Change: `home.decks.all` other → "All decks" (one stays "Your deck"); DESIGN_SYSTEM §5.1 to match; the home.test "All N decks" assertion changes (before → after in the plan); pictures today*, frame. It goes into the SIDEBAR-FOLD plan, so the frame and today pictures are re-shot once. Sent to the master for the answers file.
 
+### 2026-12-03T04:40Z — SIDEBAR-FOLD planned, approved, branch made
+- Master (msg in, ~04:36Z): recorded "pick 3" as A-HOME-DECKS-LINK on the record; ask MERGE-LOCK when ready; BATCH-37 regenerates `ipc/bindings.ts` and the study mock, so rebase after it lands; main's CI selection changed (TEST-OPT-1ab-FOLLOW: node:fs tests run on any app change).
+- Plan 7 written (plan mode), copied to `notes/apple-designer-plan-7-sidebar-fold.md`. **The owner approved it via ExitPlanMode** (no added words). Design: the fixed pane's visibility is decided by CSS (`fold:`/`max-fold:` from a `--breakpoint-fold: 700px` token) from `showWide = !savedCollapsed` and `showNarrow = narrowOpen`; `foldClasses()` shared by the pane and the macOS title-bar padding; JS query `(width < 700px)`; "All decks".
+- BATCH-37 is on main (`bd0d9745`). Branch `agent/apple-designer/SIDEBAR-FOLD` from `4226f7af` + `origin/main`: the merge conflicted on my log and deleted my files (main keeps agent docs off). Restored my 22 paths (`notes/apple-designer*`, `reports/AW-*`, assets, my handoffs) from HEAD, took main's for others' (ASSIGNMENTS, ORCHESTRATION, SKILLS, handoffs/README, metrics.json). Merge `be349025`; `git diff origin/main HEAD -- app` empty.
+- `handoffs/SIDEBAR-FOLD.md` created.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| The rest line's link becomes "All decks" (owner "pick 3"): goes into the SIDEBAR-FOLD plan | me | 04:34Z |
+| **SIDEBAR-FOLD in progress** (plan 7, includes "All decks"): s1 next | me | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
 | **AW-REF-a-fix** (the master's five + h1 on Retry + the promised checks): plan it after the merge, then SIDEBAR-FOLD | me | 17:19Z |
