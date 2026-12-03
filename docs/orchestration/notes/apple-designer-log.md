@@ -2163,6 +2163,10 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - The helper found that Settings' loading state already renders the tab h1, so the brief's sr-only h1 for loading wasn't needed (it would have made two). Full diff read. **Accepted.**
 - Sent back: the Suspense fallback of own-h1 screens has no h1 while code loads, so add the sr-only h1 there (test first).
 
+### 2026-12-03T11:33Z — helper "fix" follow-up accepted, merged
+- `d380a07e`: the Suspense fallback of own-h1 screens carries the sr-only h1 (test with a never-resolving lazy: 0 h1s before, red; 1 after). check-fast 0 (1266). Diff read; accepted.
+- Merged `AW-MOTION-a-fix` → `284c980b`; worktree removed. Waiting for helper "e2e" (specs only), then a Playwright slot.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
