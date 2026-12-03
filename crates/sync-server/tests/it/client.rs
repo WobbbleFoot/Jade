@@ -388,6 +388,16 @@ fn media_add_delete_and_conflict() {
     b.media(&server);
     a.media(&server);
     assert!(!a.media_dir().join("snd.mp3").exists());
+    // MEDIA-SYNC-TRASH: the deleted file is kept in A's media trash, as Anki does.
+    assert_eq!(
+        std::fs::read(
+            a.media_dir()
+                .with_file_name("collection.media.trash")
+                .join("snd.mp3")
+        )
+        .unwrap(),
+        b"sound"
+    );
 
     // Both change pic.png: the server's (first synced) wins; the loser is kept renamed.
     write(&a.media_dir(), "pic.png", b"a version");

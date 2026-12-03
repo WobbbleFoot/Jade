@@ -71,7 +71,7 @@ impl Collection {
 
     /// Scans notes and templates for missing/unused/badly named files.
     pub fn check_media(&mut self, job: &JobContext) -> Result<MediaCheckOutput> {
-        self.check_media_inner(job)
+        self.check_media_inner(job, &mut |_| Ok(()))
     }
 
     /// Trashes all unused files reported by the last check.
