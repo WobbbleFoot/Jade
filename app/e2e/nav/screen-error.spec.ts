@@ -21,7 +21,12 @@ test.beforeEach(({ browserName }) => {
 test("a screen whose code fails to load shows the error state; Try Again opens it", async ({
   page,
 }) => {
-  await page.route(STATS_MODULE, (route) => route.abort());
+  // Each request for Statistics' code is counted, then fails as a dropped download would.
+  let asked = 0;
+  await page.route(STATS_MODULE, (route) => {
+    asked += 1;
+    return route.abort();
+  });
   await openSmooth(page);
   await waitForScreen(page, "Today");
 
@@ -40,10 +45,16 @@ test("a screen whose code fails to load shows the error state; Try Again opens i
   await sidebarItem(page, "Statistics").click();
   await expect(alert.getByRole("heading", { level: 2, name: TITLE })).toBeVisible();
 
-  // Still failing: Try Again ends with the error state and a usable button.
+  // Still failing: Try Again asks for the code again (the premise), then ends with the error
+  // state and a usable button.
+  const before = asked;
   await retry.click();
+  await expect
+    .poll(() => asked, { message: "the premise: Try Again asked again" })
+    .toBeGreaterThan(before);
   await expect(retry).not.toHaveAttribute("aria-busy");
   await expect(retry).toBeEnabled();
+  await expect(alert.getByRole("heading", { level: 2, name: TITLE })).toBeVisible();
 
   // The code can load now: Try Again opens Statistics.
   await page.unroute(STATS_MODULE);

@@ -24,7 +24,7 @@ that it isn't built. Agreed with the master as mine; listed in the owner-approve
   boundary resets and the screen renders (a **fresh** lazy component: React's `lazy` keeps a rejected
   import forever). If it fails again, the error state stays and the button stops loading. For a
   render error (code already loaded) it simply remounts the screen.
-- The error is reported once with `console.error` (frame context, screen id), no user data.
+- The frame logs the error once per catch with `console.error` (frame context and screen id; the route parameter stays out). React 19's default caught-error log shows it too (with the component stack); both stay in the local console.
 - Strings: new keys in `i18n/locales/en/frame.json` (`frame.screenError.title|body|retry`), read via
   `app-frame/strings.ts`. No literals, tokens only, no new dependency.
 
