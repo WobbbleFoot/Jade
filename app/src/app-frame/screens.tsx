@@ -35,6 +35,7 @@ import { STRINGS } from "./strings";
 import { ScreenErrorBoundary } from "./ScreenErrorBoundary";
 import { ReadyOnMount, ScreenReadyScope } from "./ScreenReady";
 import { ScreenSkeleton } from "./ScreenSkeleton";
+import { SrH1 } from "./SrH1";
 
 export const SCREEN_ICONS: Readonly<Record<ScreenId, ReactNode>> = {
   today: <CalendarCheck aria-hidden="true" />,
@@ -449,7 +450,7 @@ export function Screen({
   const id = routeKey({ screen, param: context.param });
   return (
     <ScreenReadyScope id={id}>
-      {!ownsH1 && <h1 className="sr-only">{title}</h1>}
+      {!ownsH1 && <SrH1>{title}</SrH1>}
       {Component ? (
         // A screen that fails to open (its code or its render) shows the error state here; the
         // frame stays usable (SCREEN-ERROR-BOUNDARY). Keyed by the route: a new visit mounts the
@@ -469,7 +470,7 @@ export function Screen({
           <Suspense
             fallback={
               <>
-                {ownsH1 && <h1 className="sr-only">{title}</h1>}
+                {ownsH1 && <SrH1>{title}</SrH1>}
                 <ScreenSkeleton kind={screenKind(screen)} />
               </>
             }

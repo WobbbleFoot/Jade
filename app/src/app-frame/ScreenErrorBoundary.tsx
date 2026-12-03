@@ -15,6 +15,7 @@ import { EmptyState } from "../design/primitives/EmptyState";
 import { followHeading } from "./follow-heading";
 import type { ScreenId } from "./navigation";
 import { ReadyOnMount } from "./ScreenReady";
+import { SrH1 } from "./SrH1";
 import { STRINGS } from "./strings";
 
 export interface ScreenErrorProps {
@@ -39,7 +40,7 @@ export function ScreenError({ heading, onRetry }: ScreenErrorProps) {
   };
   return (
     <>
-      {heading !== undefined && <h1 className="sr-only">{heading}</h1>}
+      {heading !== undefined && <SrH1>{heading}</SrH1>}
       <div role="alert" className="flex flex-1 flex-col">
         <EmptyState
           size="page"
