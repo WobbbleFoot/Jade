@@ -1415,9 +1415,17 @@ fn output_growing_while_read_is_refused() {
 }
 
 // ---- 19: containment, proved against a model of TeX Live's read check ----
+//
+// Unix only (FIX-LATEX-WINDOWS-TESTS). The model reads names the way kpathsea does on Unix:
+// absolute means a leading `/`, and components split on `/`. A Windows temp folder gives the
+// canary a `C:\...` name, which that rule does not see as absolute, so on a Windows host the
+// model let the canary through. Jade never runs LaTeX on Windows (the OS gate refuses before
+// anything is spawned: `windows_is_refused_without_even_the_probe` on every host and
+// `the_host_os_sets_the_gate` on the host itself), so there is no Windows read check to model.
 
 /// Which of the two places that carry the read limit a modelled `latex` sees: the environment
 /// (`openin_any`), the command line (`-cnf-line=openin_any=`), both, or neither (the control).
+#[cfg(unix)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Sees {
     Both,
@@ -1437,11 +1445,13 @@ enum Sees {
 /// other value refuses dot files; `p` (paranoid) also refuses absolute names outside
 /// `TEXMFOUTPUT` and names with a `..` component. The same rule runs in a real child process in
 /// `a_real_child_gets_the_read_limit_through_both_layers`.
+#[cfg(unix)]
 struct KpathseaModel {
     toolchain: FakeRunner,
     sees: Sees,
 }
 
+#[cfg(unix)]
 fn openin_any(spec: &RunSpec, sees: Sees) -> String {
     let env = matches!(sees, Sees::Both | Sees::EnvOnly)
         .then(|| value(&spec.env, "openin_any"))
@@ -1458,6 +1468,7 @@ fn openin_any(spec: &RunSpec, sees: Sees) -> String {
     env.or(argv).unwrap_or_else(|| "a".to_owned())
 }
 
+#[cfg(unix)]
 fn read_allowed(choice: &str, name: &str, texmfoutput: Option<&str>) -> bool {
     let mode = choice.chars().next();
     if matches!(mode, Some('a' | 'y' | '1')) {
@@ -1479,6 +1490,7 @@ fn read_allowed(choice: &str, name: &str, texmfoutput: Option<&str>) -> bool {
     !name.split('/').any(|part| part == "..")
 }
 
+#[cfg(unix)]
 impl ProgramRunner for KpathseaModel {
     fn find(&self, name: &str) -> Option<PathBuf> {
         self.toolchain.find(name)
@@ -1515,6 +1527,7 @@ impl ProgramRunner for KpathseaModel {
 /// The documents that read the canary at `base/canary.tex` from outside the work folder (a
 /// fresh folder inside `base`): by absolute name and through `..`. Each is refused by the text
 /// filter; the tests call the renderer directly, so only containment stands in the way.
+#[cfg(unix)]
 fn canary_documents(base: &Path) -> Vec<String> {
     let absolute = base.join("canary.tex");
     [absolute.to_str().unwrap(), "../canary.tex"]
@@ -1531,6 +1544,7 @@ fn canary_documents(base: &Path) -> Vec<String> {
 
 /// Renders each canary document with a modelled `latex` that sees `sees`; `true` per document
 /// when the canary's text is in the returned image.
+#[cfg(unix)]
 fn canary_reaches_image(sees: Sees) -> Vec<bool> {
     let base = std::env::temp_dir().join(format!("jade-latex-canary-{}", unique()));
     std::fs::create_dir_all(&base).unwrap();
@@ -1552,6 +1566,7 @@ fn canary_reaches_image(sees: Sees) -> Vec<bool> {
     leaked
 }
 
+#[cfg(unix)]
 #[test]
 fn a_file_outside_the_work_folder_never_reaches_the_image() {
     assert_eq!(canary_reaches_image(Sees::Both), [false, false]);
@@ -1560,6 +1575,7 @@ fn a_file_outside_the_work_folder_never_reaches_the_image() {
     assert_eq!(canary_reaches_image(Sees::Neither), [true, true]);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_read_limit_holds_with_either_layer_alone() {
     // A launcher may drop the command line, and the environment form may be overridden: each
@@ -1567,6 +1583,48 @@ fn the_read_limit_holds_with_either_layer_alone() {
     for sees in [Sees::EnvOnly, Sees::ArgvOnly] {
         assert_eq!(canary_reaches_image(sees), [false, false], "{sees:?}");
     }
+}
+
+/// Characterization, not a regression test: the model's rule is kpathsea's Unix rule, so a
+/// Windows drive name is not absolute to it. This is why section 19 is Unix only; if the model
+/// ever learns Windows names, this inverts and the gate above can go.
+#[cfg(unix)]
+#[test]
+fn the_model_reads_names_as_unix_paths_only() {
+    let work = "/tmp/jade-latex-canary-1/jade-latex-x";
+    assert!(!read_allowed(
+        "p",
+        "/tmp/jade-latex-canary-1/canary.tex",
+        Some(work)
+    ));
+    assert!(!read_allowed("p", "../canary.tex", Some(work)));
+    assert!(read_allowed(
+        "p",
+        r"C:\Temp\jade-latex-canary-1\canary.tex",
+        Some(work)
+    ));
+}
+
+/// `ProcessRenderer::new` takes the gate from the host, with no test override: on Windows it
+/// refuses before the probe; elsewhere the same toolchain renders. Runs on every CI host, so the
+/// Windows lane proves the production default still refuses there.
+#[test]
+fn the_host_os_sets_the_gate() {
+    let base = std::env::temp_dir().join(format!("jade-latex-host-{}", unique()));
+    std::fs::create_dir_all(&base).unwrap();
+    let r = ProcessRenderer::new(FakeRunner::with_toolchain(), base.clone());
+    let result = r.render("x", false);
+    if cfg!(windows) {
+        let err = result.unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::Conflict);
+        assert_eq!(reason(&err), Some("latexToolchainUnsupportedOs"));
+        assert!(r.runner().calls.borrow().is_empty());
+        assert!(r.runner().version_specs.borrow().is_empty(), "no probe");
+    } else {
+        assert!(result.is_ok(), "{result:?}");
+        assert!(!r.runner().version_specs.borrow().is_empty(), "probed");
+    }
+    let _ = std::fs::remove_dir_all(base);
 }
 
 // ---- the real runner, with /bin/sh only (no TeX needed) ----
