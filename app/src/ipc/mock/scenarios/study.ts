@@ -168,10 +168,12 @@ export const studyScenario: Scenario = (store) => {
         !inLearning.has(c.id) &&
         (c.queue === "new" || (c.queue === "review" && c.due <= TODAY)),
     );
+    // One queue set for the current deck (the reference `get_queues`, queue/mod.rs:244-251): a
+    // learning card of another deck waits for its own deck to be current again.
     const cards = (entries: typeof learning) =>
       entries
         .map(({ id }) => store.cards.find((c) => c.id === id))
-        .filter((c): c is Card => c !== undefined);
+        .filter((c): c is Card => c !== undefined && ids.includes(c.deckId));
     const main = [
       ...due.filter((c) => c.queue === "review"),
       ...due.filter((c) => c.queue === "new"),

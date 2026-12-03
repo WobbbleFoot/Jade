@@ -110,6 +110,32 @@ describe("study mock answerable rule (CCR-STUDY-ANSWERABLE)", () => {
     expect(now.cards[0]?.kind).toBe("learning");
   });
 
+  // The reference builds one queue set for the current deck (`get_queues`, queue/mod.rs:244-251):
+  // a learning card of another deck has no entry in it, even when it is due.
+  it("keeps another deck's learning card out of this deck's queue", async () => {
+    const { handlers, store, fetch } = setup();
+    const home = store.currentDeckId;
+    const head = (await fetch(1)).cards[0];
+    if (!head) throw new Error("typical dataset has due cards");
+    const t = 1_800_000_000;
+    await answer(handlers, head.card.id, "again", t * 1000);
+
+    // Spanish (1004) has its own due cards; answering its head moves the cutoff past the
+    // learning card's due time, so an unfiltered list would put it first here.
+    store.currentDeckId = 1004;
+    const spanish = (await fetch(1)).cards[0];
+    if (!spanish) throw new Error("typical dataset has due Spanish cards");
+    await answer(handlers, spanish.card.id, "good", (t + 3600) * 1000);
+    const other = await fetch(100);
+    expect(other.cards.map((c) => c.card.id)).not.toContain(head.card.id);
+    expect(other.counts.learning).toBe(0);
+
+    store.currentDeckId = home;
+    const back = await fetch(100);
+    expect(back.cards[0]?.card.id).toBe(head.card.id);
+    expect(back.cards[0]?.kind).toBe("learning");
+  });
+
   it("does not depend on the fetch limit", async () => {
     const { fetch } = setup();
     const full = flags((await fetch(100)).cards);

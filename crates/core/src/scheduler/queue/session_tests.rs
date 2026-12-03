@@ -1895,3 +1895,118 @@ fn kept_missing_ids_do_not_cross_a_scope_change() {
         assert_eq!(back.cards.len(), 2);
     }
 }
+
+/// Deck S with three new cards and deck "Other" with two. Returns `(fx, other deck)`.
+fn two_decks_fx() -> (Fx, DeckId) {
+    let mut f = Fx::new(3, 0);
+    let other = f.col.add_deck("Other").unwrap().output;
+    add_new_cards(&mut f.col, other, 2);
+    (f, other)
+}
+
+/// Answers deck S's head, deletes it behind the queues' back and calls the counts, which keep
+/// its id for the next fetch of S's session (A-QUEUE-MISSING-CARD).
+fn keep_a_missing_answer(f: &mut Fx) {
+    let head = f.next().unwrap();
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Again);
+    delete_card_raw(&f.col, head.card.id);
+    assert_eq!(f.counts(), (2, 0, 0));
+}
+
+/// Fetches `scope`'s session twice; neither fetch reports a kept missing card.
+fn assert_two_clean_fetches(col: &mut Collection, scope: StudyScope, cards: usize) {
+    for _ in 0..2 {
+        let fetched = col.get_queued_cards_in(scope, 10, false).unwrap();
+        assert_eq!(fetched.cards.len(), cards);
+    }
+}
+
+/// NOT-AT-TOP-FOLLOW-2 (a), §9.5: a missing answered card kept in deck S's session is not
+/// reported in another current deck, and does not come back with S. Anki keeps one queue set
+/// for the current deck and drops it when the current deck changes (`decks/current.rs:32-36`).
+#[test]
+fn kept_missing_ids_do_not_cross_a_current_deck_switch() {
+    let (mut f, other) = two_decks_fx();
+    keep_a_missing_answer(&mut f);
+    let home = f.deck;
+    f.col.set_current_deck(other).unwrap();
+    let fetched = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(fetched.cards.len(), 2);
+    f.col.set_current_deck(home).unwrap();
+    assert_two_clean_fetches(&mut f.col, StudyScope::CurrentDeck, 2);
+}
+
+/// NOT-AT-TOP-FOLLOW-2 (b), §9.5, the mirror of `kept_missing_ids_do_not_cross_a_scope_change`:
+/// a missing answered card kept in the Study All session is not reported by the current deck's
+/// session, and does not come back with Study All.
+#[test]
+fn kept_missing_ids_of_study_all_do_not_cross_into_the_current_deck() {
+    let mut f = Fx::new(3, 0);
+    let all = StudyScope::Collection;
+    let head = f.col.get_queued_cards_in(all, 1, false).unwrap().cards[0].clone();
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Again);
+    delete_card_raw(&f.col, head.card.id);
+    let c = f.col.queue_counts_in(all).unwrap();
+    assert_eq!((c.new, c.learning, c.review), (2, 0, 0));
+    assert_two_clean_fetches(&mut f.col, StudyScope::CurrentDeck, 2);
+    assert_two_clean_fetches(&mut f.col, all, 2);
+}
+
+/// NOT-AT-TOP-FOLLOW-2 (c), §9.5: the same for a filtered deck made current (Custom Study
+/// builds one the same way): S's kept missing card is not reported there nor back in S. The
+/// filtered deck is built first, as building it is a card op that clears the queues anyway.
+#[test]
+fn kept_missing_ids_do_not_cross_into_a_filtered_deck() {
+    let (mut f, _) = two_decks_fx();
+    let home = f.deck;
+    let filtered = f
+        .col
+        .add_or_update_filtered_deck(crate::scheduler::filtered::FilteredDeckForUpdate {
+            id: DeckId(0),
+            name: "Filtered".into(),
+            config: crate::decks::FilteredDeck {
+                reschedule: true,
+                search_terms: vec![crate::decks::FilteredSearchTerm {
+                    search: "deck:Other".into(),
+                    limit: 100,
+                    order: crate::decks::FilteredSearchOrder::Added,
+                }],
+                preview_again_secs: 60,
+                preview_hard_secs: 600,
+                preview_good_secs: 0,
+            },
+        })
+        .unwrap()
+        .output;
+    keep_a_missing_answer(&mut f);
+    f.col.set_current_deck(filtered).unwrap();
+    let fetched = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(fetched.cards.len(), 2);
+    f.col.set_current_deck(home).unwrap();
+    assert_two_clean_fetches(&mut f.col, StudyScope::CurrentDeck, 2);
+}
+
+/// Characterization of the §9.5 caveat (QUEUE-ANSWER-REFUSE-FOLLOW; kept by the master): the top
+/// check uses whichever queues are cached and does not compare their deck with the answering
+/// session. Anki has one queue set, for the current deck (`get_queues`, queue/mod.rs:244-251), so
+/// a Study All head answered after a current-deck counts call rebuilt the queues for deck S has
+/// no entry there and is refused; once Study All is fetched again it is the head and may be
+/// answered. If the check ever becomes scope-aware, this test inverts.
+#[test]
+fn a_study_all_card_answered_after_a_current_deck_counts_rebuild_is_refused_then_answerable() {
+    let mut f = Fx::new(2, 0);
+    let other = f.col.add_deck("Other").unwrap().output;
+    add_new_cards(&mut f.col, other, 2);
+    let all = StudyScope::Collection;
+    let head = f.col.get_queued_cards_in(all, 1, false).unwrap().cards[0].clone();
+    assert_eq!(head.card.deck_id, other, "Study All starts with deck Other");
+    f.clock.advance_secs(5);
+    assert_eq!(f.counts(), (2, 0, 0));
+    assert_refused_not_at_top(&mut f.col, head.card.id);
+    let again = f.col.get_queued_cards_in(all, 1, false).unwrap().cards[0].clone();
+    assert_eq!(again.card.id, head.card.id);
+    answer_now(&mut f.col, head.card.id).unwrap();
+    assert_eq!(revlog_rows(&f.col), 1);
+}

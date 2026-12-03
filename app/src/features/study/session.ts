@@ -109,7 +109,10 @@ function message(error: unknown): string {
   return String(error);
 }
 
-/** The core's refusal of an answer to a card below the top of the queue (reference parity). */
+/**
+ * The core's refusal of an answer to a card that is not at the top of the queue: below the head,
+ * or no longer queued at all (reference parity, A-ANSWER-NOT-QUEUED).
+ */
 function notAtTop(error: unknown): boolean {
   const app = (error as { appError?: Partial<AppError> } | null)?.appError;
   return app?.kind === "InvalidInput" && app.message === "not at top of queue";
@@ -339,9 +342,9 @@ export class StudySession {
         if (gen !== this.generation) return;
         if (notAtTop(error)) {
           this.set({ history: this.snapshot.history.slice(0, historyBefore) });
-          // A rebuild put another card ahead of the one answered after the queue `reconcile` last
-          // read (so its `answerable` flag was stale): nothing was written, so re-read from the
-          // head.
+          // A rebuild put another card ahead of the one answered, or dropped it from the queues,
+          // after `reconcile` last read them (so its `answerable` flag was stale): nothing was
+          // written, so re-read from the head.
           if (this.backstopArmed) {
             this.backstopArmed = false;
             return this.restart();
