@@ -259,7 +259,8 @@ Hover and pressed are colour shifts: the `press` utility lays a `--fill-2` wash 
 - **Segmented control.** A `--fill-3` pill track with a pill thumb; labels `ui`.
 - **Table.** Regular rows 44 px in `reading`; compact rows 32 px in `ui`; header `ui` semibold in `--label-2`. Virtualisation reads the row tokens.
 - **Inputs.** `reading` text, radius `--r-sm`, `--control-border` kept, at least 36 px tall. A label above a field is `ui` in `--label-2`.
-- **Grouped form** (Settings-style rows). Rows at least 44 px, label `reading`, footnote `fine`, groups as tiles on the page colour.
+- **Grouped form** (Settings-style rows). Rows at least 44 px, label `reading`, footnote `fine`, groups as tiles on the page colour. A group's header is a small `ui` caption by default, or a title (`tile-title`, label colour, an `h2`) where the screen asks for one (Settings). An explanation can sit behind an **info hover** instead of a footnote (below).
+- **Info hover (ⓘ).** A small Jade ⓘ (accent colour) right after a setting's or a group's name, named "About {name}". Pointing at it for 300 ms, or reaching it with the keyboard, shows the explanation in a bubble: the popover surface with a Jade edge and a faint Jade wash, `ui` text, at most 18 rem wide, growing from the ⓘ (opacity only under Reduce Motion; a solid accent edge and no wash in high contrast). The bubble can be hovered and hides 150 ms after the pointer leaves both; a click, Enter or Space keeps it open until a click outside or Escape. Focus never enters it and Escape leaves focus on the ⓘ. The same text is the control's (or the group's) accessible description, so screen readers hear it with the setting without opening anything. For explanations only: a message that says why something is off or what went wrong stays visible.
 - **Menus, popovers, tooltips, command palette.** Items `ui`, shortcut hints `fine`.
 - **Dialog and sheet.** `section-title`, a `reading` explanation, pills; the destructive pill on the right.
 - **Empty state.** `section-title`, one `reading` sentence in `--label-2`, one primary pill, centred in the free space.
@@ -435,7 +436,10 @@ The lead counts every deck, subdecks included ("7 decks, 14 cards due today."). 
 ### 5.9 Settings (⌘,)
 Tabbed window: **General** (language, startup deck, sidebar), **Study** (next-day starts at, learn-ahead limit, show remaining counts, show interval labels, two-button mode, card width, timer), **Editing** (paste behavior, default deck), **Appearance** (theme System/Light/Dark, accent, text size, reduce transparency, reduce motion), **Sync** (account, auto-sync on open/close, media sync), **Backups** (frequency, retention, open folder, restore), **Advanced** (FSRS global toggle, load balancer, new cards ignore review limit, apply all parent limits, developer tools).
 
-Look: the grouped form of §3, as Deck options (§5.6).
+Look: the grouped form of §3, as Deck options (§5.6), with three differences (owner, 2026-12-03: titles "Like Today's 'Decks'"; explanations "Move into an info hover and make the info hover Jade themed", opening on "Hover, focus or click"):
+- each tab opens with its name as its title, `section-title` (28 px, the size of "Decks" on Today), in the page column, staying put while the settings scroll;
+- group headers are titles (`tile-title`, label colour);
+- no footnotes or hint paragraphs: every explanation sits behind an info hover (§3) beside its setting's name, its group's title, or (Plugins) the tab title. Messages about state (a feature that is off, an empty list, a failure) stay visible.
 
 ### 5.10 Onboarding (first launch)
 Three short slides (what spaced repetition is, how answering works, what the numbers mean) → choose **Import a deck** / **Try the sample deck** / **Start empty**. New collections enable FSRS with default parameters (presets imported from Anki keep their own settings). Never show onboarding again unless chosen from Help.
