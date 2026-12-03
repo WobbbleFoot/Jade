@@ -2393,6 +2393,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Pictures vs origin/main: exactly the 11 approved (4 frame modified, 3 screen-skeleton added, 4 io modified). Outside `app/`: DESIGN_SYSTEM.md and my docs/orchestration files (restored from main at merge).
 - Log kept at `<scratch>/gate-merge-cb2aa254.log`.
 
+### 2026-12-03T17:44Z — ff2 merged; all checks green; pushing under the lock
+- Helper ff2 (high effort) report read; diff read in full; accepted. Commits: `ee121ade` (red), `dda50154` (red), `620c292a` fix palette highlight by id + read after subscribe; `66053155` (red), `0f156211` fix bus watcher → onError; `91f60a0a` row 6a asserts one transition `["forward"]`, then Back → Statistics (a single navigation can't pass). I checked the "one transition" claim in the code: `changeScreen` always `await`s `prepare()` before `startViewTransition`, so the first press gives way deterministically. Merged `495fbd39`; helper worktree removed.
+- MSG-OUT (master): quiet please. MSG-IN (master): GO (two agent builds still running); rerun a flake once, never loosen; then send results and push code-only `--no-ff`; it watches CI.
+- On `495fbd39`: palette + bus vitest 65/65; check-fast OK 3099; `e2e/nav` ×3 33/33 (6a, 6b 3/3 each); palette-opener ×3 12/12; quick gate `GATES_SCANS=all` PASS G0 G1 G8; **G7 startup 532435 B (baseline 532413, +22 B)**, total 2401277 B. No flakes.
+- Report: "Fix-forward" section added.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|

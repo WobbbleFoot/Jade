@@ -188,3 +188,26 @@ Code head: see the review request. DESIGN_SYSTEM §2.5 and §4 updated in this s
 - new: screen-skeleton-light, screen-skeleton-dark, screen-skeleton-light-hc.
 
 **The IO pictures** were found by the local merge G6, not by my slot-2 run, which covered the gallery spec only (my miss). They show the same toolbar-only change, measured at 2% fuzz as rows 0–48 only (light 1030 px, dark 3340 px; 0 px below). The master approved them before the merge.
+
+## Fix-forward (after the revert `44ba3728`)
+
+**Why:** main's CI went red on my merge `c5ae6a35`: G7 (startup 532251 B over 523060), `a11y/palette-opener.spec.ts` (a real race), and row 6's premise (106 ms on the runner). The master reverted it; the lock stayed with me.
+
+**Commits on the branch, in order:**
+- `cd5bb4f6` merge origin/main `44ba3728`; `18cd92b9` revert of the revert. The app diff against the reviewed head `20286402` is **empty**.
+- `568bd0a5` row 6 split: 6a (presses in one task, the newer wins) and 6b (real clicks, the second mid-change, the premise asserted).
+- `a2be722f` (helper "pal", merged `6156b89a`): `bus.onHandlersChange`; an open palette re-reads its items. Cross-path `platform/bus.ts` granted by the master.
+- `e1fe43bd` merge origin/main `8fc40daf`.
+- `cb2aa254` metrics `startup_bytes 532413` (owner A-G7-RELOCK).
+- **Fix-forward review (master: APPROVE with conditions), helper "ff2", merged `495fbd39`:**
+  1. The palette's highlight is kept by item id (`ee121ade` red, `dda50154` red for the default option, `620c292a` fix). Red: `expected 'Undo' to be 'Find'`, `expected 'Sync' to be 'Undo'`.
+  2. The palette reads once more right after it subscribes (same fix commit; red `ee121ade`: `expected [ 'Undo', 'Find' ] to deeply equal [ 'Sync', 'Undo', 'Find' ]`). Each was red again on revert.
+  3. Row 6a asserts exactly one transition (`["forward"]`: the first navigation gives way in the hold, since `changeScreen` always awaits `prepare()`), then Back lands on **Statistics**, which a single navigation can't produce (`91f60a0a`). The no-op `await` is gone.
+  4. A throwing handlers-change watcher goes to `onError`; `register` completes (`66053155` red, `0f156211` fix).
+  - Nits taken: `getItemsRef` in `useLayoutEffect`; the `WatchItems` type.
+
+**Checks:**
+- Full `--level merge` on `cb2aa254`: `PASS G0 G1 G4 G5 G6 G7 G8 · SKIP G2 G3` (2228 s). G1 rust 292, vitest 3094, e2e 1410; G6 1051 passed, no update; G7 startup 532413 B (baseline 532413).
+- Pictures vs origin/main: exactly the 11 listed under "Merge (§12)".
+- On `495fbd39`: palette + bus vitest 65/65; `just check-fast` OK (3099 tests); `e2e/nav` ×3 33/33; `a11y/palette-opener` ×3 12/12.
+- On `495fbd39`: quick gate `GATES_SCANS=all` `PASS G0 G1 G8` (vitest 3099, scans 2); **G7 re-measured: startup 532435 B (baseline 532413, +22 B; limit +10%)**, total 2401277 B.
