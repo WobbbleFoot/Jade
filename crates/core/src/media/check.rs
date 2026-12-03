@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use unicase::UniCase;
+use unicode_normalization::UnicodeNormalization;
 
 use super::files::{self, normalize_filename};
 use super::{DECK_ASSET_PREFIX, MediaCheckOutput};
@@ -41,7 +42,7 @@ pub(crate) fn list_files(folder: &Path) -> Result<Vec<String>> {
             // Non-UTF-8 names can't be referenced from notes; leave them alone.
             continue;
         };
-        if name.ends_with(".athena-tmp") {
+        if is_temp_name(&name) {
             continue;
         }
         names.push(name);
@@ -50,30 +51,84 @@ pub(crate) fn list_files(folder: &Path) -> Result<Vec<String>> {
     Ok(names)
 }
 
+/// Jade's write temporaries (`files::write_atomically`), which [`list_files`] hides.
+fn is_temp_name(name: &str) -> bool {
+    name.ends_with(".athena-tmp")
+}
+
+/// Points in Check Media where a test hook runs (MEDIA-CHECK-ATOMIC): a hook that returns an
+/// error stops the check there, as a crash, a cancel or an I/O error would.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CheckStage {
+    /// The bad names have been copied; the folder is listed again right after this, and no
+    /// note has been read yet.
+    BeforeNotes,
+    /// The note rewrites are committed; no original has been removed yet.
+    BeforeCleanup,
+}
+
 impl Collection {
-    pub(crate) fn check_media_inner(&mut self, job: &JobContext) -> Result<MediaCheckOutput> {
+    /// Check Media. The order differs from Anki's (`rslib/src/media/check.rs:133-135`, which
+    /// removes each badly named file before the note pass, `:329-352`) so that every reference
+    /// resolves to a file at every instant (MEDIA-CHECK-ATOMIC):
+    /// 1. copy each badly named file to its new name (the original stays);
+    /// 2. list the folder again and settle where each copy lives ([`settle_copies`]);
+    /// 3. read the notes, templates and CSS and compute the rewrites (cancellable; nothing is
+    ///    written yet);
+    /// 4. commit the rewrites in one transaction, which also clears undo;
+    /// 5. remove each original nothing still names, if its bytes are unchanged, and each copy of
+    ///    a declined pair that nothing uses and that still holds the original's bytes (also one a
+    ///    stopped check left).
+    ///
+    /// "Still names" is a byte-exact match on the old name, as Anki matches references: in a
+    /// field, or, for `_` deck assets only, in a template or the CSS. A rewrite that would change
+    /// a neighbouring reference is declined (ANALYSIS §15) and the field keeps the old name.
+    ///
+    /// A stop before 4 leaves the originals and some copies (the next check reuses them: same
+    /// content, same name, or removes them as above); a stop during 5 leaves originals that the
+    /// next check removes.
+    pub(crate) fn check_media_inner(
+        &mut self,
+        job: &JobContext,
+        hook: &mut dyn FnMut(CheckStage) -> Result<()>,
+    ) -> Result<MediaCheckOutput> {
         let folder = self.media_folder()?;
         job.report("media.check.files", 0, None);
 
-        // 1. Rename badly named files on disk (content-deduplicated).
+        // 1. Copy badly named files to their new names (content-deduplicated).
+        let before: BTreeSet<String> = list_files(&folder)?.into_iter().collect();
         let mut renamed: HashMap<String, String> = HashMap::new();
-        for name in list_files(&folder)? {
+        // SHA-1 of each original as copied: step 5 removes it only if it still holds these bytes.
+        let mut copied_hash: HashMap<String, String> = HashMap::new();
+        for name in &before {
             job.check_cancelled()?;
-            let normalized = normalize_filename(&name);
+            let normalized = normalize_filename(name);
             if normalized.as_deref() == Some(name.as_str()) {
                 continue;
             }
-            let data = fs::read(folder.join(&name))?;
+            let data = fs::read(folder.join(name))?;
             let desired = normalized.unwrap_or_else(|| "media".to_string());
+            if is_temp_name(&desired) {
+                // A copy there would be hidden from every listing, so never used or removed
+                // (MEDIA-CHECK-ATOMIC-r2 finding 6). The file keeps its name.
+                continue;
+            }
             let new_name = files::add_data_to_folder_uniquely(&folder, &desired, &data)?;
-            if new_name != name {
-                fs::remove_file(folder.join(&name))?;
-                renamed.insert(name, new_name);
+            if new_name != *name {
+                copied_hash.insert(name.clone(), files::sha1_hex(&data));
+                renamed.insert(name.clone(), new_name);
             }
         }
-        let present: BTreeSet<String> = list_files(&folder)?.into_iter().collect();
+        hook(CheckStage::BeforeNotes)?;
 
-        // 2. Notes: rewrite renamed references, collect referenced names.
+        // 2. Settle where each copy lives.
+        let after_copy: BTreeSet<String> = list_files(&folder)?.into_iter().collect();
+        let same_file = settle_copies(&folder, &after_copy, &mut renamed, &copied_hash);
+        // Names a reference resolves against while the originals are still on disk.
+        let mut resolvable = after_copy.clone();
+        resolvable.extend(renamed.values().cloned());
+
+        // 3a. Notes: rewrite renamed references, collect referenced names.
         let rows: Vec<(i64, String)> = {
             let mut stmt = self
                 .storage
@@ -87,6 +142,8 @@ impl Collection {
         let mut missing: BTreeSet<String> = BTreeSet::new();
         let mut missing_notes: Vec<NoteId> = Vec::new();
         let mut rewrites: Vec<(NoteId, Vec<String>)> = Vec::new();
+        // Originals at least one reference was rewritten away from.
+        let mut rewritten: BTreeSet<String> = BTreeSet::new();
         for (i, (id, flds)) in rows.iter().enumerate() {
             if i % PROGRESS_INTERVAL == 0 {
                 job.check_cancelled()?;
@@ -101,6 +158,16 @@ impl Collection {
             if !renamed.is_empty() {
                 for field in &mut fields {
                     if let Some(new) = rewrite_media_refs(field, &renamed) {
+                        // A rewrite only swaps a renamed reference for its new name, and new names
+                        // are never bad names, so a renamed name whose count drops was rewritten.
+                        let after = ref_counts(&new);
+                        for (name, count) in ref_counts(field) {
+                            if after.get(&name).copied().unwrap_or(0) < count
+                                && renamed.contains_key(&name)
+                            {
+                                rewritten.insert(name);
+                            }
+                        }
                         *field = new;
                         note_changed = true;
                     }
@@ -109,7 +176,7 @@ impl Collection {
             let mut note_missing = false;
             for field in &fields {
                 for media in extract_media_refs(field) {
-                    if present.contains(&media.fname) {
+                    if resolvable.contains(&media.fname) {
                         referenced.insert(media.fname);
                     } else {
                         note_missing = true;
@@ -125,7 +192,7 @@ impl Collection {
             }
         }
 
-        // 3. Templates and CSS: `_` deck assets only (ANALYSIS §15).
+        // 3b. Templates and CSS: `_` deck assets only (ANALYSIS §15). They are never rewritten.
         for nt in self.storage.get_notetype_names_with_use()? {
             let Some(notetype) = self.storage.get_notetype(nt.id)? else {
                 continue;
@@ -144,8 +211,50 @@ impl Collection {
             }
         }
 
-        // 4. Persist the reference rewrites (one undoable-free op: file renames can't be undone).
-        if !rewrites.is_empty() {
+        // Originals a field, template or the CSS still names after the rewrites: they stay.
+        let still_used: BTreeSet<String> = renamed
+            .keys()
+            .filter(|old| referenced.contains(*old))
+            .cloned()
+            .collect();
+        // Pairs nothing was rewritten to (every reference to the old name was declined): not
+        // reported as renamed, and their copies are not kept.
+        let declined: BTreeSet<String> = still_used
+            .iter()
+            .filter(|old| !rewritten.contains(*old))
+            .cloned()
+            .collect();
+        let kept_copies: BTreeSet<&str> = renamed
+            .iter()
+            .filter(|(old, _)| !declined.contains(*old))
+            .map(|(_, new)| new.as_str())
+            .collect();
+        // What step 5 removes, each with the SHA-1 it must still hold: originals nothing names
+        // any more, and copies of declined pairs that nothing uses, whether this check made them
+        // or a stopped one did (a copy holding the original's bytes adds nothing). A same-file
+        // pair's new name is the original itself.
+        let mut removals: Vec<(&str, &str)> = Vec::new();
+        for (old, new) in &renamed {
+            let Some(hash) = copied_hash.get(old) else {
+                continue;
+            };
+            if same_file.contains(old) {
+                continue;
+            }
+            if declined.contains(old) {
+                if !referenced.contains(new) && !kept_copies.contains(new.as_str()) {
+                    removals.push((new, hash));
+                }
+            } else if !still_used.contains(old) {
+                removals.push((old, hash));
+            }
+        }
+
+        // 4. Commit the rewrites. `SkipUndo` clears the undo stack: undoing an earlier op (a note
+        //    delete) after step 5 could bring back a note naming a file step 5 removed, so this
+        //    also runs when no note changes but a file that was there before the check will go.
+        //    A copy this check made and removes leaves the folder as it was: undo stays.
+        if !rewrites.is_empty() || removals.iter().any(|(name, _)| before.contains(*name)) {
             self.transact(Op::SkipUndo, |col| {
                 let now = col.now_secs();
                 for (id, fields) in rewrites {
@@ -159,13 +268,35 @@ impl Collection {
                 Ok(())
             })?;
         }
+        hook(CheckStage::BeforeCleanup)?;
 
-        let unused: Vec<String> = present
+        // 5. Remove what nothing names any more (not cancellable: the notes are committed). A
+        //    file that changed since it was copied, or can't be removed (locked), stays; the
+        //    listing below shows it.
+        for (name, hash) in removals {
+            remove_if_unchanged(&folder.join(name), hash);
+        }
+
+        let mut on_disk: BTreeSet<String> = list_files(&folder)?.into_iter().collect();
+        // An original that is the same file as its new name is listed under the new name.
+        for old in &same_file {
+            if let Some(new) = renamed.get(old)
+                && !still_used.contains(old)
+            {
+                on_disk.remove(old);
+                on_disk.insert(new.clone());
+            }
+        }
+
+        let unused: Vec<String> = on_disk
             .iter()
             .filter(|name| !name.starts_with(DECK_ASSET_PREFIX) && !referenced.contains(*name))
             .cloned()
             .collect();
-        let mut renamed: Vec<(String, String)> = renamed.into_iter().collect();
+        let mut renamed: Vec<(String, String)> = renamed
+            .into_iter()
+            .filter(|(old, _)| !declined.contains(old))
+            .collect();
         renamed.sort();
         let trash_count =
             u32::try_from(list_files(&files::trash_folder(&folder))?.len()).unwrap_or(u32::MAX);
@@ -235,6 +366,84 @@ impl Collection {
             changed = changed.saturating_add(1);
         }
         Ok(changed)
+    }
+}
+
+/// Settles where each copy from step 1 of Check Media lives, from the listing taken after the
+/// copies (MEDIA-CHECK-ATOMIC-r1). A new name the listing shows is a copy of its own. A new name
+/// it doesn't show was opened as an entry that already held the same bytes, so nothing was
+/// written. That entry is:
+/// - another well-named file holding the same bytes whose name equals the new one after NFC and
+///   case folding (`ab.png` opened for `Ab.png` on a case-insensitive folder; NFC `Café.png` for
+///   the NFC name of an NFD `café.png` on NTFS, which folds case but keeps forms apart): the pair
+///   is pointed at that entry's real name, so the notes name a file every later check lists and
+///   nothing reports it unused. This is looked for first: on NTFS the original's NFC form is
+///   another name (MEDIA-CHECK-ATOMIC-r2 finding 1);
+/// - otherwise the original itself, when NFC of its name is the new name byte for byte (APFS
+///   shows an NFD name and its NFC form as one file; the normaliser never changes case): the
+///   pair is returned as the same file.
+///
+/// With neither, the pair is dropped: the original keeps its name and the notes stay as they
+/// are.
+fn settle_copies(
+    folder: &Path,
+    after_copy: &BTreeSet<String>,
+    renamed: &mut HashMap<String, String>,
+    copied_hash: &HashMap<String, String>,
+) -> BTreeSet<String> {
+    let mut same_file = BTreeSet::new();
+    let mut unplaced = Vec::new();
+    for (old, new) in renamed.iter_mut() {
+        if after_copy.contains(new.as_str()) {
+            continue;
+        }
+        let holder = after_copy.iter().find(|entry| {
+            *entry != old
+                && same_name_ignoring_case_and_form(entry, new)
+                && normalize_filename(entry).as_deref() == Some(entry.as_str())
+                && matches!(
+                    (files::file_sha1(&folder.join(entry.as_str())), copied_hash.get(old)),
+                    (Ok(Some(now)), Some(copied)) if now == *copied
+                )
+        });
+        match holder {
+            Some(holder) => new.clone_from(holder),
+            None if old.nfc().eq(new.chars()) => {
+                same_file.insert(old.clone());
+            }
+            None => unplaced.push(old.clone()),
+        }
+    }
+    for old in unplaced {
+        renamed.remove(&old);
+    }
+    same_file
+}
+
+/// Whether a case- and normalisation-insensitive folder (APFS) opens `a` and `b` as one entry.
+fn same_name_ignoring_case_and_form(a: &str, b: &str) -> bool {
+    let a: String = a.nfc().collect();
+    let b: String = b.nfc().collect();
+    UniCase::new(a) == UniCase::new(b)
+}
+
+/// How many references in `field` name each file.
+fn ref_counts(field: &str) -> HashMap<String, usize> {
+    let mut counts = HashMap::new();
+    for media in extract_media_refs(field) {
+        *counts.entry(media.fname).or_insert(0) += 1;
+    }
+    counts
+}
+
+/// Removes `path` if it still holds the bytes with SHA-1 `hash`. A file that changed, is gone,
+/// can't be read or can't be removed (locked on Windows) stays where it is: Check Media lists
+/// the folder afterwards, so it is shown in the report, and the next check deals with it. Core
+/// has no logger, so the report is where a leftover shows.
+fn remove_if_unchanged(path: &Path, hash: &str) {
+    if matches!(files::file_sha1(path), Ok(Some(now)) if now == hash) {
+        // Ignored on purpose (see above): the commit is done and a leftover is safe.
+        let _ = fs::remove_file(path);
     }
 }
 

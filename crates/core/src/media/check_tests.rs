@@ -4,12 +4,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use super::check::{CheckStage, list_files};
 use crate::collection::{Collection, CollectionBuilder};
+use crate::error::{AppError, Result};
 use crate::ids::{DeckId, NoteId, NotetypeId};
 use crate::notes::Note;
 use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype};
 use crate::ops::Op;
 use crate::progress::JobContext;
+use crate::text::extract_media_refs;
 use crate::time::{FixedClock, TimestampMillis};
 
 struct TempDir(PathBuf);
@@ -226,4 +229,503 @@ fn cancellation_stops_the_check() {
     let job = JobContext::none();
     job.token().cancel();
     assert!(col.check_media(&job).is_err());
+}
+
+// MEDIA-CHECK-ATOMIC: Check Media must never leave a note pointing at a deleted file, whatever
+// stops it (crash, cancel, I/O error) and whatever the rewrite declines.
+
+/// A badly named file and the name Check Media gives it. Windows cannot create `a:b.png`. An NFD
+/// name would not do either: fields are NFC-normalised on save, so the note would already name
+/// the new file. Windows 11 and Server 2025 (CI) store `con.tar.gz` as an ordinary file (see
+/// `a_rename_rewrites_whole_references_only`).
+fn bad_pair() -> (&'static str, &'static str) {
+    if cfg!(windows) {
+        ("con.tar.gz", "con_.tar.gz")
+    } else {
+        ("a:b.png", "ab.png")
+    }
+}
+
+/// Every media reference in every note, and every `_` deck-asset reference in a template or the
+/// CSS, names a file in the media folder.
+fn assert_every_reference_resolves(col: &Collection) {
+    let folder = col.media_folder().unwrap();
+    let flds: Vec<String> = {
+        let mut stmt = col.storage.db().prepare("SELECT flds FROM notes").unwrap();
+        let rows = stmt.query_map([], |row| row.get(0)).unwrap();
+        rows.collect::<std::result::Result<_, _>>().unwrap()
+    };
+    let mut templates: Vec<String> = Vec::new();
+    for nt in col.storage.get_notetype_names_with_use().unwrap() {
+        let notetype = col.storage.get_notetype(nt.id).unwrap().unwrap();
+        templates.push(notetype.config.css.clone());
+        for template in &notetype.templates {
+            templates.push(template.config.q_format.clone());
+            templates.push(template.config.a_format.clone());
+        }
+    }
+    let asset_refs = templates
+        .iter()
+        .flat_map(|t| extract_media_refs(t))
+        .map(|media| media.fname)
+        .filter(|name| name.starts_with('_'));
+    let dangling: Vec<String> = flds
+        .iter()
+        .flat_map(|f| extract_media_refs(f))
+        .map(|media| media.fname)
+        .chain(asset_refs)
+        .filter(|name| !folder.join(name).is_file())
+        .collect();
+    assert!(
+        dangling.is_empty(),
+        "notes or templates point at missing files {dangling:?}; folder holds {:?}",
+        list_files(&folder).unwrap()
+    );
+}
+
+/// The deck assets `add_notetype`'s template and CSS name.
+fn write_deck_assets(col: &Collection) {
+    write(col, "_font.ttf", b"f");
+    write(col, "_script.js", b"s");
+}
+
+/// `names` plus the deck assets, sorted as `list_files` returns them.
+fn with_deck_assets(names: &[&str]) -> Vec<String> {
+    let mut all: Vec<String> = ["_font.ttf", "_script.js"]
+        .iter()
+        .chain(names)
+        .map(|name| (*name).to_string())
+        .collect();
+    all.sort();
+    all
+}
+
+/// A collection with one note referencing the bad name, and that file on disk.
+fn one_bad_reference(tag: &str) -> (TempDir, Collection, NoteId) {
+    let dir = TempDir::new(tag);
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    let (bad, _) = bad_pair();
+    let nid = add_note(&mut col, ntid, &format!("<img src=\"{bad}\">"), "");
+    write(&col, bad, b"img");
+    write_deck_assets(&col);
+    (dir, col, nid)
+}
+
+fn stop_at(at: CheckStage) -> impl FnMut(CheckStage) -> Result<()> {
+    move |stage| {
+        if stage == at {
+            Err(AppError::interrupted())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn interrupted_before_the_note_pass_leaves_every_reference_resolving() {
+    let (_dir, mut col, _) = one_bad_reference("int-notes");
+    let result = col.check_media_inner(&JobContext::none(), &mut stop_at(CheckStage::BeforeNotes));
+    assert!(result.is_err());
+    assert_every_reference_resolves(&col);
+}
+
+#[test]
+fn cancel_during_the_note_pass_leaves_every_reference_resolving() {
+    let (_dir, mut col, _) = one_bad_reference("cancel-notes");
+    let job = JobContext::none();
+    let result = col.check_media_inner(&job, &mut |stage| {
+        if stage == CheckStage::BeforeNotes {
+            job.token().cancel();
+        }
+        Ok(())
+    });
+    assert!(result.is_err(), "the cancel must stop the check");
+    assert_every_reference_resolves(&col);
+}
+
+#[test]
+fn a_check_after_an_interrupted_one_converges_and_delete_unused_is_safe() {
+    let (_dir, mut col, nid) = one_bad_reference("converge");
+    let (bad, good) = bad_pair();
+    let first = col.check_media_inner(&JobContext::none(), &mut stop_at(CheckStage::BeforeNotes));
+    assert!(first.is_err(), "the first check is interrupted");
+
+    let out = col.check_media(&JobContext::none()).unwrap();
+    assert_eq!(out.renamed, vec![(bad.to_string(), good.to_string())]);
+    assert!(out.missing.is_empty(), "{:?}", out.missing);
+    assert!(out.unused.is_empty(), "{:?}", out.unused);
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.fields[0], format!("<img src=\"{good}\">"));
+    let folder = col.media_folder().unwrap();
+    assert_eq!(list_files(&folder).unwrap(), with_deck_assets(&[good]));
+    col.trash_unused_media(&out.unused).unwrap();
+    assert!(folder.join(good).is_file());
+    assert_every_reference_resolves(&col);
+}
+
+/// GUARD (green on the base code too): the base removed the originals before the note pass, so
+/// a stop after the note commit was already safe. It pins that the new order keeps it safe.
+#[test]
+fn interrupted_after_the_note_commit_leaves_every_reference_resolving() {
+    let (_dir, mut col, nid) = one_bad_reference("int-cleanup");
+    let (_, good) = bad_pair();
+    let result =
+        col.check_media_inner(&JobContext::none(), &mut stop_at(CheckStage::BeforeCleanup));
+    assert!(result.is_err());
+    assert_every_reference_resolves(&col);
+
+    let out = col.check_media(&JobContext::none()).unwrap();
+    assert!(out.missing.is_empty(), "{:?}", out.missing);
+    assert!(out.unused.is_empty(), "{:?}", out.unused);
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.fields[0], format!("<img src=\"{good}\">"));
+    let folder = col.media_folder().unwrap();
+    assert_eq!(list_files(&folder).unwrap(), with_deck_assets(&[good]));
+}
+
+#[test]
+fn a_reference_the_rewrite_leaves_keeps_its_file() {
+    // H2: renaming `url(BAD)` would change the `<img src>` around it, so the rewrite declines
+    // (ANALYSIS §15) and the note keeps the old name: the old file must stay.
+    let dir = TempDir::new("declined");
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    let (bad, _) = bad_pair();
+    let field = format!("<img src=\"url({bad})\">");
+    let nid = add_note(&mut col, ntid, &field, "");
+    write(&col, bad, b"img");
+    write_deck_assets(&col);
+
+    let out = col.check_media(&JobContext::none()).unwrap();
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.fields[0], field, "the rewrite is declined");
+    let folder = col.media_folder().unwrap();
+    assert!(
+        folder.join(bad).is_file(),
+        "the still-referenced file is kept"
+    );
+    assert!(!out.missing.contains(&bad.to_string()), "{:?}", out.missing);
+    // MEDIA-CHECK-ATOMIC-r1 finding 4: no note was rewritten, so nothing is reported renamed,
+    // and the copy made this run is removed rather than reported unused (Delete Unused would
+    // trash it and the next check would copy it again, every run).
+    assert!(out.renamed.is_empty(), "{:?}", out.renamed);
+    assert!(out.unused.is_empty(), "{:?}", out.unused);
+    // (No `assert_every_reference_resolves` here: the `src` itself, `url(a:b.png)`, never named
+    // a file.)
+    assert_eq!(list_files(&folder).unwrap(), with_deck_assets(&[bad]));
+}
+
+/// MEDIA-CHECK-ATOMIC-r1 finding 4 for a deck asset: templates are never rewritten, so a badly
+/// named `_` file a template names keeps its name, and the copy is not left behind (`_` files are
+/// never reported unused, so it would stay for good). Windows cannot store `:`; the Windows pair
+/// is MEDIA-CHECK-WIN-TEST.
+#[cfg(not(windows))]
+#[test]
+fn a_badly_named_deck_asset_a_template_names_keeps_its_file_and_gains_no_copy() {
+    let dir = TempDir::new("asset");
+    let mut col = open(&dir);
+    let mut nt = Notetype {
+        name: "Styled".into(),
+        fields: vec![NoteField {
+            name: "Front".into(),
+            ..NoteField::default()
+        }],
+        templates: vec![CardTemplate {
+            name: "Card 1".into(),
+            config: CardTemplateConfig {
+                q_format: "{{Front}}".into(),
+                a_format: "{{Front}}".into(),
+                ..CardTemplateConfig::default()
+            },
+            ..CardTemplate::default()
+        }],
+        ..Notetype::default()
+    };
+    nt.config.css = "@font-face { src: url(_a:b.ttf); }".into();
+    col.transact(Op::AddNotetype, |col| col.add_notetype_inner(&mut nt))
+        .unwrap();
+    write(&col, "_a:b.ttf", b"font");
+
+    let out = col.check_media(&JobContext::none()).unwrap();
+    assert_every_reference_resolves(&col);
+    assert!(out.renamed.is_empty(), "{:?}", out.renamed);
+    assert!(out.missing.is_empty(), "{:?}", out.missing);
+    let folder = col.media_folder().unwrap();
+    assert_eq!(list_files(&folder).unwrap(), vec!["_a:b.ttf".to_string()]);
+}
+
+/// MEDIA-CHECK-ATOMIC-r1 finding 1: on a case-insensitive folder (NTFS, APFS by default) the new
+/// name `Ab.png` opens the different file `ab.png`; when its bytes match, nothing is written. The
+/// check must not take that for the original under another spelling. On a case-sensitive folder
+/// the hook removes the copy, so the listing looks as it would on a case-insensitive one.
+#[test]
+fn a_case_variant_of_the_new_name_is_not_taken_for_the_original() {
+    let (bad, new, holder) = if cfg!(windows) {
+        ("CON.tar.gz", "CON_.tar.gz", "con_.tar.gz")
+    } else {
+        ("A:b.png", "Ab.png", "ab.png")
+    };
+    let dir = TempDir::new("casevariant");
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    let nid = add_note(&mut col, ntid, &format!("<img src=\"{bad}\">"), "");
+    write(&col, bad, b"img");
+    write(&col, holder, b"img");
+    write_deck_assets(&col);
+    let folder = col.media_folder().unwrap();
+
+    let out = col
+        .check_media_inner(&JobContext::none(), &mut |stage| {
+            if stage == CheckStage::BeforeNotes
+                && list_files(&folder).unwrap().contains(&new.to_string())
+            {
+                std::fs::remove_file(folder.join(new)).unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+    // The note now names the entry that really holds the bytes, so later checks see it too.
+    assert_eq!(out.renamed, vec![(bad.to_string(), holder.to_string())]);
+    assert!(out.missing.is_empty(), "{:?}", out.missing);
+    assert!(out.unused.is_empty(), "{:?}", out.unused);
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.fields[0], format!("<img src=\"{holder}\">"));
+    col.trash_unused_media(&out.unused).unwrap();
+    assert_eq!(list_files(&folder).unwrap(), with_deck_assets(&[holder]));
+    assert_every_reference_resolves(&col);
+}
+
+/// MEDIA-CHECK-ATOMIC-r1 finding 2: a write to the original after it was copied must not be lost;
+/// the original stays (reported unused: the notes name the copy) for the user to look at.
+#[test]
+fn an_original_written_during_the_check_is_kept() {
+    let (_dir, mut col, nid) = one_bad_reference("rewritten");
+    let (bad, good) = bad_pair();
+    let folder = col.media_folder().unwrap();
+    let out = col
+        .check_media_inner(&JobContext::none(), &mut |stage| {
+            if stage == CheckStage::BeforeCleanup {
+                std::fs::write(folder.join(bad), b"edited").unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(std::fs::read(folder.join(bad)).unwrap(), b"edited");
+    assert_eq!(std::fs::read(folder.join(good)).unwrap(), b"img");
+    assert_eq!(out.renamed, vec![(bad.to_string(), good.to_string())]);
+    assert_eq!(out.unused, vec![bad.to_string()]);
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.fields[0], format!("<img src=\"{good}\">"));
+    assert_every_reference_resolves(&col);
+}
+
+/// MEDIA-CHECK-ATOMIC-r1 finding 3: an original that cannot be removed (a locked file on Windows;
+/// here a read-only folder) is left behind and shown, and the check still returns its report.
+/// A process that can write into a read-only folder (root) can't run this test: it is skipped
+/// there (MEDIA-CHECK-ATOMIC-r2 finding 5).
+#[cfg(unix)]
+#[test]
+fn an_original_that_cannot_be_removed_does_not_fail_the_check() {
+    use std::os::unix::fs::PermissionsExt;
+    let probe = TempDir::new("locked-probe");
+    std::fs::set_permissions(&probe.0, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let bypasses_permissions = std::fs::write(probe.0.join("probe"), b"p").is_ok();
+    std::fs::set_permissions(&probe.0, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if bypasses_permissions {
+        eprintln!("skipped: this process writes into read-only folders (root)");
+        return;
+    }
+    let (_dir, mut col, _) = one_bad_reference("locked");
+    let (bad, good) = bad_pair();
+    let folder = col.media_folder().unwrap();
+    let result = col.check_media_inner(&JobContext::none(), &mut |stage| {
+        if stage == CheckStage::BeforeCleanup {
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        }
+        Ok(())
+    });
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = result.expect("a leftover original does not fail the check");
+    assert_eq!(out.renamed, vec![(bad.to_string(), good.to_string())]);
+    assert_eq!(out.unused, vec![bad.to_string()]);
+    assert_every_reference_resolves(&col);
+}
+
+/// MEDIA-CHECK-ATOMIC-r1 finding 5: an undo entry recorded before the check could bring back a
+/// note naming an original the check removed, so a check that removes files clears the undo
+/// stack even when it rewrites no note.
+#[test]
+fn a_check_that_removes_an_original_clears_undo() {
+    let (_dir, mut col, nid) = one_bad_reference("undo");
+    col.remove_notes(&[nid]).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap();
+    assert_eq!(out.renamed.len(), 1, "{:?}", out.renamed);
+    assert!(
+        col.undo().is_err(),
+        "the note delete can no longer be undone"
+    );
+    assert_every_reference_resolves(&col);
+}
+
+/// H3: on a normalisation-insensitive folder (APFS) the NFC name of an NFD file is the same
+/// file, so removing the NFD "original" would remove the only copy.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn an_nfd_name_on_a_normalisation_insensitive_folder_keeps_its_file() {
+    let dir = TempDir::new("nfd");
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    let (bad, good) = ("cafe\u{301}.png", "caf\u{e9}.png");
+    let nid = add_note(&mut col, ntid, &format!("<img src=\"{bad}\">"), "");
+    write(&col, bad, b"img");
+    write_deck_assets(&col);
+
+    let out = col.check_media(&JobContext::none()).unwrap();
+    assert!(out.missing.is_empty(), "{:?}", out.missing);
+    assert!(out.unused.is_empty(), "{:?}", out.unused);
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.fields[0], format!("<img src=\"{good}\">"));
+    let folder = col.media_folder().unwrap();
+    assert_eq!(std::fs::read(folder.join(good)).unwrap(), b"img");
+    assert_every_reference_resolves(&col);
+}
+
+// MEDIA-CHECK-ATOMIC-r2: second review of round 1.
+
+/// Sets a note's fields as stored, bypassing the NFC normalisation `add_note` applies (a note
+/// synced or imported with an NFD name keeps it).
+fn set_fields_raw(col: &Collection, nid: NoteId, fields: &[&str]) {
+    col.storage
+        .db()
+        .execute(
+            "UPDATE notes SET flds = ?1 WHERE id = ?2",
+            rusqlite::params![fields.join("\x1f"), nid.0],
+        )
+        .unwrap();
+}
+
+/// Finding 1: NTFS is case-insensitive but keeps normalisation forms apart. The NFC new name of an
+/// NFD original opens the different NFC file `Café.png` when that holds the same bytes, so nothing
+/// is written. NFC of the old name equals the new name, yet they are two files: the check must
+/// point the notes at `Café.png`, or it reports `Café.png` unused and Delete Unused trashes the
+/// file the note relies on. On Linux the hook removes the NFC copy, so the listing looks as it
+/// would on NTFS. APFS can't hold both names (one file there).
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn an_nfd_original_beside_a_case_variant_of_its_nfc_name_is_not_taken_for_the_same_file() {
+    let (old, new, holder) = ("cafe\u{301}.png", "caf\u{e9}.png", "Caf\u{e9}.png");
+    let dir = TempDir::new("nfdcase");
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    let nid = add_note(&mut col, ntid, "x", "");
+    set_fields_raw(&col, nid, &[&format!("<img src=\"{old}\">"), ""]);
+    write(&col, old, b"img");
+    write(&col, holder, b"img");
+    write_deck_assets(&col);
+    let folder = col.media_folder().unwrap();
+
+    let out = col
+        .check_media_inner(&JobContext::none(), &mut |stage| {
+            if stage == CheckStage::BeforeNotes
+                && list_files(&folder).unwrap().contains(&new.to_string())
+            {
+                std::fs::remove_file(folder.join(new)).unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(out.renamed, vec![(old.to_string(), holder.to_string())]);
+    assert!(out.missing.is_empty(), "{:?}", out.missing);
+    assert!(out.unused.is_empty(), "{:?}", out.unused);
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.fields[0], format!("<img src=\"{holder}\">"));
+    col.trash_unused_media(&out.unused).unwrap();
+    assert_eq!(list_files(&folder).unwrap(), with_deck_assets(&[holder]));
+    assert_every_reference_resolves(&col);
+}
+
+/// A collection whose one note names the bad file only in a way the rewrite declines (see
+/// `a_reference_the_rewrite_leaves_keeps_its_file`), with that file on disk.
+fn one_declined_reference(tag: &str) -> (TempDir, Collection, NotetypeId) {
+    let dir = TempDir::new(tag);
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    let (bad, _) = bad_pair();
+    add_note(&mut col, ntid, &format!("<img src=\"url({bad})\">"), "");
+    write(&col, bad, b"img");
+    write_deck_assets(&col);
+    (dir, col, ntid)
+}
+
+/// Finding 2: a stopped check leaves the copy of a declined pair. The next check finds it already
+/// there; it still holds the original's bytes and nothing uses it, so it is removed, not left for
+/// good (a `_` one is never shown) or reported unused on every check.
+#[test]
+fn a_copy_a_stopped_check_left_for_a_declined_rename_is_removed_by_the_next_check() {
+    let (_dir, mut col, _) = one_declined_reference("declined-leftover");
+    let (bad, good) = bad_pair();
+    let folder = col.media_folder().unwrap();
+    let first = col.check_media_inner(&JobContext::none(), &mut stop_at(CheckStage::BeforeNotes));
+    assert!(first.is_err(), "the first check is interrupted");
+    assert!(
+        folder.join(good).is_file(),
+        "the stopped check left its copy"
+    );
+
+    let out = col.check_media(&JobContext::none()).unwrap();
+    assert!(out.renamed.is_empty(), "{:?}", out.renamed);
+    assert!(out.unused.is_empty(), "{:?}", out.unused);
+    assert_eq!(list_files(&folder).unwrap(), with_deck_assets(&[bad]));
+}
+
+/// Finding 3: no reference was rewritten to the new name; another note naming that name directly
+/// does not make it a rename. The copy stays (that note now resolves) and the original stays.
+#[test]
+fn a_rename_no_reference_was_rewritten_to_is_not_reported_when_another_note_names_the_target() {
+    let (_dir, mut col, ntid) = one_declined_reference("declined-target-named");
+    let (bad, good) = bad_pair();
+    add_note(&mut col, ntid, &format!("<img src=\"{good}\">"), "");
+
+    let out = col.check_media(&JobContext::none()).unwrap();
+    assert!(out.renamed.is_empty(), "{:?}", out.renamed);
+    assert!(out.unused.is_empty(), "{:?}", out.unused);
+    let folder = col.media_folder().unwrap();
+    assert_eq!(list_files(&folder).unwrap(), with_deck_assets(&[bad, good]));
+}
+
+/// Finding 4: a check whose renames were all declined rewrites no note and removes nothing that
+/// was there before it ran, so the undo stack survives.
+#[test]
+fn a_check_with_only_declined_renames_keeps_undo() {
+    let (_dir, mut col, ntid) = one_declined_reference("declined-undo");
+    let added = add_note(&mut col, ntid, "later", "");
+    let out = col.check_media(&JobContext::none()).unwrap();
+    assert!(out.renamed.is_empty(), "{:?}", out.renamed);
+    col.undo().expect("the note add can still be undone");
+    assert!(col.get_note(added).unwrap().is_none());
+}
+
+/// Finding 6: `.athena-tmp` files are Jade's write temporaries, which `list_files` hides. A bad
+/// name that normalises to one must not get a copy there: nothing would ever list or remove it.
+/// The file keeps its name. Windows cannot store `:`.
+#[cfg(not(windows))]
+#[test]
+fn a_bad_name_that_normalises_to_a_temp_name_gets_no_hidden_copy() {
+    let (bad, hidden) = ("x.athena-tmp:", "x.athena-tmp");
+    let dir = TempDir::new("tmpname");
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    add_note(&mut col, ntid, &format!("<img src=\"{bad}\">"), "");
+    write(&col, bad, b"img");
+    write_deck_assets(&col);
+
+    let out = col.check_media(&JobContext::none()).unwrap();
+    let folder = col.media_folder().unwrap();
+    assert!(!folder.join(hidden).exists(), "a hidden copy was left");
+    assert!(out.renamed.is_empty(), "{:?}", out.renamed);
+    assert!(out.missing.is_empty(), "{:?}", out.missing);
+    assert!(out.unused.is_empty(), "{:?}", out.unused);
+    assert_eq!(list_files(&folder).unwrap(), with_deck_assets(&[bad]));
+    assert_every_reference_resolves(&col);
 }
