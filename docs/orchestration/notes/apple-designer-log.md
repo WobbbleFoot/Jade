@@ -2496,6 +2496,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-OUT (master): step notice + slot ask. MSG-IN (master): GO; at most one local Rust build on its side; if the fix touches scroll-memory itself, send it for review; keep the 2 px tolerance (wait for the rows).
 - Helper "fsr" (Opus **high**, debugging), worktree `apple-designer-fsr`, branch `agent/apple-designer/FLAKE-SCROLL-RESTORE-h` from `0b946d82`: reproduce with `?latency=` and/or a 4× CPU throttle, log scrollTop/scrollHeight over time; fix red first (test waits for rows and polls, tolerance unchanged; or scroll-memory if it stops early).
 
+### 2026-12-03T21:57Z — FLAKE-SCROLL-RESTORE: cause proven (test bug); fix finished by me; owner's new items
+- fsr report: the test's own click moved the list (rows still in `screen-rise`; Playwright's actionability retry scrolls the row into view with a forced alignment, 92 → 81 at the press); the app saved and restored 81 correctly. Red `c560002d`. The helper stopped before running its fix (plan mode switched on in this session). I reviewed the uncommitted fix (wait for rows + no finite animation; pointerdown premise; poll within RESTORE_CAP_MS, 2 px unchanged), ran green ×5 10/10, revert-red ("restored 81, left at 102"), 4× throttle 6/6 (scratch copy, removed), typecheck, eslint, check-fast OK; committed `50dbb04d`. scroll-memory.ts unchanged.
+- OWNER (in this session, plan mode): approved the updated session plan (finish the flake, then AW-MOTION-b).
+- Step branch `agent/apple-designer/FLAKE-SCROLL-RESTORE`: merged origin/main (`0c366480`; kept my docs/orchestration files from HEAD), merged fsr (`3c43a754`); fsr worktree removed. Report written.
+- MSG-IN (master): owner's review of main 4e6227b5, recorded on `record` as **A-NAV-JITTER, A-DEEP-JADE-DARKER, A-THEME-AMBER** (owner verbatim there). Priority: NAV-JITTER (reproduce in the real app, measure before/after, Reduce Motion), then Deep Jade Dark much darker with green undertones (check the navy/purple glow), then Paper → Amber (keep or migrate the stored id). Plan first for each. These come before AW-MOTION-b; plan goes to the owner.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
