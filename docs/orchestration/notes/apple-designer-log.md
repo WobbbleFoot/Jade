@@ -2154,6 +2154,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Read Browser.tsx:135-145 (the selection is per generation; ops and undo carry `held` ids).
 - MSG-OUT: **sort → follow by id** (selection and cursor, via the existing held-ids path; scroll the active row into view); **new search or mode change → reset** (inspector "none"); refresh after an op or undo stays as is, and the cursor follows or resets. Asked for a test: after a reverse sort, the inspector and Toggle Suspend act on the card selected before. A controlled `activeIndex` on Table is fine if optional (design-system's path; the master grants it).
 
+### 2026-12-03T11:26Z — MSG-IN (master): BROWSER-ACTIVE-GEN adopted
+- My split was adopted as given, with the Toggle Suspend test in the step. ui-authoring has the design-system grant for an optional Table `activeIndex`. Planned after the flake fix; on the owner's morning list ("sort now keeps the selection"). No reply needed.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
