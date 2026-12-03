@@ -80,6 +80,8 @@ export function TodayScreen({
 }: TodayScreenProps) {
   const bus = useCommandBus();
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  /** Try again is working: the error view stays (its title does not move) until the answer. */
+  const [retrying, setRetrying] = useState(false);
 
   /** The tree, and (best effort) today's stats and the streak, in one go. */
   const fetchLoad = useCallback(async (): Promise<Load> => {
@@ -206,9 +208,12 @@ export function TodayScreen({
           description={STRINGS.error.body}
           action={
             <Button
+              loading={retrying}
               onClick={() => {
-                setLoad({ state: "loading" });
-                void refresh();
+                setRetrying(true);
+                void refresh().finally(() => {
+                  setRetrying(false);
+                });
               }}
             >
               {STRINGS.error.retry}
@@ -256,57 +261,54 @@ export function TodayScreen({
   } else {
     const summary = summarize(load.tree);
     const progress = dailyProgress(load.graphs?.today ?? null, summary);
-    const lead = leadOf({ due: dueCount(load.tree), doneToday: progress.done });
+    // Stats that failed to load are unknown, not zero: no ring number, no "nothing was due".
+    const known = load.graphs !== null;
+    const lead = leadOf({ due: dueCount(load.tree), doneToday: known ? progress.done : null });
     const about = STRINGS.lead.about(estimateOf(summary.estimatedMinutes));
     const decks = todayTiles(load.tree);
     const longView = load.streak > 0 || load.graphs !== null;
     body = (
       <>
         {hero({
-          ring: (
+          ring: known && (
             <ProgressRing
               size="xl"
               label={STRINGS.progress.label}
               value={progress.done}
-              max={progress.total}
-              valueText={() => STRINGS.progress.value(progress.done, progress.total)}
+              max={progress.max}
+              valueText={() => STRINGS.progress.value(progress.done)}
             >
-              <span className="text-tile-title text-label tabular-nums">
-                {STRINGS.count(progress.done)}
+              <RingNumber value={STRINGS.count(progress.done)} />
+              <span className="text-fine text-label-2">
+                {STRINGS.progress.studied(progress.done)}
               </span>
-              <span className="text-fine text-label-2">{STRINGS.progress.of(progress.total)}</span>
             </ProgressRing>
           ),
           lead: (
             <p className="text-lead text-label-2">
-              {lead.kind === "done" ? (
-                STRINGS.lead.done
-              ) : (
+              {"cards" in lead ? (
                 <>
-                  {/* Number and words are one bidi island, so right-to-left keeps them together. */}
-                  <bdi>
-                    <strong className="font-semibold text-label tabular-nums">
-                      {STRINGS.count(lead.cards)}
-                    </strong>{" "}
-                    {STRINGS.lead.cards(lead.cards, lead.kind)}
-                  </bdi>
+                  {/* One message, the count set in bold where the language puts it; one bidi
+                      island, so right-to-left keeps number and words together. */}
+                  <LeadSentence parts={STRINGS.lead.sentence(lead.cards, lead.kind)} />
                   {about !== null && <> {about}</>}
                 </>
+              ) : (
+                STRINGS.lead[lead.kind]
               )}
             </p>
           ),
-          action:
-            lead.kind === "done" ? null : (
-              <Button
-                variant="primary"
-                size="lg"
-                onClick={() => {
-                  study.all();
-                }}
-              >
-                {STRINGS.summary.studyAll}
-              </Button>
-            ),
+          action: !("cards" in lead) ? null : (
+            <Button
+              variant="primary"
+              size="lg"
+              onClick={() => {
+                study.all();
+              }}
+            >
+              {STRINGS.summary.studyAll}
+            </Button>
+          ),
           side: longView && (
             <div className="flex min-w-0 flex-col gap-3">
               {load.streak > 0 && (
@@ -386,5 +388,30 @@ export function TodayScreen({
       </div>
       <NewDeckDialog open={newDeck.open} onOpenChange={newDeck.setOpen} onCreate={newDeck.create} />
     </div>
+  );
+}
+
+/** The lead's sentence with its count in bold (`STRINGS.lead.sentence`). */
+function LeadSentence({ parts: [before, count, after] }: { parts: [string, string, string] }) {
+  return (
+    <bdi>
+      {before}
+      {count && <strong className="font-semibold text-label tabular-nums">{count}</strong>}
+      {after}
+    </bdi>
+  );
+}
+
+/**
+ * The number inside the hero ring. Heavy days run to thousands of answers: past five characters
+ * ("12,345") it steps down a type size so it stays inside the ring's 80 px (break-ui, today-worst).
+ */
+function RingNumber({ value }: { value: string }) {
+  return (
+    <span
+      className={`${value.length > 5 ? "text-ui font-semibold" : "text-tile-title"} text-label tabular-nums`}
+    >
+      {value}
+    </span>
   );
 }

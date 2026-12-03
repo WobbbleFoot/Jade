@@ -81,10 +81,12 @@ export const FEATURE_GALLERIES = [
       "today-worst",
       "today-loading",
       "today-error",
+      "today-none",
       "decks",
       "decks-worst",
       "decks-loading",
       "decks-error",
+      "decks-empty",
     ],
   },
   {

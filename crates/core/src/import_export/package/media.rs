@@ -16,8 +16,11 @@ use super::proto::MediaEntries;
 use super::reader::{MEDIA_MAP, PackageReader};
 use crate::error::Result;
 
-/// One media file listed in a package. Names are only checked not to escape the media folder;
-/// Unicode/illegal-character normalisation is the importer's job (P08.03).
+/// One media file listed in a package. `name` is the raw name from the package, only checked
+/// for separators, `.`, `..` and NUL here; it is never a safe path on its own. Both importers
+/// normalise it before writing: `.apkg` through `Collection::add_media_file`, `.colpkg` in the
+/// restore (`colpkg::media_target`, SEC-COLPKG-MEDIA-NAME). The `.apkg` `renamed` map is keyed
+/// by this raw name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PackageMediaEntry {
     /// File name in the collection's media folder.
