@@ -2467,6 +2467,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): **SEB r2 APPROVED** (reds before fixes, revert-red; constructor renewal StrictMode-safe; the test's before-count move accepted). GO for the slot: screen-error ×3 + full merge GATES_SCANS=all (running on `25dd88f9`). MERGE-LOCK after BATCH-67 (JOBID-UI, 30 app files incl. test fakes in frameMounts/sync-settings tests) is green on main; then merge origin/main, vitest app-frame + quick gate; no full rerun needed for JOBID's test-only app-frame edits.
 - 19:48Z MSG-IN (master): owner answer **A-BUTTON-TITLE-CASE**, verbatim "Title Case, like macOS (Recommended)": buttons and menu items Title Case; "Try Again" stays; update §8 (sentence case today); no shipping string changes. Done: §8 now says buttons/menu items Title Case, everything else sentence case, and that the answer changed no shipping string. Folded into the SEB push (docs only).
 
+### 2026-12-03T20:16Z — SEB full gate on 25dd88f9; one unrelated WebKit timing flake, rerun green
+- e2e screen-error ×3 6/6. Full merge GATES_SCANS=all: PASS G0 G4 G5 G6 G7 G8 · FAIL G1 (1 failed / 1416 passed): [webkit] custom-scheduling.security.spec.ts:142 endless-script time limit 1019 ms vs < 1000, load average 18–19 on 8 cores. Rerun once unchanged: 9/9. G6 PASS, no picture update. **G7 startup 535034 B** (baseline 532413, +2.6 KB).
+- Pictures vs origin/main: exactly the 3 new approved. Outside app/: DESIGN_SYSTEM.md only (§2.5, §8).
+- MSG-OUT (master): results; waiting for MERGE-LOCK after BATCH-67 (76e9ea7e on main).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
