@@ -1644,3 +1644,26 @@ fn an_op_that_clears_the_queues_drops_the_kept_missing_ids() {
     assert_eq!(next.cards.len(), 1);
     assert!(next.cards.iter().all(|c| c.card.id != head.card.id));
 }
+
+/// Item 5: `answer_card` records the answer for the queues once its own op has committed, so it
+/// must not run inside another op (the outer op could still roll the answer back). Debug builds
+/// catch the misuse. Anki's Grade Now answers inside its op through `answer_card_inner` with
+/// `from_queue = false` (reviews.rs:185-202, answering/mod.rs:378-389), never the queue path.
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "answer_card must not run inside an open transaction")]
+fn answering_inside_another_op_is_caught_in_debug_builds() {
+    let mut f = Fx::new(1, 0);
+    let head = f.next().unwrap();
+    let _ = f.col.transact(Op::AnswerCard, |col| {
+        col.answer_card(&CardAnswer {
+            card_id: head.card.id,
+            current_state: head.states.current,
+            new_state: head.states.good,
+            rating: Rating::Good,
+            answered_at: col.now_millis(),
+            milliseconds_taken: 4000,
+            custom_data: None,
+        })
+    });
+}

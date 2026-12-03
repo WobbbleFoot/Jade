@@ -63,9 +63,16 @@ impl Collection {
     /// A card below the head of the main queue is refused before anything is written
     /// (InvalidInput "not at top of queue", Anki `pop_entry`). The study queues learn of the
     /// answer only once the op has committed (Anki `update_queues_after_answering_card`,
-    /// queue/mod.rs:216-229), so a failed answer leaves them alone. Not meant to run inside
-    /// another op: the queues would record an answer the enclosing op could still roll back.
+    /// queue/mod.rs:216-229), so a failed answer leaves them alone. Never call it inside another
+    /// op (debug builds assert it): the queues would record an answer the enclosing op could
+    /// still roll back. A batch that answers inside its own op, like Anki's Grade Now
+    /// (reviews.rs:185-202), must call `answer_card_inner` and leave the queues alone, as Anki
+    /// does with `from_queue = false` (answering/mod.rs:378-389).
     pub fn answer_card(&mut self, answer: &CardAnswer) -> Result<OpOutput<AnswerResult>> {
+        debug_assert!(
+            self.storage.db().is_autocommit(),
+            "answer_card must not run inside an open transaction"
+        );
         self.check_answer_at_top(answer.card_id)?;
         let output = self.transact(Op::AnswerCard, |col| col.answer_card_inner(answer))?;
         // Anki answering/mod.rs:379-389: a finished preview is not requeued.
