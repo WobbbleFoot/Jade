@@ -75,9 +75,11 @@ touched_packages() {
         echo "--workspace"; return ;;
     esac
   done
+  local rc=0
   # shellcheck disable=SC2086 # PATHS is a space-separated list by design
   out=$(cd "$ROOT" && cargo metadata --no-deps --offline --format-version 1 2>/dev/null \
-    | python3 -I "$GATES_DIR/rdeps.py" --level quick $PATHS) || out=""
+    | python3 -I "$GATES_DIR/rdeps.py" --level quick $PATHS) || rc=$?
+  [ "$rc" -eq 0 ] || { rdeps_warn "$rc" "checking the whole workspace"; out=""; }
   echo "${out:---workspace}"
 }
 
@@ -290,16 +292,23 @@ rust_tests_changed() {
   local rc=0
   # shellcheck disable=SC2086 # PATHS is a space-separated list by design
   python3 -I "$GATES_DIR/rdeps.py" --inputs-touched --level "$(rdeps_level)" $PATHS 2>/dev/null || rc=$?
+  case "$rc" in 0 | 3) ;; *) rdeps_warn "$rc" "running the tests" ;; esac
   [ "$rc" -ne 3 ]
 }
 rdeps_level() { if [ "$LEVEL" = quick ]; then echo quick; else echo merge; fi; }
 # The crates whose tests read the changed external inputs ("-p jade-app"), for a merge-level change
 # that touches no Rust source: their tests run, not the whole workspace. "--workspace" if unsure.
 input_readers() {
-  local out
+  local out rc=0
   # shellcheck disable=SC2086
-  out=$(python3 -I "$GATES_DIR/rdeps.py" --readers --level "$(rdeps_level)" $PATHS 2>/dev/null) || out=""
+  out=$(python3 -I "$GATES_DIR/rdeps.py" --readers --level "$(rdeps_level)" $PATHS 2>/dev/null) || rc=$?
+  [ "$rc" -eq 0 ] || { rdeps_warn "$rc" "checking the whole workspace"; out=""; }
   echo "${out:---workspace}"
+}
+# A failed rdeps.py (a crash, no python3) fails closed: more is checked, never less. It still says
+# so on stderr, so a broken selection doesn't pass as a quiet "everything" (TEST-OPT-1ab-FOLLOW 4).
+rdeps_warn() { # exit code, what happens instead
+  echo "warning: rdeps.py exited $1 (only 0, and 3 for --inputs-touched, are answers); $2" >&2
 }
 # `app/src-tauri/` is Rust (owner, 2026-11-30): backend-only changes skip the UI suites. Its
 # tauri.conf.json (CSP) and capabilities/ still count as app changes, since they affect what the

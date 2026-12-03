@@ -103,6 +103,18 @@ printf 'raise RuntimeError("broken")\n' >"$SCRATCH/broken/rdeps.py"
 expect "rdeps.py crashes" yes "$(LIB_UNDER_TEST="$SCRATCH/broken/lib.sh" tests_changed merge docs/ARCHITECTURE.md)"
 mkdir -p "$SCRATCH/nopy" && printf '#!/usr/bin/env bash\nexit 127\n' >"$SCRATCH/nopy/python3" && chmod +x "$SCRATCH/nopy/python3"
 expect "no python3" yes "$(PATH="$SCRATCH/nopy:$PATH" tests_changed merge docs/ARCHITECTURE.md)"
+# ...and says so (TEST-OPT-1ab-FOLLOW 4): a crash must not pass as a quiet "everything".
+warns() { # description, lib, function, paths...
+  local d="$1" lib="$2" fn="$3"; shift 3
+  local err
+  err=$(cd "$REAL" && GATE_LEVEL=merge GATE_PATHS="$*" GATE_LOGDIR="$SCRATCH/logs" bash -c 'source "$1"; '"$fn" _ "$lib" 2>&1 >/dev/null)
+  case "$err" in *"warning: rdeps.py"*"exited 1"*) ;; *) echo "FAIL: $d: no warning on stderr, got '$err'" >&2; exit 1 ;; esac
+}
+warns "rust_tests_changed, rdeps.py crashes" "$SCRATCH/broken/lib.sh" rust_tests_changed docs/ARCHITECTURE.md
+warns "input_readers, rdeps.py crashes" "$SCRATCH/broken/lib.sh" input_readers app/src/main.tsx
+warns "touched_packages, rdeps.py crashes" "$SCRATCH/broken/lib.sh" touched_packages crates/core/src/lib.rs
+quiet=$(cd "$REAL" && GATE_LEVEL=merge GATE_PATHS=docs/ARCHITECTURE.md GATE_LOGDIR="$SCRATCH/logs" bash -c 'source "$1"; rust_tests_changed' _ "$LIB" 2>&1 >/dev/null || true)
+expect "a plain 'no' (exit 3) is not a warning" "" "$quiet"
 expect "readers when rdeps.py crashes" "--workspace" "$(cd "$REAL" && GATE_LEVEL=merge GATE_PATHS=app/src/main.tsx GATE_LOGDIR="$SCRATCH/logs" bash -c 'source "$1"; input_readers' _ "$SCRATCH/broken/lib.sh")"
 # Every out-of-crate read in the real sources is declared...
 python3 -I "$HERE/../rdeps.py" --check-inputs "$REAL" || { echo "FAIL: undeclared out-of-crate test inputs (above)" >&2; exit 1; }
