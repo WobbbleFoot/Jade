@@ -198,6 +198,13 @@ describe("CustomScheduler", () => {
     await expect(s.attempt(fakeCard(1), "")).rejects.toThrow(error);
   });
 
+  // r1: a rejected `sandbox.run` is the host's failure, not the script's: the card is not cached.
+  it("attempt rejects when the sandbox itself fails (run rejects)", async () => {
+    const run = vi.fn<ScriptSandbox["run"]>(() => Promise.reject(new Error("frame gone")));
+    const s = new CustomScheduler("x", { run, reset: vi.fn() }, { warn: vi.fn() });
+    await expect(s.attempt(fakeCard(1), "")).rejects.toThrow("frame gone");
+  });
+
   it("a script that throws Error('timeout') is a broken script, not a retry", async () => {
     const s = new CustomScheduler(`throw new Error("timeout")`, vmSandbox(), { warn: vi.fn() });
     expect(await s.attempt(fakeCard(1), "")).toBeNull();
@@ -274,7 +281,7 @@ describe("scriptCustomizer", () => {
 describe("sandbox frame retry tags", () => {
   interface FakeWorker {
     onmessage: ((m: { data: unknown }) => void) | null;
-    onerror: ((e: { message: string; preventDefault(): void }) => void) | null;
+    onerror: ((e: { message?: string; preventDefault(): void }) => void) | null;
   }
 
   /** Runs the real frame script with a fake Worker; returns the frame's reply to one run. */
@@ -331,8 +338,8 @@ describe("sandbox frame retry tags", () => {
         await vi.advanceTimersByTimeAsync(100);
       },
     ],
-    ["the worker fails to load", (f) => f.worker().onerror?.(error("SyntaxError"))],
-    ["the worker breaks the protocol", (f) => f.worker().onmessage?.({ data: { ok: true } })],
+    // A failed fetch of the worker script fires a plain Event (no message): not the script's fault.
+    ["the worker fails to load", (f) => f.worker().onerror?.({ preventDefault: () => undefined })],
   ])("tags retry when %s", async (_name, act) => {
     vi.useFakeTimers();
     try {
@@ -351,14 +358,57 @@ describe("sandbox frame retry tags", () => {
     expect(f.reply()).toEqual({ ok: false, error: "blocked", retry: true });
   });
 
+  // r1 Should 4: before "ready" only the user script can raise an ErrorEvent (a compile error, or
+  // top-level code after escaping the function body) or post anything: its own deterministic fault.
+  it.each<[string, (w: FakeWorker) => void, unknown]>([
+    [
+      "the script fails to compile",
+      (w) => w.onerror?.(error("Uncaught SyntaxError: Unexpected end of input")),
+      { ok: false, error: "Uncaught SyntaxError: Unexpected end of input" },
+    ],
+    [
+      "an escaped script posts before ready",
+      (w) => w.onmessage?.({ data: { ok: false, error: "x", retry: true } }),
+      { ok: false, error: "protocol" },
+    ],
+  ])("does not tag retry when %s", (_name, act, expected) => {
+    const f = frame();
+    act(f.worker());
+    expect(f.reply()).toEqual(expected);
+  });
+
   it.each<[string, (w: FakeWorker) => void]>([
     ["the script throws", (w) => w.onmessage?.({ data: { ok: false, error: "timeout" } })],
     ["the worker errors after the run started", (w) => w.onerror?.(error("late"))],
-  ])("does not tag retry when %s", (_name, act) => {
+  ])("does not tag retry when %s after start", (_name, act) => {
     const f = frame();
     f.worker().onmessage?.({ data: { ready: true } });
     act(f.worker());
     expect(f.reply()).not.toHaveProperty("retry");
+  });
+
+  // r1 Must 1: the user script shares the worker scope with the prelude's `__post`, so anything
+  // the worker sends after start is the script's word: the frame rebuilds the reply from the known
+  // fields and never forwards a `retry` it didn't decide itself.
+  it.each<[unknown, unknown]>([
+    [
+      { ok: false, error: "forged", retry: true },
+      { ok: false, error: "forged" },
+    ],
+    [
+      { ok: true, states: { a: 1 }, customData: { b: 2 }, retry: true, extra: 3 },
+      { ok: true, states: { a: 1 }, customData: { b: 2 } },
+    ],
+    [
+      { ok: false, error: { toString: 1 }, retry: true },
+      { ok: false, error: "error" },
+    ],
+    [null, { ok: false, error: "error" }],
+  ])("rebuilds the worker's reply %j from known fields only", (data, expected) => {
+    const f = frame();
+    f.worker().onmessage?.({ data: { ready: true } });
+    f.worker().onmessage?.({ data });
+    expect(f.reply()).toEqual(expected);
   });
 });
 

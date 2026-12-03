@@ -98,7 +98,11 @@ export class CustomScheduler {
   private readonly warn: (message: string) => void;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
-  /** A sandbox failure warns once per script: it can repeat on every showing. */
+  /**
+   * A run worth retrying (a run or start-up timeout, a reset, a sandbox failure) warns once per
+   * script text: it can repeat on every showing. So after the first, later run timeouts and resets
+   * of the same script are silent too; a new script text gets a new scheduler and warns again.
+   */
   private warnedRetry = false;
 
   constructor(
@@ -126,9 +130,9 @@ export class CustomScheduler {
   }
 
   /**
-   * CUSTOM-SCRIPT-RECONCILE: like `customize`, but rejects when the run timed out or the sandbox
-   * was reset (a later run may succeed). A throw or bad output still resolves `null`: the same
-   * states would fail the same way again.
+   * CUSTOM-SCRIPT-RECONCILE: like `customize`, but rejects when the run is tagged `retry` (it timed
+   * out, the sandbox was reset or failed itself; a later run may succeed). A throw, a compile error
+   * or bad output still resolves `null`: the same states would fail the same way again.
    */
   async attempt(queued: QueuedCard, deckName: string): Promise<CustomizedStates | null> {
     if (this.script.trim() === "") return null;
@@ -149,7 +153,8 @@ export class CustomScheduler {
     try {
       reply = await Promise.race([this.sandbox.run(this.script, input, this.timeoutMs), watchdog]);
     } catch (error) {
-      reply = { ok: false, error: String(error) };
+      // The host's sandbox failed, not the script: worth another run.
+      reply = { ok: false, error: String(error), retry: true };
     } finally {
       this.clearTimer(handle);
     }

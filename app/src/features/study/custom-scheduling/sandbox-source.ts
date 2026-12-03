@@ -83,10 +83,11 @@ export const SANDBOX_CSP =
  * - frame → host `{ type: "jade-sched-ready" }` once;
  * - host → frame `{ type: "jade-sched-run", id, script, input, timeoutMs }`;
  * - frame → host `{ type: "jade-sched-result", id, reply }`, where `reply` is the worker's
- *   `{ ok: true, states, customData }` / `{ ok: false, error }`, or a failure of the frame's own
- *   making `{ ok: false, error, retry: true }` (STUDY-BACKSTOP-FOLLOW): a timeout, a worker that
- *   can't be built or never starts, or a protocol break. A later run may succeed; a script's own
- *   error never carries the tag.
+ *   `{ ok: true, states, customData }` / `{ ok: false, error }` rebuilt from those fields only, or
+ *   a failure of the frame's own making `{ ok: false, error, retry: true }`
+ *   (STUDY-BACKSTOP-FOLLOW): a timeout (also a worker that never starts), a Worker that can't be
+ *   constructed, or a worker script that failed to load. A later run may succeed. The script's
+ *   own errors never carry the tag: a throw, a compile error, or anything the worker posts (r1).
  */
 export function sandboxDocument(): string {
   const frameScript = `
@@ -125,15 +126,21 @@ addEventListener("message", (event) => {
         worker.postMessage(input);
         return;
       }
-      if (started) finish(m.data);
-      else retry("protocol");
+      // The script shares the worker with the prelude's __post: whatever the worker sends is the
+      // script's word, so only the known fields pass, never a retry tag (r1 Must 1). Before ready
+      // only a script that escaped its function body can post.
+      const d = m.data || {};
+      const error = typeof d.error === "string" ? d.error : "error";
+      if (!started) finish({ ok: false, error: "protocol" });
+      else finish(d.ok === true ? { ok: true, states: d.states, customData: d.customData } : { ok: false, error });
     };
-    // Before "ready" the worker never ran the script (it failed to load): worth another try.
+    // An ErrorEvent (it has a message) comes from running the worker's code; the prelude itself
+    // can't fail, so it is the script's own error, also before ready (a compile error). Only a
+    // worker script that failed to load (a plain Event) is worth another try (r1 Should 4).
     worker.onerror = (e) => {
       e.preventDefault();
-      const error = String(e.message || "error");
-      if (started) finish({ ok: false, error });
-      else retry(error);
+      if (typeof e.message === "string") finish({ ok: false, error: e.message || "error" });
+      else retry("worker failed to load");
     };
     worker.onmessageerror = () => finish({ ok: false, error: "unclonable result" });
   } catch (e) {
