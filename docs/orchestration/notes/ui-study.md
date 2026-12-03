@@ -205,3 +205,14 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `page.addInitScript` runs in the sandboxed card frame too: a deterministic way to hold the reveal fade at 60 ms (patch `Element.prototype.animate`: pause, set `currentTime`).
 - Unit-proving "nothing awaits X": give the fake `finished`/`ready` getters that count reads.
 - Bash guard refused `python3 - <<EOF` and chained commands again: use Edit.
+
+## STUDY-BACKSTOP-FOLLOW-b
+
+- Head rule: `reconcile` uses `!fresh?.answerable` from the JUST-FETCHED queue only (a prefetched card was fetched below the head with `answerable:false` and is still shown/answered). `fakeApi` now computes `answerable` like the core; `dayLearning` set = learning cards in the main queue.
+- `pendingAnswers -= 1` only when `gen === this.generation`. Proving it needs `await session.idle()` (10 microtask settles weren't enough to see the extra queue read).
+- Customizer: pending entries `{capped, timedOut, rejected}`; `customize` loops `Promise.race` over loads newer than `applied`, throws only for a timed-out one (marks it `rejected`); `onLateApply` fires once for a rejected load that applies changed text, and that load resolves false. StudyScreen wires it to `session.recustomize()`.
+- Worker prelude loads the script itself (`importScripts` of a worker-made blob, JSON-string body) so a compile error is a caught exception → `{loadError}` → frame `{ok:false,error}` untagged. Prelude helpers in a `{}` block are invisible to the imported script; top-level consts (`__post`, `__run`) are shared (global lexical scope across classic scripts, also in node:vm `runInContext`).
+- Playwright WebKit (webkit-2388, PW 1.65.1, installed locally) DOES reproduce webkit2gtk's plain-Event-on-compile-error: old frame gave `{error:"worker failed to load", retry:true}`. `webkit` project is limited to the security spec.
+- node:vm worker model: `createContext(scope)` + `runInContext` so `importScripts` can evaluate a blob in the same context; FakeBlob + a blob URL map.
+- Bash guard: `git -C ..` and `cd … && git …` are refused in a worktree; use `git -C <absolute worktree path>` as its own command.
+- No SendMessage channel to the master mid-step: a "ask for a machine slot" instruction can't be followed; keep e2e runs to one spec, `--workers=1`, and say so in the report.
