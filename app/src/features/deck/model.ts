@@ -111,7 +111,7 @@ export function dayWord(now: Date, at: Date): "today" | "tomorrow" | "later" {
 }
 
 /**
- * The scheduler's day for a moment: the day starts at the rollover hour (Anki's "next day starts
+ * The scheduler's day for a moment: the day starts at the rollover hour (the "next day starts
  * at", 4 am by default), so between midnight and then it is still yesterday. Coming up's days
  * (core's `futureDue`) count from it.
  */

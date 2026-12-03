@@ -547,7 +547,7 @@ export function DeckOverview({
 
 /**
  * The description in the prose width, at most about nine lines until "Show more": a long one
- * (Anki decks often carry pages of instructions) must not push Study Now below the fold.
+ * (imported decks often carry pages of instructions) must not push Study Now below the fold.
  */
 function DescriptionBlock({ blocks }: { blocks: ReturnType<typeof descriptionBlocks> }) {
   const ref = useRef<HTMLDivElement>(null);
