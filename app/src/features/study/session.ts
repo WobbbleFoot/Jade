@@ -328,7 +328,8 @@ export class StudySession {
         // Only this generation's answer ends its refusal streak (an older one may land after Undo).
         if (gen === this.generation) this.backstopArmed = true;
         if (result?.leeched) this.onLeech?.(answer.cardId);
-        this.pendingAnswers -= 1;
+        // A restart reset the count: an older answer landing now is not one of this generation's.
+        if (gen === this.generation) this.pendingAnswers -= 1;
         // A later answer is already queued: it will refresh with fresher data.
         if (this.pendingAnswers > 0 || gen !== this.generation) return;
         const queue = await this.api.queuedCards(this.fetchLimit);
@@ -473,19 +474,18 @@ export class StudySession {
       return;
     }
     const index = queue.cards.findIndex((c) => c.card.id === shown.queued.card.id);
-    // The shown card left the queue (e.g. buried with its sibling), or a rebuild put a new or
-    // review card ahead of it, which the core refuses to let it be answered past: show the head.
-    if (index < 0 || queue.cards.slice(0, index).some((c) => c.kind !== "learning")) {
+    const fresh = queue.cards[index];
+    // The shown card left the queue (e.g. buried with its sibling), or the core would refuse its
+    // answer (CCR-STUDY-ANSWERABLE: a rebuild put a main-queue card ahead of it, a day-learning
+    // card included): show the head. `answerable` is only trusted from this just-fetched queue; a
+    // prefetched card was fetched below the head and is shown and answered all the same.
+    if (!fresh?.answerable) {
       await this.showFromQueue(queue, gen);
       return;
     }
-    const fresh = queue.cards[index];
     // New states for the shown card get their own script run (a no-op when unchanged).
-    if (fresh) this.runCustomizer(fresh);
-    this.set({
-      counts: queue.counts,
-      current: fresh ? { queued: fresh, rendered: shown.rendered } : shown,
-    });
+    this.runCustomizer(fresh);
+    this.set({ counts: queue.counts, current: { queued: fresh, rendered: shown.rendered } });
     await this.prefetch(queue.cards[index + 1], gen);
   }
 }

@@ -93,12 +93,30 @@ export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]
   const leeches = new Set<number>();
   /** Card ids whose render shows edited text (simulates a note edit). */
   const edited = new Map<number, string>();
+  /**
+   * Learning card ids that sit in the main queue (interday learning), so they follow the main
+   * queue's answerable rule rather than the intraday one.
+   */
+  const dayLearning = new Set<number>();
+  /**
+   * The core's rule (CCR-STUDY-ANSWERABLE, Anki `pop_entry`): an intraday learning card is
+   * answerable wherever it is, a main-queue card only at the head of the main queue.
+   */
+  const withAnswerable = (cards: QueuedCard[]): QueuedCard[] => {
+    let mainHeadSeen = false;
+    return cards.map((c) => {
+      if (c.kind === "learning" && !dayLearning.has(c.card.id)) return { ...c, answerable: true };
+      const answerable = !mainHeadSeen;
+      mainHeadSeen = true;
+      return { ...c, answerable };
+    });
+  };
   const api: StudyApi & { fail: { answer: boolean; queue: boolean } } = {
     fail: { answer: false, queue: false },
     queuedCards(limit: number): Promise<QueuedCards> {
       calls.queuedCards += 1;
       if (api.fail.queue) return Promise.reject(new Error("queue failed"));
-      return Promise.resolve({ cards: queue.slice(0, limit), counts: counts() });
+      return Promise.resolve({ cards: withAnswerable(queue).slice(0, limit), counts: counts() });
     },
     render(cardId) {
       calls.render += 1;
@@ -117,5 +135,5 @@ export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]
       return Promise.resolve({ leeched: leeches.has(answer.cardId) });
     },
   };
-  return { api, queue, answers, calls, leeches, edited };
+  return { api, queue, answers, calls, leeches, edited, dayLearning };
 }
