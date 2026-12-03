@@ -20,7 +20,7 @@ inputs:
     description: "true: pnpm, Node (.nvmrc) and the app's dependencies (frozen lockfile)"
     default: "false"
   playwright:
-    description: "true: Playwright's Chromium with its system dependencies"
+    description: "true: Playwright's Chromium and WebKit (cached by Playwright version) with their system dependencies"
     default: "false"
 runs:
   using: composite
@@ -83,7 +83,26 @@ runs:
       if: inputs.node == 'true'
       shell: bash
       run: pnpm -C app install --frozen-lockfile
-    - name: Playwright browser
+    # STUDY-BACKSTOP-FOLLOW-b r1: WebKit runs the custom-scheduling security spec. Every shard may
+    # draw some of its tests, and the impact probe runs them all, so each job installs both. The
+    # browsers are cached by Playwright version (it pins their builds); the system packages are
+    # apt-installed every time, as before.
+    - name: Playwright version
+      id: playwright-version
       if: inputs.playwright == 'true'
       shell: bash
+      run: echo "version=$(pnpm -C app exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v5
+      id: playwright-cache
+      if: inputs.playwright == 'true'
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-chromium-webkit
+    - name: Playwright browsers
+      if: inputs.playwright == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+      shell: bash
       run: pnpm -C app exec playwright install --with-deps chromium webkit
+    - name: Playwright system dependencies (browsers from the cache)
+      if: inputs.playwright == 'true' && steps.playwright-cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: pnpm -C app exec playwright install-deps chromium webkit

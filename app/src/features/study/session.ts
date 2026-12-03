@@ -339,8 +339,9 @@ export class StudySession {
         if (gen !== this.generation) return;
         if (notAtTop(error)) {
           this.set({ history: this.snapshot.history.slice(0, historyBefore) });
-          // A rebuild put another card ahead of the one answered (a day-learning card, which
-          // `reconcile` can't tell apart): nothing was written, so re-read from the head.
+          // A rebuild put another card ahead of the one answered after the queue `reconcile` last
+          // read (so its `answerable` flag was stale): nothing was written, so re-read from the
+          // head.
           if (this.backstopArmed) {
             this.backstopArmed = false;
             return this.restart();

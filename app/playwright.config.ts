@@ -1,8 +1,19 @@
+import { existsSync } from "node:fs";
 import process from "node:process";
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig, devices, webkit } from "@playwright/test";
 
 // Gates pick a free port (PW_PORT) so parallel agents and integration runs never collide.
 const PORT = Number(process.env.PW_PORT ?? "1430");
+
+// FOLLOW-b r1: a local run without WebKit installed leaves the `webkit` project out and says so.
+// CI (which sets CI) always keeps it, so a missing WebKit there fails the run.
+const WEBKIT = Boolean(process.env.CI) || existsSync(webkit.executablePath());
+if (!WEBKIT)
+  console.warn(
+    "Playwright: WebKit is not installed, so the `webkit` project (the custom-scheduling " +
+      "security spec) is left out of this run. Install it with: " +
+      "pnpm -C app exec playwright install webkit",
+  );
 
 /** UI tests run in a plain browser against the mock IPC backend (P00.08). */
 export default defineConfig({
@@ -41,11 +52,15 @@ export default defineConfig({
     },
     // STUDY-BACKSTOP-FOLLOW-b: the custom-scheduling sandbox behaves differently in WebKit (the
     // engine of the Linux webview): its security spec runs there too, and only that spec.
-    {
-      name: "webkit",
-      testMatch: /custom-scheduling\.security\.spec\.ts/,
-      use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } },
-    },
+    ...(WEBKIT
+      ? [
+          {
+            name: "webkit",
+            testMatch: /custom-scheduling\.security\.spec\.ts/,
+            use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } },
+          },
+        ]
+      : []),
   ],
   webServer: {
     command: `pnpm exec vite --port ${String(PORT)} --strictPort`,
