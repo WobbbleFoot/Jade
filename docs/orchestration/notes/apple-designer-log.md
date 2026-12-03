@@ -2315,6 +2315,18 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Its finding (plain path: two navigations in a tick save the old DOM's position under the new entry) was sent to "r2x" (move owner).
 - Known limit, for the report: a lazily loaded tab panel, or a shortcut with focus outside main, isn't re-read until the next scroll.
 
+### 2026-12-03T14:17Z — r2x accepted and merged; cut-entrance follow-up out
+- "r2x" `b0569752`:
+  - BLOCKING 1: `owed`/`settle`, the on-show change's `after` runs once, at the wait's end or at cancel; cancel comes before `navNow` moves;
+  - found while checking: a cancelled change cut the on-show heading follow, so `stopFollow` moved into commit;
+  - item 4: the same-screen check uses `pending ?? navNow`;
+  - plain-path stale save: a `rendered` ref guards the save;
+  - swap try/finally; unmount cleanup (cancel, stopFollow, scrollMemory.cancel); `shownRoute` once; ScreenReady doc.
+  - Each fix red, green, red on revert (one plain-path guard labelled). No existing test changed. check-fast 1358.
+  - Deviations: the save guard compares the rendered routeKey (not the entry key); Go › Today while a change waits adds a history entry (the same as if it had finished).
+- Read the diff. **Accepted.** Merged → `2907a8b4`. Fixed its supersede-style mock to `Promise<boolean>` (`77b40f04`); **check-fast 0 (1366)**.
+- Follow-up (its own flag, fixed now since there's no round 3): `cancelScreenChange` skips the on-show change's still-running transition, cutting its entrance. Sent to the same helper on `AW-MOTION-a-r2-z`.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
