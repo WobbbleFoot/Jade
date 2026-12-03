@@ -28,6 +28,7 @@ import {
   keyOf,
   normalizePath,
   parseHunks,
+  reachableFrom,
   readsAppSrc,
   resolveImport as resolveIn,
   selectTests,
@@ -96,21 +97,6 @@ for (const path of git("ls-files", "-z", "--others", "--exclude-standard").split
 const isFile = (path) => existsSync(join(root, path)) && !statSync(join(root, path)).isDirectory();
 const resolveImport = (from, spec) => resolveIn(from, spec, isFile);
 
-// Every app/src module some other module still imports (working tree), built on first use.
-let imported;
-function stillImported(target) {
-  if (!imported) {
-    imported = new Set();
-    for (const file of listFiles("app/src", /\.[cm]?[jt]sx?$/)) {
-      const source = readFileSync(join(root, file), "utf8");
-      for (const m of source.matchAll(/(?:from\s*|import\s*\(?\s*)["'](\.[^"']+)["']/g)) {
-        const hit = resolveImport(file, m[1]);
-        if (hit && hit !== "style") imported.add(hit);
-      }
-    }
-  }
-  return imported.has(target);
-}
 
 // App modules at the map's commit that may import `target` (their text names its file), for the
 // readers of a changed pure-literal const; null when an import.meta.glob reaches it (a namespace).
@@ -171,15 +157,32 @@ for (const [file, source] of e2eSources) {
   if (file.endsWith(".spec.ts")) into.add(file);
   for (const spec of specsReaching(e2eGraph, file)) into.add(spec);
 }
+// One pass over the app sources (working tree): import.meta.glob owners, for new files and for
+// export-list changes (round 1 MUST 4); names any module turns into text, for functions that run
+// elsewhere (MUST 5: x.toString(), String(x), and `${x}` of an imported name); stylesheets another
+// stylesheet @imports (SHOULD: they load without a record).
 const globs = [];
-if (changes.some((c) => c.status === "A" && classifyPath(c.path) === "src")) {
-  for (const module of listFiles("app/src", /\.[cm]?[jt]sx?$/)) {
-    const source = readFileSync(join(root, module), "utf8");
-    if (!source.includes("import.meta.glob")) continue;
+const serialized = new Set();
+const cssImported = new Set();
+for (const module of listFiles("app/src", /\.([cm]?[jt]sx?|css)$/)) {
+  const source = readFileSync(join(root, module), "utf8");
+  if (module.endsWith(".css")) {
+    for (const m of source.matchAll(/@import\s+(?:url\(\s*)?["'](\.[^"']+)["']/g)) {
+      cssImported.add(normalizePath(`${module.slice(0, module.lastIndexOf("/"))}/${m[1]}`));
+    }
+    continue;
+  }
+  if (source.includes("import.meta.glob")) {
     const dir = module.slice(0, module.lastIndexOf("/"));
     globs.push({ module, regexps: globPatterns(source).flat().map((p) => globToRegExp(dir, p)) });
   }
+  const imported = new Set([...source.matchAll(/import\s*\{([^}]*)\}/g)].flatMap((m) => m[1].split(",").map((n) => n.trim().split(/\s+as\s+/).pop())));
+  for (const m of source.matchAll(/\b([A-Za-z_$][\w$]*)\.toString\(\s*\)|\bString\(\s*([A-Za-z_$][\w$]*)\s*\)|\$\{\s*([A-Za-z_$][\w$]*)\s*\}/g)) {
+    if (m[3] === undefined || imported.has(m[3])) serialized.add(m[1] ?? m[2] ?? m[3]);
+  }
 }
+// Everything the e2e global setup reaches: a change there can fail every test (round 1 MUST 1).
+const setupReach = reachableFrom(e2eGraph, "app/e2e/global-setup.ts");
 
 // Hunks and function ranges for changed scripts that some test loaded.
 const requireTs = createRequire(join(root, "app", "package.json"));
@@ -210,13 +213,16 @@ for (const change of changes) {
     newSource,
     hunks: change.hunks,
     resolve: (spec) => resolveImport(change.path, spec),
-    stillImported,
     importers: importersAt,
     resolveFrom: resolveImport,
+    serialized,
   });
 }
 
-const result = selectTests({ map, changes, e2eGraph, globs, current, srcReaders, srcPresence });
+for (const change of changes) {
+  if (change.status === "M") change.globOwners = globs.filter((g) => g.regexps.some((re) => re.test(change.path))).map((g) => g.module);
+}
+const result = selectTests({ map, changes, e2eGraph, globs, current, srcReaders, srcPresence, setupReach, cssImported });
 if (result.all) finish({ lines: [], summary: { all: result.all, selected: total, total, mapCommit: map.commit } });
 
 const exists = current ? new Set(current) : undefined;

@@ -108,7 +108,8 @@ function plant() {
 }
 
 function check() {
-  const [reportPath, listPath] = rest;
+  // Positional arguments, wherever --json sits (round 1 nit).
+  const [reportPath, listPath] = rest.filter((a, i) => a !== "--json" && rest[i - 1] !== "--json");
   const report = JSON.parse(readFileSync(reportPath, "utf8"));
   const all = listPath === "ALL";
   const picked = new Set(all ? [] : readFileSync(listPath, "utf8").split("\n").filter(Boolean));

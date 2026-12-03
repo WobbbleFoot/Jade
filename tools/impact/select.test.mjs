@@ -19,8 +19,11 @@ import {
   literalConst,
   keyOf,
   parseHunks,
+  exportedNames,
+  reachableFrom,
   readsAppSrc,
   readsOf,
+  serializedNames,
   resolveImport,
   selectTests,
   sourceFile,
@@ -232,16 +235,25 @@ test("statementKind: what each top-level statement can do at run time", () => {
   );
 });
 
-const analyze = (oldSource, newSource, hunks, { resolve = () => undefined, stillImported = () => true, importers, resolveFrom } = {}) =>
-  analyzeChange({ ts, path: "app/src/m.tsx", oldSource, newSource, hunks, resolve, stillImported, importers, resolveFrom });
+const analyze = (oldSource, newSource, hunks, { resolve = () => undefined, importers, resolveFrom } = {}) =>
+  analyzeChange({ ts, path: "app/src/m.tsx", oldSource, newSource, hunks, resolve, importers, resolveFrom });
 
 test("analyzeChange: types, added functions and exports are neutral; a signature reaches its callers' tests", () => {
   const oldSrc = ["type A = 1;", "export function f(x = 1) {", "  return x;", "}", "export { f as g };"].join("\n");
   const newSrc = ["type A = 2;", "export function f(x = 2) {", "  return x;", "}", "export function h() {", "  return 0;", "}", "export { f as g, h };"].join("\n");
-  assert.deepEqual(analyze(oldSrc, newSrc, [{ start: 1, end: 1, newStart: 1, newEnd: 1 }]), [], "type alias");
-  assert.deepEqual(analyze(oldSrc, newSrc, [{ start: 2, end: 2, newStart: 2, newEnd: 2 }]), [{ type: "fn", range: [2, 4] }], "signature");
-  assert.deepEqual(analyze(oldSrc, newSrc, [{ start: 4, end: 3, newStart: 5, newEnd: 7 }]), [], "a new function");
-  assert.deepEqual(analyze(oldSrc, newSrc, [{ start: 5, end: 5, newStart: 8, newEnd: 8 }]), [], "export list");
+  // These two sources also differ in their exports (h is new): that file-wide "exports" effect is
+  // checked below; here only each hunk's own effect.
+  const own = (effects) => effects.filter((e) => e.type !== "exports");
+  assert.deepEqual(own(analyze(oldSrc, newSrc, [{ start: 1, end: 1, newStart: 1, newEnd: 1 }])), [], "type alias");
+  assert.deepEqual(own(analyze(oldSrc, newSrc, [{ start: 2, end: 2, newStart: 2, newEnd: 2 }])), [{ type: "fn", range: [2, 4] }], "signature");
+  // Round 1 MUST 4: a new export is now an "exports" effect, which selectTests ignores unless the
+  // module is read through import.meta.glob (checked in the MUST 4 tests below).
+  const added = analyze(oldSrc, newSrc, [{ start: 4, end: 3, newStart: 5, newEnd: 7 }]);
+  assert.deepEqual(added.map((e) => [e.type, e.removed]), [["exports", false]], "a new function");
+  assert.deepEqual(analyze(oldSrc, newSrc, [{ start: 5, end: 5, newStart: 8, newEnd: 8 }]).map((e) => [e.type, e.removed]), [["exports", false]], "export list");
+  assert.deepEqual(pick([{ path: "app/src/a.tsx", status: "M", hunks: [], oldRanges: RANGES, effects: added }]), [], "an added export, no glob: nothing");
+  const removed = [{ type: "exports", removed: true, why: "x" }];
+  assert.deepEqual(pick([{ path: "app/src/a.tsx", status: "M", hunks: [], oldRanges: RANGES, effects: removed }]), ["loaded a only", "ran inner"], "a removed export: its loaders");
 });
 
 test("analyzeChange: real top-level code reaches every loader", () => {
@@ -262,11 +274,10 @@ test("analyzeChange: imports — a new module reaches loaders that lacked it; st
   assert.equal(style[0]?.type, "loaders");
   const sideEffect = analyze("", 'import "pkg/polyfill";\n', [{ start: 0, end: -1, newStart: 1, newEnd: 1 }], { resolve });
   assert.equal(sideEffect[0]?.type, "loaders");
-  const dropped = (still) => analyze('import { a } from "./x";\n', "", [{ start: 1, end: 1, newStart: 1, newEnd: 0 }], { resolve, stillImported: () => still });
   // TEST-OPT-1c-USE finding 8: a test that loaded m got x through m even when other modules (that
   // test may never load) still import x, so a dropped import reaches every loader of m.
-  assert.equal(dropped(true)[0]?.type, "loaders", "x is still imported elsewhere");
-  assert.equal(dropped(false)[0]?.type, "loaders", "x loses its last importer");
+  const dropped = analyze('import { a } from "./x";\n', "", [{ start: 1, end: 1, newStart: 1, newEnd: 0 }], { resolve });
+  assert.equal(dropped[0]?.type, "loaders", "a dropped import");
   const typeOnly = analyze("", 'import type { T } from "./y";\n', [{ start: 0, end: -1, newStart: 1, newEnd: 1 }], { resolve });
   assert.deepEqual(typeOnly, [], "a type-only import");
 });
@@ -469,4 +480,97 @@ test("every impact tool says it is shadow-only [finding 13]", async () => {
   const tools = readdirSync(dir).filter((f) => !f.endsWith(".test.mjs")).map((f) => join(dir, f));
   tools.push(fileURLToPath(new URL("../../app/e2e/impact.ts", import.meta.url)));
   for (const file of tools) assert.match(readFileSync(file, "utf8").slice(0, 1500), /SHADOW-ONLY/, file);
+});
+
+// ---- TEST-OPT-1c-USE round 1 (master review) ----
+
+test("reachableFrom + selectTests: anything global-setup reaches shapes every test [R1 MUST 1]", () => {
+  const graph = e2eImports([
+    ["app/e2e/global-setup.ts", 'import { GALLERY_PATH } from "./gallery-helpers";\nimport { lazyModuleUrls } from "./lazy-modules";\n'],
+    ["app/e2e/gallery-helpers.ts", 'import { SECTION_IDS } from "../src/features/dev-gallery/section-ids";\n'],
+    ["app/e2e/lazy-modules.ts", 'import { readdirSync } from "node:fs";\n'],
+    ["app/e2e/other.spec.ts", 'import { x } from "./other-helper";\n'],
+    ["app/e2e/other-helper.ts", ""],
+  ]);
+  const reach = reachableFrom(graph, "app/e2e/global-setup.ts");
+  const all = (path) => selectTests({ map: MAP, changes: [{ path, status: "M" }], e2eGraph: graph, setupReach: reach }).all;
+  assert.match(all("app/e2e/lazy-modules.ts") ?? "", /global setup/);
+  assert.match(all("app/e2e/gallery-helpers.ts") ?? "", /global setup/);
+  assert.match(all("app/src/features/dev-gallery/section-ids.ts") ?? "", /global setup/);
+  assert.equal(all("app/e2e/other-helper.ts"), null, "a helper global-setup doesn't reach");
+});
+
+test("selectTests: a screenshot baseline picks the spec that owns it; an unknown folder picks everything [R1 MUST 2]", () => {
+  const map = { commit: "c0", files: [], tests: [
+    { project: "chromium", file: "gallery.visual.spec.ts", titlePath: ["shot"], loaded: [], ran: [] },
+    { project: "chromium", file: "nav/a.spec.ts", titlePath: ["nav"], loaded: [], ran: [] },
+    { project: "chromium", file: "other.spec.ts", titlePath: ["other"], loaded: [], ran: [] },
+  ] };
+  const run = (path, status = "M") => {
+    const out = selectTests({ map, changes: [{ path, status }] });
+    return out.all ? "ALL" : [...out.tests].map((i) => map.tests[i].titlePath[0]);
+  };
+  assert.deepEqual(run("app/e2e/__screenshots__/gallery.visual.spec.ts/home-light.png"), ["shot"]);
+  assert.deepEqual(run("app/e2e/__screenshots__/gallery.visual.spec.ts/new.png", "A"), ["shot"]);
+  assert.deepEqual(run("app/e2e/__screenshots__/nav/a.spec.ts/x.png", "D"), ["nav"]);
+  assert.equal(run("app/e2e/__screenshots__/gone.spec.ts/x.png"), "ALL");
+});
+
+test("selectTests: an added file that can shadow an import target picks that target's loaders [R1 MUST 3]", () => {
+  const map = { commit: "c0", files: ["app/src/foo/index.ts", "app/src/x.ts", "app/src/y.tsx"], tests: [
+    { project: "chromium", file: "a.spec.ts", titlePath: ["foo"], loaded: [0], ran: [] },
+    { project: "chromium", file: "a.spec.ts", titlePath: ["x"], loaded: [1], ran: [] },
+    { project: "chromium", file: "a.spec.ts", titlePath: ["y"], loaded: [2], ran: [] },
+  ] };
+  const run = (path) => [...selectTests({ map, changes: [{ path, status: "A" }] }).tests].map((i) => map.tests[i].titlePath[0]).sort();
+  assert.deepEqual(run("app/src/foo.ts"), ["foo"], "foo.ts now wins over foo/index.ts");
+  assert.deepEqual(run("app/src/x.js"), ["x"], "x.js comes before x.ts in Vite's order");
+  assert.deepEqual(run("app/src/y.ts"), ["y"], "y.ts comes before y.tsx");
+  assert.deepEqual(run("app/src/z/index.ts"), [], "nothing to shadow");
+});
+
+test("resolveImport: Vite's extension order (.mjs .js .mts .ts .jsx .tsx .json) [R1 MUST 3]", () => {
+  const has = (...files) => (p) => files.includes(p);
+  assert.equal(resolveImport("app/src/a.ts", "./y", has("app/src/y.ts", "app/src/y.js")), "app/src/y.js");
+  assert.equal(resolveImport("app/src/a.ts", "./y", has("app/src/y.js", "app/src/y.mjs")), "app/src/y.mjs");
+  assert.equal(resolveImport("app/src/a.ts", "./y", has("app/src/y.tsx", "app/src/y.ts")), "app/src/y.ts");
+  assert.equal(resolveImport("app/src/a.ts", "./y", has("app/src/y/index.tsx", "app/src/y.tsx")), "app/src/y.tsx");
+});
+
+test("exportedNames + analyzeChange: a changed export list is an effect of its own [R1 MUST 4]", () => {
+  assert.deepEqual([...exportedNames(ts, "m.ts", "export function f() {}\nconst g = 1;\nexport { g as h };\nexport const k = 2;\nfunction q() {}\n")].sort(), ["f", "h", "k"]);
+  const effects = analyze("function f() {\n  return 1;\n}\n", "export function f() {\n  return 1;\n}\n", [{ start: 1, end: 1, newStart: 1, newEnd: 1 }]);
+  assert.ok(effects.some((e) => e.type === "exports"), JSON.stringify(effects));
+  const list = analyze("const x = 1;\nexport { x };\n", "const x = 1;\nexport { x, x as y };\n", [{ start: 2, end: 2, newStart: 2, newEnd: 2 }]);
+  assert.ok(list.some((e) => e.type === "exports"), JSON.stringify(list));
+  assert.deepEqual(analyze("export function f() {\n  return 1;\n}\n", "export function f() {\n  return 2;\n}\n", [{ start: 2, end: 2, newStart: 2, newEnd: 2 }]), [{ type: "fn", range: [1, 3] }], "same exports");
+});
+
+test("selectTests: an exports effect in a glob-loaded module picks the glob module's loaders [R1 MUST 4]", () => {
+  const change = { path: "app/src/a.tsx", status: "M", hunks: [], oldRanges: [], effects: [{ type: "exports", removed: false, why: "exports changed" }], globOwners: ["app/src/c.tsx"] };
+  assert.deepEqual(pick([change]), ["css and globs", "loaded a only", "ran all of c", "ran inner"]);
+});
+
+test("serializedNames + analyzeChange: any change in a file that serializes a function reaches its loaders [R1 MUST 5]", () => {
+  assert.deepEqual([...serializedNames("const a = `(${worker})()`; String(other); third.toString(); `${not_fn}`;")].sort(), ["not_fn", "other", "third", "worker"]);
+  const fn = (sig, use) => ["export function worker(" + sig + ") {", "  return 1;", "}", use].join("\n");
+  const sigEdit = (use) => analyze(fn("a = 1", use), fn("a = 2", use), [{ start: 1, end: 1, newStart: 1, newEnd: 1 }]);
+  for (const use of ["export const S = `(${worker.toString()})()`;", "export const S = String(worker);", "export const S = `(${worker})()`;"]) {
+    assert.deepEqual(sigEdit(use).map((e) => e.type), ["loaders"], use);
+  }
+  const onlyNew = analyze(fn("a = 1", ""), fn("a = 2", "export const S = String(worker);"), [{ start: 1, end: 1, newStart: 1, newEnd: 1 }, { start: 4, end: 4, newStart: 4, newEnd: 4 }]);
+  assert.ok(onlyNew.every((e) => e.type === "loaders") && onlyNew.length > 0, JSON.stringify(onlyNew));
+  const crossModule = analyzeChange({ ts, path: "app/src/m.tsx", oldSource: fn("a = 1", ""), newSource: fn("a = 2", ""), hunks: [{ start: 1, end: 1, newStart: 1, newEnd: 1 }], resolve: () => undefined, serialized: new Set(["worker"]) });
+  assert.deepEqual(crossModule.map((e) => e.type), ["loaders"], "serialized in another module");
+});
+
+test("readsAppSrc: join(..., \"src\") and require(\"fs\") count [R1 SHOULD]", () => {
+  assert.equal(readsAppSrc('const fs = require("node:fs");\nfs.readFileSync(join(root, "src", "x.ts"));\n'), "content");
+  assert.equal(readsAppSrc('import { readdirSync } from "node:fs";\nreaddirSync(join(APP, "src"));\n'), "content");
+});
+
+test("selectTests: a stylesheet another stylesheet @imports picks everything, even when it is in the map [R1 SHOULD]", () => {
+  const change = { path: "app/src/b.css", status: "M", hunks: [{ start: 1, end: 1 }] };
+  assert.equal(pick([change], { cssImported: new Set(["app/src/b.css"]) }), "ALL");
+  assert.deepEqual(pick([change]), ["css and globs", "loaded a only"], "not @import-ed: its loaders");
 });

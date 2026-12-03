@@ -68,7 +68,8 @@ test("probe check: a failing test outside the pick is a miss; inside it, or unde
   // --json writes the same counts for shadow.sh, which no longer parses the text (TEST-OPT-1c-USE 10).
   writeFileSync(join(dir, "list.txt"), "[chromium] › a.spec.ts › broke\n");
   try {
-    execFileSync("node", [PROBE, "check", join(dir, "report.json"), join(dir, "list.txt"), "--json", join(dir, "check.json")]);
+    // --json before the positional arguments (round 1 nit: any order).
+    execFileSync("node", [PROBE, "check", "--json", join(dir, "check.json"), join(dir, "report.json"), join(dir, "list.txt")]);
   } catch {
     // exit 1 on a miss
   }
