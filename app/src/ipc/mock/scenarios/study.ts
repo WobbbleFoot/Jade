@@ -31,7 +31,11 @@ function secsOf(state: QueuedCard["states"]["good"]): number {
   return 0;
 }
 
-function toQueued(card: Card, learning: boolean): QueuedCard {
+/**
+ * `answerable` follows the core (CCR-STUDY-ANSWERABLE): learning cards and the head of the main
+ * queue may be answered, main-queue cards further down may not.
+ */
+function toQueued(card: Card, learning: boolean, answerable: boolean): QueuedCard {
   const states = statesFor(card);
   return {
     card,
@@ -43,6 +47,7 @@ function toQueued(card: Card, learning: boolean): QueuedCard {
       secsOf(states.good),
       secsOf(states.easy),
     ],
+    answerable,
   };
 }
 
@@ -158,10 +163,13 @@ export const studyScenario: Scenario = (store) => {
     const back = learning
       .map((id) => store.cards.find((c) => c.id === id))
       .filter((c): c is Card => c !== undefined);
+    const main = [
+      ...due.filter((c) => c.queue === "review"),
+      ...due.filter((c) => c.queue === "new"),
+    ];
     return [
-      ...due.filter((c) => c.queue === "review").map((c) => toQueued(c, false)),
-      ...due.filter((c) => c.queue === "new").map((c) => toQueued(c, false)),
-      ...back.map((c) => toQueued(c, true)),
+      ...main.map((c, i) => toQueued(c, false, i === 0)),
+      ...back.map((c) => toQueued(c, true, true)),
     ];
   };
 
