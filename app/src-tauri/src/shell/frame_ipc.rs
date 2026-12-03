@@ -559,7 +559,7 @@ fn main_may_destroy_its_window_and_no_other_window_may() {
 }
 
 /// Reads `rel` from the vendored source of the locked `name` crate.
-fn vendored(name: &str, rel: &str) -> String {
+pub(crate) fn vendored(name: &str, rel: &str) -> String {
     let version = locked_version(name);
     let home = std::env::var_os("CARGO_HOME")
         .map(std::path::PathBuf::from)
