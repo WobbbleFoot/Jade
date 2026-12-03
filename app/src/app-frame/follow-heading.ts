@@ -18,10 +18,12 @@ function pageHeading(page: HTMLElement): HTMLElement | undefined {
 const nowhere = () => document.activeElement === null || document.activeElement === document.body;
 
 /**
- * Moves focus to the screen's heading without scrolling (a heading focused by the program draws
- * no ring, `global.css`), now or when it appears, and again if it is replaced while focus falls
- * to <body>. Stops on any key or pointer press, once focus is anywhere but <body> or that heading,
- * after `HEADING_WAIT_MS`, or when the returned function is called (a newer navigation).
+ * Moves focus that has nowhere to be (on <body>) to the screen's heading without scrolling (a
+ * heading focused by the program draws no ring, `global.css`), now or when it appears, and again
+ * if it is replaced while focus falls to <body>. Focus that is anywhere else when it starts (the
+ * sidebar, a field the user clicked) is left there. Stops on any key or pointer press, once focus
+ * is anywhere but <body> or that heading, after `HEADING_WAIT_MS`, or when the returned function
+ * is called (a newer navigation).
  */
 export function followHeading(page: HTMLElement, wait = HEADING_WAIT_MS): () => void {
   let focused: HTMLElement | undefined;
@@ -54,6 +56,6 @@ export function followHeading(page: HTMLElement, wait = HEADING_WAIT_MS): () => 
   window.addEventListener("pointerdown", stop, true);
   document.addEventListener("focusin", onFocus, true);
   observer.observe(page, { childList: true, subtree: true });
-  place();
+  check();
   return stop;
 }

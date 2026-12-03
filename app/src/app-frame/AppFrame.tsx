@@ -60,7 +60,7 @@ import {
   sameRoute,
 } from "./navigation";
 import { followHeading } from "./follow-heading";
-import { type ScreenDirection, changeScreen } from "./screen-transition";
+import { type ScreenDirection, cancelScreenChange, changeScreen } from "./screen-transition";
 import { expectScreenReady } from "./ScreenReady";
 import type { PaletteItem, RecentsStorage } from "./palette-model";
 import {
@@ -194,12 +194,6 @@ function rememberScroll(tops: Map<number, number>, key: number, page: HTMLElemen
   }
 }
 
-/** Focus is on the screen (inside <main>) or nowhere, not in the frame's own controls. */
-function focusOnPage(page: HTMLElement | null): boolean {
-  const active = document.activeElement;
-  return active === null || active === document.body || (page?.contains(active) ?? false);
-}
-
 /** Keys typed right after the shortcut wait for the palette instead of going to the page. */
 function armPaletteTypeAhead(): void {
   // Already open (or fading out): the shortcut closes it, nothing is typed ahead.
@@ -311,9 +305,10 @@ export function AppFrame({
   useLayoutEffect(() => {
     navNow.current = nav;
   });
-  /** Counts screen changes; the latest one's wait for its heading (`followHeading`), if any. */
-  const moves = useRef(0);
+  /** The last screen change's wait for its heading (`followHeading`), if any. */
   const stopFollow = useRef<(() => void) | null>(null);
+  /** The state the screen change in progress commits, until it does (null: none waiting). */
+  const pending = useRef<NavigationState | null>(null);
   useEffect(
     () => () => {
       stopFollow.current?.();
@@ -324,30 +319,51 @@ export function AppFrame({
     update: (state: NavigationState) => NavigationState,
     direction: ScreenDirection,
   ) => {
-    const target = currentRoute(update(navNow.current));
-    if (sameRoute(target, currentRoute(navNow.current))) {
+    // The screen a state shows: a route to Insights while it is off shows Today.
+    const shown = (state: NavigationState): Route => {
+      const at = currentRoute(state);
+      return at.screen === "insights" && !insightsEnabled ? { screen: "today" } : at;
+    };
+    const onShow = shown(navNow.current);
+    // Choosing the screen on show again changes no screen, and cancels a change still waiting to
+    // commit (Today, while a change to Decks waits for its code).
+    if (sameRoute(shown(update(navNow.current)), onShow)) {
+      if (pending.current !== null) cancelScreenChange();
+      pending.current = null;
       setNav(update);
       return;
     }
+    // A change still waiting to commit (in the hold, or its transition not yet swapped) gives way:
+    // this one starts from the state that change would commit, so two Backs go two steps back, and
+    // commits its own state whole. A navigation that leads back to the screen on show (Back, then
+    // Forward) just cancels it.
+    const next = update(pending.current ?? navNow.current);
+    const target = shown(next);
+    if (sameRoute(target, onShow)) {
+      cancelScreenChange();
+      pending.current = null;
+      setNav(next);
+      return;
+    }
+    pending.current = next;
     // A newer navigation ends the last one's wait for its heading.
-    const mine = ++moves.current;
     stopFollow.current?.();
     stopFollow.current = null;
-    let ready: Promise<void> | undefined;
-    // Focus follows the user into the new screen when it was on the old one (or nowhere); in the
-    // sidebar, toolbar, palette or a menu it stays put (§4).
-    const focusWasOnPage = focusOnPage(mainRef.current);
     void changeScreen({
       direction,
       kind: screenKind(target.screen),
       // Test registries bring their own components; only the app's screens have code to fetch.
       prepare: screens === undefined ? () => preloadScreen(target.screen) : undefined,
+      // The screen that will show (Today for an Insights visit while it is off): it reports ready.
+      ready: (ended) => expectScreenReady(routeKey(target), ended),
       commit: () => {
         rememberScroll(scrollTops.current, entryKey(navNow.current), mainRef.current);
-        ready = expectScreenReady(routeKey(target));
-        setNav(update);
+        // A navigation before React renders this state starts from it.
+        navNow.current = next;
+        pending.current = null;
+        setNav(next);
       },
-      ready: () => ready ?? Promise.resolve(),
+      // Runs for the latest change only (`changeScreen`).
       after: () => {
         const page = mainRef.current;
         if (!page) return;
@@ -355,9 +371,10 @@ export function AppFrame({
         const top = scrollTops.current.get(entryKey(navNow.current));
         const scroller = page.querySelector<HTMLElement>("[data-screen-scroller]");
         if (scroller && top !== undefined) scroller.scrollTop = top;
-        // The heading may come later (code or data still loading): focus reaches it then.
-        if (mine === moves.current && focusWasOnPage && focusOnPage(page))
-          stopFollow.current = followHeading(page);
+        // Focus with nowhere to be (it was on the old screen, now gone, or nowhere) goes to the
+        // new screen's heading, now or when it comes (code or data still loading); focus anywhere
+        // else (the sidebar, the toolbar, a field in the new screen) stays (§4).
+        stopFollow.current = followHeading(page);
       },
     });
   };

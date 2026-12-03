@@ -67,4 +67,18 @@ describe("screen readiness", () => {
     expect(await settled(newer)).toBe(true);
     expect(await settled(older)).toBe(true);
   });
+
+  it("reveals bug: a wait that has ended is dropped: a later report doesn't reach it", async () => {
+    const wait = new AbortController();
+    const ended = expectScreenReady("insights:", wait.signal);
+    const live = expectScreenReady("insights:");
+    wait.abort();
+    render(
+      <ScreenReadyScope id="insights:">
+        <Reporting ready />
+      </ScreenReadyScope>,
+    );
+    expect(await settled(live)).toBe(true);
+    expect(await settled(ended)).toBe(false);
+  });
 });

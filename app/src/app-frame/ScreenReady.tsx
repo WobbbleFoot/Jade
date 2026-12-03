@@ -10,13 +10,27 @@
  */
 import { type ReactNode, createContext, useContext, useEffect } from "react";
 
-const waiters = new Map<string, (() => void)[]>();
+const waiters = new Map<string, Set<() => void>>();
 const ScopeContext = createContext<string | null>(null);
 
-/** Resolves when the screen with this id reports ready (any earlier wait for it resolves too). */
-export function expectScreenReady(id: string): Promise<void> {
+/**
+ * Resolves when the screen with this id reports ready (any earlier wait for it resolves too).
+ * Once `ended` aborts (the screen change stopped waiting, ready or out of time) the wait is
+ * dropped: a screen that never reports doesn't keep it.
+ */
+export function expectScreenReady(id: string, ended?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
-    waiters.set(id, [...(waiters.get(id) ?? []), resolve]);
+    if (ended?.aborted) return;
+    const waiting = waiters.get(id) ?? new Set();
+    waiters.set(id, waiting.add(resolve));
+    ended?.addEventListener(
+      "abort",
+      () => {
+        waiting.delete(resolve);
+        if (waiting.size === 0 && waiters.get(id) === waiting) waiters.delete(id);
+      },
+      { once: true },
+    );
   });
 }
 
