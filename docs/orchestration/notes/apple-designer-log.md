@@ -2459,6 +2459,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-OUT (master): push held, diagnosis, plan. Helper "seb-r2" (Opus **high**, debugging), worktree `apple-designer-seb-r2`, branch `agent/apple-designer/SCREEN-ERROR-BOUNDARY-r2` from `a515a096`; jsdom red (return visit while the fetch pends), a no-loop test, and an e2e delay route forcing the race at workers=1.
 - MSG-IN (master): plan OK; review when done; **MERGE-LOCK taken back** for its batches (2b2 drain budget, JOBID-UI, MEDIA-CHECK-ATOMIC); ask again for lock + slot when ready to gate.
 
+### 2026-12-03T19:37Z — SEB r2 merged; gate on a515a096 finished; review + lock asked
+- Gate on `a515a096` final: `PASS G0 G4 G5 G6 G7 G8 · SKIP G2 G3 · FAIL G1`. G6 1190 s, no picture change; **G7 startup 534624 B (baseline 532413, +2.2 KB)**; G1 only the race.
+- seb-r2 report read; diff read; accepted. `renewIfFailed` per feature, called once in the boundary's constructor (no-op unless this feature's lazy is the failed one; never in render). Reds `cd116674` (pending return visit: alert not null; still-failing visit: "expected 1 to be 2") → fix `e77c2210`; red again on revert. lazy test's `before` count moved after the error shows (assertion unchanged). e2e `delayFirstStatistics` (400 ms) forces the race at workers=1. Merged `cbb15395`; origin/main `7b75174e` merged `6d72218d` (no app/ change); worktree removed.
+- §2.5: a new visit makes a fresh attempt (`76a19c02`). vitest app-frame 243/243.
+- MSG-OUT (master): r2 for review; asked for MERGE-LOCK + slot (e2e ×3, full merge gate, push).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
