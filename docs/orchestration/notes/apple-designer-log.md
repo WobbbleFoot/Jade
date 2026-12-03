@@ -2336,6 +2336,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): AW-MOTION-a round 2 **APPROVED**; **MERGE-LOCK GRANTED** (main `6e255eb2` green; no master pushes until I report). Conditions: merge main; quick gate GATES_SCANS=all (G1 3→4 approved in the merge's metrics.json); local G6 (only frame-* ×4 change, plus the 3 new screen-skeleton-*); code-only; --no-ff.
 - Merged origin/main `6e255eb2` → `1055863f` (clean; none of my docs touched). check-fast 0 (1386). Quick gate (68 paths): G0 PASS, G8 PASS, G1 4>3 (approved). Local G6 started in the background.
 
+### 2026-12-03T14:46Z — local G6: STOPPED, 2 unexpected pictures
+- G6 (merge level, 68 paths): 1049 passed, **2 failed**: `image-occlusion-review.spec.ts` "IO review visual" light/dark (io-question-*.png, ~5%).
+- I looked at the diff, actual and expected: only the toolbar strip changed (the Study screen is at the top, so no hairline or fill), the same intended change as frame-*. **My miss:** the slot-2 visual run covered gallery.visual.spec.ts only.
+- Per the condition, stopped before the merge. MSG-OUT: asked to re-shoot exactly those 2, then re-run G6 in full with no update.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
