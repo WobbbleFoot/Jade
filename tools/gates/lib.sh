@@ -10,6 +10,7 @@ PATHS="${GATE_PATHS:-}"   # space-separated changed paths; empty = everything
 LOGDIR="${GATE_LOGDIR:-$ROOT/target/gates}"
 mkdir -p "$LOGDIR"
 RUN_ID="${GATE_RUN_ID:-}"   # one id per run.sh invocation (CI-SPEED: later gates reuse G1's results)
+GATES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # this file's directory (helpers next to it)
 
 # Cargo's target dir (TOOLING-2): CARGO_TARGET_DIR, else an agent worktree's .cargo/config.toml
 # target-dir (tools/agent-target.sh), else $ROOT/target (CI and the main checkout). Gate logs stay
@@ -40,25 +41,203 @@ junit_passed() {
   python3 -I "$ROOT/tools/gates/junit_check.py" "$LOGDIR/nextest-junit.xml" "$list"
 }
 
-# nextest package arguments for the touched crates: "-p a -p b", or "--workspace" when a
-# workspace-wide file changed or no --paths were given (quick level, `just check-fast`).
+# Cargo package arguments for the touched crates (quick level: `just check-fast`, the quick gate's
+# clippy and nextest): "-p a -p b", or "--workspace" when a workspace-wide file changed, no
+# --paths were given, or no path is in a crate. TEST-OPT D (master-approved 2026-12-02): the
+# touched crates plus every workspace crate that depends on one of them (tools/gates/rdeps.py),
+# so a jade-core change also checks jade-app, jade-cli, jade-sync-server and jade-testkit before a
+# report, not only in CI. Falls back to --workspace if cargo metadata fails (fails closed).
 touched_packages() {
   [ -z "$PATHS" ] && { echo "--workspace"; return; }
-  local p pkgs=()
+  local p out
+  # Build-wide inputs check the whole workspace (master's condition for D, 2026-12-02): any
+  # Cargo.toml (a crate's features and dependencies unify across the build), Cargo.lock, the
+  # toolchain file, cargo config, lint and format config, and any build script.
   for p in $PATHS; do
     case "${p%/}" in
-      Cargo.toml | Cargo.lock | rust-toolchain.toml | clippy.toml | rustfmt.toml | deny.toml | .config | .config/*)
+      Cargo.toml | */Cargo.toml | Cargo.lock | rust-toolchain | rust-toolchain.toml | .cargo | .cargo/* | */.cargo/* | \
+        clippy.toml | .clippy.toml | rustfmt.toml | .rustfmt.toml | deny.toml | .config | .config/* | build.rs | */build.rs)
         echo "--workspace"; return ;;
-      crates/core | crates/core/*) pkgs+=(jade-core) ;;
-      crates/testkit | crates/testkit/*) pkgs+=(jade-testkit) ;;
-      crates/sync-types | crates/sync-types/*) pkgs+=(jade-sync-types) ;;
-      crates/sync-server | crates/sync-server/*) pkgs+=(jade-sync-server) ;;
-      crates/cli | crates/cli/*) pkgs+=(jade-cli) ;;
-      app/src-tauri | app/src-tauri/*) pkgs+=(jade-app) ;;
     esac
   done
-  [ ${#pkgs[@]} -eq 0 ] && { echo "--workspace"; return; }
-  printf -- '-p %s ' $(printf '%s\n' "${pkgs[@]}" | sort -u)
+  # shellcheck disable=SC2086 # PATHS is a space-separated list by design
+  out=$(cd "$ROOT" && cargo metadata --no-deps --offline --format-version 1 2>/dev/null \
+    | python3 -I "$GATES_DIR/rdeps.py" --level quick $PATHS) || out=""
+  echo "${out:---workspace}"
+}
+
+# Vitest arguments for the touched paths at quick level, in VITEST_ARGS (check-fast and G1 share
+# this, so the quick gate can reuse check-fast's pass): all of Vitest when a manifest or config
+# changed, `vitest related` on the touched app/src paths, or nothing (empty array).
+vitest_selection() {
+  VITEST_ARGS=()
+  local p rel=() cfg=false
+  for p in $PATHS; do
+    case "$p" in
+      app/package.json | app/pnpm-lock.yaml | app/vite*.ts | app/vitest*.ts | app/tsconfig*.json | app/src/test/*) cfg=true ;;
+      app/src/*) [ -e "$ROOT/$p" ] && rel+=("${p#app/}") ;;
+    esac
+  done
+  if $cfg; then
+    VITEST_ARGS=(run)
+  elif [ ${#rel[@]} -gt 0 ]; then
+    VITEST_ARGS=(related "${rel[@]}" --run --passWithNoTests)
+  fi
+}
+
+# App lint and format targets at quick level, shared by check-fast and G0 so the quick gate can
+# reuse check-fast's ESLint pass (TEST-OPT C). APP_LINT (ESLint) and APP_FMT (Prettier) hold
+# paths relative to app/; APP_LINT_ALL=true means "check everything" (a lint/format config or the
+# manifest changed, or a bare "app" path). app/src-tauri/ is Rust and never linted here.
+app_lint_selection() {
+  APP_LINT=(); APP_FMT=(); APP_LINT_ALL=false
+  if paths_match '^app/(package\.json|pnpm-lock\.yaml|eslint\.config\.|eslint-rules/|tsconfig|\.prettier)'; then
+    APP_LINT_ALL=true; return
+  fi
+  local p
+  for p in $PATHS; do
+    p="${p%/}"
+    [ -e "$ROOT/$p" ] || continue # deleted
+    case "$p" in
+      app) APP_LINT_ALL=true; return ;;
+      app/src-tauri | app/src-tauri/*) ;;
+      app/*)
+        if [ -d "$ROOT/$p" ] || [[ "$p" =~ \.(ts|tsx|js|mjs)$ ]]; then APP_LINT+=("${p#app/}"); fi
+        APP_FMT+=("${p#app/}") ;;
+    esac
+  done
+}
+
+# --- Result reuse at quick level (TEST-OPT C, master-approved 2026-12-02) ---
+# Agents run `just check-fast` before each commit and the quick gate before a report; both ran the
+# same tests again on an unchanged tree. A check that passed at quick level is skipped when it is
+# asked again with the same inputs. The key covers:
+#   - the working tree's content: the tree git would commit from it (tracked, changed, deleted and
+#     untracked-but-not-ignored files, with modes), so tools/gates and tools/check-fast.sh are in
+#     it too, and a commit in between doesn't matter (check-fast before a commit, the quick gate
+#     after it: same key);
+#   - the toolchain: rustc -vV, cargo -V, cargo nextest --version, node -v, pnpm -v;
+#   - ignored inputs: every .cargo/config(.toml) cargo reads (the machine-local one included),
+#     pnpm's install state (app/node_modules/.modules.yaml) and app/.env* (Vite and Vitest load
+#     .env.local and .env.<mode>.local, which git ignores);
+#   - build and test environment variables (CARGO*, RUST*, NEXTEST_*, JADE_*, VITE_*, VITEST_*,
+#     NODE_*, PW_*, GATES_*, TZ, LANG, LANGUAGE, LC_*, CC, CC_*, CFLAGS*, CXX*);
+#   - the exact command, so a check run with weaker flags is never reused for a stronger one.
+# Merge and checkpoint level (CI, the master's merge gate) never reuse and never record.
+# GATES_NO_REUSE=1 turns it off. Stamps live in $LOGDIR/stamps (the newest 200 are kept).
+STAMPS="$LOGDIR/stamps"
+
+reuse_enabled() { [ "$LEVEL" = quick ] && [ "${GATES_NO_REUSE:-}" != 1 ]; }
+
+# Content identity of the working tree: the tree `git add -A` would write, built in a throwaway
+# copy of the index (GIT_INDEX_FILE), so the real index is never touched. It writes blob and tree
+# objects for changed files (harmless: unreferenced objects are pruned by gc). Fails (no reuse) if
+# a file can't be read.
+worktree_id() {
+  (
+    cd "$ROOT" || exit 1
+    tmp=$(mktemp "${TMPDIR:-/tmp}/gates-index.XXXXXX") || exit 1
+    trap 'rm -f "$tmp"' EXIT
+    real=$(git rev-parse --path-format=absolute --git-path index) || exit 1
+    if [ -f "$real" ]; then cp "$real" "$tmp"; else rm -f "$tmp"; fi
+    export GIT_INDEX_FILE="$tmp"
+    git --no-optional-locks add -A . >/dev/null 2>&1 || exit 1
+    tree=$(git write-tree) || exit 1
+    echo "tree $tree"
+  )
+}
+
+# Toolchain, ignored config and environment, computed once per process.
+reuse_context() {
+  if [ -z "${_REUSE_CONTEXT:-}" ]; then
+    _REUSE_CONTEXT=$(
+      cd "$ROOT" || exit 1
+      { rustc -vV; cargo -V; cargo nextest --version; node -v; pnpm -v; } 2>&1
+      d="$ROOT"
+      while :; do
+        for f in "$d/.cargo/config.toml" "$d/.cargo/config"; do
+          [ -f "$f" ] && echo "cfg $f $(sha256sum <"$f" | cut -d' ' -f1)"
+        done
+        [ "$d" = / ] && break
+        d=$(dirname "$d")
+      done
+      for f in "${CARGO_HOME:-$HOME/.cargo}/config.toml" "$ROOT/app/node_modules/.modules.yaml" "$ROOT"/app/.env "$ROOT"/app/.env.*; do
+        [ -f "$f" ] && echo "file $f $(sha256sum <"$f" | cut -d' ' -f1)"
+      done
+      { env | grep -E '^(CARGO|RUST|NEXTEST_|JADE_|VITE_|VITEST_|NODE_|PW_|GATES_|TZ=|LANG=|LANGUAGE=|LC_|CC=|CC_|CFLAGS|CXX)' \
+        | grep -vE '^(PW_PORT|GATES_NO_REUSE)=' | LC_ALL=C sort; } || true
+    ) || return 1
+  fi
+  printf '%s\n' "$_REUSE_CONTEXT"
+}
+
+# stamp_begin <command...>: returns 0 when this exact command passed on exactly these inputs (its
+# note in STAMP_NOTE); else returns 1 and remembers the key and tree for stamp_pass.
+stamp_begin() {
+  STAMP_KEY=""; STAMP_TREE=""; STAMP_NOTE=""
+  reuse_enabled || return 1
+  local ctx
+  STAMP_TREE=$(worktree_id) || { STAMP_TREE=""; return 1; }
+  ctx=$(reuse_context) || return 1
+  STAMP_KEY=$({ printf '%s\n' "$STAMP_TREE" "$ctx"; printf 'cmd'; printf ' %q' "$@"; echo; } | sha256sum | cut -d' ' -f1)
+  if [ -f "$STAMPS/$STAMP_KEY" ]; then
+    STAMP_NOTE=$(cat "$STAMPS/$STAMP_KEY")
+    touch "$STAMPS/$STAMP_KEY"
+    echo "reused: '$*' passed on this exact tree, toolchain and environment (stamp ${STAMP_KEY:0:12}; GATES_NO_REUSE=1 runs it again)" >&2
+    return 0
+  fi
+  return 1
+}
+
+# stamp_pass [note]: records a pass for the last stamp_begin, unless the tree changed while the
+# check ran (then the pass may not hold for the current files).
+stamp_pass() {
+  local key="${STAMP_KEY:-}" tree
+  STAMP_KEY=""
+  [ -n "$key" ] || return 0
+  tree=$(worktree_id 2>/dev/null) || return 0
+  [ "$tree" = "$STAMP_TREE" ] || return 0
+  # A stamp that cannot be written only costs a re-run later: never fail the check over it.
+  {
+    mkdir -p "$STAMPS" &&
+      printf '%s\n' "${1:-}" >"$STAMPS/$key.$$" && mv -f "$STAMPS/$key.$$" "$STAMPS/$key"
+    # shellcheck disable=SC2012 # stamp names are hex
+    ls -t "$STAMPS" | tail -n +201 | while read -r old; do rm -f "$STAMPS/$old"; done
+  } 2>/dev/null || true
+  return 0
+}
+
+# run_once <log-name|-> <command...>: runs the command (through run_logged, or directly with "-"),
+# unless it already passed on these exact inputs. One helper for check-fast and G0, so a check's
+# command (its stamp key) is the same in both. Sets REUSED=true when it skipped the run.
+run_once() {
+  local name="$1"; shift
+  REUSED=false
+  if stamp_begin "$@"; then REUSED=true; return 0; fi
+  if [ "$name" = - ]; then "$@" || return 1; else run_logged "$name" "$@" || return 1; fi
+  stamp_pass
+}
+
+# CI lanes (TEST-OPT A1, owner A-TEST-OPT 1): CI runs the merge-level gates as parallel jobs, each
+# one part of them (.github/workflows/ci.yml). GATES_LANE names the part; unset or "all" (local
+# runs, `just gates`, the master's merge gate) runs every part, as before.
+#   rust-lint   G0's Rust half (fmt, clippy), the gate self-tests and the rename check
+#   rust-test   G1 nextest and the ignore/skip counts, G2, G3, G4's security tests, G5
+#   app         G0's app half (ESLint, tsc, Prettier), G1 Vitest, G7
+#   e2e         G1 Playwright, one shard (GATES_PW_SHARD=i/n), kept as a blob report
+#   e2e-report  G1 merges the shards' blob reports (GATES_PW_BLOBS) into one JSON report, then G6
+#   policy      G4 without its tests (deny, pnpm audit, gitleaks, CSP), G8
+# An unknown lane name is an error (a typo would otherwise run nothing and pass).
+GATES_LANES="all rust-lint rust-test app e2e e2e-report policy"
+case " $GATES_LANES " in
+  *" ${GATES_LANE:-all} "*) ;;
+  *) echo "GATES_LANE='${GATES_LANE}' is not one of: $GATES_LANES" >&2; exit 2 ;;
+esac
+in_lane() {
+  local lane="${GATES_LANE:-all}" x
+  [ "$lane" = all ] && return 0
+  for x in "$@"; do [ "$lane" = "$x" ] && return 0; done
+  return 1
 }
 
 # True if step $1 is ticked in PROGRESS.md (a gate that depends on it becomes active).
@@ -73,7 +252,29 @@ paths_match() {
   return 1
 }
 
-rust_changed() { paths_match '^crates/' '^app/src-tauri/' '^Cargo\.(toml|lock)$' '\.rs$' '^(clippy|rustfmt|deny)\.toml$'; }
+rust_changed() { paths_match '^crates/' '^app/src-tauri/' '^Cargo\.(toml|lock)$' '\.rs$' '^\.?(clippy|rustfmt)\.toml$' '^deny\.toml$' '^rust-toolchain(\.toml)?$' '^\.cargo/'; }
+# Rust sources, or a file outside the crates that a crate's tests read at this level (rdeps.py
+# EXTERNAL_INPUTS: the parity fixtures, the sync protocol and self-hosting docs, the deploy kit,
+# the legal texts; at merge level also the app sources the CSP test scans, which a UI commit's
+# quick gate leaves to CI). Decides whether nextest runs; fmt and clippy follow rust_changed.
+# Fails closed: only rdeps.py's "no" (exit 3) means no; a crash or a missing python3 means yes.
+rust_tests_changed() {
+  rust_changed && return 0
+  [ -z "$PATHS" ] && return 0
+  local rc=0
+  # shellcheck disable=SC2086 # PATHS is a space-separated list by design
+  python3 -I "$GATES_DIR/rdeps.py" --inputs-touched --level "$(rdeps_level)" $PATHS 2>/dev/null || rc=$?
+  [ "$rc" -ne 3 ]
+}
+rdeps_level() { if [ "$LEVEL" = quick ]; then echo quick; else echo merge; fi; }
+# The crates whose tests read the changed external inputs ("-p jade-app"), for a merge-level change
+# that touches no Rust source: their tests run, not the whole workspace. "--workspace" if unsure.
+input_readers() {
+  local out
+  # shellcheck disable=SC2086
+  out=$(python3 -I "$GATES_DIR/rdeps.py" --readers --level "$(rdeps_level)" $PATHS 2>/dev/null) || out=""
+  echo "${out:---workspace}"
+}
 # `app/src-tauri/` is Rust (owner, 2026-11-30): backend-only changes skip the UI suites. Its
 # tauri.conf.json (CSP) and capabilities/ still count as app changes, since they affect what the
 # webview can load. Generated bindings live under app/src, so contract changes still run the UI.
@@ -102,9 +303,16 @@ run_logged() {
     echo "---- $name failed (full log: $log) ----" >&2
     cat "$log" >&2
   else
-    echo "---- $name failed (first failure + last 40 lines of $log) ----" >&2
-    # nextest prints each failure as "FAIL ..." then its STDOUT/STDERR (panic message included).
-    awk '/^ *(FAIL|--- STD(OUT|ERR))/ {on=1} on {print; if (++n>=400) exit}' "$log" >&2
+    if grep -qE '^ *(FAIL|--- STD(OUT|ERR))' "$log"; then
+      echo "---- $name failed (first failure + last 40 lines of $log) ----" >&2
+      # nextest prints each failure as "FAIL ..." then its STDOUT/STDERR (panic message included).
+      awk '/^ *(FAIL|--- STD(OUT|ERR))/ {on=1} on {print; if (++n>=400) exit}' "$log" >&2
+    else
+      # Not nextest (cargo deny, ESLint, tsc...): the first error lines with a little context, so
+      # a long report (deny's dependency trees) can't push the error itself out of view.
+      echo "---- $name failed (first errors + last 40 lines of $log) ----" >&2
+      grep -m 20 -iE -A 6 '(^|[^a-z_])(error|fail(ed|ure)?|panicked)([^a-z]|$)' "$log" | head -n 160 >&2 || true
+    fi
     echo "---- tail ----" >&2
     tail -n 40 "$log" >&2
   fi

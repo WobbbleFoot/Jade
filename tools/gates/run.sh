@@ -42,7 +42,8 @@ for id in G0 G1 G2 G3 G4 G5 G6 G7 G8 GN; do
   if out=$(GATE_ID="$id" bash "tools/gates/${SCRIPT[$id]}" 2>&1); then rc=0; else rc=1; fi
   summary=$(printf '%s\n' "$out" | grep -E "^$id (PASS|SKIP|FAIL)" | tail -n 1 || true)
   [ -z "$summary" ] && summary="$id FAIL — gate printed no summary (exit $rc)" && rc=1
-  if [ $rc -ne 0 ]; then printf '%s\n' "$out" | grep -vE "^$id (PASS|SKIP|FAIL)" | tail -n 60 >&2 || true; fi
+  # 250 lines: run_logged's error excerpt (up to ~200 lines) must survive this cut too.
+  if [ $rc -ne 0 ]; then printf '%s\n' "$out" | grep -vE "^$id (PASS|SKIP|FAIL)" | tail -n 250 >&2 || true; fi
   echo "$summary ($(( $(date +%s) - t0 ))s)"
   if [ $rc -ne 0 ] || [[ "$summary" =~ ^$id\ FAIL ]]; then failed+=("$id"); elif [[ "$summary" =~ ^$id\ SKIP ]]; then skipped+=("$id"); else passed+=("$id"); fi
 done
