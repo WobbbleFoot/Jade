@@ -35,7 +35,7 @@ UI agents also run `/impeccable audit` and `polish` on every UI step before repo
 - **Checkpoints:** `ponytail-debt`, `ponytail-audit`, `codebase-design`, `test-audit` (report only).
 - **Planning and writing:** `domain-modeling`, `writing-for-agents`, `writing-plans`.
 - **Text the owner reads:** `humanizer`.
-- **P16.07:** `pre-mortem`.
+- **Final checkpoint before P16.06:** `pre-mortem` (P16.07 is dropped, A-SCOPE-NONCOMMERCIAL).
 
 All were checked on 2026-11-30 to exist and to be loadable by an agent.
 
@@ -43,7 +43,7 @@ All were checked on 2026-11-30 to exist and to be loadable by an agent.
 - **Tauri skill examples** use `.unwrap()` and `webview.eval(...)`. Hard rules: no `unwrap()`/`expect()` in non-test code; card HTML/JS runs only in the sandboxed iframe (ADR-0006).
 - **`apple-design`** is assigned to Apple Designer and the UI agents since A-APPLE-WEB. Its JavaScript spring examples translate to the CSS spring tokens (no animation library), and its gesture sections apply only where Jade has a gesture. `apple-hig` is a review reference. A-Q17 still rules out macOS private API, SF Pro and SF Symbols.
 - **`page-transition-animation`:** use its View Transitions API sections; its Framer Motion sections conflict with the no-library rule.
-- **`taste-skill`** is scoped by its own description to company websites: it is for P16.06 (the website), not for app screens.
+- **`taste-skill`** is scoped by its own description to company websites: it served the P16.06 website, which is dropped (P16.06 is now a README and local manual, A-SCOPE-NONCOMMERCIAL), so no step uses it.
 - **`liquid-glass`** (SwiftUI only), **`glassmorphism`** (large blurred surfaces on integrated graphics), **`epic-design`** and **`gsap-*`** (animation libraries) stay out of AW steps and app UI. **`react-view-transitions`** is a React component that Preact rules out: screen changes call the DOM API (`DESIGN_SYSTEM.md` §2.5).
 - **`impeccable`** reads/writes its own `PRODUCT.md`/`DESIGN.md` and can install a hook. Our design source is `docs/DESIGN_SYSTEM.md` (tokens only). On app screens it runs in its Operate mode with `DESIGN_SYSTEM.md` as the brief. Never create a second DESIGN.md, run `/impeccable hooks on` or `doctor` repairs, or edit `.claude/settings*`; the owner decides on hooks.
 - **`security-audit`** and `impeccable` live-browser commands are authorised only on this repo. Audit reports stay outside the repo; copy findings into reports and RISKS.md without secrets.

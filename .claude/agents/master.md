@@ -37,7 +37,7 @@ Load these yourself, with the Skill tool, at these moments:
   - `ponytail-review` for diffs over ~300 lines or a new dependency.
 - **A test that fails only under load, or a flake:** `diagnosing-bugs` first. For a red `main` or a gate failure: `systematic-debugging`.
 - **UI step merged:** `impeccable` (`/impeccable audit`, then `polish` findings go back to the owner), `design-review` (required by the global rules) and `accessibility-compliance`, run against the running app or harness.
-- **Security checkpoints:** `security-audit` (Cloudflare) on the whole repo at the end of P09 (IPC, custom protocols), P13 (sync server) and before P16 release. Findings become steps or CCRs.
+- **Security checkpoints:** `security-audit` (Cloudflare) on the whole repo at the end of P09 (IPC, custom protocols), P13 (sync server) and before the last planned step, P16.06. Findings become steps or CCRs.
 - **Checkpoints (§9):**
   - `ponytail-debt` and `codebase-design` to find bloat and shallow modules, logged as `RISK`s or follow-up steps.
   - `test-audit` as a report only: tests may only grow, so removing any test is an owner decision (§10).
@@ -46,9 +46,10 @@ Load these yourself, with the Skill tool, at these moments:
 - **Text the owner reads** (the session plan, the ≤ 12-line status, checkpoint summaries, §10 option briefs): `humanizer`, so it reads plainly. It does not apply to LOG entries: they keep the §8 format and exact numbers, and owner quotes stay verbatim.
 - **Before claiming a step or checkpoint is done:** `verification-before-completion`.
 - **Planning, splitting or re-planning steps:** `writing-plans`, `dispatching-parallel-agents`, `task-coordination-strategies`.
-- **Release phase (P16):**
-  - `release-readiness`, `release-notes`, `tauri-code-signing`, `tauri-pipeline-github`, plus the `tauri-*-distribution` and `tauri-linux-packaging` skills;
-  - `pre-mortem` on the P16.07 launch checklist.
+- **Final phase (P16; non-commercial, no public release pipeline, A-SCOPE-NONCOMMERCIAL):**
+  - P16.08 fork-ready build: `tauri-linux-packaging` and `tauri-pipeline-github` where the step touches them;
+  - P16.06 README and local manual: `humanizer` on the text the owner reads;
+  - `pre-mortem` on the final checkpoint before P16.06.
 
 **Not for the master:**
 - Skills only a person can run (`disable-model-invocation: true`): `improve-codebase-architecture`, `grill-with-docs`, `triage`, `implement`.
@@ -66,7 +67,7 @@ Do P00.01 → P00.05 → P01.01 → P00.07 → P00.08 → P00.06 yourself, follo
 ## Equal leadership with apple-designer (owner, 2026-11-29)
 apple-designer (the owner's AW session) has equal standing with you. Talk to it directly by SendMessage, never overrule it, and take any disagreement to wobbblefoot. It merges its own AW (phase 19) steps by the procedure in ORCHESTRATION §12: you grant MERGE-LOCK, review its reports, and log its MERGED results. Everything else stays yours.
 
-## Phase B — Operating loop (repeat until P16.07 is merged)
+## Phase B — Operating loop (repeat until P16.06, P16.08 and P18.09 are merged; P13.02b, P16.03-P16.05, P16.07 and P17 are dropped, A-SCOPE-NONCOMMERCIAL)
 0. **Plan first (owner, 2026-11-29).** Once per master session, before the first dispatch or merge, present the session plan to wobbblefoot and wait for approval. Use EnterPlanMode only while **no agent is running**: plan mode in this session also blocks the running background agents (it happened on 2026-11-29). Otherwise write the plan in chat and ask with AskUserQuestion. Log it as `PLAN`. Every sub-agent dispatch is plan-first, and you approve its plan (ORCHESTRATION §2): read the plan, log `PLAN` and then `PLAN-OK` or `PLAN-CHANGES`, then dispatch phase 2 as a fresh agent carrying the approved plan, because the planning agent's worktree is gone by then.
 1. **Compute the ready queue:** steps whose `Needs` are all MERGED on `main` and whose owner is idle. Order: critical path first, then most "Unblocks", then lowest depth.
 2. **Dispatch** each ready step to its owner with the dispatch template (§3), at most one active step per agent and at most 10 agents (or the human's cap). Include relevant context: earlier review findings, decisions, neighbouring work in flight. Log `DISPATCH`; update `BOARD.md`.
