@@ -198,17 +198,25 @@ impl Collection {
             q.selected_deck == deck && q.current_day == day && q.settings_stamp == stamp
         });
         if !fresh {
-            self.rebuild_queues(deck)?;
+            let kept = self
+                .state
+                .card_queues
+                .as_ref()
+                .map(|q| q.missing_answered.clone())
+                .unwrap_or_default();
+            self.rebuild_queues(deck, kept)?;
         }
         Ok(())
     }
 
-    /// Builds fresh queues for `deck`.
-    fn rebuild_queues(&mut self, deck: DeckId) -> Result<()> {
+    /// Builds fresh queues for `deck`, carrying the missing answered cards still to be reported
+    /// (`CardQueues::missing_answered`, oldest first) over to them.
+    fn rebuild_queues(&mut self, deck: DeckId, missing_answered: Vec<CardId>) -> Result<()> {
         // Rolling over to a new day also unburies (ANALYSIS §10).
         self.unbury_if_day_rolled_over()?;
         let mut queues = self.build_queues(deck)?;
         queues.settings_stamp = self.settings_stamp()?;
+        queues.missing_answered = missing_answered;
         self.state.card_queues = Some(queues);
         Ok(())
     }
@@ -231,9 +239,10 @@ impl Collection {
     /// refresh is not made here: only the fetch and the counts make it
     /// (`refresh_session_counts`, NOT-AT-TOP-FOLLOW).
     ///
-    /// Returns the id of an answered card that is gone from storage; the queues are then left
-    /// cleared (A-QUEUE-MISSING-CARD).
-    fn sync_answered_entries(&mut self) -> Result<Option<CardId>> {
+    /// When an answered card is gone from storage, returns the missing answered cards still to
+    /// be reported, oldest first: those kept on the queues, then this one. The queues are then
+    /// left cleared (A-QUEUE-MISSING-CARD).
+    fn sync_answered_entries(&mut self) -> Result<Option<Vec<CardId>>> {
         let timing = self.timing_today()?;
         let next_day_at = timing.next_day_at.0;
         let Some(mut queues) = self.state.card_queues.take() else {
@@ -256,7 +265,9 @@ impl Collection {
             }
             let Some(card) = self.read_queue_card(id)? else {
                 // The queues were taken above, so they stay cleared.
-                return Ok(Some(id));
+                let mut missing = std::mem::take(&mut queues.missing_answered);
+                missing.push(id);
+                return Ok(Some(missing));
             };
             if !answer.finished_preview
                 && let Some(entry) = requeued_entry(&card, next_day_at)
@@ -287,16 +298,14 @@ impl Collection {
 
     /// `sync_answered_entries` for callers that must not fail on a missing answered card (the
     /// counts and the answer's top check; Anki's never do): the queues are rebuilt and the
-    /// missing id is kept on them, for the next fetch to report once (`missing_answered`).
+    /// missing ids are kept on them, for the next fetches to report, one each
+    /// (`missing_answered`).
     fn sync_or_rebuild(&mut self) -> Result<()> {
         let Some(deck) = self.state.card_queues.as_ref().map(|q| q.selected_deck) else {
             return Ok(());
         };
         if let Some(missing) = self.sync_answered_entries()? {
-            self.rebuild_queues(deck)?;
-            if let Some(queues) = self.state.card_queues.as_mut() {
-                queues.missing_answered = Some(missing);
-            }
+            self.rebuild_queues(deck, missing)?;
         }
         Ok(())
     }
@@ -346,20 +355,21 @@ impl Collection {
         fetch_limit: u32,
         intraday_learning_only: bool,
     ) -> Result<QueuedCards> {
-        self.ensure_queues(scope)?;
-        // A missing answered card met by the counts or the top check: they rebuilt the queues;
-        // the fetch reports the card once (A-QUEUE-MISSING-CARD).
-        if let Some(id) = self
-            .state
-            .card_queues
-            .as_mut()
-            .and_then(|q| q.missing_answered.take())
+        // Missing answered cards met by the counts or the top check: they rebuilt the queues;
+        // each fetch reports one, oldest first (A-QUEUE-MISSING-CARD). Taken before any rebuild
+        // here, which would carry them anyway.
+        if let Some(queues) = self.state.card_queues.as_mut()
+            && !queues.missing_answered.is_empty()
         {
-            return Err(missing_card(id));
+            return Err(missing_card(queues.missing_answered.remove(0)));
         }
-        if let Some(id) = self.sync_answered_entries()? {
-            // The sync left the queues cleared: the next fetch rebuilds them.
-            return Err(missing_card(id));
+        self.ensure_queues(scope)?;
+        if let Some(missing) = self.sync_answered_entries()? {
+            // The sync left the queues cleared: the next fetch rebuilds them. Nothing was kept
+            // (the fetch reports kept ids above, before syncing), so this is the one just found.
+            if let Some(&id) = missing.first() {
+                return Err(missing_card(id));
+            }
         }
         self.refresh_session_counts()?;
         let Some(queues) = self.state.card_queues.as_ref() else {

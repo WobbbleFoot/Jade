@@ -1577,3 +1577,70 @@ fn a_failed_answer_check_does_not_move_the_learning_cutoff() {
     f.clock.advance_secs(200);
     assert_eq!(f.counts(), (0, 2, 0));
 }
+
+/// Item 4: a missing answered card kept for the fetch survives a rebuild that comes before the
+/// fetch (here a day rollover seen by a second counts call): the fetch still reports it once
+/// (A-QUEUE-MISSING-CARD), with Anki's text (`or_not_found`, mod.rs:109-111).
+#[test]
+fn a_missing_answered_card_survives_a_rebuild_before_the_fetch() {
+    let mut f = Fx::new(3, 0);
+    let head = f.next().unwrap();
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Again);
+    delete_card_raw(&f.col, head.card.id);
+    assert_eq!(f.counts(), (2, 0, 0));
+    f.clock.advance_days(1);
+    assert_eq!(f.counts(), (2, 0, 0));
+    let err = f.col.get_queued_cards(10, false).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::NotFound);
+    assert_eq!(err.message, format!("card {} not found", head.card.id));
+    let next = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(next.cards.len(), 2);
+}
+
+/// Item 4: two answered cards found missing by two counts calls (each rebuilds the queues) are
+/// both reported, one per fetch, oldest first; the fetch after that works.
+#[test]
+fn missing_answered_cards_are_reported_one_per_fetch_oldest_first() {
+    let mut f = Fx::new(3, 0);
+    let shown = f.col.get_queued_cards(2, false).unwrap();
+    let (first, second) = (shown.cards[0].clone(), shown.cards[1].clone());
+    f.clock.advance_secs(5);
+    f.answer(&first, Rating::Easy);
+    delete_card_raw(&f.col, first.card.id);
+    assert_eq!(f.counts(), (2, 0, 0));
+    // The rebuilt queues put the prefetched second card at the top.
+    f.clock.advance_secs(5);
+    f.answer(&second, Rating::Easy);
+    delete_card_raw(&f.col, second.card.id);
+    assert_eq!(f.counts(), (1, 0, 0));
+    for missing in [first.card.id, second.card.id] {
+        let err = f.col.get_queued_cards(10, false).unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::NotFound);
+        assert_eq!(err.message, format!("card {missing} not found"));
+    }
+    let next = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(next.cards.len(), 1);
+}
+
+/// Item 4 guard (master Q2): an op that clears the queues drops the missing ids kept for the
+/// fetch. The rebuild reads storage, so the gone card is simply not queued, and the fetch works.
+#[test]
+fn an_op_that_clears_the_queues_drops_the_kept_missing_ids() {
+    let mut f = Fx::new(3, 0);
+    let shown = f.col.get_queued_cards(3, false).unwrap();
+    let (head, last) = (shown.cards[0].clone(), shown.cards[2].clone());
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Again);
+    delete_card_raw(&f.col, head.card.id);
+    assert_eq!(f.counts(), (2, 0, 0));
+    f.col
+        .bury_or_suspend_cards(
+            &[last.card.id],
+            crate::scheduler::manual::BuryOrSuspendMode::Suspend,
+        )
+        .unwrap();
+    let next = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(next.cards.len(), 1);
+    assert!(next.cards.iter().all(|c| c.card.id != head.card.id));
+}

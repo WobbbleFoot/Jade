@@ -81,9 +81,11 @@ pub struct CardQueues {
     /// (Anki moves its learning cutoff to it, LEARN-QUEUE-PARITY) and whether it finished a
     /// preview (never requeued).
     pub(crate) answered: Vec<session::AnsweredCard>,
-    /// An answered card found missing by a call that rebuilt the queues instead of failing (the
-    /// counts, the answer's top check); the next fetch reports it once (A-QUEUE-MISSING-CARD).
-    pub(crate) missing_answered: Option<crate::ids::CardId>,
+    /// Answered cards found missing by calls that rebuilt the queues instead of failing (the
+    /// counts, the answer's top check), oldest first; each fetch reports one, once
+    /// (A-QUEUE-MISSING-CARD). Carried over to rebuilt queues; an op that clears the queues
+    /// drops them (the rebuild reads storage, where the cards are gone, NOT-AT-TOP-FOLLOW).
+    pub(crate) missing_answered: Vec<crate::ids::CardId>,
     /// Anki's `current_learning_cutoff` (`scheduler/queue/mod.rs:37-40`): "now" for the intraday
     /// learning queue. Set at build, moved to the answer time by every answer, and to the clock
     /// when all counts are zero. Time passing alone does not move it.
