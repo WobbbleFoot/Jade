@@ -1921,10 +1921,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Quick gate `GATES_SCANS=all` on 28 paths: PASS G0 G1 G8 (vitest 2,658, scans 2; 210 s). Local G6 running.
 - MSG-IN (master): owner rule, verbatim: "Make sure to make it so that designer researcher and assistant all can make their own subagents". Now in ORCHESTRATION ("Lead sessions may spawn their own sub-agents"); helpers follow the Hard rules, own worktrees, never merge or push; I own their results.
 
+### 2026-12-03T06:28Z — MERGED SIDEBAR-FOLD `3d8401c7`
+- Local G6 on the merge tree: PASS (1,392 s). Main unmoved (`b94d9302`).
+- §12: `git switch --detach origin/main` (checked: b94d9302); `git merge --no-ff --no-commit agent/apple-designer/SIDEBAR-FOLD`; `git restore --source=origin/main --staged --worktree -- docs/orchestration`; orchestration diff empty; 28 staged paths (app + DESIGN_SYSTEM.md); commit **`3d8401c7`** (parents b94d9302 + 81be41b4; author and committer noreply); `git push origin HEAD:main` → `b94d9302..3d8401c7`.
+- **MSG-OUT (msg `0541d611`): MERGED.** CI run 47050199619 in progress; watching.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **SIDEBAR-FOLD APPROVED** (Shoulds done `cbcbc558`): when main is green, ask MERGE-LOCK; merge origin/main; re-shoot gallery `button` ×3; quick gate; local G6; §12 code-only merge | main green | 04:34Z |
+| **SIDEBAR-FOLD merged `3d8401c7`**: watch CI run 47050199619 to the end, report to the master; MERGE-UNLOCK when it asks | me | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
 | **AW-REF-a-fix** (the master's five + h1 on Retry + the promised checks): plan it after the merge, then SIDEBAR-FOLD | me | 17:19Z |
