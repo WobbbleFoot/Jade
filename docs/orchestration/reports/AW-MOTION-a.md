@@ -125,3 +125,29 @@ Plan 10, owner-approved 2026-12-03 ("Screen-change motion (Recommended)"). This 
 ## Head and spec
 
 Code head: see the review request. DESIGN_SYSTEM §2.5 and §4 updated in this step.
+
+## Review round 1 (master: CHANGES_REQUESTED; fixed by two high-effort helpers and me)
+
+| # | Finding | Fix | Test (red → green → red on revert unless noted) |
+|---|---|---|---|
+| 1 MUST | Choosing the screen on show didn't cancel a pending change | `cancelScreenChange()` in `move`'s same-screen branch (`de00b3a3`). The sidebar case never reached `move` (its row was still selected), so the sidebar's selection now follows a waiting change via `waitingFor` (`0b7fa27f`); the title still follows the route | supersede: "choosing the screen on show while a change waits cancels it"; "Today in the sidebar while a change to Decks waits stays on Today"; unit `cancelScreenChange` |
+| 2 MUST | The first focus move could take a field's focus | New rule: follow the heading only when focus is on `<body>`. `followHeading` starts with `check()`; `focusWasOnPage` removed. This also covers a palette closing onto a removed element | "a field in the new screen keeps focus" and "focus left on nothing goes to the heading", both modes; follow-heading "leaves focus that is somewhere" |
+| 3 SHOULD | Scroll restored once, so it clamped | `scroll-memory.ts`: retries as the content grows (Mutation/ResizeObserver) until reached; stops on user input, a foreign scroll, the next navigation, or 3 s (`139cbdfe`) | "lands on the saved offset when the content grows"; the stop guards proven by removing them |
+| 4 SHOULD | Target computed at call time, update applied at commit; a skipped change still restored scroll | A `pending` chain: each change builds from the waiting state and commits its whole `next`; a superseded change does nothing (an early return in the update callback, no `after`) | "two Backs during the hold" and "within one frame" land two steps back; "skipped change commits nothing"; "superseded runs no `after`" |
+| 5 SHOULD | Hairline per route only; per-tab scrollers swapped offsets | `useScrolledUnder` re-reads on a scroller swap; positions keyed by entry + scroller name; names on every Settings and Notetypes tab (the last three by me, `0d9dab7b`) | "re-reads when a tab switch puts a new scroller in"; "doesn't put one tab's position into another tab's scroller"; "every Settings tab's scroller has its own name" (red with the names stashed) |
+| 6 SHOULD | §2.5 promised a spinner page on failure | Reworded: no error state yet, SCREEN-ERROR-BOUNDARY (`ac6359af`) | doc |
+| 7 SHOULD | a1 lab section not built | **Departure, declared:** deferred to AW-MOTION-b (b3 builds the motion-lab panel); the a1 probe was a scratch spec | — |
+| 8 NIT | Timed-out readiness waiters kept | `ready(ended: AbortSignal)` drops them; the wait is for the screen actually shown (Insights off → Today) | "the wait is dropped once it ends"; "Back to an Insights visit with Insights off waits for Today" |
+| 9 NIT | Late-mounting parts rise again | Kept by design and documented in §2.5: parts that first appear after the change rise once; a refresh of shown parts never replays | doc |
+| 10 NIT | `level` never passed | §2.5: the ladder isn't wired until AW-MOTION-b | doc |
+| 11 NIT | Smells | preload-intent retries a failed preload (tested). Kept: `screenIntent` stays `string` (a generic primitive mustn't import app-frame types); SCREEN_HOLD_MS = SKELETON_DELAY_MS on purpose (the skeleton appears as the hold ends); the screens.tsx tables are deferred | "asks again for a screen whose preload failed" |
+| — | Unverified: palette onto a removed element | Covered by the rule in 2 | see 2 |
+| — | WCAG 2.4.7 | §4 note: the programmatically focused h1 isn't a control and isn't in the tab order, so it has no ring; the next Tab continues into the screen | doc |
+
+**Checks after round 1:**
+- origin/main `b51cb58e` merged in;
+- check-fast 0 (1343);
+- quick gate: G0 PASS, G8 PASS, G1 4 > 3 (the approved conditional skip);
+- e2e (Chromium, 1 worker, beside builds): nav ×2 19/20, then 10/10; smooth 27/27.
+- **The one nav failure was the row-6 test's own premise.** Runner clicks came 122–146 ms apart under load (1 of 3 on rerun). The presses are now dispatched in the page 40 ms apart (`8ea67ea7`); every assertion is unchanged; 5/5.
+- An earlier check-fast failure in `browser/paged.test.tsx` was the BROWSER-ACTIVE-GEN bug, fixed on main.
