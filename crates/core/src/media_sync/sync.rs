@@ -5,8 +5,21 @@
 //! end, so an interrupted run is simply repeated: every step is idempotent (same name and
 //! SHA-1 = already in sync).
 //!
-//! Conflicts (same name, both changed): the server's file wins; the local one is kept as
-//! `name-<sha1>.ext`, tracked as a new local addition and uploaded.
+//! Media sync never loses a local file:
+//! - A server deletion moves the local file to the media trash, as Anki's `remove_files`
+//!   does (anki-ref `rslib/src/sync/media/syncer.rs:143-147` → `rslib/src/media/mod.rs:92-97`
+//!   → `rslib/src/media/files.rs:333-372`), with two differences: the trash is
+//!   `<media folder>.trash`, not Anki's `media.trash` (`files.rs:376`), and a different file
+//!   already in the trash under that name is kept, the new one going in as `name-<sha1>.ext`,
+//!   where Anki's rename overwrites it (`files.rs:357`).
+//! - Conflicts (same name, both changed): the server's file wins; the local one is kept as
+//!   `name-<sha1>.ext` (cut to fit the 120-byte limit when needed), tracked as a new local
+//!   addition and uploaded. When that name holds a different or unreadable file, or this OS
+//!   refuses it, the local file goes to the media trash instead; nothing is ever replaced.
+//!
+//! The move to the trash always comes before the tracking change, and `last_media_usn` only
+//! after both, so a failed move leaves the file, its entry and the usn as they were and the
+//! next sync repeats it.
 
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
@@ -24,7 +37,7 @@ use zip::{ZipArchive, ZipWriter};
 use super::{MediaDb, MediaEntry, mtime_millis};
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
-use crate::media::{sha1_hex, validate_filename};
+use crate::media::{add_hash_suffix_to_file_stem, file_sha1, sha1_hex, validate_filename};
 use crate::progress::JobContext;
 use crate::sync_client::SyncAuth;
 use crate::sync_client::client::Client;
@@ -153,26 +166,53 @@ impl Collection {
             // Local edits that lose to the server are kept under a new name.
             if let (Some(entry), Some(sha1)) = (&local, &local_sha1)
                 && entry.dirty
+                && path.exists()
             {
-                let renamed = conflict_name(&change.fname, sha1);
-                if let Ok(new_path) = self.media_file_path(&renamed)
-                    && path.exists()
-                {
-                    std::fs::rename(&path, &new_path)?;
-                    mdb.put(&entry_for(&new_path, &renamed, sha1.clone(), true)?)?;
-                }
+                self.keep_conflicted_local(mdb, &change.fname, &path, sha1)?;
             }
             match &change.sha1 {
                 None => {
-                    if path.exists() {
-                        std::fs::remove_file(&path)?;
-                    }
+                    self.trash_media_files(std::slice::from_ref(&change.fname))?;
                     mdb.remove(&change.fname)?;
                 }
                 Some(_) => wanted.push(change.fname.clone()),
             }
         }
         Ok(wanted)
+    }
+
+    /// Keeps a local edit that lost a conflict: renamed to `name-<sha1>.ext` (or Anki's
+    /// cut-to-fit form when that is over the length limit) and tracked as a new addition.
+    /// A different or unreadable file under the new name is never replaced, and a name this
+    /// OS refuses is not used: then the local file goes to the media trash.
+    fn keep_conflicted_local(
+        &mut self,
+        mdb: &MediaDb,
+        fname: &str,
+        path: &Path,
+        sha1: &str,
+    ) -> Result<()> {
+        let target = [
+            conflict_name(fname, sha1),
+            add_hash_suffix_to_file_stem(fname, sha1),
+        ]
+        .into_iter()
+        .find_map(|name| self.media_file_path(&name).ok().map(|p| (name, p)));
+        if let Some((renamed, new_path)) = target {
+            let free = match file_sha1(&new_path) {
+                Ok(None) => true,
+                Ok(Some(existing)) => existing == sha1,
+                // Unreadable (a folder, no permission): taken. Erroring here would stop every
+                // media sync at this file.
+                Err(_) => false,
+            };
+            if free {
+                std::fs::rename(path, &new_path)?;
+                mdb.put(&entry_for(&new_path, &renamed, sha1.to_owned(), true)?)?;
+                return Ok(());
+            }
+        }
+        self.trash_media_files(&[fname.to_owned()])
     }
 
     fn media_download(
@@ -214,9 +254,7 @@ impl Collection {
                 let path = self.media_file_path(&item.fname)?;
                 let Some(sha1) = &item.sha1 else {
                     // Deleted on the server since the change list was read.
-                    if path.exists() {
-                        std::fs::remove_file(&path)?;
-                    }
+                    self.trash_media_files(std::slice::from_ref(&item.fname))?;
                     mdb.remove(&item.fname)?;
                     continue;
                 };

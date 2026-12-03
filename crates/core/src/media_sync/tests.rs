@@ -1,7 +1,7 @@
 //! P07.03 media change tracking tests (SYNC_PROTOCOL §5).
 
 use std::fs::{self, File};
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,7 +9,8 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use jade_sync_types::endpoints as ep;
 use jade_sync_types::{
-    MEDIA_MANIFEST_NAME, MediaBeginResponse, MediaManifest, MediaSanityResponse,
+    MEDIA_MANIFEST_NAME, MediaBeginResponse, MediaChange, MediaChangesResponse,
+    MediaDownloadRequest, MediaManifest, MediaManifestEntry, MediaSanityResponse,
     MediaUploadResponse,
 };
 
@@ -402,4 +403,357 @@ fn a_batch_whose_entries_are_all_dropped_is_not_posted() {
     assert_eq!(server.uploads(), Vec::<Upload>::new());
     assert_eq!(usn, None);
     assert_eq!(db.entry("con.tar.gz").unwrap(), None);
+}
+
+// MEDIA-SYNC-TRASH: media sync never loses a local file. A server deletion moves the file to
+// the media trash, as Anki's `remove_files` does (anki-ref `rslib/src/sync/media/syncer.rs:
+// 143-147` → `rslib/src/media/mod.rs:92-97` → `rslib/src/media/files.rs:333-372`), and a
+// local edit that loses a conflict is never overwritten or replaced.
+
+/// The server usn every scripted sync starts from on the client.
+const CLIENT_USN: i32 = 3;
+/// The server usn the scripted server reports.
+const SERVER_USN: i32 = 5;
+
+/// A media sync server with news: it answers begin, changes (`changes`), download (`files`:
+/// the bytes per name, `None` = deleted since the change list), upload and sanity.
+struct ScriptedMediaServer {
+    changes: Vec<MediaChange>,
+    files: Vec<(String, Option<Vec<u8>>)>,
+    uploads: Mutex<Vec<Upload>>,
+}
+
+impl ScriptedMediaServer {
+    fn new(changes: Vec<MediaChange>, files: Vec<(String, Option<Vec<u8>>)>) -> Self {
+        Self {
+            changes,
+            files,
+            uploads: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn uploads(&self) -> Vec<Upload> {
+        self.uploads.lock().unwrap().clone()
+    }
+
+    fn download(&self, body: &[u8]) -> Vec<u8> {
+        let request: MediaDownloadRequest = serde_json::from_slice(body).unwrap();
+        let mut manifest = MediaManifest::default();
+        let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default();
+        for fname in request.fnames {
+            let (_, data) = self.files.iter().find(|(n, _)| *n == fname).unwrap();
+            if let Some(data) = data {
+                w.start_file(MediaManifest::zip_entry_name(manifest.entries.len()), opts)
+                    .unwrap();
+                w.write_all(data).unwrap();
+            }
+            manifest.entries.push(MediaManifestEntry {
+                fname,
+                sha1: data.as_deref().map(crate::media::sha1_hex),
+            });
+        }
+        w.start_file(MEDIA_MANIFEST_NAME, opts).unwrap();
+        w.write_all(&serde_json::to_vec(&manifest).unwrap())
+            .unwrap();
+        w.finish().unwrap().into_inner()
+    }
+}
+
+impl SyncTransport for ScriptedMediaServer {
+    fn send(&self, request: SyncRequest) -> crate::error::Result<SyncResponse> {
+        let path = request.path.as_str();
+        let body = if path == ep::MEDIA_BEGIN {
+            serde_json::to_vec(&MediaBeginResponse {
+                media_usn: SERVER_USN,
+            })
+            .unwrap()
+        } else if path.starts_with(ep::MEDIA_CHANGES) {
+            assert_eq!(path, format!("{}?since={CLIENT_USN}", ep::MEDIA_CHANGES));
+            serde_json::to_vec(&MediaChangesResponse {
+                changes: self.changes.clone(),
+            })
+            .unwrap()
+        } else if path == ep::MEDIA_DOWNLOAD {
+            self.download(&request.body)
+        } else {
+            // Upload and sanity: the quiet server's answers.
+            let quiet = QuietMediaServer::new(SERVER_USN);
+            let response = quiet.send(request)?;
+            self.uploads.lock().unwrap().extend(quiet.uploads());
+            return Ok(response);
+        };
+        Ok(SyncResponse {
+            status: 200,
+            content_encoding: None,
+            body,
+        })
+    }
+}
+
+fn change(fname: &str, data: Option<&[u8]>) -> MediaChange {
+    MediaChange {
+        fname: fname.into(),
+        sha1: data.map(crate::media::sha1_hex),
+        usn: SERVER_USN,
+    }
+}
+
+/// `<media folder>.trash`.
+fn trash(col: &Collection) -> PathBuf {
+    let mut name = folder(col).into_os_string();
+    name.push(".trash");
+    PathBuf::from(name)
+}
+
+/// A file already synced: on disk, tracked clean, and the client at [`CLIENT_USN`].
+fn synced(col: &mut Collection, name: &str, data: &[u8]) {
+    write(col, name, data, 1000);
+    scan(col);
+    mdb(col).mark_clean(&[name.into()]).unwrap();
+    mdb(col).set_last_media_usn(CLIENT_USN).unwrap();
+}
+
+/// A local edit not yet uploaded: on disk, tracked dirty, and the client at [`CLIENT_USN`].
+fn edited(col: &mut Collection, name: &str, data: &[u8]) {
+    write(col, name, data, 1000);
+    scan(col);
+    mdb(col).set_last_media_usn(CLIENT_USN).unwrap();
+}
+
+fn sync(col: &mut Collection, server: &ScriptedMediaServer) -> crate::error::Result<()> {
+    col.sync_media_with(server, &auth(), &JobContext::none())
+}
+
+/// Site 1: a deletion in the server's change list.
+#[test]
+fn a_server_deletion_moves_the_local_file_to_the_trash() {
+    let dir = Scratch::new("trash-delete");
+    let mut col = open(&dir);
+    synced(&mut col, "a.jpg", b"old");
+    let server = ScriptedMediaServer::new(vec![change("a.jpg", None)], vec![]);
+
+    sync(&mut col, &server).unwrap();
+    assert!(!folder(&col).join("a.jpg").exists());
+    assert_eq!(fs::read(trash(&col).join("a.jpg")).unwrap(), b"old");
+    assert_eq!(mdb(&col).entry("a.jpg").unwrap(), None);
+    assert_eq!(mdb(&col).last_media_usn().unwrap(), SERVER_USN);
+    assert_eq!(scan(&mut col), changes(0, 0, 0));
+    assert_eq!(server.uploads(), Vec::<Upload>::new());
+}
+
+/// Site 2: the change list says "changed", the download manifest says "deleted since".
+#[test]
+fn a_deletion_found_in_the_download_manifest_moves_the_file_to_the_trash() {
+    let dir = Scratch::new("trash-manifest");
+    let mut col = open(&dir);
+    synced(&mut col, "a.jpg", b"old");
+    let server = ScriptedMediaServer::new(
+        vec![change("a.jpg", Some(b"new"))],
+        vec![("a.jpg".into(), None)],
+    );
+
+    sync(&mut col, &server).unwrap();
+    assert!(!folder(&col).join("a.jpg").exists());
+    assert_eq!(fs::read(trash(&col).join("a.jpg")).unwrap(), b"old");
+    assert_eq!(mdb(&col).entry("a.jpg").unwrap(), None);
+    assert_eq!(mdb(&col).last_media_usn().unwrap(), SERVER_USN);
+    assert_eq!(scan(&mut col), changes(0, 0, 0));
+}
+
+#[test]
+fn a_trashed_file_never_replaces_a_different_file_already_in_the_trash() {
+    let dir = Scratch::new("trash-keep-both");
+    let mut col = open(&dir);
+    synced(&mut col, "a.jpg", b"old");
+    fs::create_dir_all(trash(&col)).unwrap();
+    fs::write(trash(&col).join("a.jpg"), b"older").unwrap();
+    let server = ScriptedMediaServer::new(vec![change("a.jpg", None)], vec![]);
+
+    sync(&mut col, &server).unwrap();
+    assert_eq!(fs::read(trash(&col).join("a.jpg")).unwrap(), b"older");
+    let kept = format!("a-{}.jpg", crate::media::sha1_hex(b"old"));
+    assert_eq!(fs::read(trash(&col).join(kept)).unwrap(), b"old");
+    assert!(!folder(&col).join("a.jpg").exists());
+}
+
+/// The move to the trash comes before any record of the deletion: when it fails, the file,
+/// its tracking entry and the client usn stay as they were, and the next sync repeats it.
+#[test]
+fn a_failed_move_to_the_trash_keeps_the_file_and_the_sync_state() {
+    let dir = Scratch::new("trash-fails");
+    let mut col = open(&dir);
+    synced(&mut col, "a.jpg", b"old");
+    let entry = mdb(&col).entry("a.jpg").unwrap();
+    // A regular file where the trash folder goes: the trash cannot be created.
+    fs::write(trash(&col), b"blocker").unwrap();
+    let server = ScriptedMediaServer::new(vec![change("a.jpg", None)], vec![]);
+
+    let err = sync(&mut col, &server).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Io, "{err:?}");
+    assert_eq!(fs::read(folder(&col).join("a.jpg")).unwrap(), b"old");
+    assert_eq!(mdb(&col).entry("a.jpg").unwrap(), entry);
+    assert_eq!(mdb(&col).last_media_usn().unwrap(), CLIENT_USN);
+
+    fs::remove_file(trash(&col)).unwrap();
+    sync(&mut col, &server).unwrap();
+    assert_eq!(fs::read(trash(&col).join("a.jpg")).unwrap(), b"old");
+    assert_eq!(mdb(&col).entry("a.jpg").unwrap(), None);
+    assert_eq!(mdb(&col).last_media_usn().unwrap(), SERVER_USN);
+}
+
+/// Site 3: `name-<sha1>.ext` adds 41 bytes, so a long name's conflict name is over the
+/// 120-byte limit. The local edit is kept under Anki's cut-to-fit hashed name instead.
+#[test]
+fn a_conflicted_long_name_is_kept_not_overwritten() {
+    let dir = Scratch::new("conflict-long");
+    let mut col = open(&dir);
+    let name = format!("{}.jpg", "x".repeat(96));
+    assert_eq!(name.len(), 100);
+    edited(&mut col, &name, b"mine");
+    let server = ScriptedMediaServer::new(
+        vec![change(&name, Some(b"theirs"))],
+        vec![(name.clone(), Some(b"theirs".to_vec()))],
+    );
+
+    sync(&mut col, &server).unwrap();
+    assert_eq!(fs::read(folder(&col).join(&name)).unwrap(), b"theirs");
+    let kept = crate::media::add_hash_suffix_to_file_stem(&name, &crate::media::sha1_hex(b"mine"));
+    assert!(kept.len() <= 120, "{kept}");
+    assert_eq!(fs::read(folder(&col).join(&kept)).unwrap(), b"mine");
+    assert!(
+        server
+            .uploads()
+            .concat()
+            .contains(&(kept, Some(crate::media::sha1_hex(b"mine")))),
+        "the kept copy is uploaded: {:?}",
+        server.uploads()
+    );
+}
+
+/// Site 4: the conflict name is already taken by a different file. Neither file is replaced:
+/// the local edit goes to the trash.
+#[test]
+fn a_conflict_rename_never_replaces_a_different_file() {
+    let dir = Scratch::new("conflict-taken");
+    let mut col = open(&dir);
+    let taken = format!("a-{}.jpg", crate::media::sha1_hex(b"mine"));
+    write(&col, &taken, b"other", 1000);
+    edited(&mut col, "a.jpg", b"mine");
+    let server = ScriptedMediaServer::new(
+        vec![change("a.jpg", Some(b"theirs"))],
+        vec![("a.jpg".into(), Some(b"theirs".to_vec()))],
+    );
+
+    sync(&mut col, &server).unwrap();
+    assert_eq!(fs::read(folder(&col).join(&taken)).unwrap(), b"other");
+    assert_eq!(fs::read(folder(&col).join("a.jpg")).unwrap(), b"theirs");
+    assert_eq!(fs::read(trash(&col).join("a.jpg")).unwrap(), b"mine");
+}
+
+// MEDIA-SYNC-TRASH-r1 (review fixes).
+
+/// Red before r1: a folder (or any name that cannot be read) at the conflict name made the
+/// SHA-1 check fail, so every media sync stopped there. Unreadable counts as taken: the local
+/// edit goes to the trash and the sync goes on.
+#[test]
+fn an_unreadable_conflict_name_sends_the_local_edit_to_the_trash() {
+    let dir = Scratch::new("conflict-unreadable");
+    let mut col = open(&dir);
+    edited(&mut col, "a.jpg", b"mine");
+    let taken = folder(&col).join(format!("a-{}.jpg", crate::media::sha1_hex(b"mine")));
+    fs::create_dir(&taken).unwrap();
+    let server = ScriptedMediaServer::new(
+        vec![change("a.jpg", Some(b"theirs"))],
+        vec![("a.jpg".into(), Some(b"theirs".to_vec()))],
+    );
+
+    sync(&mut col, &server).unwrap();
+    assert!(taken.is_dir());
+    assert_eq!(fs::read(folder(&col).join("a.jpg")).unwrap(), b"theirs");
+    assert_eq!(fs::read(trash(&col).join("a.jpg")).unwrap(), b"mine");
+    assert_eq!(mdb(&col).last_media_usn().unwrap(), SERVER_USN);
+}
+
+/// Guard (green before r1): the conflict name already holds the same bytes, so the rename
+/// goes ahead (nothing different is replaced) and the copy is tracked and uploaded.
+#[test]
+fn a_conflict_name_holding_the_same_bytes_is_used() {
+    let dir = Scratch::new("conflict-same");
+    let mut col = open(&dir);
+    let kept = format!("a-{}.jpg", crate::media::sha1_hex(b"mine"));
+    write(&col, &kept, b"mine", 1000);
+    edited(&mut col, "a.jpg", b"mine");
+    let server = ScriptedMediaServer::new(
+        vec![change("a.jpg", Some(b"theirs"))],
+        vec![("a.jpg".into(), Some(b"theirs".to_vec()))],
+    );
+
+    sync(&mut col, &server).unwrap();
+    assert_eq!(fs::read(folder(&col).join("a.jpg")).unwrap(), b"theirs");
+    assert_eq!(fs::read(folder(&col).join(&kept)).unwrap(), b"mine");
+    assert!(!trash(&col).join("a.jpg").exists());
+    assert!(
+        server
+            .uploads()
+            .concat()
+            .contains(&(kept, Some(crate::media::sha1_hex(b"mine")))),
+        "the kept copy is uploaded: {:?}",
+        server.uploads()
+    );
+}
+
+/// Guard (green before r1): this OS reads both conflict names as devices (faked: every name
+/// with a `-`), so neither is used and the local edit goes to the trash.
+#[test]
+fn conflict_names_the_os_reads_as_devices_send_the_local_edit_to_the_trash() {
+    let dir = Scratch::new("conflict-device");
+    let mut col = open(&dir);
+    edited(&mut col, "a.jpg", b"mine");
+    let server = ScriptedMediaServer::new(
+        vec![change("a.jpg", Some(b"theirs"))],
+        vec![("a.jpg".into(), Some(b"theirs".to_vec()))],
+    );
+    let _probe = crate::media::fake_device_probe::install(|path| {
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.contains('-'))
+    });
+
+    sync(&mut col, &server).unwrap();
+    assert_eq!(fs::read(folder(&col).join("a.jpg")).unwrap(), b"theirs");
+    assert_eq!(fs::read(trash(&col).join("a.jpg")).unwrap(), b"mine");
+    assert_eq!(fs::read_dir(folder(&col)).unwrap().count(), 1);
+}
+
+/// Guard (green before r1): two deletions, the second cannot reach the trash (a folder sits at
+/// its trash name). The first is recorded, the second is not and the usn stays; once the folder
+/// is gone the next sync finishes cleanly.
+#[test]
+fn a_later_failed_trash_keeps_earlier_deletions_and_retries_cleanly() {
+    let dir = Scratch::new("trash-second-fails");
+    let mut col = open(&dir);
+    synced(&mut col, "a.jpg", b"aaa");
+    synced(&mut col, "b.jpg", b"bbb");
+    let b_entry = mdb(&col).entry("b.jpg").unwrap();
+    fs::create_dir_all(trash(&col).join("b.jpg")).unwrap();
+    let server =
+        ScriptedMediaServer::new(vec![change("a.jpg", None), change("b.jpg", None)], vec![]);
+
+    let err = sync(&mut col, &server).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Io, "{err:?}");
+    assert_eq!(fs::read(trash(&col).join("a.jpg")).unwrap(), b"aaa");
+    assert_eq!(mdb(&col).entry("a.jpg").unwrap(), None);
+    assert_eq!(fs::read(folder(&col).join("b.jpg")).unwrap(), b"bbb");
+    assert_eq!(mdb(&col).entry("b.jpg").unwrap(), b_entry);
+    assert_eq!(mdb(&col).last_media_usn().unwrap(), CLIENT_USN);
+
+    fs::remove_dir(trash(&col).join("b.jpg")).unwrap();
+    sync(&mut col, &server).unwrap();
+    assert_eq!(fs::read(trash(&col).join("a.jpg")).unwrap(), b"aaa");
+    assert_eq!(fs::read(trash(&col).join("b.jpg")).unwrap(), b"bbb");
+    assert_eq!(mdb(&col).entry("b.jpg").unwrap(), None);
+    assert_eq!(mdb(&col).last_media_usn().unwrap(), SERVER_USN);
+    assert_eq!(scan(&mut col), changes(0, 0, 0));
+    assert_eq!(server.uploads(), Vec::<Upload>::new());
 }
