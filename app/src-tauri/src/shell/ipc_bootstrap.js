@@ -11,6 +11,7 @@
 // scripts, so a Tauri update that changes them fails that test until this file is re-rendered.
 //
 // The upstream body follows, unchanged.
+if (window.top === window) {
 // Copyright 2019-2024 Tauri Programme within The Commons Conservancy
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-License-Identifier: MIT
@@ -148,3 +149,4 @@
     value: sendIpcMessage
   })
 })()
+}

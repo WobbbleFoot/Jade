@@ -76,13 +76,8 @@ mod tests {
         for open in ["__JADE_", "__TEMPLATE_", "__RAW_"] {
             assert!(!s.contains(open), "{open} left open");
         }
-        assert!(s.contains(&format!(
-            "const osName = \"{}\"\n",
-            std::env::consts::OS
-        )));
-        assert!(
-            s.contains("const fetchChannelDataCommand = \"plugin:__TAURI_CHANNEL__|fetch\"\n")
-        );
+        assert!(s.contains(&format!("const osName = \"{}\"\n", std::env::consts::OS)));
+        assert!(s.contains("const fetchChannelDataCommand = \"plugin:__TAURI_CHANNEL__|fetch\"\n"));
     }
 
     /// Drift pin: the whole body is Tauri's, unchanged, inside the one top-frame guard. Re-render

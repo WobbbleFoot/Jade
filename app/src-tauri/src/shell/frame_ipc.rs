@@ -1,7 +1,8 @@
 //! Frames and the command ACL (SEC-S01a). Tauri gives a URL the hosting window's command
 //! authority when it counts the URL as local to the app. These tests pin, from both sides, why the
 //! documents of our custom protocols (card, plugin, media) are expected to get no authority on
-//! Windows (expected to hold until the Windows proof of SEC-S01b has run):
+//! Windows. With the top-frame-only command bootstrap (`shell/ipc_bootstrap.rs`) that makes two
+//! barriers on every OS; the real-WebView2 proof follows in SEC-S01b2:
 //!
 //! * Tauri's side: the Windows origins of our protocols are not local (`is_local_url`, modelled in
 //!   [`tauri_counts_as_local`] and checked against the real `Webview::on_message` of the running
@@ -291,9 +292,10 @@ fn frame_origins_refuse_every_command() {
             // `http://<scheme>.frame.localhost` is refused on every platform; the scheme form is
             // refused wherever Tauri does not count it as local (WINDOWS-ONLY: there it is not
             // even a URL of ours). On macOS/Linux Tauri counts the scheme form as local, so the
-            // access control does not refuse it: the one barrier there is that the engine keeps
-            // the invoke key out of sub-frames, and the navigation guard keeps these documents out
-            // of top level (shell/navigation.rs). That case is pinned by the model test above.
+            // access control does not refuse it: there the engine keeps Tauri's scripts out of
+            // sub-frames and the command bootstrap runs only at top level (shell/ipc_bootstrap.rs),
+            // and the navigation guard keeps these documents out of top level
+            // (shell/navigation.rs). That case is pinned by the model test above.
             if windows_form || !local_to_tauri {
                 assert!(r, "{cmd} was not refused for {u}");
             }

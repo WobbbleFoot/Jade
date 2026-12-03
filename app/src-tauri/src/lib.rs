@@ -50,10 +50,12 @@ fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {
 
 /// What every build of the shell registers on the Tauri builder: the navigation guard (SEC-S01a;
 /// Tauri asks every plugin's hook for every webview whatever the registration order, a refusal
-/// from any of them wins) and the custom protocols. Generic over the runtime so a test can build
-/// the same composition on the mock runtime.
+/// from any of them wins), the custom protocols and the top-frame-only command bootstrap
+/// (SEC-S01b, `shell/ipc_bootstrap.rs`). Generic over the runtime so a test can build the same
+/// composition on the mock runtime.
 pub(crate) fn shell_builder<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     protocols::register(builder.plugin(shell::navigation::guard()))
+        .invoke_system(shell::ipc_bootstrap::script())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

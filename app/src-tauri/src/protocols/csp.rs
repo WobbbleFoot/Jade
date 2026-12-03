@@ -9,13 +9,14 @@
 //! or (on Windows and Android) its host minus `.localhost` is a protocol the app registered. With
 //! `x.frame.localhost` the host minus `.localhost` is `x.frame`, which is not registered, so Tauri
 //! is expected to treat every document on our protocols as remote and its access control to refuse
-//! every command (no capability has a `remote` entry); that is expected to hold until the Windows
-//! proof of SEC-S01b has run. wry still routes the request to our handler, because it only tests
-//! the prefix `http://x.`. Both halves are pinned by tests in `shell/frame_ipc.rs`, against the
-//! vendored sources. The old host `x.localhost` is answered by nothing. On macOS and Linux Tauri
-//! counts any URL of a registered scheme as local, so there is one barrier: the engine keeps
-//! Tauri's script (and with it the invoke key) out of sub-frames. The navigation guard
-//! (`shell/navigation.rs`) keeps our documents from being the window's own page.
+//! every command (no capability has a `remote` entry). wry still routes the request to our
+//! handler, because it only tests the prefix `http://x.`. Both halves are pinned by tests in
+//! `shell/frame_ipc.rs`, against the vendored sources. The old host `x.localhost` is answered by
+//! nothing. On macOS and Linux Tauri counts any URL of a registered scheme as local, and the
+//! engine keeps Tauri's scripts out of sub-frames. On every OS the command bootstrap runs only in
+//! a window's top-level document (`shell/ipc_bootstrap.rs`), so frames face two barriers on every
+//! OS; the real-WebView2 proof follows in SEC-S01b2. The navigation guard (`shell/navigation.rs`)
+//! keeps our documents from being the window's own page.
 //!
 //! Each policy names only the running platform's form of our origins (`sources_for`): the
 //! `x:` scheme sources on WebKit, the frame host on Windows and Android. The per-platform config
