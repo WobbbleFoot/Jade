@@ -12,6 +12,7 @@ import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
+import { Tile } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import type {
   AppError,
@@ -28,7 +29,7 @@ import { errorSentence } from "../../i18n/errors";
 import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { STRINGS as FILTERED } from "../filtered/strings";
 import { estimateOf } from "../home/model";
-import { STRINGS as HOME } from "../home/strings";
+import { SCREEN } from "../home/layout";
 import { defaultApi, type DeckApi } from "./api";
 import { requestStudyScope } from "../study/scope";
 import { Description, descriptionBlocks } from "./markdown";
@@ -53,8 +54,10 @@ export interface DeckOverviewProps {
   filteredApi?: FilteredApi | undefined;
   /** Start studying the deck (it is already current). Default: dispatch `studyNow`. */
   onStudy?: ((id: DeckId) => void) | undefined;
-  /** Back to the deck list. Default: dispatch `goDecks`. */
+  /** Go back (history). Default: dispatch `goDecks`. */
   onBack?: (() => void) | undefined;
+  /** Where `onBack` returns, for its label: Today, or Decks (default; also when nothing to go back to). */
+  backTo?: "today" | "decks" | undefined;
   /** The clock for "today / tomorrow" (tests, gallery). */
   now?: (() => Date) | undefined;
 }
@@ -71,11 +74,9 @@ type Load =
       congrats: CongratsInfo | null;
     };
 
-// No fill of its own: the window paints the page colour and the tint behind every screen (§2.1).
-const SCREEN = "flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto";
-const COLUMN = "mx-auto flex w-full max-w-3xl flex-col gap-6 px-8 py-8";
-const CARD = "rounded-xl bg-content p-5 shadow-raised";
 const FORECAST_DAYS = 7;
+/** The page column (§2.3): the hero tile and Coming up are one group, so 12 px apart. */
+const COLUMN = "mx-auto flex w-full max-w-page flex-col gap-3 px-8 py-8";
 
 export function DeckOverview({
   deckId,
@@ -83,6 +84,7 @@ export function DeckOverview({
   filteredApi = defaultFilteredApi,
   onStudy,
   onBack,
+  backTo = "decks",
   now = () => new Date(),
 }: DeckOverviewProps) {
   const bus = useCommandBus();
@@ -90,6 +92,7 @@ export function DeckOverview({
   const showSkeleton = useDelayedFlag(load.state === "loading");
   const [customOpen, setCustomOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   const fetchLoad = useCallback(async (): Promise<Load> => {
     try {
@@ -245,148 +248,201 @@ export function DeckOverview({
     else dispatch("goDecks");
   };
 
-  let body;
-  let title = "";
-  if (load.state === "loading") {
-    body = showSkeleton ? (
-      <div role="status" aria-label={STRINGS.loading} className="flex flex-col gap-4">
-        <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-32 w-full" />
-      </div>
-    ) : null;
-  } else if (load.state === "error") {
-    body = (
-      <EmptyState
-        title={STRINGS.error.title}
-        description={errorSentence(load.error.kind)}
-        action={
-          <div className="flex flex-col items-center gap-3">
-            <Button
-              variant="primary"
-              onClick={() => {
-                setLoad({ state: "loading" });
-                void reload();
-              }}
-            >
-              {STRINGS.error.retry}
-            </Button>
-            <ErrorDetails error={load.error} />
-          </div>
-        }
-        secondaryAction={<Button onClick={back}>{STRINGS.done.backToDecks}</Button>}
-      />
-    );
-  } else {
-    title = load.node.name;
-    const desc = descriptionOf(load.deck);
-    const actions = (
+  const studyLabel =
+    load.state === "ok"
+      ? STRINGS.actions.studyFor(
+          estimateOf(load.node.estimatedSecs === null ? null : load.node.estimatedSecs / 60),
+        )
+      : STRINGS.actions.study;
+
+  /** Plain links beside the pill (§5.2): a chevron where they go somewhere, "…" where they ask. */
+  const links =
+    load.state !== "ok" ? null : load.node.filtered ? (
       <>
-        {load.node.filtered ? (
-          <>
-            <Button onClick={() => void rebuild()}>{FILTERED.actions.rebuild}</Button>
-            <Button onClick={() => void empty()}>{FILTERED.actions.empty}</Button>
-            <Button
-              onClick={() => {
-                setEditOpen(true);
-              }}
-            >
-              {FILTERED.actions.edit}
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button
-              onClick={() => {
-                setCustomOpen(true);
-              }}
-            >
-              {STRINGS.actions.customStudy}
-            </Button>
-            <Button
-              onClick={() => {
-                void current("openDeckOptions");
-              }}
-            >
-              {STRINGS.actions.options}
-            </Button>
-          </>
-        )}
+        <Button variant="plain" onClick={() => void rebuild()}>
+          {FILTERED.actions.rebuild}
+        </Button>
+        <Button variant="plain" onClick={() => void empty()}>
+          {FILTERED.actions.empty}
+        </Button>
         <Button
+          variant="plain"
           onClick={() => {
-            void current("openBrowse");
+            setEditOpen(true);
           }}
         >
+          {FILTERED.actions.edit}
+        </Button>
+        <Button variant="plain" chevron onClick={() => void current("openBrowse")}>
+          {STRINGS.actions.browse}
+        </Button>
+      </>
+    ) : (
+      <>
+        <Button
+          variant="plain"
+          onClick={() => {
+            setCustomOpen(true);
+          }}
+        >
+          {STRINGS.actions.customStudy}
+        </Button>
+        <Button variant="plain" chevron onClick={() => void current("openDeckOptions")}>
+          {STRINGS.actions.options}
+        </Button>
+        <Button variant="plain" chevron onClick={() => void current("openBrowse")}>
           {STRINGS.actions.browse}
         </Button>
       </>
     );
-    body = (
-      <>
-        {desc && (
-          <section aria-label={STRINGS.description.label} className={CARD}>
-            <Description blocks={descriptionBlocks(desc.text, desc.markdown)} />
-          </section>
+
+  const backLink = (
+    <Button
+      variant="plain"
+      size="sm"
+      className="-ms-3"
+      icon={<ChevronLeft className="rtl:-scale-x-100" />}
+      onClick={back}
+    >
+      {backTo === "today" ? STRINGS.backToday : STRINGS.back}
+    </Button>
+  );
+
+  let hero;
+  if (load.state === "loading") {
+    // The hero's shape from the first frame (§2.5): the back link is real, the rest waits 150 ms.
+    hero = (
+      <Tile as="section" padding="lg" aria-label={STRINGS.loading} aria-busy="true">
+        {backLink}
+        {showSkeleton && (
+          <div role="status" aria-label={STRINGS.loading} className="mt-2 flex flex-col gap-4">
+            <Skeleton className="h-10 w-72 max-w-full" />
+            <Skeleton className="h-5 w-96 max-w-full" />
+            <Skeleton className="mt-4 h-(--control-lg) w-48 rounded-full" />
+          </div>
         )}
-        {emptyDeck ? (
-          <section aria-label={STRINGS.empty.title} className={CARD}>
-            <EmptyState
-              size="inline"
-              headingLevel={2}
-              title={STRINGS.empty.title}
-              description={STRINGS.empty.body}
-              action={
-                <Button variant="primary" size="lg" onClick={() => void addCards()}>
-                  {STRINGS.empty.addCards}
+      </Tile>
+    );
+  } else if (load.state === "error") {
+    hero = (
+      <Tile as="section" padding="lg" aria-label={STRINGS.error.title}>
+        {backLink}
+        <div role="alert" className="mt-2">
+          <EmptyState
+            size="inline"
+            title={STRINGS.error.title}
+            description={errorSentence(load.error.kind)}
+            action={
+              <div className="flex flex-col items-center gap-3">
+                <Button
+                  variant="primary"
+                  loading={retrying}
+                  onClick={() => {
+                    setRetrying(true);
+                    void reload().finally(() => {
+                      setRetrying(false);
+                    });
+                  }}
+                >
+                  {STRINGS.error.retry}
                 </Button>
-              }
-              secondaryAction={
-                <Button onClick={() => dispatch("import")}>{STRINGS.empty.import}</Button>
-              }
-            />
-          </section>
-        ) : done ? (
-          <Completion
-            info={load.congrats}
-            filteredDeck={load.node.filtered}
-            now={now}
-            onUnbury={() => void unbury()}
-            onRefresh={() => void reload()}
-            actions={actions}
+                <ErrorDetails error={load.error} />
+              </div>
+            }
+            secondaryAction={
+              <Button variant="plain" onClick={() => dispatch("goDecks")}>
+                {STRINGS.done.backToDecks}
+              </Button>
+            }
           />
-        ) : (
-          <Counts node={load.node} onStudy={() => void study()} actions={actions} />
-        )}
-        {!emptyDeck && load.upcoming && <ComingUp counts={load.upcoming} />}
-      </>
+        </div>
+      </Tile>
+    );
+  } else {
+    const desc = descriptionOf(load.deck);
+    const parents = load.fullName.split("::").slice(0, -1);
+    let state;
+    if (emptyDeck) {
+      state = (
+        <section aria-label={STRINGS.empty.title} className="mt-6 self-stretch">
+          <EmptyState
+            size="inline"
+            headingLevel={2}
+            title={STRINGS.empty.title}
+            description={STRINGS.empty.body}
+            action={
+              <Button variant="primary" size="lg" onClick={() => void addCards()}>
+                {STRINGS.empty.addCards}
+              </Button>
+            }
+            secondaryAction={
+              <Button variant="plain" onClick={() => dispatch("import")}>
+                {STRINGS.empty.import}
+              </Button>
+            }
+          />
+        </section>
+      );
+    } else if (done) {
+      state = (
+        <Completion
+          info={load.congrats}
+          filteredDeck={load.node.filtered}
+          now={now}
+          onUnbury={() => void unbury()}
+          onRefresh={() => void reload()}
+          links={links}
+        />
+      );
+    } else {
+      state = (
+        <div className="mt-6 flex flex-wrap items-center gap-x-1 gap-y-2">
+          <Button
+            variant="primary"
+            size="lg"
+            className="me-3"
+            aria-keyshortcuts="Enter"
+            onClick={() => void study()}
+          >
+            {studyLabel}
+          </Button>
+          {links}
+        </div>
+      );
+    }
+    hero = (
+      <Tile as="section" padding="lg" aria-labelledby="deck-title" className="@container">
+        {backLink}
+        <div className="mt-2 grid grid-cols-1 items-start gap-x-12 gap-y-8 @2xl:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="flex min-w-0 flex-col items-start gap-2">
+            <h1 id="deck-title" className="text-screen-title text-label [overflow-wrap:break-word]">
+              {load.node.name}
+            </h1>
+            {parents.length > 0 && (
+              <p className="text-fine text-label-2 [overflow-wrap:break-word]">
+                {STRINGS.fullName(parents.join(" › "))}
+              </p>
+            )}
+            {desc && (
+              <section aria-label={STRINGS.description.label} className="mt-2 max-w-measure">
+                <Description blocks={descriptionBlocks(desc.text, desc.markdown)} />
+              </section>
+            )}
+            {state}
+          </div>
+          {!emptyDeck && !done && <Counts node={load.node} />}
+        </div>
+      </Tile>
     );
   }
 
   return (
     <div className={SCREEN}>
       <div className={COLUMN}>
-        <header className="flex flex-col gap-1">
-          <div>
-            <Button
-              variant="plain"
-              size="sm"
-              icon={<ChevronLeft className="rtl:-scale-x-100" />}
-              onClick={back}
-            >
-              {STRINGS.back}
-            </Button>
-          </div>
-          {title !== "" && (
-            <>
-              <h1 className="text-large-title text-label [overflow-wrap:anywhere]">{title}</h1>
-              {load.state === "ok" && load.fullName !== title && (
-                <p className="text-footnote text-label-2 [overflow-wrap:anywhere]">
-                  {STRINGS.fullName(load.fullName)}
-                </p>
-              )}
-            </>
-          )}
-        </header>
-        {body}
+        {hero}
+        {load.state === "ok" && !emptyDeck && load.upcoming && (
+          <ComingUp counts={load.upcoming} from={now()} />
+        )}
       </div>
       <CustomStudyDialog
         open={customOpen}
@@ -409,42 +465,31 @@ export function DeckOverview({
   );
 }
 
-function Counts({
-  node,
-  onStudy,
-  actions,
-}: {
-  node: DeckTreeNodeWithCounts;
-  onStudy: () => void;
-  actions: React.ReactNode;
-}) {
-  const estimate = HOME.summary.aboutMinutes(
-    estimateOf(node.estimatedSecs === null ? null : node.estimatedSecs / 60),
-  );
+/** The three numbers at the tile's end side (§5.2): `display`, label colour, a data-colour dot. */
+function Counts({ node }: { node: DeckTreeNodeWithCounts }) {
   const cells = [
-    { label: STRINGS.counts.new, n: node.newCount, color: "text-count-new" },
-    { label: STRINGS.counts.learning, n: node.learnCount, color: "text-count-learn" },
-    { label: STRINGS.counts.review, n: node.reviewCount, color: "text-count-review" },
+    { label: STRINGS.counts.new, n: node.newCount, dot: "bg-count-new" },
+    { label: STRINGS.counts.learning, n: node.learnCount, dot: "bg-count-learn" },
+    { label: STRINGS.counts.review, n: node.reviewCount, dot: "bg-count-review" },
   ];
   return (
-    <section aria-label={STRINGS.counts.label} className={`${CARD} flex flex-col gap-5`}>
-      <dl className="grid grid-cols-3 gap-4 text-center">
+    <section aria-label={STRINGS.counts.label} className="@2xl:pt-1">
+      <dl className="flex flex-wrap gap-x-8 gap-y-4">
         {cells.map((c) => (
-          <div key={c.label} className="flex min-w-0 flex-col items-center gap-1">
-            <dd className={`order-1 text-numeral-xl tabular-nums ${c.color}`}>{c.n}</dd>
-            <dt className="text-subheadline text-label-2">{c.label}</dt>
+          <div key={c.label} className="flex min-w-0 flex-col gap-1">
+            <dt className="flex items-center gap-1.5 text-ui text-label-2">
+              <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${c.dot}`} />
+              {c.label}
+            </dt>
+            {/* Zero is dimmed (A-Q19); the number sits above its label. */}
+            <dd
+              className={`-order-1 text-display tabular-nums ${c.n === 0 ? "text-label-3" : "text-label"}`}
+            >
+              {STRINGS.count(c.n)}
+            </dd>
           </div>
         ))}
       </dl>
-      {estimate !== null && (
-        <p className="text-center text-footnote text-label-2">{STRINGS.estimate(estimate)}</p>
-      )}
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <Button variant="primary" size="lg" aria-keyshortcuts="Enter" onClick={onStudy}>
-          {STRINGS.actions.study}
-        </Button>
-        {actions}
-      </div>
     </section>
   );
 }
@@ -455,14 +500,14 @@ function Completion({
   now,
   onUnbury,
   onRefresh,
-  actions,
+  links,
 }: {
   info: CongratsInfo | null;
   filteredDeck: boolean;
   now: () => Date;
   onUnbury: () => void;
   onRefresh: () => void;
-  actions: React.ReactNode;
+  links: React.ReactNode;
 }) {
   const view = useMemo(() => (info ? completionView(info) : null), [info]);
   const startSecs = view?.learningWait?.secs ?? 0;
@@ -488,24 +533,23 @@ function Completion({
     ? new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(nextDay)
     : "";
   return (
-    <section
-      aria-label={STRINGS.done.title}
-      className={`${CARD} flex flex-col items-center gap-4 text-center`}
-    >
-      <span
-        aria-hidden="true"
-        className="flex size-12 animate-fade-in items-center justify-center rounded-full bg-success text-accent-fg"
-      >
-        <Check />
-      </span>
-      <h2 className="text-title-2 text-label">{STRINGS.done.title}</h2>
-      <p className="text-body text-label-2">{STRINGS.done.body}</p>
+    <section aria-label={STRINGS.done.title} className="mt-6 flex flex-col items-start gap-3">
+      <div className="flex items-center gap-3">
+        <span
+          aria-hidden="true"
+          className="flex size-8 shrink-0 animate-fade-in items-center justify-center rounded-full bg-success text-accent-fg [&_svg]:size-5"
+        >
+          <Check />
+        </span>
+        <h2 className="text-tile-title text-label">{STRINGS.done.title}</h2>
+      </div>
+      <p className="max-w-measure text-reading text-label-2">{STRINGS.done.body}</p>
       {view && (
-        <div className="flex flex-col gap-1 text-body text-label-2">
+        <div className="flex max-w-measure flex-col gap-1 text-ui text-label-2">
           {view.learningWait ? (
             <>
               <p>{STRINGS.done.learning(view.learningWait.cards)}</p>
-              <p role="timer" className="text-headline text-label tabular-nums">
+              <p role="timer" className="text-lead text-label tabular-nums">
                 {STRINGS.done.wait(waitOf(left))}
               </p>
             </>
@@ -518,48 +562,58 @@ function Completion({
           {(view.filtered || filteredDeck) && <p>{STRINGS.done.filtered}</p>}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-x-1 gap-y-2">
         {view?.buried && (
-          <Button variant="primary" onClick={onUnbury}>
+          <Button variant="primary" className="me-3" onClick={onUnbury}>
             {STRINGS.done.unbury}
           </Button>
         )}
-        {actions}
+        {links}
       </div>
     </section>
   );
 }
 
-function ComingUp({ counts }: { counts: readonly number[] }) {
+/**
+ * The next 7 days (§5.2): bars scaled to the largest day, each day's number above its bar and its
+ * name under it; today's bar is `success`. Spoken as one sentence (the parts are presentational).
+ */
+function ComingUp({ counts, from }: { counts: readonly number[]; from: Date }) {
   const max = Math.max(1, ...counts);
   const total = counts.reduce((a, b) => a + b, 0);
   return (
-    <section aria-labelledby="deck-coming-up" className={`${CARD} flex flex-col gap-3`}>
-      <h2 id="deck-coming-up" className="text-headline text-label">
+    <Tile as="section" aria-labelledby="deck-coming-up" className="flex flex-col gap-4">
+      <h2 id="deck-coming-up" className="text-section-title text-label">
         {STRINGS.comingUp.title}
       </h2>
       {total === 0 ? (
-        <p className="text-body text-label-2">{STRINGS.comingUp.none}</p>
+        <p className="text-reading text-label-2">{STRINGS.comingUp.none}</p>
       ) : (
-        <div
-          role="img"
-          aria-label={STRINGS.comingUp.label(counts)}
-          className="flex h-16 items-end gap-2"
-        >
+        <div role="img" aria-label={STRINGS.comingUp.label(counts)} className="flex gap-2">
           {counts.map((n, i) => (
             <div
               key={i}
               title={STRINGS.comingUp.day(i, n)}
-              className="flex h-full min-w-0 flex-1 flex-col justify-end"
+              className="flex min-w-0 flex-1 flex-col items-center gap-1.5"
             >
-              <div
-                className={`rounded-xs ${i === 0 ? "bg-accent" : "bg-chart-1"}`}
-                style={{ height: `${String(Math.max(n === 0 ? 0 : 6, (n / max) * 100))}%` }}
-              />
+              <span
+                className={`text-fine tabular-nums ${n === 0 ? "text-label-3" : "text-label-2"}`}
+              >
+                {STRINGS.count(n)}
+              </span>
+              <div className="flex h-20 w-full items-end border-b border-separator">
+                <div
+                  className={`w-full rounded-t-xs ${i === 0 ? "bg-success" : "bg-chart-1"}`}
+                  style={{ height: `${String(n === 0 ? 0 : Math.max(4, (n / max) * 100))}%` }}
+                />
+              </div>
+              <span className={`truncate text-fine ${i === 0 ? "text-label" : "text-label-2"}`}>
+                {STRINGS.comingUp.weekday(i, from)}
+              </span>
             </div>
           ))}
         </div>
       )}
-    </section>
+    </Tile>
   );
 }

@@ -54,6 +54,21 @@ const doneApi = (congrats: CongratsInfo): DeckApi => ({
   studyCongratsInfo: () => ok(congrats),
 });
 
+/** Japanese as a filtered deck with cards due: Rebuild, Empty and Edit in place of the links. */
+const filteredApi: DeckApi = {
+  ...commands,
+  studyDeckTree: async () => {
+    const r = await commands.studyDeckTree();
+    if (r.status === "error") return r;
+    const mark = (n: typeof r.data): typeof r.data => ({
+      ...n,
+      filtered: n.deckId === JAPANESE ? true : n.filtered,
+      children: n.children.map(mark),
+    });
+    return { status: "ok", data: mark(r.data) };
+  },
+};
+
 /** A deck with no cards at all, in any queue: the "Add cards" empty state. */
 const emptyApi: DeckApi = {
   ...commands,
@@ -119,6 +134,7 @@ const entry = (id: string, title: string, api: DeckApi, deckId = JAPANESE): Gall
 
 export const DECK_SECTIONS: GallerySection[] = [
   entry("deck-overview", "Deck overview", describe_(commands)),
+  entry("deck-filtered", "Deck overview — filtered deck", filteredApi),
   entry("deck-done", "Deck overview — done (next day)", doneApi(info())),
   entry(
     "deck-done-learning",

@@ -27,6 +27,16 @@ const SCREEN_SECTIONS = [
   "decks-worst",
   "decks-loading",
   "decks-error",
+  // AW-REF-b: the deck page.
+  "deck-overview",
+  "deck-filtered",
+  "deck-done",
+  "deck-done-learning",
+  "deck-done-limits",
+  "deck-empty",
+  "deck-worst",
+  "deck-loading",
+  "deck-error",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 
@@ -70,7 +80,7 @@ export const MIGRATED = [
   "heatmap",
   "retention-table",
   "insights-kpi",
-  // Screens join with their step (AW-REF-a: Today and the Decks page).
+  // Screens join with their step (AW-REF-a: Today and the Decks page; AW-REF-b: the deck page).
   ...SCREEN_SECTIONS,
 ] as const;
 

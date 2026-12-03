@@ -552,6 +552,7 @@ export function AppFrame({
           screen={route.screen}
           param={route.param}
           registry={screenRegistry}
+          from={nav.index > 0 ? nav.stack[nav.index - 1]?.screen : undefined}
           onExit={() => {
             setNav(back);
           }}

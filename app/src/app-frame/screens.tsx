@@ -52,6 +52,8 @@ export interface ScreenContext {
   param?: string | undefined;
   /** Leave the screen (Back). */
   onExit: () => void;
+  /** The screen Back returns to; undefined when there is nothing to go back to. */
+  from?: ScreenId | undefined;
   /** Open Browse on a search, in this window. */
   onBrowse: (search: string) => void;
   /** Open a deck's overview (`deck/<id>`). */
@@ -72,7 +74,12 @@ export type ScreenRegistry = Partial<Record<ScreenId, ScreenComponent>>;
 interface FeatureProps {
   today: { onOpenDeck?: (id: number) => void; onStudy?: () => void };
   decks: { onOpenDeck?: (id: number) => void; onStudy?: () => void };
-  deck: { deckId: number; onStudy?: () => void; onBack?: () => void };
+  deck: {
+    deckId: number;
+    onStudy?: () => void;
+    onBack?: () => void;
+    backTo?: "today" | "decks";
+  };
   notetypes: Record<string, never>;
   settings: Record<string, never>;
   study: { deckName: string; onExit?: () => void; onBrowse?: (search: string) => void };
@@ -168,9 +175,13 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
     ),
   }),
   ...(Deck && {
-    deck: ({ param, onStudy, onExit }: ScreenContext) => (
-      <Deck deckId={Number(param)} onStudy={onStudy} onBack={onExit} />
-    ),
+    // Back goes back in history when that is Today or Decks, and names it; otherwise to Decks.
+    deck: ({ param, onStudy, onExit, from }: ScreenContext) =>
+      from === "today" || from === "decks" ? (
+        <Deck deckId={Number(param)} onStudy={onStudy} onBack={onExit} backTo={from} />
+      ) : (
+        <Deck deckId={Number(param)} onStudy={onStudy} />
+      ),
   }),
   ...(Notetypes && { notetypes: () => <Notetypes /> }),
   ...(Settings_ && { settings: () => <Settings_ /> }),

@@ -81,16 +81,30 @@ const dueDeck = () => {
 };
 
 describe("Deck overview", () => {
-  it("shows the counts from the backend and studies with Study Now", async () => {
+  it("shows the counts from the backend and studies with Study Now, which carries the time", async () => {
     const deck = dueDeck();
     const onStudy = vi.fn();
-    const { user } = setup(deck.id, { onStudy });
+    // 75 s of work: the pill says "1 min" (DESIGN_SYSTEM §5.2: "Study Now · 1 min").
+    const api: DeckApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        const r = await commands.studyDeckTree();
+        if (r.status === "error") return r;
+        const timed = (n: typeof r.data): typeof r.data => ({
+          ...n,
+          estimatedSecs: n.deckId === deck.id ? 75 : n.estimatedSecs,
+          children: n.children.map(timed),
+        });
+        return { status: "ok", data: timed(r.data) };
+      },
+    };
+    const { user } = setup(deck.id, { onStudy, api });
     await screen.findByRole("heading", { level: 1, name: /Japanese/ });
     const counts = screen.getByRole("region", { name: "Cards due today" });
     expect(within(counts).getByText("New")).toBeInTheDocument();
     expect(within(counts).getByText("Learning")).toBeInTheDocument();
     expect(within(counts).getByText("To Review")).toBeInTheDocument();
-    await user.click(within(counts).getByRole("button", { name: "Study Now" }));
+    await user.click(screen.getByRole("button", { name: "Study Now · 1 min" }));
     await waitFor(() => {
       expect(onStudy).toHaveBeenCalledWith(deck.id);
     });
@@ -156,11 +170,12 @@ describe("Deck overview", () => {
     expect(within(region).getByText("bold").tagName).toBe("STRONG");
   });
 
-  it("draws the 7-day forecast with a spoken summary", async () => {
+  it("draws the 7-day forecast with a spoken summary and each day's number above its bar", async () => {
     setup(dueDeck().id);
-    expect(
-      await screen.findByRole("img", { name: /Cards due in the next 7 days: / }),
-    ).toBeInTheDocument();
+    const chart = await screen.findByRole("img", { name: /Cards due in the next 7 days: / });
+    // Seven visible day numbers, Today first (DESIGN_SYSTEM §5.2).
+    expect(within(chart).getAllByText(/^\d[\d,]*$/)).toHaveLength(7);
+    expect(within(chart).getByText("Today")).toBeInTheDocument();
   });
 
   it("shows the completion state with the next study day", async () => {
@@ -184,7 +199,9 @@ describe("Deck overview", () => {
     await screen.findByRole("region", { name: "Done for today" });
     expect(screen.getByText(/review limit is reached/)).toBeInTheDocument();
     expect(screen.getByText(/new-card limit is reached/)).toBeInTheDocument();
-    expect(screen.getByText(/This is a filtered deck/)).toBeInTheDocument();
+    // A filtered deck has no Options: the note points at Rebuild (AW-REF-b).
+    expect(screen.getByText(/This is a filtered deck/)).toHaveTextContent(/Rebuild it/);
+    expect(screen.getByText(/This is a filtered deck/)).not.toHaveTextContent(/Options/);
   });
 
   it("unburies and offers Undo", async () => {
@@ -207,6 +224,21 @@ describe("Deck overview", () => {
     setup(1, { api: failing });
     expect(await screen.findByText("boom")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("names where Back goes: Today or Decks, and Decks when there is nothing to go back to", async () => {
+    const onBack = vi.fn();
+    const first = setup(dueDeck().id, { backTo: "today", onBack });
+    await screen.findByRole("heading", { level: 1 });
+    await first.user.click(screen.getByRole("button", { name: "Today" }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to Decks from Back when it was not opened from Today or Decks", async () => {
+    const { user, dispatched } = setup(dueDeck().id);
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(screen.getByRole("button", { name: "Decks" }));
+    expect(dispatched).toEqual(["goDecks"]);
   });
 
   it("reports a deck that no longer exists", async () => {
