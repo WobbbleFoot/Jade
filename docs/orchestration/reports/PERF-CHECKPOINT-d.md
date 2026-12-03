@@ -51,4 +51,13 @@ Skills loaded: m07-concurrency, red-green-proof, m13-domain-error, ponytail, ver
 - The coarse-mtime override (item 3) now probes once per idle poll. If a backlog read ever got stuck at `> 0` while a pass reports complete, the thread would run one pass per poll. That cannot happen by SQLite's definition (a complete pass means `nBackfill == mxFrame`), but a disagreement between the two reads could make it repeat until the next commit.
 
 ## Gate lines
-(filled in below after the quick gate)
+Quick gate on the 6 touched paths (checkpointer.rs, sqlite.rs, checkpoint_data_safety.rs, the two reports, my notes), after commit 63c60d57 (the report and notes commit):
+- G0 PASS — rust rename (576s)
+- G1 FAIL — new #[ignore] tests (4 > baseline 3) — needs a master-approved reason (240s). The 4th ignore is round 2's quiet timing probe, already approved (brief: "metrics: #[ignore] baseline 3→4 is already approved for the probe test"). This round adds no `#[ignore]`. I did not work around it.
+- G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (21s)
+- GATES quick: PASS G0 G8 · SKIP — · FAIL G1 (837s)
+
+Other checks:
+- `just check-fast`: exit 0 ("check-fast: OK (9 changed files)"); nextest -p jade-core: 1099 tests run, 1099 passed (1 slow), 4 skipped.
+- `cargo nextest run -p jade-core data_safety`: 85 tests run, 85 passed (3 slow), 1018 skipped.
+- `cargo nextest run -p jade-core checkpoint` after the fix: 39 passed.
