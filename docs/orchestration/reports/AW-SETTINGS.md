@@ -122,6 +122,18 @@ Code head after round 2: `158360b3` (check-fast exit 0, 1,333 tests). Slot (09:4
 
 Code head: AW-SETTINGS-b commit after `a7d311f4` (check-fast exit 0, 1,336 tests). Pictures: no visual change expected (the line's height is reserved and the gallery waits to settle); the local G6 at merge confirms it.
 
+## AW-SETTINGS-b, review round 1 (master: CHANGES_REQUESTED; fixed 10:12Z)
+| Item | Done |
+|---|---|
+| Must: `skipNextFocusOpen` stuck after Escape (cleared only by a later focus) | Cleared on blur: it covers only the focus that comes straight back after Escape. Test: Tab to the ⓘ, Escape, Tab away, Shift+Tab back opens it. Red first. My first undo check removed the wrong line (the reset inside the focus handler) and stayed green; with the blur reset itself removed it is red |
+| Should 1: five absence checks passed trivially (the loading text isn't there at first) | `refresh.test.tsx` ×4 and `extras.test.tsx` ×1 look for the loading bar by its name |
+| Should 2: one frame is thin; frames don't run in a hidden window | Two frames, or 100 ms, whichever first. Two frames stay inside the gallery's settle wait (3 quiet frames after the last DOM change), so the loading pictures still show the text; the local G6 at merge checks it |
+| Should 3: prove it in the client too | The client render's status is asserted empty at mount |
+| Nits | `said` → `announced`; the Escape case is in the switch; the test pause is `INFO_HOVER_DELAY + 200` |
+| Approvals given | The three changed loading tests (options, settings, insights) |
+
+Code head: `27b7da6f` (check-fast exit 0, 1,337 tests).
+
 ## Head and spec
 - Code commits:
   - `8c0cc2a3` (primitive);

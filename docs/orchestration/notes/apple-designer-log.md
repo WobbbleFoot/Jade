@@ -2061,6 +2061,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Three loading tests (options/settings/insights) moved from the visible text to the progressbar's name. Listed for the master's second approval.
 - check-fast 0 (1,336).
 
+### 2026-12-03T10:12Z — AW-SETTINGS-b round 1 fixed (`27b7da6f`)
+- MSG-IN (master): CHANGES_REQUESTED. Must: the after-Escape skip got stuck; Shoulds: five trivially-passing absence checks, two-frame/hidden-window announcement, client-mount assertion; nits. The three loading-test changes got their second approval.
+- The new test was red first. **My undo check first removed the wrong line** (the consumption reset in onFocus, first match) and stayed green; with debug logs I found the mistake and undid the blur reset itself, which went red. Lesson: undo a fix by its exact block, not the first match of a common line.
+- Announcement: double rAF + 100 ms fallback, whichever first (inside the gallery's 3-frame settle wait). check-fast 0 (1,337).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
