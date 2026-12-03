@@ -2209,6 +2209,13 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - DESIGN_SYSTEM §2.5/§4 updated by me (`531fce51`): the marks on <html>, title/tool kinds, the data-enter steps, no group animation, the readiness signal, per-entry scroll, the hairline, the focus rule with a late heading, one h1 per state.
 - Helper "skel" (`AW-MOTION-a-skel`, worktree apple-designer-e2e): a screen-shaped delayed skeleton as the Suspense fallback, no spinner. Worktree `apple-designer-sheet` made for the contact-sheet capture (waiting for the master's OK).
 
+### 2026-12-03T12:32Z — contact sheets: a real bug (blank old screen, forward); fix helper out
+- MSG-IN (master): GO for the capture run beside the builds.
+- Helper "sheet" `2aacb326`: three strips (forward-light, back-dark, reduced-light), 0.1× CDP, 1 worker, 3/3 passed. Back and reduced are as designed (settle from above; opacity only; sidebar and toolbar still).
+- **Forward to a title screen: the old Today snapshot is EMPTY at 0 and 50 ms.** I looked at the strip myself: confirmed. Suspected cause: `changeScreen` sets `data-nav=forward` / `data-screen-kind=title` before `startViewTransition`, so the rise rule restarts the OLD screen's `data-enter` parts from opacity 0 before the old snapshot.
+- Report draft written (`reports/AW-MOTION-a.md`, placeholders for the skeleton, sheet and final counts).
+- New **high-effort** helper "snap" in the `apple-designer-sheet` worktree: confirm the cause, unit test (marks unchanged at the snapshot, new inside the callback; red/green/red), an e2e assertion (no `screen-rise` on old-screen elements), the fix, one short Playwright run (nav spec + re-capture of the sheets).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
