@@ -77,6 +77,22 @@ describe("command palette: re-reading its items while open", () => {
     expect(ran).toEqual(["find"]);
   });
 
+  it("reveals bug: an item inserted above the default first option leaves the highlight where it was", async () => {
+    const user = userEvent.setup();
+    render(<Palette />);
+    const input = screen.getByRole("combobox");
+    input.focus();
+    expect(selectedTitle()).toBe("Undo");
+
+    act(() => {
+      bus.register("sync", () => undefined);
+    });
+    expect(selectedTitle()).toBe("Undo");
+
+    await user.keyboard("{Enter}");
+    expect(ran).toEqual(["undo"]);
+  });
+
   it("still starts at the first option when a query is typed", async () => {
     const user = userEvent.setup();
     bus.register("sync", () => undefined);
