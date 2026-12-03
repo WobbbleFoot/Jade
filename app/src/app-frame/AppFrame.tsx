@@ -59,6 +59,7 @@ import {
   routeKey,
   sameRoute,
 } from "./navigation";
+import { followHeading } from "./follow-heading";
 import { type ScreenDirection, changeScreen } from "./screen-transition";
 import { expectScreenReady } from "./ScreenReady";
 import type { PaletteItem, RecentsStorage } from "./palette-model";
@@ -199,20 +200,6 @@ function focusOnPage(page: HTMLElement | null): boolean {
   return active === null || active === document.body || (page?.contains(active) ?? false);
 }
 
-/**
- * Moves focus to the new screen's heading (§4), without scrolling. A heading focused by the
- * program draws no ring (`global.css`).
- */
-function focusHeading(page: HTMLElement): void {
-  // Not one in a hidden or inert part (a tab panel that keeps inactive tabs mounted).
-  const heading = Array.from(page.querySelectorAll<HTMLElement>("h1")).find(
-    (h1) => !h1.closest("[hidden], [inert]"),
-  );
-  if (!heading) return;
-  heading.tabIndex = -1;
-  heading.focus({ preventScroll: true });
-}
-
 /** Keys typed right after the shortcut wait for the palette instead of going to the page. */
 function armPaletteTypeAhead(): void {
   // Already open (or fading out): the shortcut closes it, nothing is typed ahead.
@@ -324,6 +311,15 @@ export function AppFrame({
   useLayoutEffect(() => {
     navNow.current = nav;
   });
+  /** Counts screen changes; the latest one's wait for its heading (`followHeading`), if any. */
+  const moves = useRef(0);
+  const stopFollow = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      stopFollow.current?.();
+    },
+    [],
+  );
   const move = (
     update: (state: NavigationState) => NavigationState,
     direction: ScreenDirection,
@@ -333,6 +329,10 @@ export function AppFrame({
       setNav(update);
       return;
     }
+    // A newer navigation ends the last one's wait for its heading.
+    const mine = ++moves.current;
+    stopFollow.current?.();
+    stopFollow.current = null;
     let ready: Promise<void> | undefined;
     // Focus follows the user into the new screen when it was on the old one (or nowhere); in the
     // sidebar, toolbar, palette or a menu it stays put (§4).
@@ -355,7 +355,9 @@ export function AppFrame({
         const top = scrollTops.current.get(entryKey(navNow.current));
         const scroller = page.querySelector<HTMLElement>("[data-screen-scroller]");
         if (scroller && top !== undefined) scroller.scrollTop = top;
-        if (focusWasOnPage && focusOnPage(page)) focusHeading(page);
+        // The heading may come later (code or data still loading): focus reaches it then.
+        if (mine === moves.current && focusWasOnPage && focusOnPage(page))
+          stopFollow.current = followHeading(page);
       },
     });
   };
