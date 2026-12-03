@@ -4,7 +4,7 @@
  * one transition per navigation, a newer navigation wins, the direction is on <html>, and the old
  * screen is held at most 150 ms while the new one gets its code and first data.
  */
-import { changeScreen, SCREEN_HOLD_MS } from "./screen-transition";
+import { cancelScreenChange, changeScreen, SCREEN_HOLD_MS } from "./screen-transition";
 
 interface FakeTransition {
   skipped: boolean;
@@ -204,4 +204,83 @@ describe("changeScreen", () => {
     await runs[0]?.done;
     expect(after).toHaveBeenCalledTimes(1);
   });
+
+  it("reveals bug: cancelScreenChange stops a change waiting in the hold from committing", async () => {
+    installFakeApi();
+    const commit = vi.fn();
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const p = changeScreen({ direction: "forward", commit, prepare: () => slow });
+    cancelScreenChange();
+    release();
+    await p;
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("reveals bug: a change skipped before its update ran commits nothing and runs no `after`", async () => {
+    // The browser still calls a skipped transition's update callback (it runs on a later frame).
+    const updates: (() => Promise<void> | void)[] = [];
+    const api = (update: () => Promise<void> | void) => {
+      updates.push(update);
+      return { skipTransition: () => undefined, finished: Promise.resolve() };
+    };
+    Object.defineProperty(document, "startViewTransition", { value: api, configurable: true });
+    const first = { commit: vi.fn(), after: vi.fn() };
+    const second = { commit: vi.fn(), after: vi.fn() };
+    await changeScreen({ direction: "back", kind: "tool", ...first });
+    await changeScreen({ direction: "back", kind: "title", ...second });
+    for (const update of updates) await update();
+    expect(first.commit).not.toHaveBeenCalled();
+    expect(first.after).not.toHaveBeenCalled();
+    expect(second.commit).toHaveBeenCalledTimes(1);
+    expect(second.after).toHaveBeenCalledTimes(1);
+    expect(document.documentElement.getAttribute("data-screen-kind")).toBe("title");
+  });
+
+  it.each([
+    ["with the View Transitions API", installFakeApi],
+    ["without the View Transitions API", () => undefined],
+  ])(
+    "a change superseded while it waits for readiness runs no `after` (%s)",
+    async (_label, setup) => {
+      const runs = setup();
+      const after = vi.fn();
+      let release: () => void = () => undefined;
+      const ready = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const p = changeScreen({ direction: "forward", commit: vi.fn(), ready: () => ready, after });
+      await Promise.resolve();
+      const newer = vi.fn();
+      const q = changeScreen({ direction: "forward", commit: vi.fn(), after: newer });
+      release();
+      await Promise.all([p, q, ...(runs ?? []).map((run) => run.done)]);
+      expect(after).not.toHaveBeenCalled();
+      expect(newer).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    ["with the View Transitions API", installFakeApi],
+    ["without the View Transitions API", () => undefined],
+  ])(
+    "reveals bug: the wait for readiness is dropped once it ends, ready or out of time (%s)",
+    async (_label, setup) => {
+      vi.useFakeTimers();
+      const runs = setup();
+      const signals: AbortSignal[] = [];
+      const ready = (signal?: AbortSignal) => {
+        if (signal) signals.push(signal);
+        return new Promise<void>(() => undefined);
+      };
+      const p = changeScreen({ direction: "forward", commit: vi.fn(), ready });
+      await vi.advanceTimersByTimeAsync(SCREEN_HOLD_MS - 10);
+      expect(signals.map((signal) => signal.aborted)).toEqual([false]);
+      await vi.advanceTimersByTimeAsync(20);
+      await Promise.all([p, ...(runs ?? []).map((run) => run.done)]);
+      expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+    },
+  );
 });

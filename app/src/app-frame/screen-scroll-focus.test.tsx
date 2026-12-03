@@ -6,14 +6,28 @@
  */
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect, useRef } from "react";
 import { renderThemed } from "../design/testing";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame } from "./AppFrame";
 import type { ScreenRegistry } from "./screens";
 import { CommandBusContext } from "./useActionHandlers";
 
+/** A screen with a field that takes focus as it mounts, before the screen change ends. */
+function SearchScreen() {
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    field.current?.focus();
+  }, []);
+  return (
+    <div data-screen-scroller="">
+      <input ref={field} aria-label="Search field" />
+    </div>
+  );
+}
+
 const registry: ScreenRegistry = {
-  today: ({ onOpenDeck, onOpenStats }) => (
+  today: ({ onOpenDeck, onOpenStats, onBrowse }) => (
     <div data-screen-scroller="">
       <h1>Today screen</h1>
       <button
@@ -32,8 +46,17 @@ const registry: ScreenRegistry = {
       >
         Open statistics
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          onBrowse("deck:current");
+        }}
+      >
+        Find cards
+      </button>
     </div>
   ),
+  browse: () => <SearchScreen />,
   decks: () => (
     <div data-screen-scroller="">
       <h1>Decks screen</h1>
@@ -186,5 +209,37 @@ describe.each([
       await new Promise((resolve) => setTimeout(resolve, 200));
     });
     expect(document.activeElement).toBe(item);
+  });
+
+  it("reveals bug: a field in the new screen that has focus before the change ends keeps it", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await heading("Today screen");
+    await user.click(screen.getByRole("button", { name: "Find cards" }));
+    const field = await screen.findByRole("textbox", { name: "Search field" });
+    // Past the hold: the screen change has ended.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("reveals bug: focus left on nothing by the change (a palette whose opener is gone) goes to the heading", async () => {
+    const bus = renderFrame();
+    await heading("Today screen");
+    // A control outside the page, like the palette's list, has focus as the navigation starts;
+    // closing returns focus to an element the swap removed, so it falls to <body>.
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+    await act(async () => {
+      bus.dispatch("goDecks", "menu");
+      outside.remove();
+      await Promise.resolve();
+    });
+    const h1 = await heading("Decks screen");
+    await waitFor(() => {
+      expect(document.activeElement).toBe(h1);
+    });
   });
 });

@@ -38,6 +38,21 @@ it("focuses a heading that is already there, without scrolling, and makes it foc
   expect(h1.tabIndex).toBe(-1);
 });
 
+it("reveals bug: leaves focus that is somewhere when it starts (a field the user clicked)", async () => {
+  const h1 = addHeading("Deck");
+  const field = document.createElement("input");
+  page.append(field);
+  field.focus();
+  stop = followHeading(page);
+  expect(document.activeElement).toBe(field);
+  // It has stopped: focus falling to <body> later is not its to place.
+  field.remove();
+  h1.remove();
+  addHeading("Deck");
+  await settle();
+  expect(document.activeElement).toBe(document.body);
+});
+
 it("focuses the heading when it appears", async () => {
   stop = followHeading(page);
   expect(document.activeElement).toBe(document.body);
