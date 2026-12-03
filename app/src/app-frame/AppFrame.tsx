@@ -73,6 +73,8 @@ import {
   preloadScreen,
   screenKind,
 } from "./screens";
+import { installPreloadIntent } from "./preload-intent";
+import { useScrolledUnder } from "./useScrolledUnder";
 import { deckSearch } from "../features/deck/model";
 import { useAppSettings } from "../features/settings/AppSettings";
 import { markStartup } from "./startup-marks";
@@ -516,10 +518,22 @@ export function AppFrame({
     ),
   ];
 
+  // §2.5 Scroll: the toolbar's hairline and material appear once the screen scrolls beneath it.
+  const scrolledUnder = useScrolledUnder(mainRef, routeKey(route));
+  // §2.5 Hold, then swap: a screen's code loads on hover or focus of whatever leads to it. Test
+  // registries bring their own components, so only the app's screens are preloaded.
+  const frameRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = frameRef.current;
+    if (screens !== undefined || !root) return;
+    return installPreloadIntent(root, preloadScreen);
+  }, [screens]);
+
   const nodes: TreeNode[] = sidebarScreens.map((screen) => ({
     id: screen,
     label: STRINGS.screens[screen],
     icon: SCREEN_ICONS[screen],
+    screenIntent: screen,
   }));
 
   const toolbarActions: ToolbarAction[] = [
@@ -630,6 +644,7 @@ export function AppFrame({
           frameMounts.sync && <SyncMount api={frameMounts.sync.api} shortcut={shortcutOf("sync")} />
         }
         dragRegion={overlayTitleBar}
+        scrolled={scrolledUnder}
       />
       <main
         ref={mainRef}
@@ -675,6 +690,7 @@ export function AppFrame({
 
   return (
     <div
+      ref={frameRef}
       data-app-frame=""
       data-narrow={narrow ? "true" : "false"}
       className="relative isolate h-dvh w-full overflow-hidden bg-window text-label"
