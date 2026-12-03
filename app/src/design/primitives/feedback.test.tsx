@@ -288,6 +288,30 @@ describe("Progress", () => {
     expect(circles[1]).toHaveAttribute("stroke-linecap", "round");
     expect(circles[1]?.getAttribute("class") ?? "").not.toMatch(/stroke-accent/);
   });
+
+  it("ring: the track gains contrast under Increase contrast (an empty ring stays visible)", () => {
+    renderThemed(<ProgressRing label="Today" value={0} max={14} />);
+    const circles = screen.getByRole("progressbar", { name: "Today" }).querySelectorAll("circle");
+    expect(circles).toHaveLength(1);
+    expect(circles[0]).toHaveClass("contrast-more:stroke-control-border");
+  });
+
+  it("ring xl: the hero ring, larger, a thinner stroke, its number inside (§5.1)", () => {
+    renderThemed(
+      <ProgressRing label="Today’s progress" value={6} max={14} size="xl">
+        <span>6</span>
+        <span>of 14</span>
+      </ProgressRing>,
+    );
+    const ring = screen.getByRole("progressbar", { name: "Today’s progress" });
+    expect(ring).toHaveClass("size-20");
+    const track = ring.querySelector("circle");
+    expect(Number(track?.getAttribute("stroke-width"))).toBeLessThan(2.5);
+    // The centre is drawn for the eye; the value text speaks for it.
+    const centre = ring.querySelector("[data-ring-centre]");
+    expect(centre).toHaveAttribute("aria-hidden", "true");
+    expect(centre).toHaveTextContent("6of 14");
+  });
 });
 
 describe("Skeleton", () => {

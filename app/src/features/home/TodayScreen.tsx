@@ -1,24 +1,24 @@
 /**
- * Today (home) and the deck list (DESIGN_SYSTEM §5.1, P11.01): greeting, the summary card with
- * the study button (A-P11.01: "Study <current deck>"), the daily progress ring, a 12-week heatmap and the deck tree with its actions.
+ * Today (DESIGN_SYSTEM §5.1, AW-REF-a; A-P11.01). The hero tile: today's ring, the greeting, one
+ * sentence in plain words, **Study All**, and the long view (the streak and the 12-week map).
+ * Under it, one tile per top-level deck with cards due, at most eight (owner, 2026-11-30: "Due
+ * decks, max eight"), and one line about the rest with a link to the Decks page, where the
+ * whole tree is managed (§5.1a).
  *
- * Counts and time estimates come from the backend (`study_deck_tree`); React only displays them.
- * Navigation goes out through props (the frame wires them) or the command bus: Study dispatches
- * `studyNow` after making the deck current, Options `openDeckOptions`, Export `export`, Import
- * `import`. ⌘⇧N (`newDeck`) opens the New Deck dialog while this screen is mounted.
+ * Counts, estimates and the streak come from the backend (`study_deck_tree`, `stats_graphs`,
+ * `stats_study_streak`); React only displays them. They load together, so nothing moves in after
+ * the screen appears. ⌘⇧N (`newDeck`) opens the New Deck dialog while this screen is mounted.
  */
 import { Plus } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { markStartup } from "../../app-frame/startup-marks";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { HeatmapCalendar } from "../../design/charts/HeatmapCalendar";
 import { Button } from "../../design/primitives/Button";
-import { Alert } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { ProgressRing } from "../../design/primitives/Progress";
-import type { TreeMove } from "../../design/primitives/Sidebar";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
-import { toast } from "../../design/primitives/toast-store";
+import { Tile } from "../../design/primitives/Tile";
 import type {
   AppError,
   DeckId,
@@ -27,28 +27,28 @@ import type {
   MenuAction,
 } from "../../ipc/bindings";
 import { defaultApi, type HomeApi } from "./api";
-import { requestStudyScope } from "../study/scope";
-import { DeckList } from "./DeckList";
+import { useNewDeck, useStudyDeck } from "./deck-actions";
+import { DeckTile } from "./DeckTile";
+import { COLUMN, SCREEN } from "./layout";
 import {
   dailyProgress,
+  dueCount,
   estimateOf,
-  type DeckIndexEntry,
   heatmapDays,
-  indexDecks,
   isEmptyCollection,
-  parentForMove,
-  renamedFullName,
+  leadOf,
   summarize,
   timeOfDay,
+  todayTiles,
 } from "./model";
 import { NewDeckDialog } from "./NewDeckDialog";
 import { STRINGS } from "./strings";
 
 export interface TodayScreenProps {
   api?: HomeApi | undefined;
-  /** Open a deck (click / Space). Default: study it (the overview arrives in P11.02). */
+  /** Open a deck (its tile's name). Default: study it. */
   onOpenDeck?: ((id: DeckId) => void) | undefined;
-  /** Start studying a deck (`null` = no deck known). Default: dispatch `studyNow`. */
+  /** Start studying a deck (`null` = the whole collection). Default: dispatch `studyNow`. */
   onStudy?: ((id: DeckId | null) => void) | undefined;
   /** "Try a Sample Deck" (P11.17). Default: dispatch `showOnboarding`. */
   onTrySample?: (() => void) | undefined;
@@ -63,16 +63,13 @@ type Load =
       state: "ok";
       tree: DeckTreeNodeWithCounts;
       graphs: GraphsData | null;
+      /** Consecutive study days; 0 hides the line (core's contract). */
+      streak: number;
     };
 
 /** Days of review history the heatmap needs (12 weeks). */
 const HEATMAP_DAYS = 84;
 const HEATMAP_WEEKS = 12;
-
-// No fill of its own: the window paints the page colour and the tint behind every screen (§2.1).
-export const SCREEN = "flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto";
-export const COLUMN = "mx-auto flex w-full max-w-3xl flex-col gap-6 px-8 py-8";
-export const CARD = "rounded-xl bg-content p-5 shadow-raised";
 
 export function TodayScreen({
   api = defaultApi,
@@ -83,14 +80,16 @@ export function TodayScreen({
 }: TodayScreenProps) {
   const bus = useCommandBus();
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [newDeckOpen, setNewDeckOpen] = useState(false);
+  /** Try again is working: the error view stays (its title does not move) until the answer. */
+  const [retrying, setRetrying] = useState(false);
 
-  /** Loads the tree (and, best effort, today's stats for the ring and heatmap). */
+  /** The tree, and (best effort) today's stats and the streak, in one go. */
   const fetchLoad = useCallback(async (): Promise<Load> => {
     try {
-      const [tree, graphs] = await Promise.all([
+      const [tree, graphs, streak] = await Promise.all([
         api.studyDeckTree(),
         api.statsGraphs("", HEATMAP_DAYS).catch(() => null),
+        api.statsStudyStreak().catch(() => null),
       ]);
       return tree.status === "error"
         ? { state: "error", error: tree.error }
@@ -98,6 +97,7 @@ export function TodayScreen({
             state: "ok",
             tree: tree.data,
             graphs: graphs?.status === "ok" ? graphs.data : null,
+            streak: streak?.status === "ok" ? streak.data.days : 0,
           };
     } catch (e) {
       return { state: "error", error: { kind: "Internal", message: String(e) } };
@@ -121,120 +121,84 @@ export function TodayScreen({
   }, [fetchLoad]);
 
   const dispatch = (action: MenuAction) => bus.dispatch(action, "program");
-
-  const study = async (id: DeckId | null) => {
-    requestStudyScope("currentDeck");
-    if (id !== null) {
-      const r = await api.decksSetCurrent(id);
-      if (r.status === "error") {
-        toast.show({ title: STRINGS.toast.studyFailed, kind: "error" });
-        return;
-      }
-    }
-    if (onStudy) onStudy(id);
-    else dispatch("studyNow");
-  };
-
-  /** A-P11.01: the whole collection; core builds the queue, each deck keeps its own limits. */
-  const studyAll = () => {
-    requestStudyScope("collection");
-    if (onStudy) onStudy(null);
-    else dispatch("studyNow");
-  };
-
-  const withCurrent = async (id: DeckId, action: MenuAction) => {
-    const r = await api.decksSetCurrent(id);
-    if (r.status === "ok") dispatch(action);
-    else toast.show({ title: STRINGS.toast.studyFailed, kind: "error" });
-  };
-
-  const index = load.state === "ok" ? indexDecks(load.tree) : new Map<DeckId, DeckIndexEntry>();
-
-  const [pendingDelete, setPendingDelete] = useState<DeckId | null>(null);
-
-  const remove = async (id: DeckId) => {
-    const name = index.get(id)?.node.name ?? "";
-    const r = await api.decksRemove([id], "delete");
-    if (r.status === "error") {
-      toast.show({ title: STRINGS.toast.deleteFailed, kind: "error" });
-      return;
-    }
-    await refresh();
-    toast.undoable(STRINGS.toast.deleted(name, r.data.output), {
-      label: STRINGS.toast.undo,
-      onUndo: () => {
-        void (async () => {
-          const u = await api.collectionUndo();
-          if (u.status === "error") {
-            toast.show({ title: STRINGS.toast.undoFailed, kind: "error" });
-            return;
-          }
-          await refresh();
-          toast.show({ title: STRINGS.toast.restored(name), kind: "success" });
-        })();
-      },
-    });
-  };
-
-  const rename = async (id: DeckId, leaf: string) => {
-    const full = index.get(id)?.fullName;
-    if (full === undefined) return;
-    const r = await api.decksRename(id, renamedFullName(full, leaf));
-    if (r.status === "error") toast.show({ title: STRINGS.toast.renameFailed, kind: "error" });
-    await refresh();
-  };
-
-  const move = async (m: TreeMove, idx: ReadonlyMap<DeckId, DeckIndexEntry>) => {
-    const parent = parentForMove(m, idx);
-    if (parent === undefined) return;
-    const id = Number(m.id);
-    const r = await api.decksReparent([id], parent);
-    if (r.status === "error") {
-      toast.show({ title: STRINGS.toast.moveFailed, kind: "error" });
-      return;
-    }
-    await refresh();
-    toast.undoable(STRINGS.toast.moved(idx.get(id)?.node.name ?? ""), {
-      label: STRINGS.toast.undo,
-      onUndo: () => {
-        void api.collectionUndo().then(refresh);
-      },
-    });
-  };
-
-  const create = async (name: string) => {
-    const r = await api.decksAdd(name);
-    if (r.status === "error") {
-      toast.show({ title: STRINGS.toast.createFailed, kind: "error" });
-      return false;
-    }
-    await refresh();
-    toast.show({ title: STRINGS.toast.created(name), kind: "success" });
-    return true;
+  const study = useStudyDeck(api, onStudy);
+  const newDeck = useNewDeck(api, refresh);
+  const openDeck = (id: DeckId) => {
+    if (onOpenDeck) onOpenDeck(id);
+    else void study.deck(id);
   };
 
   useActionHandlers({
     newDeck: () => {
-      setNewDeckOpen(true);
+      newDeck.setOpen(true);
     },
   });
 
   const greeting = STRINGS.greeting[timeOfDay(now().getHours())];
   const showSkeleton = useDelayedFlag(load.state === "loading");
+  // Loading and the full screen carry the greeting inside the hero; error and empty have no hero.
+  const titleAbove =
+    load.state === "error" || (load.state === "ok" && isEmptyCollection(load.tree));
+  const title = <h1 className="text-screen-title text-label">{greeting}</h1>;
+
+  /**
+   * The hero tile. It is drawn from the first frame with the same slots (ring, greeting, a line,
+   * the pill's height), top-aligned, so the greeting never moves when the data lands (§2.5:
+   * nothing jumps) and the long view only adds to the side or below.
+   */
+  const hero = (slots: {
+    ring: ReactNode;
+    lead: ReactNode;
+    action: ReactNode;
+    side?: ReactNode;
+  }) => (
+    <Tile as="section" padding="lg" aria-label={STRINGS.summary.label} className="@container">
+      {/* The long view's column has a fixed width (room for 12 weeks of 14 px days), so the
+          left column never narrows when the streak and the map arrive. */}
+      <div className="grid grid-cols-1 items-start gap-8 @2xl:grid-cols-[minmax(0,1fr)_16rem]">
+        <div className="flex min-w-0 flex-wrap items-start gap-x-8 gap-y-6">
+          <div className="flex size-20 shrink-0">{slots.ring}</div>
+          {/* basis-48: ring and text stay side by side down to the default window width. */}
+          <div className="flex min-w-0 flex-1 basis-48 flex-col items-start gap-2">
+            {title}
+            {slots.lead}
+            <div className="mt-3 flex min-h-(--control-lg) items-center">{slots.action}</div>
+          </div>
+        </div>
+        {slots.side}
+      </div>
+    </Tile>
+  );
 
   let body;
   if (load.state === "loading") {
-    body = showSkeleton ? (
-      <div
-        role="status"
-        aria-busy="true"
-        aria-label={STRINGS.loading}
-        className="flex flex-col gap-6"
-      >
-        <Skeleton className="h-28 rounded-xl" />
-        <Skeleton shape="text" lines={6} />
-      </div>
-    ) : null;
+    // Shaped like the screen: the hero's slots, then two deck tiles (shown after 150 ms).
+    body = (
+      <>
+        {hero({
+          // A fixed size: the skeleton's own wrapper has no width inside this slot.
+          ring: showSkeleton ? <Skeleton shape="circle" className="size-20" /> : null,
+          lead: (
+            <p className="text-lead" role="status" aria-busy="true" aria-label={STRINGS.loading}>
+              {showSkeleton ? (
+                <Skeleton className="inline-block h-[0.8em] w-64 max-w-full align-middle" />
+              ) : (
+                " "
+              )}
+            </p>
+          ),
+          action: null,
+        })}
+        {showSkeleton && (
+          <div aria-hidden="true" className="@container">
+            <div className="grid grid-cols-1 gap-3 pt-16 @xl:grid-cols-2">
+              <Skeleton className="h-44 rounded-xl" />
+              <Skeleton className="h-44 rounded-xl" />
+            </div>
+          </div>
+        )}
+      </>
+    );
   } else if (load.state === "error") {
     body = (
       <div role="alert">
@@ -244,9 +208,12 @@ export function TodayScreen({
           description={STRINGS.error.body}
           action={
             <Button
+              loading={retrying}
               onClick={() => {
-                setLoad({ state: "loading" });
-                void refresh();
+                setRetrying(true);
+                void refresh().finally(() => {
+                  setRetrying(false);
+                });
               }}
             >
               {STRINGS.error.retry}
@@ -257,7 +224,7 @@ export function TodayScreen({
     );
   } else if (isEmptyCollection(load.tree)) {
     body = (
-      <div className={CARD}>
+      <Tile padding="lg">
         <EmptyState
           size="inline"
           headingLevel={2}
@@ -272,12 +239,13 @@ export function TodayScreen({
               <Button
                 icon={<Plus />}
                 onClick={() => {
-                  setNewDeckOpen(true);
+                  newDeck.setOpen(true);
                 }}
               >
                 {STRINGS.empty.newDeck}
               </Button>
               <Button
+                variant="plain"
                 onClick={() => {
                   if (onTrySample) onTrySample();
                   else dispatch("showOnboarding");
@@ -288,121 +256,125 @@ export function TodayScreen({
             </span>
           }
         />
-      </div>
+      </Tile>
     );
   } else {
     const summary = summarize(load.tree);
     const progress = dailyProgress(load.graphs?.today ?? null, summary);
-    const estimate = STRINGS.summary.aboutMinutes(estimateOf(summary.estimatedMinutes));
+    // Stats that failed to load are unknown, not zero: no ring number, no "nothing was due".
+    const known = load.graphs !== null;
+    const lead = leadOf({ due: dueCount(load.tree), doneToday: known ? progress.done : null });
+    const about = STRINGS.lead.about(estimateOf(summary.estimatedMinutes));
+    const decks = todayTiles(load.tree);
+    const longView = load.streak > 0 || load.graphs !== null;
     body = (
       <>
-        <section
-          aria-label={STRINGS.summary.label}
-          className={`${CARD} flex flex-wrap items-center gap-5`}
-        >
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            {summary.done ? (
-              <>
-                <p className="text-title-3 text-label">{STRINGS.summary.allDone}</p>
-                <p className="text-body text-label-2">{STRINGS.summary.allDoneBody}</p>
-              </>
-            ) : (
-              <p className="text-title-3 text-label-2">
-                {/* Each "count label" pair is its own bidi island, so a right-to-left sentence keeps number and label together. */}
-                <bdi>
-                  <strong className="font-semibold text-count-review tabular-nums">
-                    {summary.reviewCount}
-                  </strong>{" "}
-                  {STRINGS.summary.toReview}
-                </bdi>
-                {summary.learnCount > 0 && (
-                  <>
-                    {" · "}
-                    <bdi>
-                      <strong className="font-semibold text-count-learn tabular-nums">
-                        {summary.learnCount}
-                      </strong>{" "}
-                      {STRINGS.summary.learning}
-                    </bdi>
-                  </>
-                )}
-                {" · "}
-                <bdi>
-                  <strong className="font-semibold text-count-new tabular-nums">
-                    {summary.newCount}
-                  </strong>{" "}
-                  {STRINGS.summary.new}
-                </bdi>
-                {estimate !== null && (
-                  <>
-                    {" · "}
-                    <bdi>{estimate}</bdi>
-                  </>
-                )}
-              </p>
-            )}
-          </div>
-          <div className="flex items-center gap-3">
+        {hero({
+          ring: known && (
             <ProgressRing
-              size="lg"
+              size="xl"
               label={STRINGS.progress.label}
               value={progress.done}
-              max={progress.total}
-              valueText={() => STRINGS.progress.value(progress.done, progress.total)}
-            />
-            <span className="text-footnote text-label-2">
-              {STRINGS.progress.caption(progress.done)}
-            </span>
-          </div>
-          {!summary.done && (
+              max={progress.max}
+              valueText={() => STRINGS.progress.value(progress.done)}
+            >
+              <RingNumber value={STRINGS.count(progress.done)} />
+              <span className="text-fine text-label-2">
+                {STRINGS.progress.studied(progress.done)}
+              </span>
+            </ProgressRing>
+          ),
+          lead: (
+            <p className="text-lead text-label-2">
+              {"cards" in lead ? (
+                <>
+                  {/* One message, the count set in bold where the language puts it; one bidi
+                      island, so right-to-left keeps number and words together. */}
+                  <LeadSentence parts={STRINGS.lead.sentence(lead.cards, lead.kind)} />
+                  {about !== null && <> {about}</>}
+                </>
+              ) : (
+                STRINGS.lead[lead.kind]
+              )}
+            </p>
+          ),
+          action: !("cards" in lead) ? null : (
             <Button
               variant="primary"
               size="lg"
               onClick={() => {
-                studyAll();
+                study.all();
               }}
             >
               {STRINGS.summary.studyAll}
             </Button>
-          )}
-        </section>
+          ),
+          side: longView && (
+            <div className="flex min-w-0 flex-col gap-3">
+              {load.streak > 0 && (
+                <p className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-display text-label tabular-nums">
+                    {STRINGS.count(load.streak)}
+                  </span>
+                  <span className="text-ui text-label-2">{STRINGS.streak.label}</span>
+                </p>
+              )}
+              {load.graphs && (
+                <HeatmapCalendar
+                  title={STRINGS.heatmap.title}
+                  titleStyle="caption"
+                  unit={STRINGS.heatmap.unit}
+                  days={heatmapDays(load.graphs.reviews)}
+                  today={now()}
+                  weeks={HEATMAP_WEEKS}
+                  headingLevel={2}
+                />
+              )}
+            </div>
+          ),
+        })}
 
-        {load.graphs && (
-          <HeatmapCalendar
-            title={STRINGS.heatmap.title}
-            unit={STRINGS.heatmap.unit}
-            days={heatmapDays(load.graphs.reviews)}
-            today={now()}
-            weeks={HEATMAP_WEEKS}
-            headingLevel={2}
-          />
-        )}
-
-        <section aria-labelledby="today-decks" className="flex flex-col gap-2">
-          <h2 id="today-decks" className="text-title-3 text-label">
-            {STRINGS.decks.heading}
-          </h2>
-          <div className={`${CARD} p-1`}>
-            <DeckList
-              root={load.tree}
-              onOpen={(id) => {
-                if (onOpenDeck) onOpenDeck(id);
-                else void study(id);
+        <section aria-labelledby="today-decks" className="@container flex flex-col gap-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+            <h2 id="today-decks" className="text-section-title text-label">
+              {STRINGS.decks.heading}
+            </h2>
+            <Button
+              variant="plain"
+              icon={<Plus />}
+              onClick={() => {
+                newDeck.setOpen(true);
               }}
-              onStudy={(id) => void study(id)}
-              onAddCards={(id) => void withCurrent(id, "openAdd")}
-              onOptions={(id) => void withCurrent(id, "openDeckOptions")}
-              onExport={(id) => void withCurrent(id, "export")}
-              onDelete={(id) => {
-                setPendingDelete(id);
-              }}
-              onRename={(id, leaf) => void rename(id, leaf)}
-              onMove={(m, idx) => void move(m, idx)}
-              onCollapsedChange={(id, collapsed) =>
-                void api.decksSetCollapsed(id, collapsed, false)
-              }
-            />
+            >
+              {STRINGS.decks.newDeck}
+            </Button>
           </div>
+          {decks.tiles.length > 0 && (
+            <ul aria-label={STRINGS.decks.due} className="grid grid-cols-1 gap-3 @xl:grid-cols-2">
+              {decks.tiles.map((deck) => (
+                <DeckTile
+                  key={deck.deckId}
+                  deck={deck}
+                  onOpen={openDeck}
+                  onStudy={(id) => void study.deck(id)}
+                />
+              ))}
+            </ul>
+          )}
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui text-label-2">
+            {decks.moreDue > 0 && <span>{STRINGS.decks.moreDue(decks.moreDue)}</span>}
+            {decks.nothingDue > 0 && <span>{STRINGS.decks.nothingDue(decks.nothingDue)}</span>}
+            <Button
+              variant="plain"
+              size="sm"
+              chevron
+              onClick={() => {
+                dispatch("goDecks");
+              }}
+            >
+              {STRINGS.decks.all(decks.total)}
+            </Button>
+          </p>
         </section>
       </>
     );
@@ -411,36 +383,35 @@ export function TodayScreen({
   return (
     <div className={SCREEN}>
       <div className={COLUMN}>
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-large-title text-label">{greeting}</h1>
-          {load.state === "ok" && !isEmptyCollection(load.tree) && (
-            <Button
-              icon={<Plus />}
-              onClick={() => {
-                setNewDeckOpen(true);
-              }}
-            >
-              {STRINGS.decks.newDeck}
-            </Button>
-          )}
-        </header>
+        {titleAbove && <header>{title}</header>}
         {body}
       </div>
-      <NewDeckDialog open={newDeckOpen} onOpenChange={setNewDeckOpen} onCreate={create} />
-      <Alert
-        destructive
-        open={pendingDelete !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingDelete(null);
-        }}
-        title={STRINGS.deleteConfirm.title(
-          pendingDelete === null ? "" : (index.get(pendingDelete)?.node.name ?? ""),
-        )}
-        message={STRINGS.deleteConfirm.message}
-        confirmLabel={STRINGS.deleteConfirm.confirm}
-        cancelLabel={STRINGS.deleteConfirm.cancel}
-        onConfirm={() => (pendingDelete === null ? undefined : remove(pendingDelete))}
-      />
+      <NewDeckDialog open={newDeck.open} onOpenChange={newDeck.setOpen} onCreate={newDeck.create} />
     </div>
+  );
+}
+
+/** The lead's sentence with its count in bold (`STRINGS.lead.sentence`). */
+function LeadSentence({ parts: [before, count, after] }: { parts: [string, string, string] }) {
+  return (
+    <bdi>
+      {before}
+      {count && <strong className="font-semibold text-label tabular-nums">{count}</strong>}
+      {after}
+    </bdi>
+  );
+}
+
+/**
+ * The number inside the hero ring. Heavy days run to thousands of answers: past five characters
+ * ("12,345") it steps down a type size so it stays inside the ring's 80 px (break-ui, today-worst).
+ */
+function RingNumber({ value }: { value: string }) {
+  return (
+    <span
+      className={`${value.length > 5 ? "text-ui font-semibold" : "text-tile-title"} text-label tabular-nums`}
+    >
+      {value}
+    </span>
   );
 }

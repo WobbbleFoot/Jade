@@ -6,8 +6,8 @@
 
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 
-use super::csp::card_frame_csp;
-use super::http_util::status;
+use super::csp::{UrlForm, card_frame_csp};
+use super::http_util::{refuse_other_hosts, status};
 use super::media::filename_from_path;
 
 /// The frame document's path inside the built frontend (vite.config.ts `cardFrame` input).
@@ -33,6 +33,26 @@ pub fn asset_path(url_path: &str) -> Option<String> {
 
 /// Serves `req` from `lookup` (the app's embedded assets).
 pub fn serve(
+    req: &Request<Vec<u8>>,
+    lookup: impl FnOnce(&str) -> Option<Asset>,
+) -> Response<Vec<u8>> {
+    serve_on(UrlForm::current(), req, lookup)
+}
+
+/// [`serve`] for a given URL form: the platform is an argument so the Windows rule is tested
+/// everywhere. Only the frame host is answered (`http_util::refuse_other_hosts`).
+pub fn serve_on(
+    form: UrlForm,
+    req: &Request<Vec<u8>>,
+    lookup: impl FnOnce(&str) -> Option<Asset>,
+) -> Response<Vec<u8>> {
+    if let Some(refusal) = refuse_other_hosts(form, req) {
+        return refusal;
+    }
+    serve_any_host(req, lookup)
+}
+
+fn serve_any_host(
     req: &Request<Vec<u8>>,
     lookup: impl FnOnce(&str) -> Option<Asset>,
 ) -> Response<Vec<u8>> {
@@ -98,13 +118,21 @@ mod tests {
 
     fn get(uri: &str) -> Response<Vec<u8>> {
         let req = Request::builder().uri(uri).body(Vec::new()).unwrap();
-        serve(&req, lookup)
+        serve_on(UrlForm::Scheme, &req, lookup)
     }
 
     #[test]
     fn frame_document_carries_the_card_csp() {
-        for base in ["jade-card://localhost", "http://jade-card.localhost"] {
-            let res = get(&format!("{base}/frame.html"));
+        // Each form with the URI its handler sees (WebView2's host arrives as `frame.localhost`).
+        for (form, base) in [
+            (UrlForm::Scheme, "jade-card://localhost"),
+            (UrlForm::HttpLocalhost, "jade-card://frame.localhost"),
+        ] {
+            let req = Request::builder()
+                .uri(format!("{base}/frame.html"))
+                .body(Vec::new())
+                .unwrap();
+            let res = serve_on(form, &req, lookup);
             assert_eq!(res.status(), StatusCode::OK);
             assert_eq!(
                 res.headers()["content-security-policy"],
@@ -140,6 +168,38 @@ mod tests {
         }
     }
 
+    /// SEC-S01a: on Windows only the frame host (which the handler sees as `frame.localhost`) is
+    /// answered, for the document and for every sub-resource; the old `localhost` host (local to
+    /// Tauri) answers 404 to everything. WebKit has one host.
+    ///
+    /// Before r1 the old host still answered sub-resources (`assets/cardFrame-abc.js` was 200
+    /// there); no caller uses that host, so it is refused outright now.
+    #[test]
+    fn only_the_frame_host_is_served() {
+        let serve_at = |form, uri: &str| {
+            let req = Request::builder().uri(uri).body(Vec::new()).unwrap();
+            serve_on(form, &req, lookup)
+        };
+        let win = UrlForm::HttpLocalhost;
+        for path in ["frame.html", "assets/cardFrame-abc.js"] {
+            assert_eq!(
+                serve_at(win, &format!("jade-card://frame.localhost/{path}")).status(),
+                StatusCode::OK,
+                "{path}"
+            );
+            for host in ["localhost", "evil.example", "frame.localhost.evil"] {
+                let res = serve_at(win, &format!("jade-card://{host}/{path}"));
+                assert_eq!(res.status(), StatusCode::NOT_FOUND, "{path} on {host}");
+                assert!(res.body().is_empty());
+            }
+            assert_eq!(
+                serve_at(UrlForm::Scheme, &format!("jade-card://localhost/{path}")).status(),
+                StatusCode::OK,
+                "{path} on WebKit"
+            );
+        }
+    }
+
     #[test]
     fn rejects_writes() {
         let req = Request::builder()
@@ -147,6 +207,9 @@ mod tests {
             .uri("jade-card://localhost/frame.html")
             .body(Vec::new())
             .unwrap();
-        assert_eq!(serve(&req, lookup).status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(
+            serve_on(UrlForm::Scheme, &req, lookup).status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
     }
 }

@@ -9,7 +9,7 @@ import { CommandBusContext } from "../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../design/primitives";
 import { renderThemed } from "../design/testing";
 import { DeckOverview } from "../features/deck/DeckOverview";
-import { TodayScreen } from "../features/home/TodayScreen";
+import { DecksScreen } from "../features/home/DecksScreen";
 import { mockCommands } from "../ipc/bindings";
 import type { MockStore } from "../ipc/mock/base";
 import { buildMockHandlers } from "../ipc/mock/install";
@@ -77,11 +77,10 @@ describe("Deck Options button (WIRE-DECKOPTIONS)", () => {
     });
   });
 
-  it("Today row menu: Options makes the deck current, then opens the window", async () => {
+  // The deck tree moved from Today to the Decks page (AW-REF-a, plan 5); the flow is the same.
+  it("Decks row menu: Options makes the deck current, then opens the window", async () => {
     const deck = japanese();
-    const { user } = mount(
-      <TodayScreen now={() => new Date(2026, 10, 25, 9)} onOpenDeck={vi.fn()} />,
-    );
+    const { user } = mount(<DecksScreen onOpenDeck={vi.fn()} />);
     await screen.findByRole("tree", { name: "Decks" });
     await user.pointer({
       keys: "[MouseRight]",

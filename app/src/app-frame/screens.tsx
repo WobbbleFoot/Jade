@@ -11,7 +11,7 @@
  *   deck   → features/deck/DeckOverview     (P11.02, route `deck/<id>`)
  *   notetypes → features/notetypes/NotetypesManager (P11.13)
  *   settings  → features/settings/SettingsWindow    (P11.15)
- *   decks  → placeholder
+ *   decks  → features/home/DecksScreen      (AW-REF-a: the deck tree, moved from Today)
  *
  * Sheets over the current screen (`DEFAULT_OVERLAYS`): import and export (P11.16), card info (P11.18).
  *
@@ -71,6 +71,7 @@ export type ScreenRegistry = Partial<Record<ScreenId, ScreenComponent>>;
 /** The props each feature module accepts (only what the frame passes). */
 interface FeatureProps {
   today: { onOpenDeck?: (id: number) => void; onStudy?: () => void };
+  decks: { onOpenDeck?: (id: number) => void; onStudy?: () => void };
   deck: { deckId: number; onStudy?: () => void; onBack?: () => void };
   notetypes: Record<string, never>;
   settings: Record<string, never>;
@@ -93,6 +94,7 @@ type Loader = () => Promise<Record<string, unknown>>;
 // Globs resolve to `{}` when a file doesn't exist yet: no build or type error, just a placeholder.
 const MODULES: Record<string, Loader> = import.meta.glob<Record<string, unknown>>([
   "../features/home/TodayScreen.tsx",
+  "../features/home/DecksScreen.tsx",
   "../features/study/StudyScreen.tsx",
   "../features/stats/StatsScreen.tsx",
   "../features/insights/InsightsRoute.tsx",
@@ -135,6 +137,7 @@ export function preloadScreen(screen: keyof typeof PRELOADABLE): void {
 
 const Today = feature<FeatureProps["today"]>(PRELOADABLE.today, "TodayScreen");
 const Study = feature<FeatureProps["study"]>(PRELOADABLE.study, "StudyScreen");
+const Decks = feature<FeatureProps["decks"]>("../features/home/DecksScreen.tsx", "DecksScreen");
 const Stats = feature<FeatureProps["stats"]>("../features/stats/StatsScreen.tsx", "StatsScreen");
 const Insights = feature<FeatureProps["insights"]>(
   "../features/insights/InsightsRoute.tsx",
@@ -157,6 +160,11 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
   ...(Today && {
     today: ({ onOpenDeck, onStudy }: ScreenContext) => (
       <Today onOpenDeck={onOpenDeck} onStudy={onStudy} />
+    ),
+  }),
+  ...(Decks && {
+    decks: ({ onOpenDeck, onStudy }: ScreenContext) => (
+      <Decks onOpenDeck={onOpenDeck} onStudy={onStudy} />
     ),
   }),
   ...(Deck && {
@@ -276,7 +284,13 @@ export const DEFAULT_OVERLAYS: OverlayRegistry = {
  * a visible one (greeting, "Statistics", the deck name); every other screen, and the placeholder,
  * gets a screen-reader-only h1 from `Screen`.
  */
-const SCREENS_WITH_OWN_H1: ReadonlySet<ScreenId> = new Set(["today", "stats", "insights", "deck"]);
+const SCREENS_WITH_OWN_H1: ReadonlySet<ScreenId> = new Set([
+  "today",
+  "decks",
+  "stats",
+  "insights",
+  "deck",
+]);
 
 /** Stand-in for a screen whose module isn't in the tree yet. */
 export function PlaceholderScreen({ screen }: { screen: ScreenId }) {

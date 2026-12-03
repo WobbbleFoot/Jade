@@ -250,7 +250,7 @@ Hover and pressed are colour shifts: the `press` utility lays a `--fill-2` wash 
 **The rest.**
 - **List row** (content lists such as the deck list). 44 px, `reading` name, numeric columns in `ui` under a header row so a number never appears unlabelled. Hover is a `--fill-3` highlight with radius `--r-sm`, instant in and 120 ms out.
 - **Count** (`CountPill`). `ui`, tabular, plain coloured number (A-Q19), zero dimmed.
-- **Deck tile** (Today). A tile with the deck's name as its `tile-title` (at most two lines, the whole name in a tooltip), a thin bar split into new, learning and to review in their data colours, the three counts as dot, number and label, the names of its subdecks on one line that may end in an ellipsis, and a **Study** pill (`md`, secondary) that is always visible. The name opens the deck. At rest the tile is flat; on hover it lifts 2 px and a shadow fades in (160 ms).
+- **Deck tile** (Today). A tile with the deck's name as its `tile-title` (at most two lines, the whole name in a tooltip), a thin bar split into new, learning and to review in their data colours, the three counts as dot, number and label, the names of its subdecks on one line that may end in an ellipsis, and a **Study** pill (`md`, secondary) that is always visible. The name opens the deck. At rest the tile is flat; on hover it lifts 2 px (`--motion-lift`, a transform) and a floating shadow fades in, both at once, and both leave in 120 ms (§2.5). Under Reduce Motion it does not move.
 - **Session bar** (Study). One continuous bar, 6 px, for a session of any length: a full-length fill moved along its track by transform. Its leading end keeps the colour of the last answer until the next one, and lands there in 160 ms. This is the confirmation each answer gets (§1, rule 12.1).
 - **Progress ring.** The value arc is `--success-text` (plain `--success` is about 2:1 on white, under the 3:1 a graphic needs) on a `--fill-3` track with round ends; it moves by transform only (§2.5). Until AW-REF-c builds the sweep (two half rings turned by transform, sequenced across 50 %), the ring jumps to its value.
 - **Undo chip** (Study). A secondary pill with its key hint that offers itself for 5 seconds after each answer, then fades out and cannot be clicked. It only fades; it never moves.
@@ -308,7 +308,7 @@ Hover and pressed are colour shifts: the `press` utility lays a `--fill-2` wash 
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │  ◔ 0      Good morning                    12 day streak      │  hero tile, 32 px padding
-│  of 14    14 cards are waiting.           ▢▢▢▢▢▢▢▢▢▢▢▢       │  ring · screen-title · lead · the 12-week map
+│  studied  14 cards are waiting.           ▢▢▢▢▢▢▢▢▢▢▢▢       │  ring · screen-title · lead · the 12-week map
 │           About 3 minutes.                Last 12 weeks      │
 │           ( Study All )                                      │  the one primary pill, 44 px
 └──────────────────────────────────────────────────────────────┘
@@ -319,24 +319,30 @@ Decks                                                + New Deck    section-title
 │ Biology                   › │ │ Japanese                  › │  deck tiles (§3), two across
 │ ▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬ │ │ ▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬ │
 │ ● 1 new  ● 3 to review      │ │ ● 2 new  ● 4 to review      │
-│ Cells             ( Study ) │ │ Kanji · Vocab N5  ( Study ) │
+│ Cells             ( Study ) │ │ Kanji, Vocab N5   ( Study ) │
 └─────────────────────────────┘ └─────────────────────────────┘
-1 deck has nothing due today.   All 4 decks ›                       ui, secondary · link to Decks
+1 deck has nothing due today.   All 7 decks ›                       ui, secondary · link to Decks
 ```
 
-- **Hero tile.** Today's ring (done of due today, `--success`, the number inside it), a `screen-title` greeting by time of day, and one `lead` sentence in plain words: "**14** cards are waiting. About **3 minutes**." (time estimated from the user's average answer time per card type; A-P05.05; an hour or more reads "1 h 47 min"). After a session: "8 cards to go. About 2 minutes."; with nothing left: "Everything due is studied." and no pill. The one primary pill is **Study All** (↩).
+- **Hero tile.** Today's ring (`--success`), a `screen-title` greeting by time of day, and one `lead` sentence in plain words: "**14** cards are waiting. About **3 minutes**." (time estimated from the user's average answer time per card type; A-P05.05; an hour or more reads "1 h 47 min"). After a session: "8 cards to go. About 2 minutes."; with nothing left: "Everything due is studied." and no pill; with nothing due and nothing studied: "Nothing is due today." and no pill.
+- **The ring** shows today's answers as "**25** studied" (owner, 2026-12-02), never "of N": the core counts answers (repeats included) and the sentence counts cards, so a total would mix the two. It fills by answers ÷ (answers + cards still due); with nothing due and nothing studied it is empty and reads "0 studied". Its spoken value is "25 answers today".
+- **Words for translators.** Each sentence is one message with its number inside (`{count}`), so a language puts the number where it belongs; the number is set in bold where the message places it. Lists of names (a tile's subdecks) use the locale's list style. The one primary pill is **Study All**. It has no page-wide key: Return presses whatever has focus (owner, 2026-12-02).
 - **The long view** sits in the same tile: the streak in days as a `display` numeral with its label, above the 12-week map. The streak is collection-wide and comes from the core (CCR-STUDY-SUMMARY); it is a fact, never a warning (§1, principle 6). With no streak the line is absent and the map stands alone. The tile becomes one column when it is narrow.
-- **Deck tiles** (§3): one for each top-level deck **that has cards due**, in the user's own order, **at most eight** (owner, 2026-11-30: "Due decks, max eight"). Each has its own Study pill, always visible (owner-approved flow change, 2026-11-30; before, Study was a hover icon and a menu item). Clicking the name opens the deck.
-- One line under the tiles says what is not shown ("192 more decks have cards due. 40 decks have nothing due today.") and links to **Decks**; the whole tree is managed on the Decks page (§5.1a). The reason is in `reports/AW-EXPLORE.md`: with 200 decks, a tile for each is a wall, and tiles cannot hold a deep tree.
+- **Deck tiles** (§3): one for each top-level deck **that has cards due**, in the order the core keeps decks (by name, as Anki does), **at most eight** (owner, 2026-11-30: "Due decks, max eight"). Each has its own Study pill, always visible (owner-approved flow change, 2026-11-30; before, Study was a hover icon and a menu item). Clicking the name opens the deck.
+- One line under the tiles says what is not shown ("192 more decks have cards due. 40 decks have nothing due today.") and links to **Decks** ("All N decks", N counting every deck with subdecks, the same number the Decks page leads with); the whole tree is managed on the Decks page (§5.1a). The reason is in `reports/AW-EXPLORE.md`: with 200 decks, a tile for each is a wall, and tiles cannot hold a deep tree.
 - **New Deck** is a plain link beside the "Decks" heading (⌘⇧N).
-- Empty state (new user): the Empty state of §3: "Add your first deck", one sentence, primary pill Import…, New Deck as a secondary pill and Try a sample deck as a link.
-- States in the gallery: empty, loading, error, done, worst case (long, CJK and right-to-left names, a count of 1, counts in the thousands, a dozen subdecks, 200 decks).
+- Empty state (new user): the Empty state of §3: "Start by importing a deck or creating your first one", primary pill Import…, New Deck as a secondary pill and Try a Sample Deck as a link. "Empty" means no decks, or only an untouched Default deck with no cards (core's `totalCards`); a Default that holds cards with nothing due shows the day, so it stays reachable.
+- When today's stats cannot be read, the ring is left out (its number is unknown, not 0) and the sentence never says "Nothing is due today."
+- Error: the message and Try again. While it tries again the error stays and the button shows it is working, so nothing blinks and the title moves at most once.
+- States in the gallery: empty, loading, error, done, nothing due and nothing studied (`today-none`), worst case (long, CJK and right-to-left names, a count of 1, counts in the thousands, a dozen subdecks, 200 decks).
 
 ### 5.1a Decks
 
 Approved by the owner on 2026-11-30 with the Today rule of §5.1: the deck list and its management move here from Today. (Before, `decks` was an empty placeholder screen and Today's list was the only place to manage decks.)
 
-The whole deck tree, for finding and managing. A screen that opens with a title (§4): `screen-title` "Decks", one `lead` sentence with the totals, then **the deck list in one tile**: 44 px rows with the name, three plain coloured counts under labelled column headers (zero values dimmed, A-Q19), disclosure for subdecks; hovering or focusing a row reveals a small Study pill and the ••• menu (Options, Rename, Export, Delete). Drag to reparent/reorder; ⌘⌫ deletes (undoable). Inline rename on Return. The list is virtualised when it is long.
+The whole deck tree, for finding and managing. A screen that opens with a title (§4): `screen-title` "Decks", one `lead` sentence with the totals, then **the deck list in one tile**: 44 px rows with the name, three plain coloured counts under labelled column headers (zero values dimmed, A-Q19), disclosure for subdecks; hovering or focusing a row reveals a small Study pill and the ••• menu (Options, Rename, Export, Delete). Drag a deck onto another to move it inside (decks are kept in name order, as in Anki, so a drag never reorders); ⌘⌫ deletes (undoable). Inline rename on Return. With 200 decks the list is measured; it becomes virtualised only if that shows a cost.
+
+The lead counts every deck, subdecks included ("7 decks, 14 cards due today."). An empty collection shows the welcome of §5.1 inside the tile (primary Import…, Try a Sample Deck as a link); New Deck stays in the header, and the lead line keeps its height. Error and Try again as on Today. Gallery: `decks`, `decks-worst`, `decks-loading`, `decks-error`, `decks-empty`.
 
 ### 5.2 Deck overview
 
