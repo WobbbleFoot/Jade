@@ -16,7 +16,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Never `pkill -f` with a pattern that also matches your own shell command line (exit 144, killed the edit).
 - Tauri events: a JS `listen()` with the default `Any` target receives events `emit_to`'d to OTHER windows. Always listen on `getCurrentWebviewWindow()` for per-window events (menu_action does).
 - macOS menu accelerators are global and win over webview keydown: window-local shortcuts must not reuse them.
-- GTK has no Quit/Close Window predefined items → `ShellItem` (`shell.quit`, `shell.closeWindow`) handled in Rust. Quit is a ShellItem on macOS too since SYNC-ON-CLOSE-P (never `PredefinedMenuItem::quit`: it ends the app without the close sync).
+- GTK has no Quit/Close Window predefined items → `ShellItem` (`shell.quit`, `shell.closeWindow`) handled in Rust.
 - macOS `transparent` needs Tauri feature `macos-private-api` (requested in P09.05, not yet granted) — sidebar vibrancy is configured but invisible until then.
 - `git reset --soft main` while squashing: main may have moved — only commit your own paths, then `git checkout --` the rest.
 - First `cargo build -p jade-app` takes ~7 min; run long builds in the background.
@@ -30,6 +30,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Icon master `packaging/icon/jade-icon.svg` → `packaging/icon/render.sh` (rsvg-convert + `pnpm -C app exec tauri icon`). Needs `pnpm -C app install --frozen-lockfile` first.
 - Notices: `packaging/legal/generate_notices.py` (cargo metadata + pnpm licenses) → `THIRD_PARTY_NOTICES.md`; `--check` for staleness. Regenerate after any dep change.
 - `shell/legal.rs` = About content (licence, SOURCE_URL, credits, compat note); has a dead_code allow until `app_legal` command is registered (requested).
+- Owner pending: trademark check for "Jade", public source URL, copyright holder.
 - Gates: `--paths` takes ONE quoted space-separated string.
 
 ## Command layer (P09.02)
@@ -134,13 +135,3 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test pattern: `World::run_roots` snapshots the temp tree before/after (bytes + unix mode) and asserts nothing deleted and old roots unchanged, so every new case gets the data-safety check for free. Mutation proof script lived in the scratchpad (sed a line, run, restore).
 - macOS/Windows are covered by root derivation tests only; first real runs are the CI fork-builds and b2.
 - Plain-command rule: a python heredoc and a `git status; just ...` compound were both refused by the worktree guard; use Edit/Write and one command per call.
-
-## SYNC-ON-CLOSE-P (quit and close of the main window)
-- `shell/close.rs`: pure `CloseWatch` (injected `Instant`) + glue `request_quit` / `on_window_event` (called first in lib.rs's `on_window_event`; `Watch` managed in setup). Quit = focus main + `main.close()`; main `Destroyed` while quitting → `app.exit(0)`. No main → exit at once.
-- Backstop: a close ≥5 s after the first held one sends `eval_with_callback("'close-ping-<n>'")`; 5 s later a thread destroys main unless that or a newer token was answered. Answers are JSON (`"close-ping-<n>"`) on every engine. wry queues scripts while a page loads and drops their callback: a loading page counts as frozen (accepted, master condition a).
-- Tauri prevents a close whenever the page has a `tauri://close-requested` JS listener (`manager/window.rs` 177-181); the Rust side never prevents.
-- wry `tracing` off (checked with `cargo tree -e features -i wry` and `--target all`): `eval_with_callback` just posts a user message. If a dep ever turns `tauri/tracing` on, re-check that it does not block.
-- `core:window:allow-destroy` on main only (capability_lock + frame_ipc tests). `AppState::close` waits on the collection mutex, so the exit never closes under a sync (`exit_close_waits_for_a_running_and_a_cancelled_sync_job`, mutation-proven with `try_lock`).
-- Real close in a probe: WebDriver key actions do NOT reach GTK menu accelerators. Run the app with `GDK_BACKEND=x11 WAYLAND_DISPLAY=` and send `WM_DELETE_WINDOW` via libX11 ctypes (window found by `xprop -root _NET_CLIENT_LIST` + `_NET_WM_PID`); that fires a real `CloseRequested`.
-- Open: macOS Dock Quit / logout / shutdown bypass it (tao has no applicationShouldTerminate) → SYNC-CLOSE-MAC-TERMINATE.
-- Slip: a multi-pattern `sed -i` on menu.rs also deleted `ShellItem::Quit` (same `Quit,\n    CloseWindow,` shape in two enums); caught in the diff. Use Edit for enum edits.
