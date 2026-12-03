@@ -2173,6 +2173,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - The helper's findings, sent back as fixes: Study Now has no `data-screen-intent="study"`; `::view-transition-group(screen)` keeps the default 250 ms animation → `animation: none` (main doesn't move between screens).
 - MSG-OUT: slot request. MSG-IN (master): **GO** (~25 min; Rust dispatches held; sync build, scheduler tests and the BATCH-54 quick gate still running; expected re-shoots frame-* only). Run plan sent to the helper: nav spec ×3, smooth/lazy-modules/keyboard/rtl, visual no-update, then re-shoot frame-* only.
 
+### 2026-12-03T11:47Z — slot 1 results: one real focus bug; slot handed back
+- Helper "e2e":
+  - `75bab52c`: the Study intent on deck Study Now and Today's Study All; `::view-transition-group(screen) { animation: none }`; tests red then green; check-fast 1268.
+  - `ae231d25`: a spec fix, `setResourceTimingBufferSize`, because the dev server's >250 module entries dropped the preload evidence.
+- Runs (Chromium, 1 worker): nav spec ×3 → 24 passed, 3 failed. All 3 are one test: **keyboard Enter on a deck tile leaves focus on <body>, not on the deck page's h1** (a real bug in my step; the spec was not loosened). check 4, check 5 keys and clicks, check 7, row 6, scroll and rise/settle all pass 3/3. smooth/lazy/keyboard/rtl and the visual check have not run.
+- I read both commits; accepted; merged → `c8276fff`.
+- MSG-OUT (master): slot finished early, partial results, a second slot to come.
+- A new **high-effort** helper "focus" (owner rule: fix rounds at high) in the `apple-designer-e2e` worktree, branch `AW-MOTION-a-focus`: confirm the causes (h1 absent at `after` when the hold is spent; an h1 replaced after focus?), jsdom repro, red/green/red-on-revert, fix (focus a late heading, or a stable h1).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
