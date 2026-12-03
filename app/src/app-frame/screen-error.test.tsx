@@ -6,7 +6,7 @@
  * never waits on it.
  */
 import type { MockInstance } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../design/testing";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
@@ -110,6 +110,21 @@ describe("a screen that throws while it renders", () => {
       await screen.findByRole("heading", { level: 1, name: "Statistics screen" }),
     ).toBeVisible();
     expect(within(screen.getByRole("main")).queryByRole("alert")).toBeNull();
+  });
+
+  it("Try Again that opens the screen moves focus to its h1 (§4), not <body>", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await screen.findByRole("heading", { level: 1, name: "Today screen" });
+    await user.click(sidebar("Statistics"));
+    const alert = await within(screen.getByRole("main")).findByRole("alert");
+
+    broken = false;
+    await user.click(within(alert).getByRole("button", { name: STRINGS.screenError.retry }));
+    const heading = await screen.findByRole("heading", { level: 1, name: "Statistics screen" });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(heading);
+    });
   });
 
   it("starts clean when the user leaves and comes back", async () => {
