@@ -2260,6 +2260,16 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
   - 7: defer the lab section to -b (b3 builds the motion-lab panel), declared as a departure;
   - 11: `screenIntent` stays `string` (a generic primitive must not import app-frame types); SCREEN_HOLD_MS = SKELETON_DELAY_MS on purpose (the skeleton appears when the hold ends); screens.tsx tables deferred.
 
+### 2026-12-03T13:16Z — r1 scroll helper accepted and merged; three Settings scroller names (mine)
+- "r1scroll" `139cbdfe`:
+  - `scroll-memory.ts`: restore retries via Mutation/ResizeObserver until reached; stops on user input or a foreign scroll, the next save/restore, or 3 s;
+  - saved positions keyed by entry plus scroller name;
+  - `useScrolledUnder` re-reads on a scroller swap (MutationObserver on main);
+  - preload-intent retries a failed preload.
+  - Tests red/green/red-on-revert (the two stop guards proven by mutation). check-fast 0 (1303).
+- Read the full diff. **Accepted.** Merged → `d2f5879b`; worktree removed. Watch item: the hairline's MutationObserver fires on every DOM change in main (Browse virtual rows); its callback is one querySelector. Note for the -b frame probe.
+- Mine (`0d9dab7b`): `name` on the Appearance, Backups and Plugins PanelBody (files in my lane); test "every Settings tab's scroller has its own name" (green with the names, red with the three files stashed under a tagged stash and applied back by sha).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
