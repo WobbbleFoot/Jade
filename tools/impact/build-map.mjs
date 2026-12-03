@@ -58,8 +58,13 @@ for (const dir of args) {
   for (const name of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
     const rec = JSON.parse(readFileSync(join(dir, name), "utf8"));
     if (rec.version !== 1) throw new Error(`${name}: unknown record version ${rec.version}`);
-    records++;
     if (rec.setup) {
+      // An incomplete record (setup threw, or the recorder lost a page) says nothing about what
+      // setup runs: flagged, never read as "setup touched nothing" (round 1 SHOULD 3).
+      if (rec.complete === false) {
+        setup.broken = true;
+        continue;
+      }
       setup.seen = true;
       for (const page of rec.pages) {
         for (const [path, spans] of Object.entries(page.between)) addRan(setup.ran, path, spans);
@@ -70,6 +75,7 @@ for (const dir of args) {
       }
       continue;
     }
+    records++; // test records only: a setup record alone is no map
     const pages = new Map(rec.pages.map((p) => [p.id, p]));
     for (const t of rec.tests) {
       const key = keyOf(t.project, t.file, t.titlePath);
@@ -91,8 +97,9 @@ for (const dir of args) {
   }
 }
 if (records === 0) {
+  // Exit 3: "no test records", the expected case when no e2e test ran (CI's map step goes on).
   console.error(`build-map: no impact records in ${args.join(", ")}`);
-  process.exit(1);
+  process.exit(3);
 }
 
 /** Sorted, merged line spans. */
@@ -121,7 +128,8 @@ const map = {
     ran: [...t.ran].map(([f, spans]) => [f, merge(spans)]).sort((a, b) => a[0] - b[0]),
   })),
 };
-if (setup.seen) {
+if (setup.broken) map.setupBroken = true;
+else if (setup.seen) {
   map.setup = {
     loaded: [...setup.loaded].sort((a, b) => a - b),
     ran: [...setup.ran].map(([f, spans]) => [f, merge(spans)]).sort((a, b) => a[0] - b[0]),

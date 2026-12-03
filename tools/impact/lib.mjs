@@ -920,14 +920,18 @@ export function needsSetupCheck(changes, result) {
   return changes.some((c) => classifyPath(c.path) === "src" && SCRIPT_RE.test(c.path));
 }
 
-/** The smoke test for a setup check: the first test of the spec with the lowest weight. */
-export function setupCheckTest(map, weights) {
+/**
+ * The smoke test for a setup check: the first test of the spec with the lowest weight, taken from
+ * `current` (the tests that exist now, "project|file|titles" keys) when given, else from the map.
+ */
+export function setupCheckTest(map, weights, current) {
+  const keys = current ?? map.tests.map(testKey);
   let best;
-  for (const test of map.tests) {
-    const w = weights[test.file] ?? Infinity;
-    if (!best || w < best.w) best = { test, w };
+  for (const key of keys) {
+    const w = weights[key.split("|")[1]] ?? Infinity;
+    if (!best || w < best.w) best = { key, w };
   }
-  return best ? testKey(best.test) : undefined;
+  return best?.key;
 }
 
 /**

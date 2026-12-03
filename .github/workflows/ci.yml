@@ -317,7 +317,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          node tools/impact/build-map.mjs --commit "$GITHUB_SHA" --out target/gates/e2e-impact-map.json.gz target/gates/impact || echo "no impact map (no records)"
+          rc=0; node tools/impact/build-map.mjs --commit "$GITHUB_SHA" --out target/gates/e2e-impact-map.json.gz target/gates/impact || rc=$?
+          [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || exit "$rc" # 3: no test records (no e2e test ran); shadow.sh skips
           tools/impact/shadow.sh target/gates/playwright.json target/gates/e2e-impact-shadow.json target/gates/playwright-list.json
       - name: Upload the test-impact map and shadow report
         if: ${{ !cancelled() }}

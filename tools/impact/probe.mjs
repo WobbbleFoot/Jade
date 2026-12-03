@@ -71,9 +71,16 @@ function plant() {
   const random = rng(seed);
   const shuffled = (list) => list.map((x) => [random(), x]).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
 
-  // Never plant in what the e2e global setup loaded or ran: a throw there fails every test before
-  // any runs, so no per-test pick can be checked (TEST-OPT-1c-SETUP; L0.2 runs 1-4 and 7).
-  const setupLoaded = new Set(map.setup?.loaded ?? []);
+  // Never plant a throw where the e2e global setup runs it: setup fails, every test fails before
+  // any runs, and no per-test pick can be checked (TEST-OPT-1c-SETUP; L0.2 runs 1-4 and 7).
+  // Setup imports every module, so a module-level throw anywhere does that: the module kind can't
+  // be measured. A CSS rule can't break setup (it waits for elements, not colours).
+  if (kind === "module") {
+    throw new Error("probe: the global setup imports every module, so a module-level throw fails it and every test; this kind can't measure a pick (TEST-OPT-1c-SETUP)");
+  }
+  if (kind === "fn" && !map.setup) {
+    throw new Error(`probe: the map has no${map.setupBroken ? " complete" : ""} global setup record, so a planted function may be one setup runs; record the map with PW_IMPACT=1 first`);
+  }
   const setupRan = new Map(map.setup?.ran ?? []);
   const setupRuns = (f, start) => {
     const spans = setupRan.get(f);
@@ -108,7 +115,7 @@ function plant() {
   const want = kind === "css" ? /\.css$/ : /\.tsx?$/;
   const loaded = new Set();
   for (const test of map.tests) {
-    for (const f of test.loaded) if (!setupLoaded.has(f) && want.test(map.files[f]) && map.files[f].startsWith("app/src/")) loaded.add(map.files[f]);
+    for (const f of test.loaded) if (want.test(map.files[f]) && map.files[f].startsWith("app/src/")) loaded.add(map.files[f]);
   }
   const [file] = shuffled([...loaded].sort());
   if (!file) throw new Error(`probe: no loaded ${kind} file`);

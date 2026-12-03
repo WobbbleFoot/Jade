@@ -141,16 +141,19 @@ chmod 644 "$REPO/src/locked.txt" && rm "$REPO/src/locked.txt"
 expect "back to the recorded tree" hit "$(probe)"
 
 # A commit in between keeps the key (R1.7): check-fast before a commit, the quick gate after it.
-# Racy git (TEST-OPT-1c-SETUP): the commit, then a same-size edit in the same second, then the
-# probe a second later. Git trusts a file's stat data when it is older than the index; the
-# throwaway index copy must keep the real index's mtime, or the edit passes as unchanged.
-python3 -I -c 'import time; time.sleep(1.02 - time.time() % 1)' # start of a fresh second
+# Racy git (TEST-OPT-1c-SETUP): a same-size edit with the same mtime as the committed version, and
+# the real index no newer than both. Git trusts a file's stat data when it is older than the index;
+# the throwaway index copy must keep the real index's mtime (cp -p), or the edit passes as
+# unchanged. Times are pinned (touch -d), ctime is left out (core.trustctime), so no timing luck.
+git -C "$REPO" config core.trustctime false
+T=$(( $(date +%s) - 100 ))
 echo four >"$REPO/src/a.txt"
+touch -d "@$T" "$REPO/src/a.txt"
 record
 git -C "$REPO" -c user.name=t -c user.email=t@example.invalid commit -q -am "after check-fast"
 expect "same content, now committed" hit "$(probe)"
 echo five >"$REPO/src/a.txt"
-sleep 1.1 # the probe's index copy is a second newer than the edit
+touch -d "@$T" "$REPO/src/a.txt" "$(git -C "$REPO" rev-parse --path-format=absolute --git-path index)"
 expect "content differs from the commit" miss "$(probe)"
 git -C "$REPO" checkout -q HEAD -- src/a.txt
 

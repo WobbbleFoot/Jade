@@ -29,10 +29,15 @@ skip() {
 [ -f "$report" ] || skip "no merged Playwright report"
 # No test ran (the e2e global setup failed, or every shard was empty): nothing to check, so the run
 # is skipped, never counted as clean (TEST-OPT-1c-SETUP (c)).
+# A shard whose setup failed leaves no tests, only a top-level `errors` entry, so a merged report
+# with errors is incomplete and skipped too (round 1 SHOULD 1). Skipped results are not runs.
+errors=$(python3 -I -c 'import json,sys;print(len(json.load(open(sys.argv[1])).get("errors") or []))' "$report" 2>/dev/null) || errors=1
+[ "${errors:-1}" -eq 0 ] || skip "the run has top-level errors (a shard's global setup failed?): incomplete"
 ran=$(python3 -I -c '
 import json, sys
 def count(suite):
-    return sum(len(spec.get("tests", [])) for spec in suite.get("specs", [])) + sum(count(s) for s in suite.get("suites", []))
+    runs = sum(1 for spec in suite.get("specs", []) for t in spec.get("tests", []) if t.get("status") != "skipped")
+    return runs + sum(count(s) for s in suite.get("suites", []))
 print(sum(count(s) for s in json.load(open(sys.argv[1])).get("suites", [])))' "$report" 2>/dev/null) || ran=0
 [ "${ran:-0}" -gt 0 ] || skip "no e2e test ran (did the global setup fail?)"
 runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow CI --branch main --limit 30 --json databaseId,headSha,status \

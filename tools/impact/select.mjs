@@ -239,7 +239,7 @@ const smokeWhy = result.setupSmoke ?? (needsSetupCheck(changes, result) ? "no te
 if (smokeWhy) {
   const weightsPath = join(root, "tools", "ci", "e2e-weights.json");
   const weights = existsSync(weightsPath) ? JSON.parse(readFileSync(weightsPath, "utf8")) : {};
-  smoke = setupCheckTest(map, weights.files ?? weights);
+  smoke = setupCheckTest(map, weights.files ?? weights, current);
   console.log(`SETUP-CHECK: ${smokeWhy}; one smoke test runs the global setup`);
 }
 

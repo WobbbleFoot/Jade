@@ -664,4 +664,6 @@ test("needsSetupCheck and setupCheckTest: an app source change that picks nothin
   ] };
   assert.equal(setupCheckTest(map, { "slow.spec.ts": 30, "fast.spec.ts": 2 }), "chromium|fast.spec.ts|f›one");
   assert.equal(setupCheckTest(map, {}), "chromium|slow.spec.ts|s", "no weights: the first test");
+  // Round 1 SHOULD 2: with the current test list, the smoke test is one that exists now.
+  assert.equal(setupCheckTest(map, { "fast.spec.ts": 2, "new.spec.ts": 1 }, ["chromium|new.spec.ts|n", "chromium|slow.spec.ts|s"]), "chromium|new.spec.ts|n");
 });

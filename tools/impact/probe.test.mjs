@@ -216,6 +216,22 @@ test("build-map: a setup record becomes map.setup, never a test [1c-SETUP (a)]",
   const name = (i) => map.files[i];
   assert.deepEqual(map.setup.loaded.map(name).sort(), ["app/src/a.tsx", "app/src/s.tsx"]);
   assert.deepEqual(map.setup.ran.map(([f, spans]) => [name(f), spans]), [["app/src/s.tsx", [[5, 8]]]]);
+  // Round 1 SHOULD 3: an incomplete setup record (setup threw, or CDP attach broke) is flagged,
+  // never read as "setup touched nothing".
+  writeFileSync(join(recs, "setup-1-1.json"), JSON.stringify({ version: 1, setup: true, complete: false, pages: [], tests: [] }));
+  execFileSync("node", [BUILD, "--commit", "c0", "--out", join(dir, "map2.json"), recs]);
+  const broken = JSON.parse(readFileSync(join(dir, "map2.json"), "utf8"));
+  assert.equal(broken.setup, undefined);
+  assert.equal(broken.setupBroken, true);
+  // Round 1 nit: only the setup record is not a map; exit 3 means "no test records".
+  rmSync(join(recs, "w0-1-1.json"));
+  let code = 0;
+  try {
+    execFileSync("node", [BUILD, "--commit", "c0", "--out", join(dir, "map3.json"), recs], { stdio: "pipe" });
+  } catch (e) {
+    code = e.status;
+  }
+  assert.equal(code, 3);
 });
 
 test("shadow.sh: a run where no e2e test ran is skipped, never clean [1c-SETUP (c)]", () => {
@@ -224,6 +240,16 @@ test("shadow.sh: a run where no e2e test ran is skipped, never clean [1c-SETUP (
   const env = { ...process.env, GITHUB_REPOSITORY: "o/r", GITHUB_STEP_SUMMARY: join(dir, "summary.md") };
   execFileSync("bash", [fileURLToPath(new URL("./shadow.sh", import.meta.url)), join(dir, "report.json"), join(dir, "out.json")], { env, encoding: "utf8" });
   assert.match(JSON.parse(readFileSync(join(dir, "out.json"), "utf8")).skipped ?? "", /no e2e test ran/);
+  // Round 1 SHOULD 1: a shard whose setup failed is missing from the merge (its error is a
+  // top-level `errors` entry), and skipped results are not runs.
+  const spec = (status) => ({ title: "a.spec.ts", file: "a.spec.ts", specs: [{ title: "t", file: "a.spec.ts", tests: [{ projectName: "chromium", status }] }] });
+  const run = (report) => {
+    writeFileSync(join(dir, "report.json"), JSON.stringify(report));
+    execFileSync("bash", [fileURLToPath(new URL("./shadow.sh", import.meta.url)), join(dir, "report.json"), join(dir, "out.json")], { env, encoding: "utf8" });
+    return JSON.parse(readFileSync(join(dir, "out.json"), "utf8")).skipped ?? "";
+  };
+  assert.match(run({ suites: [spec("expected")], errors: [{ message: "Error: warm-up import failed" }] }), /global setup|errors/);
+  assert.match(run({ suites: [spec("skipped")] }), /no e2e test ran/);
 });
 
 test("ci.yml: the map step still writes a shadow report when there are no impact records [1c-SETUP (c)]", () => {
@@ -252,7 +278,7 @@ test("probe plant: never in what the global setup loaded or ran [1c-SETUP]", () 
   const map = { commit: "c0", files: ["app/src/s.ts", "app/src/t.ts"], setup: { loaded: [0], ran: [[0, [[1, 3]]]] },
     tests: [{ project: "chromium", file: "a.spec.ts", titlePath: ["a"], loaded: [0, 1], ran: [[0, [[1, 3]]], [1, [[1, 3]]]] }] };
   writeFileSync(join(dir, "map.json"), JSON.stringify(map));
-  for (const kind of ["fn", "module"]) {
+  for (const kind of ["fn"]) {
     for (const seed of [1, 2, 3, 4]) {
       const out = JSON.parse(execFileSync("node", [PROBE, "plant", "--map", join(dir, "map.json"), "--seed", String(seed), "--kind", kind], { cwd: root, encoding: "utf8" }));
       assert.equal(out.file, "app/src/t.ts", `${kind} seed ${seed}`);
@@ -265,6 +291,27 @@ test("probe plant: never in what the global setup loaded or ran [1c-SETUP]", () 
   writeFileSync(join(dir, "only.json"), JSON.stringify(onlySetup));
   assert.throws(() => execFileSync("node", [PROBE, "plant", "--map", join(dir, "only.json"), "--seed", "1", "--kind", "fn"], { cwd: root, stdio: "pipe" }));
   assert.equal(readFileSync(join(root, "app/src/s.ts"), "utf8"), "export function s() {\n  return 1;\n}\n", "s.ts untouched");
+  // Round 1 MUST: setup imports every module, so a top-level throw anywhere fails it and every
+  // test; the module kind refuses and says why. A CSS rule can't break setup: any loaded sheet.
+  const mod = (() => {
+    try {
+      execFileSync("node", [PROBE, "plant", "--map", join(dir, "map.json"), "--seed", "1", "--kind", "module"], { cwd: root, stdio: "pipe" });
+      return "planted";
+    } catch (e) {
+      return String(e.stderr);
+    }
+  })();
+  assert.match(mod, /global setup imports every module/);
+  writeFileSync(join(root, "app/src/s.css"), "a {}\n");
+  const cssMap = { ...map, files: [...map.files, "app/src/s.css"], setup: { loaded: [0, 2], ran: [[0, [[1, 3]]]] },
+    tests: [{ ...map.tests[0], loaded: [0, 1, 2] }] };
+  writeFileSync(join(dir, "css.json"), JSON.stringify(cssMap));
+  const css = JSON.parse(execFileSync("node", [PROBE, "plant", "--map", join(dir, "css.json"), "--seed", "1", "--kind", "css"], { cwd: root, encoding: "utf8" }));
+  assert.equal(css.file, "app/src/s.css", "a sheet setup loaded");
+  // Round 1 SHOULD 3: without setup data (no record, or a broken one) the probe can't tell what
+  // setup runs, so it refuses.
+  writeFileSync(join(dir, "nosetup.json"), JSON.stringify({ ...map, setup: undefined, setupBroken: true }));
+  assert.throws(() => execFileSync("node", [PROBE, "plant", "--map", join(dir, "nosetup.json"), "--seed", "1", "--kind", "fn"], { cwd: root, stdio: "pipe" }), /setup/);
 });
 
 test("global-setup.ts: with PW_IMPACT unset it takes today's path; the recorder loads only under PW_IMPACT=1 [1c-SETUP]", () => {
@@ -272,7 +319,10 @@ test("global-setup.ts: with PW_IMPACT unset it takes today's path; the recorder 
   assert.doesNotMatch(src, /^import[^;]*["']\.\/impact["']/m, "no static import of the recorder");
   assert.match(src, /process\.env\.PW_IMPACT === "1" \? await import\("\.\/impact"\)/, "loaded only under PW_IMPACT=1");
   assert.match(src, /: await browser\.newPage\(\)/, "otherwise today's browser.newPage()");
-  assert.match(src, /finally \{\n\s*await recorder\?\.flushSetup\(\);\n\s*await browser\.close\(\);/, "flush before close, nothing else added");
+  // Round 1 nit: the recorder is made inside the try, so a throw there still closes the browser;
+  // flushSetup is told whether the setup got to the end (SHOULD 3).
+  assert.match(src, /let recorder[^;]*;\n\s*let complete = false;\n\s*try \{\n[^]*?recorder = await impact\?\.setupRecorder/, "recorder made inside the try");
+  assert.match(src, /complete = true;\n\s*\} finally \{\n\s*await recorder\?\.flushSetup\(complete\);\n\s*await browser\.close\(\);/, "flush before close, nothing else added");
 });
 
 test("select.mjs: a change in what global setup loaded lists its loaders and the smoke test [1c-SETUP (a')]", () => {
