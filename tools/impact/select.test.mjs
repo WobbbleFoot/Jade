@@ -1,6 +1,7 @@
 // Tests for tools/impact/lib.mjs (TEST-OPT B). Run: node --test tools/impact/
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
@@ -18,8 +19,13 @@ import {
   literalConst,
   keyOf,
   parseHunks,
+  readsAppSrc,
   readsOf,
+  resolveImport,
   selectTests,
+  sourceFile,
+  tokensMatchOutside,
+  walkReport,
   statementKind,
   testKey,
   testListLine,
@@ -257,7 +263,9 @@ test("analyzeChange: imports — a new module reaches loaders that lacked it; st
   const sideEffect = analyze("", 'import "pkg/polyfill";\n', [{ start: 0, end: -1, newStart: 1, newEnd: 1 }], { resolve });
   assert.equal(sideEffect[0]?.type, "loaders");
   const dropped = (still) => analyze('import { a } from "./x";\n', "", [{ start: 1, end: 1, newStart: 1, newEnd: 0 }], { resolve, stillImported: () => still });
-  assert.deepEqual(dropped(true), [], "x is still imported elsewhere");
+  // TEST-OPT-1c-USE finding 8: a test that loaded m got x through m even when other modules (that
+  // test may never load) still import x, so a dropped import reaches every loader of m.
+  assert.equal(dropped(true)[0]?.type, "loaders", "x is still imported elsewhere");
   assert.equal(dropped(false)[0]?.type, "loaders", "x loses its last importer");
   const typeOnly = analyze("", 'import type { T } from "./y";\n', [{ start: 0, end: -1, newStart: 1, newEnd: 1 }], { resolve });
   assert.deepEqual(typeOnly, [], "a type-only import");
@@ -367,4 +375,98 @@ test("selectTests with effects: a reader in another file picks the tests that ra
   const run = (effects) => [...selectTests({ map, changes: [{ path: "app/src/m.tsx", status: "M", hunks: [], effects }] }).tests].map((i) => map.tests[i].titlePath[0]);
   assert.deepEqual(run([effect("app/src/u.tsx")]), ["ran show"]);
   assert.deepEqual(run([effect("app/src/never-loaded.tsx")]), [], "a reader no test loaded");
+});
+
+// ---- TEST-OPT-1c-USE (review findings 5-14) ----
+
+test("selectTests: a non-script app file the map never saw picks everything (CSS @import, fonts) [finding 5]", () => {
+  assert.equal(pick([{ path: "app/src/design/tokens.css", status: "M", hunks: [{ start: 1, end: 1 }] }]), "ALL");
+  assert.equal(pick([{ path: "app/src/fonts/inter.woff2", status: "M" }]), "ALL");
+  assert.equal(pick([{ path: "app/src/design/theme.css", status: "D" }]), "ALL");
+  assert.deepEqual(pick([{ path: "app/src/never-loaded.tsx", status: "M", hunks: [{ start: 1, end: 1 }], oldRanges: [] }]), [], "a script no test loaded");
+});
+
+test("tokensMatchOutside: a block comment opened and closed in separate trivia hunks hides code between them [finding 6]", () => {
+  const oldSrc = ["export function f() {", "  a();", "  b();", "  c();", "}"].join("\n");
+  const newSrc = ["export function f() {", "  a();", "  /*", "  b();", "  */", "  c();", "}"].join("\n");
+  const hunks = [{ start: 2, end: 1, newStart: 3, newEnd: 3 }, { start: 3, end: 2, newStart: 5, newEnd: 5 }];
+  const oldCode = codeLines(ts, "m.ts", oldSrc);
+  const newCode = codeLines(ts, "m.ts", newSrc);
+  assert.ok(hunks.every((h) => isTriviaHunk(h, oldCode, newCode)), "each hunk alone looks like a comment");
+  assert.equal(tokensMatchOutside(ts, "m.ts", oldSrc, newSrc, []), false, "but b() no longer runs");
+  // An ordinary edit, and a real comment-only edit, keep the tokens outside the kept hunks equal.
+  const edit = ["export function f() {", "  a();", "  b(2);", "  c();", "}"].join("\n");
+  assert.equal(tokensMatchOutside(ts, "m.ts", oldSrc, edit, [{ start: 3, end: 3, newStart: 3, newEnd: 3 }]), true);
+  const note = ["export function f() {", "  a(); // why", "  b();", "  c();", "}"].join("\n");
+  assert.equal(tokensMatchOutside(ts, "m.ts", oldSrc, note, []), true);
+});
+
+test("selectTests: a change marked module level picks every loader [finding 6]", () => {
+  const change = { path: "app/src/a.tsx", status: "M", hunks: [], oldRanges: RANGES, moduleLevel: "a block comment hides code" };
+  assert.deepEqual(pick([change]), ["loaded a only", "ran inner"]);
+});
+
+test("analyzeChange: a hunk inside a function on the old side that leaves it on the new side reaches the loaders [finding 7]", () => {
+  const oldSrc = ["function f() {", "  a();", "  b();", "}"].join("\n");
+  const newSrc = ["function f() {", "  a();", "}", "go();", "function g() {", "  b();", "}"].join("\n");
+  const effects = analyze(oldSrc, newSrc, [{ start: 2, end: 1, newStart: 3, newEnd: 5 }]);
+  assert.ok(effects.some((e) => e.type === "loaders"), JSON.stringify(effects));
+});
+
+test("analyzeChange: a function serialized with .toString() runs elsewhere, so a change in it reaches the loaders [finding 7]", () => {
+  const src = (n) => ["export function worker() {", `  return ${n};`, "}", "export const SOURCE = `(${worker.toString()})()`;"].join("\n");
+  const effects = analyze(src(1), src(2), [{ start: 2, end: 2, newStart: 2, newEnd: 2 }]);
+  assert.deepEqual(effects.map((e) => e.type), ["loaders"], JSON.stringify(effects));
+  const plain = ["export function worker() {", "  return 1;", "}"].join("\n");
+  assert.deepEqual(analyze(plain, plain.replace("1", "2"), [{ start: 2, end: 2, newStart: 2, newEnd: 2 }]), [{ type: "fn", range: [1, 3] }], "no serialization");
+});
+
+test("resolveImport: relative paths, a .js specifier for a .ts file, the exact file first, styles and packages [finding 8]", () => {
+  const files = new Set(["app/src/x.ts", "app/src/y.js", "app/src/y.ts", "app/src/d/index.tsx"]);
+  const exists = (p) => files.has(p);
+  assert.equal(resolveImport("app/src/a.ts", "./x", exists), "app/src/x.ts");
+  assert.equal(resolveImport("app/src/a.ts", "./x.js", exists), "app/src/x.ts", "ESM-style .js names the .ts source");
+  assert.equal(resolveImport("app/src/a.ts", "./y.js", exists), "app/src/y.js", "a real y.js wins over y.ts");
+  assert.equal(resolveImport("app/src/a.ts", "./d", exists), "app/src/d/index.tsx");
+  assert.equal(resolveImport("app/src/a.ts", "./s.css?inline", exists), "style");
+  assert.equal(resolveImport("app/src/a.ts", "react", exists), undefined);
+});
+
+test("selectTests: a spec that reads app/src through node:fs is picked by any app source change [finding 9]", () => {
+  const map = { commit: "c0", files: ["app/src/a.tsx"], tests: [
+    { project: "chromium", file: "lazy-modules.spec.ts", titlePath: ["every screen is lazy"], loaded: [], ran: [] },
+    { project: "chromium", file: "other.spec.ts", titlePath: ["other"], loaded: [], ran: [] },
+  ] };
+  const run = (changes) => [...selectTests({ map, changes, srcReaders: new Set(["app/e2e/lazy-modules.spec.ts"]) }).tests].map((i) => map.tests[i].titlePath[0]);
+  assert.deepEqual(run([{ path: "app/src/features/new/Screen.tsx", status: "A" }]), ["every screen is lazy"]);
+  assert.deepEqual(run([{ path: "app/src/a.tsx", status: "M", hunks: [], oldRanges: [] }]), ["every screen is lazy"]);
+  assert.deepEqual(run([{ path: "docs/x.md", status: "M" }]), []);
+  const helper = 'import { readdirSync } from "node:fs";\nconst SRC = fileURLToPath(new URL("../src/", import.meta.url));\n';
+  assert.equal(readsAppSrc(helper), "content", "lazy-modules.ts lists ../src");
+  const exists = 'import { existsSync } from "node:fs";\nexistsSync(fileURLToPath(new URL(`../src/features/${d}/gallery.tsx`, import.meta.url)));\n';
+  assert.equal(readsAppSrc(exists), "presence", "gallery-helpers.ts checks files exist");
+  assert.equal(readsAppSrc('import { writeFileSync } from "node:fs";\nwriteFileSync("out.json", "{}");\n'), null, "fs without app/src");
+  assert.equal(readsAppSrc('const SRC = "../src/";\n'), null, "app/src without fs");
+  const presence = (changes) => [...selectTests({ map, changes, srcPresence: new Set(["app/e2e/other.spec.ts"]) }).tests].map((i) => map.tests[i].titlePath[0]);
+  assert.deepEqual(presence([{ path: "app/src/features/x/gallery.tsx", status: "A" }]), ["other"], "a new file");
+  assert.deepEqual(presence([{ path: "app/src/features/x/gallery.tsx", status: "D" }]), ["other"], "a deleted file");
+  assert.deepEqual(presence([{ path: "app/src/a.tsx", status: "M", hunks: [], oldRanges: [] }]), [], "an edit");
+});
+
+test("sourceFile and walkReport: shared helpers [finding 14]", () => {
+  assert.equal(sourceFile(ts, "a.tsx", "const a = <b />;").languageVariant, ts.LanguageVariant.JSX);
+  assert.equal(sourceFile(ts, "a.ts", "const a = 1;").languageVariant, ts.LanguageVariant.Standard);
+  const report = { suites: [{ title: "x.spec.ts", file: "x.spec.ts", specs: [{ title: "t1", file: "x.spec.ts", tests: [{ projectName: "chromium", status: "expected" }] }],
+    suites: [{ title: "group", file: "x.spec.ts", specs: [{ title: "t2", file: "x.spec.ts", tests: [{ projectName: "chromium", status: "unexpected" }] }] }] }] };
+  const seen = [];
+  walkReport(report, (key, test) => seen.push([key, test.status]));
+  assert.deepEqual(seen, [["chromium|x.spec.ts|t1", "expected"], ["chromium|x.spec.ts|group›t2", "unexpected"]]);
+});
+
+test("every impact tool says it is shadow-only [finding 13]", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const dir = fileURLToPath(new URL(".", import.meta.url));
+  const tools = readdirSync(dir).filter((f) => !f.endsWith(".test.mjs")).map((f) => join(dir, f));
+  tools.push(fileURLToPath(new URL("../../app/e2e/impact.ts", import.meta.url)));
+  for (const file of tools) assert.match(readFileSync(file, "utf8").slice(0, 1500), /SHADOW-ONLY/, file);
 });

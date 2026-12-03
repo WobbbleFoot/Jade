@@ -84,8 +84,12 @@ Use the latest stable versions at build time, except where pinned above, and com
 ├─ docs/                         # the kit's docs + ADRs (docs/adr/NNNN-*.md)
 ├─ e2e/
 ├─ tools/parity/                 # Python harness comparing against the `anki` PyPI package
+├─ tools/gates/                  # merge gates G0-G8 (run.sh), their self-tests, CI lane helpers
+├─ tools/impact/                 # Playwright test-impact map and selector: SHADOW-ONLY (below)
 └─ .github/workflows/
 ```
+
+**Test-impact selection (`tools/impact/`, TEST-OPT B, owner A-TEST-OPT 3).** With `PW_IMPACT=1` the e2e recorder (`app/e2e/impact.ts`) notes which app files and functions each Playwright test ran; CI turns that into a map per main commit. `select.mjs` reads a map and the change since its commit and names the tests the change can affect, failing closed (whole-run files, files the map never saw, specs that read `app/src` through `node:fs`). It is **shadow-only**: CI runs every test and only reports what the selection would have picked and whether it missed a failing test (`shadow.sh`). Local use (`e2e-affected.sh`) waits for zero misses; shortening PR runs needs the owner's decision with that data.
 
 ---
 

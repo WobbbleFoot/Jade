@@ -1,7 +1,10 @@
 #!/usr/bin/env node
+// SHADOW-ONLY (owner A-TEST-OPT 3): this tool never skips a test in CI or a gate; see tools/impact/lib.mjs.
 // Picks the Playwright tests a change can affect (TEST-OPT B; owner A-TEST-OPT 3).
 // Usage: node tools/impact/select.mjs --map <map.json[.gz]> [--list <playwright --list JSON>]
 //          [--out <test list file>] [--json <summary file>]
+//        node tools/impact/select.mjs --map <map.json[.gz]> --print-commit
+//          prints the commit the map was recorded at (callers check it is an ancestor of HEAD).
 // The change is everything that differs between the map's commit and the working tree (committed,
 // staged, unstaged and untracked), so a map from an older commit stays sound: it just picks more.
 // Prints "ALL: <reason>" or "SELECTED <n> of <m>"; --out writes a `playwright test --test-list`
@@ -25,9 +28,14 @@ import {
   keyOf,
   normalizePath,
   parseHunks,
+  readsAppSrc,
+  resolveImport as resolveIn,
   selectTests,
+  specsReaching,
   testKey,
   testListLine,
+  tokensMatchOutside,
+  walkReport,
 } from "./lib.mjs";
 
 const args = process.argv.slice(2);
@@ -45,6 +53,12 @@ const git = (...a) => execFileSync("git", ["-C", root, "-c", "core.quotePath=fal
 
 const raw = readFileSync(mapPath);
 const map = JSON.parse((mapPath.endsWith(".gz") ? gunzipSync(raw) : raw).toString("utf8"));
+if (args.includes("--print-commit")) {
+  // The map's own commit (GITHUB_SHA of its run): on a pull_request run that is the merge commit,
+  // not the run's headSha, so callers check this one (TEST-OPT-1c-USE finding 11).
+  console.log(map.commit);
+  process.exit(0);
+}
 
 function finish(result) {
   const out = opt("--out");
@@ -59,23 +73,15 @@ function finish(result) {
 let current;
 const listPath = opt("--list");
 if (listPath) {
-  const report = JSON.parse(readFileSync(listPath, "utf8"));
   current = [];
-  const walk = (suite, titles) => {
-    const here = suite.title && !suite.file?.endsWith(suite.title) ? [...titles, suite.title] : titles;
-    for (const spec of suite.specs ?? []) {
-      for (const t of spec.tests ?? []) current.push(keyOf(t.projectName, spec.file, [...here, spec.title]));
-    }
-    for (const child of suite.suites ?? []) walk(child, here);
-  };
-  for (const suite of report.suites ?? []) walk(suite, []);
+  walkReport(JSON.parse(readFileSync(listPath, "utf8")), (key) => current.push(key));
 }
 const total = current?.length ?? map.tests.length;
 
 try {
   git("cat-file", "-e", `${map.commit}^{commit}`);
 } catch {
-  finish({ lines: [], summary: { all: `map commit ${map.commit} is not in this clone`, selected: total, total } });
+  finish({ lines: [], summary: { all: `map commit ${map.commit} is not in this clone`, selected: total, total, mapCommit: map.commit } });
 }
 
 // What changed since the map's commit.
@@ -87,16 +93,8 @@ for (const path of git("ls-files", "-z", "--others", "--exclude-standard").split
 }
 
 // Import resolution for analyzeChange: a repo path, "style", or undefined for a package.
-function resolveImport(from, spec) {
-  if (!spec.startsWith(".")) return undefined;
-  const bare = spec.split("?")[0];
-  const base = normalizePath(`${from.slice(0, from.lastIndexOf("/"))}/${bare}`);
-  if (/\.(css|scss|sass|less)$/.test(base)) return "style";
-  for (const candidate of [base, ...[".ts", ".tsx", ".js", ".mjs", ".json"].map((x) => base + x), `${base}/index.ts`, `${base}/index.tsx`]) {
-    if (existsSync(join(root, candidate)) && !statSync(join(root, candidate)).isDirectory()) return candidate;
-  }
-  return undefined;
-}
+const isFile = (path) => existsSync(join(root, path)) && !statSync(join(root, path)).isDirectory();
+const resolveImport = (from, spec) => resolveIn(from, spec, isFile);
 
 // Every app/src module some other module still imports (working tree), built on first use.
 let imported;
@@ -159,7 +157,20 @@ const listFiles = (dir, re) =>
         .map((entry) => relative(root, join(entry.parentPath, entry.name)).split("\\").join("/"))
         .filter((f) => re.test(f))
     : [];
-const e2eGraph = e2eImports(listFiles("app/e2e", /\.[cm]?ts$/).map((f) => [f, readFileSync(join(root, f), "utf8")]));
+const e2eSources = listFiles("app/e2e", /\.[cm]?ts$/).map((f) => [f, readFileSync(join(root, f), "utf8")]);
+const e2eGraph = e2eImports(e2eSources);
+// Specs that read app/src through node:fs, directly or through a helper (lazy-modules lists every
+// screen module that way): any source change can break them (TEST-OPT-1c-USE finding 9).
+// Helpers that only check a file exists (gallery-helpers) matter when files are added or deleted.
+const srcReaders = new Set();
+const srcPresence = new Set();
+for (const [file, source] of e2eSources) {
+  const how = readsAppSrc(source);
+  if (!how) continue;
+  const into = how === "content" ? srcReaders : srcPresence;
+  if (file.endsWith(".spec.ts")) into.add(file);
+  for (const spec of specsReaching(e2eGraph, file)) into.add(spec);
+}
 const globs = [];
 if (changes.some((c) => c.status === "A" && classifyPath(c.path) === "src")) {
   for (const module of listFiles("app/src", /\.[cm]?[jt]sx?$/)) {
@@ -181,10 +192,16 @@ for (const change of changes) {
   const newSource = readFileSync(join(root, change.path), "utf8");
   const oldCode = codeLines(ts, change.path, oldSource);
   const newCode = codeLines(ts, change.path, newSource);
-  // Comment- and blank-line-only hunks can't change what runs.
+  // Comment- and blank-line-only hunks can't change what runs, unless together they open and close
+  // a block comment (or template string) around code: then the tokens outside the kept hunks
+  // differ, and the file counts as changed at module level (TEST-OPT-1c-USE finding 6).
   change.hunks = parseHunks(git("diff", "-U0", "--no-renames", map.commit, "--", change.path)).filter(
     (hunk) => !isTriviaHunk(hunk, oldCode, newCode),
   );
+  if (!tokensMatchOutside(ts, change.path, oldSource, newSource, change.hunks)) {
+    change.moduleLevel = `${change.path}: a comment or string edit changed code outside the diff's lines`;
+    continue;
+  }
   change.oldRanges = functionRanges(ts, change.path, oldSource);
   change.effects = analyzeChange({
     ts,
@@ -199,8 +216,8 @@ for (const change of changes) {
   });
 }
 
-const result = selectTests({ map, changes, e2eGraph, globs, current });
-if (result.all) finish({ lines: [], summary: { all: result.all, selected: total, total } });
+const result = selectTests({ map, changes, e2eGraph, globs, current, srcReaders, srcPresence });
+if (result.all) finish({ lines: [], summary: { all: result.all, selected: total, total, mapCommit: map.commit } });
 
 const exists = current ? new Set(current) : undefined;
 const keys = new Set();

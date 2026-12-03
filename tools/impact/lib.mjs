@@ -1,3 +1,7 @@
+// SHADOW-ONLY (owner A-TEST-OPT 3): nothing in tools/impact skips a test. CI runs every test and
+// only reports what this selection would have picked; local use waits for zero misses in that
+// report and the TEST-OPT-1c-USE fixes; shortening PR runs needs the owner's decision.
+//
 // Test-impact selection for the Playwright suite (TEST-OPT B; owner A-TEST-OPT 3). Pure logic, no
 // git or file system: build-map.mjs and select.mjs do the I/O; select.test.mjs tests this file.
 //
@@ -45,6 +49,12 @@ const NONE_PATTERNS = [
 
 export const SCRIPT_RE = /\.[cm]?[jt]sx?$/;
 
+/** A parsed TS/JS source with parent links; .tsx/.jsx files parse as JSX. */
+export function sourceFile(ts, fileName, source) {
+  const kind = /\.[cm]?tsx$|\.jsx$/.test(fileName) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  return ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind);
+}
+
 /** "all" | "none" | "src" | "e2e" for a repo-relative path. */
 export function classifyPath(path) {
   if (ALL_PATTERNS.some((re) => re.test(path))) return "all";
@@ -76,9 +86,15 @@ export function parseHunks(diffText) {
  * not in it. Tokens come from the parsed tree, so template strings and JSX text count as code.
  */
 export function codeLines(ts, fileName, source) {
-  const kind = /\.[cm]?tsx$|\.jsx$/.test(fileName) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind);
   const lines = new Set();
+  for (const { first, last } of codeTokens(ts, fileName, source)) for (let l = first; l <= last; l++) lines.add(l);
+  return lines;
+}
+
+/** The real tokens of a TS/JS source in order: { text, first, last } (1-based lines); no comments. */
+function codeTokens(ts, fileName, source) {
+  const sf = sourceFile(ts, fileName, source);
+  const tokens = [];
   const visit = (node) => {
     // JSDoc comments come back as child nodes of what they document: they are comments.
     if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) return;
@@ -87,13 +103,35 @@ export function codeLines(ts, fileName, source) {
       if (node.kind === ts.SyntaxKind.EndOfFileToken) return;
       const first = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
       const last = sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
-      for (let l = first; l <= last; l++) lines.add(l);
+      tokens.push({ text: node.getText(sf), first, last });
       return;
     }
     for (const child of children) visit(child);
   };
   visit(sf);
-  return lines;
+  return tokens;
+}
+
+/**
+ * True when the tokens outside the given hunks are the same on both sides. A diff only shows the
+ * lines that changed; a line can keep its text and still change meaning when a hunk opens a block
+ * comment or a template string around it (TEST-OPT-1c-USE finding 6: "/*" and "*\/" added in two
+ * comment-only hunks hide the code between them). When this is false, the hunks don't describe the
+ * change and the file counts as changed at module level.
+ */
+export function tokensMatchOutside(ts, fileName, oldSource, newSource, hunks) {
+  const outside = (tokens, side) =>
+    tokens
+      .filter(({ first, last }) =>
+        hunks.every((h) => {
+          const [a, b] = side === "old" ? [h.start, h.end] : [h.newStart, h.newEnd];
+          return b < a || last < a || first > b;
+        }),
+      )
+      .map((t) => t.text);
+  const a = outside(codeTokens(ts, fileName, oldSource), "old");
+  const b = outside(codeTokens(ts, fileName, newSource), "new");
+  return a.length === b.length && a.every((t, i) => t === b[i]);
 }
 
 /** True when neither side of a hunk touches a code line: only comments or blank lines changed. */
@@ -105,8 +143,7 @@ export function isTriviaHunk(hunk, oldCode, newCode) {
 
 /** [start, end] lines (1-based) of every function-like node in a TS/JS source. */
 export function functionRanges(ts, fileName, source) {
-  const kind = /\.[cm]?tsx$|\.jsx$/.test(fileName) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind);
+  const sf = sourceFile(ts, fileName, source);
   const fnKinds = new Set([
     ts.SyntaxKind.FunctionDeclaration,
     ts.SyntaxKind.FunctionExpression,
@@ -146,6 +183,38 @@ export function enclosingFunction(ranges, hunk) {
 }
 
 const overlaps = (a, b) => a[0] <= b[1] && b[0] <= a[1];
+
+/** Line ranges of the functions named in `names` (declarations, and consts bound to a function). */
+function serializedRanges(ts, sf, names) {
+  const out = [];
+  if (names.size === 0) return out;
+  const lines = (node) => [sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1, sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1];
+  const visit = (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name && names.has(node.name.text)) out.push(lines(node));
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && names.has(node.name.text) && node.initializer &&
+      (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) out.push(lines(node));
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/**
+ * Resolves a relative import the way Vite does, to a repo path: the exact file first, then the
+ * script extensions, then an index file; a ".js"-style specifier also names its ".ts" source
+ * (TEST-OPT-1c-USE finding 8). "style" for a stylesheet; undefined for a package or no file.
+ * `exists(path)` says whether a repo path is a file.
+ */
+export function resolveImport(from, spec, exists) {
+  if (!spec.startsWith(".")) return undefined;
+  const bare = spec.split("?")[0];
+  const base = normalizePath(`${from.slice(0, from.lastIndexOf("/"))}/${bare}`);
+  if (/\.(css|scss|sass|less)$/.test(base)) return "style";
+  const stem = base.replace(/\.(m?js|jsx)$/, "");
+  const swapped = stem === base ? [] : [".ts", ".tsx", ".mts"].map((x) => stem + x);
+  const candidates = [base, ...[".ts", ".tsx", ".js", ".mjs", ".json"].map((x) => base + x), ...swapped, `${base}/index.ts`, `${base}/index.tsx`];
+  return candidates.find(exists);
+}
 
 /** Converts an import.meta.glob pattern (relative to `dir`) to a RegExp over repo paths. */
 export function globToRegExp(dir, pattern) {
@@ -206,6 +275,43 @@ export function e2eImports(files) {
     graph.set(path, deps);
   }
   return graph;
+}
+
+/** The specs (in Node) that import `path`, directly or through helpers, in the e2e import graph. */
+export function specsReaching(e2eGraph, path) {
+  const hit = new Set();
+  for (const [spec] of e2eGraph) {
+    if (!spec.endsWith(".spec.ts")) continue;
+    const seen = new Set([spec]);
+    const todo = [spec];
+    while (todo.length) {
+      const file = todo.pop();
+      if (file === path) {
+        hit.add(spec);
+        break;
+      }
+      for (const dep of e2eGraph.get(file) ?? []) {
+        const target = [...e2eGraph.keys()].find((k) => importNames(dep, k)) ?? (importNames(dep, path) ? path : dep);
+        if (!seen.has(target)) {
+          seen.add(target);
+          todo.push(target);
+        }
+      }
+    }
+  }
+  return hit;
+}
+
+/**
+ * How an e2e file reads the app sources through node:fs (TEST-OPT-1c-USE finding 9): "content"
+ * when it reads files or lists directories (lazy-modules.ts walks app/src for every screen module,
+ * so any source change can matter), "presence" when it only checks that files exist
+ * (gallery-helpers.ts: a gallery section per features/<dir>/gallery.tsx; only added or deleted
+ * files matter), null when it doesn't touch app/src through node:fs.
+ */
+export function readsAppSrc(source) {
+  if (!/from\s*["'](node:)?fs(\/promises)?["']/.test(source) || !/\.\.\/src\b|app\/src\//.test(source)) return null;
+  return /\b(readFileSync|readdirSync|readFile|readdir|opendir|opendirSync|globSync|createReadStream)\b/.test(source) ? "content" : "presence";
 }
 
 /** Does `dep` (an import specifier without extension) name `path`? */
@@ -386,19 +492,27 @@ export function valueImports(ts, fileName, source) {
  * Returns [{ type: "fn", range, path?, why? } | { type: "loaders", why } | { type: "loadersWithout", module }].
  */
 export function analyzeChange({ ts, path, oldSource, newSource, hunks, resolve, stillImported, importers, resolveFrom }) {
-  const kindOf = /\.[cm]?tsx$|\.jsx$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const parse = (src) => ts.createSourceFile(path, src, ts.ScriptTarget.Latest, true, kindOf);
-  const oldSf = parse(oldSource);
-  const newSf = parse(newSource);
+  const oldSf = sourceFile(ts, path, oldSource);
+  const newSf = sourceFile(ts, path, newSource);
   const lines = (sf, node) => [sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1, sf.getLineAndCharacterOfPosition(node.getEnd()).line + 1];
   const oldRanges = functionRanges(ts, path, oldSource);
+  const newRanges = functionRanges(ts, path, newSource);
+  // Functions whose source is sent elsewhere (`worker.toString()` into a worker or a sandbox
+  // frame): their code runs where the recorder can't see it, so a change in them is module level
+  // (TEST-OPT-1c-USE finding 7).
+  const serialized = serializedRanges(ts, oldSf, new Set([...`${oldSource}\n${newSource}`.matchAll(/\b([A-Za-z_$][\w$]*)\.toString\(\)/g)].map((m) => m[1])));
   const effects = [];
   // Pure-literal consts whose value changed: name -> { exported, line }.
   const consts = new Map();
   for (const hunk of hunks) {
     const fn = enclosingFunction(oldRanges, hunk);
-    if (fn) {
-      effects.push({ type: "fn", range: fn });
+    // The shortcut needs the hunk inside a function on both sides: a hunk that closes a function
+    // and adds top-level code is inside it only on the old side (TEST-OPT-1c-USE finding 7).
+    const newFn = enclosingFunction(newRanges, { start: hunk.newStart, end: hunk.newEnd });
+    if (fn && newFn) {
+      if (serialized.some((r) => r[0] <= fn[0] && fn[1] <= r[1])) {
+        effects.push({ type: "loaders", why: `${path}:${hunk.start} changed a function whose source runs elsewhere (.toString())` });
+      } else effects.push({ type: "fn", range: fn });
       continue;
     }
     let module = false;
@@ -456,7 +570,10 @@ export function analyzeChange({ ts, path, oldSource, newSource, hunks, resolve, 
   for (const [spec, sideEffect] of before) {
     if (after.has(spec)) continue;
     const target = resolve(spec);
-    if (sideEffect || target === "style" || (target && !stillImported(target))) {
+    // Even when other modules still import it, a test that loaded this module may have got the
+    // dropped one only through it (TEST-OPT-1c-USE finding 8): every loader. `stillImported` stays
+    // in the signature for callers; it no longer narrows this.
+    if (sideEffect || target === "style" || target) {
       effects.push({ type: "loaders", why: `${path} no longer imports ${spec}` });
     }
   }
@@ -470,7 +587,7 @@ export function analyzeChange({ ts, path, oldSource, newSource, hunks, resolve, 
  * `current` (optional) lists the tests that exist now as "project|file|title›path" keys.
  * Returns { all: reason | null, tests: Set<index>, extra: Set<key>, reasons: Map<index, string[]> }.
  */
-export function selectTests({ map, changes, e2eGraph = new Map(), globs = [], current }) {
+export function selectTests({ map, changes, e2eGraph = new Map(), globs = [], current, srcReaders = new Set(), srcPresence = new Set() }) {
   const out = { all: null, tests: new Set(), extra: new Set(), reasons: new Map() };
   const fileIndex = new Map(map.files.map((f, i) => [f, i]));
   const pick = (i, why) => {
@@ -482,29 +599,7 @@ export function selectTests({ map, changes, e2eGraph = new Map(), globs = [], cu
   const specOf = (test) => `app/e2e/${test.file}`;
 
   // Specs reached (in Node) from each changed path, through the e2e import graph.
-  const specsImporting = (path) => {
-    const hit = new Set();
-    for (const [spec] of e2eGraph) {
-      if (!spec.endsWith(".spec.ts")) continue;
-      const seen = new Set([spec]);
-      const todo = [spec];
-      while (todo.length) {
-        const file = todo.pop();
-        if (file === path) {
-          hit.add(spec);
-          break;
-        }
-        for (const dep of e2eGraph.get(file) ?? []) {
-          const target = [...e2eGraph.keys()].find((k) => importNames(dep, k)) ?? (importNames(dep, path) ? path : dep);
-          if (!seen.has(target)) {
-            seen.add(target);
-            todo.push(target);
-          }
-        }
-      }
-    }
-    return hit;
-  };
+  const specsImporting = (path) => specsReaching(e2eGraph, path);
   const pickSpecs = (specs, why) => {
     map.tests.forEach((test, i) => {
       if (specs.has(specOf(test))) pick(i, why);
@@ -538,6 +633,10 @@ export function selectTests({ map, changes, e2eGraph = new Map(), globs = [], cu
       continue;
     }
     if (specs.size > 0) pickSpecs(specs, `${change.path} is imported by the spec in Node`);
+    // Specs that read app/src through node:fs (lazy-modules: every screen module) depend on every
+    // source file, not on imports (TEST-OPT-1c-USE finding 9).
+    if (srcReaders.size > 0) pickSpecs(srcReaders, `${change.path} changed; the spec reads app/src through node:fs`);
+    if (srcPresence.size > 0 && change.status !== "M") pickSpecs(srcPresence, `${change.path} was added or deleted; the spec checks app/src files exist`);
     // Browser-side (app/src).
     if (change.status === "A") {
       for (const { module, regexps } of globs) {
@@ -546,7 +645,17 @@ export function selectTests({ map, changes, e2eGraph = new Map(), globs = [], cu
       continue;
     }
     const idx = fileIndex.get(change.path);
-    if (idx === undefined) continue; // no test loaded it at the map's commit
+    if (idx === undefined) {
+      // A script no test loaded can't affect one. Other files can load without a record: a
+      // stylesheet through CSS @import (tokens, theme), a font through url() (finding 5).
+      if (SCRIPT_RE.test(change.path)) continue;
+      out.all = `${change.path} is not in the map (CSS @import, fonts and other assets load without a record)`;
+      return out;
+    }
+    if (change.moduleLevel) {
+      pickLoaders(change.path, change.moduleLevel);
+      continue;
+    }
     if (change.status === "D" || !SCRIPT_RE.test(change.path) || (!change.effects && (!change.oldRanges || !change.hunks))) {
       pickLoaders(change.path, `${change.path} changed (module level)`);
       continue;
@@ -605,6 +714,21 @@ export function keyOf(project, file, titlePath) {
 }
 
 export const testKey = (test) => keyOf(test.project, test.file, test.titlePath);
+
+/**
+ * Calls visit(key, test, spec) for every test in a Playwright JSON report (or a `--list` report),
+ * in order; the key is keyOf(project, file, titles). Shared by select.mjs and probe.mjs.
+ */
+export function walkReport(report, visit) {
+  const walk = (suite, titles) => {
+    const here = suite.title && !suite.file?.endsWith(suite.title) ? [...titles, suite.title] : titles;
+    for (const spec of suite.specs ?? []) {
+      for (const t of spec.tests ?? []) visit(keyOf(t.projectName, spec.file, [...here, spec.title]), t, spec);
+    }
+    for (const child of suite.suites ?? []) walk(child, here);
+  };
+  for (const suite of report.suites ?? []) walk(suite, []);
+}
 
 /** One --test-list line: "[project] › file › title › path" ("[project] › file" for a "*" key). */
 export function testListLine(key) {
