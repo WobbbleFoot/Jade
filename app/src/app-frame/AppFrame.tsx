@@ -51,8 +51,10 @@ import {
   canGoBack,
   canGoForward,
   currentRoute,
+  entryKey,
   forward,
   initialNavigation,
+  MAX_HISTORY,
   navigate,
   routeKey,
   sameRoute,
@@ -173,6 +175,39 @@ function defaultStorage(): FrameStorage | null {
   }
 }
 
+/** How many history entries keep their scroll position (the navigation stack's own cap). */
+const SCROLL_ENTRIES = MAX_HISTORY;
+
+/** Saves the leaving screen's scroll position under its history entry. */
+function rememberScroll(tops: Map<number, number>, key: number, page: HTMLElement | null): void {
+  const scroller = page?.querySelector<HTMLElement>("[data-screen-scroller]");
+  if (!scroller) return;
+  tops.delete(key);
+  tops.set(key, scroller.scrollTop);
+  // A Map iterates in insertion order: the first key is the least recently saved.
+  for (const old of tops.keys()) {
+    if (tops.size <= SCROLL_ENTRIES) break;
+    tops.delete(old);
+  }
+}
+
+/** Focus is on the screen (inside <main>) or nowhere, not in the frame's own controls. */
+function focusOnPage(page: HTMLElement | null): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || (page?.contains(active) ?? false);
+}
+
+/**
+ * Moves focus to the new screen's heading (§4), without scrolling. A heading focused by the
+ * program draws no ring (`global.css`).
+ */
+function focusHeading(page: HTMLElement): void {
+  const heading = page.querySelector<HTMLElement>("h1");
+  if (!heading) return;
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+}
+
 /** Keys typed right after the shortcut wait for the palette instead of going to the page. */
 function armPaletteTypeAhead(): void {
   // Already open (or fading out): the shortcut closes it, nothing is typed ahead.
@@ -278,6 +313,9 @@ export function AppFrame({
   // Every route change after launch is a screen change (DESIGN_SYSTEM §2.5): the old screen holds
   // while the new one's code loads, then one view transition swaps them (`screen-transition.ts`).
   const navNow = useRef(nav);
+  const mainRef = useRef<HTMLElement>(null);
+  /** Each history entry's scroll position, by `entryKey`, kept for the last `SCROLL_ENTRIES`. */
+  const scrollTops = useRef(new Map<number, number>());
   useLayoutEffect(() => {
     navNow.current = nav;
   });
@@ -291,16 +329,29 @@ export function AppFrame({
       return;
     }
     let ready: Promise<void> | undefined;
+    // Focus follows the user into the new screen when it was on the old one (or nowhere); in the
+    // sidebar, toolbar, palette or a menu it stays put (§4).
+    const focusWasOnPage = focusOnPage(mainRef.current);
     void changeScreen({
       direction,
       kind: screenKind(target.screen),
       // Test registries bring their own components; only the app's screens have code to fetch.
       prepare: screens === undefined ? () => preloadScreen(target.screen) : undefined,
       commit: () => {
+        rememberScroll(scrollTops.current, entryKey(navNow.current), mainRef.current);
         ready = expectScreenReady(routeKey(target));
         setNav(update);
       },
       ready: () => ready ?? Promise.resolve(),
+      after: () => {
+        const page = mainRef.current;
+        if (!page) return;
+        // A visit Back or Forward returns to comes back where it was left; a new one at the top.
+        const top = scrollTops.current.get(entryKey(navNow.current));
+        const scroller = page.querySelector<HTMLElement>("[data-screen-scroller]");
+        if (scroller && top !== undefined) scroller.scrollTop = top;
+        if (focusWasOnPage && focusOnPage(page)) focusHeading(page);
+      },
     });
   };
   const go = (screen: ScreenId, param?: string) => {
@@ -581,6 +632,7 @@ export function AppFrame({
         dragRegion={overlayTitleBar}
       />
       <main
+        ref={mainRef}
         aria-labelledby={titleId}
         // The screen change's hook (theme.css, §2.5): this element alone takes part.
         data-screen-main=""

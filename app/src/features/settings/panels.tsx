@@ -33,7 +33,10 @@ export const SETTINGS_COLUMN = "mx-auto w-full max-w-2xl px-5";
 /** Scrolling column of FormSections that fills its tab. */
 export function PanelBody({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto">
+    <div
+      data-screen-scroller=""
+      className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto"
+    >
       <div className={`${SETTINGS_COLUMN} flex flex-col gap-8 pt-4 pb-6`}>{children}</div>
     </div>
   );

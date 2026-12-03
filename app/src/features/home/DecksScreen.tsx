@@ -257,7 +257,7 @@ export function DecksScreen({
   }
 
   return (
-    <div className={SCREEN}>
+    <div data-screen-scroller="" className={SCREEN}>
       <div className={COLUMN}>
         <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           {/* The entrance (§2.5), on the loaded list only: the title block, New Deck, the list. */}

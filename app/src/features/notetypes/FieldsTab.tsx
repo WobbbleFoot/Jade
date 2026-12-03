@@ -36,7 +36,10 @@ export function FieldsTab({
   };
 
   return (
-    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-5 @2xl:flex-row @2xl:overflow-visible">
+    <div
+      data-screen-scroller=""
+      className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-5 @2xl:flex-row @2xl:overflow-visible"
+    >
       <div className="flex min-h-0 w-full shrink-0 flex-col gap-2 @2xl:w-80">
         <ItemList
           label={S.list}

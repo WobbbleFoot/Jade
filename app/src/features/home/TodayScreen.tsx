@@ -400,7 +400,7 @@ export function TodayScreen({
   }
 
   return (
-    <div className={SCREEN}>
+    <div data-screen-scroller="" className={SCREEN}>
       <div className={COLUMN}>
         {titleAbove && <header>{title}</header>}
         {body}
