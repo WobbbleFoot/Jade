@@ -8,7 +8,10 @@
 //! - It polls `<db>-wal` every [`Policy::poll`] and decides on the file's length and mtime, plus
 //!   the committed backlog when a rule needs it (asked on a private connection, never the
 //!   collection's, so no contention with the collection lock). It never opens `-wal`, `-shm` or
-//!   the database with `std::fs` (see [`wal_backlog`]); `stat` opens nothing.
+//!   the database with `std::fs` (see [`probe`]); `stat` opens nothing. On a small WAL already
+//!   flushed the backlog probe backs off from 0.5 s to one every 30 s (a file past `size_bytes`
+//!   is probed every poll, for the size rule), and a backup's pause or a stop interrupts a probe
+//!   like a pass (see [`probe`]).
 //! - A pass runs when the WAL file is larger than a reset leaves behind (`size_bytes`, the
 //!   `journal_size_limit`) AND at least [`MIN_BACKLOG_FRAMES`] committed frames are waiting, or
 //!   when it changed and has been quiet for [`Policy::idle`]. An unchanged WAL (same length and
@@ -21,7 +24,7 @@
 //!   checkpoint lock, and the transaction's own COMMIT then skips its backstop autocheckpoint, so
 //!   the whole WAL is left for a backup's TRUNCATE under the collection lock (PERF-CHECKPOINT R2:
 //!   408-692 ms for 55 MiB). With the test, no pass starts there and the COMMIT flushes itself.
-//!   The backlog is read through SQLite ([`wal_backlog`], a `NOOP` checkpoint); any failure to
+//!   The backlog is read through SQLite ([`probe`], a `NOOP` checkpoint); any failure to
 //!   read it falls back to the size rule alone. Known limit: a legitimate pass (a real backlog)
 //!   running at the moment of a huge COMMIT still makes it skip the backstop, and that flush
 //!   lands under a backup's lock again; BACKUP-FLUSH-OUTSIDE-LOCK is the follow-up for that.
@@ -142,32 +145,103 @@ pub(crate) fn wal_signature(db: &Path) -> Option<WalSig> {
     })
 }
 
-/// Committed frames not yet written back to the main file (`mxFrame - nBackfill`), asked of
-/// SQLite with `PRAGMA wal_checkpoint(NOOP)` on a short-lived private connection: that mode
-/// copies nothing and takes no checkpoint or writer lock, it only reads the wal-index header
-/// (sqlite3.c 71299-71356, SQLite 3.54.1). Never through `std::fs`: closing any descriptor to
-/// `<db>-shm` drops every POSIX lock the process holds on it, SQLite's included, and another
-/// opener could then reset the wal-index under us (sqlite.org/howtocorrupt.html §2.2). SQLite
-/// shares one descriptor per file within the process and defers closes while locks are held.
-/// `None` (the caller then applies the size rule alone) when the database cannot be opened, is
-/// not in WAL mode, or the checkpoint reports an error or busy.
+/// Tests: committed frames not yet written back to the main file (`mxFrame - nBackfill`), from
+/// one [`probe`] made without the thread's registration. `None` when the counters are unknown.
+#[cfg(test)]
 pub(crate) fn wal_backlog(db: &Path) -> Option<u32> {
-    let (frames, backfilled) = wal_counters(db)?;
-    frames.checked_sub(backfilled)
+    probe(db, None).backlog()
 }
 
-/// `(mxFrame, nBackfill)` from a NOOP checkpoint on a private connection (see [`wal_backlog`]).
-/// `None` when the database cannot be opened, the checkpoint errs or is busy, or the database is
-/// not in WAL mode (SQLite reports -1 for both: unknown, not "nothing waiting").
-fn wal_counters(db: &Path) -> Option<(u32, u32)> {
-    let conn = open_private(db).ok()?;
-    let probe = wal_checkpoint(&conn, "NOOP");
+/// What one backlog probe found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Probe {
+    /// The wal-index counters.
+    Counters {
+        /// `mxFrame`: frames in the WAL.
+        frames: u32,
+        /// `nBackfill`: frames already in the main file.
+        backfilled: u32,
+    },
+    /// The counters could not be read: the database cannot be opened, the checkpoint erred or was
+    /// busy, or the database is not in WAL mode (SQLite reports -1 for both: unknown, not
+    /// "nothing waiting").
+    Unknown,
+    /// A pause or a stop refused the probe or interrupted it: the poll does nothing.
+    Paused,
+}
+
+impl Probe {
+    /// Committed frames waiting; `None` unless the counters were read.
+    fn backlog(self) -> Option<u32> {
+        match self {
+            Self::Counters { frames, backfilled } => frames.checked_sub(backfilled),
+            Self::Unknown | Self::Paused => None,
+        }
+    }
+}
+
+/// Asks SQLite for the WAL counters: `PRAGMA wal_checkpoint(NOOP)` on a short-lived private
+/// connection, so the caller can apply the size rule alone when they are unknown. Never through
+/// `std::fs`: closing any descriptor to `<db>-shm` drops every POSIX lock the process holds on
+/// it, SQLite's included, and another opener could then reset the wal-index under us
+/// (sqlite.org/howtocorrupt.html §2.2). SQLite shares one descriptor per file within the process
+/// and defers closes while locks are held.
+///
+/// NOOP
+/// copies nothing and takes no checkpoint or writer lock (sqlite3.c 71299-71356, SQLite 3.54.1),
+/// but the pragma loads the schema first (`PragFlg_NeedSchema`, sqlite3.c 145330-145334 and
+/// 145838-145839), and on a fresh connection that is a read transaction: for its moment it pins
+/// the WAL against a backup's TRUNCATE like any reader. So with `shared` (the thread) the probe
+/// registers its interrupt handle like a pass does: a [`Pause`] or a stop interrupts it and waits
+/// for it, and none starts while one is held ([`Probe::Paused`]).
+fn probe(db: &Path, shared: Option<&Shared>) -> Probe {
+    #[cfg(test)]
+    {
+        PROBES.with(|n| n.set(n.get() + 1));
+        if UNREADABLE_WAL_COUNTERS.with(std::cell::Cell::get) {
+            return Probe::Unknown;
+        }
+    }
+    let Ok(conn) = open_private(db) else {
+        return Probe::Unknown;
+    };
+    let mut registration = None;
+    if let Some(shared) = shared {
+        registration = shared.begin_work(conn.get_interrupt_handle());
+        if registration.is_none() {
+            let _ = conn.close();
+            return Probe::Paused;
+        }
+    }
+    #[cfg(test)]
+    let result = match shared {
+        Some(shared) => shared.run_registered_probe(&conn),
+        None => wal_checkpoint(&conn, CheckpointMode::Noop),
+    };
+    #[cfg(not(test))]
+    let result = wal_checkpoint(&conn, CheckpointMode::Noop);
+    // An error while a pause or stop is held is most likely its interrupt. Read while the probe is
+    // still registered: a pause waits for the registration to go, so it is still held here, but
+    // once it is gone a quick backup can finish and resume the thread before the error is
+    // classified, and the poll would then go on with the size rule alone (the R2 case).
+    let interrupted = result.is_err() && shared.is_some_and(Shared::is_held);
+    // The probe is over: a pause may stop waiting (see `run_once_with` for the order).
+    drop(registration);
+    #[cfg(test)]
+    if let Some(shared) = shared {
+        shared.run_after_probe_hook();
+    }
     let _ = conn.close();
-    let probe = probe.ok().filter(|p| p.busy == 0)?;
-    Some((
-        u32::try_from(probe.log).ok()?,
-        u32::try_from(probe.checkpointed).ok()?,
-    ))
+    match result {
+        Ok(found) if found.busy == 0 => {
+            match (u32::try_from(found.log), u32::try_from(found.checkpointed)) {
+                (Ok(frames), Ok(backfilled)) => Probe::Counters { frames, backfilled },
+                _ => Probe::Unknown,
+            }
+        }
+        Err(_) if interrupted => Probe::Paused,
+        Ok(_) | Err(_) => Probe::Unknown,
+    }
 }
 
 /// The private connection a pass or a backlog probe uses: no create, no mutex (one thread), and
@@ -181,9 +255,27 @@ fn open_private(db: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
+/// The `wal_checkpoint` modes the checkpointer uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CheckpointMode {
+    /// Reads the counters; copies nothing.
+    Noop,
+    /// Copies what no reader pins; never waits for a lock.
+    Passive,
+}
+
+impl CheckpointMode {
+    fn sql(self) -> &'static str {
+        match self {
+            Self::Noop => "PRAGMA wal_checkpoint(NOOP)",
+            Self::Passive => "PRAGMA wal_checkpoint(PASSIVE)",
+        }
+    }
+}
+
 /// `PRAGMA wal_checkpoint(<mode>)` and its three result columns.
-fn wal_checkpoint(conn: &Connection, mode: &str) -> rusqlite::Result<Pass> {
-    conn.query_row(&format!("PRAGMA wal_checkpoint({mode})"), [], |row| {
+fn wal_checkpoint(conn: &Connection, mode: CheckpointMode) -> rusqlite::Result<Pass> {
+    conn.query_row(mode.sql(), [], |row| {
         Ok(Pass {
             busy: row.get(0)?,
             log: row.get(1)?,
@@ -203,6 +295,22 @@ pub(crate) struct Trigger {
     done: Option<WalSig>,
     /// No pass before this (after an unfinished one).
     hold_until: Option<Instant>,
+    /// The backlog probe's back-off on the signature marked done.
+    backoff: Option<Backoff>,
+}
+
+/// First wait between two backlog probes of a WAL already marked done; it doubles after each.
+const PROBE_BACKOFF_FIRST: Duration = Duration::from_millis(500);
+/// The longest wait between two such probes: a commit hidden by an unchanged signature (a coarse
+/// mtime) is found within this.
+const PROBE_BACKOFF_MAX: Duration = Duration::from_secs(30);
+
+/// When the next backlog probe of the done signature `sig` may run, and the wait after that one.
+#[derive(Debug, Clone, Copy)]
+struct Backoff {
+    sig: WalSig,
+    next: Instant,
+    step: Duration,
 }
 
 impl Trigger {
@@ -212,13 +320,60 @@ impl Trigger {
             seen: None,
             done: None,
             hold_until: None,
+            backoff: None,
         }
     }
 
-    /// Whether [`Trigger::decide_with_backlog`] would look at the backlog for `sig`: only then is
-    /// it worth a probe (each one opens a connection).
-    pub(crate) fn wants_backlog(&self, sig: Option<WalSig>) -> bool {
-        sig.is_some_and(|s| s.len > 0 && (s.len > self.policy.size_bytes || self.done == Some(s)))
+    /// Sets the done mark; the probe back-off starts over with it.
+    fn mark_done(&mut self, done: Option<WalSig>) {
+        self.done = done;
+        self.backoff = None;
+    }
+
+    /// Whether a backlog probe should run now for `sig`: only where
+    /// [`Trigger::decide_with_backlog`] would look at the backlog (each probe opens a connection).
+    /// Changes nothing; [`Trigger::note_backlog_probe`] moves the back-off on.
+    ///
+    /// A file past `size_bytes` is probed on every poll, done or not: the size rule must see a
+    /// large backlog at once, also one a commit hides behind an unchanged signature. Only a small
+    /// WAL already marked done backs off ([`PROBE_BACKOFF_FIRST`], doubling up to
+    /// [`PROBE_BACKOFF_MAX`]): an idle collection would otherwise open a connection every poll.
+    pub(crate) fn backlog_probe_due(&self, sig: Option<WalSig>, now: Instant) -> bool {
+        let Some(sig) = sig.filter(|s| s.len > 0 && self.backlog_counts(*s)) else {
+            return false;
+        };
+        if sig.len > self.policy.size_bytes || self.done != Some(sig) {
+            return true;
+        }
+        match self.backoff {
+            Some(backoff) if backoff.sig == sig => now >= backoff.next,
+            _ => true,
+        }
+    }
+
+    /// A probe for `sig` returned the counters: the back-off on a done signature takes its next
+    /// step. Only then: a probe a pause interrupted, or one that read nothing, used up no wait.
+    /// The back-off starts over when the signature or the done mark changes.
+    pub(crate) fn note_backlog_probe(&mut self, sig: Option<WalSig>, now: Instant) {
+        let Some(sig) = sig.filter(|s| self.done == Some(*s) && s.len <= self.policy.size_bytes)
+        else {
+            return;
+        };
+        let step = match self.backoff {
+            Some(backoff) if backoff.sig == sig => backoff.step,
+            _ => PROBE_BACKOFF_FIRST,
+        };
+        self.backoff = Some(Backoff {
+            sig,
+            next: now + step,
+            step: (step * 2).min(PROBE_BACKOFF_MAX),
+        });
+    }
+
+    /// Whether the backlog changes the decision for `sig`: for a file past `size_bytes` (the size
+    /// rule) or one already marked done (a commit hidden by an unchanged signature).
+    fn backlog_counts(&self, sig: WalSig) -> bool {
+        sig.len > self.policy.size_bytes || self.done == Some(sig)
     }
 
     /// Whether a pass should run now, given what the WAL file looks like (the size rule alone:
@@ -232,7 +387,9 @@ impl Trigger {
     /// [`Trigger::decide`] with the committed backlog (`None` = unknown): the size rule needs
     /// `policy.min_backlog_frames` of it, the idle rule does not. A WAL whose signature is the
     /// one marked done is left alone unless frames are known to be waiting: a commit that reuses
-    /// the file in place within one mtime tick keeps the signature but not the backlog.
+    /// the file in place within one mtime tick keeps the signature but not the backlog. Such a
+    /// commit is treated as a change seen now: the mark is cleared, and the idle rule waits its
+    /// quiet time from here (the size rule still fires at once on a large backlog).
     pub(crate) fn decide_with_backlog(
         &mut self,
         sig: Option<WalSig>,
@@ -243,15 +400,22 @@ impl Trigger {
             self.seen = None;
             return false;
         };
-        let since = match self.seen {
+        // Only where `backlog_probe_due` would ask for it.
+        let backlog = backlog.filter(|_| self.backlog_counts(sig));
+        let mut since = match self.seen {
             Some((seen, since)) if seen == sig => since,
             _ => {
                 self.seen = Some((sig, now));
                 now
             }
         };
-        if self.done == Some(sig) && !backlog.is_some_and(|frames| frames > 0) {
-            return false;
+        if self.done == Some(sig) {
+            if !backlog.is_some_and(|frames| frames > 0) {
+                return false;
+            }
+            self.mark_done(None);
+            self.seen = Some((sig, now));
+            since = now;
         }
         if self.hold_until.is_some_and(|until| now < until) {
             return false;
@@ -265,7 +429,7 @@ impl Trigger {
     /// when something new is waiting in it (see `settled_signature`): nothing is marked done.
     pub(crate) fn record(&mut self, after: Option<WalSig>, complete: bool, now: Instant) {
         if complete {
-            self.done = after;
+            self.mark_done(after);
             self.hold_until = None;
         } else {
             self.hold_until = Some(now + self.policy.retry_pause);
@@ -290,7 +454,7 @@ fn run_once_with(db: &Path, shared: Option<&Shared>) -> Result<Pass> {
     let conn = open_private(db)?;
     let mut registration = None;
     if let Some(shared) = shared {
-        registration = shared.begin_pass(conn.get_interrupt_handle());
+        registration = shared.begin_work(conn.get_interrupt_handle());
         if registration.is_none() {
             let _ = conn.close();
             return Err(AppError::conflict("the checkpointer is paused"));
@@ -300,7 +464,7 @@ fn run_once_with(db: &Path, shared: Option<&Shared>) -> Result<Pass> {
     }
     #[cfg(test)]
     let started = Instant::now();
-    let pass = wal_checkpoint(&conn, "PASSIVE");
+    let pass = wal_checkpoint(&conn, CheckpointMode::Passive);
     #[cfg(test)]
     if let Some(shared) = shared {
         shared.record_pass(PassRecord {
@@ -338,8 +502,15 @@ pub(crate) fn poll_once_with(
         return None;
     }
     let sig = wal_signature(db);
-    let backlog = if trigger.wants_backlog(sig) {
-        wal_backlog(db)
+    let backlog = if trigger.backlog_probe_due(sig, now) {
+        match probe(db, shared) {
+            Probe::Paused => return None,
+            Probe::Unknown => None,
+            found @ Probe::Counters { .. } => {
+                trigger.note_backlog_probe(sig, now);
+                found.backlog()
+            }
+        }
     } else {
         None
     };
@@ -350,7 +521,7 @@ pub(crate) fn poll_once_with(
     let complete = outcome.as_ref().is_ok_and(Pass::complete);
     // `record` only reads the signature after a complete pass: spare the probe otherwise.
     let after = if complete {
-        settled_signature(db, sig)
+        settled_signature(db, sig, shared)
     } else {
         None
     };
@@ -363,12 +534,19 @@ pub(crate) fn poll_once_with(
 /// the idle rule flushes it later instead of the signature hiding it for good. With the backlog
 /// readable it decides (0 frames waiting); otherwise the signature must equal `before`, the one
 /// the pass was decided on. The signature is read first: a commit between the two reads makes
-/// the backlog non-zero, never a stale "done".
-fn settled_signature(db: &Path, before: Option<WalSig>) -> Option<WalSig> {
+/// the backlog non-zero, never a stale "done". A probe a pause refused or interrupted says
+/// nothing, so nothing is marked done.
+fn settled_signature(db: &Path, before: Option<WalSig>, shared: Option<&Shared>) -> Option<WalSig> {
     let after = wal_signature(db);
-    let settled = match after.filter(|s| s.len > 0).and_then(|_| wal_backlog(db)) {
-        Some(backlog) => backlog == 0,
-        None => after == before,
+    let found = if after.is_some_and(|s| s.len > 0) {
+        probe(db, shared)
+    } else {
+        Probe::Unknown
+    };
+    let settled = match (found, found.backlog()) {
+        (Probe::Paused, _) => false,
+        (_, Some(backlog)) => backlog == 0,
+        (_, None) => after == before,
     };
     if settled { after } else { None }
 }
@@ -383,13 +561,28 @@ const PAUSE_REINTERRUPT: Duration = Duration::from_millis(5);
 #[derive(Default)]
 struct State {
     stop: bool,
-    /// Held [`Pause`]s: while above 0 no pass starts.
+    /// Held [`Pause`]s: while above 0 no pass or probe starts.
     pauses: u32,
-    /// The running pass, if any: its connection's interrupt handle.
-    pass: Option<InterruptHandle>,
+    /// The running pass or backlog probe, if any: its connection's interrupt handle.
+    work: Option<InterruptHandle>,
     /// Tests: told when a pass registers (just before its checkpoint statement).
     #[cfg(test)]
     on_pass_start: Option<Sender<()>>,
+    /// Tests: run on the probe's thread just before its NOOP statement.
+    #[cfg(test)]
+    on_probe_start: Option<Box<dyn FnMut() + Send>>,
+    /// Tests: run on the probe's thread right after its registration was dropped, before its
+    /// result is classified.
+    #[cfg(test)]
+    after_probe: Option<Box<dyn FnMut() + Send>>,
+    /// Tests: a registered probe keeps a statement active on its connection around the hook and
+    /// the NOOP, so an interrupt sent before the NOOP starts is not lost (see
+    /// `Shared::run_registered_probe`).
+    #[cfg(test)]
+    sticky_interrupt: bool,
+    /// Tests: registered probes whose NOOP SQLite interrupted.
+    #[cfg(test)]
+    probes_interrupted: u32,
     /// Tests: run on the pass's thread right after its checkpoint statement returned.
     #[cfg(test)]
     after_pass: Option<Box<dyn FnMut() + Send>>,
@@ -421,7 +614,7 @@ impl std::fmt::Debug for State {
         f.debug_struct("State")
             .field("stop", &self.stop)
             .field("pauses", &self.pauses)
-            .field("pass_running", &self.pass.is_some())
+            .field("work_running", &self.work.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -437,6 +630,9 @@ pub(crate) struct Shared {
     /// Tests: wakes `wait_for_polls`.
     #[cfg(test)]
     polled: Condvar,
+    /// Tests: wakes `wait_until_paused` and `wait_until_resumed`.
+    #[cfg(test)]
+    paused: Condvar,
 }
 
 impl Shared {
@@ -448,20 +644,122 @@ impl Shared {
         self.lock().pauses > 0
     }
 
-    /// Registers the pass that is about to run its checkpoint. `None` when stopping or paused.
-    fn begin_pass(&self, handle: InterruptHandle) -> Option<PassGuard<'_>> {
+    /// Registers the pass or probe that is about to run its statement, so a pause or a stop can
+    /// interrupt it and wait for it. `None` when stopping or paused.
+    pub(crate) fn begin_work(&self, handle: InterruptHandle) -> Option<WorkGuard<'_>> {
         let mut state = self.lock();
         if state.stop || state.pauses > 0 {
             return None;
         }
-        state.pass = Some(handle);
-        Some(PassGuard(self))
+        state.work = Some(handle);
+        Some(WorkGuard(self))
     }
 
-    /// Tests: registers a pass the way the thread does (the caller runs the statement).
+    /// Stopping or paused: registered work may have been interrupted on purpose.
+    fn is_held(&self) -> bool {
+        let state = self.lock();
+        state.stop || state.pauses > 0
+    }
+
+    /// Tests: installs `f`, run on the probe's thread just before each NOOP statement of a probe
+    /// the thread (or `poll_once_with`) makes.
     #[cfg(test)]
-    pub(crate) fn register_pass(&self, handle: InterruptHandle) -> Option<PassGuard<'_>> {
-        self.begin_pass(handle)
+    pub(crate) fn set_probe_start_hook(&self, f: impl FnMut() + Send + 'static) {
+        self.lock().on_probe_start = Some(Box::new(f));
+    }
+
+    /// Tests: installs `f`, run on the probe's thread right after a registered probe dropped its
+    /// registration and before its result is classified (where a pause may already be gone).
+    #[cfg(test)]
+    pub(crate) fn set_after_probe_hook(&self, f: impl FnMut() + Send + 'static) {
+        self.lock().after_probe = Some(Box::new(f));
+    }
+
+    /// Tests: whether registered probes keep a pending interrupt (see `run_registered_probe`).
+    #[cfg(test)]
+    pub(crate) fn set_sticky_interrupt(&self, on: bool) {
+        self.lock().sticky_interrupt = on;
+    }
+
+    /// Tests: removes the probe hooks and the sticky interrupt.
+    #[cfg(test)]
+    pub(crate) fn clear_probe_hooks(&self) {
+        let mut state = self.lock();
+        state.on_probe_start = None;
+        state.after_probe = None;
+        state.sticky_interrupt = false;
+    }
+
+    /// Tests: registered probes whose NOOP was interrupted.
+    #[cfg(test)]
+    pub(crate) fn probes_interrupted(&self) -> u32 {
+        self.lock().probes_interrupted
+    }
+
+    /// Tests: a registered probe's NOOP, with the start hook run just before it.
+    ///
+    /// SQLite clears a pending interrupt when a statement starts on a connection with no other
+    /// statement running (sqlite3.c 94104-94111 and 187595-187597, SQLite 3.54.1), and the NOOP
+    /// takes well under a millisecond, so a pause's interrupt (re-sent every
+    /// [`PAUSE_REINTERRUPT`]) only sometimes lands in it. With `sticky_interrupt` a statement that
+    /// reads no table stays active around the hook and the NOOP, so an interrupt sent while the
+    /// hook runs fails the NOOP for sure.
+    #[cfg(test)]
+    fn run_registered_probe(&self, conn: &Connection) -> rusqlite::Result<Pass> {
+        let mut active = if self.lock().sticky_interrupt {
+            Some(conn.prepare("SELECT 1 UNION ALL SELECT 2")?)
+        } else {
+            None
+        };
+        let mut rows = active.as_mut().map(|stmt| stmt.raw_query());
+        if let Some(rows) = rows.as_mut() {
+            rows.next()?;
+        }
+        let hook = self.lock().on_probe_start.take();
+        if let Some(mut hook) = hook {
+            // Taken out so the hook does not run under the state lock.
+            hook();
+            self.lock().on_probe_start = Some(hook);
+        }
+        let result = wal_checkpoint(conn, CheckpointMode::Noop);
+        drop(rows);
+        drop(active);
+        if result.as_ref().is_err_and(|err| {
+            err.sqlite_error_code() == Some(rusqlite::ErrorCode::OperationInterrupted)
+        }) {
+            self.lock().probes_interrupted += 1;
+        }
+        result
+    }
+
+    #[cfg(test)]
+    fn run_after_probe_hook(&self) {
+        // Taken out so the hook does not run under the state lock.
+        let hook = self.lock().after_probe.take();
+        if let Some(mut hook) = hook {
+            hook();
+            self.lock().after_probe = Some(hook);
+        }
+    }
+
+    /// Tests: waits (on a `Condvar`, no sleeping) until no pause is held. `false` after 30 s.
+    #[cfg(test)]
+    pub(crate) fn wait_until_resumed(&self) -> bool {
+        let (state, _) = self
+            .paused
+            .wait_timeout_while(self.lock(), Duration::from_secs(30), |s| s.pauses > 0)
+            .unwrap_or_else(PoisonError::into_inner);
+        state.pauses == 0
+    }
+
+    /// Tests: waits (on a `Condvar`, no sleeping) until a pause is held. `false` after 30 s.
+    #[cfg(test)]
+    pub(crate) fn wait_until_paused(&self) -> bool {
+        let (state, _) = self
+            .paused
+            .wait_timeout_while(self.lock(), Duration::from_secs(30), |s| s.pauses == 0)
+            .unwrap_or_else(PoisonError::into_inner);
+        state.pauses > 0
     }
 
     #[cfg(test)]
@@ -534,12 +832,12 @@ impl Shared {
     }
 }
 
-/// The running pass, registered while its checkpoint statement can run.
-pub(crate) struct PassGuard<'a>(&'a Shared);
+/// The running pass or probe, registered while its statement can run.
+pub(crate) struct WorkGuard<'a>(&'a Shared);
 
-impl Drop for PassGuard<'_> {
+impl Drop for WorkGuard<'_> {
     fn drop(&mut self) {
-        self.0.lock().pass = None;
+        self.0.lock().work = None;
         self.0.pass_done.notify_all();
     }
 }
@@ -561,7 +859,8 @@ pub(crate) struct Pause {
 pub(crate) struct PauseReport {
     /// How long the pause took to return.
     pub(crate) waited: Duration,
-    /// A pass was registered when the pause began.
+    /// A pass or a backlog probe was registered when the pause began (despite the name, a probe
+    /// counts: its NOOP pins the WAL like a pass, see [`probe`]).
     pub(crate) pass_was_running: bool,
     /// Interrupts this pause sent.
     pub(crate) interrupts: u32,
@@ -577,8 +876,10 @@ impl Pause {
         let mut state = shared.lock();
         state.pauses += 1;
         #[cfg(test)]
-        let (pass_was_running, interrupts_before) = (state.pass.is_some(), state.interrupts_sent);
-        while let Some(handle) = state.pass.as_ref() {
+        shared.paused.notify_all();
+        #[cfg(test)]
+        let (pass_was_running, interrupts_before) = (state.work.is_some(), state.interrupts_sent);
+        while let Some(handle) = state.work.as_ref() {
             let now = Instant::now();
             if now >= deadline {
                 break;
@@ -599,7 +900,7 @@ impl Pause {
             waited: began.elapsed(),
             pass_was_running,
             interrupts: state.interrupts_sent - interrupts_before,
-            deadline_hit: state.pass.is_some(),
+            deadline_hit: state.work.is_some(),
         };
         drop(state);
         Self {
@@ -621,6 +922,8 @@ impl Drop for Pause {
     fn drop(&mut self) {
         let mut state = self.shared.lock();
         state.pauses = state.pauses.saturating_sub(1);
+        #[cfg(test)]
+        self.shared.paused.notify_all();
     }
 }
 
@@ -783,11 +1086,13 @@ pub(crate) struct WalFrames {
 /// that runs a backup reaches this through the trace. `None` as for [`wal_backlog`].
 #[cfg(test)]
 pub(crate) fn wal_frames(db: &Path) -> Option<WalFrames> {
-    let (mx_frame, n_backfill) = wal_counters(db)?;
-    Some(WalFrames {
-        mx_frame,
-        n_backfill,
-    })
+    match probe(db, None) {
+        Probe::Counters { frames, backfilled } => Some(WalFrames {
+            mx_frame: frames,
+            n_backfill: backfilled,
+        }),
+        Probe::Unknown | Probe::Paused => None,
+    }
 }
 
 /// What the last backup on this thread did under the lock (tests and benches only). The pieces
@@ -837,6 +1142,40 @@ pub(crate) mod trace {
 #[cfg(test)]
 thread_local! {
     static NO_CHECKPOINTER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Backlog probes this thread has made (each opens a connection).
+    static PROBES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static UNREADABLE_WAL_COUNTERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Tests: backlog probes made on this thread so far (`wal_backlog`, `wal_frames` and the probes of
+/// `poll_once` / `poll_once_with` called here).
+#[cfg(test)]
+pub(crate) fn probes_on_this_thread() -> u32 {
+    PROBES.with(std::cell::Cell::get)
+}
+
+/// Test-only: while held, every probe on this thread finds the WAL counters unreadable
+/// ([`Probe::Unknown`]), as on a platform where SQLite cannot report them.
+#[cfg(test)]
+pub(crate) struct UnreadableWalCounters;
+
+#[cfg(test)]
+impl UnreadableWalCounters {
+    pub(crate) fn new() -> Self {
+        UNREADABLE_WAL_COUNTERS.with(|flag| flag.set(true));
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for UnreadableWalCounters {
+    fn drop(&mut self) {
+        UNREADABLE_WAL_COUNTERS.with(|flag| flag.set(false));
+    }
 }
 
 /// Test-only: while held, `SqliteStorage::open_file` on this thread starts no checkpointer, so a
