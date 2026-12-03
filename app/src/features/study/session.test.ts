@@ -1,7 +1,8 @@
 // Reviewer core loop (P11.04, DESIGN_SYSTEM §5.3): question → answer → answer_card → next card,
 // with the next card prefetched while the user reads.
+import { CommandError } from "../../ipc/queries";
 import { StudySession } from "./session";
-import { fakeApi } from "./test-fixtures";
+import { fakeApi, fakeCard } from "./test-fixtures";
 
 /** Let every pending promise chain settle. */
 async function settle() {
@@ -176,6 +177,49 @@ describe("StudySession", () => {
     await settle();
     expect(t.snap().current?.queued.card.id).toBe(3);
     expect(t.snap().phase).toBe("question");
+  });
+
+  // CUSTOM-SCRIPT-RECONCILE (QUEUE-ANSWER-NOT-AT-TOP Q2): the core refuses an answer to a card
+  // with a new or review card ahead of it, and a mid-session rebuild can put one there.
+  it("shows the queue head when a refresh puts a new card ahead of the shown card", async () => {
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    t.queue.splice(1, 0, fakeCard(9, "new"));
+    t.session.reveal();
+    t.session.answer("good");
+    expect(t.snap().current?.queued.card.id).toBe(2);
+    await settle();
+    expect(t.snap().current?.queued.card.id).toBe(9);
+    expect(t.snap().phase).toBe("question");
+  });
+
+  it("keeps the shown card when only learning cards are ahead of it", async () => {
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    t.queue.splice(1, 0, fakeCard(9, "learning"));
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().current?.queued.card.id).toBe(2);
+    expect(t.snap().next?.queued.card.id).toBe(3);
+  });
+
+  it("an answer refused as not at the top of the queue restarts from the head, no error screen", async () => {
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    const fetches = t.calls.queuedCards;
+    t.api.answer = () =>
+      Promise.reject(new CommandError({ kind: "InvalidInput", message: "not at top of queue" }));
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().phase).toBe("question");
+    expect(t.snap().error).toBeNull();
+    expect(t.calls.queuedCards).toBe(fetches + 1);
+    expect(t.snap().current?.queued.card.id).toBe(1); // the refused card is still the head
   });
 
   it("reports answer errors and recovers with retry", async () => {

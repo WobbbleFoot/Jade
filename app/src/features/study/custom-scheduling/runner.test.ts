@@ -187,6 +187,37 @@ describe("CustomScheduler", () => {
     expect(run.mock.calls[0]?.[2]).toBe(100);
   });
 
+  // CUSTOM-SCRIPT-RECONCILE (b): `attempt` tells a run worth retrying from a script that is broken.
+  it.each(["timeout", "reset"])("attempt rejects when the run ended in %s", async (error) => {
+    const run = vi.fn<ScriptSandbox["run"]>(() => Promise.resolve({ ok: false, error }));
+    const s = new CustomScheduler("x", { run, reset: vi.fn() }, { warn: vi.fn() });
+    await expect(s.attempt(fakeCard(1), "")).rejects.toThrow(error);
+  });
+
+  it("attempt rejects when the watchdog tears a hung sandbox down", async () => {
+    vi.useFakeTimers();
+    try {
+      const hung = { run: () => new Promise<SandboxReply>(() => undefined), reset: vi.fn() };
+      const pending = new CustomScheduler("x", hung, { warn: vi.fn() }).attempt(fakeCard(1), "");
+      const settled = pending.then(
+        () => "resolved",
+        () => "rejected",
+      );
+      await vi.advanceTimersByTimeAsync(1700);
+      expect(await settled).toBe("rejected");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["a throw", `throw new Error("boom")`],
+    ["bad output", `states.extra = 1`],
+  ])("attempt resolves null on %s", async (_name, script) => {
+    const s = new CustomScheduler(script, vmSandbox(), { warn: vi.fn() });
+    expect(await s.attempt(fakeCard(1), "")).toBeNull();
+  });
+
   it("does nothing for an empty script", async () => {
     const run = vi.fn<ScriptSandbox["run"]>();
     expect(

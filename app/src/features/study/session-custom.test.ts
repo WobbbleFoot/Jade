@@ -3,7 +3,7 @@
 import type { QueuedCard } from "../../ipc/bindings";
 import type { CustomizedStates } from "./custom-scheduling/runner";
 import { StudySession } from "./session";
-import { fakeApi } from "./test-fixtures";
+import { fakeApi, fakeCard } from "./test-fixtures";
 
 async function settle() {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
@@ -332,6 +332,64 @@ describe("StudySession.recustomize (CUSTOM-SCRIPT-LIVE)", () => {
     await t.session.refreshCurrent();
     await settle();
     expect(calls).toEqual([1, 2]);
+  });
+
+  // CUSTOM-SCRIPT-RECONCILE: a queue refresh can report new states for the shown card.
+  const goodDays = (q: QueuedCard): number => {
+    const n = q.states.good.normal;
+    return n && "review" in n ? n.review.scheduledDays : -1;
+  };
+  const withGoodDays = (q: QueuedCard, days: number): QueuedCard => {
+    const states = structuredClone(q.states);
+    if (states.good.normal && "review" in states.good.normal)
+      states.good.normal.review.scheduledDays = days;
+    return { ...q, states };
+  };
+  /** A result tagged with the good-days of the states the script ran on. */
+  const tagged = (q: QueuedCard): CustomizedStates => ({
+    states: q.states,
+    customData: { again: "", hard: "", good: `{"d":${String(goodDays(q))}}`, easy: "" },
+  });
+
+  it("fresh states for the shown card from a queue refresh run the script", async () => {
+    const t = setup((q) => Promise.resolve(tagged(q)));
+    await t.session.start();
+    await settle();
+    // The refresh after answering card 1 reports new states for card 2 (shown from the prefetch).
+    t.queue[1] = withGoodDays(t.queue[1] ?? fakeCard(2), 20);
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.answers[1]?.customData).toBe('{"d":20}');
+  });
+
+  it("an older run of the same card never overwrites a newer one", async () => {
+    const held = new Map<string, () => void>();
+    const t = setup(
+      (q) =>
+        new Promise((resolve) => {
+          held.set(`${String(q.card.id)}:${String(goodDays(q))}`, () => {
+            resolve(tagged(q));
+          });
+        }),
+    );
+    await t.session.start();
+    await settle();
+    t.queue[1] = withGoodDays(t.queue[1] ?? fakeCard(2), 20);
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    held.get("2:20")?.(); // the run on the fresh states answers first
+    await settle();
+    held.get("2:8")?.(); // the run on the prefetched states answers last
+    await settle();
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.answers[1]?.customData).toBe('{"d":20}');
   });
 
   it("a null result (no script) is cached: refreshCurrent does not run it again", async () => {

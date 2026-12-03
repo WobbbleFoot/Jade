@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeCard } from "../test-fixtures";
 import { scriptCustomizer } from ".";
-import type { ScriptSandbox } from "./runner";
+import type { SandboxReply, ScriptSandbox } from "./runner";
 
 /** A sandbox that "runs" a script by echoing its text into `customData.good.s`. */
 function echoSandbox(): ScriptSandbox & { resets: number } {
@@ -170,6 +170,42 @@ describe("scriptCustomizer.refresh (CUSTOM-SCRIPT-LIVE)", () => {
     expect(scriptOf(await t.c.customize(fakeCard(3)))).toBe('{"s":"customData.good.v = 2"}');
   });
 
+  // CUSTOM-SCRIPT-RECONCILE (a): waiting only for the newest load let customize run the old script
+  // when that load failed first, and the older load then applied new text nobody re-ran.
+  it("customize waits for every pending load: an older load's new text runs when the newer one fails first", async () => {
+    const t = setup("customData.good.v = 1");
+    await t.first;
+    void t.c.refresh();
+    void t.c.refresh();
+    const during = t.c.customize(fakeCard(2)); // starts after both reads
+    t.store.loads[2]?.reject(new Error("ipc down"));
+    for (let i = 0; i < 10; i += 1) await Promise.resolve(); // the newer load settles first
+    t.store.loads[1]?.resolve("customData.good.v = 2");
+    expect(scriptOf(await during)).toBe('{"s":"customData.good.v = 2"}');
+  });
+
+  it("first load: a refresh that fails first does not make customize answer 'no script'", async () => {
+    const store = scriptStore();
+    const c = scriptCustomizer(store.load, "D", echoSandbox);
+    const first = c.customize(fakeCard(1)); // starts the first read
+    void c.refresh(); // the session restarted (onStart)
+    const during = c.customize(fakeCard(2));
+    store.loads[1]?.reject(new Error("ipc down"));
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    store.loads[0]?.resolve("customData.good.v = 1");
+    expect(scriptOf(await during)).toBe('{"s":"customData.good.v = 1"}');
+    expect(scriptOf(await first)).toBe('{"s":"customData.good.v = 1"}');
+  });
+
+  it("customize after dispose answers null without reading the script", async () => {
+    const store = scriptStore();
+    const c = scriptCustomizer(store.load, "D", echoSandbox);
+    c.dispose();
+    const r = c.customize(fakeCard(1));
+    expect(store.loads).toHaveLength(0);
+    expect(await r).toBeNull();
+  });
+
   it("refresh after dispose answers false without reading the script", async () => {
     const t = setup("customData.good.v = 1");
     await t.first;
@@ -181,17 +217,29 @@ describe("scriptCustomizer.refresh (CUSTOM-SCRIPT-LIVE)", () => {
 });
 
 describe("scriptCustomizer.customize results (CUSTOM-SCRIPT-LIVE)", () => {
-  it("a failed run rejects, so the session does not keep its fallback", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const c = scriptCustomizer(
+  const replying = (reply: SandboxReply) =>
+    scriptCustomizer(
       () => Promise.resolve("customData.good.v = 1"),
       "D",
-      () => ({
-        run: () => Promise.resolve({ ok: false, error: "timeout" }),
-        reset: () => undefined,
-      }),
+      () => ({ run: () => Promise.resolve(reply), reset: () => undefined }),
     );
-    await expect(c.customize(fakeCard(1))).rejects.toThrow();
+
+  // Guard: a run that timed out or was cut short may succeed next time.
+  it.each(["timeout", "reset"])(
+    "a run that ended in %s rejects, so the session does not keep its fallback",
+    async (error) => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      await expect(replying({ ok: false, error }).customize(fakeCard(1))).rejects.toThrow();
+    },
+  );
+
+  // CUSTOM-SCRIPT-RECONCILE (b): the same states fail the same way again, so the session keeps it.
+  it.each<[string, SandboxReply]>([
+    ["throws", { ok: false, error: "boom" }],
+    ["returns bad output", { ok: true, states: {}, customData: 5 }],
+  ])("a script that %s resolves null (the session caches it)", async (_name, reply) => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await replying(reply).customize(fakeCard(1))).toBeNull();
   });
 
   it("no script set resolves null (nothing to run, safe to keep)", async () => {
