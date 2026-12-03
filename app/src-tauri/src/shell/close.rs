@@ -134,7 +134,9 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             }
         }
         WindowEvent::Destroyed => {
-            if with_watch(app, CloseWatch::destroyed) == Some(true) {
+            // Always reset the watch, then exit if a quit was waiting for this.
+            let quitting = with_watch(app, CloseWatch::destroyed) == Some(true);
+            if quitting {
                 app.exit(0);
             }
         }
