@@ -40,3 +40,28 @@ See final message (check-fast, quick gate).
 ## Follow-ups
 - DRAIN-BUDGET-METRIC (small): a `jade_linger_refused_total` counter / `jade_linger_active` gauge, so operators can see the budget bite. Not in the approved plan; not done.
 - Known limit (documented): behind a proxy without `TRUST_PROXY`, all clients share one address's 8 drains.
+
+## Round 1 (SYNC-EXPECT-FOLLOW-2b2-r1, 2026-12-03)
+**Branch:** agent/sync/SYNC-EXPECT-FOLLOW-2b2-r1 from 74dfe8d4 · **Red:** 194da021 · **Head:** see final message · **Status:** DONE
+
+Review findings (helper, LOG 2026-12-03) and what was done:
+1. **Default deploy known limit** (docs only, behaviour unchanged): SYNC_PROTOCOL §2 lingering-close paragraph and self-hosting.md "Proxy trust and per-IP limits": `TRUST_PROXY=true` in the compose file means no per-client drain cap behind Caddy; one client can hold all 256 drains for up to 30 s each, and other users' early `401`/`413`/`409` are lost meanwhile. Points to DRAIN-PROXY-CLIENT-KEY (risk R43).
+2. **The bound**: 32 IPv4 addresses (or 32 IPv6 /64s) fill the 256 places and turn lingering off for everyone for up to 30 s; one NAT/CGNAT address shares 8 drains. In §2 and self-hosting.md.
+3. **Stale notes**: the Windows known limit (§2 "No `Expect` on Windows") and the after-`100 Continue` known limit now say "or when the drain budget is full". §2 notes that the §5 admission refusals (`409` with `Retry-After: 30`, and `503` with `Retry-After: 5`) go out before the body is read and can be lost while the budget is full, `Retry-After` with them. I added the `503` because it is sent the same way.
+4. **`try_start` leak** (linger.rs): it read the count through `entry(ip).or_insert(0)` before the limit check, so with `per_ip == 0` every refused address left an entry behind. Now it reads with `get` and inserts only on success. Proven by test (below).
+5. **Tests**: `a_drain_holds_its_place_until_the_client_closes` now asserts that paused time never moved. New guard `dropping_a_connection_mid_drain_frees_its_place`.
+6. **Cleanup**: new private module `crates/sync-server/src/peer.rs` with `canonical` (moved from app.rs) and `is_trusted_proxy(&Config, IpAddr)`. `app::raw_client_ip` and `linger::drain_key(&Config, IpAddr)` both use it; `exempt_peers` is gone and `LingerListener` keeps one `Config` clone, made at start. linger.rs no longer imports from app. The lock-poison difference is named in `DrainBudget::lock`: the limiter fails closed, and the budget recovers because refusing would only stop lingering and a ticket's Drop must still free its place.
+
+### Red / green / revert (round 1)
+| Test | Kind | Evidence |
+|---|---|---|
+| `a_refusal_by_the_per_ip_cap_tracks_no_address` | behavioural, red first | on 194da021: `left: 100 right: 0` "refused addresses kept"; green at head; reverting the fix makes it red again with the same failure |
+| `a_drain_holds_its_place_until_the_client_closes` (tightened) | behavioural | the mutation "EOF returns Pending" (the drain then ends only when its window does) → `left: 5s right: 0ns`; before this round the test passed under that mutation, because `running()` reaches 0 after the window |
+| `dropping_a_connection_mid_drain_frees_its_place` | **guard** (green on arrival) | the mutation "`DrainTicket::drop` returns at once" → `left: 1 right: 0` at the `running() == 0` assert after `drop(server)` |
+All mutations were undone with a file copy, and the restored file matches the fixed file.
+
+Full suite at head: `cargo nextest run -p jade-sync-server` → 162 run, 162 passed.
+
+### Assumptions (logged)
+- Behind Caddy, a refusal lost on the upstream connection is assumed to show up as a connection error or a proxy error at the client. Caddy's behaviour is not tested here, so the docs say "connection or proxy error" and don't name a status code.
+- The listener keeps a `Config` clone rather than a separate proxy-trust struct. That gives one rule in one place, and the cost is a single clone at start.
