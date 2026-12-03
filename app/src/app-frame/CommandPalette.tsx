@@ -4,7 +4,9 @@
  * Escape, focus restore, inert background) plus the WAI-ARIA combobox pattern: focus stays in
  * the input, ↑/↓ move the active option (`aria-activedescendant`), ↩ runs it.
  *
- * Items are read when the palette opens (`getItems`), so availability is always current.
+ * Items are read when the palette opens (`getItems`), and again whenever `watchItems` says what is
+ * available changed while it is open (an action whose code loaded after the palette opened), so
+ * availability is always current.
  */
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { Search } from "lucide-react";
@@ -29,6 +31,8 @@ export interface CommandPaletteProps {
   onOpenChange: (open: boolean) => void;
   /** Called on every open: the items currently available. */
   getItems: () => readonly PaletteItem[];
+  /** While open, calls `onChange` when the available items may have changed. Returns the unsubscribe. */
+  watchItems?: ((onChange: () => void) => () => void) | undefined;
   /** Where recents are remembered (default localStorage; null = not remembered). */
   recentsStorage?: RecentsStorage | null | undefined;
 }
@@ -85,6 +89,7 @@ function Highlighted({ text, indices }: { text: string; indices: readonly number
 
 function PaletteBody({
   getItems,
+  watchItems,
   onClose,
   storage,
   findOpener,
@@ -95,12 +100,25 @@ function PaletteBody({
   /** The element that had focus before the palette opened (null if none or gone). */
   findOpener: () => HTMLElement | null;
   getItems: () => readonly PaletteItem[];
+  watchItems: ((onChange: () => void) => () => void) | undefined;
   onClose: () => void;
   storage: RecentsStorage | null;
 }) {
   const id = useId();
   const listRef = useRef<HTMLDivElement>(null);
-  const [items] = useState(getItems);
+  const [items, setItems] = useState(getItems);
+  // Read again when what is available changes while the palette is open (the latest `getItems`).
+  const getItemsRef = useRef(getItems);
+  useEffect(() => {
+    getItemsRef.current = getItems;
+  });
+  useEffect(
+    () =>
+      watchItems?.(() => {
+        setItems(getItemsRef.current());
+      }),
+    [watchItems],
+  );
   const [recents] = useState(() => readRecents(storage));
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -294,6 +312,7 @@ export function CommandPalette({
   open,
   onOpenChange,
   getItems,
+  watchItems,
   recentsStorage,
 }: CommandPaletteProps) {
   const [storage] = useState(() =>
@@ -329,6 +348,7 @@ export function CommandPalette({
                 ranRef.current = true;
               }}
               getItems={getItems}
+              watchItems={watchItems}
               storage={storage}
               onClose={() => {
                 onOpenChange(false);
