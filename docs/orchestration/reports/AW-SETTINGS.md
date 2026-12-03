@@ -110,6 +110,18 @@ Code head after the round: `1f2a721e` (check-fast exit 0, 1,329 tests). Short sl
 
 Code head after round 2: `158360b3` (check-fast exit 0, 1,333 tests). Slot (09:44–09:55Z): a full no-update gallery pass, 452 passed (the 1 px change is within the threshold). Then every `loading` section re-shot with `--update-snapshots=all`; **changed pictures, by name:** `add-window-loading-light.png`, `add-window-loading-dark.png`, `add-window-loading-light-hc.png`, `deck-options-loading-light.png`, `deck-options-loading-dark.png`, `deck-options-loading-light-hc.png`. Viewed: only the "Loading…" line moves from 11 to 12 px. Pictures commit after `158360b3`.
 
+## AW-SETTINGS-b (the master's re-plan after round 2: two accessibility regressions; fixed 10:06Z)
+| Item | Done |
+|---|---|
+| 1: `pointerDown` cleared only on focus, so a keyboard arrival after a click on a focused ⓘ (or any click in macOS WebKit) counted as a click | Cleared on `pointerup`, `pointercancel` and blur. Test: click (pin), click (unpin), Tab away, Shift+Tab back opens it (red; red again with the fix undone) |
+| 2: the `Loading` live region mounted already holding its text (NVDA/JAWS announce only changes) and held the bar's label | The status line (`role="status"`) mounts empty and gets its text one frame later; the bar sits outside it; the line's height is reserved (`min-h-[1lh]`), so nothing moves. Test: the first (server) render's status is empty, then it fills, with no progressbar inside (red with the text present at mount) |
+| Nit: Escape after a click inside a pinned bubble reopened it after the pause | The focus that follows an Escape doesn't open it. Test (red undone) |
+| Nit: commit `bbe56128` says footnote is 11 px | `tokens.css` says 10 px; the wording in that commit is wrong (11 → 12 should read 10 → 12). Left in history, corrected here |
+
+**Tests that changed (for your second approval):** `options.test.tsx` "shows loading, then an error with retry", `settings.test.tsx` "shows a loading state, then an error with retry" and `insights.test.tsx` "shows loading first, then a plain error…". Before: the visible loading text at mount. After: the loading bar with the same label (`getByRole("progressbar", { name })`), present from the first moment. Their loading states end before the next frame, so the status text that now arrives a frame later can't be awaited there.
+
+Code head: AW-SETTINGS-b commit after `a7d311f4` (check-fast exit 0, 1,336 tests). Pictures: no visual change expected (the line's height is reserved and the gallery waits to settle); the local G6 at merge confirms it.
+
 ## Head and spec
 - Code commits:
   - `8c0cc2a3` (primitive);

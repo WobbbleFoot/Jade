@@ -2055,6 +2055,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-03T09:55Z — AW-SETTINGS round 2 slot done
 - Slot 09:44–09:55Z: full no-update 452 passed. Loading sections re-shot with `=all`: 6 changed (add-window-loading ×3, deck-options-loading ×3), viewed, committed. MSG-OUT: slot done + round-2 report.
 
+### 2026-12-03T10:06Z — AW-SETTINGS-b done
+- MSG-IN (master): round 2 has two accessibility regressions left. Being the last round, the master re-planned them as **AW-SETTINGS-b** (same branch, only these two, merged together). These are fixes inside plan 9's scope, so no owner plan change was needed. Nits: the commit wording (footnote is 10 px), and Escape reopening.
+- 4 tests red first; each fix undone once and went red. Lint-safe: the loading text arrives in a requestAnimationFrame callback (no synchronous setState in an effect).
+- Three loading tests (options/settings/insights) moved from the visible text to the progressbar's name. Listed for the master's second approval.
+- check-fast 0 (1,336).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
