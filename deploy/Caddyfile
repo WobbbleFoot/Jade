@@ -1,11 +1,13 @@
-# Global options. On stop or reload, let requests in flight (a slow upload) finish for up to
-# 30 s; compose gives the container 40 s before it kills it.
+# Global options: Caddy allows one global block, and it must come first. To set your
+# ACME account email, add an `email you@example.com` line inside it; do not add a second block.
+# On stop or reload, each HTTP request in flight may finish for up to 30 s; anything longer
+# (a large full upload) is cut off, and the client retries the sync. Compose allows 40 s.
 {
 	grace_period 30s
 }
 
 {$SYNC_DOMAIN} {
-	# Automatic HTTPS (Let's Encrypt via the ACME email in the global options of your setup).
+	# Automatic HTTPS (Let's Encrypt; the ACME email goes in the global block above).
 	encode zstd gzip
 	# /metrics is for the operator only, not the internet.
 	@metrics path /metrics

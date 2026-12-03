@@ -32,9 +32,11 @@ fn healthcheck() -> ExitCode {
 }
 
 /// Resolves when the process is asked to stop: SIGTERM (what `docker stop` and systemd send) or
-/// SIGINT (Ctrl-C). The handlers are registered when this is called, not when the future is
-/// first polled. The server then stops accepting connections and finishes the requests in
-/// flight (SYNC_PROTOCOL §2). A handler that cannot be registered is logged and never fires:
+/// SIGINT (Ctrl-C). On Unix the handlers are registered when this is called, not when the future
+/// is first polled. Elsewhere (Windows) only Ctrl-C is handled, and `tokio::signal::ctrl_c`
+/// registers on the first poll, once `serve` is running. The server then stops accepting
+/// connections and answers the HTTP requests in flight (SYNC_PROTOCOL §2); a sync spanning the
+/// stop is cut off and retried. A handler that cannot be registered is logged and never fires:
 /// it must not stop the server the moment it starts.
 fn shutdown_signal() -> impl std::future::Future<Output = ()> + Send + 'static {
     #[cfg(unix)]

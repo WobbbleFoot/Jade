@@ -139,7 +139,8 @@ fn read_head(stream: &mut TcpStream) -> String {
     String::from_utf8(head).unwrap()
 }
 
-fn finishes_in_flight_request_then_exits_cleanly(signal: &str, signal_name: &str) {
+/// `signal` is the name `kill` takes (`TERM`); the server logs it as `SIGTERM`.
+fn finishes_in_flight_request_then_exits_cleanly(signal: &str) {
     let mut server = Server::spawn(signal);
     let addr = server.listening_addr();
 
@@ -164,7 +165,7 @@ fn finishes_in_flight_request_then_exits_cleanly(signal: &str, signal_name: &str
 
     server.signal(signal);
     let line = server.wait_log("shutdown signal received");
-    assert_eq!(line["fields"]["signal"], signal_name);
+    assert_eq!(line["fields"]["signal"], format!("SIG{signal}"));
 
     // The in-flight request still gets its real answer.
     stream.write_all(rest).unwrap();
@@ -191,10 +192,10 @@ fn finishes_in_flight_request_then_exits_cleanly(signal: &str, signal_name: &str
 
 #[test]
 fn sigterm_finishes_in_flight_request_then_exits_cleanly() {
-    finishes_in_flight_request_then_exits_cleanly("TERM", "SIGTERM");
+    finishes_in_flight_request_then_exits_cleanly("TERM");
 }
 
 #[test]
 fn sigint_finishes_in_flight_request_then_exits_cleanly() {
-    finishes_in_flight_request_then_exits_cleanly("INT", "SIGINT");
+    finishes_in_flight_request_then_exits_cleanly("INT");
 }

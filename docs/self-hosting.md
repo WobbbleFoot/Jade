@@ -85,17 +85,25 @@ Never put `0.0.0.0/0` there.
 
 ### Stopping and restarting
 
-`docker compose stop`, `down` and `restart` send SIGTERM. The server then stops taking new
-connections, finishes the requests already in flight (a sync or upload in progress completes
-instead of failing), logs `shutdown complete` and exits with status 0. Caddy drains its
-proxied requests the same way for up to 30 s (`grace_period` in the `Caddyfile`).
+`docker compose stop`, `down` and `restart` send SIGTERM. What finishes is the HTTP request
+in flight, not the whole sync. A sync is several requests, so a sync that spans the stop is
+cut off part way: the server rolls it back and the client retries it later. Nothing is lost,
+because an unfinished sync changes neither side.
 
-This can take up to about 30 s after the last reply, so the compose file gives both
-containers `stop_grace_period: 40s`; Docker's default of 10 s would kill a slow upload half way.
-If you run the server another way (systemd, a bare `docker run`), allow it at least 40 s too
-(`TimeoutStopSec=40`, `docker stop -t 40`). A client whose sync is cut off anyway (a killed
-container, a power cut) loses nothing: an unfinished sync changes neither side, and the next
-sync starts again from the beginning.
+`docker compose stop` and `down` stop Caddy first, because it depends on the server:
+
+1. Caddy stops taking new connections and lets each proxied request in flight finish for up
+   to 30 s (`grace_period` in the `Caddyfile`). A request that needs longer, such as a large
+   full upload on a slow link, is cut off at 30 s and the client retries it.
+2. Then the server gets SIGTERM. Caddy was its only client, so nothing is left in flight. It
+   stops taking connections, logs `shutdown complete` and exits with status 0.
+
+Stopped on its own (`docker compose stop server`, systemd, a bare `docker run`), the server
+answers the requests already in flight, and a closing connection can drain for up to 30 s
+after its last reply. The compose file gives both containers `stop_grace_period: 40s`, because
+Docker's default of 10 s is too short for either drain. If you run the server another way,
+allow it at least 40 s too (`TimeoutStopSec=40`, `docker stop -t 40`). A server killed before
+it finishes (a timeout, a power cut) also loses nothing: the client retries the sync.
 
 ## Backups
 

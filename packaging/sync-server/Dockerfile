@@ -26,4 +26,9 @@ ENV BIND_ADDR=0.0.0.0:8080 \
 USER jade
 VOLUME ["/data"]
 EXPOSE 8080
+# SIGTERM (Docker's default, stated so it stays): the server stops accepting connections and
+# answers the HTTP requests already in flight, then exits. A sync is several requests, so one
+# spanning the stop is cut off, rolled back and retried by the client. Give it 40 s to stop
+# (`docker stop -t 40`): closing connections can drain for up to 30 s (SYNC_PROTOCOL §2).
+STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/jade-sync-server"]
