@@ -357,6 +357,15 @@ const SCREENS_WITH_OWN_H1: ReadonlySet<ScreenId> = new Set([
   "deck",
 ]);
 
+/**
+ * How a screen enters on a screen change (DESIGN_SYSTEM §2.5): a screen that opens with its title
+ * (the same set) rises its opening block, next heading and tiles on a forward change; a tool
+ * screen settles as a whole. `changeScreen` marks it on <html> as `data-screen-kind` (theme.css).
+ */
+export function screenKind(screen: ScreenId): "title" | "tool" {
+  return SCREENS_WITH_OWN_H1.has(screen) ? "title" : "tool";
+}
+
 /** Stand-in for a screen whose module isn't in the tree yet. */
 export function PlaceholderScreen({ screen }: { screen: ScreenId }) {
   return (

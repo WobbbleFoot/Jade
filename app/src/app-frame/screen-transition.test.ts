@@ -41,6 +41,7 @@ function installFakeApi() {
 afterEach(() => {
   Reflect.deleteProperty(document, "startViewTransition");
   document.documentElement.removeAttribute("data-nav");
+  document.documentElement.removeAttribute("data-screen-kind");
   vi.useRealTimers();
 });
 
@@ -68,6 +69,30 @@ describe("changeScreen", () => {
     expect(runs).toHaveLength(1);
     expect(commit).toHaveBeenCalledTimes(1);
     await runs[0]?.done;
+  });
+
+  it("marks the incoming screen's kind on <html>, and an instant swap clears both marks", async () => {
+    const runs = installFakeApi();
+    await changeScreen({ direction: "forward", kind: "tool", commit: vi.fn() });
+    expect(document.documentElement.getAttribute("data-screen-kind")).toBe("tool");
+    await runs[0]?.done;
+    void changeScreen({ direction: "forward", kind: "title", commit: vi.fn(), level: () => 0 });
+    expect(document.documentElement.hasAttribute("data-nav")).toBe(false);
+    expect(document.documentElement.hasAttribute("data-screen-kind")).toBe(false);
+  });
+
+  it("keeps the direction on <html> after the transition finishes, until the next navigation", async () => {
+    const runs = installFakeApi();
+    await changeScreen({ direction: "forward", commit: vi.fn() });
+    await runs[0]?.done;
+    await runs[0]?.finished;
+    // Let the `finished` handler run.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The live screen's `data-enter` parts rise under `html[data-nav="forward"]`; removing it when
+    // the snapshot finishes would cancel a rise still running (a jump to the end).
+    expect(document.documentElement.getAttribute("data-nav")).toBe("forward");
+    await changeScreen({ direction: "back", commit: vi.fn() });
+    expect(document.documentElement.getAttribute("data-nav")).toBe("back");
   });
 
   it("lets a newer navigation win: the first is skipped or never commits", async () => {

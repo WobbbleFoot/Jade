@@ -468,7 +468,7 @@ export function DeckOverview({
       );
     }
     hero = (
-      <Tile as="section" padding="lg" aria-labelledby="deck-title">
+      <Tile as="section" padding="lg" aria-labelledby="deck-title" data-enter="1">
         {backLink}
         {/* The text keeps at least 22rem; when the counts don't fit beside it they go below
             (§5.2: "When the tile is narrow the numbers go below and may wrap"). */}
@@ -713,7 +713,13 @@ export function ComingUp({ counts, from }: { counts: readonly number[]; from: Da
   const max = Math.max(1, ...counts);
   const total = counts.reduce((a, b) => a + b, 0);
   return (
-    <Tile as="section" aria-labelledby="deck-coming-up" className="flex flex-col gap-4">
+    // The entrance's second step (§2.5): the whole tile, after the hero.
+    <Tile
+      as="section"
+      aria-labelledby="deck-coming-up"
+      data-enter="2"
+      className="flex flex-col gap-4"
+    >
       <h2 id="deck-coming-up" className="text-tile-title text-label">
         {STRINGS.comingUp.title}
       </h2>
