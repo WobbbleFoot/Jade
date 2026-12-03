@@ -2,14 +2,21 @@
 /// <reference types="node" />
 /**
  * Guard for the "tokens only" rule (CLAUDE.md, DESIGN_SYSTEM §2): no raw colours or pixel values
- * anywhere in app/src outside design/tokens.css. Tests and generated IPC bindings are exempt.
+ * anywhere in app/src outside design/tokens.css. Tests, test fixtures and generated IPC bindings are exempt.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SRC = fileURLToPath(new URL("..", import.meta.url));
-const EXEMPT = [/^design\/tokens\.css$/, /\.test\.tsx?$/, /^ipc\//, /^test\//];
+// `__fixtures__` holds test-only data; csp.rs proves no app file imports it (A-FIXTURE-SCAN).
+const EXEMPT = [
+  /^design\/tokens\.css$/,
+  /\.test\.tsx?$/,
+  /^ipc\//,
+  /^test\//,
+  /(^|\/)__fixtures__\//,
+];
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
