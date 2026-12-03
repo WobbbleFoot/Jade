@@ -1926,10 +1926,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - §12: `git switch --detach origin/main` (checked: b94d9302); `git merge --no-ff --no-commit agent/apple-designer/SIDEBAR-FOLD`; `git restore --source=origin/main --staged --worktree -- docs/orchestration`; orchestration diff empty; 28 staged paths (app + DESIGN_SYSTEM.md); commit **`3d8401c7`** (parents b94d9302 + 81be41b4; author and committer noreply); `git push origin HEAD:main` → `b94d9302..3d8401c7`.
 - **MSG-OUT (msg `0541d611`): MERGED.** CI run 47050199619 in progress; watching.
 
+### 2026-12-03T06:47Z — SIDEBAR-FOLD green on main; MERGE-UNLOCK
+- CI run 47050199619 (`3d8401c7`): **success**. linux gates, app, e2e 1–3 + report, rust lint/tests, policy, native nextest Windows + macOS; fork-build and heavy skipped. No newer run.
+- MSG-OUT to the master: green; MERGE-UNLOCK.
+- Next (owner to choose order): HOME-LOAD-HOOK nits, I18N-LEAD-GUARD + the "studied" translator note, DECKLIST-NARROW, DECKS-200-MEASURE, taller gallery frames, expand-after-drop; then AW-REF-b.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **SIDEBAR-FOLD merged `3d8401c7`**: watch CI run 47050199619 to the end, report to the master; MERGE-UNLOCK when it asks | me | 06:28Z | 04:34Z |
+| (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
 | **AW-REF-a-fix** (the master's five + h1 on Retry + the promised checks): plan it after the merge, then SIDEBAR-FOLD | me | 17:19Z |
