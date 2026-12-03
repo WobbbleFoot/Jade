@@ -2,7 +2,8 @@
  * SCREEN-ERROR-BOUNDARY (DESIGN_SYSTEM §2.5 "Screen change": a failed screen), in the mock app:
  * Statistics' code fails to download (its module request is aborted), so the screen shows the
  * error state in the content area while the sidebar keeps working; once the code can load again,
- * Try Again opens Statistics. Chromium (the slot the nav specs run in).
+ * Try Again opens Statistics. Nothing here is Chromium-only: in WebKit (AW-MOTION-c) it also shows
+ * whether a failed dynamic import is retried.
  */
 import { expect, test } from "@playwright/test";
 import { openSmooth, waitForScreen } from "../smooth/helpers";
@@ -13,10 +14,6 @@ const RETRY = "Try Again";
 
 /** Statistics' module, as the dev server serves it (with or without a query). */
 const STATS_MODULE = new RegExp(`${MODULES.stats.replaceAll(".", "\\.")}(\\?.*)?$`);
-
-test.beforeEach(({ browserName }) => {
-  test.skip(browserName !== "chromium", "nav specs run in Chromium");
-});
 
 test("a screen whose code fails to load shows the error state; Try Again opens it", async ({
   page,
