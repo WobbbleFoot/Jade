@@ -131,6 +131,9 @@ pub fn run() {
                 shell::open::links_from_args(std::env::args().skip(1)),
             );
             app.manage(profile::JobRegistry::new());
+            // Quit through the main window's close, and the frozen-page backstop
+            // (SYNC-ON-CLOSE-P).
+            app.manage(shell::close::Watch::default());
             commands::config::resume_pending_fsrs_on_open(app.handle());
             // Linux: let the main window's recorder use the microphone (P12.06).
             shell::media_permission::install(app.handle());
@@ -138,8 +141,10 @@ pub fn run() {
             profile::periodic::spawn(app.handle().clone());
             Ok(())
         })
-        // Drag & drop of packages onto any window → Import (P09.06).
         .on_window_event(|window, event| {
+            // Main window closes and quits (SYNC-ON-CLOSE-P).
+            shell::close::on_window_event(window, event);
+            // Drag & drop of packages onto any window → Import (P09.06).
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 shell::open::deliver(
                     window.app_handle(),
@@ -163,7 +168,8 @@ pub fn run() {
                     shell::open::deliver(handle, links);
                 }
                 if let tauri::RunEvent::Exit = event {
-                    // Quit: checkpoint, back up and release the lock (ADR-0008).
+                    // Quit: checkpoint, back up and release the lock (ADR-0008). A sync job
+                    // still holding the collection is waited for, never closed under.
                     if let Some(state) = handle.try_state::<profile::AppState>()
                         && let Err(err) = state.close()
                     {

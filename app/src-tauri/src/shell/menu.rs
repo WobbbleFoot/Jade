@@ -49,7 +49,9 @@ impl MenuSection {
 }
 
 /// Items the shell handles itself where the OS has no predefined role (GTK has no Quit or
-/// Close Window item). Their menu ids are `shell.<name>`, which never parse as a `MenuAction`.
+/// Close Window item), and Quit on every OS: the predefined Quit ends the app without letting
+/// the main window sync first (SYNC-ON-CLOSE-P). Their menu ids are `shell.<name>`, which never
+/// parse as a `MenuAction`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ShellItem {
@@ -94,7 +96,6 @@ pub enum Role {
     Hide,
     HideOthers,
     ShowAll,
-    Quit,
     CloseWindow,
     Cut,
     Copy,
@@ -131,7 +132,7 @@ pub fn layout(os: Os) -> Vec<(MenuSection, Vec<Item>)> {
         R(Role::HideOthers),
         R(Role::ShowAll),
     ]);
-    app.extend([Sep, R(Role::Quit)]);
+    app.extend([Sep, Item::Shell(ShellItem::Quit)]);
 
     let mut file = vec![
         A(OpenAdd),
@@ -320,7 +321,6 @@ fn predefined<R: Runtime>(app: &AppHandle<R>, role: Role) -> tauri::Result<Prede
         Role::Hide => PredefinedMenuItem::hide(app, None),
         Role::HideOthers => PredefinedMenuItem::hide_others(app, None),
         Role::ShowAll => PredefinedMenuItem::show_all(app, None),
-        Role::Quit => PredefinedMenuItem::quit(app, None),
         Role::CloseWindow => PredefinedMenuItem::close_window(app, None),
         Role::Cut => PredefinedMenuItem::cut(app, None),
         Role::Copy => PredefinedMenuItem::copy(app, None),
@@ -381,10 +381,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
     let result = match route(id, focused, has_main) {
         Route::Emit { window, action } => MenuActionEvent { action }.emit_to(app, window.as_str()),
         Route::Open(kind) => open_or_focus(app, kind).map(|_| ()),
-        Route::Shell(ShellItem::Quit) => {
-            app.exit(0);
-            Ok(())
-        }
+        Route::Shell(ShellItem::Quit) => super::close::request_quit(app),
         Route::Shell(ShellItem::CloseWindow) => match focused.and_then(|l| windows.get(l)) {
             Some(window) => window.close(),
             None => Ok(()),
@@ -566,7 +563,8 @@ mod tests {
                 .count();
             assert_eq!(quits, 1, "{os:?}");
             assert!(
-                !all.iter().any(|i| matches!(i, Item::Role(r) if format!("{r:?}") == "Quit")),
+                !all.iter()
+                    .any(|i| matches!(i, Item::Role(r) if format!("{r:?}") == "Quit")),
                 "{os:?} still has the predefined Quit"
             );
         }

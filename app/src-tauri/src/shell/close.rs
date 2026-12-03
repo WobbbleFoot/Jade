@@ -17,6 +17,11 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use tauri::{AppHandle, Manager, Runtime, Window, WindowEvent};
+
+use super::windows::label;
+use crate::commands::windows::WindowKind;
+
 /// How long after the first held close a further close request checks that the page is alive.
 pub const PING_AFTER: Duration = Duration::from_secs(5);
 /// How long the page has to answer a ping.
@@ -36,22 +41,30 @@ pub struct CloseWatch {
 }
 
 impl CloseWatch {
-    /// A close request reached the main window. Returns a ping token to send to the page.
+    /// A close request reached the main window. Returns a ping token to send to the page when
+    /// this request comes [`PING_AFTER`] or more after the first one the page still holds.
     pub fn close_requested(&mut self, now: Instant) -> Option<u64> {
-        let _ = now;
+        let since = *self.pending_since.get_or_insert(now);
+        if now.duration_since(since) < PING_AFTER {
+            return None;
+        }
         self.last_ping += 1;
         Some(self.last_ping)
     }
 
-    /// The page answered ping `token` with `reply` (the JSON of the evaluated script).
+    /// The page answered ping `token` with `reply` (the JSON of the evaluated script). Only the
+    /// exact token counts, and it also covers every older ping.
     pub fn answered(&mut self, token: u64, reply: &str) {
-        let _ = (token, reply);
+        let value = serde_json::from_str::<String>(reply).ok();
+        if value.as_deref() == Some(ping_value(token).as_str()) {
+            self.answered = self.answered.max(token);
+        }
     }
 
-    /// Ping `token`'s answer time is over. Returns whether to destroy the window.
-    pub fn deadline(&mut self, token: u64) -> bool {
-        let _ = token;
-        true
+    /// Ping `token`'s answer time is over. Returns whether to destroy the window: only when
+    /// neither it nor a newer ping was answered (pings to a destroyed window count as answered).
+    pub fn deadline(&self, token: u64) -> bool {
+        token > self.answered
     }
 
     /// Quit was asked for.
@@ -59,9 +72,11 @@ impl CloseWatch {
         self.quitting = true;
     }
 
-    /// The main window is gone. Returns whether the app should exit (a quit was pending).
+    /// The main window is gone. Returns, once, whether the app should exit (a quit was pending).
     pub fn destroyed(&mut self) -> bool {
-        false
+        self.pending_since = None;
+        self.answered = self.last_ping;
+        std::mem::take(&mut self.quitting)
     }
 }
 
@@ -76,7 +91,83 @@ fn ping_value(token: u64) -> String {
 
 /// Tauri-managed [`CloseWatch`].
 #[derive(Debug, Default)]
-pub struct Watch(pub Mutex<CloseWatch>);
+pub struct Watch(Mutex<CloseWatch>);
+
+/// Runs `f` on the managed watch; `None` when it is not managed or poisoned.
+fn with_watch<R: Runtime, T>(
+    app: &AppHandle<R>,
+    f: impl FnOnce(&mut CloseWatch) -> T,
+) -> Option<T> {
+    let watch = app.try_state::<Watch>()?;
+    let mut guard = watch.0.lock().ok()?;
+    Some(f(&mut guard))
+}
+
+fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<tauri::WebviewWindow<R>> {
+    app.get_webview_window(label(WindowKind::Main))
+}
+
+/// Quit (menu item, Cmd/Ctrl+Q): closes the main window like its close button, so its page can
+/// sync first, and exits once it is destroyed. With no main window there is nothing to sync.
+pub fn request_quit<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let Some(main) = main_window(app) else {
+        app.exit(0);
+        return Ok(());
+    };
+    with_watch(app, CloseWatch::quit_requested);
+    // Bring it forward so the "Syncing before closing" overlay is seen.
+    let _ = main.unminimize();
+    let _ = main.set_focus();
+    main.close()
+}
+
+/// `on_window_event` hook for the main window: watches held closes and exits after a quit.
+pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
+    if window.label() != label(WindowKind::Main) {
+        return;
+    }
+    let app = window.app_handle();
+    match event {
+        WindowEvent::CloseRequested { .. } => {
+            if let Some(Some(token)) = with_watch(app, |w| w.close_requested(Instant::now())) {
+                ping(app, token);
+            }
+        }
+        WindowEvent::Destroyed => {
+            if with_watch(app, CloseWatch::destroyed) == Some(true) {
+                app.exit(0);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Asks the main page for `token` and destroys the window if no answer covers it in time.
+/// `eval_with_callback` only queues the script (wry's `tracing` feature is off), so this never
+/// waits on the page.
+fn ping<R: Runtime>(app: &AppHandle<R>, token: u64) {
+    if let Some(main) = main_window(app) {
+        let answers = app.clone();
+        let sent = main.eval_with_callback(ping_script(token), move |reply| {
+            with_watch(&answers, |w| w.answered(token, &reply));
+        });
+        if let Err(err) = sent {
+            eprintln!("could not ask the main window's page to answer: {err}");
+        }
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(ANSWER_WITHIN);
+        if with_watch(&app, |w| w.deadline(token)) == Some(true)
+            && let Some(main) = main_window(&app)
+        {
+            eprintln!("the main window's page did not answer a close; closing it");
+            if let Err(err) = main.destroy() {
+                eprintln!("could not close the main window: {err}");
+            }
+        }
+    });
+}
 
 #[cfg(test)]
 mod tests {
