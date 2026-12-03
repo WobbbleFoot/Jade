@@ -28,7 +28,7 @@ async function flush() {
 
 type EchoSandbox = ScriptSandbox & { resets: number; runs: { script: string; card: number }[] };
 
-function setup(initial: string, bus: CommandBus = createCommandBus()) {
+function setup(initial: string, bus: CommandBus = createCommandBus(), holdFirst = false) {
   const f = fakeApi(3);
   let script = initial;
   let hold: ((s: string) => void) | null = null;
@@ -71,6 +71,7 @@ function setup(initial: string, bus: CommandBus = createCommandBus()) {
     sandboxes.push(sb);
     return sb;
   };
+  if (holdFirst) holdNext();
   const client = createQueryClient();
   const view = renderThemed(
     <QueryClientProvider client={client}>
@@ -165,6 +166,71 @@ describe("StudyScreen custom script live (CUSTOM-SCRIPT-LIVE)", () => {
     expect(t.sandboxes[0]?.resets).toBe(1);
     off();
     clearMocks();
+  });
+
+  // STUDY-BACKSTOP-FOLLOW-b: the shown cards gave up on a read past the load timeout; when its
+  // text arrives they run it (`onLateApply` → `session.recustomize()`), not only on next showing.
+  it("a first read that answers after the load timeout still runs the script for the shown cards", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    onTestFinished(() => {
+      vi.useRealTimers();
+      warn.mockRestore();
+    });
+    const t = setup("customData.good.v = 1", createCommandBus(), true);
+    await flush();
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await flush();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(allRuns(t.sandboxes)).toEqual([]);
+    t.release();
+    await flush();
+    expect(
+      allRuns(t.sandboxes)
+        .map((r) => `${String(r.card)}:${r.script}`)
+        .sort(),
+    ).toEqual(["1:customData.good.v = 1", "2:customData.good.v = 1"]);
+  });
+
+  // FOLLOW-b r1 Must 1a: an Undo restart's re-read times out and then brings the same text. The
+  // restarted cards gave up on it, so they run the script once it lands, not the core's states.
+  it("a restart's re-read that answers after the load timeout with unchanged text still runs the script", async () => {
+    mockCommands({
+      ...buildMockHandlers("typical").handlers,
+      collectionUndo: (() => ({ output: null, op: "updateConfig", changes: {} })) as never,
+    });
+    const bus = createCommandBus();
+    const off = installCommandBus(bus, { platform: "linux", tauri: false });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    onTestFinished(() => {
+      vi.useRealTimers();
+      warn.mockRestore();
+      off();
+      clearMocks();
+    });
+    const t = setup("customData.good.v = 1", bus);
+    await flush();
+    expect(allRuns(t.sandboxes)).toHaveLength(2);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    t.holdNext();
+    act(() => {
+      bus.dispatch("undo", "keyboard");
+    });
+    await flush();
+    expect(t.loads.count).toBe(2);
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await flush();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(allRuns(t.sandboxes)).toHaveLength(2); // the restarted cards gave up
+    t.release(); // same text: no swap
+    await flush();
+    expect(t.sandboxes).toHaveLength(1);
+    expect(
+      allRuns(t.sandboxes)
+        .slice(2)
+        .map((r) => `${String(r.card)}:${r.script}`)
+        .sort(),
+    ).toEqual(["1:customData.good.v = 1", "2:customData.good.v = 1"]);
   });
 
   it("unmounting during a refresh tears its sandbox down and does nothing afterwards", async () => {

@@ -304,6 +304,187 @@ describe("scriptCustomizer.refresh (CUSTOM-SCRIPT-LIVE)", () => {
     });
   });
 
+  // STUDY-BACKSTOP-FOLLOW-b: only a timed-out load that can still apply new text rejects.
+  describe("loads that time out once a newer one applied, and late text", () => {
+    const outcome = (p: Promise<unknown>) =>
+      p.then(
+        (r) => r,
+        () => "rejected",
+      );
+    /** A customizer with "customData.good.v = 1" applied (load 0) and fake timers on. */
+    const applied = async (onLateApply?: () => void) => {
+      const store = scriptStore();
+      const warn = vi.fn();
+      const c = scriptCustomizer(store.load, "D", echoSandbox, {
+        loadTimeoutMs: 50,
+        warn,
+        ...(onLateApply ? { onLateApply } : {}),
+      });
+      const first = c.customize(fakeCard(1));
+      store.loads[0]?.resolve("customData.good.v = 1");
+      await first;
+      return { c, store, warn };
+    };
+
+    it("a load that times out after a newer one applied does not reject a customize waiting on it", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = await applied();
+        void t.c.refresh(); // load 1: hangs
+        const during = t.c.customize(fakeCard(2)).catch(() => null); // waits on load 1
+        await vi.advanceTimersByTimeAsync(20);
+        const newer = t.c.refresh(); // load 2
+        t.store.loads[2]?.resolve("customData.good.v = 3");
+        expect(await newer).toBe(true);
+        await vi.advanceTimersByTimeAsync(50); // load 1 times out: it can never apply now
+        expect(scriptOf(await during)).toBe('{"s":"customData.good.v = 3"}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("no load-timeout warning for a read a newer one superseded, or after dispose", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = await applied();
+        void t.c.refresh(); // load 1: hangs
+        const newer = t.c.refresh();
+        t.store.loads[2]?.resolve("customData.good.v = 3");
+        await newer;
+        await vi.advanceTimersByTimeAsync(50);
+        expect(t.warn).not.toHaveBeenCalled();
+        void t.c.refresh(); // load 3: hangs
+        t.c.dispose();
+        await vi.advanceTimersByTimeAsync(50);
+        expect(t.warn).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("late changed text from a load that rejected a customize calls onLateApply; that refresh answers false", async () => {
+      vi.useFakeTimers();
+      try {
+        const onLateApply = vi.fn();
+        const t = await applied(onLateApply);
+        const late = t.c.refresh(); // the restart re-read, which hangs
+        const during = outcome(t.c.customize(fakeCard(2)));
+        await vi.advanceTimersByTimeAsync(50);
+        expect(await during).toBe("rejected");
+        t.store.loads[1]?.resolve("customData.good.v = 2");
+        // One re-run of the shown cards, not two: the caller of `refresh` does not also re-run.
+        expect(await late).toBe(false);
+        expect(onLateApply).toHaveBeenCalledOnce();
+        expect(scriptOf(await t.c.customize(fakeCard(3)))).toBe('{"s":"customData.good.v = 2"}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("first load: late text after a rejected customize calls onLateApply", async () => {
+      vi.useFakeTimers();
+      try {
+        const onLateApply = vi.fn();
+        const store = scriptStore();
+        const c = scriptCustomizer(store.load, "D", echoSandbox, {
+          loadTimeoutMs: 50,
+          warn: vi.fn(),
+          onLateApply,
+        });
+        const first = outcome(c.customize(fakeCard(1)));
+        await vi.advanceTimersByTimeAsync(50);
+        expect(await first).toBe("rejected");
+        store.loads[0]?.resolve("customData.good.v = 1");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(onLateApply).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // r1 Must 1a: a restart's re-read (Undo/Redo/retry) times out, then the same text lands. The
+    // cards that gave up ran with the core's states, so they run again though nothing changed.
+    it("unchanged late text from a read that rejected a customize calls onLateApply once", async () => {
+      vi.useFakeTimers();
+      try {
+        const onLateApply = vi.fn();
+        const t = await applied(onLateApply);
+        const late = t.c.refresh(); // the restart re-read, which hangs
+        const during = outcome(t.c.customize(fakeCard(2)));
+        await vi.advanceTimersByTimeAsync(50);
+        expect(await during).toBe("rejected");
+        t.store.loads[1]?.resolve("customData.good.v = 1");
+        expect(await late).toBe(false);
+        expect(onLateApply).toHaveBeenCalledOnce();
+        expect(scriptOf(await t.c.customize(fakeCard(3)))).toBe('{"s":"customData.good.v = 1"}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // r1 Must 1b: load 1 times out while a newer load 2 is still pending. The customize is
+    // rejected for load 1, but load 2 is the one that applies; load 1 can never apply after it.
+    it("a newer load that applies after an older one rejected a customize calls onLateApply once", async () => {
+      vi.useFakeTimers();
+      try {
+        const onLateApply = vi.fn();
+        const t = await applied(onLateApply);
+        const older = t.c.refresh(); // load 1: hangs, times out at 50 ms
+        await vi.advanceTimersByTimeAsync(20);
+        const newer = t.c.refresh(); // load 2: pending, times out at 70 ms
+        const during = outcome(t.c.customize(fakeCard(2)));
+        await vi.advanceTimersByTimeAsync(30);
+        expect(await during).toBe("rejected");
+        t.store.loads[2]?.resolve("customData.good.v = 3");
+        expect(await newer).toBe(false);
+        expect(onLateApply).toHaveBeenCalledOnce();
+        t.store.loads[1]?.resolve("customData.good.v = 2");
+        expect(await older).toBe(false);
+        expect(onLateApply).toHaveBeenCalledOnce();
+        expect(scriptOf(await t.c.customize(fakeCard(3)))).toBe('{"s":"customData.good.v = 3"}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("no onLateApply for changed late text that rejected no customize", async () => {
+      vi.useFakeTimers();
+      try {
+        const onLateApply = vi.fn();
+        const t = await applied(onLateApply);
+        const late = t.c.refresh();
+        await vi.advanceTimersByTimeAsync(50); // timed out, but no card waited on it
+        t.store.loads[1]?.resolve("customData.good.v = 2");
+        expect(await late).toBe(true);
+        expect(onLateApply).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // r1 Should 5: a throwing listener can't reject the load, `refresh` or a waiting customize.
+    it("an onLateApply that throws is warned about; the refresh still answers", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = await applied(() => {
+          throw new Error("listener broke");
+        });
+        const late = t.c.refresh();
+        const during = outcome(t.c.customize(fakeCard(2)));
+        await vi.advanceTimersByTimeAsync(50);
+        expect(await during).toBe("rejected");
+        t.warn.mockClear();
+        t.store.loads[1]?.resolve("customData.good.v = 2");
+        expect(await outcome(late)).toBe(false);
+        expect(t.warn).toHaveBeenCalledOnce();
+        expect(t.warn.mock.calls[0]?.[0]).toContain("listener broke");
+        expect(scriptOf(await t.c.customize(fakeCard(3)))).toBe('{"s":"customData.good.v = 2"}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it("first load: a refresh that fails first does not make customize answer 'no script'", async () => {
     const store = scriptStore();
     const c = scriptCustomizer(store.load, "D", echoSandbox);

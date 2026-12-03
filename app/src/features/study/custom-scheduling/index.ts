@@ -19,7 +19,8 @@ export interface ScriptCustomizer {
   /**
    * CUSTOM-SCRIPT-LIVE: re-reads the script. Resolves `true` when the text changed and the new
    * script is now the one that runs; `false` when it is unchanged, the read failed (the current
-   * script stays), a newer refresh already applied its text, or the customizer was disposed.
+   * script stays), a newer refresh already applied its text, the customizer was disposed, or a
+   * customize had been rejected for a timed-out read and `onLateApply` was called instead.
    */
   refresh(): Promise<boolean>;
   /** Removes the sandbox frame (the reviewer unmounted). */
@@ -43,24 +44,49 @@ export function scriptCustomizer(
     warn = (m) => {
       console.warn(m);
     },
-  }: { loadTimeoutMs?: number; warn?: (message: string) => void } = {},
+    onLateApply,
+  }: {
+    loadTimeoutMs?: number;
+    warn?: (message: string) => void;
+    /**
+     * A `customize` was rejected because a read timed out, and a read has applied since (that one
+     * or a newer one; changed text or not): the cards that ran with the core's states should run
+     * again (the study screen calls `session.recustomize()`). Called once per rejected stretch.
+     */
+    onLateApply?: () => void;
+  } = {},
 ): ScriptCustomizer {
   /** The text that runs now; `null` until a load has succeeded. */
   let text: string | null = null;
   let sandbox: ScriptSandbox | null = null;
   let scheduler: CustomScheduler | null = null;
   /**
-   * Loads not settled yet, by `seq`, each capped at the load timeout. `customize` waits for those
-   * newer than the applied one (CUSTOM-SCRIPT-RECONCILE: an older load can still apply new text
-   * after a newer one failed); an older one can never apply, so it is not waited for. A load stays
-   * here until it settles, also past its timeout, so no card is cached from a load that may still
-   * apply new text (r1 Must 2).
+   * Loads not settled yet, by `seq`. `customize` waits for those newer than the applied one
+   * (CUSTOM-SCRIPT-RECONCILE: an older load can still apply new text after a newer one failed);
+   * an older one can never apply, so it is not waited for. A load stays here until it settles,
+   * also past its timeout (`timedOut`), so no card is cached from a load that may still apply new
+   * text (r1 Must 2).
    */
-  const pending = new Map<number, Promise<"settled" | "timeout">>();
+  const pending = new Map<number, { capped: Promise<unknown>; timedOut: boolean }>();
   let seq = 0;
   /** The `seq` of the load whose text runs now. */
   let applied = 0;
   let disposed = false;
+  /**
+   * A customize was rejected for a timed-out read and no read has applied since. Customizer-wide,
+   * not per read: the read that applies may be the timed-out one (changed text or not, e.g. a
+   * restart's re-read) or a newer one that was still pending (FOLLOW-b r1 Must 1).
+   */
+  let rejectedSinceApply = false;
+
+  const lateApply = (): void => {
+    try {
+      onLateApply?.();
+    } catch (error) {
+      // A broken listener must not reject the load, `refresh` or a customize waiting on it.
+      warn(`Custom scheduling re-run after a late script read failed (${String(error)}).`);
+    }
+  };
 
   const swap = (next: string): boolean => {
     if (next === text) return false;
@@ -78,46 +104,63 @@ export function scriptCustomizer(
   const reload = (): Promise<boolean> => {
     seq += 1;
     const mine = seq;
+    const entry = { capped: Promise.resolve() as Promise<unknown>, timedOut: false };
     const done = load().then(
       // Newest wins: an older answer arriving late never replaces a newer script, but it still
       // applies while the newer load is pending (that one may fail and must not lose the text).
       (next) => {
         if (disposed || mine < applied) return false;
         applied = mine;
-        return swap(next);
+        const changed = swap(next);
+        // Cards gave up waiting and kept the core's states: they run again, once (so the caller
+        // of `refresh` is told false and doesn't re-run them too).
+        if (rejectedSinceApply && onLateApply) {
+          rejectedSinceApply = false;
+          lateApply();
+          return false;
+        }
+        return changed;
       },
       () => false,
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const capped = Promise.race([
-      done.then(() => "settled" as const),
-      new Promise<"timeout">((resolve) => {
+    entry.capped = Promise.race([
+      done,
+      new Promise<void>((resolve) => {
         timer = setTimeout(() => {
-          warn(
-            `Custom scheduling script read timed out (load timeout, ${String(loadTimeoutMs)} ms); cards use the original states until it answers.`,
-          );
-          resolve("timeout");
+          entry.timedOut = true;
+          // Only a read that can still apply is worth a warning.
+          if (!disposed && mine > applied)
+            warn(
+              `Custom scheduling script read timed out (load timeout, ${String(loadTimeoutMs)} ms); cards use the original states until it answers.`,
+            );
+          resolve();
         }, loadTimeoutMs);
       }),
     ]).finally(() => {
       clearTimeout(timer);
     });
-    pending.set(mine, capped);
+    pending.set(mine, entry);
     void done.finally(() => pending.delete(mine));
     return done;
   };
 
   return {
     async customize(queued) {
-      if (disposed) return null;
-      if (seq === 0) void reload();
-      // A new load may start while we wait: run once no load that could still apply is pending.
+      if (seq === 0 && !disposed) void reload();
+      // Loads may start or apply while we wait: the wait list is rebuilt after every wake-up, and
+      // the card runs once no load that could still apply is pending.
       for (;;) {
-        const waiting = [...pending].filter(([s]) => s > applied).map(([, p]) => p);
+        if (disposed) return null;
+        const waiting = [...pending].filter(([s]) => s > applied).map(([, e]) => e);
         if (waiting.length === 0) break;
-        // The late text still applies when it arrives; this card retries on its next showing.
-        if ((await Promise.all(waiting)).includes("timeout"))
+        if (waiting.some((e) => e.timedOut)) {
+          // The late text still applies when it arrives, or a newer read's does (then
+          // `onLateApply`); until then this card keeps the core's states, not cached.
+          rejectedSinceApply = true;
           throw new Error("script load timeout");
+        }
+        await Promise.race(waiting.map((e) => e.capped));
       }
       if (!scheduler) return null; // includes a dispose during the wait (it clears `scheduler`)
       return scheduler.attempt(queued, deckName);

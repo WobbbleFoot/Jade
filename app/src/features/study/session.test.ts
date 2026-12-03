@@ -206,6 +206,86 @@ describe("StudySession", () => {
     expect(t.snap().next?.queued.card.id).toBe(3);
   });
 
+  // STUDY-BACKSTOP-FOLLOW-b: the head rule reads the core's `answerable` from the queue just
+  // fetched (CCR-STUDY-ANSWERABLE), not the kinds ahead of the shown card.
+  it("shows the queue head when a day-learning card is put ahead of the shown card", async () => {
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    // An interday learning card sits in the main queue: the core refuses card 2 behind it.
+    t.queue.splice(1, 0, fakeCard(9, "learning"));
+    t.dayLearning.add(9);
+    t.session.reveal();
+    t.session.answer("good");
+    expect(t.snap().current?.queued.card.id).toBe(2);
+    await settle();
+    expect(t.snap().current?.queued.card.id).toBe(9);
+    expect(t.snap().phase).toBe("question");
+  });
+
+  it("keeps a shown intraday learning card when a new card is put ahead of it", async () => {
+    const t = setup(3, (i) => (i === 1 ? "learning" : "review"));
+    await t.session.start();
+    await settle();
+    t.queue.splice(1, 0, fakeCard(9, "new"));
+    t.session.reveal();
+    t.session.answer("good");
+    expect(t.snap().current?.queued.card.id).toBe(2);
+    await settle();
+    // An intraday learning card may be answered wherever it is: no switch under the user.
+    expect(t.snap().current?.queued.card.id).toBe(2);
+    expect(t.snap().next?.queued.card.id).toBe(3);
+  });
+
+  // Guard: `answerable` is read only from a queue just fetched. The prefetched card was fetched
+  // below the head (answerable: false) and becomes the head once the shown card is answered.
+  it("shows and answers a prefetched card the queue marked not answerable when it was fetched", async () => {
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    expect(t.snap().next?.queued.answerable).toBe(false);
+    t.session.reveal();
+    t.session.answer("good");
+    expect(t.snap().current?.queued.card.id).toBe(2);
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.answers.map((a) => a.cardId)).toEqual([1, 2]);
+    expect(t.snap().current?.queued.card.id).toBe(3);
+  });
+
+  // An answer of an older generation that lands after a restart must not count against this
+  // generation's queued answers: it made the next answer refresh while another was still queued.
+  it("an answer from before a restart that lands late leaves this generation's answer count alone", async () => {
+    const t = setup(5);
+    await t.session.start();
+    await settle();
+    const ok = t.api.answer.bind(t.api);
+    let land: () => void = () => undefined;
+    t.api.answer = (a) =>
+      new Promise((res) => {
+        land = () => {
+          res(ok(a));
+        };
+      });
+    t.session.reveal();
+    t.session.answer("good"); // in flight across the restart below
+    await settle();
+    await t.session.start();
+    await settle();
+    t.api.answer = ok;
+    land();
+    await settle();
+    const fetches = t.calls.queuedCards;
+    t.session.reveal();
+    t.session.answer("good");
+    t.session.reveal();
+    t.session.answer("good"); // queued behind the first: only it refreshes the queue
+    await t.session.idle();
+    await settle();
+    expect(t.calls.queuedCards).toBe(fetches + 1);
+  });
+
   it("an answer refused as not at the top of the queue restarts from the head, no error screen", async () => {
     const t = setup(3);
     await t.session.start();
