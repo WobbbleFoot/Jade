@@ -2437,6 +2437,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Helper "seb-r1" (Opus **high**, fix round), worktree `apple-designer-seb-r1`, branch `agent/apple-designer/SCREEN-ERROR-BOUNDARY-r1` from `bf95746c`: Must + focus + SrH1 (+ items 1-4 of the second reviewer, sent as a follow-up).
 - Mine: §2.5 fixed (First-data sentences back in "Hold, then swap"; "a successful Retry" → the data Try again; Try Again → focus to h1; away-and-back clean after a preload). WebKit carried to **AW-MOTION-c** (plan 11 "Review r1"). **Decision: keep role="alert"**: an error is what alert is for; it is the only thing that says the screen failed; the h1 focus speaks only the screen name.
 - The running merge gate on bf95746c no longer covers the head; left running for early G6 signal.
+- MSG-OUT (master): r1 under way; decisions (alert kept, WebKit to AW-MOTION-c). MSG-IN (master): r1 plan fine; alert accepted; WebKit OPEN_QUESTIONS line added by the master. Main moved: BATCH-64 `c2859de5` red on macOS (sync-server paused-time test), reverted `931cea20`; merge origin/main before my push.
+
+### 2026-12-03T18:42Z — ROW-MENU-BUBBLE built; step branch in the rmb worktree
+- rmb report read; diff read (Sidebar.tsx `fromOutside` guard first in the row's pointerdown, click (before `suppressClick`) and keydown). Accepted. Reds `465384a5`, `b50ef087` (all 3: called 2 times); fix `11d78886`; red again on revert. Keyboard Enter did bubble (as a click). Survey: no other affected menus.
+- My worktree is busy (SEB gate), so the step branch `agent/apple-designer/ROW-MENU-BUBBLE` lives in worktree `apple-designer-rmb`: from `42b66843`, merged rmb `89c8c935`, report `cc591f8a`. Its log copy there is stale; this log (SEB branch) is the record, merged forward with "keep mine".
+- Next for it: check-fast + quick gate (after the SEB gate frees the machine), e2e decks/deck-export in a slot, full merge gate, master review.
 
 ## Open items (kept current)
 | Item | Waiting on | Since |
