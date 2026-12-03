@@ -135,6 +135,18 @@ planted "cwd-relative fs::read" 'fn r() -> Vec<u8> { std::fs::read("../a/data.tx
 planted "a helper joining onto some base" 'fn t() -> String { read("../docs/guide.md") }' docs/guide.md
 printf '%s\n' 'fn t() { assert!(std::fs::read("../evil.js").is_err()); let _ = ["../x", "a/../../evil", ".."]; }' >"$WS/crates/d/src/lib.rs"
 python3 -I "$HERE/../rdeps.py" --check-inputs "$WS" || { echo "FAIL: --check-inputs flagged path-traversal test data" >&2; exit 1; }
+# An .expect() message next to CARGO_MANIFEST_DIR is not a path (TEST-OPT-1ab-FOLLOW 5): with a
+# .parent() before it, "read the data" used to resolve outside the crate and fail the scan.
+cat >"$WS/crates/d/src/lib.rs" <<'RS'
+fn r() -> String {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("d/src/lib.rs");
+    std::fs::read_to_string(p)
+        .expect("read the data")
+}
+RS
+python3 -I "$HERE/../rdeps.py" --check-inputs "$WS" || { echo "FAIL: --check-inputs flagged an .expect() message" >&2; exit 1; }
+# ...while a real path in the same spot still counts.
+planted "a read after an .expect() message" 'fn p() { let b = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(); std::fs::read(b.join("a/data.txt")).expect("read a"); }' crates/a/data.txt
 : >"$WS/crates/d/src/lib.rs"
 # CI starts for every declared input (R2.3): each is re-included after the docs/Markdown exclusions.
 python3 -I "$HERE/../rdeps.py" --check-ci "$REAL/.github/workflows/ci.yml" || { echo "FAIL: ci.yml paths miss a declared input (above)" >&2; exit 1; }
