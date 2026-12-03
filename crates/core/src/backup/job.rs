@@ -5,8 +5,10 @@
 //! and publish the `.colpkg` afterwards from that copy, off the lock.
 //!
 //! * **Under the lock** ([`Collection::start_backup`]): due check, per-folder guard, autocommit
-//!   check, `wal_checkpoint(TRUNCATE)` (bounded retry, else `Conflict`), copy of the main file to
-//!   a dot-file snapshot beside the collection, choice of the backup's name.
+//!   check, `wal_checkpoint(TRUNCATE)` (bounded retry, else `Conflict`), a copy of the collection
+//!   to a dot-file snapshot beside it through SQLite's backup API (Anki reads the live file with a
+//!   second descriptor, which drops SQLite's POSIX locks: STORAGE-FD-LOCKS), choice of the
+//!   backup's name.
 //! * **Off the lock** ([`BackupJob::run`]): open the snapshot as a private collection, run the
 //!   unchanged `export_colpkg` into `.athena-backup-build-*`, fsync, verify, publish with a
 //!   no-clobber hard link to `backup-<stamp>.colpkg`, fsync the folder, and only then thin.
@@ -278,25 +280,9 @@ fn sweep_stale(dir: &Path, now: TimestampSecs) {
     }
 }
 
-/// Copies `from` to the new file `to`; on Windows opens the source with every share flag so the
-/// open SQLite handle does not block it (Anki's `read_locked_db_file`).
-fn copy_file(from: &Path, to: &Path) -> Result<()> {
-    let mut source = OpenOptions::new();
-    source.read(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        source.share_mode(0x1 | 0x2 | 0x4); // READ | WRITE | DELETE
-    }
-    let mut source = source.open(from)?;
-    let mut target = OpenOptions::new().write(true).create_new(true).open(to)?;
-    std::io::copy(&mut source, &mut target)?;
-    Ok(())
-}
-
 impl Collection {
     /// Like [`Collection::maybe_backup`], but returns after the quick part: the due check, a
-    /// checkpoint and a copy of the main file. Run the returned job (any thread) to build and
+    /// checkpoint and a copy of the collection. Run the returned job (any thread) to build and
     /// publish the backup without holding the collection (PERF-BACKUP).
     ///
     /// `Ok(None)`: not due, or another backup into `backup_folder` is still running. Errors:
@@ -425,7 +411,8 @@ impl Collection {
         }))
     }
 
-    /// Checkpoints the WAL and copies the main file to a dot-file beside the collection.
+    /// Checkpoints the WAL and copies the collection through SQLite (never a second descriptor on
+    /// the live file, STORAGE-FD-LOCKS) to a dot-file beside it.
     fn take_snapshot(&mut self) -> Result<Scratch> {
         if self.is_in_memory() {
             return Err(AppError::invalid_input(
@@ -434,15 +421,21 @@ impl Collection {
         }
         // Refuses inside a transaction; `Conflict` when the checkpoint stays busy.
         self.storage.checkpoint_truncate()?;
-        let source = self.paths.collection.clone();
-        let dir = source
+        let dir = self
+            .paths
+            .collection
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let snapshot = Scratch::named(dir, "snap", ".db");
         #[cfg(test)]
         let copy_began = std::time::Instant::now();
-        copy_file(&source, &snapshot.path)?;
+        // `create_new`: an existing file or a planted symlink is never reused.
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&snapshot.path)?;
+        self.storage.copy_to(&snapshot.path)?;
         #[cfg(test)]
         crate::storage::checkpointer_trace::update(|t| t.copy = copy_began.elapsed());
         Ok(snapshot)

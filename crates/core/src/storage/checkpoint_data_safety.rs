@@ -960,11 +960,13 @@ fn wal_frames_reads_sqlites_counters() {
     col.close(false).unwrap();
 }
 
-// ---- PERF-CHECKPOINT-c: a full upload pauses the checkpointer, like a backup. -------------------
+// ---- PERF-CHECKPOINT-c: a full upload during a pass does not fail busy. ------------------------
 // `full_upload` ran `wal_checkpoint(FULL)` on the collection connection while our own pass could
 // hold the checkpoint lock. SQLite takes that lock without calling a busy handler (sqlite3.c
 // 71291-71300, `sqlite3WalCheckpoint`), so the FULL returned busy at once and the user saw
-// "collection busy; try again".
+// "collection busy; try again". PERF-CHECKPOINT-c paused the pass around the FULL; since
+// STORAGE-FD-LOCKS the upload copies through SQLite's backup API with no checkpoint, so it needs
+// only a read transaction and leaves the pass alone.
 
 use std::sync::{Condvar, Mutex};
 
@@ -1010,7 +1012,7 @@ impl SyncTransport for UploadRecorder {
 }
 
 #[test]
-fn a_full_upload_during_a_pass_pauses_it_instead_of_failing_busy() {
+fn a_full_upload_during_a_pass_neither_fails_busy_nor_interrupts_it() {
     let dir = TempDir::new("upload");
     let path = dir.path("collection.db");
     let _off = NoCheckpointer::new();
@@ -1048,12 +1050,16 @@ fn a_full_upload_during_a_pass_pauses_it_instead_of_failing_busy() {
                 .unwrap();
             assert!(*held, "the stand-in pass never took the checkpoint lock");
         }
-        // Lets the pass go once a pause interrupts it (or once the upload gave up without one).
+        // Lets the pass and the writer go once the server has the upload: the collection was read
+        // while both held their locks. (Also on a pause's interrupt, or when the upload gave up.)
+        // The upload writes its sync stamps afterwards, which waits for the writer.
         let upload_done = &upload_done;
         let watch_shared = Arc::clone(&shared);
+        let received = &transport.0;
         scope.spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(30);
             while watch_shared.interrupts_sent() == 0
+                && received.lock().unwrap().is_none()
                 && !upload_done.load(Ordering::SeqCst)
                 && Instant::now() < deadline
             {
@@ -1073,15 +1079,16 @@ fn a_full_upload_during_a_pass_pauses_it_instead_of_failing_busy() {
         outcome
     });
     outcome.unwrap();
-    assert!(
-        shared.interrupts_sent() > 0,
-        "the upload did not pause the pass"
+    assert_eq!(
+        shared.interrupts_sent(),
+        0,
+        "the upload interrupted the pass"
     );
     assert!(
         !col.storage.checkpointer.as_ref().unwrap().is_paused(),
         "the upload left the checkpointer paused"
     );
-    // The upload carried the whole collection: the FULL checkpoint really ran.
+    // The upload carried the whole collection, WAL pages included.
     let body = transport.0.lock().unwrap().take().unwrap();
     let raw = jade_sync_types::codec::decompress_bounded(&body, 1 << 30).unwrap();
     let uploaded = dir.path("uploaded.db");
