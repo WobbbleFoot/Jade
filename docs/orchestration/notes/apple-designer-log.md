@@ -1994,11 +1994,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-03T07:59Z — owner (relayed): native menu bar stays
 - MSG-IN (master): owner decision A-MENUBAR-NATIVE, verbatim as relayed: "Menu bar: redraw? NO". The OS-native menu bar stays on every platform; AW-MENUBAR dropped; leave menu-bar options out of the next plan. AW-SETTINGS stands (A-SETTINGS-COPY). A relay, but recorded in the answers file by the master; nothing to build, so no confirmation needed.
 
+### 2026-12-03T08:10Z — MERGED AW-REF-b `d0662820`
+- MSG-IN (master): resumed after a context clear at 08:04Z; same address; MERGE-LOCK still mine (code-only + the one metrics line). Nothing of mine needed resending.
+- Local G6 on the branch: PASS (764 s). Main unmoved (`9c57bce2`).
+- §12: detached at origin/main; `merge --no-ff --no-commit agent/apple-designer/AW-REF-b`; restored docs/orchestration from origin/main; applied exactly `ignored.ts 2 → 3` in `docs/orchestration/metrics.json` (the master's option (b)); checked the orchestration diff is that one line. Quick gate on the merge tree with `GATES_SCANS=all`: PASS G0 G1 G8. Commit **`d0662820`** (parents 9c57bce2 + 8522551c; noreply); pushed `9c57bce2..d0662820`.
+- MSG-OUT: MERGED. Watching CI.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | **Next plan after AW-REF-b:** AW-SETTINGS (info hover, Today's heading scale; confirm A-SETTINGS-COPY with the owner directly). Menu bar: dropped (A-MENUBAR-NATIVE) | me | 06:57Z |
-| **AW-REF-b APPROVED** (round 1 `2a61be17`): when MERGE-LOCK comes, merge main, G6, §12 merge | main green | 07:36Z | 06:56Z |
+| **AW-REF-b merged `d0662820`**: watch CI; MERGE-UNLOCK | me | 08:10Z | 07:36Z | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
