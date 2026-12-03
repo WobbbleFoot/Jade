@@ -2185,6 +2185,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-03T11:47Z — MSG-IN (master): gap used
 - Three agent builds started (2 Rust, 1 vitest). The second ~25 min slot is mine on request; running builds finish alongside it, so rerun smooth/* once if noisy. No reply needed.
 
+### 2026-12-03T11:58Z — focus fix accepted and merged; slot 2 requested
+- Helper "focus" (high effort) `6cdc0176`:
+  - **cause 1** (proven): `after` focused once, before the deck h1 existed (no h1 while loading);
+  - **cause 2** (proven in jsdom): when the code was still loading past the hold, focus hit the Suspense fallback's sr-only stand-in h1, then React removed it → body. There is no remount in DeckOverview (a throwaway check: same element across a reload).
+  - **Fix:** `follow-heading.ts` `followHeading(page)` focuses the h1 now or when it appears, refocuses if the focused one is replaced while focus is on body, and stops on keydown/pointerdown, focus elsewhere, 3000 ms or stop(); AppFrame `move` counts moves and stops the previous wait.
+  - Tests: a late heading and a replaced stand-in (2 modes, red → green → red on revert); 2 guards; 9 unit tests with mutation checks.
+- I read the full diff. **Accepted.** Merged; the e2e worktree is fast-forwarded. Not covered: a heading that only becomes unhidden later (attribute change); recorded for the report.
+- MSG-OUT: slot 2 request.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
