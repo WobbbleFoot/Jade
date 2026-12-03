@@ -2233,10 +2233,20 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - The helper reported `/home` at 100% (355 MB free when I checked). At check-fast time it was back to 83 GB free (someone cleaned up; not me). I deleted nothing.
 - Helper resumed for the single approved run: nav spec once, re-capture of the sheets, screen-skeleton baselines (`missing`), a11y.
 
+### 2026-12-03T12:58Z — run 3 accepted; report done; quick gate; REVIEW REQUEST sent
+- Helper "snap" run (`cf196c22`):
+  - nav spec 10/10 (the new old-snapshot test only ever ran on the fixed code; the unit and frame tests prove the bug);
+  - sheets re-shot; I looked at the forward one myself: Today is visible at t=7 and fades, so fixed;
+  - screen-skeleton-{light,dark,light-hc} written (missing-only), and I looked at light; a11y 3/3.
+  - Merged → `4ff68e8a`; the sheet worktree is removed.
+- The report is complete (`2df7099a`).
+- Quick gate (GATES_SCANS=all, 58 paths): G0 PASS, G8 PASS, **G1 FAIL 4 > 3**: the conditional chromium-only skip in `e2e/nav/screen-change.spec.ts:31` (CDP slow-down; WebKit is in -c). Asked the master to approve a metrics.json bump to 4 in the merge.
+- MSG-OUT: REVIEW REQUEST AW-MOTION-a (summary, checks, two bugs found and fixed, the gate, test changes, helpers, SCREEN-ERROR-BOUNDARY).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **AW-MOTION-a in progress** (plan 10): helpers on a3 CSS, a4 scroll/focus, a4 bar/preload; then a5 e2e | me |
+| **AW-MOTION-a in review** (head `2df7099a`); then merge main, code-only merge after APPROVE and MERGE-LOCK | me |
 | SCREEN-ERROR-BOUNDARY: a failed screen import blanks the window (no error boundary); give it an error state with Retry | me (helper) |
 | ROW-MENU-BUBBLE (DeckList ••• click opens the deck): fix after AW-MOTION-a, red test in WIRE-P12.08 report Rev 1 | me (helper) | 10:43Z |
 | Review ui-authoring's DECKS-ROW-EXPORT-SCOPE diff (granted paths); approve WIRE-P12.08's deck-description* baselines | ui-authoring | 10:43Z |
