@@ -214,6 +214,10 @@ jobs:
         env:
           GATES_LANE: e2e
           GATES_PW_SHARD: ${{ matrix.shard }}/3
+          # TEST-OPT B, shadow mode (A-TEST-OPT 3): the recorder (app/e2e/impact.ts) notes what each
+          # test ran; every test still runs. e2e-report turns the records into the impact map.
+          PW_IMPACT: "1"
+          PW_IMPACT_DIR: ${{ github.workspace }}/target/gates/impact
           FULL: ${{ needs.plan.outputs.full }}
           CHANGED: ${{ needs.plan.outputs.paths }}
         run: |
@@ -227,6 +231,15 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           path: target/gates/blob/* # shard-i-of-n-k.zip, or shard-i-of-n.empty for an empty shard
+      - name: Upload the shard's test-impact records
+        if: ${{ !cancelled() }}
+        continue-on-error: true # shadow data: an artifact hiccup never turns a green shard red
+        uses: actions/upload-artifact@v4
+        with:
+          name: impact-${{ matrix.shard }}
+          if-no-files-found: warn
+          retention-days: 3
+          path: target/gates/impact/*.json
       # A failing e2e test leaves its Playwright trace and page snapshot here.
       - name: Upload Playwright failure traces
         if: failure()
@@ -244,8 +257,13 @@ jobs:
     # cover every shard; its failures fail the merge, so the gates still fail.
     if: ${{ !cancelled() && needs.plan.outputs.app == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the impact shadow report downloads an earlier run's map
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the shadow report diffs against an earlier map's commit
       - uses: ./.github/actions/linux-setup
         with:
           node: "true"
@@ -281,6 +299,35 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
           path: target/gates/playwright.json
+      # TEST-OPT B, shadow mode (A-TEST-OPT 3): build this commit's impact map, then report what the
+      # selection would have run for this commit against an earlier main map, and whether it would
+      # have missed a failing test. Report only: never fails the run; every test above ran.
+      - uses: actions/download-artifact@v4
+        if: ${{ !cancelled() }}
+        continue-on-error: true # shadow data
+        with:
+          pattern: impact-*
+          merge-multiple: true
+          path: target/gates/impact
+      - name: Test-impact map and shadow report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node tools/impact/build-map.mjs --commit "$GITHUB_SHA" --out target/gates/e2e-impact-map.json.gz target/gates/impact
+          tools/impact/shadow.sh target/gates/playwright.json target/gates/e2e-impact-shadow.json target/gates/playwright-list.json
+      - name: Upload the test-impact map and shadow report
+        if: ${{ !cancelled() }}
+        continue-on-error: true # shadow data
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-impact-map
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            target/gates/e2e-impact-map.json.gz
+            target/gates/e2e-impact-shadow.json
 
   policy:
     name: policy (deny, audit, gitleaks, brand, licences)

@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "../impact";
 import { openSection, test as walkerTest, waitUntilSettled } from "../gallery-helpers";
 import { modKey } from "../keys";
 import {
