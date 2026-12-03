@@ -2009,11 +2009,23 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Plan 9 written; **approved via ExitPlanMode** (no added words); copied to `notes/apple-designer-plan-9-settings.md`.
 - Branch `agent/apple-designer/AW-SETTINGS` = `2957c02a` (from `91019752` + main `d0662820`; restored my 36 docs paths; app identical to main). `handoffs/AW-SETTINGS.md` created.
 
+### 2026-12-03T08:34Z — AW-SETTINGS parts 1–3 committed
+- MSG-IN (master): both grants. `PluginsSettings.tsx` cross-path, look only. `insights.test:77` second approval on one condition, verbatim: "The test must still assert the full explanation text, now as the switch's accessible description, and the ⓘ's accessible name "About Show Insights". It must not just check that some description exists." Done that way.
+- **s1** `8c0cc2a3`:
+  - InfoHover (Base UI Popover `openOnHover` 300/150, focus-visible opens, press pins, pinned ignores hover-close, `initialFocus={false}`); `FormRow info`; `FormSection headerStyle/info` (the caption markup byte-identical when not opted in); gallery `info-hover` + `info-hover-open`;
+  - the class snapshot gains one line, `FORM_SECTION_TITLE`;
+  - tests: the module was missing at first, so the red was only for the import. I then broke focus-open and the sr-only description on purpose, saw the right test fail each time, and restored. The pin test failed for real until the hover-close guard went in.
+- **s2** `82dc50f2`: tab h1s, title headers, 16 explanations → ⓘ, old type → new, PluginsSettings look-only.
+  - **Slip:** I wrote this code before its tests. I then swapped the 6 old files back in and saw all 3 new or changed tests fail, and restored. Also found the old `insights.test` check would still pass on the new code (jsdom counts sr-only text as visible), so it is rewritten as the master asked.
+  - The Plugins list rows keep their old type (beyond the grant); for AW-WORK.
+- **s3** (the docs commit after this log): §3 info hover + grouped-form title headers; §5.9 the look; the walker gains settings* (screen list) and info-hover* (MIGRATED).
+- check-fast 0 (1,222).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | DECK-H1-STATES (queued under me by the master): a visually hidden h1 on the deck page while loading or failed | me | 08:19Z |
-| **AW-SETTINGS in progress** (plan 9): s1 next | me | 06:57Z |
+| **AW-SETTINGS in progress** (plan 9): s1–s3 done; s4 waits for a slot (walker red on old Settings, pictures, real window, break-ui) | master's slot | 06:57Z |
 | (closed: CI green, unlocked, MERGED logged) AW-REF-b `d0662820` | — | 08:10Z | 07:36Z | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
