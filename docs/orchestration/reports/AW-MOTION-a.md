@@ -47,12 +47,12 @@ Plan 10, owner-approved 2026-12-03 ("Screen-change motion (Recommended)"). This 
 | a5: e2e specs; Study preload hint; no group animation | `10bc8727`, `75bab52c`, `ae231d25` | accepted |
 | Focus bug found by the e2e run (high effort) | `6cdc0176` | accepted |
 | Frame pictures | `9aa9ac33` | approved after comparing old and new |
-| Loading skeleton | SKELETON | |
-| Contact sheets | SHEET | |
+| Loading skeleton: `ScreenSkeleton` replaces the spinner page as the code-loading fallback | `d1f3499a` | accepted; found that **no error boundary exists**, so a failed screen import blanks the window (follow-up SCREEN-ERROR-BOUNDARY) |
+| Contact sheets (0.1× CDP) | `2aacb326`, then `cf196c22` | the first sheet showed a **real bug**: forward to a title screen, the old screen was blank (the marks were set before the old snapshot, so its `data-enter` parts restarted their rise from 0). Fixed by a high-effort helper (`ea7b6d6f`: the marks are set inside the update callback); re-shot |
 
 ## Checks
 
-- `just check-fast`, exit 0, at every merge (latest: MERGE_TESTS tests).
+- `just check-fast`, exit 0, at every merge (latest: 1297 tests).
 - **Playwright slot 1:** nav spec ×3 gave 24 passed and 3 failed. All 3 were one test that found a **real bug** (Enter on a deck tile left focus on `<body>`). It was fixed, not loosened.
 - **Playwright slot 2** (Chromium, 1 worker):
   - nav ×3: 27/27;
@@ -61,6 +61,12 @@ Plan 10, owner-approved 2026-12-03 ("Screen-change motion (Recommended)"). This 
   - `a11y/keyboard.flows`: 27/27;
   - `i18n/rtl`: 38/38;
   - visual, no update: 448 passed and 4 failed, exactly the four expected frame pictures, re-shot and confirmed.
+- **Run 3** (Chromium, 1 worker): nav spec 10/10, including "the old screen is captured as it stands" (only ever run on the fixed code; the bug is proven by the unit and frame tests, which were red on revert); `screen-skeleton` baselines written with `missing` (light, dark, light-hc) and a11y 3/3.
+- **Contact sheets** (`assets/AW-MOTION-a/`):
+  - `screen-change-forward-light.png`: Today is visible at t=7 ms, fades as Decks' parts rise, and Decks alone shows from about 110 ms;
+  - `screen-change-back-dark.png`: Decks crossfades into Today, which settles down from above;
+  - `screen-change-reduced-light.png`: opacity only.
+  The sidebar and toolbar don't move in any of them.
 - **Probe** (a1, `study-reviewer`): a view-transition snapshot captures the card iframe in Chromium and Playwright WebKit (colours 180/180 and 246/246), so Study needs no fallback.
 
 ## Tests (all seen red first unless marked)
@@ -87,7 +93,9 @@ Plan 10, owner-approved 2026-12-03 ("Screen-change motion (Recommended)"). This 
   - no raw values;
   - no `:has(`.
 - **Screens:** `data-enter` marks on Today, Decks and the deck page (loaded only); Study preload hints.
-- **e2e** `e2e/nav/screen-change.spec.ts`: check 4, scroll, check 5 (key and click mid-transition), focus (tile and sidebar), check 7, row 6, rise and settle.
+- **e2e** `e2e/nav/screen-change.spec.ts`: check 4, scroll, check 5 (key and click mid-transition), focus (tile and sidebar), check 7, row 6, rise and settle, and the old screen captured as it stands.
+- **Marks after the snapshot:** a unit test that the old snapshot is taken under the previous marks (red, green, red on revert); the frame test asserts both moments.
+- **Skeleton** (11 tests): nothing before 150 ms, then the shape; `aria-busy` and status text; one h1; no spinner.
 - **Existing tests:** none were weakened. Every existing frame test passes unchanged (jsdom has no `startViewTransition`).
 
 ## Departures from plan 10
@@ -96,7 +104,8 @@ Plan 10, owner-approved 2026-12-03 ("Screen-change motion (Recommended)"). This 
 2. **The settle curve:** it is `spring.smooth`'s curve compressed to `dur.medium` (300 ms), not its natural 480 ms, so the change ends within the 300 ms budget. The spec says so now.
 3. **The launch route** stays a direct state change: it is set during render, before the first paint, so there is nothing to transition from.
 4. **Deck page steps:** hero + the whole Coming up tile, not hero / heading / tiles. A heading rising inside a still tile reads as a glitch.
-5. **`data-nav` stays until the next navigation**, instead of being removed when the transition finishes, so a rise still running isn't cut. An instant swap clears it.
+5. **The spinner page is gone**: the code-loading fallback is the delayed skeleton. The "spinner page on failure" of §2.5 never existed, because there is no error boundary; that is SCREEN-ERROR-BOUNDARY, next in my lane.
+6. **`data-nav` stays until the next navigation**, instead of being removed when the transition finishes, so a rise still running isn't cut. An instant swap clears it.
 
 ## Known limits (stated plainly)
 
@@ -110,8 +119,9 @@ Plan 10, owner-approved 2026-12-03 ("Screen-change motion (Recommended)"). This 
 
 - **AW-MOTION-b:** the shared element, the below-fold reveal, `frame-probe.ts`, the degrade ladder (and its CSS levels), the motion-lab readout, the 4× CPU throttle.
 - **AW-MOTION-c:** WebKit runs of `e2e/nav` and `e2e/smooth` (D8), the real WebKitGTK window, the owner's check.
+- **SCREEN-ERROR-BOUNDARY** (mine, next): a per-screen error state with Retry; today a failed screen import unmounts the whole root.
 - **ROW-MENU-BUBBLE** (DeckList ••• click also opens the deck): after this step.
 
 ## Head and spec
 
-Code head: HEAD. DESIGN_SYSTEM §2.5 and §4 updated in this step.
+Code head: see the review request. DESIGN_SYSTEM §2.5 and §4 updated in this step.
