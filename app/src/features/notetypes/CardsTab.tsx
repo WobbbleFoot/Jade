@@ -79,7 +79,7 @@ export function CardsTab({
 
   return (
     <div
-      data-screen-scroller=""
+      data-screen-scroller="cards"
       className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-5 @2xl:flex-row @2xl:overflow-hidden"
     >
       <div className="flex min-h-0 w-full shrink-0 flex-col gap-2 @2xl:w-48">

@@ -75,6 +75,7 @@ import {
   screenKind,
 } from "./screens";
 import { installPreloadIntent } from "./preload-intent";
+import { createScrollMemory } from "./scroll-memory";
 import { useScrolledUnder } from "./useScrolledUnder";
 import { deckSearch } from "../features/deck/model";
 import { useAppSettings } from "../features/settings/AppSettings";
@@ -180,19 +181,6 @@ function defaultStorage(): FrameStorage | null {
 
 /** How many history entries keep their scroll position (the navigation stack's own cap). */
 const SCROLL_ENTRIES = MAX_HISTORY;
-
-/** Saves the leaving screen's scroll position under its history entry. */
-function rememberScroll(tops: Map<number, number>, key: number, page: HTMLElement | null): void {
-  const scroller = page?.querySelector<HTMLElement>("[data-screen-scroller]");
-  if (!scroller) return;
-  tops.delete(key);
-  tops.set(key, scroller.scrollTop);
-  // A Map iterates in insertion order: the first key is the least recently saved.
-  for (const old of tops.keys()) {
-    if (tops.size <= SCROLL_ENTRIES) break;
-    tops.delete(old);
-  }
-}
 
 /** Focus is on the screen (inside <main>) or nowhere, not in the frame's own controls. */
 function focusOnPage(page: HTMLElement | null): boolean {
@@ -307,7 +295,7 @@ export function AppFrame({
   const navNow = useRef(nav);
   const mainRef = useRef<HTMLElement>(null);
   /** Each history entry's scroll position, by `entryKey`, kept for the last `SCROLL_ENTRIES`. */
-  const scrollTops = useRef(new Map<number, number>());
+  const [scrollMemory] = useState(() => createScrollMemory(SCROLL_ENTRIES));
   useLayoutEffect(() => {
     navNow.current = nav;
   });
@@ -343,7 +331,7 @@ export function AppFrame({
       // Test registries bring their own components; only the app's screens have code to fetch.
       prepare: screens === undefined ? () => preloadScreen(target.screen) : undefined,
       commit: () => {
-        rememberScroll(scrollTops.current, entryKey(navNow.current), mainRef.current);
+        scrollMemory.save(entryKey(navNow.current), mainRef.current);
         ready = expectScreenReady(routeKey(target));
         setNav(update);
       },
@@ -352,9 +340,7 @@ export function AppFrame({
         const page = mainRef.current;
         if (!page) return;
         // A visit Back or Forward returns to comes back where it was left; a new one at the top.
-        const top = scrollTops.current.get(entryKey(navNow.current));
-        const scroller = page.querySelector<HTMLElement>("[data-screen-scroller]");
-        if (scroller && top !== undefined) scroller.scrollTop = top;
+        scrollMemory.restore(entryKey(navNow.current), page);
         // The heading may come later (code or data still loading): focus reaches it then.
         if (mine === moves.current && focusWasOnPage && focusOnPage(page))
           stopFollow.current = followHeading(page);

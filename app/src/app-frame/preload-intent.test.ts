@@ -57,6 +57,21 @@ describe("installPreloadIntent", () => {
     expect(preload).not.toHaveBeenCalled();
   });
 
+  it("asks again for a screen whose preload failed", async () => {
+    preload.mockRejectedValueOnce(new Error("chunk failed to load"));
+    fireEvent.pointerOver(byId("browse"));
+    expect(preload).toHaveBeenCalledTimes(1);
+    // Let the rejection settle before the next intent.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    fireEvent.pointerOver(byId("browse"));
+    expect(preload.mock.calls).toEqual([["browse"], ["browse"]]);
+    // It loaded this time: once is enough.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.focusIn(byId("browse"));
+    expect(preload).toHaveBeenCalledTimes(2);
+  });
+
   it("stops listening once uninstalled", () => {
     uninstall();
     fireEvent.pointerOver(byId("inner"));
