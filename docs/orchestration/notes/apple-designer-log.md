@@ -1873,6 +1873,22 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - BATCH-37 is on main (`bd0d9745`). Branch `agent/apple-designer/SIDEBAR-FOLD` from `4226f7af` + `origin/main`: the merge conflicted on my log and deleted my files (main keeps agent docs off). Restored my 22 paths (`notes/apple-designer*`, `reports/AW-*`, assets, my handoffs) from HEAD, took main's for others' (ASSIGNMENTS, ORCHESTRATION, SKILLS, handoffs/README, metrics.json). Merge `be349025`; `git diff origin/main HEAD -- app` empty.
 - `handoffs/SIDEBAR-FOLD.md` created.
 
+### 2026-12-03T05:05Z — SIDEBAR-FOLD s1–s4: red seen, fix committed `cc5fdd6e`
+- Master: "go: short slot" (after the assistant's TEST-OPT-1c run). **Red run** on `be349025` + tests:
+  - row 17 Today and Decks failed: two layout-shift entries on the 1280→600 step, ~40–60 ms apart, the second including the sidebar;
+  - my first peek-widening test (sweep 699→700→1280) **passed on the old code: it did not catch the defect**. Across 699/700 the content barely moves before the late fold, so there is one entry, not two. Changed it to one big step (600→1280); then red with two entries. Logged as a lesson: a sweep needs a step where the content moves before the fold;
+  - Vitest: 6 new or changed tests red for the right reasons (missing module, `foldState` not a function, `hidden` present, classes missing, "All 6 decks", no "All decks" button).
+- **MSG-OUT (msg `eca98376`): slot done + TEST-OPT-1c OK.** Read `.claude/tmp/research/TEST-OPT-1c-SLOT-RESULTS.md`: visual 441/441, 0 unexpected diffs (only the gate's must-fail test 431); walker 521/521 with the recorder off; reuse saves ~29.5 s. Condition 2 met.
+- **Code:**
+  - `design/breakpoints.ts` (`NARROW_WINDOW_PX`, `NARROW_QUERY` "(width < 700px)");
+  - `tokens.css` `@theme { --breakpoint-fold: 700px }` (plan risk 1 did not happen: `tokens.test` green);
+  - `SplitView` `fold` prop + `foldState`/`FOLD_PANE`;
+  - `AppFrame` passes `fold`, and `TITLE_BAR_PAD` uses the same state;
+  - `useNarrowWindow` uses the shared query (the planned re-export of `NARROW_WINDOW_PX` dropped: no user);
+  - "All decks"; DESIGN_SYSTEM §2.3, §4, §5.1.
+- `check-fast` exit 0 (1,062 tests). Commit `cc5fdd6e`.
+- **MSG-OUT (msg `00b8e4a6`):** asked for a ~45-min quiet slot (smooth ×3, a11y specs, pictures, G6, debug build + real-window probe).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
