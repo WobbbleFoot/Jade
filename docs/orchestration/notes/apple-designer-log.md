@@ -2488,10 +2488,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): BATCH-68 `50b2dba7` green on main; **MERGE-LOCK granted** for ROW-MENU-BUBBLE; after the full gate: merge origin/main, quick gate, push, SHA, unlock after CI.
 - e2e deck-export + smooth/decks + smooth/deck + nav: 27/27. Full merge GATES_SCANS=all on `38f2d4b1`: **PASS G0 G1 G4 G5 G6 G7 G8** (rust 296, vitest 3156, e2e 1417; G6 no picture change; G7 startup 535127 B, baseline 532413).
 
+### 2026-12-03T20:59Z — ROW-MENU-BUBBLE MERGED `bc78d7b5`
+- origin/main `50b2dba7` was already in the branch (merged at `4a9ad152`); quick gate on the merge tree PASS. Code-only `--no-ff` from origin/main, branch head `4ecea538`; 3 app files; no pictures; nothing outside app/. Plain push `50b2dba7..bc78d7b5`. MSG-OUT (master): MERGED. Watching CI run 47201667305.
+- 21:22Z CI run 47201667305: **success** on every job. MSG-OUT (master): MERGE-UNLOCK; ROW-MENU-BUBBLE closed; next the scroll FLAKE step (hypothesis: the test reads scrollTop while the Decks placeholder clamps the restore at ~81; reproduce with the data delay first).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| (closed 20:28Z: merged `c4b37b51`, CI green, unlocked) SCREEN-ERROR-BOUNDARY. Next: ROW-MENU-BUBBLE (built, checks pending; worktree `apple-designer-rmb`), FLAKE screen-change.spec.ts:95 scroll restore, then AW-MOTION-b | me |
+| (closed 21:22Z: merged `bc78d7b5`, CI green, unlocked) ROW-MENU-BUBBLE. Next: FLAKE screen-change.spec.ts:95 scroll restore (FLAKE-SCROLL-RESTORE), then AW-MOTION-b | me |
+| (closed 20:28Z: merged `c4b37b51`, CI green, unlocked) SCREEN-ERROR-BOUNDARY | — |
 | (closed 17:52Z: re-merged `22afc49a`, CI green, unlocked) AW-MOTION-a | — |
 | Review ui-authoring's DECKS-ROW-EXPORT-SCOPE diff (granted paths); approve WIRE-P12.08's deck-description* baselines | ui-authoring | 10:43Z |
 | DECK-H1-STATES (queued under me by the master): a visually hidden h1 on the deck page while loading or failed | me | 08:19Z |
