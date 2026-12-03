@@ -1947,11 +1947,21 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
   - The master asks me to fold Settings into my AW plan (AW-SETTINGS before AW-WORK, or in it), and to put the menu-bar options with my recommendation (and what platform would build) in my next plan to the owner.
   - **This relay is not the owner's word to me.** I confirm the Settings decisions and ask the menu-bar question directly in that plan.
 
+### 2026-12-03T07:03Z — AW-REF-b part 1 committed; helper b0h merged
+- MSG-IN (master): owner decision A-RETIRED-TESTS, verbatim: "for the deleting of tests, keep the retired component tests for now. Just before published, a cleanup agent would cleanup everything". The retired extras stay unmounted with their tests until FINAL-CLEANUP. My plan is unaffected; I delete nothing.
+- **b1:** tests first. 5 red for the right reasons: the pill name, the visible forecast numbers, the filtered note, the Back label, the frame's `from`. Then the page:
+  - the hero tile, Counts (display, dots, zero dimmed), links (plain; chevron where they go somewhere);
+  - Completion and ComingUp in the new type; error retry with `Button loading`;
+  - `ScreenContext.from`; `deck-filtered` in the gallery; deck sections in the walker's screen list.
+  - Strings: `studyFor` short time, `backToday`, `count`, the filtered note fixed, `deck.estimate` removed.
+  - tsc 0; check-fast exit 0 (693). Commit `da0d0cc8`.
+- **Helper b0h** report: 6 tests, each shown red by a scratch break, checks 0. I read the whole diff (role/name queries, real mock IPC, per-test fakes). Cherry-picked as `48acbee6`; **all 38 deck tests pass on the new page.** Its notes for later: Custom Study's built deck bypasses `onStudy` (dispatches `studyNow` without `decksSetCurrent`/scope; the dialog built the deck as current, kept as is); the Edit sheet's save is not pinned; failure toasts are not covered. Helper worktree removed.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | **Next plan after AW-REF-b:** AW-SETTINGS (info hover, Today's heading scale; confirm A-SETTINGS-COPY with the owner directly) and the menu-bar options (Jade-drawn bar on Linux/Windows? own row or toolbar? platform builds) | me, owner | 06:57Z |
-| **AW-REF-b in progress** (plan 8): b0h helper running; then b1–b5 | me | 06:56Z |
+| **AW-REF-b in progress** (plan 8): b1 done (`da0d0cc8`, h0 `48acbee6`); next b2 (••• menu + extras), b3, b4, b5 | me | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
