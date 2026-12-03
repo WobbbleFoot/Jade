@@ -1862,9 +1862,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-03T03:35Z — the master session renamed to "master"
 - Message from the same socket (1294493): the owner renamed [43ffba] to "master". ListAgents shows `master [43ffba]` ("says it was master-session-handoff-plan until 3m ago"). Same session, same ref; master messages go to "master".
 
+### 2026-12-03T04:34Z — OWNER: the rest line's link drops its number
+- Asked in chat, with three options: (1) "2 main decks have nothing due today. All 6 decks"; (2) the link "Manage all 6 decks"; (3) "2 decks have nothing due today. All decks", with no number in the link. Mine was 3: every number left on Today then counts main decks.
+- Owner, verbatim: "pick 3".
+- Change: `home.decks.all` other → "All decks" (one stays "Your deck"); DESIGN_SYSTEM §5.1 to match; the home.test "All N decks" assertion changes (before → after in the plan); pictures today*, frame. It goes into the SIDEBAR-FOLD plan, so the frame and today pictures are re-shot once. Sent to the master for the answers file.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| The rest line's link becomes "All decks" (owner "pick 3"): goes into the SIDEBAR-FOLD plan | me | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
 | **AW-REF-a-fix** (the master's five + h1 on Retry + the promised checks): plan it after the merge, then SIDEBAR-FOLD | me | 17:19Z |
