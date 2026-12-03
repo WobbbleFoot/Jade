@@ -262,7 +262,22 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
       const id = nextId++;
       return new Promise<SandboxReply>((resolve) => {
         pending.set(id, resolve);
-        f.contentWindow?.postMessage({ type: "jade-sched-run", id, script, input, timeoutMs }, "*");
+        try {
+          f.contentWindow?.postMessage(
+            { type: "jade-sched-run", id, script, input, timeoutMs },
+            "*",
+          );
+        } catch (error) {
+          // Input that fails to clone (DataCloneError) fails the same way every time for these
+          // states: the card's own failure, not a retry. Any other throw is the host's: retry.
+          pending.delete(id);
+          const unclonable = error instanceof DOMException && error.name === "DataCloneError";
+          resolve(
+            unclonable
+              ? { ok: false, error: String(error) }
+              : { ok: false, error: String(error), retry: true },
+          );
+        }
       });
     },
     reset() {

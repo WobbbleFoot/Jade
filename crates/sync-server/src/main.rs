@@ -31,6 +31,67 @@ fn healthcheck() -> ExitCode {
     }
 }
 
+/// Resolves when the process is asked to stop: SIGTERM (what `docker stop` and systemd send) or
+/// SIGINT (Ctrl-C). On Unix the handlers are registered when this is called, not when the future
+/// is first polled. Elsewhere (Windows) only Ctrl-C is handled, and `tokio::signal::ctrl_c`
+/// registers on the first poll, once `serve` is running. The server then stops accepting
+/// connections and answers the HTTP requests in flight (SYNC_PROTOCOL §2); a sync spanning the
+/// stop is cut off and retried. A handler that cannot be registered is logged and never fires:
+/// it must not stop the server the moment it starts.
+fn shutdown_signal() -> impl std::future::Future<Output = ()> + Send + 'static {
+    #[cfg(unix)]
+    let (term, int) = {
+        use tokio::signal::unix::SignalKind;
+        (
+            unix_signal(SignalKind::terminate(), "SIGTERM"),
+            unix_signal(SignalKind::interrupt(), "SIGINT"),
+        )
+    };
+    #[cfg(not(unix))]
+    let (term, int) = (std::future::pending::<&'static str>(), async {
+        match tokio::signal::ctrl_c().await {
+            Ok(()) => "SIGINT",
+            Err(err) => {
+                tracing::error!(%err, "cannot listen for Ctrl-C");
+                std::future::pending().await
+            }
+        }
+    });
+    async move {
+        let signal = tokio::select! {
+            name = term => name,
+            name = int => name,
+        };
+        tracing::info!(
+            signal,
+            "shutdown signal received, finishing in-flight requests"
+        );
+    }
+}
+
+/// Registers a handler for `kind` now; the future resolves to `name` when the signal arrives.
+#[cfg(unix)]
+fn unix_signal(
+    kind: tokio::signal::unix::SignalKind,
+    name: &'static str,
+) -> impl std::future::Future<Output = &'static str> + Send + 'static {
+    let stream = match tokio::signal::unix::signal(kind) {
+        Ok(stream) => Some(stream),
+        Err(err) => {
+            tracing::error!(%err, signal = name, "cannot listen for signal");
+            None
+        }
+    };
+    async move {
+        if let Some(mut stream) = stream
+            && stream.recv().await.is_some()
+        {
+            return name;
+        }
+        std::future::pending().await
+    }
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("--healthcheck") {
@@ -50,6 +111,9 @@ async fn main() -> ExitCode {
         }
     };
     let bind_addr = config.bind_addr;
+    // Before bind: once the server is listening, SIGTERM and SIGINT must never fall back to
+    // their default action (instant death, in-flight requests cut off).
+    let shutdown = shutdown_signal();
     let state = match AppState::with_system_clock(config) {
         Ok(state) => state,
         Err(err) => {
@@ -64,12 +128,14 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // The bound address, so `BIND_ADDR=…:0` logs the port the OS picked.
+    let bind_addr = listener.local_addr().unwrap_or(bind_addr);
     tracing::info!(%bind_addr, "jade-sync-server listening");
-    let shutdown = async {
-        let _ = tokio::signal::ctrl_c().await;
-    };
     match serve(state, listener, shutdown).await {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            tracing::info!("shutdown complete");
+            ExitCode::SUCCESS
+        }
         Err(err) => {
             tracing::error!(%err, "server error");
             ExitCode::FAILURE

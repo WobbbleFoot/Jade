@@ -17,4 +17,8 @@ EXPOSE 8080
 USER nonroot
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/usr/local/bin/jade-sync-server", "--healthcheck"]
+# SIGTERM (Docker's default, stated here so it stays): the server stops accepting connections
+# and answers the HTTP requests already in flight, then exits. A sync is several requests, so one
+# spanning the stop is cut off, rolled back and retried by the client. Compose allows 40 s.
+STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/jade-sync-server"]

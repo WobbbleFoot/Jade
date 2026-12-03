@@ -1,4 +1,4 @@
-import { runInNewContext } from "node:vm";
+import { createContext, runInContext, runInNewContext } from "node:vm";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { QueuedCard } from "../../../ipc/bindings";
 import { fakeCard } from "../test-fixtures";
@@ -14,32 +14,97 @@ import {
 import { toProtoJson } from "./proto-json";
 import { HIDDEN_GLOBALS, sandboxDocument, SANDBOX_CSP, workerSource } from "./sandbox-source";
 
+/** A `Blob` stand-in that keeps its text, for the fake blob store below. */
+class FakeBlob {
+  readonly text: string;
+  constructor(parts: unknown[]) {
+    this.text = parts.map(String).join("");
+  }
+}
+
+/** A blob URL store, as `URL.createObjectURL` keeps one: what `importScripts` / `Worker` load. */
+function blobStore() {
+  const blobs = new Map<string, string>();
+  let n = 0;
+  return {
+    blobs,
+    URL: {
+      createObjectURL: (b: FakeBlob) => {
+        n += 1;
+        const url = `blob:fake/${String(n)}`;
+        blobs.set(url, b.text);
+        return url;
+      },
+      revokeObjectURL: (url: string) => {
+        blobs.delete(url);
+      },
+    },
+  };
+}
+
 /**
- * Runs the real worker source in a fresh V8 context that stands in for a worker global scope
- * (with the network/IPC globals a worker might have), then feeds it one input message.
+ * Starts the real worker source in a fresh V8 context that stands in for a worker global scope
+ * (with the network/IPC globals a worker might have, and `importScripts` of blob URLs). Returns
+ * what it posted while starting and a way to send it the input message.
  */
+function bootFakeWorker(
+  script: string,
+  onPost: (data: unknown) => void = () => undefined,
+  /** A host failure to inject: the blob store or the script load throws this. */
+  hostFails?: { at: "createObjectURL" | "importScripts"; error: () => unknown },
+) {
+  const posts: unknown[] = [];
+  let onMessage: ((e: { data: unknown }) => void) | null = null;
+  const store = blobStore();
+  const scope: Record<string, unknown> = {
+    fetch: () => "network!",
+    XMLHttpRequest: () => "xhr!",
+    WebSocket: () => "ws!",
+    importScripts: (url: string) => {
+      if (hostFails?.at === "importScripts") throw hostFails.error();
+      // A blob that fails to compile throws its SyntaxError here, as a browser's does.
+      runInContext(store.blobs.get(url) ?? "", context);
+    },
+    __TAURI_INTERNALS__: { invoke: () => "ipc!" },
+    __TAURI__: {},
+    Blob: FakeBlob,
+    URL:
+      hostFails?.at === "createObjectURL"
+        ? {
+            ...store.URL,
+            createObjectURL: () => {
+              throw hostFails.error();
+            },
+          }
+        : store.URL,
+    postMessage: (data: unknown) => {
+      posts.push(data);
+      onPost(data);
+    },
+    addEventListener: (_type: string, fn: (e: { data: unknown }) => void) => {
+      onMessage = fn;
+    },
+  };
+  scope["self"] = scope;
+  const context = createContext(scope);
+  runInContext(workerSource(script, HIDDEN_GLOBALS), context);
+  return {
+    posts,
+    send: (data: unknown) => {
+      onMessage?.({ data });
+    },
+  };
+}
+
+/** Runs the real worker source in a fake worker scope and feeds it one input message. */
 async function runInFakeWorker(script: string, input: unknown): Promise<SandboxReply> {
   return new Promise((resolve) => {
-    let onMessage: ((e: { data: unknown }) => void) | null = null;
-    const scope: Record<string, unknown> = {
-      fetch: () => "network!",
-      XMLHttpRequest: () => "xhr!",
-      WebSocket: () => "ws!",
-      importScripts: () => "imported!",
-      __TAURI_INTERNALS__: { invoke: () => "ipc!" },
-      __TAURI__: {},
-      postMessage: (data: SandboxReply | { ready: true }) => {
-        if ("ready" in data) return; // start-up handshake (the frame then sends the input)
-        resolve(data);
-      },
-      addEventListener: (_type: string, fn: (e: { data: unknown }) => void) => {
-        onMessage = fn;
-      },
-    };
-    scope["self"] = scope;
-    runInNewContext(workerSource(script, HIDDEN_GLOBALS), scope);
-    const deliver = onMessage as ((e: { data: unknown }) => void) | null;
-    deliver?.({ data: input });
+    const w = bootFakeWorker(script, (data) => {
+      // The start-up handshake (the frame then sends the input) is not the reply.
+      if (typeof data === "object" && data !== null && "ready" in data) return;
+      resolve(data as SandboxReply);
+    });
+    w.send(input);
   });
 }
 
@@ -91,6 +156,60 @@ describe("worker source (P14.02b)", () => {
       normal: { review: expect.objectContaining({ scheduledDays: 11 }) as unknown },
     });
     expect(r.customData["good"]).toEqual({ d: 7 });
+  });
+
+  // STUDY-BACKSTOP-FOLLOW-b: the prelude loads the script itself, so a compile error is an
+  // exception it catches and reports, whatever the engine reports for a worker that fails to
+  // compile (webkit2gtk: a plain Event, which the frame takes for a load failure).
+  it("a script that fails to compile posts a load error with its SyntaxError, and never ready", () => {
+    const w = bootFakeWorker("(");
+    expect(w.posts).toEqual([{ loadError: expect.stringContaining("SyntaxError") as unknown }]);
+  });
+
+  it("the script cannot reach the prelude's saved importScripts", async () => {
+    const reply = await runInFakeWorker(
+      `customData.good.i = typeof __import + typeof importScripts;`,
+      input(fakeCard(1)),
+    );
+    expect((reply as { customData: { good: { i: string } } }).customData.good.i).toBe(
+      "undefinedundefined",
+    );
+  });
+
+  // FOLLOW-b r1 Should 2: the prelude failing to load the script for a reason of the host's (the
+  // network/CSP refusing the blob, the blob store failing) is not the script's error: the frame
+  // tags it retry. Only a compile error or the script's own top-level throw is a load error.
+  it.each<[string, NonNullable<Parameters<typeof bootFakeWorker>[2]>]>([
+    [
+      "importScripts refuses the blob (NetworkError)",
+      {
+        at: "importScripts",
+        error: () => new DOMException("Failed to load 'blob:x'", "NetworkError"),
+      },
+    ],
+    [
+      "the blob URL can't be made",
+      { at: "createObjectURL", error: () => new TypeError("blob store gone") },
+    ],
+  ])("a host load failure (%s) posts a host error, and never ready", (_name, hostFails) => {
+    const w = bootFakeWorker("customData.good.x = 1;", undefined, hostFails);
+    expect(w.posts).toEqual([{ hostError: expect.any(String) as unknown }]);
+  });
+
+  it("the script's own top-level throw stays its load error, whatever it is named", () => {
+    const w = bootFakeWorker(`}; const e = new Error("mine"); e.name = "NetworkError"; throw e; {`);
+    expect(w.posts).toEqual([{ loadError: "NetworkError: mine" }]);
+  });
+
+  it("a very long load error is cut to 500 characters", () => {
+    const w = bootFakeWorker(`}; throw new Error("${"x".repeat(2000)}"); {`);
+    const [post] = w.posts as { loadError: string }[];
+    expect(post?.loadError.length).toBeLessThanOrEqual(501);
+    expect(post?.loadError.startsWith("Error: xxx")).toBe(true);
+  });
+
+  it("a script that compiles posts ready once, and nothing else before its input", () => {
+    expect(bootFakeWorker("customData.good.x = 1;").posts).toEqual([{ ready: true }]);
   });
 
   it("the sandbox document is opaque-origin ready and blocks connections", () => {
@@ -340,6 +459,11 @@ describe("sandbox frame retry tags", () => {
     ],
     // A failed fetch of the worker script fires a plain Event (no message): not the script's fault.
     ["the worker fails to load", (f) => f.worker().onerror?.({ preventDefault: () => undefined })],
+    // FOLLOW-b r1 Should 2: the prelude could not load the script for a host reason.
+    [
+      "the prelude reports a host load failure",
+      (f) => f.worker().onmessage?.({ data: { hostError: "NetworkError: refused" } }),
+    ],
   ])("tags retry when %s", async (_name, act) => {
     vi.useFakeTimers();
     try {
@@ -365,6 +489,12 @@ describe("sandbox frame retry tags", () => {
       "the script fails to compile",
       (w) => w.onerror?.(error("Uncaught SyntaxError: Unexpected end of input")),
       { ok: false, error: "Uncaught SyntaxError: Unexpected end of input" },
+    ],
+    // STUDY-BACKSTOP-FOLLOW-b: the prelude caught the script's compile error and reported it.
+    [
+      "the prelude reports the script's load error",
+      (w) => w.onmessage?.({ data: { loadError: "SyntaxError: Unexpected end of input" } }),
+      { ok: false, error: "SyntaxError: Unexpected end of input" },
     ],
     [
       "an escaped script posts before ready",
@@ -412,6 +542,116 @@ describe("sandbox frame retry tags", () => {
   });
 });
 
+/**
+ * MODEL TEST (STUDY-BACKSTOP-FOLLOW-b): webkit2gtk, the Linux app's webview, reports a dedicated
+ * worker whose script fails to compile as a plain `error` Event, without the ErrorEvent message
+ * Chromium gives. The frame reads a plain Event as "the worker script failed to load" and tags it
+ * retry (sandbox-source.ts `worker.onerror`), so before this step a script with a syntax error
+ * was retried on every showing, never reported as its own error.
+ *
+ * The real frame script runs in node:vm with a Worker double that runs the real worker source in
+ * its own vm context and behaves like webkit2gtk: a compile error of the worker's own source
+ * fires a plain Event; anything else posts as usual. It models the engine, not the code under
+ * test; a real WebKit run is the e2e "a script that fails to compile reports SyntaxError" in the
+ * `webkit` Playwright project, and webkit2gtk itself is a manual check (report).
+ */
+describe("sandbox frame on a WebKit-like engine (model)", () => {
+  async function runFrame(script: string): Promise<unknown> {
+    const html = sandboxDocument();
+    const frameScript = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
+    const store = blobStore();
+    const replies: { type: string; reply?: unknown }[] = [];
+    let listener: ((e: unknown) => void) | null = null;
+    const parent = { postMessage: (m: { type: string }) => replies.push(m) };
+
+    class WebKitLikeWorker {
+      onmessage: ((m: { data: unknown }) => void) | null = null;
+      onerror: ((e: { message?: string; preventDefault(): void }) => void) | null = null;
+      onmessageerror: (() => void) | null = null;
+      private inbox: ((e: { data: unknown }) => void) | null = null;
+      private dead = false;
+      constructor(url: string) {
+        const scope: Record<string, unknown> = {
+          Blob: FakeBlob,
+          URL: store.URL,
+          importScripts: (u: string) => {
+            runInContext(store.blobs.get(u) ?? "", context);
+          },
+          postMessage: (data: unknown) => {
+            setTimeout(() => {
+              if (!this.dead) this.onmessage?.({ data: structuredClone(data) });
+            });
+          },
+          addEventListener: (_t: string, fn: (e: { data: unknown }) => void) => {
+            this.inbox = fn;
+          },
+        };
+        scope["self"] = scope;
+        const context = createContext(scope);
+        try {
+          runInContext(store.blobs.get(url) ?? "", context);
+        } catch (e) {
+          const compile = (e as { name?: unknown } | null)?.name === "SyntaxError";
+          setTimeout(() => {
+            // webkit2gtk: no message for a compile error; an uncaught throw is an ErrorEvent.
+            this.onerror?.(
+              compile
+                ? { preventDefault: () => undefined }
+                : { message: String(e), preventDefault: () => undefined },
+            );
+          });
+        }
+      }
+      postMessage(data: unknown) {
+        setTimeout(() => this.inbox?.({ data: structuredClone(data) }));
+      }
+      terminate() {
+        this.dead = true;
+      }
+    }
+
+    runInNewContext(frameScript, {
+      parent,
+      addEventListener: (_t: string, fn: (e: unknown) => void) => {
+        listener = fn;
+      },
+      setTimeout,
+      clearTimeout,
+      Blob: FakeBlob,
+      URL: store.URL,
+      Worker: WebKitLikeWorker,
+    });
+    const run = listener as ((e: unknown) => void) | null;
+    run?.({
+      source: parent,
+      data: { type: "jade-sched-run", id: 1, script, input: INPUT_FOR_FRAME, timeoutMs: 100 },
+    });
+    await vi.waitFor(
+      () => {
+        if (!replies.some((m) => m.type === "jade-sched-result")) throw new Error("no reply yet");
+      },
+      { timeout: 2000 },
+    );
+    return replies.find((m) => m.type === "jade-sched-result")?.reply;
+  }
+
+  const INPUT_FOR_FRAME = input(fakeCard(1));
+
+  it("a script that fails to compile is reported as its SyntaxError, not tagged retry", async () => {
+    expect(await runFrame("(")).toEqual({
+      ok: false,
+      error: expect.stringContaining("SyntaxError") as unknown,
+    });
+  });
+
+  it("a valid script still runs (guard)", async () => {
+    expect(await runFrame("customData.good.k = 1;")).toMatchObject({
+      ok: true,
+      customData: { good: { k: 1 } },
+    });
+  });
+});
+
 describe("iframe sandbox host (createIframeSandbox)", () => {
   /** A sandbox whose frame said "ready" and got run 1 (jsdom runs no frame script). */
   async function host() {
@@ -448,6 +688,47 @@ describe("iframe sandbox host (createIframeSandbox)", () => {
     const t = await host();
     t.post({ type: "jade-sched-result", id: 1, reply });
     expect(await t.pending).toEqual(expected);
+  });
+
+  // STUDY-BACKSTOP-FOLLOW-b: input that can't be cloned into the frame fails the same way every
+  // time for these states, so it is the card's failure (cached), not a retry on every showing.
+  it("a run whose input can't be sent to the frame (DataCloneError) is not tagged retry", async () => {
+    const sb = createIframeSandbox(document);
+    onTestFinished(() => {
+      sb.reset();
+    });
+    const pending = sb.run("x", input(fakeCard(1)), 100);
+    const win = [...document.querySelectorAll("iframe")].at(-1)?.contentWindow;
+    if (!win) throw new Error("no frame");
+    vi.spyOn(win, "postMessage").mockImplementation(() => {
+      throw new DOMException("could not be cloned", "DataCloneError");
+    });
+    window.dispatchEvent(
+      new MessageEvent("message", { data: { type: "jade-sched-ready" }, source: win }),
+    );
+    expect(await pending).toEqual({ ok: false, error: "DataCloneError: could not be cloned" });
+  });
+
+  // FOLLOW-b r1 Should 3: only a DataCloneError is the card's own failure; any other synchronous
+  // throw (the frame went away mid-send, a host bug) is the host's, worth another try.
+  it.each([
+    ["a TypeError", () => new TypeError("contentWindow is gone")],
+    ["another DOMException", () => new DOMException("detached", "InvalidStateError")],
+  ])("a postMessage that throws %s is tagged retry", async (_name, make) => {
+    const sb = createIframeSandbox(document);
+    onTestFinished(() => {
+      sb.reset();
+    });
+    const pending = sb.run("x", input(fakeCard(1)), 100);
+    const win = [...document.querySelectorAll("iframe")].at(-1)?.contentWindow;
+    if (!win) throw new Error("no frame");
+    vi.spyOn(win, "postMessage").mockImplementation(() => {
+      throw make();
+    });
+    window.dispatchEvent(
+      new MessageEvent("message", { data: { type: "jade-sched-ready" }, source: win }),
+    );
+    expect(await pending).toMatchObject({ ok: false, retry: true });
   });
 
   it("a reset run is worth retrying", async () => {
