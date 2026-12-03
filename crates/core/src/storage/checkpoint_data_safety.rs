@@ -1203,25 +1203,34 @@ fn a_commit_during_a_pass_is_flushed_by_a_later_pass() {
 // that tells any other opener the wal-index is live. POSIX drops every lock a process holds on a
 // file when the process closes any descriptor to it (sqlite.org/howtocorrupt.html §2.2), so the
 // checkpointer must only ever reach the file through SQLite, which shares one descriptor per file
-// within the process. Linux lists every lock in /proc/locks; the test counts ours on `-shm`.
+// within the process. The test counts the locks the kernel lists on SQLite's descriptor.
 
-/// POSIX locks this process holds on `<db>-shm` (/proc/locks: `n: POSIX ADVISORY READ|WRITE pid
-/// maj:min:inode start end`). The inode comes from `stat`, so counting opens nothing.
+/// POSIX locks this process holds on `<db>-shm`: the `lock:` lines of `/proc/self/fdinfo/<fd>`
+/// for each of our descriptors on that file (SQLite keeps one). One fdinfo file is one record,
+/// built under the inode's lock-list lock, so it is a consistent snapshot. Not `/proc/locks`: it
+/// lists every lock on the machine and is read a page at a time by position, so other processes
+/// taking and dropping locks between two reads make it skip or repeat lines (PERF-CHECKPOINT-d r1:
+/// under load it showed 0 or 2 of our locks while fdinfo showed SQLite's 1). Descriptors are
+/// matched by `stat` (device and inode), so counting opens nothing.
 #[cfg(target_os = "linux")]
 fn shm_locks_held_here(db: &Path) -> usize {
     use std::os::unix::fs::MetadataExt;
-    let inode = std::fs::metadata(shm_of(db)).unwrap().ino().to_string();
-    let pid = std::process::id().to_string();
-    std::fs::read_to_string("/proc/locks")
+    let shm = std::fs::metadata(shm_of(db)).unwrap();
+    std::fs::read_dir("/proc/self/fd")
         .unwrap()
-        .lines()
-        .map(|line| line.split_whitespace().collect::<Vec<_>>())
-        .filter(|f| {
-            f.get(1) == Some(&"POSIX")
-                && f.get(4) == Some(&pid.as_str())
-                && f.get(5).and_then(|id| id.rsplit(':').next()) == Some(inode.as_str())
+        .filter_map(Result::ok)
+        .filter(|fd| {
+            std::fs::metadata(fd.path()).is_ok_and(|m| m.dev() == shm.dev() && m.ino() == shm.ino())
         })
-        .count()
+        .map(|fd| {
+            // A descriptor closed since the listing has no locks to count.
+            std::fs::read_to_string(Path::new("/proc/self/fdinfo").join(fd.file_name()))
+                .unwrap_or_default()
+                .lines()
+                .filter(|line| line.starts_with("lock:") && line.contains(" POSIX "))
+                .count()
+        })
+        .sum()
 }
 
 #[cfg(target_os = "linux")]
