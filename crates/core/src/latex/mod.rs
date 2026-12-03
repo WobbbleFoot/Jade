@@ -5,17 +5,34 @@
 //! Extraction and naming are a port of Anki's `rslib/src/latex.rs` (RULE): `[latex]…[/latex]`,
 //! `[$]…[/$]` (→ `$…$`) and `[$$]…[/$$]` (→ `displaymath`) become
 //! `<img class=latex alt="…" src="latex-<sha1>.png|svg">`, where the sha1 is over the LaTeX text
-//! after `<br>`/`<div>` → newline and HTML stripping. The forbidden-command check is a port of
-//! Anki's `latex.py`.
+//! after `<br>`/`<div>` → newline and HTML stripping.
+//!
+//! The forbidden-command check is Jade's own protection, not a port: Anki 26.09.4 has no command
+//! filter (`pylib/anki/latex.py`; its only guard is that generation is off by default,
+//! `latex.py:104-111`).
+//!
+//! **The text check is a first filter, not the security boundary.** It catches honest mistakes
+//! and the obvious spellings; TeX can build any command name without writing it. The boundary is
+//! the containment in `process.rs`: a pdfTeX-based TeX Live inside the checked release range
+//! (2020 to 2025; newer releases are refused because their read restriction has no effect),
+//! restricted file access and no shell escape on those releases, converter argument lists without
+//! Ghostscript for specials, a filtered `PATH`, a private work folder, a killed process tree and
+//! validated output. Every statement about TeX's behaviour there is unverified: it comes from
+//! the security researcher's reading of public documentation, and no TeX program was run.
 //!
 //! Generating images runs external programs (`latex`, then `dvipng` or `dvisvgm`). That code is
-//! confined to [`process::ProcessRenderer`] behind the [`LatexRenderer`] trait, so tests never
-//! spawn processes. Like Anki (which only generates images from the desktop client on explicit
-//! request), generation is **off by default**: it runs only when the config key
-//! [`LATEX_ENABLED_KEY`] is `true`.
+//! confined to [`process::ProcessRenderer`] behind the [`LatexRenderer`] trait (and, below it,
+//! the `ProgramRunner` seam), so tests run no TeX program; one test runs `/bin/sh` through the
+//! real runner to check how it reads a child's exit. Generation is **off by default**:
+//! it runs only when the config key [`LATEX_ENABLED_KEY`] is `true`.
+//!
+//! Generation is three phases so the collection is not held while TeX runs:
+//! [`Collection::plan_latex_images`] (under the collection), [`render_latex_plan`] (no
+//! collection) and [`Collection::store_latex_images`] (under the collection again).
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
@@ -24,12 +41,18 @@ use sha1::{Digest, Sha1};
 
 use crate::cloze::expand_clozes_to_reveal_latex;
 use crate::collection::Collection;
-use crate::error::{AppError, Result};
+use crate::error::{AppError, AppErrorKind, Result};
 use crate::ids::NoteId;
 use crate::progress::JobContext;
 use crate::text::{encode_attribute, regex, strip_html_exact};
 
+#[cfg(test)]
+mod filter_tests;
+#[cfg(test)]
+mod plan_tests;
 mod process;
+#[cfg(test)]
+mod process_tests;
 #[cfg(test)]
 mod tests;
 
@@ -62,8 +85,19 @@ static LATEX: LazyLock<Regex> = LazyLock::new(|| {
 
 static LATEX_NEWLINES: LazyLock<Regex> = LazyLock::new(|| regex(r"(?xi)<br( /)?>|<div>"));
 
-/// Anki's forbidden commands; each matches only when followed by a non-letter.
-const BAD_COMMANDS: [&str; 10] = [
+// This check is a first filter. It catches honest mistakes and the obvious spellings. It is not
+// a security boundary: TeX can build any command name without writing it (`\csname`, `^^5c`
+// notation, catcode changes, `\scantokens`). The boundary is the containment in `process.rs`: a
+// pdfTeX-based TeX Live inside the checked release range, with restricted file access and no
+// shell escape on those releases, converter argument lists that keep specials from Ghostscript,
+// a filtered PATH, a private work folder, a killed process tree, and validated output. Never rely
+// on this list for safety.
+//
+/// Forbidden commands in an expression (Jade's own list): the writers, readers and definition
+/// commands first, then the file readers and name builders. Each matches only when followed by a
+/// non-letter. Order matters: the first
+/// match names the command in the message.
+const BAD_COMMANDS: [&str; 17] = [
     "\\write18",
     "\\readline",
     "\\input",
@@ -74,14 +108,37 @@ const BAD_COMMANDS: [&str; 10] = [
     "\\loop",
     "\\def",
     "\\shipout",
+    "\\openin",
+    "\\read",
+    "\\csname",
+    "\\scantokens",
+    "\\InputIfFileExists",
+    "\\makeatletter",
+    // Data for the converters (PostScript, files by name). Bypassable like the rest: the
+    // converter argument lists in `process.rs` are the containment, this is only a first filter.
+    "\\special",
 ];
 
-static BAD_COMMAND_RES: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
-    BAD_COMMANDS
+/// `(name for the message, pattern)` for names that are not a single command: LaTeX's internal
+/// `\@input`, `\@@input`, `\@iinput`, and `^^` notation (a character written as `^^5c`).
+const BAD_PATTERNS: [(&str, &str); 2] = [("\\@input", r"\\@+i?input[^a-zA-Z]"), ("^^", r"\^\^")];
+
+/// The regexes for the plain commands, then the given patterns, in that order.
+fn compile_bad(
+    commands: &[&'static str],
+    patterns: &[(&'static str, &'static str)],
+) -> Vec<(&'static str, Regex)> {
+    let plain = commands
         .iter()
-        .map(|bad| (*bad, regex(&format!("{}[^a-zA-Z]", regex::escape(bad)))))
-        .collect()
-});
+        .map(|bad| (*bad, format!("{}[^a-zA-Z]", regex::escape(bad))));
+    let special = patterns
+        .iter()
+        .map(|(name, pat)| (*name, (*pat).to_owned()));
+    plain.chain(special).map(|(n, p)| (n, regex(&p))).collect()
+}
+
+static BAD_COMMAND_RES: LazyLock<Vec<(&'static str, Regex)>> =
+    LazyLock::new(|| compile_bad(&BAD_COMMANDS, &BAD_PATTERNS));
 
 /// One LaTeX expression found in a field.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,9 +206,13 @@ fn image_link(latex: &str, fname: &str) -> String {
     )
 }
 
-/// The first forbidden command in `latex`, if any (Anki ignores `\includegraphics`).
+/// The first forbidden command in `latex`, if any. A first filter only (see the comment above
+/// [`BAD_COMMANDS`]): the containment in `process.rs` is the boundary, not this. Nothing is
+/// stripped before matching: `\includegraphics{x}` is not matched by `\include` (a letter
+/// follows), and stripping it used to join `\def\includegraphicsx` into a harmless word.
+/// A trailing command is caught too (a space is appended before matching).
 pub(crate) fn forbidden_command(latex: &str) -> Option<&'static str> {
-    let latex = latex.replace("\\includegraphics", "");
+    let latex = format!("{latex} ");
     BAD_COMMAND_RES
         .iter()
         .find(|(_, re)| re.is_match(&latex))
@@ -168,12 +229,210 @@ pub(crate) fn tex_document(pre: &str, latex: &str, post: &str) -> String {
 pub(crate) trait LatexRenderer {
     /// Whether the needed programs are installed (must not spawn anything).
     fn available(&self, svg: bool) -> bool;
+    /// Whether this toolchain may be run at all. A refusal (an unrecognised or unsupported TeX)
+    /// ends the whole job once, instead of failing every expression. Called after `available`
+    /// and before the first render; the default accepts, so fakes need no change.
+    fn check_ready(&self) -> Result<()> {
+        Ok(())
+    }
     /// Renders `tex` to PNG or SVG bytes.
     fn render(&self, tex: &str, svg: bool) -> Result<Vec<u8>>;
 }
 
+/// Largest single LaTeX expression (after HTML stripping) that is rendered.
+pub(crate) const MAX_EXPRESSION_BYTES: usize = 32 * 1024;
+
+/// Commands refused in a note type's LaTeX header and footer. Narrower than [`BAD_COMMANDS`]
+/// (`\def`, `\loop`, `\catcode`, `\shipout`, `\csname`, `\makeatletter` and `^^` stay allowed:
+/// packages and real headers use them, and refusing them buys nothing when containment is the
+/// boundary) but it adds the file-reading commands, and `\input`/`\include` are refused here too:
+/// a shared deck's note type is the way a hostile header arrives. Also a first filter only. Longer names come first so the message names the most
+/// specific command.
+const BAD_HEADER_COMMANDS: [&str; 10] = [
+    "\\write18",
+    "\\readline",
+    "\\input",
+    "\\include",
+    "\\openout",
+    "\\openin",
+    "\\write",
+    "\\read",
+    "\\InputIfFileExists",
+    "\\scantokens",
+];
+
+static BAD_HEADER_RES: LazyLock<Vec<(&'static str, Regex)>> =
+    LazyLock::new(|| compile_bad(&BAD_HEADER_COMMANDS, &BAD_PATTERNS[..1]));
+
+/// The first command in a note type's header or footer that must not reach `latex`.
+/// A trailing command is caught too (a space is appended before matching). A first filter only.
+pub(crate) fn forbidden_header_command(text: &str) -> Option<&'static str> {
+    let text = format!("{text} ");
+    BAD_HEADER_RES
+        .iter()
+        .find(|(_, re)| re.is_match(&text))
+        .map(|(bad, _)| *bad)
+        .or_else(|| has_foreign_special(&text).then_some("\\special"))
+}
+
+/// Whether `text` has a `\special` that is not the stock `\special{papersize=...}` (Anki's default
+/// header carries it, and the converters keep that handler). Any other `\special` hands data to
+/// the converters, so it is refused here like in expressions. A first filter only.
+fn has_foreign_special(text: &str) -> bool {
+    const SPECIAL: &str = "\\special";
+    let mut rest = text;
+    while let Some(at) = rest.find(SPECIAL) {
+        let after = rest.get(at + SPECIAL.len()..).unwrap_or_default();
+        rest = after;
+        // A longer command name (`\specialchar`) is not `\special`.
+        if after.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        if !after.starts_with("{papersize=") {
+            return true;
+        }
+    }
+    false
+}
+
+/// What phase one found to do. Holds no reference to the collection, so phase two can run
+/// while the collection is free for other commands.
+#[derive(Debug, Clone)]
+pub struct LatexPlan {
+    media_folder: PathBuf,
+    items: Vec<PlanItem>,
+}
+
+#[derive(Debug, Clone)]
+enum PlanItem {
+    /// An image that is missing and may be rendered.
+    Render {
+        note: NoteId,
+        fname: String,
+        tex: String,
+        svg: bool,
+    },
+    /// An expression refused before any program is looked for.
+    Refused { note: NoteId, message: String },
+}
+
+impl LatexPlan {
+    /// Nothing to render and nothing to report: the switch is off, no note has LaTeX, or every
+    /// image exists. Rendering an empty plan never looks for the programs.
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Folders `PATH` entries must not point at: the media folder and its parent.
+    fn excluded_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs = Vec::new();
+        if !self.media_folder.as_os_str().is_empty() {
+            dirs.push(self.media_folder.clone());
+            if let Some(parent) = self.media_folder.parent() {
+                dirs.push(parent.to_path_buf());
+            }
+        }
+        dirs
+    }
+}
+
+/// What phase two produced; phase three stores it, only into the collection that planned it.
+#[derive(Debug)]
+pub struct LatexRendered {
+    /// The planning collection's media folder; phase three refuses any other collection.
+    media_folder: PathBuf,
+    /// `(file name, image bytes, note)`.
+    images: Vec<(String, Vec<u8>, NoteId)>,
+    errors: Vec<(NoteId, String)>,
+    toolchain_available: bool,
+    cancelled: bool,
+}
+
+impl LatexRendered {
+    /// The job was cancelled during phase two. The images rendered so far are still stored.
+    pub fn cancelled(&self) -> bool {
+        self.cancelled
+    }
+}
+
+/// Phase two: renders the plan with the real toolchain. Takes no collection.
+pub fn render_latex_plan(plan: &LatexPlan, job: &JobContext) -> Result<LatexRendered> {
+    let cancelled = || job.check_cancelled().is_err();
+    let renderer = process::ProcessRenderer::os(plan.excluded_dirs(), &cancelled);
+    render_latex_plan_with(plan, job, &renderer, &process::job_budget())
+}
+
+/// [`render_latex_plan`] with an injected renderer and time budget (`over_budget` is asked
+/// before each render).
+pub(crate) fn render_latex_plan_with(
+    plan: &LatexPlan,
+    job: &JobContext,
+    renderer: &dyn LatexRenderer,
+    over_budget: &dyn Fn() -> bool,
+) -> Result<LatexRendered> {
+    let mut out = LatexRendered {
+        media_folder: plan.media_folder.clone(),
+        images: Vec::new(),
+        errors: Vec::new(),
+        toolchain_available: true,
+        cancelled: false,
+    };
+    let total = u32::try_from(plan.items.len()).unwrap_or(u32::MAX);
+    for (done, item) in (0u32..).zip(&plan.items) {
+        if job.check_cancelled().is_err() {
+            out.cancelled = true;
+            break;
+        }
+        job.report("latex", done, Some(total));
+        match item {
+            PlanItem::Refused { note, message } => out.errors.push((*note, message.clone())),
+            PlanItem::Render {
+                note,
+                fname,
+                tex,
+                svg,
+            } => {
+                if over_budget() {
+                    out.errors.push((
+                        *note,
+                        "Skipped: the LaTeX time limit for one run was reached; generate again \
+                         to continue."
+                            .to_owned(),
+                    ));
+                } else if !renderer.available(*svg) {
+                    out.toolchain_available = false;
+                } else {
+                    match renderer.check_ready() {
+                        Ok(()) => {}
+                        // Cancelled during the version probe: stop, and say nothing about it.
+                        Err(err) if err.kind == AppErrorKind::Interrupted => {
+                            out.cancelled = true;
+                            break;
+                        }
+                        // A refusal ends the whole job once, with its typed error.
+                        Err(err) => return Err(err),
+                    }
+                    match renderer.render(tex, *svg) {
+                        Ok(bytes) => out.images.push((fname.clone(), bytes, *note)),
+                        // The run was cancelled mid-render: stop, and say nothing about it.
+                        Err(err) if err.kind == AppErrorKind::Interrupted => {
+                            out.cancelled = true;
+                            break;
+                        }
+                        Err(err) => out.errors.push((*note, err.message)),
+                    }
+                }
+            }
+        }
+    }
+    job.report("latex", total, Some(total));
+    Ok(out)
+}
+
 impl Collection {
-    /// Generates missing LaTeX images for the notes (all notes if empty).
+    /// Generates missing LaTeX images for the notes (all notes if empty), in one call:
+    /// [`Self::plan_latex_images`], [`render_latex_plan`], [`Self::store_latex_images`].
+    /// Callers that must not hold the collection while TeX runs call the three themselves.
     ///
     /// Disabled unless the `latexGenerationEnabled` config is `true`; when disabled nothing is
     /// spawned and `generated` is 0.
@@ -182,27 +441,58 @@ impl Collection {
         note_ids: &[NoteId],
         job: &JobContext,
     ) -> Result<LatexOutput> {
-        let renderer = process::ProcessRenderer;
-        let enabled = self
-            .get_config_json(LATEX_ENABLED_KEY)?
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
-        if !enabled {
-            return Ok(LatexOutput {
-                generated: 0,
-                toolchain_available: renderer.available(false) || renderer.available(true),
-                errors: Vec::new(),
-            });
-        }
-        self.generate_latex_images_with(note_ids, job, &renderer)
+        let plan = self.plan_latex_images(note_ids, job)?;
+        let rendered = render_latex_plan(&plan, job)?;
+        self.finish_latex(rendered)
     }
 
+    #[cfg(test)]
     pub(crate) fn generate_latex_images_with(
         &mut self,
         note_ids: &[NoteId],
         job: &JobContext,
         renderer: &dyn LatexRenderer,
     ) -> Result<LatexOutput> {
+        let plan = self.plan_latex_images_unchecked(note_ids, job)?;
+        let rendered = render_latex_plan_with(&plan, job, renderer, &|| false)?;
+        self.finish_latex(rendered)
+    }
+
+    /// Stores what was rendered, then reports a cancellation as `Interrupted`.
+    fn finish_latex(&mut self, rendered: LatexRendered) -> Result<LatexOutput> {
+        let cancelled = rendered.cancelled;
+        let out = self.store_latex_images(rendered)?;
+        if cancelled {
+            return Err(AppError::interrupted());
+        }
+        Ok(out)
+    }
+
+    /// Phase one (under the collection): the missing images for `note_ids` (all notes if
+    /// empty). An empty plan when the `latexGenerationEnabled` config is not `true`.
+    pub fn plan_latex_images(
+        &mut self,
+        note_ids: &[NoteId],
+        job: &JobContext,
+    ) -> Result<LatexPlan> {
+        let enabled = self
+            .get_config_json(LATEX_ENABLED_KEY)?
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if !enabled {
+            return Ok(LatexPlan {
+                media_folder: PathBuf::new(),
+                items: Vec::new(),
+            });
+        }
+        self.plan_latex_images_unchecked(note_ids, job)
+    }
+
+    fn plan_latex_images_unchecked(
+        &mut self,
+        note_ids: &[NoteId],
+        job: &JobContext,
+    ) -> Result<LatexPlan> {
         let folder = self.media_folder()?;
         let ids = if note_ids.is_empty() {
             let mut stmt = self
@@ -215,11 +505,9 @@ impl Collection {
         } else {
             note_ids.to_vec()
         };
-        let mut out = LatexOutput {
-            generated: 0,
-            toolchain_available: true,
-            errors: Vec::new(),
-        };
+        let mut items = Vec::new();
+        let mut planned = HashSet::new();
+        // Per note type: its header/footer verdict and the notetype itself.
         let mut notetypes = BTreeMap::new();
         let total = u32::try_from(ids.len()).unwrap_or(u32::MAX);
         for (done, id) in (0u32..).zip(ids) {
@@ -234,9 +522,11 @@ impl Collection {
                 let nt = self.get_notetype(note.notetype_id)?.ok_or_else(|| {
                     AppError::not_found(format!("note type {} not found", note.notetype_id))
                 })?;
-                slot.insert(nt);
+                let header = forbidden_header_command(&nt.config.latex_pre)
+                    .or_else(|| forbidden_header_command(&nt.config.latex_post));
+                slot.insert((nt, header));
             }
-            let Some(nt) = notetypes.get(&note.notetype_id) else {
+            let Some((nt, header)) = notetypes.get(&note.notetype_id) else {
                 continue;
             };
             let svg = nt.config.latex_svg;
@@ -245,24 +535,90 @@ impl Collection {
                     if folder.join(&item.fname).exists() {
                         continue;
                     }
-                    if let Some(bad) = forbidden_command(&item.latex) {
-                        out.errors.push((id, forbidden_message(bad)));
-                        continue;
-                    }
-                    if !renderer.available(svg) {
-                        out.toolchain_available = false;
-                        continue;
-                    }
-                    let tex =
-                        tex_document(&nt.config.latex_pre, &item.latex, &nt.config.latex_post);
-                    match renderer.render(&tex, svg) {
-                        Ok(bytes) => {
-                            self.add_media_file(&item.fname, &bytes)?;
-                            out.generated += 1;
-                        }
-                        Err(err) => out.errors.push((id, err.message)),
+                    let refusal = if let Some(bad) = forbidden_command(&item.latex) {
+                        Some(forbidden_message(bad))
+                    } else if item.latex.len() > MAX_EXPRESSION_BYTES {
+                        Some("A LaTeX expression is too large to render.".to_owned())
+                    } else {
+                        header.map(|bad| {
+                            format!(
+                                "The note type's LaTeX header or footer uses '{bad}', which is \
+                                 not allowed."
+                            )
+                        })
+                    };
+                    if let Some(message) = refusal {
+                        items.push(PlanItem::Refused { note: id, message });
+                    } else if planned.insert(item.fname.clone()) {
+                        items.push(PlanItem::Render {
+                            note: id,
+                            tex: tex_document(
+                                &nt.config.latex_pre,
+                                &item.latex,
+                                &nt.config.latex_post,
+                            ),
+                            fname: item.fname,
+                            svg,
+                        });
                     }
                 }
+            }
+        }
+        Ok(LatexPlan {
+            media_folder: folder,
+            items,
+        })
+    }
+
+    /// Phase three (under the collection): writes the images with the media API. Not a
+    /// collection mutation: no undo entry, no `OpChanges`. Results planned by another collection
+    /// (the profile changed during phase two) are refused with `Conflict`
+    /// (`details.reason: "latexOtherCollection"`) and nothing is written. A name that other
+    /// content holds, that cannot be read, or whose image cannot be written is reported for its
+    /// note (with the reason, for the last two) and the other images are still stored: phase
+    /// three writes no renamed copy and never removes a file.
+    pub fn store_latex_images(&mut self, rendered: LatexRendered) -> Result<LatexOutput> {
+        const NAME_TAKEN: &str = "A different media file already uses this LaTeX image's name.";
+        let has_results = !rendered.images.is_empty() || !rendered.errors.is_empty();
+        if has_results && rendered.media_folder != self.media_folder()? {
+            return Err(AppError::conflict(
+                "These LaTeX images were made for a different collection; generate them again.",
+            )
+            .with_details(serde_json::json!({ "reason": "latexOtherCollection" })));
+        }
+        let mut out = LatexOutput {
+            generated: 0,
+            toolchain_available: rendered.toolchain_available,
+            errors: rendered.errors,
+        };
+        for (fname, bytes, note) in rendered.images {
+            let taken = match std::fs::read(self.media_file_path(&fname)?) {
+                Ok(existing) => existing != bytes,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+                Err(e) => {
+                    out.errors.push((
+                        note,
+                        format!("The media file this LaTeX image would use could not be read: {e}"),
+                    ));
+                    continue;
+                }
+            };
+            // `add_media_file` keeps the name unless other content took it since the check; a
+            // renamed copy from that race is left in place (Check Media lists it as unused).
+            if taken {
+                out.errors.push((note, NAME_TAKEN.to_owned()));
+                continue;
+            }
+            match self.add_media_file(&fname, &bytes) {
+                Ok(stored) if stored == fname => out.generated += 1,
+                Ok(_) => out.errors.push((note, NAME_TAKEN.to_owned())),
+                Err(e) => out.errors.push((
+                    note,
+                    format!(
+                        "This LaTeX image could not be saved to the media folder: {}",
+                        e.message
+                    ),
+                )),
             }
         }
         Ok(out)
@@ -277,11 +633,21 @@ impl Collection {
     }
 }
 
-/// Anki's `media-for-security-reasons-is-not` message.
+/// The refusal message (Jade's own; Anki 26.09.4 has no command filter). For a listed command it
+/// advises moving the command into a package; that advice does not fit the two pattern matches, `^^` notation and the
+/// `\@input` family, so they get their own text.
 fn forbidden_message(bad: &str) -> String {
-    format!(
-        "For security reasons, '{bad}' is not allowed on cards. You can still use it by placing \
-         the command in a different package, and importing that package in the LaTeX header \
-         instead."
-    )
+    match bad {
+        "^^" => "For security reasons, '^^' character notation is not allowed on cards. Type the \
+                 character itself instead."
+            .to_owned(),
+        "\\@input" => "For security reasons, LaTeX's internal file commands ('\\@input' and \
+                       similar) are not allowed on cards."
+            .to_owned(),
+        _ => format!(
+            "For security reasons, '{bad}' is not allowed on cards. You can still use it by \
+             placing the command in a different package, and importing that package in the LaTeX \
+             header instead."
+        ),
+    }
 }
