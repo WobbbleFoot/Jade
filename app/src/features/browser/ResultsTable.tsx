@@ -77,6 +77,7 @@ export function ResultsTable({
       getRowKey={identity}
       onActiveIndexChange={setActiveIndex}
       onVisibleRangeChange={loadRange}
+      screenScroller
       className="min-h-0 flex-1"
       {...table}
     />

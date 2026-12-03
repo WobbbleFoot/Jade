@@ -504,7 +504,7 @@ export function DeckOverview({
   }
 
   return (
-    <div className={SCREEN}>
+    <div data-screen-scroller="" className={SCREEN}>
       <div className={COLUMN}>
         {hero}
         {load.state === "ok" && !emptyDeck && load.upcoming && (

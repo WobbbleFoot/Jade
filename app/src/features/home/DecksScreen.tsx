@@ -256,7 +256,7 @@ export function DecksScreen({
   }
 
   return (
-    <div className={SCREEN}>
+    <div data-screen-scroller="" className={SCREEN}>
       <div className={COLUMN}>
         <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div className="flex min-w-0 flex-col gap-2">

@@ -9,7 +9,8 @@
  *    (`ready`) for what is left of the hold, then `after` (scroll, focus).
  * 3. A newer navigation skips the running transition.
  *
- * Without the API, or at motion level 0, it is a plain swap: commit, then `after`, synchronously.
+ * Without the API, or at motion level 0, it is a plain swap: commit at once, then `after` once the
+ * new screen is ready (within the hold), since the commit is not flushed synchronously there.
  */
 
 import { flushSync } from "react-dom";
@@ -69,7 +70,10 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
   if (start === null || level <= 0) {
     running?.skipTransition();
     change.commit();
-    change.after?.();
+    // The commit is a state update React has not flushed yet: `after` (scroll, focus) waits for
+    // the new screen, within the hold, so it acts on the new DOM. A newer navigation wins.
+    if (change.ready) await within(change.ready(), SCREEN_HOLD_MS);
+    if (mine === generation) change.after?.();
     return;
   }
   const began = performance.now();

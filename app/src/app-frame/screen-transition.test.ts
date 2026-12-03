@@ -51,6 +51,32 @@ describe("changeScreen", () => {
     expect(commit).toHaveBeenCalledTimes(1);
   });
 
+  it("without the API, runs `after` once the new screen is ready, not before", async () => {
+    const after = vi.fn();
+    let release: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const p = changeScreen({ direction: "forward", commit: vi.fn(), ready: () => ready, after });
+    await Promise.resolve();
+    expect(after).not.toHaveBeenCalled();
+    release();
+    await p;
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+
+  it("without the API, waits for readiness at most 150 ms before `after`", async () => {
+    vi.useFakeTimers();
+    const after = vi.fn();
+    const never = new Promise<void>(() => undefined);
+    const p = changeScreen({ direction: "forward", commit: vi.fn(), ready: () => never, after });
+    await vi.advanceTimersByTimeAsync(SCREEN_HOLD_MS - 10);
+    expect(after).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(20);
+    await p;
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+
   it("swaps at once at motion level 0 even where the API exists", () => {
     const runs = installFakeApi();
     const commit = vi.fn();
