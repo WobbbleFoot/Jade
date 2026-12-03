@@ -40,6 +40,7 @@ export function DeckTile({ deck, onOpen, onStudy }: DeckTileProps) {
           <Tooltip content={deck.name}>
             <button
               type="button"
+              data-screen-intent="deck"
               onClick={() => {
                 onOpen(deck.deckId);
               }}
@@ -96,6 +97,7 @@ export function DeckTile({ deck, onOpen, onStudy }: DeckTileProps) {
           )}
           <Button
             aria-label={STRINGS.decks.study(deck.name)}
+            data-screen-intent="study"
             onClick={() => {
               onStudy(deck.deckId);
             }}

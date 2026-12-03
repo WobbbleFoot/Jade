@@ -347,3 +347,24 @@ describe("Sidebar look (DESIGN_SYSTEM §3)", () => {
     expect(item("Today")).not.toHaveClass("min-h-(--row-chrome)");
   });
 });
+
+describe("Sidebar screen intent", () => {
+  it("marks a row that leads to a screen with data-screen-intent (preload on intent, §2.5)", () => {
+    renderThemed(
+      <Sidebar
+        label="Library"
+        nodes={[
+          { id: "today", label: "Today", screenIntent: "today" },
+          { id: "other", label: "Other" },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("treeitem", { name: "Today" })).toHaveAttribute(
+      "data-screen-intent",
+      "today",
+    );
+    expect(screen.getByRole("treeitem", { name: "Other" })).not.toHaveAttribute(
+      "data-screen-intent",
+    );
+  });
+});

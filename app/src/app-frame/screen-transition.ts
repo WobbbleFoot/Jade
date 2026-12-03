@@ -1,0 +1,186 @@
+/**
+ * The screen change (DESIGN_SYSTEM §2.5; plan 10): one door for every route change in the main
+ * window. Feature-detected `document.startViewTransition`, called on the DOM directly.
+ *
+ * 1. Hold: the incoming screen's code loads (`prepare`) while the old screen stays live, for at
+ *    most `SCREEN_HOLD_MS`; a newer navigation in that time wins and this one never commits.
+ * 2. Transition: `data-nav` on <html> gives the direction and `data-screen-kind` the incoming
+ *    screen's kind (they stay until the next navigation,
+ *    so the new screen's entrance keeps its direction while it runs). Both are set inside the
+ *    update callback, after the old snapshot, then the swap commits (flushed synchronously), then waits for the new screen's first data
+ *    (`ready`) for what is left of the hold, then `after` (scroll, focus).
+ * 3. A newer navigation skips the running transition; `cancelScreenChange` skips it only if its
+ *    change hasn't committed (one that has is the screen on show, and its entrance runs on). A
+ *    change that is no longer the latest doesn't commit (the browser still calls a skipped
+ *    transition's update callback), and one that has committed holds back its `after`: the newer
+ *    change brings its own.
+ * 4. The screen on show is owed its `after` until it runs. If the newer changes never commit
+ *    (`cancelScreenChange`: the screen on show was chosen again), the cancel runs it, once; a newer
+ *    commit replaces the screen, and the old `after` never runs.
+ *
+ * Without the API, or at motion level 0, it is a plain swap: commit at once, then `after` once the
+ * new screen is ready (within the hold), since the commit is not flushed synchronously there.
+ */
+
+import { flushSync } from "react-dom";
+
+/** The longest the old screen stays while the new one gets its code and first data (ms). */
+export const SCREEN_HOLD_MS = 150;
+
+export type ScreenDirection = "forward" | "back";
+
+export interface ScreenChange {
+  direction: ScreenDirection;
+  /** How the incoming screen enters (theme.css): a title screen rises its parts, a tool screen settles. */
+  kind?: "title" | "tool" | undefined;
+  /** Swaps the screen (a state update; inside a transition it is flushed synchronously). */
+  commit: () => void;
+  /** Loads the incoming screen's code; the old screen waits for it, within the hold. */
+  prepare?: (() => Promise<unknown>) | undefined;
+  /**
+   * Starts the wait for the new screen's first data, just before the commit (the screen may report
+   * as it mounts). Waited for inside the transition, within the hold; `ended` aborts once the wait
+   * is over, ready or out of time, so the waiter can be dropped.
+   */
+  ready?: ((ended: AbortSignal) => Promise<unknown>) | undefined;
+  /** After the swap (and readiness): restore scroll, move focus. */
+  after?: (() => void) | undefined;
+  /** The device's motion level (0 = instant swap). Default 3. */
+  level?: (() => number) | undefined;
+}
+
+interface ViewTransitionLike {
+  skipTransition: () => void;
+  finished: Promise<unknown>;
+}
+type StartViewTransition = (update: () => Promise<void> | void) => ViewTransitionLike;
+
+/** The last transition started, and whether its change has committed (its screen is on show). */
+interface Running {
+  transition: ViewTransitionLike | null;
+  committed: boolean;
+}
+let running: Running | null = null;
+let generation = 0;
+
+/** A committed change's `after`, owed to its screen while that screen is on show. */
+interface Owed {
+  after: (() => void) | undefined;
+}
+/** What the screen on show is still owed: set at each commit, cleared once its `after` runs. */
+let owed: Owed | null = null;
+
+/** Runs `entry`'s `after` if it is still the one owed; never twice. */
+function settle(entry: Owed | null): void {
+  if (entry === null || owed !== entry) return;
+  owed = null;
+  entry.after?.();
+}
+
+const within = (work: Promise<unknown>, ms: number) =>
+  ms <= 0
+    ? Promise.resolve()
+    : Promise.race([
+        work.then(
+          () => undefined,
+          () => undefined,
+        ),
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, ms);
+        }),
+      ]);
+
+function startApi(): StartViewTransition | null {
+  const doc = document as Document & { startViewTransition?: StartViewTransition };
+  return typeof doc.startViewTransition === "function"
+    ? doc.startViewTransition.bind(document)
+    : null;
+}
+
+/**
+ * Cancels the change in progress, if any: one still in the hold never commits, and a transition
+ * not yet swapped is skipped. For a navigation that needs no screen change (the screen on show was
+ * chosen again). The screen on show stays: a transition that already swapped it in goes on (its
+ * entrance runs), and the `after` its change still owes it (held back for the cancelled change)
+ * runs now, once; its own wait, if still going, then runs nothing.
+ */
+export function cancelScreenChange(): void {
+  generation += 1;
+  if (running && !running.committed) running.transition?.skipTransition();
+  settle(owed);
+}
+
+/**
+ * Commits the swap, then waits for the new screen within `left()` ms; the wait is then dropped,
+ * even when the commit throws. Returns what the new screen is owed.
+ */
+async function swap(change: ScreenChange, commit: () => void, left: () => number): Promise<Owed> {
+  const wait = new AbortController();
+  try {
+    const ready = change.ready?.(wait.signal);
+    commit();
+    // The new screen is on show: the old one's `after`, if it never ran, is void.
+    const entry: Owed = { after: change.after };
+    owed = entry;
+    if (ready) await within(ready, left());
+    return entry;
+  } finally {
+    wait.abort();
+  }
+}
+
+export async function changeScreen(change: ScreenChange): Promise<void> {
+  const start = startApi();
+  const level = change.level?.() ?? 3;
+  const mine = ++generation;
+  const latest = () => mine === generation;
+  if (start === null || level <= 0) {
+    running?.transition?.skipTransition();
+    // An instant swap has no entrance: marks left from an earlier change must not rise it.
+    document.documentElement.removeAttribute("data-nav");
+    document.documentElement.removeAttribute("data-screen-kind");
+    // The commit is a state update React has not flushed yet: `after` (scroll, focus) waits for
+    // the new screen, within the hold, so it acts on the new DOM. A newer navigation wins.
+    const entry = await swap(change, change.commit, () => SCREEN_HOLD_MS);
+    if (latest()) settle(entry);
+    return;
+  }
+  const began = performance.now();
+  if (change.prepare) await within(change.prepare(), SCREEN_HOLD_MS);
+  // A newer navigation started while this one waited: it wins.
+  if (!latest()) return;
+  // A new change ends the running transition, committed or not.
+  running?.transition?.skipTransition();
+  const run: Running = { transition: null, committed: false };
+  const transition = start(async () => {
+    // Skipped before its update ran (a newer navigation in the same frame): it changes nothing.
+    if (!latest()) return;
+    // The marks change only now, after the old snapshot: set before `start`, a forward change to
+    // a title screen would restart the OLD screen's `data-enter` rises from opacity 0 and capture
+    // it blank. The pseudo-elements' animations are resolved after this callback, so they see them.
+    const root = document.documentElement;
+    root.setAttribute("data-nav", change.direction);
+    if (change.kind) root.setAttribute("data-screen-kind", change.kind);
+    else root.removeAttribute("data-screen-kind");
+    // The new snapshot is taken when this callback settles: the swap must be in the DOM first.
+    const entry = await swap(
+      change,
+      () => {
+        flushSync(change.commit);
+        run.committed = true;
+      },
+      () => SCREEN_HOLD_MS - (performance.now() - began),
+    );
+    if (latest()) settle(entry);
+  });
+  // Set after `start`: the update may already have run (and committed) inside it.
+  run.transition = transition;
+  running = run;
+  // `data-nav` and `data-screen-kind` stay until the next navigation sets them: the new screen's `data-enter` parts rise
+  // under it (theme.css), and removing it here would cut a rise still running.
+  void transition.finished
+    .catch(() => undefined)
+    .then(() => {
+      if (running === run) running = null;
+    });
+}

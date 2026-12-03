@@ -30,9 +30,10 @@ import {
 import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
 import { pinnedDeck } from "../features/stats/pinned-deck";
 import { EmptyState } from "../design/primitives/EmptyState";
-import { Spinner } from "../design/primitives/Spinner";
-import type { ScreenId } from "./navigation";
+import { type ScreenId, routeKey } from "./navigation";
 import { STRINGS } from "./strings";
+import { ReadyOnMount, ScreenReadyScope } from "./ScreenReady";
+import { ScreenSkeleton } from "./ScreenSkeleton";
 
 export const SCREEN_ICONS: Readonly<Record<ScreenId, ReactNode>> = {
   today: <CalendarCheck aria-hidden="true" />,
@@ -133,51 +134,86 @@ const MODULES: Record<string, Loader> = import.meta.glob<Record<string, unknown>
   "../features/filtered/CustomStudyDialog.tsx",
 ]);
 
-function feature<P>(path: string, exportName: string): ComponentType<P> | null {
+/** Modules already fetched, by path: their screens render on the first frame (below). */
+const LOADED = new Map<string, Record<string, unknown>>();
+
+function fetchModule(path: string): Promise<Record<string, unknown>> | null {
   const load = MODULES[path];
   if (!load) return null;
-  return lazy(async () => {
-    const component = (await load())[exportName] as ComponentType<P> | undefined;
-    if (!component) throw new Error(`${path} has no export ${exportName}`);
-    return { default: component };
+  return load().then((module) => {
+    LOADED.set(path, module);
+    return module;
   });
 }
 
-const PRELOADABLE = {
-  today: "../features/home/TodayScreen.tsx",
-  study: "../features/study/StudyScreen.tsx",
-} as const;
-
-/**
- * Starts fetching a screen's code without rendering it (SIZE-2). `today` is requested before
- * React starts, so the first screen's chunk loads alongside the frame instead of after its first
- * render (index.html also carries `modulepreload` links for it; vite.config.ts). `study` is
- * requested once the window is idle, so "Study All" opens without a loading state. A failure is
- * ignored here: rendering the screen imports it again and reports the error.
- */
-export function preloadScreen(screen: keyof typeof PRELOADABLE): void {
-  MODULES[PRELOADABLE[screen]]?.().catch(() => undefined);
+function feature<P>(path: string, exportName: string): ComponentType<P> | null {
+  if (!MODULES[path]) return null;
+  const pick = (module: Record<string, unknown>) => {
+    const component = module[exportName] as ComponentType<P> | undefined;
+    if (!component) throw new Error(`${path} has no export ${exportName}`);
+    return { default: component };
+  };
+  return lazy(() => {
+    const ready = LOADED.get(path);
+    // Already fetched (preloaded): a thenable that answers at once, so React renders the screen on
+    // its first frame instead of committing the loading fallback for one frame (AW-MOTION: the
+    // screen change's new snapshot must be the screen). React reads `lazy` through `.then`.
+    if (ready)
+      return {
+        then: (resolve: (value: { default: ComponentType<P> }) => void) => {
+          resolve(pick(ready));
+        },
+      } as unknown as Promise<{ default: ComponentType<P> }>;
+    const pending = fetchModule(path);
+    if (!pending) return Promise.reject(new Error(`${path} is missing`));
+    return pending.then(pick);
+  });
 }
 
-const Today = feature<FeatureProps["today"]>(PRELOADABLE.today, "TodayScreen");
-const Study = feature<FeatureProps["study"]>(PRELOADABLE.study, "StudyScreen");
-const Decks = feature<FeatureProps["decks"]>("../features/home/DecksScreen.tsx", "DecksScreen");
-const Stats = feature<FeatureProps["stats"]>("../features/stats/StatsScreen.tsx", "StatsScreen");
-const Insights = feature<FeatureProps["insights"]>(
-  "../features/insights/InsightsRoute.tsx",
-  "InsightsRoute",
-);
-const Browse = feature<FeatureProps["browse"]>("../features/browser/Browser.tsx", "Browser");
+/** Where each main-window screen's code lives. */
+const SCREEN_MODULES: Readonly<Record<ScreenId, string>> = {
+  today: "../features/home/TodayScreen.tsx",
+  decks: "../features/home/DecksScreen.tsx",
+  study: "../features/study/StudyScreen.tsx",
+  stats: "../features/stats/StatsScreen.tsx",
+  insights: "../features/insights/InsightsRoute.tsx",
+  browse: "../features/browser/Browser.tsx",
+  deck: "../features/deck/DeckOverview.tsx",
+  notetypes: "../features/notetypes/NotetypesManager.tsx",
+  settings: "../features/settings/SettingsWindow.tsx",
+};
 
-const Deck = feature<FeatureProps["deck"]>("../features/deck/DeckOverview.tsx", "DeckOverview");
-const Notetypes = feature<FeatureProps["notetypes"]>(
-  "../features/notetypes/NotetypesManager.tsx",
-  "NotetypesManager",
-);
-const Settings_ = feature<FeatureProps["settings"]>(
-  "../features/settings/SettingsWindow.tsx",
-  "SettingsWindow",
-);
+/**
+ * Fetches a screen's code without rendering it (SIZE-2, AW-MOTION). `today` is requested before
+ * React starts, so the first screen's chunk loads alongside the frame (index.html also carries
+ * `modulepreload` links for it; vite.config.ts); `study` once the window is idle; any screen when
+ * the pointer or focus reaches something that leads to it, and on navigation, where the old
+ * screen waits for it (the hold, `screen-transition.ts`). Never rejects, so callers may fire and
+ * forget: resolves to false when the code failed to load (asking again may work: the intent
+ * listener does, and rendering the screen imports it again and reports the error), true once
+ * there is nothing left to fetch (loaded, or no module in the tree).
+ */
+export function preloadScreen(screen: ScreenId): Promise<boolean> {
+  const path = SCREEN_MODULES[screen];
+  if (LOADED.has(path)) return Promise.resolve(true);
+  const pending = fetchModule(path);
+  if (!pending) return Promise.resolve(true);
+  return pending.then(
+    () => true,
+    () => false,
+  );
+}
+
+const Today = feature<FeatureProps["today"]>(SCREEN_MODULES.today, "TodayScreen");
+const Study = feature<FeatureProps["study"]>(SCREEN_MODULES.study, "StudyScreen");
+const Decks = feature<FeatureProps["decks"]>(SCREEN_MODULES.decks, "DecksScreen");
+const Stats = feature<FeatureProps["stats"]>(SCREEN_MODULES.stats, "StatsScreen");
+const Insights = feature<FeatureProps["insights"]>(SCREEN_MODULES.insights, "InsightsRoute");
+const Browse = feature<FeatureProps["browse"]>(SCREEN_MODULES.browse, "Browser");
+
+const Deck = feature<FeatureProps["deck"]>(SCREEN_MODULES.deck, "DeckOverview");
+const Notetypes = feature<FeatureProps["notetypes"]>(SCREEN_MODULES.notetypes, "NotetypesManager");
+const Settings_ = feature<FeatureProps["settings"]>(SCREEN_MODULES.settings, "SettingsWindow");
 
 /** The screens found in the tree, adapted to `ScreenContext`. */
 export const DEFAULT_SCREENS: ScreenRegistry = {
@@ -314,8 +350,8 @@ export const DEFAULT_OVERLAYS: OverlayRegistry = {
 
 /**
  * One h1 per page: the frame's title is a plain label, so each screen owns its h1. These render
- * a visible one (greeting, "Statistics", the deck name); every other screen, and the placeholder,
- * gets a screen-reader-only h1 from `Screen`.
+ * a visible one (greeting, "Statistics", the deck name, Settings' tab name); every other screen,
+ * and the placeholder, gets a screen-reader-only h1 from `Screen`.
  */
 const SCREENS_WITH_OWN_H1: ReadonlySet<ScreenId> = new Set([
   "today",
@@ -323,7 +359,27 @@ const SCREENS_WITH_OWN_H1: ReadonlySet<ScreenId> = new Set([
   "stats",
   "insights",
   "deck",
+  "settings",
 ]);
+
+/** Screens that open with their title and a block of content under it (not a tool's layout). */
+const TITLE_SCREENS: ReadonlySet<ScreenId> = new Set([
+  "today",
+  "decks",
+  "deck",
+  "stats",
+  "insights",
+]);
+
+/**
+ * How a screen enters on a screen change (DESIGN_SYSTEM §2.5): a title screen rises its opening
+ * block, next heading and tiles on a forward change; a tool screen (Settings too, though it has
+ * its own h1) settles as a whole. `changeScreen` marks it on <html> as `data-screen-kind`
+ * (theme.css).
+ */
+export function screenKind(screen: ScreenId): "title" | "tool" {
+  return TITLE_SCREENS.has(screen) ? "title" : "tool";
+}
 
 /** Stand-in for a screen whose module isn't in the tree yet. */
 export function PlaceholderScreen({ screen }: { screen: ScreenId }) {
@@ -336,17 +392,11 @@ export function PlaceholderScreen({ screen }: { screen: ScreenId }) {
   );
 }
 
-function Loading() {
-  return (
-    <p
-      aria-busy="true"
-      className="flex min-h-full items-center justify-center gap-2 p-8 text-ui text-label-2"
-    >
-      <Spinner />
-      {STRINGS.loading}
-    </p>
-  );
-}
+/**
+ * Screens that report their own readiness (`useScreenReady`, when their first data is in); every
+ * other screen is ready once its code has loaded and it has mounted.
+ */
+const SCREENS_REPORTING_READY: ReadonlySet<ScreenId> = new Set(["today", "decks", "deck"]);
 
 export function Screen({
   screen,
@@ -355,16 +405,31 @@ export function Screen({
 }: ScreenContext & { screen: ScreenId; registry?: ScreenRegistry | undefined }) {
   const Component = registry[screen];
   const ownsH1 = Component !== undefined && SCREENS_WITH_OWN_H1.has(screen);
+  const reportsOwn = registry === DEFAULT_SCREENS && SCREENS_REPORTING_READY.has(screen);
+  const title = STRINGS.screens[screen];
   return (
-    <>
-      {!ownsH1 && <h1 className="sr-only">{STRINGS.screens[screen]}</h1>}
+    <ScreenReadyScope id={routeKey({ screen, param: context.param })}>
+      {!ownsH1 && <h1 className="sr-only">{title}</h1>}
       {Component ? (
-        <Suspense fallback={<Loading />}>
+        // A screen that owns its h1 has none while its code loads: the fallback carries one.
+        // The fallback is a skeleton shaped like the screen, after 150 ms (§2.5 "Hold, then swap").
+        <Suspense
+          fallback={
+            <>
+              {ownsH1 && <h1 className="sr-only">{title}</h1>}
+              <ScreenSkeleton kind={screenKind(screen)} />
+            </>
+          }
+        >
           <Component {...context} />
+          {!reportsOwn && <ReadyOnMount />}
         </Suspense>
       ) : (
-        <PlaceholderScreen screen={screen} />
+        <>
+          <PlaceholderScreen screen={screen} />
+          <ReadyOnMount />
+        </>
       )}
-    </>
+    </ScreenReadyScope>
   );
 }
