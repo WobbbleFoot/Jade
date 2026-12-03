@@ -2481,6 +2481,10 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - CI run 47194667299: **success** on every job. MSG-OUT (master): MERGE-UNLOCK; next ROW-MENU-BUBBLE checks, then the scroll FLAKE step (first read: the test reads scrollTop once while the restore may still wait for rows; or a browser clamp ends the restore as a user scroll).
 - Step handoff `handoffs/SCREEN-ERROR-BOUNDARY.md` deleted in this commit.
 
+### 2026-12-03T20:31Z — ROW-MENU-BUBBLE moved into my worktree; checks running
+- Removed worktree `apple-designer-rmb`; its branch renamed `-h`. New step branch `agent/apple-designer/ROW-MENU-BUBBLE` from `7e9e89b9`; merged origin/main `c4b37b51` (`4a9ad152`): main's code-only merge read as deleting my plan 11 and SEB report, so I kept my docs/orchestration files from HEAD (procedure); merged `-h` (`21282c1e`; app diff vs main = Sidebar.tsx + 2 test files). check-fast + quick gate running.
+- check-fast OK (1148); quick gate GATES_SCANS=all PASS G0 G1 G8. MSG-OUT (master): ROW-MENU-BUBBLE for review; slot ask (decks e2e, full merge gate).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
