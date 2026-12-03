@@ -13,7 +13,7 @@ import type { ScreenRegistry } from "./screens";
 import { CommandBusContext } from "./useActionHandlers";
 
 const registry: ScreenRegistry = {
-  today: ({ onOpenDeck }) => (
+  today: ({ onOpenDeck, onOpenStats }) => (
     <div data-screen-scroller="">
       <h1>Today screen</h1>
       <button
@@ -23,6 +23,14 @@ const registry: ScreenRegistry = {
         }}
       >
         Open deck
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          onOpenStats(7);
+        }}
+      >
+        Open statistics
       </button>
     </div>
   ),
@@ -34,6 +42,18 @@ const registry: ScreenRegistry = {
   deck: () => (
     <div data-screen-scroller="">
       <h1>Deck screen</h1>
+    </div>
+  ),
+  // Tab panels that keep inactive tabs mounted hide them: their headings are not the page's.
+  stats: () => (
+    <div data-screen-scroller="">
+      <div hidden>
+        <h1>Hidden tab</h1>
+      </div>
+      <div inert>
+        <h1>Inert tab</h1>
+      </div>
+      <h1>Statistics screen</h1>
     </div>
   ),
 };
@@ -142,6 +162,17 @@ describe.each([
       expect(document.activeElement).toBe(h1);
     });
     expect(h1).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("focus skips headings in hidden or inert parts of the new screen", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await heading("Today screen");
+    await user.click(screen.getByRole("button", { name: "Open statistics" }));
+    const h1 = await heading("Statistics screen");
+    await waitFor(() => {
+      expect(document.activeElement).toBe(h1);
+    });
   });
 
   it("a sidebar item keeps focus on the sidebar item", async () => {

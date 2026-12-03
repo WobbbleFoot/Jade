@@ -346,8 +346,8 @@ export const DEFAULT_OVERLAYS: OverlayRegistry = {
 
 /**
  * One h1 per page: the frame's title is a plain label, so each screen owns its h1. These render
- * a visible one (greeting, "Statistics", the deck name); every other screen, and the placeholder,
- * gets a screen-reader-only h1 from `Screen`.
+ * a visible one (greeting, "Statistics", the deck name, Settings' tab name); every other screen,
+ * and the placeholder, gets a screen-reader-only h1 from `Screen`.
  */
 const SCREENS_WITH_OWN_H1: ReadonlySet<ScreenId> = new Set([
   "today",
@@ -355,15 +355,26 @@ const SCREENS_WITH_OWN_H1: ReadonlySet<ScreenId> = new Set([
   "stats",
   "insights",
   "deck",
+  "settings",
+]);
+
+/** Screens that open with their title and a block of content under it (not a tool's layout). */
+const TITLE_SCREENS: ReadonlySet<ScreenId> = new Set([
+  "today",
+  "decks",
+  "deck",
+  "stats",
+  "insights",
 ]);
 
 /**
- * How a screen enters on a screen change (DESIGN_SYSTEM §2.5): a screen that opens with its title
- * (the same set) rises its opening block, next heading and tiles on a forward change; a tool
- * screen settles as a whole. `changeScreen` marks it on <html> as `data-screen-kind` (theme.css).
+ * How a screen enters on a screen change (DESIGN_SYSTEM §2.5): a title screen rises its opening
+ * block, next heading and tiles on a forward change; a tool screen (Settings too, though it has
+ * its own h1) settles as a whole. `changeScreen` marks it on <html> as `data-screen-kind`
+ * (theme.css).
  */
 export function screenKind(screen: ScreenId): "title" | "tool" {
-  return SCREENS_WITH_OWN_H1.has(screen) ? "title" : "tool";
+  return TITLE_SCREENS.has(screen) ? "title" : "tool";
 }
 
 /** Stand-in for a screen whose module isn't in the tree yet. */
