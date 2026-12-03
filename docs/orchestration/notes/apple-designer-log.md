@@ -2142,6 +2142,13 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Known limits, to record in the report: Insights sub-views and the wide Notetypes CardsTab have no marked outer scroller (no restore there); without the API, focus and scroll land up to 150 ms after the commit.
 - Merge conflicts expected: helpers "bar" and "scroll" both add `mainRef` in AppFrame; one ref kept.
 
+### 2026-12-03T11:24Z — helpers merged into AW-MOTION-a; two more helpers out
+- Helper "css" fix round `d4812bec` read and accepted: kind on `<html>` via `changeScreen({kind})`, no `:has()`; deck page = hero 1 + whole Coming up tile 2.
+- Merged into `agent/apple-designer/AW-MOTION-a`: css `d2ab194b`, scroll `6ee5ea41`, bar `e2005d5c`. Conflicts resolved by me: the `<main>` attributes (one `ref={mainRef}` plus `data-screen-main`); a duplicate `mainRef` declaration from bar removed. tsc 0; **check-fast 0 (1259 tests)**. Worktrees css/scroll/bar removed.
+- New helpers from `e2005d5c`:
+  - "fix" (`AW-MOTION-a-fix`): the hairline counts only `[data-screen-scroller]`; one h1 on Settings (into SCREENS_WITH_OWN_H1, sr-only h1 while loading, `screenKind` on its own set, `focusHeading` skips hidden);
+  - "e2e" (`AW-MOTION-a-e2e`): writes `e2e/nav/screen-change.spec.ts` (checks 4, 5, 7, row 6, scroll, focus, rise/settle). It runs no browser until I get a slot.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
