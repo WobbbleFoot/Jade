@@ -286,7 +286,14 @@ export function Sidebar({
     };
   }, [pending]);
 
+  // React sends a portal's events up its React parents, so a row's own menu (Base UI renders it
+  // in a portal) would press, click or key the row behind it: choosing "Export…" would also open
+  // the row (ROW-MENU-BUBBLE). A row answers only events that happened inside its own DOM.
+  const fromOutside = (event: { target: EventTarget; currentTarget: Element }) =>
+    !(event.target instanceof Node) || !event.currentTarget.contains(event.target);
+
   const onRowPointerDown = (row: FlatTreeNode, event: PointerEvent<HTMLDivElement>) => {
+    if (fromOutside(event)) return;
     if (event.button !== 0 || !onMove || !row.node.draggable || row.node.disabled) return;
     if (renaming === row.node.id) return;
     const state = { id: row.node.id, x: event.clientX, y: event.clientY, active: false };
@@ -295,6 +302,7 @@ export function Sidebar({
   };
 
   const onRowClick = (row: FlatTreeNode, event: MouseEvent<HTMLDivElement>) => {
+    if (fromOutside(event)) return;
     if (suppressClick.current) {
       suppressClick.current = false;
       return;
@@ -311,6 +319,7 @@ export function Sidebar({
 
   // ── Keyboard ──
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (fromOutside(event)) return;
     if ((event.target as Element).tagName === "INPUT") return;
     const id = (event.target as HTMLElement).dataset["treeId"];
     const row = id === undefined ? undefined : byId.get(id);
