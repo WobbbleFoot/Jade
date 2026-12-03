@@ -2414,6 +2414,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Branch `agent/apple-designer/SCREEN-ERROR-BOUNDARY` from `e445a9c4`; merged origin/main `22afc49a` (`42b66843`; my log kept from HEAD). App diff vs main empty.
 - Plan 11 written (`notes/apple-designer-plan-11-error-boundary.md`): per-screen boundary keyed by route, EmptyState error with "Try Again" (fresh lazy after a re-fetch), h1 kept, reports ready; tests 1–4; gallery `screen-error` (3 new pictures). Copy is my design call: "This screen couldn’t open" / "Something went wrong while opening it. Try again; if it keeps happening, restart the app." / "Try Again".
 - Mistake 17:54Z: a heredoc with backticks ran them as commands (no harm: the edit didn't apply); redone with Edit. Rule: quoted heredocs (`<<'EOF'`) for any text with backticks.
+- §2.5 text written (`d6532e87`). Helper eb briefed (Opus medium); step notice sent to the master.
+
+### 2026-12-03T18:13Z — SCREEN-ERROR-BOUNDARY built, e2e green, pictures shot
+- eb report read; diff read in full; accepted. Commits `77e69145` (9 red), `6a4ff101`, `5e68cd9b`, `46b6c88f`; red again on three separate reverts. Merged `58f1a55c`; worktree removed.
+- Mine: `5b9c1ed7` e2e premise (Try Again made a new request; error state still there); plan 11 wording on the double console log (kept: the frame's line has the screen id).
+- MSG-IN (master): slot GO (~10 min). e2e screen-error ×3 3/3 (Chromium doesn't cache a failed import); e2e/nav 12/12; 3 NEW pictures shot `=missing` only, looked at all three (`6254a568`). MSG-OUT: slot done; asked for a later slot for the full merge gate.
+- Report written; check-fast + quick gate running.
+
+### 2026-12-03T18:36Z — quick gate: G1 skip count, fixed; report to the master
+- check-fast OK 3108. Quick gate run 1: G1 FAIL (new .skip 5 > baseline 4): eb's Chromium-only `test.skip` in screen-error.spec.ts. It wasn't needed (only chromium runs e2e/nav; nothing Chromium-only), so I removed it (`b79a24aa`). Run 2: PASS G0 G1 G8.
+- Report `reports/SCREEN-ERROR-BOUNDARY.md` sent to the master for review.
 
 ## Open items (kept current)
 | Item | Waiting on | Since |
