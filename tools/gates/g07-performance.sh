@@ -8,7 +8,7 @@ if app_changed || [ "$LEVEL" = checkpoint ]; then
   run_logged g7-build pnpm -C app exec vite build --outDir "$LOGDIR/dist" --emptyOutDir || fail "vite build"
   read -r startup bytes < <(python3 -I tools/gates/bundle_budget.py "$LOGDIR/dist") || fail "bundle_budget.py"
   printf 'BUNDLE_BYTES=%s\nBUNDLE_STARTUP_BYTES=%s\n' "$bytes" "$startup" >"$LOGDIR/bundle.env"
-  # Two budgets (SIZE-1), each +10% over its baseline (owner lock after SIZE-2, 2026-12-01): startup (entry chunk + its static imports +
+  # Two budgets (SIZE-1), each +10% over its baseline (owner lock after SIZE-2, 2026-12-01; startup re-locked at 532413 B, A-G7-RELOCK 2026-12-03): startup (entry chunk + its static imports +
   # entry CSS) and total (every .js/.css file).
   # Total baseline re-measured with the real secondary windows included (owner answer A-BUNDLE-REBASE,
   # 2026-11-29; ends the temporary +12% of A-BUNDLE-TEMP). Startup baseline unchanged. A Preact merge
