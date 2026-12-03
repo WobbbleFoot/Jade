@@ -10,7 +10,7 @@
   - Cross-file state is ruled out. CI and local runs both report "173 workers spawned", so each file gets its own worker and `ipc-bootstrap.test.ts` cannot leak into this file. Between the last green run (e7c4d66a) and red (0f761467, 16ceeb53), no change touches `features/sync`, `src/test`, the vitest/vite config, `design/testing` or the theme. The batch only added load. The race has existed since SYNC-ON-CLOSE (f5141602).
 - **Fix (test only, owned path):** the describe block now watches `listen`/`unlisten` of `tauri://close-requested` at `window.__TAURI_INTERNALS__.invoke`. It has to look there because, with `shouldMockEvents`, `mockIPC` answers event-plugin calls itself and never passes them to the handler. The test then `waitFor`s exactly one live close listener before it emits. The assertions are unchanged, and the wait is condition-based with no timeout raised.
 - **Proof:** see Evidence. It went red on unmodified main in the full suite, and red/green/revert-red under a deterministic slow import. After the fix, 5 consecutive full-suite runs were green.
-- Quick gate: see Evidence (final line pasted).
+- Quick gate: `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (60s)`.
 
 ## Evidence
 1. CI: runs 47035297719 (0f761467) and 47039842988 (16ceeb53), `G1 FAIL — vitest`, `TestingLibraryElementError: Unable to find role="dialog" and name "Syncing before closing"`, body `<div />`.
@@ -20,7 +20,8 @@
    - fixed test: `Tests 2 passed | 45 skipped`
    - test reverted to the old one: red again with the same message
    - fix restored: green
-4. After the fix: 5 consecutive full-suite runs (RESULTS below).
+4. After the fix: 5 consecutive full-suite runs (`pnpm exec vitest run`), each `Test Files 173 passed (173) | Tests 2650 passed (2650)`, exit 0. Other agents' builds were running at the same time (load average about 32 on 8 cores). Runs 1–3 used the fix before `prettier`/`tsc` tidied its types (formatting and a type annotation only, the same runtime code). Run 5 used the committed bytes. The red/green/revert-red in item 3 was repeated on the committed bytes, with the same results.
+5. Quick gate on the committed branch: `G0 PASS — app scans rename (39s)` · `G1 PASS — vitest 541 (19s)` · `G8 PASS — brand clean` · `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (60s)`.
 
 ## Tests added
 | Test / suite | What it proves | RULE / doc § |
