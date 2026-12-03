@@ -193,6 +193,34 @@ describe("Backups", () => {
     expect(await screen.findByText(/left as they were/)).toBeInTheDocument();
   });
 
+  it("restores under the id the core issued (T9)", async () => {
+    const restore = vi.fn<ProfilesApi["importColpkg"]>(() => ok(0));
+    const jobsNewId = vi.fn(() => ok(1_048_900));
+    const api = withApi({ importColpkg: restore, jobsNewId });
+    renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
+    await userEvent.click(await firstRestore());
+    await userEvent.click(await screen.findByRole("button", { name: "Replace my cards" }));
+    await waitFor(() => {
+      expect(restore).toHaveBeenCalledWith("/backups/backup-2026-11-18.colpkg", 1_048_900);
+    });
+  });
+
+  it("a failed id request after the safety backup is a failed restore; nothing replaced (T9)", async () => {
+    const restore = vi.fn(() => ok(0));
+    const backup = vi.fn(() => ok<string | null>("/backups/x.colpkg"));
+    const api = withApi({
+      exportBackupNow: backup,
+      importColpkg: restore,
+      jobsNewId: () => Promise.reject(new Error("bridge gone")),
+    });
+    renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
+    await userEvent.click(await firstRestore());
+    await userEvent.click(await screen.findByRole("button", { name: "Replace my cards" }));
+    expect(await screen.findByText(/left as they were/)).toBeInTheDocument();
+    expect(backup).toHaveBeenCalledTimes(1);
+    expect(restore).not.toHaveBeenCalled();
+  });
+
   it("shows the empty state", async () => {
     renderThemed(
       <ProfilesWindow api={withApi({ exportListBackups: () => ok([]) })} initialTab="backups" />,

@@ -37,6 +37,7 @@ function fake(over: Partial<SyncApi> = {}, status: SyncStatus = "idle"): SyncApi
     syncFull: () => ok(null),
     syncMedia: () => ok(null),
     jobsCancel: () => ok(null),
+    jobsNewId: () => ok(1 << 20),
     listenProgress: () => Promise.resolve(noop),
     listenState: () => Promise.resolve(noop),
     ...over,

@@ -26,6 +26,7 @@ export type MaintenanceApi = Pick<
   | "tagsRemove"
   | "tagsClearUnused"
   | "jobsCancel"
+  | "jobsNewId"
 >;
 
 export const defaultApi: MaintenanceApi = commands;
@@ -33,14 +34,51 @@ export const defaultApi: MaintenanceApi = commands;
 export type Result<T> = { status: "ok"; data: T } | { status: "error"; error: AppError };
 
 /**
- * The one job-id counter, shared by every feature: import, export, maintenance, backups, FSRS and
- * sync (they re-export it). Two counters can hand the same id to overlapping jobs, and a progress
- * event or a cancel then reaches the wrong one.
+ * A fresh job id for a progress-reporting command, issued by the core's job registry
+ * (`jobs_new_id`), so two windows or features never share one. The only place the UI gets a job
+ * id; every feature re-exports it. A failed call, or a value that is not a safe non-negative
+ * integer (A-Q6), is an error result: never a made-up id.
  */
-let nextJob = 1_000;
-/** A fresh job id for progress-reporting commands. */
-export function newJobId(): number {
-  return nextJob++;
+export async function newJobId(api: Pick<typeof commands, "jobsNewId">): Promise<Result<number>> {
+  try {
+    const r = await api.jobsNewId();
+    if (r.status === "error") return r;
+    if (!Number.isSafeInteger(r.data) || r.data < 0) {
+      return {
+        status: "error",
+        error: { kind: "Internal", message: `job id out of range: ${String(r.data)}` },
+      };
+    }
+    return r;
+  } catch (e) {
+    return { status: "error", error: { kind: "Internal", message: String(e) } };
+  }
+}
+
+/** One job's run token: `id` is null until the core issues it; a Cancel before that sets `cancelled`. */
+export interface JobRun {
+  id: number | null;
+  cancelled: boolean;
+}
+
+/**
+ * Gets `run` its id from the core, then starts the job with it. A run that was cancelled or
+ * replaced (`isCurrent` false) while the id was on its way never sends its command and comes back
+ * `Interrupted`, also when the id request failed: the user asked to stop.
+ */
+export async function withJobId<T>(
+  api: Pick<typeof commands, "jobsNewId">,
+  run: JobRun,
+  isCurrent: () => boolean,
+  start: (jobId: number) => Promise<Result<T>>,
+): Promise<Result<T>> {
+  const issued = await newJobId(api);
+  if (run.cancelled || !isCurrent()) {
+    return { status: "error", error: { kind: "Interrupted", message: "cancelled before start" } };
+  }
+  if (issued.status === "error") return issued;
+  run.id = issued.data;
+  return start(issued.data);
 }
 
 export type Async<T> =

@@ -12,7 +12,8 @@ import type {
   Progress,
   SyncStatus,
 } from "../../ipc/bindings";
-import { defaultApi, newJobId, type FullSyncSummary, type SyncApi } from "./api";
+import { type JobRun, type Result, withJobId } from "../maintenance/api";
+import { defaultApi, type FullSyncSummary, type SyncApi } from "./api";
 import { accountKey, type CloseRecordStore, storageCloseRecord } from "./closeRecord";
 import { classifyError, type SyncErrorKind } from "./logic";
 
@@ -120,6 +121,9 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
     },
   }));
   const job = useRef<number | null>(null);
+  // The latest job's run token: Cancel while its id is on its way marks it, so it never starts.
+  // Per run, so a cancel can't outlive the sync it was meant for.
+  const pending = useRef<JobRun | null>(null);
   const alive = useRef(true);
   const busy = useRef(false);
   // Every state change goes through `patch`, so this mirror is always the latest state (the
@@ -225,14 +229,31 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
     [patch],
   );
 
+  /** Runs the next job under an id from the core; `Interrupted` when Cancel came before the id. */
+  const runJob = useCallback(
+    <T>(start: (jobId: number) => Promise<Result<T>>): Promise<Result<T>> => {
+      job.current = null;
+      const run: JobRun = { id: null, cancelled: false };
+      pending.current = run;
+      return withJobId(
+        api,
+        run,
+        () => true,
+        (id) => {
+          job.current = id;
+          return start(id);
+        },
+      );
+    },
+    [api],
+  );
+
   /** Media sync after the collection is in step; the round's result. */
   const media = useCallback(
     async (notice: "done" | "noChanges"): Promise<Round> => {
       patch({ fullRunning: false });
       if (withMedia.current) {
-        const id = newJobId();
-        job.current = id;
-        const r = await api.syncMedia(id);
+        const r = await runJob((id) => api.syncMedia(id));
         if (r.status === "error") return { kind: "failed", error: fail(r.error) };
       }
       busy.current = false;
@@ -241,7 +262,7 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
       patch({ status: "idle", progress: null, error: null, notice });
       return { kind: notice };
     },
-    [api, fail, patch, record],
+    [api, fail, runJob, patch, record],
   );
 
   const begin = useCallback(
@@ -278,9 +299,7 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
   const collection = useCallback(
     async (ask: boolean): Promise<Round> => {
       begin(false);
-      const id = newJobId();
-      job.current = id;
-      const r = await api.syncCollection(id);
+      const r = await runJob((id) => api.syncCollection(id));
       if (r.status === "error") return { kind: "failed", error: fail(r.error) };
       if (typeof r.data === "object") {
         busy.current = false;
@@ -296,7 +315,7 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
       }
       return media(r.data === "noChanges" ? "noChanges" : "done");
     },
-    [api, begin, fail, media, patch],
+    [api, begin, fail, runJob, media, patch],
   );
 
   const syncNow = useCallback(async () => {
@@ -314,9 +333,7 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
       }
       const run = async () => {
         begin(true);
-        const id = newJobId();
-        job.current = id;
-        const r = await api.syncFull(direction, id);
+        const r = await runJob((id) => api.syncFull(direction, id));
         if (r.status === "error") {
           fail(r.error);
           return;
@@ -325,7 +342,7 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
       };
       await track(run());
     },
-    [api, begin, fail, media, syncNow, track],
+    [api, begin, fail, runJob, media, syncNow, track],
   );
 
   const closeSync = useCallback(async (): Promise<CloseSyncOutcome> => {
@@ -409,6 +426,7 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
 
   const cancel = useCallback(async () => {
     if (job.current !== null) await api.jobsCancel(job.current);
+    else if (busy.current && pending.current) pending.current.cancelled = true;
   }, [api]);
 
   const dismissFull = useCallback(() => {

@@ -278,6 +278,7 @@ function syncApi() {
     syncFull: () => ok(null),
     syncMedia: vi.fn(() => ok(null)),
     jobsCancel: () => ok(null),
+    jobsNewId: () => ok(2 ** 20),
     listenProgress: () => Promise.resolve(noop),
     listenState: () => Promise.resolve(noop),
   };

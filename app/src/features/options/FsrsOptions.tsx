@@ -18,7 +18,7 @@ import type {
   FsrsScope,
   WorkloadPoint,
 } from "../../ipc/bindings";
-import { useAsync } from "../maintenance/api";
+import { newJobId, useAsync } from "../maintenance/api";
 import type { DeckOptionsController, OptionsApi } from "./api";
 import { FSRS_STRINGS as S } from "./fsrsStrings";
 import { useJob, type JobState } from "./fsrsJob";
@@ -96,21 +96,29 @@ function WorkloadChart({
 
   useEffect(() => {
     let stale = false;
+    // Read through a call: TypeScript would otherwise carry one check's narrowing past an await.
+    const isStale = () => stale;
     // Debounce: the user may be dragging parameters; one simulation per pause.
     const timer = setTimeout(() => {
       void (async () => {
-        const r = await api
-          .schedulerFsrsSimulate(
-            {
-              presetId,
-              params: JSON.parse(paramsKey) as number[],
-              desiredRetentions: [...SIM_RETENTIONS],
-              daysToSimulate: 365,
-            },
-            0,
-          )
-          .catch(() => null);
-        if (stale) return;
+        const id = await newJobId(api);
+        // The parameters changed (or the chart closed) while the id was on its way: no 365-day run.
+        if (isStale()) return;
+        const r =
+          id.status === "error"
+            ? null
+            : await api
+                .schedulerFsrsSimulate(
+                  {
+                    presetId,
+                    params: JSON.parse(paramsKey) as number[],
+                    desiredRetentions: [...SIM_RETENTIONS],
+                    daysToSimulate: 365,
+                  },
+                  id.data,
+                )
+                .catch(() => null);
+        if (isStale()) return;
         setPoints(r?.status === "ok" ? { state: "ok", data: r.data } : { state: "error" });
       })();
     }, 250);

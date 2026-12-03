@@ -28,6 +28,7 @@ export type OptionsApi = Pick<
   | "configGetBool"
   | "configSetBool"
   | "jobsCancel"
+  | "jobsNewId"
   | "schedulerFsrsComputeParams"
   | "schedulerFsrsEvaluate"
   | "schedulerFsrsRecompute"
@@ -258,7 +259,9 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           // Already saved; a failed reschedule is reported but keeps the saved options.
           setBusy("rescheduling");
           const e = await attempt(async () => {
-            const r = await api.schedulerFsrsReschedule(selectedId, newJobId());
+            const id = await newJobId(api);
+            if (id.status === "error") return id.error;
+            const r = await api.schedulerFsrsReschedule(selectedId, id.data);
             return r.status === "error" ? r.error : null;
           });
           if (e) report(e);

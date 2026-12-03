@@ -7,7 +7,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type AppError, commands, events, type Progress } from "../../ipc/bindings";
-import { newJobId } from "../maintenance/api";
+import { type JobRun, newJobId, withJobId } from "../maintenance/api";
 import { IMPORT_EXTENSIONS, type ImportKind } from "./logic";
 
 export type TransferApi = Pick<
@@ -26,6 +26,7 @@ export type TransferApi = Pick<
   | "notetypesNames"
   | "notetypesGet"
   | "jobsCancel"
+  | "jobsNewId"
 >;
 
 export const defaultApi: TransferApi = commands;
@@ -67,7 +68,7 @@ function safeUnlisten(fn: () => unknown) {
   }
 }
 
-/** The shared job-id counter (see `maintenance/api.ts`): one source for import and maintenance. */
+/** Job ids come from the core (see `maintenance/api.ts`). */
 export { newJobId };
 
 export type Result<T> = { status: "ok"; data: T } | { status: "error"; error: AppError };
@@ -80,19 +81,22 @@ export type JobState<T> =
   | { state: "cancelled" };
 
 /**
- * Runs one background job (P09.03 job registry) at a time: tracks its `events.progress` updates,
- * cancels through `jobsCancel`, and maps an `Interrupted` error to the cancelled state.
+ * Runs one background job (P09.03 job registry) at a time: asks the core for its id, tracks its
+ * `events.progress` updates, cancels through `jobsCancel`, and maps an `Interrupted` error to the
+ * cancelled state. A cancel before the id arrives never starts the job.
  */
-export function useJob<T>(cancelJob: (jobId: number) => Promise<unknown>) {
+export function useJob<T>(api: Pick<typeof commands, "jobsNewId" | "jobsCancel">) {
   const [job, setJob] = useState<JobState<T>>({ state: "idle" });
-  const current = useRef<number | null>(null);
+  /** The running job; the object itself is the run token. */
+  const current = useRef<JobRun | null>(null);
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     let disposed = false;
     void events.progress
       .listen((e) => {
-        if (e.payload.jobId !== current.current) return;
+        const id = current.current?.id;
+        if (id == null || e.payload.jobId !== id) return;
         setJob((j) => (j.state === "running" ? { ...j, progress: e.payload.progress } : j));
       })
       .then((fn) => {
@@ -109,31 +113,35 @@ export function useJob<T>(cancelJob: (jobId: number) => Promise<unknown>) {
     };
   }, []);
 
-  const start = useCallback(async (fn: (jobId: number) => Promise<Result<T>>) => {
-    const id = newJobId();
-    current.current = id;
-    setJob({ state: "running", progress: null, cancelling: false });
-    let next: JobState<T>;
-    try {
-      const r = await fn(id);
-      if (r.status === "ok") next = { state: "ok", data: r.data };
-      else if (r.error.kind === "Interrupted") next = { state: "cancelled" };
-      else next = { state: "error", error: r.error };
-    } catch (e) {
-      next = { state: "error", error: { kind: "Internal", message: String(e) } };
-    }
-    if (current.current === id) {
-      current.current = null;
-      setJob(next);
-    }
-  }, []);
+  const start = useCallback(
+    async (fn: (jobId: number) => Promise<Result<T>>) => {
+      const run: JobRun = { id: null, cancelled: false };
+      current.current = run;
+      setJob({ state: "running", progress: null, cancelling: false });
+      let next: JobState<T>;
+      try {
+        const r = await withJobId(api, run, () => current.current === run, fn);
+        if (r.status === "ok") next = { state: "ok", data: r.data };
+        else if (r.error.kind === "Interrupted") next = { state: "cancelled" };
+        else next = { state: "error", error: r.error };
+      } catch (e) {
+        next = { state: "error", error: { kind: "Internal", message: String(e) } };
+      }
+      if (current.current === run) {
+        current.current = null;
+        setJob(next);
+      }
+    },
+    [api],
+  );
 
   const cancel = useCallback(async () => {
-    const id = current.current;
-    if (id === null) return;
+    const run = current.current;
+    if (run === null) return;
     setJob((j) => (j.state === "running" ? { ...j, cancelling: true } : j));
-    await cancelJob(id);
-  }, [cancelJob]);
+    if (run.id === null) run.cancelled = true;
+    else await api.jobsCancel(run.id);
+  }, [api]);
 
   const reset = useCallback(() => {
     current.current = null;

@@ -44,9 +44,16 @@ const worstCase: TransferApi = {
       data: { output: hugeLog, changes: {} as never, op: "import" },
     }),
 };
-const failing: TransferApi = new Proxy<TransferApi>(commands, {
-  get: () => () =>
-    Promise.resolve({ status: "error", error: { kind: "ImportFailed", message: "gallery" } }),
+/**
+ * Every command fails (the error story), except `jobsNewId`: the job gets an id, so the story
+ * shows the job command's own error. Exported for its test.
+ */
+export const failing: TransferApi = new Proxy<TransferApi>(commands, {
+  get: (_, name) =>
+    name === "jobsNewId"
+      ? () => Promise.resolve({ status: "ok", data: 1 << 20 })
+      : () =>
+          Promise.resolve({ status: "error", error: { kind: "ImportFailed", message: "gallery" } }),
 });
 
 const frame = (node: React.ReactNode) => (

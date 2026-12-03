@@ -61,6 +61,7 @@ export type SyncCommands = Pick<
   | "syncFull"
   | "syncMedia"
   | "jobsCancel"
+  | "jobsNewId"
 >;
 
 export interface SyncApi extends SyncCommands, SyncAccountCommands {
@@ -78,6 +79,7 @@ export const defaultApi: SyncApi = {
   syncFull: commands.syncFull,
   syncMedia: commands.syncMedia,
   jobsCancel: commands.jobsCancel,
+  jobsNewId: commands.jobsNewId,
   syncRegister: (serverUrl, username, password) =>
     call("sync_register", { serverUrl, username, password }),
   syncWhoami: () => call("sync_whoami"),
@@ -92,7 +94,7 @@ export const defaultApi: SyncApi = {
     }),
 };
 
-/** The one job-id counter, shared with every other feature (a duplicate running id is rejected by core). */
+/** Job ids come from the core (see `maintenance/api.ts`). */
 export { newJobId } from "../maintenance/api";
 
 /** Does nothing (an unsubscribe for fake backends). */

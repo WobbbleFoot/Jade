@@ -102,6 +102,36 @@ describe("Import", () => {
     expect(await screen.findByText("Nothing was imported.")).toBeInTheDocument();
   });
 
+  it("imports under the id the core issued; a failed id request is an error, never id 0", async () => {
+    const importApkg = vi.fn(commands.importApkg);
+    const jobsNewId = vi
+      .fn<TransferApi["jobsNewId"]>()
+      .mockResolvedValueOnce({ status: "ok", data: 1_048_700 })
+      .mockResolvedValueOnce({ status: "error", error: { kind: "Internal", message: "x" } });
+    const { unmount } = renderThemed(
+      <ImportFlow
+        initialPath="/x/a.apkg"
+        api={withApi({ importApkg, jobsNewId })}
+        files={fakeFiles()}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByText("Import complete")).toBeInTheDocument();
+    expect(importApkg).toHaveBeenCalledWith("/x/a.apkg", expect.anything(), 1_048_700);
+    unmount();
+
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/a.apkg"
+        api={withApi({ importApkg, jobsNewId })}
+        files={fakeFiles()}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByRole("alert")).toHaveAttribute("data-error-kind", "Internal");
+    expect(importApkg).toHaveBeenCalledTimes(1);
+  });
+
   it("resolves core progress keys to sentences", async () => {
     renderThemed(<ImportFlow initialPath="/x/a.apkg" files={fakeFiles()} />);
     await userEvent.click(screen.getByRole("button", { name: "Import" }));

@@ -2,7 +2,7 @@
  * Export one deck (and its children) as an .apkg (P12.08). The core does the export through
  * `exportApkg`; there is no native save dialog command yet (CCR), so the path is typed.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "../../../design/primitives/Button";
 import { Checkbox } from "../../../design/primitives/Checkbox";
 import { Dialog } from "../../../design/primitives/Dialog";
@@ -12,7 +12,7 @@ import { newJobId } from "../../maintenance/api";
 import { DEFAULT_EXPORT, type ExportChoices, exportOptionsFor, normaliseExportPath } from "./logic";
 import { EXTRAS } from "./strings";
 
-export type ExportApi = Pick<typeof commands, "exportApkg">;
+export type ExportApi = Pick<typeof commands, "exportApkg" | "jobsNewId">;
 
 export function ExportDeckDialog({
   deck,
@@ -35,17 +35,26 @@ export function ExportDeckDialog({
   const [touched, setTouched] = useState(false);
   const empty = path.trim() === "";
 
+  // Set before the first await, so a second Enter in the same tick cannot start a second export.
+  const inFlight = useRef(false);
+
   const submit = async () => {
     setTouched(true);
-    if (empty) return;
+    if (empty || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
-    const r = await api
-      .exportApkg(normaliseExportPath(path), exportOptionsFor(deck.id, choices), newJobId())
-      .catch((x: unknown): { status: "error"; error: AppError } => ({
-        status: "error",
-        error: { kind: "Internal", message: String(x) },
-      }));
+    const id = await newJobId(api);
+    const r =
+      id.status === "error"
+        ? id
+        : await api
+            .exportApkg(normaliseExportPath(path), exportOptionsFor(deck.id, choices), id.data)
+            .catch((x: unknown): { status: "error"; error: AppError } => ({
+              status: "error",
+              error: { kind: "Internal", message: String(x) },
+            }));
+    inFlight.current = false;
     setBusy(false);
     if (r.status === "error") {
       setError(r.error);
