@@ -340,34 +340,36 @@ Decks                                                + New Deck    section-title
 
 Approved by the owner on 2026-11-30 with the Today rule of §5.1: the deck list and its management move here from Today. (Before, `decks` was an empty placeholder screen and Today's list was the only place to manage decks.)
 
-The whole deck tree, for finding and managing. A screen that opens with a title (§4): `screen-title` "Decks", one `lead` sentence with the totals, then **the deck list in one tile**: 44 px rows with the name, three plain coloured counts under labelled column headers (zero values dimmed, A-Q19), disclosure for subdecks; hovering or focusing a row reveals a small Study pill and the ••• menu (Options, Rename, Export, Delete). Drag a deck onto another to move it inside (decks are kept in name order, as in Anki, so a drag never reorders); ⌘⌫ deletes (undoable). Inline rename on Return. With 200 decks the list is measured; it becomes virtualised only if that shows a cost.
+The whole deck tree, for finding and managing. A screen that opens with a title (§4): `screen-title` "Decks", one `lead` sentence with the totals, then **the deck list in one tile**: 44 px rows with the name, three plain coloured counts under labelled column headers (zero values dimmed, A-Q19), disclosure for subdecks; hovering or focusing a row reveals a small Study pill and the ••• menu (Study, Add Cards, Statistics, Options, Rename, Export, Delete; the same menu opens on right-click and the context-menu key). Drag a deck onto another to move it inside (decks are kept in name order, as in Anki, so a drag never reorders); ⌘⌫ deletes (undoable). Inline rename on Return. With 200 decks the list is measured; it becomes virtualised only if that shows a cost.
 
 The lead counts every deck, subdecks included ("7 decks, 14 cards due today."). An empty collection shows the welcome of §5.1 inside the tile (primary Import…, Try a Sample Deck as a link); New Deck stays in the header, and the lead line keeps its height. Error and Try again as on Today. Gallery: `decks`, `decks-worst`, `decks-loading`, `decks-error`, `decks-empty`.
 
 ### 5.2 Deck overview
 
 ```
-‹ Decks                                              plain link
-Japanese                                             screen-title (the deck name)
-The N4 list from the textbook, plus anything…        reading, in the 680 px prose column
-( Study Now )   Custom study ›   Options ›   Browse deck ›
-
-┌──────────────────────────────────────────────────────────────┐
-│     2               0               4                        │  display, label colour
-│   ● New           ● Learning      ● To review                │  ui + data-colour dot
-│   About 1 min                                                │  ui, secondary
+┌─ hero tile ──────────────────────────────────────────────────┐
+│ ‹ Today                                       plain link, sm │
+│ Japanese                                   2      0      4   │  screen-title · display
+│ The N4 list from the textbook, plus…     ● New ● Learning    │  reading (680 px) · ui + dot
+│                                           ● To Review        │
+│ ( Study Now · 1 min )  Custom Study…  Options ›  Browse deck › •••
 └──────────────────────────────────────────────────────────────┘
-┌──────────────────────────────────────────────────────────────┐
-│ Coming up                                                    │  tile
+┌─ Coming up ──────────────────────────────────────────────────┐
+│  12    4    0    7    3    9    1                            │  fine, tabular, above each bar
+│  ▇▇   ▃▃   ──   ▅▅   ▂▂   ▆▆   ▁▁                            │  today success, others chart-1
+│ Today Thu  Fri  Sat  Sun  Mon  Tue                           │  fine
 └──────────────────────────────────────────────────────────────┘
 ```
 
 - **Since the owner's choice (2026-11-30) the opening is one hero tile**, not text on the page: the sketch above shows the parts, and they sit together in a tile with 32 px padding. The deck name is the `screen-title` (a long name wraps; only a word too long for a line breaks inside itself), the description (markdown) is `reading` text under it in the prose width, the actions come under that, and the three numbers stand at the tile's end side. When the tile is narrow the numbers go below and may wrap.
-- The one primary pill is **Study Now** (↩) and carries the time estimate ("Study Now · 1 min"). Custom study, Options and Browse deck are plain links beside it. A filtered deck shows Rebuild, Empty and Edit there.
-- **Big tabular numerals** (`display`, label colour) for New / Learning / To review, each label with its data-colour dot.
-- "Coming up" tile: the next 7 days of due cards as bars scaled to the largest day, each with its number above it; today's bar is `--success`.
-- When nothing is due: a calm completion state with when the next card is due (live countdown while learning cards are pending) and Custom study as a link.
-- States in the gallery: done, done with learning cards pending, done by limits, empty, loading, error, worst case.
+- **Back** is a small plain link above the name that says where it goes: "‹ Today" or "‹ Decks", from the screen Back returns to; with nothing to go back to (the app opened on this deck) it reads "‹ Decks" and goes there.
+- The one primary pill is **Study Now** (↩) and carries the time estimate ("Study Now · 1 min"; "Study Now" when core has none). Custom Study… (it asks, so "…"), Options › and Browse deck › (they go somewhere, so a chevron) are plain links beside it. A filtered deck shows Rebuild, Empty, Edit filtered deck… and Browse deck › there.
+- **•••** ends the row (owner, 2026-12-03): **Statistics** (Statistics pinned to this deck), **Edit Description…** (a sheet with the description editor; not on filtered decks), **Export…** (the app's export sheet, scoped to this deck), then **Rename…** (a small sheet; renames the deck's own name, keeping its parent, as the Decks page's inline rename does; "::" nests it). The ••• is there in every state with a deck, the empty state included.
+- **Big tabular numerals** (`display`, label colour) for New / Learning / To review, each label with its data-colour dot; a zero is dimmed (`label-3`, A-Q19).
+- "Coming up" tile: the next 7 days of due cards as bars scaled to the largest day, each with its number above it and its day under it ("Today", then the locale's short weekday); today's bar is `--success`. One spoken sentence for the chart. With nothing due in the week, one line says so.
+- When nothing is due: a calm completion state inside the hero tile, in place of the numerals: a check mark, "Done for today", when the next card is due (a live countdown while learning cards are pending), the reasons when a limit or burying holds cards back, then the links (Unbury cards as the pill when cards are buried). Coming up stays below.
+- An empty deck (no cards, not filtered): the hero tile holds the empty state (primary Add cards, Import… as a link, •••); no Coming up. Loading: the hero's shape with its Back link real from the first frame. Error: inside the hero tile, Try again (busy while retrying, so nothing jumps) and Back to Decks.
+- States in the gallery: `deck-overview`, `deck-filtered`, `deck-done`, `deck-done-learning`, `deck-done-limits`, `deck-empty`, `deck-loading`, `deck-error`, `deck-worst`.
 
 ### 5.3 Study (the reviewer) — the most important screen
 - **Focus layout:** sidebar auto-collapses, toolbar fades to a slim bar showing deck name, the three counts (current card's count underlined) and an ••• menu. Optional full-screen (⌃⌘F). Moving the pointer to the top edge reveals controls.
