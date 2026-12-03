@@ -1889,16 +1889,28 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - `check-fast` exit 0 (1,062 tests). Commit `cc5fdd6e`.
 - **MSG-OUT (msg `00b8e4a6`):** asked for a ~45-min quiet slot (smooth ×3, a11y specs, pictures, G6, debug build + real-window probe).
 
+### 2026-12-03T05:30Z — SIDEBAR-FOLD s5 done; report for review
+- Master: "go" for the ~45-min slot (~05:05Z); main `16ceeb53` (TEST-OPT-1c) merged in as `63a8f6b2` (no conflicts).
+- **smooth:** 22/22 ×3; row 17 one entry at every step for Today and Decks; the peek test one.
+- **a11y/i18n:** sidebar-narrow, reflow, keyboard.flows, rtl: 84 passed.
+- **Pictures:** 27 re-shot. 6 changed (today-done/today-none ×3), viewed, only "All decks". frame-light was noise only, restored. No-update pass 44 passed. Commit `582ba627`.
+- **Local G6:** PASS (696 s). Debug build OK.
+- **Real window, a finding:** it cannot cross 700 CSS px. `tauri.conf` minWidth 900; zoom actions have no handler; Hyprland ignores WebDriver set-rect.
+  - `hyprctl` 0.57 uses Lua dispatchers. My first old-syntax call failed harmlessly. Then `hl.dsp.window.float/resize` scoped to the test window's address, after a no-op test on `address:0x0`; I checked that no other window floated (0) and the owner's active window was unchanged. It stopped at 900.
+  - WebKit frame sampling (Playwright WebKit): old and new code both clean, so WebKit had no double layout. **`pkill -f` killed my own shell** (the pattern was in its own command line); vite was gone and the tree clean. Lesson: kill by a pid I saved, never `pkill -f` with a pattern my own command contains.
+- Quick gate PASS G0 G1 G8; G7 PASS. Helper worktree `apple-designer-h1` removed (clean, at `5ef2054a`); its branch stays.
+- Report `reports/SIDEBAR-FOLD.md` + assets; `handoffs/SIDEBAR-FOLD.md` deleted (protocol §2a). Next: MSG-OUT done + report to the master for review.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **SIDEBAR-FOLD in progress** (plan 7, includes "All decks"): s1 next | me | 04:34Z |
+| **SIDEBAR-FOLD done, in review** (report `reports/SIDEBAR-FOLD.md`); then MERGE-LOCK and the §12 merge | master's review | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
 | **AW-REF-a-fix** (the master's five + h1 on Retry + the promised checks): plan it after the merge, then SIDEBAR-FOLD | me | 17:19Z |
 | Answer researcher OP (TEST-OPT `impact.ts`, 28 import lines in `app/e2e`) after MERGED | me | 17:39Z |
 | **SIDEBAR-FOLD** (owner: "fix next"): plan it as the next step before AW-MOTION; land the row-17 tests from `5ef2054a` with it | me | 17:08Z |
-| The helper worktree `.claude/worktrees/apple-designer-h1`: remove after SIDEBAR-FOLD has taken its tests (ask if removal is refused) | me | 17:08Z |
+| (closed 05:30Z: removed) The helper worktree `apple-designer-h1` | — | 17:08Z |
 | **AW-REF-a in progress** (plan 5 + the 15:07Z box) | me | 14:57Z |
 | **A fresh apple-designer session starts from `handoffs/APPLE_DESIGNER_HANDOFF.md`** (copied into the record by the master) | owner | 05:48Z |
 | **Next: AW-REF-a (Today and the Decks page)**, plan 4 §5; plan first (re-read the step, the answers file, the screens' code on `main`); a new branch from main; notice to the master | me | 04:30Z |
