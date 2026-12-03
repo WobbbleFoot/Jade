@@ -2332,6 +2332,10 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): GO for the final short run. Ran it myself: check-fast 1368; nav ×2 20/20; smooth + keyboard.flows 54/54; no server left.
 - Report: "Review round 2" table and checks added. MSG-OUT: round 2 done; asked for APPROVE and MERGE-LOCK.
 
+### 2026-12-03T14:31Z — APPROVED; MERGE-LOCK granted; pre-merge checks
+- MSG-IN (master): AW-MOTION-a round 2 **APPROVED**; **MERGE-LOCK GRANTED** (main `6e255eb2` green; no master pushes until I report). Conditions: merge main; quick gate GATES_SCANS=all (G1 3→4 approved in the merge's metrics.json); local G6 (only frame-* ×4 change, plus the 3 new screen-skeleton-*); code-only; --no-ff.
+- Merged origin/main `6e255eb2` → `1055863f` (clean; none of my docs touched). check-fast 0 (1386). Quick gate (68 paths): G0 PASS, G8 PASS, G1 4>3 (approved). Local G6 started in the background.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
