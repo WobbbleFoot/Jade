@@ -48,6 +48,7 @@ import {
   waitOf,
 } from "./model";
 import { STRINGS } from "./strings";
+import { useScreenReady } from "../../app-frame/ScreenReady";
 
 export interface DeckOverviewProps {
   deckId: DeckId;
@@ -98,6 +99,8 @@ export function DeckOverview({
   const bus = useCommandBus();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const showSkeleton = useDelayedFlag(load.state === "loading");
+  // The screen change waits for this (within its hold) before showing the screen (AW-MOTION).
+  useScreenReady(load.state !== "loading");
   const [customOpen, setCustomOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);

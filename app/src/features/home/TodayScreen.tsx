@@ -43,6 +43,7 @@ import {
 } from "./model";
 import { NewDeckDialog } from "./NewDeckDialog";
 import { STRINGS } from "./strings";
+import { useScreenReady } from "../../app-frame/ScreenReady";
 
 export interface TodayScreenProps {
   api?: HomeApi | undefined;
@@ -136,6 +137,8 @@ export function TodayScreen({
 
   const greeting = STRINGS.greeting[timeOfDay(now().getHours())];
   const showSkeleton = useDelayedFlag(load.state === "loading");
+  // The screen change waits for this (within its hold) before showing the screen (AW-MOTION).
+  useScreenReady(load.state !== "loading");
   // Loading and the full screen carry the greeting inside the hero; error and empty have no hero.
   const titleAbove =
     load.state === "error" || (load.state === "ok" && isEmptyCollection(load.tree));

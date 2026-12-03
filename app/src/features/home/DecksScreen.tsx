@@ -33,6 +33,7 @@ import {
 import { NewDeckDialog } from "./NewDeckDialog";
 import { STRINGS } from "./strings";
 import { COLUMN, SCREEN } from "./layout";
+import { useScreenReady } from "../../app-frame/ScreenReady";
 
 export interface DecksScreenProps {
   api?: HomeApi | undefined;
@@ -158,6 +159,8 @@ export function DecksScreen({
   });
 
   const showSkeleton = useDelayedFlag(load.state === "loading");
+  // The screen change waits for this (within its hold) before showing the screen (AW-MOTION).
+  useScreenReady(load.state !== "loading");
 
   let body;
   if (load.state === "loading") {

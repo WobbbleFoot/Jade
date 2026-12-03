@@ -18,7 +18,7 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import { Suspense, useEffect, useId, useState } from "react";
+import { Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { IconButton } from "../design/primitives/IconButton";
 import { preload, useLazyModule } from "../design/primitives/lazy-popup";
 import { Menu, MenuItem, MenuSeparator, Submenu } from "../design/primitives/Menu";
@@ -54,7 +54,11 @@ import {
   forward,
   initialNavigation,
   navigate,
+  routeKey,
+  sameRoute,
 } from "./navigation";
+import { type ScreenDirection, changeScreen } from "./screen-transition";
+import { expectScreenReady } from "./ScreenReady";
 import type { PaletteItem, RecentsStorage } from "./palette-model";
 import {
   DEFAULT_OVERLAYS,
@@ -64,6 +68,7 @@ import {
   SCREEN_ICONS,
   Screen,
   type ScreenRegistry,
+  preloadScreen,
 } from "./screens";
 import { deckSearch } from "../features/deck/model";
 import { useAppSettings } from "../features/settings/AppSettings";
@@ -269,9 +274,36 @@ export function AppFrame({
     current.screen === "insights" && !insightsEnabled ? { screen: "today" } : current;
   const sidebarScreens = SIDEBAR_SCREENS.filter((id) => id !== "insights" || insightsEnabled);
 
+  // Every route change after launch is a screen change (DESIGN_SYSTEM §2.5): the old screen holds
+  // while the new one's code loads, then one view transition swaps them (`screen-transition.ts`).
+  const navNow = useRef(nav);
+  useLayoutEffect(() => {
+    navNow.current = nav;
+  });
+  const move = (
+    update: (state: NavigationState) => NavigationState,
+    direction: ScreenDirection,
+  ) => {
+    const target = currentRoute(update(navNow.current));
+    if (sameRoute(target, currentRoute(navNow.current))) {
+      setNav(update);
+      return;
+    }
+    let ready: Promise<void> | undefined;
+    void changeScreen({
+      direction,
+      // Test registries bring their own components; only the app's screens have code to fetch.
+      prepare: screens === undefined ? () => preloadScreen(target.screen) : undefined,
+      commit: () => {
+        ready = expectScreenReady(routeKey(target));
+        setNav(update);
+      },
+      ready: () => ready ?? Promise.resolve(),
+    });
+  };
   const go = (screen: ScreenId, param?: string) => {
     if (screen === "insights" && !insightsEnabled) return;
-    setNav((state) => navigate(state, { screen, param }));
+    move((state) => navigate(state, { screen, param }), "forward");
   };
   // Study opens on the deck being looked at, else the collection's current deck; its full name is
   // the Reviewer's heading. A name that cannot be read leaves the heading out.
@@ -317,10 +349,10 @@ export function AppFrame({
 
   useActionHandlers({
     goBack: () => {
-      setNav(back);
+      move(back, "back");
     },
     goForward: () => {
-      setNav(forward);
+      move(forward, "forward");
     },
     goToday: () => {
       go("today");
@@ -548,13 +580,13 @@ export function AppFrame({
       />
       <main aria-labelledby={titleId} className="flex min-h-0 flex-1 flex-col overflow-auto">
         <Screen
-          key={`${route.screen}:${route.param ?? ""}`}
+          key={routeKey(route)}
           screen={route.screen}
           param={route.param}
           registry={screenRegistry}
           from={nav.index > 0 ? nav.stack[nav.index - 1]?.screen : undefined}
           onExit={() => {
-            setNav(back);
+            move(back, "back");
           }}
           onBrowse={(search) => {
             go("browse", search);

@@ -1,0 +1,96 @@
+/**
+ * The screen change (DESIGN_SYSTEM §2.5; plan 10): one door for every route change in the main
+ * window. Feature-detected `document.startViewTransition`, called on the DOM directly.
+ *
+ * 1. Hold: the incoming screen's code loads (`prepare`) while the old screen stays live, for at
+ *    most `SCREEN_HOLD_MS`; a newer navigation in that time wins and this one never commits.
+ * 2. Transition: `data-nav` on <html> gives the direction; inside the update callback the swap
+ *    commits (flushed synchronously), then waits for the new screen's first data
+ *    (`ready`) for what is left of the hold, then `after` (scroll, focus).
+ * 3. A newer navigation skips the running transition.
+ *
+ * Without the API, or at motion level 0, it is a plain swap: commit, then `after`, synchronously.
+ */
+
+import { flushSync } from "react-dom";
+
+/** The longest the old screen stays while the new one gets its code and first data (ms). */
+export const SCREEN_HOLD_MS = 150;
+
+export type ScreenDirection = "forward" | "back";
+
+export interface ScreenChange {
+  direction: ScreenDirection;
+  /** Swaps the screen (a state update; inside a transition it is flushed synchronously). */
+  commit: () => void;
+  /** Loads the incoming screen's code; the old screen waits for it, within the hold. */
+  prepare?: (() => Promise<unknown>) | undefined;
+  /** The new screen's first data is in; waited for inside the transition, within the hold. */
+  ready?: (() => Promise<unknown>) | undefined;
+  /** After the swap (and readiness): restore scroll, move focus. */
+  after?: (() => void) | undefined;
+  /** The device's motion level (0 = instant swap). Default 3. */
+  level?: (() => number) | undefined;
+}
+
+interface ViewTransitionLike {
+  skipTransition: () => void;
+  finished: Promise<unknown>;
+}
+type StartViewTransition = (update: () => Promise<void> | void) => ViewTransitionLike;
+
+let running: ViewTransitionLike | null = null;
+let generation = 0;
+
+const within = (work: Promise<unknown>, ms: number) =>
+  ms <= 0
+    ? Promise.resolve()
+    : Promise.race([
+        work.then(
+          () => undefined,
+          () => undefined,
+        ),
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, ms);
+        }),
+      ]);
+
+function startApi(): StartViewTransition | null {
+  const doc = document as Document & { startViewTransition?: StartViewTransition };
+  return typeof doc.startViewTransition === "function"
+    ? doc.startViewTransition.bind(document)
+    : null;
+}
+
+export async function changeScreen(change: ScreenChange): Promise<void> {
+  const start = startApi();
+  const level = change.level?.() ?? 3;
+  const mine = ++generation;
+  if (start === null || level <= 0) {
+    running?.skipTransition();
+    change.commit();
+    change.after?.();
+    return;
+  }
+  const began = performance.now();
+  if (change.prepare) await within(change.prepare(), SCREEN_HOLD_MS);
+  // A newer navigation started while this one waited: it wins.
+  if (mine !== generation) return;
+  running?.skipTransition();
+  const root = document.documentElement;
+  root.setAttribute("data-nav", change.direction);
+  const transition = start(async () => {
+    // The new snapshot is taken when this callback settles: the swap must be in the DOM first.
+    flushSync(change.commit);
+    if (change.ready) await within(change.ready(), SCREEN_HOLD_MS - (performance.now() - began));
+    change.after?.();
+  });
+  running = transition;
+  void transition.finished
+    .catch(() => undefined)
+    .then(() => {
+      if (running !== transition) return;
+      running = null;
+      root.removeAttribute("data-nav");
+    });
+}

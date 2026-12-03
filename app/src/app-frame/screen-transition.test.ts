@@ -1,0 +1,114 @@
+/**
+ * AW-MOTION (DESIGN_SYSTEM §2.5 "Screen change"): one door for every route change. Without the
+ * View Transitions API it is exactly a plain swap (so every frame test runs as before); with it,
+ * one transition per navigation, a newer navigation wins, the direction is on <html>, and the old
+ * screen is held at most 150 ms while the new one gets its code and first data.
+ */
+import { changeScreen, SCREEN_HOLD_MS } from "./screen-transition";
+
+interface FakeTransition {
+  skipped: boolean;
+  skipTransition: () => void;
+  finished: Promise<void>;
+  done: Promise<void>;
+}
+
+function installFakeApi() {
+  const runs: FakeTransition[] = [];
+  const api = (update: () => Promise<void> | void) => {
+    let finish: () => void = () => undefined;
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const run: FakeTransition = {
+      skipped: false,
+      skipTransition: () => {
+        run.skipped = true;
+        finish();
+      },
+      finished,
+      done: Promise.resolve(update()).then(() => {
+        finish();
+      }),
+    };
+    runs.push(run);
+    return run;
+  };
+  Object.defineProperty(document, "startViewTransition", { value: api, configurable: true });
+  return runs;
+}
+
+afterEach(() => {
+  Reflect.deleteProperty(document, "startViewTransition");
+  document.documentElement.removeAttribute("data-nav");
+  vi.useRealTimers();
+});
+
+describe("changeScreen", () => {
+  it("swaps at once, with no transition, where the API doesn't exist", () => {
+    const commit = vi.fn();
+    void changeScreen({ direction: "forward", commit });
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
+
+  it("swaps at once at motion level 0 even where the API exists", () => {
+    const runs = installFakeApi();
+    const commit = vi.fn();
+    void changeScreen({ direction: "forward", commit, level: () => 0 });
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(runs).toHaveLength(0);
+  });
+
+  it("runs one transition per navigation, commits inside it, and marks the direction", async () => {
+    const runs = installFakeApi();
+    const commit = vi.fn(() => {
+      expect(document.documentElement.getAttribute("data-nav")).toBe("back");
+    });
+    await changeScreen({ direction: "back", commit });
+    expect(runs).toHaveLength(1);
+    expect(commit).toHaveBeenCalledTimes(1);
+    await runs[0]?.done;
+  });
+
+  it("lets a newer navigation win: the first is skipped or never commits", async () => {
+    const runs = installFakeApi();
+    const first = vi.fn();
+    const second = vi.fn();
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const a = changeScreen({ direction: "forward", commit: first, prepare: () => slow });
+    const b = changeScreen({ direction: "forward", commit: second });
+    release();
+    await Promise.all([a, b]);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
+    expect(runs.length).toBeLessThanOrEqual(1);
+  });
+
+  it("holds the old screen at most 150 ms for the new screen's code", async () => {
+    vi.useFakeTimers();
+    installFakeApi();
+    const commit = vi.fn();
+    const never = new Promise<void>(() => undefined);
+    const p = changeScreen({ direction: "forward", commit, prepare: () => never });
+    await vi.advanceTimersByTimeAsync(SCREEN_HOLD_MS - 10);
+    expect(commit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(20);
+    await p;
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits inside the transition for the new screen to be ready, within what is left of the hold", async () => {
+    vi.useFakeTimers();
+    const runs = installFakeApi();
+    const after = vi.fn();
+    const never = new Promise<void>(() => undefined);
+    const p = changeScreen({ direction: "forward", commit: vi.fn(), ready: () => never, after });
+    await vi.advanceTimersByTimeAsync(SCREEN_HOLD_MS + 10);
+    await p;
+    await runs[0]?.done;
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+});
