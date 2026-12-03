@@ -77,6 +77,12 @@ first untrusted address is the client. The compose file trusts `172.16.0.0/12` (
 bridge ranges); if your Docker network uses another range, set `TRUSTED_PROXIES` accordingly.
 Never put `0.0.0.0/0` there.
 
+The same rule decides the drain budget of closing connections: the server drains at most 8
+closing connections per client address and 256 in all. A trusted proxy counts toward the 256
+only, so behind Caddy all clients share that pool. Without `TRUST_PROXY`, Caddy is one address
+with 8 drains. Past the budget a connection closes without draining: requests are unaffected,
+but a refusal sent before an upload's body was read can reach the client as a reset instead.
+
 ## Health and monitoring
 
 * `GET /healthz` returns `ok`; the image's `HEALTHCHECK` runs `jade-sync-server --healthcheck`
