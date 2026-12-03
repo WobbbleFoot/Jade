@@ -2033,6 +2033,10 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Quick gate `GATES_SCANS=all` PASS G0 G1 G8; G7 PASS (startup +3.5 KB from InfoHover in Field: follow-up INFOHOVER-LAZY).
 - Report `reports/AW-SETTINGS.md` + 7 assets; `handoffs/AW-SETTINGS.md` deleted.
 
+### 2026-12-03T09:13Z — AW-SETTINGS in review; merge queue
+- MSG-IN (master): the report is in review; a read-only helper uses `git -C` on my worktree only (no checkouts or runs). The time correction is logged. MERGE-LOCK after approval, behind BATCH-44 (SYNC, CI running) and BATCH-45 (LATEX); merge whatever main is then.
+- While waiting: no new step without the owner (DECK-H1-STATES, INFOHOVER-LAZY, WALK-ONBOARDING are queued follow-ups).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
