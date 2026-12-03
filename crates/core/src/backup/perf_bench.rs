@@ -62,7 +62,7 @@ fn sys_snapshot() -> String {
 fn fmt_frames(frames: Option<crate::storage::WalFrames>) -> String {
     frames.map_or_else(
         || "n/a".into(),
-        |f| format!("{}/{}/{}", f.mx_frame, f.n_backfill, f.n_backfill_attempted),
+        |f| format!("{}/{}", f.mx_frame, f.n_backfill),
     )
 }
 
@@ -83,7 +83,7 @@ fn print_trace(arm: &str, lock_ms: u128, sys_before: &str, sys_after: &str) {
         .collect();
     println!(
         "perf_bench trace arm={arm} lock_ms={lock_ms} plan_ms={:.1} pause_ms={:.1} \
-         pass_was_running={} interrupts={} deadline_hit={} frames_before_pause(mx/backfill/attempted)={} \
+         pass_was_running={} interrupts={} deadline_hit={} frames_before_pause(mx/backfill)={} \
          frames_after_pause={} truncate_ms={:.1} attempts={} copy_ms={:.1} passes(ms:ok:complete)=[{}] \
          interrupts_total={} before: {sys_before} after: {sys_after}",
         ms(t.plan),
@@ -203,7 +203,7 @@ fn aided_arm(cards: u64) -> u128 {
     let lock_ms = started.elapsed().as_millis();
     let sys_after = sys_snapshot();
     println!(
-        "perf_bench trace arm=aided after_fill fill_commit_ms={fill_ms:.0} frames(mx/backfill/attempted)={} wal_mib={wal_after_fill:.1}",
+        "perf_bench trace arm=aided after_fill fill_commit_ms={fill_ms:.0} frames(mx/backfill)={} wal_mib={wal_after_fill:.1}",
         fmt_frames(frames_after_fill)
     );
     print_trace("aided", lock_ms, &sys_before, &sys_after);
@@ -257,7 +257,7 @@ fn unaided_arm(cards: u64) -> u128 {
     let sys_after = sys_snapshot();
     println!(
         "perf_bench trace arm=unaided cards={cards} t0_ms={t0_ms} fill_commit_ms={fill_ms:.0} attempts={attempts} \
-         frames_after_fill(mx/backfill/attempted)={} wal_mib={wal_after_fill:.1} before: {sys_before} after: {sys_after}",
+         frames_after_fill(mx/backfill)={} wal_mib={wal_after_fill:.1} before: {sys_before} after: {sys_after}",
         fmt_frames(frames_after_fill)
     );
     t0_ms

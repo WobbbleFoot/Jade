@@ -152,14 +152,22 @@ pub(crate) fn wal_signature(db: &Path) -> Option<WalSig> {
 /// `None` (the caller then applies the size rule alone) when the database cannot be opened, is
 /// not in WAL mode, or the checkpoint reports an error or busy.
 pub(crate) fn wal_backlog(db: &Path) -> Option<u32> {
+    let (frames, backfilled) = wal_counters(db)?;
+    frames.checked_sub(backfilled)
+}
+
+/// `(mxFrame, nBackfill)` from a NOOP checkpoint on a private connection (see [`wal_backlog`]).
+/// `None` when the database cannot be opened, the checkpoint errs or is busy, or the database is
+/// not in WAL mode (SQLite reports -1 for both: unknown, not "nothing waiting").
+fn wal_counters(db: &Path) -> Option<(u32, u32)> {
     let conn = open_private(db).ok()?;
     let probe = wal_checkpoint(&conn, "NOOP");
     let _ = conn.close();
     let probe = probe.ok().filter(|p| p.busy == 0)?;
-    // -1 for both when the database is not in WAL mode: unknown, not "nothing waiting".
-    u32::try_from(probe.log)
-        .ok()?
-        .checked_sub(u32::try_from(probe.checkpointed).ok()?)
+    Some((
+        u32::try_from(probe.log).ok()?,
+        u32::try_from(probe.checkpointed).ok()?,
+    ))
 }
 
 /// The private connection a pass or a backlog probe uses: no create, no mutex (one thread), and
@@ -340,7 +348,13 @@ pub(crate) fn poll_once_with(
     }
     let outcome = run_once_with(db, shared);
     let complete = outcome.as_ref().is_ok_and(Pass::complete);
-    trigger.record(settled_signature(db, sig), complete, now);
+    // `record` only reads the signature after a complete pass: spare the probe otherwise.
+    let after = if complete {
+        settled_signature(db, sig)
+    } else {
+        None
+    };
+    trigger.record(after, complete, now);
     Some(outcome)
 }
 
@@ -754,7 +768,7 @@ fn run_thread(shared: &Shared, db: &Path, policy: Policy, observer: Option<&Send
     }
 }
 
-/// The WAL's counters, read straight from the wal-index header (tests and benches only).
+/// The WAL's counters as SQLite keeps them in the wal-index (tests and benches only).
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct WalFrames {
@@ -762,37 +776,18 @@ pub(crate) struct WalFrames {
     pub(crate) mx_frame: u32,
     /// `WalCkptInfo.nBackfill`: frames written back into the main file.
     pub(crate) n_backfill: u32,
-    /// `WalCkptInfo.nBackfillAttempted`: frames a checkpoint has started to write back.
-    pub(crate) n_backfill_attempted: u32,
 }
 
-/// Reads the frame counters from `<db>-shm` with `std::fs`: no SQLite lock is taken and nothing
-/// in the WAL is disturbed. Layout (SQLite 3.54.1, `libsqlite3-sys-0.40.0/sqlite3/sqlite3.c`):
-/// `WalIndexHdr` is 48 bytes and stored twice, `mxFrame` is the u32 at byte 16; `WalCkptInfo`
-/// follows at byte 96: `nBackfill` at 96, `aReadMark[5]` at 100, `aLock[8]` at 120 and
-/// `nBackfillAttempted` at 128. Byte order is the machine's. `None` when the file is missing or
-/// shorter than the 136-byte header.
-///
-/// Tests and benches only, and never while another process uses the file: closing this
-/// descriptor drops the process's POSIX locks on `-shm` (see [`wal_backlog`]). Within one test
-/// process nobody else is there to exploit that; production code must not do it.
+/// The frame counters, asked of SQLite like [`wal_backlog`] (a NOOP checkpoint copies nothing and
+/// takes no checkpoint or writer lock). Never read from `<db>-shm` with `std::fs`, in test builds
+/// either: closing that descriptor would drop the process's POSIX locks on it, and every test
+/// that runs a backup reaches this through the trace. `None` as for [`wal_backlog`].
 #[cfg(test)]
 pub(crate) fn wal_frames(db: &Path) -> Option<WalFrames> {
-    use std::io::Read;
-    let mut name = db.as_os_str().to_os_string();
-    name.push("-shm");
-    let mut header = [0_u8; 136];
-    std::fs::File::open(PathBuf::from(name))
-        .ok()?
-        .read_exact(&mut header)
-        .ok()?;
-    let word = |at: usize| {
-        u32::from_ne_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
-    };
+    let (mx_frame, n_backfill) = wal_counters(db)?;
     Some(WalFrames {
-        mx_frame: word(16),
-        n_backfill: word(96),
-        n_backfill_attempted: word(128),
+        mx_frame,
+        n_backfill,
     })
 }
 

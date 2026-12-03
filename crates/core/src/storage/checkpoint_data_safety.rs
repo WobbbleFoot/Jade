@@ -776,6 +776,19 @@ fn the_backlog_follows_the_real_wal_index() {
     let Some(frames) = wal_frames(&path) else {
         return;
     };
+    // A count that does not come from SQLite: nothing has been checkpointed yet, so the WAL file
+    // is its 32-byte header and exactly mxFrame frames of (page size + 24) bytes.
+    let page: i64 = col
+        .storage
+        .db()
+        .query_row("PRAGMA page_size", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(frames.n_backfill, 0, "{frames:?}");
+    assert_eq!(
+        u64::from(frames.mx_frame),
+        (len(&wal(&path)) - 32) / (u64::try_from(page).unwrap() + 24),
+        "{frames:?}"
+    );
     assert_eq!(
         wal_backlog(&path),
         Some(frames.mx_frame - frames.n_backfill)
@@ -913,11 +926,11 @@ fn the_round_one_rule_starts_a_pass_in_the_middle_of_a_huge_transaction() {
     );
 }
 
-// R2: the measurement code reads SQLite's own counters. Guards the byte offsets in `wal_frames`
-// (tests and benches only) against the bundled SQLite. A platform that cannot read the wal-index
-// skips it.
+// R2: the measurement code reads SQLite's own counters (`wal_frames`, tests and benches only;
+// since PERF-CHECKPOINT-d r1 through a NOOP checkpoint, not the `-shm` bytes). A platform that
+// cannot read the wal-index skips it.
 #[test]
-fn wal_frames_reads_the_shm_header() {
+fn wal_frames_reads_sqlites_counters() {
     let dir = TempDir::new("frames");
     let path = dir.path("collection.db");
     let _off = NoCheckpointer::new();
@@ -935,10 +948,6 @@ fn wal_frames_reads_the_shm_header() {
     let flushed = wal_frames(&path).unwrap();
     assert_eq!(flushed.mx_frame, before.mx_frame);
     assert_eq!(flushed.n_backfill, flushed.mx_frame, "{flushed:?}");
-    assert_eq!(
-        flushed.n_backfill_attempted, flushed.mx_frame,
-        "{flushed:?}"
-    );
     let busy: i64 = col
         .storage
         .db()
@@ -1264,6 +1273,37 @@ fn reading_the_backlog_and_a_whole_poll_keep_sqlites_wal_index_locks() {
         shm_locks_held_here(&path),
         held,
         "a poll dropped SQLite's locks on the wal-index"
+    );
+    col.close(false).unwrap();
+}
+
+// PERF-CHECKPOINT-d r1: test builds keep the locks too. A backup's checkpoint records the WAL
+// counters in its trace (cfg(test)), and tests read them with `wal_frames`; both ask SQLite, so a
+// test that runs a backup sees the same locking as the shipped app.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_backup_checkpoint_and_its_frame_trace_keep_sqlites_wal_index_locks() {
+    let dir = TempDir::new("shm-locks-trace");
+    let path = dir.path("collection.db");
+    let _off = NoCheckpointer::new();
+    let col = open(&path);
+    make_scratch(&col);
+    scratch_commit(&col);
+    let held = shm_locks_held_here(&path);
+    assert!(held >= 1, "SQLite holds no lock on its wal-index here");
+
+    assert!(wal_frames(&path).is_some());
+    assert_eq!(
+        shm_locks_held_here(&path),
+        held,
+        "reading the WAL counters dropped SQLite's locks on the wal-index"
+    );
+    scratch_commit(&col);
+    col.storage.checkpoint_truncate().unwrap();
+    assert_eq!(
+        shm_locks_held_here(&path),
+        held,
+        "a backup's checkpoint dropped SQLite's locks on the wal-index"
     );
     col.close(false).unwrap();
 }
