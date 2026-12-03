@@ -2475,12 +2475,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): **MERGE-LOCK granted** for the SEB push; main green on 76e9ea7e (CI 47187758658); WebKit timing logged as a flake to watch; 3 pictures and §8 approved. Push code-only --no-ff, send the SHA, release the lock after main CI is green.
 - On `0fb2a1ae`: vitest app-frame 243/243; quick gate GATES_SCANS=all PASS G0 G1 G8 (vitest 3153, scans 2). Pushing.
 
+### 2026-12-03T20:28Z — SCREEN-ERROR-BOUNDARY MERGED `c4b37b51`; CI green; unlocked
+- Code-only `--no-ff` from origin/main `76e9ea7e`, branch head `4bd9fd7a`; outside app/: DESIGN_SYSTEM.md only; pictures: the 3 new. Plain push `76e9ea7e..c4b37b51`. MSG-OUT (master): MERGED.
+- MSG-IN (master, heads-up): `e2e/nav/screen-change.spec.ts:95` failed on a CI-only branch run 47193153017 (restored 81 vs 92). MSG-OUT: yes, a FLAKE step in my lane after SEB.
+- CI run 47194667299: **success** on every job. MSG-OUT (master): MERGE-UNLOCK; next ROW-MENU-BUBBLE checks, then the scroll FLAKE step (first read: the test reads scrollTop once while the restore may still wait for rows; or a browser clamp ends the restore as a user scroll).
+- Step handoff `handoffs/SCREEN-ERROR-BOUNDARY.md` deleted in this commit.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| (closed 17:52Z: re-merged `22afc49a`, CI green, unlocked) AW-MOTION-a. Next: SCREEN-ERROR-BOUNDARY, ROW-MENU-BUBBLE, AW-MOTION-b | me |
-| SCREEN-ERROR-BOUNDARY: a failed screen import blanks the window (no error boundary); give it an error state with Retry | me (helper) |
-| ROW-MENU-BUBBLE (DeckList ••• click opens the deck): fix after AW-MOTION-a, red test in WIRE-P12.08 report Rev 1 | me (helper) | 10:43Z |
+| (closed 20:28Z: merged `c4b37b51`, CI green, unlocked) SCREEN-ERROR-BOUNDARY. Next: ROW-MENU-BUBBLE (built, checks pending; worktree `apple-designer-rmb`), FLAKE screen-change.spec.ts:95 scroll restore, then AW-MOTION-b | me |
+| (closed 17:52Z: re-merged `22afc49a`, CI green, unlocked) AW-MOTION-a | — |
 | Review ui-authoring's DECKS-ROW-EXPORT-SCOPE diff (granted paths); approve WIRE-P12.08's deck-description* baselines | ui-authoring | 10:43Z |
 | DECK-H1-STATES (queued under me by the master): a visually hidden h1 on the deck page while loading or failed | me | 08:19Z |
 | (closed: CI green, unlocked, MERGED logged) AW-SETTINGS + -b `d8b7d84c` | — | 10:30Z | 09:12Z | 06:57Z |
