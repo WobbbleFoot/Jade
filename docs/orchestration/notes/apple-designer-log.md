@@ -2347,10 +2347,16 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Measured at 2% fuzz against HEAD, split at y=48: all four change only inside the toolbar strip (light 1030 px, dark 3340 px; below 48: 0 px). I looked at io-answer-dark myself: the toolbar blends into the tint, the rest is unchanged.
 - MSG-OUT: flagged the io-answer pair and asked to keep it. Not merging until OK and a clean G6. Full no-update G6 running in the background.
 
+### 2026-12-03T15:00Z — AW-MOTION-a MERGED to main as `c5ae6a35`
+- MSG-IN (master): keep the io-answer pair (allowed set: 4 IO, 4 frame-*, 3 screen-skeleton-*).
+- Full no-update G6: **PASS, 1051 passed** (11.8 min).
+- Code-only merge (§12): `git switch --detach origin/main` (6e255eb2); `merge --no-ff --no-commit`; restore docs/orchestration from main; the approved one line `metrics.json ignored.ts 3 → 4`. Checked: non-app files are DESIGN_SYSTEM.md and that line only; the pictures are exactly the approved 11. Commit **`c5ae6a35`** (parents 6e255eb2, 20286402), plain push. 73 files.
+- MSG-OUT: MERGED with the sha. Watching CI run 47133122497.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **AW-MOTION-a in review** (head `2df7099a`); then merge main, code-only merge after APPROVE and MERGE-LOCK | me |
+| AW-MOTION-a merged `c5ae6a35`; CI watch → MERGE-UNLOCK. Next: SCREEN-ERROR-BOUNDARY, ROW-MENU-BUBBLE, AW-MOTION-b | me |
 | SCREEN-ERROR-BOUNDARY: a failed screen import blanks the window (no error boundary); give it an error state with Retry | me (helper) |
 | ROW-MENU-BUBBLE (DeckList ••• click opens the deck): fix after AW-MOTION-a, red test in WIRE-P12.08 report Rev 1 | me (helper) | 10:43Z |
 | Review ui-authoring's DECKS-ROW-EXPORT-SCOPE diff (granted paths); approve WIRE-P12.08's deck-description* baselines | ui-authoring | 10:43Z |
