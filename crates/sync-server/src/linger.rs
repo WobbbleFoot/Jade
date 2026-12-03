@@ -31,8 +31,8 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{Instant, Sleep};
 
-use crate::app::canonical;
-use crate::config::{Cidr, Config};
+use crate::config::Config;
+use crate::peer::{canonical, is_trusted_proxy};
 
 /// How a closing connection drains the client.
 #[derive(Debug, Clone, Copy)]
@@ -72,22 +72,11 @@ pub(crate) enum DrainKey {
     TrustedProxy,
 }
 
-/// The peers whose connections count toward the total drain budget only: `TRUSTED_PROXIES`
-/// when `TRUST_PROXY` is on, else none (the proxy-trust rules of `app::client_ip`).
-pub(crate) fn exempt_peers(config: &Config) -> Vec<Cidr> {
-    if config.trust_proxy {
-        config.trusted_proxies.clone()
-    } else {
-        Vec::new()
-    }
-}
-
-/// The drain key of a connection from `peer`. The forwarded client address is a per-request
-/// header and the drain starts after the last request, so a proxy's connections are not split
-/// by client: they share the total budget.
-pub(crate) fn drain_key(exempt: &[Cidr], peer: IpAddr) -> DrainKey {
-    let peer = peer.to_canonical();
-    if exempt.iter().any(|c| c.contains(peer)) {
+/// The drain key of a connection from `peer`, by the proxy-trust rule of `app::client_ip`. The
+/// forwarded client address is a per-request header and the drain starts after the last
+/// request, so a proxy's connections are not split by client: they share the total budget.
+pub(crate) fn drain_key(config: &Config, peer: IpAddr) -> DrainKey {
+    if is_trusted_proxy(config, peer) {
         DrainKey::TrustedProxy
     } else {
         DrainKey::Client(canonical(peer))
@@ -125,11 +114,11 @@ impl DrainBudget {
             return None;
         }
         if let DrainKey::Client(ip) = key {
-            let n = counts.per_ip.entry(ip).or_insert(0);
-            if *n >= self.per_ip {
+            // Read before inserting: a refusal must leave no entry behind.
+            if counts.per_ip.get(&ip).copied().unwrap_or(0) >= self.per_ip {
                 return None;
             }
-            *n += 1;
+            *counts.per_ip.entry(ip).or_insert(0) += 1;
         }
         counts.total += 1;
         drop(counts);
@@ -153,7 +142,9 @@ impl DrainBudget {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, DrainCounts> {
         // The counts are plain integers updated in one step each; a panic elsewhere cannot leave
-        // them half-written, so a poisoned lock is still accurate.
+        // them half-written, so a poisoned lock is still accurate. This differs on purpose from
+        // `limiter.rs`, which fails closed on a poisoned lock (refuses the request): refusing
+        // here would only stop lingering, and a ticket's `Drop` must still free its place.
         self.counts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -184,7 +175,8 @@ impl Drop for DrainTicket {
 pub(crate) struct LingerListener {
     listener: TcpListener,
     budget: Arc<DrainBudget>,
-    exempt: Vec<Cidr>,
+    /// For the proxy-trust rule only (cloned once, at start).
+    config: Config,
 }
 
 impl LingerListener {
@@ -192,7 +184,7 @@ impl LingerListener {
         LingerListener {
             listener,
             budget,
-            exempt: exempt_peers(config),
+            config: config.clone(),
         }
     }
 }
@@ -204,7 +196,7 @@ impl Listener for LingerListener {
     async fn accept(&mut self) -> (Lingering, SocketAddr) {
         // axum's impl retries and logs accept errors.
         let (stream, addr) = Listener::accept(&mut self.listener).await;
-        let key = drain_key(&self.exempt, addr.ip());
+        let key = drain_key(&self.config, addr.ip());
         let budget = Arc::clone(&self.budget);
         (Lingering::new(stream, LINGER, budget, key), addr)
     }
@@ -378,6 +370,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
+    use crate::config::Cidr;
 
     fn limits(window_ms: u64, min_progress: u64, total_ms: u64, bytes: u64) -> LingerLimits {
         LingerLimits {
@@ -525,8 +518,8 @@ mod tests {
 
     #[test]
     fn only_a_trusted_proxy_is_exempt_from_the_per_ip_limit() {
-        let on = exempt_peers(&proxy_config(true));
-        let off = exempt_peers(&proxy_config(false));
+        let on = proxy_config(true);
+        let off = proxy_config(false);
         assert_eq!(drain_key(&on, ip("172.18.0.2")), DrainKey::TrustedProxy);
         // Mapped IPv6 is the same peer.
         assert_eq!(
@@ -540,7 +533,7 @@ mod tests {
 
     #[test]
     fn drain_keys_use_the_canonical_client_address() {
-        let none = exempt_peers(&proxy_config(false));
+        let none = proxy_config(false);
         assert_eq!(
             drain_key(&none, ip("::ffff:203.0.113.9")),
             client("203.0.113.9")
