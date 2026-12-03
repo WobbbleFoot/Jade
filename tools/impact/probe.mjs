@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SHADOW-ONLY (owner A-TEST-OPT 3): this tool never skips a test in CI or a gate; see tools/impact/lib.mjs.
 // Planted-bug check for the test-impact selection (TEST-OPT B; owner A-TEST-OPT 3: "planted bugs
 // check that the pick never misses a failure"). Two commands:
 //
@@ -10,16 +11,16 @@
 //         css     a rule that turns all text one fixed grey (a CSS file some test loaded)
 //       Prints JSON { kind, file, line }. Run select.mjs afterwards for the expected pick.
 //
-//   probe.mjs check <playwright.json> <test-list file | ALL>
+//   probe.mjs check <playwright.json> <test-list file | ALL> [--json <out.json>]
 //       Every test that failed in a full run must be in the pick. Prints the counts and every
-//       miss; exit 1 on a miss.
+//       miss; exit 1 on a miss. --json also writes { total, failedOrFlaky, picked, all, missed }.
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
-import { keyOf, testListLine } from "./lib.mjs";
+import { sourceFile, testListLine, walkReport } from "./lib.mjs";
 
 const [command, ...rest] = process.argv.slice(2);
 const opt = (name) => {
@@ -41,7 +42,7 @@ function rng(seed) {
 
 /** Inserts the throw as the first statement of the block-bodied function that starts on `line`. */
 export function plantInFunction(ts, fileName, source, line) {
-  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, /x$/.test(fileName) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const sf = sourceFile(ts, fileName, source);
   let found;
   const visit = (node) => {
     if (found) return;
@@ -107,7 +108,8 @@ function plant() {
 }
 
 function check() {
-  const [reportPath, listPath] = rest;
+  // Positional arguments, wherever --json sits (round 1 nit).
+  const [reportPath, listPath] = rest.filter((a, i) => a !== "--json" && rest[i - 1] !== "--json");
   const report = JSON.parse(readFileSync(reportPath, "utf8"));
   const all = listPath === "ALL";
   const picked = new Set(all ? [] : readFileSync(listPath, "utf8").split("\n").filter(Boolean));
@@ -115,22 +117,17 @@ function check() {
   let failed = 0;
   let total = 0;
   const misses = [];
-  const walk = (suite, titles) => {
-    const here = suite.title && !suite.file?.endsWith(suite.title) ? [...titles, suite.title] : titles;
-    for (const spec of suite.specs ?? []) {
-      for (const test of spec.tests ?? []) {
-        total++;
-        if (test.status === "expected" || test.status === "skipped") continue;
-        failed++;
-        const line = testListLine(keyOf(test.projectName, spec.file, [...here, spec.title]));
-        if (!all && !picked.has(line) && !pickedFiles.has(`[${test.projectName}] › ${spec.file}`)) misses.push(line);
-      }
-    }
-    for (const child of suite.suites ?? []) walk(child, here);
-  };
-  for (const suite of report.suites ?? []) walk(suite, []);
+  walkReport(report, (key, test, spec) => {
+    total++;
+    if (test.status === "expected" || test.status === "skipped") return;
+    failed++;
+    const line = testListLine(key);
+    if (!all && !picked.has(line) && !pickedFiles.has(`[${test.projectName}] › ${spec.file}`)) misses.push(line);
+  });
   console.log(`probe check: ${total} tests ran, ${failed} failed or flaky, ${all ? "ALL" : picked.size} picked, ${misses.length} missed`);
   for (const m of misses) console.log(`  MISSED ${m}`);
+  const json = opt("--json");
+  if (json) writeFileSync(json, JSON.stringify({ total, failedOrFlaky: failed, picked: all ? total : picked.size, all, missed: misses }));
   return misses.length === 0;
 }
 

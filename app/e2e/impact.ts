@@ -1,5 +1,5 @@
 /**
- * Test-impact recorder (TEST-OPT B; owner A-TEST-OPT 3). SHADOW ONLY: CI still runs every test;
+ * Test-impact recorder (TEST-OPT B; owner A-TEST-OPT 3). SHADOW-ONLY: CI still runs every test;
  * nothing here skips one. Off unless PW_IMPACT=1, and off means off: `test` is then Playwright's
  * own `test`, unchanged (no fixture, context, CDP session or listener).
  *

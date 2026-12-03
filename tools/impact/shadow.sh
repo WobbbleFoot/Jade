@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SHADOW-ONLY (owner A-TEST-OPT 3): this tool never skips a test in CI or a gate; see tools/impact/lib.mjs.
 # Shadow selection report (TEST-OPT B; owner A-TEST-OPT 3: "shadow mode first"). CI only, report
 # only: CI still runs every test, and this step never fails the run.
 #
@@ -29,10 +30,15 @@ skip() {
 runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow CI --branch main --limit 30 --json databaseId,headSha,status \
   --jq '.[] | select(.status == "completed") | "\(.databaseId) \(.headSha)"' 2>/dev/null) || skip "cannot list CI runs"
 map="" map_run=""
+head=$(git rev-parse HEAD)
 while read -r id sha; do
-  [ -n "$id" ] && [ "$id" != "${GITHUB_RUN_ID:-}" ] && [ "$sha" != "$(git rev-parse HEAD)" ] || continue
+  [ -n "$id" ] && [ "$id" != "${GITHUB_RUN_ID:-}" ] && [ "$sha" != "$head" ] || continue
   git merge-base --is-ancestor "$sha" HEAD 2>/dev/null || continue
   gh run download "$id" -R "$GITHUB_REPOSITORY" -n e2e-impact-map -D "$tmp/$id" >/dev/null 2>&1 || continue
+  # The map's own commit (its run's GITHUB_SHA) can differ from the run's headSha: a pull_request
+  # run records its merge commit. That commit must be an earlier ancestor (TEST-OPT-1c-USE 11).
+  mc=$(node tools/impact/select.mjs --map "$tmp/$id/e2e-impact-map.json.gz" --print-commit 2>/dev/null) || continue
+  [ "$mc" != "$head" ] && git merge-base --is-ancestor "$mc" HEAD 2>/dev/null || continue
   map="$tmp/$id/e2e-impact-map.json.gz" map_run=$id
   break
 done <<<"$runs"
@@ -48,18 +54,18 @@ list_arg=(--list "$list_json")
 node tools/impact/select.mjs --map "$map" "${list_arg[@]}" --out "$tmp/picked.txt" --json "$tmp/select.json" >"$tmp/select.txt" 2>&1 \
   || skip "select.mjs failed: $(tail -1 "$tmp/select.txt")"
 if grep -q '^ALL:' "$tmp/select.txt"; then list=ALL; else list="$tmp/picked.txt"; fi
-node tools/impact/probe.mjs check "$report" "$list" >"$tmp/check.txt" 2>&1
-line=$(python3 -I - "$out" "$map_run" "$tmp/select.json" "$tmp/check.txt" <<'PY'
-import json, re, sys
+node tools/impact/probe.mjs check "$report" "$list" --json "$tmp/check.json" >"$tmp/check.txt" 2>&1
+[ -s "$tmp/check.json" ] || skip "probe.mjs check failed: $(tail -1 "$tmp/check.txt")"
+line=$(python3 -I - "$out" "$map_run" "$tmp/select.json" "$tmp/check.json" <<'PY'
+import json, sys
 out, map_run, sel_path, check_path = sys.argv[1:]
 sel = json.load(open(sel_path))
-check = open(check_path).read()
-m = re.search(r"(\d+) failed or flaky", check)
+check = json.load(open(check_path))  # probe.mjs check --json (TEST-OPT-1c-USE finding 10)
 s = {
     "mapRun": int(map_run), "mapCommit": sel.get("mapCommit"), "all": sel.get("all"),
     "selected": sel.get("selected"), "total": sel.get("total"),
-    "failedOrFlaky": int(m.group(1)) if m else None,
-    "missed": re.findall(r"^  MISSED (.*)$", check, re.M),
+    "failedOrFlaky": check["failedOrFlaky"],
+    "missed": check["missed"],
 }
 json.dump(s, open(out, "w"), indent=2)
 pick = "ALL (%s)" % s["all"] if s["all"] else "%s of %s" % (s["selected"], s["total"])
@@ -67,7 +73,7 @@ print("e2e impact shadow (map from run %s): would run %s; %s failed or flaky; %d
 PY
 )
 note "$line"
-if grep -q MISSED "$tmp/check.txt"; then
+if python3 -I -c 'import json,sys;sys.exit(0 if json.load(open(sys.argv[1]))["missed"] else 1)' "$tmp/check.json"; then
   grep MISSED "$tmp/check.txt" | tee -a "$summary"
   echo "::warning title=e2e impact shadow::the selection missed a failing test (see the job summary)"
 fi
