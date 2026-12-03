@@ -13,6 +13,7 @@ use axum::http::request::Parts;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use axum::serve::ListenerExt;
 use jade_sync_types::endpoints as ep;
 use jade_sync_types::{AUTH_SCHEME, ErrorKind, VERSION_HEADER, is_supported_version};
 
@@ -22,6 +23,7 @@ use crate::db::{DbError, Store};
 use crate::limiter::{
     GLOBAL_LOCKOUT_FACTOR, IP_LOCKOUT_FACTOR, KnownClients, Lockout, RateLimiter,
 };
+use crate::linger::{LingerListener, Lingering};
 use crate::metrics::Metrics;
 use crate::password::{self, HashError};
 use crate::wire::ServerError;
@@ -183,8 +185,12 @@ pub async fn serve(
     listener: tokio::net::TcpListener,
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
+    // Refusals often go out before the body is read; lingering keeps them deliverable
+    // (WIN-SYNC-ABORT). The no-op tap_io is there because axum implements
+    // ConnectInfo<SocketAddr> only for TcpListener and TapIo, and the orphan rule stops us
+    // implementing it for LingerListener.
     axum::serve(
-        listener,
+        LingerListener(listener).tap_io(|_: &mut Lingering| {}),
         router(state).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown)

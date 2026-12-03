@@ -631,3 +631,29 @@ fn shell_flow_register_login_sync_whoami_logout_clears_the_store() {
     assert!(!store.path().exists());
     assert_eq!(account::sync_whoami(&store).unwrap(), None);
 }
+
+// ---- WIN-SYNC-ABORT: a refusal sent before the body was read still reaches the client ----
+
+#[test]
+fn refused_requests_still_get_their_reply() {
+    let server = Server::start();
+    let transport = HttpTransport::new(&server.auth.endpoint).unwrap();
+    // Far more than the socket buffers hold, so the server refuses while most of it is unread.
+    let body = vec![0x55u8; 32 * 1024 * 1024];
+    let upload = |bearer: Option<String>| {
+        transport.send(SyncRequest {
+            method: "POST",
+            path: ep::SYNC_UPLOAD.into(),
+            body: body.clone(),
+            content_type: Some(jade_sync_types::codec::CONTENT_TYPE_ZSTD),
+            content_encoding: None,
+            bearer,
+        })
+    };
+    // Refused from the headers alone.
+    let anonymous = upload(None).expect("the 401 reply was lost");
+    assert_eq!(anonymous.status, 401);
+    // Refused after the first bytes: not a zstd stream.
+    let garbage = upload(Some(server.auth.access_token.clone())).expect("the 400 reply was lost");
+    assert_eq!(garbage.status, 400);
+}
