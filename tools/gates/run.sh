@@ -8,7 +8,7 @@ LEVEL=quick; PATHS=""; CCR=""; ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --level) LEVEL="$2"; shift 2 ;;
-    --paths) PATHS="${2//,/ }"; shift 2 ;;  # accept comma- or space-separated lists
+    --paths) PATHS="$2"; shift 2 ;;  # commas or whitespace separate; normalised below
     --ccr) CCR="$2"; shift 2 ;;
     --only) ONLY="$2"; shift 2 ;;
     -h|--help) sed -n 2,3p "$0"; exit 0 ;;
@@ -16,6 +16,23 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$LEVEL" in quick|merge|checkpoint) ;; *) echo "bad --level $LEVEL" >&2; exit 2 ;; esac
+
+# --paths reaches the gates as repo-relative paths, one space apart, because they match ^app/,
+# ^crates/ and so on: "./app/src/x.tsx" or an absolute path used to skip G0's app lint and G1's
+# Vitest without a word, and "," or "." left a non-empty list that matched nothing
+# (CP-GATE-AUDIT-PATHS). "." means everything (empty list). Self-test: tools/gates/tests/run_paths.sh.
+ROOT_DIR="$(pwd)"; norm=(); everything=false
+IFS=$' \t\n,' read -r -d '' -a parts <<<"$PATHS" || true  # read -a: no glob expansion
+for p in "${parts[@]}"; do
+  case "$p" in
+    "$ROOT_DIR") p=. ;;
+    "$ROOT_DIR"/*) p="${p#"$ROOT_DIR"/}" ;;
+    /*) echo "--paths: $p is outside this repository ($ROOT_DIR)" >&2; exit 2 ;;
+  esac
+  while [[ "$p" == ./* ]]; do p="${p#./}"; done
+  case "$p" in . | "") everything=true ;; *) norm+=("$p") ;; esac
+done
+if $everything; then PATHS=""; else PATHS="${norm[*]}"; fi
 
 # Which gates run at which level (ORCHESTRATION §6 table).
 declare -A AT=(

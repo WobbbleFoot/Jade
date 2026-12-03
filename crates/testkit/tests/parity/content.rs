@@ -16,7 +16,7 @@ use jade_core::template::RenderOptions;
 use jade_core::time::FixedClock;
 use serde_json::{Value, json};
 
-use crate::support::{Report, collection, craft, diff, load, scenarios};
+use crate::support::{Noted, Report, collection, craft, diff, error_parity, load, scenarios};
 
 fn deck(col: &mut Collection, name: &str) -> DeckId {
     match col.get_deck_by_name(name).unwrap() {
@@ -257,6 +257,53 @@ fn cards_of(col: &Collection, nid: i64, with_type: bool) -> Value {
     json!({ "cards": list })
 }
 
+/// Searches where Jade still differs from Anki (PARITY-ERROR-KINDS-a findings; the master
+/// records each PEK-n in OPEN_QUESTIONS). A fixed one turns this replay red until removed.
+const SEARCH_KNOWN: &[Noted] = &[
+    // PEK-1: an invalid regex is InvalidInput in Anki (backend/error.rs:34, from the SQL
+    // regexp function, error/db.rs:53-56); Jade raises SearchError invalidRegex (sqlwriter.rs).
+    Noted {
+        case: "error/re:a[",
+        finding: "PEK-1",
+        diffs: &[REGEX_KIND],
+    },
+    Noted {
+        case: "error/front:re:[",
+        finding: "PEK-1",
+        diffs: &[REGEX_KIND],
+    },
+    Noted {
+        case: "error/back:re:a[",
+        finding: "PEK-1",
+        diffs: &[REGEX_KIND],
+    },
+    Noted {
+        case: "error/*:re:a[",
+        finding: "PEK-1",
+        diffs: &[REGEX_KIND],
+    },
+    Noted {
+        case: "error/\"re:a(b\"",
+        finding: "PEK-1",
+        diffs: &[REGEX_KIND],
+    },
+    // PEK-2: a non-numeric `dupe:` note type id is InvalidWholeNumber in Anki (parse_i64,
+    // search/parser.rs:680-682); Jade says invalidDupe (parser.rs parse_dupe).
+    Noted {
+        case: "error/dupe:abc,x",
+        finding: "PEK-2",
+        diffs: &[DUPE_REASON],
+    },
+    Noted {
+        case: "error/dupe:abc",
+        finding: "PEK-2",
+        diffs: &[DUPE_REASON],
+    },
+];
+const REGEX_KIND: &str = "$.error.kind: ours SearchError, anki InvalidInput (Jade InvalidInput)";
+const DUPE_REASON: &str =
+    "$.error.details.reason: ours \"invalidDupe\", anki \"invalidWholeNumber\"";
+
 pub fn search() {
     let fixture = load("search");
     let all = scenarios(&fixture);
@@ -336,9 +383,8 @@ pub fn search() {
         let q = s["input"]["query"].as_str().unwrap();
         let q = q.replace("<Basic notetype id>", &basic_id.0.to_string());
         // The fixture's card ids -> ours (only `cid:` queries name one).
-        let q = match q.strip_prefix("cid:") {
-            Some(id) => {
-                let want: i64 = id.parse().unwrap();
+        let q = match q.strip_prefix("cid:").and_then(|id| id.parse::<i64>().ok()) {
+            Some(want) => {
                 let ours = map
                     .iter()
                     .find(|(_, v)| **v == want)
@@ -350,21 +396,19 @@ pub fn search() {
         };
         let cards = col.search_cards(&q, SearchOrder::None);
         let notes = col.search_notes(&q, SearchOrder::None);
-        let ours = match (cards, notes) {
-            (Ok(cards), Ok(notes)) => {
+        let anki = &s["output"];
+        let diffs = match (cards, notes) {
+            (Ok(cards), Ok(notes)) if anki.get("error").is_none() => {
                 let mut cards: Vec<i64> = cards.iter().map(|c| map[&c.0]).collect();
                 cards.sort_unstable();
                 let mut notes: Vec<i64> = notes.iter().map(|n| n.0).collect();
                 notes.sort_unstable();
-                json!({"cards": cards, "notes": notes})
+                diff(&json!({"cards": cards, "notes": notes}), anki, 0.0)
             }
-            _ => json!({"error": "error"}),
+            (Err(e), _) | (_, Err(e)) => error_parity(Some(&e), anki, &[]),
+            (Ok(_), Ok(_)) => error_parity(None, anki, &[]),
         };
-        let mut anki = s["output"].clone();
-        if anki.get("error").is_some() {
-            anki = json!({"error": "error"});
-        }
-        report.scenario(name, diff(&ours, &anki, 0.0));
+        report.compare(name, SEARCH_KNOWN, diffs);
     }
     report.finish("search");
 }

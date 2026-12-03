@@ -1210,7 +1210,7 @@
       }
      ]
     },
-    "name": "Filtered Deck 04:52"
+    "name": "Filtered Deck 14:07"
    }
   },
   {
@@ -1395,6 +1395,7 @@
     },
     {
      "error": "CustomStudyError",
+     "message": "No cards matched the criteria you provided.",
      "name": "preview4"
     },
     {
@@ -1410,6 +1411,7 @@
     },
     {
      "error": "CustomStudyError",
+     "message": "No cards matched the criteria you provided.",
      "name": "cram_due"
     },
     {
@@ -1542,6 +1544,31 @@
      "new": 3,
      "review": 0
     }
+   }
+  },
+  {
+   "input": {
+    "cram": {
+     "kind": "new",
+     "limit": 5
+    },
+    "deck": "D",
+    "normalDeck": "Custom Study Session"
+   },
+   "name": "custom_study/existing_normal_deck",
+   "output": {
+    "error": "CustomStudyError",
+    "message": "Please rename the existing Custom Study deck first."
+   }
+  },
+  {
+   "input": {
+    "deck": "D"
+   },
+   "name": "rebuild_normal_deck",
+   "output": {
+    "error": "FilteredDeckError",
+    "message": "This action can only be used on a filtered deck."
    }
   }
  ]

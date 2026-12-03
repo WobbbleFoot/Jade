@@ -29,31 +29,32 @@ runs:
       if: inputs.tauri-deps == 'true'
       shell: bash
       run: tools/ci/free-disk.sh
+    # CI-APT-RESILIENCE: the ~90 MB of .debs are cached per runner image and install script (which
+    # holds the package list), so a slow mirror only costs the small index update. Image variables
+    # are runner environment, not the `env` context, hence the shell step.
+    - name: Apt cache key
+      id: apt-key
+      if: inputs.tauri-deps == 'true'
+      shell: bash
+      run: echo "key=apt-debs-${ImageOS:-unknown}-${ImageVersion:-unknown}-$(sha256sum tools/ci/apt-install.sh | cut -c1-16)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0, MIT
+      id: apt-cache
+      if: inputs.tauri-deps == 'true'
+      with:
+        path: ~/.cache/jade-apt-debs
+        key: ${{ steps.apt-key.outputs.key }}
     - name: Linux Tauri dependencies
       if: inputs.tauri-deps == 'true'
       shell: bash
-      # A mirror that answers "apt-get update" only in part leaves the package lists incomplete, and
-      # the install then fails with "Unable to locate package" (seen twice on main, 2026-11-30).
-      # Three attempts, each with a fresh update. A mirror can also answer slowly: one rust-tests lane
-      # spent 29 min fetching 84 MB at 49 kB/s (run 47006599963; normally ~6 s). So each attempt is
-      # capped at 5 min, and attempts 2 and 3 use the main archive instead of the runner's mirror
-      # (CI-APT-MIRROR).
-      run: |
-        apt_opts="-o Acquire::Retries=3 -o Acquire::http::Timeout=30"
-        for attempt in 1 2 3; do
-          if [ "$attempt" -gt 1 ]; then
-            echo "switching the Ubuntu mirror to archive.ubuntu.com"
-            sudo sed -i -E 's#https?://[a-z0-9.-]*archive\.ubuntu\.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' \
-              /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
-          fi
-          if sudo timeout 300 apt-get $apt_opts update \
-            && sudo timeout 300 apt-get $apt_opts install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf build-essential libssl-dev libxdo-dev; then
-            exit 0
-          fi
-          echo "apt attempt $attempt failed or took over 5 min; retrying in 20 s"
-          sleep 20
-        done
-        exit 1
+      # The three attempts, the 5-min cap and the mirror switch are in the script (self-tested).
+      run: APT_DEB_DIR="$HOME/.cache/jade-apt-debs" tools/ci/apt-install.sh
+    # Saved only after a miss (an exact hit is never re-saved). Parallel lanes that all missed race
+    # for the same key: one saves, the others log "Unable to reserve cache" and go on.
+    - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0, MIT
+      if: inputs.tauri-deps == 'true' && steps.apt-cache.outputs.cache-hit != 'true'
+      with:
+        path: ~/.cache/jade-apt-debs
+        key: ${{ steps.apt-key.outputs.key }}
     - name: Rust toolchain (from rust-toolchain.toml)
       if: inputs.rust == 'true'
       shell: bash

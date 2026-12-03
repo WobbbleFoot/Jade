@@ -424,7 +424,8 @@ jobs:
         run: cargo test -p jade-app --example hidden_ipc_probe
       - name: hidden-window IPC probe (SYNC-CLOSE-BG)
         # A hidden window must keep IPC round-trips and Rust events (exit 1: a gap over 10 s
-        # while hidden). Blocking on both OSes: SYNC-CLOSE-BG-b relies on the default policy.
+        # while hidden; exit 6: the page never reported ready, so nothing was hidden).
+        # Blocking on both OSes: SYNC-CLOSE-BG-b relies on the default policy.
         id: probe-default
         timeout-minutes: 6
         run: cargo run -p jade-app --example hidden_ipc_probe
@@ -444,6 +445,42 @@ jobs:
         if: ${{ runner.os == 'macOS' && !cancelled() && steps.probe-default.outcome != 'skipped' }}
         timeout-minutes: 6
         run: cargo run -p jade-app --example hidden_ipc_probe -- --throttling disabled
+      - name: hidden-window IPC probe under CPU load, Windows (SYNC-CLOSE-BG)
+        # One busy process per core during the hidden phase (--cpu-load): the renderer priority
+        # and EcoQoS risk that a quiet runner cannot show. Must PASS.
+        if: ${{ runner.os == 'Windows' && !cancelled() && steps.probe-default.outcome != 'skipped' }}
+        timeout-minutes: 6
+        run: cargo run -p jade-app --example hidden_ipc_probe -- --cpu-load
+      - name: hidden-window IPC probe x10, Windows (SYNC-CLOSE-BG)
+        # The built binary 10 times in a row, about 10 min; every run must PASS. Dispatch only
+        # (platforms=all): a push to main runs the probe once, above.
+        if: ${{ runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && !cancelled() && steps.probe-default.outcome != 'skipped' }}
+        timeout-minutes: 30
+        run: |
+          cargo build -q -p jade-app --example hidden_ipc_probe
+          bin=target/debug/examples/hidden_ipc_probe.exe
+          max() { case "$2" in '' | *[!0-9]*) echo "$1" ;; *) echo $(($2 > $1 ? $2 : $1)) ;; esac; }
+          runs=10 pass=0 w_ipc=0 w_ev=0 w_timer=0 w_ready=0 codes=""
+          for i in $(seq 1 "$runs"); do
+            code=0
+            "$bin" > probe-run.log 2>&1 || code=$?
+            echo "::group::run $i: exit $code"
+            cat probe-run.log
+            echo "::endgroup::"
+            codes="$codes $code"
+            if [ "$code" -eq 0 ]; then pass=$((pass + 1)); fi
+            # The probe's last line: SUMMARY <RESULT> ready_ms <ms|-> hidden_gaps_ms <ipc> <event> <timer>
+            line=$(grep '^SUMMARY ' probe-run.log || echo "SUMMARY NONE ready_ms - hidden_gaps_ms - - -")
+            read -r _ result _ ready _ ipc ev timer <<< "$line"
+            echo "run $i: exit $code, $result, ready at $ready ms, hidden gaps ipc/event/timer $ipc/$ev/$timer ms"
+            w_ipc=$(max "$w_ipc" "$ipc"); w_ev=$(max "$w_ev" "$ev"); w_timer=$(max "$w_timer" "$timer"); w_ready=$(max "$w_ready" "$ready")
+          done
+          rm -f probe-run.log
+          echo "$pass/$runs PASS, worst hidden gaps ipc/event/timer $w_ipc/$w_ev/$w_timer ms, slowest ready $w_ready ms, exit codes:$codes"
+          if [ "$pass" -ne "$runs" ]; then
+            echo "::error::hidden_ipc_probe x$runs: $pass/$runs PASS (exit codes:$codes)"
+            exit 1
+          fi
 
   heavy:
     name: heavy cases (full size)
