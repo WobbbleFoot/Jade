@@ -181,6 +181,34 @@ test.describe("check 5: input lands on the new screen", () => {
   });
 });
 
+test("row 6b: a real second click while the first change runs ends on the second, with nothing left running", async ({
+  page,
+}) => {
+  await openToday(page);
+  await sidebarItem(page, "Statistics").hover();
+  await sidebarItem(page, "Decks").hover();
+  // Slowed, so the second real click lands inside the first change on any runner.
+  await slowAnimations(page, SLOW);
+  await sidebarItem(page, "Statistics").click();
+  await transitionRunning(page);
+  await sidebarItem(page, "Decks").click();
+  await slowAnimations(page, 1);
+  await waitForScreen(page, "Decks");
+  await expect
+    .poll(async () => (await runningAnimations(page)).finite, { timeout: 1000 })
+    .toEqual([]);
+  await expect(page.getByRole("main", { name: "Decks" })).toBeVisible();
+
+  const probe = await readProbe(page);
+  const presses = probe.inputs.filter((i) => i.kind === "press");
+  expect(presses.map((p) => p.what)).toEqual([
+    expect.stringContaining("Statistics"),
+    expect.stringContaining("Decks"),
+  ]);
+  expect(presses[1]?.during, "the premise: the second click landed mid-change").toBe(true);
+  expect(probe.calls.length).toBeLessThanOrEqual(2);
+});
+
 test.describe("focus after navigation (§4)", () => {
   test("opening a deck tile with the keyboard moves focus to the deck page's h1", async ({
     page,
@@ -247,7 +275,7 @@ test("check 7: under Reduce Motion a screen change is the 150 ms crossfade only"
   expect(probe.enterTranslates.filter((t) => t.translate !== "none")).toEqual([]);
 });
 
-test("row 6: two navigations within 100 ms end on the second, with nothing left running", async ({
+test("row 6a: two presses in one task (within 100 ms) end on the second, with nothing left running", async ({
   page,
 }) => {
   await openToday(page);
@@ -259,9 +287,11 @@ test("row 6: two navigations within 100 ms end on the second, with nothing left 
   await decks.hover();
   const first = await statistics.elementHandle();
   const second = await decks.elementHandle();
-  // Both presses are made inside the page, 40 ms apart: two round trips from the test runner can't
-  // promise the 100 ms of the premise on a loaded machine (they came 122–146 ms apart). Each item
-  // takes focus as its press begins, as a real mouse press gives it.
+  // Both presses are made inside the page, one straight after the other in one task: round trips
+  // from the test runner, or a timer between them, can't promise the 100 ms of the premise on a
+  // loaded CI runner (they came 106–146 ms apart). This row proves that of two navigations started
+  // together, the newer wins; row 6b does it with real clicks mid-change. Each item takes focus
+  // as its press begins, as a real mouse press gives it.
   await page.evaluate(
     async ([a, b]) => {
       const press = (el: HTMLElement) => {
@@ -286,8 +316,8 @@ test("row 6: two navigations within 100 ms end on the second, with nothing left 
         el.dispatchEvent(new MouseEvent("click", at));
       };
       press(a as HTMLElement);
-      await new Promise((resolve) => setTimeout(resolve, 40));
       press(b as HTMLElement);
+      await Promise.resolve();
     },
     [first, second] as const,
   );
