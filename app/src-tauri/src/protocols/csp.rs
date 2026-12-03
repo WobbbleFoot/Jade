@@ -336,6 +336,8 @@ mod tests {
                 // Owner-approved (2026-11-29): the custom-scheduling sandbox's deny-list names the
                 // request APIs it hides from user scripts; it blocks requests, it doesn't make them.
                 || name.ends_with("custom-scheduling/sandbox-source.ts")
+                // Owner-approved (A-FIXTURE-SCAN, 2026-12-02): test data; only tests use it.
+                || name.contains("/__fixtures__/")
             {
                 continue;
             }
@@ -356,6 +358,38 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "outbound-request patterns: {bad:#?}");
+    }
+
+    /// Owner-approved (A-FIXTURE-SCAN, 2026-12-02): `__fixtures__` folders hold test data and are
+    /// left out of the scan above, so only tests may use them. No other frontend file names one,
+    /// so fixture data never ships in the app.
+    #[test]
+    fn only_tests_use_fixture_folders() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                let name = p.to_string_lossy().replace('\\', "/");
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if !name.contains(".test.")
+                    && !name.contains("/test/")
+                    && !name.contains("/__fixtures__/")
+                    && matches!(
+                        p.extension().and_then(|x| x.to_str()),
+                        Some("ts" | "tsx" | "js" | "jsx" | "mjs")
+                    )
+                    && std::fs::read_to_string(&p)
+                        .unwrap_or_default()
+                        .contains("__fixtures__")
+                {
+                    out.push(name);
+                }
+            }
+        }
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src");
+        let mut bad = Vec::new();
+        walk(&src, &mut bad);
+        assert!(bad.is_empty(), "fixture folder in app files: {bad:#?}");
     }
 
     fn directive<'a>(csp: &'a str, name: &str) -> &'a str {
