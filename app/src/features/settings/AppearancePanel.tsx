@@ -169,7 +169,7 @@ export function AppearancePanel({
   const withScheme = resolved.scheme === "dark" ? s.themeDark : s.themeLight;
   const userThemes = (adapter ?? fallback).userThemes();
   return (
-    <PanelBody>
+    <PanelBody name="appearance">
       <FormSection headerStyle="title" header={s.sectionTheme}>
         <FormRow label={s.theme}>
           <Select

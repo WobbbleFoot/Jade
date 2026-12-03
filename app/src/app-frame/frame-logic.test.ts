@@ -19,6 +19,7 @@ import {
   forward,
   initialNavigation,
   navigate,
+  entryKey,
 } from "./navigation";
 import {
   MAX_RECENTS,
@@ -56,6 +57,22 @@ describe("navigation stack (DESIGN_SYSTEM §4: back/forward like a native app)",
     expect(forward(state)).toBe(state);
     const withParam = navigate(state, { screen: "today", param: "1" });
     expect(withParam.index).toBe(1);
+  });
+
+  // AW-MOTION: each entry has a key, so a screen's scroll position can be kept per visit.
+  it("gives every entry its own key, kept by Back and Forward and new for a new visit", () => {
+    let state = initialNavigation();
+    const today = entryKey(state);
+    state = navigate(state, { screen: "decks" });
+    const decks = entryKey(state);
+    expect(decks).not.toBe(today);
+    state = back(state);
+    expect(entryKey(state)).toBe(today);
+    state = forward(state);
+    expect(entryKey(state)).toBe(decks);
+    state = back(state);
+    state = navigate(state, { screen: "decks" });
+    expect(entryKey(state)).not.toBe(decks);
   });
 
   it("caps the history", () => {

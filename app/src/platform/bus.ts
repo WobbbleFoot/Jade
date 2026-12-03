@@ -38,6 +38,11 @@ export interface CommandBus {
   handles(action: MenuAction): boolean;
   /** Observes every dispatched action (palette recents, tests). */
   subscribe(listener: (context: ActionContext) => void): () => void;
+  /**
+   * Observes registrations: `listener` runs after a handler is registered or unregistered, so an
+   * open palette lists an action whose code loaded after it opened (the sync button's).
+   */
+  onHandlersChange(listener: () => void): () => void;
 }
 
 /** Text-editing targets: bare-key shortcuts never fire there and Undo/Redo stay native. */
@@ -77,6 +82,7 @@ function nativeEditUndo(action: "undo" | "redo"): boolean {
 export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
   const handlers = new Map<MenuAction, ActionHandler[]>();
   const listeners = new Set<(context: ActionContext) => void>();
+  const watchers = new Set<() => void>();
   const editUndo = options.editUndo ?? nativeEditUndo;
   const activeElement = options.activeElement ?? (() => document.activeElement);
   const onError =
@@ -84,16 +90,31 @@ export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
     ((action: MenuAction, error: unknown) => {
       console.error(`action ${action} failed`, error);
     });
+  // A watcher that throws is reported (as `action`'s failure) and the rest still run, so the
+  // register or unregister that changed the handlers completes.
+  const changed = (action: MenuAction) => {
+    for (const watcher of [...watchers]) {
+      try {
+        watcher();
+      } catch (error) {
+        onError(action, error);
+      }
+    }
+  };
 
   return {
     register(action, handler) {
       const stack = handlers.get(action) ?? [];
       stack.push(handler);
       handlers.set(action, stack);
+      changed(action);
       return () => {
         const current = handlers.get(action);
         const index = current ? current.lastIndexOf(handler) : -1;
-        if (current && index >= 0) current.splice(index, 1);
+        if (current && index >= 0) {
+          current.splice(index, 1);
+          changed(action);
+        }
       };
     },
     dispatch(action, source = "program") {
@@ -123,6 +144,10 @@ export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    onHandlersChange(listener) {
+      watchers.add(listener);
+      return () => watchers.delete(listener);
     },
   };
 }
