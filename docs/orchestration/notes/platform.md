@@ -128,11 +128,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Kept internal at the time: the scheme, protocol, plugin, SDK-global, header, icon and binary names (renamed by JADE-RENAME-a on 2026-11-30), and the localStorage keys, keychain service and APP_ID (JADE-RENAME-b and BRAND-JADE-b2).
 - Gallery: only about-{light,dark,light-hc} showed the name. Playwright `--grep` does not match the "@visual" tag text with a space: use `--grep "about"` and check with `--list`.
 - Tools: heredocs and `git -C ..` are refused by the worktree guard; cargo fmt is part of check-fast (run `cargo fmt --all` before it).
-## SEC-S01b1 (top-frame-only command bootstrap)
-- `shell/ipc_bootstrap.js` = vendored tauri `ipc-protocol.js` + inlined `process-ipc-message-fn.js`, verbatim, inside `if (window.top === window) {`; installed by `shell_builder` via `invoke_system`. Tauri bump: re-render it (recipe in reports/SEC-S01b1.md); `the_bootstrap_body_is_tauris_own` fails until then.
-- `frame_ipc::vendored` is `pub(crate)` for reuse. Never put the F-01 mechanism in commits/comments/test names (public repo).
-- Worktree guard refuses `$(git ...)` inside a command: run git alone, paste the output.
-
 ## BRAND-JADE-b1 (app-id data migration engine)
 - `profile/migrate.rs` (+ `migrate/tests.rs`): pure, NOT wired. `migrate(Os::current(), &BaseDirs::from_system()?, APP_ID, &clock, &Hooks)`; b2 calls it before `Builder::build`, puts the keychain re-key in `Hooks::before_commit`, shows a native dialog from `Err.details {oldPath, step}`, and removes the `#[allow(dead_code)]` on `pub mod migrate` in `profile/mod.rs`.
 - Rules: never delete/modify old data (only our own `<new>.migrating` folders); stage+verify ALL roots, then hook, then marker+rename; new present (even empty or a dangling link) = leave both alone; only Data is essential, other roots report `Failed`.
