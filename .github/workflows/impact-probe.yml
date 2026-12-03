@@ -74,7 +74,9 @@ jobs:
           map="$RUNNER_TEMP/map/e2e-impact-map.json.gz"
           node probe-tools/tools/impact/probe.mjs plant --map "$map" --seed "$SEED" --kind "$KIND" | tee "$RUNNER_TEMP/planted.json"
           git diff --stat
-          node probe-tools/tools/impact/select.mjs --map "$map" --out "$RUNNER_TEMP/picked.txt" --json "$RUNNER_TEMP/summary.json" | tee "$RUNNER_TEMP/result.txt"
+          # Tests the map has no record of (new ones, the e2e/smooth timing probes) are always picked.
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/list.json" pnpm -C app exec playwright test --list --reporter=json >/dev/null
+          node probe-tools/tools/impact/select.mjs --map "$map" --list "$RUNNER_TEMP/list.json" --out "$RUNNER_TEMP/picked.txt" --json "$RUNNER_TEMP/summary.json" | tee "$RUNNER_TEMP/result.txt"
           if grep -q '^ALL:' "$RUNNER_TEMP/result.txt"; then echo "all=true" >>"$GITHUB_OUTPUT"; else echo "all=false" >>"$GITHUB_OUTPUT"; fi
       - name: Every test NOT picked must pass (a failure is a miss)
         if: steps.pick.outputs.all == 'false'
