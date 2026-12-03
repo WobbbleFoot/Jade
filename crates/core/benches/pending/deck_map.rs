@@ -26,7 +26,7 @@ fn build(path: &PathBuf) -> i64 {
     let timing = col.timing_today().unwrap();
     let today = i64::from(timing.days_elapsed);
     let today_start = timing.next_day_at.0 - DAY;
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let db = rusqlite::Connection::open(path).unwrap();
     db.execute_batch("BEGIN").unwrap();
@@ -88,7 +88,7 @@ fn deck_map(c: &mut Criterion) {
     c.bench_function("card_insights", |b| {
         b.iter(|| col.card_insights(CardId(FIRST_CARD + 123)).unwrap());
     });
-    col.close(false).unwrap();
+    col.close().unwrap();
     let _ = std::fs::remove_file(&path);
 }
 

@@ -33,7 +33,7 @@ fn existing_collection(dir: &TestDir) -> (PathBuf, Vec<u8>) {
     CollectionBuilder::new(&target)
         .build()
         .unwrap()
-        .close(false)
+        .close()
         .unwrap();
     let bytes = std::fs::read(&target).unwrap();
     (target, bytes)

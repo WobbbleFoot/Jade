@@ -22,7 +22,7 @@
 - Register a `unicase` collation (Unicode case-folding comparison) on every connection.
 - Pragmas: `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON` (where used), `temp_store=MEMORY`, sensible `cache_size`.
 - Migration runner: ordered SQL files in `crates/core/src/storage/migrations/`, version in `app_meta`.
-- `Collection::create(path, clock)` / `open` / `close(downgrade=false)`; `crt` = creation time; `col` row with `ver=18`.
+- `Collection::create(path, clock)` / `open` / `close()` (no in-place downgrade: STUB-CLOSE-DOWNGRADE, CCR-CLOSE-NO-DOWNGRADE); `crt` = creation time; `col` row with `ver=18`.
 **Tests:** create → close → open round-trip; collation makes `'Ä' = 'ä'` match; migration idempotence.
 **Commit:** `feat(core): schema, collation, migrations (P01.02)`
 

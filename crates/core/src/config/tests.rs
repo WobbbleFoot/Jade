@@ -472,7 +472,7 @@ fn config_survives_reopen() {
     col.set_config_json("athenaUiPrefs", ui_prefs.clone())
         .unwrap();
     col.set_bool(BoolKey::Fsrs, false).unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     // Tomorrow.
     let col = Collection::open(&path, clock()).unwrap();
@@ -482,7 +482,7 @@ fn config_survives_reopen() {
         Some(ui_prefs)
     );
     assert!(!col.get_bool(BoolKey::Fsrs).unwrap());
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let _ = std::fs::remove_dir_all(&dir);
 }

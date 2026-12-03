@@ -67,7 +67,7 @@ crates/core/src/collection/mod.rs: pub fn build(self) -> Result<Collection>
 crates/core/src/collection/mod.rs: #[derive(Debug)] #[allow(dead_code)] // Contract skeleton: fields are read once P01.02/P01.10/P05.04 land. pub struct Collection { }
 crates/core/src/collection/mod.rs: pub fn open(path: impl AsRef<Path>, clock: Arc<dyn Clock>) -> Result<Self>
 crates/core/src/collection/mod.rs: pub fn new_in_memory(clock: FixedClock) -> Result<Self>
-crates/core/src/collection/mod.rs: pub fn close(self, downgrade: bool) -> Result<()>
+crates/core/src/collection/mod.rs: pub fn close(self) -> Result<()>
 crates/core/src/collection/mod.rs: pub fn clock(&self) -> &dyn Clock
 crates/core/src/collection/mod.rs: pub fn now_millis(&self) -> TimestampMillis
 crates/core/src/collection/mod.rs: pub fn now_secs(&self) -> TimestampSecs

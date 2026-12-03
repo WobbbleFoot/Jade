@@ -708,7 +708,7 @@ fn check_in_scratch(db: &Path, scratch: &Path) -> Result<bool, AppError> {
     }
     let col = jade_core::Collection::open(&copy, Arc::new(jade_core::time::SystemClock))?;
     let ok = col.sync_integrity_ok();
-    let _ = col.close(false);
+    let _ = col.close();
     ok
 }
 

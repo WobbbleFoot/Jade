@@ -476,7 +476,7 @@ fn measure(db: &Path, backups: &Path, answers: usize, baseline: bool) -> AnswerS
         backup_busy,
         passes_in_window,
     };
-    col.close(false).unwrap();
+    col.close().unwrap();
     stats
 }
 
@@ -516,7 +516,7 @@ fn run_answer_probe(cards: u64, answers: usize) -> (AnswerStats, AnswerStats) {
         .build()
         .unwrap();
     fill(&col, cards);
-    col.close(false).unwrap();
+    col.close().unwrap();
     let before_db = dir.file("before.anki2");
     let after_db = dir.file("after.anki2");
     std::fs::copy(&base, &before_db).unwrap();

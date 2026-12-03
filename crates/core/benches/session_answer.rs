@@ -46,7 +46,7 @@ fn session_answer(c: &mut Criterion) {
         .unwrap()
         .output;
     let today = i64::from(col.timing_today().unwrap().days_elapsed);
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let db = rusqlite::Connection::open(&path).unwrap();
     db.execute_batch("BEGIN").unwrap();
@@ -90,7 +90,7 @@ fn session_answer(c: &mut Criterion) {
             BatchSize::SmallInput,
         );
     });
-    col.close(false).unwrap();
+    col.close().unwrap();
     let _ = std::fs::remove_file(&path);
 }
 
@@ -124,7 +124,7 @@ fn session_learning(c: &mut Criterion) {
         .unwrap()
         .output;
     let today = i64::from(col.timing_today().unwrap().days_elapsed);
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let db = rusqlite::Connection::open(&path).unwrap();
     db.execute_batch("BEGIN").unwrap();
@@ -192,7 +192,7 @@ fn session_learning(c: &mut Criterion) {
             });
         },
     );
-    col.close(false).unwrap();
+    col.close().unwrap();
     let _ = std::fs::remove_file(&path);
 }
 

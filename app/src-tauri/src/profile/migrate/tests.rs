@@ -119,7 +119,7 @@ fn real_collection(path: &Path) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let clock = FixedClock::new(TimestampMillis(1_700_000_000_000));
     let col = jade_core::Collection::open(path, std::sync::Arc::new(clock)).unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 /// Runs `body` with hooks that pass the integrity check and re-key nothing.

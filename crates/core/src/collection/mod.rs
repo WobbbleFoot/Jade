@@ -13,7 +13,7 @@ mod estimate_cache;
 #[allow(unused_imports)] // consumed by P15.01
 pub(crate) use estimate_cache::AnswerTimeAggregate;
 
-use crate::error::{AppError, Result};
+use crate::error::Result;
 use crate::ids::IdGenerator;
 use crate::ops::{Op, OpChanges, OpOutput};
 use crate::scheduler::fuzz::FuzzMode;
@@ -165,13 +165,14 @@ impl Collection {
             .build()
     }
 
-    /// Flushes and closes. `downgrade = true` rewrites to Anki-readable schema 11 (export path).
-    /// Runs a `FULL` WAL checkpoint (ADR-0008).
-    pub fn close(self, downgrade: bool) -> Result<()> {
-        if downgrade {
-            // Dropping `self` still closes the connection; the schema-11 rewrite is export's job.
-            return Err(AppError::not_implemented("P08.04"));
-        }
+    /// Flushes and closes, running a `FULL` WAL checkpoint (ADR-0008). The file stays at schema 18.
+    ///
+    /// No in-place downgrade, unlike Anki's `close(desired_version)` (anki-ref
+    /// `rslib/src/collection/mod.rs:181-183`, `rslib/src/storage/sqlite.rs:549-557`,
+    /// `rslib/src/storage/upgrades/mod.rs:52-75`, used by `qt/aqt/profiles.py:328-345`): Jade
+    /// refuses to open any `col.ver` other than 18 (`storage/col.rs`), so a schema-11 file could
+    /// never be reopened. Older Anki versions get a legacy `.colpkg` export instead.
+    pub fn close(self) -> Result<()> {
         self.storage.close()
     }
 

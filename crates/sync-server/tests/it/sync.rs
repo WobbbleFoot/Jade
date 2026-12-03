@@ -221,7 +221,7 @@ fn seed(server: &Server) -> NotetypeId {
     let nt = add_basic(&mut col);
     col.sync_stamp_pending(1).unwrap();
     col.sync_finish_server(2).unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
     nt
 }
 
@@ -579,7 +579,7 @@ fn client_upload(dir: &std::path::Path, front_text: &str) -> (Vec<u8>, NoteId) {
         .unwrap();
     let nt = add_basic(&mut col);
     let note = add_note(&mut col, nt, front_text);
-    col.close(false).unwrap();
+    col.close().unwrap();
     let bytes = jade_sync_types::codec::compress(&std::fs::read(&path).unwrap()).unwrap();
     (bytes, note)
 }

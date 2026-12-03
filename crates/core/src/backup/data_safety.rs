@@ -329,7 +329,7 @@ fn data_safety_concurrent_backups_cannot_race() {
 
     // A reopened collection (same file) is held back by the same guard.
     let job = col.start_backup(&folder, true).unwrap().unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
     let mut reopened = open_at(&dir.file("col.anki2"), &clock);
     assert!(reopened.start_backup(&folder, true).unwrap().is_none());
     job.run(&JobContext::none()).unwrap();
@@ -519,7 +519,7 @@ fn data_safety_crash_at_every_stage_leaves_no_partial_backup() {
     let bytes = std::fs::read(&good).unwrap();
     let truncated = folder.join("backup-2026-11-26-13.00.00.colpkg");
     std::fs::write(&truncated, &bytes[..bytes.len() / 2]).unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
     let target = dir.file("col.anki2");
     let err = import_colpkg(
         &good,

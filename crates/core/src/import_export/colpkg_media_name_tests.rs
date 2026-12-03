@@ -104,7 +104,7 @@ pub(super) fn profile(root: &Path) -> Profile {
     CollectionBuilder::new(&col)
         .build()
         .unwrap()
-        .close(false)
+        .close()
         .unwrap();
     let backup = root.join("in").join("backup.colpkg");
     std::fs::create_dir_all(backup.parent().unwrap()).unwrap();

@@ -32,7 +32,7 @@ fn build(path: &PathBuf) -> Vec<i64> {
     let timing = col.timing_today().unwrap();
     let today = i64::from(timing.days_elapsed);
     let today_start = timing.next_day_at.0 - DAY;
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let db = rusqlite::Connection::open(path).unwrap();
     db.execute_batch("BEGIN").unwrap();
@@ -104,7 +104,7 @@ fn insights(c: &mut Criterion) {
             .unwrap()
         });
     });
-    col.close(false).unwrap();
+    col.close().unwrap();
     let _ = std::fs::remove_file(&path);
 }
 

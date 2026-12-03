@@ -679,7 +679,7 @@ fn file_collection_cache_hits_and_is_invalidated_by_new_answers() {
         col.insights_tree(Week).unwrap().nodes[0].time_total_ms,
         2000
     );
-    col.close(false).unwrap();
+    col.close().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
 
