@@ -42,6 +42,7 @@ EXTERNAL_INPUTS = [
     ("docs/SYNC_PROTOCOL.md", "jade-sync-types", QUICK_AND_MERGE),  # schema snapshot vs the doc
     ("deploy/", "jade-sync-server", QUICK_AND_MERGE),  # deploy kit test
     ("docs/self-hosting.md", "jade-sync-server", QUICK_AND_MERGE),  # deploy_kit.rs reads it
+    ("packaging/sync-server/Dockerfile", "jade-sync-server", QUICK_AND_MERGE),  # deploy_kit.rs (SYNC-SIGTERM)
     ("app/src/", "jade-app", MERGE),  # CSP test scans the sources; actions.json; ipc/bindings.ts
     ("app/index.html", "jade-app", MERGE),  # CSP test
     ("packaging/legal/THIRD_PARTY_NOTICES.md", "jade-app", QUICK_AND_MERGE),  # legal.rs include_str!
