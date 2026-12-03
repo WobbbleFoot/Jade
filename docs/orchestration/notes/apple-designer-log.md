@@ -1963,11 +1963,22 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **b3:** `e2e/smooth/deck.spec.ts` (rows 3, 7, 17, 21 + LTR control), not run yet. **b4:** DESIGN_SYSTEM §5.2 and §5.1a. Commit `86399982`.
 - MSG-OUT (msg `2b7ef69c`): a ~50-min quiet slot for walker/smooth red→green, pictures, the real-window walk.
 
+### 2026-12-03T07:36Z — AW-REF-b done; report for review
+- Slot 07:11–07:29Z (msg `e01b442c` done):
+  - red first on the old page: walker shadows on overview/worst, deck-filtered missing; smooth row 21. My first smooth red was for the wrong reason (ambiguous locator), fixed with `exact: true`;
+  - green: walker + deck smooth 114; smooth 27 ×3; flows/rtl/lazy 69;
+  - pictures 24 changed + 6 new, all viewed. Two layout fixes came from them (counts wrap below a long title; quiet bars). No-update 98. Commit `3163c7f8`;
+  - real window light and dark: all PASS. Finding GLOBAL-UNDO.
+- break-ui slot (1 worker; msg `dd9971fc`): an unbreakable name overflowed (anywhere); a long description hid Study Now (9 lines + Show more); `<bdi>` name; MOCK-RENAME-PARENTS (not mine). check-fast 0. Commit `627c56a2`.
+- Quick gate `GATES_SCANS=all`: G0/G8 PASS, **G1 FAIL: `.skip` 3 > baseline 2**. The new line is `smooth/deck.spec.ts:35`, the same Chromium-only guard as today/decks (approved in AW-REF-a). Asking the master for its approved reason. G7 PASS.
+- MSG-IN (master, FYI): assistant may edit `app/e2e/impact.ts` and `global-setup.ts` (recording only). I have no changes there.
+- Report `reports/AW-REF-b.md` + 8 assets; `handoffs/AW-REF-b.md` deleted (protocol §2a).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | **Next plan after AW-REF-b:** AW-SETTINGS (info hover, Today's heading scale; confirm A-SETTINGS-COPY with the owner directly) and the menu-bar options (Jade-drawn bar on Linux/Windows? own row or toolbar? platform builds) | me, owner | 06:57Z |
-| **AW-REF-b in progress** (plan 8): b1–b4 committed (`86399982`); b5 waits for the master's slot (walker/smooth red→green, pictures, real window), then critique, report | master's slot | 06:56Z |
+| **AW-REF-b done, in review** (report `reports/AW-REF-b.md`; G1 `.skip` approval asked); then MERGE-LOCK, merge main, G6, §12 merge | master's review | 07:36Z | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
