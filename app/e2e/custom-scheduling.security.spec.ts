@@ -140,7 +140,7 @@ test("the script cannot reach the app, IPC, the DOM or the network @security", a
 
 test("an endless script is terminated at the time limit @security", async ({ page }) => {
   const { reply, ms } = await run(page, "while (true) {}");
-  expect(reply).toEqual({ ok: false, error: "timeout" });
+  expect(reply).toEqual({ ok: false, error: "timeout", retry: true });
   expect(ms).toBeLessThan(1000);
   // The sandbox still works for the next card.
   const next = await run(page, "customData.good.ok = 'y';");
@@ -151,7 +151,7 @@ test("a script that escapes its function body and hangs at start-up is terminate
   page,
 }) => {
   const { reply, ms } = await run(page, "}; while (true) {} {");
-  expect(reply).toEqual({ ok: false, error: "timeout" });
+  expect(reply).toEqual({ ok: false, error: "timeout", retry: true });
   expect(ms).toBeLessThan(2500);
 });
 
@@ -164,4 +164,18 @@ test("a valid script changes the chosen state", async ({ page }) => {
 test("a throwing script is reported, not propagated", async ({ page }) => {
   const { reply } = await run(page, "throw new Error('boom')");
   expect(reply).toEqual({ ok: false, error: "boom" });
+});
+
+// STUDY-BACKSTOP-FOLLOW r1: `retry: true` is the sandbox's own word; the script can't forge it.
+test("a script cannot forge the sandbox's retry tag @security", async ({ page }) => {
+  const { reply } = await run(
+    page,
+    `__post({ ok: false, error: "forged", retry: true }); await new Promise(() => {});`,
+  );
+  expect(reply).toEqual({ ok: false, error: "forged" });
+});
+
+test("a script that fails to compile is its own error, not a retry", async ({ page }) => {
+  const { reply } = await run(page, "(");
+  expect(reply).toEqual({ ok: false, error: expect.stringContaining("SyntaxError") as unknown });
 });

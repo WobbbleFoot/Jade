@@ -104,7 +104,11 @@ describe("StudyScreen custom script live (CUSTOM-SCRIPT-LIVE)", () => {
   it("a saved script runs for the shown and prefetched cards, in a fresh sandbox", async () => {
     const t = setup("customData.good.v = 1");
     await flush();
-    expect(allRuns(t.sandboxes).map((r) => r.card)).toEqual([1, 2]);
+    expect(
+      allRuns(t.sandboxes)
+        .map((r) => r.card)
+        .sort(),
+    ).toEqual([1, 2]); // run order is microtask timing
     t.setScript("customData.good.v = 2");
     await t.saved();
     await waitFor(() => {
@@ -130,7 +134,7 @@ describe("StudyScreen custom script live (CUSTOM-SCRIPT-LIVE)", () => {
     expect(t.sandboxes).toHaveLength(1);
     expect(t.sandboxes[0]?.resets).toBe(0);
     // No re-run: the session's results for cards 1 and 2 stand.
-    expect(t.sandboxes[0]?.runs.map((r) => r.card)).toEqual([1, 2]);
+    expect(t.sandboxes[0]?.runs.map((r) => r.card).sort()).toEqual([1, 2]);
   });
 
   it("Undo in the reviewer (a session restart) re-reads the script; the first start reads it once", async () => {

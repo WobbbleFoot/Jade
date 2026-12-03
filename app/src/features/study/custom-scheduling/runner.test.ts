@@ -1,11 +1,12 @@
 import { runInNewContext } from "node:vm";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { QueuedCard } from "../../../ipc/bindings";
 import { fakeCard } from "../test-fixtures";
 import { scriptCustomizer } from ".";
 import {
   CustomScheduler,
   chosenAnswer,
+  createIframeSandbox,
   type SandboxReply,
   type ScriptInput,
   type ScriptSandbox,
@@ -188,10 +189,33 @@ describe("CustomScheduler", () => {
   });
 
   // CUSTOM-SCRIPT-RECONCILE (b): `attempt` tells a run worth retrying from a script that is broken.
+  // STUDY-BACKSTOP-FOLLOW: by the sandbox's `retry` tag, never by the error text.
   it.each(["timeout", "reset"])("attempt rejects when the run ended in %s", async (error) => {
-    const run = vi.fn<ScriptSandbox["run"]>(() => Promise.resolve({ ok: false, error }));
+    const run = vi.fn<ScriptSandbox["run"]>(() =>
+      Promise.resolve({ ok: false, error, retry: true }),
+    );
     const s = new CustomScheduler("x", { run, reset: vi.fn() }, { warn: vi.fn() });
     await expect(s.attempt(fakeCard(1), "")).rejects.toThrow(error);
+  });
+
+  // r1: a rejected `sandbox.run` is the host's failure, not the script's: the card is not cached.
+  it("attempt rejects when the sandbox itself fails (run rejects)", async () => {
+    const run = vi.fn<ScriptSandbox["run"]>(() => Promise.reject(new Error("frame gone")));
+    const s = new CustomScheduler("x", { run, reset: vi.fn() }, { warn: vi.fn() });
+    await expect(s.attempt(fakeCard(1), "")).rejects.toThrow("frame gone");
+  });
+
+  it("a script that throws Error('timeout') is a broken script, not a retry", async () => {
+    const s = new CustomScheduler(`throw new Error("timeout")`, vmSandbox(), { warn: vi.fn() });
+    expect(await s.attempt(fakeCard(1), "")).toBeNull();
+  });
+
+  it("warns about a run worth retrying once per script, not on every showing", async () => {
+    const warn = vi.fn();
+    const run = () => Promise.resolve<SandboxReply>({ ok: false, error: "timeout", retry: true });
+    const s = new CustomScheduler("x", { run, reset: vi.fn() }, { warn });
+    for (const id of [1, 1, 2]) await s.attempt(fakeCard(id), "").catch(() => undefined);
+    expect(warn).toHaveBeenCalledOnce();
   });
 
   it("attempt rejects when the watchdog tears a hung sandbox down", async () => {
@@ -249,5 +273,186 @@ describe("scriptCustomizer", () => {
     c.dispose();
     expect(sb.resets).toBe(1);
     expect(await c.customize(fakeCard(2))).toBeNull();
+  });
+});
+
+// STUDY-BACKSTOP-FOLLOW (item 4): the frame tags the failures it causes itself `retry: true`; a
+// script's own error never carries the tag, whatever its text.
+describe("sandbox frame retry tags", () => {
+  interface FakeWorker {
+    onmessage: ((m: { data: unknown }) => void) | null;
+    onerror: ((e: { message?: string; preventDefault(): void }) => void) | null;
+  }
+
+  /** Runs the real frame script with a fake Worker; returns the frame's reply to one run. */
+  function frame(makeWorker: () => void = () => undefined) {
+    const html = sandboxDocument();
+    const script = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
+    const sent: { type: string; reply?: unknown }[] = [];
+    const parent = { postMessage: (m: { type: string }) => sent.push(m) };
+    let listener: ((e: unknown) => void) | null = null;
+    const workers: FakeWorker[] = [];
+    runInNewContext(script, {
+      parent,
+      addEventListener: (_t: string, fn: (e: unknown) => void) => {
+        listener = fn;
+      },
+      setTimeout,
+      clearTimeout,
+      Blob: Object,
+      URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => undefined },
+      Worker: class implements FakeWorker {
+        onmessage: FakeWorker["onmessage"] = null;
+        onerror: FakeWorker["onerror"] = null;
+        postMessage = () => undefined;
+        terminate = () => undefined;
+        constructor() {
+          makeWorker();
+          workers.push(this);
+        }
+      },
+    });
+    const run = listener as ((e: unknown) => void) | null;
+    run?.({
+      source: parent,
+      data: { type: "jade-sched-run", id: 1, script: "", input: {}, timeoutMs: 100 },
+    });
+    return {
+      worker: () => {
+        const [w] = workers;
+        if (!w) throw new Error("no worker");
+        return w;
+      },
+      reply: () => sent.find((m) => m.type === "jade-sched-result")?.reply,
+    };
+  }
+
+  const error = (message: string) => ({ message, preventDefault: () => undefined });
+
+  it.each<[string, (f: ReturnType<typeof frame>) => Promise<void> | void]>([
+    ["the worker never starts", () => vi.advanceTimersByTimeAsync(1000).then(() => undefined)],
+    [
+      "the run times out",
+      async (f) => {
+        f.worker().onmessage?.({ data: { ready: true } });
+        await vi.advanceTimersByTimeAsync(100);
+      },
+    ],
+    // A failed fetch of the worker script fires a plain Event (no message): not the script's fault.
+    ["the worker fails to load", (f) => f.worker().onerror?.({ preventDefault: () => undefined })],
+  ])("tags retry when %s", async (_name, act) => {
+    vi.useFakeTimers();
+    try {
+      const f = frame();
+      await act(f);
+      expect(f.reply()).toMatchObject({ ok: false, retry: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tags retry when the Worker can't be constructed", () => {
+    const f = frame(() => {
+      throw new Error("blocked");
+    });
+    expect(f.reply()).toEqual({ ok: false, error: "blocked", retry: true });
+  });
+
+  // r1 Should 4: before "ready" only the user script can raise an ErrorEvent (a compile error, or
+  // top-level code after escaping the function body) or post anything: its own deterministic fault.
+  it.each<[string, (w: FakeWorker) => void, unknown]>([
+    [
+      "the script fails to compile",
+      (w) => w.onerror?.(error("Uncaught SyntaxError: Unexpected end of input")),
+      { ok: false, error: "Uncaught SyntaxError: Unexpected end of input" },
+    ],
+    [
+      "an escaped script posts before ready",
+      (w) => w.onmessage?.({ data: { ok: false, error: "x", retry: true } }),
+      { ok: false, error: "protocol" },
+    ],
+  ])("does not tag retry when %s", (_name, act, expected) => {
+    const f = frame();
+    act(f.worker());
+    expect(f.reply()).toEqual(expected);
+  });
+
+  it.each<[string, (w: FakeWorker) => void]>([
+    ["the script throws", (w) => w.onmessage?.({ data: { ok: false, error: "timeout" } })],
+    ["the worker errors after the run started", (w) => w.onerror?.(error("late"))],
+  ])("does not tag retry when %s after start", (_name, act) => {
+    const f = frame();
+    f.worker().onmessage?.({ data: { ready: true } });
+    act(f.worker());
+    expect(f.reply()).not.toHaveProperty("retry");
+  });
+
+  // r1 Must 1: the user script shares the worker scope with the prelude's `__post`, so anything
+  // the worker sends after start is the script's word: the frame rebuilds the reply from the known
+  // fields and never forwards a `retry` it didn't decide itself.
+  it.each<[unknown, unknown]>([
+    [
+      { ok: false, error: "forged", retry: true },
+      { ok: false, error: "forged" },
+    ],
+    [
+      { ok: true, states: { a: 1 }, customData: { b: 2 }, retry: true, extra: 3 },
+      { ok: true, states: { a: 1 }, customData: { b: 2 } },
+    ],
+    [
+      { ok: false, error: { toString: 1 }, retry: true },
+      { ok: false, error: "error" },
+    ],
+    [null, { ok: false, error: "error" }],
+  ])("rebuilds the worker's reply %j from known fields only", (data, expected) => {
+    const f = frame();
+    f.worker().onmessage?.({ data: { ready: true } });
+    f.worker().onmessage?.({ data });
+    expect(f.reply()).toEqual(expected);
+  });
+});
+
+describe("iframe sandbox host (createIframeSandbox)", () => {
+  /** A sandbox whose frame said "ready" and got run 1 (jsdom runs no frame script). */
+  async function host() {
+    const sb = createIframeSandbox(document);
+    onTestFinished(() => {
+      sb.reset();
+    });
+    const pending = sb.run("x", input(fakeCard(1)), 100);
+    const iframe = [...document.querySelectorAll("iframe")].at(-1);
+    const post = (data: unknown) => {
+      window.dispatchEvent(
+        new MessageEvent("message", { data, source: iframe?.contentWindow ?? null }),
+      );
+    };
+    post({ type: "jade-sched-ready" });
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    return { sb, pending, post };
+  }
+
+  it.each<[unknown, SandboxReply]>([
+    [
+      { ok: false, error: "timeout", retry: true },
+      { ok: false, error: "timeout", retry: true },
+    ],
+    [
+      { ok: false, error: "timeout" },
+      { ok: false, error: "timeout" },
+    ],
+    [
+      { ok: false, error: "x", retry: "yes" },
+      { ok: false, error: "x" },
+    ],
+  ])("copies only retry === true from the frame (%j)", async (reply, expected) => {
+    const t = await host();
+    t.post({ type: "jade-sched-result", id: 1, reply });
+    expect(await t.pending).toEqual(expected);
+  });
+
+  it("a reset run is worth retrying", async () => {
+    const t = await host();
+    t.sb.reset();
+    expect(await t.pending).toEqual({ ok: false, error: "reset", retry: true });
   });
 });

@@ -151,6 +151,11 @@ export class StudySession {
    */
   private readonly customizing = new Map<CardId, { original: string; run: number }>();
   private readonly onStart: StudySessionOptions["onStart"];
+  /**
+   * The not-at-top backstop restarts once per refusal streak: a second refusal before any answer
+   * succeeds shows the error. A successful answer or the user's `start()` re-arms it.
+   */
+  private backstopArmed = true;
   /** When the answer side of the current card was shown (A-P11.04). */
   private revealedAt: number | null = null;
 
@@ -185,7 +190,12 @@ export class StudySession {
   // ───────────────────────────── commands ─────────────────────────────
 
   /** Loads (or reloads after an error) the session from the queue head. */
-  async start(): Promise<void> {
+  start(): Promise<void> {
+    this.backstopArmed = true;
+    return this.restart();
+  }
+
+  private async restart(): Promise<void> {
     this.generation += 1;
     const gen = this.generation;
     // An Undo of a script save restarts the session: no result of the old script may survive it.
@@ -296,6 +306,8 @@ export class StudySession {
       customData,
     };
     this.onAnswer?.(queued.card.id, rating);
+    // A refused answer (and the ones queued after it) was never written: history drops back here.
+    const historyBefore = this.snapshot.history.length;
     const history = [...this.snapshot.history, queued];
     const counts = {
       ...this.snapshot.counts,
@@ -313,6 +325,8 @@ export class StudySession {
       if (gen !== this.generation) return;
       try {
         const result = await this.api.answer(answer);
+        // Only this generation's answer ends its refusal streak (an older one may land after Undo).
+        if (gen === this.generation) this.backstopArmed = true;
         if (result?.leeched) this.onLeech?.(answer.cardId);
         this.pendingAnswers -= 1;
         // A later answer is already queued: it will refresh with fresher data.
@@ -322,9 +336,15 @@ export class StudySession {
         await this.reconcile(queue, gen);
       } catch (error) {
         if (gen !== this.generation) return;
-        // A rebuild put another card ahead of the one answered (a day-learning card, which
-        // `reconcile` can't tell apart): nothing was written, so re-read from the head.
-        if (notAtTop(error)) return this.start();
+        if (notAtTop(error)) {
+          this.set({ history: this.snapshot.history.slice(0, historyBefore) });
+          // A rebuild put another card ahead of the one answered (a day-learning card, which
+          // `reconcile` can't tell apart): nothing was written, so re-read from the head.
+          if (this.backstopArmed) {
+            this.backstopArmed = false;
+            return this.restart();
+          }
+        }
         this.generation += 1;
         this.fail(error);
       }
