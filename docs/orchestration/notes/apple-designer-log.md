@@ -2492,6 +2492,10 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - origin/main `50b2dba7` was already in the branch (merged at `4a9ad152`); quick gate on the merge tree PASS. Code-only `--no-ff` from origin/main, branch head `4ecea538`; 3 app files; no pictures; nothing outside app/. Plain push `50b2dba7..bc78d7b5`. MSG-OUT (master): MERGED. Watching CI run 47201667305.
 - 21:22Z CI run 47201667305: **success** on every job. MSG-OUT (master): MERGE-UNLOCK; ROW-MENU-BUBBLE closed; next the scroll FLAKE step (hypothesis: the test reads scrollTop while the Decks placeholder clamps the restore at ~81; reproduce with the data delay first).
 
+### 2026-12-03T21:22Z — FLAKE-SCROLL-RESTORE started
+- MSG-OUT (master): step notice + slot ask. MSG-IN (master): GO; at most one local Rust build on its side; if the fix touches scroll-memory itself, send it for review; keep the 2 px tolerance (wait for the rows).
+- Helper "fsr" (Opus **high**, debugging), worktree `apple-designer-fsr`, branch `agent/apple-designer/FLAKE-SCROLL-RESTORE-h` from `0b946d82`: reproduce with `?latency=` and/or a 4× CPU throttle, log scrollTop/scrollHeight over time; fix red first (test waits for rows and polls, tolerance unchanged; or scroll-memory if it stops early).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
