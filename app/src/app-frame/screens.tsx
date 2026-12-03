@@ -66,6 +66,18 @@ export interface ScreenContext {
   onOpenCardInfo: (cardId: number) => void;
 }
 
+/**
+ * The deck page's Back (AW-REF-b): with history it always goes back, whichever screen or overlay
+ * opened the deck, and its label names Today or Decks, else just "Back"; with none it goes to Decks.
+ */
+export function deckBack(from: ScreenId | undefined): {
+  back: boolean;
+  backTo: "today" | "decks" | "back";
+} {
+  if (from === undefined) return { back: false, backTo: "decks" };
+  return { back: true, backTo: from === "today" || from === "decks" ? from : "back" };
+}
+
 /** A screen component as the frame mounts it. */
 export type ScreenComponent = ComponentType<ScreenContext>;
 export type ScreenRegistry = Partial<Record<ScreenId, ScreenComponent>>;
@@ -82,7 +94,7 @@ interface FeatureProps {
     deckId: number;
     onStudy?: () => void;
     onBack?: () => void;
-    backTo?: "today" | "decks";
+    backTo?: "today" | "decks" | "back";
     onOpenStats?: (id: number) => void;
   };
   notetypes: Record<string, never>;
@@ -180,19 +192,18 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
     ),
   }),
   ...(Deck && {
-    // Back goes back in history when that is Today or Decks, and names it; otherwise to Decks.
-    deck: ({ param, onStudy, onExit, from, onOpenStats }: ScreenContext) =>
-      from === "today" || from === "decks" ? (
+    deck: ({ param, onStudy, onExit, from, onOpenStats }: ScreenContext) => {
+      const { back, backTo } = deckBack(from);
+      return (
         <Deck
           deckId={Number(param)}
           onStudy={onStudy}
-          onBack={onExit}
-          backTo={from}
+          backTo={backTo}
           onOpenStats={onOpenStats}
+          {...(back && { onBack: onExit })}
         />
-      ) : (
-        <Deck deckId={Number(param)} onStudy={onStudy} onOpenStats={onOpenStats} />
-      ),
+      );
+    },
   }),
   ...(Notetypes && { notetypes: () => <Notetypes /> }),
   ...(Settings_ && { settings: () => <Settings_ /> }),

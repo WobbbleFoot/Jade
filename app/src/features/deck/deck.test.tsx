@@ -235,6 +235,23 @@ describe("Deck overview", () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  it("names Decks, or just Back, after the screen Back returns to", async () => {
+    const onBack = vi.fn();
+    const first = setup(dueDeck().id, { backTo: "decks", onBack });
+    await screen.findByRole("heading", { level: 1 });
+    await first.user.click(screen.getByRole("button", { name: "Decks" }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("says Back, and goes back, when it came from another screen", async () => {
+    const onBack = vi.fn();
+    const { user, dispatched } = setup(dueDeck().id, { backTo: "back", onBack });
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(dispatched).toEqual([]);
+  });
+
   it("goes to Decks from Back when it was not opened from Today or Decks", async () => {
     const { user, dispatched } = setup(dueDeck().id);
     await screen.findByRole("heading", { level: 1 });
@@ -599,5 +616,67 @@ describe("More actions (•••)", () => {
     });
     await screen.findByRole("heading", { level: 2, name: "This deck has no cards yet" });
     expect(screen.getByRole("button", { name: "More actions for Default" })).toBeInTheDocument();
+  });
+});
+
+describe("More actions (•••): the review's fixes", () => {
+  const more = () => screen.getByRole("button", { name: "More actions for Japanese" });
+
+  it("opens Rename with the deck's name every time, never the text of a cancelled try", async () => {
+    const { user } = setup(dueDeck().id);
+    await screen.findByRole("heading", { level: 1, name: "Japanese" });
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    let sheet = await screen.findByRole("dialog", { name: "Rename Deck" });
+    await user.type(within(sheet).getByRole("textbox", { name: "Name" }), "::Kanji");
+    await user.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Rename Deck" })).not.toBeInTheDocument();
+    });
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    sheet = await screen.findByRole("dialog", { name: "Rename Deck" });
+    expect(within(sheet).getByRole("textbox", { name: "Name" })).toHaveValue("Japanese");
+  });
+
+  it("says so, and stops waiting, when the rename call itself fails", async () => {
+    const api: DeckApi = { ...commands, decksRename: () => Promise.reject(new Error("ipc down")) };
+    const { user } = setup(dueDeck().id, { api });
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    const sheet = await screen.findByRole("dialog", { name: "Rename Deck" });
+    await user.type(within(sheet).getByRole("textbox", { name: "Name" }), "x");
+    await user.click(within(sheet).getByRole("button", { name: "Rename" }));
+    expect(await within(sheet).findByText(/Couldn’t rename the deck/)).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Rename" })).not.toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+  });
+
+  it("asks before closing the description sheet over unsaved text, on Done and on Escape", async () => {
+    const { user } = setup(dueDeck().id);
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "Edit Description…" }));
+    const sheet = await screen.findByRole("dialog", { name: "Edit Description" });
+    await user.type(await within(sheet).findByRole("textbox"), "draft");
+    await user.click(within(sheet).getByRole("button", { name: "Done" }));
+    let ask = await screen.findByRole("alertdialog", { name: "Discard your changes?" });
+    await user.click(within(ask).getByRole("button", { name: "Keep Editing" }));
+    expect(within(sheet).getByRole<HTMLTextAreaElement>("textbox").value).toContain("draft");
+    await user.keyboard("{Escape}");
+    ask = await screen.findByRole("alertdialog", { name: "Discard your changes?" });
+    await user.click(within(ask).getByRole("button", { name: "Discard" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Edit Description" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("offers the ••• in the done state too", async () => {
+    setup(1, { api: doneApi(info()) });
+    const done = await screen.findByRole("region", { name: "Done for today" });
+    expect(within(done).getByRole("button", { name: /^More actions for / })).toBeInTheDocument();
   });
 });

@@ -16,6 +16,9 @@ function shortTime(minutes: number): string {
 export const STRINGS = {
   back: t("deck.back"),
   backToday: t("deck.backToday"),
+  backGeneric: t("deck.backGeneric"),
+  /** "In {name}" split around the name, so the page can isolate each parent's name. */
+  fullNameParts: () => t("deck.fullName", { name: "\uE000" }).split("\uE000"),
   count: (n: number) => t("deck.count", { n }),
   fullName: (name: string) => t("deck.fullName", { name }),
   counts: {
@@ -40,6 +43,10 @@ export const STRINGS = {
     title: t("deck.description.title"),
     done: t("deck.description.done"),
     more: t("deck.description.more"),
+    discardTitle: t("deck.description.discardTitle"),
+    discardMessage: t("deck.description.discardMessage"),
+    discard: t("deck.description.discard"),
+    keepEditing: t("deck.description.keepEditing"),
     less: t("deck.description.less"),
   },
   more: {

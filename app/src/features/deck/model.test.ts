@@ -7,6 +7,7 @@ import {
   findDeck,
   remaining,
   waitOf,
+  schedulerDay,
 } from "./model";
 
 const node = (
@@ -85,5 +86,17 @@ describe("deck overview model", () => {
     expect(dayWord(now, new Date(2026, 10, 25, 23, 30))).toBe("today");
     expect(dayWord(now, new Date(2026, 10, 26, 4, 0))).toBe("tomorrow");
     expect(dayWord(now, new Date(2026, 10, 28, 4, 0))).toBe("later");
+  });
+});
+
+// AW-REF-b review: Coming up counts days from the scheduler's day start, not midnight.
+describe("schedulerDay", () => {
+  it("is still yesterday between midnight and the rollover hour", () => {
+    const d = schedulerDay(new Date(2026, 10, 26, 2, 0), 4);
+    expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([2026, 10, 25]);
+  });
+  it("is today from the rollover hour on", () => {
+    const d = schedulerDay(new Date(2026, 10, 26, 4, 0), 4);
+    expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([2026, 10, 26]);
   });
 });

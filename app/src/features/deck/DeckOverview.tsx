@@ -28,11 +28,10 @@ import { defaultApi as defaultFilteredApi, type FilteredApi } from "../filtered/
 import { errorSentence } from "../../i18n/errors";
 import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { STRINGS as FILTERED } from "../filtered/strings";
-import { estimateOf } from "../home/model";
+import { estimateOf, renamedFullName } from "../home/model";
 import { SCREEN } from "../home/layout";
 import { defaultApi, type DeckApi } from "./api";
 import { DeckMoreMenu, DescriptionSheet, RenameDeckDialog } from "./DeckMore";
-import { renamedFullName } from "../home/model";
 import { requestStudyScope } from "../study/scope";
 import { Description, descriptionBlocks } from "./markdown";
 import {
@@ -45,6 +44,7 @@ import {
   isDone,
   isEmptyDeck,
   remaining,
+  schedulerDay,
   waitOf,
 } from "./model";
 import { STRINGS } from "./strings";
@@ -58,8 +58,9 @@ export interface DeckOverviewProps {
   onStudy?: ((id: DeckId) => void) | undefined;
   /** Go back (history). Default: dispatch `goDecks`. */
   onBack?: (() => void) | undefined;
-  /** Where `onBack` returns, for its label: Today, or Decks (default; also when nothing to go back to). */
-  backTo?: "today" | "decks" | undefined;
+  /** Where `onBack` returns, for its label: Today, Decks (default; also with nothing to go back
+   * to), or any other screen ("Back"). */
+  backTo?: "today" | "decks" | "back" | undefined;
   /** Open Statistics pinned to this deck. Default: make it current, then dispatch `openStats`. */
   onOpenStats?: ((id: DeckId) => void) | undefined;
   /** The clock for "today / tomorrow" (tests, gallery). */
@@ -75,6 +76,8 @@ type Load =
       fullName: string;
       deck: Deck | null;
       upcoming: number[] | null;
+      /** The scheduler's rollover hour (Coming up's days start there). */
+      rolloverHour: number;
       congrats: CongratsInfo | null;
     };
 
@@ -125,6 +128,7 @@ export function DeckOverview({
         fullName: hit.fullName,
         deck: deck?.status === "ok" ? deck.data : null,
         upcoming: graphs?.status === "ok" ? comingUp(graphs.data.futureDue, FORECAST_DAYS) : null,
+        rolloverHour: graphs?.status === "ok" ? graphs.data.rolloverHour : 0,
         congrats,
       };
     } catch (e) {
@@ -347,7 +351,11 @@ export function DeckOverview({
       icon={<ChevronLeft className="rtl:-scale-x-100" />}
       onClick={back}
     >
-      {backTo === "today" ? STRINGS.backToday : STRINGS.back}
+      {backTo === "today"
+        ? STRINGS.backToday
+        : backTo === "back"
+          ? STRINGS.backGeneric
+          : STRINGS.back}
     </Button>
   );
 
@@ -355,7 +363,7 @@ export function DeckOverview({
   if (load.state === "loading") {
     // The hero's shape from the first frame (§2.5): the back link is real, the rest waits 150 ms.
     hero = (
-      <Tile as="section" padding="lg" aria-label={STRINGS.loading} aria-busy="true">
+      <Tile as="section" padding="lg">
         {backLink}
         {showSkeleton && (
           <div role="status" aria-label={STRINGS.loading} className="mt-2 flex flex-col gap-4">
@@ -471,7 +479,16 @@ export function DeckOverview({
             </h1>
             {parents.length > 0 && (
               <p className="text-fine text-label-2 [overflow-wrap:anywhere]">
-                {STRINGS.fullName(parents.join(" › "))}
+                {/* Each parent's name isolated; "›" is a mirrored character, so the path reads
+                    the right way round in either direction. */}
+                {STRINGS.fullNameParts()[0]}
+                {parents.map((p, i) => (
+                  <span key={i}>
+                    {i > 0 && " › "}
+                    <bdi>{p}</bdi>
+                  </span>
+                ))}
+                {STRINGS.fullNameParts()[1]}
               </p>
             )}
             {desc && <DescriptionBlock blocks={descriptionBlocks(desc.text, desc.markdown)} />}
@@ -488,7 +505,7 @@ export function DeckOverview({
       <div className={COLUMN}>
         {hero}
         {load.state === "ok" && !emptyDeck && load.upcoming && (
-          <ComingUp counts={load.upcoming} from={now()} />
+          <ComingUp counts={load.upcoming} from={schedulerDay(now(), load.rolloverHour)} />
         )}
       </div>
       <CustomStudyDialog

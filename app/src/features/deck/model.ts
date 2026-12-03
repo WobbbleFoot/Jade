@@ -109,3 +109,13 @@ export function dayWord(now: Date, at: Date): "today" | "tomorrow" | "later" {
   const days = Math.round((start(at) - start(now)) / 86_400_000);
   return days <= 0 ? "today" : days === 1 ? "tomorrow" : "later";
 }
+
+/**
+ * The scheduler's day for a moment: the day starts at the rollover hour (Anki's "next day starts
+ * at", 4 am by default), so between midnight and then it is still yesterday. Coming up's days
+ * (core's `futureDue`) count from it.
+ */
+export function schedulerDay(now: Date, rolloverHour: number): Date {
+  const shifted = new Date(now.getTime() - rolloverHour * 3_600_000);
+  return new Date(shifted.getFullYear(), shifted.getMonth(), shifted.getDate());
+}
