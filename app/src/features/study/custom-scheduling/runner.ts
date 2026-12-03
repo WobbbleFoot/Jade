@@ -57,7 +57,9 @@ export interface ScriptInput {
 }
 
 export type SandboxReply =
-  { ok: true; states: unknown; customData: unknown } | { ok: false; error: string };
+  | { ok: true; states: unknown; customData: unknown }
+  /** `retry`: the sandbox failed (timeout, reset, worker start-up), not the script. */
+  | { ok: false; error: string; retry?: true };
 
 /** Something that runs a script in isolation (the iframe + worker in the app, fakes in tests). */
 export interface ScriptSandbox {
@@ -96,6 +98,8 @@ export class CustomScheduler {
   private readonly warn: (message: string) => void;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
   private readonly clearTimer: (handle: unknown) => void;
+  /** A sandbox failure warns once per script: it can repeat on every showing. */
+  private warnedRetry = false;
 
   constructor(
     private readonly script: string,
@@ -138,7 +142,7 @@ export class CustomScheduler {
       handle = this.setTimer(() => {
         // The frame didn't answer: tear it down, which also kills its worker.
         this.sandbox.reset();
-        resolve({ ok: false, error: "timeout" });
+        resolve({ ok: false, error: "timeout", retry: true });
       }, this.timeoutMs + WATCHDOG_GRACE_MS);
     });
     let reply: SandboxReply;
@@ -151,12 +155,14 @@ export class CustomScheduler {
     }
     const cardId = String(queued.card.id);
     if (!reply.ok) {
-      this.warn(
-        `Custom scheduling script failed for card ${cardId} (${reply.error}); using the original states.`,
-      );
-      // shortcut: a script that throws Error("timeout") is retried like a timeout, harmless until
-      // the sandbox tags its own errors.
-      if (reply.error === "timeout" || reply.error === "reset") throw new Error(reply.error);
+      if (!reply.retry || !this.warnedRetry)
+        this.warn(
+          `Custom scheduling script failed for card ${cardId} (${reply.error}); using the original states.`,
+        );
+      if (reply.retry) {
+        this.warnedRetry = true;
+        throw new Error(reply.error);
+      }
       return null;
     }
     const states = validateStates(fromProtoJson(reply.states, queued.states), queued.states);
@@ -202,12 +208,14 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
     if (!resolve) return;
     pending.delete(msg.id);
     const reply = msg.reply as Partial<
-      Record<"ok" | "states" | "customData" | "error", unknown>
+      Record<"ok" | "states" | "customData" | "error" | "retry", unknown>
     > | null;
-    if (reply?.ok === true)
+    if (reply?.ok === true) {
       resolve({ ok: true, states: reply.states, customData: reply.customData });
-    else
-      resolve({ ok: false, error: typeof reply?.error === "string" ? reply.error : "bad reply" });
+      return;
+    }
+    const error = typeof reply?.error === "string" ? reply.error : "bad reply";
+    resolve(reply?.retry === true ? { ok: false, error, retry: true } : { ok: false, error });
   };
 
   const ensure = (): { frame: HTMLIFrameElement; ready: Promise<void> } => {
@@ -257,7 +265,7 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
       frame?.remove();
       frame = null;
       ready = null;
-      for (const resolve of pending.values()) resolve({ ok: false, error: "reset" });
+      for (const resolve of pending.values()) resolve({ ok: false, error: "reset", retry: true });
       pending.clear();
     },
   };

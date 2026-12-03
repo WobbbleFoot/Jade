@@ -83,7 +83,10 @@ export const SANDBOX_CSP =
  * - frame → host `{ type: "jade-sched-ready" }` once;
  * - host → frame `{ type: "jade-sched-run", id, script, input, timeoutMs }`;
  * - frame → host `{ type: "jade-sched-result", id, reply }`, where `reply` is the worker's
- *   `{ ok: true, states, customData }` / `{ ok: false, error }` or `{ ok: false, error: "timeout" }`.
+ *   `{ ok: true, states, customData }` / `{ ok: false, error }`, or a failure of the frame's own
+ *   making `{ ok: false, error, retry: true }` (STUDY-BACKSTOP-FOLLOW): a timeout, a worker that
+ *   can't be built or never starts, or a protocol break. A later run may succeed; a script's own
+ *   error never carries the tag.
  */
 export function sandboxDocument(): string {
   const frameScript = `
@@ -107,8 +110,9 @@ addEventListener("message", (event) => {
     if (url) URL.revokeObjectURL(url);
     send({ type: "jade-sched-result", id, reply });
   };
+  const retry = (error) => finish({ ok: false, error: String(error), retry: true });
   // Worker start-up doesn't count against the script: its limit starts once the worker is ready.
-  let timer = setTimeout(() => finish({ ok: false, error: "timeout" }), BOOT_TIMEOUT_MS);
+  let timer = setTimeout(() => retry("timeout"), BOOT_TIMEOUT_MS);
   let started = false;
   try {
     url = URL.createObjectURL(new Blob([workerSource(String(script), HIDDEN_GLOBALS)], { type: "text/javascript" }));
@@ -117,16 +121,23 @@ addEventListener("message", (event) => {
       if (!started && m.data && m.data.ready === true) {
         started = true;
         clearTimeout(timer);
-        timer = setTimeout(() => finish({ ok: false, error: "timeout" }), timeoutMs);
+        timer = setTimeout(() => retry("timeout"), timeoutMs);
         worker.postMessage(input);
         return;
       }
-      finish(started ? m.data : { ok: false, error: "protocol" });
+      if (started) finish(m.data);
+      else retry("protocol");
     };
-    worker.onerror = (e) => { e.preventDefault(); finish({ ok: false, error: String(e.message || "error") }); };
+    // Before "ready" the worker never ran the script (it failed to load): worth another try.
+    worker.onerror = (e) => {
+      e.preventDefault();
+      const error = String(e.message || "error");
+      if (started) finish({ ok: false, error });
+      else retry(error);
+    };
     worker.onmessageerror = () => finish({ ok: false, error: "unclonable result" });
   } catch (e) {
-    finish({ ok: false, error: String((e && e.message) || e) });
+    retry((e && e.message) || e);
   }
 });
 send({ type: "jade-sched-ready" });

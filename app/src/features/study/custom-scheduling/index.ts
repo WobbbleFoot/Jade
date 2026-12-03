@@ -11,8 +11,8 @@ export interface ScriptCustomizer {
   /**
    * Resolves `null` when no script is set or it threw or returned bad output (keep the core's
    * states; safe to cache: the same states fail the same way). Rejects when the run timed out or
-   * was cut short (a warning was logged): the core's states apply and the caller must not keep
-   * that fallback.
+   * was cut short (a warning was logged), or a script read it waits for took longer than the load
+   * timeout: the core's states apply and the caller must not keep that fallback.
    */
   customize(queued: QueuedCard): Promise<CustomizedStates | null>;
   /**
@@ -30,20 +30,25 @@ export interface ScriptCustomizer {
  * sandbox only when a script is set, and runs it per card. A failed first load means "no script";
  * a failed refresh keeps the script already loaded.
  */
+/** How long `customize` waits for a script read (STUDY-BACKSTOP-FOLLOW Q3). */
+export const LOAD_TIMEOUT_MS = 5000;
+
 export function scriptCustomizer(
   load: () => Promise<string>,
   deckName: string,
   makeSandbox: () => ScriptSandbox = () => createIframeSandbox(),
+  { loadTimeoutMs = LOAD_TIMEOUT_MS }: { loadTimeoutMs?: number } = {},
 ): ScriptCustomizer {
   /** The text that runs now; `null` until a load has succeeded. */
   let text: string | null = null;
   let sandbox: ScriptSandbox | null = null;
   let scheduler: CustomScheduler | null = null;
   /**
-   * Every load started so far; `customize` waits for all of them (CUSTOM-SCRIPT-RECONCILE): an
-   * older load can still apply new text after a newer one failed.
+   * Loads not settled yet, by `seq`, each capped at the load timeout. `customize` waits for those
+   * newer than the applied one (CUSTOM-SCRIPT-RECONCILE: an older load can still apply new text
+   * after a newer one failed); an older one can never apply, so it is not waited for.
    */
-  let loads: Promise<unknown> | null = null;
+  const pending = new Map<number, Promise<"settled" | "timeout">>();
   let seq = 0;
   /** The `seq` of the load whose text runs now. */
   let applied = 0;
@@ -75,20 +80,32 @@ export function scriptCustomizer(
       },
       () => false,
     );
-    loads = loads ? Promise.all([loads, done]) : done;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const capped = Promise.race([
+      done.then(() => "settled" as const),
+      new Promise<"timeout">((resolve) => {
+        timer = setTimeout(resolve, loadTimeoutMs, "timeout");
+      }),
+    ]).finally(() => {
+      clearTimeout(timer);
+      pending.delete(mine);
+    });
+    pending.set(mine, capped);
     return done;
   };
 
   return {
     async customize(queued) {
       if (disposed) return null;
-      if (!loads) void reload();
-      // A new load may start while we wait: run with the script once every load has settled.
-      let awaited: Promise<unknown> | null;
-      do {
-        awaited = loads;
-        await awaited;
-      } while (awaited !== loads);
+      if (seq === 0) void reload();
+      // A new load may start while we wait: run once no load that could still apply is pending.
+      for (;;) {
+        const waiting = [...pending].filter(([s]) => s > applied).map(([, p]) => p);
+        if (waiting.length === 0) break;
+        // The late text still applies when it arrives; this card retries on its next showing.
+        if ((await Promise.all(waiting)).includes("timeout"))
+          throw new Error("script load timeout");
+      }
       if (!scheduler) return null; // includes a dispose during the wait (it clears `scheduler`)
       return scheduler.attempt(queued, deckName);
     },
