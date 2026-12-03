@@ -26,18 +26,31 @@ export function Panel({
 }
 
 /**
- * The loading state: the bar, and under it a status line whose text arrives just after mount, so
+ * The loading state: the bar, and under it a status line whose text arrives just after mount (two
+ * frames, or 100 ms in a hidden window), so
  * screen readers that announce only changes to a live region hear it (once: the bar sits outside
  * the region). `textClass` is the line's type, `fine` by default (§2.2).
  */
 export function Loading({ label, textClass = "text-fine" }: { label: string; textClass?: string }) {
-  const [said, setSaid] = useState(false);
+  const [announced, setAnnounced] = useState(false);
   useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      setSaid(true);
+    // Two frames, so the region and its text never land in the same accessibility update; a
+    // timer too, because frames don't run in a hidden window. Whichever comes first.
+    let second = 0;
+    const done = () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+      clearTimeout(timer);
+      setAnnounced(true);
+    };
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(done);
     });
+    const timer = setTimeout(done, 100);
     return () => {
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+      clearTimeout(timer);
     };
   }, []);
   return (
@@ -46,7 +59,7 @@ export function Loading({ label, textClass = "text-fine" }: { label: string; tex
         <ProgressBar label={label} value={null} />
       </div>
       <p role="status" className={`${textClass} min-h-[1lh] text-label-2`}>
-        {said ? label : ""}
+        {announced ? label : ""}
       </p>
     </div>
   );

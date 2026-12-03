@@ -33,6 +33,8 @@ describe("Loading", () => {
     expect(status?.textContent).toBe("");
     render(<Loading label="Loading settings…" />);
     const live = screen.getByRole("status");
+    // Mounted empty in the browser too: the text is a change to a region that already exists.
+    expect(live).toHaveTextContent("");
     await waitFor(() => {
       expect(live).toHaveTextContent("Loading settings…");
     });

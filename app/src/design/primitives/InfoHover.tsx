@@ -113,8 +113,11 @@ export function InfoHover({
           if (details.reason === "trigger-press") setPinned(true);
           return;
         }
-        if (details.reason === "escape-key") skipNextFocusOpen.current = true;
         switch (details.reason) {
+          case "escape-key":
+            // Focus may come back to the ⓘ now (from inside a pinned bubble): don't reopen.
+            skipNextFocusOpen.current = true;
+            break;
           case "trigger-press":
             // A press on a bubble that hover or focus opened pins it instead of closing it.
             if (pinned) close();
@@ -171,6 +174,8 @@ export function InfoHover({
               cancelFocusOpen();
               keyboardFocus.current = false;
               pointerDown.current = false;
+              // The skip is for the focus that comes straight back after Escape, not a later one.
+              skipNextFocusOpen.current = false;
               // Pinned, or focus went into the bubble (a click on its text): stay.
               if (pinned || inside(event.relatedTarget)) return;
               setOpen(false);

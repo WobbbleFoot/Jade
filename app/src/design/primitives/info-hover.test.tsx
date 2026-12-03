@@ -7,7 +7,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../testing";
 import { FormRow, FormSection } from "./Field";
-import { InfoHover } from "./InfoHover";
+import { INFO_HOVER_DELAY, InfoHover } from "./InfoHover";
 import { Toggle } from "./Toggle";
 
 const TEXT =
@@ -258,9 +258,38 @@ describe("InfoHover: pinning, timing and focus (review round 1)", () => {
       button.focus();
     });
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, INFO_HOVER_DELAY + 200));
     });
     expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+
+  // AW-SETTINGS-b round 1: the after-Escape skip must not outlive the focus it was meant for.
+  it("opens again from the keyboard after Escape, Tab away and Shift+Tab back", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <>
+        <button type="button">before</button>
+        <InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>
+        <button type="button">after</button>
+      </>,
+    );
+    screen.getByRole("button", { name: "before" }).focus();
+    await user.tab();
+    const button = screen.getByRole("button", { name: "About Learn-ahead limit" });
+    await waitFor(() => {
+      expect(button).toHaveAttribute("aria-expanded", "true");
+    });
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(button).toHaveAttribute("aria-expanded", "false");
+    });
+    await user.tab();
+    expect(screen.getByRole("button", { name: "after" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(button).toHaveFocus();
+    await waitFor(() => {
+      expect(button).toHaveAttribute("aria-expanded", "true");
+    });
   });
 
   it("Escape during the focus pause cancels the opening", async () => {
