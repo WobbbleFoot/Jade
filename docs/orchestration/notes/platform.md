@@ -141,5 +141,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Tauri prevents a close whenever the page has a `tauri://close-requested` JS listener (`manager/window.rs` 177-181); the Rust side never prevents.
 - wry `tracing` off (checked with `cargo tree -e features -i wry` and `--target all`): `eval_with_callback` just posts a user message. If a dep ever turns `tauri/tracing` on, re-check that it does not block.
 - `core:window:allow-destroy` on main only (capability_lock + frame_ipc tests). `AppState::close` waits on the collection mutex, so the exit never closes under a sync (`exit_close_waits_for_a_running_and_a_cancelled_sync_job`, mutation-proven with `try_lock`).
+- Real close in a probe: WebDriver key actions do NOT reach GTK menu accelerators. Run the app with `GDK_BACKEND=x11 WAYLAND_DISPLAY=` and send `WM_DELETE_WINDOW` via libX11 ctypes (window found by `xprop -root _NET_CLIENT_LIST` + `_NET_WM_PID`); that fires a real `CloseRequested`.
 - Open: macOS Dock Quit / logout / shutdown bypass it (tao has no applicationShouldTerminate) → SYNC-CLOSE-MAC-TERMINATE.
 - Slip: a multi-pattern `sed -i` on menu.rs also deleted `ShellItem::Quit` (same `Quit,\n    CloseWindow,` shape in two enums); caught in the diff. Use Edit for enum edits.
