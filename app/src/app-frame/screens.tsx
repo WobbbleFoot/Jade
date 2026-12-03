@@ -27,11 +27,12 @@ import {
   Settings,
   SquareStack,
 } from "lucide-react";
-import { type ComponentType, lazy, type ReactNode, Suspense } from "react";
+import { type ComponentType, createElement, lazy, type ReactNode, Suspense } from "react";
 import { pinnedDeck } from "../features/stats/pinned-deck";
 import { EmptyState } from "../design/primitives/EmptyState";
 import { type ScreenId, routeKey } from "./navigation";
 import { STRINGS } from "./strings";
+import { ScreenErrorBoundary } from "./ScreenErrorBoundary";
 import { ReadyOnMount, ScreenReadyScope } from "./ScreenReady";
 import { ScreenSkeleton } from "./ScreenSkeleton";
 
@@ -146,28 +147,46 @@ function fetchModule(path: string): Promise<Record<string, unknown>> | null {
   });
 }
 
-function feature<P>(path: string, exportName: string): ComponentType<P> | null {
+/** Renews a module's lazy component, by path (`feature`): see `reloadScreen`. */
+const RENEW = new Map<string, () => void>();
+
+/**
+ * A feature module's component, loaded lazily. A stable wrapper that renders the module's current
+ * `lazy`: React keeps a rejected import forever, so `reloadScreen` swaps in a fresh one.
+ */
+function feature<P extends object>(path: string, exportName: string): ComponentType<P> | null {
   if (!MODULES[path]) return null;
   const pick = (module: Record<string, unknown>) => {
     const component = module[exportName] as ComponentType<P> | undefined;
     if (!component) throw new Error(`${path} has no export ${exportName}`);
     return { default: component };
   };
-  return lazy(() => {
-    const ready = LOADED.get(path);
-    // Already fetched (preloaded): a thenable that answers at once, so React renders the screen on
-    // its first frame instead of committing the loading fallback for one frame (AW-MOTION: the
-    // screen change's new snapshot must be the screen). React reads `lazy` through `.then`.
-    if (ready)
-      return {
-        then: (resolve: (value: { default: ComponentType<P> }) => void) => {
-          resolve(pick(ready));
-        },
-      } as unknown as Promise<{ default: ComponentType<P> }>;
-    const pending = fetchModule(path);
-    if (!pending) return Promise.reject(new Error(`${path} is missing`));
-    return pending.then(pick);
+  const load = () =>
+    lazy(() => {
+      const ready = LOADED.get(path);
+      // Already fetched (preloaded): a thenable that answers at once, so React renders the screen on
+      // its first frame instead of committing the loading fallback for one frame (AW-MOTION: the
+      // screen change's new snapshot must be the screen). React reads `lazy` through `.then`.
+      if (ready)
+        return {
+          then: (resolve: (value: { default: ComponentType<P> }) => void) => {
+            resolve(pick(ready));
+          },
+        } as unknown as Promise<{ default: ComponentType<P> }>;
+      const pending = fetchModule(path);
+      if (!pending) return Promise.reject(new Error(`${path} is missing`));
+      return pending.then(pick);
+    });
+  let current = load();
+  RENEW.set(path, () => {
+    current = load();
   });
+  // `createElement`, not `<Current />` through an alias: the React Compiler inlines the alias
+  // into a lowercase tag, which renders as an unknown DOM element.
+  function Feature(props: P) {
+    return createElement(current, props);
+  }
+  return Feature;
 }
 
 /** Where each main-window screen's code lives. */
@@ -202,6 +221,17 @@ export function preloadScreen(screen: ScreenId): Promise<boolean> {
     () => true,
     () => false,
   );
+}
+
+/**
+ * Asks for a screen's code again after it failed to open (the error state's Try Again,
+ * `ScreenErrorBoundary`): once it is in, the screen's next render uses a fresh lazy component
+ * (the one that saw the import fail keeps the failure). Never rejects; false while it still fails.
+ */
+async function reloadScreen(screen: ScreenId): Promise<boolean> {
+  const loaded = await preloadScreen(screen);
+  if (loaded) RENEW.get(SCREEN_MODULES[screen])?.();
+  return loaded;
 }
 
 const Today = feature<FeatureProps["today"]>(SCREEN_MODULES.today, "TodayScreen");
@@ -407,23 +437,36 @@ export function Screen({
   const ownsH1 = Component !== undefined && SCREENS_WITH_OWN_H1.has(screen);
   const reportsOwn = registry === DEFAULT_SCREENS && SCREENS_REPORTING_READY.has(screen);
   const title = STRINGS.screens[screen];
+  const id = routeKey({ screen, param: context.param });
   return (
-    <ScreenReadyScope id={routeKey({ screen, param: context.param })}>
+    <ScreenReadyScope id={id}>
       {!ownsH1 && <h1 className="sr-only">{title}</h1>}
       {Component ? (
-        // A screen that owns its h1 has none while its code loads: the fallback carries one.
-        // The fallback is a skeleton shaped like the screen, after 150 ms (§2.5 "Hold, then swap").
-        <Suspense
-          fallback={
-            <>
-              {ownsH1 && <h1 className="sr-only">{title}</h1>}
-              <ScreenSkeleton kind={screenKind(screen)} />
-            </>
+        // A screen that fails to open (its code or its render) shows the error state here; the
+        // frame stays usable (SCREEN-ERROR-BOUNDARY). Keyed by the route: a new visit starts clean.
+        // Only the app's screens have code to fetch again; any other is simply remounted.
+        <ScreenErrorBoundary
+          key={id}
+          screen={screen}
+          heading={ownsH1 ? title : undefined}
+          reload={
+            registry === DEFAULT_SCREENS ? () => reloadScreen(screen) : () => Promise.resolve(true)
           }
         >
-          <Component {...context} />
-          {!reportsOwn && <ReadyOnMount />}
-        </Suspense>
+          {/* A screen that owns its h1 has none while its code loads: the fallback carries one.
+              The fallback is a skeleton shaped like the screen, after 150 ms (§2.5 "Hold, then swap"). */}
+          <Suspense
+            fallback={
+              <>
+                {ownsH1 && <h1 className="sr-only">{title}</h1>}
+                <ScreenSkeleton kind={screenKind(screen)} />
+              </>
+            }
+          >
+            <Component {...context} />
+            {!reportsOwn && <ReadyOnMount />}
+          </Suspense>
+        </ScreenErrorBoundary>
       ) : (
         <>
           <PlaceholderScreen screen={screen} />
