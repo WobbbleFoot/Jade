@@ -78,6 +78,33 @@ describe("Settings window", () => {
     expect(await screen.findByRole("switch", { name: "Show sidebar" })).toBeChecked();
   });
 
+  // AW-SETTINGS (owner: "Like Today's 'Decks' (Recommended)"): each tab opens with its name.
+  it("titles each tab with its name as the page's heading", async () => {
+    const user = userEvent.setup();
+    renderThemed(<SettingsWindow />);
+    for (const name of ["General", "Study", "Editing", "Backups", "Advanced"]) {
+      await user.click(screen.getByRole("tab", { name }));
+      expect(await screen.findByRole("heading", { level: 1, name })).toBeVisible();
+    }
+  });
+
+  // AW-SETTINGS (owner: "Move into an info hover…", "Hover, focus or click"): no explanation
+  // under a setting; it is behind the setting's ⓘ and is the control's description.
+  it("puts each explanation behind an ⓘ and makes it the setting's description", async () => {
+    const user = userEvent.setup();
+    const note =
+      "If nothing else is due, cards you are still learning are shown up to this many minutes early.";
+    renderThemed(<SettingsWindow initialTab="study" />);
+    const field = await screen.findByRole("textbox", { name: "Show learning cards early by" });
+    expect(field).toHaveAccessibleDescription(note);
+    // Only the hidden description is on the page until the ⓘ opens.
+    expect(screen.getAllByText(note).every((el) => el.classList.contains("sr-only"))).toBe(true);
+    await user.click(screen.getByRole("button", { name: "About Show learning cards early by" }));
+    await waitFor(() => {
+      expect(screen.getAllByText(note).some((el) => !el.classList.contains("sr-only"))).toBe(true);
+    });
+  });
+
   it("has a Plugins tab that lists installed plugins (SHELL-WIRE-1)", async () => {
     const pluginsApi = {
       pickPackage: () => Promise.resolve(null),

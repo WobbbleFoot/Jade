@@ -117,12 +117,11 @@ export function PluginsSettings({ api = defaultApi }: { api?: PluginsApi }) {
 
   return (
     <section className="flex w-full min-w-0 flex-col gap-4 p-5" aria-labelledby="plugins-title">
-      <div className="flex flex-col gap-1">
-        <h2 id="plugins-title" className="text-title-3 text-label">
-          {STRINGS.title}
-        </h2>
-        <p className="text-body text-label-2">{STRINGS.intro}</p>
-      </div>
+      {/* Named for assistive tech only: the Settings tab shows "Plugins" as its title, with the
+          introduction behind its ⓘ (AW-SETTINGS). */}
+      <h2 id="plugins-title" className="sr-only">
+        {STRINGS.title}
+      </h2>
       <div className="flex justify-end">
         <Button variant="primary" onClick={() => void install()} disabled={busy}>
           {STRINGS.install}

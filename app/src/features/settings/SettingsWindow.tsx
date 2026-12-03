@@ -5,15 +5,24 @@
  */
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
+import { InfoHover } from "../../design/primitives/InfoHover";
 import { Spinner } from "../../design/primitives/Spinner";
 import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
 import { Loading } from "../maintenance/shared";
 import type { PluginsApi } from "../plugins/api";
 import { PluginsSettings } from "../plugins/PluginsSettings";
+import { STRINGS as PLUGINS } from "../plugins/strings";
 import { defaultApi, type SaveStatus, type SettingsApi, useSettings } from "./api";
 import { AppearancePanel } from "./AppearancePanel";
 import { BackupsPanel } from "./BackupsPanel";
-import { AdvancedPanel, EditingPanel, GeneralPanel, StudyPanel, SyncPanel } from "./panels";
+import {
+  AdvancedPanel,
+  EditingPanel,
+  GeneralPanel,
+  SETTINGS_COLUMN,
+  StudyPanel,
+  SyncPanel,
+} from "./panels";
 import { STRINGS } from "./strings";
 import type { ThemeAdapter } from "./themes";
 
@@ -37,7 +46,7 @@ const TABS: readonly SettingsTab[] = [
 function SaveIndicator({ status }: { status: SaveStatus }) {
   const s = STRINGS.common;
   return (
-    <div className="flex min-h-6 items-center gap-2 text-footnote" aria-live="polite">
+    <div className="flex min-h-6 items-center gap-2 text-fine" aria-live="polite">
       {status === "saving" && (
         <>
           <Spinner className="text-label-2" />
@@ -133,6 +142,16 @@ export function SettingsWindow({
       </div>
       {TABS.map((tab) => (
         <TabPanel key={tab} value={tab} className={PANEL}>
+          {/* Each tab opens with its name, the size of "Decks" on Today (owner, AW-SETTINGS:
+              "Like Today's 'Decks' (Recommended)"); it stays put while the settings scroll. */}
+          <div className={`${SETTINGS_COLUMN} flex items-center gap-1 pt-6`}>
+            <h1 className="text-section-title text-label">{STRINGS.tabs[tab]}</h1>
+            {tab === "plugins" && (
+              <InfoHover label={STRINGS.common.about(STRINGS.tabs.plugins)}>
+                {PLUGINS.intro}
+              </InfoHover>
+            )}
+          </div>
           {body(tab)}
         </TabPanel>
       ))}

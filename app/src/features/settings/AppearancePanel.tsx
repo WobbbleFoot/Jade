@@ -20,7 +20,7 @@ import {
 } from "../../design/theme";
 import { commands } from "../../ipc/bindings";
 import { type InsightsApi, InsightsSection } from "./InsightsSection";
-import { GroupRow, PanelBody } from "./panels";
+import { GroupRow, PanelBody, about } from "./panels";
 import { STRINGS } from "./strings";
 import { type ContrastWarning, type ThemeAdapter, useThemeAdapter } from "./themes";
 
@@ -83,7 +83,7 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
   return (
     <section aria-labelledby="settings-custom-themes" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2 px-3">
-        <h2 id="settings-custom-themes" className="text-subheadline font-semibold text-label-2">
+        <h2 id="settings-custom-themes" className="text-tile-title text-label">
           {s.sectionCustom}
         </h2>
         <Button
@@ -107,9 +107,9 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
         />
       </div>
       {!adapter.available ? (
-        <p className="px-3 text-callout text-label-2">{s.customUnavailable}</p>
+        <p className="px-3 text-ui text-label-2">{s.customUnavailable}</p>
       ) : themes.length === 0 ? (
-        <p className="px-3 text-callout text-label-2">{s.customEmpty}</p>
+        <p className="px-3 text-ui text-label-2">{s.customEmpty}</p>
       ) : (
         <ul
           aria-label={s.sectionCustom}
@@ -118,7 +118,7 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
         >
           {themes.map((t) => (
             <li key={t.id} className="flex min-h-11 items-center justify-between gap-4 px-3 py-2">
-              <span className="min-w-0 truncate text-body text-label">{t.name}</span>
+              <span className="min-w-0 truncate text-reading text-label">{t.name}</span>
               <Button
                 variant="plain"
                 size="sm"
@@ -134,12 +134,12 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
         </ul>
       )}
       {result.kind === "error" && (
-        <p role="alert" className="px-3 text-callout text-danger-text">
+        <p role="alert" className="px-3 text-ui text-danger-text">
           {s.importFailed}
         </p>
       )}
       {result.kind === "ok" && (
-        <div role="status" className="flex flex-col gap-1 px-3 text-callout">
+        <div role="status" className="flex flex-col gap-1 px-3 text-ui">
           <p className="text-label-2">{s.imported(result.name)}</p>
           {result.warnings.length > 0 && (
             <div className="flex flex-col gap-1 rounded-md bg-fill-3 p-3">
@@ -174,7 +174,7 @@ export function AppearancePanel({
   const userThemes = (adapter ?? fallback).userThemes();
   return (
     <PanelBody>
-      <FormSection header={s.sectionTheme}>
+      <FormSection headerStyle="title" header={s.sectionTheme}>
         <FormRow label={s.theme}>
           <Select
             options={[
@@ -230,7 +230,11 @@ export function AppearancePanel({
           />
         </FormRow>
       </FormSection>
-      <FormSection header={s.sectionAccess} footer={s.accessNote}>
+      <FormSection
+        headerStyle="title"
+        header={s.sectionAccess}
+        info={about(s.sectionAccess, s.accessNote)}
+      >
         <SystemToggleRow
           label={s.reduceMotion}
           value={preferences.reduceMotion}

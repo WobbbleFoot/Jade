@@ -79,11 +79,11 @@ describe("InsightsSection", () => {
     renderThemed(<InsightsSection api={commands} />);
     const show = await screen.findByRole("switch", { name: "Show Insights" });
     expect(show).not.toBeChecked();
-    expect(
-      screen.getByText(
-        "Adds an Insights screen to the sidebar with study statistics for each deck.",
-      ),
-    ).toBeVisible();
+    // The explanation lives behind the ⓘ and is the switch's description (AW-SETTINGS).
+    expect(show).toHaveAccessibleDescription(
+      "Adds an Insights screen to the sidebar with study statistics for each deck.",
+    );
+    expect(screen.getByRole("button", { name: "About Show Insights" })).toBeInTheDocument();
     expect(screen.getByText("Turn on Show Insights to change these.")).toBeVisible();
     expect(screen.getByRole("radio", { name: "Ratio" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("checkbox", { name: "Average time" })).toHaveAttribute(

@@ -8,7 +8,8 @@ import { TILE } from "../../design/primitives/Tile";
 import { useAsync } from "../maintenance/api";
 import type { SettingsApi } from "./api";
 import { LIMITS } from "./model";
-import { NumberRow, PanelBody, type PanelProps } from "./panels";
+import { NumberRow, PanelBody, type PanelProps, about } from "./panels";
+import { InfoHover } from "../../design/primitives/InfoHover";
 import { formatBytes, formatDate, STRINGS } from "./strings";
 
 type Notice = { tone: "ok" | "error"; text: string } | null;
@@ -35,7 +36,7 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
 
   return (
     <PanelBody>
-      <FormSection header={s.sectionSchedule}>
+      <FormSection headerStyle="title" header={s.sectionSchedule}>
         <NumberRow
           label={s.interval}
           value={b.minimumIntervalMins}
@@ -46,7 +47,11 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
           }}
         />
       </FormSection>
-      <FormSection header={s.sectionKeep} footer={s.keepNote}>
+      <FormSection
+        headerStyle="title"
+        header={s.sectionKeep}
+        info={about(s.sectionKeep, s.keepNote)}
+      >
         {(["daily", "weekly", "monthly"] as const).map((k) => (
           <NumberRow
             key={k}
@@ -61,9 +66,12 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
       </FormSection>
       <section aria-labelledby="settings-backups-list" className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2 px-3">
-          <h2 id="settings-backups-list" className="text-subheadline font-semibold text-label-2">
-            {s.sectionList}
-          </h2>
+          <span className="flex items-center gap-1">
+            <h2 id="settings-backups-list" className="text-tile-title text-label">
+              {s.sectionList}
+            </h2>
+            <InfoHover label={STRINGS.common.about(s.sectionList)}>{s.restoreNote}</InfoHover>
+          </span>
           <Button
             variant="secondary"
             loading={busy}
@@ -79,8 +87,8 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
             role={notice.tone === "error" ? "alert" : "status"}
             className={
               notice.tone === "error"
-                ? "px-3 text-callout text-danger-text"
-                : "px-3 text-callout text-label-2"
+                ? "px-3 text-ui text-danger-text"
+                : "px-3 text-ui text-label-2"
             }
           >
             {notice.text}
@@ -120,17 +128,16 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
                 key={backup.path}
                 className="flex min-h-11 items-center justify-between gap-4 px-3 py-2"
               >
-                <span className="min-w-0 truncate text-body text-label" title={backup.path}>
+                <span className="min-w-0 truncate text-reading text-label" title={backup.path}>
                   {formatDate(backup.created)}
                 </span>
-                <span className="shrink-0 text-callout text-label-2 tabular-nums">
+                <span className="shrink-0 text-ui text-label-2 tabular-nums">
                   {formatBytes(backup.sizeBytes)}
                 </span>
               </li>
             ))}
           </ul>
         )}
-        <p className="px-3 text-callout text-label-2">{s.restoreNote}</p>
       </section>
     </PanelBody>
   );
