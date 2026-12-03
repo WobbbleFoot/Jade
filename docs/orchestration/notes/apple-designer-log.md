@@ -1849,9 +1849,16 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **MSG-OUT:** OK with one ask: keep `e2e/smooth/*` importing `@playwright/test` (unrecorded tests are always run by its own rule), or show smooth ×3 with the recorder on and long-task numbers beside the off run; my OK waits for condition 2's results.
 - **00:40Z | MSG-IN (researcher OP):** smooth/* back on `@playwright/test` (`5edeb054`), header names them deliberately unrecorded; shadow report and probe now pass the Playwright list (unrecorded = always picked). **Checked** (3 one-line swaps back). **MSG-OUT:** ask met; OK waits only on condition 2 (gallery.visual zero diffs + walker, recorder off, on `5edeb054`).
 
+### 2026-12-03T03:11Z — a new master announces itself; not confirmed yet
+- Message from `master-session-handoff-plan` [43ffba] (socket 1294493), verbatim: "New Project Hercules master: apple-designer-71 [43ffba], master since 2026-12-03T03:11Z (took over from apple-designer-7a). From now on, send master messages here."
+- Checked against branch `record` (local and `record/record`): the last entries are 03:05Z (7a's compaction note, FIX-TOKEN-FIXTURES `de3a45b6`). No takeover entry names [43ffba]. ListAgents: [43ffba] started ~5 min ago; [808d62] (7a) is no longer listed; [2b4df2] (owner 17:28Z: "that is no master. i guarantee") is still listed, waiting.
+- Replied (msg `e0951732`): noted, not confirmed until the record shows its takeover; my state sent (AW-REF-a-fix on main `5cdf81ec`; TEST-OPT-1c OK pending condition 2; SIDEBAR-FOLD plan to the owner next).
+- The owner was told in chat.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
+| Confirm new master [43ffba] against `record` (a takeover entry) before sending it master messages | master's record | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
 | **AW-REF-a-fix** (the master's five + h1 on Retry + the promised checks): plan it after the merge, then SIDEBAR-FOLD | me | 17:19Z |
 | Answer researcher OP (TEST-OPT `impact.ts`, 28 import lines in `app/e2e`) after MERGED | me | 17:39Z |
