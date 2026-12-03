@@ -135,3 +135,27 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test pattern: `World::run_roots` snapshots the temp tree before/after (bytes + unix mode) and asserts nothing deleted and old roots unchanged, so every new case gets the data-safety check for free. Mutation proof script lived in the scratchpad (sed a line, run, restore).
 - macOS/Windows are covered by root derivation tests only; first real runs are the CI fork-builds and b2.
 - Plain-command rule: a python heredoc and a `git status; just ...` compound were both refused by the worktree guard; use Edit/Write and one command per call.
+
+## SYNC-CLOSE-BG-a (hidden-window IPC probe)
+- `app/src-tauri/examples/hidden_ipc_probe.rs`: examples get the dev-dependency `tauri` `test` feature, so `mock_context` works with no Cargo.toml change. An example owns the main thread, so no `any_thread` (runs on macOS too).
+- Under `mock_context`, app commands pass but `plugin:event|listen` is refused: deliver "events" with `webview.eval` (emit's own transport).
+- Sync Tauri commands run on the main thread: a sleeping test command must be `async` + `spawn_blocking`.
+- Local Linux WebKitGTK 2.54.3: plain exit 0 (hidden 15 IPC / 22 events, gaps 3.0 / 2.0 s), `--self-test-stall` exit 1. ci.yml YAML is in the report (master adds it). `--throttling disabled` is a no-op off macOS.
+- The run takes ~55 s; cold first build of the example ~3.5 min in a fresh worktree.
+
+## SYNC-CLOSE-BG-a-r1 (probe fix round, 2026-12-03)
+- Example unit tests run only with `cargo test -p jade-app --example hidden_ipc_probe` (examples default to `test = false`, so neither nextest `--workspace` nor clippy `--all-targets` sees the `cfg(test)` module). I added a CI step in the native job; on Linux nothing runs them. CCR option: `[[example]] name = "hidden_ipc_probe", test = true` in app/src-tauri/Cargo.toml.
+- Debug-build `u128` subtraction panics on underflow; in a watchdog thread that panic hangs until the CI timeout. Sort + `saturating_sub`, and treat unreached phase marks (0) as "now".
+- The watchdog must wait for `run_return` to return (not for "phases done"), or a hung exit is silent.
+- Hidden check: `hide()` then `is_visible() == Ok(false)` (exit 4). `visibilitychange` is informational only: WebView2 keeps a hidden window's page visible (CI run 47101988077).
+- Exit codes now: 0 pass, 1 stall, 2 watchdog, 3 start, 4 not hidden, 5 early end, 64 usage.
+- In a cargo-compiling run, editing the source before the crate's compile starts makes the "red" run use the edited code: don't edit while a red build is in flight.
+
+## SYNC-CLOSE-BG-a-r2 (slow start vs stall, 2026-12-03)
+- The probe's visible phase starts at the page's first `ready` report (`wait_ready`, 60 s); with no ready it exits 6 SLOW START, never STALL. Exit codes: 0 pass, 1 stall, 2 watchdog (175 s), 3 start/no load, 4 not hidden, 5 early end, 6 slow start, 64 usage.
+- Output: per-report `rust/page` ms lines plus a final `SUMMARY <PASS|STALL|SLOW_START> ready_ms <ms|-> hidden_gaps_ms a b c` line; the Windows x10 CI loop (dispatch only) greps `^SUMMARY `. Tests must match whole lines: `contains("SUMMARY ...")` passed with a `NOSUMMARY` mutation.
+- `--cpu-load` re-runs the binary as `--burn <ms>` children (one per core) that exit by themselves; killed at show.
+- Since the merge, `[[example]] test = true` is in app/src-tauri/Cargo.toml, so nextest and check-fast run the example's tests.
+- `tools/gates/run.sh --paths` takes ONE argument: several paths go in one quoted, space-separated string.
+- Test the CI bash of a step by extracting its `run:` with PyYAML and running it under `bash --noprofile --norc -eo pipefail` with a stand-in binary (scripts in the scratchpad, not kept).
+- Guard: a compound command whose text contains `.github` plus a pipe was refused as "git in a form too complex"; a heredoc append was refused too. Use Edit and plain single commands.
