@@ -20,10 +20,16 @@ cat >"$BIN/stub" <<'EOF'
 #!/usr/bin/env bash
 tool=$(basename "$0"); echo "$tool $*" >>"$STUB_LOG"
 case "$tool $*" in
-  "cargo metadata"*) printf '{"target_directory":"%s","workspace_root":"/","workspace_members":[],"packages":[]}\n' "$STUB_TARGET" ;;
-  "cargo nextest list"*) echo "jade-core security::stub_test" ;;
+  "cargo metadata"*) printf '{"target_directory":"%s","workspace_root":"/","workspace_members":["app","core"],"packages":[{"id":"app","name":"jade-app","manifest_path":"/app/src-tauri/Cargo.toml","dependencies":[{"name":"jade-core","path":"/crates/core"}]},{"id":"core","name":"jade-core","manifest_path":"/crates/core/Cargo.toml","dependencies":[]}]}\n' "$STUB_TARGET" ;;
+  "cargo nextest list"*)
+    [ -n "${STUB_LIST_FAIL:-}" ] && { echo "error: could not compile" >&2; exit 101; }
+    # STUB_LIST_EMPTY=<text>: a filterset containing <text> matches no test.
+    case "$*" in *"${STUB_LIST_EMPTY:-@none@}"*) ;; *) echo "jade-core security::stub_test" ;; esac ;;
   "cargo nextest run"*)
-    echo "Summary [ 1.000s] 9000 tests run: 9000 passed, 0 skipped"
+    # A -p run is a subset: it prints fewer tests than the tests.rust baseline, so a -p count that
+    # reached the count check would fail it (TEST-OPT-1ab-FOLLOW 2). -E is the csp.rs scan run.
+    case " $* " in *" -E "*) n=${STUB_SCAN_N-2} ;; *" -p "*) n=12 ;; *) n=9000 ;; esac
+    echo "Summary [ 1.000s] $n tests run: $n passed, 0 skipped"
     cat >"$STUB_TARGET/nextest/default/junit.xml" <<'XML'
 <testsuites><testsuite name="jade-core"><testcase name="security::stub_test" classname="jade-core"/></testsuite></testsuites>
 XML
@@ -67,6 +73,12 @@ must "rust-lint" "cargo clippy --workspace"; mustnt "rust-lint" "pnpm -C app lin
 out=$(gate app G0)
 says "app G0" "G0 PASS" "$out"
 must "app" "pnpm -C app lint"; must "app" "pnpm -C app typecheck"; mustnt "app" "cargo clippy"
+# Round 1 SHOULD 7: a deleted test file still runs the scan-selection self-test; round 2 (d): so
+# do a stylesheet and a file under app/src-tauri.
+for p in app/src/design/gone.test.ts app/src/design/tokens.css app/src-tauri/src/protocols/plugin_sdk.js; do
+  out=$(TEST_PATHS="$p" gate app G0)
+  says "G0 scan-selection self-test for $p" "scans" "$out"
+done
 
 out=$(gate rust-test G1,G4)
 says "rust-test G1" "G1 PASS — rust 9000" "$out"; says "rust-test G4" "G4 PASS" "$out"
@@ -77,8 +89,58 @@ mustnt "rust-test" "exec vitest"; mustnt "rust-test" "playwright"; mustnt "rust-
 # (the CSP scan), not the workspace; the quick gate runs no Rust at all.
 out=$(TEST_PATHS="app/src/main.tsx" gate rust-test G1)
 must "app-only merge" "cargo nextest run -p jade-app"; mustnt "app-only merge" "cargo nextest run --workspace"
-out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1)
+# The -p run's smaller count is not compared with the workspace baseline (only --workspace runs
+# write RUST_TESTS), so it neither fails the count check nor lands in counts.env.
+says "app-only merge" "G1 PASS — rust 12" "$out"
+! grep -q '^RUST_TESTS=' "$SCRATCH/logs/counts.env" || { echo "FAIL: a -p run wrote RUST_TESTS" >&2; exit 1; }
+out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1)
 mustnt "app-only quick" "cargo nextest"
+says "app-only quick, scans off" "scans: skipped (GATES_SCANS unset)" "$out"
+
+# Whole-tree Rust scans at quick level (TEST-OPT-1ab-FOLLOW 1): only with GATES_SCANS=all, as one
+# filtered jade-app run that must run both csp.rs scans, or inside a nextest run that has jade-app.
+out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=all)
+must "scans on" "cargo nextest run -p jade-app --no-tests=fail --no-fail-fast -E test(frontend_source_makes_no_outbound_requests) | test(only_tests_use_fixture_folders)"
+says "scans on" "G1 PASS — scans 2" "$out"
+out=$(TEST_PATHS="docs/x.md" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=all)
+says "scans on, docs-only change" "G1 PASS — scans 2" "$out"
+out=$(TEST_PATHS="docs/x.md" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1)
+says "scans off, docs-only change" "G1 SKIP (no Rust or app paths changed; scans: skipped (GATES_SCANS unset))" "$out"
+out=$(TEST_PATHS="crates/core/src/lib.rs" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=all)
+says "scans inside a workspace run" "(scans: in the nextest run)" "$out"; mustnt "scans inside a workspace run" " -E "
+# Round 1 SHOULD 8: the scans ran inside nextest even without GATES_SCANS; no "skipped" then.
+out=$(TEST_PATHS="crates/core/src/lib.rs" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1)
+says "scans inside a workspace run, unset" "(scans: in the nextest run)" "$out"
+out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=all STUB_SCAN_N=1)
+says "a scan renamed away" "G1 FAIL — whole-tree scans: expected the 2 csp.rs scans, 1 ran" "$out"
+out=$(TEST_PATHS="app/src/main.tsx" TEST_LEVEL=quick gate rust-test G1 GATES_NO_REUSE=1 GATES_SCANS=yes)
+says "GATES_SCANS typo" "G1 FAIL — GATES_SCANS must be 'all' or unset" "$out"
+
+# An input-only merge (TEST-OPT-1ab-FOLLOW 3): G1 runs only the crates that read the changed
+# files, and G4/G5 check their tagged tests in that run instead of listing and running the whole
+# workspace (which would build every crate's tests for a UI change).
+out=$(TEST_PATHS="app/src/main.tsx" gate rust-test G1,G4,G5)
+says "input-only G4" "G4 PASS" "$out"; says "input-only G5" "G5 PASS" "$out"
+mustnt "input-only G4/G5" "cargo nextest run --workspace"; mustnt "input-only G4/G5" "cargo nextest list --workspace"
+must "input-only G4/G5" "cargo nextest list -p jade-app"
+says "input-only G4" "security tests (G1's -p run)" "$out"
+says "input-only G5" "bindings (G1's -p run)" "$out"; says "input-only G5" "(G1's -p run)" "$out"
+mustnt "input-only G5" "nextest run -p jade-app -E test(bindings_are_up_to_date)"
+# Round 1 SHOULD 3: in a -p run that holds none of them (jade-app; they live in jade-core), zero
+# OpChanges tests is fine only while the sources still define some; SHOULD 4: a failed list fails.
+out=$(TEST_PATHS="app/src/main.tsx" gate rust-test G1,G4,G5 STUB_LIST_EMPTY=op_changes_invariant)
+says "-p run without OpChanges tests" "G5 PASS" "$out"; says "-p run without OpChanges tests" "opchanges 0" "$out"
+out=$(TEST_PATHS="app/src/main.tsx" gate rust-test G1,G4,G5 STUB_LIST_FAIL=1)
+says "list fails, G4" "G4 FAIL — cargo nextest list" "$out"; says "list fails, G5" "G5 FAIL" "$out"
+out=$(gate rust-test G1,G4 STUB_LIST_FAIL=1)
+says "list fails, whole workspace" "G4 FAIL — cargo nextest list" "$out"
+
+# A file under app/src-tauri that a Vitest test reads (plugins/sdk-top-level.test.ts reads
+# plugin_sdk.js) runs Vitest; a Rust file no test reads does not (round 1 MUST 2).
+out=$(TEST_PATHS="app/src-tauri/src/protocols/plugin_sdk.js" gate app G1)
+says "src-tauri Vitest input" "G1 PASS — vitest 9000" "$out"; must "src-tauri Vitest input" "exec vitest run"
+out=$(TEST_PATHS="app/src-tauri/src/lib.rs" gate app G1)
+mustnt "src-tauri Rust file" "exec vitest"
 
 out=$(gate app G1)
 says "app G1" "G1 PASS — vitest 9000" "$out"
@@ -135,4 +197,11 @@ must "policy" "cargo deny check"; must "policy" "pnpm -C app audit"; must "polic
 out=$(gate all G0,G1)
 says "all G1" "rust 9000 vitest 9000 e2e 9000" "$out"
 must "all" "cargo clippy"; must "all" "pnpm -C app lint"; must "all" "playwright test --reporter=json"; mustnt "all" "--reporter=blob"
+# Round 2 (a): "the OpChanges tests still exist" needs a test function, not the name in a comment.
+mkdir -p "$SCRATCH/src-only"
+printf '//! `op_changes_invariant_*` tests feed gate G5.\n' >"$SCRATCH/src-only/doc.rs"
+defines() { (cd "$ROOT" && GATE_LOGDIR="$SCRATCH/logs" bash -c 'source tools/gates/lib.sh; if defines_rust_fn "$1" "$2"; then echo yes; else echo no; fi' _ "$@"); }
+[ "$(defines op_changes_invariant "$SCRATCH/src-only")" = no ] || { echo "FAIL: a doc comment counted as a test" >&2; exit 1; }
+printf '#[test]\nfn op_changes_invariant_deck_ops() {}\n' >"$SCRATCH/src-only/tests.rs"
+[ "$(defines op_changes_invariant "$SCRATCH/src-only")" = yes ] || { echo "FAIL: a test function was not found" >&2; exit 1; }
 echo "lanes self-test: ok"

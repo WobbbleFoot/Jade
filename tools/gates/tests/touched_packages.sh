@@ -89,6 +89,20 @@ expect "index.html: no Rust at quick level" no "$(tests_changed quick app/index.
 expect "app source triggers nextest at merge level" yes "$(tests_changed merge app/src/main.tsx)"
 expect "merge level runs only the reader crate" "-p jade-app" "$(readers app/src/main.tsx app/index.html)"
 expect "merge level, two readers" "-p jade-app -p jade-sync-server" "$(readers app/src/main.tsx deploy/README.md)"
+# Readers bring their dependents, as at quick level (TEST-OPT-1ab-FOLLOW 6): every crate uses
+# jade-sync-types, so its input selects the workspace; jade-core's reaches all but jade-sync-types.
+# "No readers" is an answer (exit 3), not a failure (round 1 SHOULD 9).
+rc=0; cargo metadata --no-deps --offline --format-version 1 2>/dev/null | python3 -I "$HERE/../rdeps.py" --readers docs/ARCHITECTURE.md >/dev/null || rc=$?
+expect "--readers with no readers" 3 "$rc"
+noreaders=$(cd "$REAL" && GATE_LEVEL=merge GATE_PATHS=docs/ARCHITECTURE.md GATE_LOGDIR="$SCRATCH/logs" bash -c 'source "$1"; input_readers' _ "$LIB" 2>&1)
+expect "input_readers, no readers: whole workspace, no warning" "--workspace" "$noreaders"
+expect "readers add dependents: sync protocol doc" "--workspace" "$(readers docs/SYNC_PROTOCOL.md)"
+fixture=$(readers crates/testkit/fixtures/parity/next_states.json)
+has "readers add dependents: parity fixture" "$fixture" jade-app
+has "readers add dependents: parity fixture" "$fixture" jade-cli
+for f in docs/SYNC_PROTOCOL.md deploy/README.md docs/self-hosting.md LICENSE; do
+  expect "readers match quick for $f" "$(sel "$REAL" "$f")" "$(readers "$f")"
+done
 expect "a directory that holds an input" yes "$(tests_changed quick crates/testkit)"
 expect "legal text triggers nextest" yes "$(tests_changed quick LICENSE)"
 expect "self-hosting doc triggers nextest" yes "$(tests_changed quick docs/self-hosting.md)"
@@ -103,6 +117,18 @@ printf 'raise RuntimeError("broken")\n' >"$SCRATCH/broken/rdeps.py"
 expect "rdeps.py crashes" yes "$(LIB_UNDER_TEST="$SCRATCH/broken/lib.sh" tests_changed merge docs/ARCHITECTURE.md)"
 mkdir -p "$SCRATCH/nopy" && printf '#!/usr/bin/env bash\nexit 127\n' >"$SCRATCH/nopy/python3" && chmod +x "$SCRATCH/nopy/python3"
 expect "no python3" yes "$(PATH="$SCRATCH/nopy:$PATH" tests_changed merge docs/ARCHITECTURE.md)"
+# ...and says so (TEST-OPT-1ab-FOLLOW 4): a crash must not pass as a quiet "everything".
+warns() { # description, lib, function, paths...
+  local d="$1" lib="$2" fn="$3"; shift 3
+  local err
+  err=$(cd "$REAL" && GATE_LEVEL=merge GATE_PATHS="$*" GATE_LOGDIR="$SCRATCH/logs" bash -c 'source "$1"; '"$fn" _ "$lib" 2>&1 >/dev/null)
+  case "$err" in *"warning: rdeps.py"*"exited 1"*) ;; *) echo "FAIL: $d: no warning on stderr, got '$err'" >&2; exit 1 ;; esac
+}
+warns "rust_tests_changed, rdeps.py crashes" "$SCRATCH/broken/lib.sh" rust_tests_changed docs/ARCHITECTURE.md
+warns "input_readers, rdeps.py crashes" "$SCRATCH/broken/lib.sh" input_readers app/src/main.tsx
+warns "touched_packages, rdeps.py crashes" "$SCRATCH/broken/lib.sh" touched_packages crates/core/src/lib.rs
+quiet=$(cd "$REAL" && GATE_LEVEL=merge GATE_PATHS=docs/ARCHITECTURE.md GATE_LOGDIR="$SCRATCH/logs" bash -c 'source "$1"; rust_tests_changed' _ "$LIB" 2>&1 >/dev/null || true)
+expect "a plain 'no' (exit 3) is not a warning" "" "$quiet"
 expect "readers when rdeps.py crashes" "--workspace" "$(cd "$REAL" && GATE_LEVEL=merge GATE_PATHS=app/src/main.tsx GATE_LOGDIR="$SCRATCH/logs" bash -c 'source "$1"; input_readers' _ "$SCRATCH/broken/lib.sh")"
 # Every out-of-crate read in the real sources is declared...
 python3 -I "$HERE/../rdeps.py" --check-inputs "$REAL" || { echo "FAIL: undeclared out-of-crate test inputs (above)" >&2; exit 1; }
@@ -123,6 +149,38 @@ planted "cwd-relative fs::read" 'fn r() -> Vec<u8> { std::fs::read("../a/data.tx
 planted "a helper joining onto some base" 'fn t() -> String { read("../docs/guide.md") }' docs/guide.md
 printf '%s\n' 'fn t() { assert!(std::fs::read("../evil.js").is_err()); let _ = ["../x", "a/../../evil", ".."]; }' >"$WS/crates/d/src/lib.rs"
 python3 -I "$HERE/../rdeps.py" --check-inputs "$WS" || { echo "FAIL: --check-inputs flagged path-traversal test data" >&2; exit 1; }
+# An .expect() message next to CARGO_MANIFEST_DIR is not a path (TEST-OPT-1ab-FOLLOW 5): with a
+# .parent() before it, "read the data" used to resolve outside the crate and fail the scan.
+cat >"$WS/crates/d/src/lib.rs" <<'RS'
+fn r() -> String {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("d/src/lib.rs");
+    std::fs::read_to_string(p)
+        .expect("read the data")
+}
+RS
+python3 -I "$HERE/../rdeps.py" --check-inputs "$WS" || { echo "FAIL: --check-inputs flagged an .expect() message" >&2; exit 1; }
+# rustfmt's wrapped form: `.expect(` ends a line and the message opens the next (round 1 SHOULD 6).
+cat >"$WS/crates/d/src/lib.rs" <<'RS'
+fn r() -> String {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("d/src/lib.rs");
+    std::fs::read_to_string(p).expect(
+        "read the data, a long message that rustfmt wraps",
+    )
+}
+RS
+python3 -I "$HERE/../rdeps.py" --check-inputs "$WS" || { echo "FAIL: --check-inputs flagged a wrapped .expect() message" >&2; exit 1; }
+# ...and a wrapped panic!( message (round 2 nit).
+cat >"$WS/crates/d/src/lib.rs" <<'RS'
+fn r() -> String {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("d/src/lib.rs");
+    std::fs::read_to_string(p).unwrap_or_else(|_| panic!(
+        "read the data, a long message that rustfmt wraps"
+    ))
+}
+RS
+python3 -I "$HERE/../rdeps.py" --check-inputs "$WS" || { echo "FAIL: --check-inputs flagged a wrapped panic!() message" >&2; exit 1; }
+# ...while a real path in the same spot still counts.
+planted "a read after an .expect() message" 'fn p() { let b = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(); std::fs::read(b.join("a/data.txt")).expect("read a"); }' crates/a/data.txt
 : >"$WS/crates/d/src/lib.rs"
 # CI starts for every declared input (R2.3): each is re-included after the docs/Markdown exclusions.
 python3 -I "$HERE/../rdeps.py" --check-ci "$REAL/.github/workflows/ci.yml" || { echo "FAIL: ci.yml paths miss a declared input (above)" >&2; exit 1; }

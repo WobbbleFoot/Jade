@@ -91,6 +91,7 @@ jobs:
       full: ${{ steps.changed.outputs.full }}
       paths: ${{ steps.changed.outputs.paths }}
       app: ${{ steps.lanes.outputs.app }}
+      vitest: ${{ steps.lanes.outputs.vitest }}
       rust: ${{ steps.lanes.outputs.rust }}
     steps:
       - uses: actions/checkout@v7
@@ -109,7 +110,10 @@ jobs:
           FULL: ${{ steps.changed.outputs.full }}
           CHANGED: ${{ steps.changed.outputs.paths }}
         run: |
-          app=true; rust=true
+          # app starts the e2e shards and their report (G1 there checks app_changed); vitest starts
+          # the app job (G1 checks app_tests_changed: also a src-tauri file a Vitest test reads).
+          # Each must match its G1 check, or a lane writes no report (tools/gates/tests/ci_fanout.sh).
+          app=true; vitest=true; rust=true
           # Exit 3 is "no"; anything else is an error, never read as "no".
           ask() {
             local rc=0
@@ -118,9 +122,10 @@ jobs:
           }
           if [ "$FULL" != true ]; then
             app=$(ask app_changed)
+            vitest=$(ask app_tests_changed)
             rust=$(ask rust_changed)
           fi
-          { echo "app=$app"; echo "rust=$rust"; } | tee -a "$GITHUB_OUTPUT"
+          { echo "app=$app"; echo "vitest=$vitest"; echo "rust=$rust"; } | tee -a "$GITHUB_OUTPUT"
 
   rust-lint:
     name: rust lint (fmt, clippy, rename check)
@@ -174,7 +179,7 @@ jobs:
   app:
     name: app (eslint, tsc, prettier, vitest, bundle)
     needs: plan
-    if: needs.plan.outputs.app == 'true'
+    if: needs.plan.outputs.vitest == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -318,15 +323,21 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           APP: ${{ needs.plan.outputs.app }}
+          VITEST: ${{ needs.plan.outputs.vitest }}
         run: |
           python3 -I - <<'PY'
           import json, os, sys
           needs = json.loads(os.environ["NEEDS"])
-          app = os.environ.get("APP") == "true"
+          # A lane may be skipped only when the plan output that starts it is false.
+          started = {
+              "app": os.environ.get("VITEST") == "true",
+              "e2e": os.environ.get("APP") == "true",
+              "e2e-report": os.environ.get("APP") == "true",
+          }
           bad = []
           for job, v in needs.items():
               result = v.get("result")
-              ok = result == "success" or (result == "skipped" and not app and job in {"app", "e2e", "e2e-report"})
+              ok = result == "success" or (result == "skipped" and job in started and not started[job])
               print(f"{job:12} {result}")
               if not ok:
                   bad.append(job)
