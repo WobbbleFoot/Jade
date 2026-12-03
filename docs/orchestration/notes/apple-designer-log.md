@@ -2353,6 +2353,16 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Code-only merge (§12): `git switch --detach origin/main` (6e255eb2); `merge --no-ff --no-commit`; restore docs/orchestration from main; the approved one line `metrics.json ignored.ts 3 → 4`. Checked: non-app files are DESIGN_SYSTEM.md and that line only; the pictures are exactly the approved 11. Commit **`c5ae6a35`** (parents 6e255eb2, 20286402), plain push. 73 files.
 - MSG-OUT: MERGED with the sha. Watching CI run 47133122497.
 
+### 2026-12-03T15:14Z — main CI RED on my merge; master reverted (44ba3728); fixing forward under the lock
+- CI run 47133122497 on `c5ae6a35`: **FAIL**.
+  - G7 bundle startup 532251 B > 475509 +10% (523060). **My miss:** I didn't run the merge-level gate (G7) before pushing, though plan 10 says "G7 per merge".
+  - e2e shard 3: `a11y/palette-opener.spec.ts:21` (options not found) and row 6's premise (106 ms on the runner).
+- MSG-OUT: reported at once, proposed fix-forward or revert. MSG-IN (master): reverted as `44ba3728` (plain push); the lock stays with me; fix forward; run `--level merge` before the re-merge; send the fix-forward commits and the gate output first; for row 6 keep a real-input test or say exactly what it proves; palette: a red test first.
+- palette-opener locally: my code 2 of 3 failed; 6e255eb2 3/3 passed, so it's **my regression**.
+- Branch: merged origin/main 44ba3728 (`cd5bb4f6`; the code is gone, as expected), then **reverted the revert** on the branch (`18cd92b9`). The app diff against my reviewed head `20286402` is empty.
+- Helpers (high effort): "pal" (palette regression, a red test first, Playwright allowed) and "g7" (measure per chunk against 6e255eb2, find the cause, code fix, a guard test).
+- Mine: row 6 split into 6a (presses in one task; newer wins) and 6b (real clicks mid-change, animations slowed, premise "during"). Lint ok; browser run waits until "pal" is done (same port).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
