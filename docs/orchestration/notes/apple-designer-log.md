@@ -1855,10 +1855,14 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Replied (msg `e0951732`): noted, not confirmed until the record shows its takeover; my state sent (AW-REF-a-fix on main `5cdf81ec`; TEST-OPT-1c OK pending condition 2; SIDEBAR-FOLD plan to the owner next).
 - The owner was told in chat.
 
+### 2026-12-03T03:12Z — new master confirmed: apple-designer-71 [43ffba]
+- Its second message: the record shows the takeover (`0d426e8b`, pushed). Checked on `record/record` `0d426e8b`: LOG 03:11Z NOTE (takes over from MASTER_HANDOFF; 7a at its limit, not listed), and the owner verbatim to it: "Are you  apple-designer-71\n     Message 43ffba as the master. if not announce yourself". Confirmed. Master messages go to [43ffba] from now.
+- It says: ask it for MERGE-LOCK once the owner OKs SIDEBAR-FOLD; for TEST-OPT-1c the owner restarts the researcher (A-TEST-OPT-1C-SLOT), and the master gives it the quiet slot for my condition 2.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| Confirm new master [43ffba] against `record` (a takeover entry) before sending it master messages | master's record | 03:11Z |
+| (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
 | **AW-REF-a-fix** (the master's five + h1 on Retry + the promised checks): plan it after the merge, then SIDEBAR-FOLD | me | 17:19Z |
 | Answer researcher OP (TEST-OPT `impact.ts`, 28 import lines in `app/e2e`) after MERGED | me | 17:39Z |
