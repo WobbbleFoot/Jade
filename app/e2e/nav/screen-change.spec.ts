@@ -31,10 +31,10 @@ test.beforeEach(({ browserName }) => {
   test.skip(browserName !== "chromium", "view transitions and the CDP animation rate: Chromium");
 });
 
-/** Opens Today with the probe installed and its tiles in. */
-async function openToday(page: Page, size?: readonly [number, number]) {
+/** Opens Today with the probe installed and its tiles in; `latency` delays each mock IPC call. */
+async function openToday(page: Page, size?: readonly [number, number], latency = 0) {
   await installProbe(page);
-  await openSmooth(page, size ? { size } : {});
+  await openSmooth(page, { ...(size ? { size } : {}), latency });
   await waitForScreen(page, "Today");
   await expect(japaneseTile(page).name).toBeVisible();
 }
@@ -92,8 +92,13 @@ test("check 4: one view transition per navigation, and the loading fallback neve
   ).toEqual([]);
 });
 
-test("Back restores the scroll position; a forward visit starts at the top", async ({ page }) => {
-  await openToday(page, [1280, 420]);
+/**
+ * Back restores the Decks list where it was left; a new visit starts at the top. At `latency` the
+ * deck list arrives after the hold: the screen shows first, then its rows (rising in), and on Back
+ * its placeholder comes before the rows.
+ */
+async function backRestoresScroll(page: Page, latency: number) {
+  await openToday(page, [1280, 420], latency);
   await nav(page, "Decks");
   await waitForScreen(page, "Decks");
   await transitionsDone(page, 1);
@@ -144,6 +149,16 @@ test("Back restores the scroll position; a forward visit starts at the top", asy
   await waitForScreen(page, "Decks");
   await transitionsDone(page, 5);
   expect(await scrollTop(page, "Decks")).toBe(0);
+}
+
+test("Back restores the scroll position; a forward visit starts at the top", async ({ page }) => {
+  await backRestoresScroll(page, 0);
+});
+
+test("Back restores the scroll position when the deck list arrives after the hold", async ({
+  page,
+}) => {
+  await backRestoresScroll(page, 300);
 });
 
 test.describe("check 5: input lands on the new screen", () => {
