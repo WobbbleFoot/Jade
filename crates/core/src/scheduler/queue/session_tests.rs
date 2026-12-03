@@ -587,18 +587,26 @@ fn reset_sync_reads() {
 }
 
 impl Collection {
-    /// The algorithm before PERF-LEARN-QUEUE: re-reads every intraday learning card due within
-    /// learn-ahead on each call. Kept as the oracle for the incremental sync (with the same
-    /// cutoff rules, LEARN-QUEUE-PARITY: the scan finds what changed, the pending list gives the
-    /// answer time).
+    /// The oracle for the incremental sync: the algorithm before PERF-LEARN-QUEUE, a scan that
+    /// re-reads every intraday learning card due within learn-ahead and the main head on each
+    /// call, and finds the answered card by its own rule (an answer moved its reps or mtime),
+    /// not from the recorded answers. Popping and requeueing follow Anki independently:
+    /// `pop_entry` (mod.rs:164-177) takes an intraday entry wherever it is, or the main head
+    /// only; `maybe_requeue_learning_card` (learning.rs:72-90) requeues a card in queue 1 or 4
+    /// due today. Only the answer time comes from the recorded answers (LEARN-QUEUE-PARITY).
+    /// The oracle session has no previews, so the finished-preview flag never applies.
     fn old_sync_answered_entries(&mut self) -> Result<()> {
         let timing = self.timing_today()?;
         let next_day_at = timing.next_day_at.0;
         let Some(mut queues) = self.state.card_queues.take() else {
             return Ok(());
         };
+        let changed = |card: &Option<Card>, reps: u32, mtime: TimestampSecs| {
+            card.as_ref()
+                .is_none_or(|c| c.reps != reps || c.mtime != mtime)
+        };
         let cutoff = queues.learn_ahead_cutoff();
-        let mut requeue = Vec::new();
+        let mut answered = Vec::new();
         let mut kept = std::collections::VecDeque::new();
         for entry in queues.intraday_learning.drain(..) {
             if entry.due.0 > cutoff {
@@ -606,43 +614,37 @@ impl Collection {
                 continue;
             }
             let card = self.read_queue_card(entry.id)?;
-            let fate = card.as_ref().map_or(Fate::Drop, |card| {
-                self.fate(card, entry.reps, entry.mtime, next_day_at)
-            });
-            match fate {
-                Fate::Keep => kept.push_back(entry),
-                Fate::Drop => {}
-                Fate::Requeue(new_entry) => requeue.push(new_entry),
+            if changed(&card, entry.reps, entry.mtime) {
+                answered.extend(card);
+            } else {
+                kept.push_back(entry);
             }
         }
         queues.intraday_learning = kept;
-        // Answered-path only: with one answer per fetch, only an answered head changes, so this
-        // scan is the oracle's pop of an answered main entry, not a net for cards changed without
-        // an answer (the session has none: such a card fails the fetch, QUEUE-MISSING-CARD).
-        while let Some(entry) = queues.main.front().copied() {
-            let card = self.read_queue_card(entry.id)?;
-            let fate = card.as_ref().map_or(Fate::Drop, |card| {
-                self.fate(card, entry.reps, entry.mtime, next_day_at)
-            });
-            match fate {
-                Fate::Keep => break,
-                Fate::Drop => {
-                    queues.main.pop_front();
-                }
-                Fate::Requeue(new_entry) => {
-                    queues.main.pop_front();
-                    requeue.push(new_entry);
-                }
+        if let Some(head) = queues.main.front().copied() {
+            let card = self.read_queue_card(head.id)?;
+            if changed(&card, head.reps, head.mtime) {
+                queues.main.pop_front();
+                answered.extend(card);
             }
         }
         // Anki order (mod.rs:223-229): requeue with the cutoff as it was, then move the cutoff to
-        // the time of the last answer. The scan finds what changed; the answer time comes from
-        // the pending list.
-        for entry in requeue {
-            queues.requeue_learning_entry(entry);
+        // the time of the last answer.
+        for card in answered {
+            if matches!(card.queue, CardQueue::Learn | CardQueue::PreviewRepeat)
+                && i64::from(card.due) < next_day_at
+            {
+                queues.requeue_learning_entry(LearningQueueEntry {
+                    id: card.id,
+                    note_id: card.note_id,
+                    due: TimestampSecs(i64::from(card.due)),
+                    reps: card.reps,
+                    mtime: card.mtime,
+                });
+            }
         }
-        if let Some((_, answered_at)) = queues.answered.pop() {
-            queues.learning_cutoff = answered_at;
+        if let Some(answer) = queues.answered.pop() {
+            queues.learning_cutoff = answer.at;
         }
         queues.answered.clear();
         queues.counts = queues.refreshed_counts(timing.now);
@@ -770,25 +772,33 @@ fn several_answers_between_fetches_follow_anki_answer_order() {
     assert_eq!(got, vec![(x, NOW + 301), (y, NOW + 302)]);
 }
 
-/// A pending id whose card did not change (an answer that was rolled back, or never applied)
-/// leaves the queues exactly as they were.
+/// A recorded answer to a card that has no entry in these queues (answered while the queues
+/// exist but without its entry; Jade accepts it, OPEN_QUESTIONS) moves nothing: no entry, no
+/// cutoff. (A rolled-back answer is never recorded: `a_failed_answer_records_nothing`.)
 #[test]
-fn a_rolled_back_answer_leaves_the_queues_alone() {
-    let (mut f, ids) = learning_fx();
+fn a_recorded_answer_to_an_unqueued_card_moves_nothing() {
+    let (mut f, _) = learning_fx();
     let card = f.next().unwrap();
     let before = f.col.state.card_queues.clone().unwrap();
-    f.col.state.card_queues.as_mut().unwrap().answered.extend([
-        (card.card.id, TimestampSecs(NOW + 99)),
-        (ids[3], TimestampSecs(NOW + 99)),
-        (CardId(42), TimestampSecs(NOW + 99)),
-    ]);
+    f.col
+        .state
+        .card_queues
+        .as_mut()
+        .unwrap()
+        .answered
+        .push(AnsweredCard {
+            id: CardId(42),
+            at: TimestampSecs(NOW + 99),
+            finished_preview: false,
+        });
     let again = f.next().unwrap();
     assert_eq!(again.card.id, card.card.id);
     let after = f.col.state.card_queues.as_ref().unwrap();
     assert_eq!(after.main, before.main);
     assert_eq!(after.intraday_learning, before.intraday_learning);
     assert_eq!(after.counts, before.counts);
-    assert!(after.answered.is_empty(), "pending ids are consumed");
+    assert_eq!(after.learning_cutoff, before.learning_cutoff);
+    assert!(after.answered.is_empty(), "recorded answers are consumed");
 }
 
 /// A conflicting answer is rejected before anything is written; the queues stay as they were.
@@ -1238,36 +1248,10 @@ fn the_error_clears_the_queues_and_the_next_fetch_rebuilds() {
     assert!(!ids_of(&rebuilt).contains(&answered.card.id));
 }
 
-/// QUEUE-ANSWER-NOT-AT-TOP: documents today's behaviour; changing it is a follow-up for the
-/// scheduler lane. Anki refuses to answer a card that is not at the top of the main queue:
-/// `pop_entry` (mod.rs:164-177) returns InvalidInput "not at top of queue" and the answer fails.
-/// Until that lands, Jade accepts the answer and the sync pops the card's main entry wherever it
-/// is, so the next fetch works without a rebuild: the other two cards, in their order, and the
-/// counts without the answered card.
-#[test]
-fn answering_a_card_below_the_top_pops_it_from_the_main_queue() {
-    let mut f = Fx::new(3, 0);
-    let shown = f.col.get_queued_cards(3, false).unwrap();
-    let ids: Vec<_> = shown.cards.iter().map(|c| c.card.id).collect();
-    let second = shown.cards[1].clone();
-    f.clock.advance_secs(5);
-    f.answer(&second, Rating::Easy); // new -> review in days: not due today
-    let next = f.col.get_queued_cards(3, false).unwrap();
-    assert_eq!(
-        next.counts,
-        QueueCounts {
-            new: 2,
-            learning: 0,
-            review: 0
-        }
-    );
-    let next_ids: Vec<_> = next.cards.iter().map(|c| c.card.id).collect();
-    assert_eq!(next_ids, vec![ids[0], ids[2]]);
-}
-
 /// Item 3 of round 1: Anki's counts never fail (they pop at answer time with the card in hand,
-/// mod.rs:216-229), so Jade's counts call does not return the sync's not-found: it clears the
-/// queues and rebuilds them. Only the fetch reports the error (option B).
+/// mod.rs:216-229), so Jade's counts call does not return the sync's not-found: it rebuilds the
+/// queues. The next fetch reports the card once (QUEUE-ANSWER-NOT-AT-TOP rev 1,
+/// `a_missing_answered_card_is_reported_even_when_counts_run_first`), then the session goes on.
 #[test]
 fn a_missing_answered_card_does_not_fail_the_counts() {
     let mut f = Fx::new(3, 0);
@@ -1276,6 +1260,10 @@ fn a_missing_answered_card_does_not_fail_the_counts() {
     f.answer(&head, Rating::Again);
     delete_card_raw(&f.col, head.card.id);
     assert_eq!(f.counts(), (2, 0, 0));
+    assert_eq!(
+        f.col.get_queued_cards(10, false).unwrap_err().kind,
+        AppErrorKind::NotFound
+    );
     let next = f.col.get_queued_cards(10, false).unwrap();
     assert_eq!(next.cards.len(), 2);
     assert!(next.cards.iter().all(|c| c.card.id != head.card.id));
@@ -1441,7 +1429,10 @@ fn answering_a_card_below_the_top_is_refused() {
         .unwrap_err();
     assert_eq!(err.kind, AppErrorKind::InvalidInput);
     assert_eq!(err.message, "not at top of queue");
-    assert_eq!(f.col.get_card(second.card.id).unwrap().unwrap(), second.card);
+    assert_eq!(
+        f.col.get_card(second.card.id).unwrap().unwrap(),
+        second.card
+    );
     assert_eq!(revlog_rows(&f.col), 0);
     let next = f.col.get_queued_cards(3, false).unwrap();
     let next_ids: Vec<_> = next.cards.iter().map(|c| c.card.id).collect();
@@ -1496,7 +1487,13 @@ fn a_failed_answer_records_nothing() {
     assert_eq!(err.kind, AppErrorKind::NotFound);
     assert_eq!(f.col.get_card(review).unwrap().unwrap(), head.card);
     assert!(
-        f.col.state.card_queues.as_ref().unwrap().answered.is_empty(),
+        f.col
+            .state
+            .card_queues
+            .as_ref()
+            .unwrap()
+            .answered
+            .is_empty(),
         "a rolled-back answer is not recorded"
     );
     assert_eq!(f.next().unwrap().card.id, review);

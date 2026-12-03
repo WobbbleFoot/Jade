@@ -74,12 +74,16 @@ pub struct CardQueues {
     pub(crate) selected_deck: DeckId,
     /// Preset/config modification stamp when built; a change rebuilds (session.rs).
     pub(crate) settings_stamp: (i64, i64),
-    /// Cards answered since the queues last synced, in answer order (PERF-LEARN-QUEUE). The
-    /// next fetch handles exactly these, as Anki's `update_queues_after_answering_card` does.
+    /// Answers committed since the queues last synced, in answer order (PERF-LEARN-QUEUE). The
+    /// next call handles exactly these, as Anki's `update_queues_after_answering_card` does.
     ///
-    /// Each entry carries the answer time (the collection clock): Anki moves its learning cutoff
-    /// to the time of every answer (LEARN-QUEUE-PARITY).
-    pub(crate) answered: Vec<(crate::ids::CardId, TimestampSecs)>,
+    /// Recorded after the answer's op commits (QUEUE-ANSWER-NOT-AT-TOP), with the answer time
+    /// (Anki moves its learning cutoff to it, LEARN-QUEUE-PARITY) and whether it finished a
+    /// preview (never requeued).
+    pub(crate) answered: Vec<session::AnsweredCard>,
+    /// An answered card found missing by a call that rebuilt the queues instead of failing (the
+    /// counts, the answer's top check); the next fetch reports it once (A-QUEUE-MISSING-CARD).
+    pub(crate) missing_answered: Option<crate::ids::CardId>,
     /// Anki's `current_learning_cutoff` (`scheduler/queue/mod.rs:37-40`): "now" for the intraday
     /// learning queue. Set at build, moved to the answer time by every answer, and to the clock
     /// when all counts are zero. Time passing alone does not move it.
