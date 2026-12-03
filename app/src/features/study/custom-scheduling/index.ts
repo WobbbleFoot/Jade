@@ -9,9 +9,10 @@ import {
 
 export interface ScriptCustomizer {
   /**
-   * Resolves `null` when no script is set (keep the core's states; safe to cache). Rejects when
-   * the script failed (timeout, throw, reset, bad output; a warning was logged): the core's states
-   * apply and the caller must not keep that fallback.
+   * Resolves `null` when no script is set or it threw or returned bad output (keep the core's
+   * states; safe to cache: the same states fail the same way). Rejects when the run timed out or
+   * was cut short (a warning was logged): the core's states apply and the caller must not keep
+   * that fallback.
    */
   customize(queued: QueuedCard): Promise<CustomizedStates | null>;
   /**
@@ -38,8 +39,11 @@ export function scriptCustomizer(
   let text: string | null = null;
   let sandbox: ScriptSandbox | null = null;
   let scheduler: CustomScheduler | null = null;
-  /** The newest load in flight (or done); `customize` waits for it. */
-  let latest: Promise<boolean> | null = null;
+  /**
+   * Every load started so far; `customize` waits for all of them (CUSTOM-SCRIPT-RECONCILE): an
+   * older load can still apply new text after a newer one failed.
+   */
+  let loads: Promise<unknown> | null = null;
   let seq = 0;
   /** The `seq` of the load whose text runs now. */
   let applied = 0;
@@ -61,7 +65,7 @@ export function scriptCustomizer(
   const reload = (): Promise<boolean> => {
     seq += 1;
     const mine = seq;
-    latest = load().then(
+    const done = load().then(
       // Newest wins: an older answer arriving late never replaces a newer script, but it still
       // applies while the newer load is pending (that one may fail and must not lose the text).
       (next) => {
@@ -71,22 +75,22 @@ export function scriptCustomizer(
       },
       () => false,
     );
-    return latest;
+    loads = loads ? Promise.all([loads, done]) : done;
+    return done;
   };
 
   return {
     async customize(queued) {
-      // A newer load may start while we wait: run with the script of the newest one.
-      let awaited: Promise<boolean>;
+      if (disposed) return null;
+      if (!loads) void reload();
+      // A new load may start while we wait: run with the script once every load has settled.
+      let awaited: Promise<unknown> | null;
       do {
-        awaited = latest ?? reload();
+        awaited = loads;
         await awaited;
-      } while (awaited !== latest);
-      if (!scheduler || disposed) return null;
-      const result = await scheduler.customize(queued, deckName);
-      // `scheduler` only exists for a non-empty script, so `null` here means the run failed.
-      if (!result) throw new Error("custom scheduling script failed");
-      return result;
+      } while (awaited !== loads);
+      if (!scheduler) return null; // includes a dispose during the wait (it clears `scheduler`)
+      return scheduler.attempt(queued, deckName);
     },
     refresh: () => (disposed ? Promise.resolve(false) : reload()),
     dispose() {

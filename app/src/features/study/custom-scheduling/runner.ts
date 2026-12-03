@@ -117,7 +117,16 @@ export class CustomScheduler {
   }
 
   /** `null`: keep the original states (no script, or it failed; a warning was logged). */
-  async customize(queued: QueuedCard, deckName: string): Promise<CustomizedStates | null> {
+  customize(queued: QueuedCard, deckName: string): Promise<CustomizedStates | null> {
+    return this.attempt(queued, deckName).catch(() => null);
+  }
+
+  /**
+   * CUSTOM-SCRIPT-RECONCILE: like `customize`, but rejects when the run timed out or the sandbox
+   * was reset (a later run may succeed). A throw or bad output still resolves `null`: the same
+   * states would fail the same way again.
+   */
+  async attempt(queued: QueuedCard, deckName: string): Promise<CustomizedStates | null> {
     if (this.script.trim() === "") return null;
     const input: ScriptInput = {
       states: toProtoJson(queued.states, queued.card.data.cd),
@@ -145,6 +154,9 @@ export class CustomScheduler {
       this.warn(
         `Custom scheduling script failed for card ${cardId} (${reply.error}); using the original states.`,
       );
+      // shortcut: a script that throws Error("timeout") is retried like a timeout, harmless until
+      // the sandbox tags its own errors.
+      if (reply.error === "timeout" || reply.error === "reset") throw new Error(reply.error);
       return null;
     }
     const states = validateStates(fromProtoJson(reply.states, queued.states), queued.states);

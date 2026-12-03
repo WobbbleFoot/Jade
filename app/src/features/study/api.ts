@@ -1,12 +1,14 @@
 /** `StudyApi` over the generated IPC bindings (mocked until the real commands land, P09.02). */
-import { commands } from "../../ipc/bindings";
+import { type AppError, commands } from "../../ipc/bindings";
+import { CommandError } from "../../ipc/queries";
 import type { StudyApi } from "./session";
 
 async function unwrap<T>(
-  result: Promise<{ status: "ok"; data: T } | { status: "error"; error: { message: string } }>,
+  result: Promise<{ status: "ok"; data: T } | { status: "error"; error: AppError }>,
 ): Promise<T> {
   const r = await result;
-  if (r.status === "error") throw new Error(r.error.message);
+  // Keeps the AppError kind: the session restarts on "not at top of queue".
+  if (r.status === "error") throw new CommandError(r.error);
   return r.data;
 }
 
