@@ -150,6 +150,7 @@ export const STRINGS = {
   },
   export: {
     title: t("import.export.title"),
+    loading: t("import.export.loading"),
     scope: t("import.export.scope"),
     scopeCollection: t("import.export.scopeCollection"),
     scopeDeck: (name: string) => t("import.export.scopeDeck", { name }),

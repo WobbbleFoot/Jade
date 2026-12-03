@@ -160,7 +160,7 @@ impl AppState {
         std::fs::create_dir_all(&backups)?;
         open.col.maybe_backup(&backups, false)?;
         let OpenProfile { col, _lock, .. } = open;
-        col.close(false)
+        col.close()
         // `_lock` drops here, after the collection is closed.
     }
 

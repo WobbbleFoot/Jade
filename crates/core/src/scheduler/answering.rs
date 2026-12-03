@@ -60,14 +60,16 @@ impl Collection {
     /// Writes the card, appends revlog, updates deck counters, handles leeches and sibling
     /// burying; one undoable "Answer Card" op.
     ///
-    /// A card below the head of the main queue is refused before anything is written
-    /// (InvalidInput "not at top of queue", Anki `pop_entry`). The study queues learn of the
-    /// answer only once the op has committed (Anki `update_queues_after_answering_card`,
-    /// queue/mod.rs:216-229), so a failed answer leaves them alone. Never call it inside another
-    /// op (debug builds assert it): the queues would record an answer the enclosing op could
-    /// still roll back. A batch that answers inside its own op, like Anki's Grade Now
-    /// (reviews.rs:185-202), must call `answer_card_inner` and leave the queues alone, as Anki
-    /// does with `from_queue = false` (answering/mod.rs:378-389).
+    /// While study queues exist, a card that is neither in intraday learning nor at the head of
+    /// the main queue (below the head, or not queued at all) is refused before anything is
+    /// written (InvalidInput "not at top of queue", Anki `pop_entry`, A-ANSWER-NOT-QUEUED). The
+    /// study queues learn of the answer only once the op has committed (Anki
+    /// `update_queues_after_answering_card`, queue/mod.rs:216-229), so a failed answer leaves
+    /// them alone. Never call it inside another op (debug builds assert it): the queues would
+    /// record an answer the enclosing op could still roll back. A future Grade Now (Anki
+    /// reviews.rs:185-202) answers inside its own op through the inner answer path and never
+    /// goes through `check_answer_at_top` or `record_committed_answer`, as Anki answers with
+    /// `from_queue = false` (answering/mod.rs:378-389).
     pub fn answer_card(&mut self, answer: &CardAnswer) -> Result<OpOutput<AnswerResult>> {
         debug_assert!(
             self.storage.db().is_autocommit(),

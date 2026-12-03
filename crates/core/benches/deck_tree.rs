@@ -50,7 +50,7 @@ fn build(path: &PathBuf) -> Vec<i64> {
         .unwrap()
         .output;
     let today = i64::from(col.timing_today().unwrap().days_elapsed);
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let db = rusqlite::Connection::open(path).unwrap();
     db.execute_batch("BEGIN").unwrap();
@@ -92,7 +92,7 @@ fn deck_tree(c: &mut Criterion) {
     c.bench_function("deck_tree_with_counts 500 decks / 200k cards", |b| {
         b.iter(|| col.deck_tree_with_counts().unwrap());
     });
-    col.close(false).unwrap();
+    col.close().unwrap();
     let _ = std::fs::remove_file(&path);
 }
 

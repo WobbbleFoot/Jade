@@ -314,10 +314,22 @@ describe("Colour theme picker (DESIGN_SYSTEM §2.1)", () => {
 describe("Custom themes", () => {
   const file = new File(['{"name":"Sepia"}'], "sepia.json", { type: "application/json" });
 
-  it("is disabled until the theme API is available", () => {
-    renderThemed(<SettingsWindow initialTab="appearance" />);
-    expect(screen.getByRole("button", { name: "Import Theme…" })).toBeDisabled();
-    expect(screen.getByText(/later update/)).toBeInTheDocument();
+  it("is hidden until the theme API is available", () => {
+    const { unmount } = renderThemed(<SettingsWindow initialTab="appearance" />);
+    expect(screen.queryByRole("heading", { name: "Custom themes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Import Theme…" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/later update/)).not.toBeInTheDocument();
+    unmount();
+
+    const adapter: ThemeAdapter = {
+      available: true,
+      userThemes: () => [],
+      importTheme: () => Promise.resolve({ status: "error", message: "bad" }),
+      exportTheme: () => Promise.resolve(null),
+    };
+    renderThemed(<CustomThemes adapter={adapter} />);
+    expect(screen.getByRole("heading", { name: "Custom themes" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import Theme…" })).toBeEnabled();
   });
 
   it("imports, warns about contrast and exports", async () => {

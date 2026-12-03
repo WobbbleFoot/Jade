@@ -248,6 +248,36 @@ describe("Decks page", () => {
     expect(onOpenStats).toHaveBeenCalledWith(store.decks.find((d) => d.name === "Japanese")?.id);
   });
 
+  it("Export… on a deck row opens Export with that deck chosen (DECKS-ROW-EXPORT-SCOPE)", async () => {
+    await import("../import/ExportSheet"); // the lazy chunk, so a slow machine doesn't race it
+    const { user, dispatched } = setup({ onOpenDeck: vi.fn() });
+    await tree();
+    await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
+    const menu = await screen.findByRole("menu", { name: "Deck actions" });
+    await user.click(within(menu).getByRole("menuitem", { name: /Export/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Export" });
+    expect(await within(sheet).findByRole("radio", { name: "Deck “Japanese”" })).toBeChecked();
+    // Not the frame's export: that one has no deck to offer on this page.
+    expect(dispatched).not.toContain("export");
+  });
+
+  it("the frame's Export while a row's export is open adds no second sheet (DECKS-ROW-EXPORT-SCOPE r1)", async () => {
+    await import("../import/ExportSheet");
+    const { bus, user } = setup({ onOpenDeck: vi.fn() });
+    const frameExport = vi.fn(); // stands in for AppFrame's handler, registered before any screen's
+    bus.register("export", frameExport);
+    await tree();
+    await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
+    const menu = await screen.findByRole("menu", { name: "Deck actions" });
+    await user.click(within(menu).getByRole("menuitem", { name: /Export/ }));
+    await screen.findByRole("dialog", { name: "Export" });
+    act(() => {
+      bus.dispatch("export", "menu");
+    });
+    expect(frameExport).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
   it("cancelling the delete confirmation keeps the deck", async () => {
     const { user } = setup({ onOpenDeck: vi.fn() });
     await tree();

@@ -214,7 +214,7 @@ fn create_close_open_round_trip_preserves_data() {
         )
         .unwrap();
     let before = schema_snapshot(&col.storage);
-    col.close(false).unwrap();
+    col.close().unwrap();
     assert!(path.exists());
 
     // Reopen days later in another time zone: nothing is re-created or overwritten.
@@ -232,7 +232,7 @@ fn create_close_open_round_trip_preserves_data() {
     assert_eq!(int(&col.storage, "SELECT count(*) FROM deck_config"), 1);
     assert_eq!(schema_snapshot(&col.storage), before);
     assert_eq!(col.paths().collection, path);
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // ADR-0008: the file connection runs in WAL mode with the session pragmas.
@@ -246,7 +246,7 @@ fn file_connection_uses_wal_and_session_pragmas() {
     assert_eq!(int(s, "PRAGMA foreign_keys"), 1);
     assert_eq!(int(s, "PRAGMA temp_store"), 2); // MEMORY
     assert_eq!(int(s, "PRAGMA cache_size"), -40 * 1024);
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // ADR-0008: close runs a FULL checkpoint, leaving the main file complete on its own.
@@ -255,7 +255,7 @@ fn close_checkpoints_the_wal_into_the_main_file() {
     let dir = TempDir::new("checkpoint");
     let path = dir.path("collection.db");
     let col = open(&path, &FixedClock::at_secs(NOW));
-    col.close(false).unwrap();
+    col.close().unwrap();
     let wal = dir.path("collection.db-wal");
     assert!(
         !wal.exists() || std::fs::metadata(&wal).unwrap().len() == 0,
@@ -297,11 +297,11 @@ fn reopening_a_file_repeatedly_is_idempotent() {
     let dir = TempDir::new("reopen");
     let path = dir.path("collection.db");
     let clock = FixedClock::at_secs(NOW);
-    open(&path, &clock).close(false).unwrap();
+    open(&path, &clock).close().unwrap();
     let first = {
         let col = open(&path, &clock);
         let snapshot = schema_snapshot(&col.storage);
-        col.close(false).unwrap();
+        col.close().unwrap();
         snapshot
     };
     let col = open(&path, &clock);
@@ -399,7 +399,7 @@ fn newer_schema_version_is_refused() {
             ],
         )
         .unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
     let err = CollectionBuilder::new(&path)
         .clock(Arc::new(clock))
         .build()
@@ -444,7 +444,7 @@ fn unexpected_col_version_is_refused() {
         .db()
         .execute("UPDATE col SET ver = 11", [])
         .unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
     let err = CollectionBuilder::new(&path)
         .clock(Arc::new(FixedClock::at_secs(NOW)))
         .build()
@@ -467,7 +467,7 @@ fn collation_works_after_reopen() {
             [],
         )
         .unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
     let col = open(&path, &clock);
     let found = int(&col.storage, "SELECT id FROM decks WHERE name = 'ärger'");
     assert_eq!(found, 2);
@@ -499,7 +499,7 @@ fn set_schema_modified_uses_the_clock_and_persists() {
     );
     // Only scm changes; mod is transact's job (P01.10).
     assert_eq!(col.modified().unwrap(), TimestampMillis(NOW * 1000));
-    col.close(false).unwrap();
+    col.close().unwrap();
     let col = open(&path, &clock);
     assert_eq!(
         col.schema_modified().unwrap(),
@@ -507,12 +507,23 @@ fn set_schema_modified_uses_the_clock_and_persists() {
     );
 }
 
+// CCR-CLOSE-NO-DOWNGRADE: close never rewrites the schema; the file reopens at schema 18.
 #[test]
-fn close_with_downgrade_is_deferred_to_export() {
-    let col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
-    let err = col.close(true).unwrap_err();
-    assert_eq!(err.kind, AppErrorKind::NotImplemented);
-    assert_eq!(err.details, Some(serde_json::json!({ "step": "P08.04" })));
+fn close_checkpoints_and_reopens_at_schema_18() {
+    let dir = TempDir::new("close18");
+    let path = dir.path("collection.db");
+    let mut col = open(&path, &FixedClock::at_secs(NOW));
+    let id = col.add_deck("Kept On Close").unwrap().output;
+    col.close().unwrap();
+    let wal = dir.path("collection.db-wal");
+    assert!(
+        !wal.exists() || std::fs::metadata(&wal).unwrap().len() == 0,
+        "WAL left behind after close"
+    );
+    let col = open(&path, &FixedClock::at_secs(NOW + 60));
+    let deck = col.get_deck_by_name("Kept On Close").unwrap().unwrap();
+    assert_eq!(deck.id, id);
+    assert_eq!(int(&col.storage, "SELECT ver FROM col"), 18);
 }
 
 #[test]
@@ -528,7 +539,7 @@ fn in_memory_collection_is_independent_and_fuzz_off() {
         .unwrap();
     assert_eq!(int(&b.storage, "SELECT count(*) FROM decks"), 1);
     assert_eq!(a.fuzz_mode(), crate::scheduler::fuzz::FuzzMode::Off);
-    a.close(false).unwrap();
+    a.close().unwrap();
 }
 
 // Opening a path in a missing directory fails cleanly instead of panicking.
@@ -554,7 +565,7 @@ fn config_writes_survive_reopening_a_file() {
     col.set_config_json("savedSearches", serde_json::json!({"a": "b"}))
         .unwrap();
     col.remove_config("savedSearches").unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let col = open(&path, &clock);
     assert!(col.get_bool(BoolKey::LoadBalancerEnabled).unwrap());
@@ -567,7 +578,7 @@ fn config_writes_survive_reopening_a_file() {
         ),
         -1
     );
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // Deck writes (P01.04) are durable: names (native `\x1f` form), children and graves survive a
@@ -584,7 +595,7 @@ fn deck_ops_survive_reopening_a_file() {
     let gone = col.add_deck("Scratch").unwrap().output;
     col.rename_deck(leaf, "Irregular").unwrap();
     col.remove_decks(&[gone], RemoveDeckCards::Delete).unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let col = open(&path, &clock);
     let names: Vec<String> = col
@@ -609,7 +620,7 @@ fn deck_ops_survive_reopening_a_file() {
         -1
     );
     assert!(col.get_deck(DeckId::DEFAULT).unwrap().is_some());
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // ANALYSIS §3.7: deck id 1 always exists. If it went missing (external edit), opening the
@@ -631,7 +642,7 @@ fn missing_default_deck_is_recreated_on_open() {
             [common, kind],
         )
         .unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     clock.advance_secs(60);
     let col = open(&path, &clock);
@@ -646,7 +657,7 @@ fn missing_default_deck_is_recreated_on_open() {
         text(&col.storage, "SELECT name FROM decks WHERE id = 7"),
         "default"
     );
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // ANALYSIS §11.1–11.3: a note type saved across notetypes/fields/templates survives reopening
@@ -692,7 +703,7 @@ fn notetypes_survive_reopening_a_file() {
     col.storage.begin_trx().unwrap();
     col.add_notetype_inner(&mut lost).unwrap();
     col.storage.rollback_trx().unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let col = open(&path, &clock);
     let loaded = col.get_notetype(nt.id).unwrap().unwrap();
@@ -703,7 +714,7 @@ fn notetypes_survive_reopening_a_file() {
     assert_eq!(int(&col.storage, "SELECT count() FROM notetypes"), 7);
     assert_eq!(int(&col.storage, "SELECT count() FROM fields"), 2 + 16);
     assert!(col.get_notetype_by_name("rolled back").unwrap().is_none());
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // ANALYSIS §3.2–3.3: notes and cards survive reopening a file field-for-field (numeric `sfld`
@@ -759,7 +770,7 @@ fn notes_and_cards_survive_reopening_a_file() {
     col.storage.begin_trx().unwrap();
     col.add_note_only(&mut lost).unwrap();
     col.storage.rollback_trx().unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let col = open(&path, &clock);
     let loaded = col.get_note(note.id).unwrap().unwrap();
@@ -768,7 +779,7 @@ fn notes_and_cards_survive_reopening_a_file() {
     assert_eq!(col.get_cards_of_note(note.id).unwrap(), [card]);
     assert_eq!(int(&col.storage, "SELECT count() FROM notes"), 1);
     assert_eq!(text(&col.storage, "SELECT tags FROM notes"), " leech a::b ");
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // ANALYSIS §3.4 / §2: revlog rows and graves survive reopening a file; a rolled-back answer or
@@ -815,7 +826,7 @@ fn revlog_and_graves_survive_reopening_a_file() {
     .unwrap();
     col.remove_cards(&[CardId(11)]).unwrap();
     col.storage.rollback_trx().unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let mut col = open(&path, &clock);
     assert_eq!(
@@ -842,7 +853,7 @@ fn revlog_and_graves_survive_reopening_a_file() {
     col.add_revlog_entry(&mut next).unwrap();
     col.storage.commit_trx().unwrap();
     assert_eq!(next.id.0, review.id.0 + 1);
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 #[test]
@@ -873,7 +884,7 @@ fn tag_ops_survive_reopening_a_file() {
     col.rename_tag("lang", "Sprache").unwrap();
     col.set_tag_collapsed("sprache::de", true).unwrap();
     col.clear_unused_tags().unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let col = open(&path, &clock);
     let note = col.storage.get_note(NoteId(1)).unwrap().unwrap();
@@ -895,7 +906,7 @@ fn tag_ops_survive_reopening_a_file() {
             ("Sprache::DE".to_owned(), true)
         ]
     );
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 /// All rows of the given tables, in key order (round-trip comparisons).
@@ -935,7 +946,7 @@ fn undo_and_redo_survive_reopening_a_file() {
     let mut col = open(&path, &clock);
     let preset = col.add_deck_config("Fast", None).unwrap().output;
     col.add_deck("Kept").unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let mut col = open(&path, &clock);
     let before = table_rows(&col.storage, &tables);
@@ -948,7 +959,7 @@ fn undo_and_redo_survive_reopening_a_file() {
     assert!(scm_after > scm);
     col.undo().unwrap();
     col.undo().unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let mut col = open(&path, &clock);
     assert_eq!(table_rows(&col.storage, &tables), before);
@@ -961,12 +972,12 @@ fn undo_and_redo_survive_reopening_a_file() {
     col.undo().unwrap();
     col.redo().unwrap();
     col.redo().unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let col = open(&path, &clock);
     assert_eq!(table_rows(&col.storage, &tables), after);
     assert_eq!(col.schema_modified().unwrap(), scm_after);
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // P01.10: a failing op leaves the file exactly as it was, including `col.mod`.
@@ -987,11 +998,11 @@ fn failed_op_leaves_the_file_untouched_after_reopen() {
         Err::<(), _>(AppError::invalid_input("boom"))
     });
     assert!(result.is_err());
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let col = open(&path, &clock);
     assert_eq!(table_rows(&col.storage, &all), before);
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // P12.07a: Check Database repairs (and its VACUUM outside the transaction) persist on disk,
@@ -1013,23 +1024,23 @@ fn check_database_repairs_survive_reopening_a_file() {
              VALUES (5, 999, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '{}');",
         )
         .unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     // Cancelled: nothing changes.
     let mut col = open(&path, &clock);
     let token = CancellationToken::new();
     token.cancel();
     assert!(col.check_database(&JobContext::new(token, |_| {})).is_err());
-    col.close(false).unwrap();
+    col.close().unwrap();
     let col = open(&path, &clock);
     assert_eq!(int(&col.storage, "SELECT count() FROM cards"), 1);
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let mut col = open(&path, &clock);
     let out = col.check_database(&JobContext::none()).unwrap().output;
     assert!(out.integrity_ok);
     assert!(!out.problems.is_empty());
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let col = open(&path, &clock);
     assert_eq!(int(&col.storage, "SELECT count() FROM cards"), 0);
@@ -1038,7 +1049,7 @@ fn check_database_repairs_survive_reopening_a_file() {
         int(&col.storage, "SELECT count() FROM graves WHERE oid = 5"),
         1
     );
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // PERF-BACKUP: after `checkpoint_truncate` the WAL is empty and the main file alone is a complete

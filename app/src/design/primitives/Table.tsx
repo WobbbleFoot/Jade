@@ -89,6 +89,12 @@ export interface TableProps<Row> {
   selection?: ReadonlySet<RowKey> | undefined;
   defaultSelection?: ReadonlySet<RowKey> | undefined;
   onSelectionChange?: ((selection: ReadonlySet<RowKey>) => void) | undefined;
+  /**
+   * The keyboard cursor (controlled; -1 = none). Leave it undefined for an uncontrolled cursor.
+   * When the owner moves it (not the user), the Shift anchor resets to it and its row scrolls
+   * into view: a sort that keeps the same card active, a new result set that drops it.
+   */
+  activeIndex?: number | undefined;
   /** The keyboard cursor moved (the inspector shows this row). */
   onActiveIndexChange?: ((index: number) => void) | undefined;
   /** Enter or double-click on a row. */
@@ -223,6 +229,7 @@ export function Table<Row>({
   selection,
   defaultSelection,
   onSelectionChange,
+  activeIndex,
   onActiveIndexChange,
   onActivate,
   sort,
@@ -265,8 +272,21 @@ export function Table<Row>({
     {},
     onColumnWidthsChange,
   );
-  const [activeState, setActiveState] = useState(-1);
+  // The change callback is called by `setActive` below (only when the cursor really moves).
+  const [activeValue, setActiveValue] = useControllableState(activeIndex, -1);
   const [anchor, setAnchor] = useState<number | null>(null);
+  // A controlled cursor the owner moved (not the user): `seenActive` is the value this table last
+  // showed or asked for, so the user's own moves never count. Adjusted during render (no extra
+  // commit); the scroll itself waits for the DOM (effect below).
+  const [seenActive, setSeenActive] = useState(activeIndex);
+  const [scrollTarget, setScrollTarget] = useState<{ index: number } | null>(null);
+  if (activeIndex !== seenActive) {
+    setSeenActive(activeIndex);
+    if (activeIndex !== undefined) {
+      setAnchor(activeIndex < 0 ? null : activeIndex);
+      if (activeIndex >= 0) setScrollTarget({ index: activeIndex });
+    }
+  }
   const [headerFocus, setHeaderFocus] = useState(0);
   const [colDrag, setColDrag] = useState<ColumnDrag | null>(null);
 
@@ -292,6 +312,13 @@ export function Table<Row>({
   const [headerHeight, measureHeader] = useMeasuredHeight(0);
   const virtual = useVirtualRows({ count: rowCount, rowHeight, scrollRef, inset: headerHeight });
   const { start, end } = virtual.range;
+  const scrollToIndex = useRef(virtual.scrollToIndex);
+  useEffect(() => {
+    scrollToIndex.current = virtual.scrollToIndex;
+  });
+  useEffect(() => {
+    if (scrollTarget) scrollToIndex.current(scrollTarget.index);
+  }, [scrollTarget]);
 
   useEffect(() => {
     onVisibleRangeChange?.({ start, end });
@@ -305,12 +332,14 @@ export function Table<Row>({
   ];
   const widthOf = (column: TableColumn<Row>) =>
     clampWidth(column, widths[column.id] ?? column.width ?? DEFAULT_COLUMN_WIDTH);
-  const active = Math.min(activeState, rowCount - 1);
+  const active = Math.min(activeValue, rowCount - 1);
   const rowId = (index: number) => `${id}-row-${String(index)}`;
 
   const setActive = (index: number) => {
-    setActiveState(index);
-    if (index !== active) onActiveIndexChange?.(index);
+    setActiveValue(index);
+    if (index === active) return;
+    if (activeIndex !== undefined) setSeenActive(index);
+    onActiveIndexChange?.(index);
   };
 
   // ── Rows: mouse ──

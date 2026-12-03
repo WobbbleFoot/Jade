@@ -73,6 +73,7 @@
   "import.export.formats.csv": "Notes in plain text (.txt)",
   "import.export.legacy": "Support older versions",
   "import.export.legacyHint": "Slower and larger, but opens in apps from before 2021.",
+  "import.export.loading": "Loading deck…",
   "import.export.reveal": "Show in Folder",
   "import.export.running": "Exporting…",
   "import.export.saveTitle": "Export to",

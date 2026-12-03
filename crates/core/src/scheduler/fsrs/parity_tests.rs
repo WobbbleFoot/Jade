@@ -574,8 +574,10 @@ fn load_balancer_matches_anki() {
             col.transact(Op::SkipUndo, |col| col.update_card(&card))
                 .unwrap();
         }
-        // The reviewer builds the queues before asking for next states.
-        col.state.card_queues = Some(crate::scheduler::queue::CardQueues::default());
+        // The reviewer builds the queues before asking for next states, with the card it
+        // answers at their head (Anki `pop_entry` refuses any other, A-ANSWER-NOT-QUEUED).
+        let head = col.get_card(id).unwrap().unwrap();
+        col.state.card_queues = Some(crate::scheduler::queue::CardQueues::with_main_head(&head));
 
         let states = col.get_scheduling_states(id).unwrap();
         let out = &scenario["output"];

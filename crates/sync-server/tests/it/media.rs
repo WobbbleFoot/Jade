@@ -2,16 +2,22 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::future::Future;
 use std::io::{Cursor, Read, Write};
 use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::task::{Context, Poll, ready};
+use std::time::Duration;
 
 use axum::Router;
-use axum::body::Body;
+use axum::body::{Body, Bytes, HttpBody};
 use axum::http::Request;
 use http_body_util::BodyExt;
+use jade_sync_server::admission::{MEDIA_UPLOAD_SLOT_WAIT, UPLOAD_BODY_DEADLINE};
 use jade_sync_server::app::AppState;
-use jade_sync_server::{Config, router};
+use jade_sync_server::{Config, router, serve};
 use jade_sync_types::account::AccountInfo;
 use jade_sync_types::endpoints as ep;
 use jade_sync_types::{
@@ -20,9 +26,14 @@ use jade_sync_types::{
 };
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::oneshot;
+use tokio::time::{Instant, timeout};
 use tower::ServiceExt;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
+
+use crate::support::wait_until_async;
 
 fn scratch() -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
@@ -45,11 +56,13 @@ fn sha1(data: &[u8]) -> String {
 
 struct App {
     router: Router,
+    state: Arc<AppState>,
     data_dir: PathBuf,
 }
 
 struct Reply {
     status: u16,
+    retry_after: Option<String>,
     body: Vec<u8>,
 }
 
@@ -66,39 +79,35 @@ impl Reply {
 
 impl App {
     fn new(quota: Option<u64>) -> Self {
+        Self::with(|c| c.quota_bytes = quota)
+    }
+
+    fn with(tweak: impl FnOnce(&mut Config)) -> Self {
         let data_dir = scratch();
         let mut config = Config::for_tests(data_dir.clone());
-        config.quota_bytes = quota;
+        tweak(&mut config);
+        let state = AppState::with_system_clock(config).unwrap();
         Self {
-            router: router(AppState::with_system_clock(config).unwrap()),
+            router: router(state.clone()),
+            state,
             data_dir,
         }
     }
 
     async fn send(&self, method: &str, path: &str, body: Vec<u8>, token: Option<&str>) -> Reply {
-        let mut b = Request::builder()
-            .method(method)
-            .uri(path)
-            .header(VERSION_HEADER, "1")
-            .header("content-type", "application/json");
-        if let Some(t) = token {
-            b = b.header("authorization", format!("Bearer {t}"));
-        }
-        let resp = self
-            .router
-            .clone()
-            .oneshot(b.body(Body::from(body)).unwrap())
-            .await
-            .unwrap();
-        let status = resp.status().as_u16();
-        let body = resp
-            .into_body()
-            .collect()
-            .await
-            .unwrap()
-            .to_bytes()
-            .to_vec();
-        Reply { status, body }
+        call(
+            self.router.clone(),
+            request(method, path, Body::from(body), token),
+        )
+        .await
+    }
+
+    /// `media/upload` as a task, so the test can act while it runs.
+    fn spawn_upload(&self, token: &str, body: Body) -> tokio::task::JoinHandle<Reply> {
+        tokio::spawn(call(
+            self.router.clone(),
+            request("POST", ep::MEDIA_UPLOAD, body, Some(token)),
+        ))
     }
 
     async fn user(&self, email: &str) -> String {
@@ -177,6 +186,39 @@ impl App {
             .flatten()
             .map(|d| std::fs::read_dir(d.path()).unwrap().count())
             .sum()
+    }
+}
+
+fn request(method: &str, path: &str, body: Body, token: Option<&str>) -> Request<Body> {
+    let mut b = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(VERSION_HEADER, "1")
+        .header("content-type", "application/json");
+    if let Some(t) = token {
+        b = b.header("authorization", format!("Bearer {t}"));
+    }
+    b.body(body).unwrap()
+}
+
+async fn call(router: Router, request: Request<Body>) -> Reply {
+    let resp = router.oneshot(request).await.unwrap();
+    let status = resp.status().as_u16();
+    let retry_after = resp
+        .headers()
+        .get("retry-after")
+        .map(|v| v.to_str().unwrap().to_owned());
+    let body = resp
+        .into_body()
+        .collect()
+        .await
+        .unwrap()
+        .to_bytes()
+        .to_vec();
+    Reply {
+        status,
+        retry_after,
+        body,
     }
 }
 
@@ -401,4 +443,232 @@ async fn quota_is_enforced() {
     app.upload(&t, &[("a", Some(b"1234567890"))])
         .await
         .json::<Value>();
+}
+
+// ---- SYNC-EXPECT-FOLLOW-2b1: upload admission (A-MEDIA-UPLOAD-WAIT) ----------------------
+
+/// What one poll of an axum body yields (`http_body::Frame` is not re-exported by our deps).
+type NextFrame = <http_body_util::combinators::Frame<'static, Body> as std::future::Future>::Output;
+
+/// A request body that arrives only when the test sends it through the gate; dropping the
+/// sender ends it empty.
+struct HeldBody {
+    gate: Option<oneshot::Receiver<Vec<u8>>>,
+    inner: Option<Body>,
+}
+
+impl HttpBody for HeldBody {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<NextFrame> {
+        let this = &mut *self;
+        if let Some(gate) = &mut this.gate {
+            let data = ready!(Pin::new(gate).poll(cx)).unwrap_or_default();
+            this.gate = None;
+            this.inner = Some(Body::from(data));
+        }
+        match &mut this.inner {
+            Some(body) => Pin::new(body).poll_frame(cx),
+            None => Poll::Ready(None),
+        }
+    }
+}
+
+/// A body held back until the returned sender releases it.
+fn held_body() -> (oneshot::Sender<Vec<u8>>, Body) {
+    let (release, gate) = oneshot::channel();
+    let body = Body::new(HeldBody {
+        gate: Some(gate),
+        inner: None,
+    });
+    (release, body)
+}
+
+impl App {
+    async fn wait_for(&self, what: &str, cond: impl Fn(&AppState) -> bool) {
+        let state = self.state.clone();
+        assert!(
+            wait_until_async(Duration::from_secs(10), || {
+                let ok = cond(&state);
+                async move { ok }
+            })
+            .await,
+            "timed out waiting for {what}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_second_devices_upload_waits_for_the_first_then_succeeds() {
+    let app = App::new(None);
+    let t = app.user("a@b.c").await;
+    let (release, body) = held_body();
+    let first = app.spawn_upload(&t, body);
+    app.wait_for("the first upload's admission", |s| s.uploads.active() == 1)
+        .await;
+    let second = app.spawn_upload(&t, Body::from(upload_zip(&[("b.jpg", Some(b"BB"))])));
+    app.wait_for("the second upload to queue", |s| s.uploads.waiting() == 1)
+        .await;
+    release.send(upload_zip(&[("a.jpg", Some(b"AA"))])).unwrap();
+    let first: MediaUploadResponse = first.await.unwrap().json();
+    assert_eq!(first.media_usn, 1);
+    let second: MediaUploadResponse = second.await.unwrap().json();
+    assert_eq!(second.media_usn, 2);
+    assert_eq!(app.changes(&t, 0).await.changes.len(), 2);
+    assert_eq!(
+        (app.state.uploads.active(), app.state.uploads.waiting()),
+        (0, 0)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_waiter_is_refused_409_at_the_wait_bound_and_stores_nothing() {
+    let app = App::new(None);
+    let t = app.user("a@b.c").await;
+    let (release, body) = held_body();
+    let holder = app.spawn_upload(&t, body);
+    app.wait_for("the holder's admission", |s| s.uploads.active() == 1)
+        .await;
+    let started = Instant::now();
+    let refused = timeout(
+        Duration::from_secs(600),
+        call(
+            app.router.clone(),
+            request(
+                "POST",
+                ep::MEDIA_UPLOAD,
+                Body::from(upload_zip(&[("b.jpg", Some(b"BB"))])),
+                Some(&t),
+            ),
+        ),
+    )
+    .await
+    .expect("the waiter got no answer");
+    assert!(started.elapsed() >= MEDIA_UPLOAD_SLOT_WAIT);
+    assert_eq!((refused.status, refused.kind().as_str()), (409, "conflict"));
+    assert_eq!(refused.retry_after.as_deref(), Some("30"));
+    // The holder gives up too (empty body: not a zip).
+    drop(release);
+    assert_eq!(holder.await.unwrap().status, 400);
+    assert!(app.changes(&t, 0).await.changes.is_empty());
+    assert_eq!(
+        (app.state.uploads.active(), app.state.uploads.waiting()),
+        (0, 0)
+    );
+}
+
+/// Reads one response head (through the blank line), failing after 10 s.
+async fn read_head(stream: &mut tokio::net::TcpStream) -> String {
+    let mut got = Vec::new();
+    let mut byte = [0u8; 1];
+    while !got.ends_with(b"\r\n\r\n") {
+        let n = timeout(Duration::from_secs(10), stream.read(&mut byte))
+            .await
+            .unwrap_or_else(|_| panic!("no reply within 10 s"))
+            .unwrap();
+        if n == 0 {
+            break;
+        }
+        got.push(byte[0]);
+    }
+    String::from_utf8_lossy(&got).into_owned()
+}
+
+/// `100 Continue` goes out only once the upload is admitted: a queued device uploads nothing
+/// while it waits.
+#[tokio::test]
+async fn continue_is_sent_only_after_admission() {
+    let app = App::new(None);
+    let t = app.user("a@b.c").await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(serve(app.state.clone(), listener, std::future::pending()));
+    let head = |len: usize| {
+        format!(
+            "POST {} HTTP/1.1\r\nHost: x\r\nX-Jade-Sync-Version: 1\r\n\
+             Authorization: Bearer {t}\r\nContent-Type: application/zip\r\n\
+             Content-Length: {len}\r\nExpect: 100-continue\r\n\r\n",
+            ep::MEDIA_UPLOAD
+        )
+    };
+    let first_body = upload_zip(&[("a.jpg", Some(b"AA"))]);
+    let second_body = upload_zip(&[("b.jpg", Some(b"BB"))]);
+
+    let mut first = tokio::net::TcpStream::connect(addr).await.unwrap();
+    first
+        .write_all(head(first_body.len()).as_bytes())
+        .await
+        .unwrap();
+    let reply = read_head(&mut first).await;
+    assert!(reply.starts_with("HTTP/1.1 100"), "{reply:?}");
+
+    let mut second = tokio::net::TcpStream::connect(addr).await.unwrap();
+    second
+        .write_all(head(second_body.len()).as_bytes())
+        .await
+        .unwrap();
+    app.wait_for("the second upload to queue", |s| s.uploads.waiting() == 1)
+        .await;
+    let mut buf = [0u8; 64];
+    match second.try_read(&mut buf) {
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+        other => panic!("the queued upload got an answer: {other:?} {:?}", &buf[..8]),
+    }
+
+    first.write_all(&first_body).await.unwrap();
+    let reply = read_head(&mut first).await;
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply:?}");
+    let reply = read_head(&mut second).await;
+    assert!(reply.starts_with("HTTP/1.1 100"), "{reply:?}");
+    second.write_all(&second_body).await.unwrap();
+    let reply = read_head(&mut second).await;
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply:?}");
+    server.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_admitted_upload_that_never_sends_its_body_gets_408_and_frees_the_slot() {
+    let app = App::new(None);
+    let t = app.user("a@b.c").await;
+    let (_release, body) = held_body();
+    let started = Instant::now();
+    let stalled = timeout(Duration::from_secs(600), app.spawn_upload(&t, body))
+        .await
+        .expect("the stalled upload got no answer")
+        .unwrap();
+    assert!(started.elapsed() >= UPLOAD_BODY_DEADLINE);
+    assert_eq!((stalled.status, stalled.kind().as_str()), (408, "invalid"));
+    assert_eq!(app.state.uploads.active(), 0);
+    let next: MediaUploadResponse = app.upload(&t, &[("a.jpg", Some(b"AA"))]).await.json();
+    assert_eq!(next.media_usn, 1);
+}
+
+#[tokio::test]
+async fn a_full_server_answers_503_busy_without_keeping_the_users_slot() {
+    let app = App::with(|c| c.max_concurrent_media_uploads = 1);
+    let ta = app.user("a@b.c").await;
+    let tb = app.user("b@b.c").await;
+    let (release, body) = held_body();
+    let holder = app.spawn_upload(&ta, body);
+    app.wait_for("the holder's admission", |s| s.uploads.active() == 1)
+        .await;
+    for _ in 0..2 {
+        // The second refusal comes at once too: user B's slot was released.
+        let busy = app.upload(&tb, &[("b.jpg", Some(b"BB"))]).await;
+        assert_eq!((busy.status, busy.kind().as_str()), (503, "conflict"));
+        assert_eq!(busy.retry_after.as_deref(), Some("5"));
+    }
+    assert_eq!(app.state.uploads.waiting(), 0);
+    release.send(upload_zip(&[("a.jpg", Some(b"AA"))])).unwrap();
+    assert_eq!(holder.await.unwrap().status, 200);
+    app.upload(&tb, &[("b.jpg", Some(b"BB"))])
+        .await
+        .json::<MediaUploadResponse>();
+    let metrics = app.send("GET", ep::METRICS, Vec::new(), None).await;
+    let text = String::from_utf8(metrics.body).unwrap();
+    assert!(
+        text.contains("jade_media_upload_busy_total{scope=\"server\"} 2"),
+        "{text}"
+    );
 }

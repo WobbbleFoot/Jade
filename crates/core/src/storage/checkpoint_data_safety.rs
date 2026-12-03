@@ -123,7 +123,7 @@ fn commits_never_checkpoint_even_past_a_thousand_pages() {
         main_before,
         "a commit wrote into the main file, so it checkpointed"
     );
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // 2. The session pragmas: a backstop far above the checkpointer's reach, and a size limit so a
@@ -136,7 +136,7 @@ fn file_connection_sets_the_checkpoint_pragmas() {
     assert_eq!(JOURNAL_SIZE_LIMIT_BYTES, 4 * 1024 * 1024);
     assert_eq!(pragma(&col, "PRAGMA wal_autocheckpoint"), 10_000);
     assert_eq!(pragma(&col, "PRAGMA journal_size_limit"), 4 * 1024 * 1024);
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // 3. One pass moves every committed page into the main file without a lock the writer notices,
@@ -161,7 +161,7 @@ fn run_once_flushes_the_wal_and_the_next_commit_trims_the_file() {
         "the WAL file kept {} bytes after the reset",
         len(&wal(&path))
     );
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // 4. The trigger rules, on synthetic time.
@@ -250,7 +250,7 @@ fn poll_once_reads_the_real_wal_and_runs_a_pass_only_when_the_trigger_fires() {
     scratch_commit(&col);
     assert!(poll_once(&path, &mut trigger, tick(t0, 601)).is_none());
     assert!(poll_once(&path, &mut trigger, tick(t0, 622)).is_some());
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // 5. A pass racing real writes, undo and a reopen loses nothing and corrupts nothing.
@@ -295,7 +295,7 @@ fn concurrent_passes_keep_every_commit_and_the_file_intact() {
     assert_eq!(integrity, "ok");
     col.undo().unwrap(); // undo still works after the passes
     let decks = pragma(&col, "SELECT count(*) FROM decks");
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let col = open(&path);
     assert_eq!(pragma(&col, "SELECT count(*) FROM decks"), decks);
@@ -305,7 +305,7 @@ fn concurrent_passes_keep_every_commit_and_the_file_intact() {
         .query_row("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();
     assert_eq!(integrity, "ok");
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // 6. A reader that pins an old WAL state holds part of the log back, but the pass neither blocks
@@ -338,7 +338,7 @@ fn a_pinning_reader_does_not_block_the_pass_or_the_writer() {
     reader.execute_batch("COMMIT").unwrap();
     let pass = run_once(&path).unwrap();
     assert!(pass.complete(), "{pass:?}");
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // 7. After a pass has caught up, the backup's TRUNCATE finds nothing in its way: it succeeds on
@@ -367,7 +367,7 @@ fn backup_truncate_succeeds_on_the_first_attempt_after_a_pass() {
     assert_eq!(len(&wal(&path)), 0);
     scratch_commit(&col);
     col.storage.checkpoint_truncate().unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // 8. Lifecycle: the thread exists for a file collection only, and `close` and `drop` both join it
@@ -380,7 +380,7 @@ fn a_file_collection_runs_a_checkpointer_and_close_joins_it() {
     let checkpointer = col.storage.checkpointer.as_ref().unwrap();
     assert!(checkpointer.is_running());
     let weak = checkpointer.weak();
-    col.close(false).unwrap();
+    col.close().unwrap();
     assert!(weak.upgrade().is_none(), "the thread still holds its state");
     assert!(
         !wal(&path).exists() || len(&wal(&path)) == 0,
@@ -402,7 +402,7 @@ fn dropping_a_collection_joins_the_checkpointer_and_frees_the_files() {
     let col = open(&path);
     assert!(col.get_deck_by_name("Kept").unwrap().is_some());
     let weak = col.storage.checkpointer.as_ref().unwrap().weak();
-    col.close(false).unwrap();
+    col.close().unwrap();
     assert!(weak.upgrade().is_none());
     std::fs::remove_dir_all(&dir.0).unwrap();
 }
@@ -441,7 +441,7 @@ fn the_thread_runs_a_pass_by_itself_and_stop_is_idempotent() {
     checkpointer.stop();
     assert!(!checkpointer.is_running());
     checkpointer.stop();
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // 9. A pass opens its own connection and closes it for good: `close` reports unfinalized
@@ -459,7 +459,7 @@ fn passes_leak_neither_statements_nor_handles() {
         }
         run_once(&path).unwrap();
     }
-    col.close(false).unwrap();
+    col.close().unwrap();
     std::fs::remove_dir_all(&dir.0).unwrap();
 }
 
@@ -538,7 +538,7 @@ fn pause_interrupts_an_in_flight_pass_and_waits_for_it_to_end() {
     });
     assert!(!gave_up.load(Ordering::SeqCst));
     assert!(!checkpointer.is_paused());
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // R1(a): with the real thread and a real pass in flight, a backup's TRUNCATE needs one attempt.
@@ -555,7 +555,7 @@ fn a_backup_during_a_real_pass_needs_one_truncate_attempt() {
     rx.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!(col.storage.checkpoint_truncate_counted().unwrap(), 1);
     assert_eq!(len(&wal(&path)), 0);
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // R1: a paused checkpointer runs no pass; pauses nest; the last drop resumes it.
@@ -588,7 +588,7 @@ fn a_paused_checkpointer_runs_no_pass_and_pauses_nest() {
         poll_once_with(&path, &mut trigger, tick(t0, 21), shared).is_some(),
         "resumed: the pass the trigger wanted runs"
     );
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // R1(b): every way a backup's checkpoint can end, the checkpointer is resumed.
@@ -620,7 +620,7 @@ fn the_checkpointer_resumes_after_every_backup_outcome() {
     reader.execute_batch("COMMIT").unwrap();
     col.storage.checkpoint_truncate().unwrap();
     assert!(!paused(&col));
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // R1(c): pausing, stopping, closing and dropping in any order cannot deadlock (the guard owns
@@ -632,7 +632,7 @@ fn pause_stop_close_and_drop_cannot_deadlock() {
 
     let col = open(&path);
     let pause = col.storage.checkpointer.as_ref().unwrap().pause();
-    col.close(false).unwrap();
+    col.close().unwrap();
     drop(pause);
 
     let col = open(&path);
@@ -798,7 +798,7 @@ fn the_backlog_follows_the_real_wal_index() {
     assert_eq!(wal_backlog(&path), Some(0));
     scratch_commit(&col);
     assert!(wal_backlog(&path).is_some_and(|n| n > 0));
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 /// What one huge transaction against a live checkpointer thread did.
@@ -869,7 +869,7 @@ fn one_huge_transaction(policy: Policy) -> Option<HugeCommit> {
     col.storage.db().execute_batch("COMMIT").unwrap();
     let frames = wal_frames(&path).unwrap();
     drop(pause);
-    col.close(false).unwrap();
+    col.close().unwrap();
     Some(HugeCommit {
         passes_before_commit,
         passes_logged_before_commit,
@@ -957,7 +957,7 @@ fn wal_frames_reads_sqlites_counters() {
     let restarted = wal_frames(&path).unwrap();
     assert_eq!(restarted.mx_frame, 0, "{restarted:?}");
     assert!(wal_frames(&dir.path("missing.db")).is_none());
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // ---- PERF-CHECKPOINT-c: a full upload during a pass does not fail busy. ------------------------
@@ -1093,10 +1093,10 @@ fn a_full_upload_during_a_pass_neither_fails_busy_nor_interrupts_it() {
     let raw = jade_sync_types::codec::decompress_bounded(&body, 1 << 30).unwrap();
     let uploaded = dir.path("uploaded.db");
     std::fs::write(&uploaded, raw).unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
     let copy = open(&uploaded);
     assert!(copy.get_deck_by_name("Uploaded").unwrap().is_some());
-    copy.close(false).unwrap();
+    copy.close().unwrap();
 }
 
 // ---- STORAGE-FD-LOCKS: a full upload reads the collection through SQLite. --------------------
@@ -1149,7 +1149,7 @@ fn a_full_upload_keeps_sqlites_lock_on_the_collection_file() {
         held,
         "the full upload dropped SQLite's locks on the collection file"
     );
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 #[test]
@@ -1175,13 +1175,13 @@ fn a_full_upload_carries_commits_that_are_still_only_in_the_wal() {
         .filter(|name| name.starts_with(".athena-"))
         .collect();
     assert!(leftovers.is_empty(), "the upload left {leftovers:?} behind");
-    col.close(false).unwrap();
+    col.close().unwrap();
     let copy = open(&uploaded);
     assert!(
         copy.get_deck_by_name("Only in the WAL").unwrap().is_some(),
         "the upload left out a commit that was only in the WAL"
     );
-    copy.close(false).unwrap();
+    copy.close().unwrap();
 }
 
 // ---- PERF-CHECKPOINT-c item 3: stop interrupts a pass in flight before it joins. ---------------
@@ -1234,7 +1234,7 @@ fn stop_interrupts_a_pass_in_flight() {
         "stop did not interrupt the pass"
     );
     assert!(!checkpointer.is_running());
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // ---- PERF-CHECKPOINT-c item 2: a commit that lands during a pass is not marked done. -----------
@@ -1296,7 +1296,7 @@ fn a_commit_during_a_pass_is_flushed_by_a_later_pass() {
         "a settled WAL is left alone"
     );
     drop(checkpointer);
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // ---- PERF-CHECKPOINT-d item 1: a poll keeps SQLite's locks on the wal-index. --------------------
@@ -1345,7 +1345,7 @@ fn reading_the_backlog_and_a_whole_poll_keep_sqlites_wal_index_locks() {
         held,
         "a poll dropped SQLite's locks on the wal-index"
     );
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // PERF-CHECKPOINT-d r1: test builds keep the locks too. A backup's checkpoint records the WAL
@@ -1376,7 +1376,7 @@ fn the_backup_checkpoint_and_its_frame_trace_keep_sqlites_wal_index_locks() {
         held,
         "a backup's checkpoint dropped SQLite's locks on the wal-index"
     );
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // ---- PERF-CHECKPOINT-d item 2: the thread watches the file SQLite writes. ----------------------
@@ -1400,7 +1400,7 @@ fn a_collection_opened_through_a_symlink_is_watched_at_its_real_file() {
         wal_signature(watched).is_some_and(|s| s.len > 0),
         "the checkpointer watches {watched:?}, where no WAL is written"
     );
-    col.close(false).unwrap();
+    col.close().unwrap();
 }
 
 // ---- PERF-CHECKPOINT-d item 3: a backlog means "not done", whatever the signature says. --------

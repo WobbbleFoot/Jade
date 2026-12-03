@@ -200,7 +200,11 @@ pub fn load_balancer() {
                 limit: 100,
                 order: FilteredSearchOrder::Due,
             }];
-            col.add_or_update_filtered_deck(deck).unwrap();
+            let filtered = col.add_or_update_filtered_deck(deck).unwrap().output;
+            // The generator's `decks.new_filtered` selects the deck (anki/decks.py:525-529), so
+            // the session it answers from is the filtered deck's (Anki `pop_entry` refuses a
+            // card that is not queued, A-ANSWER-NOT-QUEUED).
+            col.set_current_deck(filtered).unwrap();
         }
         // The reviewer builds the session queues before asking for next states.
         col.get_queued_cards(1, false).unwrap();

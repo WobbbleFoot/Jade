@@ -1,5 +1,6 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { commands } from "../bindings";
+import { type Card, commands, type QueuedCards } from "../bindings";
+import { baseHandlers, createStore } from "./base";
 import { buildMockHandlers, installMockIpc } from "./install";
 
 afterEach(() => {
@@ -62,5 +63,47 @@ describe("mock backend", () => {
     const first = queued.data.cards[0];
     expect(first?.buttonIntervalsSecs).toHaveLength(4);
     expect(first?.states.current).toBeDefined();
+  });
+
+  // Anki `pop_entry` (queue/mod.rs:164-177; A-ANSWER-NOT-QUEUED): the base answers only the card
+  // it marks answerable, the head; a lower or unqueued card is refused and nothing changes.
+  it("base answers only the head of the queue", () => {
+    const store = createStore("typical");
+    const handlers = baseHandlers(store);
+    store.currentDeckId = 1002;
+    const queued = handlers.studyQueuedCards({
+      scope: "currentDeck",
+      fetchLimit: 100,
+      intradayLearningOnly: false,
+    }) as QueuedCards;
+    const [head, lower] = queued.cards;
+    const stranger = store.cards.find((c) => !queued.cards.some((q) => q.card.id === c.id));
+    if (!head || !lower || !stranger) throw new Error("typical deck 1002 has due cards");
+    expect([head.answerable, lower.answerable]).toEqual([true, false]);
+    const answer = (card: Card) => {
+      try {
+        // The base handler is synchronous: a refusal throws here.
+        void handlers.schedulerAnswerCard({
+          answer: {
+            cardId: card.id,
+            currentState: head.states.current,
+            newState: head.states.good,
+            rating: "good",
+            answeredAt: 0,
+            millisecondsTaken: 1000,
+            customData: null,
+          },
+        });
+      } catch (error) {
+        return error;
+      }
+      return "answered";
+    };
+    const snapshot = structuredClone(store.cards);
+    const refused = { kind: "InvalidInput", message: "not at top of queue" };
+    expect(answer(lower.card)).toEqual(refused);
+    expect(answer(stranger)).toEqual(refused);
+    expect(store.cards).toEqual(snapshot);
+    expect(answer(head.card)).toBe("answered");
   });
 });

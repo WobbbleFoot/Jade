@@ -21,6 +21,7 @@ export type TransferApi = Pick<
   | "exportColpkg"
   | "exportNoteCsv"
   | "exportListBackups"
+  | "decksGet"
   | "decksGetAll"
   | "notetypesNames"
   | "notetypesGet"

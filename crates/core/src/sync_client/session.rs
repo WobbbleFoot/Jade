@@ -466,7 +466,7 @@ impl Collection {
         }
         let meta = col.sync_meta()?;
         col.sync_set_client_state((meta.usn - 1).max(0), meta.modified, None)?;
-        col.close(false)
+        col.close()
     }
 
     /// Backup before a full download replaces the collection (§4.3). Uses the backup API

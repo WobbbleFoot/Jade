@@ -25,7 +25,6 @@
   "settings.appearance.contrastRow": "{pair}: {ratio}:1 (needs {required}:1)",
   "settings.appearance.contrastTitle": "{n} colour {n, plural, one {pair has} other {pairs have}} low contrast",
   "settings.appearance.customEmpty": "No custom themes yet. Import a theme file to add one.",
-  "settings.appearance.customUnavailable": "Custom themes will be available in a later update.",
   "settings.appearance.dark": "Dark",
   "settings.appearance.exportTheme": "Export",
   "settings.appearance.importFailed": "That file isn’t a valid theme.",

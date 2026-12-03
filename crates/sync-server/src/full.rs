@@ -130,7 +130,7 @@ fn verify_and_prepare(path: &Path) -> std::result::Result<FullUploadResponse, Se
         })
     };
     let response = prepare(&mut col).map_err(ServerError::internal)?;
-    col.close(false).map_err(ServerError::internal)?;
+    col.close().map_err(ServerError::internal)?;
     Ok(response)
 }
 
@@ -236,7 +236,7 @@ pub async fn download(
         let col = CollectionBuilder::new(&path)
             .build()
             .map_err(ServerError::internal)?;
-        col.close(false).map_err(ServerError::internal)?;
+        col.close().map_err(ServerError::internal)?;
         let file = File::open(&path).map_err(ServerError::internal)?;
         zstd::stream::encode_all(file, ZSTD_LEVEL).map_err(ServerError::internal)
     })

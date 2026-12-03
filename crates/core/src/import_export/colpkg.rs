@@ -153,7 +153,7 @@ fn build_collection(
             col.transact_no_undo(|col| col.set_other_blob(kind, id, Some(blob)))?;
         }
     }
-    col.close(false)
+    col.close()
 }
 
 fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras) -> Result<()> {

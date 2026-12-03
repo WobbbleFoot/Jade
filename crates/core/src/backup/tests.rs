@@ -222,7 +222,7 @@ fn restore_replaces_an_existing_collection() {
     let backup = col.maybe_backup(&folder, true).unwrap().unwrap();
     // Changes after the backup are lost by restoring it.
     col.add_deck("After").unwrap();
-    col.close(false).unwrap();
+    col.close().unwrap();
     import_colpkg(
         &backup,
         &dir.file("col.anki2"),

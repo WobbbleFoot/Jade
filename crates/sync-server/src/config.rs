@@ -54,6 +54,9 @@ pub struct Config {
     /// `MEDIA_STORE`: `fs` (default) or `s3` (then `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`,
     /// `S3_ACCESS_KEY`, `S3_SECRET_KEY`).
     pub media_store: MediaStoreConfig,
+    /// `MAX_CONCURRENT_MEDIA_UPLOADS`: media uploads the server runs at once, all users together
+    /// (default 2, 1 to 1024). More are refused `503` busy.
+    pub max_concurrent_media_uploads: usize,
 }
 
 /// Where media blobs live.
@@ -196,7 +199,20 @@ impl Config {
             });
         }
         let media_store = parse_media_store(&get)?;
+        let max_concurrent_media_uploads = parse_num(
+            &get,
+            "MAX_CONCURRENT_MEDIA_UPLOADS",
+            crate::admission::DEFAULT_MAX_CONCURRENT_MEDIA_UPLOADS,
+        )?;
+        let cap = crate::admission::MAX_CONCURRENT_MEDIA_UPLOADS_CAP;
+        if !(1..=cap).contains(&max_concurrent_media_uploads) {
+            return Err(ConfigError {
+                var: "MAX_CONCURRENT_MEDIA_UPLOADS",
+                reason: format!("expected 1 to {cap}"),
+            });
+        }
         Ok(Self {
+            max_concurrent_media_uploads,
             media_store,
             trust_proxy,
             trusted_proxies,
@@ -245,6 +261,7 @@ impl Config {
             trust_proxy: false,
             trusted_proxies: Vec::new(),
             media_store: MediaStoreConfig::Fs,
+            max_concurrent_media_uploads: crate::admission::DEFAULT_MAX_CONCURRENT_MEDIA_UPLOADS,
         }
     }
 }
@@ -349,6 +366,13 @@ mod tests {
         assert_eq!(c.quota_bytes, Some(1000));
         assert_eq!(c.auth_rate_per_minute, 7);
         assert_eq!(c.lockout_threshold, 3);
+        assert_eq!(cfg(&[]).unwrap().max_concurrent_media_uploads, 2);
+        assert_eq!(
+            cfg(&[("MAX_CONCURRENT_MEDIA_UPLOADS", "4")])
+                .unwrap()
+                .max_concurrent_media_uploads,
+            4
+        );
         assert_eq!(
             cfg(&[("DATABASE_URL", "sqlite::memory:")])
                 .unwrap()
@@ -416,6 +440,23 @@ mod tests {
         assert_eq!(
             cfg(&[("QUOTA_BYTES", "-1")]).unwrap_err().var,
             "QUOTA_BYTES"
+        );
+        // Over the cap (1024), and past what tokio's semaphore takes without panicking
+        // (`usize::MAX >> 3`): a config error, never a panic at start-up (2b1 r1).
+        for bad in ["0", "-1", "two", "1025", "18446744073709551615"] {
+            assert_eq!(
+                cfg(&[("MAX_CONCURRENT_MEDIA_UPLOADS", bad)])
+                    .unwrap_err()
+                    .var,
+                "MAX_CONCURRENT_MEDIA_UPLOADS",
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            cfg(&[("MAX_CONCURRENT_MEDIA_UPLOADS", "1024")])
+                .unwrap()
+                .max_concurrent_media_uploads,
+            1024
         );
         assert_eq!(
             cfg(&[("DATABASE_URL", "mysql://x")]).unwrap_err().var,

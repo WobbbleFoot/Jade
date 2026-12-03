@@ -154,14 +154,103 @@ impl HttpTransport {
 
 /// An agent that verifies server certificates against `roots`. Redirects are off so a bearer
 /// token is never replayed to another host.
+///
+/// The connector is ureq's default chain for this build (CONNECT proxy, TCP, rustls; ureq
+/// 3.4.2 `unversioned/transport/mod.rs:352-397`, minus its two warn-only links) with
+/// [`SeesContinue`] at the end.
 fn tls_agent(roots: ureq::tls::RootCerts) -> ureq::Agent {
-    ureq::Agent::config_builder()
+    use ureq::unversioned::transport::{
+        ConnectProxyConnector, Connector, RustlsConnector, TcpConnector,
+    };
+    let config = ureq::Agent::config_builder()
         .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots).build())
         .http_status_as_error(false)
         .max_redirects(0)
         .timeout_global(Some(IO_TIMEOUT))
-        .build()
-        .into()
+        .build();
+    let connector =
+        ().chain(ConnectProxyConnector::default())
+            .chain(TcpConnector::default())
+            .chain(RustlsConnector::default())
+            .chain(SeesContinue);
+    ureq::Agent::with_parts(
+        config,
+        connector,
+        ureq::unversioned::resolver::DefaultResolver::default(),
+    )
+}
+
+thread_local! {
+    /// Whether the `https://` reply on this thread began with `100 Continue` ([`SeesContinue`]).
+    static SAW_CONTINUE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The last link of the `https://` connector chain. ureq consumes a `100 Continue` itself and
+/// does not report it, so this link notes it in [`SAW_CONTINUE`] when the input it receives
+/// starts with one. A thread-local ties the note to the request: ureq runs a blocking call's
+/// connection I/O on the calling thread.
+#[derive(Debug)]
+struct SeesContinue;
+
+impl<In: ureq::unversioned::transport::Transport> ureq::unversioned::transport::Connector<In>
+    for SeesContinue
+{
+    type Out = Watched<In>;
+
+    fn connect(
+        &self,
+        _details: &ureq::unversioned::transport::ConnectionDetails,
+        chained: Option<In>,
+    ) -> std::result::Result<Option<Watched<In>>, ureq::Error> {
+        Ok(chained.map(Watched))
+    }
+}
+
+/// A transport that passes everything through and watches the input for `100 Continue`.
+#[derive(Debug)]
+struct Watched<T>(T);
+
+impl<T: ureq::unversioned::transport::Transport> ureq::unversioned::transport::Transport
+    for Watched<T>
+{
+    fn buffers(&mut self) -> &mut dyn ureq::unversioned::transport::Buffers {
+        self.0.buffers()
+    }
+
+    fn transmit_output(
+        &mut self,
+        amount: usize,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> std::result::Result<(), ureq::Error> {
+        self.0.transmit_output(amount, timeout)
+    }
+
+    fn await_input(
+        &mut self,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> std::result::Result<bool, ureq::Error> {
+        let progress = self.0.await_input(timeout)?;
+        if is_continue(self.0.buffers().input()) {
+            SAW_CONTINUE.with(|saw| saw.set(true));
+        }
+        Ok(progress)
+    }
+
+    fn is_open(&mut self) -> bool {
+        self.0.is_open()
+    }
+
+    fn is_tls(&self) -> bool {
+        self.0.is_tls()
+    }
+}
+
+/// Whether `input` starts with a `100` status line (`HTTP/1.x 100 Continue`, or no reason).
+fn is_continue(input: &[u8]) -> bool {
+    let Some(line) = input.get(..13) else {
+        return false;
+    };
+    line.starts_with(b"HTTP/1.") && &line[8..12] == b" 100" && matches!(line[12], b' ' | b'\r')
 }
 
 fn tls_err(err: &ureq::Error) -> AppError {
@@ -184,7 +273,7 @@ fn send_tls(
     base: &str,
     request: &SyncRequest,
     expect: bool,
-) -> Result<SyncResponse> {
+) -> Result<Attempt> {
     let mut builder = ureq::http::Request::builder()
         .method(request.method)
         .uri(format!("{base}{}", request.path))
@@ -198,14 +287,55 @@ fn send_tls(
     if let Some(token) = &request.bearer {
         builder = builder.header("Authorization", format!("Bearer {token}"));
     }
-    if expect {
-        // ureq waits for `100 Continue` (up to 1 s) and skips the body on a final status.
-        builder = builder.header("Expect", "100-continue");
+    if !expect {
+        let http_request = builder
+            .body(request.body.as_slice())
+            .map_err(|_| AppError::invalid_input("bad sync request"))?;
+        let response = agent.run(http_request).map_err(|e| tls_err(&e))?;
+        return Ok(Attempt {
+            response: tls_response(response)?,
+            continued: false,
+        });
     }
+    // ureq waits for `100 Continue` (up to 1 s), skips the body on a final status it notices,
+    // and sends the body after a 100 or once the wait runs out. It reads the body only as it
+    // sends it, so a reader that checks [`SAW_CONTINUE`] at its first read tells whether a 100
+    // came before the body. A reader has no size, so the length is declared here (ureq keeps
+    // a declared Content-Length instead of switching to chunked).
+    SAW_CONTINUE.with(|saw| saw.set(false));
+    let mut body = Tracked {
+        rest: request.body.as_slice(),
+        after_continue: None,
+    };
     let http_request = builder
-        .body(request.body.as_slice())
+        .header("Expect", "100-continue")
+        .header("Content-Length", request.body.len().to_string())
+        .body(ureq::SendBody::from_reader(&mut body))
         .map_err(|_| AppError::invalid_input("bad sync request"))?;
     let response = agent.run(http_request).map_err(|e| tls_err(&e))?;
+    Ok(Attempt {
+        response: tls_response(response)?,
+        continued: body.after_continue == Some(true),
+    })
+}
+
+/// A request body that records, at ureq's first read of it, whether `100 Continue` had come.
+struct Tracked<'a> {
+    rest: &'a [u8],
+    /// `None` until the first read; then whether [`SAW_CONTINUE`] was set at that moment.
+    after_continue: Option<bool>,
+}
+
+impl Read for Tracked<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.after_continue.is_none() {
+            self.after_continue = Some(SAW_CONTINUE.with(std::cell::Cell::get));
+        }
+        self.rest.read(buf)
+    }
+}
+
+fn tls_response(response: ureq::http::Response<ureq::Body>) -> Result<SyncResponse> {
     let status = response.status().as_u16();
     let content_encoding = response
         .headers()
@@ -236,25 +366,36 @@ fn net_err_kind(kind: std::io::ErrorKind) -> AppError {
 impl SyncTransport for HttpTransport {
     fn send(&self, request: SyncRequest) -> Result<SyncResponse> {
         let expect = sends_expect(request.body.len());
-        let response = self.send_once(&request, expect)?;
-        if expect && response.status == EXPECTATION_FAILED {
-            // Once only: a 417 to the plain request is the server's answer.
-            return self.send_once(&request, false);
+        let attempt = self.send_once(&request, expect)?;
+        // A 417 refuses `Expect` unless `100 Continue` came first: it then arrived before the
+        // body, or after a body sent only because the wait for a 100 ran out. After a 100 the
+        // body went out on the server's word, so a 417 is its answer and resending would upload
+        // the body twice (SYNC_PROTOCOL §2). Once only: a 417 to the plain request is the
+        // server's answer too.
+        if expect && !attempt.continued && attempt.response.status == EXPECTATION_FAILED {
+            return Ok(self.send_once(&request, false)?.response);
         }
-        Ok(response)
+        Ok(attempt.response)
     }
+}
+
+/// The outcome of one attempt: the final response, and whether the server sent `100 Continue`
+/// before the body went out (false for a request without `Expect`).
+struct Attempt {
+    response: SyncResponse,
+    continued: bool,
 }
 
 impl HttpTransport {
     /// One attempt on a new connection (or ureq's pool), with or without `Expect`.
-    fn send_once(&self, request: &SyncRequest, expect: bool) -> Result<SyncResponse> {
+    fn send_once(&self, request: &SyncRequest, expect: bool) -> Result<Attempt> {
         match &self.tls {
             Some((agent, base)) => send_tls(agent, base, request, expect),
             None => self.send_http(request, expect),
         }
     }
 
-    fn send_http(&self, request: &SyncRequest, expect: bool) -> Result<SyncResponse> {
+    fn send_http(&self, request: &SyncRequest, expect: bool) -> Result<Attempt> {
         let mut stream = TcpStream::connect((self.host.as_str(), self.port)).map_err(net_err)?;
         stream.set_read_timeout(Some(IO_TIMEOUT)).map_err(net_err)?;
         stream
@@ -285,24 +426,46 @@ impl HttpTransport {
         stream.write_all(head.as_bytes()).map_err(net_err)?;
         stream.flush().map_err(net_err)?;
         let mut reader = BufReader::new(stream.try_clone().map_err(net_err)?);
-        if expect && let Some(refusal) = await_100(&mut reader, &stream, self.await_100)? {
-            // The server answered from the headers: the body is never sent.
-            return read_body(reader, refusal);
-        }
+        let continued = if expect {
+            match await_100(&mut reader, &stream, self.await_100)? {
+                Awaited::Continue => true,
+                Awaited::Silence => false,
+                Awaited::Refused(refusal) => {
+                    // The server answered from the headers: the body is never sent.
+                    return Ok(Attempt {
+                        response: read_body(reader, refusal)?,
+                        continued: false,
+                    });
+                }
+            }
+        } else {
+            false
+        };
         stream.write_all(&request.body).map_err(net_err)?;
         stream.flush().map_err(net_err)?;
-        read_response(reader)
+        Ok(Attempt {
+            response: read_response(reader)?,
+            continued,
+        })
     }
 }
 
-/// After a request head with `Expect: 100-continue`: `None` when the body should be sent (the
-/// server sent `100 Continue`, or nothing within `wait`), or the final response head the
-/// server sent instead.
+/// What the server sent after a request head with `Expect: 100-continue`.
+enum Awaited {
+    /// `100 Continue`: send the body.
+    Continue,
+    /// Nothing within the wait (a server or proxy that ignores `Expect`): send the body anyway.
+    Silence,
+    /// A final response head instead: the body is not sent.
+    Refused(Head),
+}
+
+/// Waits up to `wait` for the server's answer to a request head with `Expect: 100-continue`.
 fn await_100(
     reader: &mut BufReader<TcpStream>,
     stream: &TcpStream,
     wait: Duration,
-) -> Result<Option<Head>> {
+) -> Result<Awaited> {
     for _ in 0..=MAX_INTERIM {
         stream.set_read_timeout(Some(wait)).map_err(net_err)?;
         let eof = reader.fill_buf().map(|buf| buf.is_empty());
@@ -315,7 +478,7 @@ fn await_100(
                     std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
                 ) =>
             {
-                return Ok(None);
+                return Ok(Awaited::Silence);
             }
             Err(e) => return Err(net_err(e)),
             Ok(true) => return Err(bad_response()),
@@ -323,10 +486,10 @@ fn await_100(
         }
         let head = read_head(&mut *reader)?;
         match head.status {
-            100 => return Ok(None),
+            100 => return Ok(Awaited::Continue),
             // Another interim response (103 Early Hints, …): keep waiting.
             status if is_interim(status) => {}
-            _ => return Ok(Some(head)),
+            _ => return Ok(Awaited::Refused(head)),
         }
     }
     Err(bad_response())
@@ -754,6 +917,73 @@ mod tests {
         assert_eq!(accepted.load(SeqCst), attempts);
     }
 
+    /// A server that takes the body (after `100 Continue` when asked for it) and only then
+    /// answers 417.
+    fn refuse_after_the_body(stream: &mut TcpStream, head: &str) -> usize {
+        if head.contains(EXPECT) {
+            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+        }
+        let mut body = vec![0u8; content_length(head)];
+        stream.read_exact(&mut body).unwrap();
+        stream.write_all(REPLY_417).unwrap();
+        body.len()
+    }
+
+    /// A 417 that comes after the body was sent is the server's answer to the request, not a
+    /// refusal of `Expect`: resending would upload the body twice (SYNC_PROTOCOL §2).
+    #[test]
+    fn a_417_after_the_body_is_returned_not_resent() {
+        let (endpoint, seen, accepted) = fake_server_n(2, refuse_after_the_body);
+        let r = HttpTransport::new(&endpoint)
+            .unwrap()
+            .send(post(BIG))
+            .unwrap();
+        assert_eq!(r.status, 417);
+        assert_eq!(accepted.load(SeqCst), 1, "the body was uploaded twice");
+        let seen = seen.recv().unwrap();
+        assert_eq!(seen.head.contains(EXPECT), !cfg!(windows), "{}", seen.head);
+        assert_eq!(seen.body_bytes, BIG);
+    }
+
+    /// A 417 for `Expect` without `Connection: close`: the server keeps the connection open.
+    const REPLY_417_KEEP_ALIVE: &[u8] =
+        b"HTTP/1.1 417 Expectation Failed\r\nContent-Length: 0\r\n\r\n";
+
+    /// `http://` edge: the server refuses `Expect` before it reads any body, but its 417 lands
+    /// just after the client's wait ran out and the body went out. No `100 Continue` came, so
+    /// the 417 still refuses `Expect` and the request is resent once without it.
+    #[test]
+    fn a_417_just_after_the_wait_is_resent_without_expect() {
+        let wait = Duration::from_millis(200);
+        let (endpoint, seen, accepted) = fake_server_n(3, move |stream, head| {
+            if head.contains(EXPECT) {
+                // Refuse after the client gave up waiting, without reading the body first.
+                std::thread::sleep(wait * 3);
+                stream.write_all(REPLY_417_KEEP_ALIVE).unwrap();
+                return drain(stream);
+            }
+            let mut body = vec![0u8; content_length(head)];
+            stream.read_exact(&mut body).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .unwrap();
+            body.len()
+        });
+        let r = HttpTransport::new(&endpoint)
+            .unwrap()
+            .with_await_100(wait)
+            .send(post(BIG))
+            .unwrap();
+        assert_eq!((r.status, r.body.as_slice()), (200, &b"ok"[..]));
+        // On Windows no `Expect` is sent, so there is no 417 and no second attempt.
+        let attempts = if cfg!(windows) { 1 } else { 2 };
+        assert_eq!(accepted.load(SeqCst), attempts, "the 417 was not resent");
+        let seen: Vec<Seen> = (0..attempts).map(|_| seen.recv().unwrap()).collect();
+        let last = &seen[attempts - 1];
+        assert!(!last.head.contains("expect"), "{}", last.head);
+        assert_eq!(last.body_bytes, BIG);
+    }
+
     #[test]
     fn a_server_that_ignores_expect_still_gets_the_body() {
         let (endpoint, seen) = fake_server(|stream, head| {
@@ -1040,6 +1270,196 @@ mod tests {
         let last = &seen[attempts - 1];
         assert!(!last.head.contains("expect"), "{}", last.head);
         assert_eq!(last.body_bytes, BIG);
+    }
+
+    /// `https://` (ureq): a 417 that comes after the body (sent after `100 Continue`) is
+    /// returned, not resent, as over `http://`.
+    #[test]
+    fn https_417_after_the_body_is_returned_not_resent() {
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![CertificateDer::from(LEAF)],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(LEAF_KEY)),
+            )
+            .unwrap();
+        let config = Arc::new(config);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let count = accepted.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut tcp, _)) = listener.accept() else {
+                    return;
+                };
+                count.fetch_add(1, SeqCst);
+                tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut conn = rustls::ServerConnection::new(config.clone()).unwrap();
+                let mut tls = rustls::Stream::new(&mut conn, &mut tcp);
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    tls.read_exact(&mut byte).unwrap();
+                    head.push(byte[0]);
+                }
+                let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+                if head.contains(EXPECT) {
+                    tls.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+                    tls.flush().unwrap();
+                }
+                let mut body = vec![0u8; content_length(&head)];
+                tls.read_exact(&mut body).unwrap();
+                tls.write_all(REPLY_417).unwrap();
+                tls.flush().unwrap();
+                tls.conn.send_close_notify();
+                tls.flush().unwrap();
+                let _ = tls.sock.shutdown(std::net::Shutdown::Write);
+                let mut buf = [0u8; 65536];
+                while let Ok(n) = tls.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let _ = tx.send(Seen {
+                    head,
+                    body_bytes: body.len(),
+                });
+            }
+        });
+        let transport = HttpTransport::new(&format!("https://localhost:{port}"))
+            .unwrap()
+            .with_test_roots(&[CA]);
+        let r = transport.send(post(BIG)).unwrap();
+        drop(transport);
+        assert_eq!(r.status, 417);
+        assert_eq!(accepted.load(SeqCst), 1, "the body was uploaded twice");
+        let seen = rx.recv().unwrap();
+        assert_eq!(seen.head.contains(EXPECT), !cfg!(windows), "{}", seen.head);
+        assert_eq!(seen.body_bytes, BIG);
+    }
+
+    /// The test CA's leaf certificate as a rustls server config.
+    fn leaf_tls_config() -> Arc<rustls::ServerConfig> {
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![CertificateDer::from(LEAF)],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(LEAF_KEY)),
+            )
+            .unwrap();
+        Arc::new(config)
+    }
+
+    /// Reads one request head byte by byte (no body byte consumed); `None` once the client
+    /// closed or went quiet.
+    fn read_head_from(stream: &mut impl Read) -> Option<String> {
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).ok()?;
+            head.push(byte[0]);
+        }
+        Some(String::from_utf8(head).unwrap().to_ascii_lowercase())
+    }
+
+    /// Reads up to `len` bytes, stopping early when the client closes or goes quiet.
+    fn read_up_to(stream: &mut impl Read, len: usize) -> usize {
+        let mut total = 0;
+        let mut buf = vec![0u8; 65536];
+        while total < len {
+            let want = buf.len().min(len - total);
+            match stream.read(&mut buf[..want]) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => total += n,
+            }
+        }
+        total
+    }
+
+    /// `https://` (ureq): the server keeps the connection open and refuses `Expect` with 417
+    /// before it reads any body, but only after ureq's 1 s wait ran out, so ureq has already
+    /// started the body. No `100 Continue` came, so the 417 still refuses `Expect`: resent once
+    /// without it. The server serves any number of requests per connection, so ureq's pool may
+    /// carry the resend on the same one.
+    #[test]
+    fn https_keep_alive_417_after_the_wait_is_resent_without_expect() {
+        let config = leaf_tls_config();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let requests = Arc::new(AtomicUsize::new(0));
+        let count = requests.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for _ in 0..3 {
+                let Ok((mut tcp, _)) = listener.accept() else {
+                    return;
+                };
+                tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut conn = rustls::ServerConnection::new(config.clone()).unwrap();
+                let mut tls = rustls::Stream::new(&mut conn, &mut tcp);
+                while let Some(head) = read_head_from(&mut tls) {
+                    count.fetch_add(1, SeqCst);
+                    if head.contains(EXPECT) {
+                        // Twice ureq's 1 s `Await100` wait, without reading the body first.
+                        std::thread::sleep(Duration::from_secs(2));
+                        tls.write_all(REPLY_417_KEEP_ALIVE).unwrap();
+                        tls.flush().unwrap();
+                        // The refusal is out; take whatever body the client still sends.
+                        let body_bytes = read_up_to(&mut tls, content_length(&head));
+                        let _ = tx.send(Seen { head, body_bytes });
+                        continue;
+                    }
+                    let mut body = vec![0u8; content_length(&head)];
+                    tls.read_exact(&mut body).unwrap();
+                    tls.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                        .unwrap();
+                    tls.flush().unwrap();
+                    let _ = tx.send(Seen {
+                        head,
+                        body_bytes: body.len(),
+                    });
+                }
+            }
+        });
+        let transport = HttpTransport::new(&format!("https://localhost:{port}"))
+            .unwrap()
+            .with_test_roots(&[CA]);
+        let r = transport.send(post(BIG)).unwrap();
+        drop(transport);
+        assert_eq!((r.status, r.body.as_slice()), (200, &b"ok"[..]));
+        // On Windows no `Expect` is sent, so there is no 417 and no second attempt.
+        let attempts = if cfg!(windows) { 1 } else { 2 };
+        assert_eq!(requests.load(SeqCst), attempts, "the 417 was not resent");
+        let seen: Vec<Seen> = (0..attempts).map(|_| rx.recv().unwrap()).collect();
+        if !cfg!(windows) {
+            assert!(seen[0].head.contains(EXPECT), "{}", seen[0].head);
+        }
+        let last = &seen[attempts - 1];
+        assert!(!last.head.contains("expect"), "{}", last.head);
+        assert_eq!(last.body_bytes, BIG);
+    }
+
+    /// The `https://` watcher's test for a `100` status line at the start of the input.
+    #[test]
+    fn a_100_status_line_is_recognised() {
+        assert!(is_continue(b"HTTP/1.1 100 Continue\r\n\r\n"));
+        assert!(is_continue(b"HTTP/1.0 100 \r\n\r\n"));
+        assert!(is_continue(b"HTTP/1.1 100\r\n\r\n"));
+        assert!(!is_continue(b"HTTP/1.1 1000 Odd\r\n\r\n"));
+        assert!(!is_continue(b"HTTP/1.1 417 Expectation Failed\r\n\r\n"));
+        assert!(!is_continue(b"HTTP/1.1 103 Early Hints\r\n\r\n"));
+        assert!(!is_continue(b"HTTP/1.1 100"));
+        assert!(!is_continue(b""));
     }
 
     #[test]

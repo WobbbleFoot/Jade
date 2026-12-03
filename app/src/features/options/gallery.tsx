@@ -8,6 +8,7 @@ import type { GallerySection } from "../dev-gallery/layout";
 import { commands } from "../../ipc/bindings";
 import type { OptionsApi } from "./api";
 import { DeckOptions } from "./DeckOptions";
+import { EXTRAS_SECTIONS } from "./extras/gallery";
 
 const failing: OptionsApi = new Proxy<OptionsApi>(commands, {
   get: () => () => Promise.resolve({ status: "error", error: { kind: "Db", message: "gallery" } }),
@@ -94,4 +95,5 @@ export const OPTIONS_SECTIONS: GallerySection[] = [
   section("deck-options-error", "Deck options — error", () =>
     frame(<DeckOptions deckId={1} api={failing} />),
   ),
+  ...EXTRAS_SECTIONS,
 ];

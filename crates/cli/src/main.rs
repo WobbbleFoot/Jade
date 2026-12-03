@@ -44,7 +44,7 @@ fn run(args: &[String]) -> Result<String, String> {
             if Path::new(path).exists() {
                 return Err(format!("{path} already exists"));
             }
-            open(path, true)?.close(false).map_err(err)?;
+            open(path, true)?.close().map_err(err)?;
             Ok(format!("created {path}\n"))
         }
         ["info", path] => {

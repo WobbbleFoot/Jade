@@ -42,7 +42,7 @@ fn browser_first_page(c: &mut Criterion) {
         ..Notetype::default()
     };
     let ntid = col.add_notetype(nt).unwrap().output;
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let db = rusqlite::Connection::open(&path).unwrap();
     db.execute_batch("BEGIN").unwrap();
@@ -144,7 +144,7 @@ fn browser_first_page(c: &mut Criterion) {
             .unwrap()
         });
     });
-    col.close(false).unwrap();
+    col.close().unwrap();
     if std::env::var_os("JADE_BENCH_KEEP").is_none() {
         let _ = std::fs::remove_file(&path);
     } else {

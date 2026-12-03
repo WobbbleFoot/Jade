@@ -5,6 +5,7 @@
  */
 import { CardFrame } from "../../card-frame/CardFrame";
 import { useAppearance } from "../../design/theme";
+import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
 import type { BrowserMode, BrowserRow } from "../../ipc/bindings";
@@ -42,6 +43,8 @@ export function Inspector({
   selectedCount,
   activeId,
   row,
+  failed = false,
+  onRetry,
   columns,
 }: {
   api: BrowserApi;
@@ -49,6 +52,10 @@ export function Inspector({
   selectedCount: number;
   activeId: number | null;
   row: BrowserRow | null;
+  /** The active row's cells could not be loaded. */
+  failed?: boolean;
+  /** Fetch the failed row again (the failed state's Try Again). */
+  onRetry?: () => void;
   columns: readonly string[];
 }) {
   const s = STRINGS.inspector;
@@ -63,6 +70,18 @@ export function Inspector({
     return (
       <aside aria-label={s.tabs} className="flex h-full flex-col justify-center bg-content">
         <EmptyState size="inline" title={s.none} description={s.noneBody} />
+      </aside>
+    );
+  }
+  if (failed) {
+    // One next step (DESIGN_SYSTEM principle 5): fetch the row again.
+    return (
+      <aside aria-label={s.tabs} className="flex h-full flex-col justify-center bg-content">
+        <EmptyState
+          size="inline"
+          title={s.loadFailed}
+          action={onRetry ? <Button onClick={onRetry}>{STRINGS.search.retry}</Button> : undefined}
+        />
       </aside>
     );
   }

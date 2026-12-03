@@ -54,7 +54,7 @@ impl Drop for TempDb {
 fn build(path: &Path, days: i64, orphan_back: Option<Range<i64>>) {
     let col = Collection::open(path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
     let nda = col.timing_today().unwrap().next_day_at.0;
-    col.close(false).unwrap();
+    col.close().unwrap();
 
     let db = rusqlite::Connection::open(path).unwrap();
     db.execute_batch("BEGIN").unwrap();
@@ -104,14 +104,14 @@ fn study_summary(c: &mut Criterion) {
         c.bench_function("session_summary 30 min / 2M revlog rows", |b| {
             b.iter(|| col.session_summary(since).unwrap());
         });
-        col.close(false).unwrap();
+        col.close().unwrap();
     }
     {
         let (_tmp, col) = open_built("1234", 1_234, None);
         c.bench_function("study_streak 1234 days / 2M revlog rows", |b| {
             b.iter(|| col.study_streak().unwrap());
         });
-        col.close(false).unwrap();
+        col.close().unwrap();
     }
     {
         let (_tmp, col) = open_built("orphans", 365, Some(ORPHAN_BACK));
@@ -119,7 +119,7 @@ fn study_summary(c: &mut Criterion) {
             "study_streak orphan-heavy (500k orphans) / 2M revlog rows",
             |b| b.iter(|| col.study_streak().unwrap()),
         );
-        col.close(false).unwrap();
+        col.close().unwrap();
     }
 }
 

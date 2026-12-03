@@ -52,6 +52,11 @@ export interface BulkActionsProps {
   resolve: (generation: number, want: "cards" | "notes") => Promise<Result<number[]> | Stale>;
   /** State of the active row, for Toggle Suspend. */
   activeState: RowState | null;
+  /**
+   * The active row's state is unknown (its cells failed to load): Toggle Suspend is disabled and
+   * its shortcut does nothing, rather than guessing a direction.
+   */
+  activeUnknown?: boolean;
   /** Re-run the search after a change (or an undo). */
   onChanged: () => void;
   /** Replace the search text (Find Duplicates → Show). */
@@ -67,6 +72,7 @@ export function useBulkActions({
   generation,
   resolve,
   activeState,
+  activeUnknown = false,
   onChanged,
   onSearch,
   onExport,
@@ -219,7 +225,7 @@ export function useBulkActions({
         </MenuItem>
       </Submenu>
       <MenuSeparator />
-      <MenuItem disabled={none} shortcut="Mod+J" onSelect={toggleSuspend}>
+      <MenuItem disabled={none || activeUnknown} shortcut="Mod+J" onSelect={toggleSuspend}>
         {ACTIONS.suspend}
       </MenuItem>
       <MenuItem disabled={none} onSelect={bury}>
@@ -317,7 +323,10 @@ export function useBulkActions({
         open("addTags");
       });
     if (e.shiftKey && !e.altKey && key === "k") return run(toggleMark);
-    if (!e.shiftKey && !e.altKey && key === "j") return run(toggleSuspend);
+    if (!e.shiftKey && !e.altKey && key === "j")
+      return run(() => {
+        if (!activeUnknown) toggleSuspend();
+      });
     if (e.shiftKey && !e.altKey && key === "d")
       return run(() => {
         open("due");

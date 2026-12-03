@@ -781,17 +781,21 @@ fn refusals_of_80_mib_bodies_reach_the_client() {
     let tight = Server::start_with(|c| c.max_collection_bytes = 1024 * 1024);
     let token = Some(tight.auth.access_token.clone());
     let too_big = upload(&tight, token);
+    // Printed on every OS (to stderr, shown on a passing run by the nextest override for this
+    // test), so the CI log says which outcome each platform saw.
+    let os = std::env::consts::OS;
+    for (what, reply) in [("401", &anonymous), ("413", &too_big)] {
+        match reply {
+            Ok(reply) => eprintln!("{os}: the {what} refusal arrived (status {})", reply.status),
+            Err(err) => eprintln!("{os}: the {what} refusal was lost: {err:?}"),
+        }
+    }
     if cfg!(windows) {
-        for (what, reply, status) in [("401", &anonymous, 401), ("413", &too_big, 413)] {
+        for (reply, status) in [(&anonymous, 401), (&too_big, 413)] {
             match reply {
-                Ok(reply) => {
-                    assert_eq!(reply.status, status);
-                    println!("windows: the {what} refusal arrived");
-                }
-                Err(err) => {
-                    assert_eq!(err.kind, AppErrorKind::Io, "{err:?}");
-                    println!("windows: the {what} refusal was lost (known limit): {err:?}");
-                }
+                Ok(reply) => assert_eq!(reply.status, status),
+                // Lost to the reset (known limit).
+                Err(err) => assert_eq!(err.kind, AppErrorKind::Io, "{err:?}"),
             }
         }
         return;
@@ -906,4 +910,74 @@ fn chunked_media_requests_stop_at_the_auth_cap() {
     let _ = stream.read_to_end(&mut got);
     let reply = String::from_utf8_lossy(&got);
     assert!(reply.starts_with("HTTP/1.1 413"), "{reply:?}");
+}
+
+// ---- SYNC-EXPECT-FOLLOW-2a: every over-cap 413 is the JSON quota envelope -------------------
+
+/// Sends a chunked body of 1 MiB (16 x 64 KiB chunks, no final chunk) to `path` and returns
+/// everything the server sends before it closes or 10 s pass.
+fn chunked_reply(server: &Server, path: &str, bearer: Option<&str>) -> String {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(addr(server)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let auth = bearer.map_or(String::new(), |t| format!("Authorization: Bearer {t}\r\n"));
+    stream
+        .write_all(
+            format!(
+                "POST {path} HTTP/1.1\r\nHost: x\r\nX-Jade-Sync-Version: 1\r\n{auth}\
+                 Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+    let chunk = vec![b' '; 64 * 1024];
+    for _ in 0..16 {
+        // The server may refuse and close before all of it is sent.
+        if stream
+            .write_all(format!("{:x}\r\n", chunk.len()).as_bytes())
+            .and_then(|()| stream.write_all(&chunk))
+            .and_then(|()| stream.write_all(b"\r\n"))
+            .is_err()
+        {
+            break;
+        }
+    }
+    let mut got = Vec::new();
+    // A timeout leaves what arrived in `got`; the assertions say what was missing.
+    let _ = stream.read_to_end(&mut got);
+    String::from_utf8_lossy(&got).into_owned()
+}
+
+/// A chunked body declares no length, so it is cut off only once the handler reads past the
+/// cap. That `413` comes from the body reader, not from our header check, and must still be
+/// the JSON `quota` error the client parses (SYNC_PROTOCOL §2), on a bearer route and on an
+/// auth route. (`media/begin` never reads its body, so `media/download` stands in for the
+/// bearer routes.)
+#[test]
+fn chunked_bodies_over_the_cap_get_the_quota_envelope() {
+    let server = Server::start();
+    let token = server.auth.access_token.clone();
+    for (path, bearer) in [
+        (ep::MEDIA_DOWNLOAD, Some(token.as_str())),
+        (ep::AUTH_LOGIN, None),
+    ] {
+        let reply = chunked_reply(&server, path, bearer);
+        assert!(reply.starts_with("HTTP/1.1 413"), "{path}: {reply:?}");
+        assert!(
+            reply
+                .to_ascii_lowercase()
+                .contains("content-type: application/json"),
+            "{path}: {reply:?}"
+        );
+        let body = &reply[reply.find("\r\n\r\n").unwrap() + 4..];
+        let error: serde_json::Value = serde_json::from_str(body)
+            .unwrap_or_else(|e| panic!("{path}: body is not JSON ({e}): {reply:?}"));
+        assert_eq!(error["error"]["kind"], "quota", "{path}: {reply:?}");
+        assert_eq!(
+            error["error"]["message"], "request body is larger than allowed",
+            "{path}: {reply:?}"
+        );
+    }
 }
