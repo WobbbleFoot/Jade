@@ -20,7 +20,7 @@ export function OptionsTab({
   };
   return (
     <div
-      data-screen-scroller=""
+      data-screen-scroller="options"
       className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-5 overflow-y-auto p-5"
     >
       <FormField label={S.sortField} description={S.sortHint}>
