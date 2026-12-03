@@ -2471,6 +2471,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - e2e screen-error ×3 6/6. Full merge GATES_SCANS=all: PASS G0 G4 G5 G6 G7 G8 · FAIL G1 (1 failed / 1416 passed): [webkit] custom-scheduling.security.spec.ts:142 endless-script time limit 1019 ms vs < 1000, load average 18–19 on 8 cores. Rerun once unchanged: 9/9. G6 PASS, no picture update. **G7 startup 535034 B** (baseline 532413, +2.6 KB).
 - Pictures vs origin/main: exactly the 3 new approved. Outside app/: DESIGN_SYSTEM.md only (§2.5, §8).
 - MSG-OUT (master): results; waiting for MERGE-LOCK after BATCH-67 (76e9ea7e on main).
+- Merged origin/main `76e9ea7e` (`0fb2a1ae`); vitest app-frame + quick gate running.
+- MSG-IN (master): **MERGE-LOCK granted** for the SEB push; main green on 76e9ea7e (CI 47187758658); WebKit timing logged as a flake to watch; 3 pictures and §8 approved. Push code-only --no-ff, send the SHA, release the lock after main CI is green.
+- On `0fb2a1ae`: vitest app-frame 243/243; quick gate GATES_SCANS=all PASS G0 G1 G8 (vitest 3153, scans 2). Pushing.
 
 ## Open items (kept current)
 | Item | Waiting on | Since |

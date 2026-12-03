@@ -50,3 +50,12 @@ There was no error boundary in `app/src`: a screen whose code failed to load, or
 - `just check-fast`: OK, 3108 tests.
 - Quick gate `GATES_SCANS=all`, first run: **G1 FAIL**, new `.skip` count 5 > baseline 4. The cause was eb's `test.skip(browserName !== "chromium")` in the new spec. Only the chromium project runs `e2e/nav`, and nothing in the spec is Chromium-only, so I removed it (`b79a24aa`); in WebKit (AW-MOTION-c) the spec will also show whether a failed import is retried there. Rerun: `PASS G0 G1 G8` (rust 1855, vitest 3108).
 - Full `--level merge` (G6, G7): pending, in a master slot.
+
+## Review rounds
+- **r1 (master: CHANGES_REQUESTED, 1 Must).** Must: away-and-back after a failed import showed the error again even once the code was in. Fixed by helper seb-r1 (per-feature failed-import renewers, renewed by any successful fetch); focus to the h1 after a successful Try Again (`followHeading`); SrH1; comments that claimed rendering refetches; the false log claim. Reds `ce5e6066`, `4b6761ba` → fixes `047a4e23`, `1af32571`. §2.5 nits fixed by me. WebKit carried to AW-MOTION-c (the master added the OPEN_QUESTIONS line). **role="alert" kept** (an error is what alert is for; it is the only thing that says the screen failed; the h1 focus speaks only the screen name): accepted.
+- **My gate found a race (r2).** Under load, a return visit mounted before the hold's fetch finished and rendered the old rejected lazy. Fix (helper seb-r2): a new boundary mount makes a fresh attempt (`renewIfFailed` in the constructor, once per mount, never in render). Reds `cd116674` → `e77c2210`. e2e forces the race with a 400 ms delayed first load. **Master: APPROVED.**
+
+## Final checks (head `0fb2a1ae`)
+- Full `--level merge` GATES_SCANS=all on `25dd88f9`: PASS G0 G4 G5 G6 G7 G8; G1 1 failed / 1416 passed, the one failure an unrelated WebKit timing test (custom-scheduling.security.spec.ts:142, 1019 ms vs < 1000 at load 18–19), rerun unchanged 9/9; the master logged it as a flake to watch. G6 no picture update; **G7 startup 535034 B** (baseline 532413).
+- e2e screen-error ×3 6/6. After merging origin/main `76e9ea7e`: vitest app-frame 243/243; quick gate PASS (vitest 3153).
+- §8 updated for A-BUTTON-TITLE-CASE (owner) in the same push.
