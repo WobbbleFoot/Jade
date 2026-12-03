@@ -51,6 +51,7 @@ import {
   setFieldHtml,
 } from "./engine";
 import { useAppSettings } from "../settings/AppSettings";
+import { editorMediaUrl } from "./media";
 import { pasteMode } from "./paste";
 import { RecorderDialog } from "./recording/RecorderDialog";
 import type { RecorderEnv } from "./recording/recorder";
@@ -77,6 +78,7 @@ export interface FieldEditorProps {
   onCollapsedChange?: ((collapsed: boolean) => void) | undefined;
   /** HTML of the note's other fields (cloze numbering). */
   otherFields?: () => readonly string[];
+  /** Media filename → shown URL. Default: the media protocol (`editorMediaUrl`). */
   mediaUrl?: ((filename: string) => string) | undefined;
   mediaApi?: MediaApi | undefined;
   /** Test/gallery override of the microphone environment (P12.06). */
@@ -440,7 +442,7 @@ export function FieldEditor({
   collapsed = false,
   onCollapsedChange,
   otherFields,
-  mediaUrl,
+  mediaUrl = editorMediaUrl,
   mediaApi,
   recorderEnv,
   focusOnMount,
@@ -475,7 +477,7 @@ export function FieldEditor({
     const ed = createFieldEditor({
       element: host.current,
       html: latest.current.html,
-      ...(mediaUrl ? { mediaUrl } : {}),
+      mediaUrl,
       otherFields: () => latest.current.otherFields?.() ?? [],
       onChange: (next) => {
         latest.current.html = next;

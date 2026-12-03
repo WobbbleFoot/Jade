@@ -101,6 +101,24 @@ test("a paste into a field keeps only what any paste may keep, whatever bookkeep
   );
 });
 
+test("a field's media picture loads from the media protocol, not the app document @security", async ({
+  page,
+}) => {
+  await showInFront(page, '<img src="x.png">');
+  const img = front(page).locator("img:not(.ProseMirror-separator)");
+  await expect(img).toHaveCount(1);
+  const src = await img.getAttribute("src");
+  // The gallery runs the mock IPC (which defines __TAURI_INTERNALS__), so the app picks the
+  // webview's media protocol form; any of the three media bases is right, the app origin is not.
+  expect(src).toMatch(
+    /^(jade-media:\/\/localhost\/|http:\/\/jade-media\.frame\.localhost\/|https?:\/\/[^/]+\/media\/)x\.png$/,
+  );
+  expect(src).not.toBe(new URL("x.png", page.url()).href);
+  // The stored HTML keeps the bare filename.
+  await page.getByRole("button", { name: "Edit HTML of Front" }).click();
+  await expect(page.getByRole("textbox", { name: "Front HTML" })).toContainText('src="x.png"');
+});
+
 test("nothing a field shows paints outside the field's box @security", async ({ page }) => {
   await showInFront(page, field("styles that load resources or cover the window"));
   const box = front(page);
