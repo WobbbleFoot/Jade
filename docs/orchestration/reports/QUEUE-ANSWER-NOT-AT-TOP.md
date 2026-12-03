@@ -8,8 +8,21 @@
 - `sync_answered_entries` pops per Anki: intraday anywhere, main head first (`main.front()` before any scan), then a defensive scan that can't be reached. `fate`/`Fate` are replaced by `requeued_entry` (Anki `maybe_requeue_learning_card`, learning.rs:72-90), which is skipped for a finished preview (mod.rs:224-228). The `seen` set is gone: a second answer to the same card pops its requeued entry again, as in Anki.
 - Rev 1: `sync_answered_entries` returns `Result<Option<CardId>>` (the missing answered card). The counts call and the top check (`sync_or_rebuild`) rebuild the queues and store the id in `CardQueues.missing_answered`. The next fetch returns `missing_card(id)` once and clears it. The fetch's own sync still returns the error with the queues cleared. Only that cause triggers a rebuild; any other error propagates.
 - Nits: stale comments rewritten (session.rs module doc, the sync doc, and the oracle comment that was at session_tests.rs:619). `ensure_queues`'s build branch is extracted into `rebuild_queues(deck)` for reuse.
-- "Done when": see the evidence below. Each red test was red on the base and red again with its part of the fix reverted, except the guard test, which is green on the base by design.
-- Checks (after the main@eeaa0097 merge): see "Checks".
+- "Done when":
+  - ✔ Same-second finished preview: not offered again, no extra revlog row.
+  - ✔ An answer below the top gives InvalidInput, with nothing written.
+  - ✔ A failed answer records nothing.
+  - ✔ A prefetched next card is still accepted.
+  - ✔ A missing answered card is reported once whatever the call order.
+  - ✔ The oracle follows Anki's pop rule.
+  - ✔ Nits done.
+  - Each red test was red on the base and red again with its part of the fix reverted (evidence below). The guard test is green on the base by design.
+- Checks:
+  - session tests: 46/46 passed.
+  - `just parity`: 15/15 passed (`next_states` = testkit scheduler.rs:206).
+  - `just check-fast` after the main@eeaa0097 merge: OK, nextest 1470/1470 passed.
+  - Quick gate: `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (25s)`.
+  - One transient G1 "#[ignore] 4 > 3" failure on the first run, not reproducible; see Checks.
 
 ## Tests added / changed (`crates/core/src/scheduler/queue/session_tests.rs`)
 | Test | What it proves | RULE / doc § |
@@ -42,7 +55,16 @@ Revert-red, one part of the fix at a time on 35fdd624, then restored with `git c
 - Session tests with the fix: 46/46 passed.
 - `just parity`: 15/15 passed, including `next_states` (crates/testkit/tests/parity/scheduler.rs:206, which builds the queues and then answers by id), `answer_sequences`, `learning_session`, `queue_order` and `load_balancer`.
 - `just check-fast` before the main@eeaa0097 merge: OK (jade-core nextest, clippy, fmt; vitest related 400/400; tsc).
-- After the merge: see "Gate lines" below.
+- `just check-fast` after the merge: the first run failed because /home was full ("No space left on device", mold "Disk full?", 784 MB free machine-wide). I deleted only my own incremental cache (`~/.cache/jade-target/scheduler/debug/incremental`, 2 GB) and re-ran: `check-fast: OK (8 changed files)`; fmt OK; clippy -p jade-app -p jade-cli -p jade-core -p jade-sync-server -p jade-testkit reused (passed on this exact tree); nextest on the same packages: `1470 tests run: 1470 passed (5 slow), 3 skipped` (jade-testkit's parity binary included).
+- Quick gate (`tools/gates/run.sh --level quick --paths <the 6 changed paths>`), final run with `GATES_NO_REUSE=1`:
+  - `G0 PASS — rust rename (4s)`
+  - `G1 PASS — rust 1470 (20s)`
+  - `G8 PASS — brand clean · Rust licences ok (JS licences checked when app manifests change) (1s)`
+  - `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (25s)`
+- Gate history:
+  - The first quick-gate run (right after the disk-full episode, with G0 and G1 in parallel) gave `G1 FAIL — new #[ignore] tests (4 > baseline 3)`. This branch adds no `#[ignore]`. The gate's own grep (`grep -rE '#\[ignore' crates app/src-tauri --include='*.rs'`) counts 3 before and after: study_summary_perf_tests.rs:99, backup/perf_bench.rs:116, apkg/tests.rs:478.
+  - A watcher polling that grep during two later G1 runs never saw 4. The cause is unexplained: a transient `.rs` file under crates/ during the run is likely, not from this diff.
+  - The re-runs were `G1 PASS — rust (reused) (0s)`, then `GATES_NO_REUSE=1` `G1 PASS — rust 1470 (22s)`, then the full run above.
 
 ## Decisions & assumptions
 Owner answers applied: A-QUEUE-MISSING-CARD (option B: a missing answered card is still reported, and the queues recover by rebuilding; Rev 1 keeps it reported once whatever the call order, in `missing_answered`), A-ANKI-REF (all Anki citations come from tools/parity/anki-ref), A-P16.01 / A-Q6 / A-NAME-JADE (nothing applicable to this change).
