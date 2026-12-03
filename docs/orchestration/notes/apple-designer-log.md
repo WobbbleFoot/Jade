@@ -1859,6 +1859,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Its second message: the record shows the takeover (`0d426e8b`, pushed). Checked on `record/record` `0d426e8b`: LOG 03:11Z NOTE (takes over from MASTER_HANDOFF; 7a at its limit, not listed), and the owner verbatim to it: "Are you  apple-designer-71\n     Message 43ffba as the master. if not announce yourself". Confirmed. Master messages go to [43ffba] from now.
 - It says: ask it for MERGE-LOCK once the owner OKs SIDEBAR-FOLD; for TEST-OPT-1c the owner restarts the researcher (A-TEST-OPT-1C-SLOT), and the master gives it the quiet slot for my condition 2.
 
+### 2026-12-03T03:35Z — the master session renamed to "master"
+- Message from the same socket (1294493): the owner renamed [43ffba] to "master". ListAgents shows `master [43ffba]` ("says it was master-session-handoff-plan until 3m ago"). Same session, same ref; master messages go to "master".
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
