@@ -18,6 +18,8 @@
   "deck.counts.review": "To Review",
   "deck.description.done": "Done",
   "deck.description.label": "Description",
+  "deck.description.less": "Show less",
+  "deck.description.more": "Show more",
   "deck.description.title": "Edit Description",
   "deck.done.backToDecks": "Back to Decks",
   "deck.done.body": "You’ve finished the cards due in this deck.",

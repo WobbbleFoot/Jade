@@ -39,6 +39,8 @@ export const STRINGS = {
     label: t("deck.description.label"),
     title: t("deck.description.title"),
     done: t("deck.description.done"),
+    more: t("deck.description.more"),
+    less: t("deck.description.less"),
   },
   more: {
     label: (name: string) => t("deck.more.label", { name }),

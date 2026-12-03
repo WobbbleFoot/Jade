@@ -7,7 +7,7 @@
  * about the current deck. Navigation goes out through props or the command bus.
  */
 import { Check, ChevronLeft } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -463,19 +463,18 @@ export function DeckOverview({
             (§5.2: "When the tile is narrow the numbers go below and may wrap"). */}
         <div className="mt-2 flex flex-wrap items-start justify-between gap-x-12 gap-y-6">
           <div className="flex min-w-0 flex-[1_1_22rem] flex-col items-start gap-2">
-            <h1 id="deck-title" className="text-screen-title text-label [overflow-wrap:break-word]">
-              {load.node.name}
+            {/* A name is the user's own text: isolated (an Arabic name in an English UI keeps its order),
+                and a word too long for the line breaks inside itself (anywhere, not break-word:
+                the start-aligned column sizes to its content). */}
+            <h1 id="deck-title" className="text-screen-title text-label [overflow-wrap:anywhere]">
+              <bdi>{load.node.name}</bdi>
             </h1>
             {parents.length > 0 && (
-              <p className="text-fine text-label-2 [overflow-wrap:break-word]">
+              <p className="text-fine text-label-2 [overflow-wrap:anywhere]">
                 {STRINGS.fullName(parents.join(" › "))}
               </p>
             )}
-            {desc && (
-              <section aria-label={STRINGS.description.label} className="mt-2 max-w-measure">
-                <Description blocks={descriptionBlocks(desc.text, desc.markdown)} />
-              </section>
-            )}
+            {desc && <DescriptionBlock blocks={descriptionBlocks(desc.text, desc.markdown)} />}
           </div>
           {!emptyDeck && !done && <Counts node={load.node} />}
         </div>
@@ -526,6 +525,53 @@ export function DeckOverview({
         onSaved={() => void reload()}
       />
     </div>
+  );
+}
+
+/**
+ * The description in the prose width, at most about nine lines until "Show more": a long one
+ * (Anki decks often carry pages of instructions) must not push Study Now below the fold.
+ */
+function DescriptionBlock({ blocks }: { blocks: ReturnType<typeof descriptionBlocks> }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      setLong(el.scrollHeight > el.clientHeight + 1);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+  return (
+    <section
+      aria-label={STRINGS.description.label}
+      className="mt-2 flex max-w-measure flex-col items-start gap-1"
+    >
+      <div ref={ref} id="deck-description" className={open ? "" : "max-h-[9lh] overflow-hidden"}>
+        <Description blocks={blocks} />
+      </div>
+      {(long || open) && (
+        <Button
+          variant="plain"
+          size="sm"
+          className="-ms-3"
+          aria-expanded={open}
+          aria-controls="deck-description"
+          onClick={() => {
+            setOpen((o) => !o);
+          }}
+        >
+          {open ? STRINGS.description.less : STRINGS.description.more}
+        </Button>
+      )}
+    </section>
   );
 }
 

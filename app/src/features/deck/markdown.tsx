@@ -98,7 +98,7 @@ function renderInline(parts: readonly Inline[]): ReactNode {
 
 export function Description({ blocks }: { blocks: readonly Block[] }) {
   return (
-    <div className="flex flex-col gap-2 text-reading text-label-2 [overflow-wrap:break-word]">
+    <div className="flex flex-col gap-2 text-reading text-label-2 [overflow-wrap:anywhere]">
       {blocks.map((b, i) => {
         if (b.kind === "h")
           return (
