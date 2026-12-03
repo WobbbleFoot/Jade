@@ -4,10 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import { commands, type CongratsInfo, type MenuAction } from "../../ipc/bindings";
+import { commands, type CongratsInfo, type MenuAction, type Op } from "../../ipc/bindings";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
+import type { FilteredApi } from "../filtered/api";
 import type { DeckApi } from "./api";
 import { DeckOverview } from "./DeckOverview";
 
@@ -330,6 +331,154 @@ describe("Deck overview", () => {
       await waitFor(() => {
         expect(dispatched).toEqual(["openAdd"]);
       });
+    });
+  });
+});
+
+describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
+  const op = <T,>(output: T, name: Op) => ok({ output, changes: {} as never, op: name });
+
+  /** The real mock backend, with a spy on the deck tree so each (re)load can be counted. */
+  function trackedApi(filteredId: number | null) {
+    const studyDeckTree = vi.fn(async () => {
+      const r = await commands.studyDeckTree();
+      if (r.status === "error") return r;
+      const mark = (n: typeof r.data): typeof r.data => ({
+        ...n,
+        filtered: n.deckId === filteredId ? true : n.filtered,
+        children: n.children.map(mark),
+      });
+      return { status: "ok" as const, data: mark(r.data) };
+    });
+    const api: DeckApi = { ...commands, studyDeckTree };
+    return { api, studyDeckTree };
+  }
+
+  /** Waits for the first load, then returns how many tree fetches it took. */
+  async function loaded(studyDeckTree: ReturnType<typeof vi.fn>) {
+    await screen.findByRole("heading", { level: 1 });
+    return studyDeckTree.mock.calls.length;
+  }
+
+  it("a filtered deck offers Rebuild, Empty, Edit filtered deck… and Browse deck, not Custom Study or Options", async () => {
+    const deck = dueDeck();
+    const { api } = trackedApi(deck.id);
+    setup(deck.id, { api });
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getByRole("button", { name: "Rebuild" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Empty" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit filtered deck…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Browse deck" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Custom Study…" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Options" })).not.toBeInTheDocument();
+  });
+
+  it("Rebuild asks core to rebuild this deck, reports core's count and reloads", async () => {
+    const deck = dueDeck();
+    const { api, studyDeckTree } = trackedApi(deck.id);
+    const rebuild = vi.fn(() => op(7, "buildFilteredDeck"));
+    const filteredApi: FilteredApi = { ...commands, schedulerFilteredRebuild: rebuild };
+    const { user } = setup(deck.id, { api, filteredApi });
+    const before = await loaded(studyDeckTree);
+    await user.click(screen.getByRole("button", { name: "Rebuild" }));
+    expect(rebuild).toHaveBeenCalledWith(deck.id);
+    expect((await screen.findAllByText("Rebuilt: 7 cards")).length).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(studyDeckTree.mock.calls.length).toBeGreaterThan(before);
+    });
+  });
+
+  it("Empty asks core to empty this deck, offers Undo that undoes and reloads", async () => {
+    const deck = dueDeck();
+    const { api, studyDeckTree } = trackedApi(deck.id);
+    const empty = vi.fn(() => op(null, "emptyFilteredDeck"));
+    const undo = vi.fn(() => op(null, "emptyFilteredDeck"));
+    const filteredApi: FilteredApi = {
+      ...commands,
+      schedulerFilteredEmpty: empty,
+      collectionUndo: undo,
+    };
+    const { user } = setup(deck.id, { api, filteredApi });
+    const before = await loaded(studyDeckTree);
+    await user.click(screen.getByRole("button", { name: "Empty" }));
+    expect(empty).toHaveBeenCalledWith(deck.id);
+    expect(
+      (await screen.findAllByText("Filtered deck emptied; cards returned home")).length,
+    ).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(studyDeckTree.mock.calls.length).toBeGreaterThan(before);
+    });
+    const afterEmpty = studyDeckTree.mock.calls.length;
+    expect(undo).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(undo).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(studyDeckTree.mock.calls.length).toBeGreaterThan(afterEmpty);
+    });
+  });
+
+  it("Edit filtered deck… opens the filtered-deck sheet for this deck", async () => {
+    const deck = dueDeck();
+    const { api } = trackedApi(deck.id);
+    const get = vi.fn(commands.schedulerFilteredGet);
+    const filteredApi: FilteredApi = { ...commands, schedulerFilteredGet: get };
+    const { user } = setup(deck.id, { api, filteredApi });
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit filtered deck…" }));
+    expect(await screen.findByRole("dialog", { name: "Edit Filtered Deck" })).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith(deck.id);
+  });
+
+  describe("Custom Study", () => {
+    const customApi = (): FilteredApi => ({
+      ...commands,
+      schedulerCustomStudyDefaults: () =>
+        ok({ extendNew: 5, extendReview: 0, availableNew: 12, availableReview: 40, tags: [] }),
+      schedulerCustomStudy: () => op(null, "buildFilteredDeck"),
+    });
+
+    it("when it built a deck, dispatches studyNow (not onStudy) and does not reload", async () => {
+      const { api, studyDeckTree } = trackedApi(null);
+      const onStudy = vi.fn();
+      const { user, dispatched } = setup(dueDeck().id, {
+        api,
+        filteredApi: customApi(),
+        onStudy,
+      });
+      const before = await loaded(studyDeckTree);
+      await user.click(screen.getByRole("button", { name: "Custom Study…" }));
+      const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
+      await user.click(
+        await within(dialog).findByRole("radio", { name: "Review forgotten cards" }),
+      );
+      await user.click(within(dialog).getByRole("button", { name: "OK" }));
+      await waitFor(() => {
+        expect(dispatched).toEqual(["studyNow"]);
+      });
+      // Today the page dispatches on the bus directly; the onStudy prop is bypassed.
+      expect(onStudy).not.toHaveBeenCalled();
+      expect(studyDeckTree.mock.calls.length).toBe(before);
+    });
+
+    it("when it did not build a deck, reloads the page and dispatches nothing", async () => {
+      const { api, studyDeckTree } = trackedApi(null);
+      const onStudy = vi.fn();
+      const { user, dispatched } = setup(dueDeck().id, {
+        api,
+        filteredApi: customApi(),
+        onStudy,
+      });
+      const before = await loaded(studyDeckTree);
+      await user.click(screen.getByRole("button", { name: "Custom Study…" }));
+      const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
+      expect(await within(dialog).findByText("12 new cards available")).toBeInTheDocument();
+      await user.click(within(dialog).getByRole("button", { name: "OK" }));
+      await waitFor(() => {
+        expect(studyDeckTree.mock.calls.length).toBeGreaterThan(before);
+      });
+      expect(dispatched).toEqual([]);
+      expect(onStudy).not.toHaveBeenCalled();
     });
   });
 });
