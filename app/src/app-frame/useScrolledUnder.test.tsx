@@ -13,8 +13,11 @@ function Probe({ route }: { route: string }) {
     <>
       <output data-testid="scrolled">{String(scrolled)}</output>
       <main ref={ref}>
-        <div data-testid="scroller">
+        <div data-testid="scroller" data-screen-scroller="">
           <p>content</p>
+          <div data-testid="inner">
+            <p>a text area, a code editor, a strip</p>
+          </div>
         </div>
       </main>
     </>
@@ -38,6 +41,14 @@ describe("useScrolledUnder", () => {
 
     scrollTo(scroller, 0);
     expect(state).toHaveTextContent("false");
+  });
+
+  it("ignores an inner scroller: the page stays scrolled while it moves", () => {
+    render(<Probe route="today" />);
+    scrollTo(screen.getByTestId("scroller"), 120);
+    scrollTo(screen.getByTestId("inner"), 30);
+    scrollTo(screen.getByTestId("inner"), 0);
+    expect(screen.getByTestId("scrolled")).toHaveTextContent("true");
   });
 
   it("resets to false when the route changes", () => {

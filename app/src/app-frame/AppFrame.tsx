@@ -204,7 +204,10 @@ function focusOnPage(page: HTMLElement | null): boolean {
  * program draws no ring (`global.css`).
  */
 function focusHeading(page: HTMLElement): void {
-  const heading = page.querySelector<HTMLElement>("h1");
+  // Not one in a hidden or inert part (a tab panel that keeps inactive tabs mounted).
+  const heading = Array.from(page.querySelectorAll<HTMLElement>("h1")).find(
+    (h1) => !h1.closest("[hidden], [inert]"),
+  );
   if (!heading) return;
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
