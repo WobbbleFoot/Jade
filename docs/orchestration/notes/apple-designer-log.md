@@ -2194,6 +2194,10 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - I read the full diff. **Accepted.** Merged; the e2e worktree is fast-forwarded. Not covered: a heading that only becomes unhidden later (attribute change); recorded for the report.
 - MSG-OUT: slot 2 request.
 
+### 2026-12-03T11:59Z — slot 2 GO
+- MSG-IN (master): GO, ~25 min, Chromium, 1 worker; dispatches held; COLPKG and SYNC-CLOSE-BG-a builds, a sync fix round and the Browser vitest build run alongside. Rerun smooth once if noisy; re-shoot frame-* only.
+- Run plan resumed on helper "e2e" at `69e5edd7`, plus a one-line check of which h1 first gets focus (stand-in or `#deck-title`).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
