@@ -159,7 +159,7 @@ describe("InsightsSection", () => {
   it("shows loading first, then a plain error with a retry", async () => {
     const api: InsightsApi = { ...commands, configGetJson: fail };
     renderThemed(<InsightsSection api={api} />);
-    expect(screen.getByText("Loading settings…", { selector: "p" })).toBeVisible();
+    expect(screen.getByRole("progressbar", { name: "Loading settings…" })).toBeVisible();
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Insights settings couldn’t be loaded.",
     );

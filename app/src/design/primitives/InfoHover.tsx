@@ -79,7 +79,10 @@ export function InfoHover({
    * button, and that must not keep hover bubbles open).
    */
   const keyboardFocus = useRef(false);
+  /** A pointer is pressing the ⓘ right now (cleared on release, cancel and blur). */
   const pointerDown = useRef(false);
+  /** Escape just closed it and focus is coming back to the ⓘ: don't reopen it after the pause. */
+  const skipNextFocusOpen = useRef(false);
 
   const cancelFocusOpen = () => {
     if (focusTimer.current !== null) clearTimeout(focusTimer.current);
@@ -110,6 +113,7 @@ export function InfoHover({
           if (details.reason === "trigger-press") setPinned(true);
           return;
         }
+        if (details.reason === "escape-key") skipNextFocusOpen.current = true;
         switch (details.reason) {
           case "trigger-press":
             // A press on a bubble that hover or focus opened pins it instead of closing it.
@@ -142,10 +146,20 @@ export function InfoHover({
             onPointerDown={() => {
               pointerDown.current = true;
             }}
+            onPointerUp={() => {
+              pointerDown.current = false;
+            }}
+            onPointerCancel={() => {
+              pointerDown.current = false;
+            }}
             onFocus={(event) => {
               const byPointer = pointerDown.current;
               pointerDown.current = false;
               keyboardFocus.current = !byPointer && event.currentTarget.matches(":focus-visible");
+              if (skipNextFocusOpen.current) {
+                skipNextFocusOpen.current = false;
+                return;
+              }
               if (!keyboardFocus.current) return;
               cancelFocusOpen();
               focusTimer.current = setTimeout(() => {
@@ -156,6 +170,7 @@ export function InfoHover({
             onBlur={(event) => {
               cancelFocusOpen();
               keyboardFocus.current = false;
+              pointerDown.current = false;
               // Pinned, or focus went into the bubble (a click on its text): stay.
               if (pinned || inside(event.relatedTarget)) return;
               setOpen(false);

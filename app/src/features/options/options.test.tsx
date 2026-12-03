@@ -102,7 +102,9 @@ describe("Deck options", { timeout: 20_000 }, () => {
     });
     const deck = await firstDeck();
     renderThemed(<DeckOptions deckId={deck.id} api={api} />);
-    expect(screen.getByText("Loading options…")).toBeInTheDocument();
+    // The loading state is there from the first moment: its bar carries the label (the status
+    // line's text follows a frame later, so screen readers hear it; AW-SETTINGS-b).
+    expect(screen.getByRole("progressbar", { name: "Loading options…" })).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Try Again" }));
     expect(await screen.findByRole("group", { name: "New Cards" })).toBeInTheDocument();
   });

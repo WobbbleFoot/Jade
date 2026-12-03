@@ -161,7 +161,7 @@ describe("Settings window", () => {
       },
     });
     renderThemed(<SettingsWindow api={api} />);
-    expect(screen.getByText("Loading settings…")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Loading settings…" })).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Try Again" }));
     expect(await screen.findByRole("switch", { name: "Show sidebar" })).toBeInTheDocument();
   });

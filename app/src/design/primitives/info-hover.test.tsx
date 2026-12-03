@@ -216,6 +216,53 @@ describe("InfoHover: pinning, timing and focus (review round 1)", () => {
     });
   });
 
+  // AW-SETTINGS-b, item 1: a click on an ⓘ that already has focus (or any click in macOS WebKit,
+  // which doesn't focus clicked buttons) must not make the next keyboard arrival look like a click.
+  it("opens from the keyboard after the ⓘ was clicked twice, then left and come back to", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <>
+        <InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>
+        <button type="button">after</button>
+      </>,
+    );
+    const button = screen.getByRole("button", { name: "About Learn-ahead limit" });
+    await user.click(button); // pin
+    await user.click(button); // unpin
+    await waitFor(() => {
+      expect(button).toHaveAttribute("aria-expanded", "false");
+    });
+    await user.tab();
+    expect(screen.getByRole("button", { name: "after" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(button).toHaveFocus();
+    await waitFor(() => {
+      expect(button).toHaveAttribute("aria-expanded", "true");
+    });
+  });
+
+  it("stays closed after Escape returns focus to the ⓘ (no reopening after the pause)", async () => {
+    const user = userEvent.setup();
+    renderThemed(<InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>);
+    const button = screen.getByRole("button", { name: "About Learn-ahead limit" });
+    await user.click(button);
+    await screen.findByText(TEXT);
+    act(() => {
+      screen.getByRole("dialog", { name: "About Learn-ahead limit" }).focus();
+    });
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(button).toHaveAttribute("aria-expanded", "false");
+    });
+    act(() => {
+      button.focus();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 500));
+    });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("Escape during the focus pause cancels the opening", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });

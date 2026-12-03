@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -25,17 +26,28 @@ export function Panel({
 }
 
 /**
- * The visible line is the one thing the polite live region announces (the bar has only an
- * aria-label), so it stays readable: "Loading…" is heard once. `textClass` is the line's type,
- * `fine` by default (§2.2).
+ * The loading state: the bar, and under it a status line whose text arrives just after mount, so
+ * screen readers that announce only changes to a live region hear it (once: the bar sits outside
+ * the region). `textClass` is the line's type, `fine` by default (§2.2).
  */
 export function Loading({ label, textClass = "text-fine" }: { label: string; textClass?: string }) {
+  const [said, setSaid] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      setSaid(true);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, []);
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 py-8" aria-live="polite">
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 py-8">
       <div className="w-64">
         <ProgressBar label={label} value={null} />
       </div>
-      <p className={`${textClass} text-label-2`}>{label}</p>
+      <p role="status" className={`${textClass} min-h-[1lh] text-label-2`}>
+        {said ? label : ""}
+      </p>
     </div>
   );
 }
