@@ -26,13 +26,15 @@ import {
 import { STRINGS } from "./strings";
 import { disarmTypeAhead, drainTypeAhead } from "./type-ahead";
 
+/** While open, calls `onChange` when the available items may have changed. Returns the unsubscribe. */
+export type WatchItems = (onChange: () => void) => () => void;
+
 export interface CommandPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Called on every open: the items currently available. */
   getItems: () => readonly PaletteItem[];
-  /** While open, calls `onChange` when the available items may have changed. Returns the unsubscribe. */
-  watchItems?: ((onChange: () => void) => () => void) | undefined;
+  watchItems?: WatchItems | undefined;
   /** Where recents are remembered (default localStorage; null = not remembered). */
   recentsStorage?: RecentsStorage | null | undefined;
 }
@@ -87,6 +89,11 @@ function Highlighted({ text, indices }: { text: string; indices: readonly number
   );
 }
 
+interface ActiveOption {
+  readonly id: string;
+  readonly index: number;
+}
+
 function PaletteBody({
   getItems,
   watchItems,
@@ -100,28 +107,39 @@ function PaletteBody({
   /** The element that had focus before the palette opened (null if none or gone). */
   findOpener: () => HTMLElement | null;
   getItems: () => readonly PaletteItem[];
-  watchItems: ((onChange: () => void) => () => void) | undefined;
+  watchItems: WatchItems | undefined;
   onClose: () => void;
   storage: RecentsStorage | null;
 }) {
   const id = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState(getItems);
-  // Read again when what is available changes while the palette is open (the latest `getItems`).
-  const getItemsRef = useRef(getItems);
-  useEffect(() => {
-    getItemsRef.current = getItems;
-  });
-  useEffect(
-    () =>
-      watchItems?.(() => {
-        setItems(getItemsRef.current());
-      }),
-    [watchItems],
-  );
   const [recents] = useState(() => readRecents(storage));
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  // The highlighted option, kept by item id so a re-read that lists a new item above it leaves the
+  // highlight (and ↩) on the same item; `index` is the fallback when that item is gone. null: the
+  // first option (a new query starts there).
+  const [active, setActive] = useState<ActiveOption | null>(null);
+  // What is highlighted on screen now, and the latest `getItems`, for the re-read below.
+  const shownRef = useRef<ActiveOption | null>(null);
+  const getItemsRef = useRef(getItems);
+  useLayoutEffect(() => {
+    getItemsRef.current = getItems;
+  });
+  // Read again when what is available changes while the palette is open, pinning the highlight on
+  // the item shown (even the default first option), so ↩ still runs what the user sees. The first
+  // read happened during render: a handler registered between it and this subscription would be
+  // missed, so read once more right after subscribing (no pin: nothing has been chosen, and the
+  // type-ahead may have just reset the highlight for its query).
+  useEffect(() => {
+    if (!watchItems) return;
+    const unwatch = watchItems(() => {
+      setActive(shownRef.current);
+      setItems(getItemsRef.current());
+    });
+    setItems(getItemsRef.current());
+    return unwatch;
+  }, [watchItems]);
   // What had focus before the palette opened (read during the first render, before focus moves in).
 
   // Keys typed between the shortcut and this input getting focus (type-ahead.ts): taken once now,
@@ -130,7 +148,7 @@ function PaletteBody({
     const typed = drainTypeAhead();
     if (typed.text !== "") {
       setQuery((current) => current + typed.text);
-      setActive(0);
+      setActive(null);
     }
     if (typed.escape) onClose();
   };
@@ -146,7 +164,18 @@ function PaletteBody({
 
   const sections = rankPalette(items, query, recents);
   const flat = sections.flatMap((section) => section.items);
-  const activeIndex = flat.length === 0 ? -1 : Math.min(active, flat.length - 1);
+  const found = active ? flat.findIndex((entry) => entry.item.id === active.id) : -1;
+  const activeIndex =
+    flat.length === 0 ? -1 : found >= 0 ? found : Math.min(active?.index ?? 0, flat.length - 1);
+  const activeEntry = flat[activeIndex];
+  const shown = activeEntry ? { id: activeEntry.item.id, index: activeIndex } : null;
+  useLayoutEffect(() => {
+    shownRef.current = shown;
+  });
+  const activate = (index: number) => {
+    const entry = flat[index];
+    setActive(entry ? { id: entry.item.id, index } : null);
+  };
   const optionId = (index: number) => `${id}-option-${String(index)}`;
 
   const run = (index: number) => {
@@ -172,10 +201,12 @@ function PaletteBody({
     entry.item.run();
   };
 
-  // Keep the latest `run` for the delegated pointer listeners below.
+  // Keep the latest `run` and `activate` for the delegated pointer listeners below.
   const runRef = useRef(run);
+  const activateRef = useRef(activate);
   useEffect(() => {
     runRef.current = run;
+    activateRef.current = activate;
   });
 
   // Pointer handling is delegated to the listbox (options aren't focusable: focus stays in the
@@ -189,7 +220,7 @@ function PaletteBody({
     };
     const onMove = (event: PointerEvent) => {
       const index = indexOf(event);
-      if (index >= 0) setActive(index);
+      if (index >= 0) activateRef.current(index);
     };
     const onClick = (event: MouseEvent) => {
       const index = indexOf(event);
@@ -218,7 +249,7 @@ function PaletteBody({
       event.preventDefault();
       if (count === 0) return;
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setActive((activeIndex + step + count) % count);
+      activate((activeIndex + step + count) % count);
     } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
       event.preventDefault();
       run(activeIndex);
@@ -246,7 +277,7 @@ function PaletteBody({
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            setActive(0);
+            setActive(null);
           }}
           onKeyDown={onKeyDown}
           onFocus={() => {
