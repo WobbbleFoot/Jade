@@ -301,7 +301,8 @@ rdeps_level() { if [ "$LEVEL" = quick ]; then echo quick; else echo merge; fi; }
 input_readers() {
   local out rc=0
   # shellcheck disable=SC2086
-  out=$(python3 -I "$GATES_DIR/rdeps.py" --readers --level "$(rdeps_level)" $PATHS 2>/dev/null) || rc=$?
+  out=$(cd "$ROOT" && cargo metadata --no-deps --offline --format-version 1 2>/dev/null \
+    | python3 -I "$GATES_DIR/rdeps.py" --readers --level "$(rdeps_level)" $PATHS) || rc=$?
   [ "$rc" -eq 0 ] || { rdeps_warn "$rc" "checking the whole workspace"; out=""; }
   echo "${out:---workspace}"
 }

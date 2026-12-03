@@ -20,7 +20,7 @@ cat >"$BIN/stub" <<'EOF'
 #!/usr/bin/env bash
 tool=$(basename "$0"); echo "$tool $*" >>"$STUB_LOG"
 case "$tool $*" in
-  "cargo metadata"*) printf '{"target_directory":"%s","workspace_root":"/","workspace_members":[],"packages":[]}\n' "$STUB_TARGET" ;;
+  "cargo metadata"*) printf '{"target_directory":"%s","workspace_root":"/","workspace_members":["app","core"],"packages":[{"id":"app","name":"jade-app","manifest_path":"/app/src-tauri/Cargo.toml","dependencies":[{"name":"jade-core","path":"/crates/core"}]},{"id":"core","name":"jade-core","manifest_path":"/crates/core/Cargo.toml","dependencies":[]}]}\n' "$STUB_TARGET" ;;
   "cargo nextest list"*) echo "jade-core security::stub_test" ;;
   "cargo nextest run"*)
     # A -p run is a subset: it prints fewer tests than the tests.rust baseline, so a -p count that

@@ -10,8 +10,9 @@
   rdeps.py --inputs-touched [--level L] <paths>
       Exit 0 if a path is an external input at that level, 3 if none is. Any other exit (a crash,
       no python3) means "touched" to the caller: it fails closed (lib.sh rust_tests_changed).
-  rdeps.py --readers [--level L] <paths>
-      "-p a -p b": the crates whose tests read those external inputs (merge level, for a change
+  rdeps.py --readers [--level L] <paths>        (cargo metadata --no-deps on stdin)
+      "-p a -p b": the crates whose tests read those external inputs, plus every member that
+      depends on one of them, as above; "--workspace" when that is all (merge level, for a change
       that touches only such files: lib.sh input_readers).
   rdeps.py --check-inputs <root>
       Scans the Rust sources for files their tests read outside their crate and fails on any that
@@ -74,18 +75,46 @@ def options(argv):
     return level, argv
 
 
-def main(argv) -> int:
-    level, paths = options(argv)
+def load_members():
+    """(workspace root, member packages, member names) from `cargo metadata` on stdin, or None."""
     try:
         meta = json.load(sys.stdin)
         root = meta["workspace_root"]
         members = set(meta["workspace_members"])
+        pkgs = [p for p in meta["packages"] if p["id"] in members]
     except (ValueError, KeyError, TypeError):
         # The caller then checks the whole workspace (fails closed).
         print("rdeps: no usable cargo metadata; checking the whole workspace", file=sys.stderr)
+        return None
+    return root, pkgs, {p["name"] for p in pkgs}
+
+
+def with_dependents(pkgs, names, touched):
+    """`touched` plus every member that depends on one of them (normal, dev or build, transitively):
+    "-p a -p b ...", or "--workspace" when that is every member."""
+    # dependents[x] = members that depend on x (any kind), so a change to x reaches them.
+    dependents = {n: set() for n in names}
+    for p in pkgs:
+        for dep in p["dependencies"]:
+            if dep["name"] in names and dep.get("path"):
+                dependents[dep["name"]].add(p["name"])
+    todo, seen = list(touched), set(touched)
+    while todo:
+        for user in dependents[todo.pop()]:
+            if user not in seen:
+                seen.add(user)
+                todo.append(user)
+    if seen == names:
+        return "--workspace"
+    return " ".join(f"-p {n}" for n in sorted(seen))
+
+
+def main(argv) -> int:
+    level, paths = options(argv)
+    loaded = load_members()
+    if loaded is None:
         return 1
-    pkgs = [p for p in meta["packages"] if p["id"] in members]
-    names = {p["name"] for p in pkgs}
+    root, pkgs, names = loaded
     dirs = {}
     for p in pkgs:
         d = os.path.relpath(os.path.dirname(p["manifest_path"]), root)
@@ -105,23 +134,7 @@ def main(argv) -> int:
     if not touched:
         print("--workspace")
         return 0
-
-    # dependents[x] = members that depend on x (any kind), so a change to x reaches them.
-    dependents = {n: set() for n in names}
-    for p in pkgs:
-        for dep in p["dependencies"]:
-            if dep["name"] in names and dep.get("path"):
-                dependents[dep["name"]].add(p["name"])
-    todo, seen = list(touched), set(touched)
-    while todo:
-        for user in dependents[todo.pop()]:
-            if user not in seen:
-                seen.add(user)
-                todo.append(user)
-    if seen == names:
-        print("--workspace")
-    else:
-        print(" ".join(f"-p {n}" for n in sorted(seen)))
+    print(with_dependents(pkgs, names, touched))
     return 0
 
 
@@ -246,11 +259,16 @@ if __name__ == "__main__":
         level, paths = options(args[1:])
         sys.exit(0 if any(external_readers(p, level) for p in paths) else NO)
     if args[:1] == ["--readers"]:
+        # The readers plus their dependents, as at quick level (TEST-OPT-1ab-FOLLOW 6).
         level, paths = options(args[1:])
-        crates = sorted(set().union(*[external_readers(p, level) for p in paths]))
+        loaded = load_members()
+        if loaded is None:
+            sys.exit(1)
+        _, pkgs, names = loaded
+        crates = set().union(*[external_readers(p, level) for p in paths]) & names
         if not crates:
             sys.exit(1)
-        print(" ".join(f"-p {c}" for c in crates))
+        print(with_dependents(pkgs, names, crates))
         sys.exit(0)
     if len(args) == 2 and args[0] in ("--check-inputs", "--check-ci"):
         problems = check_inputs(os.path.abspath(args[1])) if args[0] == "--check-inputs" else check_ci(args[1])

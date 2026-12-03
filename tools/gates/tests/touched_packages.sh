@@ -89,6 +89,15 @@ expect "index.html: no Rust at quick level" no "$(tests_changed quick app/index.
 expect "app source triggers nextest at merge level" yes "$(tests_changed merge app/src/main.tsx)"
 expect "merge level runs only the reader crate" "-p jade-app" "$(readers app/src/main.tsx app/index.html)"
 expect "merge level, two readers" "-p jade-app -p jade-sync-server" "$(readers app/src/main.tsx deploy/README.md)"
+# Readers bring their dependents, as at quick level (TEST-OPT-1ab-FOLLOW 6): every crate uses
+# jade-sync-types, so its input selects the workspace; jade-core's reaches all but jade-sync-types.
+expect "readers add dependents: sync protocol doc" "--workspace" "$(readers docs/SYNC_PROTOCOL.md)"
+fixture=$(readers crates/testkit/fixtures/parity/next_states.json)
+has "readers add dependents: parity fixture" "$fixture" jade-app
+has "readers add dependents: parity fixture" "$fixture" jade-cli
+for f in docs/SYNC_PROTOCOL.md deploy/README.md docs/self-hosting.md LICENSE; do
+  expect "readers match quick for $f" "$(sel "$REAL" "$f")" "$(readers "$f")"
+done
 expect "a directory that holds an input" yes "$(tests_changed quick crates/testkit)"
 expect "legal text triggers nextest" yes "$(tests_changed quick LICENSE)"
 expect "self-hosting doc triggers nextest" yes "$(tests_changed quick docs/self-hosting.md)"
