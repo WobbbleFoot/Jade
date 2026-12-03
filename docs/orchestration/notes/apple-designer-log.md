@@ -2092,10 +2092,21 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Probe (scratch spec, gallery `study-reviewer`): live card-area colours vs the paused old view-transition snapshot (the live host hidden inside the callback): Chromium 180/180, Playwright WebKit 27.2 246/246; WebKit's capture shows "el perro". **The iframe is captured in both; overflow: clip on the group is fine.** Study needs no plain-fade fallback in these engines; the real WebKitGTK window is checked in AW-MOTION-c. First run failed on my selector (a hidden slot's iframe); fixed to the visible drawn frame.
 - MSG-OUT: probe done; SETTINGS-THEMES-LINE granted to ui-authoring (`AppearancePanel.tsx` line + its string + any test naming it; I approve any settings-appearance* baselines).
 
+### 2026-12-03T11:05Z — a2 committed; owner: delegate more and oversee; three helpers out; WIRE-P12.08 approved
+- a2 committed `ff91fb03`. It has history keys, `changeScreen` (hold, flushSync swap, ready wait, data-nav, newer wins), `ScreenReady.tsx`, `preloadScreen` for every screen with a sync thenable for fetched modules (no loading fallback in the snapshot), and AppFrame go/Back/Forward/onExit through `move`. Tests were seen red first: keys, changeScreen ×6, preload ×2, readiness ×3, frame ×1. check-fast 717/717 green. The launch route stays a direct setNav (it runs during render, before first paint).
+- **OWNER (this session, verbatim):** "Can you assign more smaller chunk coding work to your own subagents insead of coding everything yourself?" and "and you act more as their overseer". This changes plan 10's Helpers line: the coding goes to helpers in small chunks; I write the briefs, review every diff and merge.
+- Helpers (Opus, medium; worktrees from `ff91fb03`; check-fast only, no Playwright):
+  - a3 CSS → `apple-designer-css` / `AW-MOTION-a-css`;
+  - a4 scroll restore and focus rule → `apple-designer-scroll` / `AW-MOTION-a-scroll`;
+  - a4 toolbar hairline and preload on intent → `apple-designer-bar` / `AW-MOTION-a-bar`.
+- MSG-IN (master): the owner is asleep with no pre-approval; WIRE-P12.08 is up for sign-off; ROW-MENU-BUBBLE was found in my DeckList.tsx (a portalled menu click bubbles to the row's onClick).
+- Reviewed `d8b7d84c..cc881170` in features/home and four of the 12 baselines. **MSG-OUT: approved 1–4**; a note on the large error title in the narrow panel; ROW-MENU-BUBBLE stays in my lane after AW-MOTION-a; told the master that helpers are running.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **AW-MOTION-a in progress** (plan 10): a1 motion lab probe next | me | 10:43Z |
+| **AW-MOTION-a in progress** (plan 10): helpers on a3 CSS, a4 scroll/focus, a4 bar/preload; then a5 e2e | me |
+| ROW-MENU-BUBBLE (DeckList ••• click opens the deck): fix after AW-MOTION-a, red test in WIRE-P12.08 report Rev 1 | me (helper) | 10:43Z |
 | Review ui-authoring's DECKS-ROW-EXPORT-SCOPE diff (granted paths); approve WIRE-P12.08's deck-description* baselines | ui-authoring | 10:43Z |
 | DECK-H1-STATES (queued under me by the master): a visually hidden h1 on the deck page while loading or failed | me | 08:19Z |
 | (closed: CI green, unlocked, MERGED logged) AW-SETTINGS + -b `d8b7d84c` | — | 10:30Z | 09:12Z | 06:57Z |
