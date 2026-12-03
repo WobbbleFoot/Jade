@@ -2219,10 +2219,16 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-03T12:32Z — MSG-IN (master): GO for the snap helper's short run
 - ~10 min, Chromium, 1 worker, beside the builds, once the fix is in (the helper's brief already allows exactly this run).
 
+### 2026-12-03T12:33Z — helper "skel" accepted and merged
+- `d1f3499a`: `ScreenSkeleton({kind})` as the Suspense fallback (nothing for 150 ms via `useDelayedFlag`, then a title-screen column (title, lead, 2 tiles) or a tool-screen block; aria-busy and sr-only "Loading…"; no spinner; the spinner `Loading` removed as unused); 11 tests red first; a gallery section `screen-skeleton` (no baseline yet → needs a shot before merge). check-fast 0 (1296).
+- Full diff read. **Accepted.** Merged.
+- **Pre-existing finding (the helper's): no error boundary in app/src.** A rejected lazy screen import unmounts the whole root (blank window). The §2.5 "spinner page on failure" isn't implemented. → follow-up **SCREEN-ERROR-BOUNDARY** (mine, AW lane), to the master.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | **AW-MOTION-a in progress** (plan 10): helpers on a3 CSS, a4 scroll/focus, a4 bar/preload; then a5 e2e | me |
+| SCREEN-ERROR-BOUNDARY: a failed screen import blanks the window (no error boundary); give it an error state with Retry | me (helper) |
 | ROW-MENU-BUBBLE (DeckList ••• click opens the deck): fix after AW-MOTION-a, red test in WIRE-P12.08 report Rev 1 | me (helper) | 10:43Z |
 | Review ui-authoring's DECKS-ROW-EXPORT-SCOPE diff (granted paths); approve WIRE-P12.08's deck-description* baselines | ui-authoring | 10:43Z |
 | DECK-H1-STATES (queued under me by the master): a visually hidden h1 on the deck page while loading or failed | me | 08:19Z |
