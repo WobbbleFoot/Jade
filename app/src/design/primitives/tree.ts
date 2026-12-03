@@ -23,8 +23,6 @@ export interface TreeNode {
   /** Other rows can be dropped *into* this one (become its children). */
   droppable?: boolean | undefined;
   disabled?: boolean | undefined;
-  /** The screen the row leads to, as `data-screen-intent` (its code preloads on hover/focus, §2.5). */
-  screenIntent?: string | undefined;
 }
 
 export type DropPosition = "before" | "after" | "inside";

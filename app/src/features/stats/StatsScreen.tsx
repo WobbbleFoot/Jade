@@ -400,7 +400,7 @@ export function StatsScreen({
   }
 
   return (
-    <div data-screen-scroller="" className={SCREEN}>
+    <div className={SCREEN}>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-6 py-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-large-title text-label">{STRINGS.title}</h1>

@@ -391,7 +391,6 @@ export function Sidebar({
         else rowRefs.current.delete(node.id);
       },
       "data-tree-id": node.id,
-      "data-screen-intent": node.screenIntent,
       "aria-level": level,
       "aria-setsize": row.setsize,
       "aria-posinset": row.posinset,

@@ -90,7 +90,7 @@ export function SettingsWindow({
     if (tab === "plugins")
       return (
         // The same column as the tab's title (review round 1).
-        <PanelBody name="plugins">
+        <PanelBody>
           <PluginsSettings {...(pluginsApi ? { api: pluginsApi } : {})} />
         </PanelBody>
       );

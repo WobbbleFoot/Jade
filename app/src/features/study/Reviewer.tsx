@@ -657,7 +657,6 @@ export function Reviewer({
               Space/Enter still bubble to the reviewer's window handler. */}
           <div
             ref={scroller}
-            data-screen-scroller=""
             role="region"
             aria-label={STUDY_STRINGS.cardArea}
             // Scrollable regions must be keyboard-focusable (WCAG 2.1.1, axe scrollable-region-focusable).
