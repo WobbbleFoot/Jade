@@ -251,11 +251,47 @@ test("row 6: two navigations within 100 ms end on the second, with nothing left 
   page,
 }) => {
   await openToday(page);
-  const first = await sidebarItem(page, "Statistics").boundingBox();
-  const second = await sidebarItem(page, "Decks").boundingBox();
-  if (!first || !second) throw new Error("sidebar items not laid out");
-  await page.mouse.click(first.x + first.width / 2, first.y + first.height / 2);
-  await page.mouse.click(second.x + second.width / 2, second.y + second.height / 2);
+  await expect(sidebarItem(page, "Statistics")).toBeVisible();
+  await expect(sidebarItem(page, "Decks")).toBeVisible();
+  // Both presses are made inside the page, 40 ms apart: two round trips from the test runner can't
+  // promise the 100 ms of the premise on a loaded machine (they came 122–146 ms apart).
+  await page.evaluate(
+    async (names) => {
+      const item = (name: string) => {
+        const found = Array.from(document.querySelectorAll<HTMLElement>("[role='treeitem']")).find(
+          (el) => el.textContent.trim() === name,
+        );
+        if (!found) throw new Error(`no sidebar item ${name}`);
+        return found;
+      };
+      const press = (el: HTMLElement) => {
+        const box = el.getBoundingClientRect();
+        const at = {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          clientX: box.x + box.width / 2,
+          clientY: box.y + box.height / 2,
+          button: 0,
+        };
+        el.dispatchEvent(
+          new PointerEvent("pointerdown", { ...at, pointerType: "mouse", isPrimary: true }),
+        );
+        el.dispatchEvent(new MouseEvent("mousedown", at));
+        el.dispatchEvent(
+          new PointerEvent("pointerup", { ...at, pointerType: "mouse", isPrimary: true }),
+        );
+        el.dispatchEvent(new MouseEvent("mouseup", at));
+        el.dispatchEvent(new MouseEvent("click", at));
+      };
+      const [first, second] = names.map(item);
+      if (!first || !second) throw new Error("sidebar items missing");
+      press(first);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      press(second);
+    },
+    ["Statistics", "Decks"],
+  );
   await waitForScreen(page, "Decks");
   await expect
     .poll(async () => (await runningAnimations(page)).finite, { timeout: 1000 })
