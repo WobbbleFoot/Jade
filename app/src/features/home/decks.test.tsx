@@ -261,6 +261,37 @@ describe("Decks page", () => {
     expect(dispatched).not.toContain("export");
   });
 
+  it("choosing from a row's ••• menu does not also open the deck (ROW-MENU-BUBBLE)", async () => {
+    await import("../import/ExportSheet");
+    const onOpenDeck = vi.fn();
+    const { user } = setup({ onOpenDeck });
+    await tree();
+    await user.click(screen.getByRole("button", { name: "More actions for Japanese" }));
+    const menu = await screen.findByRole("menu", { name: "Deck actions" });
+    await user.click(within(menu).getByRole("menuitem", { name: /Export/ }));
+    await screen.findByRole("dialog", { name: "Export" });
+    expect(onOpenDeck).not.toHaveBeenCalled();
+  });
+
+  it("choosing from a row's ••• menu with Enter does not open the deck (ROW-MENU-BUBBLE)", async () => {
+    await import("../import/ExportSheet");
+    const onOpenDeck = vi.fn();
+    const { user } = setup({ onOpenDeck });
+    await tree();
+    act(() => {
+      screen.getByRole("button", { name: "More actions for Japanese" }).focus();
+    });
+    await user.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu", { name: "Deck actions" });
+    const exportItem = within(menu).getByRole("menuitem", { name: /Export/ });
+    act(() => {
+      exportItem.focus();
+    });
+    await user.keyboard("{Enter}");
+    await screen.findByRole("dialog", { name: "Export" });
+    expect(onOpenDeck).not.toHaveBeenCalled();
+  });
+
   it("the frame's Export while a row's export is open adds no second sheet (DECKS-ROW-EXPORT-SCOPE r1)", async () => {
     await import("../import/ExportSheet");
     const { bus, user } = setup({ onOpenDeck: vi.fn() });
