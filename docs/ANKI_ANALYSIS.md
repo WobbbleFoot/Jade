@@ -607,6 +607,7 @@ Pseudo-field: rendering adds `c<ord>` = "1" for the card being rendered (all not
 - `<div id="qa" class="card card1 [nightMode night_mode] [mac|win|linux] …">`; the note type CSS applies to `.card`.
 - `[sound:file.mp3]` tags are pulled out of the HTML into an **audio playlist**, replaced by replay buttons; autoplay unless disabled.
 - MathJax (`\(…\)`, `\[…\]`) and LaTeX (`[latex]…[/latex]` → pre-rendered images in media) are supported.
+  - Anki 26.09.4 has **no LaTeX command filter**: `pylib/anki/latex.py:121-162` writes `tmp.tex` and runs `latex -interaction=nonstopmode`; its only guard is that generation is off by default (`RENDER_LATEX`, `latex.py:104-111`; `rslib/src/config/bool.rs:58-74`). Jade's command filter and runner containment are Jade's own extra protection, not Anki behaviour (verified 2026-12-03, ANKI-REF-LATEX-PY).
 - **Cards can contain JavaScript**, and Anki runs it. Shared decks rely on this. The clone must run card scripts **inside a sandboxed iframe** with a strict CSP and no access to the app's IPC (§ security in `ARCHITECTURE.md`).
 - Type-in answer: on reveal, the typed text is compared with the expected answer and shown as a coloured diff (`typeGood`, `typeBad`, `typeMissed` classes).
 
