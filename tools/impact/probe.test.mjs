@@ -1,7 +1,7 @@
 // Tests for tools/impact/probe.mjs (TEST-OPT B). Run: node --test tools/impact/*.test.mjs
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,11 +106,22 @@ test("e2e-affected --map takes a path relative to where it is run (TEST-OPT-1c-U
 });
 
 test("shadow.sh uses the map's own commit and probe's JSON (TEST-OPT-1c-USE 10, 11)", () => {
-  const root = fileURLToPath(new URL("../../", import.meta.url));
   const dir = mkdtempSync(join(tmpdir(), "shadow-"));
-  const git = (...a) => execFileSync("git", ["-C", root, ...a], { encoding: "utf8" }).trim();
+  // A scratch repo with two commits and the impact tools: the real checkout may be shallow (CI's
+  // app lane has no HEAD~1), so the test never reads its history.
+  const root = join(dir, "repo");
+  mkdirSync(join(root, "tools", "impact"), { recursive: true });
+  const tools = fileURLToPath(new URL(".", import.meta.url));
+  for (const f of ["shadow.sh", "select.mjs", "probe.mjs", "lib.mjs"]) cpSync(join(tools, f), join(root, "tools", "impact", f));
+  const git = (...a) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "base");
+  const parent = git("rev-parse", "HEAD");
+  writeFileSync(join(root, "notes.md"), "a later commit\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "later");
   const head = git("rev-parse", "HEAD");
-  const parent = git("rev-parse", "HEAD~1");
   // gh stub: "run list" prints one run whose headSha is HEAD~1; "run download" copies STUB_MAP.
   const bin = join(dir, "bin");
   mkdirSync(bin);
@@ -127,7 +138,7 @@ test("shadow.sh uses the map's own commit and probe's JSON (TEST-OPT-1c-USE 10, 
     writeFileSync(join(dir, "map.json.gz"), gzipSync(JSON.stringify({ commit: mapCommit, files: [], tests: [] })));
     const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "8", GITHUB_STEP_SUMMARY: join(dir, "summary.md"),
       STUB_HEADSHA: parent, STUB_MAP: join(dir, "map.json.gz") };
-    execFileSync("bash", [fileURLToPath(new URL("./shadow.sh", import.meta.url)), join(dir, "report.json"), join(dir, "out.json"), join(dir, "list.json")], { cwd: root, env, encoding: "utf8" });
+    execFileSync("bash", [join(root, "tools", "impact", "shadow.sh"), join(dir, "report.json"), join(dir, "out.json"), join(dir, "list.json")], { cwd: root, env, encoding: "utf8" });
     return JSON.parse(readFileSync(join(dir, "out.json"), "utf8"));
   };
   // The run's headSha is an ancestor, but its map was recorded at a commit that isn't (a merge commit).
