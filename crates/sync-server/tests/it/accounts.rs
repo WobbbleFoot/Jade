@@ -672,6 +672,8 @@ async fn serves_on_loopback() {
     stream.read_to_string(&mut response).await.unwrap();
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     assert!(response.ends_with("ok"), "{response}");
+    // Close like a real client; graceful shutdown would otherwise wait out the linger.
+    drop(stream);
     stop_tx.send(()).unwrap();
     server.await.unwrap().unwrap();
 }
