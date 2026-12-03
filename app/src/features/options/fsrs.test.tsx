@@ -249,3 +249,136 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     expect(reschedule).not.toHaveBeenCalled();
   });
 });
+
+describe("FSRS job ids come from the core (JOBID-UI)", { timeout: 20_000 }, () => {
+  const issued = (...ids: number[]) => {
+    const queue = [...ids];
+    return vi.fn<OptionsApi["jobsNewId"]>(() =>
+      Promise.resolve({ status: "ok", data: queue.shift() ?? 4_242_424 }),
+    );
+  };
+  const refused = () =>
+    vi.fn<OptionsApi["jobsNewId"]>(() => Promise.reject(new TypeError("bridge gone")));
+
+  it("each workload simulation runs under its own issued id, never 0 (T6)", async () => {
+    const simulate = vi.fn(commands.schedulerFsrsSimulate);
+    const api = withApi({ schedulerFsrsSimulate: simulate });
+    const first = renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+    await waitFor(
+      () => {
+        expect(simulate).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 5000 },
+    );
+    first.unmount();
+    renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+    await waitFor(
+      () => {
+        expect(simulate).toHaveBeenCalledTimes(2);
+      },
+      { timeout: 5000 },
+    );
+    const ids = simulate.mock.calls.map((c) => c[1]);
+    expect(ids.every((id) => id >= 2 ** 20)).toBe(true);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it("a failed id request leaves the chart in its error state; nothing simulated (T3)", async () => {
+    const simulate = vi.fn(commands.schedulerFsrsSimulate);
+    const api = withApi({ schedulerFsrsSimulate: simulate, jobsNewId: refused() });
+    renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+    expect(
+      await screen.findByText(
+        "The workload preview isn’t available right now.",
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeVisible();
+    expect(simulate).not.toHaveBeenCalled();
+  });
+
+  it("reveals bug: a simulation that went stale while its id was on the way never runs (JOBID-UI-r1)", async () => {
+    const held: (() => void)[] = [];
+    const jobsNewId = vi.fn<OptionsApi["jobsNewId"]>(
+      () =>
+        new Promise((resolve) => {
+          held.push(() => {
+            resolve({ status: "ok", data: 1_048_900 + held.length });
+          });
+        }),
+    );
+    const simulate = vi.fn(commands.schedulerFsrsSimulate);
+    const api = withApi({ jobsNewId, schedulerFsrsSimulate: simulate });
+    const view = renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+    await waitFor(
+      () => {
+        expect(jobsNewId).toHaveBeenCalled();
+      },
+      { timeout: 5000 },
+    );
+    view.unmount();
+    for (const issue of held) issue();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(simulate).not.toHaveBeenCalled();
+  });
+
+  it("optimising runs and cancels under the issued id (T5)", async () => {
+    const user = userEvent.setup();
+    let release: (v: never) => void = () => undefined;
+    const cancel = vi.fn(() => Promise.resolve({ status: "ok" as const, data: null }));
+    const compute = vi.fn<OptionsApi["schedulerFsrsComputeParams"]>(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    // The chart's simulation asks for an id too, so either issued id may be the optimisation's.
+    const api = withApi({
+      jobsCancel: cancel,
+      jobsNewId: issued(1_048_801, 1_048_802),
+      schedulerFsrsComputeParams: compute,
+    });
+    renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+    await user.click(await screen.findByRole("button", { name: "Tune to my reviews" }));
+    await waitFor(() => {
+      expect(compute).toHaveBeenCalledTimes(1);
+    });
+    const id = compute.mock.calls[0]?.[2];
+    expect([1_048_801, 1_048_802]).toContain(id);
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(cancel).toHaveBeenCalledWith(id);
+    release({ status: "error", error: { kind: "Interrupted", message: "cancelled" } } as never);
+    expect(await screen.findByText(/Cancelled\. Nothing was changed/)).toBeVisible();
+  });
+
+  it("a failed id request is an error and nothing is optimised (T3)", async () => {
+    const user = userEvent.setup();
+    const compute = vi.fn(commands.schedulerFsrsComputeParams);
+    const api = withApi({ jobsNewId: refused(), schedulerFsrsComputeParams: compute });
+    renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+    await user.click(await screen.findByRole("button", { name: "Tune to my reviews" }));
+    await waitFor(() => {
+      expect(screen.getAllByRole("alert").length).toBeGreaterThan(1);
+    });
+    expect(compute).not.toHaveBeenCalled();
+  });
+
+  it("rescheduling after Save runs under an issued id (C3)", async () => {
+    const user = userEvent.setup();
+    const reschedule = vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: { output: 0, changes: {} as never } }),
+    );
+    const api = withApi({ schedulerFsrsReschedule: reschedule as never });
+    renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+    await user.click(await screen.findByRole("switch", { name: "Update due dates to match" }));
+    const slider = await screen.findByRole("slider", { name: "How much you want to remember" });
+    slider.focus();
+    await user.keyboard("{ArrowRight}");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(reschedule).toHaveBeenCalledTimes(1);
+    });
+    const id = (reschedule.mock.calls[0] as unknown as [number, number])[1];
+    expect(id).toBeGreaterThanOrEqual(2 ** 20);
+  });
+});

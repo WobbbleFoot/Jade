@@ -219,12 +219,28 @@ describe("job states (MAINTENANCE-MOUNT)", () => {
     expect(screen.getByRole("button", { name: "Run again" })).toBeInTheDocument();
   });
 
-  it("every job gets its own id from one counter shared with import", async () => {
+  it("every job runs under an id the core issued; import shares the one helper", async () => {
     const { newJobId } = await import("../import/api");
     const { newJobId: maintenanceId } = await import("./api");
     expect(newJobId).toBe(maintenanceId);
-    const a = newJobId();
-    expect(maintenanceId()).toBe(a + 1);
+    const maintenanceCheckDatabase = vi.fn(commands.maintenanceCheckDatabase);
+    const jobsNewId = vi.fn(() => Promise.resolve({ status: "ok" as const, data: 1_048_600 }));
+    renderThemed(
+      <CheckDatabasePanel api={withApi({ maintenanceCheckDatabase, jobsNewId })} autoStart />,
+    );
+    expect(await screen.findByText("Fixed 4 problems")).toBeInTheDocument();
+    expect(jobsNewId).toHaveBeenCalledTimes(1);
+    expect(maintenanceCheckDatabase).toHaveBeenCalledWith(1_048_600);
+  });
+
+  it("a failed id request is an error, and the check never runs", async () => {
+    const maintenanceCheckDatabase = vi.fn(commands.maintenanceCheckDatabase);
+    const jobsNewId = vi.fn(() => Promise.reject(new Error("bridge gone")));
+    renderThemed(
+      <CheckDatabasePanel api={withApi({ maintenanceCheckDatabase, jobsNewId })} autoStart />,
+    );
+    expect(await screen.findByText("Something went wrong")).toBeInTheDocument();
+    expect(maintenanceCheckDatabase).not.toHaveBeenCalled();
   });
 
   it("the window starts Check Database by itself only when asked, and only on its tab", async () => {

@@ -20,7 +20,7 @@ const MAX_ROWS = 200;
  * halfway could leave a renamed file that its notes still point at under the old name.
  */
 export function CheckMediaPanel({ api = defaultApi }: { api?: MaintenanceApi }) {
-  const { job, start } = useJob<MediaCheckOutput>((id) => api.jobsCancel(id));
+  const { job, start } = useJob<MediaCheckOutput>(api);
   const rerun = () => void start((id) => api.mediaCheck(id));
   useAutoStart(true, rerun);
   const [confirmEmpty, setConfirmEmpty] = useState(false);

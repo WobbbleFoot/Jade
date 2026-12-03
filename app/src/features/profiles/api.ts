@@ -13,6 +13,7 @@ export type ProfilesApi = Pick<
   | "exportListBackups"
   | "exportBackupNow"
   | "importColpkg"
+  | "jobsNewId"
 >;
 
 export const defaultApi: ProfilesApi = commands;

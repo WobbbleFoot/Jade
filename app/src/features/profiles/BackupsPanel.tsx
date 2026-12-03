@@ -58,7 +58,8 @@ export function BackupsPanel({
       setNotice({ tone: "error", text: s.safetyFailed });
       return;
     }
-    const r = await api.importColpkg(backup.path, newJobId());
+    const id = await newJobId(api);
+    const r = id.status === "error" ? id : await api.importColpkg(backup.path, id.data);
     if (r.status === "error") {
       setNotice({ tone: "error", text: s.restoreFailed });
       return;

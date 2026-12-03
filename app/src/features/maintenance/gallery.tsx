@@ -8,8 +8,15 @@ import { commands } from "../../ipc/bindings";
 import type { MaintenanceApi } from "./api";
 import { MaintenanceWindow } from "./MaintenanceWindow";
 
-const failing: MaintenanceApi = new Proxy<MaintenanceApi>(commands, {
-  get: () => () => Promise.resolve({ status: "error", error: { kind: "Db", message: "gallery" } }),
+/**
+ * Every command fails (the error story), except `jobsNewId`: a job gets an id, so the story shows
+ * the job command's own error. Exported for its test.
+ */
+export const failing: MaintenanceApi = new Proxy<MaintenanceApi>(commands, {
+  get: (_, name) =>
+    name === "jobsNewId"
+      ? () => Promise.resolve({ status: "ok", data: 1 << 20 })
+      : () => Promise.resolve({ status: "error", error: { kind: "Db", message: "gallery" } }),
 });
 
 const many = (n: number, f: (i: number) => string) => Array.from({ length: n }, (_, i) => f(i));

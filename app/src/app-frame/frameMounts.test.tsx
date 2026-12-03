@@ -61,6 +61,7 @@ function syncApi(over: Partial<SyncApi> = {}): SyncApi {
     syncFull: () => ok(null),
     syncMedia: () => ok(null),
     jobsCancel: () => ok(null),
+    jobsNewId: () => ok(2 ** 20),
     listenProgress: () => Promise.resolve(noop),
     listenState: () => Promise.resolve(noop),
     ...over,

@@ -22,7 +22,7 @@ export function CheckDatabasePanel({
   /** Run when the tool opens (the menu action does; the tab opened by hand waits for Start). */
   autoStart?: boolean;
 }) {
-  const { job, start, cancel } = useJob<CheckDatabaseOutput>((id) => api.jobsCancel(id));
+  const { job, start, cancel } = useJob<CheckDatabaseOutput>(api);
   const run = () => {
     void start(async (id) => {
       const r = await api.maintenanceCheckDatabase(id);

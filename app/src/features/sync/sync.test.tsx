@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import type { AppError, Progress, SyncOutcome, SyncStatus } from "../../ipc/bindings";
@@ -14,8 +14,10 @@ import {
 import { checkServerUrl, classifyError } from "./logic";
 import { SyncButton } from "./SyncButton";
 import { SyncPanel } from "./SyncPanel";
+import { useSync } from "./useSync";
 
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
+const FIRST_ISSUED = 2 ** 20;
 const err = (e: AppError) => Promise.resolve({ status: "error" as const, error: e });
 
 const SUMMARY: FullSyncSummary = {
@@ -39,6 +41,7 @@ interface Fake extends SyncApi {
 
 function fakeApi(over: Partial<SyncApi> = {}, status: SyncStatus = "idle"): Fake {
   const calls: string[] = [];
+  let issued = 0;
   let progressCb: ((j: number, p: Progress) => void) | null = null;
   const api: Fake = {
     calls,
@@ -71,6 +74,8 @@ function fakeApi(over: Partial<SyncApi> = {}, status: SyncStatus = "idle"): Fake
       calls.push(`cancel ${id}`);
       return ok(null);
     },
+    // Issues ids the way the core does: from 2^20 up.
+    jobsNewId: () => ok(FIRST_ISSUED + issued++),
     listenProgress: (cb) => {
       progressCb = cb;
       return Promise.resolve(noop);
@@ -348,22 +353,103 @@ describe("SYNC-API (CCR-27)", () => {
 });
 
 describe("job ids", () => {
-  it("sync, import and maintenance share one counter", () => {
+  it("sync, import and maintenance share the one helper", () => {
     expect(syncJobId).toBe(maintenanceJobId);
     expect(importJobId).toBe(maintenanceJobId);
   });
 
-  it("a sync job after a maintenance job gets the next id", () => {
-    const first = maintenanceJobId();
-    expect(syncJobId()).toBe(first + 1);
+  it("collection and media sync run under ids the core issued; Cancel uses them (T8)", async () => {
+    const media: number[] = [];
+    let release: (v: SyncOutcome) => void = noop;
+    let job = -1;
+    const api = fakeApi({
+      syncCollection: (id) => {
+        job = id;
+        return new Promise((res) => {
+          release = (v) => {
+            res({ status: "ok", data: v });
+          };
+        });
+      },
+      syncMedia: (id) => {
+        media.push(id);
+        return ok(null);
+      },
+    });
+    renderThemed(<SyncPanel api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+    await waitFor(() => {
+      expect(job).toBe(FIRST_ISSUED);
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(api.calls).toContain(`cancel ${String(FIRST_ISSUED)}`);
+    release("success");
+    await waitFor(() => {
+      expect(media).toEqual([FIRST_ISSUED + 1]);
+    });
   });
 
-  it("2,000 alternating sync and import ids are all unique", () => {
-    const ids = new Set<number>();
-    for (let i = 0; i < 1_000; i++) {
-      ids.add(syncJobId());
-      ids.add(importJobId());
-    }
-    expect(ids.size).toBe(2_000);
+  it("two rapid clicks start one sync (T8)", async () => {
+    const jobsNewId = vi.fn(() => ok(FIRST_ISSUED));
+    const api = fakeApi({ jobsNewId, syncCollection: () => new Promise(noop) });
+    const { result } = renderHook(() => useSync(api));
+    act(() => {
+      void result.current.syncNow();
+      void result.current.syncNow();
+    });
+    await waitFor(() => {
+      expect(api.calls.filter((c) => c === "collection")).toHaveLength(1);
+    });
+    expect(jobsNewId).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed id request fails the round; nothing is synced (T8)", async () => {
+    const api = fakeApi({ jobsNewId: () => Promise.reject(new Error("bridge gone")) });
+    renderThemed(<SyncPanel api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sync didn't finish");
+    expect(api.calls).not.toContain("collection");
+  });
+
+  it("Cancel before the id arrives never starts the sync (T8)", async () => {
+    let issue: (id: number) => void = noop;
+    const api = fakeApi({
+      jobsNewId: () =>
+        new Promise((res) => {
+          issue = (data) => {
+            res({ status: "ok", data });
+          };
+        }),
+    });
+    renderThemed(<SyncPanel api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    act(() => {
+      issue(FIRST_ISSUED);
+    });
+    expect(await screen.findByText("Sync cancelled")).toBeInTheDocument();
+    expect(api.calls).not.toContain("collection");
+    expect(api.calls.some((c) => c.startsWith("cancel "))).toBe(false);
+  });
+
+  it("reveals bug: Cancel, then a failed id request, reads as cancelled, not as an error (JOBID-UI-r1)", async () => {
+    let refuse: () => void = noop;
+    const api = fakeApi({
+      jobsNewId: () =>
+        new Promise((res) => {
+          refuse = () => {
+            res({ status: "error", error: { kind: "Db", message: "locked" } });
+          };
+        }),
+    });
+    renderThemed(<SyncPanel api={api} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    act(() => {
+      refuse();
+    });
+    expect(await screen.findByText("Sync cancelled")).toBeInTheDocument();
+    expect(screen.queryByText("Sync didn't finish")).not.toBeInTheDocument();
+    expect(api.calls).not.toContain("collection");
   });
 });

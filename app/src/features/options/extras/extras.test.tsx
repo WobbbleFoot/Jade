@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../../design/testing";
 import { type AppError, commands, type Deck } from "../../../ipc/bindings";
 import { installMockIpc } from "../../../ipc/mock/install";
-import { newJobId } from "../../maintenance/api";
 import { DeckActionsMenu } from "./DeckActionsMenu";
 import { DeckDescription } from "./DeckDescription";
 import { ExportDeckDialog } from "./ExportDeckDialog";
@@ -244,7 +243,7 @@ describe("export and menu", () => {
         open
         onOpenChange={() => undefined}
         onDone={onDone}
-        api={{ exportApkg }}
+        api={{ exportApkg, jobsNewId: commands.jobsNewId }}
       />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Export" }));
@@ -259,49 +258,79 @@ describe("export and menu", () => {
     expect(exportApkg.mock.calls[0]?.[1].scope).toEqual({ deck: deck.id });
   });
 
-  it("exports with an id from the shared job counter, which extras no longer has of its own", async () => {
+  it("every export runs under the id the core issued, in order (T7)", async () => {
     const deck = await firstDeck();
     const exportApkg = vi.fn(commands.exportApkg);
+    const jobsNewId = vi.fn(commands.jobsNewId);
     renderThemed(
-      <ExportDeckDialog deck={deck} open onOpenChange={() => undefined} api={{ exportApkg }} />,
+      <ExportDeckDialog
+        deck={deck}
+        open
+        onOpenChange={() => undefined}
+        api={{ exportApkg, jobsNewId }}
+      />,
     );
     await userEvent.type(screen.getByRole("textbox", { name: /Save to/ }), "/tmp/deck");
-    const before = newJobId();
-    await userEvent.click(screen.getByRole("button", { name: "Export" }));
-    await waitFor(() => {
-      expect(exportApkg).toHaveBeenCalledTimes(1);
-    });
-    const id = exportApkg.mock.calls[0]?.[2];
-    expect(Number.isSafeInteger(id)).toBe(true);
-    expect(id).toBe(before + 1);
-    expect(id).toBeGreaterThanOrEqual(1_000);
-    expect(newJobId()).toBe(before + 2);
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(screen.getByRole("button", { name: "Export" }));
+      await waitFor(() => {
+        expect(exportApkg).toHaveBeenCalledTimes(i + 1);
+      });
+    }
+    const issued = await Promise.all(
+      jobsNewId.mock.results.map((r) => r.value as ReturnType<typeof commands.jobsNewId>),
+    );
+    const sent = exportApkg.mock.calls.map((c) => c[2]);
+    expect(sent).toEqual(issued.map((r) => (r.status === "ok" ? r.data : -1)));
+    expect(sent[0]).toBeGreaterThanOrEqual(2 ** 20);
+    expect(sent[1]).toBeGreaterThan(sent[0] ?? Infinity);
     expect("nextJobId" in (await import("./logic"))).toBe(false);
   });
 
-  it("gives every export its own id even when the clock does not move", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
-      const deck = await firstDeck();
-      const exportApkg = vi.fn(commands.exportApkg);
-      renderThemed(
-        <ExportDeckDialog deck={deck} open onOpenChange={() => undefined} api={{ exportApkg }} />,
-      );
-      await userEvent.type(screen.getByRole("textbox", { name: /Save to/ }), "/tmp/deck");
-      const seen: number[] = [newJobId()];
-      for (let i = 0; i < 2; i++) {
-        await userEvent.click(screen.getByRole("button", { name: "Export" }));
-        await waitFor(() => {
-          expect(exportApkg).toHaveBeenCalledTimes(i + 1);
-        });
-        seen.push(exportApkg.mock.calls[i]?.[2] ?? -1, newJobId());
-      }
-      expect(new Set(seen).size).toBe(seen.length);
-      expect(seen).toEqual([...seen].sort((a, b) => a - b));
-    } finally {
-      vi.useRealTimers();
-    }
+  it("Enter twice starts one export (T7)", async () => {
+    const deck = await firstDeck();
+    let release: () => void = () => undefined;
+    const exportApkg = vi.fn<typeof commands.exportApkg>(
+      () =>
+        new Promise((resolve) => {
+          release = () => {
+            resolve({ status: "ok", data: 3 });
+          };
+        }),
+    );
+    renderThemed(
+      <ExportDeckDialog
+        deck={deck}
+        open
+        onOpenChange={() => undefined}
+        api={{ exportApkg, jobsNewId: commands.jobsNewId }}
+      />,
+    );
+    const box = screen.getByRole("textbox", { name: /Save to/ });
+    await userEvent.type(box, "/tmp/deck{Enter}{Enter}");
+    await waitFor(() => {
+      expect(exportApkg).toHaveBeenCalledTimes(1);
+    });
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(exportApkg).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed id request is shown as an error and nothing is exported (T3)", async () => {
+    const deck = await firstDeck();
+    const exportApkg = vi.fn(commands.exportApkg);
+    renderThemed(
+      <ExportDeckDialog
+        deck={deck}
+        open
+        onOpenChange={() => undefined}
+        api={{ exportApkg, jobsNewId: () => Promise.resolve({ status: "error", error: ERR }) }}
+      />,
+    );
+    await userEvent.type(screen.getByRole("textbox", { name: /Save to/ }), "/tmp/deck");
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(exportApkg).not.toHaveBeenCalled();
   });
 
   it("menu: study selects the deck, stats and export are reachable", async () => {

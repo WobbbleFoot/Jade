@@ -59,10 +59,12 @@ interface Fake extends SyncApi {
 
 function fakeApi(over: Partial<SyncApi> = {}, status: SyncStatus = "idle"): Fake {
   const calls: string[] = [];
+  let issued = 0;
   let progressCb: ((j: number, p: Progress) => void) | null = null;
   const api: Fake = {
     calls,
     emitProgress: (j, p) => progressCb?.(j, p),
+    jobsNewId: () => ok(2 ** 20 + issued++),
     syncLogin: () => ok(null),
     syncLogout: () => ok(null),
     syncStatus: () => ok(status),
@@ -366,6 +368,10 @@ describe("closeSync (the controller)", () => {
     const two = await signedIn(api2);
     act(() => {
       void two.result.current.syncNow();
+    });
+    // The job starts once the core has issued its id.
+    await waitFor(() => {
+      expect(job).toBeGreaterThan(0);
     });
     act(() => {
       api2.emitProgress(job, { label: "sync-full-download", current: 0, total: null });
@@ -833,7 +839,7 @@ describe("useSyncOnClose", () => {
       mockIPC(
         (cmd) => {
           invoked.push(cmd);
-          return null;
+          return cmd === "jobs_new_id" ? 2 ** 20 : null;
         },
         { shouldMockEvents: true },
       );

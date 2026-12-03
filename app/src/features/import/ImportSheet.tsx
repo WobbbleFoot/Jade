@@ -68,7 +68,7 @@ export function ImportFlow({
   onClose,
 }: ImportProps) {
   const [path, setPath] = useState<string | null>(initialPath);
-  const { job, start, cancel, reset } = useJob<ImportOutcome>(api.jobsCancel);
+  const { job, start, cancel, reset } = useJob<ImportOutcome>(api);
   const kind = path ? detectKind(path) : null;
 
   const choose = async () => {

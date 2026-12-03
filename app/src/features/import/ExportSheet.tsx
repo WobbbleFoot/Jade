@@ -129,7 +129,7 @@ function ExportForm({
   const format = formats.includes(wanted) ? wanted : "apkg";
   const [pkg, setPkg] = useState(DEFAULT_PACKAGE);
   const [csv, setCsv] = useState(DEFAULT_CSV);
-  const { job, start, cancel, reset } = useJob<Done>(api.jobsCancel);
+  const { job, start, cancel, reset } = useJob<Done>(api);
   // Text export has no job id in the contract, so it can't report progress or be cancelled.
   const [cancellable, setCancellable] = useState(true);
 
