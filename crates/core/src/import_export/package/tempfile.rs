@@ -10,8 +10,8 @@ use crate::error::Result;
 const ATTEMPTS: usize = 16;
 
 /// Every temp file name starts with this, then 16 lower-case hex digits, then the suffix. The
-/// legacy `athena` spelling is kept: media check and the backup job's stale sweep key on it
-/// (JADE-RENAME owns the rename).
+/// legacy spelling is kept: media check and the backup job's stale sweep key on it (JADE-RENAME
+/// owns the rename).
 pub(crate) const TEMP_PREFIX: &str = ".athena-import-";
 
 /// The suffix of a media file being restored. Media check skips `*.athena-tmp` names.
@@ -108,9 +108,9 @@ mod tests {
             ".athena-import-0123456789ABCDEF.athena-tmp",
             ".athena-import-0123456789abcde.athena-tmp",
             ".athena-import-0123456789abcdef0.athena-tmp",
-            "athena-import-0123456789abcdef.athena-tmp",
+            "athena-import-0123456789abcdef.athena-tmp", // jade-rename: legacy
             ".athena-import-0123456789abcdef.restore.anki2",
-            ".athena-import-0123456789abcdef.athena-tmpx",
+            ".athena-import-0123456789abcdef.athena-tmpx", // jade-rename: legacy
             ".athena-import-.athena-tmp",
             "a.png.athena-tmp",
         ] {

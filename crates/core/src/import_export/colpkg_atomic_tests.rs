@@ -91,10 +91,10 @@ fn the_sweep_keeps_files_that_only_look_like_restore_temps() {
         ".athena-import-0123456789ABCDEF.athena-tmp",
         ".athena-import-0123456789abcde.athena-tmp",
         ".athena-import-0123456789abcdef0.athena-tmp",
-        "athena-import-0123456789abcdef.athena-tmp",
+        "athena-import-0123456789abcdef.athena-tmp", // jade-rename: legacy
         ".athena-import-0123456789abcdef.restore.anki2",
         "notes.athena-tmp",
-        ".athena-import-0123456789abcdef.athena-tmpx",
+        ".athena-import-0123456789abcdef.athena-tmpx", // jade-rename: legacy
     ];
     for fixture in FIXTURES {
         let root = TestDir::new();
