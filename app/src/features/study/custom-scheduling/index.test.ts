@@ -447,6 +447,96 @@ describe("scriptCustomizer.refresh (CUSTOM-SCRIPT-LIVE)", () => {
       }
     });
 
+    // STUDY-LATE-READ-FAIL: the read that rejected a customize fails, and no other read can still
+    // apply. Nothing would ever re-run the cards that kept the core's states, and the next refresh
+    // with changed text would answer false (its caller would not re-run them either).
+    it("a timed-out read that later fails calls onLateApply once; that refresh answers false", async () => {
+      vi.useFakeTimers();
+      try {
+        const onLateApply = vi.fn();
+        const t = await applied(onLateApply);
+        const late = t.c.refresh(); // the restart re-read, which hangs
+        const during = outcome(t.c.customize(fakeCard(2)));
+        await vi.advanceTimersByTimeAsync(50);
+        expect(await during).toBe("rejected");
+        t.store.loads[1]?.reject(new Error("ipc down"));
+        expect(await late).toBe(false);
+        expect(onLateApply).toHaveBeenCalledOnce();
+        // The current script stays and runs.
+        expect(scriptOf(await t.c.customize(fakeCard(3)))).toBe('{"s":"customData.good.v = 1"}');
+        // The stretch is over: a later changed text is the refresh caller's to re-run.
+        const later = t.c.refresh();
+        t.store.loads[2]?.resolve("customData.good.v = 2");
+        expect(await later).toBe(true);
+        expect(onLateApply).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // STUDY-LATE-READ-FAIL: a failed read leaves the re-run to another read that can still apply.
+    it("a failed read waits for a newer read that can still apply: one onLateApply, from the apply", async () => {
+      vi.useFakeTimers();
+      try {
+        const onLateApply = vi.fn();
+        const t = await applied(onLateApply);
+        const older = t.c.refresh(); // load 1: hangs, times out at 50 ms
+        await vi.advanceTimersByTimeAsync(20);
+        const newer = t.c.refresh(); // load 2: pending
+        const during = outcome(t.c.customize(fakeCard(2)));
+        await vi.advanceTimersByTimeAsync(30);
+        expect(await during).toBe("rejected");
+        t.store.loads[1]?.reject(new Error("ipc down"));
+        expect(await older).toBe(false);
+        expect(onLateApply).not.toHaveBeenCalled(); // load 2 may still apply
+        t.store.loads[2]?.resolve("customData.good.v = 3");
+        expect(await newer).toBe(false); // re-run by onLateApply, not by the refresh caller
+        expect(onLateApply).toHaveBeenCalledOnce();
+        expect(scriptOf(await t.c.customize(fakeCard(3)))).toBe('{"s":"customData.good.v = 3"}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a failed newer read waits for an older read that can still apply: one onLateApply, from the apply", async () => {
+      vi.useFakeTimers();
+      try {
+        const onLateApply = vi.fn();
+        const t = await applied(onLateApply);
+        const older = t.c.refresh(); // load 1: hangs, times out at 50 ms
+        await vi.advanceTimersByTimeAsync(20);
+        const newer = t.c.refresh(); // load 2: pending
+        const during = outcome(t.c.customize(fakeCard(2)));
+        await vi.advanceTimersByTimeAsync(30);
+        expect(await during).toBe("rejected");
+        t.store.loads[2]?.reject(new Error("ipc down"));
+        expect(await newer).toBe(false);
+        expect(onLateApply).not.toHaveBeenCalled(); // load 1 may still apply (RECONCILE)
+        t.store.loads[1]?.resolve("customData.good.v = 2");
+        expect(await older).toBe(false);
+        expect(onLateApply).toHaveBeenCalledOnce();
+        expect(scriptOf(await t.c.customize(fakeCard(3)))).toBe('{"s":"customData.good.v = 2"}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // Guard (passes before and after STUDY-LATE-READ-FAIL): no rejected customize, no re-run.
+    it("guard: a timed-out read that fails after rejecting no customize calls no onLateApply", async () => {
+      vi.useFakeTimers();
+      try {
+        const onLateApply = vi.fn();
+        const t = await applied(onLateApply);
+        const late = t.c.refresh();
+        await vi.advanceTimersByTimeAsync(50); // timed out, but no card waited on it
+        t.store.loads[1]?.reject(new Error("ipc down"));
+        expect(await late).toBe(false);
+        expect(onLateApply).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("no onLateApply for changed late text that rejected no customize", async () => {
       vi.useFakeTimers();
       try {
