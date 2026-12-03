@@ -16,3 +16,7 @@ paths = [
   # Anki's public source at a pinned tag (reference only). Its sync tests hold a dummy host key next to user "user" / password "pass".
   '''tools/parity/anki-ref/.*''',
 ]
+regexes = [
+  # SEC-S01b1's node:vm test fills Tauri's key slot with this made-up value (app/src/platform/ipc-bootstrap.test.ts); it is not a key.
+  '''k3y-0f-th1s-run''',
+]
