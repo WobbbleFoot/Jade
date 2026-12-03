@@ -39,6 +39,12 @@ export const STRINGS = {
     settings: t("frame.placeholders.settings"),
   },
   loading: t("frame.loading"),
+  /** A screen that failed to open: its code didn't load, or it threw (SCREEN-ERROR-BOUNDARY). */
+  screenError: {
+    title: t("frame.screenError.title"),
+    body: t("frame.screenError.body"),
+    retry: t("frame.screenError.retry"),
+  },
   toolbar: {
     label: t("frame.toolbar.label"),
     overflow: t("frame.toolbar.overflow"),
