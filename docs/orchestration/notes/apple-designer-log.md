@@ -2270,6 +2270,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Read the full diff. **Accepted.** Merged → `d2f5879b`; worktree removed. Watch item: the hairline's MutationObserver fires on every DOM change in main (Browse virtual rows); its callback is one querySelector. Note for the -b frame probe.
 - Mine (`0d9dab7b`): `name` on the Appearance, Backups and Plugins PanelBody (files in my lane); test "every Settings tab's scroller has its own name" (green with the names, red with the three files stashed under a tagged stash and applied back by sha).
 
+### 2026-12-03T13:33Z — r1 nav helper accepted, merged; main merged in; sidebar follow-up out
+- "r1nav" `de00b3a3`:
+  - MUST 1: `cancelScreenChange()` in the same-screen branch;
+  - MUST 2: `followHeading` starts with `check()`; `after` always follows, acting only when focus is on body (`focusWasOnPage` removed; also fixes the palette case);
+  - SHOULD 4: a `pending` state chain (each change commits its whole `next`; a superseded change does nothing, its update callback returns early, no `after`);
+  - NIT 8: `ready(ended: AbortSignal)` drops waiters, and the wait is for the screen shown (Insights off → Today).
+  - 15 new tests red on old code, each fix reverted alone → red. check-fast 0 (1313). Read the full diff. **Accepted.**
+- Merged → `ad505264`. Three conflict blocks resolved by me: both helpers removed their old helpers (drop `rememberScroll`/`focusOnPage`); commit = `scrollMemory.save` + the pending chain; after = `scrollMemory.restore` + `followHeading`. A stray closing brace removed; tsc 0.
+- check-fast on the merge: 1 fail, `features/browser/paged.test.tsx` "(b) a bulk action whose results moved…" (duplicate "sortField 1": the BROWSER-ACTIVE-GEN inspector bug). It passed alone 3/3. Merged origin/main `b51cb58e` (BROWSER-ACTIVE-GEN fix) → `79c112ee`, no conflicts, no docs of mine affected. **check-fast 0 (1343).**
+- Helper "r1nav" resumed on a new branch `AW-MOTION-a-r1-side` at `79c112ee`: the sidebar follows a waiting change (its follow-up 1: a sidebar click on the screen on show never reached `move`).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
