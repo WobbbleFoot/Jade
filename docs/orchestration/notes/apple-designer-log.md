@@ -2066,11 +2066,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - The new test was red first. **My undo check first removed the wrong line** (the consumption reset in onFocus, first match) and stayed green; with debug logs I found the mistake and undid the blur reset itself, which went red. Lesson: undo a fix by its exact block, not the first match of a common line.
 - Announcement: double rAF + 100 ms fallback, whichever first (inside the gallery's 3-frame settle wait). check-fast 0 (1,337).
 
+### 2026-12-03T10:15Z — AW-SETTINGS + -b APPROVED; MERGE-LOCK; pre-merge checks
+- MSG-IN (master): AW-SETTINGS-b round 1 **APPROVED**; **MERGE-LOCK granted** for AW-SETTINGS + -b together; main `eb16376f` green; code-only merge; stop and report before pushing if G6 shows any picture change beyond the 6 loading PNGs.
+- Merged origin/main → `c4b56156` (clean). Quick gate `GATES_SCANS=all` on 58 paths: PASS G0 G1 G8. Local G6 running.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | DECK-H1-STATES (queued under me by the master): a visually hidden h1 on the deck page while loading or failed | me | 08:19Z |
-| **AW-SETTINGS done, in review** (report `reports/AW-SETTINGS.md`); then MERGE-LOCK, merge main, G6, §12 merge | master's review | 09:12Z | 06:57Z |
+| **AW-SETTINGS + -b APPROVED, under MERGE-LOCK**: G6, §12 code-only merge, push, report the sha | me | 09:12Z | 06:57Z |
 | (closed: CI green, unlocked, MERGED logged) AW-REF-b `d0662820` | — | 08:10Z | 07:36Z | 06:56Z |
 | (closed: CI green, unlocked) SIDEBAR-FOLD merged `3d8401c7` | — | 06:28Z | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
