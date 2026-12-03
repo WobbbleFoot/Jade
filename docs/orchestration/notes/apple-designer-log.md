@@ -2224,6 +2224,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Full diff read. **Accepted.** Merged.
 - **Pre-existing finding (the helper's): no error boundary in app/src.** A rejected lazy screen import unmounts the whole root (blank window). The §2.5 "spinner page on failure" isn't implemented. → follow-up **SCREEN-ERROR-BOUNDARY** (mine, AW lane), to the master.
 
+### 2026-12-03T12:34Z — MSG-IN (master): SCREEN-ERROR-BOUNDARY in my lane, after AW-MOTION-a; skeleton baselines in the approved run
+- Sent to helper "snap": merge AW-MOTION-a (`697749d0`) before its run; shoot the `screen-skeleton` baselines with `--update-snapshots=missing`; run a11y for that section.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
