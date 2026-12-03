@@ -90,3 +90,7 @@ Main CI run 47174789317 (c2859de5, the squashed r0+r1) failed on macos-latest: `
 ### Stability
 - `cargo nextest run -p jade-sync-server --retries 0 --stress-count 100 linger::`: 100/100 iterations passed (17 tests each, 1700 runs).
 - The same with `--stress-count 50`, alongside 16 busy loops on 8 CPUs (load average 18.9): 50/50 iterations passed (850 runs).
+
+### Gates (round 2)
+- `just check-fast`: `check-fast: OK (8 changed files)`.
+- `tools/gates/run.sh --level quick --paths "<8 files, space-separated>"`: `G0 PASS — rust rename (13s)` · `G1 PASS — rust (reused) (scans: in the nextest run) (1s)` · `G8 PASS` → `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL — (18s)`.
