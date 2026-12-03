@@ -14,6 +14,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::serve::ListenerExt;
+use jade_sync_types::codec::CONTENT_TYPE_JSON;
 use jade_sync_types::endpoints as ep;
 use jade_sync_types::{AUTH_SCHEME, ErrorKind, VERSION_HEADER, is_supported_version};
 
@@ -189,6 +190,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(ep::METRICS, get(metrics))
         .fallback(|| async { ServerError::not_found() })
         .layer(DefaultBodyLimit::max(state.config.max_auth_body_bytes))
+        // Must wrap every route and every `DefaultBodyLimit` (here and in `body_limit`): it
+        // rewrites the plain-text 413 the body reader returns. axum marks that rejection only
+        // by its text body (axum-core 0.5.6 `macros.rs:122-131`), so the check is "a 413
+        // that isn't JSON" (every 413 of ours is).
+        .layer(middleware::map_response(quota_envelope))
         .layer(middleware::from_fn_with_state(state.clone(), access_log))
         .with_state(state)
 }
@@ -213,11 +219,34 @@ async fn declared_length_limit(State(limit): State<u64>, request: Request, next:
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok());
     if declared.is_some_and(|length| length > limit) {
-        return ServerError::new(ErrorKind::Quota, "request body is larger than allowed")
-            .with_status(StatusCode::PAYLOAD_TOO_LARGE)
-            .into_response();
+        return too_large();
     }
     next.run(request).await
+}
+
+/// The message of every over-cap `413`.
+const TOO_LARGE: &str = "request body is larger than allowed";
+
+/// The `413` `quota` error for a body over the route's cap.
+fn too_large() -> Response {
+    ServerError::new(ErrorKind::Quota, TOO_LARGE)
+        .with_status(StatusCode::PAYLOAD_TOO_LARGE)
+        .into_response()
+}
+
+/// A chunked body over the cap is cut off by the body reader, whose `413` is axum's plain-text
+/// rejection. Clients parse the JSON error, so any `413` that isn't JSON becomes the `quota`
+/// error our header check sends (SYNC_PROTOCOL §2).
+async fn quota_envelope(response: Response) -> Response {
+    let is_json = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with(CONTENT_TYPE_JSON));
+    if response.status() == StatusCode::PAYLOAD_TOO_LARGE && !is_json {
+        return too_large();
+    }
+    response
 }
 
 /// Serves on `config.bind_addr` until `shutdown` resolves.

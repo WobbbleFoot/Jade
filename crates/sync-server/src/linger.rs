@@ -244,7 +244,9 @@ mod tests {
         server.write_all(b"reply").await.unwrap();
         let took = timed_shutdown(&mut server).await;
         assert!(took >= Duration::from_millis(200), "{took:?}");
-        assert!(took < Duration::from_secs(5), "idle client kept: {took:?}");
+        // One 200 ms window, with room for a slow machine; a drain that ran even 10 windows
+        // would fail.
+        assert!(took < Duration::from_secs(2), "idle client kept: {took:?}");
         // The client got the whole reply, then a clean FIN.
         let mut got = Vec::new();
         client.read_to_end(&mut got).await.unwrap();
@@ -280,7 +282,13 @@ mod tests {
             took >= Duration::from_millis(700),
             "drain ended while the client was still sending: {took:?}"
         );
-        assert!(took < Duration::from_secs(5), "{took:?}");
+        // The client closes at about 0.8 s; the drain ends then, or one idle 200 ms window later
+        // at most. 2 s leaves room for a slow machine, as in the window tests below; ending at
+        // the close itself is pinned by `a_client_that_reads_the_reply_and_closes_ends_the_drain_at_once`.
+        assert!(
+            took < Duration::from_secs(2),
+            "kept after the close: {took:?}"
+        );
         assert!(sender.await.unwrap(), "the client's writes failed");
     }
 
@@ -296,8 +304,9 @@ mod tests {
         );
         let took = timed_shutdown(&mut server).await;
         assert!(took >= Duration::from_millis(200), "{took:?}");
-        // Well under the 10 s total cap, with room for a slow machine.
-        assert!(took < Duration::from_secs(5), "trickle kept: {took:?}");
+        // One 200 ms window, with room for a slow machine; a drain that ran even 10 windows
+        // would fail.
+        assert!(took < Duration::from_secs(2), "trickle kept: {took:?}");
     }
 
     #[tokio::test]

@@ -31,7 +31,9 @@ sha1.workspace = true
 rand.workspace = true
 fsrs.workspace = true
 # https sync endpoints (P13.06b): rustls + webpki roots, no OpenSSL/native-tls; certificate
-# verification is always on. Pinned exactly.
+# verification is always on. Pinned exactly: the sync transport also uses `ureq::unversioned` (a custom connector
+# chain) and relies on ureq doing a request's I/O on the calling thread; re-check both (and ureq-proto's Expect
+# handling, pinned only by Cargo.lock) on any upgrade (SYNC-EXPECT-FOLLOW-2a).
 ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
 
 [target.'cfg(unix)'.dependencies]

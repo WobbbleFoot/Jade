@@ -6,3 +6,10 @@
 
 [profile.default.junit]
 path = "junit.xml"
+
+# SYNC-EXPECT-FOLLOW-2a: this test prints which outcome it saw (on Windows either one is
+# accepted), so show its output on a passing run and keep it in the JUnit report.
+[[profile.default.overrides]]
+filter = 'package(jade-sync-server) & test(=client::refusals_of_80_mib_bodies_reach_the_client)'
+success-output = "final"
+junit = { store-success-output = true }
