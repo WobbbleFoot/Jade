@@ -79,8 +79,10 @@ describe("a screen whose code fails to load", () => {
   it("keeps the error state when Try Again fails too, with the button usable again", async () => {
     const user = userEvent.setup();
     renderDecks();
+    // Counted once the visit's own attempt has failed (a new visit asks again too).
+    const retry = await retryButton();
     const before = decks.loads;
-    await user.click(await retryButton());
+    await user.click(retry);
     await waitFor(() => {
       expect(decks.loads).toBe(before + 1);
     });

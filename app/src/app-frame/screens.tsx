@@ -141,11 +141,14 @@ const LOADED = new Map<string, Record<string, unknown>>();
 
 /**
  * The features whose lazy component saw its module's import fail, by path: each one's renewer
- * (`feature`). React keeps a rejected import forever, so the module's next successful fetch, by
- * any path (a preload, the screen change's hold, Try Again), swaps in a fresh lazy for them.
+ * (`feature`). React keeps a rejected import forever, so a feature here gets a fresh lazy from the
+ * module's next successful fetch, by any path (a preload, the screen change's hold, Try Again), or
+ * from a new visit to its screen (`renewIfFailed`), whichever comes first.
  */
 const FAILED_IMPORTS = new Map<string, Set<() => void>>();
 
+// Two fetches of one module at once (the screen change's hold and the visit) share one download:
+// concurrent imports of a module share its module-map entry.
 function fetchModule(path: string): Promise<Record<string, unknown>> | null {
   const load = MODULES[path];
   if (!load) return null;
@@ -160,14 +163,25 @@ function fetchModule(path: string): Promise<Record<string, unknown>> | null {
   });
 }
 
+/** A feature's component, and a fresh attempt at its code if its import failed. */
+type Feature<P> = ComponentType<P> & {
+  /**
+   * Gives the feature a fresh lazy if its current one's import failed (it is in
+   * `FAILED_IMPORTS`); does nothing otherwise, so a second call is harmless. A new visit to its
+   * screen calls it once, before the screen first renders (`ScreenErrorBoundary`).
+   */
+  renewIfFailed: () => void;
+};
+
 /**
  * A feature module's component, loaded lazily. A stable wrapper that renders the feature's current
- * `lazy`: once that one's import fails it keeps the failure (React never asks again), so the
- * module's next successful fetch gives the feature a fresh one (`FAILED_IMPORTS`); every render
- * after that, a new visit or Try Again, opens the screen. A render error renews nothing: the lazy
- * is fine, and the screen's boundary simply mounts it again.
+ * `lazy`: once that one's import fails it keeps the failure (React never asks again), so the feature
+ * gets a fresh one from the module's next successful fetch (Try Again; a preload before the visit,
+ * which then opens the screen on its first frame), or from a new visit (`renewIfFailed`), which
+ * loads it as any visit does. Never while rendering: React retries a failed render, and each fresh
+ * lazy fetches. A render error renews nothing: the lazy is fine, and the boundary mounts it again.
  */
-function feature<P extends object>(path: string, exportName: string): ComponentType<P> | null {
+function feature<P extends object>(path: string, exportName: string): Feature<P> | null {
   if (!MODULES[path]) return null;
   const pick = (module: Record<string, unknown>) => {
     const component = module[exportName] as ComponentType<P> | undefined;
@@ -199,13 +213,20 @@ function feature<P extends object>(path: string, exportName: string): ComponentT
   const renew = () => {
     current = load();
   };
+  // In the set only while the current lazy is the one whose import failed (`renew` takes it out).
+  const renewIfFailed = () => {
+    const failed = FAILED_IMPORTS.get(path);
+    if (!failed?.delete(renew)) return;
+    if (failed.size === 0) FAILED_IMPORTS.delete(path);
+    renew();
+  };
   let current = load();
   // `createElement`, not `<Current />` through an alias: the React Compiler inlines the alias
   // into a lowercase tag, which renders as an unknown DOM element.
   function Feature(props: P) {
     return createElement(current, props);
   }
-  return Feature;
+  return Object.assign(Feature, { renewIfFailed });
 }
 
 /** Where each main-window screen's code lives. */
@@ -231,7 +252,8 @@ const SCREEN_MODULES: Readonly<Record<ScreenId, string>> = {
  * the code failed to load (asking again may work: the intent listener does), true once there is
  * nothing left to fetch (loaded, or no module in the tree). A screen that has not rendered yet
  * imports its code itself when it first renders, and shows the error state if that fails; once it
- * has, rendering never asks again, but the next successful fetch here renews it (`feature`).
+ * has, rendering never asks again, but the next successful fetch here, or a new visit, renews it
+ * (`feature`).
  */
 export function preloadScreen(screen: ScreenId): Promise<boolean> {
   const path = SCREEN_MODULES[screen];
@@ -254,6 +276,19 @@ const Browse = feature<FeatureProps["browse"]>(SCREEN_MODULES.browse, "Browser")
 const Deck = feature<FeatureProps["deck"]>(SCREEN_MODULES.deck, "DeckOverview");
 const Notetypes = feature<FeatureProps["notetypes"]>(SCREEN_MODULES.notetypes, "NotetypesManager");
 const Settings_ = feature<FeatureProps["settings"]>(SCREEN_MODULES.settings, "SettingsWindow");
+
+/** Each app screen's fresh attempt at code that failed to load, for a new visit (`Screen`). */
+const RENEW_IF_FAILED: Readonly<Record<ScreenId, (() => void) | undefined>> = {
+  today: Today?.renewIfFailed,
+  decks: Decks?.renewIfFailed,
+  study: Study?.renewIfFailed,
+  stats: Stats?.renewIfFailed,
+  insights: Insights?.renewIfFailed,
+  browse: Browse?.renewIfFailed,
+  deck: Deck?.renewIfFailed,
+  notetypes: Notetypes?.renewIfFailed,
+  settings: Settings_?.renewIfFailed,
+};
 
 /** The screens found in the tree, adapted to `ScreenContext`. */
 export const DEFAULT_SCREENS: ScreenRegistry = {
@@ -454,13 +489,15 @@ export function Screen({
       {Component ? (
         // A screen that fails to open (its code or its render) shows the error state here; the
         // frame stays usable (SCREEN-ERROR-BOUNDARY). Keyed by the route: a new visit mounts the
-        // screen again, which opens it once its code has loaded (a failed import is renewed by the
-        // next successful fetch, `feature`). Try Again fetches the app's screens' code (a no-op
-        // once loaded) and remounts the screen; a test registry's screen is simply remounted.
+        // screen again, and code that failed to load gets a fresh attempt (`renewIfFailed`), so
+        // the visit loads it as any visit does: the skeleton, then the screen or the error state.
+        // Try Again fetches the app's screens' code (a no-op once loaded) and remounts the screen;
+        // a test registry's screen is simply remounted.
         <ScreenErrorBoundary
           key={id}
           screen={screen}
           heading={ownsH1 ? title : undefined}
+          renewIfFailed={registry === DEFAULT_SCREENS ? RENEW_IF_FAILED[screen] : undefined}
           reload={
             registry === DEFAULT_SCREENS ? () => preloadScreen(screen) : () => Promise.resolve(true)
           }
