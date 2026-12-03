@@ -144,6 +144,10 @@ export const FEATURE_GALLERIES = [
       "deck-options-fsrs-degraded",
       "deck-options-loading",
       "deck-options-error",
+      "deck-description-editor",
+      "deck-description-editor-loading",
+      "deck-description-editor-error",
+      "deck-description-editor-worst",
     ],
   },
   {

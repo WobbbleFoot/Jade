@@ -1,11 +1,11 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import { commands, type ExportScope } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { FileBridge, TransferApi } from "./api";
-import { ExportFlow } from "./ExportSheet";
+import { ExportFlow, ExportSheet } from "./ExportSheet";
 import { ImportFlow } from "./ImportSheet";
 
 function fakeFiles(pick: string | null = "/in/Spanish.apkg", save: string | null = "/out/x.apkg") {
@@ -249,6 +249,75 @@ describe("Export", () => {
       expect.objectContaining({ scope: { deck: 5 }, withTags: false }),
       expect.any(Number),
     );
+  });
+
+  it("ExportSheet with deckId offers that deck, selected", async () => {
+    const exportApkg = vi.fn(commands.exportApkg);
+    const files = fakeFiles(null, "/out/Japanese.apkg");
+    renderThemed(
+      <ExportSheet
+        open={true}
+        onOpenChange={() => undefined}
+        deckId={1001}
+        api={withApi({ exportApkg })}
+        files={files}
+      />,
+    );
+    expect(await screen.findByRole("radio", { name: "Deck “Japanese”" })).toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+    expect(files.pickSave).toHaveBeenCalledWith("Export to", "Japanese.apkg", "apkg");
+    await screen.findByText("Export complete");
+    expect(exportApkg).toHaveBeenCalledWith(
+      "/out/Japanese.apkg",
+      expect.objectContaining({ scope: { deck: 1001 } }),
+      expect.any(Number),
+    );
+  });
+
+  it("shows “Loading deck…” only when the deck read takes over 150 ms (r1)", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const decksGet = vi.fn<typeof commands.decksGet>(() => new Promise(() => undefined));
+      renderThemed(
+        <ExportSheet
+          open={true}
+          onOpenChange={() => undefined}
+          deckId={1001}
+          api={withApi({ decksGet })}
+          files={fakeFiles()}
+        />,
+      );
+      const bar = () => screen.queryByRole("progressbar", { name: "Loading deck…" });
+      act(() => {
+        vi.advanceTimersByTime(140);
+      });
+      expect(bar()).not.toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(20);
+      });
+      expect(bar()).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("deckId whose read fails → collection scope, no crash", async () => {
+    const decksGet = vi.fn<typeof commands.decksGet>(() =>
+      Promise.resolve({ status: "error", error: { kind: "Db", message: "test" } }),
+    );
+    renderThemed(
+      <ExportSheet
+        open={true}
+        onOpenChange={() => undefined}
+        deckId={1001}
+        api={withApi({ decksGet })}
+        files={fakeFiles(null, null)}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: "Export…" })).toBeInTheDocument();
+    expect(decksGet).toHaveBeenCalledWith(1001);
+    expect(screen.queryByRole("radio", { name: /Deck “/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Collection package/ })).toBeInTheDocument();
   });
 
   it("does nothing when the save dialog is cancelled", async () => {

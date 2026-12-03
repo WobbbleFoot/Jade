@@ -7,6 +7,7 @@ import { CircleCheck } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Sheet } from "../../design/primitives/Dialog";
+import { useDelayedFlag } from "../../design/primitives/Skeleton";
 import { RadioGroup, Radio } from "../../design/primitives/Radio";
 import type {
   DeckId,
@@ -25,7 +26,8 @@ import {
 } from "./api";
 import { Group, ToggleRow } from "./controls";
 import { EXPORT_EXTENSION, type ExportFormat, exportFileName, formatsFor } from "./logic";
-import { Footer, JobProgress, Problem } from "./shared";
+import { Loading } from "../maintenance/shared";
+import { Footer, JobProgress, Problem, useLoad } from "./shared";
 import { STRINGS } from "./strings";
 
 const E = STRINGS.export;
@@ -38,7 +40,9 @@ export type ExportTarget =
   | { kind: "notes"; noteIds: NoteId[] };
 
 export interface ExportProps {
-  target?: ExportTarget;
+  target?: ExportTarget | undefined;
+  /** The frame's current deck (`OverlayProps.deckId`): offered when no `target` is given. */
+  deckId?: DeckId | undefined;
   api?: TransferApi;
   files?: FileBridge;
   onClose?: () => void;
@@ -89,7 +93,28 @@ export function ExportSheet({
   );
 }
 
-export function ExportFlow({
+/** With a `deckId` and no `target`, offers that deck (read first, for its name). */
+export function ExportFlow({ target, deckId, ...props }: ExportProps) {
+  if (target === undefined && deckId !== undefined)
+    return <DeckExport deckId={deckId} {...props} />;
+  return <ExportForm target={target} {...props} />;
+}
+
+/** A failed or empty read offers all decks; the loading line waits 150 ms, so a quick read never flashes. */
+function DeckExport({ deckId, ...props }: Omit<ExportProps, "target"> & { deckId: DeckId }) {
+  const api = props.api ?? defaultApi;
+  const deck = useLoad(String(deckId), () => api.decksGet(deckId));
+  const loading = deck?.state === "loading";
+  const slow = useDelayedFlag(loading);
+  if (loading) return slow ? <Loading label={E.loading} /> : null;
+  const target: ExportTarget | undefined =
+    deck?.state === "ok" && deck.data !== null
+      ? { kind: "deck", deckId, name: deck.data.name }
+      : undefined;
+  return <ExportForm target={target} {...props} />;
+}
+
+function ExportForm({
   target = { kind: "collection" },
   api = defaultApi,
   files = tauriFiles,

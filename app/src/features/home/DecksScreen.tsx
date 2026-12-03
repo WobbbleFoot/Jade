@@ -8,7 +8,7 @@
  * cards due; everything else is managed here. Counts come from core (`study_deck_tree`).
  */
 import { Plus } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
@@ -33,6 +33,10 @@ import {
 import { NewDeckDialog } from "./NewDeckDialog";
 import { STRINGS } from "./strings";
 import { COLUMN, SCREEN } from "./layout";
+
+const ExportSheet = lazy(() =>
+  import("../import/ExportSheet").then((m) => ({ default: m.ExportSheet })),
+);
 
 export interface DecksScreenProps {
   api?: HomeApi | undefined;
@@ -100,6 +104,10 @@ export function DecksScreen({
 
   const index = load.state === "ok" ? indexDecks(load.tree) : new Map<DeckId, DeckIndexEntry>();
   const [pendingDelete, setPendingDelete] = useState<DeckId | null>(null);
+  /** The row whose Export… is open. Hosted here: the bus carries no deck id to the frame's sheet. */
+  const [exporting, setExporting] = useState<DeckId | null>(null);
+  // While it is open, the frame's Export (menu, shortcut) would stack a second sheet: swallow it.
+  useActionHandlers(exporting === null ? {} : { export: () => undefined });
 
   const remove = async (id: DeckId) => {
     const name = index.get(id)?.node.name ?? "";
@@ -236,7 +244,7 @@ export function DecksScreen({
           onStudy={(id) => void study.deck(id)}
           onAddCards={(id) => void withCurrent(id, "openAdd")}
           onOptions={(id) => void withCurrent(id, "openDeckOptions")}
-          onExport={(id) => void withCurrent(id, "export")}
+          onExport={setExporting}
           onStats={(id) => {
             if (onOpenStats) onOpenStats(id);
             else void withCurrent(id, "openStats");
@@ -291,6 +299,17 @@ export function DecksScreen({
         cancelLabel={STRINGS.deleteConfirm.cancel}
         onConfirm={() => (pendingDelete === null ? undefined : remove(pendingDelete))}
       />
+      {exporting !== null && (
+        <Suspense fallback={null}>
+          <ExportSheet
+            open
+            deckId={exporting}
+            onOpenChange={(open) => {
+              if (!open) setExporting(null);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
