@@ -1904,10 +1904,18 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-03T05:31Z — master: review running; merge freeze
 - MSG-IN (master): a review of SIDEBAR-FOLD is running. Main CI has been red since BATCH-36 (its words: not waiting on each run). Causes: gitleaks on SEC-S01b1's made-up key (fixed, `5bfe7c4a`); `closeSync.test.tsx` "inside Tauri the same close is held and syncs" fails in the full CI Vitest run (sync owns it); two LaTeX model tests on native Windows (templates owns them). **Merge freeze until main is green: MERGE-LOCK after that, even with an APPROVE.** closeSync failures in my runs are that cause, not mine. ZOOM-WIRE noted.
 
+### 2026-12-03T05:43Z — SIDEBAR-FOLD: APPROVE; Shoulds done (`cbcbc558`)
+- MSG-IN (master): **APPROVE** (no Must); the home.test change approved. Shoulds:
+  1. the decks.test name/comment;
+  2. "All 4 decks" in the gallery, Button doc, pills.test;
+  3. a toggle in the ~46 ms window saves the wide choice (read matchMedia in the handler).
+  Nits: @theme to theme.css; String(NARROW_WINDOW_PX); divider focusable while folded (FOLD-DIVIDER unless taken); "Your deck" check. Merge after main is green.
+- Done: 1, 2 (gallery `button` ×3 pictures to re-shoot in the merge slot), 3 (test red first: "expected true to be false", then green). Nits: `@theme` stays in tokens.css (px only there; breakpoints can't be `var()`); the String() nit taken; FOLD-DIVIDER left to the master; "Your deck" = the whole collection is one deck, so no new question. check-fast exit 0 (2,658). Commit `cbcbc558`; report updated.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **SIDEBAR-FOLD done, in review** (report `reports/SIDEBAR-FOLD.md`); then MERGE-LOCK (after main is green again: merge freeze) and the §12 merge; merge origin/main once more before merging | master's review, main green | 04:34Z |
+| **SIDEBAR-FOLD APPROVED** (Shoulds done `cbcbc558`): when main is green, ask MERGE-LOCK; merge origin/main; re-shoot gallery `button` ×3; quick gate; local G6; §12 code-only merge | main green | 04:34Z |
 | (closed 03:12Z: confirmed, record `0d426e8b`) Confirm new master [43ffba] against `record` | — | 03:11Z |
 | **Under MERGE-LOCK:** commit this log, then the code-only `--no-ff` merge step by step (switch alone, check the branch), push, MERGED <sha> with gates, MERGE-UNLOCK, watch main's CI | me | 17:39Z |
 | **AW-REF-a-fix** (the master's five + h1 on Retry + the promised checks): plan it after the merge, then SIDEBAR-FOLD | me | 17:19Z |

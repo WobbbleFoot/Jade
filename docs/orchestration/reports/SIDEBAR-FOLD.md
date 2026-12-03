@@ -76,6 +76,19 @@
 - **Focus when the sidebar folds** (plan risk 3): focus inside the sidebar falls to the body, as it did before (then ~50 ms later). For AW-MOTION's focus work.
 - The helper worktree `apple-designer-h1` has been removed; its branch `agent/apple-designer/AW-REF-a-h1` stays.
 
+## Review round 1 (master: APPROVE, mp-code-review + code-review medium, no Must; 05:43Z)
+| Item | Done |
+|---|---|
+| Should 1: `decks.test` name and comment spoke of Today's count | Renamed "leads with every deck in the collection, subdecks included"; the comment says the count lives on this page because Today's link has none |
+| Should 2: "All 4 decks" in the gallery (`sections-controls.tsx`), `Button.tsx`'s doc, `pills.test.tsx` | "All decks" in all three. The gallery's `button` pictures (×3) change: re-shot in the merge slot |
+| Should 3: a toggle in the ~50 ms after crossing the fold saved the wide choice | `narrowNow()` reads `matchMedia(NARROW_QUERY)` at the moment of the action, in `changeCollapsed` and in the toggle's next state. New `AppFrame.test` "never saves the wide choice from a toggle made before the narrow event arrives": red on the old handler (it saved "true"), green after. A peek opened in that moment is closed by the event, as every crossing closes it; nothing is saved |
+| Nit: move `@theme` to theme.css | **Not taken.** A breakpoint must be a literal length (`var()` does not work in a media query), and px may live only in tokens.css (no-raw-values) |
+| Nit: breakpoints.test against `String(NARROW_WINDOW_PX)` | Taken; it also checks the range syntax by pattern |
+| Nit: the divider stays Tab-focusable while folded (pre-existing) | Left to the master's FOLD-DIVIDER |
+| Nit: "Your deck" with one top-level deck that has subdecks | `n` is every deck (`deckCount`), so that case says "All decks"; "Your deck" means the whole collection is one deck. This is the owner's option 3 as asked ("Your deck" stays); no new question |
+
+Code head after the round: `cbcbc558` (check-fast exit 0, 2,658 tests).
+
 ## Head and spec
 - Code commits: `cc5fdd6e` (fix + tests), `582ba627` (pictures); merges `be349025` (BATCH-37) and `63a8f6b2` (TEST-OPT-1c).
 - Spec: DESIGN_SYSTEM §2.3 (the one breakpoint token), §4 (fold in the same layout; peek; macOS padding), §5.1 ("All decks").
