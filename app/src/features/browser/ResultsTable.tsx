@@ -118,6 +118,7 @@ export function ResultsTable({
         onActiveIndexChange(index, pages?.idAt(index) ?? null);
       }}
       onVisibleRangeChange={loadRange}
+      screenScroller
       className="min-h-0 flex-1"
       {...table}
     />

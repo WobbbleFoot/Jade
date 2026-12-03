@@ -123,6 +123,8 @@ export interface TableProps<Row> {
   striped?: boolean | undefined;
   /** Shown under the header when `rowCount` is 0 (e.g. an `EmptyState`). */
   emptyState?: ReactNode | undefined;
+  /** Marks the grid as its screen's scroller (the frame keeps its position per visit, AW-MOTION). */
+  screenScroller?: boolean | undefined;
   className?: string | undefined;
 }
 
@@ -243,6 +245,7 @@ export function Table<Row>({
   density = "regular",
   striped = true,
   emptyState,
+  screenScroller = false,
   className,
 }: TableProps<Row>) {
   const id = useId();
@@ -668,6 +671,7 @@ export function Table<Row>({
   return (
     <div
       ref={scrollRef}
+      data-screen-scroller={screenScroller ? "" : undefined}
       role="grid"
       aria-label={label}
       aria-rowcount={rowCount + 1}

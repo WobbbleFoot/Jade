@@ -57,6 +57,33 @@ describe("command bus", () => {
     expect(onError).toHaveBeenCalledWith("sync", expect.any(Error));
   });
 
+  it("reveals bug: a throwing handlers-change watcher does not break register or unregister", () => {
+    const onError = vi.fn();
+    const bus = createCommandBus({ onError });
+    const failure = new Error("watcher failed");
+    const later = vi.fn();
+    bus.onHandlersChange(() => {
+      throw failure;
+    });
+    bus.onHandlersChange(later);
+    const handler = vi.fn();
+    let off: (() => void) | undefined;
+    expect(() => {
+      off = bus.register("sync", handler);
+    }).not.toThrow();
+    expect(onError).toHaveBeenCalledWith("sync", failure);
+    expect(later).toHaveBeenCalledTimes(1);
+    expect(bus.dispatch("sync")).toBe(true);
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    expect(() => {
+      off?.();
+    }).not.toThrow();
+    expect(onError).toHaveBeenCalledTimes(2);
+    expect(later).toHaveBeenCalledTimes(2);
+    expect(bus.handles("sync")).toBe(false);
+  });
+
   // STUDY-ANSWER-MENU: a handler may decline an action by source (the reviewer serves menu and
   // palette only; its keys stay on its own guarded path), and then the keyboard layer must not
   // swallow the key.

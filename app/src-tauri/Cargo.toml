@@ -31,6 +31,11 @@ name = "export_bindings"
 path = "src/bin/export_bindings.rs"
 required-features = ["dev-tools"]
 
+# The probe's unit tests run with the workspace tests (CCR-SYNC-CLOSE-BG-2).
+[[example]]
+name = "hidden_ipc_probe"
+test = true
+
 [build-dependencies]
 tauri-build = { version = "2.5", features = [] }
 

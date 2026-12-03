@@ -43,6 +43,7 @@ import {
 } from "./model";
 import { NewDeckDialog } from "./NewDeckDialog";
 import { STRINGS } from "./strings";
+import { useScreenReady } from "../../app-frame/ScreenReady";
 
 export interface TodayScreenProps {
   api?: HomeApi | undefined;
@@ -136,6 +137,8 @@ export function TodayScreen({
 
   const greeting = STRINGS.greeting[timeOfDay(now().getHours())];
   const showSkeleton = useDelayedFlag(load.state === "loading");
+  // The screen change waits for this (within its hold) before showing the screen (AW-MOTION).
+  useScreenReady(load.state !== "loading");
   // Loading and the full screen carry the greeting inside the hero; error and empty have no hero.
   const titleAbove =
     load.state === "error" || (load.state === "ok" && isEmptyCollection(load.tree));
@@ -151,8 +154,16 @@ export function TodayScreen({
     lead: ReactNode;
     action: ReactNode;
     side?: ReactNode;
+    /** The loaded hero is the entrance's first step (§2.5); the skeleton has none. */
+    enter?: boolean;
   }) => (
-    <Tile as="section" padding="lg" aria-label={STRINGS.summary.label} className="@container">
+    <Tile
+      as="section"
+      padding="lg"
+      aria-label={STRINGS.summary.label}
+      className="@container"
+      data-enter={slots.enter ? "1" : undefined}
+    >
       {/* The long view's column has a fixed width (room for 12 weeks of 14 px days), so the
           left column never narrows when the streak and the map arrive. */}
       <div className="grid grid-cols-1 items-start gap-8 @2xl:grid-cols-[minmax(0,1fr)_16rem]">
@@ -270,6 +281,7 @@ export function TodayScreen({
     body = (
       <>
         {hero({
+          enter: true,
           ring: known && (
             <ProgressRing
               size="xl"
@@ -302,6 +314,7 @@ export function TodayScreen({
             <Button
               variant="primary"
               size="lg"
+              data-screen-intent="study"
               onClick={() => {
                 study.all();
               }}
@@ -335,7 +348,10 @@ export function TodayScreen({
         })}
 
         <section aria-labelledby="today-decks" className="@container flex flex-col gap-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
+          <div
+            data-enter="2"
+            className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2"
+          >
             <h2 id="today-decks" className="text-section-title text-label">
               {STRINGS.decks.heading}
             </h2>
@@ -350,7 +366,11 @@ export function TodayScreen({
             </Button>
           </div>
           {decks.tiles.length > 0 && (
-            <ul aria-label={STRINGS.decks.due} className="grid grid-cols-1 gap-3 @xl:grid-cols-2">
+            <ul
+              aria-label={STRINGS.decks.due}
+              data-enter="3"
+              className="grid grid-cols-1 gap-3 @xl:grid-cols-2"
+            >
               {decks.tiles.map((deck) => (
                 <DeckTile
                   key={deck.deckId}
@@ -381,7 +401,7 @@ export function TodayScreen({
   }
 
   return (
-    <div className={SCREEN}>
+    <div data-screen-scroller="" className={SCREEN}>
       <div className={COLUMN}>
         {titleAbove && <header>{title}</header>}
         {body}

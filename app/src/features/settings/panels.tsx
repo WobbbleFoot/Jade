@@ -30,10 +30,16 @@ export interface PanelProps {
 /** The page column every tab shares (its title sits in the same column, SettingsWindow). */
 export const SETTINGS_COLUMN = "mx-auto w-full max-w-2xl px-5";
 
-/** Scrolling column of FormSections that fills its tab. */
-export function PanelBody({ children }: { children: ReactNode }) {
+/**
+ * Scrolling column of FormSections that fills its tab. `name` is the tab's: Back restores a scroll
+ * position only into the tab it was left in (DESIGN_SYSTEM §2.5, Scroll).
+ */
+export function PanelBody({ name = "", children }: { name?: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto">
+    <div
+      data-screen-scroller={name}
+      className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto"
+    >
       <div className={`${SETTINGS_COLUMN} flex flex-col gap-8 pt-4 pb-6`}>{children}</div>
     </div>
   );
@@ -131,7 +137,7 @@ function NumberRow({
 export function GeneralPanel({ data, setUi }: PanelProps) {
   const s = STRINGS.general;
   return (
-    <PanelBody>
+    <PanelBody name="general">
       <FormSection headerStyle="title" header={s.sectionApp}>
         <FormRow label={s.language} info={about(s.language, s.languageNote)}>
           <Select
@@ -169,7 +175,7 @@ export function GeneralPanel({ data, setUi }: PanelProps) {
 export function StudyPanel({ data, setPrefs, setUi }: PanelProps) {
   const s = STRINGS.study;
   return (
-    <PanelBody>
+    <PanelBody name="study">
       <FormSection headerStyle="title" header={s.sectionDay}>
         <FormRow label={s.rollover} info={about(s.rollover, s.rolloverNote)}>
           <Select
@@ -254,7 +260,7 @@ export function StudyPanel({ data, setPrefs, setUi }: PanelProps) {
 export function EditingPanel({ data, setPrefs, setUi }: PanelProps) {
   const s = STRINGS.editing;
   return (
-    <PanelBody>
+    <PanelBody name="editing">
       <FormSection
         headerStyle="title"
         header={s.sectionPaste}
@@ -290,7 +296,7 @@ export function EditingPanel({ data, setPrefs, setUi }: PanelProps) {
 export function SyncPanel({ data, setUi }: PanelProps) {
   const s = STRINGS.sync;
   return (
-    <PanelBody>
+    <PanelBody name="sync">
       <EmptyState size="inline" title={s.title} description={s.body} />
       <FormSection headerStyle="title" header={s.sectionOptions}>
         <ToggleRow
@@ -315,7 +321,7 @@ export function SyncPanel({ data, setUi }: PanelProps) {
 export function AdvancedPanel({ data, setPrefs, setUi }: PanelProps) {
   const s = STRINGS.advanced;
   return (
-    <PanelBody>
+    <PanelBody name="advanced">
       <FormSection headerStyle="title" header={s.sectionScheduler}>
         <ToggleRow
           label={s.fsrs}

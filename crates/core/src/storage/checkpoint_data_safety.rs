@@ -495,7 +495,7 @@ fn pause_interrupts_an_in_flight_pass_and_waits_for_it_to_end() {
             let conn = rusqlite::Connection::open(&path).unwrap();
             let guard = checkpointer
                 .shared()
-                .register_pass(conn.get_interrupt_handle())
+                .begin_work(conn.get_interrupt_handle())
                 .unwrap();
             // The safety net: if the pause never interrupts, this ends the statement after 20 s.
             let watchdog = conn.get_interrupt_handle();
@@ -658,6 +658,21 @@ fn pause_stop_close_and_drop_cannot_deadlock() {
 
 use super::checkpointer::{MIN_BACKLOG_FRAMES, WalFrames, wal_backlog, wal_frames};
 
+/// What a test says when it needs SQLite's WAL counters and cannot read them.
+const UNREADABLE: &str =
+    "SQLite's WAL counters could not be read, so this test cannot check what it is for";
+
+/// SQLite's WAL counters of a live database. A test that needs them fails loudly here instead of
+/// passing without checking anything (PERF-CHECKPOINT-FOLLOW T1).
+fn frames(db: &Path) -> WalFrames {
+    wal_frames(db).expect(UNREADABLE)
+}
+
+/// The committed backlog of a live database; fails loudly like [`frames`].
+fn backlog(db: &Path) -> u32 {
+    wal_backlog(db).expect(UNREADABLE)
+}
+
 fn big(policy: &Policy) -> u64 {
     policy.size_bytes + 10
 }
@@ -761,8 +776,9 @@ fn an_unreadable_wal_index_means_an_unknown_backlog_and_the_size_rule_alone() {
     assert!(trigger.decide_with_backlog(sig(big(&policy), 1), wal_backlog(&missing), t0));
 }
 
-// R2(d), real thing: on a live database the backlog is mxFrame - nBackfill as SQLite keeps it. A
-// platform that cannot read the wal-index skips this one (the fallback test above covers it).
+// R2(d), real thing: on a live database the backlog is mxFrame - nBackfill as SQLite keeps it.
+// Since PERF-CHECKPOINT-FOLLOW a platform that cannot read the counters fails here (it used to
+// skip; the fallback test above covers the unreadable case on purpose).
 #[test]
 fn the_backlog_follows_the_real_wal_index() {
     let dir = TempDir::new("backlog-real");
@@ -773,20 +789,25 @@ fn the_backlog_follows_the_real_wal_index() {
     for _ in 0..30 {
         scratch_commit(&col);
     }
-    let Some(frames) = wal_frames(&path) else {
-        return;
-    };
+    let frames = frames(&path);
     // A count that does not come from SQLite: nothing has been checkpointed yet, so the WAL file
-    // is its 32-byte header and exactly mxFrame frames of (page size + 24) bytes.
+    // is its 32-byte header and exactly mxFrame frames of (page size + 24) bytes, no remainder.
     let page: i64 = col
         .storage
         .db()
         .query_row("PRAGMA page_size", [], |r| r.get(0))
         .unwrap();
+    let frame = u64::try_from(page).unwrap() + 24;
+    let wal_len = len(&wal(&path));
     assert_eq!(frames.n_backfill, 0, "{frames:?}");
     assert_eq!(
+        (wal_len - 32) % frame,
+        0,
+        "the WAL file is not a header plus whole frames: {wal_len} bytes"
+    );
+    assert_eq!(
         u64::from(frames.mx_frame),
-        (len(&wal(&path)) - 32) / (u64::try_from(page).unwrap() + 24),
+        (wal_len - 32) / frame,
         "{frames:?}"
     );
     assert_eq!(
@@ -814,8 +835,9 @@ struct HugeCommit {
 /// One transaction that writes a few thousand pages through a tiny page cache (so its frames
 /// reach the WAL file before the COMMIT, like an import) while the real thread polls every
 /// millisecond. The backstop is lowered to 500 pages so that a transaction this small crosses it.
-/// `None` when this platform cannot read the wal-index (nothing to check then).
-fn one_huge_transaction(policy: Policy) -> Option<HugeCommit> {
+/// Fails loudly when this platform cannot read the WAL counters (it used to return `None` and the
+/// callers passed without checking anything).
+fn one_huge_transaction(policy: Policy) -> HugeCommit {
     let dir = TempDir::new("huge");
     let path = dir.path("collection.db");
     let off = NoCheckpointer::new();
@@ -828,7 +850,11 @@ fn one_huge_transaction(policy: Policy) -> Option<HugeCommit> {
         .db()
         .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
         .unwrap();
-    wal_backlog(&path)?;
+    assert_eq!(
+        backlog(&path),
+        0,
+        "the TRUNCATE left committed frames waiting"
+    );
     col.storage
         .db()
         .execute_batch("PRAGMA wal_autocheckpoint = 500; PRAGMA cache_size = 50;")
@@ -867,14 +893,14 @@ fn one_huge_transaction(policy: Policy) -> Option<HugeCommit> {
     // mechanism it is for: nothing was in the way before the COMMIT.
     let pause = col.storage.checkpointer.as_ref().map(Checkpointer::pause);
     col.storage.db().execute_batch("COMMIT").unwrap();
-    let frames = wal_frames(&path).unwrap();
+    let frames = frames(&path);
     drop(pause);
     col.close().unwrap();
-    Some(HugeCommit {
+    HugeCommit {
         passes_before_commit,
         passes_logged_before_commit,
         frames,
-    })
+    }
 }
 
 fn polling_every_millisecond(min_backlog_frames: u32) -> Policy {
@@ -892,9 +918,7 @@ fn polling_every_millisecond(min_backlog_frames: u32) -> Policy {
 // and leaves nothing for a backup: nBackfill == mxFrame right after the COMMIT.
 #[test]
 fn no_pass_is_in_flight_at_the_commit_of_one_huge_transaction_and_the_commit_flushes_itself() {
-    let Some(done) = one_huge_transaction(polling_every_millisecond(MIN_BACKLOG_FRAMES)) else {
-        return;
-    };
+    let done = one_huge_transaction(polling_every_millisecond(MIN_BACKLOG_FRAMES));
     assert_eq!(
         done.passes_before_commit, 0,
         "a pass started while the transaction had nothing committed"
@@ -917,9 +941,7 @@ fn no_pass_is_in_flight_at_the_commit_of_one_huge_transaction_and_the_commit_flu
 // harness can see such a pass.
 #[test]
 fn the_round_one_rule_starts_a_pass_in_the_middle_of_a_huge_transaction() {
-    let Some(done) = one_huge_transaction(polling_every_millisecond(0)) else {
-        return;
-    };
+    let done = one_huge_transaction(polling_every_millisecond(0));
     assert!(
         done.passes_before_commit >= 1,
         "the size rule should have fired while the transaction was open"
@@ -928,7 +950,7 @@ fn the_round_one_rule_starts_a_pass_in_the_middle_of_a_huge_transaction() {
 
 // R2: the measurement code reads SQLite's own counters (`wal_frames`, tests and benches only;
 // since PERF-CHECKPOINT-d r1 through a NOOP checkpoint, not the `-shm` bytes). A platform that
-// cannot read the wal-index skips it.
+// cannot read the counters fails here (since PERF-CHECKPOINT-FOLLOW; it used to skip).
 #[test]
 fn wal_frames_reads_sqlites_counters() {
     let dir = TempDir::new("frames");
@@ -939,13 +961,11 @@ fn wal_frames_reads_sqlites_counters() {
     for _ in 0..40 {
         scratch_commit(&col);
     }
-    let Some(before) = wal_frames(&path) else {
-        return;
-    };
+    let before = frames(&path);
     assert!(before.mx_frame > 40, "{before:?}");
     assert_eq!(before.n_backfill, 0, "{before:?}");
     assert!(run_once(&path).unwrap().complete());
-    let flushed = wal_frames(&path).unwrap();
+    let flushed = frames(&path);
     assert_eq!(flushed.mx_frame, before.mx_frame);
     assert_eq!(flushed.n_backfill, flushed.mx_frame, "{flushed:?}");
     let busy: i64 = col
@@ -954,7 +974,7 @@ fn wal_frames_reads_sqlites_counters() {
         .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
         .unwrap();
     assert_eq!(busy, 0);
-    let restarted = wal_frames(&path).unwrap();
+    let restarted = frames(&path);
     assert_eq!(restarted.mx_frame, 0, "{restarted:?}");
     assert!(wal_frames(&dir.path("missing.db")).is_none());
     col.close().unwrap();
@@ -1037,9 +1057,7 @@ fn a_full_upload_during_a_pass_neither_fails_busy_nor_interrupts_it() {
         let pass = scope.spawn(move || {
             let mut conn = rusqlite::Connection::open(&pass_path).unwrap();
             conn.busy_handler(Some(hold_checkpoint_lock)).unwrap();
-            let guard = pass_shared
-                .register_pass(conn.get_interrupt_handle())
-                .unwrap();
+            let guard = pass_shared.begin_work(conn.get_interrupt_handle()).unwrap();
             let _ = conn.query_row("PRAGMA wal_checkpoint(FULL)", [], |r| r.get::<_, i64>(0));
             drop(guard);
         });
@@ -1160,7 +1178,7 @@ fn a_full_upload_carries_commits_that_are_still_only_in_the_wal() {
     let mut col = open(&path);
     col.storage.checkpoint_truncate().unwrap();
     col.add_deck("Only in the WAL").unwrap();
-    let frames = wal_frames(&path).unwrap();
+    let frames = frames(&path);
     assert!(
         frames.mx_frame > frames.n_backfill,
         "the commit is not in the WAL: {frames:?}"
@@ -1203,7 +1221,7 @@ fn stop_interrupts_a_pass_in_flight() {
         let gave_up = &gave_up;
         let pass = scope.spawn(move || {
             let conn = rusqlite::Connection::open(&path).unwrap();
-            let guard = shared.register_pass(conn.get_interrupt_handle()).unwrap();
+            let guard = shared.begin_work(conn.get_interrupt_handle()).unwrap();
             let watchdog = conn.get_interrupt_handle();
             scope.spawn(move || {
                 if done_rx.recv_timeout(Duration::from_secs(10)).is_err() {
@@ -1273,9 +1291,7 @@ fn a_commit_during_a_pass_is_flushed_by_a_later_pass() {
         .unwrap()
         .unwrap();
     assert!(first.complete(), "{first:?}");
-    if let Some(backlog) = wal_backlog(&path) {
-        assert!(backlog > 0, "the hook's commit is waiting");
-    }
+    assert!(backlog(&path) > 0, "the hook's commit is waiting");
     // The idle rule must flush it (within one more idle period), and then rest.
     let later = (21..=60)
         .filter_map(|t| poll_once_with(&path, &mut trigger, tick(t0, t), shared))
@@ -1288,9 +1304,7 @@ fn a_commit_during_a_pass_is_flushed_by_a_later_pass() {
         later.iter().all(|p| p.as_ref().is_ok_and(Pass::complete)),
         "{later:?}"
     );
-    if let Some(backlog) = wal_backlog(&path) {
-        assert_eq!(backlog, 0);
-    }
+    assert_eq!(backlog(&path), 0, "the later pass left the commit waiting");
     assert!(
         poll_once_with(&path, &mut trigger, tick(t0, 600), shared).is_none(),
         "a settled WAL is left alone"
@@ -1339,7 +1353,10 @@ fn reading_the_backlog_and_a_whole_poll_keep_sqlites_wal_index_locks() {
     };
     let t0 = Instant::now();
     let mut trigger = Trigger::new(idle_now, t0);
-    assert!(poll_once(&path, &mut trigger, t0).is_some());
+    assert!(
+        poll_once(&path, &mut trigger, t0).is_some_and(|r| r.as_ref().is_ok_and(Pass::complete)),
+        "the poll did not run a complete pass, so it checked nothing"
+    );
     assert_eq!(
         shm_locks_held_here(&path),
         held,
@@ -1416,9 +1433,554 @@ fn a_waiting_backlog_is_not_done_even_with_an_unchanged_signature() {
     // Done and nothing waiting (or unknown): left alone.
     assert!(!trigger.decide_with_backlog(sig(8_000, 1), Some(0), tick(t0, 100)));
     assert!(!trigger.decide_with_backlog(sig(8_000, 1), None, tick(t0, 100)));
-    // Same signature, but a commit is waiting: flushed (the WAL has been quiet long enough).
+    // Same signature, but a commit is waiting: no longer done, and the idle rule counts its quiet
+    // time from the moment the backlog showed the commit (PERF-CHECKPOINT-FOLLOW (5), approved
+    // behaviour change: it used to fire at once here, before the WAL had been seen quiet).
+    assert!(!trigger.decide_with_backlog(sig(8_000, 1), Some(3), tick(t0, 100)));
+    assert!(!trigger.decide_with_backlog(sig(8_000, 1), None, tick(t0, 119)));
     assert!(
-        trigger.decide_with_backlog(sig(8_000, 1), Some(3), tick(t0, 100)),
+        trigger.decide_with_backlog(sig(8_000, 1), None, tick(t0, 120)),
         "a commit hidden by an unchanged signature is never flushed"
+    );
+}
+
+// ---- PERF-CHECKPOINT-FOLLOW. ------------------------------------------------------------------
+
+use super::checkpointer::{UnreadableWalCounters, probes_on_this_thread};
+
+/// A live collection with one committed scratch write, its thread off.
+fn live_wal(dir: &TempDir) -> (PathBuf, Collection) {
+    let path = dir.path("collection.db");
+    let col = {
+        let _off = NoCheckpointer::new();
+        open(&path)
+    };
+    make_scratch(&col);
+    scratch_commit(&col);
+    (path, col)
+}
+
+// T1: the helpers the tests above use fail loudly when the counters cannot be read; before, the
+// tests returned early and passed without checking anything.
+#[test]
+#[should_panic(expected = "SQLite's WAL counters could not be read")]
+fn the_frames_helper_fails_loudly_when_the_counters_cannot_be_read() {
+    let dir = TempDir::new("unreadable-frames");
+    let (path, _col) = live_wal(&dir);
+    let _unreadable = UnreadableWalCounters::new();
+    frames(&path);
+}
+
+#[test]
+#[should_panic(expected = "SQLite's WAL counters could not be read")]
+fn the_backlog_helper_fails_loudly_when_the_counters_cannot_be_read() {
+    let dir = TempDir::new("unreadable-backlog");
+    let (path, _col) = live_wal(&dir);
+    let _unreadable = UnreadableWalCounters::new();
+    backlog(&path);
+}
+
+// (5): a backlog behind a signature marked done still fires the size rule at once when it is
+// large; only the idle rule waits for quiet.
+#[test]
+fn a_large_backlog_behind_an_unchanged_signature_fires_the_size_rule_at_once() {
+    let t0 = Instant::now();
+    let policy = Policy::default();
+    let len = big(&policy);
+    let mut trigger = Trigger::new(policy, t0);
+    assert!(trigger.decide_with_backlog(sig(len, 1), Some(MIN_BACKLOG_FRAMES), t0));
+    trigger.record(sig(len, 1), true, t0);
+    assert!(!trigger.decide_with_backlog(sig(len, 1), Some(0), tick(t0, 1)));
+    assert!(
+        trigger.decide_with_backlog(sig(len, 1), Some(MIN_BACKLOG_FRAMES), tick(t0, 2)),
+        "a large hidden backlog waited for the idle rule"
+    );
+}
+
+// (1): a pass that did not finish is not followed by a backlog probe (`record` ignores the
+// signature then, and each probe opens a connection). A pinned reader keeps the pass incomplete.
+#[test]
+fn an_incomplete_pass_is_not_followed_by_a_backlog_probe() {
+    let dir = TempDir::new("no-probe-after-incomplete");
+    let (path, col) = live_wal(&dir);
+    let reader = rusqlite::Connection::open(&path).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let _: i64 = reader
+        .query_row("SELECT count(*) FROM scratch", [], |r| r.get(0))
+        .unwrap();
+    for _ in 0..60 {
+        scratch_commit(&col);
+    }
+    let t0 = Instant::now();
+    let mut trigger = Trigger::new(Policy::default(), t0);
+    assert!(poll_once(&path, &mut trigger, t0).is_none(), "not idle yet");
+    let before = probes_on_this_thread();
+    let pass = poll_once(&path, &mut trigger, tick(t0, 20))
+        .unwrap()
+        .unwrap();
+    assert!(!pass.complete(), "the reader pins the tail: {pass:?}");
+    assert_eq!(
+        probes_on_this_thread() - before,
+        0,
+        "an incomplete pass was followed by a backlog probe"
+    );
+    reader.execute_batch("COMMIT").unwrap();
+    col.close().unwrap();
+}
+
+// (4): once a WAL is flushed and nothing changes, the backlog probe backs off: 0.5 s, 1, 2, 4 ...
+// up to one every 30 s, and starts over when the signature or the done mark changes.
+#[test]
+fn the_backlog_probe_backs_off_on_a_flushed_wal_and_starts_over_when_it_changes() {
+    let t0 = Instant::now();
+    let mut trigger = Trigger::new(Policy::default(), t0);
+    let flushed = sig(8_000, 1);
+    trigger.record(flushed, true, t0);
+    // Polls every 0.5 s for 20 minutes; times in tenths of a second.
+    let asked: Vec<u64> = (0..=12_000)
+        .step_by(5)
+        .filter(|&at| probe_answered(&mut trigger, flushed, tick(t0, at)))
+        .collect();
+    let first = &asked[..asked.len().min(8)];
+    assert_eq!(first, &[0, 5, 15, 35, 75, 155, 315, 615]);
+    assert!(
+        asked.windows(2).skip(7).all(|w| w[1] - w[0] == 300),
+        "the back-off is not capped at 30 s: {} probes",
+        asked.len()
+    );
+    // A new done mark starts over.
+    let next = sig(8_000, 2);
+    trigger.record(next, true, tick(t0, 12_001));
+    assert!(probe_answered(&mut trigger, next, tick(t0, 12_001)));
+    assert!(!probe_answered(&mut trigger, next, tick(t0, 12_005)));
+    assert!(probe_answered(&mut trigger, next, tick(t0, 12_006)));
+    // A file that changed is not done: no probe unless the size rule needs one.
+    assert!(!probe_answered(
+        &mut trigger,
+        sig(8_000, 3),
+        tick(t0, 12_007)
+    ));
+}
+
+/// One poll's probe as `poll_once_with` makes it, the probe returning the counters: whether it
+/// was due, and if so the back-off moves on.
+fn probe_answered(trigger: &mut Trigger, sig: Option<WalSig>, at: Instant) -> bool {
+    let due = trigger.backlog_probe_due(sig, at);
+    if due {
+        trigger.note_backlog_probe(sig, at);
+    }
+    due
+}
+
+// (4), on a real file: ten idle minutes of polls every 0.5 s after a pass ask SQLite at most 30
+// times (each probe opens a connection; it was every poll, 1200).
+#[test]
+fn an_idle_flushed_wal_is_probed_at_most_thirty_times_in_ten_minutes() {
+    let dir = TempDir::new("probe-backoff");
+    let (path, col) = live_wal(&dir);
+    let t0 = Instant::now();
+    let mut trigger = Trigger::new(Policy::default(), t0);
+    assert!(poll_once(&path, &mut trigger, t0).is_none(), "not idle yet");
+    assert!(
+        poll_once(&path, &mut trigger, tick(t0, 20))
+            .is_some_and(|r| r.as_ref().is_ok_and(Pass::complete))
+    );
+    let before = probes_on_this_thread();
+    for step in 1..=1_200 {
+        assert!(
+            poll_once(&path, &mut trigger, tick(t0, 20 + 5 * step)).is_none(),
+            "an unchanged, flushed WAL got a pass at step {step}"
+        );
+    }
+    let probes = probes_on_this_thread() - before;
+    assert!(probes <= 30, "{probes} backlog probes in ten idle minutes");
+    assert!(probes >= 20, "the back-off stopped probing: {probes}");
+    col.close().unwrap();
+}
+
+// ---- PERF-CHECKPOINT-FOLLOW round 1: a probe under a pause, and the probe back-off. ----------
+
+use super::checkpointer::{PauseReport, Shared};
+
+/// A WAL the size rule wants flushed at once: every non-empty file counts as large, one committed
+/// frame is backlog enough, and the idle rule never fires. Any poll that reads the counters, or
+/// that cannot read them (the size rule alone), runs a pass here; only a poll that skips does not.
+fn size_rule_at_once() -> Policy {
+    Policy {
+        size_bytes: 0,
+        min_backlog_frames: 1,
+        idle: Duration::from_secs(3_600),
+        ..Policy::default()
+    }
+}
+
+/// When the test lets the pause go while a poll's interrupted probe is in flight.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Resume {
+    /// After the poll returned: the poll ends under the pause.
+    AfterThePoll,
+    /// Right after the probe dropped its registration, before its result is classified: a
+    /// backup quick enough to TRUNCATE and resume in that gap.
+    BeforeTheProbeIsClassified,
+}
+
+/// Runs one `poll_once_with` on another thread whose first registered probe a pause interrupts
+/// for sure (the hook holds the probe until the pause is held, and the interrupt is sticky).
+/// Returns what the pause saw, what the poll returned (`Some(ok)` when it ran a pass) and how
+/// many probe NOOPs SQLite interrupted.
+fn poll_with_an_interrupted_probe(
+    checkpointer: &Checkpointer,
+    path: &Path,
+    trigger: &mut Trigger,
+    at: Instant,
+    resume: Resume,
+) -> (PauseReport, Option<bool>, u32) {
+    let shared = checkpointer.shared_arc();
+    let interrupted_before = shared.probes_interrupted();
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    // Only the first probe of the poll is held and interrupted.
+    let armed = Arc::new(AtomicBool::new(true));
+    let (hook_shared, hook_armed) = (Arc::clone(&shared), Arc::clone(&armed));
+    shared.set_probe_start_hook(move || {
+        if hook_armed.load(Ordering::SeqCst) {
+            let _ = entered_tx.send(());
+            hook_shared.wait_until_paused();
+        }
+    });
+    if resume == Resume::BeforeTheProbeIsClassified {
+        let (hook_shared, hook_armed) = (Arc::clone(&shared), Arc::clone(&armed));
+        shared.set_after_probe_hook(move || {
+            if hook_armed.swap(false, Ordering::SeqCst) {
+                hook_shared.wait_until_resumed();
+            }
+        });
+    }
+    shared.set_sticky_interrupt(true);
+    let (report, polled) = std::thread::scope(|scope| {
+        let poll_shared = Arc::clone(&shared);
+        let poller = scope.spawn(move || {
+            poll_once_with(path, trigger, at, Some(&poll_shared)).map(|r| r.is_ok())
+        });
+        let entered = entered_rx.recv_timeout(Duration::from_secs(30));
+        let pause = checkpointer.pause();
+        let report = pause.report();
+        let polled = if resume == Resume::AfterThePoll {
+            let polled = poller.join();
+            drop(pause);
+            polled
+        } else {
+            drop(pause);
+            poller.join()
+        };
+        entered.expect("the poll never probed the backlog");
+        (report, polled.expect("the poll panicked"))
+    });
+    shared.clear_probe_hooks();
+    (
+        report,
+        polled,
+        shared.probes_interrupted() - interrupted_before,
+    )
+}
+
+/// The pause saw the probe running, interrupted it, and did not give up on it.
+fn assert_the_pause_interrupted_the_probe(report: &PauseReport, interrupted: u32) {
+    assert!(
+        report.pass_was_running,
+        "the pause did not see the probe: {report:?}"
+    );
+    assert!(!report.deadline_hit, "{report:?}");
+    assert_eq!(interrupted, 1, "the probe's NOOP was not interrupted");
+}
+
+// (2), review round 1 finding 2: the thread's backlog probe is registered like a pass: a pause
+// interrupts it and waits for it (its schema read is a read transaction that would pin the WAL
+// against the backup's TRUNCATE), and the poll it belonged to then does nothing. The WAL is one
+// the size rule flushes at once, so a poll that went on after the probe (with the counters or
+// without them) would run a pass: the end of the test shows the next poll doing exactly that.
+#[test]
+fn a_pause_waits_for_a_backlog_probe_and_the_poll_then_does_nothing() {
+    let dir = TempDir::new("probe-pause");
+    let (path, col) = live_wal(&dir);
+    assert!(backlog(&path) >= 1, "nothing is waiting in the WAL");
+    let checkpointer = idle_checkpointer(&path);
+    let shared = checkpointer.shared_arc();
+    let t0 = Instant::now();
+    let mut trigger = Trigger::new(size_rule_at_once(), t0);
+    let passes = shared.passes_started();
+    let (report, polled, interrupted) = poll_with_an_interrupted_probe(
+        &checkpointer,
+        &path,
+        &mut trigger,
+        t0,
+        Resume::AfterThePoll,
+    );
+    assert_the_pause_interrupted_the_probe(&report, interrupted);
+    assert_eq!(
+        polled, None,
+        "a poll whose probe a pause interrupted did something"
+    );
+    assert_eq!(
+        shared.passes_started(),
+        passes,
+        "work was registered after the pause"
+    );
+    // Resumed: the pass the size rule wanted runs at the next poll.
+    assert!(
+        poll_once_with(&path, &mut trigger, tick(t0, 1), Some(&shared))
+            .is_some_and(|r| r.as_ref().is_ok_and(Pass::complete)),
+        "the WAL was not one an unpaused poll flushes"
+    );
+    assert_eq!(shared.passes_started(), passes + 1);
+    drop(checkpointer);
+    col.close().unwrap();
+}
+
+// Review round 1 finding 1: a backup can TRUNCATE and drop its pause between the moment the
+// interrupted probe lets go of its registration and the moment its error is classified. The
+// error must still count as the pause's interrupt: classified "unknown", the poll would go on
+// with the size rule alone and start a pass, the R2 case (a pass in the middle of a transaction).
+#[test]
+fn a_backup_that_resumes_before_the_probe_is_classified_still_makes_the_poll_skip() {
+    let dir = TempDir::new("probe-pause-gap");
+    let (path, col) = live_wal(&dir);
+    assert!(backlog(&path) >= 1, "nothing is waiting in the WAL");
+    let checkpointer = idle_checkpointer(&path);
+    let shared = checkpointer.shared_arc();
+    let t0 = Instant::now();
+    let mut trigger = Trigger::new(size_rule_at_once(), t0);
+    let passes = shared.passes_started();
+    let (report, polled, interrupted) = poll_with_an_interrupted_probe(
+        &checkpointer,
+        &path,
+        &mut trigger,
+        t0,
+        Resume::BeforeTheProbeIsClassified,
+    );
+    assert_the_pause_interrupted_the_probe(&report, interrupted);
+    assert_eq!(
+        polled, None,
+        "the interrupted probe was taken for an unreadable backlog and the poll ran a pass"
+    );
+    assert_eq!(shared.passes_started(), passes, "a pass started");
+    drop(checkpointer);
+    col.close().unwrap();
+}
+
+// Review round 1 finding 2: after a complete pass, a settle probe a pause interrupted says
+// nothing, so nothing is marked done and the WAL is flushed again later. (Marked done on the
+// unchanged signature, the next poll would find a done WAL with nothing waiting and do nothing.)
+#[test]
+fn a_pause_during_the_settle_probe_marks_nothing_done() {
+    let dir = TempDir::new("settle-pause");
+    let (path, col) = live_wal(&dir);
+    let checkpointer = idle_checkpointer(&path);
+    let shared = checkpointer.shared_arc();
+    let idle_now = Policy {
+        idle: Duration::ZERO,
+        ..Policy::default()
+    };
+    let t0 = Instant::now();
+    let mut trigger = Trigger::new(idle_now, t0);
+    // A small WAL not marked done: no backlog probe before the pass, so the probe the pause
+    // interrupts is the one after it.
+    let (report, polled, interrupted) = poll_with_an_interrupted_probe(
+        &checkpointer,
+        &path,
+        &mut trigger,
+        t0,
+        Resume::AfterThePoll,
+    );
+    assert_the_pause_interrupted_the_probe(&report, interrupted);
+    assert_eq!(polled, Some(true), "the poll did not run its pass");
+    assert!(
+        poll_once_with(&path, &mut trigger, tick(t0, 1), Some(&shared)).is_some_and(|r| r.is_ok()),
+        "a settle probe a pause interrupted marked the WAL done"
+    );
+    drop(checkpointer);
+    col.close().unwrap();
+}
+
+/// The WAL file's mtime set back to `to`, as a file system with a coarse mtime leaves it after a
+/// commit within one tick. Only the `-wal` file is opened: SQLite holds no POSIX lock on it (its
+/// locks are on the database and `-shm`), so closing this descriptor drops none of them.
+fn set_wal_mtime(db: &Path, to: SystemTime) {
+    std::fs::File::options()
+        .write(true)
+        .open(wal(db))
+        .unwrap()
+        .set_modified(to)
+        .unwrap();
+}
+
+// Review round 1 finding 3: in the shipped poll path, a large file marked done is probed at every
+// poll, so a backlog a commit hides behind its signature fires the size rule at the next poll (the
+// back-off would have made it wait for its slot).
+#[test]
+fn a_large_backlog_hidden_behind_a_done_signature_is_flushed_at_the_next_poll() {
+    let dir = TempDir::new("hidden-large");
+    let (path, col) = live_wal(&dir);
+    let t0 = Instant::now();
+    let mut trigger = Trigger::new(size_rule_at_once(), t0);
+    assert!(
+        poll_once(&path, &mut trigger, t0).is_some_and(|r| r.as_ref().is_ok_and(Pass::complete)),
+        "the size rule did not flush the WAL"
+    );
+    assert!(poll_once(&path, &mut trigger, tick(t0, 1)).is_none());
+    // A commit reuses the flushed WAL in place, and its mtime hides it.
+    let done = wal_signature(&path).unwrap();
+    scratch_commit(&col);
+    set_wal_mtime(&path, done.modified.unwrap());
+    assert_eq!(
+        wal_signature(&path),
+        Some(done),
+        "the commit did not reuse the WAL in place"
+    );
+    assert!(backlog(&path) >= 1);
+    assert!(
+        poll_once(&path, &mut trigger, tick(t0, 2))
+            .is_some_and(|r| r.as_ref().is_ok_and(Pass::complete)),
+        "a large backlog behind a done signature waited for the probe back-off"
+    );
+    col.close().unwrap();
+}
+
+/// A small WAL marked done by one pass at `t0` (`poll_once_with`, registered when `shared` is
+/// given).
+fn flushed_and_done(path: &Path, t0: Instant, shared: Option<&Shared>) -> Trigger {
+    let idle_now = Policy {
+        idle: Duration::ZERO,
+        ..Policy::default()
+    };
+    let mut trigger = Trigger::new(idle_now, t0);
+    assert!(
+        poll_once_with(path, &mut trigger, t0, shared)
+            .is_some_and(|r| r.as_ref().is_ok_and(Pass::complete))
+    );
+    trigger
+}
+
+/// Backlog probes this thread made during `poll`, which must do nothing.
+fn probes_during(poll: impl FnOnce() -> Option<crate::error::Result<Pass>>) -> u32 {
+    let before = probes_on_this_thread();
+    assert!(poll().is_none(), "a poll of a flushed WAL did something");
+    probes_on_this_thread() - before
+}
+
+// Review round 1 finding 4: a probe that could not read the counters uses up no back-off slot:
+// the next poll asks again. A probe that read them does.
+#[test]
+fn an_unreadable_probe_does_not_use_up_its_back_off_slot() {
+    let dir = TempDir::new("backoff-unknown");
+    let (path, col) = live_wal(&dir);
+    let t0 = Instant::now();
+    let mut trigger = flushed_and_done(&path, t0, None);
+    {
+        let _unreadable = UnreadableWalCounters::new();
+        assert_eq!(
+            probes_during(|| poll_once(&path, &mut trigger, tick(t0, 1))),
+            1
+        );
+        assert_eq!(
+            probes_during(|| poll_once(&path, &mut trigger, tick(t0, 2))),
+            1,
+            "an unreadable probe used up the back-off slot"
+        );
+    }
+    assert_eq!(
+        probes_during(|| poll_once(&path, &mut trigger, tick(t0, 3))),
+        1
+    );
+    assert_eq!(
+        probes_during(|| poll_once(&path, &mut trigger, tick(t0, 4))),
+        0,
+        "a probe that read the counters did not start the back-off"
+    );
+    col.close().unwrap();
+}
+
+// Review round 1 finding 4: a probe a pause interrupted uses up no back-off slot either.
+#[test]
+fn a_probe_a_pause_interrupted_does_not_use_up_its_back_off_slot() {
+    let dir = TempDir::new("backoff-paused");
+    let (path, col) = live_wal(&dir);
+    let checkpointer = idle_checkpointer(&path);
+    let shared = checkpointer.shared_arc();
+    let t0 = Instant::now();
+    let mut trigger = flushed_and_done(&path, t0, Some(&shared));
+    let (report, polled, interrupted) = poll_with_an_interrupted_probe(
+        &checkpointer,
+        &path,
+        &mut trigger,
+        tick(t0, 1),
+        Resume::AfterThePoll,
+    );
+    assert_the_pause_interrupted_the_probe(&report, interrupted);
+    assert_eq!(polled, None);
+    assert_eq!(
+        probes_during(|| poll_once_with(&path, &mut trigger, tick(t0, 2), Some(&shared))),
+        1,
+        "a probe a pause interrupted used up the back-off slot"
+    );
+    drop(checkpointer);
+    col.close().unwrap();
+}
+
+// Review round 1 finding 5, a measurement: whether a commit that reuses the WAL in place changes
+// its signature depends on the platform (Windows may not update the mtime of a file SQLite holds
+// open; Linux stamps it with a coarse clock tick). The test prints which it saw (`WAL-SIG-MEASURE`)
+// and asserts what must hold either way: the commit is flushed one idle period after the trigger
+// first sees it, through the signature or through the backlog behind the done one.
+#[test]
+fn an_in_place_commit_is_flushed_whether_or_not_it_changes_the_signature() {
+    let dir = TempDir::new("in-place-measure");
+    let (path, col) = live_wal(&dir);
+    assert!(run_once(&path).unwrap().complete());
+    let done = wal_signature(&path).unwrap();
+    scratch_commit(&col);
+    let after = wal_signature(&path).unwrap();
+    assert_eq!(
+        after.len, done.len,
+        "the commit did not reuse the WAL in place"
+    );
+    assert!(backlog(&path) >= 1);
+    eprintln!(
+        "WAL-SIG-MEASURE ({}): an in-place commit {} the WAL signature",
+        std::env::consts::OS,
+        if after == done { "kept" } else { "changed" }
+    );
+    let t0 = Instant::now();
+    let mut trigger = Trigger::new(Policy::default(), t0);
+    trigger.record(Some(done), true, t0);
+    assert!(poll_once(&path, &mut trigger, t0).is_none(), "not idle yet");
+    assert!(
+        poll_once(&path, &mut trigger, tick(t0, 20))
+            .is_some_and(|r| r.as_ref().is_ok_and(Pass::complete)),
+        "an in-place commit was not flushed"
+    );
+    col.close().unwrap();
+}
+
+// (6): the watched file is resolved like SQLite resolves it, also when SQLite reports no path.
+#[cfg(unix)]
+#[test]
+fn the_watched_file_resolves_a_symlink_even_without_sqlites_path() {
+    use super::sqlite::watched_file;
+    let dir = TempDir::new("watched");
+    std::fs::create_dir_all(dir.path("real")).unwrap();
+    std::fs::create_dir_all(dir.path("link")).unwrap();
+    let real = dir.path("real").join("collection.db");
+    let link = dir.path("link").join("collection.db");
+    drop(open(&real));
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let real = std::fs::canonicalize(&real).unwrap();
+    assert_eq!(watched_file(None, &link), real);
+    assert_eq!(watched_file(Some(""), &link), real);
+    assert_eq!(watched_file(link.to_str(), &link), real);
+    // Nothing to resolve: absolute, as given.
+    let missing = Path::new("missing-dir/collection.db");
+    assert_eq!(
+        watched_file(None, missing),
+        std::path::absolute(missing).unwrap()
     );
 }
