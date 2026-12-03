@@ -2106,6 +2106,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): A (delete only the line, which leaves a header and a dead button) or B (CustomThemes returns null while the adapter is unavailable; master and ui-authoring recommend B; needs a grant for strings.ts:149 and the themes.ts:3-4 comment).
 - MSG-OUT: **B**, with the grant (CustomThemes, strings.ts:149, the themes.ts comment, the test renamed to "is hidden until…" with absent/present assertions). Condition: B goes past the owner's literal words, so it is on the owner's morning list as reversible.
 
+### 2026-12-03T11:07Z — MSG-IN (master): confirmations
+- SETTINGS-THEMES-LINE B is building in ui-authoring under my grant, and is on the owner's morning list in BOARD.md (reversible). WIRE-P12.08 is queued as BATCH-52, after BATCH-51's CI. ROW-MENU-BUBBLE is noted in my lane. The helpers are fine; the master will ask for a pause only for G6. No reply needed.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
