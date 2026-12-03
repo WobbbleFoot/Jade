@@ -1912,6 +1912,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
   Nits: @theme to theme.css; String(NARROW_WINDOW_PX); divider focusable while folded (FOLD-DIVIDER unless taken); "Your deck" check. Merge after main is green.
 - Done: 1, 2 (gallery `button` ×3 pictures to re-shoot in the merge slot), 3 (test red first: "expected true to be false", then green). Nits: `@theme` stays in tokens.css (px only there; breakpoints can't be `var()`); the String() nit taken; FOLD-DIVIDER left to the master; "Your deck" = the whole collection is one deck, so no new question. check-fast exit 0 (2,658). Commit `cbcbc558`; report updated.
 
+### 2026-12-03T05:43Z — master accepts round 1
+- MSG-IN (master): all three Shoulds (`cbcbc558`) and the nit answers accepted (`@theme` literal in tokens.css right; "Your deck" stands); FOLD-DIVIDER queued. Main: gitleaks fixed (`5bfe7c4a`), closeSync intermittent (sync fixing), Windows LaTeX fix in its gate. "MERGE-LOCK granted" expected ~06:10–06:20Z; my merge plan accepted.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
