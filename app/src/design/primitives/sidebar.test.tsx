@@ -6,6 +6,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Folder } from "lucide-react";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { CountPill, MenuItem, Sidebar, type SidebarProps, type TreeNode } from ".";
 import { renderThemed } from "../testing";
 
@@ -319,6 +320,27 @@ describe("Sidebar", () => {
     await user.pointer({ keys: "[MouseRight]", target: item("Biology") });
     await user.click(await screen.findByRole("menuitem", { name: "Rename Biology" }));
     expect(onRename).toHaveBeenCalledWith("bio");
+  });
+
+  it("ignores clicks and keys from a row's portalled child, like a ••• menu (ROW-MENU-BUBBLE)", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const nodes: TreeNode[] = [
+      {
+        id: "bio",
+        label: "Biology",
+        badge: createPortal(<button type="button">Portalled</button>, document.body),
+      },
+    ];
+    renderThemed(<Sidebar label="Library" nodes={nodes} selectedId={null} onSelect={onSelect} />);
+    const portalled = screen.getByRole("button", { name: "Portalled" });
+    expect(item("Biology")).not.toContainElement(portalled);
+    await user.click(portalled);
+    await user.keyboard("{Enter}");
+    expect(onSelect).not.toHaveBeenCalled();
+    // The row itself still answers.
+    await user.click(item("Biology"));
+    expect(onSelect).toHaveBeenCalledWith("bio");
   });
 });
 
