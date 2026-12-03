@@ -98,7 +98,7 @@ These build on A-SETTINGS-COPY ("Move into an info hover and make the info hover
 | Unasked changes, listed as asked | `callout` → `ui`, `footnote` → `fine` and `body` → `reading` in Settings; `settings.json` re-sorted by key when `settings.common.about` was added |
 | Tried and removed | A component-level outside-press listener: with it undone no test failed (Base UI closes a pinned bubble on an outside press however it was opened, once focus waits 300 ms), so it was dead code |
 
-Code head after the round: `1f2a721e` (check-fast exit 0, 1,329 tests). Pictures and e2e re-run in a short slot (below).
+Code head after the round: `1f2a721e` (check-fast exit 0, 1,329 tests). Short slot (09:31–09:36Z): pictures re-shot, `settings-appearance` ×3 changed (the Insights group titled; viewed), all other settings/info-hover pictures unchanged; `keyboard.flows` + walker settings/info-hover 90 passed (first run, no timing re-run needed); no-update over maintenance/check/backup/settings-loading 21 passed (the shared Loading's aria-hidden line changes no picture). Pictures commit after `1f2a721e`.
 
 ## Head and spec
 - Code commits:

@@ -2044,6 +2044,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - `InfoBeside` helper; `TabPanel aria-describedby`; the shared maintenance `Loading` gains `textClass` and an aria-hidden line (that file belongs to another folder; master's nit asked to parameterise it).
 - check-fast 0 (1,329). MSG-OUT `ecfb8414`: a 15-min slot for pictures (appearance, backups), keyboard.flows, the walker, and no-update maintenance*.
 
+### 2026-12-03T09:36Z — AW-SETTINGS round 1 slot done
+- Slot 09:31–09:36Z (master's GO; alongside its G1 rerun and a Rust build): settings-appearance ×3 re-shot (viewed); keyboard.flows + walker 90 passed; no-update maintenance/check/backup/settings-loading 21 passed. Pictures committed. MSG-OUT: slot done + round-1 report.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
