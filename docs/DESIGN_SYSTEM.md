@@ -491,7 +491,7 @@ Shortcuts are defined once with a `Mod` key abstraction and rendered with the ri
 ## 8. Voice & microcopy
 
 - Short, warm, plain: "To review", "Learning", "New" (not "due", "lrn", "rev"). "Again / Hard / Good / Easy" stay as is.
-- Sentence case everywhere. No exclamation marks except completion ("You're done for today!").
+- Buttons and menu items use Title Case, as on macOS ("Try Again", "New Deck", "Export…"); everything else (window and page titles, headings, labels, body text) uses sentence case (A-BUTTON-TITLE-CASE, owner 2026-12-03). The answer changed no shipping string; some older button labels are still in sentence case. No exclamation marks except completion ("You're done for today!").
 - Errors say what happened and what to do: "Couldn't import 'Spanish.apkg' — the file is damaged. Try downloading it again."
 - Explain consequences before destructive actions, and offer Undo afterwards instead of confirming when possible.
 

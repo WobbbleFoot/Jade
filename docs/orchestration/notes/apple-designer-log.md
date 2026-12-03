@@ -2464,6 +2464,8 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - seb-r2 report read; diff read; accepted. `renewIfFailed` per feature, called once in the boundary's constructor (no-op unless this feature's lazy is the failed one; never in render). Reds `cd116674` (pending return visit: alert not null; still-failing visit: "expected 1 to be 2") → fix `e77c2210`; red again on revert. lazy test's `before` count moved after the error shows (assertion unchanged). e2e `delayFirstStatistics` (400 ms) forces the race at workers=1. Merged `cbb15395`; origin/main `7b75174e` merged `6d72218d` (no app/ change); worktree removed.
 - §2.5: a new visit makes a fresh attempt (`76a19c02`). vitest app-frame 243/243.
 - MSG-OUT (master): r2 for review; asked for MERGE-LOCK + slot (e2e ×3, full merge gate, push).
+- MSG-IN (master): **SEB r2 APPROVED** (reds before fixes, revert-red; constructor renewal StrictMode-safe; the test's before-count move accepted). GO for the slot: screen-error ×3 + full merge GATES_SCANS=all (running on `25dd88f9`). MERGE-LOCK after BATCH-67 (JOBID-UI, 30 app files incl. test fakes in frameMounts/sync-settings tests) is green on main; then merge origin/main, vitest app-frame + quick gate; no full rerun needed for JOBID's test-only app-frame edits.
+- 19:48Z MSG-IN (master): owner answer **A-BUTTON-TITLE-CASE**, verbatim "Title Case, like macOS (Recommended)": buttons and menu items Title Case; "Try Again" stays; update §8 (sentence case today); no shipping string changes. Done: §8 now says buttons/menu items Title Case, everything else sentence case, and that the answer changed no shipping string. Folded into the SEB push (docs only).
 
 ## Open items (kept current)
 | Item | Waiting on | Since |
