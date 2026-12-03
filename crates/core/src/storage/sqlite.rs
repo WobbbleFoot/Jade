@@ -11,6 +11,9 @@ use rusqlite::{Connection, ErrorCode};
 use unicase::UniCase;
 
 use super::SqliteStorage;
+use super::checkpointer::{
+    Checkpointer, JOURNAL_SIZE_LIMIT_BYTES, Policy, WAL_AUTOCHECKPOINT_PAGES,
+};
 use crate::error::{AppError, Result};
 
 /// Name of the case-insensitive collation Anki registers (ANALYSIS §3.1).
@@ -19,8 +22,9 @@ pub(crate) const UNICASE_COLLATION: &str = "unicase";
 /// Page cache size: negative = KiB, so 40 MiB (Anki uses the same value).
 const CACHE_SIZE_KIB: i64 = -40 * 1024;
 
-/// `checkpoint_truncate`: busy timeout per attempt, attempts, and pause between them
-/// (worst case about 0.3 s under the collection lock).
+/// `checkpoint_truncate`: busy timeout per attempt, attempts, and pause between them (worst case
+/// about 0.3 s under the collection lock for the attempts; pausing our own checkpointer before
+/// them can add up to `PAUSE_WAIT`, 2 s, when a pass in flight does not end on its interrupt).
 const CHECKPOINT_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(50);
 const CHECKPOINT_ATTEMPTS: u32 = 4;
 const CHECKPOINT_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(25);
@@ -35,8 +39,19 @@ pub(crate) fn unicase_compare(a: &str, b: &str) -> Ordering {
 impl SqliteStorage {
     /// Opens (creating if missing) the database file and prepares the connection.
     /// Does not touch the schema; see `upgrade_or_create`.
+    ///
+    /// A file-backed collection also starts its background PASSIVE checkpointer (PERF-CHECKPOINT);
+    /// it is stopped and joined by `close` and by dropping the storage.
     pub(crate) fn open_file(path: &Path) -> Result<Self> {
-        Self::prepare(Connection::open(path)?)
+        let mut storage = Self::prepare(Connection::open(path)?)?;
+        // The file SQLite itself opened: absolute, with symlinks resolved, so the thread watches
+        // the `-wal` SQLite writes (it lives beside the real file) whatever the cwd does.
+        let file = match storage.db.path() {
+            Some(real) if !real.is_empty() => std::path::PathBuf::from(real),
+            _ => std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()),
+        };
+        storage.checkpointer = Checkpointer::spawn(file, Policy::default());
+        Ok(storage)
     }
 
     /// A fresh in-memory database, prepared like a file connection (tests).
@@ -58,10 +73,64 @@ impl SqliteStorage {
         db.pragma_update(None, "foreign_keys", true)?;
         db.pragma_update(None, "temp_store", "MEMORY")?;
         db.pragma_update(None, "cache_size", CACHE_SIZE_KIB)?;
+        // A commit never checkpoints in normal use: the background checkpointer flushes the WAL
+        // long before this backstop, and a big write that outruns it is still bounded. Keep the
+        // file from staying huge once a checkpoint has caught up (PERF-CHECKPOINT).
+        db.pragma_update(None, "wal_autocheckpoint", WAL_AUTOCHECKPOINT_PAGES)?;
+        db.pragma_update(None, "journal_size_limit", JOURNAL_SIZE_LIMIT_BYTES)?;
         Ok(Self {
+            checkpointer: None,
             db,
             recorder: std::cell::RefCell::new(None),
         })
+    }
+
+    /// Trace: the WAL counters of this file (tests and benches).
+    #[cfg(test)]
+    pub(crate) fn trace_wal_frames(&self) -> Option<super::checkpointer::WalFrames> {
+        self.db
+            .path()
+            .and_then(|path| super::checkpointer::wal_frames(Path::new(path)))
+    }
+
+    /// Trace: what the pause found, filled into the backup trace.
+    #[cfg(test)]
+    fn trace_pause(
+        &self,
+        pause: Option<&super::checkpointer::Pause>,
+        before: Option<super::checkpointer::WalFrames>,
+        waited: std::time::Duration,
+    ) {
+        let frames_after = self.trace_wal_frames();
+        let shared = self.checkpointer.as_ref().map(Checkpointer::shared_arc);
+        super::checkpointer::trace::update(|t| {
+            t.pause = pause
+                .map(super::checkpointer::Pause::report)
+                .unwrap_or_default();
+            t.pause.waited = waited;
+            t.frames_before_pause = before;
+            t.frames_after_pause = frames_after;
+            if let Some(shared) = shared {
+                t.passes = shared.pass_log();
+                t.interrupts_sent_total = shared.interrupts_sent();
+            }
+        });
+    }
+
+    /// Trace: passes the checkpointer thread has started (the answer probe counts them).
+    #[cfg(test)]
+    pub(crate) fn trace_passes_started(&self) -> u32 {
+        self.checkpointer
+            .as_ref()
+            .map_or(0, |c| c.shared_arc().passes_started())
+    }
+
+    /// Stops the checkpointer thread (the perf probe's "before" baseline).
+    #[cfg(test)]
+    pub(crate) fn stop_checkpointer_for_bench(&mut self) {
+        if let Some(mut checkpointer) = self.checkpointer.take() {
+            checkpointer.stop();
+        }
     }
 
     /// The raw connection, for the table files in `storage/`. Writes must go through the row
@@ -115,19 +184,40 @@ impl SqliteStorage {
     /// lock, so this must stay bounded) and then fails with `Conflict`,
     /// `details.reason = "checkpointBusy"`.
     pub(crate) fn checkpoint_truncate(&self) -> Result<()> {
+        self.checkpoint_truncate_counted().map(|_| ())
+    }
+
+    /// [`SqliteStorage::checkpoint_truncate`], returning how many attempts it needed (tests
+    /// assert a backup never has to retry).
+    pub(crate) fn checkpoint_truncate_counted(&self) -> Result<u32> {
         if !self.db.is_autocommit() {
             return Err(
                 AppError::conflict("cannot checkpoint while a transaction is open")
                     .with_details(serde_json::json!({ "reason": "transactionOpen" })),
             );
         }
+        #[cfg(test)]
+        let frames_before = self.trace_wal_frames();
+        #[cfg(test)]
+        let pause_began = std::time::Instant::now();
+        // Our own background pass must not hold the checkpoint lock against this one: pause the
+        // thread until this function returns, on every path. The named binding is load-bearing:
+        // `let _ = ...` would drop the guard (and resume the thread) at once.
+        #[cfg_attr(not(test), allow(unused_variables))]
+        let pause = self.checkpointer.as_ref().map(Checkpointer::pause);
+        #[cfg(test)]
+        self.trace_pause(pause.as_ref(), frames_before, pause_began.elapsed());
+        #[cfg(test)]
+        let truncate_began = std::time::Instant::now();
         let previous: i64 = self
             .db
             .query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
         self.db.busy_timeout(CHECKPOINT_BUSY_TIMEOUT)?;
         let mut busy = 1;
         let mut outcome = Ok(());
+        let mut attempts = 0;
         for attempt in 0..CHECKPOINT_ATTEMPTS {
+            attempts = attempt + 1;
             if attempt > 0 {
                 std::thread::sleep(CHECKPOINT_RETRY_PAUSE);
             }
@@ -147,6 +237,11 @@ impl SqliteStorage {
                 }
             }
         }
+        #[cfg(test)]
+        super::checkpointer::trace::update(|t| {
+            t.truncate = truncate_began.elapsed();
+            t.attempts = attempts;
+        });
         // Put the session's timeout back before reporting anything.
         let previous = u64::try_from(previous).unwrap_or(0);
         self.db
@@ -158,11 +253,33 @@ impl SqliteStorage {
             )
             .with_details(serde_json::json!({ "reason": "checkpointBusy" })));
         }
-        Ok(())
+        Ok(attempts)
+    }
+
+    /// Flushes the WAL into the main file with a `FULL` checkpoint while the connection stays
+    /// open (a full sync upload reads the main file right after). `Ok(false)` when SQLite reported
+    /// the checkpoint busy, exactly as the bare pragma did.
+    ///
+    /// Our own background pass is paused around it, as in `checkpoint_truncate_counted`: SQLite
+    /// takes the checkpoint lock without calling a busy handler, so a pass in flight would make
+    /// this return busy at once (PERF-CHECKPOINT-c). The pause adds at most `PAUSE_WAIT` (2 s).
+    pub(crate) fn checkpoint_full(&self) -> Result<bool> {
+        // Load-bearing named guard: the thread stays paused until this function returns.
+        let _pause = self.checkpointer.as_ref().map(Checkpointer::pause);
+        let busy: i64 = self
+            .db
+            .query_row("PRAGMA wal_checkpoint(FULL)", [], |row| row.get(0))?;
+        Ok(busy == 0)
     }
 
     /// Flushes the WAL into the main file (`FULL` checkpoint, ADR-0008) and closes.
-    pub(crate) fn close(self) -> Result<()> {
+    ///
+    /// The checkpointer thread is stopped and joined first, so nothing else touches the file
+    /// while the final checkpoint runs (and, on Windows, no handle outlives the close).
+    pub(crate) fn close(mut self) -> Result<()> {
+        if let Some(mut checkpointer) = self.checkpointer.take() {
+            checkpointer.stop();
+        }
         let busy: i64 = self
             .db
             .query_row("PRAGMA wal_checkpoint(FULL)", [], |row| row.get(0))?;
