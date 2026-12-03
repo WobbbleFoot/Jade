@@ -231,7 +231,7 @@ export interface FormSectionProps {
 
 export const FORM_SECTION_HEADER = "px-6 pb-2 text-ui font-semibold text-label-2 select-none";
 /** A group title (AW-SETTINGS): the size of a deck tile's name, in the label colour. */
-export const FORM_SECTION_TITLE = "px-3 pb-3 text-tile-title text-label";
+export const FORM_SECTION_TITLE = "pb-3 text-tile-title text-label";
 /**
  * The group is a tile (§3). Half the inset is the tile's, half the row's: text sits 24 px in,
  * level with the header and footer, and the hairlines between rows stop 12 px from the edges.

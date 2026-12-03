@@ -8,7 +8,7 @@ import { EmptyState } from "../../design/primitives/EmptyState";
 import { InfoHover } from "../../design/primitives/InfoHover";
 import { Spinner } from "../../design/primitives/Spinner";
 import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
-import { Loading } from "../maintenance/shared";
+import { ProgressBar } from "../../design/primitives/Progress";
 import type { PluginsApi } from "../plugins/api";
 import { PluginsSettings } from "../plugins/PluginsSettings";
 import { STRINGS as PLUGINS } from "../plugins/strings";
@@ -42,6 +42,18 @@ const TABS: readonly SettingsTab[] = [
   "plugins",
   "advanced",
 ];
+
+/** The tab's loading state, in the new type (the maintenance windows' one is still `footnote`). */
+function SettingsLoading({ label }: { label: string }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 py-8" aria-live="polite">
+      <div className="w-64">
+        <ProgressBar label={label} value={null} />
+      </div>
+      <p className="text-ui text-label-2">{label}</p>
+    </div>
+  );
+}
 
 function SaveIndicator({ status }: { status: SaveStatus }) {
   const s = STRINGS.common;
@@ -107,7 +119,7 @@ export function SettingsWindow({
         </div>
       );
     }
-    if (state.state !== "ok") return <Loading label={STRINGS.common.loading} />;
+    if (state.state !== "ok") return <SettingsLoading label={STRINGS.common.loading} />;
     const props = { data: state.data, setPrefs, setUi };
     switch (tab) {
       case "general":

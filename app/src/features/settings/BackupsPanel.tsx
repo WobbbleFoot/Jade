@@ -65,7 +65,7 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
         ))}
       </FormSection>
       <section aria-labelledby="settings-backups-list" className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-1">
             <h2 id="settings-backups-list" className="text-tile-title text-label">
               {s.sectionList}

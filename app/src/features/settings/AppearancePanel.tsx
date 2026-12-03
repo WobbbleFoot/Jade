@@ -82,7 +82,7 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
 
   return (
     <section aria-labelledby="settings-custom-themes" className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="settings-custom-themes" className="text-tile-title text-label">
           {s.sectionCustom}
         </h2>

@@ -16,6 +16,7 @@
 import { Popover as BasePopover } from "@base-ui/react/popover";
 import { Info } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { cx } from "./cx";
 import { IconButton } from "./IconButton";
 import type { MenuAlign, MenuSide } from "./Menu";
@@ -27,7 +28,7 @@ export const INFO_HOVER_POPUP =
   "max-w-72 rounded-lg bg-elevated bg-linear-to-b from-accent/8 to-accent/4 p-3 text-ui text-label shadow-popover ring-1 ring-accent/30 outline-none origin-(--transform-origin) transition-[opacity,scale] spring-smooth data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-96 data-ending-style:opacity-0 motion-reduce:scale-100 contrast-more:from-transparent contrast-more:to-transparent contrast-more:ring-accent";
 
 /** The ⓘ: the accent colour, so it reads as part of the Jade look and as something to press. */
-export const INFO_HOVER_TRIGGER = "text-accent-text";
+export const INFO_HOVER_TRIGGER = "[&_svg]:text-accent-text";
 
 export interface InfoHoverProps {
   /** The ⓘ's accessible name, already translated: "About Learn-ahead limit". */
@@ -91,6 +92,15 @@ export function InfoHover({
             onBlur={() => {
               how.current = null;
               setOpen(false);
+            }}
+            // Tab moves on: close first, so the bubble's focus guards are gone before the browser
+            // picks the next stop (with them, Tab came straight back to the ⓘ: a trap).
+            onKeyDown={(event) => {
+              if (event.key !== "Tab" || !open) return;
+              how.current = null;
+              flushSync(() => {
+                setOpen(false);
+              });
             }}
           >
             <Info aria-hidden />

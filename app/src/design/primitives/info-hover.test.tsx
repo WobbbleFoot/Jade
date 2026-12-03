@@ -3,7 +3,7 @@
  * that shows a setting's explanation on hover or keyboard focus, stays open when clicked, and
  * never takes focus; in a FormRow the explanation is also the control's accessible description.
  */
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../testing";
 import { FormRow, FormSection } from "./Field";
@@ -40,6 +40,27 @@ describe("InfoHover", () => {
     expect(button).toHaveFocus();
     expect(await screen.findByText(TEXT)).toBeInTheDocument();
     expect(button).toHaveFocus();
+  });
+
+  // The trap itself is checked in a real browser (e2e/a11y/keyboard.flows "Tab walks the page and
+  // never traps", red on the first version): jsdom's Tab picks its next stop before the bubble
+  // closes. Here, the mechanism: Tab on an open ⓘ closes the bubble before focus moves.
+  it("closes on Tab, so focus can move on (no trap)", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <>
+        <button type="button">before</button>
+        <InfoHover label="About Learn-ahead limit">{TEXT}</InfoHover>
+      </>,
+    );
+    screen.getByRole("button", { name: "before" }).focus();
+    await user.tab();
+    const button = screen.getByRole("button", { name: "About Learn-ahead limit" });
+    expect(await screen.findByText(TEXT)).toBeInTheDocument();
+    fireEvent.keyDown(button, { key: "Tab" });
+    await waitFor(() => {
+      expect(screen.queryByText(TEXT)).not.toBeInTheDocument();
+    });
   });
 
   it("stays open when clicked, until Escape, and focus stays on the ⓘ", async () => {

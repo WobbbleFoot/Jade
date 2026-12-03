@@ -25,7 +25,7 @@ exports[`class contract > snapshots the exported input/form class constants (vis
   "FORM_SECTION_BODY": "rounded-xl bg-content contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-separator flex flex-col divide-y divide-separator px-3",
   "FORM_SECTION_FOOTER": "px-6 pt-2 text-fine text-label-2",
   "FORM_SECTION_HEADER": "px-6 pb-2 text-ui font-semibold text-label-2 select-none",
-  "FORM_SECTION_TITLE": "px-3 pb-3 text-tile-title text-label",
+  "FORM_SECTION_TITLE": "pb-3 text-tile-title text-label",
   "INPUT_ADORNMENT": "flex shrink-0 items-center text-label-2",
   "INPUT_CLEAR": "relative -me-1 flex size-5 shrink-0 cursor-default items-center justify-center rounded-full text-label-3 before:absolute before:-inset-1 before:content-[''] hover:text-label-2",
   "INPUT_CONTROL": "min-w-0 flex-1 self-stretch bg-transparent text-inherit outline-none placeholder:text-label-3 disabled:cursor-default",
