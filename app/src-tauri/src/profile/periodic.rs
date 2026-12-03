@@ -111,7 +111,6 @@ impl Periodic {
                         backed_up = job.is_some();
                         pending = job;
                     }
-                    Err(err) if err.kind == AppErrorKind::NotImplemented => {}
                     // No consistent snapshot right now (busy checkpoint): next check retries.
                     Err(err) if err.kind == AppErrorKind::Conflict => {
                         eprintln!("automatic backup postponed: {}", err.message);
