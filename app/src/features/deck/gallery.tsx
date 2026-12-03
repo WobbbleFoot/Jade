@@ -5,7 +5,7 @@
 import { commands, type CongratsInfo } from "../../ipc/bindings";
 import type { GallerySection } from "../dev-gallery/layout";
 import type { DeckApi } from "./api";
-import { DeckOverview } from "./DeckOverview";
+import { ComingUp, DeckOverview } from "./DeckOverview";
 
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const now = () => new Date(2026, 10, 25, 22, 0);
@@ -150,4 +150,16 @@ export const DECK_SECTIONS: GallerySection[] = [
   entry("deck-worst", "Deck overview — worst case", worstApi),
   entry("deck-loading", "Deck overview — loading", loadingApi),
   entry("deck-error", "Deck overview — error", failingApi),
+  {
+    // The page's frame cuts Coming up off below the hero; here it is whole, with a zero day.
+    id: "deck-coming-up",
+    title: "Deck overview — Coming up",
+    group: "Frame",
+    covers: [],
+    render: () => (
+      <div className="w-full max-w-4xl">
+        <ComingUp counts={[0, 14, 3, 0, 27, 9, 1]} from={now()} />
+      </div>
+    ),
+  },
 ];

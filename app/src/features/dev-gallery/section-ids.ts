@@ -102,6 +102,7 @@ export const FEATURE_GALLERIES = [
       "deck-worst",
       "deck-loading",
       "deck-error",
+      "deck-coming-up",
     ],
   },
   {

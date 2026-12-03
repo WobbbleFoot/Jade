@@ -22,7 +22,7 @@ import {
 async function openDeck(page: Page) {
   await page
     .getByRole("article", { name: "Japanese" })
-    .getByRole("button", { name: "Japanese" })
+    .getByRole("button", { name: "Japanese", exact: true })
     .click();
 }
 

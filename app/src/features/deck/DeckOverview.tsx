@@ -308,10 +308,13 @@ export function DeckOverview({
         >
           {FILTERED.actions.edit}
         </Button>
-        <Button variant="plain" chevron onClick={() => void current("openBrowse")}>
-          {STRINGS.actions.browse}
-        </Button>
-        {moreMenu}
+        {/* The last link and ••• wrap together, so ••• never sits alone on a line. */}
+        <span className="inline-flex items-center gap-x-1">
+          <Button variant="plain" chevron onClick={() => void current("openBrowse")}>
+            {STRINGS.actions.browse}
+          </Button>
+          {moreMenu}
+        </span>
       </>
     ) : (
       <>
@@ -326,10 +329,13 @@ export function DeckOverview({
         <Button variant="plain" chevron onClick={() => void current("openDeckOptions")}>
           {STRINGS.actions.options}
         </Button>
-        <Button variant="plain" chevron onClick={() => void current("openBrowse")}>
-          {STRINGS.actions.browse}
-        </Button>
-        {moreMenu}
+        {/* The last link and ••• wrap together, so ••• never sits alone on a line. */}
+        <span className="inline-flex items-center gap-x-1">
+          <Button variant="plain" chevron onClick={() => void current("openBrowse")}>
+            {STRINGS.actions.browse}
+          </Button>
+          {moreMenu}
+        </span>
       </>
     );
 
@@ -451,10 +457,12 @@ export function DeckOverview({
       );
     }
     hero = (
-      <Tile as="section" padding="lg" aria-labelledby="deck-title" className="@container">
+      <Tile as="section" padding="lg" aria-labelledby="deck-title">
         {backLink}
-        <div className="mt-2 grid grid-cols-1 items-start gap-x-12 gap-y-8 @2xl:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="flex min-w-0 flex-col items-start gap-2">
+        {/* The text keeps at least 22rem; when the counts don't fit beside it they go below
+            (§5.2: "When the tile is narrow the numbers go below and may wrap"). */}
+        <div className="mt-2 flex flex-wrap items-start justify-between gap-x-12 gap-y-6">
+          <div className="flex min-w-0 flex-[1_1_22rem] flex-col items-start gap-2">
             <h1 id="deck-title" className="text-screen-title text-label [overflow-wrap:break-word]">
               {load.node.name}
             </h1>
@@ -468,10 +476,10 @@ export function DeckOverview({
                 <Description blocks={descriptionBlocks(desc.text, desc.markdown)} />
               </section>
             )}
-            {state}
           </div>
           {!emptyDeck && !done && <Counts node={load.node} />}
         </div>
+        {state}
       </Tile>
     );
   }
@@ -529,7 +537,7 @@ function Counts({ node }: { node: DeckTreeNodeWithCounts }) {
     { label: STRINGS.counts.review, n: node.reviewCount, dot: "bg-count-review" },
   ];
   return (
-    <section aria-label={STRINGS.counts.label} className="@2xl:pt-1">
+    <section aria-label={STRINGS.counts.label} className="shrink-0 pt-1">
       <dl className="flex flex-wrap gap-x-8 gap-y-4">
         {cells.map((c) => (
           <div key={c.label} className="flex min-w-0 flex-col gap-1">
@@ -632,14 +640,15 @@ function Completion({
 
 /**
  * The next 7 days (§5.2): bars scaled to the largest day, each day's number above its bar and its
- * name under it; today's bar is `success`. Spoken as one sentence (the parts are presentational).
+ * name under it; today's bar is `success`, the others a quiet fill (the numbers carry the values,
+ * so colour adds nothing but "today"). Spoken as one sentence (the parts are presentational).
  */
-function ComingUp({ counts, from }: { counts: readonly number[]; from: Date }) {
+export function ComingUp({ counts, from }: { counts: readonly number[]; from: Date }) {
   const max = Math.max(1, ...counts);
   const total = counts.reduce((a, b) => a + b, 0);
   return (
     <Tile as="section" aria-labelledby="deck-coming-up" className="flex flex-col gap-4">
-      <h2 id="deck-coming-up" className="text-section-title text-label">
+      <h2 id="deck-coming-up" className="text-tile-title text-label">
         {STRINGS.comingUp.title}
       </h2>
       {total === 0 ? (
@@ -659,7 +668,7 @@ function ComingUp({ counts, from }: { counts: readonly number[]; from: Date }) {
               </span>
               <div className="flex h-20 w-full items-end border-b border-separator">
                 <div
-                  className={`w-full rounded-t-xs ${i === 0 ? "bg-success" : "bg-chart-1"}`}
+                  className={`w-full rounded-t-xs ${i === 0 ? "bg-success" : "bg-fill-1"}`}
                   style={{ height: `${String(n === 0 ? 0 : Math.max(4, (n / max) * 100))}%` }}
                 />
               </div>
