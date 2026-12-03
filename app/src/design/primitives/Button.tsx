@@ -32,7 +32,7 @@ export interface ButtonProps extends Omit<ComponentPropsWithRef<"button">, "clas
   /** Stretch to the container's width. */
   fullWidth?: boolean | undefined;
   /**
-   * A navigation link ("All 4 decks ›"): a trailing chevron that mirrors in right-to-left (§3,
+   * A navigation link ("All decks ›"): a trailing chevron that mirrors in right-to-left (§3,
    * `plain` as a navigation link).
    */
   chevron?: boolean | undefined;

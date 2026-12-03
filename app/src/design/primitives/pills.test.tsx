@@ -65,17 +65,17 @@ describe("Button is a pill (DESIGN_SYSTEM §3)", () => {
   it("a plain navigation link ends in a chevron that mirrors in right-to-left (§3)", () => {
     render(
       <Button variant="plain" chevron>
-        All 4 decks
+        All decks
       </Button>,
     );
-    const button = screen.getByRole("button", { name: "All 4 decks" });
+    const button = screen.getByRole("button", { name: "All decks" });
     const icons = button.querySelectorAll("svg");
     expect(icons).toHaveLength(1);
     const chevron = icons[0];
     expect(chevron).toHaveAttribute("aria-hidden", "true");
     expect(chevron).toHaveClass("lucide-chevron-right", "rtl:-scale-x-100");
     // After the label, not before it.
-    expect(button.textContent).toBe("All 4 decks");
+    expect(button.textContent).toBe("All decks");
     expect(button.lastElementChild?.lastElementChild).toBe(chevron);
   });
 

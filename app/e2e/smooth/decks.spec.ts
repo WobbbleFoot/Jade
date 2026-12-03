@@ -1,7 +1,6 @@
 /// <reference lib="dom" />
 /**
- * Smoothness of the Decks page (AW-REF-a plan change 2, rows 3, 7, 21), in the mock app. Row 17
- * comes with the sidebar-fold fix.
+ * Smoothness of the Decks page (AW-REF-a plan change 2, rows 3, 7, 17, 21), in the mock app.
  * The probes' controls are in today.spec.ts. Decks has no tiles and no lift (its rows reveal
  * their actions by opacity), so row 21 checks that the list mirrors.
  */
@@ -10,6 +9,7 @@ import { waitUntilSettled } from "../gallery-helpers";
 import { goToScreen } from "../i18n/helpers";
 import {
   CHROMIUM_ONLY,
+  WIDTHS,
   longTasks,
   nav,
   note,
@@ -17,6 +17,7 @@ import {
   readShifts,
   resetShifts,
   runningAnimations,
+  sweep,
   waitForScreen,
 } from "./helpers";
 
@@ -59,7 +60,22 @@ test.describe("Decks: layout shift", () => {
     expect(entries).toEqual([]);
   });
 
-  // Row 17 lands with the sidebar-fold fix (see today.spec.ts).
+  test("row 17: resizing from 600 to 1600 px reflows once per step", async ({ page }) => {
+    await openSmooth(page);
+    await waitForScreen(page, "Today");
+    await nav(page, "Decks");
+    await listShown(page);
+    await waitUntilSettled(page);
+    const steps = await sweep(page, WIDTHS);
+    note(
+      "entries-per-step",
+      steps.map((s) => `${String(s.width)}:${String(s.entries.length)}`),
+    );
+    const twice = steps.filter((s) => s.entries.length > 1);
+    expect(twice, JSON.stringify(twice)).toEqual([]);
+    const late = steps.flatMap((s) => s.entries).filter((e) => !e.input);
+    expect(late, "a shift no resize explains").toEqual([]);
+  });
 });
 
 test("row 7: once Decks is ready no finite animation is left running", async ({ page }) => {

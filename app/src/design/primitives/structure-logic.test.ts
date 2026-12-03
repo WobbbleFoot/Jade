@@ -2,7 +2,7 @@
  * Structure components (P10.05): the pure rules behind Sidebar, Table, Toolbar and SplitView.
  */
 import { fitCount } from "./Toolbar";
-import { clampSize } from "./SplitView";
+import { FOLD_PANE, clampSize, foldState } from "./SplitView";
 import { moveItem, rangeKeys, selectAt, stepIndex } from "./selection";
 import {
   dropPosition,
@@ -162,6 +162,21 @@ describe("split view", () => {
     expect(clampSize(120, { min: 180, max: 320, collapsible: true })).toEqual({
       size: 180,
       collapsed: false,
+    });
+  });
+
+  // SIDEBAR-FOLD: where the fixed pane shows, from the wide window's choice and the narrow peek.
+  // The stylesheet applies it at the `fold` breakpoint, so the fold and the resize are one layout.
+  it("folds by breakpoint: where the pane shows, and the class that says so", () => {
+    expect(foldState({ showWide: false, showNarrow: false })).toBe("none");
+    expect(foldState({ showWide: true, showNarrow: false })).toBe("wide");
+    expect(foldState({ showWide: false, showNarrow: true })).toBe("narrow");
+    expect(foldState({ showWide: true, showNarrow: true })).toBe("both");
+    expect(FOLD_PANE).toEqual({
+      none: "",
+      wide: "max-fold:hidden",
+      narrow: "fold:hidden",
+      both: "",
     });
   });
 });
