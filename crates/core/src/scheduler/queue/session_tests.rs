@@ -758,6 +758,7 @@ fn several_answers_between_fetches_follow_anki_answer_order() {
         kind: QueueEntryKind::Learning,
         button_intervals_secs: [0; 4],
         states: f.col.get_scheduling_states(y).unwrap(),
+        answerable: true,
     };
     f.answer(&queued_y, Rating::Again);
     f.col.queue_counts().unwrap();
@@ -1542,4 +1543,192 @@ fn a_missing_answered_card_is_reported_even_when_counts_run_first() {
     let next = f.col.get_queued_cards(10, false).unwrap();
     assert_eq!(next.cards.len(), 2);
     assert!(next.cards.iter().all(|c| c.card.id != head.card.id));
+}
+
+// NOT-AT-TOP-FOLLOW ----------------------------------------------------------------------------
+
+/// Item 2: only the fetch and the counts refresh the learning cutoff when every count is zero
+/// (Anki `counts()`, mod.rs:186-195, called from `get_queued_cards`, mod.rs:95-96). An answer's
+/// top check is Anki's `pop_entry` (mod.rs:164-177), which never touches the cutoff; an answer
+/// that then fails (here a stale current state: Conflict) leaves it where it was. Anki: built at
+/// NOW (cutoff NOW, window NOW+1200), the failed answer at +200 changes nothing, the counts at
+/// +400 are all zero so the cutoff becomes NOW+400 and both cards (NOW+1300, NOW+1500) count.
+#[test]
+fn a_failed_answer_check_does_not_move_the_learning_cutoff() {
+    let mut f = Fx::new(0, 0);
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &[1300, 1500], 2002);
+    assert_eq!(f.counts(), (0, 0, 0));
+    f.clock.advance_secs(200);
+    let states = f.col.get_scheduling_states(ids[0]).unwrap();
+    let err = f
+        .col
+        .answer_card(&CardAnswer {
+            card_id: ids[0],
+            // A review state for a learning card: the state check fails after the top check.
+            current_state: states.easy,
+            new_state: states.good,
+            rating: Rating::Good,
+            answered_at: f.col.now_millis(),
+            milliseconds_taken: 4000,
+            custom_data: None,
+        })
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Conflict);
+    f.clock.advance_secs(200);
+    assert_eq!(f.counts(), (0, 2, 0));
+}
+
+/// Item 4: a missing answered card kept for the fetch survives a rebuild that comes before the
+/// fetch (here a day rollover seen by a second counts call): the fetch still reports it once
+/// (A-QUEUE-MISSING-CARD), with Anki's text (`or_not_found`, mod.rs:109-111).
+#[test]
+fn a_missing_answered_card_survives_a_rebuild_before_the_fetch() {
+    let mut f = Fx::new(3, 0);
+    let head = f.next().unwrap();
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Again);
+    delete_card_raw(&f.col, head.card.id);
+    assert_eq!(f.counts(), (2, 0, 0));
+    f.clock.advance_days(1);
+    assert_eq!(f.counts(), (2, 0, 0));
+    let err = f.col.get_queued_cards(10, false).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::NotFound);
+    assert_eq!(err.message, format!("card {} not found", head.card.id));
+    let next = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(next.cards.len(), 2);
+}
+
+/// Item 4: two answered cards found missing by two counts calls (each rebuilds the queues) are
+/// both reported, one per fetch, oldest first; the fetch after that works.
+#[test]
+fn missing_answered_cards_are_reported_one_per_fetch_oldest_first() {
+    let mut f = Fx::new(3, 0);
+    let shown = f.col.get_queued_cards(2, false).unwrap();
+    let (first, second) = (shown.cards[0].clone(), shown.cards[1].clone());
+    f.clock.advance_secs(5);
+    f.answer(&first, Rating::Easy);
+    delete_card_raw(&f.col, first.card.id);
+    assert_eq!(f.counts(), (2, 0, 0));
+    // The rebuilt queues put the prefetched second card at the top.
+    f.clock.advance_secs(5);
+    f.answer(&second, Rating::Easy);
+    delete_card_raw(&f.col, second.card.id);
+    assert_eq!(f.counts(), (1, 0, 0));
+    for missing in [first.card.id, second.card.id] {
+        let err = f.col.get_queued_cards(10, false).unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::NotFound);
+        assert_eq!(err.message, format!("card {missing} not found"));
+    }
+    let next = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(next.cards.len(), 1);
+}
+
+/// Item 4 guard (master Q2): an op that clears the queues drops the missing ids kept for the
+/// fetch. The rebuild reads storage, so the gone card is simply not queued, and the fetch works.
+#[test]
+fn an_op_that_clears_the_queues_drops_the_kept_missing_ids() {
+    let mut f = Fx::new(3, 0);
+    let shown = f.col.get_queued_cards(3, false).unwrap();
+    let (head, last) = (shown.cards[0].clone(), shown.cards[2].clone());
+    f.clock.advance_secs(5);
+    f.answer(&head, Rating::Again);
+    delete_card_raw(&f.col, head.card.id);
+    assert_eq!(f.counts(), (2, 0, 0));
+    f.col
+        .bury_or_suspend_cards(
+            &[last.card.id],
+            crate::scheduler::manual::BuryOrSuspendMode::Suspend,
+        )
+        .unwrap();
+    let next = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(next.cards.len(), 1);
+    assert!(next.cards.iter().all(|c| c.card.id != head.card.id));
+}
+
+/// Item 5: `answer_card` records the answer for the queues once its own op has committed, so it
+/// must not run inside another op (the outer op could still roll the answer back). Debug builds
+/// catch the misuse. Anki's Grade Now answers inside its op through `answer_card_inner` with
+/// `from_queue = false` (reviews.rs:185-202, answering/mod.rs:378-389), never the queue path.
+/// CCR-STUDY-ANSWERABLE: a session with an intraday learning card due now, three main-queue
+/// cards and one learning card within learn-ahead (order now → main → ahead, learning.rs:33-47).
+/// Returns `(fx, now card, ahead card)`.
+fn answerable_fx() -> (Fx, CardId, CardId) {
+    let mut f = Fx::new(2, 1);
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &[-100, 600], 2002);
+    (f, ids[0], ids[1])
+}
+
+fn answerable_by_id(cards: &QueuedCards) -> Vec<(CardId, bool)> {
+    cards
+        .cards
+        .iter()
+        .map(|c| (c.card.id, c.answerable))
+        .collect()
+}
+
+/// CCR-STUDY-ANSWERABLE: `QueuedCard.answerable` is Anki's `pop_entry` rule (mod.rs:164-177),
+/// the same one `answer_card`'s top check applies: every intraday learning card (now or ahead)
+/// and the main head are answerable, the main cards below the head are not. Each flag agrees
+/// with the check itself. An intraday-learning-only fetch (master Q4) has only answerable cards.
+#[test]
+fn answerable_matches_the_top_check() {
+    let (mut f, now, ahead) = answerable_fx();
+    let all = f.col.get_queued_cards(10, false).unwrap();
+    assert_eq!(all.cards.len(), 5);
+    assert_eq!(all.cards[0].card.id, now);
+    assert_eq!(all.cards[4].card.id, ahead);
+    let flags: Vec<bool> = all.cards.iter().map(|c| c.answerable).collect();
+    assert_eq!(flags, vec![true, true, false, false, true]);
+    for card in &all.cards {
+        assert_eq!(
+            f.col.check_answer_at_top(card.card.id).is_ok(),
+            card.answerable,
+            "card {} ({:?})",
+            card.card.id,
+            card.kind
+        );
+    }
+    let intraday = f.col.get_queued_cards(10, true).unwrap();
+    assert_eq!(
+        answerable_by_id(&intraday),
+        vec![(now, true), (ahead, true)]
+    );
+}
+
+/// CCR-STUDY-ANSWERABLE: the flag is a property of the card's place in the queues, not of the
+/// fetch: whatever the fetch limit, a card gets the flag the full fetch gives it (the main head
+/// is answerable even when it is the last card of a short fetch, a lower main card never).
+#[test]
+fn answerable_does_not_depend_on_the_fetch_limit() {
+    let (mut f, _, _) = answerable_fx();
+    let full = answerable_by_id(&f.col.get_queued_cards(10, false).unwrap());
+    for limit in 1..=5 {
+        let part = answerable_by_id(&f.col.get_queued_cards(limit, false).unwrap());
+        assert_eq!(
+            part,
+            full[..usize::try_from(limit).unwrap()],
+            "fetch limit {limit}"
+        );
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "answer_card must not run inside an open transaction")]
+fn answering_inside_another_op_is_caught_in_debug_builds() {
+    let mut f = Fx::new(1, 0);
+    let head = f.next().unwrap();
+    let _ = f.col.transact(Op::AnswerCard, |col| {
+        col.answer_card(&CardAnswer {
+            card_id: head.card.id,
+            current_state: head.states.current,
+            new_state: head.states.good,
+            rating: Rating::Good,
+            answered_at: col.now_millis(),
+            milliseconds_taken: 4000,
+            custom_data: None,
+        })
+    });
 }

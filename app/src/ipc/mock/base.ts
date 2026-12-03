@@ -207,7 +207,8 @@ function renderNote(store: MockStore, note: Note, templateIdx: number): Rendered
   };
 }
 
-function queued(card: Card): QueuedCard {
+/** `answerable`: only the head of the main queue (CCR-STUDY-ANSWERABLE); the base has no learning. */
+function queued(card: Card, answerable: boolean): QueuedCard {
   const states = statesFor(card);
   const days = (s: typeof states.good) =>
     "normal" in s && "review" in s.normal ? s.normal.review.scheduledDays * 86_400 : 600;
@@ -221,6 +222,7 @@ function queued(card: Card): QueuedCard {
       days(states.good),
       days(states.easy),
     ],
+    answerable,
   };
 }
 
@@ -787,7 +789,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
         learning: 0,
         review: cards.filter((c) => c.queue === "review").length,
       };
-      return { cards: cards.slice(0, fetchLimit).map((c) => queued(c)), counts };
+      return { cards: cards.slice(0, fetchLimit).map((c, i) => queued(c, i === 0)), counts };
     },
     studyCounts: () => {
       const cards = dueCards(store, childIds(store, store.currentDeckId));
