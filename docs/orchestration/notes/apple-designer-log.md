@@ -2119,6 +2119,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - I read the full diff. **Accepted.** Tweak at merge: `useScrolledUnder` will only count `[data-screen-scroller]` targets (from the scroll helper), so an inner scroller at 0 can't hide the hairline.
 - Expected picture changes: frame-{light,dark,light-hc,reduced-motion} (the hairline is hidden at the top); toolbar-* should match, possibly a 1 px AA difference. Re-shoot in the a5 slot.
 
+### 2026-12-03T11:16Z — helper "css" reported; review: two changes sent back
+- `38afe121` on `AW-MOTION-a-css`; check-fast reported 0.
+- **Changes:**
+  - theme.css "Screen change": root excluded, main named, pointer-events none, group clip, old fade (micro, ease-fade), new fade-in (enter, ease-out), Back settle-down and forward-tool settle-up (spring-smooth easing over dur.medium), forward-title `data-enter` rise with 0/1×/2× stagger, Reduce Motion linear crossfade with no rise;
+  - `screenKind()`; `data-nav` stays until the next navigation (the instant path clears it);
+  - marks: Today hero / Decks heading row / due tiles; Decks title block / New Deck / list tile; deck hero / Coming up heading / bars.
+- Full diff read. **Sent back (MSG-OUT to the helper):**
+  1. Replace the `:root:has(...)` kind selectors with `data-screen-kind` on `<html>`, set by `changeScreen` (the cost of :has invalidation on WebKitGTK);
+  2. Deck page marks: hero = 1, the whole Coming up tile = 2, no 3 (parts rising inside a still tile background look like a glitch).
+- Accepted as is: Decks mark 2 = New Deck; a late rise when data arrives after the hold; the spring over 300 ms. The degrade ladder CSS comes in -b.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
