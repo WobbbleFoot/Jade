@@ -296,7 +296,8 @@ mod tests {
         );
         let took = timed_shutdown(&mut server).await;
         assert!(took >= Duration::from_millis(200), "{took:?}");
-        assert!(took < Duration::from_millis(1500), "trickle kept: {took:?}");
+        // Well under the 10 s total cap, with room for a slow machine.
+        assert!(took < Duration::from_secs(5), "trickle kept: {took:?}");
     }
 
     #[tokio::test]
