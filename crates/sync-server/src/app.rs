@@ -24,7 +24,7 @@ use crate::db::{DbError, Store};
 use crate::limiter::{
     GLOBAL_LOCKOUT_FACTOR, IP_LOCKOUT_FACTOR, KnownClients, Lockout, RateLimiter,
 };
-use crate::linger::{LingerListener, Lingering};
+use crate::linger::{DRAINS_PER_IP, DRAINS_TOTAL, DrainBudget, LingerListener, Lingering};
 use crate::metrics::Metrics;
 use crate::password::{self, HashError};
 use crate::wire::ServerError;
@@ -263,7 +263,12 @@ pub async fn serve(
     // ConnectInfo<SocketAddr> only for TcpListener and TapIo, and the orphan rule stops us
     // implementing it for LingerListener.
     axum::serve(
-        LingerListener(listener).tap_io(|_: &mut Lingering| {}),
+        LingerListener::new(
+            listener,
+            &state.config,
+            DrainBudget::new(DRAINS_PER_IP, DRAINS_TOTAL),
+        )
+        .tap_io(|_: &mut Lingering| {}),
         router(state).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown)
