@@ -4,14 +4,18 @@
  *
  * Screens scroll themselves; `<main>` holds them. One capture-phase `scroll` listener on `<main>`
  * sees every scroller inside it (scroll events don't bubble, but they are captured); only the
- * screen's own scroller (`[data-screen-scroller]`) counts, so an inner one (a text area, a strip)
- * can't hide the hairline: true while its `scrollTop` is past 0. A new route starts at false; a
- * screen that restores its position (Back) scrolls, which sets it again. A tab switch (Settings,
- * Notetypes) puts a new scroller in with no scroll event: a different one in `<main>` is read anew.
+ * screen's own scroller (`SCREEN_SCROLLER`) counts, so an inner one (a text area, a strip) can't
+ * hide the hairline: true while its `scrollTop` is past 0. A new route starts at false: the frame
+ * keys each screen by its route, so its scroller is a new one, at the top; a screen that restores
+ * its position (Back) scrolls, which sets it again. A tab switch (Settings, Notetypes) puts a new scroller in with no scroll event, and it
+ * comes from input in the page: one frame after a click or a key in `<main>` the scroller is read
+ * anew. Nothing watches the DOM itself, so a screen that churns its rows (Browse) costs nothing.
  */
 import { type RefObject, useEffect, useState } from "react";
+import { SCREEN_SCROLLER } from "./scroll-memory";
 
-const SCROLLER = "[data-screen-scroller]";
+/** Input in the page after which a tab switch may have put a new scroller in. */
+const TAB_INPUT = ["click", "keyup"] as const;
 
 export function useScrolledUnder(ref: RefObject<HTMLElement | null>, routeKey: string): boolean {
   const [scrolled, setScrolled] = useState(false);
@@ -24,22 +28,27 @@ export function useScrolledUnder(ref: RefObject<HTMLElement | null>, routeKey: s
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
+    const read = () => {
+      const scroller = element.querySelector(SCREEN_SCROLLER);
+      setScrolled(scroller !== null && scroller.scrollTop > 0);
+    };
     const onScroll = (event: Event) => {
       const target = event.target;
-      if (target instanceof Element && target.matches(SCROLLER)) setScrolled(target.scrollTop > 0);
+      if (target instanceof Element && target.matches(SCREEN_SCROLLER))
+        setScrolled(target.scrollTop > 0);
     };
-    let scroller = element.querySelector(SCROLLER);
-    const swaps = new MutationObserver(() => {
-      const next = element.querySelector(SCROLLER);
-      if (next === scroller) return;
-      scroller = next;
-      setScrolled(next !== null && next.scrollTop > 0);
-    });
-    swaps.observe(element, { childList: true, subtree: true });
+    let frame = 0;
+    const onInput = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(read);
+    };
     element.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    for (const type of TAB_INPUT)
+      element.addEventListener(type, onInput, { capture: true, passive: true });
     return () => {
-      swaps.disconnect();
+      cancelAnimationFrame(frame);
       element.removeEventListener("scroll", onScroll, { capture: true });
+      for (const type of TAB_INPUT) element.removeEventListener(type, onInput, { capture: true });
     };
   }, [ref]);
 

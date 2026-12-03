@@ -15,7 +15,7 @@ afterEach(() => {
 
 describe("preloadScreen", () => {
   it("loads every main-window screen's code", async () => {
-    for (const screen of SCREENS) await expect(preloadScreen(screen)).resolves.toBeUndefined();
+    for (const screen of SCREENS) await expect(preloadScreen(screen)).resolves.toBe(true);
   });
 
   it("renders a preloaded screen at once, without the loading fallback", async () => {

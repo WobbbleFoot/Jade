@@ -188,15 +188,19 @@ const SCREEN_MODULES: Readonly<Record<ScreenId, string>> = {
  * React starts, so the first screen's chunk loads alongside the frame (index.html also carries
  * `modulepreload` links for it; vite.config.ts); `study` once the window is idle; any screen when
  * the pointer or focus reaches something that leads to it, and on navigation, where the old
- * screen waits for it (the hold, `screen-transition.ts`). Resolves once loaded, or failed: a
- * failure is ignored here, and rendering the screen imports it again and reports the error.
+ * screen waits for it (the hold, `screen-transition.ts`). Never rejects, so callers may fire and
+ * forget: resolves to false when the code failed to load (asking again may work: the intent
+ * listener does, and rendering the screen imports it again and reports the error), true once
+ * there is nothing left to fetch (loaded, or no module in the tree).
  */
-export function preloadScreen(screen: ScreenId): Promise<void> {
+export function preloadScreen(screen: ScreenId): Promise<boolean> {
   const path = SCREEN_MODULES[screen];
-  if (LOADED.has(path)) return Promise.resolve();
-  return (fetchModule(path) ?? Promise.resolve()).then(
-    () => undefined,
-    () => undefined,
+  if (LOADED.has(path)) return Promise.resolve(true);
+  const pending = fetchModule(path);
+  if (!pending) return Promise.resolve(true);
+  return pending.then(
+    () => true,
+    () => false,
   );
 }
 
