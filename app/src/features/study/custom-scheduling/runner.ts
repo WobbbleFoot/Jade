@@ -66,6 +66,11 @@ export interface ScriptSandbox {
   run(script: string, input: ScriptInput, timeoutMs: number): Promise<SandboxReply>;
   /** Tears the sandbox down (kills any running worker); the next `run` recreates it. */
   reset(): void;
+  /**
+   * Resolves once the sandbox can take a run (the frame loaded), creating it if needed; rejects
+   * if it is reset first. Optional: a sandbox without it is ready at once (test fakes).
+   */
+  ready?(): Promise<void>;
 }
 
 export interface CustomizedStates {
@@ -76,10 +81,18 @@ export interface CustomizedStates {
 /** Time the script may run (P14.02 design: about 100 ms). */
 export const SCRIPT_TIMEOUT_MS = 100;
 /**
- * Extra time the host waits before tearing the whole frame down: covers frame and worker
- * start-up (the frame's own limit only counts script time) plus scheduling slack.
+ * Extra time the host waits, from sending the run, before tearing the whole frame down: covers
+ * worker start-up (the frame's own limit only counts script time) plus scheduling slack. The
+ * frame load is not in it: that has its own cap, `FRAME_LOAD_TIMEOUT_MS`
+ * (CUSTOM-SCRIPT-WATCHDOG-BOOT).
  */
 const WATCHDOG_GRACE_MS = WORKER_BOOT_TIMEOUT_MS + 500;
+/**
+ * How long the host waits for the frame to load before resetting it (CUSTOM-SCRIPT-WATCHDOG-BOOT).
+ * No user script is in the frame yet (it is only sent by `run`), so this waits on our own static
+ * document. The same 5 s as the card frame's load cap; the worst load seen is about 730 ms.
+ */
+export const FRAME_LOAD_TIMEOUT_MS = 5000;
 
 export function cardSeed(queued: QueuedCard): number {
   return queued.card.id + queued.card.reps;
@@ -141,6 +154,17 @@ export class CustomScheduler {
       customData: unpackCustomData(queued.card.data.cd),
       ctx: schedulingContext(queued, deckName),
     };
+    const cardId = String(queued.card.id);
+    const frameError = await this.waitForFrame();
+    if (frameError !== null) {
+      // The frame never loaded (or was reset meanwhile): the same retry path as a run timeout.
+      if (!this.warnedRetry)
+        this.warn(
+          `Custom scheduling script failed for card ${cardId} (${frameError} during frame load); using the original states.`,
+        );
+      this.warnedRetry = true;
+      throw new Error(frameError);
+    }
     let handle: unknown;
     const watchdog = new Promise<SandboxReply>((resolve) => {
       handle = this.setTimer(() => {
@@ -158,7 +182,6 @@ export class CustomScheduler {
     } finally {
       this.clearTimer(handle);
     }
-    const cardId = String(queued.card.id);
     if (!reply.ok) {
       if (!reply.retry || !this.warnedRetry)
         this.warn(
@@ -180,6 +203,29 @@ export class CustomScheduler {
     }
     return { states, customData };
   }
+
+  /**
+   * Waits for the sandbox to load, capped at `FRAME_LOAD_TIMEOUT_MS` (then it is reset). `null`:
+   * ready, arm the run watchdog; otherwise the retry error (`timeout`, or `reset` when it was
+   * reset meanwhile).
+   */
+  private async waitForFrame(): Promise<"timeout" | "reset" | null> {
+    if (!this.sandbox.ready) return null;
+    let handle: unknown;
+    const cap = new Promise<"timeout">((resolve) => {
+      handle = this.setTimer(() => {
+        resolve("timeout");
+        this.sandbox.reset();
+      }, FRAME_LOAD_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([this.sandbox.ready().then(() => null), cap]);
+    } catch {
+      return "reset";
+    } finally {
+      this.clearTimer(handle);
+    }
+  }
 }
 
 /** The answer fields for `rating`, given the (optional) customised states. */
@@ -200,6 +246,8 @@ type Pending = (reply: SandboxReply) => void;
 export function createIframeSandbox(doc: Document = document): ScriptSandbox {
   let frame: HTMLIFrameElement | null = null;
   let ready: Promise<void> | null = null;
+  /** Rejects the current `ready` (a reset before the frame loaded); a no-op once it resolved. */
+  let abortReady: (() => void) | null = null;
   let nextId = 1;
   const pending = new Map<number, Pending>();
 
@@ -233,7 +281,7 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
     f.hidden = true;
     f.srcdoc = sandboxDocument();
     const view = doc.defaultView;
-    const r = new Promise<void>((resolve) => {
+    const r = new Promise<void>((resolve, reject) => {
       const onReady = (event: MessageEvent) => {
         const data: unknown = event.data;
         if (
@@ -247,7 +295,13 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
         }
       };
       view?.addEventListener("message", onReady);
+      abortReady = () => {
+        view?.removeEventListener("message", onReady);
+        reject(new Error("reset"));
+      };
     });
+    // Every waiter handles the rejection; this only keeps a reset with no waiter quiet.
+    r.catch(() => undefined);
     view?.addEventListener("message", onMessage);
     doc.body.appendChild(f);
     frame = f;
@@ -258,7 +312,11 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
   return {
     async run(script, input, timeoutMs) {
       const { frame: f, ready: r } = ensure();
-      await r;
+      try {
+        await r;
+      } catch {
+        return { ok: false, error: "reset", retry: true };
+      }
       const id = nextId++;
       return new Promise<SandboxReply>((resolve) => {
         pending.set(id, resolve);
@@ -280,7 +338,12 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
         }
       });
     },
+    ready() {
+      return ensure().ready;
+    },
     reset() {
+      abortReady?.();
+      abortReady = null;
       doc.defaultView?.removeEventListener("message", onMessage);
       frame?.remove();
       frame = null;

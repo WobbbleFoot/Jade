@@ -808,3 +808,100 @@ describe("iframe sandbox host (createIframeSandbox)", () => {
     expect(await t.pending).toEqual({ ok: false, error: "reset", retry: true });
   });
 });
+
+// CUSTOM-SCRIPT-WATCHDOG-BOOT: the host watchdog (script limit + grace, 1600 ms) counted a cold
+// frame's load as well, so a slow frame load under sustained load reset the frame and fell back
+// on every showing. The frame load now has its own cap; the watchdog starts once the frame is
+// ready and still cuts off a run the frame never answers 1600 ms after it is sent.
+describe("host watchdog and frame load (CUSTOM-SCRIPT-WATCHDOG-BOOT)", () => {
+  function setup() {
+    vi.useFakeTimers();
+    const sb = createIframeSandbox(document);
+    onTestFinished(() => {
+      sb.reset();
+      vi.useRealTimers();
+    });
+    const scheduler = new CustomScheduler("x", sb, { warn: vi.fn() });
+    const start = () => {
+      const q = fakeCard(1);
+      const attempt = scheduler.attempt(q, "Spanish");
+      const outcome = attempt.then(
+        (value) => ({ settled: "resolved" as const, value, error: undefined }),
+        (error: unknown) => ({ settled: "rejected" as const, value: undefined, error }),
+      );
+      return { q, outcome };
+    };
+    const iframe = () => [...document.querySelectorAll("iframe")].at(-1) ?? null;
+    return { sb, start, iframe };
+  }
+  const post = (win: Window | null | undefined, data: unknown) => {
+    window.dispatchEvent(new MessageEvent("message", { data, source: win ?? null }));
+  };
+  const flush = async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  };
+
+  it("reveals bug: a cold frame that loads after 1700 ms still runs the script", async () => {
+    const t = setup();
+    const { q, outcome } = t.start();
+    const frame = t.iframe();
+    const win = frame?.contentWindow;
+    await vi.advanceTimersByTimeAsync(1700);
+    post(win, { type: "jade-sched-ready" });
+    await flush();
+    const echo = input(q);
+    post(win, {
+      type: "jade-sched-result",
+      id: 1,
+      reply: { ok: true, states: echo.states, customData: echo.customData, ms: 1 },
+    });
+    const result = await outcome;
+    expect(result.settled).toBe("resolved");
+    expect(result.value).not.toBeNull();
+    expect(frame?.isConnected).toBe(true);
+  });
+
+  it("guard: a frame that never loads is reset after the frame-load cap and retried", async () => {
+    const t = setup();
+    const { outcome } = t.start();
+    const frame = t.iframe();
+    // FRAME_LOAD_TIMEOUT_MS in runner.ts (5000 ms, the same as LOAD_TIMEOUT_MS).
+    await vi.advanceTimersByTimeAsync(5000);
+    const result = await outcome;
+    expect(result.settled).toBe("rejected");
+    expect(String(result.error)).toContain("timeout");
+    expect(frame?.isConnected).toBe(false);
+  });
+
+  it("guard (security): a ready frame that never answers is cut off 1600 ms after the run", async () => {
+    const t = setup();
+    const { outcome } = t.start();
+    const frame = t.iframe();
+    post(frame?.contentWindow, { type: "jade-sched-ready" });
+    await flush();
+    await vi.advanceTimersByTimeAsync(1599);
+    expect(frame?.isConnected).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    const result = await outcome;
+    expect(result.settled).toBe("rejected");
+    expect(String(result.error)).toContain("timeout");
+    expect(frame?.isConnected).toBe(false);
+  });
+
+  it("guard: a reset settles every attempt still waiting for the frame at once", async () => {
+    const t = setup();
+    const a = t.start();
+    const b = t.start();
+    await flush();
+    t.sb.reset();
+    let settled = 0;
+    void a.outcome.then(() => (settled += 1));
+    void b.outcome.then(() => (settled += 1));
+    await flush();
+    expect(settled).toBe(2);
+    for (const r of [await a.outcome, await b.outcome]) {
+      expect(r.settled).toBe("rejected");
+      expect(String(r.error)).toContain("reset");
+    }
+  });
+});
