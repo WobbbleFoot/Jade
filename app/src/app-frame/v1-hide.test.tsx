@@ -56,6 +56,7 @@ beforeAll(async () => {
     import("./SyncMount"),
     import("../features/plugins/PluginRuntime"),
     import("../features/onboarding/OnboardingHost"),
+    import("../features/maintenance/MaintenanceMount"),
   ]);
 });
 
@@ -106,12 +107,19 @@ function renderApp() {
 /** Waits until the frame has shown Today and its post-paint mounts have started. */
 async function settled() {
   expect(await screen.findByRole("heading", { level: 1 }, { timeout: 10_000 })).toBeVisible();
-  // The welcome flow's first check runs from the headless mounts' chunk: once it has been
-  // called, every mount of the frame has rendered at least once.
+  // A state, not a clock (TEST-WAITS-1): every default mount has started. The welcome flow's
+  // first check is the headless chunk; the Profiles sheet and maintenance register their actions
+  // as they mount (maintenance is a lazy chunk of its own, preloaded like the rest in beforeAll).
+  // A sync or plugin mount would have called the core in the same mount effects.
   await waitFor(() => {
     expect(calls).toContain("config_get_json");
+    expect(bus.handles("switchProfile")).toBe(true);
+    expect(bus.handles("checkDatabase")).toBe(true);
   });
-  await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+  // Let the effects of that commit and any settled lazy chunk run (microtasks only, no timer).
+  await act(async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  });
 }
 
 function menuActions(entries: readonly MenuEntry[]): MenuAction[] {
