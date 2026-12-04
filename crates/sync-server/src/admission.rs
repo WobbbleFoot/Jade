@@ -2,9 +2,9 @@
 //!
 //! One `media/upload` per user at a time and at most `MAX_CONCURRENT_MEDIA_UPLOADS` server-wide.
 //! A second device of the same user waits for the user's slot (FIFO, at most
-//! [`MEDIA_UPLOAD_SLOT_WAIT`], at most [`MAX_MEDIA_UPLOAD_WAITERS_PER_USER`] waiters), then takes
-//! a server slot without waiting. A waiter holds no server slot, so one user's queue never blocks
-//! other users.
+//! [`MEDIA_UPLOAD_SLOT_WAIT`] by default, at most [`MAX_MEDIA_UPLOAD_WAITERS_PER_USER`]
+//! waiters), then takes a server slot without waiting. A waiter holds no server slot, so one
+//! user's queue never blocks other users.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -17,7 +17,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::wire::ServerError;
 
-/// Longest a request waits for its user's upload slot before `409`.
+/// Longest a request waits for its user's upload slot before `409`. Deployments always use
+/// it; only code (tests) sets another bound through `Config::media_upload_slot_wait`.
 pub const MEDIA_UPLOAD_SLOT_WAIT: Duration = Duration::from_secs(30);
 /// Requests that may wait behind a user's running upload; the next one is refused at once.
 pub const MAX_MEDIA_UPLOAD_WAITERS_PER_USER: usize = 2;
@@ -131,19 +132,22 @@ pub struct UploadAdmission {
     users: Users,
     server: Arc<Semaphore>,
     capacity: usize,
+    slot_wait: Duration,
     waiting: AtomicUsize,
     user_busy: AtomicU64,
     server_busy: AtomicU64,
 }
 
 impl UploadAdmission {
-    /// `max_concurrent` server slots (at least one).
-    pub fn new(max_concurrent: usize) -> Self {
+    /// `max_concurrent` server slots (at least one); a waiter waits at most `slot_wait` for
+    /// its user's slot.
+    pub fn new(max_concurrent: usize, slot_wait: Duration) -> Self {
         let capacity = max_concurrent.max(1);
         Self {
             users: Arc::default(),
             server: Arc::new(Semaphore::new(capacity)),
             capacity,
+            slot_wait,
             waiting: AtomicUsize::new(0),
             user_busy: AtomicU64::new(0),
             server_busy: AtomicU64::new(0),
@@ -172,7 +176,7 @@ impl UploadAdmission {
             Err(_) => {
                 let _waiting = Waiting::start(&self.waiting);
                 // tokio's semaphore is fair: waiters get the slot in arrival order.
-                match tokio::time::timeout(MEDIA_UPLOAD_SLOT_WAIT, slot.acquire_owned()).await {
+                match tokio::time::timeout(self.slot_wait, slot.acquire_owned()).await {
                     Ok(Ok(permit)) => permit,
                     // Timed out (the semaphore is never closed).
                     Ok(Err(_)) | Err(_) => return Err(Refusal::UserBusy),
@@ -281,7 +285,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_second_upload_waits_for_the_slot_then_runs() {
-        let admission = Arc::new(UploadAdmission::new(2));
+        let admission = Arc::new(UploadAdmission::new(2, MEDIA_UPLOAD_SLOT_WAIT));
         let first = admission.admit(1).await.unwrap();
         let second = spawn_admit(&admission, 1);
         settle().await;
@@ -297,7 +301,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_waiter_gives_up_after_the_wait_bound() {
-        let admission = Arc::new(UploadAdmission::new(2));
+        let admission = Arc::new(UploadAdmission::new(2, MEDIA_UPLOAD_SLOT_WAIT));
         let _first = admission.admit(1).await.unwrap();
         let started = Instant::now();
         assert_eq!(admission.admit(1).await.unwrap_err(), Refusal::UserBusy);
@@ -306,9 +310,39 @@ mod tests {
         assert_eq!(admission.refused(Refusal::UserBusy), 1);
     }
 
+    /// FLAKE-MEDIA-LOAD: the wait bound comes from the constructor. A holder released after
+    /// 31 s admits a waiter with a 600 s bound and refuses one with the default 30 s bound.
+    #[tokio::test(start_paused = true)]
+    async fn the_wait_bound_is_the_configured_one() {
+        for (bound, admitted) in [
+            (Duration::from_secs(600), true),
+            (MEDIA_UPLOAD_SLOT_WAIT, false),
+        ] {
+            let admission = Arc::new(UploadAdmission::new(2, bound));
+            let first = admission.admit(1).await.unwrap();
+            let waiter = spawn_admit(&admission, 1);
+            settle().await;
+            // Step through the 30 s bound, letting the waiter run at each step, so a refused
+            // waiter answers at its bound and before the slot frees at 31 s.
+            for _ in 0..31 {
+                tokio::time::advance(Duration::from_secs(1)).await;
+                settle().await;
+            }
+            drop(first);
+            let (result, waited) = waiter.await.unwrap();
+            if admitted {
+                assert!(result.is_ok(), "{result:?}");
+                assert_eq!(waited, Duration::from_secs(31));
+            } else {
+                assert_eq!(result.unwrap_err(), Refusal::UserBusy);
+                assert_eq!(waited, MEDIA_UPLOAD_SLOT_WAIT);
+            }
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn waiters_past_the_cap_are_refused_at_once() {
-        let admission = Arc::new(UploadAdmission::new(2));
+        let admission = Arc::new(UploadAdmission::new(2, MEDIA_UPLOAD_SLOT_WAIT));
         let _first = admission.admit(1).await.unwrap();
         let waiters: Vec<_> = (0..MAX_MEDIA_UPLOAD_WAITERS_PER_USER)
             .map(|_| spawn_admit(&admission, 1))
@@ -325,7 +359,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_cancelled_waiter_leaves_nothing_behind() {
-        let admission = Arc::new(UploadAdmission::new(2));
+        let admission = Arc::new(UploadAdmission::new(2, MEDIA_UPLOAD_SLOT_WAIT));
         let first = admission.admit(1).await.unwrap();
         let waiter = spawn_admit(&admission, 1);
         settle().await;
@@ -349,7 +383,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_waiter_holds_no_server_slot() {
-        let admission = Arc::new(UploadAdmission::new(2));
+        let admission = Arc::new(UploadAdmission::new(2, MEDIA_UPLOAD_SLOT_WAIT));
         let _first = admission.admit(1).await.unwrap();
         let waiter = spawn_admit(&admission, 1);
         settle().await;
@@ -362,7 +396,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn server_saturation_releases_the_user_slot() {
-        let admission = Arc::new(UploadAdmission::new(1));
+        let admission = Arc::new(UploadAdmission::new(1, MEDIA_UPLOAD_SLOT_WAIT));
         let _first = admission.admit(1).await.unwrap();
         let started = Instant::now();
         assert_eq!(admission.admit(2).await.unwrap_err(), Refusal::ServerBusy);
@@ -376,7 +410,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn different_users_do_not_wait_for_each_other() {
-        let admission = Arc::new(UploadAdmission::new(2));
+        let admission = Arc::new(UploadAdmission::new(2, MEDIA_UPLOAD_SLOT_WAIT));
         let _a = admission.admit(1).await.unwrap();
         let started = Instant::now();
         let _b = admission.admit(2).await.unwrap();

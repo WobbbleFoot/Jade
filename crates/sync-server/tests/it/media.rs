@@ -499,10 +499,22 @@ impl App {
     }
 }
 
+/// A wait bound for tests where a queued upload must be admitted, not refused: the first
+/// upload's fsyncs can outlast the product's 30 s bound on a loaded disk (FLAKE-MEDIA-LOAD).
+/// The 30 s bound itself is pinned by `a_waiter_is_refused_409_at_the_wait_bound_...`.
+const PATIENT_SLOT_WAIT: Duration = Duration::from_secs(600);
+
+/// Fails a test that hangs instead of blocking for the whole patient wait.
+const HANG_GUARD: Duration = Duration::from_secs(120);
+
 #[tokio::test]
 async fn a_second_devices_upload_waits_for_the_first_then_succeeds() {
-    let app = App::new(None);
+    let app = App::with(|c| c.media_upload_slot_wait = PATIENT_SLOT_WAIT);
     let t = app.user("a@b.c").await;
+    // Real clients call `media/begin` first, which creates the media database.
+    app.send("POST", ep::MEDIA_BEGIN, Vec::new(), Some(&t))
+        .await
+        .json::<MediaBeginResponse>();
     let (release, body) = held_body();
     let first = app.spawn_upload(&t, body);
     app.wait_for("the first upload's admission", |s| s.uploads.active() == 1)
@@ -511,9 +523,14 @@ async fn a_second_devices_upload_waits_for_the_first_then_succeeds() {
     app.wait_for("the second upload to queue", |s| s.uploads.waiting() == 1)
         .await;
     release.send(upload_zip(&[("a.jpg", Some(b"AA"))])).unwrap();
-    let first: MediaUploadResponse = first.await.unwrap().json();
+    let (first, second) = timeout(HANG_GUARD, async {
+        (first.await.unwrap(), second.await.unwrap())
+    })
+    .await
+    .unwrap_or_else(|_| panic!("hang guard: no replies within {HANG_GUARD:?}"));
+    let first: MediaUploadResponse = first.json();
     assert_eq!(first.media_usn, 1);
-    let second: MediaUploadResponse = second.await.unwrap().json();
+    let second: MediaUploadResponse = second.json();
     assert_eq!(second.media_usn, 2);
     assert_eq!(app.changes(&t, 0).await.changes.len(), 2);
     assert_eq!(
@@ -574,17 +591,20 @@ async fn read_head(stream: &mut tokio::net::TcpStream) -> String {
         }
         String::from_utf8_lossy(&got).into_owned()
     };
-    timeout(Duration::from_secs(120), read)
+    timeout(HANG_GUARD, read)
         .await
-        .unwrap_or_else(|_| panic!("hang guard: no reply within 120 s"))
+        .unwrap_or_else(|_| panic!("hang guard: no reply within {HANG_GUARD:?}"))
 }
 
 /// `100 Continue` goes out only once the upload is admitted: a queued device uploads nothing
 /// while it waits.
 #[tokio::test]
 async fn continue_is_sent_only_after_admission() {
-    let app = App::new(None);
+    let app = App::with(|c| c.media_upload_slot_wait = PATIENT_SLOT_WAIT);
     let t = app.user("a@b.c").await;
+    app.send("POST", ep::MEDIA_BEGIN, Vec::new(), Some(&t))
+        .await
+        .json::<MediaBeginResponse>();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let server = tokio::spawn(serve(app.state.clone(), listener, std::future::pending()));

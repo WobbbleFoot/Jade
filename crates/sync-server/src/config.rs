@@ -57,6 +57,9 @@ pub struct Config {
     /// `MAX_CONCURRENT_MEDIA_UPLOADS`: media uploads the server runs at once, all users together
     /// (default 2, 1 to 1024). More are refused `503` busy.
     pub max_concurrent_media_uploads: usize,
+    /// Longest a media upload waits for its user's slot before `409`. No variable: always
+    /// [`crate::admission::MEDIA_UPLOAD_SLOT_WAIT`] in deployments; tests may set it in code.
+    pub media_upload_slot_wait: Duration,
 }
 
 /// Where media blobs live.
@@ -213,6 +216,7 @@ impl Config {
         }
         Ok(Self {
             max_concurrent_media_uploads,
+            media_upload_slot_wait: crate::admission::MEDIA_UPLOAD_SLOT_WAIT,
             media_store,
             trust_proxy,
             trusted_proxies,
@@ -262,6 +266,7 @@ impl Config {
             trusted_proxies: Vec::new(),
             media_store: MediaStoreConfig::Fs,
             max_concurrent_media_uploads: crate::admission::DEFAULT_MAX_CONCURRENT_MEDIA_UPLOADS,
+            media_upload_slot_wait: crate::admission::MEDIA_UPLOAD_SLOT_WAIT,
         }
     }
 }
@@ -342,6 +347,10 @@ mod tests {
         assert!(c.allow_registration);
         assert_eq!(c.quota_bytes, None);
         assert_eq!(c.hash_cost, HashCost::Production);
+        assert_eq!(
+            c.media_upload_slot_wait,
+            crate::admission::MEDIA_UPLOAD_SLOT_WAIT
+        );
     }
 
     #[test]

@@ -96,7 +96,10 @@ impl AppState {
             dummy_hash,
             sessions: Arc::default(),
             media: Arc::new(crate::media::Media::new(media_store)),
-            uploads: crate::admission::UploadAdmission::new(config.max_concurrent_media_uploads),
+            uploads: crate::admission::UploadAdmission::new(
+                config.max_concurrent_media_uploads,
+                config.media_upload_slot_wait,
+            ),
             config,
         }))
     }

@@ -80,7 +80,10 @@ mod tests {
         m.record_status(204);
         m.record_status(429);
         Metrics::inc(&m.logins);
-        let text = m.render(3, &UploadAdmission::new(2));
+        let text = m.render(
+            3,
+            &UploadAdmission::new(2, crate::admission::MEDIA_UPLOAD_SLOT_WAIT),
+        );
         assert!(text.contains("jade_http_responses_total{class=\"2xx\"} 2"));
         assert!(text.contains("jade_http_responses_total{class=\"4xx\"} 1"));
         assert!(text.contains("jade_logins_total 1"));
