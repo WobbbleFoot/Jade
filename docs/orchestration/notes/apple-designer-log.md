@@ -2671,6 +2671,14 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - origin/main `f139e181` merged (`d29bfb38`, with the trailer); my docs/orchestration untouched by it. Report r1 `b125820f`. Handoff §3 updated.
 - MSG-OUT (master): r1 done; ask the slot for the `--level merge` gate.
 
+### 2026-12-04T06:12Z — SIDEBAR-SETTINGS APPROVED; merge gate started
+- MSG-IN (master): `f180ff38` APPROVED (§4 window case, §5.9, press + red test, nits checked). Playwright slot and the machine are mine until I say done; the master merges nothing until my MERGED. Run `--level merge` with GATES_SCANS=all; then MERGE-LOCK and §12; send the gate line and the merge sha. Master is still [43ffba].
+- Merge gate started in the background on the branch head (log `/tmp/claude-1000/s/351639273894/scratchpad/gate-merge-ss.log`).
+
+### 2026-12-04T06:14Z — fresh session (owner's /clear); resume plan approved
+- OWNER: "you are the new designer, read the design handoff". Read the handoff, the log, the branch state. Resume plan approved by the owner (ExitPlanMode): wait for the running gate (PID 1819554, my cwd, GATES_SCANS=all), then MERGE-LOCK and §12 for the 16 code files, MERGED, CI, MERGE-UNLOCK; then the overnight queue, plan first each time.
+- MSG-OUT (master): a fresh session has taken over; the gate is still running; slot taken to be still mine. New session name `sidebar-settings-merge-gate` [935380].
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
