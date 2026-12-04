@@ -159,6 +159,34 @@ fn browser_first_page(c: &mut Criterion) {
             },
         );
     }
+    // NOTES-FIRSTPAGE-BUDGET (R52): more notes-mode paged first pages (ids + total + 50 rows).
+    // A card-only search groups by `c.nid`; a note-side filter that matches every note keeps
+    // `GROUP BY n.id` and tracks that unchanged path (R53). `mid:` rather than `note:Basic`:
+    // the stock notetypes are in the collection too, so `note:Basic` names one with no notes.
+    let every_note = format!("mid:{}", ntid.0);
+    let notes_cases = [
+        ("sort field (notes)", "", BrowserColumn::SortField),
+        ("created (notes)", "", BrowserColumn::CardCreated),
+        (
+            "Due (notes, mid: every note)",
+            every_note.as_str(),
+            BrowserColumn::Due,
+        ),
+    ];
+    for (name, search, column) in notes_cases {
+        c.bench_function(
+            &format!("browser first page: paged by {name} + 50 rows"),
+            |b| {
+                b.iter(|| {
+                    let page = col
+                        .browser_search_page(search, BrowserMode::Notes, column, false, 0, 50)
+                        .unwrap();
+                    col.browser_rows(&page.ids, BrowserMode::Notes, &columns)
+                        .unwrap()
+                });
+            },
+        );
+    }
     // PERF-BROWSE-PAGING-a: a single-field substring search (audit §2.8: 306 ms, budget 150 ms).
     c.bench_function("browser field search: back:*explanation* (200k)", |b| {
         b.iter(|| {

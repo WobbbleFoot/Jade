@@ -62,7 +62,8 @@ pub(crate) fn build_query(
     );
     sql.push_str(&writer.sql);
     if mode == SearchMode::Notes {
-        sql.push_str(" GROUP BY n.id");
+        sql.push_str(" GROUP BY ");
+        sql.push_str(writer.notes_group_key());
     }
     let ranks = name_ranks(col, order)?;
     let order_sql = match order {
@@ -146,6 +147,8 @@ pub(crate) struct KeyedQuery {
     /// `SELECT … FROM … WHERE (<search>)`, before the id filter and `GROUP BY`.
     head: String,
     mode: SearchMode,
+    /// The Notes `GROUP BY` key ([`SqlWriter::notes_group_key`]).
+    group_key: &'static str,
     /// The search's bound text, `?1..?N` in the SQL.
     pub(crate) args: Vec<String>,
     /// One per key column `k0..`, in sort order; the last is the id tie-break.
@@ -156,15 +159,16 @@ pub(crate) struct KeyedQuery {
 }
 
 impl KeyedQuery {
-    /// `<head> [AND <id> IN (<filter>)] [GROUP BY n.id]`. The filter sits before `GROUP BY`, so
-    /// a note keeps all its cards. Filter ids are integers, inlined.
+    /// `<head> [AND <id> IN (<filter>)] [GROUP BY <key>]`. The filter sits before `GROUP BY`,
+    /// so a note keeps all its cards. Filter ids are integers, inlined.
     pub(crate) fn sql(&self, filter: Option<&[i64]>) -> String {
         let mut sql = self.head.clone();
         if let Some(ids) = filter {
             let _ = write!(sql, " AND {} IN ({})", id_column(self.mode), join_ids(ids));
         }
         if self.mode == SearchMode::Notes {
-            sql.push_str(" GROUP BY n.id");
+            sql.push_str(" GROUP BY ");
+            sql.push_str(self.group_key);
         }
         sql
     }
@@ -220,6 +224,7 @@ pub(crate) fn build_keyed_query(
     Ok(KeyedQuery {
         head,
         mode,
+        group_key: writer.notes_group_key(),
         args: writer.args,
         computed_keys: ranks.is_some() || terms.iter().any(|t| t.nullable),
         terms,
@@ -231,6 +236,8 @@ struct SqlWriter<'a> {
     timing: SchedTimingToday,
     sql: String,
     args: Vec<String>,
+    /// Some term reads a notes column ([`touches_notes`]).
+    notes_referenced: bool,
 }
 
 impl<'a> SqlWriter<'a> {
@@ -240,7 +247,22 @@ impl<'a> SqlWriter<'a> {
             timing: col.timing_today()?,
             sql: String::new(),
             args: Vec::new(),
+            notes_referenced: false,
         })
+    }
+
+    /// The notes-mode `GROUP BY` key (NOTES-FIRSTPAGE-BUDGET, R52). The join makes
+    /// `c.nid = n.id`, so both keys form the same groups. `c.nid` lets SQLite walk the covering
+    /// `ix_cards_nid` instead of scanning every wide notes row (200k notes: count 60 → 27 ms,
+    /// Due page 104 → 70 ms). A note-side term keeps `n.id`: with it SQLite can drive from a
+    /// notes index, and `c.nid` would add a temp B-tree (`note:Basic` over every note:
+    /// 108 → 160 ms).
+    fn notes_group_key(&self) -> &'static str {
+        if self.notes_referenced {
+            "n.id"
+        } else {
+            "c.nid"
+        }
     }
 
     /// Binds `value` and returns its placeholder (`?N`).
@@ -288,6 +310,7 @@ impl<'a> SqlWriter<'a> {
     }
 
     fn write_search(&mut self, node: &SearchNode) -> Result<()> {
+        self.notes_referenced |= touches_notes(node);
         match node {
             SearchNode::WholeCollection => self.sql.push_str("true"),
             SearchNode::UnqualifiedText(text) => self.write_unqualified(text),
@@ -813,6 +836,39 @@ impl<'a> SqlWriter<'a> {
 }
 
 /// A top-level key of `cards.data` (`NULL` when the column is not valid JSON).
+/// The SQL of `node` reads a notes column (picks the notes-mode group key,
+/// [`SqlWriter::notes_group_key`]). Exhaustive on purpose: a new search term must decide.
+fn touches_notes(node: &SearchNode) -> bool {
+    match node {
+        SearchNode::UnqualifiedText(_)
+        | SearchNode::SingleField { .. }
+        | SearchNode::EditedInDays(_)
+        | SearchNode::CardTemplate(TemplateKind::Name(_))
+        | SearchNode::NotetypeId(_)
+        | SearchNode::Notetype(_)
+        | SearchNode::Tag { .. }
+        | SearchNode::Duplicates { .. }
+        | SearchNode::NoteIds(_)
+        | SearchNode::Regex(_)
+        | SearchNode::NoCombining(_)
+        | SearchNode::WordBoundary(_)
+        | SearchNode::StripClozes(_) => true,
+        SearchNode::WholeCollection
+        | SearchNode::AddedInDays(_)
+        | SearchNode::IntroducedInDays(_)
+        | SearchNode::Rated { .. }
+        | SearchNode::CardTemplate(TemplateKind::Ordinal(_))
+        | SearchNode::Deck(_)
+        | SearchNode::DeckIdsWithoutChildren(_)
+        | SearchNode::State(_)
+        | SearchNode::Flag(_)
+        | SearchNode::CardIds(_)
+        | SearchNode::Property { .. }
+        | SearchNode::CustomData(_)
+        | SearchNode::Preset(_) => false,
+    }
+}
+
 fn data_expr(key: &str) -> String {
     format!("(CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.{key}') END)")
 }

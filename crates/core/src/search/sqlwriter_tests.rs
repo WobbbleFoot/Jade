@@ -1085,7 +1085,9 @@ Notes CardCount true: COUNT(c.id) DESC, n.id DESC\n";
 /// Golden full `build_query` SQL (SELECT, FROM, WHERE, GROUP BY, ORDER BY) for every column and
 /// mode, whole-collection search, ascending (BROWSER-INDEX-OF r1). Captured before the r1 perf
 /// changes, which touch only the positions pass: the browser's own query must not change. The
-/// Due lines changed on purpose in BROWSER-DUE-SORT-PARITY (ANALYSIS §17).
+/// Due lines changed on purpose in BROWSER-DUE-SORT-PARITY (ANALYSIS §17). The Notes lines'
+/// group key changed on purpose in NOTES-FIRSTPAGE-BUDGET (`GROUP BY c.nid` for a search with no
+/// note-side term; same groups, see `notes_group_by_cnid_matches_nid`).
 #[test]
 fn build_query_snapshot_every_column() {
     use super::sqlwriter::{SearchMode, build_query};
@@ -1128,27 +1130,27 @@ Cards Position: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (tru
 Cards Flag: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (c.flags & 7) ASC, c.id ASC\n\
 Cards OriginalPosition: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.pos') END) ASC, c.id ASC\n\
 Cards CardCount: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.id ASC\n\
-Notes SortField: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.sfld COLLATE NOCASE ASC, MIN(c.ord) ASC, n.id ASC\n\
-Notes Question: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.id ASC\n\
-Notes Answer: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.id ASC\n\
-Notes Deck: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((CASE c.did WHEN 1710084600005 THEN 0 WHEN 1 THEN 1 WHEN 1710084600004 THEN 2 WHEN 1710084600002 THEN 3 WHEN 1710084600003 THEN 4 ELSE 5 END)) ASC, n.id ASC\n\
-Notes Due: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 1710084600 END) END) ASC, n.id ASC\n\
-Notes Interval: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN(c.ivl) ASC, n.id ASC\n\
-Notes Ease: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((c.type = 0)) ASC, MIN(c.factor) ASC, n.id ASC\n\
-Notes Stability: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) ASC, n.id ASC\n\
-Notes Retrievability: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) ASC, n.id ASC\n\
-Notes Reps: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN(c.reps) ASC, n.id ASC\n\
-Notes Lapses: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN(c.lapses) ASC, n.id ASC\n\
-Notes CardCreated: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.id ASC, MIN(c.ord) ASC, n.id ASC\n\
-Notes CardModified: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN(c.mod) ASC, n.id ASC\n\
-Notes NoteModified: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.mod ASC, n.id ASC\n\
-Notes Notetype: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY (CASE n.mid WHEN 1710084600000 THEN 0 WHEN 1710084600001 THEN 1 ELSE 2 END) ASC, n.id ASC\n\
-Notes Template: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.mid ASC, MIN(c.ord) ASC, n.id ASC\n\
-Notes Tags: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.tags ASC, n.id ASC\n\
-Notes Position: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((c.type != 0)) ASC, MIN(c.due) ASC, n.id ASC\n\
-Notes Flag: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((c.flags & 7)) ASC, n.id ASC\n\
-Notes OriginalPosition: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.pos') END)) ASC, n.id ASC\n\
-Notes CardCount: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY COUNT(c.id) ASC, n.id ASC\n";
+Notes SortField: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.sfld COLLATE NOCASE ASC, MIN(c.ord) ASC, n.id ASC\n\
+Notes Question: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.id ASC\n\
+Notes Answer: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.id ASC\n\
+Notes Deck: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN((CASE c.did WHEN 1710084600005 THEN 0 WHEN 1 THEN 1 WHEN 1710084600004 THEN 2 WHEN 1710084600002 THEN 3 WHEN 1710084600003 THEN 4 ELSE 5 END)) ASC, n.id ASC\n\
+Notes Due: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 1710084600 END) END) ASC, n.id ASC\n\
+Notes Interval: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN(c.ivl) ASC, n.id ASC\n\
+Notes Ease: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN((c.type = 0)) ASC, MIN(c.factor) ASC, n.id ASC\n\
+Notes Stability: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) ASC, n.id ASC\n\
+Notes Retrievability: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) ASC, n.id ASC\n\
+Notes Reps: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN(c.reps) ASC, n.id ASC\n\
+Notes Lapses: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN(c.lapses) ASC, n.id ASC\n\
+Notes CardCreated: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.id ASC, MIN(c.ord) ASC, n.id ASC\n\
+Notes CardModified: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN(c.mod) ASC, n.id ASC\n\
+Notes NoteModified: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.mod ASC, n.id ASC\n\
+Notes Notetype: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY (CASE n.mid WHEN 1710084600000 THEN 0 WHEN 1710084600001 THEN 1 ELSE 2 END) ASC, n.id ASC\n\
+Notes Template: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.mid ASC, MIN(c.ord) ASC, n.id ASC\n\
+Notes Tags: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.tags ASC, n.id ASC\n\
+Notes Position: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN((c.type != 0)) ASC, MIN(c.due) ASC, n.id ASC\n\
+Notes Flag: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN((c.flags & 7)) ASC, n.id ASC\n\
+Notes OriginalPosition: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.pos') END)) ASC, n.id ASC\n\
+Notes CardCount: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY COUNT(c.id) ASC, n.id ASC\n";
 
 /// The positions pass reads each key once per target. A computed Cards key (name rank, JSON)
 /// must run in a co-routine, so it is computed once per row and not once per reference
@@ -1184,4 +1186,134 @@ fn keyed_rows_source_computes_costly_keys_once() {
         let co_routine = plan.iter().any(|line| line.starts_with("CO-ROUTINE r"));
         assert_eq!(co_routine, once, "{mode:?} {column:?}: {plan:?}");
     }
+}
+
+/// Searches with no note-side term: the notes-mode group key may be `c.nid`.
+const CARD_ONLY_SEARCHES: [&str; 12] = [
+    "",
+    "is:due",
+    "deck:Spanish",
+    "flag:1",
+    "prop:ivl>3",
+    "is:suspended",
+    "is:learn",
+    "-is:new",
+    "card:2",
+    "deck:filtered",
+    "added:1 OR rated:1",
+    "is:review (flag:2 OR is:buried)",
+];
+
+/// NOTES-FIRSTPAGE-BUDGET (R52): a notes-mode search groups by `c.nid` (walks the covering
+/// `ix_cards_nid`, never scans the wide notes rows) unless it has a note-side term, which keeps
+/// `GROUP BY n.id` so SQLite can still drive from a notes index. Cards mode has no `GROUP BY`.
+#[test]
+fn notes_group_key_choice() {
+    use super::sqlwriter::{SearchMode, build_keyed_query, build_query};
+    let f = fixture();
+    let basic = f.col.get_notetype_by_name("Basic").unwrap().unwrap().id.0;
+    let note_side = [
+        "note:Basic".to_string(),
+        format!("mid:{basic}"),
+        "front:x".into(),
+        "word".into(),
+        "tag:x".into(),
+        "-tag:x".into(),
+        "tag:none".into(),
+        format!("nid:{}", f.n_hola),
+        "\"card:Card 1\"".into(),
+        "edited:1".into(),
+        format!("dupe:{basic},hola"),
+        "re:h.la".into(),
+        "nc:cafe".into(),
+        "w:hola".into(),
+        "sc:secret".into(),
+        "deck:Spanish tag:x".into(),
+        "is:due OR (flag:1 -front:x)".into(),
+    ];
+    let cases = CARD_ONLY_SEARCHES
+        .iter()
+        .map(|s| (s.to_string(), "c.nid"))
+        .chain(note_side.into_iter().map(|s| (s, "n.id")));
+    for (search, key) in cases {
+        let nodes = super::parser::parse(&search).unwrap();
+        let group_by = format!(" GROUP BY {key}");
+        for column in [BrowserColumn::Due, BrowserColumn::SortField] {
+            let order = SearchOrder::Column {
+                column,
+                reverse: false,
+            };
+            let (sql, _) = build_query(&f.col, &nodes, SearchMode::Notes, &order).unwrap();
+            assert!(sql.contains(&group_by), "{search:?} {column:?}: {sql}");
+            let (sql, _) = build_query(&f.col, &nodes, SearchMode::Cards, &order).unwrap();
+            assert!(!sql.contains("GROUP BY"), "{search:?} cards: {sql}");
+            let keyed = build_keyed_query(&f.col, &nodes, SearchMode::Notes, column).unwrap();
+            assert!(
+                keyed.sql(None).ends_with(&group_by),
+                "{search:?} {column:?} keyed"
+            );
+            assert!(
+                keyed.sql(Some(&[f.n_hola])).ends_with(&group_by),
+                "{search:?} {column:?} keyed filter"
+            );
+        }
+    }
+}
+
+/// Every row of `sql`, each column as a SQLite value.
+fn query_rows(f: &Fx, sql: &str, args: &[String]) -> Vec<Vec<rusqlite::types::Value>> {
+    let mut stmt = f.col.storage.db().prepare(sql).unwrap();
+    let width = stmt.column_count();
+    stmt.query_map(rusqlite::params_from_iter(args.iter()), |row| {
+        (0..width).map(|i| row.get(i)).collect()
+    })
+    .unwrap()
+    .collect::<Result<_, _>>()
+    .unwrap()
+}
+
+/// `c.nid = n.id` in the join, so `GROUP BY c.nid` forms the same groups (and aggregates) as
+/// `GROUP BY n.id` (NOTES-FIRSTPAGE-BUDGET). Differential, on multi-card, filtered, suspended,
+/// buried and learning cards: every column × direction × card-only search returns the same
+/// ordered ids, and the keyed (index_of) query the same id + key rows, whole or filtered.
+#[test]
+fn notes_group_by_cnid_matches_nid() {
+    use super::sqlwriter::{SearchMode, build_keyed_query, build_query};
+    let f = fixture();
+    let to_nid = |sql: &str| sql.replace(" GROUP BY c.nid", " GROUP BY n.id");
+    let by_id = |mut rows: Vec<Vec<rusqlite::types::Value>>| {
+        rows.sort_by_key(|row| match row[0] {
+            rusqlite::types::Value::Integer(id) => id,
+            _ => panic!("id column"),
+        });
+        rows
+    };
+    let filter = [f.n_hola, f.n_naive, f.n_cafe];
+    let mut non_empty = 0;
+    for search in CARD_ONLY_SEARCHES {
+        let nodes = super::parser::parse(search).unwrap();
+        for column in EVERY_COLUMN {
+            for reverse in [false, true] {
+                let order = SearchOrder::Column { column, reverse };
+                let (sql, args) = build_query(&f.col, &nodes, SearchMode::Notes, &order).unwrap();
+                let got = query_rows(&f, &sql, &args);
+                assert_eq!(
+                    got,
+                    query_rows(&f, &to_nid(&sql), &args),
+                    "{search:?} {column:?} reverse={reverse}"
+                );
+                non_empty += usize::from(!got.is_empty());
+            }
+            let keyed = build_keyed_query(&f.col, &nodes, SearchMode::Notes, column).unwrap();
+            for sql in [keyed.sql(None), keyed.sql(Some(&filter))] {
+                assert_eq!(
+                    by_id(query_rows(&f, &sql, &keyed.args)),
+                    by_id(query_rows(&f, &to_nid(&sql), &keyed.args)),
+                    "{search:?} {column:?} keyed: {sql}"
+                );
+            }
+        }
+    }
+    // Most of the searches match something, so the comparison is not vacuous.
+    assert!(non_empty >= 10 * EVERY_COLUMN.len() * 2, "{non_empty}");
 }
