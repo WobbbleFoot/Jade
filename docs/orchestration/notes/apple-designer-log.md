@@ -2742,6 +2742,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Cause: a ≥150 ms main-thread stall between the first navigation and the second action ends the wall-clock hold (SCREEN_HOLD_MS); the premise "second action inside the hold" is false. Proof: scratch copies with a 200 ms busy-wait after the first action → red 3/3, same messages; 0 ms → green. Not an app bug (spec: hold at most 150 ms). 1c CDP throttle 6×: 20/20 timeouts at transitionRunning (different path), dropped.
 - MSG-OUT (master): numbers, cause, fix proposal (fake timers incl. performance for hold premises; mutation re-proof; row 6b pause rate 0 proven by a 4 s gap; 1a(ii) again). Waiting for OK.
 
+### 2026-12-04T09:12Z — FLAKE-UNDER-LOAD fixes (a)–(c) committed; (d) waits for "quiet for (d)"
+- MSG-IN (master): (a)–(d) APPROVED; conditions: real timers restored in afterEach; report lists every in-hold test and each mutation with its red line. (d) only after its "quiet for (d)" (WARM-TIDY, DEAD-CODE-SWEEP, FSRS-MIN-FUZZ running). paged data point → ui-authoring FLAKE-BROWSER-PAGED.
+- (a) `87f466cd`: clock frozen after Today shows (todayOnShow), wait() advances; jest stub for RTL; afterEach restores first. First tries hung: freezing in beforeEach (initial render needs timers), then RTL's drain without the stub. 14/14. Stall copies green 3/3. Mutations M1–M7 identical red sets old vs new (M4: 0 in both).
+- (c) `e1e9595b`: rate 0 hold in row 6b + 2 siblings; 4 s-gap proof old 3/3 red on premise, new 3/3 green; e2e/nav 16 passed.
+- check-fast OK. Scratch removed. MSG-OUT (master).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
