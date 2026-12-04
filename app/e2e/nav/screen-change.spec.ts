@@ -193,10 +193,15 @@ test.describe("check 5: input lands on the new screen", () => {
     await hoverAndDwell(page, tile.study, MODULES.study);
     await slowAnimations(page, SLOW);
     await tile.study.click();
+    // Held mid-change until the key is in, so it lands there however long the key takes to reach
+    // the page on a loaded runner (FLAKE-UNDER-LOAD).
+    await transitionRunning(page);
+    await slowAnimations(page, 0);
     const study = page.getByRole("main", { name: "Study" });
     await expect(study.getByRole("button", { name: "Show Answer" })).toBeVisible();
     // No wait for the transition: the key goes in at once.
     await page.keyboard.press("Space");
+    await slowAnimations(page, 1);
     await expect(study.getByRole("button", { name: /^Good\b/ })).toBeVisible();
 
     const key = (await readProbe(page)).inputs.find((i) => i.kind === "key" && i.what === " ");
@@ -210,7 +215,10 @@ test.describe("check 5: input lands on the new screen", () => {
     await slowAnimations(page, SLOW);
     await sidebarItem(page, "Decks").click();
     await transitionRunning(page);
+    // Held mid-change until the click is in (FLAKE-UNDER-LOAD).
+    await slowAnimations(page, 0);
     await sidebarItem(page, "Statistics").click();
+    await slowAnimations(page, 1);
     await expect(page.getByRole("main", { name: "Statistics" })).toBeVisible();
 
     const press = (await readProbe(page)).inputs.filter((i) => i.kind === "press").at(-1);
@@ -225,10 +233,13 @@ test("row 6b: a real second click while the first change runs ends on the second
   await openToday(page);
   await sidebarItem(page, "Statistics").hover();
   await sidebarItem(page, "Decks").hover();
-  // Slowed, so the second real click lands inside the first change on any runner.
+  // Slowed, so the first change is still running when the wait sees it; then held there until
+  // the second real click is in, however long that click takes on a loaded runner
+  // (FLAKE-UNDER-LOAD: at load ~31 it outlasted the slowed change).
   await slowAnimations(page, SLOW);
   await sidebarItem(page, "Statistics").click();
   await transitionRunning(page);
+  await slowAnimations(page, 0);
   await sidebarItem(page, "Decks").click();
   await slowAnimations(page, 1);
   await waitForScreen(page, "Decks");

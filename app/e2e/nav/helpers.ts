@@ -296,7 +296,8 @@ export async function transitionRunning(page: Page) {
 /**
  * Plays every document animation (view transitions included) at `rate` of its speed, through
  * the Chromium DevTools protocol, so a 300 ms transition lasts long enough to act inside it
- * without racing it. Timers are untouched: the 150 ms hold keeps its length.
+ * without racing it. Rate 0 holds them where they are (the change stays mid-way) until the next
+ * call. Timers are untouched: the 150 ms hold keeps its length.
  */
 export async function slowAnimations(page: Page, rate: number) {
   const cdp = await page.context().newCDPSession(page);
