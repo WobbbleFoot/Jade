@@ -495,3 +495,161 @@ fn simulate_workload_points() {
     }
     assert!(points[1].reviews_per_day > points[0].reviews_per_day);
 }
+
+/// A collection with FSRS, fuzz and the load balancer on (FSRS-RESCHED-LOADBAL-b).
+fn balanced_col() -> Collection {
+    let mut col = CollectionBuilder::in_memory()
+        .clock(Arc::new(FixedClock::at_secs(NOW)))
+        .fuzz(FuzzMode::On)
+        .build()
+        .unwrap();
+    col.set_bool(BoolKey::Fsrs, true).unwrap();
+    col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+    col
+}
+
+/// `n` review cards of deck 1 due `offset` days from today, with no revlog (so they count in
+/// the balancer's due counts but are never rescheduled themselves).
+fn add_fillers(col: &mut Collection, offset: i64, n: usize) {
+    let mut nt = Notetype {
+        name: format!("Filler {offset}"),
+        fields: ["Front", "Back"]
+            .map(|name| NoteField {
+                name: name.into(),
+                ..NoteField::default()
+            })
+            .to_vec(),
+        templates: vec![CardTemplate {
+            name: "Card 1".into(),
+            ..CardTemplate::default()
+        }],
+        ..Notetype::default()
+    };
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    col.transact(Op::SkipUndo, |col| {
+        col.add_notetype_inner(&mut nt)?;
+        for i in 0..n {
+            let mut note = Note {
+                notetype_id: nt.id,
+                fields: vec![format!("filler {offset} {i}"), "back".into()],
+                ..Note::default()
+            };
+            col.add_note_only(&mut note)?;
+            let mut card = Card {
+                note_id: note.id,
+                deck_id: DeckId(1),
+                ctype: CardType::Review,
+                queue: CardQueue::Review,
+                interval: 10,
+                due: i32::try_from(today + offset).unwrap(),
+                ease_factor: 2500,
+                ..Card::default()
+            };
+            col.add_card(&mut card)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// The reschedule fuzz inputs for a card with S = 46, desired retention 0.9 and no previous
+/// interval: (ideal, minimum, maximum).
+fn ideal_46(col: &Collection) -> (f32, u32, u32) {
+    let max = col
+        .get_deck_config(DeckConfigId::DEFAULT)
+        .unwrap()
+        .unwrap()
+        .inner
+        .maximum_review_interval;
+    let ideal = Fsrs::new(&[])
+        .unwrap()
+        .inner()
+        .next_interval(Some(46.0), 0.9, 0);
+    (
+        ideal,
+        minimum_review_fuzz_interval(ideal, 0, max).max(1),
+        max,
+    )
+}
+
+/// ANALYSIS §8.3, §7 (FSRS-RESCHED-LOADBAL-b; Anki fsrs/memory_state.rs:157-162, 212-237): with
+/// the load balancer on, rescheduling takes `Rescheduler::find_interval` seeded with
+/// `card_id + reps − 1`. Every candidate day but one is crowded with 20 due review cards: the
+/// card lands on the free day, where plain fuzz would not.
+#[test]
+fn reschedule_load_balancer_sends_card_to_free_day() {
+    use crate::scheduler::fuzz::constrained_fuzz_bounds;
+    let mut col = balanced_col();
+    let id = add_review(&mut col, 46.0, 3, 5);
+    let (ideal, min, max) = ideal_46(&col);
+    let (lower, upper) = constrained_fuzz_bounds(ideal, min, max);
+    let seed = fuzz_seed(id, stored(&col, id).reps - 1, FuzzMode::On);
+    let plain = with_review_fuzz(fuzz_factor(seed), ideal, min, max);
+    let free = if plain == lower { upper } else { lower };
+    assert_ne!(plain, free, "precondition: plain fuzz lands elsewhere");
+    for ivl in (lower..=upper).filter(|&d| d != free) {
+        add_fillers(&mut col, i64::from(ivl) - 3, 20);
+    }
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    let out = col
+        .reschedule_cards_on_change(DeckConfigId::DEFAULT, &JobContext::none())
+        .unwrap();
+    assert_eq!(out.output, 1);
+    let card = stored(&col, id);
+    assert_eq!(
+        (card.interval, i64::from(card.due)),
+        (free, today - 3 + i64::from(free)),
+        "plain fuzz {plain}, range {lower}..={upper}"
+    );
+}
+
+/// Test (c). ANALYSIS §8.3 (Anki fsrs/memory_state.rs:228-233, rescheduler.rs:80-100): cards
+/// are rescheduled one at a time in ascending card id order, and each one's new due updates the
+/// balancer's counts before the next card. Two cards with the same memory, both last reviewed 3
+/// days ago; the lowest candidate day is free and every other one holds one due review card.
+/// Card A (lower id, but the later original due) goes first and takes the free day; card B must
+/// see A's new due, so it does not pick the day a stale balancer would. Processing B first
+/// would give both cards other days.
+#[test]
+fn reschedule_load_balancer_sees_earlier_cards_new_due() {
+    use crate::scheduler::fuzz::constrained_fuzz_bounds;
+    let mut col = balanced_col();
+    let a = add_review(&mut col, 46.0, 3, 10);
+    let b = add_review(&mut col, 46.0, 3, 5);
+    assert!(a < b && stored(&col, a).due > stored(&col, b).due);
+    let (ideal, min, max) = ideal_46(&col);
+    let (lower, upper) = constrained_fuzz_bounds(ideal, min, max);
+    let free = lower;
+    for ivl in lower + 1..=upper {
+        add_fillers(&mut col, i64::from(ivl) - 3, 1);
+    }
+    let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
+    let seed = |id: CardId| fuzz_seed(id, stored(&col, id).reps - 1, FuzzMode::On);
+    let preset = DeckConfigId::DEFAULT;
+    // Expected: Anki's sequence through the balancer, A then B.
+    let mut balancer = col.rescheduler().unwrap();
+    let want_a = balancer
+        .find_interval(ideal, min, max, 3, preset, seed(a))
+        .unwrap();
+    balancer.update_due(stored(&col, a).due, today - 3 + want_a as i32, preset);
+    let want_b = balancer
+        .find_interval(ideal, min, max, 3, preset, seed(b))
+        .unwrap();
+    let stale_b = col
+        .rescheduler()
+        .unwrap()
+        .find_interval(ideal, min, max, 3, preset, seed(b))
+        .unwrap();
+    assert_ne!(
+        want_b, stale_b,
+        "precondition: a stale balancer gives B another day"
+    );
+    col.reschedule_cards_on_change(preset, &JobContext::none())
+        .unwrap();
+    assert_eq!(
+        (stored(&col, a).interval, stored(&col, b).interval),
+        (want_a, want_b),
+        "stale B would be {stale_b}; free day {free}"
+    );
+    assert_eq!(stored(&col, b).due, today - 3 + want_b as i32);
+}

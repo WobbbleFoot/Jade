@@ -10,6 +10,7 @@ pub(crate) mod params;
 #[cfg(test)]
 mod parity_tests;
 pub(crate) mod reschedule;
+pub(crate) mod rescheduler;
 pub(crate) mod retrievability;
 
 use serde::{Deserialize, Serialize};

@@ -22,6 +22,7 @@ use crate::config::BoolKey;
 use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
 use crate::ids::DeckConfigId;
+use crate::time::{Clock, TimestampSecs};
 
 /// Intervals beyond this are not balanced (the need is low that far out).
 pub(crate) const MAX_LOAD_BALANCE_INTERVAL: u32 = 90;
@@ -204,10 +205,36 @@ impl LoadBalancer {
                 day_weight(count, d, sibling_modifier(d, &self.sibling_days), easy)
             })
             .collect();
-        let index = WeightedIndex::new(&weights).ok()?;
-        let mut rng = StdRng::seed_from_u64(seed);
-        Some(candidates[index.sample(&mut rng)])
+        select_weighted(&candidates, &weights, seed)
     }
+}
+
+/// Anki's `select_weighted_interval` pick: candidate `i` with probability `weights[i] / Σ`,
+/// drawn from `StdRng` seeded with the fuzz seed. `None` when the weights are unusable (empty,
+/// all zero, negative or NaN), so the caller falls back to plain fuzz.
+pub(crate) fn select_weighted(candidates: &[u32], weights: &[f32], seed: u64) -> Option<u32> {
+    let index = WeightedIndex::new(weights).ok()?;
+    let mut rng = StdRng::seed_from_u64(seed);
+    candidates.get(index.sample(&mut rng)).copied()
+}
+
+/// Local weekday (Monday = 0) of `instant` at a UTC offset of `offset_west_mins`.
+fn local_weekday(instant: i64, offset_west_mins: i32) -> usize {
+    let local_days = (instant - i64::from(offset_west_mins) * 60).div_euclid(86_400);
+    // 1970-01-01 was a Thursday (Monday = 0 → Thursday = 3).
+    usize::try_from((local_days + 3).rem_euclid(7)).unwrap_or(0)
+}
+
+/// Weekday (Monday = 0) of study day `today + offset_days`: Anki's `interval_to_weekday`
+/// and the rescheduler's weekday (fsrs/rescheduler.rs:152-162), the local date of
+/// `next_day_at + (offset_days − 1)` days, at the local offset in effect at that instant.
+pub(crate) fn study_day_weekday(
+    clock: &dyn Clock,
+    next_day_at: TimestampSecs,
+    offset_days: i64,
+) -> usize {
+    let instant = TimestampSecs(next_day_at.0 + (offset_days - 1) * 86_400);
+    local_weekday(instant.0, clock.local_offset_mins_at(instant))
 }
 
 /// The session's due cards by preset and day (Anki's `LoadBalancer::days_by_preset`), kept in
@@ -416,12 +443,11 @@ impl Collection {
     pub(crate) fn today_weekday(&self) -> Result<usize> {
         let timing = self.timing_today()?;
         // The study day started 24 h before the next rollover; its local calendar date is
-        // that instant shifted by the local offset (minutes west).
+        // that instant shifted by the local offset (minutes west). The offset is the one at
+        // `next_day_at` (unchanged behaviour); `study_day_weekday` takes it at the instant.
         let start = timing.next_day_at.0 - 86_400;
-        let offset_west = i64::from(self.clock().local_offset_mins_at(timing.next_day_at));
-        let local_days = (start - offset_west * 60).div_euclid(86_400);
-        // 1970-01-01 was a Thursday (Monday = 0 → Thursday = 3).
-        Ok(usize::try_from((local_days + 3).rem_euclid(7)).unwrap_or(0))
+        let offset_west = self.clock().local_offset_mins_at(timing.next_day_at);
+        Ok(local_weekday(start, offset_west))
     }
 }
 

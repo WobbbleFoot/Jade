@@ -285,21 +285,40 @@ RESCHEDULE = [
 ]
 
 
-def scenario_reschedule(tmp, name, preset_changes, new_retention, ctx_kwargs=None, extra_input=None):
+# FSRS-RESCHED-LOADBAL-b: the `lb_on` scenario's extra cards, after RESCHEDULE (so its cards
+# keep their indices). Most RESCHEDULE cards were last reviewed 18 days ago with ideal 46 at DR
+# 0.8: fuzz range 42..=50, due 24..=32 days from today. Those days get uneven crowds of review
+# cards with no revlog (counted by the balancer, never rescheduled), so the cards spread over
+# them one after another (each sees the previous cards' new dues). A card last reviewed 45 days
+# ago is overdue inside its range (candidates 45..=50, due 0..=5 days from today; day 0 weighs
+# the backlog plus the cards reviewed today), next to backlog and near-day crowds.
+LB_CROWD = {24: 4, 25: 0, 26: 3, 27: 5, 28: 1, 29: 0, 30: 2, 31: 6, 32: 3,
+            -2: 3, 1: 2, 2: 4, 3: 0, 4: 3, 5: 1}
+LB_EXTRA = [("review_overdue_inside_range", {"type": 2, "ivl": 20, "dueDays": -25, "lrtDaysAgo": 44},
+             hist_to(45))] + [
+    (f"crowd_{day}_{i}", {"type": 2, "ivl": 10, "dueDays": day}, [])
+    for day, n in LB_CROWD.items() for i in range(n)]
+
+
+def scenario_reschedule(tmp, name, preset_changes, new_retention, ctx_kwargs=None, extra_input=None,
+                        card_list=None, load_balancer=False):
     """`extra_input` (fuzz kind only) is recorded in the scenario's input, so older fixtures keep
-    their exact shape."""
-    ctx, cfg = new_ctx(tmp, name, len(RESCHEDULE), **(ctx_kwargs or {}))
+    their exact shape. `card_list` defaults to RESCHEDULE; `load_balancer` turns Anki's on."""
+    card_list = RESCHEDULE if card_list is None else card_list
+    ctx, cfg = new_ctx(tmp, name, len(card_list), **(ctx_kwargs or {}))
     col = ctx.col
+    if load_balancer:
+        col._set_load_balancer_enabled(True)
     nda = col.sched.day_cutoff
     now = int(time.time())
     today = col.sched.today
     cards = []
-    for idx, (cname, st, entries) in enumerate(RESCHEDULE):
+    for idx, (cname, st, entries) in enumerate(card_list):
         cid = ctx.cid(f"guid{idx + 1:04d}")
         craft_card(col, cid, st, now)
         insert_revlog(col, cid, idx, entries, nda)
         cards.append(cid)
-    for idx, (cname, st, entries) in enumerate(RESCHEDULE):
+    for idx, (cname, st, entries) in enumerate(card_list):
         if st.get("filtered"):
             did = col.decks.new_filtered("Filtered")
             deck = col.decks.get(did)
@@ -343,7 +362,7 @@ def scenario_reschedule(tmp, name, preset_changes, new_retention, ctx_kwargs=Non
     result = {
         "name": name,
         "input": {"cards": [{"name": n, "card": st, "entries": e, "idx": i}
-                            for i, (n, st, e) in enumerate(RESCHEDULE)],
+                            for i, (n, st, e) in enumerate(card_list)],
                   "preset": preset_changes, "newRetention": new_retention, "fsrsParams": g.FSRS_PARAMS,
                   "ctx": ctx_kwargs or {}, **(extra_input or {})},
         "output": {"before": before, "after": after,
@@ -442,10 +461,14 @@ def scenario_workload(tmp):
 
 def reschedule_fuzz_scenarios(tmp):
     """Child (fuzz on): reschedule seeds. `lb_off`: g.Ctx turns the load balancer off, so only
-    the seed `card_id + reps - 1` decides the fuzz (answering/mod.rs:672-682)."""
+    the seed `card_id + reps - 1` decides the fuzz (answering/mod.rs:672-682). `lb_on`: the
+    reschedule load balancer (fsrs/rescheduler.rs) over crowded days (FSRS-RESCHED-LOADBAL-b)."""
     assert "ANKI_TEST_MODE" not in os.environ, "reschedule_fuzz needs fuzz on"
     return [scenario_reschedule(tmp, "lb_off", {"desired_retention": 0.8}, 0.8,
-                                extra_input={"fuzz": True, "loadBalancer": False})]
+                                extra_input={"fuzz": True, "loadBalancer": False}),
+            scenario_reschedule(tmp, "lb_on", {"desired_retention": 0.8}, 0.8,
+                                extra_input={"fuzz": True, "loadBalancer": True},
+                                card_list=RESCHEDULE + LB_EXTRA, load_balancer=True)]
 
 
 def scenario_reschedule_fuzz():

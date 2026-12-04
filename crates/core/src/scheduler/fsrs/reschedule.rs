@@ -91,7 +91,10 @@ impl Collection {
 
     /// Review cards of the preset with a memory state get FSRS's interval at their desired
     /// retention (fuzzed, within the maximum interval), due counted from their last review,
-    /// and a Rescheduled revlog row (kind 5). No-op when FSRS is off. Returns the count.
+    /// and a Rescheduled revlog row (kind 5). With the load balancer on, the interval is the
+    /// reschedule balancer's pick inside the fuzz range (Anki fsrs/memory_state.rs:157-162,
+    /// 212-237), card by card in ascending card id order. No-op when FSRS is off. Returns the
+    /// count.
     pub(crate) fn reschedule_cards_on_change_inner(
         &mut self,
         preset: DeckConfigId,
@@ -106,7 +109,15 @@ impl Collection {
             .inner;
         let fsrs = Fsrs::new(Fsrs::preset_params(&config))?;
         let timing = self.timing_today()?;
-        let ids = self.fsrs_scope_card_ids(&FsrsScope::Preset(preset))?;
+        let mut ids = self.fsrs_scope_card_ids(&FsrsScope::Preset(preset))?;
+        // Anki walks the cards in card id order (its revlog query is grouped by card id), and
+        // with the load balancer each card sees the earlier cards' new dues.
+        ids.sort_unstable();
+        let mut rescheduler = if self.get_bool(BoolKey::LoadBalancerEnabled)? {
+            Some(self.rescheduler()?)
+        } else {
+            None
+        };
         let total = u32::try_from(ids.len()).unwrap_or(u32::MAX);
         let mut count = 0u32;
         for (done, id) in ids.into_iter().enumerate() {
@@ -161,18 +172,30 @@ impl Collection {
                 max_interval,
             )
             .max(1);
-            let interval = with_review_fuzz(fuzz, ideal, min_interval, max_interval);
+            let elapsed = days_elapsed(last_review, timing.next_day_at);
+            // Anki: the balancer's pick, else plain fuzz (overdue past the range, fuzz off, ...).
+            let interval = rescheduler
+                .as_ref()
+                .and_then(|r| {
+                    r.find_interval(ideal, min_interval, max_interval, elapsed, preset, seed)
+                })
+                .unwrap_or_else(|| with_review_fuzz(fuzz, ideal, min_interval, max_interval));
             let in_filtered = card.original_deck_id.0 != 0;
             let today = i64::from(timing.days_elapsed);
-            let last_review_day = today - i64::from(days_elapsed(last_review, timing.next_day_at));
+            let last_review_day = today - i64::from(elapsed);
             let new_due = i32::try_from(last_review_day + i64::from(interval)).unwrap_or(i32::MAX);
             let original_interval = card.interval;
             card.interval = interval;
-            if in_filtered && card.original_due != 0 {
-                card.original_due = new_due;
+            let due = if in_filtered && card.original_due != 0 {
+                &mut card.original_due
             } else {
-                card.due = new_due;
+                &mut card.due
+            };
+            // Anki `update_due_cnt_per_day`: later cards see this card's move.
+            if let Some(r) = rescheduler.as_mut() {
+                r.update_due(*due, new_due, preset);
             }
+            *due = new_due;
             self.update_card(&card)?;
             let mut entry = RevlogEntry {
                 card_id: card.id,

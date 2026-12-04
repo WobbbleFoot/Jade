@@ -324,11 +324,16 @@ fn reschedule_matches_anki() {
 /// ANALYSIS §8.3, §7 (FSRS-RESCHED-SEED): with fuzz on, rescheduling gives Anki's exact
 /// intervals and dues: the seed is `card_id + reps − 1` (answering/mod.rs:672-682). The card
 /// ids and reps are the generator's (`nid·100`, reps 3); `lb_off` has the load balancer off.
+/// `lb_on` (FSRS-RESCHED-LOADBAL-b) has it on: Anki's `Rescheduler` (fsrs/rescheduler.rs) picks
+/// each card's day inside its fuzz range over crowded days, card by card in card-id order, and
+/// one card is overdue inside its range (its candidates start today).
 #[test]
 fn reschedule_fuzz_matches_anki() {
     let doc = fixture(RESCHEDULE_FUZZ);
     let scenarios = doc["scenarios"].as_array().unwrap();
-    assert_eq!(scenarios.len(), 1);
+    assert_eq!(scenarios.len(), 2);
+    assert_eq!(scenarios[1]["name"], "lb_on");
+    assert_eq!(scenarios[1]["input"]["loadBalancer"], Value::Bool(true));
     for sc in scenarios {
         assert_eq!(sc["input"]["fuzz"], Value::Bool(true));
     }

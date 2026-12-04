@@ -9,7 +9,7 @@ use crate::ids::{DeckId, NoteId};
 use crate::scheduler::fuzz::constrained_fuzz_bounds;
 use crate::scheduler::queue::CardQueues;
 use crate::scheduler::states::{CardState, NormalState};
-use crate::time::FixedClock;
+use crate::time::{FixedClock, TimestampSecs};
 
 /// 2024-03-10 15:30 UTC, a Sunday; the study day began at 04:00.
 const NOW: i64 = 1_710_084_600;
@@ -177,6 +177,23 @@ fn col() -> Collection {
 #[test]
 fn today_weekday_is_local_study_day() {
     assert_eq!(col().today_weekday().unwrap(), 6);
+}
+
+/// ANALYSIS §7, §8.3; Anki `interval_to_weekday` / rescheduler.rs:152-162: the weekday of
+/// study day `today + offset` is the local date of `next_day_at + (offset − 1)` days, with
+/// the local offset in effect then.
+#[test]
+fn study_day_weekday_counts_from_today() {
+    // 2024-03-11 04:00 UTC: the study day is Sunday 2024-03-10.
+    let next_day_at = TimestampSecs(1_710_129_600);
+    let utc = FixedClock::at_secs(NOW);
+    assert_eq!(study_day_weekday(&utc, next_day_at, 0), 6);
+    assert_eq!(study_day_weekday(&utc, next_day_at, 1), 0);
+    assert_eq!(study_day_weekday(&utc, next_day_at, -1), 5);
+    assert_eq!(study_day_weekday(&utc, next_day_at, 15), 0);
+    // UTC−10: 2024-03-10 04:00 UTC is Saturday 18:00 local.
+    let west = FixedClock::with_offset(TimestampSecs(NOW).as_millis(), 600);
+    assert_eq!(study_day_weekday(&west, next_day_at, 0), 5);
 }
 
 /// Off by default (parity); on → a balancer for the card's preset; never in filtered decks;
