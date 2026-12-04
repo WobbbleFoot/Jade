@@ -2780,6 +2780,10 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - A `rm -f $OUT/*` of mine was refused by the safety check (variable path); not retried; wrote to a fresh folder instead.
 - Deep Jade 110 % kept (master); comparison pictures in scratch dj2; question for MORNING.md in the report. Merge gate running in the background.
 
+### 2026-12-04T12:44Z — TOOLBAR-MATERIAL-UNSCROLLED merge gate PASS; to review
+- MSG-IN (master): go ahead with the gate; `invisible` after transitionend approved (opacity-only; visible before the fade-in, noted in the report §2.4 order); note the empty-log quick-gate run (done).
+- Gate on 79d30163: `GATES merge: PASS G0 G1 G2 G3 G4 G5 G6 G7 G8 · SKIP — · FAIL — (1969s)`. MSG-OUT (master): report for review, head a2fd1b10.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
