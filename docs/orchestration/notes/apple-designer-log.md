@@ -2736,6 +2736,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Reading (master's ask): screen-transition.ts keeps module state (`running`, `generation`, `owed`) across tests in a file. Candidate: after a stall, the hold's timer and the test's `wait()` timer are overdue together; the hold's callback schedules the fake transition's setTimeout(0) update *after* the already-expired wait timer, so the test resumes before the update and the late commit leaks into the next test (sets `owed`, data-nav). To confirm in 1a. Note: the perturbation check whether the setup file applied at all failed to run (/usr/bin/time) — re-check.
 - V1-HIDE-c pictures on `agent/apple-designer/V1-HIDE-c-pictures` `492e14f6` (not on ui-authoring's checked-out branch): 21 settings-* rewritten, viewed light/dark (tabs General…Advanced, no Sync/Plugins); no-update 474 passed; walker settings 49 passed. MSG-OUT (master).
 
+### 2026-12-04T08:55Z — FLAKE-UNDER-LOAD Phase 1: reproduced, cause proven and minimised
+- MSG-IN (master): FSRS-MIN-FUZZ niced Rust build runs alongside (extra load); ETA asked → sent ~09:05Z.
+- 1a(i) whole suite ×4, 8 burners, load 19–22: 3290/3290 ×4, 0 fail. 1a(ii) 8 parallel vitest × 5 rounds (cancel+supersede+paged), load 22–24: 8/40 red — supersede :144 ×3, cancel :226 ×3, cancel :176 ×1, paged :94 ×1 (ui-authoring's shape).
+- Cause: a ≥150 ms main-thread stall between the first navigation and the second action ends the wall-clock hold (SCREEN_HOLD_MS); the premise "second action inside the hold" is false. Proof: scratch copies with a 200 ms busy-wait after the first action → red 3/3, same messages; 0 ms → green. Not an app bug (spec: hold at most 150 ms). 1c CDP throttle 6×: 20/20 timeouts at transitionRunning (different path), dropped.
+- MSG-OUT (master): numbers, cause, fix proposal (fake timers incl. performance for hold premises; mutation re-proof; row 6b pause rate 0 proven by a 4 s gap; 1a(ii) again). Waiting for OK.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
