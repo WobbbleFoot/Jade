@@ -6,6 +6,7 @@
  * A test keeps every catalogue action in it exactly once.
  */
 import type { MenuAction } from "../ipc/bindings";
+import { type Feature, featureEnabled } from "../platform/features";
 
 export type MenuEntry =
   MenuAction | "-" | { readonly submenu: string; readonly items: MenuAction[] };
@@ -99,3 +100,42 @@ export const WINDOWS_MENU: readonly MenuSectionSpec[] = [
   { menu: "window", items: ["openBrowseWindow"] },
   { menu: "help", items: ["openHelp", "showShortcuts", "showOnboarding", "-", "about"] },
 ];
+
+/** The menu actions that belong to a feature a build can ship without (V1-HIDE-b). */
+const FEATURE_OF: Partial<Record<MenuAction, Feature>> = { sync: "sync" };
+
+/** Drops separators at either end and any separator that follows another. */
+function tidy(items: readonly MenuEntry[]): MenuEntry[] {
+  const out: MenuEntry[] = [];
+  for (const entry of items) {
+    if (entry === "-" && (out.length === 0 || out.at(-1) === "-")) continue;
+    out.push(entry);
+  }
+  if (out.at(-1) === "-") out.pop();
+  return out;
+}
+
+/**
+ * The menu this build draws: `WINDOWS_MENU` without the actions of a switched-off feature
+ * (A-V1-NO-SYNC-PLUGINS: no File › Sync in v1), as the native menu's `layout_for` does.
+ */
+export function windowsMenu(
+  enabled: (feature: Feature) => boolean = featureEnabled,
+): MenuSectionSpec[] {
+  const keep = (entry: MenuEntry): MenuEntry[] => {
+    if (entry === "-") return [entry];
+    if (typeof entry === "object") {
+      const items = entry.items.filter((action) => {
+        const feature = FEATURE_OF[action];
+        return feature === undefined || enabled(feature);
+      });
+      return items.length > 0 ? [{ submenu: entry.submenu, items }] : [];
+    }
+    const feature = FEATURE_OF[entry];
+    return feature === undefined || enabled(feature) ? [entry] : [];
+  };
+  return WINDOWS_MENU.map((section) => ({
+    menu: section.menu,
+    items: tidy(section.items.flatMap(keep)),
+  }));
+}

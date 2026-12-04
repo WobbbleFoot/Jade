@@ -754,6 +754,25 @@ fn default_bootstrap_frames_on_our_protocols_are_refused() {
     assert!(wrong.is_empty(), "{}\n{table}", wrong.join("\n"));
 }
 
+/// The schemes the shell proof registers on top of `shell_builder` so that it runs with every
+/// protocol: those the shell built with `features` lacks. Registering one the shell already has
+/// would silently replace it and hide a broken `shell_builder` (V1-HIDE-a r1, finding 2).
+fn proof_extra_schemes(features: crate::features::Features) -> Vec<&'static str> {
+    let shell = features.schemes();
+    crate::features::Features::ALL_ON
+        .schemes()
+        .into_iter()
+        .filter(|s| !shell.contains(s))
+        .collect()
+}
+
+#[test]
+fn the_shell_proof_adds_only_the_schemes_the_shipped_shell_lacks() {
+    use crate::features::Features;
+    assert_eq!(proof_extra_schemes(Features::ALL_OFF), vec![PLUGIN_SCHEME]);
+    assert_eq!(proof_extra_schemes(Features::ALL_ON), Vec::<&str>::new());
+}
+
 /// The real shell: only the top page reaches the command, and no frame (same-origin ones
 /// included) sees a `postMessage` to send one with.
 #[test]
@@ -765,7 +784,12 @@ fn with_the_shell_only_the_top_frame_calls_commands() {
         Frame::Card,
         Frame::Plugin,
     ];
-    let outcome = run("shell", &FRAMES, crate::shell_builder);
+    // The shell as it is with plugins on: v1 ships without `jade-plugin://` (V1-HIDE-a), and the
+    // plugin frame's barrier must still hold the day plugins come back.
+    let extra = proof_extra_schemes(crate::features::shipped());
+    let outcome = run("shell", &FRAMES, |b| {
+        crate::protocols::register_only(crate::shell_builder(b), &extra)
+    });
     assert_eq!(outcome.seen, set(&["top"]), "{}", outcome.table("shell"));
     assert_eq!(outcome.report["top"]["postMessage"], "function");
     for frame in FRAMES {

@@ -1,7 +1,7 @@
 /**
  * The main window's frame (DESIGN_SYSTEM §4, §6): a collapsible, resizable sidebar (⌘⌃S,
- * 180–320 px, remembered), a toolbar (back/forward, title, search, Add, Sync), the current
- * screen, the ⌘K command palette and the toast viewport.
+ * 180–320 px, remembered), a toolbar (back/forward, title, search, Add, and Sync in a build that
+ * ships sync), the current screen, the ⌘K command palette and the toast viewport.
  *
  * Every entry point (native menu, keyboard, palette, toolbar, Windows ••• menu) is a `MenuAction`
  * on the platform command bus; the frame registers the window-scope handlers (navigation, sidebar,
@@ -38,7 +38,13 @@ import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
 import { commands, type MenuAction } from "../ipc/bindings";
 import { NARROW_QUERY } from "../design/breakpoints";
 import { useNarrowWindow } from "./useNarrowWindow";
-import { MENU_ACTIONS, actionShortcut, actionTitle, shortcutToString } from "../platform";
+import {
+  MENU_ACTIONS,
+  actionShortcut,
+  actionTitle,
+  featureEnabled,
+  shortcutToString,
+} from "../platform";
 import menuTable from "../platform/actions.json";
 import { commandPalette } from "./palette-chunk";
 import { armTypeAhead } from "./type-ahead";
@@ -82,7 +88,7 @@ import { useAppSettings } from "../features/settings/AppSettings";
 import { markStartup } from "./startup-marks";
 import { STRINGS } from "./strings";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
-import { WINDOWS_MENU, type MenuEntry } from "./windows-menu";
+import { type MenuEntry, windowsMenu } from "./windows-menu";
 
 /** Sidebar geometry (§4): 180–320 px. */
 export const SIDEBAR_MIN = 180;
@@ -589,8 +595,9 @@ export function AppFrame({
         run("openAdd");
       },
     },
-    // With the sync mount the real button (state-aware) sits in the toolbar's trailing slot.
-    ...(frameMounts.sync
+    // With the sync mount the real button (state-aware) sits in the toolbar's trailing slot; a
+    // build without sync has neither (V1-HIDE-b).
+    ...(frameMounts.sync || !featureEnabled("sync")
       ? []
       : [
           {
@@ -863,7 +870,7 @@ function WindowsMenu({ os, onRun }: { os: Platform; onRun: (action: MenuAction) 
         </IconButton>
       }
     >
-      {WINDOWS_MENU.map((section) => (
+      {windowsMenu().map((section) => (
         <Submenu key={section.menu} label={MENU_TITLES[section.menu] ?? section.menu}>
           <MenuEntries entries={section.items} os={os} onRun={onRun} />
         </Submenu>

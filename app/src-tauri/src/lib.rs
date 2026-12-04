@@ -2,6 +2,7 @@
 
 pub mod commands;
 pub mod events;
+pub mod features;
 pub mod profile;
 pub mod protocols;
 mod shell;
@@ -52,10 +53,14 @@ fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {
 /// Tauri asks every plugin's hook for every webview whatever the registration order, a refusal
 /// from any of them wins), the custom protocols and the top-frame-only command bootstrap
 /// (SEC-S01b, `shell/ipc_bootstrap.rs`). Generic over the runtime so a test can build the same
-/// composition on the mock runtime.
+/// composition on the mock runtime. Only the protocols of shipped features are registered
+/// (V1-HIDE-a: no `jade-plugin://` while plugins are off).
 pub(crate) fn shell_builder<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    protocols::register(builder.plugin(shell::navigation::guard()))
-        .invoke_system(shell::ipc_bootstrap::script())
+    protocols::register_only(
+        builder.plugin(shell::navigation::guard()),
+        &features::shipped().schemes(),
+    )
+    .invoke_system(shell::ipc_bootstrap::script())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -107,9 +112,14 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         // Carriers copied out of a field editor in this process (SEC-UNSAFE-ATTR-b1).
         .manage(shell::carriers::CarrierLedger::new())
-        .invoke_handler(builder.invoke_handler())
+        // A switched-off feature's commands are refused before their handler (V1-HIDE-a).
+        .invoke_handler(features::guard(features::shipped(), builder.invoke_handler()))
         .setup(move |app| {
             builder.mount_events(app);
+            // Command grants of the features this build ships; no capability file holds them.
+            for grant in features::shipped().runtime_grants() {
+                app.add_capability(grant.capability())?;
+            }
             let root = app.path().app_data_dir()?;
             let store = profile::ProfileStore::new(root).map_err(|err| err.message)?;
             let state = profile::AppState::new(store, Arc::new(jade_core::time::SystemClock));

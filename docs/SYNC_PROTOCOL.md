@@ -1,5 +1,7 @@
 # Sync Protocol & Server (Jade Sync v1)
 
+> **Not in v1.** Sync is built but switched off in the v1 app (`features.sync = false`; owner, A-V1-NO-SYNC-PLUGINS, 2026-12-04). See `docs/FUTURE_FEATURES.md`.
+
 _Wire identifiers such as the `X-Jade-Sync-Version` header use the product name (A-NAME-JADE)._
 
 > Our own protocol and server. It reuses Anki's proven *concepts* (USN, mtime, graves, schema-change → full sync, separate media sync) but is not wire-compatible with AnkiWeb, and never talks to it.

@@ -167,14 +167,21 @@ pub const MEDIA_RESPONSE_CSP: &str = "default-src 'none'; style-src 'unsafe-inli
 /// The app windows' CSP (tauri.conf.json `app.security.csp`). No `unsafe-eval`; Tauri adds
 /// hashes for its own scripts at build time.
 pub fn app_csp() -> String {
-    app_csp_for(UrlForm::current())
+    app_csp_for(UrlForm::current(), crate::features::shipped())
 }
 
-/// [`app_csp`] for a given URL form.
-pub fn app_csp_for(form: UrlForm) -> String {
+/// [`app_csp`] for a given URL form and feature set. Frames may come only from the registered
+/// frame protocols: `jade-plugin` is a source only while plugins are on (V1-HIDE-a r1). On
+/// WebView2 an allowed but unregistered `http://jade-plugin.frame.localhost` would go to loopback.
+pub fn app_csp_for(form: UrlForm, features: crate::features::Features) -> String {
     let media = sources_for(form, MEDIA_SCHEME);
-    let card = sources_for(form, CARD_SCHEME);
-    let plugin = sources_for(form, PLUGIN_SCHEME);
+    let schemes = features.schemes();
+    let frames: Vec<String> = [CARD_SCHEME, PLUGIN_SCHEME]
+        .into_iter()
+        .filter(|s| schemes.contains(s))
+        .map(|s| sources_for(form, s))
+        .collect();
+    let frames = frames.join(" ");
     [
         "default-src 'self'".to_owned(),
         "script-src 'self'".to_owned(),
@@ -183,7 +190,7 @@ pub fn app_csp_for(form: UrlForm) -> String {
         format!("media-src 'self' blob: {media}"),
         "font-src 'self' data:".to_owned(),
         "connect-src ipc: http://ipc.localhost".to_owned(),
-        format!("frame-src {card} {plugin}"),
+        format!("frame-src {frames}"),
         "object-src 'none'".to_owned(),
         "base-uri 'none'".to_owned(),
         "form-action 'none'".to_owned(),
@@ -195,12 +202,12 @@ pub fn app_csp_for(form: UrlForm) -> String {
 /// Fast Refresh preamble, HMR websocket and dev-server fetches on the fixed dev port). Never
 /// shipped: release builds use `app_csp()`.
 pub fn dev_app_csp() -> String {
-    dev_app_csp_for(UrlForm::current())
+    dev_app_csp_for(UrlForm::current(), crate::features::shipped())
 }
 
-/// [`dev_app_csp`] for a given URL form.
-pub fn dev_app_csp_for(form: UrlForm) -> String {
-    app_csp_for(form)
+/// [`dev_app_csp`] for a given URL form and feature set.
+pub fn dev_app_csp_for(form: UrlForm, features: crate::features::Features) -> String {
+    app_csp_for(form, features)
         .replace(
             "script-src 'self'",
             "script-src 'self' 'unsafe-inline' http://localhost:1420",
@@ -214,6 +221,7 @@ pub fn dev_app_csp_for(form: UrlForm) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::{Features, shipped};
 
     const BOTH: [UrlForm; 2] = [UrlForm::Scheme, UrlForm::HttpLocalhost];
 
@@ -242,7 +250,7 @@ mod tests {
     #[test]
     fn app_csp_is_strict_and_has_no_remote_origins() {
         for form in BOTH {
-            let csp = app_csp_for(form);
+            let csp = app_csp_for(form, Features::ALL_ON);
             assert_eq!(directive(&csp, "default-src"), "default-src 'self'");
             assert_eq!(directive(&csp, "script-src"), "script-src 'self'");
             assert_eq!(
@@ -271,24 +279,26 @@ mod tests {
         for form in BOTH {
             assert_eq!(
                 conf_for(form)["app"]["security"]["devCsp"],
-                dev_app_csp_for(form),
+                dev_app_csp_for(form, shipped()),
                 "{form:?}"
             );
-            let (prod, dev) = (app_csp_for(form), dev_app_csp_for(form));
-            for name in [
-                "default-src",
-                "style-src",
-                "img-src",
-                "media-src",
-                "font-src",
-                "frame-src",
-                "object-src",
-                "base-uri",
-                "form-action",
-            ] {
-                assert_eq!(directive(&prod, name), directive(&dev, name), "{name}");
+            for features in [Features::ALL_ON, Features::ALL_OFF] {
+                let (prod, dev) = (app_csp_for(form, features), dev_app_csp_for(form, features));
+                for name in [
+                    "default-src",
+                    "style-src",
+                    "img-src",
+                    "media-src",
+                    "font-src",
+                    "frame-src",
+                    "object-src",
+                    "base-uri",
+                    "form-action",
+                ] {
+                    assert_eq!(directive(&prod, name), directive(&dev, name), "{name}");
+                }
+                assert!(!dev.contains("unsafe-eval") && !dev.contains("https:"));
             }
-            assert!(!dev.contains("unsafe-eval") && !dev.contains("https:"));
         }
     }
 
@@ -414,8 +424,10 @@ mod tests {
         );
         for form in BOTH {
             for csp in [
-                app_csp_for(form),
-                dev_app_csp_for(form),
+                app_csp_for(form, Features::ALL_ON),
+                dev_app_csp_for(form, Features::ALL_ON),
+                app_csp_for(form, Features::ALL_OFF),
+                dev_app_csp_for(form, Features::ALL_OFF),
                 card_frame_csp_for(form),
                 plugin_frame_csp_for(form),
             ] {
@@ -435,7 +447,8 @@ mod tests {
     }
 
     /// The policies this binary ships name our origins only in the URL form this target's webview
-    /// serves them from, and the app policy names every one of them in that form. Written against
+    /// serves them from, and the app policy names exactly the shipped schemes in that form (no
+    /// `jade-plugin` source while plugins are off, V1-HIDE-a r1). Written against
     /// the API every version of this module has, so it runs on the policies as built.
     #[test]
     fn csp_lists_only_the_url_form_this_target_serves() {
@@ -463,17 +476,19 @@ mod tests {
                 }
             }
         }
-        let app = app_csp();
-        for scheme in [MEDIA_SCHEME, CARD_SCHEME, PLUGIN_SCHEME] {
-            let served = if http {
-                base_url(scheme).trim_end_matches('/').to_owned()
-            } else {
-                format!("{scheme}:")
-            };
-            assert!(
-                app.split([';', ' ']).any(|t| t == served),
-                "{served} in {app}"
-            );
+        for app in [app_csp(), dev_app_csp()] {
+            for scheme in PROTOCOL_SCHEMES {
+                let served = if http {
+                    base_url(scheme).trim_end_matches('/').to_owned()
+                } else {
+                    format!("{scheme}:")
+                };
+                assert_eq!(
+                    app.split([';', ' ']).any(|t| t == served),
+                    shipped().schemes().contains(&scheme),
+                    "{served} in {app}"
+                );
+            }
         }
     }
 
@@ -483,8 +498,10 @@ mod tests {
     fn no_policy_names_the_plain_localhost_host() {
         for form in BOTH {
             for csp in [
-                app_csp_for(form),
-                dev_app_csp_for(form),
+                app_csp_for(form, Features::ALL_ON),
+                dev_app_csp_for(form, Features::ALL_ON),
+                app_csp_for(form, Features::ALL_OFF),
+                dev_app_csp_for(form, Features::ALL_OFF),
                 card_frame_csp_for(form),
                 plugin_frame_csp_for(form),
             ] {
@@ -496,7 +513,10 @@ mod tests {
                 }
             }
         }
-        assert!(app_csp_for(UrlForm::HttpLocalhost).contains("http://jade-plugin.frame.localhost"));
+        assert!(
+            app_csp_for(UrlForm::HttpLocalhost, Features::ALL_ON)
+                .contains("http://jade-plugin.frame.localhost")
+        );
     }
 
     /// The host of each URL form, and the host a handler sees after wry's rewrite.
@@ -580,17 +600,55 @@ mod tests {
 
     #[test]
     fn app_csp_has_no_eval_and_frames_only_cards() {
-        for (form, frame_src) in [
-            (UrlForm::Scheme, "frame-src jade-card: jade-plugin:"),
+        for (form, features, frame_src) in [
+            (
+                UrlForm::Scheme,
+                Features::ALL_ON,
+                "frame-src jade-card: jade-plugin:",
+            ),
             (
                 UrlForm::HttpLocalhost,
+                Features::ALL_ON,
                 "frame-src http://jade-card.frame.localhost http://jade-plugin.frame.localhost",
             ),
+            (UrlForm::Scheme, Features::ALL_OFF, "frame-src jade-card:"),
+            (
+                UrlForm::HttpLocalhost,
+                Features::ALL_OFF,
+                "frame-src http://jade-card.frame.localhost",
+            ),
         ] {
-            let csp = app_csp_for(form);
-            assert!(!csp.contains("unsafe-eval"));
-            assert_eq!(directive(&csp, "frame-src"), frame_src);
-            assert_eq!(directive(&csp, "object-src"), "object-src 'none'");
+            for csp in [app_csp_for(form, features), dev_app_csp_for(form, features)] {
+                assert!(!csp.contains("unsafe-eval"));
+                assert_eq!(directive(&csp, "frame-src"), frame_src, "{features:?}");
+                assert_eq!(directive(&csp, "object-src"), "object-src 'none'");
+            }
+        }
+    }
+
+    /// V1-HIDE-a r1 (finding 1): with plugins off `jade-plugin` is not registered, so no app
+    /// policy may allow it as a source. On WebView2 an allowed but unregistered
+    /// `http://jade-plugin.frame.localhost` source would be requested from loopback.
+    #[test]
+    fn app_csp_drops_the_plugin_frame_source_while_plugins_are_off() {
+        let sync_only = Features {
+            sync: true,
+            plugins: false,
+        };
+        for form in BOTH {
+            for features in [Features::ALL_OFF, sync_only, shipped()] {
+                if features.plugins {
+                    continue;
+                }
+                for csp in [app_csp_for(form, features), dev_app_csp_for(form, features)] {
+                    assert!(!csp.contains(PLUGIN_SCHEME), "{form:?} {features:?}: {csp}");
+                }
+            }
+            let on = app_csp_for(form, Features::ALL_ON);
+            assert!(
+                directive(&on, "frame-src").contains(&sources_for(form, PLUGIN_SCHEME)),
+                "{on}"
+            );
         }
     }
 
@@ -601,7 +659,7 @@ mod tests {
         for form in BOTH {
             assert_eq!(
                 conf_for(form)["app"]["security"]["csp"],
-                app_csp_for(form),
+                app_csp_for(form, shipped()),
                 "{form:?}"
             );
         }

@@ -29,11 +29,11 @@ test("letters typed straight after the shortcut reach the palette input (code st
     await route.continue();
   });
   await openApp(page);
-  await pressShortcutThenType(page, "sync");
+  await pressShortcutThenType(page, "backup");
   release();
   await expect(page.getByRole("combobox", { name: "Search actions and screens" })).toBeFocused();
-  await expect(page.locator(INPUT)).toHaveValue("sync");
-  await expect(page.getByRole("option").first()).toContainText("Sync");
+  await expect(page.locator(INPUT)).toHaveValue("backup");
+  await expect(page.getByRole("option").first()).toContainText("Create Backup");
 });
 
 test("letters typed straight after the shortcut reach the palette input (late frames)", async ({
@@ -50,8 +50,8 @@ test("letters typed straight after the shortcut reach the palette input (late fr
       });
   });
   await openApp(page);
-  await pressShortcutThenType(page, "sync");
-  await expect(page.locator(INPUT)).toHaveValue("sync");
+  await pressShortcutThenType(page, "backup");
+  await expect(page.locator(INPUT)).toHaveValue("backup");
   await expect(page.getByRole("combobox", { name: "Search actions and screens" })).toBeFocused();
 });
 

@@ -44,7 +44,7 @@ Decisions taken during the build that the owner should review. Agents propose en
 
   - **Answered → A-P13.02** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
 
-- **P16.01 (master, 2026-11-25) — owner decisions needed before any release:** (1) the product name (renamed from "Athena" to "Jade" on 2026-11-30) has had no trademark/domain/app-store check and clashes are likely; (2) AGPL source-offer URL is `https://github.com/WobbbleFoot/project-hercules`, which is private, so shipped builds need a reachable public URL (set in `legal::SOURCE_URL`); (3) copyright holder/publisher is "The Jade contributors" until confirmed; (4) the JS dependency licensed BlueOak-1.0.0 (permissive, AGPL-compatible) should be added to the JS licence allowlist.
+- **P16.01 (master, 2026-11-25) — owner decisions needed before any release:** (1) the product name (renamed from "Athena" to "Jade" on 2026-11-30) has had no trademark/domain/app-store check and clashes are likely; (2) AGPL source-offer URL: resolved 2026-12-04, `legal::SOURCE_URL` is `https://github.com/WobbbleFoot/Jade`, public (REPO-RENAME-JADE); (3) copyright holder/publisher is "The Jade contributors" until confirmed; (4) the JS dependency licensed BlueOak-1.0.0 (permissive, AGPL-compatible) should be added to the JS licence allowlist.
 
   - **Answered → A-P16.01** in `ANSWERS_FOR_OPEN_QUESTIONS.md`.
 

@@ -11,6 +11,7 @@ pub(crate) mod tests {
     use serde_json::Value;
 
     use crate::commands::windows::WindowKind;
+    use crate::features::Features;
     use crate::shell::windows::label;
 
     pub(crate) type Set = BTreeSet<String>;
@@ -48,6 +49,27 @@ pub(crate) mod tests {
                     })
                     .collect();
                 out.insert(std::mem::take(&mut id), cmds);
+            }
+        }
+        out
+    }
+
+    /// Window label -> commands it can call with `features`: every capability file plus the
+    /// grants `run()` adds at launch for the features that are on (V1-HIDE-a).
+    pub(crate) fn per_window_with(features: Features) -> BTreeMap<String, Set> {
+        let groups = groups();
+        let mut out = per_window();
+        for grant in features.runtime_grants() {
+            for w in grant.windows {
+                let cmds = out.entry((*w).to_owned()).or_default();
+                for p in grant.permissions {
+                    cmds.extend(
+                        groups
+                            .get(*p)
+                            .unwrap_or_else(|| panic!("unknown set {p}"))
+                            .clone(),
+                    );
+                }
             }
         }
         out
@@ -96,9 +118,38 @@ pub(crate) mod tests {
         assert!(stale.is_empty(), "sets name unknown commands: {stale:?}");
     }
 
+    /// Main can call every command of the features this build ships, and nothing of the ones
+    /// it does not (V1-HIDE-a): no capability file grants a sync or plugin command.
+    #[test]
+    fn main_can_call_every_command_except_the_switched_off_features() {
+        let shipped = crate::features::shipped();
+        let expected: Set = registry()
+            .into_iter()
+            .filter(|c| shipped.off_for(c).is_none())
+            .collect();
+        assert_eq!(per_window_with(shipped)["main"], expected);
+        let off = per_window_with(Features::ALL_OFF);
+        for cmd in [
+            "sync_status",
+            "sync_login",
+            "windows_close_sync_background",
+            "plugins_list",
+            "plugins_install",
+        ] {
+            for (w, cmds) in &off {
+                assert!(
+                    !cmds.contains(cmd),
+                    "{w} can call {cmd} with the feature off"
+                );
+            }
+        }
+        assert!(off["main"].contains("app_info") && off["settings"].contains("export_backup_now"));
+    }
+
+    /// The all-on twin of the test above: with every feature on, main can call everything.
     #[test]
     fn every_window_has_a_command_capability_and_main_can_call_everything() {
-        let windows = per_window();
+        let windows = per_window_with(Features::ALL_ON);
         let all = registry();
         assert_eq!(windows["main"], all, "main = every command the UI may use");
         for kind in WindowKind::ALL {
@@ -125,7 +176,13 @@ pub(crate) mod tests {
     /// switch or delete profiles, or reach destructive maintenance.
     #[test]
     fn secondary_windows_cannot_call_main_only_commands() {
-        let windows = per_window();
+        for features in [crate::features::shipped(), Features::ALL_ON] {
+            secondary_windows_cannot_call_main_only_commands_with(features);
+        }
+    }
+
+    fn secondary_windows_cannot_call_main_only_commands_with(features: Features) {
+        let windows = per_window_with(features);
         let main_only = |c: &str| {
             c.starts_with("import_")
                 || c.starts_with("profiles_")

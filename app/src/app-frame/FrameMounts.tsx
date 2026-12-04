@@ -17,6 +17,7 @@ import type { ProfilesApi } from "../features/profiles/api";
 import type { OnboardingApi } from "../features/onboarding/api";
 import type { PluginsApi } from "../features/plugins/api";
 import type { SyncApi } from "../features/sync/api";
+import { featureEnabled } from "../platform/features";
 
 export { announceRestore } from "./restore";
 
@@ -36,12 +37,17 @@ export interface FrameMounts {
  */
 const MOCK_BACKEND = import.meta.env.VITE_IPC === "mock";
 
+/**
+ * Sync and the plugin runtime mount only in a build that ships them (V1-HIDE-b,
+ * A-V1-NO-SYNC-PLUGINS: v1 doesn't). Without the sync mount nothing registers the `sync`
+ * action, so ⌘⇧Y and the palette have no Sync either, and nothing syncs at launch or on close.
+ */
 export const DEFAULT_MOUNTS: FrameMounts = {
   ...(MOCK_BACKEND ? {} : { onboarding: {} }),
-  plugins: {},
+  ...(featureEnabled("plugins") ? { plugins: {} } : {}),
   maintenance: {},
   profiles: {},
-  sync: {},
+  ...(featureEnabled("sync") ? { sync: {} } : {}),
 };
 
 const SyncMountLoaded = lazy(() => import("./SyncMount"));

@@ -1,5 +1,7 @@
 # Jade plugins
 
+> **Not in v1.** Plugins are built but switched off in the v1 app (`features.plugins = false`; owner, A-V1-NO-SYNC-PLUGINS, 2026-12-04). The custom scheduling script is separate and stays in v1 (A-V1-HIDE-SCOPE). See `docs/FUTURE_FEATURES.md`.
+
 Status: sandbox core (P14.01a) + install, approval, settings tab, hook points (P14.01b).
 Command registration and UI call sites are pending (see the P14.01b report).
 

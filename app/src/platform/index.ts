@@ -9,6 +9,7 @@ import { WINDOW_ACTIONS, openWindow } from "./windows";
 
 export * from "./bus";
 export * from "./catalogue";
+export * from "./features";
 export * from "./shortcuts";
 export * from "./windows";
 

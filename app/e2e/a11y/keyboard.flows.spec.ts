@@ -150,21 +150,19 @@ for (const theme of THEMES) {
       await modalRoundTrip(page, page.getByRole("dialog", { name: "Import" }));
     });
 
-    test("sync: the sign-in sheet takes keyboard input", async ({ page }) => {
+    // V1-HIDE-b: v1 ships without sync, so the sheet-with-a-field case runs on New Deck. The
+    // sign-in sheet's own fields stay covered by the features/sync component tests.
+    test("new deck: the sheet takes keyboard input", async ({ page }) => {
       await openApp(page, { theme });
-      await runPalette(page, "Sync");
-      const dialog = page.getByRole("dialog", { name: "Sign in to sync" });
+      await runPalette(page, "New Deck");
+      const dialog = page.getByRole("dialog", { name: "New Deck" });
       await expect(dialog).toBeVisible();
-      // Each field is focused explicitly (not by Tab) and its value awaited, so typing never races
+      // The field is focused explicitly (not by Tab) and its value awaited, so typing never races
       // the sheet's own focus move and does not depend on a platform's Tab order.
-      const server = page.getByRole("textbox", { name: "Server address" });
-      await server.focus();
-      await page.keyboard.type("https://sync.example.com");
-      await expect(server).toHaveValue("https://sync.example.com");
-      await page.keyboard.press("Tab");
-      await page.keyboard.type("me");
-      await page.keyboard.press("Tab");
-      await page.keyboard.type("secret");
+      const name = dialog.getByRole("textbox", { name: "Name" });
+      await name.focus();
+      await page.keyboard.type("Keyboard deck");
+      await expect(name).toHaveValue("Keyboard deck");
       await modalRoundTrip(page, dialog);
     });
 

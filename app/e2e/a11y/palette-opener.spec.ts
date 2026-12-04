@@ -52,14 +52,15 @@ for (const { rebuiltWhile, slowExit, slowFrames } of CASES) {
     await page.keyboard.press(`${await modKey(page)}+K`);
     await expect(page.getByRole("combobox", { name: "Search actions and screens" })).toBeFocused();
     if (rebuiltWhile === "palette") await rebuild(page, release);
-    await page.keyboard.type("Sync");
+    // Switch Profile… opens a lazily loaded sheet (v1 has no Sync, V1-HIDE-b).
+    await page.keyboard.type("Switch Profile");
     // Typed text is only in the input once the page has handled every key: wait for the value.
     await expect(page.getByRole("combobox", { name: "Search actions and screens" })).toHaveValue(
-      "Sync",
+      "Switch Profile",
     );
     await expect(page.getByRole("option").first()).toBeVisible();
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "Sign in to sync" });
+    const dialog = page.getByRole("dialog", { name: "Profiles and Backups" });
     await expect(dialog).toBeVisible();
     // Visible is not yet usable: Base UI moves focus in and starts listening for Escape in passive
     // effects, which React runs before the next key but Preact runs after the next frame (up to

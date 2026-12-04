@@ -290,6 +290,7 @@ Hover and pressed are colour shifts: the `press` utility lays a `--fill-2` wash 
 
 - Sidebar is collapsible (⌘⌃S) and resizable (180–320 px); remembers state.
 - Navigation is a stack with ← / → (⌘[ / ⌘]) like a native app.
+- **A build without sync (v1, A-V1-NO-SYNC-PLUGINS) shows no Sync anywhere in the frame:** no toolbar button, no ⌘⇧Y, no palette entry, no File › Sync in the native or the Windows ••• menu, and nothing syncs at launch or on close. The build-time flag `app/src/platform/features.json` decides (`featureEnabled`); plugins work the same way (no plugin runtime).
 - The sidebar lists the screens (Insights only while its setting is on), and **Settings is pinned to its bottom edge** (A-SIDEBAR-SETTINGS): a `SidebarButton` that runs the same `openSettings` action as ⌘, (no second path), shown with the selected fill and `aria-current="page"` while Settings is showing. It is the next Tab stop after the tree, not a tree item, and it goes with the sidebar when the sidebar is collapsed.
 - Separate windows (multi-window allowed): **Add**, **Browse**, **Note Types**, **Card Info**. Each restores size/position. **Settings** opens in the main window, as a screen (⌘,, the menu, the palette or the sidebar); from another window (Browse, Add), or from the macOS menu with no window open, `openSettings` opens it in a window of its own.
 - ⌘K command palette searches actions, decks, note types, settings and recent notes.
@@ -452,7 +453,7 @@ Look: each slide has a `display` headline, one `lead` sentence and one primary p
 
 ### 5.11 Other surfaces
 - **Import:** drag a `.apkg/.colpkg/.csv` onto any window → import sheet (options + preview of counts) → results list (new, updated, skipped, duplicates) with "Browse imported".
-- **Sync:** toolbar cloud button with states (idle, syncing (animated), error, needs full sync). Full-sync choice dialog explains each side in plain words; downloading over local changes requires typing nothing but shows exactly what will be lost.
+- **Sync** (only in a build that ships sync, §4; v1 doesn't)**:** toolbar cloud button with states (idle, syncing (animated), error, needs full sync). Full-sync choice dialog explains each side in plain words; downloading over local changes requires typing nothing but shows exactly what will be lost.
 - **Card Info:** timeline chart of intervals + table of reviews + FSRS D/S/R.
 - **Image Occlusion editor:** canvas with tools Select / Rect / Ellipse / Polygon / Text, zoom & pan (pinch, ⌘+/−, space-drag), grouping, mode toggle, undo stack.
 - **Command palette (⌘K):** fuzzy search, grouped results, recent actions first, shortcut hints.
@@ -465,7 +466,7 @@ Look: each slide has a `display` headline, one `lead` sentence and one primary p
 | | macOS | Windows | Linux |
 |---|---|---|---|
 | Title bar | `titleBarStyle: Overlay`, hidden title, sidebar under traffic lights | Native caption buttons; Mica | Native/GTK decorations |
-| Menus | Full native menu bar (App, File, Edit, View, Go, Study, Window, Help) | In-window menu via the ••• button + Alt shortcuts | Native menu bar (Tauri) |
+| Menus | Full native menu bar (App, File, Edit, View, Go, Study, Window, Help) | In-window menu via the ••• button + Alt shortcuts; the same items, without those of a feature the build leaves out (§4) | Native menu bar (Tauri) |
 | Modifier | ⌘ | Ctrl | Ctrl |
 | Font | System (SF) | Inter (bundled) | Inter (bundled) |
 | Text sizes | content 17 px, chrome 14 px | the same | the same |

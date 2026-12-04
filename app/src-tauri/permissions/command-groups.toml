@@ -9,8 +9,13 @@ permissions = ["allow-app-info", "allow-app-legal", "allow-config-get-json", "al
 
 [[set]]
 identifier = "cmds-main-shell"
-description = "Main window shell: deep links, profile management and hiding main for its close sync."
-permissions = ["allow-app-take-deep-links", "allow-profiles-create", "allow-profiles-current", "allow-profiles-list", "allow-profiles-open", "allow-profiles-remove", "allow-profiles-rename", "allow-windows-close-sync-background"]
+description = "Main window shell: deep links and profile management."
+permissions = ["allow-app-take-deep-links", "allow-profiles-create", "allow-profiles-current", "allow-profiles-list", "allow-profiles-open", "allow-profiles-remove", "allow-profiles-rename"]
+
+[[set]]
+identifier = "cmds-sync-close"
+description = "Main window only: hide main for its background close sync. Granted at launch only while sync is on (src/features.rs, V1-HIDE-a)."
+permissions = ["allow-windows-close-sync-background"]
 
 [[set]]
 identifier = "cmds-undo"
@@ -134,7 +139,7 @@ permissions = ["allow-export-backup-now", "allow-export-list-backups"]
 
 [[set]]
 identifier = "cmds-sync"
-description = "Sync account and sessions."
+description = "Sync account and sessions. Granted at launch only while sync is on (src/features.rs, V1-HIDE-a)."
 permissions = ["allow-sync-collection", "allow-sync-full", "allow-sync-full-sync-summary", "allow-sync-login", "allow-sync-logout", "allow-sync-media", "allow-sync-register", "allow-sync-status", "allow-sync-whoami"]
 
 [[set]]
@@ -144,5 +149,5 @@ permissions = ["allow-jobs-cancel", "allow-jobs-new-id"]
 
 [[set]]
 identifier = "cmds-plugins"
-description = "Plugin install and approval."
+description = "Plugin install and approval. Granted at launch only while plugins are on (src/features.rs, V1-HIDE-a)."
 permissions = ["allow-plugins-approve", "allow-plugins-inspect", "allow-plugins-install", "allow-plugins-list", "allow-plugins-set-enabled", "allow-plugins-uninstall"]

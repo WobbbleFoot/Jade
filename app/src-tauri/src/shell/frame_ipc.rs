@@ -82,7 +82,7 @@ fn url(s: &str) -> Url {
 }
 
 /// The app's own origin in `form`.
-fn app_origin(form: UrlForm) -> Url {
+pub(crate) fn app_origin(form: UrlForm) -> Url {
     match form {
         UrlForm::Scheme => url("tauri://localhost/index.html"),
         UrlForm::HttpLocalhost => url("http://tauri.localhost/index.html"),
@@ -114,7 +114,7 @@ fn app() -> App<MockRuntime> {
         .unwrap()
 }
 
-fn window(app: &App<MockRuntime>, label: &str) -> WebviewWindow<MockRuntime> {
+pub(crate) fn window(app: &App<MockRuntime>, label: &str) -> WebviewWindow<MockRuntime> {
     WebviewWindowBuilder::new(app, label, Default::default())
         .build()
         .unwrap()
@@ -155,7 +155,7 @@ pub(super) fn is_acl_refusal(cmd: &str, msg: &str) -> bool {
 }
 
 /// What Tauri answers when `cmd` is called from a document at `from` in `w`.
-fn call(
+pub(crate) fn call(
     w: &WebviewWindow<MockRuntime>,
     cmd: &str,
     from: &Url,
@@ -177,7 +177,7 @@ fn call(
 /// Whether Tauri's access control refused `cmd` called from a document at `from`. The test app has
 /// no invoke handler for app commands, so one that passes the check ends in "not found"; core
 /// plugin commands have real handlers, so one that passes may fail on its arguments instead.
-fn refused(w: &WebviewWindow<MockRuntime>, cmd: &str, from: &Url) -> bool {
+pub(crate) fn refused(w: &WebviewWindow<MockRuntime>, cmd: &str, from: &Url) -> bool {
     match call(w, cmd, from) {
         Err(Value::String(msg)) => is_acl_refusal(cmd, &msg),
         Err(_) | Ok(_) => false,

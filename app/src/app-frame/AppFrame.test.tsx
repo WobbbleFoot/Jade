@@ -10,6 +10,18 @@ import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
 import { RECENTS_KEY } from "./palette-model";
 import type { Route } from "./navigation";
 import { CommandBusContext } from "./useActionHandlers";
+import shipped from "../platform/features.json";
+
+// The build's feature switches (V1-HIDE-b): the shipped values unless a test turns one on.
+const flags = vi.hoisted(() => ({ sync: false, plugins: false }));
+vi.mock("../platform/features", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../platform/features")>()),
+  featureEnabled: (feature: "sync" | "plugins") => flags[feature],
+}));
+beforeEach(() => {
+  flags.sync = shipped.sync;
+  flags.plugins = shipped.plugins;
+});
 
 function memoryStorage(): FrameStorage & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -283,11 +295,18 @@ describe("AppFrame navigation (DESIGN_SYSTEM §4)", () => {
     });
   });
 
-  it("says when a toolbar action has no handler yet", async () => {
+  it("says when a toolbar action has no handler yet (a build that ships sync)", async () => {
+    flags.sync = true;
     const user = userEvent.setup();
     renderFrame();
     await user.click(screen.getByRole("button", { name: "Sync" }));
     expect(await screen.findAllByText("Sync isn't available yet.")).not.toHaveLength(0);
+  });
+
+  it("has no Sync button in a build without sync (v1, A-V1-NO-SYNC-PLUGINS)", () => {
+    renderFrame();
+    expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sync" })).toBeNull();
   });
 
   it("lets a mounted screen override a frame action and restores it on unmount", () => {

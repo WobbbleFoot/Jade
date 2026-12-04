@@ -17,6 +17,7 @@ use super::actions::{Catalogue, action_from_id, action_id, catalogue};
 use super::windows::{label, open_or_focus, window_for_action};
 use crate::commands::windows::WindowKind;
 use crate::events::{MenuAction, MenuActionEvent};
+use crate::features::Features;
 
 /// Top-level menus and named submenus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
@@ -117,9 +118,15 @@ pub enum Item {
     Submenu(MenuSection, Vec<Item>),
 }
 
-/// The menu bar for `os` (`Os::Other` is the Linux bar; Windows draws none, see
-/// [`has_native_menu_bar`]).
+/// The menu bar for `os` with the features this build ships (`Os::Other` is the Linux bar;
+/// Windows draws none, see [`has_native_menu_bar`]).
 pub fn layout(os: Os) -> Vec<(MenuSection, Vec<Item>)> {
+    layout_for(os, crate::features::shipped())
+}
+
+/// The menu bar for `os` with `features`: File › Sync (and so its accelerator) only while sync
+/// is on (V1-HIDE-a).
+pub fn layout_for(os: Os, features: Features) -> Vec<(MenuSection, Vec<Item>)> {
     use Item::{Action as A, Role as R, Separator as Sep};
     use MenuAction::*;
     let mac = os == Os::Mac;
@@ -142,7 +149,10 @@ pub fn layout(os: Os) -> Vec<(MenuSection, Vec<Item>)> {
         A(Import),
         A(Export),
     ];
-    file.extend([Sep, A(Sync), Sep, A(SwitchProfile), A(CreateBackup), Sep]);
+    if features.sync {
+        file.extend([Sep, A(Sync)]);
+    }
+    file.extend([Sep, A(SwitchProfile), A(CreateBackup), Sep]);
     file.extend([A(CheckDatabase), A(CheckMedia), A(EmptyCards), Sep]);
     if mac {
         file.push(R(Role::CloseWindow));
@@ -415,13 +425,44 @@ mod tests {
     }
 
     /// "Every menu item reaches the frontend bus": every catalogue action sits in the menu bar
-    /// exactly once on each platform, and every placed action routes to a `menu_action` emit.
+    /// exactly once on each platform, unless its feature is switched off in this build
+    /// (V1-HIDE-a: Sync), and every placed action routes to a `menu_action` emit. Checked for
+    /// the shipped features and, as the twin that keeps the switched-off items honest, all on.
     #[test]
     fn every_action_is_in_the_menu_bar_once() {
+        for features in [Features::ALL_ON, crate::features::shipped()] {
+            every_action_is_in_the_menu_bar_once_with(features);
+        }
+    }
+
+    /// V1 ships without sync: no Sync item (and so no ⌘⇧Y accelerator) in any native bar.
+    #[test]
+    fn no_sync_item_while_sync_is_off() {
+        for os in [Os::Mac, Os::Other] {
+            for features in [
+                Features::ALL_OFF,
+                Features {
+                    sync: false,
+                    plugins: true,
+                },
+            ] {
+                let mut placed = Vec::new();
+                for (_, items) in layout_for(os, features) {
+                    actions_in(&items, &mut placed);
+                }
+                assert!(!placed.contains(&MenuAction::Sync), "{os:?} {features:?}");
+                assert!(placed.contains(&MenuAction::SwitchProfile), "{os:?}");
+            }
+            assert_eq!(layout(os), layout_for(os, crate::features::shipped()));
+        }
+    }
+
+    fn every_action_is_in_the_menu_bar_once_with(features: Features) {
         let cat = catalogue().unwrap();
+        let gated = |action: &MenuAction| *action == MenuAction::Sync && !features.sync;
         for os in [Os::Mac, Os::Other] {
             let mut placed = Vec::new();
-            for (_, items) in layout(os) {
+            for (_, items) in layout_for(os, features) {
                 actions_in(&items, &mut placed);
             }
             let mut counts: HashMap<MenuAction, usize> = HashMap::new();
@@ -429,15 +470,17 @@ mod tests {
                 *counts.entry(*action).or_default() += 1;
             }
             for action in cat.actions.keys() {
+                let want = if gated(action) { None } else { Some(&1) };
                 assert_eq!(
                     counts.get(action),
-                    Some(&1),
-                    "{action:?} placement on {os:?}"
+                    want,
+                    "{action:?} placement on {os:?} with {features:?}"
                 );
             }
+            let gated_count = cat.actions.keys().filter(|a| gated(a)).count();
             assert_eq!(
                 counts.len(),
-                cat.actions.len(),
+                cat.actions.len() - gated_count,
                 "layout has uncatalogued actions"
             );
             for action in placed {

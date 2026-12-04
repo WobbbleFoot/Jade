@@ -2,11 +2,11 @@
 
 _Product name Jade (since 2026-11-30)._
 
-Jade is a desktop spaced-repetition app with Anki-identical scheduling (SM-2 and FSRS-6), `.apkg` import/export, a self-hostable sync server and a carefully designed UI. It is built with Tauri 2, a Rust core (`crates/core`) holding all domain logic, and React/TypeScript. Licensed AGPL-3.0-or-later.
+Jade is a desktop spaced-repetition app with Anki-identical scheduling (SM-2 and FSRS-6), `.apkg` import/export and a carefully designed UI. Sync and plugins are built but switched off in v1 (see [docs/FUTURE_FEATURES.md](docs/FUTURE_FEATURES.md)). It is built with Tauri 2, a Rust core (`crates/core`) holding all domain logic, and React/TypeScript. Licensed AGPL-3.0-or-later.
 
 ## Building from source
 
-See **[docs/BUILDING.md](docs/BUILDING.md)**: prerequisites per OS, `tools/doctor.sh` / `just doctor`, unsigned release builds (no secrets needed), the CLI, the sync server (binary and container) and how to rebrand a fork.
+See **[docs/BUILDING.md](docs/BUILDING.md)**: prerequisites per OS, `tools/doctor.sh` / `just doctor`, unsigned release builds (no secrets needed), the CLI, the sync server (binary and container; not part of v1) and how to rebrand a fork.
 
 ## Development
 
@@ -26,7 +26,7 @@ On Linux with NVIDIA drivers, if the window is blank, run with `WEBKIT_DISABLE_D
 
 - `crates/core` — `jade-core`: storage, scheduling, templates, search, import/export
 - `crates/cli` — `jade-cli` developer tool
-- `crates/sync-types`, `crates/sync-server` — sync protocol and server
+- `crates/sync-types`, `crates/sync-server` — sync protocol and server (not in v1, see `docs/FUTURE_FEATURES.md`)
 - `crates/testkit` — test builders and parity harness
 - `app/` — Tauri shell (`app/src-tauri`) and React UI (`app/src`)
 - `docs/` — specs, ADRs and orchestration; `prompts/` — the step-by-step build plan (see `docs/KIT_README.md`)
