@@ -2,7 +2,7 @@
 //! rows for a visible slice of ids (the UI virtualises; only the visible page is built).
 //!
 //! Cells are typed (`CellValue`, A-P06.03): the UI formats them through i18n. Dates are local
-//! `YYYY-MM-DD` study-day dates; text is HTML-stripped, one line and truncated.
+//! `YYYY-MM-DD` dates (Due as Anki computes it, ANALYSIS §17); text is HTML-stripped, one line and truncated.
 
 use std::collections::HashMap;
 
@@ -151,18 +151,66 @@ impl PageContext {
         }
     }
 
+    /// Anki's `is_new_type_or_queue` (anki-ref `rslib/src/browser_table.rs:92-94`).
+    fn is_new(card: &Card) -> bool {
+        card.ctype == CardType::New || card.queue == CardQueue::New
+    }
+
+    /// Suspended or buried (Anki's `is_undue_queue`).
+    fn is_undue(card: &Card) -> bool {
+        (card.queue as i8) < 0
+    }
+
+    /// When the card is due, as Anki's browser computes it (`due_time`, anki-ref
+    /// `rslib/src/browser_table.rs:101-123`, ANALYSIS §17): the timestamp of an intraday
+    /// learning card, or `now + (due - today)` whole days for a day-based due. A suspended or
+    /// buried learning card (due is a timestamp) has none.
+    fn due_time(&self, card: &Card) -> Option<TimestampSecs> {
+        let due = i64::from(Self::home_due(card));
+        let due_in_days = card.ctype != CardType::New && due <= 365_000
+            || matches!(card.queue, CardQueue::DayLearn | CardQueue::Review)
+            || card.ctype == CardType::Review && Self::is_undue(card);
+        if card.queue == CardQueue::Learn {
+            Some(TimestampSecs(due))
+        } else if due_in_days {
+            let days = due - i64::from(self.timing.days_elapsed);
+            Some(self.timing.now.adding_secs(days.saturating_mul(86_400)))
+        } else {
+            None
+        }
+    }
+
+    /// Cards-mode Due cell (Anki `card_due_str`, browser_table.rs:507-522), except that an
+    /// intraday learning card keeps Jade's Learning marker (owner question, ANALYSIS §17).
     fn due_value(&self, col: &Collection, card: &Card) -> CellValue {
         if card.original_deck_id.0 != 0 {
             return CellValue::Filtered;
         }
-        match (card.ctype, card.queue) {
-            (CardType::New, _) => CellValue::New { position: card.due },
-            (_, CardQueue::Learn | CardQueue::PreviewRepeat) => CellValue::Learning,
-            _ => CellValue::Due {
-                date: local_date(col, self.timing.day_start(i64::from(card.due))),
-                hidden: (card.queue as i8) < 0,
-            },
+        if Self::is_new(card) {
+            return CellValue::New { position: card.due };
         }
+        if card.queue == CardQueue::Learn {
+            return CellValue::Learning;
+        }
+        self.due_time(card)
+            .map_or(CellValue::Empty, |stamp| CellValue::Due {
+                date: local_date(col, stamp),
+                hidden: Self::is_undue(card),
+            })
+    }
+
+    /// Notes-mode Due cell (Anki `note_due_str`, browser_table.rs:557-565): the earliest
+    /// `due_time` over cards that are not filtered, new, suspended or buried; empty if none.
+    fn note_due_value(&self, col: &Collection, cards: &[Card]) -> CellValue {
+        cards
+            .iter()
+            .filter(|c| !(c.original_deck_id.0 != 0 || Self::is_new(c) || Self::is_undue(c)))
+            .filter_map(|c| self.due_time(c))
+            .min()
+            .map_or(CellValue::Empty, |stamp| CellValue::Due {
+                date: local_date(col, stamp),
+                hidden: false,
+            })
     }
 
     fn interval_value(card: &Card) -> CellValue {
@@ -465,16 +513,7 @@ impl Collection {
                         cell(names.pop().unwrap_or_default())
                     }
                 }
-                C::Due => {
-                    let earliest = cards
-                        .iter()
-                        .filter(|c| {
-                            c.original_deck_id.0 == 0
-                                && matches!(c.queue, CardQueue::Review | CardQueue::DayLearn)
-                        })
-                        .min_by_key(|c| c.due);
-                    value(ctx.due_value(self, earliest.unwrap_or(&first)))
-                }
+                C::Due => value(ctx.note_due_value(self, &cards)),
                 C::Interval => value(if reviewed.is_empty() {
                     CellValue::NotStudied
                 } else {

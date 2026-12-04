@@ -128,8 +128,10 @@ impl SchedTimingToday {
         i64::from(self.days_elapsed).saturating_add(days_from_today)
     }
 
-    /// The instant study day `day` starts (inverse of [`Self::day_for`]). Used by the browser's
-    /// Due column; search and stats compute relative-day cutoffs inline.
+    /// The instant study day `day` starts (inverse of [`Self::day_for`]). Test-only: search,
+    /// stats and the browser compute days inline (the browser's Due column dates
+    /// `now + n` days as Anki does, BROWSER-DUE-PARITY).
+    #[cfg(test)]
     pub(crate) fn day_start(&self, day: i64) -> TimestampSecs {
         // i128 so extreme `day`s saturate as a whole instead of clamping an intermediate step.
         let days_from_today = i128::from(day) - i128::from(self.days_elapsed);

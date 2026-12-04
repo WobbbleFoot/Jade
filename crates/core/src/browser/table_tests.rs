@@ -621,9 +621,10 @@ fn sort_field_order_follows_anki_then_card_id() {
     assert_eq!(ids, vec![f.a, a2c, f.b, f.c]);
 }
 
-// Local dates (BROWSER-DAY-START). The inputs avoid the window between local midnight and the
-// rollover hour and rollover-0 DST days, where Anki's Due date may differ from ours
-// (BROWSER-DUE-PARITY, anki-ref `rslib/src/browser_table.rs:118-120`).
+// Local dates (BROWSER-DAY-START). At local noon, now + n whole days and the start of study day
+// n fall on the same local date, so these hold under both rules; the window between local
+// midnight and the rollover hour and rollover-0 DST days are pinned by the BROWSER-DUE-PARITY
+// tests below (anki-ref `rslib/src/browser_table.rs:110-123`).
 
 /// 2024-06-12 12:00 local at UTC-5 (17:00 UTC). The default rollover is 04:00 local.
 const LOCAL_NOON: i64 = 1_718_211_600;
@@ -665,9 +666,9 @@ fn due(date: &str) -> CellValue {
     }
 }
 
-/// The Due column shows the local date on which the card's study day starts.
+/// At local noon the Due column shows the local date of the card's study day.
 #[test]
-fn browser_due_date_is_the_local_date_of_the_study_day_start() {
+fn browser_due_date_at_local_noon() {
     let (mut col, _clock, id, today) = local_review_card();
     // The twin: the scheduler's helper puts today's start at 04:00 local.
     let timing = col.timing_today().unwrap();
@@ -740,4 +741,147 @@ fn browser_added_and_modified_dates_are_local() {
         dates(&mut col),
         [date("2024-06-12"), date("2024-06-12"), date("2024-06-12")]
     );
+}
+
+// Due-cell parity with Anki (BROWSER-DUE-PARITY, R51; ANALYSIS §17). Anki's `due_time`
+// (anki-ref `rslib/src/browser_table.rs:110-123`) dates a day-based due as
+// `now + (due - days_elapsed) * 86400`, shown as the local date at that instant
+// (`timestamp.rs:47-51`), not as the start of the card's study day.
+
+/// A review card in `col` (SM-2, the test "Basic" notetype). Returns it and today's day number.
+fn review_card(col: &mut Collection) -> (CardId, i32) {
+    col.remove_all_notetypes_for_test().unwrap();
+    col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
+    let nt = notetype(col, "");
+    let note = add(col, nt, "front", "back", &[]);
+    let id = col.card_ids_of_note(note).unwrap()[0];
+    let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
+    edit(col, id, |card| {
+        card.ctype = CardType::Review;
+        card.queue = CardQueue::Review;
+        card.interval = 5;
+    });
+    (id, today)
+}
+
+/// T1: between local midnight and the rollover hour, a card due today shows today's calendar
+/// date (Anki: now + 0 days), not the date its study day began (yesterday 04:00).
+#[test]
+fn browser_due_date_before_rollover_is_the_calendar_date_of_now_plus_days() {
+    // 2024-06-12 02:00 local at UTC-5 (07:00 UTC); the study day began 2024-06-11 04:00.
+    const BEFORE_ROLLOVER: i64 = 1_718_175_600;
+    let clock = FixedClock::with_offset(TimestampSecs(BEFORE_ROLLOVER).as_millis(), 300);
+    let mut col = Collection::new_in_memory(clock).unwrap();
+    let (id, today) = review_card(&mut col);
+    assert_eq!(due_on(&mut col, id, today), due("2024-06-12"));
+    assert_eq!(due_on(&mut col, id, today + 1), due("2024-06-13"));
+}
+
+/// A clock in a real time zone (as in `scheduler/queue/counts_tests.rs`): the offset is the
+/// zone's offset at each instant, as `SystemClock` reads it.
+#[derive(Debug)]
+struct ZoneClock {
+    now: std::sync::atomic::AtomicI64,
+    tz: jiff::tz::TimeZone,
+}
+
+impl crate::time::Clock for ZoneClock {
+    fn now_millis(&self) -> crate::time::TimestampMillis {
+        TimestampSecs(self.now.load(std::sync::atomic::Ordering::SeqCst)).as_millis()
+    }
+
+    fn local_offset_mins_at(&self, stamp: TimestampSecs) -> i32 {
+        let ts = jiff::Timestamp::from_second(stamp.0).unwrap();
+        -self.tz.to_offset(ts).seconds() / 60
+    }
+}
+
+fn instant(rfc3339: &str) -> i64 {
+    rfc3339.parse::<jiff::Timestamp>().unwrap().as_second()
+}
+
+/// T2: rollover 0 across the New York fall-back (2024-11-03 02:00 EDT -> 01:00 EST). Today's
+/// start + 2 whole days lands at 2024-11-03 23:00 EST; Anki's now + 2 days is 2024-11-04.
+#[test]
+fn browser_due_date_across_dst_with_rollover_zero() {
+    let clock = std::sync::Arc::new(ZoneClock {
+        now: std::sync::atomic::AtomicI64::new(instant("2024-10-01T12:00:00-04:00")),
+        tz: jiff::tz::TimeZone::get("America/New_York").unwrap(),
+    });
+    let mut col = crate::collection::CollectionBuilder::in_memory()
+        .clock(clock.clone())
+        .fuzz(crate::scheduler::fuzz::FuzzMode::Off)
+        .build()
+        .unwrap();
+    col.set_config(crate::config::ConfigKey::Rollover, &0u8)
+        .unwrap();
+    clock.now.store(
+        instant("2024-11-02T12:00:00-04:00"),
+        std::sync::atomic::Ordering::SeqCst,
+    );
+    let (id, today) = review_card(&mut col);
+    assert_eq!(due_on(&mut col, id, today), due("2024-11-02"));
+    assert_eq!(due_on(&mut col, id, today + 2), due("2024-11-04"));
+}
+
+/// T3: a suspended (or buried) relearning card's due is a timestamp, not a day: Anki's
+/// `due_time` gives None (`is_due_in_days` is false), so the cell is empty.
+#[test]
+fn browser_due_of_a_suspended_relearning_card_is_empty() {
+    let mut f = Fixture::new();
+    use BrowserColumn as C;
+    for queue in [CardQueue::Suspended, CardQueue::UserBuried] {
+        edit(&mut f.col, f.c, |card| {
+            card.ctype = CardType::Relearn;
+            card.queue = queue;
+            card.due = i32::try_from(NOW + 60).unwrap();
+        });
+        assert_eq!(f.cells(f.c, &[C::Due]), [CellValue::Empty], "{queue:?}");
+    }
+}
+
+/// T4: notes mode takes the earliest `due_time` over the note's cards that are not filtered,
+/// new or suspended/buried (Anki `note_due_str`, browser_table.rs:557-565), so intraday learning
+/// counts; when no card qualifies the cell is empty.
+#[test]
+fn browser_notes_due_is_the_earliest_due_time_or_empty() {
+    let mut f = Fixture::new();
+    use BrowserColumn as C;
+    let notes = f.notes;
+    let note_due = |col: &mut Collection, note: NoteId| {
+        col.browser_rows(&[note.0], BrowserMode::Notes, &[C::Due])
+            .unwrap()[0]
+            .cells[0]
+            .value
+            .clone()
+    };
+    // Note 0: card a is a review card due today + 3; a learning card due in an hour beats a
+    // review card due tomorrow (the fixture is UTC, NOW is 2024-03-10 15:30).
+    let mut learning = f.col.get_card(f.a).unwrap().unwrap();
+    learning.id = CardId(0);
+    learning.template_idx = 1;
+    learning.ctype = CardType::Learn;
+    learning.queue = CardQueue::Learn;
+    learning.due = i32::try_from(NOW + 3_600).unwrap();
+    let mut tomorrow = f.col.get_card(f.a).unwrap().unwrap();
+    tomorrow.id = CardId(0);
+    tomorrow.template_idx = 2;
+    tomorrow.due = f.today + 1;
+    f.col
+        .transact(Op::AddNote, |col| {
+            col.add_card(&mut learning)?;
+            col.add_card(&mut tomorrow)
+        })
+        .unwrap();
+    assert_eq!(note_due(&mut f.col, notes[0]), due("2024-03-10"));
+
+    // Note 1: one new card plus a suspended review card; note 2: one suspended review card.
+    let mut suspended = f.col.get_card(f.c).unwrap().unwrap();
+    suspended.id = CardId(0);
+    suspended.note_id = f.notes[1];
+    f.col
+        .transact(Op::AddNote, |col| col.add_card(&mut suspended))
+        .unwrap();
+    assert_eq!(note_due(&mut f.col, notes[1]), CellValue::Empty);
+    assert_eq!(note_due(&mut f.col, notes[2]), CellValue::Empty);
 }
