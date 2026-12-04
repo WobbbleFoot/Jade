@@ -2629,13 +2629,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-04T03:43Z — NAV-JITTER CI SUCCESS; MERGE-UNLOCK; step closed
 - Main CI run `47259634986` on `616d3ff4`: success (all jobs; fork-build/heavy skipped). MSG-OUT (master): result + MERGE-UNLOCK; SCREEN-DATA-WARM may rebase; next ROW-6B-UNDER-LOAD then AW-MOTION-b.
 
+### 2026-12-04T03:46Z — master: plan ROW-6B-UNDER-LOAD with FLAKE-SCREEN-CHANGE-CANCEL
+- MSG-IN (master): unlock logged; plan ROW-6B-UNDER-LOAD together with FLAKE-SCREEN-CHANGE-CANCEL (screen-change-cancel ×2, -supersede, maintenance/job-ids.guard, + paged.test.tsx), one diagnosis (diagnosing-bugs first); AW-MOTION-b after; SCREEN-DATA-WARM's rebase agent starts now and asks for a Playwright slot; ask before mine.
+- MSG-OUT (master): agreed in principle; the plan goes to wobbblefoot before code (new joined step, paths outside mine: maintenance, features/browser → per-file grant or tested patches to the owner agent); slots after SCREEN-DATA-WARM's. Told the owner; planning starts on his go.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | (closed 03:43Z: merged `616d3ff4`, CI green, unlocked) NAV-JITTER. Owner told what to look at in `just dev` | — | 03:43Z |
 | NAV-COMMIT-RENDER (follow-up): the incoming screen's commit render (~20–65 ms) runs with painting paused; measure in the real window (WEBVIEW-MOTION-PROBE rerun) before choosing a fix | me | 02:50Z |
 | (closed 02:11Z: merged `3a972071`, CI green, unlocked, worktree removed) FLAKE-SCROLL-RESTORE | — | 01:37Z |
-| ROW-6B-UNDER-LOAD: row 6b's premise fails under heavy load; make it hold by construction | me | 01:37Z |
+| **Next: UNDER-LOAD flakes** (ROW-6B-UNDER-LOAD + FLAKE-SCREEN-CHANGE-CANCEL: screen-change-cancel ×2, -supersede, maintenance/job-ids.guard, paged.test.tsx): plan on the owner's go, diagnosing-bugs first; grants for non-AW paths | owner (go) | 03:46Z |
 | (closed 02:10Z: round 2 reviewed; band fix re-checked PASS; to the owner in the morning) Deep Jade round-2 look review | — | 01:37Z |
 | (closed 21:22Z: merged `bc78d7b5`, CI green, unlocked) ROW-MENU-BUBBLE | — |
 | (closed 20:28Z: merged `c4b37b51`, CI green, unlocked) SCREEN-ERROR-BOUNDARY | — |
