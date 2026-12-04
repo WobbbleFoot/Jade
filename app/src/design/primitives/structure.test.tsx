@@ -2,6 +2,7 @@
  * Structure components (P10.05): Tabs, Disclosure, EmptyState, Toolbar, SplitView. Interaction
  * and keyboard tests for the a11y contract.
  */
+import { useState } from "react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Plus, Trash2 } from "lucide-react";
@@ -198,13 +199,45 @@ describe("Toolbar", () => {
     expect(hidden).not.toHaveClass("opacity-100");
   });
 
+  it("drawn while it fades out, then hidden once the fade has ended", () => {
+    // One mounted bar whose `scrolled` changes (the frame's case), not a remount.
+    let setScrolled: (next: boolean) => void = () => undefined;
+    function Bar() {
+      const [scrolled, set] = useState(true);
+      setScrolled = set;
+      return <Toolbar label="Browse" overflowLabel="More" scrolled={scrolled} />;
+    }
+    renderThemed(<Bar />);
+    const backdrop = () =>
+      screen.getByRole("toolbar", { name: "Browse" }).querySelector("[data-toolbar-backdrop]");
+    expect(backdrop()).toHaveClass("opacity-100");
+    expect(backdrop()).not.toHaveClass("invisible");
+    act(() => {
+      setScrolled(false);
+    });
+    expect(backdrop()).toHaveClass("opacity-0");
+    expect(backdrop()).not.toHaveClass("invisible");
+    const end = new Event("transitionend", { bubbles: true });
+    Object.assign(end, { propertyName: "opacity" });
+    act(() => {
+      backdrop()?.dispatchEvent(end);
+    });
+    expect(backdrop()).toHaveClass("invisible", "opacity-0");
+    act(() => {
+      setScrolled(true);
+    });
+    expect(backdrop()).toHaveClass("opacity-100");
+    expect(backdrop()).not.toHaveClass("invisible");
+  });
+
   it("filters nothing behind the bar at rest: the material fades in with its backdrop (§2.4, §2.5)", () => {
     renderThemed(<Toolbar label="Browse" overflowLabel="More" scrolled={false} />);
     const toolbar = screen.getByRole("toolbar", { name: "Browse" });
     // A backdrop filter on the bar would saturate the tinted page under it while the bar is clear.
     expect(toolbar).not.toHaveClass("material-bar", "material");
     const backdrop = toolbar.querySelector("[data-toolbar-backdrop]");
-    expect(backdrop).toHaveClass("material-bar", "opacity-0", "transition-opacity");
+    // Not drawn at all at rest (a filter layer would still shift the page under it).
+    expect(backdrop).toHaveClass("material-bar", "invisible", "opacity-0", "transition-opacity");
   });
 
   it("moves actions that don't fit into the More menu", async () => {

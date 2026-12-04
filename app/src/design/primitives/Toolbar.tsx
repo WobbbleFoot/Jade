@@ -65,21 +65,25 @@ export interface ToolbarProps {
 }
 
 /**
- * The bar: 48 px tall, with the backdrop blur of the in-app bar material. Its colour and its
- * hairline sit on `TOOLBAR_BACKDROP`, behind the content (`isolate`); the bar keeps a transparent
- * 1 px bottom border so its height is the same with or without them.
+ * The bar: 48 px tall and clear. Its material (colour, blur, saturation) and its hairline sit on
+ * `TOOLBAR_BACKDROP`, behind the content (`isolate`); the bar keeps a transparent 1 px bottom
+ * border so its height is the same with or without them.
  */
 export const TOOLBAR =
-  "material-bar relative isolate flex min-h-12 shrink-0 items-center gap-2 border-b border-transparent px-3 text-label";
+  "relative isolate flex min-h-12 shrink-0 items-center gap-2 border-b border-transparent px-3 text-label";
 
 /**
  * The bar material (opaque under Reduce Transparency) and its hairline, one layer covering the bar
- * and its bottom border. It appears once content scrolls beneath the bar (DESIGN_SYSTEM §2.5,
- * Scroll) by fading its opacity, never its colours: dur.micro on ease.fade in, the same 120 ms out;
- * the crossfade under Reduce Motion.
+ * and its bottom border. The material's backdrop filter is here too, not on the bar: at rest
+ * (opacity 0) nothing behind the bar is blurred or saturated, so a tinted page shows no band
+ * (TOOLBAR-MATERIAL-UNSCROLLED). It appears once content scrolls beneath the bar (DESIGN_SYSTEM
+ * §2.5, Scroll) by fading its opacity, never its colours or its filter: dur.micro on ease.fade in,
+ * the same 120 ms out; the crossfade under Reduce Motion. Once faded out it is also `invisible`,
+ * so the filter is not drawn at all (a filter layer at opacity 0 still shifts the page under it by
+ * a level in Chromium): the bar turns it on at once and off when the fade-out has ended.
  */
 export const TOOLBAR_BACKDROP =
-  "pointer-events-none absolute inset-x-0 top-0 -bottom-px -z-1 border-b border-separator bg-material-bar transition-opacity duration-(--motion-dur-micro) ease-fade motion-reduce:crossfade";
+  "material-bar pointer-events-none absolute inset-x-0 top-0 -bottom-px -z-1 border-b border-separator bg-material-bar transition-opacity duration-(--motion-dur-micro) ease-fade motion-reduce:crossfade";
 
 export const TOOLBAR_TITLE = "min-w-0 shrink truncate text-ui font-semibold text-label";
 
@@ -164,6 +168,15 @@ export function Toolbar({
   const visible = actions.slice(0, visibleCount);
   const hidden = actions.slice(visibleCount);
 
+  // The backdrop is drawn while shown and while it fades out; after that it is `invisible`.
+  const [wasScrolled, setWasScrolled] = useState(scrolled);
+  const [fadingOut, setFadingOut] = useState(false);
+  if (wasScrolled !== scrolled) {
+    setWasScrolled(scrolled);
+    setFadingOut(!scrolled);
+  }
+  const backdropState = scrolled ? "opacity-100" : fadingOut ? "opacity-0" : "invisible opacity-0";
+
   return (
     <BaseToolbar.Root
       aria-label={label}
@@ -173,7 +186,10 @@ export function Toolbar({
       <span
         aria-hidden
         data-toolbar-backdrop=""
-        className={cx(TOOLBAR_BACKDROP, scrolled ? "opacity-100" : "opacity-0")}
+        className={cx(TOOLBAR_BACKDROP, backdropState)}
+        onTransitionEnd={(event) => {
+          if (event.propertyName === "opacity" && !scrolled) setFadingOut(false);
+        }}
       />
       {leading}
       {title !== undefined && <span className={TOOLBAR_TITLE}>{title}</span>}
