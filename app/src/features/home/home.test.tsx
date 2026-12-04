@@ -13,37 +13,13 @@ import { commands, type DeckTreeNodeWithCounts, type MenuAction } from "../../ip
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
+import { enterStep, watchLateEnterMarks } from "../../test/enter-marks";
 import { peekStudyScope } from "../study/scope";
 import type { HomeApi } from "./api";
 import { TodayScreen } from "./TodayScreen";
 
 let store: MockStore;
 
-/**
- * Records every `data-enter` added to, changed on or removed from an element already on screen.
- * A step rises on insertion only (§2.5); one an element gains later restarts its rise under
- * `html[data-nav="forward"]`, so content already visible snaps out and rises again (NAV-JITTER).
- */
-function watchLateEnterMarks() {
-  const records: MutationRecord[] = [];
-  // The callback drains the queue as it runs, so the records are kept here as they arrive.
-  const observer = new MutationObserver((batch) => records.push(...batch));
-  observer.observe(document.body, {
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["data-enter"],
-    attributeOldValue: true,
-  });
-  return () => {
-    records.push(...observer.takeRecords());
-    observer.disconnect();
-    return records.map((r) => {
-      const el = r.target as Element;
-      const name = el.getAttribute("aria-label") ?? el.textContent.slice(0, 24);
-      return `<${el.tagName.toLowerCase()}> ${name}: ${r.oldValue ?? "none"} -> ${el.getAttribute("data-enter") ?? "none"}`;
-    });
-  };
-}
 const morning = () => new Date(2026, 10, 25, 9, 0);
 
 function setup(props: Parameters<typeof TodayScreen>[0] = {}) {
@@ -134,7 +110,7 @@ describe("Today screen", () => {
     );
   });
 
-  it("reveals bug: never gives an element already on screen an entrance mark when the data lands", async () => {
+  it("never gives an element already on screen an entrance mark when the data lands", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -147,12 +123,16 @@ describe("Today screen", () => {
       },
     };
     setup({ api });
+    // Drawn while loading, the hero must stay the same node: a remount would replay its rise.
+    const hero = enterStep(1);
+    expect(hero).not.toBeNull();
     const late = watchLateEnterMarks();
     act(() => {
       release();
     });
     await tiles();
     expect(late()).toEqual([]);
+    expect(enterStep(1), "the same hero node, not a remount").toBe(hero);
   });
 
   it("greets in the hero tile with the ring, one sentence and Study All", async () => {

@@ -27,7 +27,11 @@
 
 import { flushSync } from "react-dom";
 
-/** The longest the old screen stays while the new one gets its code and first data (ms). */
+/**
+ * The hold (ms): the longest the old screen stays while the new one's code loads, and the longest
+ * `after` (scroll, focus) waits for the new screen's first data, counted from the change's start.
+ * Inside it, the transition waits for that data at most `SNAPSHOT_WAIT_MS` with painting paused.
+ */
 export const SCREEN_HOLD_MS = 150;
 
 /**
@@ -87,18 +91,21 @@ function settle(entry: Owed | null): void {
   entry.after?.();
 }
 
-const within = (work: Promise<unknown>, ms: number) =>
-  ms <= 0
-    ? Promise.resolve()
-    : Promise.race([
-        work.then(
-          () => undefined,
-          () => undefined,
-        ),
-        new Promise<void>((resolve) => {
-          setTimeout(resolve, ms);
-        }),
-      ]);
+/** Waits for `work` (settled either way) at most `ms`; the timer goes once the work settles. */
+function within(work: Promise<unknown>, ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const out = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+  });
+  const settled = work.then(
+    () => undefined,
+    () => undefined,
+  );
+  return Promise.race([settled, out]).finally(() => {
+    clearTimeout(timer);
+  });
+}
 
 function startApi(): StartViewTransition | null {
   const doc = document as Document & { startViewTransition?: StartViewTransition };
@@ -203,7 +210,11 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     const done = () => {
       if (latest()) settle(entry);
     };
-    if (rest) void rest.then(done);
+    if (rest)
+      // Outside the callback nothing awaits it: an error in `after` is reported, not left unhandled.
+      void rest.then(done).catch((error: unknown) => {
+        console.error("frame: the screen change's scroll and focus failed", error);
+      });
     else done();
   });
   // Set after `start`: the update may already have run (and committed) inside it.

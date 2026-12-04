@@ -83,6 +83,19 @@ describe("changeScreen", () => {
     expect(after).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves no timer behind once the new screen is ready before the hold ends", async () => {
+    vi.useFakeTimers();
+    const after = vi.fn();
+    await changeScreen({
+      direction: "forward",
+      commit: vi.fn(),
+      ready: () => Promise.resolve(),
+      after,
+    });
+    expect(after).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount(), "the hold's timer is cleared").toBe(0);
+  });
+
   it("swaps at once at motion level 0 even where the API exists", () => {
     const runs = installFakeApi();
     const commit = vi.fn();
@@ -126,7 +139,7 @@ describe("changeScreen", () => {
     expect(document.documentElement.getAttribute("data-nav")).toBe("back");
   });
 
-  it("reveals bug: the old snapshot is taken under the previous marks, the swap under the new ones", async () => {
+  it("the old snapshot is taken under the previous marks, the swap under the new ones", async () => {
     // The browser captures the old screen after `startViewTransition` is called and before the
     // update callback runs. Marks set before the call restart the old screen's `data-enter` parts
     // (theme.css: a forward change to a title screen rises them from opacity 0), so the old
@@ -210,7 +223,7 @@ describe("changeScreen", () => {
     expect(after).toHaveBeenCalledTimes(1);
   });
 
-  it("reveals bug: cancelScreenChange stops a change waiting in the hold from committing", async () => {
+  it("cancelScreenChange stops a change waiting in the hold from committing", async () => {
     installFakeApi();
     const commit = vi.fn();
     let release: () => void = () => undefined;
@@ -224,7 +237,7 @@ describe("changeScreen", () => {
     expect(commit).not.toHaveBeenCalled();
   });
 
-  it("reveals bug: a change skipped before its update ran commits nothing and runs no `after`", async () => {
+  it("a change skipped before its update ran commits nothing and runs no `after`", async () => {
     // The browser still calls a skipped transition's update callback (it runs on a later frame).
     const updates: (() => Promise<void> | void)[] = [];
     const api = (update: () => Promise<void> | void) => {
@@ -271,7 +284,7 @@ describe("changeScreen", () => {
     ["while its wait goes on", false],
     ["after its wait ended", true],
   ])(
-    "reveals bug: cancelling a newer change runs the on-show change's `after` once (%s)",
+    "cancelling a newer change runs the on-show change's `after` once (%s)",
     async (_label, readyFirst) => {
       const runs = installFakeApi();
       const after = vi.fn();
@@ -337,7 +350,7 @@ describe("changeScreen", () => {
     return runs;
   }
 
-  it("reveals bug: cancelling a change waiting in the hold doesn't cut the on-show screen's entrance", async () => {
+  it("cancelling a change waiting in the hold doesn't cut the on-show screen's entrance", async () => {
     const runs = installRunningApi();
     const afterA = vi.fn();
     let release: () => void = () => undefined;
@@ -387,30 +400,27 @@ describe("changeScreen", () => {
   it.each([
     ["with the View Transitions API", installFakeApi],
     ["without the View Transitions API", () => undefined],
-  ])(
-    "reveals bug: a commit that throws still drops the wait for readiness (%s)",
-    async (_label, setup) => {
-      const runs = setup();
-      const signals: AbortSignal[] = [];
-      const ready = (signal: AbortSignal) => {
-        signals.push(signal);
-        return new Promise<void>(() => undefined);
-      };
-      const commit = () => {
-        throw new Error("commit failed");
-      };
-      const p = changeScreen({ direction: "forward", commit, ready });
-      // Without the API the change itself rejects; with it, the transition's update does.
-      await Promise.allSettled([p, ...(runs ?? []).map((run) => run.done)]);
-      expect(signals.map((signal) => signal.aborted)).toEqual([true]);
-    },
-  );
+  ])("a commit that throws still drops the wait for readiness (%s)", async (_label, setup) => {
+    const runs = setup();
+    const signals: AbortSignal[] = [];
+    const ready = (signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise<void>(() => undefined);
+    };
+    const commit = () => {
+      throw new Error("commit failed");
+    };
+    const p = changeScreen({ direction: "forward", commit, ready });
+    // Without the API the change itself rejects; with it, the transition's update does.
+    await Promise.allSettled([p, ...(runs ?? []).map((run) => run.done)]);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+  });
 
   it.each([
     ["with the View Transitions API", installFakeApi],
     ["without the View Transitions API", () => undefined],
   ])(
-    "reveals bug: the wait for readiness is dropped once it ends, ready or out of time (%s)",
+    "the wait for readiness is dropped once it ends, ready or out of time (%s)",
     async (_label, setup) => {
       vi.useFakeTimers();
       const runs = setup();
@@ -531,6 +541,20 @@ describe("changeScreen", () => {
       await vi.advanceTimersByTimeAsync(SCREEN_HOLD_MS * 2);
       expect(first).not.toHaveBeenCalled();
       expect(second).toHaveBeenCalledTimes(1);
+    });
+
+    it("an `after` that throws once the data is in, after the callback, is reported, not left unhandled", async () => {
+      // Unhandled, the error would be an unhandled rejection: Vitest fails the run on one.
+      vi.useFakeTimers();
+      installFakeApi();
+      const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const failure = new Error("restore failed");
+      const after = () => {
+        throw failure;
+      };
+      await changeScreen({ direction: "forward", commit: vi.fn(), ready: readyAt(120), after });
+      await vi.advanceTimersByTimeAsync(SCREEN_HOLD_MS);
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining("frame:"), failure);
     });
   });
 });
