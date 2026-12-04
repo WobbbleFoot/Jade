@@ -169,9 +169,8 @@ export function DeckOverview({
     madeCurrent.current = deckId;
     api
       .decksSetCurrent(deckId)
-      .then((r) => {
-        if (r.status === "ok") void applyChanges(client, r.data.changes);
-      })
+      // Returned, so a failed refresh lands in the catch below too.
+      .then((r) => (r.status === "ok" ? applyChanges(client, r.data.changes) : undefined))
       // Nothing for the user to do (Study sets it again); keep a trace for debugging.
       .catch((e: unknown) => {
         console.warn("decks_set_current failed", e);

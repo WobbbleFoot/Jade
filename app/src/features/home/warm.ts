@@ -58,7 +58,10 @@ export interface WarmOptions<T> {
 export interface WarmQuery<T> {
   /** The last answer, also while it refreshes or after a refresh failed. */
   data: T | undefined;
-  /** The answer was read during this visit (not only kept from an earlier one). */
+  /**
+   * The answer was read during this visit (not only kept from an earlier one). Any write to the
+   * entry during the visit counts, a `setQueryData` included (no screen does that today).
+   */
   fresh: boolean;
   /** Set only while there is no data; it stays while Try again is working. */
   error: CommandError | null;
@@ -102,15 +105,19 @@ export function useWarmQuery<T>(
     client,
   );
   // Where this key's answer and failures stood when it came on screen (this mount, or the key
-  // change that brought it): what came after was read for this visit.
+  // change that brought it): what came after was read for this visit. The counts belong to one
+  // Query instance: when the cache is cleared under a mounted screen (a profile switch), the
+  // rebuilt one starts again at 0 and was made during this visit, so all of it counts.
   const hash = hashKey(key);
-  const counts = () => {
-    const state = client.getQueryCache().get(hash)?.state;
-    return { data: state?.dataUpdateCount ?? 0, errors: state?.errorUpdateCount ?? 0 };
-  };
-  const [base, setBase] = useState(() => ({ hash, ...counts() }));
-  if (base.hash !== hash) setBase({ hash, ...counts() });
-  const fresh = base.hash === hash && counts().data > base.data;
+  const entry = client.getQueryCache().get(hash);
+  const counts = () => ({
+    data: entry?.state.dataUpdateCount ?? 0,
+    errors: entry?.state.errorUpdateCount ?? 0,
+  });
+  const [base, setBase] = useState(() => ({ hash, query: entry, ...counts() }));
+  if (base.hash !== hash) setBase({ hash, query: entry, ...counts() });
+  else if (base.query !== entry) setBase({ hash, query: entry, data: 0, errors: 0 });
+  const fresh = base.hash === hash && base.query === entry && counts().data > base.data;
 
   // A forgettable answer from before this visit is not shown, and a failed refresh does not make
   // it trusted: the first frame waits for an answer read now (a deck deleted, then restored by
@@ -126,12 +133,12 @@ export function useWarmQuery<T>(
   if (!empty && held !== null) setHeld(null);
 
   // A failed refresh over kept data: say so once per failure (not for one from before this visit).
-  const seenFailure = useRef({ hash: base.hash, count: base.errors });
+  // It resets with the baseline (a new key, or a new Query instance under the same key).
+  const seenFailure = useRef({ base, count: base.errors });
   const failures = result.errorUpdateCount;
   const failedOverData = result.error !== null && !empty;
   useEffect(() => {
-    if (seenFailure.current.hash !== base.hash)
-      seenFailure.current = { hash: base.hash, count: base.errors };
+    if (seenFailure.current.base !== base) seenFailure.current = { base, count: base.errors };
     if (failures <= seenFailure.current.count) return;
     seenFailure.current.count = failures;
     if (failedOverData)
@@ -183,13 +190,14 @@ const BACKGROUND = [SCREEN_AGGREGATES.today.key, SCREEN_AGGREGATES.decks.key];
 /**
  * After a screen's own op (delete, rename, move, create, undo…): everything its changes make
  * stale refreshes as after any op, this screen's answer always (even when the changes name
- * nothing it reads), and Today's and Decks' kept answers also when they are not on screen, so the
- * next visit never opens on what the op changed (a deleted deck). Deck overviews kept for other
- * decks are only marked stale: they refresh on their visit (there can be many).
+ * nothing it reads), and Today's and Decks' kept answers also when they are not on screen.
+ * Deck overviews kept for other decks are only marked stale: they refresh on their visit (there
+ * can be many).
  *
- * Resolves once this screen's answer is in; the background refresh is not waited for (a slow
- * stats read must never hold back an Undo toast or a dialog), and its failure is left to the
- * next visit, which refreshes again.
+ * Resolves once this screen's answer is in. Today's and Decks' background refresh is started but
+ * not awaited (a slow stats read must never hold back an Undo toast or a dialog), and its failure
+ * is left to the next visit, which refreshes again. A visit made before that read lands shows the
+ * kept answer (it can still list a deleted deck) and refreshes it in place.
  */
 export async function settleOp(
   client: QueryClient,
