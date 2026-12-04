@@ -2654,6 +2654,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Spec `2dff9c61`: §4 diagram (Today, Decks, Browse, Statistics, Insights, gap, ⚙ Settings), the pinned-row paragraph, windows line without Settings (opens in main), §3 Sidebar list, §5.9 title.
 - e2e guard written (`app/e2e/nav/sidebar-settings.spec.ts`), not run yet: slot asked.
 
+### 2026-12-04T06:00Z — SIDEBAR-SETTINGS slot run; pictures; quick gate; to review
+- MSG-IN (master): slot granted (~15 min); section-ids.ts line granted; `7a11cd9b` without trailer accepted and logged, leave it.
+- Slot (Chromium, load 7–17): guard red with the AppFrame change taken out (line 18), green with it; `e2e/nav` + `e2e/smooth` workers=2 **51/51**; gallery.visual frame + sidebar-button updated; look checks by a scratch spec put in `app/e2e` untracked and deleted after (narrow peek, focus ring, current, Insights on). MSG-OUT: slot done.
+- **Finding (G6):** plain `--update-snapshots` left `frame-*` untouched: the old pictures still passed. `maxDiffPixelRatio 0.002` absorbs a whole new 32 px sidebar row in a 1280×800 shot. Rewrote with `--update-snapshots=all`; viewed frame-light, frame-dark, sidebar-button light/dark/light-hc. To the master with the review request.
+- Commit `ac4be294` (guard, 7 pictures, report). Quick gate on the changed paths: `PASS G0 G1 G8` (vitest 1211).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|

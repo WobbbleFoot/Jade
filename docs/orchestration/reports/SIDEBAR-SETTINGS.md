@@ -61,7 +61,7 @@
   - current: the selected fill, and nothing selected in the tree;
   - Insights on: the row stays at the bottom.
   - Every picture viewed by me in light, dark, high contrast and right to left. The row matches the tree rows' inset, icon column, height and selected fill.
-- Gates: _pending (after review)._
+- Quick gate on the changed paths (head `ac4be294`): `PASS G0 G1 G8` (vitest 1211). Merge gate: after review.
 
 ## Notes
 - The merge of origin/main `7a11cd9b` has no Co-Authored-By trailer. Redoing it was refused (a hard reset), so it was left as it is. The master was told.
