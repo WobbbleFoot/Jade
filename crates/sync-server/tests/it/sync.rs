@@ -543,6 +543,21 @@ async fn idle_sessions_roll_back_and_unlock() {
     start_session(&http, 1).await;
 }
 
+/// FLAKE-SYNC-BUSY regression guard: the finish reply must only go out once the account's file
+/// lock is free, so a client that syncs again right away (sync-on-close after a manual sync)
+/// is never refused as "a sync is already running". No wait between the two on purpose.
+#[tokio::test(flavor = "multi_thread")]
+async fn next_sync_is_not_refused_busy_after_finish() {
+    let server = Server::start(Duration::from_secs(60)).await;
+    let nt = seed(&server);
+    let mut a = device(&server, "a");
+    let http = server.http.clone();
+    add_note(&mut a.col, nt, "first");
+    assert_eq!(sync(&mut a, &http).await, SanityResponse::Ok);
+    let meta = http.post(ep::SYNC_META, meta_body(&a)).await;
+    assert_eq!(meta.status, 200, "meta right after finish was refused");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn first_sync_and_auth_rules() {
     let server = Server::start(Duration::from_secs(60)).await;

@@ -318,12 +318,12 @@ pub async fn start(
         .name(format!("sync-{user}"))
         .spawn(move || {
             // The lock is released whenever the session ends (commit, rollback or timeout),
-            // before the finish reply, so the client can sync again right away.
-            run_session(&path, &marker, last, idle, rx, ready_tx, || {
+            // after the collection is closed and before the finish reply, so the client can
+            // sync again right away and full sync may touch the files.
+            run_session(&path, &marker, last, idle, rx, ready_tx, move || {
                 sessions.remove(user, &sid);
+                drop(files);
             });
-            // The collection is closed by now; full sync may touch the files.
-            drop(files);
         });
     if let Err(err) = spawned {
         state.sessions.remove(user, &session_id);

@@ -192,11 +192,13 @@ jobs:
           xvfb-run -a -s "-screen 0 1920x1080x24" cargo run -p jade-app --example webview_motion_probe | tee motion.log || code=$?
           echo "webview motion probe, Linux under xvfb (software-rendering floor), exit $code:" >> "$GITHUB_STEP_SUMMARY"
           grep '^SUMMARY ' motion.log >> "$GITHUB_STEP_SUMMARY" || true
+          grep '^RESULT: ' motion.log >> "$GITHUB_STEP_SUMMARY" || true
           exit "$code"
       - name: webview motion probe self-test under xvfb, report-only (WEBVIEW-MOTION-PROBE)
         # Busy-waits 50 ms on every other frame during a change: exit 0 means the probe saw the
-        # jank in WebKitGTK under xvfb, exit 1 "JANK NOT SEEN" that its numbers cannot be trusted
-        # there. Runs after the step above, which installed xvfb.
+        # jank in every change in WebKitGTK under xvfb; exit 1 is JANK NOT SEEN (its numbers
+        # cannot be trusted there), PAGE ERROR or INCOMPLETE, and the RESULT line tells which.
+        # Runs after the step above, which installed xvfb.
         if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
         continue-on-error: true
         timeout-minutes: 8
@@ -205,8 +207,9 @@ jobs:
           command -v xvfb-run || { sudo timeout 300 apt-get update && sudo timeout 300 apt-get install -y xvfb; }
           code=0
           xvfb-run -a -s "-screen 0 1920x1080x24" cargo run -p jade-app --example webview_motion_probe -- --self-test-jank | tee motion-self-test.log || code=$?
-          echo "webview motion probe --self-test-jank, Linux under xvfb, exit $code (0 = jank seen):" >> "$GITHUB_STEP_SUMMARY"
+          echo "webview motion probe --self-test-jank, Linux under xvfb, exit $code (0 = jank seen in every change; 1 = see RESULT: JANK NOT SEEN, PAGE ERROR or INCOMPLETE):" >> "$GITHUB_STEP_SUMMARY"
           grep '^SUMMARY ' motion-self-test.log >> "$GITHUB_STEP_SUMMARY" || true
+          grep '^RESULT: ' motion-self-test.log >> "$GITHUB_STEP_SUMMARY" || true
           exit "$code"
 
   app:
@@ -523,18 +526,21 @@ jobs:
           cargo run -p jade-app --example webview_motion_probe | tee motion.log || code=$?
           echo "webview motion probe, ${{ runner.os }}, exit $code:" >> "$GITHUB_STEP_SUMMARY"
           grep '^SUMMARY ' motion.log >> "$GITHUB_STEP_SUMMARY" || true
+          grep '^RESULT: ' motion.log >> "$GITHUB_STEP_SUMMARY" || true
           exit "$code"
       - name: webview motion probe self-test, report-only (WEBVIEW-MOTION-PROBE)
         # Busy-waits 50 ms on every other frame during a change: exit 0 means the probe saw the
-        # jank on this engine, exit 1 "JANK NOT SEEN" that its numbers cannot be trusted here.
+        # jank in every change on this engine; exit 1 is JANK NOT SEEN (its numbers cannot be
+        # trusted here), PAGE ERROR or INCOMPLETE, and the RESULT line tells which.
         if: ${{ !cancelled() }}
         continue-on-error: true
         timeout-minutes: 8
         run: |
           code=0
           cargo run -p jade-app --example webview_motion_probe -- --self-test-jank | tee motion-self-test.log || code=$?
-          echo "webview motion probe --self-test-jank, ${{ runner.os }}, exit $code (0 = jank seen):" >> "$GITHUB_STEP_SUMMARY"
+          echo "webview motion probe --self-test-jank, ${{ runner.os }}, exit $code (0 = jank seen in every change; 1 = see RESULT: JANK NOT SEEN, PAGE ERROR or INCOMPLETE):" >> "$GITHUB_STEP_SUMMARY"
           grep '^SUMMARY ' motion-self-test.log >> "$GITHUB_STEP_SUMMARY" || true
+          grep '^RESULT: ' motion-self-test.log >> "$GITHUB_STEP_SUMMARY" || true
           exit "$code"
 
   heavy:

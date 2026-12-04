@@ -123,6 +123,24 @@ impl Server {
     fn counts(&self) -> jade_sync_types::collection::SanityCounts {
         self.open().sync_sanity_counts().unwrap()
     }
+
+    /// True once the account's file lock is free: a read-only `meta` probe answers 200, not
+    /// 409. A session whose `start` reply was lost holds the lock until its idle timeout.
+    fn lock_free(&self) -> bool {
+        let body = serde_json::json!({
+            "client_version": "probe", "scm": 0, "mod": 0, "last_sync_usn": 0,
+            "empty": true, "pending_changes": false,
+        });
+        let reply = self.http().send(SyncRequest {
+            method: "POST",
+            path: ep::SYNC_META.into(),
+            body: serde_json::to_vec(&body).unwrap(),
+            content_type: Some(CONTENT_TYPE_JSON),
+            content_encoding: None,
+            bearer: Some(self.auth.access_token.clone()),
+        });
+        reply.is_ok_and(|r| r.status == 200)
+    }
 }
 
 struct Device {
@@ -304,6 +322,14 @@ fn data_safety_incremental_sync_survives_a_failure_at_every_request() {
                 assert!(
                     a.col.sync_has_pending().unwrap(),
                     "{label}: pending work lost"
+                );
+            }
+            // The client never got the session id of a `start` whose reply was lost, so it
+            // can't abort it: like a real client, wait for the server's idle timeout.
+            if fault == Fault::After && paths[nth - 1].starts_with(ep::SYNC_START) {
+                assert!(
+                    wait_until(Duration::from_secs(10), || server.lock_free()),
+                    "{label}: orphaned session never released the lock"
                 );
             }
             // Retry always converges, with no duplicate of the note anywhere.
