@@ -1,4 +1,4 @@
-# Handoff: apple-designer (the AW redesign of Jade)    (2026-12-04T01:40Z)
+# Handoff: apple-designer (the AW redesign of Jade)    (2026-12-04T01:37Z)
 
 **Why this exists:** the owner, verbatim (relayed by the master): "make all lead agents: master, designer, researcher, and assistant to write their own respective handoffs. I will / clear all the lead agents context, point them to their handoffs". A fresh designer session resumes from this file alone.
 
