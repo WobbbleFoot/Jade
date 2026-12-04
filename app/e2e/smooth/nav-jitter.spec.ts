@@ -26,6 +26,9 @@
  * one security spec). Run from app/:
  *   PW_JITTER=1 pnpm exec playwright test e2e/smooth/nav-jitter.spec.ts --workers=1 --output <dir>
  * Each test keeps a video and a trace of its whole run. The thresholds come after the fixes.
+ *
+ * A measuring probe kept for the NAV-COMMIT-RENDER and AW-MOTION re-measurements: delete it once
+ * those close.
  */
 import process from "node:process";
 import { type Browser, type CDPSession, type Page, expect, test } from "@playwright/test";
@@ -71,10 +74,10 @@ interface JitterLog {
   /** Long tasks (start, duration): main-thread work of 50 ms or more. */
   longTasks: { at: number; ms: number }[];
 }
-type JitterWindow = Window & { __jitter?: JitterLog; __jitterPre?: WeakSet<Element> };
+type NavJitterWindow = Window & { __navJitter?: JitterLog; __navJitterPre?: WeakSet<Element> };
 
 /** Init script, top frame only: records the change from the measured press on. */
-function installJitter() {
+function installNavProbe() {
   if (window.top !== window) return;
   const log: JitterLog = {
     armed: false,
@@ -89,9 +92,9 @@ function installJitter() {
     mainMutations: [],
     longTasks: [],
   };
-  const w = window as JitterWindow;
-  w.__jitter = log;
-  w.__jitterPre = new WeakSet();
+  const w = window as NavJitterWindow;
+  w.__navJitter = log;
+  w.__navJitterPre = new WeakSet();
   const now = () => performance.now();
   const describe = (el: Element) => {
     const label = el.getAttribute("aria-label") ?? el.textContent.trim().slice(0, 20);
@@ -139,7 +142,7 @@ function installJitter() {
           // What the new snapshot shows: every node in <main> now counts as already on screen.
           const pre = new WeakSet<Element>();
           for (const el of main()?.querySelectorAll("*") ?? []) pre.add(el);
-          w.__jitterPre = pre;
+          w.__navJitterPre = pre;
         },
         () => undefined,
       );
@@ -170,7 +173,7 @@ function installJitter() {
       name: kind === "animation" ? ae.animationName : ae.propertyName,
       target: describe(target),
       enter: target.getAttribute("data-enter"),
-      preexisting: w.__jitterPre?.has(target) ?? false,
+      preexisting: w.__navJitterPre?.has(target) ?? false,
       boxed: rect.width > 0 && rect.height > 0,
       inMain: m?.contains(target) ?? false,
       inToolbar: inToolbar(target),
@@ -230,8 +233,8 @@ function installJitter() {
 /** Starts a measuring window: clears the log, arms it. The press inside the action is t = 0. */
 function arm(page: Page) {
   return page.evaluate(() => {
-    const log = (window as JitterWindow).__jitter;
-    if (!log) throw new Error("jitter probe not installed");
+    const log = (window as NavJitterWindow).__navJitter;
+    if (!log) throw new Error("nav-jitter probe not installed");
     Object.assign(log, {
       armed: true,
       press: null,
@@ -250,8 +253,8 @@ function arm(page: Page) {
 
 function readLog(page: Page): Promise<JitterLog> {
   return page.evaluate(() => {
-    const log = (window as JitterWindow).__jitter;
-    if (!log) throw new Error("jitter probe not installed");
+    const log = (window as NavJitterWindow).__navJitter;
+    if (!log) throw new Error("nav-jitter probe not installed");
     log.armed = false;
     return JSON.parse(JSON.stringify(log)) as JitterLog;
   });
@@ -427,7 +430,7 @@ test.describe("navigation jitter (measures only) @jitter", () => {
       for (const step of STEPS) {
         const title = `${warm ? "warm" : "cold"} ${step.name} at ${String(latency)} ms`;
         test(title, async ({ page, browser }) => {
-          await page.addInitScript(installJitter);
+          await page.addInitScript(installNavProbe);
           await openSmooth(page, { latency });
           await waitForScreen(page, "Today");
           // Warm: every screen of the loop visited once (its code loaded), as when the owner
@@ -454,7 +457,7 @@ test.describe("navigation jitter (measures only) @jitter", () => {
           // The window: until every view transition has finished, the page is still, and 1 s has
           // passed since the press (the layout-shift window).
           await page.waitForFunction(() => {
-            const log = (window as JitterWindow).__jitter;
+            const log = (window as NavJitterWindow).__navJitter;
             return (
               log?.press != null &&
               performance.now() - log.press > 1000 &&
