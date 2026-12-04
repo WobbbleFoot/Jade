@@ -952,3 +952,234 @@ fn single_field_positional_matches_per_row_semantics() {
         );
     }
 }
+
+const EVERY_COLUMN: [BrowserColumn; 21] = [
+    BrowserColumn::SortField,
+    BrowserColumn::Question,
+    BrowserColumn::Answer,
+    BrowserColumn::Deck,
+    BrowserColumn::Due,
+    BrowserColumn::Interval,
+    BrowserColumn::Ease,
+    BrowserColumn::Stability,
+    BrowserColumn::Retrievability,
+    BrowserColumn::Reps,
+    BrowserColumn::Lapses,
+    BrowserColumn::CardCreated,
+    BrowserColumn::CardModified,
+    BrowserColumn::NoteModified,
+    BrowserColumn::Notetype,
+    BrowserColumn::Template,
+    BrowserColumn::Tags,
+    BrowserColumn::Position,
+    BrowserColumn::Flag,
+    BrowserColumn::OriginalPosition,
+    BrowserColumn::CardCount,
+];
+
+/// Golden `ORDER BY` bodies for every column, mode and direction (BROWSER-INDEX-OF). Captured
+/// before the `OrderTerm` refactor, which must not change a byte.
+#[test]
+fn order_clause_snapshot_every_column() {
+    use super::sqlwriter::{SearchMode, order_clause};
+    let mut out = String::new();
+    for mode in [SearchMode::Cards, SearchMode::Notes] {
+        for column in EVERY_COLUMN {
+            for reverse in [false, true] {
+                let order = SearchOrder::Column { column, reverse };
+                let clause = order_clause(&order, mode, (0, 0), Some("RANK"));
+                out.push_str(&format!("{mode:?} {column:?} {reverse}: {clause}\n"));
+            }
+        }
+    }
+    assert_eq!(out, ORDER_CLAUSE_GOLDEN);
+}
+
+const ORDER_CLAUSE_GOLDEN: &str = "\
+Cards SortField false: n.sfld COLLATE NOCASE ASC, c.ord ASC, c.id ASC\n\
+Cards SortField true: n.sfld COLLATE NOCASE DESC, c.ord DESC, c.id DESC\n\
+Cards Question false: c.id ASC\n\
+Cards Question true: c.id DESC\n\
+Cards Answer false: c.id ASC\n\
+Cards Answer true: c.id DESC\n\
+Cards Deck false: RANK ASC, c.id ASC\n\
+Cards Deck true: RANK DESC, c.id DESC\n\
+Cards Due false: c.type ASC, c.due ASC, c.id ASC\n\
+Cards Due true: c.type DESC, c.due DESC, c.id DESC\n\
+Cards Interval false: c.ivl ASC, c.id ASC\n\
+Cards Interval true: c.ivl DESC, c.id DESC\n\
+Cards Ease false: (c.type = 0) ASC, c.factor ASC, c.id ASC\n\
+Cards Ease true: (c.type = 0) DESC, c.factor DESC, c.id DESC\n\
+Cards Stability false: (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END) ASC, c.id ASC\n\
+Cards Stability true: (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END) DESC, c.id DESC\n\
+Cards Retrievability false: (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END) ASC, c.id ASC\n\
+Cards Retrievability true: (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END) DESC, c.id DESC\n\
+Cards Reps false: c.reps ASC, c.id ASC\n\
+Cards Reps true: c.reps DESC, c.id DESC\n\
+Cards Lapses false: c.lapses ASC, c.id ASC\n\
+Cards Lapses true: c.lapses DESC, c.id DESC\n\
+Cards CardCreated false: n.id ASC, c.ord ASC, c.id ASC\n\
+Cards CardCreated true: n.id DESC, c.ord DESC, c.id DESC\n\
+Cards CardModified false: c.mod ASC, c.id ASC\n\
+Cards CardModified true: c.mod DESC, c.id DESC\n\
+Cards NoteModified false: n.mod ASC, c.id ASC\n\
+Cards NoteModified true: n.mod DESC, c.id DESC\n\
+Cards Notetype false: RANK ASC, c.id ASC\n\
+Cards Notetype true: RANK DESC, c.id DESC\n\
+Cards Template false: n.mid ASC, c.ord ASC, c.id ASC\n\
+Cards Template true: n.mid DESC, c.ord DESC, c.id DESC\n\
+Cards Tags false: n.tags ASC, c.id ASC\n\
+Cards Tags true: n.tags DESC, c.id DESC\n\
+Cards Position false: (c.type != 0) ASC, c.due ASC, c.id ASC\n\
+Cards Position true: (c.type != 0) DESC, c.due DESC, c.id DESC\n\
+Cards Flag false: (c.flags & 7) ASC, c.id ASC\n\
+Cards Flag true: (c.flags & 7) DESC, c.id DESC\n\
+Cards OriginalPosition false: (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.pos') END) ASC, c.id ASC\n\
+Cards OriginalPosition true: (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.pos') END) DESC, c.id DESC\n\
+Cards CardCount false: c.id ASC\n\
+Cards CardCount true: c.id DESC\n\
+Notes SortField false: n.sfld COLLATE NOCASE ASC, MIN(c.ord) ASC, n.id ASC\n\
+Notes SortField true: n.sfld COLLATE NOCASE DESC, MIN(c.ord) DESC, n.id DESC\n\
+Notes Question false: n.id ASC\n\
+Notes Question true: n.id DESC\n\
+Notes Answer false: n.id ASC\n\
+Notes Answer true: n.id DESC\n\
+Notes Deck false: MIN(RANK) ASC, n.id ASC\n\
+Notes Deck true: MIN(RANK) DESC, n.id DESC\n\
+Notes Due false: MIN(c.type) ASC, MIN(c.due) ASC, n.id ASC\n\
+Notes Due true: MIN(c.type) DESC, MIN(c.due) DESC, n.id DESC\n\
+Notes Interval false: MIN(c.ivl) ASC, n.id ASC\n\
+Notes Interval true: MIN(c.ivl) DESC, n.id DESC\n\
+Notes Ease false: MIN((c.type = 0)) ASC, MIN(c.factor) ASC, n.id ASC\n\
+Notes Ease true: MIN((c.type = 0)) DESC, MIN(c.factor) DESC, n.id DESC\n\
+Notes Stability false: MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) ASC, n.id ASC\n\
+Notes Stability true: MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) DESC, n.id DESC\n\
+Notes Retrievability false: MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) ASC, n.id ASC\n\
+Notes Retrievability true: MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) DESC, n.id DESC\n\
+Notes Reps false: MIN(c.reps) ASC, n.id ASC\n\
+Notes Reps true: MIN(c.reps) DESC, n.id DESC\n\
+Notes Lapses false: MIN(c.lapses) ASC, n.id ASC\n\
+Notes Lapses true: MIN(c.lapses) DESC, n.id DESC\n\
+Notes CardCreated false: n.id ASC, MIN(c.ord) ASC, n.id ASC\n\
+Notes CardCreated true: n.id DESC, MIN(c.ord) DESC, n.id DESC\n\
+Notes CardModified false: MIN(c.mod) ASC, n.id ASC\n\
+Notes CardModified true: MIN(c.mod) DESC, n.id DESC\n\
+Notes NoteModified false: n.mod ASC, n.id ASC\n\
+Notes NoteModified true: n.mod DESC, n.id DESC\n\
+Notes Notetype false: RANK ASC, n.id ASC\n\
+Notes Notetype true: RANK DESC, n.id DESC\n\
+Notes Template false: n.mid ASC, MIN(c.ord) ASC, n.id ASC\n\
+Notes Template true: n.mid DESC, MIN(c.ord) DESC, n.id DESC\n\
+Notes Tags false: n.tags ASC, n.id ASC\n\
+Notes Tags true: n.tags DESC, n.id DESC\n\
+Notes Position false: MIN((c.type != 0)) ASC, MIN(c.due) ASC, n.id ASC\n\
+Notes Position true: MIN((c.type != 0)) DESC, MIN(c.due) DESC, n.id DESC\n\
+Notes Flag false: MIN((c.flags & 7)) ASC, n.id ASC\n\
+Notes Flag true: MIN((c.flags & 7)) DESC, n.id DESC\n\
+Notes OriginalPosition false: MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.pos') END)) ASC, n.id ASC\n\
+Notes OriginalPosition true: MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.pos') END)) DESC, n.id DESC\n\
+Notes CardCount false: COUNT(c.id) ASC, n.id ASC\n\
+Notes CardCount true: COUNT(c.id) DESC, n.id DESC\n";
+
+/// Golden full `build_query` SQL (SELECT, FROM, WHERE, GROUP BY, ORDER BY) for every column and
+/// mode, whole-collection search, ascending (BROWSER-INDEX-OF r1). Captured before the r1 perf
+/// changes, which touch only the positions pass: the browser's own query must not change.
+#[test]
+fn build_query_snapshot_every_column() {
+    use super::sqlwriter::{SearchMode, build_query};
+    let f = fixture();
+    let nodes = super::parser::parse("").unwrap();
+    let mut out = String::new();
+    for mode in [SearchMode::Cards, SearchMode::Notes] {
+        for column in EVERY_COLUMN {
+            let order = SearchOrder::Column {
+                column,
+                reverse: false,
+            };
+            let (sql, args) = build_query(&f.col, &nodes, mode, &order).unwrap();
+            assert!(args.is_empty(), "{mode:?} {column:?}");
+            out.push_str(&format!("{mode:?} {column:?}: {sql}\n"));
+        }
+    }
+    assert_eq!(out, BUILD_QUERY_GOLDEN);
+}
+
+const BUILD_QUERY_GOLDEN: &str = "\
+Cards SortField: SELECT c.id FROM notes n CROSS JOIN cards c ON c.nid = n.id WHERE (true) ORDER BY n.sfld COLLATE NOCASE ASC, c.ord ASC, c.id ASC\n\
+Cards Question: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.id ASC\n\
+Cards Answer: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.id ASC\n\
+Cards Deck: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (CASE c.did WHEN 1710084600005 THEN 0 WHEN 1 THEN 1 WHEN 1710084600004 THEN 2 WHEN 1710084600002 THEN 3 WHEN 1710084600003 THEN 4 ELSE 5 END) ASC, c.id ASC\n\
+Cards Due: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.type ASC, c.due ASC, c.id ASC\n\
+Cards Interval: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.ivl ASC, c.id ASC\n\
+Cards Ease: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (c.type = 0) ASC, c.factor ASC, c.id ASC\n\
+Cards Stability: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END) ASC, c.id ASC\n\
+Cards Retrievability: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END) ASC, c.id ASC\n\
+Cards Reps: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.reps ASC, c.id ASC\n\
+Cards Lapses: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.lapses ASC, c.id ASC\n\
+Cards CardCreated: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY n.id ASC, c.ord ASC, c.id ASC\n\
+Cards CardModified: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.mod ASC, c.id ASC\n\
+Cards NoteModified: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY n.mod ASC, c.id ASC\n\
+Cards Notetype: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (CASE n.mid WHEN 1710084600000 THEN 0 WHEN 1710084600001 THEN 1 ELSE 2 END) ASC, c.id ASC\n\
+Cards Template: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY n.mid ASC, c.ord ASC, c.id ASC\n\
+Cards Tags: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY n.tags ASC, c.id ASC\n\
+Cards Position: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (c.type != 0) ASC, c.due ASC, c.id ASC\n\
+Cards Flag: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (c.flags & 7) ASC, c.id ASC\n\
+Cards OriginalPosition: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.pos') END) ASC, c.id ASC\n\
+Cards CardCount: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.id ASC\n\
+Notes SortField: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.sfld COLLATE NOCASE ASC, MIN(c.ord) ASC, n.id ASC\n\
+Notes Question: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.id ASC\n\
+Notes Answer: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.id ASC\n\
+Notes Deck: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((CASE c.did WHEN 1710084600005 THEN 0 WHEN 1 THEN 1 WHEN 1710084600004 THEN 2 WHEN 1710084600002 THEN 3 WHEN 1710084600003 THEN 4 ELSE 5 END)) ASC, n.id ASC\n\
+Notes Due: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN(c.type) ASC, MIN(c.due) ASC, n.id ASC\n\
+Notes Interval: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN(c.ivl) ASC, n.id ASC\n\
+Notes Ease: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((c.type = 0)) ASC, MIN(c.factor) ASC, n.id ASC\n\
+Notes Stability: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) ASC, n.id ASC\n\
+Notes Retrievability: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) ASC, n.id ASC\n\
+Notes Reps: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN(c.reps) ASC, n.id ASC\n\
+Notes Lapses: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN(c.lapses) ASC, n.id ASC\n\
+Notes CardCreated: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.id ASC, MIN(c.ord) ASC, n.id ASC\n\
+Notes CardModified: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN(c.mod) ASC, n.id ASC\n\
+Notes NoteModified: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.mod ASC, n.id ASC\n\
+Notes Notetype: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY (CASE n.mid WHEN 1710084600000 THEN 0 WHEN 1710084600001 THEN 1 ELSE 2 END) ASC, n.id ASC\n\
+Notes Template: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.mid ASC, MIN(c.ord) ASC, n.id ASC\n\
+Notes Tags: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.tags ASC, n.id ASC\n\
+Notes Position: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((c.type != 0)) ASC, MIN(c.due) ASC, n.id ASC\n\
+Notes Flag: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((c.flags & 7)) ASC, n.id ASC\n\
+Notes OriginalPosition: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.pos') END)) ASC, n.id ASC\n\
+Notes CardCount: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY COUNT(c.id) ASC, n.id ASC\n";
+
+/// The positions pass reads each key once per target. A computed Cards key (name rank, JSON)
+/// must run in a co-routine, so it is computed once per row and not once per reference
+/// (BROWSER-INDEX-OF r1: 8 ids by deck went from 35.4M to 17.7M VM steps at 200k cards).
+/// Plain Cards keys stay flattened (copying them costs more than re-reading).
+#[test]
+fn keyed_rows_source_computes_costly_keys_once() {
+    use super::sqlwriter::{SearchMode, build_keyed_query};
+    let f = fixture();
+    let nodes = super::parser::parse("").unwrap();
+    for (mode, column, once) in [
+        (SearchMode::Cards, BrowserColumn::Deck, true),
+        (SearchMode::Cards, BrowserColumn::Notetype, true),
+        (SearchMode::Cards, BrowserColumn::Stability, true),
+        (SearchMode::Cards, BrowserColumn::OriginalPosition, true),
+        (SearchMode::Cards, BrowserColumn::SortField, false),
+        (SearchMode::Cards, BrowserColumn::Due, false),
+        // A Notes search's `GROUP BY` subquery is never flattened.
+        (SearchMode::Notes, BrowserColumn::Deck, true),
+        (SearchMode::Notes, BrowserColumn::SortField, true),
+    ] {
+        let keyed = build_keyed_query(&f.col, &nodes, mode, column).unwrap();
+        let sql = format!(
+            "EXPLAIN QUERY PLAN SELECT COUNT(*), SUM(+r.k0 IS NULL), SUM(+r.k0 = 1) FROM {}",
+            keyed.rows_source()
+        );
+        let mut stmt = f.col.storage.db().prepare(&sql).unwrap();
+        let plan: Vec<String> = stmt
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let co_routine = plan.iter().any(|line| line.starts_with("CO-ROUTINE r"));
+        assert_eq!(co_routine, once, "{mode:?} {column:?}: {plan:?}");
+    }
+}

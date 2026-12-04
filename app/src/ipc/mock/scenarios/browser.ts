@@ -43,11 +43,38 @@ function idList(text: string, prefix: "cid" | "nid"): number[] | null {
 export const WORST_CASE_SEARCH = "__50k__";
 const WORST_CASE_TOTAL = 50_000;
 
+/** Every match of `search`, in the order the page and index-of mocks share. */
+function allMatches(store: MockStore, search: string, mode: "cards" | "notes"): number[] {
+  // `cid:` / `nid:` lists (the Browser's bulk actions and Find Duplicates search by id).
+  const cids = idList(search, "cid");
+  const nids = idList(search, "nid");
+  if (cids) {
+    const cards = store.cards.filter((c) => cids.includes(c.id));
+    return mode === "notes" ? [...new Set(cards.map((c) => c.noteId))] : cards.map((c) => c.id);
+  }
+  if (nids) {
+    return mode === "notes"
+      ? store.notes.filter((n) => nids.includes(n.id)).map((n) => n.id)
+      : store.cards.filter((c) => nids.includes(c.noteId)).map((c) => c.id);
+  }
+  const q = search
+    .toLowerCase()
+    .replace(/deck:\S+/g, "")
+    .trim();
+  const notes = store.notes.filter((n) => n.fields.join(" ").toLowerCase().includes(q));
+  return mode === "notes"
+    ? notes.map((n) => n.id)
+    : store.cards.filter((c) => notes.some((n) => n.id === c.noteId)).map((c) => c.id);
+}
+
+/** The worst case's synthetic ids are `WORST_CASE_FIRST_ID + position`. */
+const WORST_CASE_FIRST_ID = 1_000_000;
+
 /**
- * `browser_search_page` (CCR-25, P15.01b): one page of ids plus the total. Typed loosely and
- * spread in below because `bindings.ts` only learns the command at the master's next regeneration.
+ * `browser_search_page` (CCR-25, P15.01b): one page of ids plus the total; and
+ * `browser_index_of` (CCR-BROWSER-INDEX-OF-1): the positions of a few ids in that same list.
  */
-const browserSearchPage = (store: MockStore) => ({
+const browserPaging = (store: MockStore) => ({
   browserSearchPage: (args: {
     search: string;
     mode: "cards" | "notes";
@@ -57,40 +84,32 @@ const browserSearchPage = (store: MockStore) => ({
     if (args.search === WORST_CASE_SEARCH) {
       const ids = Array.from(
         { length: Math.max(0, Math.min(args.limit, WORST_CASE_TOTAL - args.offset)) },
-        (_, i) => 1_000_000 + args.offset + i,
+        (_, i) => WORST_CASE_FIRST_ID + args.offset + i,
       );
       return { ids, total: WORST_CASE_TOTAL };
     }
-    // `cid:` / `nid:` lists (the Browser's bulk actions and Find Duplicates search by id).
-    const cids = idList(args.search, "cid");
-    const nids = idList(args.search, "nid");
-    let all: number[];
-    if (cids) {
-      const cards = store.cards.filter((c) => cids.includes(c.id));
-      all =
-        args.mode === "notes" ? [...new Set(cards.map((c) => c.noteId))] : cards.map((c) => c.id);
-    } else if (nids) {
-      all =
-        args.mode === "notes"
-          ? store.notes.filter((n) => nids.includes(n.id)).map((n) => n.id)
-          : store.cards.filter((c) => nids.includes(c.noteId)).map((c) => c.id);
-    } else {
-      const q = args.search
-        .toLowerCase()
-        .replace(/deck:\S+/g, "")
-        .trim();
-      const notes = store.notes.filter((n) => n.fields.join(" ").toLowerCase().includes(q));
-      all =
-        args.mode === "notes"
-          ? notes.map((n) => n.id)
-          : store.cards.filter((c) => notes.some((n) => n.id === c.noteId)).map((c) => c.id);
-    }
+    const all = allMatches(store, args.search, args.mode);
     return { ids: all.slice(args.offset, args.offset + args.limit), total: all.length };
+  },
+  browserIndexOf: (args: { search: string; mode: "cards" | "notes"; ids: number[] }) => {
+    if (args.search === WORST_CASE_SEARCH) {
+      const positions = args.ids.map((id) => {
+        const at = id - WORST_CASE_FIRST_ID;
+        return at >= 0 && at < WORST_CASE_TOTAL ? at : null;
+      });
+      return { positions, total: WORST_CASE_TOTAL };
+    }
+    const all = allMatches(store, args.search, args.mode);
+    const positions = args.ids.map((id) => {
+      const at = all.indexOf(id);
+      return at === -1 ? null : at;
+    });
+    return { positions, total: all.length };
   },
 });
 
 export const browserScenario: Scenario = (store) => ({
-  ...browserSearchPage(store),
+  ...browserPaging(store),
   searchCards: ({ text }) => {
     const cids = idList(text, "cid");
     if (cids) return store.cards.filter((c) => cids.includes(c.id)).map((c) => c.id);

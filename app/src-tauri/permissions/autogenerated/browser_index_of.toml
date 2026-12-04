@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-index-of"
+description = "Enables the browser_index_of command without any pre-configured scope."
+commands.allow = ["browser_index_of"]
+
+[[permission]]
+identifier = "deny-browser-index-of"
+description = "Denies the browser_index_of command without any pre-configured scope."
+commands.deny = ["browser_index_of"]

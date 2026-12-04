@@ -144,6 +144,56 @@ fn browser_first_page(c: &mut Criterion) {
             .unwrap()
         });
     });
+    // BROWSER-INDEX-OF: positions of a few ids in the sorted search (budget 150 ms for <= 8
+    // ids, rank path); 1000 ids take the walk path.
+    let one = [n / 2];
+    let eight: Vec<i64> = (1..=8).map(|k| k * n / 9).collect();
+    let thousand: Vec<i64> = (1..=1000).map(|k| k * n / 1001).collect();
+    let index_cases: [(&str, BrowserMode, BrowserColumn, bool, &[i64]); 5] = [
+        (
+            "1 id, sort field ASC",
+            BrowserMode::Cards,
+            BrowserColumn::SortField,
+            false,
+            &one,
+        ),
+        (
+            "1 id, due DESC",
+            BrowserMode::Cards,
+            BrowserColumn::Due,
+            true,
+            &one,
+        ),
+        (
+            "8 ids, deck",
+            BrowserMode::Cards,
+            BrowserColumn::Deck,
+            false,
+            &eight,
+        ),
+        (
+            "1 id, sort field, notes",
+            BrowserMode::Notes,
+            BrowserColumn::SortField,
+            false,
+            &one,
+        ),
+        (
+            "1000 ids (walk), sort field",
+            BrowserMode::Cards,
+            BrowserColumn::SortField,
+            false,
+            &thousand,
+        ),
+    ];
+    for (name, mode, column, reverse, ids) in index_cases {
+        c.bench_function(&format!("browser index_of: {name} (200k)"), |b| {
+            b.iter(|| {
+                col.browser_index_of("", mode, column, reverse, ids)
+                    .unwrap()
+            });
+        });
+    }
     col.close().unwrap();
     if std::env::var_os("JADE_BENCH_KEEP").is_none() {
         let _ = std::fs::remove_file(&path);

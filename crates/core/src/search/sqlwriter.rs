@@ -27,6 +27,15 @@ pub(crate) enum SearchMode {
     Notes,
 }
 
+impl From<crate::browser::BrowserMode> for SearchMode {
+    fn from(mode: crate::browser::BrowserMode) -> Self {
+        match mode {
+            crate::browser::BrowserMode::Cards => Self::Cards,
+            crate::browser::BrowserMode::Notes => Self::Notes,
+        }
+    }
+}
+
 /// Queue/type numbers (ANALYSIS §3.3).
 const QUEUE_SUSPENDED: i8 = -1;
 const QUEUE_SCHED_BURIED: i8 = -2;
@@ -46,27 +55,11 @@ pub(crate) fn build_query(
 ) -> Result<(String, Vec<String>)> {
     let mut writer = SqlWriter::new(col)?;
     writer.write_nodes(nodes)?;
-    let mut sql = match mode {
-        // Sorting by sort field: walk `ix_notes_sfld_nocase` (notes first, so LIMIT can stop
-        // early; SQLite only partial-sorts the `ord, id` tie-break). `CROSS JOIN` pins the order.
-        SearchMode::Cards
-            if matches!(
-                order,
-                SearchOrder::Column {
-                    column: BrowserColumn::SortField,
-                    ..
-                }
-            ) =>
-        {
-            "SELECT c.id FROM notes n CROSS JOIN cards c ON c.nid = n.id WHERE ".to_string()
-        }
-        SearchMode::Cards => {
-            "SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE ".to_string()
-        }
-        SearchMode::Notes => {
-            "SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE ".to_string()
-        }
-    };
+    let mut sql = format!(
+        "SELECT {} FROM {} WHERE ",
+        id_column(mode),
+        from_clause(mode, order)
+    );
     sql.push_str(&writer.sql);
     if mode == SearchMode::Notes {
         sql.push_str(" GROUP BY n.id");
@@ -95,6 +88,136 @@ pub(crate) fn build_query(
         sql.push_str(&order_sql);
     }
     Ok((sql, writer.args))
+}
+
+/// The row id a search returns.
+fn id_column(mode: SearchMode) -> &'static str {
+    match mode {
+        SearchMode::Cards => "c.id",
+        SearchMode::Notes => "n.id",
+    }
+}
+
+/// The `FROM` body of a search sorted by `order`.
+fn from_clause(mode: SearchMode, order: &SearchOrder) -> &'static str {
+    match mode {
+        // Sorting by sort field: walk `ix_notes_sfld_nocase` (notes first, so LIMIT can stop
+        // early; SQLite only partial-sorts the `ord, id` tie-break). `CROSS JOIN` pins the order.
+        SearchMode::Cards
+            if matches!(
+                order,
+                SearchOrder::Column {
+                    column: BrowserColumn::SortField,
+                    ..
+                }
+            ) =>
+        {
+            "notes n CROSS JOIN cards c ON c.nid = n.id"
+        }
+        SearchMode::Cards | SearchMode::Notes => "cards c JOIN notes n ON c.nid = n.id",
+    }
+}
+
+/// One `ORDER BY` term of a browser column, before its direction is added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OrderTerm {
+    pub(crate) expr: String,
+    /// Compared `COLLATE NOCASE` (the sort field, as Anki).
+    pub(crate) nocase: bool,
+    /// May be `NULL` (the `cards.data` keys); SQLite sorts `NULL` first ascending.
+    pub(crate) nullable: bool,
+}
+
+impl OrderTerm {
+    fn new(expr: impl Into<String>) -> Self {
+        Self {
+            expr: expr.into(),
+            nocase: false,
+            nullable: false,
+        }
+    }
+}
+
+/// A search that returns each row's id and its sort keys (`id, k0, k1, …`) instead of sorting:
+/// the ranking side of `search_positions` (BROWSER-INDEX-OF). Written once (one timing
+/// snapshot, one name-rank read); [`KeyedQuery::sql`] gives the whole search or a few ids of it.
+pub(crate) struct KeyedQuery {
+    /// `SELECT … FROM … WHERE (<search>)`, before the id filter and `GROUP BY`.
+    head: String,
+    mode: SearchMode,
+    /// The search's bound text, `?1..?N` in the SQL.
+    pub(crate) args: Vec<String>,
+    /// One per key column `k0..`, in sort order; the last is the id tie-break.
+    pub(crate) terms: Vec<OrderTerm>,
+    /// Some key is computed per row (a name-rank `CASE` or a `cards.data` JSON read) rather
+    /// than read from a column.
+    computed_keys: bool,
+}
+
+impl KeyedQuery {
+    /// `<head> [AND <id> IN (<filter>)] [GROUP BY n.id]`. The filter sits before `GROUP BY`, so
+    /// a note keeps all its cards. Filter ids are integers, inlined.
+    pub(crate) fn sql(&self, filter: Option<&[i64]>) -> String {
+        let mut sql = self.head.clone();
+        if let Some(ids) = filter {
+            let _ = write!(sql, " AND {} IN ({})", id_column(self.mode), join_ids(ids));
+        }
+        if self.mode == SearchMode::Notes {
+            sql.push_str(" GROUP BY n.id");
+        }
+        sql
+    }
+
+    /// Every matching row as a `FROM` source `r` for a pass that reads each key several times
+    /// (once per target). SQLite flattens a plain subquery into the outer query, which then
+    /// re-evaluates a computed key at every reference; `LIMIT -1` (no limit) stops that, since
+    /// a subquery with a `LIMIT` is never flattened into an aggregate (flattener restriction 9,
+    /// `sqlite3.c` 3.54.1), so it runs as a co-routine and computes each key once per row.
+    /// Only computed Cards keys pay for that: plain columns are cheaper to re-read than to copy,
+    /// and a Notes search's `GROUP BY` subquery is never flattened.
+    pub(crate) fn rows_source(&self) -> String {
+        let limit = if self.computed_keys && self.mode == SearchMode::Cards {
+            " LIMIT -1"
+        } else {
+            ""
+        };
+        format!("({}{limit}) r", self.sql(None))
+    }
+}
+
+/// The keyed form of `nodes` over `column`'s sort terms. Unsorted and joined cards-first
+/// whatever the column, so a small id filter reads its rows by primary key.
+pub(crate) fn build_keyed_query(
+    col: &Collection,
+    nodes: &[Node],
+    mode: SearchMode,
+    column: BrowserColumn,
+) -> Result<KeyedQuery> {
+    let mut writer = SqlWriter::new(col)?;
+    writer.write_nodes(nodes)?;
+    let order = SearchOrder::Column {
+        column,
+        reverse: false,
+    };
+    let ranks = name_ranks(col, &order)?;
+    let terms = column_order_terms(column, mode, ranks.as_deref());
+    let mut head = format!("SELECT {} AS id", id_column(mode));
+    for (i, term) in terms.iter().enumerate() {
+        let _ = write!(head, ", {} AS k{i}", term.expr);
+    }
+    let _ = write!(
+        head,
+        " FROM {} WHERE ({})",
+        from_clause(mode, &SearchOrder::None),
+        writer.sql
+    );
+    Ok(KeyedQuery {
+        head,
+        mode,
+        args: writer.args,
+        computed_keys: ranks.is_some() || terms.iter().any(|t| t.nullable),
+        terms,
+    })
 }
 
 struct SqlWriter<'a> {
@@ -786,7 +909,7 @@ fn case_insensitive_regex(body: &str) -> Regex {
 }
 
 /// The `ORDER BY` body for `order` (empty: database order).
-fn order_clause(
+pub(super) fn order_clause(
     order: &SearchOrder,
     mode: SearchMode,
     (today, now): (u32, i64),
@@ -799,7 +922,10 @@ fn order_clause(
             let dir = if *reverse { " DESC" } else { " ASC" };
             terms
                 .iter()
-                .map(|t| format!("{t}{dir}"))
+                .map(|t| {
+                    let collate = if t.nocase { " COLLATE NOCASE" } else { "" };
+                    format!("{}{collate}{dir}", t.expr)
+                })
                 .collect::<Vec<_>>()
                 .join(", ")
         }
@@ -848,45 +974,56 @@ fn name_ranks(col: &Collection, order: &SearchOrder) -> Result<Option<String>> {
     Ok(Some(case))
 }
 
-fn column_order_terms(column: BrowserColumn, mode: SearchMode, rank: Option<&str>) -> Vec<String> {
-    let card = |expr: &str| -> String {
-        match mode {
+fn column_order_terms(
+    column: BrowserColumn,
+    mode: SearchMode,
+    rank: Option<&str>,
+) -> Vec<OrderTerm> {
+    let card = |expr: &str| -> OrderTerm {
+        OrderTerm::new(match mode {
             SearchMode::Cards => expr.to_string(),
             SearchMode::Notes => format!("MIN({expr})"),
+        })
+    };
+    let nullable_card = |key: &str| -> OrderTerm {
+        OrderTerm {
+            nullable: true,
+            ..card(&data_expr(key))
         }
     };
-    let terms: Vec<String> = match column {
+    let mut terms: Vec<OrderTerm> = match column {
         // Anki's browser sorts the sort field `collate nocase` (ASCII case folding).
-        BrowserColumn::SortField => vec!["n.sfld COLLATE NOCASE".into(), card("c.ord")],
+        BrowserColumn::SortField => vec![
+            OrderTerm {
+                nocase: true,
+                ..OrderTerm::new("n.sfld")
+            },
+            card("c.ord"),
+        ],
         BrowserColumn::Question | BrowserColumn::Answer => vec![],
         BrowserColumn::Deck => vec![card(rank.unwrap_or("c.did"))],
         BrowserColumn::Due => vec![card("c.type"), card("c.due")],
         BrowserColumn::Interval => vec![card("c.ivl")],
         BrowserColumn::Ease => vec![card("(c.type = 0)"), card("c.factor")],
-        BrowserColumn::Stability => vec![card(&data_expr("s"))],
-        BrowserColumn::Retrievability => vec![card(&data_expr("s"))],
+        BrowserColumn::Stability | BrowserColumn::Retrievability => vec![nullable_card("s")],
         BrowserColumn::Reps => vec![card("c.reps")],
         BrowserColumn::Lapses => vec![card("c.lapses")],
-        BrowserColumn::CardCreated => vec!["n.id".into(), card("c.ord")],
+        BrowserColumn::CardCreated => vec![OrderTerm::new("n.id"), card("c.ord")],
         BrowserColumn::CardModified => vec![card("c.mod")],
-        BrowserColumn::NoteModified => vec!["n.mod".into()],
-        BrowserColumn::Notetype => vec![rank.unwrap_or("n.mid").to_string()],
-        BrowserColumn::Template => vec!["n.mid".into(), card("c.ord")],
-        BrowserColumn::Tags => vec!["n.tags".into()],
+        BrowserColumn::NoteModified => vec![OrderTerm::new("n.mod")],
+        BrowserColumn::Notetype => vec![OrderTerm::new(rank.unwrap_or("n.mid"))],
+        BrowserColumn::Template => vec![OrderTerm::new("n.mid"), card("c.ord")],
+        BrowserColumn::Tags => vec![OrderTerm::new("n.tags")],
         BrowserColumn::Position => vec![card("(c.type != 0)"), card("c.due")],
         BrowserColumn::Flag => vec![card("(c.flags & 7)")],
-        BrowserColumn::OriginalPosition => vec![card(&data_expr("pos"))],
+        BrowserColumn::OriginalPosition => vec![nullable_card("pos")],
         BrowserColumn::CardCount => match mode {
             SearchMode::Cards => vec![],
-            SearchMode::Notes => vec!["COUNT(c.id)".into()],
+            SearchMode::Notes => vec![OrderTerm::new("COUNT(c.id)")],
         },
     };
-    let mut terms = terms;
     // Stable tie-break.
-    terms.push(match mode {
-        SearchMode::Cards => "c.id".into(),
-        SearchMode::Notes => "n.id".into(),
-    });
+    terms.push(OrderTerm::new(id_column(mode)));
     terms
 }
 

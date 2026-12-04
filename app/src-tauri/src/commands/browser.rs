@@ -51,6 +51,24 @@ pub async fn browser_search_page(
     .await
 }
 
+/// Positions of `ids` in the sorted search plus the match count, without sending the id list
+/// (CCR-BROWSER-INDEX-OF-1). `null` = not in the results. (core step BROWSER-INDEX-OF)
+#[tauri::command]
+#[specta::specta]
+pub async fn browser_index_of(
+    state: State<'_, AppState>,
+    search: String,
+    mode: jade_core::browser::BrowserMode,
+    column: jade_core::browser::BrowserColumn,
+    reverse: bool,
+    ids: Vec<i64>,
+) -> Result<jade_core::browser::BrowserPositions, AppError> {
+    with_col(&state, move |col| {
+        col.browser_index_of(&search, mode, column, reverse, &ids)
+    })
+    .await
+}
+
 /// Rows for visible ids. Cells are typed `CellValue`s the UI formats through i18n
 /// (A-P06.03). (core step P06.03)
 #[tauri::command]

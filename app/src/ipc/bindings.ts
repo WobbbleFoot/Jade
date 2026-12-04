@@ -268,6 +268,11 @@ export const commands = {
 	/**  One page of sorted ids plus the total match count (CCR-25). (core step P15.01b) */
 	browserSearchPage: (search: string, mode: BrowserMode, column: BrowserColumn, reverse: boolean, offset: number, limit: number, options?: InvokeOptions) => typedError<BrowserPage, AppError>(__TAURI_INVOKE("browser_search_page", { search, mode, column, reverse, offset, limit }, options)),
 	/**
+	 *  Positions of `ids` in the sorted search plus the match count, without sending the id list
+	 *  (CCR-BROWSER-INDEX-OF-1). `null` = not in the results. (core step BROWSER-INDEX-OF)
+	 */
+	browserIndexOf: (search: string, mode: BrowserMode, column: BrowserColumn, reverse: boolean, ids: number[], options?: InvokeOptions) => typedError<BrowserPositions, AppError>(__TAURI_INVOKE("browser_index_of", { search, mode, column, reverse, ids }, options)),
+	/**
 	 *  Rows for visible ids. Cells are typed `CellValue`s the UI formats through i18n
 	 *  (A-P06.03). (core step P06.03)
 	 */
@@ -513,6 +518,15 @@ export type BrowserMode = "cards" | "notes";
 /**  One page of ids from `browser_search_page` and the total number of matches. */
 export type BrowserPage = {
 	ids: number[],
+	total: number,
+};
+
+/**
+ *  Where some ids sit in a sorted search (`browser_index_of`): `positions[i]` is the 0-based
+ *  row of `ids[i]`, `None` when it does not match; `total` is the match count.
+ */
+export type BrowserPositions = {
+	positions: (number | null)[],
 	total: number,
 };
 
@@ -2278,6 +2292,7 @@ export type MockCommandHandlers = {
     browserColumns: () => BrowserColumnInfo[] | Promise<BrowserColumnInfo[]>,
     browserSearch: (args: { text: string; mode: BrowserMode; column: BrowserColumn; reverse: boolean }) => number[] | Promise<number[]>,
     browserSearchPage: (args: { search: string; mode: BrowserMode; column: BrowserColumn; reverse: boolean; offset: number; limit: number }) => BrowserPage | Promise<BrowserPage>,
+    browserIndexOf: (args: { search: string; mode: BrowserMode; column: BrowserColumn; reverse: boolean; ids: number[] }) => BrowserPositions | Promise<BrowserPositions>,
     browserRows: (args: { ids: number[]; mode: BrowserMode; columns: BrowserColumn[] }) => BrowserRow[] | Promise<BrowserRow[]>,
     browserSetDeck: (args: { cardIds: CardId[]; deckId: DeckId }) => OpOutput<number> | Promise<OpOutput<number>>,
     browserAddTags: (args: { noteIds: NoteId[]; tags: string }) => OpOutput<number> | Promise<OpOutput<number>>,
@@ -2460,6 +2475,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "browser_columns": return mockCommandHandler(mockHandlers.browserColumns, "browser_columns", args);
             case "browser_search": return mockCommandHandler(mockHandlers.browserSearch, "browser_search", args);
             case "browser_search_page": return mockCommandHandler(mockHandlers.browserSearchPage, "browser_search_page", args);
+            case "browser_index_of": return mockCommandHandler(mockHandlers.browserIndexOf, "browser_index_of", args);
             case "browser_rows": return mockCommandHandler(mockHandlers.browserRows, "browser_rows", args);
             case "browser_set_deck": return mockCommandHandler(mockHandlers.browserSetDeck, "browser_set_deck", args);
             case "browser_add_tags": return mockCommandHandler(mockHandlers.browserAddTags, "browser_add_tags", args);

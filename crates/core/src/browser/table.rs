@@ -235,18 +235,7 @@ impl Collection {
         reverse: bool,
     ) -> Result<Vec<i64>> {
         let order = SearchOrder::Column { column, reverse };
-        Ok(match mode {
-            BrowserMode::Cards => self
-                .search_cards(search, order)?
-                .into_iter()
-                .map(|id| id.0)
-                .collect(),
-            BrowserMode::Notes => self
-                .search_notes(search, order)?
-                .into_iter()
-                .map(|id| id.0)
-                .collect(),
-        })
+        self.search_ids(search, mode.into(), &order)
     }
 
     fn page_context(&self) -> Result<PageContext> {

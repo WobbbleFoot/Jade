@@ -355,6 +355,18 @@ function preferences(store: MockStore): Preferences {
 }
 
 /** Every command, implemented over `store`. */
+/** Base Browser search: note text contains `search` (deck filters ignored), in store order. */
+function browserMatches(store: MockStore, search: string, mode: "cards" | "notes"): number[] {
+  const q = search
+    .toLowerCase()
+    .replace(/deck:\S+/g, "")
+    .trim();
+  const notes = store.notes.filter((n) => n.fields.join(" ").toLowerCase().includes(q));
+  return mode === "notes"
+    ? notes.map((n) => n.id)
+    : store.cards.filter((c) => notes.some((n) => n.id === c.noteId)).map((c) => c.id);
+}
+
 export function baseHandlers(store: MockStore): MockCommandHandlers {
   const findNote = (id: number) => store.notes.find((n) => n.id === id) ?? null;
   const findCard = (id: number) =>
@@ -871,28 +883,22 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
         cardsMode: true,
         notesMode: column !== "due" && column !== "interval",
       })),
-    browserSearch: ({ text, mode }) => {
-      const q = text
-        .toLowerCase()
-        .replace(/deck:\S+/g, "")
-        .trim();
-      const notes = store.notes.filter((n) => n.fields.join(" ").toLowerCase().includes(q));
-      return mode === "notes"
-        ? notes.map((n) => n.id)
-        : store.cards.filter((c) => notes.some((n) => n.id === c.noteId)).map((c) => c.id);
-    },
+    browserSearch: ({ text, mode }) => browserMatches(store, text, mode),
     // Base default for CCR-25; the browser scenario overrides it (and adds the 50k worst case).
     browserSearchPage: ({ search, mode, offset, limit }) => {
-      const q = search
-        .toLowerCase()
-        .replace(/deck:\S+/g, "")
-        .trim();
-      const notes = store.notes.filter((n) => n.fields.join(" ").toLowerCase().includes(q));
-      const all =
-        mode === "notes"
-          ? notes.map((n) => n.id)
-          : store.cards.filter((c) => notes.some((n) => n.id === c.noteId)).map((c) => c.id);
+      const all = browserMatches(store, search, mode);
       return { ids: all.slice(offset, offset + limit), total: all.length };
+    },
+    // Base default for CCR-BROWSER-INDEX-OF-1 (same filter and order as browserSearchPage).
+    browserIndexOf: ({ search, mode, ids }) => {
+      const all = browserMatches(store, search, mode);
+      return {
+        positions: ids.map((id) => {
+          const at = all.indexOf(id);
+          return at === -1 ? null : at;
+        }),
+        total: all.length,
+      };
     },
     browserRows: ({ ids, mode, columns }) =>
       ids.map((id) => {
