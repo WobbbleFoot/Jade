@@ -153,7 +153,10 @@ describe("Toolbar", () => {
       />,
     );
     const toolbar = screen.getByRole("toolbar", { name: "Browse" });
-    expect(toolbar).toHaveClass("material-bar");
+    // The material (blur, saturation) is on the layer that fades, never on the bar itself
+    // (TOOLBAR-MATERIAL-UNSCROLLED).
+    expect(toolbar).not.toHaveClass("material-bar");
+    expect(toolbar.querySelector("[data-toolbar-backdrop]")).toHaveClass("material-bar");
     const add = screen.getByRole("button", { name: "Add" });
     const mark = screen.getByRole("button", { name: "Mark" });
     expect(mark).toHaveAttribute("aria-pressed", "true");
@@ -193,6 +196,15 @@ describe("Toolbar", () => {
       .querySelector("[data-toolbar-backdrop]");
     expect(hidden).toHaveClass("opacity-0");
     expect(hidden).not.toHaveClass("opacity-100");
+  });
+
+  it("filters nothing behind the bar at rest: the material fades in with its backdrop (§2.4, §2.5)", () => {
+    renderThemed(<Toolbar label="Browse" overflowLabel="More" scrolled={false} />);
+    const toolbar = screen.getByRole("toolbar", { name: "Browse" });
+    // A backdrop filter on the bar would saturate the tinted page under it while the bar is clear.
+    expect(toolbar).not.toHaveClass("material-bar", "material");
+    const backdrop = toolbar.querySelector("[data-toolbar-backdrop]");
+    expect(backdrop).toHaveClass("material-bar", "opacity-0", "transition-opacity");
   });
 
   it("moves actions that don't fit into the More menu", async () => {
