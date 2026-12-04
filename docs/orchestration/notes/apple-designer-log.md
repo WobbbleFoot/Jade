@@ -2678,6 +2678,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-04T06:14Z — fresh session (owner's /clear); resume plan approved
 - OWNER: "you are the new designer, read the design handoff". Read the handoff, the log, the branch state. Resume plan approved by the owner (ExitPlanMode): wait for the running gate (PID 1819554, my cwd, GATES_SCANS=all), then MERGE-LOCK and §12 for the 16 code files, MERGED, CI, MERGE-UNLOCK; then the overnight queue, plan first each time.
 - MSG-OUT (master): a fresh session has taken over; the gate is still running; slot taken to be still mine. New session name `sidebar-settings-merge-gate` [935380].
+- MSG-IN (master): confirmed; machine and Playwright slot mine until I report; 9f113e87 only adds the FLAKE-MEDIA main merge and docs after the approved f180ff38, approval stands. On PASS: MERGE-LOCK, §12 code-only merge, MERGED <sha> with the gate line, CI watch, MERGE-UNLOCK. **Before pushing, check main CI 47278341436 (f139e181) is green.** At 06:14Z it is in_progress.
+
+### 2026-12-04T06:41Z — SIDEBAR-SETTINGS merge gate PASS; MERGE-LOCK
+- Main CI 47278341436 (f139e181) SUCCESS at 06:16Z (3 OSes). origin/main is still f139e181.
+- Gate on 9f113e87: `GATES merge: PASS G0 G1 G2 G3 G4 G5 G6 G7 G8 · SKIP — · FAIL — (1728s)`. G4 printed "csp capabilities CHANGED→review"; the branch touches no CSP or capability file, so it comes from main's side and goes to the master to check. G7 startup 538061 B (baseline 532413).
+- MSG-OUT (master): MERGE-LOCK with the gate line; §12 code-only merge starts.
 
 ## Open items (kept current)
 | Item | Waiting on | Since |
