@@ -2587,6 +2587,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Helper **njw** (Opus medium), worktree `apple-designer-njw`, branch `NAV-JITTER-wait` from `3c654ddd`: `SNAPSHOT_WAIT_MS = 50` in screen-transition.ts; callback waits ready ≤ min(50, hold left); `after` waits ready within the whole hold outside the callback; `ended` aborts only when the whole wait ends; red-first tests a–e in screen-transition.test.ts; list e2e premises a 50 ms cap could break.
 - §2.5 "Hold, then swap" rewritten (uncommitted until the fix merges): old screen live while code loads ≤ 150 ms; the swap waits ≤ 50 ms for first data (painting paused); later data fills in place; scroll/focus still wait within the hold; revisits with kept data show it on frame 1.
 
+### 2026-12-04T02:42Z — A2-3 merged into NAV-JITTER; A3 slot asked
+- njw report read; diff read (screen-transition.ts +43/−11, ScreenReady.tsx comment, tests +113). Red `b0d2c63c` (a, c, e red; b, d guard against a wrong fix), fix `f19e8772`, red again on revert; vitest app-frame+home+deck 374/374; tsc, eslint, prettier clean. Accepted; merged `cb780e40`; worktree and branch removed. §2.5 committed. check-fast OK (21 files).
+- Review note → A3 check: with data between 50 and 150 ms, `after` (scroll restore) now runs on the live screen; useScreenReady reports in a passive effect, so a painted frame at the wrong offset is possible on Back. Scratch probe `e2e/smooth/zz-scratch-back-scroll.spec.ts` (untracked; delete after) at latency 0/100/300. If it shows a jump: report readiness in a layout effect (before paint).
+- njw's e2e premise list: at risk if warm latency-0 data misses 50 ms: `smooth/today.spec.ts:50`, `smooth/decks.spec.ts:48` (warm does not move), `nav/screen-change.spec.ts:393-450` (rise counts/delays). Run in A3.
+- Prod bundle rebuilt on cb780e40+docs. MSG-OUT (master): A2-3 summary; slot ask ~30 min.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
