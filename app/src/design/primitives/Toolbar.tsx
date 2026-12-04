@@ -70,7 +70,7 @@ export interface ToolbarProps {
  * 1 px bottom border so its height is the same with or without them.
  */
 export const TOOLBAR =
-  "material relative isolate flex min-h-12 shrink-0 items-center gap-2 border-b border-transparent px-3 text-label";
+  "material-bar relative isolate flex min-h-12 shrink-0 items-center gap-2 border-b border-transparent px-3 text-label";
 
 /**
  * The bar material (opaque under Reduce Transparency) and its hairline, one layer covering the bar

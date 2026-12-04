@@ -6,7 +6,7 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
 import { composite, contrastRatio, relativeLuminance, type Rgba } from "./color";
-import { toOklch } from "./oklab";
+import { deltaOk, toOklch } from "./oklab";
 import { ACCENT_COLORS, TEXT_SIZE_FACTORS } from "./theme/preferences";
 import { BUILT_IN_THEME_IDS, THEMEABLE_TOKENS, TINT_STRENGTH_TOKEN } from "./theme/themes";
 import {
@@ -20,6 +20,15 @@ import {
 // Read from disk: Vitest stubs CSS modules (even `?raw`) to empty strings unless `test.css` is on.
 const tokensCss = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
 const rules = parseRules(tokensCss);
+
+/** The page tint's strength (`--tint-opacity`) for a scheme/state and a built-in theme. */
+function tintOpacity(classes: readonly string[], theme = "default"): number {
+  return Number(
+    computeCustomProperties(rules, { classes, attrs: { "data-theme": theme } }).get(
+      "--tint-opacity",
+    ),
+  );
+}
 
 const MODES = [
   { name: "light", classes: ["theme-light"], hc: false },
@@ -561,20 +570,45 @@ describe("tokens.css page and tile (§2.1)", () => {
     },
   );
 
-  // Owner, 2026-12-01 (replacing "much deeper" of 2026-11-30): "the greens to be bolder more
-  // striking dark and also the background to be darker … much more different and moodier than
-  // regular jade". The page goes almost black; the tiles carry a bold green.
-  it("Deep Jade dark: an almost-black green page under bold green tiles", () => {
+  // A-DEEP-JADE-DARKER (owner, 2026-12-03): "make the Background a lot more darker while keeping
+  // the green undertones and being distinct from the other appearance themes"; A-DEEP-JADE-GLOW-
+  // GREEN darkens the tiles too. Supersedes the 2026-12-01 "bold green tiles".
+  it("Deep Jade dark: a darker green page under dark green tiles", () => {
     const { color } = themeFor(["theme-dark"], "glaukos", "deep-jade");
+    const jade = themeFor(["theme-dark"], "glaukos");
     const page = color("--bg-window");
-    expect(relativeLuminance(page), "page is almost black").toBeLessThan(0.006);
+    expect(relativeLuminance(page), "page is darker still").toBeLessThan(0.003);
     expect(page.g, "page green over red").toBeGreaterThanOrEqual(3 * page.r);
     expect(page.g, "page green over blue").toBeGreaterThan(page.b);
     for (const token of ["--bg-content", "--bg-elevated"]) {
       const c = color(token);
-      expect(c.g, `${token} green`).toBeGreaterThanOrEqual(36);
+      expect(relativeLuminance(c), `${token} darker than Jade Dark's`).toBeLessThan(
+        relativeLuminance(jade.color(token)),
+      );
       expect(c.g, `${token} green over red`).toBeGreaterThanOrEqual(3 * c.r);
       expect(c.g, `${token} green over blue`).toBeGreaterThan(c.b);
+      const { C, h } = toOklch(c);
+      expect(C, `${token} keeps a green undertone`).toBeGreaterThanOrEqual(0.025);
+      expect(h, `${token} hue`).toBeGreaterThanOrEqual(150);
+      expect(h, `${token} hue`).toBeLessThanOrEqual(185);
+    }
+    // The tile still reads as a tile on the page.
+    expect(contrastRatio(color("--bg-content"), page)).toBeGreaterThanOrEqual(1.12);
+  });
+
+  it("Deep Jade dark stays distinct from every other dark theme", () => {
+    const deep = themeFor(["theme-dark"], "glaukos", "deep-jade");
+    for (const other of BUILT_IN_THEME_IDS.filter((id) => id !== "deep-jade")) {
+      const { color } = themeFor(["theme-dark"], "glaukos", other);
+      for (const token of ["--bg-window", "--bg-content"]) {
+        expect(
+          deltaOk(deep.color(token), color(token)),
+          `${token} vs ${other}`,
+        ).toBeGreaterThanOrEqual(0.03);
+        // No other dark theme carries a green of its own.
+        const { C, h } = toOklch(color(token));
+        expect(C >= 0.015 && h >= 150 && h <= 185, `${other} ${token} is not green`).toBe(false);
+      }
     }
   });
 
@@ -595,18 +629,174 @@ describe("tokens.css page and tile (§2.1)", () => {
     expect(chroma(deep)).toBeGreaterThan(chroma(jade) * 1.3);
   });
 
-  // Owner, 2026-11-30: its glow adds "Plum and violet" beside the jade green.
-  it.each(["theme-light", "theme-dark"])("Deep Jade %s: the tint is jade, plum and violet", (s) => {
-    const { color } = themeFor([s], "glaukos", "deep-jade");
-    const jade = color("--tint-glaukos");
-    const plum = color("--tint-gold");
-    const violet = color("--tint-olive");
-    expect(jade.g).toBeGreaterThan(Math.max(jade.r, jade.b));
-    // Plum: red and blue over green, red leading. Violet: blue leading, green last.
-    expect(Math.min(plum.r, plum.b)).toBeGreaterThan(plum.g);
-    expect(plum.r).toBeGreaterThanOrEqual(plum.b);
-    expect(violet.b).toBeGreaterThan(violet.r);
-    expect(violet.r).toBeGreaterThanOrEqual(violet.g);
+  // A-DEEP-JADE-LIGHT-GLOW (owner, 2026-12-04): "a faint colour that compliments the background
+  // colours in deep jade", and "The ambient colour has to be faint and barely visible". Plum and
+  // violet are gone: a warm champagne (-gold, top end) and a fainter ivory (-glaukos, top start);
+  // the -olive slot is the page itself.
+  it("Deep Jade light: the glow is a faint warm light, no plum or violet", () => {
+    const { color } = themeFor(["theme-light"], "glaukos", "deep-jade");
+    const page = color("--bg-window");
+    const strength = tintOpacity(["theme-light"], "deep-jade");
+    expect(strength).toBeGreaterThan(0);
+    const lit = (token: string) => composite({ ...color(token), a: strength }, page);
+    for (const token of ["--tint-glaukos", "--tint-gold", "--tint-olive"]) {
+      const c = color(token);
+      // Plum and violet both lean blue over green; none of these may.
+      expect(c.g, `${token} no plum or violet`).toBeGreaterThanOrEqual(c.b);
+      // Barely visible: the brightest point is hardly apart from the bare page.
+      expect(contrastRatio(lit(token), page), token).toBeLessThanOrEqual(1.05);
+      expect(deltaOk(lit(token), page), token).toBeLessThanOrEqual(0.02);
+      for (const fg of ["--label", "--label-3"]) {
+        expect(
+          contrastRatio(composite(color(fg), lit(token)), lit(token)),
+          `${fg} under ${token}`,
+        ).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+      const edge = composite(color("--control-border"), lit(token));
+      expect(
+        contrastRatio(edge, lit(token)),
+        `control border under ${token}`,
+      ).toBeGreaterThanOrEqual(NON_TEXT);
+    }
+    // The main stop is warm, not green.
+    const { h } = toOklch(color("--tint-gold"));
+    expect(h, "champagne hue").toBeGreaterThanOrEqual(60);
+    expect(h, "champagne hue").toBeLessThanOrEqual(100);
+    expect(deltaOk(lit("--tint-olive"), page), "the -olive slot adds nothing").toBeLessThan(0.005);
+  });
+
+  // A-DEEP-JADE-GLOW-GREEN (owner, 2026-12-04): "Remove the violet and plum, keep the green, be
+  // minimalistic yet not reductive". A-DEEP-JADE-SUBTLE (owner, 2026-12-04): "a lot darker in
+  // terms of ambient light diffusion. Its too much". One faint jade glow and a fainter forest;
+  // the teal (-gold) slot is the page itself, so it adds nothing.
+  it("Deep Jade dark: the glow is a barely visible jade", () => {
+    const { color } = themeFor(["theme-dark"], "glaukos", "deep-jade");
+    const page = color("--bg-window");
+    const strength = tintOpacity(["theme-dark"], "deep-jade");
+    expect(strength).toBeGreaterThan(0);
+    expect(strength, "a third of the 0.12 the owner turned down, or less").toBeLessThanOrEqual(
+      0.04,
+    );
+    for (const token of ["--tint-glaukos", "--tint-olive"]) {
+      const c = color(token);
+      expect(c.g, `${token} green over red`).toBeGreaterThan(c.r);
+      expect(c.g, `${token} green over blue`).toBeGreaterThanOrEqual(c.b);
+      const { C, h } = toOklch(c);
+      expect(h, `${token} hue`).toBeGreaterThanOrEqual(150);
+      expect(h, `${token} hue`).toBeLessThanOrEqual(190);
+      expect(C, `${token} chroma`).toBeGreaterThanOrEqual(0.03);
+    }
+    const lit = (token: string) => composite({ ...color(token), a: strength }, page);
+    expect(relativeLuminance(color("--tint-olive")), "forest fainter than jade").toBeLessThan(
+      relativeLuminance(color("--tint-glaukos")),
+    );
+    expect(deltaOk(lit("--tint-gold"), page), "the -gold slot adds no colour").toBeLessThan(0.005);
+    // The brightest point of the glow is barely apart from the bare page.
+    for (const token of ["--tint-glaukos", "--tint-olive", "--tint-gold"]) {
+      expect(contrastRatio(lit(token), page), token).toBeLessThanOrEqual(1.05);
+    }
+    expect(relativeLuminance(lit("--tint-glaukos")), "the glow stays under the tiles").toBeLessThan(
+      relativeLuminance(color("--bg-content")),
+    );
+  });
+
+  // Designer's look review of THEMES-JADE-AMBER (2026-12-04): the bar material's saturate(180%)
+  // turned the glow under the unscrolled toolbar into a green strip on the sage page. Deep Jade
+  // keeps the blur but saturates the backdrop far less, so the bar's edge at y = 48 steps by at
+  // most one level per channel; every other theme keeps the shared 180 %.
+  // Only the bars (toolbar, answer bar) take it: popovers, menus and toasts float over
+  // content, not the tint, and keep 180 % (review round 1).
+  const SHARED_BLUR = "saturate(180%) blur(20px)";
+  const OTHER_THEMES = BUILT_IN_THEME_IDS.filter((id) => id !== "deep-jade");
+  const blurOf = (classes: string[], theme: string, token = "--material-bar-blur") =>
+    substitute(
+      `var(${token})`,
+      computeCustomProperties(rules, { classes, attrs: { "data-theme": theme } }),
+    );
+
+  it.each(["theme-light", "theme-dark"])(
+    "Deep Jade %s: the bar material barely saturates the page under it",
+    (s) => {
+      const match = /^saturate\((\d+)%\) blur\(20px\)$/.exec(blurOf([s], "deep-jade"));
+      expect(match, "Deep Jade sets its own bar saturation").not.toBeNull();
+      const pct = Number(match?.[1]);
+      expect(pct).toBeGreaterThanOrEqual(110);
+      expect(pct).toBeLessThanOrEqual(120);
+      // The CSS saturate() matrix (Filter Effects 1 §9.4), applied to 8-bit pixels the way the
+      // compositor sees them: the bare page and the page at each tint colour's full strength.
+      const k = pct / 100;
+      const saturate = ({ r, g, b }: Rgba): number[] => [
+        (0.213 + 0.787 * k) * r + (0.715 - 0.715 * k) * g + (0.072 - 0.072 * k) * b,
+        (0.213 - 0.213 * k) * r + (0.715 + 0.285 * k) * g + (0.072 - 0.072 * k) * b,
+        (0.213 - 0.213 * k) * r + (0.715 - 0.715 * k) * g + (0.072 + 0.928 * k) * b,
+      ];
+      const { color } = themeFor([s], "glaukos", "deep-jade");
+      const page = color("--bg-window");
+      const strength = tintOpacity([s], "deep-jade");
+      const points = [
+        page,
+        ...["--tint-glaukos", "--tint-olive", "--tint-gold"].map((t) =>
+          composite({ ...color(t), a: strength }, page),
+        ),
+      ];
+      for (const p of points) {
+        const px = [p.r, p.g, p.b].map((v) => Math.round(v));
+        const [r = 0, g = 0, b = 0] = px;
+        const out = saturate({ r, g, b, a: 1 }).map((v) => Math.round(v));
+        out.forEach((v, i) => {
+          expect(
+            Math.abs(v - (px[i] ?? 0)),
+            `${s} band step at rgb(${px.join(",")})`,
+          ).toBeLessThanOrEqual(1);
+        });
+      }
+    },
+  );
+
+  it("only Deep Jade's bars change; Reduce Transparency still turns every material off", () => {
+    for (const s of ["theme-light", "theme-dark"]) {
+      for (const theme of OTHER_THEMES) {
+        expect(blurOf([s], theme), `${theme} ${s} bar`).toBe(SHARED_BLUR);
+        expect(blurOf([s], theme, "--material-blur"), `${theme} ${s} popover`).toBe(SHARED_BLUR);
+      }
+      // Deep Jade's popovers, menus and toasts keep the shared material.
+      expect(blurOf([s], "deep-jade", "--material-blur"), `deep-jade ${s} popover`).toBe(
+        SHARED_BLUR,
+      );
+      for (const theme of ["default", "deep-jade"]) {
+        for (const token of ["--material-bar-blur", "--material-blur"]) {
+          expect(blurOf([s, "reduce-transparency"], theme, token), `${theme} ${s} ${token}`).toBe(
+            "none",
+          );
+        }
+      }
+    }
+  });
+
+  it("the bar material is on the bars only (toolbar, answer bar)", () => {
+    const src = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+    expect(src("./theme.css")).toMatch(
+      /@utility material-bar \{[^}]*backdrop-filter: var\(--material-bar-blur\);/,
+    );
+    // Class tokens inside string literals only, so comments that say "material" don't count.
+    const uses = (file: string, cls: string) =>
+      (src(file).match(/"[^"\n]*"/g) ?? []).some((lit) =>
+        lit.slice(1, -1).split(/\s+/).includes(cls),
+      );
+    for (const bar of ["./primitives/Toolbar.tsx", "../features/study/Reviewer.tsx"]) {
+      expect(uses(bar, "material-bar"), bar).toBe(true);
+      expect(uses(bar, "material"), bar).toBe(false);
+    }
+    for (const floating of [
+      "./primitives/Popover.tsx",
+      "./primitives/Menu.tsx",
+      "./primitives/Combobox.tsx",
+      "./primitives/Toast.tsx",
+      "../app-frame/CommandPalette.tsx",
+    ]) {
+      expect(uses(floating, "material"), floating).toBe(true);
+      expect(uses(floating, "material-bar"), floating).toBe(false);
+    }
   });
 
   it("Jade is #f5f5f7 with white tiles in light, black with #1d1d1f tiles in dark (D3)", () => {
@@ -626,12 +816,7 @@ describe("tokens.css page and tile (§2.1)", () => {
  */
 describe("tokens.css page tint (§2.1)", () => {
   const TINTS = ["--tint-glaukos", "--tint-olive", "--tint-gold"] as const;
-  const opacity = (classes: string[], theme = "default") =>
-    Number(
-      computeCustomProperties(rules, { classes, attrs: { "data-theme": theme } }).get(
-        "--tint-opacity",
-      ),
-    );
+  const opacity = tintOpacity;
 
   /** The built-in themes that show a tint: the default look and Deep Jade. */
   const TINTED = ["default", "deep-jade"].flatMap((theme) =>
@@ -683,7 +868,7 @@ describe("tokens.css page tint (§2.1)", () => {
   it("is off under increased contrast and in the themes that set no tint", () => {
     expect(opacity(["theme-light", "contrast-more"])).toBe(0);
     expect(opacity(["theme-dark", "contrast-more"])).toBe(0);
-    for (const theme of ["graphite", "paper"]) {
+    for (const theme of BUILT_IN_THEME_IDS.filter((id) => id !== "default" && id !== "deep-jade")) {
       expect(opacity(["theme-light"], theme), theme).toBe(0);
       expect(opacity(["theme-dark"], theme), theme).toBe(0);
     }
