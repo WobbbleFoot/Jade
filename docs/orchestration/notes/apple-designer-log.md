@@ -2660,6 +2660,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **Finding (G6):** plain `--update-snapshots` left `frame-*` untouched: the old pictures still passed. `maxDiffPixelRatio 0.002` absorbs a whole new 32 px sidebar row in a 1280×800 shot. Rewrote with `--update-snapshots=all`; viewed frame-light, frame-dark, sidebar-button light/dark/light-hc. To the master with the review request.
 - Commit `ac4be294` (guard, 7 pictures, report). Quick gate on the changed paths: `PASS G0 G1 G8` (vitest 1211).
 
+### 2026-12-04T06:08Z — master: SIDEBAR-SETTINGS r1 CHANGES_REQUESTED; handoff now; overnight queue
+- MSG-IN (master): the owner is going to bed; write the handoff now (A-OVERNIGHT-2026-12-04: auto-compact at 80 % after the restart; two compactions allowed, before a 3rd write the handoff, tell the leads, stop; overnight decisions come from the master).
+- Review r1 CHANGES_REQUESTED (code correct, spec met): (1) DESIGN_SYSTEM:294 — openSettings still opens a separate window from Browse/Add or the macOS menu with no window (`windows.ts:37`, `menu.rs:358-364`): put that case back; (2) §5.9 "Tabbed window" → "Tabbed screen", also the `SettingsWindow.tsx` header; (3) should: `press` hover/pressed wash on SidebarButton (§3), test if cheap; nits optional: shared `treeIndent(depth)`, unused `className`/`SIDEBAR_FOOTER` export, local `shownScreen`. G6 sensitivity queued as G6-FRAME-SENSITIVITY. After fixes: merge gate (slot), MERGE-LOCK.
+- Overnight queue after SIDEBAR-SETTINGS: V1-HIDE-b (plan `notes/V1-HIDE-SYNC-PLUGINS-plan.md`, after V1-HIDE-a merges), FLAKE-UNDER-LOAD, TOOLBAR-MATERIAL-UNSCROLLED; plan first, the master approves overnight.
+- Handoff rewritten (06:10Z): `handoffs/APPLE_DESIGNER_HANDOFF.md` with the r1 findings, the merge steps and the queue.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
@@ -2667,7 +2673,8 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 | NAV-COMMIT-RENDER (follow-up): the incoming screen's commit render (~20–65 ms) runs with painting paused; measure in the real window (WEBVIEW-MOTION-PROBE rerun) before choosing a fix | me | 02:50Z |
 | (closed 02:11Z: merged `3a972071`, CI green, unlocked, worktree removed) FLAKE-SCROLL-RESTORE | — | 01:37Z |
 | **Helpers: Opus medium always, fix rounds and debugging too** (A-SUBAGENT-MODEL am. 2, owner via the master) | standing | now |
-| **Next: SIDEBAR-SETTINGS** (owner feature, via the master 05:15Z): plan APPROVED 05:33Z (pinned to the bottom; before FLAKE-UNDER-LOAD); building | me | 05:33Z |
+| **SIDEBAR-SETTINGS**: r1 CHANGES_REQUESTED (06:08Z): §4 separate-window case, §5.9 + SettingsWindow header "Tabbed screen", `press` wash; then merge gate, MERGE-LOCK | me | 06:08Z |
+| Overnight queue: V1-HIDE-b (after V1-HIDE-a), then FLAKE-UNDER-LOAD, then TOOLBAR-MATERIAL-UNSCROLLED; plans to the master | me, master | 06:08Z |
 | **Then: FLAKE-UNDER-LOAD** (ROW-6B-UNDER-LOAD + FLAKE-SCREEN-CHANGE-CANCEL: screen-change-cancel ×2, -supersede, maintenance/job-ids.guard, paged.test.tsx): plan on the owner's go, diagnosing-bugs first; grants for non-AW paths | owner (go) | 03:46Z |
 | (closed 02:10Z: round 2 reviewed; band fix re-checked PASS; to the owner in the morning) Deep Jade round-2 look review | — | 01:37Z |
 | (closed 21:22Z: merged `bc78d7b5`, CI green, unlocked) ROW-MENU-BUBBLE | — |
