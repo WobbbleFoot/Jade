@@ -1,7 +1,8 @@
 /**
  * Screen readiness (AW-MOTION, DESIGN_SYSTEM §2.5 "Hold, then swap"). The screen change takes
- * its new snapshot once the incoming screen has its first data, waiting at most what is left of
- * the hold (`screen-transition.ts`), so the snapshot shows the screen, not its loading state.
+ * its new snapshot once the incoming screen has its first data, waiting at most `SNAPSHOT_WAIT_MS`
+ * (`screen-transition.ts`; slower data fills in place), and runs its `after` (scroll, focus) once
+ * the data is in, within what is left of the hold.
  *
  * - The frame calls `expectScreenReady(id, ended)` just before the swap, for the screen that will
  *   show (`id` = `routeKey` of the shown route: Today for an Insights visit while it is off).
