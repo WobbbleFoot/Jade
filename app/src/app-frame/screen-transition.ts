@@ -203,7 +203,11 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     const done = () => {
       if (latest()) settle(entry);
     };
-    if (rest) void rest.then(done);
+    if (rest)
+      // Outside the callback nothing awaits it: an error in `after` is reported, not left unhandled.
+      void rest.then(done).catch((error: unknown) => {
+        console.error("frame: the screen change's scroll and focus failed", error);
+      });
     else done();
   });
   // Set after `start`: the update may already have run (and committed) inside it.
