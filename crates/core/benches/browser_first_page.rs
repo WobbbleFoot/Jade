@@ -57,9 +57,20 @@ fn browser_first_page(c: &mut Criterion) {
             .prepare(
                 "INSERT INTO cards (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, \
                  reps, lapses, left, odue, odid, flags, data) \
-                 VALUES (?1, ?1, 1, 0, 0, 0, 0, 0, ?1, 0, 0, 0, 0, 0, 0, 0, 0, '')",
+                 VALUES (?1, ?1, 1, 0, 0, 0, ?2, ?3, ?4, 0, 0, 0, 0, 0, 0, 0, 0, '')",
             )
             .unwrap();
+        // BROWSER-DUE-SORT-PARITY: a mix for the Due sort. One card in 50 is in the learn queue
+        // (a timestamp due), one in 4 is new, the rest are review cards spread over 400 days.
+        let state = |i: i64| -> [i64; 3] {
+            if i % 50 == 0 {
+                [1, 1, NOW + (i * 37) % 7_200]
+            } else if i % 4 == 0 {
+                [0, 0, i]
+            } else {
+                [2, 2, (i * 7919) % 400]
+            }
+        };
         for i in 1..=n {
             let front = format!("word{}", (i * 7919) % n);
             // One back in a thousand carries the word the field-search bench looks for.
@@ -75,7 +86,8 @@ fn browser_first_page(c: &mut Criterion) {
                 front
             ])
             .unwrap();
-            card.execute([i]).unwrap();
+            let [ctype, queue, due] = state(i);
+            card.execute([i, ctype, queue, due]).unwrap();
         }
     }
     db.execute_batch("COMMIT").unwrap();
@@ -132,6 +144,21 @@ fn browser_first_page(c: &mut Criterion) {
                 .unwrap()
         });
     });
+    // BROWSER-DUE-SORT-PARITY: the paged first page sorted by Due (Anki's one-timeline key) in
+    // both modes; notes mode reads a correlated MIN over each note's cards (budget 150 ms).
+    for (name, mode) in [("cards", BrowserMode::Cards), ("notes", BrowserMode::Notes)] {
+        c.bench_function(
+            &format!("browser first page: paged by Due ({name}) + 50 rows"),
+            |b| {
+                b.iter(|| {
+                    let page = col
+                        .browser_search_page("", mode, BrowserColumn::Due, false, 0, 50)
+                        .unwrap();
+                    col.browser_rows(&page.ids, mode, &columns).unwrap()
+                });
+            },
+        );
+    }
     // PERF-BROWSE-PAGING-a: a single-field substring search (audit §2.8: 306 ms, budget 150 ms).
     c.bench_function("browser field search: back:*explanation* (200k)", |b| {
         b.iter(|| {
@@ -149,7 +176,7 @@ fn browser_first_page(c: &mut Criterion) {
     let one = [n / 2];
     let eight: Vec<i64> = (1..=8).map(|k| k * n / 9).collect();
     let thousand: Vec<i64> = (1..=1000).map(|k| k * n / 1001).collect();
-    let index_cases: [(&str, BrowserMode, BrowserColumn, bool, &[i64]); 5] = [
+    let index_cases: [(&str, BrowserMode, BrowserColumn, bool, &[i64]); 6] = [
         (
             "1 id, sort field ASC",
             BrowserMode::Cards,
@@ -170,6 +197,13 @@ fn browser_first_page(c: &mut Criterion) {
             BrowserColumn::Deck,
             false,
             &eight,
+        ),
+        (
+            "1 id, due, notes",
+            BrowserMode::Notes,
+            BrowserColumn::Due,
+            false,
+            &one,
         ),
         (
             "1 id, sort field, notes",

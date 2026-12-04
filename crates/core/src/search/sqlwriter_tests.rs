@@ -978,7 +978,8 @@ const EVERY_COLUMN: [BrowserColumn; 21] = [
 ];
 
 /// Golden `ORDER BY` bodies for every column, mode and direction (BROWSER-INDEX-OF). Captured
-/// before the `OrderTerm` refactor, which must not change a byte.
+/// before the `OrderTerm` refactor, which must not change a byte. The Due lines changed on
+/// purpose in BROWSER-DUE-SORT-PARITY (Anki's one-timeline key, ANALYSIS §17).
 #[test]
 fn order_clause_snapshot_every_column() {
     use super::sqlwriter::{SearchMode, order_clause};
@@ -1004,8 +1005,8 @@ Cards Answer false: c.id ASC\n\
 Cards Answer true: c.id DESC\n\
 Cards Deck false: RANK ASC, c.id ASC\n\
 Cards Deck true: RANK DESC, c.id DESC\n\
-Cards Due false: c.type ASC, c.due ASC, c.id ASC\n\
-Cards Due true: c.type DESC, c.due DESC, c.id DESC\n\
+Cards Due false: (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) ASC, c.id ASC\n\
+Cards Due true: (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) DESC, c.id DESC\n\
 Cards Interval false: c.ivl ASC, c.id ASC\n\
 Cards Interval true: c.ivl DESC, c.id DESC\n\
 Cards Ease false: (c.type = 0) ASC, c.factor ASC, c.id ASC\n\
@@ -1046,8 +1047,8 @@ Notes Answer false: n.id ASC\n\
 Notes Answer true: n.id DESC\n\
 Notes Deck false: MIN(RANK) ASC, n.id ASC\n\
 Notes Deck true: MIN(RANK) DESC, n.id DESC\n\
-Notes Due false: MIN(c.type) ASC, MIN(c.due) ASC, n.id ASC\n\
-Notes Due true: MIN(c.type) DESC, MIN(c.due) DESC, n.id DESC\n\
+Notes Due false: MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) END) ASC, n.id ASC\n\
+Notes Due true: MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) END) DESC, n.id DESC\n\
 Notes Interval false: MIN(c.ivl) ASC, n.id ASC\n\
 Notes Interval true: MIN(c.ivl) DESC, n.id DESC\n\
 Notes Ease false: MIN((c.type = 0)) ASC, MIN(c.factor) ASC, n.id ASC\n\
@@ -1083,7 +1084,8 @@ Notes CardCount true: COUNT(c.id) DESC, n.id DESC\n";
 
 /// Golden full `build_query` SQL (SELECT, FROM, WHERE, GROUP BY, ORDER BY) for every column and
 /// mode, whole-collection search, ascending (BROWSER-INDEX-OF r1). Captured before the r1 perf
-/// changes, which touch only the positions pass: the browser's own query must not change.
+/// changes, which touch only the positions pass: the browser's own query must not change. The
+/// Due lines changed on purpose in BROWSER-DUE-SORT-PARITY (ANALYSIS §17).
 #[test]
 fn build_query_snapshot_every_column() {
     use super::sqlwriter::{SearchMode, build_query};
@@ -1109,7 +1111,7 @@ Cards SortField: SELECT c.id FROM notes n CROSS JOIN cards c ON c.nid = n.id WHE
 Cards Question: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.id ASC\n\
 Cards Answer: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.id ASC\n\
 Cards Deck: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (CASE c.did WHEN 1710084600005 THEN 0 WHEN 1 THEN 1 WHEN 1710084600004 THEN 2 WHEN 1710084600002 THEN 3 WHEN 1710084600003 THEN 4 ELSE 5 END) ASC, c.id ASC\n\
-Cards Due: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.type ASC, c.due ASC, c.id ASC\n\
+Cards Due: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 1710084600 END) ASC, c.id ASC\n\
 Cards Interval: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.ivl ASC, c.id ASC\n\
 Cards Ease: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (c.type = 0) ASC, c.factor ASC, c.id ASC\n\
 Cards Stability: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END) ASC, c.id ASC\n\
@@ -1130,7 +1132,7 @@ Notes SortField: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (tr
 Notes Question: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.id ASC\n\
 Notes Answer: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY n.id ASC\n\
 Notes Deck: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((CASE c.did WHEN 1710084600005 THEN 0 WHEN 1 THEN 1 WHEN 1710084600004 THEN 2 WHEN 1710084600002 THEN 3 WHEN 1710084600003 THEN 4 ELSE 5 END)) ASC, n.id ASC\n\
-Notes Due: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN(c.type) ASC, MIN(c.due) ASC, n.id ASC\n\
+Notes Due: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 1710084600 END) END) ASC, n.id ASC\n\
 Notes Interval: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN(c.ivl) ASC, n.id ASC\n\
 Notes Ease: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((c.type = 0)) ASC, MIN(c.factor) ASC, n.id ASC\n\
 Notes Stability: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY n.id ORDER BY MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) ASC, n.id ASC\n\

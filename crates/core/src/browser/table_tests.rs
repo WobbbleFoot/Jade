@@ -885,3 +885,183 @@ fn browser_notes_due_is_the_earliest_due_time_or_empty() {
     assert_eq!(note_due(&mut f.col, notes[1]), CellValue::Empty);
     assert_eq!(note_due(&mut f.col, notes[2]), CellValue::Empty);
 }
+
+/// An empty collection on the fixed clock with one one-template "Basic" note type.
+fn due_sort_collection() -> (Collection, NotetypeId, i32) {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    col.remove_all_notetypes_for_test().unwrap();
+    col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
+    let nt = notetype(&mut col, "");
+    let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
+    (col, nt, today)
+}
+
+/// Sets a card's type, queue and due.
+fn place(col: &mut Collection, id: CardId, ctype: CardType, queue: CardQueue, due: i64) {
+    edit(col, id, |card| {
+        card.ctype = ctype;
+        card.queue = queue;
+        card.due = i32::try_from(due).unwrap();
+    });
+}
+
+/// A second card (template 1) on `note`, copied from `from` and then placed.
+fn sibling(col: &mut Collection, from: CardId, ctype: CardType, queue: CardQueue, due: i64) {
+    let mut card = col.get_card(from).unwrap().unwrap();
+    card.id = CardId(0);
+    card.template_idx = 1;
+    card.ctype = ctype;
+    card.queue = queue;
+    card.due = i32::try_from(due).unwrap();
+    col.transact(Op::AddNote, |col| col.add_card(&mut card))
+        .unwrap();
+}
+
+/// ANALYSIS §17 (BROWSER-DUE-SORT-PARITY): cards mode sorts Due on one timeline, as Anki
+/// (rslib/src/search/mod.rs:367): new cards by position, intraday learning by its timestamp and
+/// day-based cards at `(due - today) * 86400 + now`. A learning card due in an hour sorts after
+/// a review card due today, not before every review card. A card in a filtered deck sorts by
+/// its raw `c.due` (Anki does not read `odue` here), so a `-100000` due sorts first.
+#[test]
+fn due_sort_is_one_timeline_cards() {
+    let (mut col, nt, today) = due_sort_collection();
+    let today = i64::from(today);
+    let ids: Vec<CardId> = [
+        "new",
+        "learn early",
+        "review today",
+        "learn later",
+        "tomorrow",
+        "filtered",
+    ]
+    .iter()
+    .map(|front| {
+        let n = add(&mut col, nt, front, "", &[]);
+        col.card_ids_of_note(n).unwrap()[0]
+    })
+    .collect();
+    let [
+        new,
+        learn_early,
+        review_today,
+        learn_later,
+        tomorrow,
+        filtered,
+    ] = ids[..]
+    else {
+        unreachable!()
+    };
+    place(&mut col, new, CardType::New, CardQueue::New, 5);
+    place(
+        &mut col,
+        learn_early,
+        CardType::Learn,
+        CardQueue::Learn,
+        NOW - 7_200,
+    );
+    place(
+        &mut col,
+        review_today,
+        CardType::Review,
+        CardQueue::Review,
+        today,
+    );
+    place(
+        &mut col,
+        learn_later,
+        CardType::Learn,
+        CardQueue::Learn,
+        NOW + 3_600,
+    );
+    place(
+        &mut col,
+        tomorrow,
+        CardType::Review,
+        CardQueue::Review,
+        today + 1,
+    );
+    edit(&mut col, filtered, |card| {
+        card.ctype = CardType::Review;
+        card.queue = CardQueue::Review;
+        card.due = -100_000;
+        card.original_due = i32::try_from(today).unwrap();
+        card.original_deck_id = DeckId(1);
+    });
+    let want: Vec<i64> = [
+        filtered,
+        new,
+        learn_early,
+        review_today,
+        learn_later,
+        tomorrow,
+    ]
+    .iter()
+    .map(|c| c.0)
+    .collect();
+    let got = |col: &mut Collection, reverse| {
+        col.browser_search("", BrowserMode::Cards, BrowserColumn::Due, reverse)
+            .unwrap()
+    };
+    assert_eq!(got(&mut col, false), want);
+    let mut reversed = want.clone();
+    reversed.reverse();
+    assert_eq!(got(&mut col, true), reversed);
+    // The paged query sorts the same way.
+    let page = col
+        .browser_search_page("", BrowserMode::Cards, BrowserColumn::Due, false, 1, 3)
+        .unwrap();
+    assert_eq!(page.ids, want[1..4]);
+}
+
+/// ANALYSIS §17 (BROWSER-DUE-SORT-PARITY): notes mode sorts by the earliest one-timeline due
+/// over the note's cards that are not new, not in a filtered deck and not suspended or buried
+/// (Anki note_due_order.sql, rslib/src/search/mod.rs:430-433). A note with no such card sorts
+/// first ascending and last descending; ties fall to the note id. Jade keys a note by the
+/// cards the search matched (Anki: all its cards), the budget fallback the master approved.
+#[test]
+fn due_sort_notes_mode_nulls_and_matched_cards() {
+    let (mut col, nt, today) = due_sort_collection();
+    let today = i64::from(today);
+    // Note E is added first, so its id and its new card's position are the smallest.
+    let notes: Vec<NoteId> = ["e", "a", "b", "c", "d"]
+        .iter()
+        .map(|front| add(&mut col, nt, front, "", &[]))
+        .collect();
+    let [e, a, b, c, d] = notes[..] else {
+        unreachable!()
+    };
+    let first = |col: &Collection, n: NoteId| col.card_ids_of_note(n).unwrap()[0];
+    // A: only a new card. B: one suspended review card due yesterday.
+    let (b0, c0, d0, e0) = (
+        first(&col, b),
+        first(&col, c),
+        first(&col, d),
+        first(&col, e),
+    );
+    place(
+        &mut col,
+        b0,
+        CardType::Review,
+        CardQueue::Suspended,
+        today - 1,
+    );
+    // C: a review card due tomorrow plus a learning card due in an hour.
+    place(&mut col, c0, CardType::Review, CardQueue::Review, today + 1);
+    sibling(&mut col, c0, CardType::Learn, CardQueue::Learn, NOW + 3_600);
+    // D: a review card due today.
+    place(&mut col, d0, CardType::Review, CardQueue::Review, today);
+    // E: a new card plus a review sibling due in two days.
+    sibling(&mut col, e0, CardType::Review, CardQueue::Review, today + 2);
+
+    let sorted = |col: &mut Collection, search: &str, reverse| {
+        col.browser_search(search, BrowserMode::Notes, BrowserColumn::Due, reverse)
+            .unwrap()
+    };
+    let ids = |notes: &[NoteId]| notes.iter().map(|n| n.0).collect::<Vec<_>>();
+    assert_eq!(sorted(&mut col, "", false), ids(&[a, b, d, c, e]));
+    assert_eq!(sorted(&mut col, "", true), ids(&[e, c, d, b, a]));
+    // `is:new` matches only E's new card, so E has no key either (Anki would key it by its
+    // review sibling and sort it after A); the tie falls to the note id.
+    assert_eq!(sorted(&mut col, "is:new", false), ids(&[e, a]));
+    assert_eq!(sorted(&mut col, "is:new", true), ids(&[a, e]));
+}

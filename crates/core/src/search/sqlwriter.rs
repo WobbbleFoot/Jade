@@ -124,7 +124,8 @@ pub(crate) struct OrderTerm {
     pub(crate) expr: String,
     /// Compared `COLLATE NOCASE` (the sort field, as Anki).
     pub(crate) nocase: bool,
-    /// May be `NULL` (the `cards.data` keys); SQLite sorts `NULL` first ascending.
+    /// May be `NULL` (the `cards.data` keys, the notes-mode Due key); SQLite sorts `NULL`
+    /// first ascending.
     pub(crate) nullable: bool,
 }
 
@@ -200,7 +201,12 @@ pub(crate) fn build_keyed_query(
         reverse: false,
     };
     let ranks = name_ranks(col, &order)?;
-    let terms = column_order_terms(column, mode, ranks.as_deref());
+    let terms = column_order_terms(
+        column,
+        mode,
+        (writer.timing.days_elapsed, writer.timing.now.0),
+        ranks.as_deref(),
+    );
     let mut head = format!("SELECT {} AS id", id_column(mode));
     for (i, term) in terms.iter().enumerate() {
         let _ = write!(head, ", {} AS k{i}", term.expr);
@@ -920,7 +926,7 @@ pub(super) fn order_clause(
     match order {
         SearchOrder::None => String::new(),
         SearchOrder::Column { column, reverse } => {
-            let terms = column_order_terms(*column, mode, rank);
+            let terms = column_order_terms(*column, mode, (today, now), rank);
             let dir = if *reverse { " DESC" } else { " ASC" };
             terms
                 .iter()
@@ -976,9 +982,39 @@ fn name_ranks(col: &Collection, order: &SearchOrder) -> Result<Option<String>> {
     Ok(Some(case))
 }
 
+/// The Due sort key, one timeline as Anki (ANALYSIS §17): a new card by its position, an
+/// intraday learning card by its timestamp, a day-based card at `(due - today) * 86400 + now`.
+/// A card in a filtered deck keeps its raw `c.due` (Anki rslib/src/search/mod.rs:367).
+/// Notes mode: the earliest key over the note's cards that are not new, filtered or
+/// suspended/buried, `NULL` when none is (Anki note_due_order.sql, mod.rs:430-433). Anki reads
+/// all the note's cards; Jade reads the cards the search matched, like its other notes-mode
+/// columns, because a correlated MIN over all cards cost +82 ms at 200k notes (the 150 ms
+/// first-page budget, BROWSER-DUE-SORT-PARITY). The two differ only when a search matches
+/// some of a note's cards.
+/// `today` and `now` come from the collection's clock and are integers, so they are inlined.
+fn due_order_term(mode: SearchMode, today: u32, now: i64) -> OrderTerm {
+    let key = |c: &str| {
+        format!(
+            "(CASE WHEN {c}.due > 1000000000 OR {c}.type = 0 THEN {c}.due \
+             ELSE ({c}.due - {today}) * 86400 + {now} END)"
+        )
+    };
+    match mode {
+        SearchMode::Cards => OrderTerm::new(key("c")),
+        SearchMode::Notes => OrderTerm {
+            nullable: true,
+            ..OrderTerm::new(format!(
+                "MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN {} END)",
+                key("c")
+            ))
+        },
+    }
+}
+
 fn column_order_terms(
     column: BrowserColumn,
     mode: SearchMode,
+    (today, now): (u32, i64),
     rank: Option<&str>,
 ) -> Vec<OrderTerm> {
     let card = |expr: &str| -> OrderTerm {
@@ -1004,7 +1040,7 @@ fn column_order_terms(
         ],
         BrowserColumn::Question | BrowserColumn::Answer => vec![],
         BrowserColumn::Deck => vec![card(rank.unwrap_or("c.did"))],
-        BrowserColumn::Due => vec![card("c.type"), card("c.due")],
+        BrowserColumn::Due => vec![due_order_term(mode, today, now)],
         BrowserColumn::Interval => vec![card("c.ivl")],
         BrowserColumn::Ease => vec![card("(c.type = 0)"), card("c.factor")],
         BrowserColumn::Stability | BrowserColumn::Retrievability => vec![nullable_card("s")],

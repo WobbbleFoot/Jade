@@ -430,6 +430,91 @@ fn index_of_bad_search_is_search_error() {
     }
 }
 
+/// ANALYSIS §17 (BROWSER-DUE-SORT-PARITY): the one-timeline Due sort, and `index_of` agrees
+/// with it on both paths, in both modes and directions. Cards mode puts a learning card due in
+/// an hour between today's and tomorrow's review cards; notes mode keys a note by its matched
+/// cards (a note with only new or suspended cards has no key and sorts first ascending).
+#[test]
+fn index_of_due_one_timeline() {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    col.remove_all_notetypes_for_test().unwrap();
+    let nt = notetype(&mut col, "Basic", &["Front", "Back"], &["Card 1", "Card 2"]);
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    // Per note: (type, queue, due) of each card, odid 0. Note 0: new; 1: suspended review due
+    // yesterday; 2: review tomorrow + learning in an hour; 3: review today; 4: learning 2 h ago.
+    let layout: [&[(i64, i64, i64)]; 5] = [
+        &[(0, 0, 3)],
+        &[(2, -1, today - 1)],
+        &[(2, 2, today + 1), (1, 1, NOW + 3_600)],
+        &[(2, 2, today)],
+        &[(1, 1, NOW - 7_200)],
+    ];
+    let (mut notes, mut cards) = (Vec::new(), Vec::new());
+    for (k, placed) in layout.iter().enumerate() {
+        let ords: Vec<(DeckId, u16)> = (0..placed.len())
+            .map(|o| (DeckId(1), u16::try_from(o).unwrap()))
+            .collect();
+        let (nid, cids) = add_note(
+            &mut col,
+            nt,
+            vec![format!("n{k}"), String::new()],
+            vec![],
+            NOW,
+            &ords,
+        );
+        for (cid, &(ctype, queue, due)) in cids.iter().zip(placed.iter()) {
+            col.storage
+                .db()
+                .execute(
+                    "UPDATE cards SET type = ?1, queue = ?2, due = ?3 WHERE id = ?4",
+                    [ctype, queue, due, *cid],
+                )
+                .unwrap();
+        }
+        notes.push(nid);
+        cards.push(cids);
+    }
+    let card_order = [
+        cards[0][0], // new
+        cards[1][0], // suspended review, yesterday (cards mode ignores the queue)
+        cards[4][0], // learning, 2 h ago
+        cards[3][0], // review today
+        cards[2][1], // learning, in an hour
+        cards[2][0], // review tomorrow
+    ];
+    let note_order = [notes[0], notes[1], notes[4], notes[3], notes[2]];
+    for (mode, want) in [
+        (BrowserMode::Cards, card_order.to_vec()),
+        (BrowserMode::Notes, note_order.to_vec()),
+    ] {
+        for reverse in [false, true] {
+            let full = col
+                .browser_search("", mode, BrowserColumn::Due, reverse)
+                .unwrap();
+            let mut want = want.clone();
+            if reverse {
+                want.reverse();
+            }
+            assert_eq!(full, want, "{mode:?} reverse {reverse}");
+            for strategy in [PositionPath::Rank, PositionPath::Walk] {
+                let (got, total) = col
+                    .search_positions(
+                        "",
+                        SearchMode::from(mode),
+                        BrowserColumn::Due,
+                        reverse,
+                        &want,
+                        Some(strategy),
+                    )
+                    .unwrap();
+                let ctx = format!("{mode:?} reverse {reverse} {strategy:?}");
+                assert_eq!(got, expected(&full, &want), "{ctx}");
+                assert_eq!(total as usize, full.len(), "{ctx}");
+            }
+        }
+    }
+}
+
 /// Cards in decks and notes of note types that no longer exist all share the last name rank
 /// (the `ELSE` of the rank CASE), so ties fall to the id. Every row is a target, on both paths,
 /// in every mode and direction (BROWSER-INDEX-OF r1: the rank comparison as id sets).
