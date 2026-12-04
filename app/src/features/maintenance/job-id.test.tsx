@@ -4,12 +4,12 @@
  * under the issued id.
  */
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { StrictMode, useEffect, useRef } from "react";
 import { type AppError, events, type Progress } from "../../ipc/bindings";
-import { useJob } from "../import/api";
 import { failing as importFailing } from "../import/gallery";
-import { useJob as useFsrsJob } from "../options/fsrsJob";
 import { newJobId } from "./api";
 import { failing as maintenanceFailing } from "./gallery";
+import { useJob } from "./useJob";
 
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const ISSUED = 1_048_577;
@@ -92,7 +92,7 @@ describe("useJob", () => {
     const api = { jobsNewId: issuer(ISSUED), jobsCancel };
     const { result } = renderHook(() => useJob<string>(api));
     act(() => {
-      void result.current.start(command);
+      void result.current.run(command);
     });
     await waitFor(() => {
       expect(command).toHaveBeenCalledWith(ISSUED);
@@ -124,9 +124,9 @@ describe("useJob", () => {
     const jobsCancel = vi.fn(() => ok(null));
     const command = vi.fn(() => ok("never"));
     const { result } = renderHook(() => useJob<string>({ jobsNewId, jobsCancel }));
-    let started: Promise<void> = Promise.resolve();
+    let started: Promise<unknown> = Promise.resolve();
     act(() => {
-      started = result.current.start(command);
+      started = result.current.run(command);
     });
     await act(() => result.current.cancel());
     await act(async () => {
@@ -150,7 +150,7 @@ describe("useJob", () => {
         }),
     );
     const api = { jobsNewId: issuer(ISSUED, ISSUED + 1), jobsCancel: vi.fn(() => ok(null)) };
-    const { result } = renderHook(() => useFsrsJob(api));
+    const { result } = renderHook(() => useJob(api));
     let out: Promise<string | null> = Promise.resolve(null);
     act(() => {
       out = result.current.run(command);
@@ -163,7 +163,7 @@ describe("useJob", () => {
     push(ISSUED, { label: "mine", current: 1, total: 3 });
     expect(result.current.job).toMatchObject({ progress: { label: "mine" } });
     act(() => {
-      result.current.cancel();
+      void result.current.cancel();
     });
     expect(api.jobsCancel).toHaveBeenCalledWith(ISSUED);
     await act(async () => {
@@ -184,7 +184,7 @@ describe("useJob", () => {
       out = result.current.run(command);
     });
     act(() => {
-      result.current.cancel();
+      void result.current.cancel();
     });
     await act(async () => {
       issue(ISSUED + 1);
@@ -201,10 +201,279 @@ describe("useJob", () => {
     const { result } = renderHook(() =>
       useJob<string>({ jobsNewId: () => Promise.reject(new Error("gone")), jobsCancel: vi.fn() }),
     );
-    await act(() => result.current.start(command));
+    await act(() => result.current.run(command));
     expect(command).not.toHaveBeenCalled();
     expect(result.current.job).toMatchObject({ state: "error", error: { kind: "Internal" } });
   });
+});
+
+/** A progress bridge whose `listen` stays pending until the test calls `release`. */
+function heldListen() {
+  const listeners = new Set<(e: { payload: { jobId: number; progress: Progress } }) => void>();
+  let release: () => void = () => undefined;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const stopped = vi.fn();
+  vi.spyOn(events.progress, "listen").mockImplementation(((cb: never) =>
+    ready.then(() => {
+      listeners.add(cb);
+      return () => {
+        stopped();
+        listeners.delete(cb);
+      };
+    })) as never);
+  const push = (jobId: number, progress: Progress) => {
+    act(() => {
+      for (const cb of listeners) cb({ payload: { jobId, progress } });
+    });
+  };
+  return {
+    push,
+    release: () => {
+      release();
+    },
+    stopped,
+    listeners,
+  };
+}
+
+/** Lets pending promise chains run (several microtask turns and one macrotask). */
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+describe("one job hook (JOB-HOOK-ONE)", () => {
+  it("reveals bug: an import/maintenance job starts before its progress listener, so early progress is lost (N1)", async () => {
+    const bridge = heldListen();
+    let finish: () => void = () => undefined;
+    const command = vi.fn<(id: number) => Promise<{ status: "ok"; data: string }>>(
+      () =>
+        new Promise((resolve) => {
+          finish = () => {
+            resolve({ status: "ok", data: "done" });
+          };
+        }),
+    );
+    const api = { jobsNewId: issuer(ISSUED), jobsCancel: vi.fn(() => ok(null)) };
+    const { result } = renderHook(() => useJob<string>(api));
+    let started: Promise<unknown> = Promise.resolve();
+    act(() => {
+      started = result.current.run(command);
+    });
+    await settle();
+    expect(command).not.toHaveBeenCalled();
+    await act(async () => {
+      bridge.release();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(command).toHaveBeenCalledWith(ISSUED);
+    });
+    bridge.push(ISSUED, { label: "early", current: 1, total: 4 });
+    expect(result.current.job).toMatchObject({ state: "running", progress: { label: "early" } });
+    await act(async () => {
+      finish();
+      await started;
+    });
+    expect(result.current.job).toEqual({ state: "ok", data: "done" });
+  });
+
+  it("reveals bug: a superseded FSRS run whose command already started leaves the newer run's state alone (N2)", async () => {
+    captureProgress();
+    let finishOlder: () => void = () => undefined;
+    let finishNewer: () => void = () => undefined;
+    const older = vi.fn<(id: number) => Promise<{ status: "ok"; data: string }>>(
+      () =>
+        new Promise((resolve) => {
+          finishOlder = () => {
+            resolve({ status: "ok", data: "older" });
+          };
+        }),
+    );
+    const newer = vi.fn<(id: number) => Promise<{ status: "ok"; data: string }>>(
+      () =>
+        new Promise((resolve) => {
+          finishNewer = () => {
+            resolve({ status: "ok", data: "newer" });
+          };
+        }),
+    );
+    const api = { jobsNewId: issuer(ISSUED, ISSUED + 1), jobsCancel: vi.fn(() => ok(null)) };
+    const { result } = renderHook(() => useJob(api));
+    let a: Promise<string | null> = Promise.resolve(null);
+    let b: Promise<string | null> = Promise.resolve(null);
+    act(() => {
+      a = result.current.run(older);
+    });
+    await waitFor(() => {
+      expect(older).toHaveBeenCalledWith(ISSUED);
+    });
+    act(() => {
+      b = result.current.run(newer);
+    });
+    await waitFor(() => {
+      expect(newer).toHaveBeenCalledWith(ISSUED + 1);
+    });
+    await act(async () => {
+      finishOlder();
+      expect(await a).toBeNull();
+    });
+    expect(result.current.job).toMatchObject({ state: "running" });
+    await act(async () => {
+      finishNewer();
+      expect(await b).toBe("newer");
+    });
+    expect(result.current.job).toEqual({ state: "ok", data: "newer" });
+  });
+
+  it("after unmount a run resolves null, sets nothing, and stops its listener when it settles (N3)", async () => {
+    const bridge = heldListen();
+    bridge.release();
+    let finish: () => void = () => undefined;
+    const command = vi.fn<(id: number) => Promise<{ status: "ok"; data: string }>>(
+      () =>
+        new Promise((resolve) => {
+          finish = () => {
+            resolve({ status: "ok", data: "late" });
+          };
+        }),
+    );
+    const api = { jobsNewId: issuer(ISSUED), jobsCancel: vi.fn(() => ok(null)) };
+    const { result, unmount } = renderHook(() => useJob<string>(api));
+    let out: Promise<string | null> = Promise.resolve(null);
+    act(() => {
+      out = result.current.run(command);
+    });
+    await waitFor(() => {
+      expect(command).toHaveBeenCalledWith(ISSUED);
+    });
+    const errors = vi.spyOn(console, "error");
+    unmount();
+    bridge.push(ISSUED, { label: "after", current: 1, total: 2 });
+    expect(bridge.stopped).not.toHaveBeenCalled();
+    await act(async () => {
+      finish();
+      expect(await out).toBeNull();
+    });
+    expect(bridge.stopped).toHaveBeenCalledTimes(1);
+    expect(bridge.listeners.size).toBe(0);
+    expect(result.current.job).toEqual({ state: "running", progress: null, cancelling: false });
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("under StrictMode a job started on mount gets its progress and settles to ok (N4)", async () => {
+    const push = captureProgress();
+    let finish: () => void = () => undefined;
+    const command = vi.fn<(id: number) => Promise<{ status: "ok"; data: string }>>(
+      () =>
+        new Promise((resolve) => {
+          finish = () => {
+            resolve({ status: "ok", data: "mounted" });
+          };
+        }),
+    );
+    const api = { jobsNewId: issuer(ISSUED), jobsCancel: vi.fn(() => ok(null)) };
+    const { result } = renderHook(
+      () => {
+        const job = useJob<string>(api);
+        const started = useRef(false);
+        useEffect(() => {
+          if (started.current) return;
+          started.current = true;
+          void job.run(command);
+          // Mount only, as `useAutoStart` does.
+          // eslint-disable-next-line react-hooks/exhaustive-deps
+        }, []);
+        return job;
+      },
+      { wrapper: StrictMode },
+    );
+    await waitFor(() => {
+      expect(command).toHaveBeenCalledWith(ISSUED);
+    });
+    expect(command).toHaveBeenCalledTimes(1);
+    push(ISSUED, { label: "checking", current: 1, total: 2 });
+    expect(result.current.job).toMatchObject({ progress: { label: "checking" } });
+    await act(async () => {
+      finish();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(result.current.job).toEqual({ state: "ok", data: "mounted" });
+    });
+  });
+
+  it("when the progress bridge throws, the command still runs and progress stays empty (N5)", async () => {
+    vi.spyOn(events.progress, "listen").mockImplementation(() =>
+      Promise.reject(new Error("no bridge")),
+    );
+    let finish: () => void = () => undefined;
+    const command = vi.fn<(id: number) => Promise<{ status: "ok"; data: string }>>(
+      () =>
+        new Promise((resolve) => {
+          finish = () => {
+            resolve({ status: "ok", data: "fine" });
+          };
+        }),
+    );
+    const api = { jobsNewId: issuer(ISSUED), jobsCancel: vi.fn(() => ok(null)) };
+    const { result } = renderHook(() => useJob<string>(api));
+    let out: Promise<string | null> = Promise.resolve(null);
+    act(() => {
+      out = result.current.run(command);
+    });
+    await waitFor(() => {
+      expect(command).toHaveBeenCalledWith(ISSUED);
+    });
+    expect(result.current.job).toEqual({ state: "running", progress: null, cancelling: false });
+    await act(async () => {
+      finish();
+      expect(await out).toBe("fine");
+    });
+    expect(result.current.job).toEqual({ state: "ok", data: "fine" });
+  });
+
+  it.each([
+    ["a typed job (import/maintenance)", true],
+    ["an untyped job (FSRS)", false],
+  ] as const)(
+    "run returns the data on ok and null on error or cancel, for %s (N6)",
+    async (_, typed) => {
+      captureProgress();
+      const api = {
+        jobsNewId: issuer(ISSUED, ISSUED + 1, ISSUED + 2),
+        jobsCancel: vi.fn(() => ok(null)),
+      };
+      const { result } = renderHook(() => (typed ? useJob<string>(api) : useJob(api)));
+      const results: unknown[] = [];
+      await act(async () => {
+        results.push(await result.current.run(() => ok("data")));
+      });
+      expect(result.current.job).toEqual({ state: "ok", data: "data" });
+      await act(async () => {
+        results.push(
+          await result.current.run(() =>
+            Promise.resolve({ status: "error" as const, error: DB_ERR }),
+          ),
+        );
+      });
+      expect(result.current.job).toEqual({ state: "error", error: DB_ERR });
+      await act(async () => {
+        results.push(
+          await result.current.run(() =>
+            Promise.resolve({
+              status: "error" as const,
+              error: { kind: "Interrupted" as const, message: "stop" },
+            }),
+          ),
+        );
+      });
+      expect(result.current.job).toEqual({ state: "cancelled" });
+      expect(results).toEqual(["data", null, null]);
+    },
+  );
 });
 
 describe("gallery error stories (JOBID-UI-r1)", () => {
@@ -226,8 +495,8 @@ describe("gallery error stories (JOBID-UI-r1)", () => {
     async (_, api, jobCommand, kind) => {
       captureProgress();
       const command = vi.fn(jobCommand);
-      const { result } = renderHook(() => useJob<unknown>(api));
-      await act(() => result.current.start(command as never));
+      const { result } = renderHook(() => useJob(api));
+      await act(() => result.current.run(command as never));
       expect(command).toHaveBeenCalledWith(expect.any(Number));
       expect(result.current.job).toMatchObject({ state: "error", error: { kind } });
     },
@@ -266,7 +535,7 @@ describe("cancel or supersede while the id is on its way (JOBID-UI-r1)", () => {
           };
         }),
     );
-    const { result } = renderHook(() => useFsrsJob({ jobsNewId: ids.jobsNewId, jobsCancel }));
+    const { result } = renderHook(() => useJob({ jobsNewId: ids.jobsNewId, jobsCancel }));
     let a: Promise<string | null> = Promise.resolve(null);
     let b: Promise<string | null> = Promise.resolve(null);
     act(() => {
@@ -286,14 +555,14 @@ describe("cancel or supersede while the id is on its way (JOBID-UI-r1)", () => {
       expect(newer).toHaveBeenCalledWith(ISSUED + 1);
     });
     act(() => {
-      result.current.cancel();
+      void result.current.cancel();
     });
     expect(jobsCancel.mock.calls).toEqual([[ISSUED + 1]]);
     await act(async () => {
       finishNewer();
       expect(await b).toBe("newer");
     });
-    expect(result.current.job).toEqual({ state: "idle" });
+    expect(result.current.job).toEqual({ state: "ok", data: "newer" });
   });
 
   it("a superseded import/maintenance job never starts its command (guard: already held)", async () => {
@@ -304,11 +573,11 @@ describe("cancel or supersede while the id is on its way (JOBID-UI-r1)", () => {
     const { result } = renderHook(() =>
       useJob<string>({ jobsNewId: ids.jobsNewId, jobsCancel: vi.fn(() => ok(null)) }),
     );
-    let a: Promise<void> = Promise.resolve();
-    let b: Promise<void> = Promise.resolve();
+    let a: Promise<unknown> = Promise.resolve();
+    let b: Promise<unknown> = Promise.resolve();
     act(() => {
-      a = result.current.start(older);
-      b = result.current.start(newer);
+      a = result.current.run(older);
+      b = result.current.run(newer);
     });
     await act(async () => {
       ids.answer(0, { status: "ok", data: ISSUED });
@@ -331,9 +600,9 @@ describe("cancel or supersede while the id is on its way (JOBID-UI-r1)", () => {
     const { result } = renderHook(() =>
       useJob<string>({ jobsNewId: ids.jobsNewId, jobsCancel: vi.fn(() => ok(null)) }),
     );
-    let started: Promise<void> = Promise.resolve();
+    let started: Promise<unknown> = Promise.resolve();
     act(() => {
-      started = result.current.start(command);
+      started = result.current.run(command);
     });
     await act(() => result.current.cancel());
     await act(async () => {
@@ -349,14 +618,14 @@ describe("cancel or supersede while the id is on its way (JOBID-UI-r1)", () => {
     const ids = heldIds();
     const command = vi.fn(() => ok("never"));
     const { result } = renderHook(() =>
-      useFsrsJob({ jobsNewId: ids.jobsNewId, jobsCancel: vi.fn(() => ok(null)) }),
+      useJob({ jobsNewId: ids.jobsNewId, jobsCancel: vi.fn(() => ok(null)) }),
     );
     let out: Promise<string | null> = Promise.resolve(null);
     act(() => {
       out = result.current.run(command);
     });
     act(() => {
-      result.current.cancel();
+      void result.current.cancel();
     });
     await act(async () => {
       ids.answer(0, { status: "error", error: DB_ERR });

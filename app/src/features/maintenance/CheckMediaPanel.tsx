@@ -5,11 +5,11 @@ import { Disclosure } from "../../design/primitives/Disclosure";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { toast } from "../../design/primitives/toast-store";
 import type { MediaCheckOutput } from "../../ipc/bindings";
-import { useJob } from "../import/api";
 import { defaultApi, type MaintenanceApi } from "./api";
 import { JobBody, useAutoStart } from "./job";
 import { ListBox, Panel } from "./shared";
 import { phaseMessage, STRINGS } from "./strings";
+import { useJob } from "./useJob";
 
 const S = STRINGS.checkMedia;
 const MAX_ROWS = 200;
@@ -20,8 +20,8 @@ const MAX_ROWS = 200;
  * halfway could leave a renamed file that its notes still point at under the old name.
  */
 export function CheckMediaPanel({ api = defaultApi }: { api?: MaintenanceApi }) {
-  const { job, start } = useJob<MediaCheckOutput>(api);
-  const rerun = () => void start((id) => api.mediaCheck(id));
+  const { job, run } = useJob<MediaCheckOutput>(api);
+  const rerun = () => void run((id) => api.mediaCheck(id));
   useAutoStart(true, rerun);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);

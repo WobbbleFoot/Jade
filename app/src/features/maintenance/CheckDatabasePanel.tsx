@@ -1,10 +1,10 @@
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import type { CheckDatabaseOutput } from "../../ipc/bindings";
-import { useJob } from "../import/api";
 import { defaultApi, type MaintenanceApi } from "./api";
 import { JobBody, useAutoStart } from "./job";
 import { ListBox, Panel } from "./shared";
+import { useJob } from "./useJob";
 import { phaseMessage, problemMessage, STRINGS } from "./strings";
 
 const S = STRINGS.checkDatabase;
@@ -22,9 +22,9 @@ export function CheckDatabasePanel({
   /** Run when the tool opens (the menu action does; the tab opened by hand waits for Start). */
   autoStart?: boolean;
 }) {
-  const { job, start, cancel } = useJob<CheckDatabaseOutput>(api);
+  const { job, run: runJob, cancel } = useJob<CheckDatabaseOutput>(api);
   const run = () => {
-    void start(async (id) => {
+    void runJob(async (id) => {
       const r = await api.maintenanceCheckDatabase(id);
       return r.status === "ok" ? { status: "ok" as const, data: r.data.output } : r;
     });

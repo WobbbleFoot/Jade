@@ -1,14 +1,15 @@
 /**
  * What the two job-backed tools (Check Database, Check Media) share: the live phase with an
- * optional Cancel, the error state and the cancelled state. The job plumbing is the import
- * sheet's (`useJob`, `JobProgress`, `Problem`): one progress/cancel path for every P09.03 job.
+ * optional Cancel, the error state and the cancelled state. The job plumbing is the shared
+ * `useJob` (./useJob) with the import sheet's `JobProgress` and `Problem`: one progress/cancel
+ * path for every P09.03 job.
  */
 import { type ReactNode, useEffect, useRef } from "react";
 import { Button } from "../../design/primitives/Button";
-import { type JobState } from "../import/api";
 import { JobProgress, Problem } from "../import/shared";
 import { ErrorView } from "./shared";
 import { STRINGS } from "./strings";
+import { type JobState } from "./useJob";
 
 /** Runs `start` once when the panel mounts and `auto` is set (once only: StrictMode mounts twice). */
 export function useAutoStart(auto: boolean, start: () => void) {

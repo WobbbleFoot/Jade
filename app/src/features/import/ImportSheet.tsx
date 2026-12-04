@@ -17,7 +17,8 @@ import type {
   NoteId,
   UpdateCondition,
 } from "../../ipc/bindings";
-import { defaultApi, type FileBridge, type TransferApi, tauriFiles, useJob } from "./api";
+import { useJob } from "../maintenance/useJob";
+import { defaultApi, type FileBridge, type TransferApi, tauriFiles } from "./api";
 import { CsvOptions } from "./CsvOptions";
 import { Group, SelectRow, ToggleRow } from "./controls";
 import { baseName, idOutOfRange, DEFAULT_APKG_OPTIONS, detectKind, type ImportKind } from "./logic";
@@ -68,7 +69,7 @@ export function ImportFlow({
   onClose,
 }: ImportProps) {
   const [path, setPath] = useState<string | null>(initialPath);
-  const { job, start, cancel, reset } = useJob<ImportOutcome>(api);
+  const { job, run, cancel, reset } = useJob<ImportOutcome>(api);
   const kind = path ? detectKind(path) : null;
 
   const choose = async () => {
@@ -166,7 +167,7 @@ export function ImportFlow({
       <ApkgStep
         {...common}
         onImport={(options) =>
-          void start(async (jobId) => {
+          void run(async (jobId) => {
             const r = await api.importApkg(path, options, jobId);
             return r.status === "ok"
               ? { status: "ok", data: { kind: "log", log: r.data.output } }
@@ -181,7 +182,7 @@ export function ImportFlow({
       <CsvStep
         {...common}
         onImport={(meta) =>
-          void start(async (jobId) => {
+          void run(async (jobId) => {
             const r = await api.importCsv(path, meta, jobId);
             return r.status === "ok"
               ? { status: "ok", data: { kind: "log", log: r.data.output } }
@@ -195,7 +196,7 @@ export function ImportFlow({
     <ColpkgStep
       {...common}
       onImport={() =>
-        void start(async (jobId) => {
+        void run(async (jobId) => {
           const r = await api.importColpkg(path, jobId);
           return r.status === "ok"
             ? { status: "ok", data: { kind: "replaced", cards: r.data } }

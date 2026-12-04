@@ -21,7 +21,7 @@ import type {
 import { newJobId, useAsync } from "../maintenance/api";
 import type { DeckOptionsController, OptionsApi } from "./api";
 import { FSRS_STRINGS as S } from "./fsrsStrings";
-import { useJob, type JobState } from "./fsrsJob";
+import { type JobState, useJob } from "../maintenance/useJob";
 import {
   formatParams,
   isValidDate,
@@ -36,7 +36,13 @@ import { normalOf } from "./logic";
 
 const DEFAULT_RETENTION = 0.9;
 
-function JobBar({ job, onCancel }: { job: JobState; onCancel?: (() => void) | undefined }) {
+function JobBar({
+  job,
+  onCancel,
+}: {
+  job: JobState<unknown>;
+  onCancel?: (() => void) | undefined;
+}) {
   if (job.state === "running") {
     const p = job.progress;
     const label = S.progress(p?.label ?? null, p?.current ?? 0, p?.total ?? null);
@@ -385,7 +391,7 @@ export function FsrsOptions({
           {S.toggleFailed}
         </p>
       )}
-      <JobBar job={recompute.job} onCancel={recompute.cancel} />
+      <JobBar job={recompute.job} onCancel={() => void recompute.cancel()} />
 
       <FormRow label={S.retention.label} description={S.retention.note}>
         <Slider
@@ -482,7 +488,7 @@ export function FsrsOptions({
           {S.evaluate}
         </Button>
       </div>
-      <JobBar job={optimise.job} onCancel={optimise.cancel} />
+      <JobBar job={optimise.job} onCancel={() => void optimise.cancel()} />
 
       {optimised && (
         <section aria-label={S.result.title} className="flex flex-col gap-2 px-3 py-2">

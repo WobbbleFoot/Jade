@@ -16,17 +16,11 @@ import type {
   ExportScope,
   NoteId,
 } from "../../ipc/bindings";
-import {
-  defaultApi,
-  type FileBridge,
-  type Result,
-  type TransferApi,
-  tauriFiles,
-  useJob,
-} from "./api";
+import { defaultApi, type FileBridge, type Result, type TransferApi, tauriFiles } from "./api";
 import { Group, ToggleRow } from "./controls";
 import { EXPORT_EXTENSION, type ExportFormat, exportFileName, formatsFor } from "./logic";
 import { Loading } from "../maintenance/shared";
+import { useJob } from "../maintenance/useJob";
 import { Footer, JobProgress, Problem, useLoad } from "./shared";
 import { STRINGS } from "./strings";
 
@@ -129,7 +123,7 @@ function ExportForm({
   const format = formats.includes(wanted) ? wanted : "apkg";
   const [pkg, setPkg] = useState(DEFAULT_PACKAGE);
   const [csv, setCsv] = useState(DEFAULT_CSV);
-  const { job, start, cancel, reset } = useJob<Done>(api);
+  const { job, run: runJob, cancel, reset } = useJob<Done>(api);
   // Text export has no job id in the contract, so it can't report progress or be cancelled.
   const [cancellable, setCancellable] = useState(true);
 
@@ -148,7 +142,7 @@ function ExportForm({
     );
     if (!path) return;
     setCancellable(format !== "csv");
-    void start(async (jobId): Promise<Result<Done>> => {
+    void runJob(async (jobId): Promise<Result<Done>> => {
       if (format === "colpkg") {
         const r = await api.exportColpkg(path, pkg.withMedia, pkg.legacy, jobId);
         return r.status === "ok" ? { status: "ok", data: { path, notes: null } } : r;
