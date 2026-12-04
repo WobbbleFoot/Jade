@@ -1,6 +1,7 @@
 {
   "onboarding.back": "Back",
   "onboarding.choose.body": "Everything stays on this computer. There are no accounts and no tracking; you can set up sync later in Settings if you want it.",
+  "onboarding.choose.bodyLocal": "Everything stays on this computer. There are no accounts and no tracking.",
   "onboarding.choose.empty": "Start empty",
   "onboarding.choose.emptyHint": "Begin with a blank collection and add your own cards.",
   "onboarding.choose.import": "Import a deck",

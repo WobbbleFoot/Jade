@@ -6,6 +6,7 @@ import { renderThemed } from "../../design/testing";
 import { useAppearance } from "../../design/theme";
 import { commands, type AppError, type Preferences } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
+import shipped from "../../platform/features.json";
 import type { PluginsApi } from "../plugins/api";
 import type { SettingsApi } from "./api";
 import { CustomThemes } from "./AppearancePanel";
@@ -13,6 +14,18 @@ import { DEFAULT_UI_PREFS, patchPreferences, sanitizeUiPrefs, UI_PREFS_KEY } fro
 import { SettingsWindow } from "./SettingsWindow";
 import { formatBytes } from "./strings";
 import type { ThemeAdapter } from "./themes";
+
+// The build's feature switches (V1-HIDE-c): the shipped values unless a test turns one on.
+const flags = vi.hoisted(() => ({ sync: false, plugins: false }));
+vi.mock("../../platform/features", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../platform/features")>()),
+  featureEnabled: (feature: "sync" | "plugins") => flags[feature],
+}));
+/** A build that ships sync and plugins (the tests of those two tabs). */
+const shipSyncAndPlugins = () => {
+  flags.sync = true;
+  flags.plugins = true;
+};
 
 const ERR: AppError = { kind: "Db", message: "boom" };
 /** A plugins backend with nothing installed (the Plugins tab's tests). */
@@ -26,6 +39,8 @@ const withApi = (over: Partial<SettingsApi>): SettingsApi => ({ ...commands, ...
 
 beforeEach(() => {
   installMockIpc("?dataset=typical");
+  flags.sync = shipped.sync;
+  flags.plugins = shipped.plugins;
 });
 afterEach(() => {
   clearMocks();
@@ -66,8 +81,43 @@ describe("model", () => {
   });
 });
 
+// A-V1-NO-SYNC-PLUGINS, A-V1-HIDE-SCOPE: a tab of a feature the build doesn't ship isn't there.
+describe("v1 tabs (V1-HIDE-c)", () => {
+  it("shows six tabs, no Sync or Plugins, and never asks for plugins", async () => {
+    const plugins = noPlugins();
+    const list = vi.spyOn(plugins, "list");
+    renderThemed(<SettingsWindow pluginsApi={plugins} />);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "General",
+      "Study",
+      "Editing",
+      "Appearance",
+      "Backups",
+      "Advanced",
+    ]);
+    expect(screen.queryByRole("tab", { name: "Sync" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Plugins" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("switch", { name: "Show sidebar" })).toBeChecked();
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it.each(["sync", "plugins"] as const)("opens General when asked for the hidden %s tab", (tab) => {
+    renderThemed(<SettingsWindow initialTab={tab} pluginsApi={noPlugins()} />);
+    expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { level: 1, name: "General" })).toBeVisible();
+  });
+
+  it("follows each flag on its own", () => {
+    flags.sync = true;
+    renderThemed(<SettingsWindow pluginsApi={noPlugins()} />);
+    expect(screen.getByRole("tab", { name: "Sync" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Plugins" })).not.toBeInTheDocument();
+  });
+});
+
 describe("Settings window", () => {
   it("shows all eight tabs and loads collection settings", async () => {
+    shipSyncAndPlugins();
     renderThemed(<SettingsWindow />);
     for (const name of [
       "General",
@@ -86,6 +136,7 @@ describe("Settings window", () => {
 
   // AW-SETTINGS (owner: "Like Today's 'Decks' (Recommended)"): each tab opens with its name.
   it("titles each tab with its name as the page's heading, and its groups as titles", async () => {
+    shipSyncAndPlugins();
     const user = userEvent.setup();
     renderThemed(<SettingsWindow pluginsApi={noPlugins()} />);
     for (const name of [
@@ -108,6 +159,7 @@ describe("Settings window", () => {
   });
 
   it("names Plugins once: the tab's title, not a second heading under it", async () => {
+    shipSyncAndPlugins();
     const user = userEvent.setup();
     renderThemed(<SettingsWindow pluginsApi={noPlugins()} />);
     await user.click(screen.getByRole("tab", { name: "Plugins" }));
@@ -117,6 +169,7 @@ describe("Settings window", () => {
 
   // Review round 1, Must 2: every ⓘ's text is also the description of what it explains.
   it("describes the Plugins tab with its introduction and Recent backups with its note", async () => {
+    shipSyncAndPlugins();
     const user = userEvent.setup();
     renderThemed(<SettingsWindow pluginsApi={noPlugins()} />);
     await user.click(screen.getByRole("tab", { name: "Plugins" }));
@@ -147,6 +200,7 @@ describe("Settings window", () => {
   });
 
   it("has a Plugins tab that lists installed plugins (SHELL-WIRE-1)", async () => {
+    shipSyncAndPlugins();
     renderThemed(<SettingsWindow pluginsApi={noPlugins()} />);
     await userEvent.click(screen.getByRole("tab", { name: "Plugins" }));
     expect(await screen.findByText("No plugins installed")).toBeInTheDocument();
@@ -219,6 +273,7 @@ describe("Settings window", () => {
   });
 
   it("Sync is a placeholder with options", async () => {
+    shipSyncAndPlugins();
     renderThemed(<SettingsWindow initialTab="sync" />);
     expect(await screen.findByText("Sync is coming soon")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Sync media" })).toBeInTheDocument();

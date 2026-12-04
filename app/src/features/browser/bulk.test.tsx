@@ -5,10 +5,19 @@ import { ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
 import { commands, type OpOutput } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
+import shipped from "../../platform/features.json";
 import type { BrowserApi } from "./api";
 import { Browser } from "./Browser";
 import { findDeckId } from "./BulkActions";
+import { NotetypeDialog } from "./BulkDialogs";
 import { selectionIds, tagList, validDueDays } from "./bulk";
+
+// The build's feature switches (V1-HIDE-c): the shipped values unless a test turns sync on.
+const flags = vi.hoisted(() => ({ sync: false, plugins: false }));
+vi.mock("../../platform/features", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../platform/features")>()),
+  featureEnabled: (feature: "sync" | "plugins") => flags[feature],
+}));
 
 const containing = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 const op = <T,>(output: T) =>
@@ -70,9 +79,47 @@ async function withSelection(api: BrowserApi) {
 
 beforeEach(() => {
   installMockIpc("?dataset=typical");
+  flags.sync = shipped.sync;
+  flags.plugins = shipped.plugins;
 });
 afterEach(() => {
   clearMocks();
+});
+
+// A-V1-HIDE-SCOPE: the Change Note Type dialog names a full sync only when the build has sync.
+describe("Change Note Type and sync (V1-HIDE-c)", () => {
+  /** Opens the dialog from Basic and picks "Basic (and reversed card)". */
+  async function pickTarget() {
+    const from = await commands.notetypesGet(1_700_000_000_001);
+    if (from.status !== "ok") throw new Error("no Basic note type in the mock");
+    renderThemed(
+      <NotetypeDialog
+        api={commands}
+        open
+        onClose={() => undefined}
+        busy={false}
+        from={from.data}
+        onConfirm={() => undefined}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Change Note Type" });
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "New note type" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Basic (and reversed card)" }));
+    await within(dialog).findByRole("heading", { name: "Card types" });
+    return dialog;
+  }
+
+  it("doesn't mention a full sync when the build has no sync", async () => {
+    const dialog = await pickTarget();
+    expect(within(dialog).getByText("No cards will be deleted.")).toBeInTheDocument();
+    expect(dialog.textContent).not.toMatch(/sync/i);
+  });
+
+  it("says the change needs a full sync when the build has sync", async () => {
+    flags.sync = true;
+    const dialog = await pickTarget();
+    expect(within(dialog).getByText("This change requires a full sync.")).toBeInTheDocument();
+  });
 });
 
 describe("bulk helpers", () => {

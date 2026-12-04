@@ -5,8 +5,20 @@ import { renderThemed } from "../../design/testing";
 import { errorSentence } from "../../i18n/errors";
 import { type AppError, commands, type Notetype, type Value } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
+import shipped from "../../platform/features.json";
 import type { NotetypesApi } from "./api";
 import { NotetypesManager } from "./NotetypesManager";
+
+// The build's feature switches (V1-HIDE-c): the shipped values unless a test turns sync on.
+const flags = vi.hoisted(() => ({ sync: false, plugins: false }));
+vi.mock("../../platform/features", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../platform/features")>()),
+  featureEnabled: (feature: "sync" | "plugins") => flags[feature],
+}));
+/** A build that ships sync: a schema change warns about the full sync it forces. */
+const shipSync = () => {
+  flags.sync = true;
+};
 
 const ERR: AppError = { kind: "Db", message: "boom" };
 /** The core's English message: it must never reach the screen. */
@@ -26,6 +38,8 @@ const withApi = (over: Partial<NotetypesApi>): NotetypesApi => ({ ...commands, .
 
 beforeEach(() => {
   installMockIpc("?dataset=typical");
+  flags.sync = shipped.sync;
+  flags.plugins = shipped.plugins;
 });
 afterEach(() => {
   clearMocks();
@@ -122,6 +136,7 @@ describe("note type detail", () => {
   });
 
   it("asks for a full sync when fields are reordered, and lets the user cancel", async () => {
+    shipSync();
     const update = vi.fn(commands.notetypesUpdate);
     renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
     await userEvent.click(await screen.findByRole("button", { name: "Move Back up" }));
@@ -154,6 +169,41 @@ describe("note type detail", () => {
     expect(await screen.findByText(/12 cards will be deleted/)).toBeInTheDocument();
   });
 
+  // A-V1-HIDE-SCOPE: with sync off, a schema change no longer mentions a full sync.
+  it("confirms a schema change without a full-sync sentence when the build has no sync (V1-HIDE-c)", async () => {
+    const update = vi.fn(commands.notetypesUpdate);
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Move Back up" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");
+    expect(document.body.textContent).not.toMatch(/full sync/i);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alertdialog", { name: "Save changes?" });
+    expect(alert.textContent).not.toMatch(/sync/i);
+    await userEvent.click(within(alert).getByRole("button", { name: "Cancel" }));
+    expect(update).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Save" }),
+    );
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledTimes(1);
+    });
+    expect(savedArg(update).fields.map((f) => f.name)).toEqual(["Back", "Front"]);
+  });
+
+  it("names only the deleted cards when the build has no sync (V1-HIDE-c)", async () => {
+    const api = withApi({
+      notetypesCardRemovals: () => Promise.resolve({ status: "ok", data: 2 }),
+    });
+    renderThemed(<NotetypesManager api={api} initialId={1_700_000_000_002} />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete card type Card 2" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alertdialog", { name: "Save changes?" });
+    expect(alert).toHaveAccessibleDescription("2 cards will be deleted.");
+    expect(within(alert).getByRole("button", { name: "Save" })).toBeInTheDocument();
+  });
+
   it("validates field names", async () => {
     renderThemed(<NotetypesManager />);
     const field = await screen.findByRole("textbox", { name: "Field name: Back" });
@@ -163,6 +213,7 @@ describe("note type detail", () => {
   });
 
   it("adds a field and changes the sort field", async () => {
+    shipSync();
     const update = vi.fn(commands.notetypesUpdate);
     renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
     await userEvent.click(await screen.findByRole("button", { name: "Add Field" }));
@@ -272,6 +323,7 @@ describe("refused saves (NOTETYPE-SAVE-ERROR-UI)", () => {
   });
 
   it("gives a new card type on Basic a front that saves", async () => {
+    shipSync();
     const update = vi.fn(commands.notetypesUpdate);
     renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
     await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
