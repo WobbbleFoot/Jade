@@ -13,11 +13,13 @@ import { commands, type DeckTreeNodeWithCounts, type MenuAction } from "../../ip
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
+import { enterStep, watchLateEnterMarks } from "../../test/enter-marks";
 import { peekStudyScope } from "../study/scope";
 import type { HomeApi } from "./api";
 import { TodayScreen } from "./TodayScreen";
 
 let store: MockStore;
+
 const morning = () => new Date(2026, 10, 25, 9, 0);
 
 function setup(props: Parameters<typeof TodayScreen>[0] = {}) {
@@ -86,15 +88,18 @@ afterEach(() => {
 });
 
 describe("Today screen", () => {
-  /** The rise of a forward screen change (§2.5): marks 1, 2 and 3, once each, on the loaded screen only. */
+  /**
+   * The rise of a forward screen change (§2.5): marks 1, 2 and 3, once each. A part drawn while
+   * loading (the hero) carries its mark from the first render, so it never gains one later.
+   */
   const enterMarks = () =>
     [...document.querySelectorAll("[data-enter]")]
       .map((el) => el.getAttribute("data-enter"))
       .sort();
 
-  it("marks its three entrance steps once each when loaded, and none while loading", async () => {
+  it("marks its three entrance steps once each when loaded, the hero's from the first render", async () => {
     setup();
-    expect(enterMarks()).toEqual([]);
+    expect(enterMarks()).toEqual(["1"]);
     await tiles();
     expect(enterMarks()).toEqual(["1", "2", "3"]);
     expect(document.querySelector('[data-enter="1"]')).toContainElement(
@@ -103,6 +108,31 @@ describe("Today screen", () => {
     expect(document.querySelector('[data-enter="3"]')).toBe(
       screen.getByRole("list", { name: "Decks with cards due" }),
     );
+  });
+
+  it("never gives an element already on screen an entrance mark when the data lands", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        await gate;
+        return commands.studyDeckTree();
+      },
+    };
+    setup({ api });
+    // Drawn while loading, the hero must stay the same node: a remount would replay its rise.
+    const hero = enterStep(1);
+    expect(hero).not.toBeNull();
+    const late = watchLateEnterMarks();
+    act(() => {
+      release();
+    });
+    await tiles();
+    expect(late()).toEqual([]);
+    expect(enterStep(1), "the same hero node, not a remount").toBe(hero);
   });
 
   it("greets in the hero tile with the ring, one sentence and Study All", async () => {

@@ -8,7 +8,7 @@
  */
 import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState, useSyncExternalStore } from "react";
+import { use, useState, useSyncExternalStore } from "react";
 import { renderThemed } from "../design/testing";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame } from "./AppFrame";
@@ -110,6 +110,13 @@ function SlowDecks() {
   );
 }
 
+/** Today's data, while it is on its way (the screen suspends until it comes); null: here. */
+let arrival: Promise<void> | null = null;
+function ArrivingToday() {
+  if (arrival) use(arrival);
+  return <SlowToday />;
+}
+
 const plainToday = () => (
   <div data-screen-scroller="">
     <h1>Today screen</h1>
@@ -129,7 +136,20 @@ beforeEach(() => {
 
 afterEach(() => {
   uninstall?.();
+  arrival = null;
+  Reflect.deleteProperty(document, "startViewTransition");
 });
+
+/** A View Transitions API that runs the update at once (`screen-scroll-focus.test.tsx`'s). */
+function installFakeApi() {
+  Object.defineProperty(document, "startViewTransition", {
+    configurable: true,
+    value: (update: () => Promise<void> | void) => {
+      const done = Promise.resolve(update());
+      return { skipTransition: () => undefined, finished: done, ready: done };
+    },
+  });
+}
 
 function renderFrame(screens: ScreenRegistry) {
   const bus: CommandBus = createCommandBus();
@@ -322,16 +342,87 @@ describe("scroll memory", () => {
   });
 });
 
-/** A page holding a screen scroller with `count` rows, clamped as a browser does. */
-function page(count: number): { page: HTMLElement; scroller: HTMLElement } {
-  const root = document.createElement("main");
+/**
+ * NAV-JITTER r1: Today's data comes 80 ms after the swap, past the transition's short wait
+ * (`SNAPSHOT_WAIT_MS`), so the new screen is on show before its scroll is restored. A wheel over
+ * it in that time is the user taking over: the restore does nothing.
+ */
+describe.each([
+  ["with the View Transitions API", installFakeApi],
+  ["without the View Transitions API", () => undefined],
+])("scroll memory when the data comes after the swap, %s", (_label, setup) => {
+  beforeEach(() => {
+    setup();
+  });
+
+  /** Leaves Today at 600 for Decks, comes Back; `meanwhile` runs before Today's data comes. */
+  async function backWithLateData(meanwhile: () => void) {
+    const user = userEvent.setup();
+    const bus = renderFrame({ today: ArrivingToday, decks });
+    await heading("Today screen");
+    scroller().scrollTop = 600;
+    await user.click(screen.getByRole("treeitem", { name: "Decks" }));
+    await heading("Decks screen");
+    let release: () => void = () => undefined;
+    arrival = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await act(async () => {
+      bus.dispatch("goBack", "menu");
+      await Promise.resolve();
+    });
+    meanwhile();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      release();
+    });
+    await heading("Today screen");
+    await settle();
+  }
+
+  it("restores the position when the user does nothing before the data comes", async () => {
+    await backWithLateData(() => undefined);
+    expect(scroller().scrollTop).toBe(600);
+  });
+
+  it("doesn't restore over a wheel turned over the new screen before its data came", async () => {
+    await backWithLateData(() => {
+      const main = document.querySelector("main");
+      if (!main) throw new Error("no main");
+      fireEvent.wheel(main.firstElementChild ?? main);
+    });
+    expect(scroller().scrollTop).toBe(0);
+  });
+});
+
+/** A screen scroller with `count` rows, clamped as a browser does. */
+function rowsScroller(count: number): HTMLElement {
   const scroller = document.createElement("div");
   scroller.dataset["screenScroller"] = "";
   for (let i = 0; i < count; i += 1) scroller.append(document.createElement("p"));
   clampLikeABrowser(scroller);
+  return scroller;
+}
+
+/** A page holding a screen scroller with `count` rows, clamped as a browser does. */
+function page(count: number): { page: HTMLElement; scroller: HTMLElement } {
+  const root = document.createElement("main");
+  const scroller = rowsScroller(count);
   root.append(scroller);
   document.body.append(root);
   return { page: root, scroller };
+}
+
+/** The frame's `<main>`, which stays while each screen change swaps the screen in it. */
+function frame(): { main: HTMLElement; show: (count: number) => HTMLElement } {
+  const main = document.createElement("main");
+  document.body.append(main);
+  const show = (count: number) => {
+    const scroller = rowsScroller(count);
+    main.replaceChildren(scroller);
+    return scroller;
+  };
+  return { main, show };
 }
 
 /** Lets the MutationObserver's records arrive. */
@@ -403,5 +494,96 @@ describe("createScrollMemory", () => {
     heights.set(late, 500);
     FakeResizeObserver.resize(late);
     expect(back.scroller.scrollTop).toBe(600);
+  });
+
+  /**
+   * NAV-JITTER r1: the restore can run on a screen already painted (its data came after the
+   * transition's short wait, `after` waits within the hold). What the user did to the new screen
+   * between its commit (the save) and the restore stands: the restore does nothing.
+   */
+  describe("the user takes over the new screen before its restore", () => {
+    /** Entry 1 left at 600 for entry 2, then Back: the commit saves entry 2, entry 1's screen mounts. */
+    function backToEntry1() {
+      const memory = createScrollMemory(10);
+      const { main, show } = frame();
+      show(10).scrollTop = 600;
+      memory.save(1, main);
+      show(10);
+      memory.restore(2, main);
+      memory.save(2, main);
+      const back = show(10);
+      return { memory, main, show, back };
+    }
+
+    it.each(["wheel", "touchstart", "keydown", "pointerdown"])(
+      "keeps the new screen where the user left it after a %s before the restore",
+      (type) => {
+        const { memory, main, back } = backToEntry1();
+        back.dispatchEvent(new Event(type, { bubbles: true }));
+        memory.restore(1, main);
+        expect(back.scrollTop).toBe(0);
+      },
+    );
+
+    it("keeps the offset the user scrolled the new screen to before the restore", () => {
+      const { memory, main, back } = backToEntry1();
+      // A scroll with no wheel, key or press seen (assistive technology, say).
+      back.scrollTop = 100;
+      fireEvent.scroll(back);
+      memory.restore(1, main);
+      expect(back.scrollTop).toBe(100);
+    });
+
+    it("restores as before when the user did nothing between the commit and the restore", () => {
+      const { memory, main, back } = backToEntry1();
+      memory.restore(1, main);
+      expect(back.scrollTop).toBe(600);
+    });
+
+    it("counts only what comes after the commit: input on the screen left doesn't stop the restore", () => {
+      const memory = createScrollMemory(10);
+      const { main, show } = frame();
+      show(10).scrollTop = 600;
+      memory.save(1, main);
+      const second = show(10);
+      memory.restore(2, main);
+      second.dispatchEvent(new Event("wheel", { bubbles: true }));
+      memory.save(2, main);
+      const back = show(10);
+      memory.restore(1, main);
+      expect(back.scrollTop).toBe(600);
+    });
+
+    it("a scroll of the screen left, reported after the commit, doesn't stop the restore", () => {
+      const memory = createScrollMemory(10);
+      const { main, show } = frame();
+      show(10).scrollTop = 600;
+      memory.save(1, main);
+      const second = show(10);
+      memory.restore(2, main);
+      second.scrollTop = 100;
+      memory.save(2, main);
+      // The browser reports a scroll on the next frame: it can come after the commit's save.
+      fireEvent.scroll(second);
+      const back = show(10);
+      memory.restore(1, main);
+      expect(back.scrollTop).toBe(600);
+    });
+
+    it("a skipped restore doesn't stop the next screen change's restore", () => {
+      const { memory, main, show, back } = backToEntry1();
+      back.dispatchEvent(new Event("wheel", { bubbles: true }));
+      memory.restore(1, main);
+      expect(back.scrollTop).toBe(0);
+      // Forward to entry 2, then Back to entry 1 with no input. The wheel didn't move entry 1
+      // (still at the top), so it keeps its saved offset (a key or click isn't a scroll).
+      memory.save(1, main);
+      show(10);
+      memory.restore(2, main);
+      memory.save(2, main);
+      const again = show(10);
+      memory.restore(1, main);
+      expect(again.scrollTop).toBe(600);
+    });
   });
 });

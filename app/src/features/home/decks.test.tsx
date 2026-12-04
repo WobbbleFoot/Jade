@@ -12,6 +12,7 @@ import { commands, type MenuAction } from "../../ipc/bindings";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
+import { enterStep, watchLateEnterMarks } from "../../test/enter-marks";
 import { peekStudyScope } from "../study/scope";
 import type { HomeApi } from "./api";
 import { DecksScreen } from "./DecksScreen";
@@ -46,15 +47,18 @@ afterEach(() => {
 });
 
 describe("Decks page", () => {
-  /** The rise of a forward screen change (§2.5): marks 1, 2 and 3, once each, on the loaded screen only. */
+  /**
+   * The rise of a forward screen change (§2.5): marks 1, 2 and 3, once each. The header (title
+   * block, New Deck) is drawn while loading and carries its marks from the first render.
+   */
   const enterMarks = () =>
     [...document.querySelectorAll("[data-enter]")]
       .map((el) => el.getAttribute("data-enter"))
       .sort();
 
-  it("marks its three entrance steps once each when loaded, and none while loading", async () => {
+  it("marks its three entrance steps once each when loaded, the header's from the first render", async () => {
     setup();
-    expect(enterMarks()).toEqual([]);
+    expect(enterMarks()).toEqual(["1", "2"]);
     await tree();
     expect(enterMarks()).toEqual(["1", "2", "3"]);
     expect(document.querySelector('[data-enter="1"]')).toContainElement(
@@ -63,6 +67,34 @@ describe("Decks page", () => {
     expect(document.querySelector('[data-enter="3"]')).toContainElement(
       screen.getByRole("tree", { name: "Decks" }),
     );
+  });
+
+  it("never gives an element already on screen an entrance mark when the data lands", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        await gate;
+        return commands.studyDeckTree();
+      },
+    };
+    setup({ api });
+    // Drawn while loading, the header's steps must stay the same nodes: a remount would replay
+    // their rise.
+    const header = [enterStep(1), enterStep(2)];
+    expect(header).not.toContain(null);
+    const late = watchLateEnterMarks();
+    act(() => {
+      release();
+    });
+    await tree();
+    expect(late()).toEqual([]);
+    // `toBe`, not `toEqual`: a remounted copy of a node is equal to it, but not the same node.
+    expect(enterStep(1), "the same header node, not a remount").toBe(header[0]);
+    expect(enterStep(2), "the same header node, not a remount").toBe(header[1]);
   });
 
   it("opens with its title and lists every deck with spoken counts", async () => {

@@ -8,11 +8,13 @@ import { commands, type CongratsInfo, type MenuAction, type Op } from "../../ipc
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
+import { enterStep, watchLateEnterMarks } from "../../test/enter-marks";
 import type { FilteredApi } from "../filtered/api";
 import type { DeckApi } from "./api";
 import { DeckOverview } from "./DeckOverview";
 
 let store: MockStore;
+
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const now = () => new Date(2026, 10, 25, 22, 0);
 
@@ -82,15 +84,18 @@ const dueDeck = () => {
 };
 
 describe("Deck overview", () => {
-  /** The rise of a forward screen change (§2.5): each mark once, on the loaded screen only. */
+  /**
+   * The rise of a forward screen change (§2.5): each mark once. The hero is drawn while loading
+   * and carries its mark from the first render.
+   */
   const enterMarks = () =>
     [...document.querySelectorAll("[data-enter]")]
       .map((el) => el.getAttribute("data-enter"))
       .sort();
 
-  it("marks its two entrance steps once each when loaded, and none while loading", async () => {
+  it("marks its two entrance steps once each when loaded, the hero's from the first render", async () => {
     setup(dueDeck().id);
-    expect(enterMarks()).toEqual([]);
+    expect(enterMarks()).toEqual(["1"]);
     await screen.findByRole("heading", { level: 2, name: "Coming up" });
     // Two steps: the hero, then the whole Coming up tile (nothing rises inside a still tile).
     expect(enterMarks()).toEqual(["1", "2"]);
@@ -100,6 +105,31 @@ describe("Deck overview", () => {
     expect(document.querySelector('[data-enter="2"]')).toBe(
       screen.getByRole("region", { name: "Coming up" }),
     );
+  });
+
+  it("never gives an element already on screen an entrance mark when the data lands", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api: DeckApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        await gate;
+        return commands.studyDeckTree();
+      },
+    };
+    setup(dueDeck().id, { api });
+    // Drawn while loading, the hero must stay the same node: a remount would replay its rise.
+    const hero = enterStep(1);
+    expect(hero).not.toBeNull();
+    const late = watchLateEnterMarks();
+    act(() => {
+      release();
+    });
+    await screen.findByRole("heading", { level: 2, name: "Coming up" });
+    expect(late()).toEqual([]);
+    expect(enterStep(1), "the same hero node, not a remount").toBe(hero);
   });
 
   it("shows the counts from the backend and studies with Study Now, which carries the time", async () => {
