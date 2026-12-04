@@ -532,5 +532,19 @@ describe("changeScreen", () => {
       expect(first).not.toHaveBeenCalled();
       expect(second).toHaveBeenCalledTimes(1);
     });
+
+    it("an `after` that throws once the data is in, after the callback, is reported, not left unhandled", async () => {
+      // Unhandled, the error would be an unhandled rejection: Vitest fails the run on one.
+      vi.useFakeTimers();
+      installFakeApi();
+      const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const failure = new Error("restore failed");
+      const after = () => {
+        throw failure;
+      };
+      await changeScreen({ direction: "forward", commit: vi.fn(), ready: readyAt(120), after });
+      await vi.advanceTimersByTimeAsync(SCREEN_HOLD_MS);
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining("frame:"), failure);
+    });
   });
 });
