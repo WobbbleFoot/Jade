@@ -2534,11 +2534,21 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Visible change: the Decks header and the heroes now rise on every forward visit, including empty/failed loads (before: Decks header only when listed).
 - §2.5 updated: a step rises only on insertion; elements drawn while loading carry the mark from the first render; never gained later.
 - Merged `776f9ed4`; worktree removed. Browser check of the rise timing with the jitter spec in the next slot.
+- MSG-IN (master): correction: the probe pooled frames across 10 changes (a per-change hitch hides at p95) and its VT page lacked the app's `view-transition-name: none`/group rules and backdrop painting, so "the engine holds 60 Hz" is not proven; fix round 1 adds per-change worst frames. **A4 open, low priority**, until the new numbers.
+
+### 2026-12-04T01:40Z — handoff written (owner's request via the master)
+- MSG-IN (master): owner verbatim "make all lead agents: master, designer, researcher, and assistant to write their own respective handoffs. I will / clear all the lead agents context, point them to their handoffs". Owner going to bed.
+- FLAKE gate (worktree apple-designer-flake, `ed8abd77`) at 01:35Z: nav ×3 40 passed, 2 failed = row 6b (premise false once; transitionRunning timeout once) under load ~31 — not FLAKE's change; full gate G0 PASS, **G1 FAIL** (vitest `paged.test.tsx` "2: fetches only the pages near the window", load timing, not mine), G4 PASS, G6 running. Next: rerun each once, unchanged. New follow-up ROW-6B-UNDER-LOAD (make the premise hold by construction).
+- Wrote `handoffs/APPLE_DESIGNER_HANDOFF.md` (fresh) and `handoffs/NAV-JITTER.md`.
 
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| (closed 21:22Z: merged `bc78d7b5`, CI green, unlocked) ROW-MENU-BUBBLE. Next: FLAKE screen-change.spec.ts:95 scroll restore (FLAKE-SCROLL-RESTORE), then AW-MOTION-b | me |
+| **NAV-JITTER** (Lane A, top): A1 done, A2-1 on the branch; next the assistant's guards, prod measurement, A2-3 frozen paint, A3. See the handoff §4 | me | 01:40Z |
+| **FLAKE-SCROLL-RESTORE** approved; gate running in `apple-designer-flake`; rerun row 6b + paged.test once; then merge | me | 01:40Z |
+| ROW-6B-UNDER-LOAD: row 6b's premise fails under heavy load; make it hold by construction | me | 01:40Z |
+| Deep Jade round-2 look review (Lane D, design-system) | design-system's pictures | 01:40Z |
+| (closed 21:22Z: merged `bc78d7b5`, CI green, unlocked) ROW-MENU-BUBBLE | — |
 | (closed 20:28Z: merged `c4b37b51`, CI green, unlocked) SCREEN-ERROR-BOUNDARY | — |
 | (closed 17:52Z: re-merged `22afc49a`, CI green, unlocked) AW-MOTION-a | — |
 | Review ui-authoring's DECKS-ROW-EXPORT-SCOPE diff (granted paths); approve WIRE-P12.08's deck-description* baselines | ui-authoring | 10:43Z |
