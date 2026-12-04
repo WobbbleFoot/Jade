@@ -15,7 +15,7 @@ pub const LICENSE_SPDX: &str = "AGPL-3.0-or-later";
 /// Where the Corresponding Source is offered (AGPL-3.0 §6/§13).
 /// OWNER TO CONFIRM before release: this is the current private repository; the public URL
 /// must be reachable by every user of a shipped build.
-pub const SOURCE_URL: &str = "https://github.com/WobbbleFoot/project-hercules";
+pub const SOURCE_URL: &str = "https://github.com/WobbbleFoot/Jade";
 
 /// Copyright line shown in About and in the installers.
 pub const COPYRIGHT: &str = "Copyright © 2026 The Jade contributors";

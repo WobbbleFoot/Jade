@@ -1,8 +1,8 @@
-# Project Hercules — starting the team
+# Jade — starting the team
 
 ## Option A (recommended): run the master as the main session
 
-1. Copy the kit into an empty folder that will become the repo (e.g. `project-hercules/`) (keep `CLAUDE.md`, `.claude/`, `docs/`, `prompts/` at the root).
+1. Copy the kit into an empty folder that will become the repo (e.g. `jade/`) (keep `CLAUDE.md`, `.claude/`, `docs/`, `prompts/` at the root).
 2. In that folder, run:
    ```
    claude --agent master

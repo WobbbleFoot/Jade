@@ -1,5 +1,5 @@
 # gitleaks config (gate G4). Extends the default rules.
-title = "Project Hercules"
+title = "Jade"
 
 [extend]
 useDefault = true

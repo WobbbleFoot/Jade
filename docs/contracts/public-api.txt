@@ -11,7 +11,6 @@ crates/core/src/backup/mod.rs: pub fn maybe_backup_with( &mut self, backup_folde
 crates/core/src/backup/mod.rs: pub fn list_backups(backup_folder: &Path) -> Result<Vec<BackupInfo>>
 crates/core/src/brand.rs: pub const APP_NAME: &str = "Jade";
 crates/core/src/brand.rs: pub const APP_ID: &str = "io.github.wobbblefoot.athena";
-crates/core/src/brand.rs: pub const PROJECT_NAME: &str = "Project Hercules";
 crates/core/src/browser/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum BrowserMode { Cards, Notes, }
 crates/core/src/browser/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum BrowserColumn { SortField, Question, Answer, Deck, Due, Interval, Ease, Stability, Retrievability, Reps, Lapses, CardCreated, CardModified, NoteModified, Notetype, Template, Tags, Position, Flag, OriginalPosition, CardCount, }
 crates/core/src/browser/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BrowserColumnInfo { pub column: BrowserColumn, pub label_key: String, pub sortable: bool, pub cards_mode: bool, pub notes_mode: bool, }

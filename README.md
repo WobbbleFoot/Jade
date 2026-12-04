@@ -2,7 +2,7 @@
 
 _Product name Jade (since 2026-11-30)._
 
-Jade is a desktop spaced-repetition app with Anki-identical scheduling (SM-2 and FSRS-6), `.apkg` import/export, a self-hostable sync server and a carefully designed UI. It is built with Tauri 2, a Rust core (`crates/core`) holding all domain logic, and React/TypeScript. Licensed AGPL-3.0-or-later. Internal codename: Project Hercules.
+Jade is a desktop spaced-repetition app with Anki-identical scheduling (SM-2 and FSRS-6), `.apkg` import/export, a self-hostable sync server and a carefully designed UI. It is built with Tauri 2, a Rust core (`crates/core`) holding all domain logic, and React/TypeScript. Licensed AGPL-3.0-or-later.
 
 ## Building from source
 

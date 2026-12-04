@@ -1,4 +1,4 @@
-# Project Hercules task runner. `just --list` shows everything.
+# Jade task runner. `just --list` shows everything.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 

@@ -5,7 +5,7 @@ _Added 2026-11-28 at the owner's request (confirmed to the master directly). Sou
 ## Specification
 ## 0. How to read and use this document
 
-**Audience:** the master agent of Project Hercules (the Jade app). Read the whole document before dispatching anything.
+**Audience:** the master agent of Jade. Read the whole document before dispatching anything.
 
 **Status:** specification only. Nothing in it has been implemented. The owner has approved the direction; every decision in section 4 is FINAL.
 

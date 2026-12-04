@@ -1,6 +1,6 @@
-# CLAUDE.md — Project Hercules (the Jade app)
+# CLAUDE.md — Jade
 
-You are working on **Project Hercules**: building **Jade** (the product name since 2026-11-30, kept in the `APP_NAME` constant, and also the internal name: the code, crates, docs and new work all say Jade, per `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` A-NAME-JADE and its amendments. The older name "Athena" survives only in history records and the legacy names the migrations read), a desktop spaced-repetition app with Anki-level scheduling and `.apkg` compatibility, and the most polished UI/UX in its class. Stack: **Tauri 2 + Rust core + React/TypeScript**.
+You are working on **Jade** (the product name since 2026-11-30, kept in the `APP_NAME` constant, and also the internal name: the code, crates, docs and new work all say Jade, per `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` A-NAME-JADE and its amendments. The older name "Athena" survives only in history records and the legacy names the migrations read), a desktop spaced-repetition app with Anki-level scheduling and `.apkg` compatibility, and the most polished UI/UX in its class. Stack: **Tauri 2 + Rust core + React/TypeScript**.
 
 ## Source of truth (read before coding; cite sections in commits/PRs)
 - **`docs/ANSWERS_FOR_OPEN_QUESTIONS.md` — the owner's answers to `docs/OPEN_QUESTIONS.md`. Mandatory on every step: read the entries indexed for your step plus those marked "all". They override the plan text in `prompts/` and the "Decision taken" column; only the Hard rules below rank higher.**

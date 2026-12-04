@@ -7,9 +7,6 @@ pub const APP_NAME: &str = "Jade";
 /// Reverse-DNS bundle identifier (owner-controlled GitHub namespace, OPEN_QUESTIONS Q5).
 pub const APP_ID: &str = "io.github.wobbblefoot.athena";
 
-/// Internal project codename. Never shown in the shipped UI.
-pub const PROJECT_NAME: &str = "Project Hercules";
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -24,7 +21,7 @@ mod tests {
 
     #[test]
     fn brand_never_mentions_anki() {
-        for value in [APP_NAME, APP_ID, PROJECT_NAME] {
+        for value in [APP_NAME, APP_ID] {
             assert!(
                 !value.to_lowercase().contains("anki"),
                 "{value} mentions Anki"

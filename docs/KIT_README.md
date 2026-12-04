@@ -1,4 +1,4 @@
-# Project Hercules — build kit for Claude Code
+# Jade — build kit for Claude Code
 
 A research study of how Anki works internally, plus a modular, step-by-step build plan that Claude Code can execute to produce **Jade**: a Tauri 2 desktop spaced-repetition app with Anki-identical scheduling, `.apkg` compatibility, its own sync server and an Apple-grade UI.
 
@@ -31,7 +31,7 @@ A research study of how Anki works internally, plus a modular, step-by-step buil
 
 ## Decisions already made (change them before P00.01 if you disagree)
 
-- **App name "Jade" (renamed from "Athena" on 2026-11-30), project name "Project Hercules".** The app name lives in one constant (`APP_NAME`), so it can still be changed with one edit. "Jade" is a widely used name, so run a trademark and domain check before the public launch (step P16.01 makes the master escalate this to you).
+- **App name "Jade" (renamed from "Athena" on 2026-11-30).** The app name lives in one constant (`APP_NAME`), so it can still be changed with one edit. "Jade" is a widely used name, so run a trademark and domain check before the public launch (step P16.01 makes the master escalate this to you).
 - **License AGPL-3.0-or-later**, matching Anki. This also lets Claude Code consult Anki's source when the spec is ambiguous. For a different license, change ADR-0009 and the CLAUDE.md rule so the build stays strictly clean-room.
 - **FSRS-6 via the `fsrs` crate pinned to 6.6.2**, the same version Anki 26.09.4 uses, so memory states match.
 - **New collections default to FSRS on.** Presets imported from Anki keep their own settings.

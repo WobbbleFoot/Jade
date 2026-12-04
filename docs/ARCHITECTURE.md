@@ -1,7 +1,7 @@
 # Architecture & Decisions
 
 > Read with `ANKI_ANALYSIS.md` (behaviour), `DESIGN_SYSTEM.md` (UI/UX) and `SYNC_PROTOCOL.md` (sync).
-> **Project Hercules** builds the app **Jade** (product name since 2026-11-30, A-NAME-JADE and its amendments; the code, crates and repository use the same name). Every user-visible name comes from one constant (`APP_NAME = "Jade"` in `app/src/config/brand.ts` and `crates/core/src/brand.rs`), so a future rename stays a one-line change. "Project Hercules" is the internal project/repo name and never appears in the shipped app. **Never use "Anki" in the product name.**
+> The app is **Jade** (product name since 2026-11-30, A-NAME-JADE and its amendments; the code, crates and repository use the same name). Every user-visible name comes from one constant (`APP_NAME = "Jade"` in `app/src/config/brand.ts` and `crates/core/src/brand.rs`), so a future rename stays a one-line change. The repository is `WobbbleFoot/Jade`. **Never use "Anki" in the product name.**
 
 ---
 
