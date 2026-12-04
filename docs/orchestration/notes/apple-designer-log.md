@@ -2569,6 +2569,16 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-04T02:11Z — FLAKE CI SUCCESS; MERGE-UNLOCK; worktree removed
 - CI run `47248430006` on `3a972071`: success (macOS + Windows nextest, app, rust, e2e 1–3, policy, lint, report, linux gates). MSG-OUT (master): result + MERGE-UNLOCK; slot ask for the NAV-JITTER measurement after the assistant's JOB 4. `apple-designer-flake` removed (clean).
 - MSG-IN (master): unlock logged; JOB 4 has the slot since 02:0xZ; mine next, the master messages me on the assistant's "slot done".
+- Merged origin/main `3a972071` into NAV-JITTER (only screen-change.spec.ts).
+
+### 2026-12-04T02:18Z — NAV-JITTER: guards pulled; dev + prod measured; A2-3 is an owner choice
+- MSG-IN (master): slot mine (assistant done 02:13Z). Also: 1a13f8d0 holds 6 self-tests + Back + two test.fail guards; mutations M1–M5, M7 red, M6 equivalent; **report line: G1 flags a 5th skip, `jitter.spec.ts:22` (Chromium-only guard), reason APPROVED by the master; `ignored.ts` 4→5 in metrics.json at the NAV-JITTER merge.**
+- Pulled `app/e2e/smooth/jitter.ts` + `jitter.spec.ts` from `assistant/JITTER-E2E-HELPER` (1a13f8d0). With markers: the two guards "Expected to fail, but passed" (A2-1 fixed them; red on fcec2786 per the assistant). Markers + comments removed: 9/9 pass.
+- nav-jitter.spec dev (vite dev) and prod (scratch config over `vite preview` of a mock-IPC build): 16/16 each. Logs `/tmp/claude-1000/s/351639273894/scratchpad/nj-{dev,prod}.log`.
+  - Late rises 0 in all 32 runs (A1: 1–2 in 4 runs).
+  - Longest frame gap dev 60–145 ms, **prod 65–183 ms: not dev cost**. No prod long task > 50 ms. The gap ≈ the VT update callback (prod 200 ms: callback 122–148 ms), which waits for the new screen's first data with rendering paused, up to the hold's remainder. At latency 0 the callback is 40–129 ms, ending ~10 ms after the data lands.
+  - Sidebar selection 5–38 ms after the press in prod.
+- MSG-OUT (master): slot done; numbers; A2-3 options (a) cap the in-callback wait ~50 ms, (b) no wait, (c) prefetch in the hold (couples to Lane B); recommend (a); asking the owner (owner-visible, per the approved plan); who holds :1420.
 
 ## Open items (kept current)
 | Item | Waiting on | Since |
