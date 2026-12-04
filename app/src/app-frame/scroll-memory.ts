@@ -18,6 +18,11 @@
  * stopped, not where the user was. Only a scroll is the user's: once the scroller has moved from
  * where the restore left it (the top, if the restore never placed it), the real position is saved.
  * A key or a click that doesn't scroll (Back from the page) keeps the saved offset.
+ *
+ * The restore may run on a screen already painted (its data came after the transition's short
+ * wait; `after` waits within the hold). From the screen change's commit (the save) to the restore,
+ * the page is watched: if the user took over the new screen in that time (the same input, or a
+ * scroll of its scroller, which moved it from where it mounted), the restore does nothing.
  */
 
 /** How long a restore keeps waiting for the content to reach the saved offset. */
@@ -27,6 +32,8 @@ export const RESTORE_CAP_MS = 3000;
 export const SCREEN_SCROLLER = "[data-screen-scroller]";
 /** Input that means the user has taken over the page's position. */
 const USER_INPUT = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+/** What shows the user took over a screen before its restore: that input, or a scroll. */
+const TAKE_OVER = [...USER_INPUT, "scroll"] as const;
 
 interface Saved {
   /** The scroller's `data-screen-scroller` value. */
@@ -37,11 +44,17 @@ interface Saved {
 }
 
 export interface ScrollMemory {
-  /** Saves the page's scroller position under `entry`; ends a restore still in progress. */
+  /**
+   * At a screen change's commit: saves the page's scroller position under `entry`, ends a restore
+   * still in progress, and watches the page until the next restore for the user taking over.
+   */
   save: (entry: number, page: HTMLElement | null) => void;
-  /** Brings the page's scroller back to `entry`'s saved position, if it has one. */
+  /**
+   * Brings the page's scroller back to `entry`'s saved position, if it has one, unless the user
+   * took over the page since the last save.
+   */
   restore: (entry: number, page: HTMLElement) => void;
-  /** Ends a restore still in progress. */
+  /** Ends a restore still in progress, and the watch. */
   cancel: () => void;
 }
 
@@ -58,19 +71,46 @@ function untouched(position: Saved, scroller: HTMLElement): boolean {
   return Math.abs(scroller.scrollTop - left) < 1;
 }
 
+/**
+ * Watches `page` from a commit: `taken` once the user takes over the screen coming in (input, or a
+ * scroll of a screen scroller other than `left`, the one the commit saved from).
+ */
+function watchTakeOver(page: HTMLElement, left: HTMLElement | null) {
+  const watch = { taken: false, stop };
+  function seen(event: Event) {
+    // Only the incoming screen's scroller counts: not the one left, nor one inside a screen.
+    const { target } = event;
+    if (event.type === "scroll") {
+      if (target === left || !(target instanceof Element) || !target.matches(SCREEN_SCROLLER))
+        return;
+    }
+    watch.taken = true;
+    stop();
+  }
+  function stop() {
+    for (const type of TAKE_OVER) page.removeEventListener(type, seen, { capture: true });
+  }
+  for (const type of TAKE_OVER) page.addEventListener(type, seen, { capture: true, passive: true });
+  return watch;
+}
+
 /** Keeps the positions of the last `limit` entries saved. */
 export function createScrollMemory(limit: number, capMs = RESTORE_CAP_MS): ScrollMemory {
   const saved = new Map<number, Saved>();
   let stop: (() => void) | null = null;
+  let watch: ReturnType<typeof watchTakeOver> | null = null;
   const cancel = () => {
     stop?.();
     stop = null;
+    watch?.stop();
+    watch = null;
   };
   return {
     cancel,
     save: (entry, page) => {
       cancel();
       const scroller = page ? screenScroller(page) : null;
+      if (page) watch = watchTakeOver(page, scroller);
       if (!scroller) return;
       const previous = saved.get(entry);
       saved.delete(entry);
@@ -88,9 +128,10 @@ export function createScrollMemory(limit: number, capMs = RESTORE_CAP_MS): Scrol
       }
     },
     restore: (entry, page) => {
+      const taken = watch?.taken ?? false;
       cancel();
       const position = saved.get(entry);
-      if (position) stop = follow(page, position, capMs);
+      if (position && !taken) stop = follow(page, position, capMs);
     },
   };
 }

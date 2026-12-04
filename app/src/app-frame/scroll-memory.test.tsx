@@ -554,6 +554,22 @@ describe("createScrollMemory", () => {
       expect(back.scrollTop).toBe(600);
     });
 
+    it("a scroll of the screen left, reported after the commit, doesn't stop the restore", () => {
+      const memory = createScrollMemory(10);
+      const { main, show } = frame();
+      show(10).scrollTop = 600;
+      memory.save(1, main);
+      const second = show(10);
+      memory.restore(2, main);
+      second.scrollTop = 100;
+      memory.save(2, main);
+      // The browser reports a scroll on the next frame: it can come after the commit's save.
+      fireEvent.scroll(second);
+      const back = show(10);
+      memory.restore(1, main);
+      expect(back.scrollTop).toBe(600);
+    });
+
     it("a skipped restore doesn't stop the next screen change's restore", () => {
       const { memory, main, show, back } = backToEntry1();
       back.dispatchEvent(new Event("wheel", { bubbles: true }));
