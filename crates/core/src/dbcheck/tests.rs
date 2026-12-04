@@ -515,5 +515,24 @@ fn filtered_new_type_card_in_the_review_queue_is_wrapped_then_reset_to_today() {
     assert_eq!(card_row(&col, "due"), today);
 }
 
+// SQLITE-ANALYZE (R54): Check Database runs a full ANALYZE as Anki does (anki-ref
+// rslib/src/dbcheck.rs:122-124), then marks ix_cards_sched `noskipscan` like the open-time
+// refresh, whatever the collection size.
+#[test]
+fn check_database_marks_the_sched_index_noskipscan() {
+    let (mut col, _, _) = setup();
+    check(&mut col);
+    let stat: String = col
+        .storage
+        .db()
+        .query_row(
+            "SELECT stat FROM sqlite_stat1 WHERE idx = 'ix_cards_sched'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(stat.ends_with(" noskipscan"), "stat: {stat}");
+}
+
 // DBCHECK-PARITY tests (home-deck cards, nextPos, differential test): tests/parity.rs.
 mod parity;

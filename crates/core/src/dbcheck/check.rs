@@ -250,6 +250,8 @@ impl Collection {
         })?;
         job.report("dbcheck.progress.optimize", 0, None);
         self.storage.db().execute_batch("VACUUM; ANALYZE;")?;
+        // SQLITE-ANALYZE (R54): keep the `noskipscan` mark the open-time refresh sets, at any size.
+        self.storage.refresh_planner_stats(true)?;
         Ok(out.map(|problems| CheckDatabaseOutput {
             problems,
             integrity_ok,

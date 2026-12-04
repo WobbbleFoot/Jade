@@ -78,6 +78,12 @@ impl Collection {
         if changes.study_queues {
             self.clear_study_queues();
         }
+        if op == Op::Import {
+            // SQLITE-ANALYZE (R54): an import can grow the collection many times over; refresh
+            // the planner statistics now it has committed. Outside the op: no undo entry, no
+            // mod/usn change. Advisory, so a failure does not fail the import that succeeded.
+            let _ = self.storage.refresh_planner_stats(false);
+        }
         Ok(OpOutput {
             output,
             changes,

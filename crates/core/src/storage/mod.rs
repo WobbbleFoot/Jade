@@ -19,6 +19,8 @@
 //! - `notetype.rs` — `notetypes`/`fields`/`templates` rows (JSON configs) and save normalization (P01.06).
 //! - `note.rs` — `notes` rows (`\x1f` fields, padded tags, text `sfld` in an integer column) (P01.07).
 //! - `card.rs` — `cards` rows (exact `type`/`queue` integers, `CardData` JSON) (P01.07).
+//! - `planner_stats.rs` — `sqlite_stat1` for `cards`/`notes` on open and after an import, at
+//!   10k cards and up (SQLITE-ANALYZE, R54).
 //!
 //! Owner: core-storage (P01.02+). Contract: master.
 
@@ -33,6 +35,7 @@ mod inspect;
 mod migrations;
 mod note;
 mod notetype;
+mod planner_stats;
 mod revlog;
 mod rows;
 mod sqlite;
@@ -98,3 +101,5 @@ pub(crate) mod lock_observer;
 mod note_card_tests;
 #[cfg(test)]
 mod notetype_tests;
+#[cfg(test)]
+mod perf_bench;

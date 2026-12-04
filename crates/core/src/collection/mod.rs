@@ -102,6 +102,9 @@ impl CollectionBuilder {
             SqliteStorage::open_file(&self.paths.collection)?
         };
         let created = storage.upgrade_or_create(self.clock.as_ref())?;
+        // SQLITE-ANALYZE (R54): planner statistics at 10k cards and up. They are advisory, so a
+        // failure (read-only or locked file, full disk) must never fail the open: ignore it.
+        let _ = storage.refresh_planner_stats(false);
         let mut col = Collection {
             storage,
             paths: self.paths,
