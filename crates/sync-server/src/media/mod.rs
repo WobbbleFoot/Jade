@@ -473,16 +473,12 @@ mod tests {
     use super::*;
     use crate::config::Config;
 
-    /// Waits (at most 10 s of real time) until `cond` holds, letting other tasks run.
-    async fn until(what: &str, cond: impl Fn() -> bool) {
-        let wait = async {
-            while !cond() {
-                tokio::task::yield_now().await;
-            }
-        };
-        tokio::time::timeout(Duration::from_secs(10), wait)
-            .await
-            .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+    /// Polls `cond` until it holds, sleeping 1 ms between checks so the blocking write and
+    /// the runtime both get to run.
+    async fn until(cond: impl Fn() -> bool) {
+        while !cond() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
     }
 
     /// An upload zip that only marks `fname` deleted: valid, and no blobs to write.
@@ -517,28 +513,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let state = AppState::with_system_clock(Config::for_tests(dir)).unwrap();
         let user = 1;
-        // The write gate: the test holds the user's media lock, so the write blocks on it.
-        let lock = state.media.lock(user);
-        let gate = lock.lock().unwrap();
-        let handler = tokio::spawn(upload(
-            State(state.clone()),
-            AuthUser(user),
-            Request::new(Body::from(deletion_zip("a.jpg"))),
-        ));
-        // The table and the test hold the lock's handle; the blocking write takes the third.
-        until("the write to start", || Arc::strong_count(&lock) == 3).await;
-        handler.abort();
-        assert!(handler.await.unwrap_err().is_cancelled());
-        assert_eq!(
-            state.uploads.active(),
-            1,
-            "the orphaned write must keep its server slot"
-        );
-        drop(gate);
-        until("the orphaned write to end", || state.uploads.active() == 0).await;
-        let usn = with_user_db(&state, user, |c, _| Ok(media_usn(c)?))
+        // Hang guard only: the waits below end on events, not on a time bound, so a slow disk
+        // (fsync under load) just makes them longer. Hitting this means a deadlock or a lost
+        // permit (FLAKE-MEDIA-DROPPED-UPLOAD).
+        let body = async {
+            // The write gate: the test holds the user's media lock, so the write blocks on it.
+            let lock = state.media.lock(user);
+            let gate = lock.lock().unwrap();
+            let handler = tokio::spawn(upload(
+                State(state.clone()),
+                AuthUser(user),
+                Request::new(Body::from(deletion_zip("a.jpg"))),
+            ));
+            // The table and the test hold the lock's handle; the blocking write takes the third.
+            until(|| Arc::strong_count(&lock) == 3).await;
+            handler.abort();
+            assert!(handler.await.unwrap_err().is_cancelled());
+            assert_eq!(
+                state.uploads.active(),
+                1,
+                "the orphaned write must keep its server slot"
+            );
+            drop(gate);
+            // Returns once the orphaned write has dropped its permit, however long its fsyncs take.
+            state.uploads.idle().await;
+            let usn = with_user_db(&state, user, |c, _| Ok(media_usn(c)?))
+                .await
+                .unwrap();
+            assert_eq!(usn, 1, "the orphaned write still lands");
+        };
+        tokio::time::timeout(Duration::from_secs(120), body)
             .await
-            .unwrap();
-        assert_eq!(usn, 1, "the orphaned write still lands");
+            .expect("hang guard: the test stalled for 120 s (deadlock or lost permit)");
     }
 }
