@@ -45,7 +45,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `jobs_new_id` | — | `u32` | JOBID-CROSS-WINDOW | Issues a job id for the calling window, unique per process (CCR-JOBID-1). |
-| `jobs_cancel` | job_id: u32 | `()` | P09.03 | Requests cooperative cancellation of a running job. Only the window that was issued the id (or anyone, for legacy ids below 2^20 and Rust-owned system ids) can cancel; otherwise a silent no-op (CCR-JOBID-1). |
+| `jobs_cancel` | job_id: u32 | `()` | P09.03 | Requests cooperative cancellation of a running job. Only the window that was issued the id (or anyone, for legacy ids below 2^20 and Rust-owned system ids) can cancel; otherwise a silent no-op (CCR-JOBID-1). An issued id not yet started is cancelled on arrival: its command returns Interrupted before any work (JOB-CANCEL-EARLY). |
 
 ### `collection_*` — `commands/collection.rs` — owner: core-storage
 

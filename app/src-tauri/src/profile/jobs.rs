@@ -7,6 +7,12 @@
 //! [`FIRST_ISSUED`] (the legacy UI counter) and from [`SYSTEM_BASE`] up (Rust-owned jobs) start
 //! without being issued and have no owner.
 //!
+//! Early cancel (JOB-CANCEL-EARLY): the owner's `jobs_cancel` can arrive before the job command
+//! (the UI awaits its progress listener first, and Tauri does not order two invokes). A cancel of
+//! an issued id that has not started yet is remembered on the reservation, and `start` then fails
+//! with `Interrupted` before any work. A cancelled reservation pushed out by
+//! [`RESERVATION_CAP`] is forgotten like any other: its `start` fails as "not issued".
+//!
 //! Pattern for a job command (owners wire their bodies with it):
 //! ```ignore
 //! #[tauri::command]
@@ -55,8 +61,8 @@ pub struct JobRegistry(Arc<Mutex<Inner>>);
 #[derive(Debug)]
 struct Inner {
     next: u32,
-    /// Issued, not yet started: id -> owning window label.
-    reserved: BTreeMap<u32, String>,
+    /// Issued, not yet started.
+    reserved: BTreeMap<u32, Reservation>,
     running: HashMap<u32, Running>,
 }
 
@@ -68,6 +74,14 @@ impl Default for Inner {
             running: HashMap::new(),
         }
     }
+}
+
+#[derive(Debug)]
+struct Reservation {
+    /// The window that was issued the id.
+    owner: String,
+    /// Cancelled before it started: `start` refuses it with `Interrupted`.
+    cancelled: bool,
 }
 
 #[derive(Debug)]
@@ -122,12 +136,19 @@ impl JobRegistry {
         if inner.reserved.len() >= RESERVATION_CAP {
             inner.reserved.pop_first();
         }
-        inner.reserved.insert(id, owner.to_owned());
+        inner.reserved.insert(
+            id,
+            Reservation {
+                owner: owner.to_owned(),
+                cancelled: false,
+            },
+        );
         Ok(id)
     }
 
     /// Registers `job_id`. A running id is rejected; an id in the issued range must come from
     /// [`Self::new_id`] and is single-use. Legacy and system ids start without being issued.
+    /// An issued id cancelled before it started is consumed and fails with `Interrupted`.
     pub fn start(&self, job_id: u32) -> Result<JobGuard, AppError> {
         let mut inner = self.inner()?;
         if inner.running.contains_key(&job_id) {
@@ -137,13 +158,16 @@ impl JobRegistry {
             ));
         }
         let owner = if (FIRST_ISSUED..SYSTEM_BASE).contains(&job_id) {
-            let owner = inner.reserved.remove(&job_id).ok_or_else(|| {
+            let reservation = inner.reserved.remove(&job_id).ok_or_else(|| {
                 AppError::new(
                     AppErrorKind::InvalidInput,
                     format!("job {job_id} was not issued"),
                 )
             })?;
-            Some(owner)
+            if reservation.cancelled {
+                return Err(AppError::interrupted());
+            }
+            Some(reservation.owner)
         } else {
             None
         };
@@ -162,11 +186,17 @@ impl JobRegistry {
         })
     }
 
-    /// Requests cancellation. Unknown or finished ids are a no-op (the job may just have ended).
+    /// Requests cancellation. An issued id not yet started is cancelled on arrival. Unknown or
+    /// finished ids are a no-op (the job may just have ended).
     pub fn cancel(&self, job_id: u32) -> Result<bool, AppError> {
-        Ok(match self.inner()?.running.get(&job_id) {
-            Some(job) => {
-                job.token.cancel();
+        let mut inner = self.inner()?;
+        if let Some(job) = inner.running.get(&job_id) {
+            job.token.cancel();
+            return Ok(true);
+        }
+        Ok(match inner.reserved.get_mut(&job_id) {
+            Some(reservation) => {
+                reservation.cancelled = true;
                 true
             }
             None => false,
@@ -177,9 +207,17 @@ impl JobRegistry {
     /// cancel it; unowned (legacy and system) jobs anyone may. Another window's job is the same
     /// silent no-op as an unknown id, so it reveals nothing about that window's jobs.
     pub fn cancel_from(&self, label: &str, job_id: u32) -> Result<bool, AppError> {
-        Ok(match self.inner()?.running.get(&job_id) {
-            Some(job) if job.owner.as_deref().is_none_or(|owner| owner == label) => {
+        let mut inner = self.inner()?;
+        if let Some(job) = inner.running.get(&job_id) {
+            if job.owner.as_deref().is_none_or(|owner| owner == label) {
                 job.token.cancel();
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+        Ok(match inner.reserved.get_mut(&job_id) {
+            Some(reservation) if reservation.owner == label => {
+                reservation.cancelled = true;
                 true
             }
             _ => false,
@@ -699,6 +737,75 @@ mod tests {
         assert!(!jobs.cancel_from(MAIN, id).unwrap());
         let next = jobs.new_id(MAIN).unwrap();
         assert!(next > id);
+    }
+
+    // ---- JOB-CANCEL-EARLY: a cancel that lands between `jobs_new_id` and `start` ----
+
+    #[test]
+    fn a_cancel_before_start_is_remembered() {
+        // The UI's Cancel can reach the registry before the job command does (the hook awaits
+        // its progress listener first, and Tauri does not order two invokes). It must not be lost.
+        let jobs = JobRegistry::new();
+        let id = jobs.new_id(MAIN).unwrap();
+        assert!(
+            jobs.cancel_from(MAIN, id).unwrap(),
+            "owner cancels its reserved id"
+        );
+        let (kind, _) = kind_and_message(jobs.start(id).unwrap_err());
+        assert_eq!(kind, AppErrorKind::Interrupted);
+        assert!(!jobs.is_running(id));
+    }
+
+    #[test]
+    fn a_foreign_window_cannot_cancel_a_reserved_id() {
+        let jobs = JobRegistry::new();
+        let id = jobs.new_id(MAIN).unwrap();
+        assert!(
+            !jobs.cancel_from(OPTIONS, id).unwrap(),
+            "foreign reserved id: no-op"
+        );
+        let guard = jobs.start(id).unwrap();
+        assert!(!guard.token().is_cancelled());
+    }
+
+    #[test]
+    fn the_unscoped_cancel_marks_any_reservation() {
+        let jobs = JobRegistry::new();
+        let id = jobs.new_id(OPTIONS).unwrap();
+        assert!(jobs.cancel(id).unwrap());
+        assert_eq!(jobs.start(id).unwrap_err().kind, AppErrorKind::Interrupted);
+        assert_eq!(
+            jobs.start(id).unwrap_err().kind,
+            AppErrorKind::InvalidInput,
+            "a refused id is consumed"
+        );
+    }
+
+    #[test]
+    fn run_job_with_a_pre_cancelled_id_never_runs_its_body() {
+        let dir = TempDir::new("jobs-cancel-early");
+        let st = open_state(&dir);
+        let jobs = JobRegistry::new();
+        let id = jobs.new_id(MAIN).unwrap();
+        jobs.cancel_from(MAIN, id).unwrap();
+        let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let ran2 = Arc::clone(&ran);
+        let res = block(run_job(
+            &st,
+            &jobs,
+            id,
+            |_| {},
+            move |_col, _job| {
+                ran2.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            },
+        ));
+        assert_eq!(res.unwrap_err().kind, AppErrorKind::Interrupted);
+        assert!(
+            !ran.load(std::sync::atomic::Ordering::SeqCst),
+            "the body never runs"
+        );
+        assert!(!jobs.is_running(id));
     }
 
     fn with_col_job_test<T: Send + 'static>(

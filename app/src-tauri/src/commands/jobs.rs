@@ -22,6 +22,8 @@ pub async fn jobs_new_id(
 /// Unknown or already finished ids, and jobs started by another window, are a no-op; the job's
 /// own command then fails with `Interrupted` (or completes, if it was already past its last
 /// cancellation check).
+// An issued id not yet started is cancelled on arrival: its command fails with `Interrupted`
+// before any work (JOB-CANCEL-EARLY). A `//` note so bindings.ts stays unchanged.
 #[tauri::command]
 #[specta::specta]
 pub async fn jobs_cancel(
