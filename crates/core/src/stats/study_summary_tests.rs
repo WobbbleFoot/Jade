@@ -6,7 +6,7 @@
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
-use super::study_summary::{day_of_id, day_start_ms};
+use super::study_summary::{day_of_id, day_start_ms, day_start_sql};
 use super::*;
 use crate::cards::{Card, CardQueue, CardType};
 use crate::config::BoolKey;
@@ -403,6 +403,55 @@ fn day_helpers_match_the_sql_floor_rule() {
         }
         assert_eq!(day_of_id(nda, start), day);
         assert_eq!(day_of_id(nda, start - 1), day - 1);
+    }
+}
+
+/// One answer on every study day from `from` to `to` (inclusive), in one transaction. Each id
+/// is the day's first millisecond, clamped to 1 (positive ids only).
+fn every_day(fx: &Fx, from: i64, to: i64) {
+    let nda = fx.nda();
+    let db = fx.col.storage.db();
+    db.execute_batch("BEGIN").unwrap();
+    for day in from..=to {
+        fx.raw(day_start_ms(nda, day).max(1), fx.live, 3, 1, 1000);
+    }
+    db.execute_batch("COMMIT").unwrap();
+}
+
+#[test]
+fn an_unbroken_run_back_to_the_first_positive_id_stops_there() {
+    // STREAK-BUDGET: the walk ends on its own at the day of id 1 (about 19,800 days here).
+    let fx = Fx::new();
+    let first = day_of_id(fx.nda(), 1);
+    assert!(first < -19_000, "fixture: day of id 1 is {first}");
+    every_day(&fx, first, 0);
+    // Rows the walk must never reach: id 0, negative ids, ids on the day before id 1's day.
+    fx.raw(0, fx.live, 3, 1, 1000);
+    fx.raw(-1, fx.live, 3, 1, 1000);
+    fx.raw(day_start_ms(fx.nda(), first) - 1, fx.live, 3, 1, 1000);
+    assert_eq!(fx.streak(), u32::try_from(1 - first).unwrap());
+}
+
+#[test]
+fn a_long_run_ending_yesterday_counts_every_day() {
+    // STREAK-BUDGET: deeper than 100 steps, and the run starts yesterday (today has nothing).
+    let fx = Fx::new();
+    every_day(&fx, -250, -1);
+    every_day(&fx, -400, -252); // a gap at day -251 ends the run
+    assert_eq!(fx.streak(), 250);
+}
+
+#[test]
+fn the_sql_day_start_is_the_twin_of_day_start_ms() {
+    // STREAK-BUDGET: the recursive walk computes its day bounds in SQL; they must equal the
+    // Rust helper for every day, including far back and around the epoch.
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    let sql = format!("SELECT {}", day_start_sql("?2"));
+    for nda in [1_710_100_800_i64, 14_400, 86_399, 0] {
+        for day in [-25_000, -19_791, -1_234, -365, -2, -1, 0, 1, 2] {
+            let got: i64 = db.query_row(&sql, [nda, day], |r| r.get(0)).unwrap();
+            assert_eq!(got, day_start_ms(nda, day), "nda {nda} day {day}");
+        }
     }
 }
 

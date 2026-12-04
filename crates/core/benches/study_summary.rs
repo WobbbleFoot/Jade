@@ -1,6 +1,7 @@
-//! Study summary budget (CCR-STUDY-SUMMARY b, STREAK-JOIN): `study_streak` (365 days, 1,234
-//! days, and an orphan-heavy log) and `session_summary` (30-minute session window) over
-//! 2,000,000 revlog rows for 200,000 real cards. Run with
+//! Study summary budget (CCR-STUDY-SUMMARY b, STREAK-JOIN, STREAK-BUDGET): `study_streak` (365
+//! days, 1,234 days, and an orphan-heavy log; one recursive per-day walk in SQL) and
+//! `session_summary` (30-minute session window) over 2,000,000 revlog rows for 200,000 real
+//! cards. Run with
 //! `cargo bench -p jade-core --bench study_summary`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
