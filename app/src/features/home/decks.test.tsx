@@ -12,37 +12,12 @@ import { commands, type MenuAction } from "../../ipc/bindings";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
+import { enterStep, watchLateEnterMarks } from "../../test/enter-marks";
 import { peekStudyScope } from "../study/scope";
 import type { HomeApi } from "./api";
 import { DecksScreen } from "./DecksScreen";
 
 let store: MockStore;
-
-/**
- * Records every `data-enter` added to, changed on or removed from an element already on screen.
- * A step rises on insertion only (§2.5); one an element gains later restarts its rise under
- * `html[data-nav="forward"]`, so content already visible snaps out and rises again (NAV-JITTER).
- */
-function watchLateEnterMarks() {
-  const records: MutationRecord[] = [];
-  // The callback drains the queue as it runs, so the records are kept here as they arrive.
-  const observer = new MutationObserver((batch) => records.push(...batch));
-  observer.observe(document.body, {
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["data-enter"],
-    attributeOldValue: true,
-  });
-  return () => {
-    records.push(...observer.takeRecords());
-    observer.disconnect();
-    return records.map((r) => {
-      const el = r.target as Element;
-      const name = el.getAttribute("aria-label") ?? el.textContent.slice(0, 24);
-      return `<${el.tagName.toLowerCase()}> ${name}: ${r.oldValue ?? "none"} -> ${el.getAttribute("data-enter") ?? "none"}`;
-    });
-  };
-}
 
 function setup(props: Parameters<typeof DecksScreen>[0] = {}) {
   const bus = createCommandBus();
@@ -107,12 +82,19 @@ describe("Decks page", () => {
       },
     };
     setup({ api });
+    // Drawn while loading, the header's steps must stay the same nodes: a remount would replay
+    // their rise.
+    const header = [enterStep(1), enterStep(2)];
+    expect(header).not.toContain(null);
     const late = watchLateEnterMarks();
     act(() => {
       release();
     });
     await tree();
     expect(late()).toEqual([]);
+    // `toBe`, not `toEqual`: a remounted copy of a node is equal to it, but not the same node.
+    expect(enterStep(1), "the same header node, not a remount").toBe(header[0]);
+    expect(enterStep(2), "the same header node, not a remount").toBe(header[1]);
   });
 
   it("opens with its title and lists every deck with spoken counts", async () => {
