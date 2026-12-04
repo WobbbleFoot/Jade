@@ -2501,6 +2501,13 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - OWNER (in this session, plan mode): approved the updated session plan (finish the flake, then AW-MOTION-b).
 - Step branch `agent/apple-designer/FLAKE-SCROLL-RESTORE`: merged origin/main (`0c366480`; kept my docs/orchestration files from HEAD), merged fsr (`3c43a754`); fsr worktree removed. Report written.
 - MSG-IN (master): owner's review of main 4e6227b5, recorded on `record` as **A-NAV-JITTER, A-DEEP-JADE-DARKER, A-THEME-AMBER** (owner verbatim there). Priority: NAV-JITTER (reproduce in the real app, measure before/after, Reduce Motion), then Deep Jade Dark much darker with green undertones (check the navy/purple glow), then Paper → Amber (keep or migrate the stored id). Plan first for each. These come before AW-MOTION-b; plan goes to the owner.
+- MSG-OUT (master): FLAKE-SCROLL-RESTORE for review (head bfc3e168); owner items received.
+
+### 2026-12-04T00:38Z — owner answers in my session; plan approved; master's lane split; a conflict
+- OWNER (AskUserQuestion in this session, verbatim options chosen): revisit data "Show last data, refresh (Recommended)"; Deep Jade Dark glows "Keep violet, much dimmer"; Amber "Name only (Recommended)". Then approved my plan (NAV-JITTER J1–J4 measure-first; Deep Jade darker; Amber name only).
+- MSG-IN (master): the owner approved the master's plan (`UI-JITTER-THEMES-plan.md` on record); owner away ~2 h. New answers on record **A-DEEP-JADE-GLOW-GREEN (00:33Z): "Remove the violet and plum, keep the green, be minimalistic yet not reductive"**, A-AMBER-NAME-ONLY "Rename only". Split: Lane A NAV-JITTER mine (rises, double fade, frozen paint; measure first; blur only if measured); Lane B SCREEN-DATA-WARM (revisit data) = ui-authoring; Lane D themes = design-system (I review its Deep Jade Dark look). Merge order: my A fix, then B rebases.
+- **Conflict:** my session's "Keep violet, much dimmer" vs the later 00:33Z "Remove the violet and plum". I take the later, more specific answer as current; themes aren't my lane now. My J1 (last data) moves to B. Both told to the master; to tell the owner on return.
+- MSG-OUT (master): split accepted; the conflict; Lane A plan (A1 measure: Chromium probes + real window; A2 fixes red first: rises only on insertion, no dip, no frozen paint, toolbar state; A3 re-measure + e2e guard; A4 blur if measured); slot ask.
 
 ## Open items (kept current)
 | Item | Waiting on | Since |
