@@ -394,10 +394,24 @@ fn notes_mode_aggregates() {
     extra.interval = 20;
     extra.reps = 3;
     extra.flags = 0;
+    extra.due = f.today + 1;
     f.col
         .transact(Op::AddNote, |col| col.add_card(&mut extra))
         .unwrap();
     use BrowserColumn as C;
+    // Due = the earliest review card (today + 1 beats card a's today + 3). The fixture is UTC,
+    // NOW is 2024-03-10 15:30 and the rollover is 04:00, so day today + 1 starts on 2024-03-11.
+    let due = f
+        .col
+        .browser_rows(&[f.notes[0].0], BrowserMode::Notes, &[C::Due])
+        .unwrap();
+    assert_eq!(
+        due[0].cells[0].value,
+        CellValue::Due {
+            date: "2024-03-11".into(),
+            hidden: false
+        }
+    );
     let rows = f
         .col
         .browser_rows(
@@ -605,4 +619,125 @@ fn sort_field_order_follows_anki_then_card_id() {
     let ids = f.sorted(BrowserColumn::SortField, false);
     // "apple" and "APPLE" tie under NOCASE: card id decides; banana, cherry follow.
     assert_eq!(ids, vec![f.a, a2c, f.b, f.c]);
+}
+
+// Local dates (BROWSER-DAY-START). The inputs avoid the window between local midnight and the
+// rollover hour and rollover-0 DST days, where Anki's Due date may differ from ours
+// (BROWSER-DUE-PARITY, anki-ref `rslib/src/browser_table.rs:118-120`).
+
+/// 2024-06-12 12:00 local at UTC-5 (17:00 UTC). The default rollover is 04:00 local.
+const LOCAL_NOON: i64 = 1_718_211_600;
+/// 2024-06-12 04:00 at UTC-5 (09:00 UTC): today's study day starts here.
+const TODAY_START_UTC5: i64 = 1_718_182_800;
+
+/// A collection at `LOCAL_NOON`, UTC-5, with one review card. Returns the clock handle, the
+/// card and today's day number.
+fn local_review_card() -> (Collection, FixedClock, CardId, i32) {
+    let clock = FixedClock::with_offset(TimestampSecs(LOCAL_NOON).as_millis(), 300);
+    let mut col = Collection::new_in_memory(clock.clone()).unwrap();
+    col.remove_all_notetypes_for_test().unwrap();
+    col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
+    let nt = notetype(&mut col, "");
+    let note = add(&mut col, nt, "front", "back", &[]);
+    let id = col.card_ids_of_note(note).unwrap()[0];
+    let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
+    edit(&mut col, id, |card| {
+        card.ctype = CardType::Review;
+        card.queue = CardQueue::Review;
+        card.interval = 5;
+    });
+    (col, clock, id, today)
+}
+
+fn due_on(col: &mut Collection, id: CardId, day: i32) -> CellValue {
+    edit(col, id, |card| card.due = day);
+    col.browser_rows(&[id.0], BrowserMode::Cards, &[BrowserColumn::Due])
+        .unwrap()[0]
+        .cells[0]
+        .value
+        .clone()
+}
+
+fn due(date: &str) -> CellValue {
+    CellValue::Due {
+        date: date.into(),
+        hidden: false,
+    }
+}
+
+/// The Due column shows the local date on which the card's study day starts.
+#[test]
+fn browser_due_date_is_the_local_date_of_the_study_day_start() {
+    let (mut col, _clock, id, today) = local_review_card();
+    // The twin: the scheduler's helper puts today's start at 04:00 local.
+    let timing = col.timing_today().unwrap();
+    assert_eq!(
+        timing.day_start(i64::from(today)),
+        TimestampSecs(TODAY_START_UTC5)
+    );
+    assert_eq!(
+        timing.day_start(i64::from(today) + 3),
+        TimestampSecs(TODAY_START_UTC5 + 3 * 86_400)
+    );
+    assert_eq!(due_on(&mut col, id, today), due("2024-06-12"));
+    assert_eq!(due_on(&mut col, id, today + 3), due("2024-06-15"));
+    assert_eq!(due_on(&mut col, id, today - 2), due("2024-06-10"));
+}
+
+/// A changed UTC offset (DST, travel) moves the day start with the local clock, so a card due
+/// today still shows today's local date.
+#[test]
+fn browser_due_date_follows_the_clock_offset() {
+    let (mut col, clock, id, today) = local_review_card();
+    assert_eq!(due_on(&mut col, id, today + 1), due("2024-06-13"));
+
+    clock.set_offset_mins(240); // UTC-4: 13:00 local, rollover at 08:00 UTC.
+    let timing = col.timing_today().unwrap();
+    assert_eq!(timing.days_elapsed, u32::try_from(today).unwrap());
+    assert_eq!(
+        timing.day_start(i64::from(today)),
+        TimestampSecs(TODAY_START_UTC5 - 3_600)
+    );
+    assert_eq!(due_on(&mut col, id, today + 1), due("2024-06-13"));
+    assert_eq!(due_on(&mut col, id, today), due("2024-06-12"));
+}
+
+/// Added and modified dates are the plain local calendar date of the stamp (no rollover), in
+/// the clock's current offset.
+#[test]
+fn browser_added_and_modified_dates_are_local() {
+    // 2024-06-12 04:30 UTC = 2024-06-11 23:30 at UTC-5.
+    const ADDED: i64 = 1_718_166_600;
+    let clock = FixedClock::with_offset(TimestampSecs(ADDED).as_millis(), 300);
+    let mut col = Collection::new_in_memory(clock.clone()).unwrap();
+    col.remove_all_notetypes_for_test().unwrap();
+    let nt = notetype(&mut col, "");
+    let note = add(&mut col, nt, "front", "back", &[]);
+    assert_eq!(note.0 / 1000, ADDED, "the note id is the add time in ms");
+    let id = col.card_ids_of_note(note).unwrap()[0];
+    // One hour later (00:30 local on 2024-06-12) the card is edited.
+    clock.advance_secs(3_600);
+    edit(&mut col, id, |card| card.reps = 1);
+
+    use BrowserColumn as C;
+    let cols = [C::CardCreated, C::CardModified, C::NoteModified];
+    let dates = |col: &mut Collection| -> Vec<CellValue> {
+        col.browser_rows(&[id.0], BrowserMode::Cards, &cols)
+            .unwrap()[0]
+            .cells
+            .iter()
+            .map(|c| c.value.clone())
+            .collect()
+    };
+    let date = |d: &str| CellValue::Date(d.into());
+    assert_eq!(
+        dates(&mut col),
+        [date("2024-06-11"), date("2024-06-12"), date("2024-06-11")]
+    );
+    // At UTC-4 the add time is 00:30 local on 2024-06-12.
+    clock.set_offset_mins(240);
+    assert_eq!(
+        dates(&mut col),
+        [date("2024-06-12"), date("2024-06-12"), date("2024-06-12")]
+    );
 }

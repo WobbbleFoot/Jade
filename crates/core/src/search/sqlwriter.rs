@@ -289,6 +289,8 @@ impl<'a> SqlWriter<'a> {
                 self.write_single_field(field, text, *mode)?;
             }
             SearchNode::AddedInDays(days) => {
+                // Relative cutoffs (`next_day_at − n days`), not absolute study days, so these
+                // three stay inline rather than going through `SchedTimingToday::day_start`.
                 let cutoff = (self.next_day_at() - DAY_SECS * i64::from(*days)) * 1000;
                 write!(self.sql, "c.id > {cutoff}").ok();
             }

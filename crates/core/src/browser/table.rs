@@ -24,7 +24,6 @@ use crate::time::TimestampSecs;
 
 /// Longest cell text, in characters (an ellipsis is appended when cut).
 pub(crate) const MAX_CELL_CHARS: usize = 200;
-const DAY_SECS: i64 = 86_400;
 
 /// All columns in display order.
 pub(crate) const ALL_COLUMNS: [BrowserColumn; 21] = [
@@ -152,12 +151,6 @@ impl PageContext {
         }
     }
 
-    /// Start of study day `day` as a timestamp.
-    fn day_start(&self, day: i32) -> TimestampSecs {
-        let ahead = i64::from(day) - i64::from(self.timing.days_elapsed);
-        TimestampSecs(self.timing.next_day_at.0 + (ahead - 1) * DAY_SECS)
-    }
-
     fn due_value(&self, col: &Collection, card: &Card) -> CellValue {
         if card.original_deck_id.0 != 0 {
             return CellValue::Filtered;
@@ -166,7 +159,7 @@ impl PageContext {
             (CardType::New, _) => CellValue::New { position: card.due },
             (_, CardQueue::Learn | CardQueue::PreviewRepeat) => CellValue::Learning,
             _ => CellValue::Due {
-                date: local_date(col, self.day_start(card.due)),
+                date: local_date(col, self.timing.day_start(i64::from(card.due))),
                 hidden: (card.queue as i8) < 0,
             },
         }
