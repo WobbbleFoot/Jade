@@ -2599,6 +2599,28 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-OUT (master): slot done + numbers; proposal to skip the real window. MSG-IN (master): skip OK if the report names each part (real-window check → WEBVIEW-MOTION-PROBE, main `30d8bb11`, + its idle rerun; WebKit e2e/nav → AW-MOTION-c); note the ~65 ms commit-render high-gap runs as a known item; include A-NAV-DATA-WAIT and the G1 5th-skip approval.
 - Merged origin/main `30d8bb11` (probe; no overlap). Report `reports/NAV-JITTER.md` written with all of that.
 
+### 2026-12-04T02:57Z — review r1 CHANGES_REQUESTED; merge gate running; fix helper njf
+- MSG-IN (master): run the merge gate now in parallel (G6 slot mine); its review helper reads e7f00fa8 (no commits until back). Merge gate started on e7f00fa8 (GATES_SCANS=all). MSG-OUT: started.
+- MSG-IN (master): **CHANGES_REQUESTED r1 (small)**; code sound. Must: report :14 route A4 to TOOLBAR-MATERIAL-UNSCROLLED (backdrop-filter only while scrolled, Toolbar.tsx:73) + AW-MOTION-b (degrade ladder); report :71 name NAV-COMMIT-RENDER (added to QUEUE). Should: `after` mustn't overwrite a user's scroll in the 50–150 ms window (+ test; or OPEN_QUESTIONS if messy); `.catch` on `rest.then(done)` (+ test); §2.5 SCREEN-DATA-WARM phrased as built. Nits: shared `watchLateEnterMarks` + same-DOM-node assertion; rename "reveals bug" titles. Optional: within() timer, stale SCREEN_HOLD_MS comment, installJitter/__jitter clash, expiry note on the probe spec. After fixes: quick gate + e2e/nav + smooth (Chromium) on the new head, if the merge gate passes on everything else.
+- Done by me (uncommitted until the gate ends): report :14 and :71; §2.5 "once SCREEN-DATA-WARM lands".
+- Helper **njf** (Opus **high**, fix round), worktree `apple-designer-njf`, branch `NAV-JITTER-r1` from e7f00fa8: the code items (user-scroll guard in scroll-memory, catch, shared helper + same node, titles, optionals).
+
+### 2026-12-04T03:17Z — njf r1 done (not merged yet); gate G1 two WebKit timeouts
+- njf report read; diff read: 9 commits on e7f00fa8 (catch red 445ab09b → 9dd739f7; scroll guard red 50eba40d → 9b265178; shared enter-marks 03749f8e; titles bf26c355; within() timer red e0ec0a8a → adb28f59; probe renames b34919c1). vitest 389/389; tsc/eslint/prettier clean; revert-red shown for both fixes. Accepted. Known limit: macOS momentum wheel after Back's commit skips the restore (as follow()).
+- Not merged while the gate runs on this worktree.
+- Gate on e7f00fa8 so far: G0 PASS, **G1 FAIL 2/1427 = [webkit] custom-scheduling.security.spec.ts:159, :165 (sandbox reply "timeout, retry: true", load 22–23)**, G4 PASS, G5 PASS; G6–G8 running. Plan: rerun the two once unchanged, then merge r1, quick gate, e2e/nav + smooth.
+- MSG-OUT (master): both.
+
+### 2026-12-04T03:25Z — gate ended; WebKit reruns green; r1 merged; final checks running
+- MSG-IN (master): r1 OK, momentum limit fine as a known item; rerun :159/:165 once unchanged (my slot); if red again tell it (queued with SEB's :142); then merge r1, quick gate, e2e/nav + smooth; final head + gate lines for review and MERGE-LOCK. Load 22–23 was its platform Rust build.
+- Merge gate on e7f00fa8: `GATES merge: PASS G0 G4 G5 G6 G7 G8 · SKIP G2 G3 · FAIL G1` (1969 s); G1 vitest 3165/3165, nextest pass, Playwright 1425/1427 (the two WebKit sandbox timeouts). G7 total 2405308 B, startup 535399 B.
+- WebKit rerun once unchanged: 2/2 pass.
+- Committed docs `27f439f3`; merged njf `1abb6ccc`; main unchanged (30d8bb11). Quick gate + e2e/nav + smooth running. Report: gate lines, review rounds, momentum limit.
+
+- MSG-IN (master, FYI): first real-webview numbers, main CI run 47250648996 on 30d8bb11, Windows WebView2 157 (vt yes, rm yes): idle 15.7; blur and noblur 15.6/15.7/15.7, 0/260 > 33 ms; vt_blur p50 15.6, p95 31.3, max 47.0, 2/223 > 33 ms, each of 10 changes' worst frame ≈ 31 ms (≈ 1 dropped frame per VT), 2 at 47 ms. Blur free on WebView2; feeds AW-MOTION-b / NAV-COMMIT-RENDER; nothing changes for NAV-JITTER.
+
+- 03:29Z final checks on the r1 head: quick gate PASS G0 G8, G1 FAIL only on the skip count 5 > 4 (the one new skip = jitter.spec.ts:22, master-approved), vitest 3180/3180; e2e/nav + smooth 50/50. Report updated. MSG-OUT (master): final head + lines; ask for review and MERGE-LOCK.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|

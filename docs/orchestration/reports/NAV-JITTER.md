@@ -61,12 +61,27 @@ Dropped after measuring: the crossfade dip (≤ 1.7 %) and toolbar fades (only t
 ## Checks
 - `just check-fast` OK after A2-3 (21 changed files).
 - Playwright (Chromium, my slots): jitter guards 9/9; `e2e/nav` + `e2e/smooth` workers=2 **50/50**. These include check 7 (Reduce Motion: the 150 ms crossfade only), today row 16 (Reduce Motion) and the specs njw flagged as at risk (`smooth/today.spec.ts:50`, `smooth/decks.spec.ts:48`, `nav/screen-change.spec.ts:393–450`). nav-jitter dev and prod 16/16 each.
-- Full `--level merge` gate: pending, before the merge.
+- Full `--level merge` gate (GATES_SCANS=all) on `e7f00fa8`, the reviewed head: `PASS G0 G4 G5 G6 G7 G8 · SKIP G2 G3 · FAIL G1`.
+  - G1: vitest 3165/3165, nextest pass. Playwright 1425/1427: the 2 failures were [webkit] `custom-scheduling.security.spec.ts:159` and `:165` (the sandbox replied "timeout, retry: true", load 22–23; not my paths, same family as SEB's `:142`). Rerun once unchanged: 2/2 pass.
+  - G6 had no picture update. G7: bundle total 2405308 B, startup 535399 B.
+- After review r1 (head below): quick gate and e2e/nav + smooth, see "Review rounds".
 
 ## Visible changes for the owner
 - The Decks header and the heroes rise on every forward visit, including empty and failed loads. Before, the Decks header rose only when the list had loaded. They never rise again when the data lands.
 - The click on Today/Decks/a deck answers sooner. A first visit whose data is slower than 50 ms shows the screen's loading outline for a moment, then the content fills in place.
 
+## Review rounds
+- **r1 (master: CHANGES_REQUESTED, small; code sound).** Fixes by helper njf (Opus high), each diff read by me, merged `1abb6ccc`. My docs edits are in `27f439f3`.
+  - **User scroll kept:** with data between 50 and 150 ms, `after` restores scroll on the live screen. `scroll-memory.ts` now arms a watch at the commit's `save()` (capture listeners on `<main>` for wheel, touchstart, keydown, pointerdown, or a scroll of the incoming screen's scroller), and `restore()` does nothing if the user took over. Red `50eba40d` (8 fail) → `9b265178` (22/22); red again on revert. AppFrame unchanged.
+  - **Late `after` errors:** `rest.then(done).catch(...)` reports with `console.error("frame: …")`. Red `445ab09b` (an unhandled rejection) → `9dd739f7`; red again on revert.
+  - **Shared test helper:** `src/test/enter-marks.ts`. Today, Decks and the deck page also assert the same DOM node across loading → loaded (`toBe`); a forced `key=` remount turns it red.
+  - **Titles:** "reveals bug: …" titles renamed to the behaviour they guard.
+  - **Optional items:** `within()` clears its timer (red `e0ec0a8a` → `adb28f59`); the `SCREEN_HOLD_MS` comment corrected; the nav-jitter probe's names kept apart from `jitter.ts` (`installNavProbe`, `__navJitter`), and its header says when to delete it.
+  - **Report and spec:** A4 routed (TOOLBAR-MATERIAL-UNSCROLLED, AW-MOTION-b); NAV-COMMIT-RENDER named; §2.5 says "once SCREEN-DATA-WARM lands".
+  - vitest app-frame + home + deck: 389/389.
+  - On the r1 head: quick gate `GATES_SCANS=all` `PASS G0 G8 · FAIL G1` (vitest 3180/3180). The G1 failure is only the skip count, 5 > 4: the one new skip is `jitter.spec.ts:22`, the Chromium-only guard approved by the master (see Tests). e2e/nav + e2e/smooth with workers=2: 50/50.
+
 ## Known limits
+- **Trackpad momentum (macOS):** wheel events that keep arriving after a Back's commit count as the user taking over, so the restore is skipped. This matches `follow()`, and those events scroll the new screen anyway.
 - **Known item, high-gap runs:** the commit render itself (`flushSync` of the incoming screen, ~20–65 ms headless) still runs with painting paused. In 3–4 of 16 prod runs per pass it took ~65 ms and the gap reached ~130–180 ms (load 6–7). Making it cheaper is per-screen render work. It is not part of this step: it is step **NAV-COMMIT-RENDER** (in the master's QUEUE), to be measured in the real window (WEBVIEW-MOTION-PROBE rerun) before choosing a fix.
 - Revisits still remount and refetch until Lane B lands (they then show the kept data on frame 1).
