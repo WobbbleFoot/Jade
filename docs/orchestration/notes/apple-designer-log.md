@@ -2637,6 +2637,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 
 - MSG-IN (master): owner rule, A-SUBAGENT-MODEL amendment 2, verbatim "Rule change: Subsequent subagents from now will be Opus 5.5 medium for all main agents' helper agents." Every helper of mine, fix rounds and debugging included: model opus, effort medium. No more high.
 
+### 2026-12-04T05:15Z — master: SIDEBAR-SETTINGS (owner feature) queued for me
+- MSG-IN (master): owner, verbatim: "Feature addition: Add settings underneath the statistics tabs on the left hand side vertical panel so users can access settings easier". Queued as SIDEBAR-SETTINGS (QUEUE.md on record). Plan first; the owner approves in my session. Points: Settings row directly under Statistics/Insights, same row style; reuse the existing open-settings action; i18n label, existing icon set, no SF Symbols; visible when Insights is hidden by its setting; a11y (role, focus order, label), RTL, collapsed sidebar; component + interaction tests, gallery entry if new, e2e/nav guard if cheap. Suggests it goes before FLAKE-UNDER-LOAD. Helpers Opus medium; slots from the master; MERGE-LOCK as usual.
+- Main is now `154d5a76` (SCREEN-DATA-WARM merged). Entering plan mode, read-only.
+
+### 2026-12-04T05:33Z — OWNER approved the SIDEBAR-SETTINGS plan
+- OWNER (AskUserQuestion): placement = **pinned to the bottom of the sidebar**; order = **SIDEBAR-SETTINGS before FLAKE-UNDER-LOAD**.
+- OWNER approved the plan (ExitPlanMode): a `SidebarButton` primitive (a native button with the tree row's look, `aria-current="page"`) pinned under the tree; it runs `run("openSettings")`; shown when the Settings screen exists, whatever the Insights setting; tests a–i red first; a gallery section; §3, §4 and §5.9; an e2e/nav guard; G6 frame-* ×4 plus new pictures; no helpers.
+- Branch `agent/apple-designer/SIDEBAR-SETTINGS` cut from the NAV-JITTER head, then origin/main merged in.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
@@ -2644,7 +2653,8 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 | NAV-COMMIT-RENDER (follow-up): the incoming screen's commit render (~20–65 ms) runs with painting paused; measure in the real window (WEBVIEW-MOTION-PROBE rerun) before choosing a fix | me | 02:50Z |
 | (closed 02:11Z: merged `3a972071`, CI green, unlocked, worktree removed) FLAKE-SCROLL-RESTORE | — | 01:37Z |
 | **Helpers: Opus medium always, fix rounds and debugging too** (A-SUBAGENT-MODEL am. 2, owner via the master) | standing | now |
-| **Next: FLAKE-UNDER-LOAD** (ROW-6B-UNDER-LOAD + FLAKE-SCREEN-CHANGE-CANCEL: screen-change-cancel ×2, -supersede, maintenance/job-ids.guard, paged.test.tsx): plan on the owner's go, diagnosing-bugs first; grants for non-AW paths | owner (go) | 03:46Z |
+| **Next: SIDEBAR-SETTINGS** (owner feature, via the master 05:15Z): plan APPROVED 05:33Z (pinned to the bottom; before FLAKE-UNDER-LOAD); building | me | 05:33Z |
+| **Then: FLAKE-UNDER-LOAD** (ROW-6B-UNDER-LOAD + FLAKE-SCREEN-CHANGE-CANCEL: screen-change-cancel ×2, -supersede, maintenance/job-ids.guard, paged.test.tsx): plan on the owner's go, diagnosing-bugs first; grants for non-AW paths | owner (go) | 03:46Z |
 | (closed 02:10Z: round 2 reviewed; band fix re-checked PASS; to the owner in the morning) Deep Jade round-2 look review | — | 01:37Z |
 | (closed 21:22Z: merged `bc78d7b5`, CI green, unlocked) ROW-MENU-BUBBLE | — |
 | (closed 20:28Z: merged `c4b37b51`, CI green, unlocked) SCREEN-ERROR-BOUNDARY | — |
