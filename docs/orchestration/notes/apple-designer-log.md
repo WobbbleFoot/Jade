@@ -2792,6 +2792,10 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): option A approved; falsify first; report red lines and the M4 proof; it edits FLAKE-UNDER-LOAD's M4 row from my text.
 - Branch from origin/main ad573312. Six interleaving tests + comment at settle (`34be7630`). Falsification/mutations: M4, G178, G211, DONE2 each 0 red; G178+M4 3, G211+M4 4, DONE2+M4 10 → the `latest()` guards and the `owed` check are each other's backup (my plan said only M4 was redundant: corrected in the report). check-fast OK; quick gate PASS. Report written.
 
+### 2026-12-04T12:50Z — SCREEN-HOLD-OWED-TEST APPROVED; waiting for ad573312's CI
+- MSG-IN (master): APPROVED; M4 row updated on record from my text; MERGE-LOCK for this one after ad573312 is green and UNLOCK sent. Queue empty from the master's side: own AW/FINAL-UX ideas → plan first, else idle and let the machine cool.
+- ad573312 CI 47337245379 in progress (background watch running).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
