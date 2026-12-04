@@ -36,6 +36,11 @@ required-features = ["dev-tools"]
 name = "hidden_ipc_probe"
 test = true
 
+# Same for the motion probe (WEBVIEW-MOTION-PROBE).
+[[example]]
+name = "webview_motion_probe"
+test = true
+
 [build-dependencies]
 tauri-build = { version = "2.5", features = [] }
 
