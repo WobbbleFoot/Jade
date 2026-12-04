@@ -72,6 +72,7 @@
   "home.toast.deleted": "{cards, plural, =0{Deleted “{name}”} one{Deleted “{name}” and # card} other{Deleted “{name}” and # cards}}",
   "home.toast.moveFailed": "Couldn’t move the deck. Try again.",
   "home.toast.moved": "Moved “{name}”",
+  "home.toast.refreshFailed": "Couldn’t refresh. Showing the last data.",
   "home.toast.renameFailed": "Couldn’t rename the deck. Check the name and try again.",
   "home.toast.restored": "Restored “{name}”",
   "home.toast.studyFailed": "Couldn’t open the deck. Try again.",

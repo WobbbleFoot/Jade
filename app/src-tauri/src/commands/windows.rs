@@ -45,3 +45,19 @@ pub async fn windows_open(app: tauri::AppHandle, window: WindowKind) -> Result<(
         .map(|_| ())
         .map_err(|err| AppError::internal(format!("could not open the {window:?} window: {err}")))
 }
+
+/// Sync on close (SYNC-CLOSE-BG-b): the main page asks to run its incremental close sync behind a
+/// hidden window (`background`), or to be shown again (a full sync started, or destroying failed).
+/// Returns true only when main is now hidden for it; false for any other window, when this OS
+/// keeps the overlay, or when hiding failed (the page then shows its overlay as before). Main is
+/// destroyed 45 s after hiding if its page has not ended the close by then.
+#[tauri::command]
+#[specta::specta]
+pub async fn windows_close_sync_background(
+    window: tauri::Window,
+    background: bool,
+) -> Result<bool, AppError> {
+    use tauri::Manager;
+    crate::shell::close::close_sync_background(window.app_handle(), window.label(), background)
+        .map_err(|err| AppError::internal(format!("could not show the main window: {err}")))
+}

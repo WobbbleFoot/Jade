@@ -136,6 +136,7 @@ pub(crate) mod tests {
                     "app_take_deep_links",
                     "decks_remove",
                     "tags_remove",
+                    "windows_close_sync_background",
                 ]
                 .contains(&c)
         };

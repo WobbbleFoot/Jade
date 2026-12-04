@@ -43,12 +43,12 @@ if in_lane rust-test && { $every || rust_tests_changed; }; then
     if [ "$pkgs" = "--workspace" ]; then
       # Only a whole-workspace run is comparable with the tests.rust baseline (a -p run is a subset).
       echo "RUST_TESTS=$rust" >>"$COUNTS"
-      cp "$(cargo_target_dir)/nextest/default/junit.xml" "$LOGDIR/nextest-junit.xml" \
+      cp "$(nextest_junit)" "$LOGDIR/nextest-junit.xml" \
         || fail "nextest JUnit report missing (.config/nextest.toml [profile.default.junit])"
       echo "nextest=1" >>"$RAN"
     else
       # A subset: G4 and G5 check their tagged tests in it (lib.sh g1_subset; TEST-OPT-1ab-FOLLOW 3).
-      cp "$(cargo_target_dir)/nextest/default/junit.xml" "$LOGDIR/nextest-junit-subset.xml" \
+      cp "$(nextest_junit)" "$LOGDIR/nextest-junit-subset.xml" \
         || fail "nextest JUnit report missing (.config/nextest.toml [profile.default.junit])"
       echo "nextest_pkgs=$pkgs" >>"$RAN"
     fi

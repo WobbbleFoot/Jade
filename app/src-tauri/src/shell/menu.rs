@@ -381,7 +381,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
     let result = match route(id, focused, has_main) {
         Route::Emit { window, action } => MenuActionEvent { action }.emit_to(app, window.as_str()),
         Route::Open(kind) => open_or_focus(app, kind).map(|_| ()),
-        Route::Shell(ShellItem::Quit) => super::close::request_quit(app),
+        Route::Shell(ShellItem::Quit) => super::close::request_quit(app).map(|_| ()),
         Route::Shell(ShellItem::CloseWindow) => match focused.and_then(|l| windows.get(l)) {
             Some(window) => window.close(),
             None => Ok(()),

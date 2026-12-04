@@ -79,14 +79,63 @@ pub const fn window_for_action(action: MenuAction) -> Option<WindowKind> {
     }
 }
 
+/// The window the macOS Dock icon (`RunEvent::Reopen`) opens: main, only when no window is
+/// visible (the macOS convention; a hidden background close sync counts as not visible).
+#[cfg(any(target_os = "macos", test))]
+pub const fn reopen_target(has_visible_windows: bool) -> Option<WindowKind> {
+    if has_visible_windows {
+        None
+    } else {
+        Some(WindowKind::Main)
+    }
+}
+
+/// Runs `f` on the event-loop thread and returns its result: at once when called there, else once
+/// the loop gets to it, the calling thread waiting. Window changes that must be ordered with
+/// `Reopen`, menu events and the close-sync watchdog go through here. Never call it from a thread
+/// the event loop itself waits on.
+pub(crate) fn on_loop<R: Runtime, T: Send + 'static>(
+    app: &AppHandle<R>,
+    f: impl FnOnce(&AppHandle<R>) -> T + Send + 'static,
+) -> tauri::Result<T> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(f(&handle));
+    })?;
+    // A loop that ends before running the task drops it, and the sender with it: no endless wait.
+    rx.recv().map_err(|_| tauri::Error::FailedToReceiveMessage)
+}
+
 /// Opens the window of `kind`, or brings the existing one to the front.
 pub fn open_or_focus<R: Runtime>(
+    app: &AppHandle<R>,
+    kind: WindowKind,
+) -> tauri::Result<WebviewWindow<R>> {
+    if kind == WindowKind::Main {
+        // Off-loop callers (the single-instance callback, the async `windows_open`): showing main
+        // and ending its background stay run on the event loop, in order with the watchdog's
+        // check there, so a watchdog already queued cannot destroy the main just brought back
+        // between the two (SYNC-CLOSE-BG-b-r2 item 2).
+        return on_loop(app, |app| open_or_focus_here(app, WindowKind::Main))?;
+    }
+    open_or_focus_here(app, kind)
+}
+
+/// [`open_or_focus`] on the calling thread.
+fn open_or_focus_here<R: Runtime>(
     app: &AppHandle<R>,
     kind: WindowKind,
 ) -> tauri::Result<WebviewWindow<R>> {
     if let Some(window) = app.get_webview_window(label(kind)) {
         window.unminimize()?;
         window.show()?;
+        if kind == WindowKind::Main {
+            // Shown again (second launch, Dock, menu, a full sync starting): main is in use, so
+            // its background close-sync watchdog must not destroy it (SYNC-CLOSE-BG-b). Only once
+            // it is really shown: a main still hidden keeps its watchdog.
+            super::close::left_background(app);
+        }
         window.set_focus()?;
         return Ok(window);
     }
@@ -100,6 +149,11 @@ pub fn open_or_focus<R: Runtime>(
         .inner_size(geometry.width, geometry.height)
         .min_inner_size(geometry.min_width, geometry.min_height);
     let window = chrome(builder).build()?;
+    if kind == WindowKind::Main {
+        // A new main: a background stay left by the one before it (a hide that lost the race
+        // with its destroy) must not let its watchdog destroy this one (SYNC-CLOSE-BG-b-r1 D2).
+        super::close::left_background(app);
+    }
     window.set_focus()?;
     Ok(window)
 }
@@ -115,13 +169,29 @@ fn chrome<'a, R: Runtime, M: Manager<R>>(
         .traffic_light_position(tauri::LogicalPosition::new(
             TRAFFIC_LIGHT_X,
             TRAFFIC_LIGHT_Y,
-        ))
-        .effects(effects(tauri::window::Effect::Sidebar));
+        ));
     #[cfg(target_os = "windows")]
-    let builder = builder
-        .transparent(true)
-        .effects(effects(tauri::window::Effect::Mica));
+    let builder = builder.transparent(true);
+    // Not in tests: they build windows on MockRuntime, whose macOS window handle is a dangling
+    // `&()`, and Tauri applies effects through that handle (SIGSEGV, SYNC-CLOSE-BG-b-mac).
+    #[cfg(not(test))]
+    let builder = match platform_effects() {
+        Some(window_effects) => builder.effects(window_effects),
+        None => builder,
+    };
     builder
+}
+
+/// The window material of [`chrome`] on this OS (DESIGN_SYSTEM §6): sidebar on macOS, Mica on
+/// Windows, none on Linux. Mirrors `windowEffects` in `tauri.<platform>.conf.json`.
+fn platform_effects() -> Option<tauri::utils::config::WindowEffectsConfig> {
+    if cfg!(target_os = "macos") {
+        Some(effects(tauri::window::Effect::Sidebar))
+    } else if cfg!(target_os = "windows") {
+        Some(effects(tauri::window::Effect::Mica))
+    } else {
+        None
+    }
 }
 
 /// Traffic-light inset under the overlay title bar (matches `tauri.macos.conf.json`).
@@ -130,7 +200,6 @@ const TRAFFIC_LIGHT_X: f64 = 16.0;
 #[cfg(any(target_os = "macos", test))]
 const TRAFFIC_LIGHT_Y: f64 = 20.0;
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn effects(effect: tauri::window::Effect) -> tauri::utils::config::WindowEffectsConfig {
     tauri::utils::config::WindowEffectsConfig {
         effects: vec![effect],
@@ -280,6 +349,461 @@ mod tests {
             }
         }
         assert!(seen >= 3, "capability files not found");
+    }
+
+    #[test]
+    fn reopen_target_follows_the_macos_convention() {
+        assert_eq!(reopen_target(false), Some(WindowKind::Main));
+        assert_eq!(reopen_target(true), None);
+    }
+
+    /// `ctx` with no window effects on any configured window. MockRuntime's macOS window handle
+    /// points at a `&()` (`tauri-2.12.7/src/test/mock_runtime.rs:860`), and Tauri applies window
+    /// effects through it (`window/mod.rs:443` → `vibrancy/macos.rs`): an AppKit message to an
+    /// invalid pointer, SIGSEGV. A running mock app creates main from the config at `Ready`
+    /// (`tauri.macos.conf.json` has the sidebar effect), so every mock app goes through this.
+    fn effect_free<R: Runtime>(mut ctx: tauri::Context<R>) -> tauri::Context<R> {
+        for window in &mut ctx.config_mut().app.windows {
+            window.window_effects = None;
+        }
+        ctx
+    }
+
+    /// SYNC-CLOSE-BG-b-mac: a mock app's configured windows carry no effects, whatever this OS's
+    /// config merged in (on Linux there is none to clear, so the test adds macOS's first).
+    #[test]
+    fn mock_apps_configure_no_window_effects() {
+        let mut ctx = crate::app_context::<tauri::test::MockRuntime>();
+        let sidebar: tauri::utils::config::WindowEffectsConfig = serde_json::from_value(
+            conf("tauri.macos.conf.json")["app"]["windows"][0]["windowEffects"].clone(),
+        )
+        .unwrap();
+        ctx.config_mut().app.windows[0].window_effects = Some(sidebar);
+        let ctx = effect_free(ctx);
+        assert!(!ctx.config().app.windows.is_empty());
+        assert!(
+            ctx.config()
+                .app
+                .windows
+                .iter()
+                .all(|w| w.window_effects.is_none())
+        );
+        let app = mock_app();
+        assert!(
+            app.config()
+                .app
+                .windows
+                .iter()
+                .all(|w| w.window_effects.is_none())
+        );
+    }
+
+    /// The effects `chrome()` gives a product window are the ones this OS's config gives main
+    /// (sidebar on macOS, Mica on Windows, none on Linux). Tests build windows without them.
+    #[test]
+    fn product_window_effects_match_the_main_window_config() {
+        let file = if cfg!(target_os = "macos") {
+            Some("tauri.macos.conf.json")
+        } else if cfg!(target_os = "windows") {
+            Some("tauri.windows.conf.json")
+        } else {
+            None
+        };
+        let expected = file.map(|file| {
+            serde_json::from_value::<tauri::utils::config::WindowEffectsConfig>(
+                conf(file)["app"]["windows"][0]["windowEffects"].clone(),
+            )
+            .unwrap()
+        });
+        assert_eq!(platform_effects(), expected);
+        assert_eq!(
+            effects(tauri::window::Effect::Sidebar),
+            serde_json::from_value(
+                conf("tauri.macos.conf.json")["app"]["windows"][0]["windowEffects"].clone()
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            effects(tauri::window::Effect::Mica),
+            serde_json::from_value(
+                conf("tauri.windows.conf.json")["app"]["windows"][0]["windowEffects"].clone()
+            )
+            .unwrap()
+        );
+    }
+
+    /// `chrome()` adds effects only outside tests (the MockRuntime SIGSEGV above): a structural
+    /// check, since a builder's effects cannot be read back.
+    #[test]
+    fn chrome_adds_no_effects_in_tests() {
+        let src = include_str!("windows.rs");
+        let body = src
+            .split("fn chrome<")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .expect("chrome");
+        let gate = body.find("#[cfg(not(test))]").expect("a not(test) gate");
+        let effects = body.find(".effects(").expect("effects");
+        assert!(gate < effects, "{body}");
+        assert_eq!(body.matches(".effects(").count(), 1, "{body}");
+    }
+
+    fn mock_app() -> tauri::App<tauri::test::MockRuntime> {
+        let app = tauri::test::mock_builder()
+            .build(effect_free(crate::app_context()))
+            .unwrap();
+        app.manage(super::super::close::Watch::default());
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(crate::events::all())
+            .mount_events(&app);
+        app
+    }
+
+    /// Counts `close_sync_reopened` events sent to main.
+    fn reopened_events(
+        app: &tauri::App<tauri::test::MockRuntime>,
+    ) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+        use tauri::Listener;
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = seen.clone();
+        app.listen_any("close_sync_reopened", move |_| {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        seen
+    }
+
+    fn mock_window(app: &tauri::App<tauri::test::MockRuntime>, kind: WindowKind) {
+        WebviewWindowBuilder::new(app, label(kind), Default::default())
+            .build()
+            .unwrap();
+    }
+
+    /// Second launch (single-instance), the Dock and the menu all reach `open_or_focus(Main)`:
+    /// showing main must disarm the background watchdog, or it would destroy a window in use.
+    #[test]
+    fn open_or_focus_main_leaves_background() {
+        use super::super::close;
+        assert!(
+            close::background_close_sync(),
+            "these tests run where the background close sync is on (macOS, Windows, Linux)"
+        );
+        let app = mock_app();
+        mock_window(&app, WindowKind::Main);
+        let handle = app.handle();
+        assert!(close::close_sync_background(handle, "main", true).unwrap());
+        assert!(close::in_background(handle));
+        open_or_focus(handle, WindowKind::Main).unwrap();
+        assert!(!close::in_background(handle));
+        // Leaving through the command (a full sync started) shows main the same way.
+        assert!(close::close_sync_background(handle, "main", true).unwrap());
+        assert!(close::in_background(handle));
+        assert!(!close::close_sync_background(handle, "main", false).unwrap());
+        assert!(!close::in_background(handle));
+    }
+
+    /// D1: reopening main while it is hidden cancels the close. The page is told (one event to
+    /// main), the stay ends and a pending quit is dropped. Showing a visible main tells nothing.
+    #[test]
+    fn reopening_hidden_main_tells_its_page_and_cancels_the_close() {
+        use super::super::close;
+        assert!(close::background_close_sync());
+        let app = mock_app();
+        mock_window(&app, WindowKind::Main);
+        let seen = reopened_events(&app);
+        let handle = app.handle();
+        assert!(close::close_sync_background(handle, "main", true).unwrap());
+        close::request_quit(handle).unwrap();
+        assert!(close::quit_pending(handle));
+        open_or_focus(handle, WindowKind::Main).unwrap();
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(!close::in_background(handle));
+        assert!(
+            !close::quit_pending(handle),
+            "the user came back: no quit any more"
+        );
+        open_or_focus(handle, WindowKind::Main).unwrap();
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    /// D2: a background stay left over from a main that is gone (a lost hide/destroy race)
+    /// ends when a new main is created, so its watchdog cannot destroy the new one.
+    #[test]
+    fn a_new_main_window_ends_a_stale_background_stay() {
+        use super::super::close;
+        let app = mock_app();
+        let handle = app.handle();
+        close::stale_background(handle);
+        assert!(close::in_background(handle));
+        assert!(handle.get_webview_window("main").is_none());
+        open_or_focus(handle, WindowKind::Main).unwrap();
+        assert!(handle.get_webview_window("main").is_some());
+        assert!(!close::in_background(handle));
+    }
+
+    /// Finding 5: Quit while main is hidden marks the quit and returns: main is neither closed
+    /// nor shown, and its stay (and watchdog) keeps running.
+    #[test]
+    fn quit_while_hidden_only_marks_the_quit() {
+        use super::super::close;
+        assert!(close::background_close_sync());
+        let app = mock_app();
+        mock_window(&app, WindowKind::Main);
+        let handle = app.handle();
+        assert!(close::close_sync_background(handle, "main", true).unwrap());
+        // A MockRuntime that is not running never closes a registered window, so what Quit did
+        // is asserted from its answer (r1: the window check alone passed with the `if` deleted).
+        assert_eq!(
+            close::request_quit(handle).unwrap(),
+            close::Quit::WaitsForBackground
+        );
+        assert!(handle.get_webview_window("main").is_some());
+        assert!(
+            close::in_background(handle),
+            "the stay and its watchdog keep running"
+        );
+        assert!(
+            close::quit_pending(handle),
+            "the app exits once main is destroyed"
+        );
+    }
+
+    /// Finding 7: the page gives main back after a refused destroy (`background` false): a quit
+    /// that was waiting for that close is dropped.
+    #[test]
+    fn main_given_back_by_its_page_drops_a_pending_quit() {
+        use super::super::close;
+        let app = mock_app();
+        mock_window(&app, WindowKind::Main);
+        let handle = app.handle();
+        close::request_quit(handle).unwrap();
+        assert!(close::quit_pending(handle));
+        assert!(!close::close_sync_background(handle, "main", false).unwrap());
+        assert!(!close::quit_pending(handle));
+    }
+
+    /// Finding 3 (structural: a mock window's `show()` cannot fail): an existing main leaves its
+    /// background stay only after `show()` succeeded, so a failed show keeps the watchdog.
+    #[test]
+    fn main_leaves_background_only_after_it_is_shown() {
+        let src = include_str!("windows.rs");
+        let body = src
+            .split("fn open_or_focus_here")
+            .nth(1)
+            .and_then(|rest| rest.split("let geometry").next())
+            .expect("open_or_focus");
+        let show = body.find("window.show()?").expect("show");
+        let leave = body.find("left_background").expect("left_background");
+        assert!(show < leave, "{body}");
+    }
+
+    // ── fix round 2 (SYNC-CLOSE-BG-b-r2): what runs on the event loop ──
+
+    type MockHandle = tauri::AppHandle<tauri::test::MockRuntime>;
+
+    /// Runs a MockRuntime event loop on this thread (it built the app, so it is the loop's "main"
+    /// thread) while `scenario` runs on another thread, as the single-instance callback and async
+    /// commands do. The mock loop handles at most one queued message a second. Once the scenario
+    /// returns, its windows are destroyed, which ends the loop. Returns the scenario's result and
+    /// whether the loop ended before that (main destroyed while the scenario still ran).
+    fn off_loop<T: Send + 'static>(
+        app: tauri::App<tauri::test::MockRuntime>,
+        scenario: impl FnOnce(&MockHandle) -> T + Send + 'static,
+    ) -> (std::thread::Result<T>, bool) {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        let (tx, rx) = std::sync::mpsc::channel();
+        let done = Arc::new(AtomicBool::new(false));
+        let early = Arc::new(AtomicBool::new(false));
+        let (finished, ended_early) = (done.clone(), early.clone());
+        let mut scenario = Some(scenario);
+        app.run(move |handle, event| match event {
+            tauri::RunEvent::Ready => {
+                if let Some(scenario) = scenario.take() {
+                    let (handle, tx, finished) = (handle.clone(), tx.clone(), finished.clone());
+                    std::thread::spawn(move || {
+                        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            scenario(&handle)
+                        }));
+                        finished.store(true, SeqCst);
+                        let _ = tx.send(out);
+                        for window in handle.webview_windows().into_values() {
+                            let _ = window.destroy();
+                        }
+                    });
+                }
+            }
+            tauri::RunEvent::ExitRequested { .. } if !finished.load(SeqCst) => {
+                ended_early.store(true, SeqCst);
+            }
+            _ => {}
+        });
+        let out = rx
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the scenario ended");
+        (out, early.load(SeqCst))
+    }
+
+    /// Holds the running loop in a task until the returned sender is dropped: whatever is posted
+    /// to the loop meanwhile waits behind it.
+    fn block_loop(handle: &MockHandle) -> std::sync::mpsc::Sender<()> {
+        let (gate, wait) = std::sync::mpsc::channel::<()>();
+        let (started, running) = std::sync::mpsc::channel();
+        handle
+            .run_on_main_thread(move || {
+                let _ = started.send(());
+                let _ = wait.recv();
+            })
+            .unwrap();
+        running.recv().unwrap();
+        gate
+    }
+
+    /// Posts a sentinel task to the running loop and waits for it: true once everything queued
+    /// before it has run, false when the loop ended first (it drops the task with its sender).
+    fn drain_loop(handle: &MockHandle) -> bool {
+        let (ran, wait) = std::sync::mpsc::channel();
+        if handle
+            .run_on_main_thread(move || {
+                let _ = ran.send(());
+            })
+            .is_err()
+        {
+            return false;
+        }
+        wait.recv().is_ok()
+    }
+
+    const SETTLE: std::time::Duration = std::time::Duration::from_millis(400);
+
+    /// Item 2: a second launch (single-instance thread) or `windows_open` (pool thread) shows main
+    /// on the event loop, so the stay ends in order with the watchdog's check there: while the
+    /// loop is busy the stay is still running and the page is not told yet.
+    #[test]
+    fn an_open_off_the_event_loop_shows_main_on_it() {
+        use super::super::close;
+        let app = mock_app();
+        // Running the app creates main from tauri.conf.json (setup, at Ready).
+        let seen = reopened_events(&app);
+        let (out, early) = off_loop(app, move |handle| {
+            assert!(close::close_sync_background(handle, "main", true).unwrap());
+            let gate = block_loop(handle);
+            let opener = {
+                let handle = handle.clone();
+                std::thread::spawn(move || open_or_focus(&handle, WindowKind::Main).map(|_| ()))
+            };
+            std::thread::sleep(SETTLE);
+            let while_busy = (
+                close::in_background(handle),
+                seen.load(std::sync::atomic::Ordering::SeqCst),
+            );
+            drop(gate);
+            opener.join().unwrap().unwrap();
+            let after = (
+                close::in_background(handle),
+                seen.load(std::sync::atomic::Ordering::SeqCst),
+            );
+            (while_busy, after)
+        });
+        assert!(!early);
+        let (while_busy, after) = out.unwrap();
+        assert_eq!(
+            while_busy,
+            (true, 0),
+            "the stay ended off the event loop, unordered with the watchdog"
+        );
+        assert_eq!(after, (false, 1));
+    }
+
+    /// Item 2: the page's hide request (pool thread) begins the stay and hides main in one step on
+    /// the event loop, so a reopen there comes before both or after both, never in between.
+    #[test]
+    fn a_hide_off_the_event_loop_begins_the_stay_on_it() {
+        use super::super::close;
+        let app = mock_app();
+        // Running the app creates main from tauri.conf.json (setup, at Ready).
+        let (out, early) = off_loop(app, |handle| {
+            let gate = block_loop(handle);
+            let hider = {
+                let handle = handle.clone();
+                std::thread::spawn(move || close::close_sync_background(&handle, "main", true))
+            };
+            std::thread::sleep(SETTLE);
+            let while_busy = close::in_background(handle);
+            drop(gate);
+            let hidden = hider.join().unwrap().unwrap();
+            (while_busy, hidden, close::in_background(handle))
+        });
+        assert!(!early);
+        assert_eq!(
+            out.unwrap(),
+            (false, true, true),
+            "the stay began off the event loop, apart from the hide"
+        );
+    }
+
+    /// Finding 4 (behavioural, replaces the r1 source test): the watchdog's check and destroy run
+    /// on the event loop. A reopen handled before the loop reaches the watchdog's queued check
+    /// wins: main is not destroyed.
+    #[test]
+    fn the_watchdog_decides_on_the_event_loop() {
+        use super::super::close;
+        let app = mock_app();
+        // Running the app creates main from tauri.conf.json (setup, at Ready).
+        let (out, early) = off_loop(app, |handle| {
+            let gate = block_loop(handle);
+            let armed = close::arm_expired_watchdog(handle, std::time::Duration::from_millis(50));
+            // The watchdog thread wakes while the loop is busy.
+            std::thread::sleep(SETTLE);
+            // The user came back first.
+            close::left_background(handle);
+            drop(gate);
+            // The loop runs its queue in order: once the first sentinel ran, so did the
+            // watchdog's check; once the second ran, so did a destroy that check queued.
+            (armed.is_some(), drain_loop(handle), drain_loop(handle))
+        });
+        let (armed, first, second) = out.unwrap();
+        assert!(armed, "a stay to watch");
+        assert!(
+            first && second,
+            "the loop ended before its sentinels ran: the watchdog destroyed main"
+        );
+        assert!(
+            !early,
+            "the watchdog destroyed main after the user brought it back"
+        );
+    }
+
+    /// Item 1: the destroy count is read before main is looked up. A main destroyed during the
+    /// lookup (the page's command ran off the loop, `Destroyed` on it) starts no stay, so no
+    /// watchdog can destroy the next main.
+    #[test]
+    fn a_main_destroyed_during_the_lookup_starts_no_stay() {
+        use super::super::close;
+        assert!(close::background_close_sync());
+        let app = mock_app();
+        mock_window(&app, WindowKind::Main);
+        let handle = app.handle();
+        let main = handle.get_webview_window("main").unwrap();
+        let token = close::begin_background_with(handle, |app| {
+            close::on_window_event(&main.as_ref().window(), &tauri::WindowEvent::Destroyed);
+            app.get_webview_window("main")
+        });
+        assert_eq!(token, None, "a stay began for a destroyed main");
+        assert!(!close::in_background(handle));
+    }
+
+    /// Only main's page may hide main for its close sync.
+    #[test]
+    fn background_is_refused_off_main() {
+        use super::super::close;
+        let app = mock_app();
+        mock_window(&app, WindowKind::Main);
+        mock_window(&app, WindowKind::Browse);
+        let handle = app.handle();
+        for caller in ["browse", "settings", "card-frame", ""] {
+            assert!(!close::close_sync_background(handle, caller, true).unwrap());
+            assert!(!close::in_background(handle), "{caller}");
+        }
     }
 
     #[test]

@@ -171,6 +171,18 @@ pub fn run() {
                         .collect();
                     shell::open::deliver(handle, links);
                 }
+                // macOS Dock icon: bring main back when no window is visible, including main
+                // hidden for a background close sync (SYNC-CLOSE-BG-b).
+                #[cfg(target_os = "macos")]
+                if let tauri::RunEvent::Reopen {
+                    has_visible_windows,
+                    ..
+                } = &event
+                    && let Some(kind) = shell::windows::reopen_target(*has_visible_windows)
+                    && let Err(err) = shell::windows::open_or_focus(handle, kind)
+                {
+                    eprintln!("could not reopen the main window: {err}");
+                }
                 if let tauri::RunEvent::Exit = event {
                     // Quit: checkpoint, back up and release the lock (ADR-0008). A sync job
                     // still holding the collection is waited for, never closed under.

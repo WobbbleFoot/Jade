@@ -25,8 +25,11 @@ import type {
   DeckTreeNodeWithCounts,
   GraphsData,
   MenuAction,
+  OpChanges,
 } from "../../ipc/bindings";
+import { CommandError } from "../../ipc/queries";
 import { defaultApi, type HomeApi } from "./api";
+import { settleOp, todayKey, useWarmQuery } from "./warm";
 import { useNewDeck, useStudyDeck } from "./deck-actions";
 import { DeckTile } from "./DeckTile";
 import { COLUMN, SCREEN } from "./layout";
@@ -80,50 +83,49 @@ export function TodayScreen({
   now = () => new Date(),
 }: TodayScreenProps) {
   const bus = useCommandBus();
-  const [load, setLoad] = useState<Load>({ state: "loading" });
   /** Try again is working: the error view stays (its title does not move) until the answer. */
   const [retrying, setRetrying] = useState(false);
 
-  /** The tree, and (best effort) today's stats and the streak, in one go. */
-  const fetchLoad = useCallback(async (): Promise<Load> => {
-    try {
-      const [tree, graphs, streak] = await Promise.all([
-        api.studyDeckTree(),
-        api.statsGraphs("", HEATMAP_DAYS).catch(() => null),
-        api.statsStudyStreak().catch(() => null),
-      ]);
-      return tree.status === "error"
-        ? { state: "error", error: tree.error }
-        : {
-            state: "ok",
-            tree: tree.data,
-            graphs: graphs?.status === "ok" ? graphs.data : null,
-            streak: streak?.status === "ok" ? streak.data.days : 0,
-          };
-    } catch (e) {
-      return { state: "error", error: { kind: "Internal", message: String(e) } };
-    }
-  }, [api]);
-
-  const refresh = useCallback(async () => {
-    setLoad(await fetchLoad());
-  }, [fetchLoad]);
-
-  useEffect(() => {
-    let live = true;
-    void fetchLoad().then((next) => {
-      if (!live) return;
-      markStartup("first-screen");
-      setLoad(next);
-    });
-    return () => {
-      live = false;
+  /**
+   * The tree, and (best effort) today's stats and the streak, in one go. The last answer shows at
+   * once on a return visit and refreshes behind it (SCREEN-DATA-WARM).
+   */
+  const key = todayKey(api);
+  const query = useWarmQuery(key, async () => {
+    const [tree, graphs, streak] = await Promise.all([
+      api.studyDeckTree(),
+      api.statsGraphs("", HEATMAP_DAYS).catch(() => null),
+      api.statsStudyStreak().catch(() => null),
+    ]);
+    if (tree.status === "error") throw new CommandError(tree.error);
+    return {
+      tree: tree.data,
+      graphs: graphs?.status === "ok" ? graphs.data : null,
+      streak: streak?.status === "ok" ? streak.data.days : 0,
     };
-  }, [fetchLoad]);
+  });
+  // A failed refresh keeps what it has: the error view is only for a screen with nothing.
+  const load: Load =
+    query.data !== undefined
+      ? { state: "ok", ...query.data }
+      : query.error
+        ? { state: "error", error: query.error.appError }
+        : { state: "loading" };
+  const { refetch, client } = query;
+  const refresh = useCallback(async () => {
+    await refetch();
+  }, [refetch]);
+  /** After an op here: this page, and the other screens' kept answers, refresh (r1 item 7). */
+  const settle = (changes: OpChanges) => settleOp(client, changes, key);
+
+  const settled = load.state !== "loading";
+  useEffect(() => {
+    if (settled) markStartup("first-screen");
+  }, [settled]);
 
   const dispatch = (action: MenuAction) => bus.dispatch(action, "program");
   const study = useStudyDeck(api, onStudy);
-  const newDeck = useNewDeck(api, refresh);
+  const newDeck = useNewDeck(api, settle);
   const openDeck = (id: DeckId) => {
     if (onOpenDeck) onOpenDeck(id);
     else void study.deck(id);

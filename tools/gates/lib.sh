@@ -12,14 +12,19 @@ mkdir -p "$LOGDIR"
 RUN_ID="${GATE_RUN_ID:-}"   # one id per run.sh invocation (CI-SPEED: later gates reuse G1's results)
 GATES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # this file's directory (helpers next to it)
 
-# Cargo's target dir (TOOLING-2): CARGO_TARGET_DIR, else an agent worktree's .cargo/config.toml
-# target-dir (tools/agent-target.sh), else $ROOT/target (CI and the main checkout). Gate logs stay
-# in $LOGDIR, inside the worktree.
-cargo_target_dir() {
-  local d
-  d=$(cd "$ROOT" && cargo metadata --no-deps --offline --format-version 1 2>/dev/null \
-    | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])') || d=""
-  echo "${d:-$ROOT/target}"
+# Where nextest writes its JUnit report (GATE-JUNIT-TARGETDIR): <store dir>/default/junit.xml.
+# The store dir is .config/nextest.toml's [store] dir, relative to the workspace root ($ROOT). It
+# does not follow cargo's target dir: with tools/agent-target.sh or CARGO_TARGET_DIR the report
+# still lands in the worktree's own target/. GATE_NEXTEST_STORE replaces the store dir for the
+# gate self-tests' stubbed nextest only (tests/lanes.sh). Self-test: tests/nextest_junit.sh.
+nextest_junit() {
+  local store="${GATE_NEXTEST_STORE:-}"
+  if [ -z "$store" ]; then
+    store=$(python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb")).get("store", {}).get("dir", "target/nextest"))' \
+      "$ROOT/.config/nextest.toml") || return 1
+  fi
+  case "$store" in /*) ;; *) store="$ROOT/$store" ;; esac
+  echo "$store/default/junit.xml"
 }
 
 # True if G1 ran suite $1 (nextest | playwright) successfully in this run.sh invocation.

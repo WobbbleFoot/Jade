@@ -76,9 +76,15 @@ export interface SyncController {
   /**
    * The sync before the window closes: waits for a sync already running, then syncs the
    * collection and media. Never opens the full-sync choice; leaves a record the next launch
-   * reads when it does not succeed.
+   * reads when it does not succeed. Both change once `closeCancelled` is called.
    */
   closeSync: () => Promise<CloseSyncOutcome>;
+  /**
+   * The window was opened again while its close sync ran, so the close is cancelled: that sync
+   * goes on as one in an open window. No close record is left, and a full sync it finds required
+   * opens the choice.
+   */
+  closeCancelled: () => void;
   /** Whether a full sync is running right now (read at call time, not from the last render). */
   isFullRunning: () => boolean;
 }
@@ -134,6 +140,9 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
   // "Needs your choice" came from a close record, not from the server just now: the choice may be
   // stale (another device may have synced since), so the next step asks the server first.
   const restored = useRef(false);
+  // The close sync now running was cancelled by a reopen (SYNC-CLOSE-BG-b-r2 item 6): it ends
+  // like a sync in an open window. Reset when the next close sync starts.
+  const closeReopened = useRef(false);
 
   const patch = useCallback((p: Partial<SyncUiState>) => {
     latest.current = { ...latest.current, ...p };
@@ -346,11 +355,15 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
   );
 
   const closeSync = useCallback(async (): Promise<CloseSyncOutcome> => {
+    closeReopened.current = false;
+    // Read through a function: a reopen can set it while this awaits.
+    const reopened = () => closeReopened.current;
     // Pessimistic first: if the window goes before this sync ends, the next launch knows. Written
     // before waiting on a running sync too, and again after it (its success clears the record).
+    // Never once a reopen cancelled the close.
     const pessimistic = () => {
       const s = latest.current;
-      if (s.account !== "signedIn") return;
+      if (s.account !== "signedIn" || reopened()) return;
       record.write({
         outcome: "failed",
         reason: null,
@@ -364,7 +377,10 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
     if (s.account !== "signedIn") return "skipped";
     const account = accountKey(s.endpoint, s.username);
     if (s.status === "needsFullSync") {
-      record.write({ outcome: "fullRequired", reason: s.fullReason, error: null, account });
+      // After a reopen the window already shows "needs your choice", as it did before the close.
+      if (!reopened()) {
+        record.write({ outcome: "fullRequired", reason: s.fullReason, error: null, account });
+      }
       return "fullRequired";
     }
     pessimistic();
@@ -374,9 +390,13 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
       case "noChanges":
         return round.kind;
       case "fullRequired":
-        record.write({ outcome: "fullRequired", reason: round.reason, error: null, account });
+        // After a reopen: the choice opens, as for any sync in an open window.
+        if (reopened()) patch({ fullOpen: true });
+        else record.write({ outcome: "fullRequired", reason: round.reason, error: null, account });
         return "fullRequired";
       case "failed":
+        // After a reopen the window already shows the error.
+        if (reopened()) return "failed";
         record.write({
           outcome: "failed",
           reason: null,
@@ -385,7 +405,13 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
         });
         return "failed";
     }
-  }, [collection, record, track]);
+  }, [collection, patch, record, track]);
+
+  const closeCancelled = useCallback(() => {
+    closeReopened.current = true;
+    // The close is off, so its pessimistic record is too; the window shows what happens next.
+    record.clear();
+  }, [record]);
 
   const isFullRunning = useCallback(() => latest.current.fullRunning, []);
 
@@ -450,6 +476,7 @@ export function useSync(api: SyncApi = defaultApi, options: SyncOptions = {}): S
     reopenFull,
     cancel,
     closeSync,
+    closeCancelled,
     isFullRunning,
   };
 }

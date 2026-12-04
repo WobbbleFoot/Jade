@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { OpChanges } from "./bindings";
-import { invalidateFor, matchesPrefix, shouldApplyBroadcast } from "./invalidation";
+import {
+  invalidateFor,
+  matchesPrefix,
+  SCREEN_AGGREGATES,
+  shouldApplyBroadcast,
+} from "./invalidation";
 
 const none: OpChanges = {
   cards: false,
@@ -52,6 +57,56 @@ describe("invalidateFor", () => {
   it("every flag invalidates at least one prefix", () => {
     for (const flag of Object.keys(none) as (keyof OpChanges)[]) {
       expect(invalidateFor({ ...none, [flag]: true }).length, flag).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("invalidateFor: screen aggregates (SCREEN-DATA-WARM r2)", () => {
+  const today = [...SCREEN_AGGREGATES.today.key, 0];
+  const decks = [...SCREEN_AGGREGATES.decks.key, 0];
+  const overview = [...SCREEN_AGGREGATES.deckOverview.key, 7, 0];
+  const reaches = (changes: Partial<OpChanges>, queryKey: readonly unknown[]) =>
+    invalidateFor({ ...none, ...changes }).some((p) => matchesPrefix(queryKey, p));
+
+  it("a settings change reaches Today and a deck's overview, not the Decks list", () => {
+    expect(reaches({ config: true }, today)).toBe(true);
+    expect(reaches({ config: true }, overview)).toBe(true);
+    expect(reaches({ config: true }, decks)).toBe(false);
+  });
+
+  it("deck and card changes reach all three screens", () => {
+    for (const flag of ["decks", "cards", "studyQueues", "deckConfig"] as const) {
+      expect(reaches({ [flag]: true }, today), flag).toBe(true);
+      expect(reaches({ [flag]: true }, decks), flag).toBe(true);
+      expect(reaches({ [flag]: true }, overview), flag).toBe(true);
+    }
+  });
+
+  it("a change none of them read reaches none of them", () => {
+    for (const flag of ["tags", "notes", "noteText", "browserTable", "mtime"] as const) {
+      expect(reaches({ [flag]: true }, today), flag).toBe(false);
+      expect(reaches({ [flag]: true }, decks), flag).toBe(false);
+      expect(reaches({ [flag]: true }, overview), flag).toBe(false);
+    }
+  });
+
+  it("adds an aggregate key only when no study prefix already covers it", () => {
+    const prefixes = invalidateFor({ ...none, cards: true }).map((p) => p.join("/"));
+    expect(prefixes).not.toContain(SCREEN_AGGREGATES.today.key.join("/"));
+    expect(invalidateFor({ ...none, config: true }).map((p) => p.join("/"))).toContain(
+      SCREEN_AGGREGATES.today.key.join("/"),
+    );
+  });
+
+  it("every change that makes a deck read stale also makes the study tree stale", () => {
+    // Why a screen that reads ["decks", ...] need not list it: ["study"] already covers the screen.
+    for (const flag of Object.keys(none) as (keyof OpChanges)[]) {
+      const stale = invalidateFor({ ...none, [flag]: true });
+      if (stale.some((p) => p[0] === "decks"))
+        expect(
+          stale.some((p) => p.join("/") === "study"),
+          flag,
+        ).toBe(true);
     }
   });
 });
