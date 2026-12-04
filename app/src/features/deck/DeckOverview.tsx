@@ -365,8 +365,11 @@ export function DeckOverview({
   let hero;
   if (load.state === "loading") {
     // The hero's shape from the first frame (§2.5): the back link is real, the rest waits 150 ms.
+    // The loading, error and loaded heroes are one element, so each carries the entrance's first
+    // step from the first render: the hero rises once, as it is inserted, never again when the
+    // data lands (NAV-JITTER).
     hero = (
-      <Tile as="section" padding="lg">
+      <Tile as="section" padding="lg" data-enter="1">
         {backLink}
         {showSkeleton && (
           <div role="status" aria-label={STRINGS.loading} className="mt-2 flex flex-col gap-4">
@@ -379,7 +382,7 @@ export function DeckOverview({
     );
   } else if (load.state === "error") {
     hero = (
-      <Tile as="section" padding="lg" aria-label={STRINGS.error.title}>
+      <Tile as="section" padding="lg" aria-label={STRINGS.error.title} data-enter="1">
         {backLink}
         <div role="alert" className="mt-2">
           <EmptyState

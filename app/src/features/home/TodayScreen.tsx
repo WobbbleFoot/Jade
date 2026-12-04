@@ -154,15 +154,16 @@ export function TodayScreen({
     lead: ReactNode;
     action: ReactNode;
     side?: ReactNode;
-    /** The loaded hero is the entrance's first step (§2.5); the skeleton has none. */
-    enter?: boolean;
   }) => (
     <Tile
       as="section"
       padding="lg"
       aria-label={STRINGS.summary.label}
       className="@container"
-      data-enter={slots.enter ? "1" : undefined}
+      // The entrance's first step (§2.5). The skeleton's hero and the loaded one are the same
+      // element, so the mark is there from the first render and the hero rises once, as it is
+      // inserted; a mark gained when the data lands would replay the rise (NAV-JITTER).
+      data-enter="1"
     >
       {/* The long view's column has a fixed width (room for 12 weeks of 14 px days), so the
           left column never narrows when the streak and the map arrive. */}
@@ -281,7 +282,6 @@ export function TodayScreen({
     body = (
       <>
         {hero({
-          enter: true,
           ring: known && (
             <ProgressRing
               size="xl"

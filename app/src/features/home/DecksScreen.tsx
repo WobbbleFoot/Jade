@@ -167,7 +167,6 @@ export function DecksScreen({
   });
 
   const showSkeleton = useDelayedFlag(load.state === "loading");
-  const listed = load.state === "ok" && !isEmptyCollection(load.tree);
   // The screen change waits for this (within its hold) before showing the screen (AW-MOTION).
   useScreenReady(load.state !== "loading");
 
@@ -268,8 +267,11 @@ export function DecksScreen({
     <div data-screen-scroller="" className={SCREEN}>
       <div className={COLUMN}>
         <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          {/* The entrance (§2.5), on the loaded list only: the title block, New Deck, the list. */}
-          <div data-enter={listed ? "1" : undefined} className="flex min-w-0 flex-col gap-2">
+          {/* The entrance (§2.5): the title block, New Deck, the list. The header is the same
+              element in every state, so it carries its marks from the first render and rises once,
+              as it is inserted; a mark gained when the data lands would replay the rise on content
+              already on screen (NAV-JITTER). */}
+          <div data-enter="1" className="flex min-w-0 flex-col gap-2">
             <h1 className="text-screen-title text-label">{STRINGS.decks.heading}</h1>
             {/* The line is there from the first frame, so New Deck never moves when data lands. */}
             <p className="text-lead text-label-2">
@@ -280,7 +282,7 @@ export function DecksScreen({
           </div>
           <Button
             icon={<Plus />}
-            data-enter={listed ? "2" : undefined}
+            data-enter="2"
             onClick={() => {
               newDeck.setOpen(true);
             }}

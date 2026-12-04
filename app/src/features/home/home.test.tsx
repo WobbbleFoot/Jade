@@ -112,15 +112,18 @@ afterEach(() => {
 });
 
 describe("Today screen", () => {
-  /** The rise of a forward screen change (§2.5): marks 1, 2 and 3, once each, on the loaded screen only. */
+  /**
+   * The rise of a forward screen change (§2.5): marks 1, 2 and 3, once each. A part drawn while
+   * loading (the hero) carries its mark from the first render, so it never gains one later.
+   */
   const enterMarks = () =>
     [...document.querySelectorAll("[data-enter]")]
       .map((el) => el.getAttribute("data-enter"))
       .sort();
 
-  it("marks its three entrance steps once each when loaded, and none while loading", async () => {
+  it("marks its three entrance steps once each when loaded, the hero's from the first render", async () => {
     setup();
-    expect(enterMarks()).toEqual([]);
+    expect(enterMarks()).toEqual(["1"]);
     await tiles();
     expect(enterMarks()).toEqual(["1", "2", "3"]);
     expect(document.querySelector('[data-enter="1"]')).toContainElement(
