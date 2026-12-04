@@ -2519,6 +2519,13 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): the assistant's JITTER-E2E-HELPER (branch `assistant/JITTER-E2E-HELPER`, `app/e2e/smooth/jitter.ts` + `jitter.spec.ts`) confirms suspect 1 on fcec2786 at 300 ms data: Today→Decks rises restart on the header [data-enter=1] and New Deck [data-enter=2] at 506 ms, 295 ms after visible (opacity 1→0); Decks→Today on 'Today's summary' at 436 ms; Decks→deck→Back clean. Two guards marked test.fail("NAV-JITTER…"): my A2 removes the marker. It asks for an ~8 min slot. MSG-OUT: nj-a1 idle; my FLAKE gate running (~40 min); go on its own PW_PORT, or after ~01:40Z.
 - MSG-IN (master): strictly one Playwright run at a time (load ~31); line to the master when the FLAKE gate ends; if clean, MERGE-LOCK is mine and the assistant's slot comes after my push; pulling jitter.ts/jitter.spec.ts into NAV-JITTER agreed.
 
+### 2026-12-04T01:00Z — NAV-JITTER A1 measured; A2-1 started
+- nj-a1 report read; spec `e2e/smooth/nav-jitter.spec.ts` (opt-in `@jitter`, PW_JITTER=1; no assertions, no skip) + `playwright.config.ts` grepInvert from opt-in tags (shared file; asked the master). Commit `c6b9b320`, merged `384ad3c7`; worktree removed.
+- Results (headless Chromium, vite dev = React dev mode, light, 16 runs): (1) late rises PROVEN (warm Today→Decks 200 ms: data 777, transition done 963, title + New Deck rise at 1116; at latency 0 the shared hold is used by prepare, the snapshot is taken before data); (2) dip NOT proven (≤1.7% warm); (3) frozen paint PROVEN: max frame gap 187–368 ms in every navigation (update callback ~155 ms + ~105 ms dev render tasks; sidebar selection 68–214 ms after the press); (4) remount/refetch PROVEN (Lane B); (5) toolbar NOT proven. CLS ≤ 0.0002. Real window not run (a debug jade-app from the main checkout holds :1420).
+- **Decision:** A2(3) waits for a production-build measurement (scratch config over vite preview) to separate dev-mode cost; dip and toolbar dropped unless shown later.
+- Helper "njr" (Opus medium), worktree `apple-designer-njr`, branch `NAV-JITTER-rise` from `384ad3c7`: rises only on insertion (Today, Decks, DeckOverview), jsdom red first.
+- MSG-OUT (master): A1 table summary, A2 plan, the config-file question, next slot use (prod measurement ~15 min after FLAKE push + assistant).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
