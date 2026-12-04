@@ -1,5 +1,6 @@
 /**
- * Settings window (⌘,) — P11.15, DESIGN_SYSTEM §5.9. Tabs General / Study / Editing /
+ * Settings (⌘, or the sidebar) — P11.15, DESIGN_SYSTEM §5.9: a tabbed screen in the main window,
+ * or a window of its own when opened from another window. Tabs General / Study / Editing /
  * Appearance / Sync / Backups / Advanced. Collection settings are bound to config through IPC;
  * Appearance is per-device and applies live through ThemeProvider.
  */

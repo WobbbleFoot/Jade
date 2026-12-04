@@ -291,7 +291,7 @@ Hover and pressed are colour shifts: the `press` utility lays a `--fill-2` wash 
 - Sidebar is collapsible (⌘⌃S) and resizable (180–320 px); remembers state.
 - Navigation is a stack with ← / → (⌘[ / ⌘]) like a native app.
 - The sidebar lists the screens (Insights only while its setting is on), and **Settings is pinned to its bottom edge** (A-SIDEBAR-SETTINGS): a `SidebarButton` that runs the same `openSettings` action as ⌘, (no second path), shown with the selected fill and `aria-current="page"` while Settings is showing. It is the next Tab stop after the tree, not a tree item, and it goes with the sidebar when the sidebar is collapsed.
-- Separate windows (multi-window allowed): **Add**, **Browse**, **Note Types**, **Card Info**. Each restores size/position. **Settings** opens in the main window, as a screen (⌘,, the menu, the palette or the sidebar).
+- Separate windows (multi-window allowed): **Add**, **Browse**, **Note Types**, **Card Info**. Each restores size/position. **Settings** opens in the main window, as a screen (⌘,, the menu, the palette or the sidebar); from another window (Browse, Add), or from the macOS menu with no window open, `openSettings` opens it in a window of its own.
 - ⌘K command palette searches actions, decks, note types, settings and recent notes.
 - **One visual language on every screen** (§2.2): `reading` content, 44 px rows, tiles on the page colour. How a screen *opens* follows its job:
 
@@ -438,7 +438,7 @@ The lead counts every deck, subdecks included ("7 decks, 14 cards due today."). 
 - Charts: clean axes, no chart junk, hover crosshair + tooltip, accessible data table fallback, light/dark aware.
 
 ### 5.9 Settings (⌘, or the sidebar)
-Tabbed window: **General** (language, startup deck, sidebar), **Study** (next-day starts at, learn-ahead limit, show remaining counts, show interval labels, two-button mode, card width, timer), **Editing** (paste behavior, default deck), **Appearance** (theme System/Light/Dark, accent, text size, reduce transparency, reduce motion), **Sync** (account, auto-sync on open/close, media sync), **Backups** (frequency, retention, open folder, restore), **Advanced** (FSRS global toggle, load balancer, new cards ignore review limit, apply all parent limits, developer tools).
+Tabbed screen: **General** (language, startup deck, sidebar), **Study** (next-day starts at, learn-ahead limit, show remaining counts, show interval labels, two-button mode, card width, timer), **Editing** (paste behavior, default deck), **Appearance** (theme System/Light/Dark, accent, text size, reduce transparency, reduce motion), **Sync** (account, auto-sync on open/close, media sync), **Backups** (frequency, retention, open folder, restore), **Advanced** (FSRS global toggle, load balancer, new cards ignore review limit, apply all parent limits, developer tools).
 
 Look: the grouped form of §3, as Deck options (§5.6), with three differences (owner, 2026-12-03: titles "Like Today's 'Decks'"; explanations "Move into an info hover and make the info hover Jade themed", opening on "Hover, focus or click"):
 - each tab opens with its name as its title, `section-title` (28 px, the size of "Decks" on Today), in the page column, staying put while the settings scroll;

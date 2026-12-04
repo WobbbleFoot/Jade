@@ -427,6 +427,8 @@ describe("SidebarButton (SIDEBAR-SETTINGS, DESIGN_SYSTEM §3)", () => {
     );
     expect(button.firstElementChild).toHaveClass("size-4", "shrink-0");
     expect(screen.getByTestId("gear").parentElement).toHaveClass("text-label-2");
+    // The hover and pressed wash of every pressable control (§3).
+    expect(button).toHaveClass("press");
   });
 
   it("says it is the current page only when current, with the selected fill", () => {

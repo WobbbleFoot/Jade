@@ -649,6 +649,8 @@ export function AppFrame({
     </div>
   );
 
+  /** The screen the sidebar marks: the one being opened, else the one showing. */
+  const shownScreen = (waitingFor ?? route).screen;
   const sidebar = (
     // Only a vibrant (macOS) sidebar paints its own translucent fill. Elsewhere the sidebar is
     // the page colour (§2.1), which the frame already paints, so the tint runs under it unbroken.
@@ -657,11 +659,7 @@ export function AppFrame({
       <Sidebar
         label={STRINGS.sidebar.label}
         nodes={nodes}
-        selectedId={
-          sidebarScreens.includes((waitingFor ?? route).screen as SidebarScreen)
-            ? (waitingFor ?? route).screen
-            : null
-        }
+        selectedId={sidebarScreens.includes(shownScreen as SidebarScreen) ? shownScreen : null}
         onSelect={(id) => {
           go(id as SidebarScreen);
           setNarrowOpen(false);
@@ -673,7 +671,7 @@ export function AppFrame({
         <SidebarButton
           label={STRINGS.screens.settings}
           icon={SCREEN_ICONS.settings}
-          current={(waitingFor ?? route).screen === "settings"}
+          current={shownScreen === "settings"}
           screenIntent="settings"
           onClick={() => {
             run("openSettings");
