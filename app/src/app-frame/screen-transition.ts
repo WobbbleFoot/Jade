@@ -7,8 +7,11 @@
  * 2. Transition: `data-nav` on <html> gives the direction and `data-screen-kind` the incoming
  *    screen's kind (they stay until the next navigation,
  *    so the new screen's entrance keeps its direction while it runs). Both are set inside the
- *    update callback, after the old snapshot, then the swap commits (flushed synchronously), then waits for the new screen's first data
- *    (`ready`) for what is left of the hold, then `after` (scroll, focus).
+ *    update callback, after the old snapshot, then the swap commits (flushed synchronously). With
+ *    painting paused, the callback waits for the new screen's first data (`ready`) at most
+ *    `SNAPSHOT_WAIT_MS` (within what is left of the hold), then settles: the new snapshot is taken
+ *    and painting resumes; slower data fills in place (A-NAV-DATA-WAIT). Outside the callback the
+ *    wait goes on for what is left of the hold, then `after` (scroll, focus).
  * 3. A newer navigation skips the running transition; `cancelScreenChange` skips it only if its
  *    change hasn't committed (one that has is the screen on show, and its entrance runs on). A
  *    change that is no longer the latest doesn't commit (the browser still calls a skipped
@@ -27,6 +30,12 @@ import { flushSync } from "react-dom";
 /** The longest the old screen stays while the new one gets its code and first data (ms). */
 export const SCREEN_HOLD_MS = 150;
 
+/**
+ * The longest the transition's update callback (painting paused) waits for the new screen's first
+ * data (ms, about 3 frames; A-NAV-DATA-WAIT). Slower data fills in place, with no re-animation.
+ */
+export const SNAPSHOT_WAIT_MS = 50;
+
 export type ScreenDirection = "forward" | "back";
 
 export interface ScreenChange {
@@ -39,8 +48,9 @@ export interface ScreenChange {
   prepare?: (() => Promise<unknown>) | undefined;
   /**
    * Starts the wait for the new screen's first data, just before the commit (the screen may report
-   * as it mounts). Waited for inside the transition, within the hold; `ended` aborts once the wait
-   * is over, ready or out of time, so the waiter can be dropped.
+   * as it mounts). Waited for inside the transition at most `SNAPSHOT_WAIT_MS`, and for `after`
+   * within the whole hold; `ended` aborts once that whole wait is over, ready or out of time, so the
+   * waiter can be dropped.
    */
   ready?: ((ended: AbortSignal) => Promise<unknown>) | undefined;
   /** After the swap (and readiness): restore scroll, move focus. */
@@ -111,10 +121,17 @@ export function cancelScreenChange(): void {
 }
 
 /**
- * Commits the swap, then waits for the new screen within `left()` ms; the wait is then dropped,
- * even when the commit throws. Returns what the new screen is owed.
+ * Commits the swap, then waits for the new screen within `left()` ms, or at most `first` ms of it
+ * when given: `rest` then waits on for what is left of `left()` (null when there is nothing to wait
+ * for). The wait is dropped once it all ends, or at once when the commit throws. Returns what the
+ * new screen is owed, and `rest`.
  */
-async function swap(change: ScreenChange, commit: () => void, left: () => number): Promise<Owed> {
+async function swap(
+  change: ScreenChange,
+  commit: () => void,
+  left: () => number,
+  first?: number,
+): Promise<{ entry: Owed; rest: Promise<void> | null }> {
   const wait = new AbortController();
   try {
     const ready = change.ready?.(wait.signal);
@@ -122,10 +139,19 @@ async function swap(change: ScreenChange, commit: () => void, left: () => number
     // The new screen is on show: the old one's `after`, if it never ran, is void.
     const entry: Owed = { after: change.after };
     owed = entry;
-    if (ready) await within(ready, left());
-    return entry;
-  } finally {
+    if (ready) await within(ready, first === undefined ? left() : Math.min(first, left()));
+    const rest = ready && first !== undefined ? within(ready, left()) : null;
+    if (rest) {
+      void rest.then(() => {
+        wait.abort();
+      });
+    } else {
+      wait.abort();
+    }
+    return { entry, rest };
+  } catch (error) {
     wait.abort();
+    throw error;
   }
 }
 
@@ -141,7 +167,7 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     document.documentElement.removeAttribute("data-screen-kind");
     // The commit is a state update React has not flushed yet: `after` (scroll, focus) waits for
     // the new screen, within the hold, so it acts on the new DOM. A newer navigation wins.
-    const entry = await swap(change, change.commit, () => SCREEN_HOLD_MS);
+    const { entry } = await swap(change, change.commit, () => SCREEN_HOLD_MS);
     if (latest()) settle(entry);
     return;
   }
@@ -163,15 +189,22 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     if (change.kind) root.setAttribute("data-screen-kind", change.kind);
     else root.removeAttribute("data-screen-kind");
     // The new snapshot is taken when this callback settles: the swap must be in the DOM first.
-    const entry = await swap(
+    // Painting is paused until then, so the wait for data here is short (`SNAPSHOT_WAIT_MS`).
+    const { entry, rest } = await swap(
       change,
       () => {
         flushSync(change.commit);
         run.committed = true;
       },
       () => SCREEN_HOLD_MS - (performance.now() - began),
+      SNAPSHOT_WAIT_MS,
     );
-    if (latest()) settle(entry);
+    // `after` waits for the new screen within the whole hold, outside the callback.
+    const done = () => {
+      if (latest()) settle(entry);
+    };
+    if (rest) void rest.then(done);
+    else done();
   });
   // Set after `start`: the update may already have run (and committed) inside it.
   run.transition = transition;
