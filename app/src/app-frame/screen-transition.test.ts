@@ -83,6 +83,19 @@ describe("changeScreen", () => {
     expect(after).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves no timer behind once the new screen is ready before the hold ends", async () => {
+    vi.useFakeTimers();
+    const after = vi.fn();
+    await changeScreen({
+      direction: "forward",
+      commit: vi.fn(),
+      ready: () => Promise.resolve(),
+      after,
+    });
+    expect(after).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount(), "the hold's timer is cleared").toBe(0);
+  });
+
   it("swaps at once at motion level 0 even where the API exists", () => {
     const runs = installFakeApi();
     const commit = vi.fn();
