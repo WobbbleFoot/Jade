@@ -2541,13 +2541,42 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - FLAKE gate (worktree apple-designer-flake, `ed8abd77`) at 01:35Z: nav ×3 40 passed, 2 failed = row 6b (premise false once; transitionRunning timeout once) under load ~31 — not FLAKE's change; full gate G0 PASS, **G1 FAIL** (vitest `paged.test.tsx` "2: fetches only the pages near the window", load timing, not mine), G4 PASS, G6 running. Next: rerun each once, unchanged. New follow-up ROW-6B-UNDER-LOAD (make the premise hold by construction).
 - Wrote `handoffs/APPLE_DESIGNER_HANDOFF.md` (fresh) and `handoffs/NAV-JITTER.md`.
 
+### 2026-12-04T01:41Z — fresh session; resume plan approved; Deep Jade round-2 review sent
+- OWNER (this session): "you are the new designer agent. read your handoff". Read it; resume plan (FLAKE finish → Deep Jade review → NAV-JITTER §4 → queue) approved by the owner via ExitPlanMode.
+- MSG-OUT (master): resumed; state; security hold? MSG-IN (master, fresh session too, same name [43ffba]): no security hold in force; rerun each failure once unchanged, ask for the row 6b slot; assistant's JOB 4 waits until my FLAKE gate + reruns; review round 2 incl. the toolbar `--material-blur` saturate(180%) brightening the glow; owner approves pictures before merge; MERGE-LOCK mine when the FLAKE gate is clean.
+- MSG-IN (assistant, fresh session): guards still `1a13f8d0` on `assistant/JITTER-E2E-HELPER`; its 8-min slot after my FLAKE gate. MSG-OUT: ack.
+- Deep Jade round-2 review (pixel samples): Dark PASS (glow max (2,13,9) on base (2,10,7), was (2,20,14); jade only; tiles (9,29,21) and base unchanged; toolbar band step 2 levels, acceptable). Light: champagne PASS (top-right (223,227,215), was pinkish); **finding:** the toolbar band is visibly greener ((209,229,210) vs (214,226,216) below) from saturate(180%); suggested a Deep Jade-only material saturate ~110–120%, band step ≤ 1 level. MSG-OUT (master): findings.
+- FLAKE gate at 01:41Z: G0, G4, G5 PASS; G1 FAIL (paged.test.tsx); G6 running.
+- MSG-IN (master): look review accepted; band fix goes into THEMES-JADE-AMBER (Deep Jade-only material saturate ~110–120 %, both modes, band step ≤ 1 level, global `--material-blur` unchanged); re-shoot on the same app state; new Light pictures to me for a re-check before the owner.
+- paged.test.tsx rerun once, unchanged (flake worktree): 38/38 PASS.
+- Prepared (scratch, not committed) `/tmp/claude-1000/s/351639273894/scratchpad/prod/pw-prod.config.ts`: the app config over `vite preview` of a mock-IPC production build, Chromium only, no globalSetup.
+
+### 2026-12-04T02:00Z — FLAKE merge gate finished
+- `GATES merge: PASS G0 G4 G5 G6 G7 G8 · SKIP G2 G3 · FAIL G1` (3403 s); G1 = paged.test.tsx only (rerun green). G7 bundle total 2405175 B, startup 535227 B; benches SKIP (load 17.1).
+- MSG-OUT (master): results; slot asked for the row 6b rerun.
+
+### 2026-12-04T02:05Z — FLAKE-SCROLL-RESTORE MERGED `3a972071`
+- MSG-IN (master): slot mine (load 13.5); row 6b once unchanged; if green, MERGE-LOCK for FLAKE, push, CI result; the assistant's JOB 4 after.
+- Row 6b rerun (flake worktree, Chromium, workers=1, alone): 1 passed. MSG-OUT (master): slot done 02:02Z, taking MERGE-LOCK.
+- main still `fcec2786` (already in the branch; the gate ran on this tree). `git switch --detach origin/main`, `merge --no-ff --no-commit`, restored docs/orchestration from origin/main; staged only `app/e2e/nav/screen-change.spec.ts` (+48/−10). Commit `3a972071`, author/committer noreply; `git push origin HEAD:main` fcec2786..3a972071.
+- MSG-OUT (master): MERGED 3a972071. Watching CI run `47248430006`.
+- Built the mock-IPC production bundle for A2-2 (scratch `prod/dist`, 30.7 s).
+
+### 2026-12-04T02:10Z — Deep Jade band fix re-check: PASS
+- MSG-IN (master): band fix `[data-theme="deep-jade"] { --material-blur: saturate(110%) blur(20px) }`, red 4ff06203, green cd9dfee6; before/after shots `/tmp/claude-1000/s/383802776937/scratchpad/band/`. Jade default keeps 180 % (follow-up queued by the master).
+- My samples: Light band vs page now ≤ 1 level at y=60 (worst 2 on one channel at y=49); Dark ≤ 1; champagne holds; no strip by eye. MSG-OUT (master): PASS, OK for the owner.
+
+### 2026-12-04T02:11Z — FLAKE CI SUCCESS; MERGE-UNLOCK; worktree removed
+- CI run `47248430006` on `3a972071`: success (macOS + Windows nextest, app, rust, e2e 1–3, policy, lint, report, linux gates). MSG-OUT (master): result + MERGE-UNLOCK; slot ask for the NAV-JITTER measurement after the assistant's JOB 4. `apple-designer-flake` removed (clean).
+- MSG-IN (master): unlock logged; JOB 4 has the slot since 02:0xZ; mine next, the master messages me on the assistant's "slot done".
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | **NAV-JITTER** (Lane A, top): A1 done, A2-1 on the branch; next the assistant's guards, prod measurement, A2-3 frozen paint, A3. See the handoff §4 | me | 01:37Z |
-| **FLAKE-SCROLL-RESTORE** approved; gate running in `apple-designer-flake`; rerun row 6b + paged.test once; then merge | me | 01:37Z |
+| (closed 02:11Z: merged `3a972071`, CI green, unlocked, worktree removed) FLAKE-SCROLL-RESTORE | — | 01:37Z |
 | ROW-6B-UNDER-LOAD: row 6b's premise fails under heavy load; make it hold by construction | me | 01:37Z |
-| Deep Jade round-2 look review (Lane D, design-system) | design-system's pictures | 01:37Z |
+| (closed 02:10Z: round 2 reviewed; band fix re-checked PASS; to the owner in the morning) Deep Jade round-2 look review | — | 01:37Z |
 | (closed 21:22Z: merged `bc78d7b5`, CI green, unlocked) ROW-MENU-BUBBLE | — |
 | (closed 20:28Z: merged `c4b37b51`, CI green, unlocked) SCREEN-ERROR-BOUNDARY | — |
 | (closed 17:52Z: re-merged `22afc49a`, CI green, unlocked) AW-MOTION-a | — |
