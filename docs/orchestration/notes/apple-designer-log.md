@@ -2788,6 +2788,10 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): APPROVED; MERGE-LOCK granted; main c0b4e88b (BATCH-90); nit (transitionend never firing = today's harmless state); Deep Jade question → MORNING.md; next SCREEN-HOLD-OWED-TEST, plan first.
 - origin/main c0b4e88b merged into the branch (no overlap), check-fast OK. §12: staged = 9 approved files; `ad573312`; push c0b4e88b..ad573312. MSG-OUT (master): MERGED. CI watched in the background.
 
+### 2026-12-04T12:50Z — SCREEN-HOLD-OWED-TEST built; finding corrected (two mutually redundant guards)
+- MSG-IN (master): option A approved; falsify first; report red lines and the M4 proof; it edits FLAKE-UNDER-LOAD's M4 row from my text.
+- Branch from origin/main ad573312. Six interleaving tests + comment at settle (`34be7630`). Falsification/mutations: M4, G178, G211, DONE2 each 0 red; G178+M4 3, G211+M4 4, DONE2+M4 10 → the `latest()` guards and the `owed` check are each other's backup (my plan said only M4 was redundant: corrected in the report). check-fast OK; quick gate PASS. Report written.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
