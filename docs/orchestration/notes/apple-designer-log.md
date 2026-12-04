@@ -2732,7 +2732,7 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 
 ### 2026-12-04T08:24Z — guard fixed; V1-HIDE-c pictures for the master; slot go for 1a/1c
 - MSG-IN (master): guard approved (filter words from the rules' own patterns and the command list; snippet self-test + mutation; no whole-tree re-parse). Then: V1-HIDE-c pictures job; then "slot go" (machine mine); merge origin/main 43f45b27 first.
-- Guard: red `bd…` (filter tests), fix `366db42e`: tree scan 2570 ms → 151 ms alone; 8.98 s → 0.91 s on ¼ core. Mutations: no command names → red; no name words → red; planted offender → red. Restored.
+- Guard: red (filter tests), fix `366db42e`: tree scan 2570 ms → 151 ms alone; 8.98 s → 0.91 s on ¼ core. Mutations: no command names → red; no name words → red; planted offender → red. Restored.
 - Reading (master's ask): screen-transition.ts keeps module state (`running`, `generation`, `owed`) across tests in a file. Candidate: after a stall, the hold's timer and the test's `wait()` timer are overdue together; the hold's callback schedules the fake transition's setTimeout(0) update *after* the already-expired wait timer, so the test resumes before the update and the late commit leaks into the next test (sets `owed`, data-nav). To confirm in 1a. Note: the perturbation check whether the setup file applied at all failed to run (/usr/bin/time) — re-check.
 - V1-HIDE-c pictures on `agent/apple-designer/V1-HIDE-c-pictures` `492e14f6` (not on ui-authoring's checked-out branch): 21 settings-* rewritten, viewed light/dark (tabs General…Advanced, no Sync/Plugins); no-update 474 passed; walker settings 49 passed. MSG-OUT (master).
 
@@ -2747,6 +2747,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - (a) `87f466cd`: clock frozen after Today shows (todayOnShow), wait() advances; jest stub for RTL; afterEach restores first. First tries hung: freezing in beforeEach (initial render needs timers), then RTL's drain without the stub. 14/14. Stall copies green 3/3. Mutations M1–M7 identical red sets old vs new (M4: 0 in both).
 - (c) `e1e9595b`: rate 0 hold in row 6b + 2 siblings; 4 s-gap proof old 3/3 red on premise, new 3/3 green; e2e/nav 16 passed.
 - check-fast OK. Scratch removed. MSG-OUT (master).
+
+### 2026-12-04T09:21Z — FLAKE-UNDER-LOAD loop (d) green; merge gate running; report written
+- MSG-IN (master): "quiet for (d)" (DEAD-CODE-SWEEP, DAY-FROM-CORE niced in background); M4 gap queued as SCREEN-HOLD-OWED-TEST (mine, after TOOLBAR-MATERIAL-UNSCROLLED); after (d): report with head + gate line, MERGE-LOCK, §12.
+- (d): 8 parallel × 5, 8 burners, load 20–36: frame 0/40, guard 0/40 (before 7/40); paged 1/40 (ui-authoring).
+- Quick gate PASS G0 G1 G8. origin/main f50b8611 merged (`a11a880f`). Full merge gate running in the background. Report `reports/FLAKE-UNDER-LOAD.md`.
 
 ## Open items (kept current)
 | Item | Waiting on | Since |
