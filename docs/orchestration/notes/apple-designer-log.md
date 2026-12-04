@@ -2525,6 +2525,8 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - **Decision:** A2(3) waits for a production-build measurement (scratch config over vite preview) to separate dev-mode cost; dip and toolbar dropped unless shown later.
 - Helper "njr" (Opus medium), worktree `apple-designer-njr`, branch `NAV-JITTER-rise` from `384ad3c7`: rises only on insertion (Today, Decks, DeckOverview), jsdom red first.
 - MSG-OUT (master): A1 table summary, A2 plan, the config-file question, next slot use (prod measurement ~15 min after FLAKE push + assistant).
+- MSG-IN (master): playwright.config.ts +6 **granted** in NAV-JITTER; dropping suspect 2 agreed; A4 (toolbar) out unless prod shows a cost; slot order FLAKE gate+push → assistant 8 min → my prod measurement ~15 min. FYI owner: faint champagne glow for Deep Jade Light; barely-visible jade glow for Dark (design-system).
+- MSG-IN (master): WEBVIEW-MOTION-PROBE on this desktop (Wayland, WebKitGTK 2.54.3, VT yes): p50/p95/max ms, frames > 33 ms: idle 17/20/27 0/60; blur 17/23/35 2/236; noblur 17/22/34 2/238; vt_blur 17/23/37 2/230. The engine holds 60 Hz through a change; blur ≈ 1 ms at p95 → jitter is the app's own work (fits A1); **A4 stays dropped**. macOS/Windows numbers from CI after merge.
 
 ## Open items (kept current)
 | Item | Waiting on | Since |
