@@ -2580,10 +2580,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
   - Sidebar selection 5–38 ms after the press in prod.
 - MSG-OUT (master): slot done; numbers; A2-3 options (a) cap the in-callback wait ~50 ms, (b) no wait, (c) prefetch in the hold (couples to Lane B); recommend (a); asking the owner (owner-visible, per the approved plan); who holds :1420.
 
+### 2026-12-04T02:36Z — OWNER chose A2-3 (a); helper njw building; §2.5 updated
+- OWNER (AskUserQuestion, this session): question "Screen changes: when you click from Today to Decks, the app freezes for about 120–150 ms before the crossfade. In that time it waits for the new screen's data, so the picture it fades to is never a half-loaded screen. I can't make it fully smooth and always fully loaded at once, so which do you prefer?" → **"Short wait (Recommended)"** ("Wait at most ~50 ms (3 frames) for the data, then fade. If the data is slower, the screen shows its outline for a moment and the content fills in place, with no re-animation. Revisits are instant once Lane B caches the last data."). Not chosen: "No wait", "Load first, then fade".
+- MSG-IN (master): :1420 free now (no jade-app/vite); real window allowed later with a slot ask; take A2-3 to the owner. MSG-OUT (master): the owner's answer verbatim. MSG-IN (master): recorded as **A-NAV-DATA-WAIT** (ANSWERS on record; index NAV-JITTER, §2.5, SCREEN-DATA-WARM); plan OK (50 ms cap in the callback, `after` outside, red first, §2.5); ask before the A3 real window.
+- Committed the guards `3c654ddd`.
+- Helper **njw** (Opus medium), worktree `apple-designer-njw`, branch `NAV-JITTER-wait` from `3c654ddd`: `SNAPSHOT_WAIT_MS = 50` in screen-transition.ts; callback waits ready ≤ min(50, hold left); `after` waits ready within the whole hold outside the callback; `ended` aborts only when the whole wait ends; red-first tests a–e in screen-transition.test.ts; list e2e premises a 50 ms cap could break.
+- §2.5 "Hold, then swap" rewritten (uncommitted until the fix merges): old screen live while code loads ≤ 150 ms; the swap waits ≤ 50 ms for first data (painting paused); later data fills in place; scroll/focus still wait within the hold; revisits with kept data show it on frame 1.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **NAV-JITTER** (Lane A, top): A1 done, A2-1 on the branch; next the assistant's guards, prod measurement, A2-3 frozen paint, A3. See the handoff §4 | me | 01:37Z |
+| **NAV-JITTER** (Lane A, top): A1, A2-1, guards, prod measurement done; A2-3 = A-NAV-DATA-WAIT (50 ms cap) building (helper njw); then A3 (dev + prod + real window, slot ask), report (incl. the G1 5th-skip line and A-NAV-DATA-WAIT), review, gate, merge | me | 02:36Z |
 | (closed 02:11Z: merged `3a972071`, CI green, unlocked, worktree removed) FLAKE-SCROLL-RESTORE | — | 01:37Z |
 | ROW-6B-UNDER-LOAD: row 6b's premise fails under heavy load; make it hold by construction | me | 01:37Z |
 | (closed 02:10Z: round 2 reviewed; band fix re-checked PASS; to the owner in the morning) Deep Jade round-2 look review | — | 01:37Z |
