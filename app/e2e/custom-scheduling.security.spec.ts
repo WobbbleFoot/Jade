@@ -140,7 +140,21 @@ test("the script cannot reach the app, IPC, the DOM or the network @security", a
 });
 
 test("an endless script is terminated at the time limit @security", async ({ page }) => {
-  const { reply, ms } = await run(page, "while (true) {}");
+  // The frame is warmed with an empty run first, so the bound times only the endless run, not
+  // the srcdoc frame load (FLAKE-CUSTOM-SCRIPT-WEBKIT). Worker start-up still counts, as each run
+  // starts its own worker.
+  const { reply, ms } = await page.evaluate<{ reply: unknown; ms: number }>(
+    `(async () => {
+      const m = await import(${JSON.stringify(RUNNER)});
+      const sb = m.createIframeSandbox();
+      await sb.run("", ${JSON.stringify(INPUT)}, 100);
+      const t0 = performance.now();
+      const reply = await sb.run("while (true) {}", ${JSON.stringify(INPUT)}, 100);
+      const ms = performance.now() - t0;
+      sb.reset();
+      return { reply, ms };
+    })()`,
+  );
   expect(reply).toEqual({ ok: false, error: "timeout", retry: true });
   expect(ms).toBeLessThan(1000);
   // The sandbox still works for the next card.

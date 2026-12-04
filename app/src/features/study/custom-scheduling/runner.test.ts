@@ -67,6 +67,7 @@ function bootFakeWorker(
     },
     __TAURI_INTERNALS__: { invoke: () => "ipc!" },
     __TAURI__: {},
+    performance,
     Blob: FakeBlob,
     URL:
       hostFails?.at === "createObjectURL"
@@ -206,6 +207,14 @@ describe("worker source (P14.02b)", () => {
     const [post] = w.posts as { loadError: string }[];
     expect(post?.loadError.length).toBeLessThanOrEqual(501);
     expect(post?.loadError.startsWith("Error: xxx")).toBe(true);
+  });
+
+  // FLAKE-CUSTOM-SCRIPT-WEBKIT (e): the prelude times the script itself, so the frame can hold it
+  // to its limit even when the reply is handled late.
+  it("reports the script's own run time as a number with an ok reply", async () => {
+    const reply = await runInFakeWorker("customData.good.x = 1;", input(fakeCard(1)));
+    expect(reply).toMatchObject({ ok: true, ms: expect.any(Number) as unknown });
+    expect((reply as unknown as { ms: number }).ms).toBeGreaterThanOrEqual(0);
   });
 
   it("a script that compiles posts ready once, and nothing else before its input", () => {
@@ -401,6 +410,7 @@ describe("sandbox frame retry tags", () => {
   interface FakeWorker {
     onmessage: ((m: { data: unknown }) => void) | null;
     onerror: ((e: { message?: string; preventDefault(): void }) => void) | null;
+    terminated: boolean;
   }
 
   /** Runs the real frame script with a fake Worker; returns the frame's reply to one run. */
@@ -423,8 +433,11 @@ describe("sandbox frame retry tags", () => {
       Worker: class implements FakeWorker {
         onmessage: FakeWorker["onmessage"] = null;
         onerror: FakeWorker["onerror"] = null;
+        terminated = false;
         postMessage = () => undefined;
-        terminate = () => undefined;
+        terminate = () => {
+          this.terminated = true;
+        };
         constructor() {
           makeWorker();
           workers.push(this);
@@ -449,12 +462,13 @@ describe("sandbox frame retry tags", () => {
   const error = (message: string) => ({ message, preventDefault: () => undefined });
 
   it.each<[string, (f: ReturnType<typeof frame>) => Promise<void> | void]>([
-    ["the worker never starts", () => vi.advanceTimersByTimeAsync(1000).then(() => undefined)],
+    // The timeout lands one task turn (the expiry hop) after the limit: FLAKE-CUSTOM-SCRIPT-WEBKIT.
+    ["the worker never starts", () => vi.advanceTimersByTimeAsync(1001).then(() => undefined)],
     [
       "the run times out",
       async (f) => {
         f.worker().onmessage?.({ data: { ready: true } });
-        await vi.advanceTimersByTimeAsync(100);
+        await vi.advanceTimersByTimeAsync(101);
       },
     ],
     // A failed fetch of the worker script fires a plain Event (no message): not the script's fault.
@@ -526,7 +540,7 @@ describe("sandbox frame retry tags", () => {
       { ok: false, error: "forged" },
     ],
     [
-      { ok: true, states: { a: 1 }, customData: { b: 2 }, retry: true, extra: 3 },
+      { ok: true, states: { a: 1 }, customData: { b: 2 }, ms: 1, retry: true, extra: 3 },
       { ok: true, states: { a: 1 }, customData: { b: 2 } },
     ],
     [
@@ -539,6 +553,62 @@ describe("sandbox frame retry tags", () => {
     f.worker().onmessage?.({ data: { ready: true } });
     f.worker().onmessage?.({ data });
     expect(f.reply()).toEqual(expected);
+  });
+
+  // FLAKE-CUSTOM-SCRIPT-WEBKIT: WebKit runs an overdue timer before a worker reply that is already
+  // queued, so a main-thread stall in the frame (it shares the app's main thread there) turned a
+  // valid 1 ms script into "timeout". The frame now takes one more task turn when a timer runs
+  // out, and holds the script to the time the prelude measured inside the worker.
+  describe("time limits", () => {
+    const ok = (ms: number) => ({ data: { ok: true, states: {}, customData: {}, ms } });
+
+    function withFakeTimers(fn: () => void) {
+      vi.useFakeTimers();
+      try {
+        fn();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    it("(a) a reply already queued when the run timer comes due is still accepted", () => {
+      withFakeTimers(() => {
+        const f = frame();
+        f.worker().onmessage?.({ data: { ready: true } });
+        vi.advanceTimersByTime(100); // the overdue timer fires first, as WebKit does
+        f.worker().onmessage?.(ok(1)); // then the reply that was already waiting
+        vi.advanceTimersByTime(10);
+        expect(f.reply()).toEqual({ ok: true, states: {}, customData: {} });
+      });
+    });
+
+    it("(b) an ok reply from a script that ran past its limit is a timeout", () => {
+      const f = frame();
+      f.worker().onmessage?.({ data: { ready: true } });
+      f.worker().onmessage?.(ok(150));
+      expect(f.reply()).toEqual({ ok: false, error: "timeout", retry: true });
+    });
+
+    it("(c) an endless script is still cut off: timeout, retry, worker terminated", () => {
+      withFakeTimers(() => {
+        const f = frame();
+        f.worker().onmessage?.({ data: { ready: true } });
+        vi.advanceTimersByTime(101);
+        expect(f.reply()).toEqual({ ok: false, error: "timeout", retry: true });
+        expect(f.worker().terminated).toBe(true);
+      });
+    });
+
+    it("(d) a ready already queued when the boot timer comes due still starts the run", () => {
+      withFakeTimers(() => {
+        const f = frame();
+        vi.advanceTimersByTime(1000); // the overdue boot timer fires first
+        f.worker().onmessage?.({ data: { ready: true } }); // then the ready that was waiting
+        f.worker().onmessage?.(ok(1));
+        vi.advanceTimersByTime(10);
+        expect(f.reply()).toEqual({ ok: true, states: {}, customData: {} });
+      });
+    });
   });
 });
 
@@ -572,6 +642,7 @@ describe("sandbox frame on a WebKit-like engine (model)", () => {
       private dead = false;
       constructor(url: string) {
         const scope: Record<string, unknown> = {
+          performance,
           Blob: FakeBlob,
           URL: store.URL,
           importScripts: (u: string) => {

@@ -59,6 +59,8 @@ export function workerSource(script: string, hidden: readonly string[]): string 
   return `"use strict";
 const __post = self.postMessage.bind(self);
 const __listen = self.addEventListener.bind(self);
+// Kept before the script exists, so it can't swap the clock the prelude times it with.
+const __now = self.performance.now.bind(self.performance);
 // Error text for a reply: its message, or with \`full\` its name too ("SyntaxError: …"); capped.
 const __describe = (e, full) => {
   let s = "error";
@@ -97,8 +99,9 @@ if (__loaded) {
   __listen("message", async (event) => {
     const { states, customData, ctx } = event.data;
     try {
+      const t0 = __now();
       await __run(states, customData, ctx);
-      __post({ ok: true, states, customData });
+      __post({ ok: true, states, customData, ms: __now() - t0 });
     } catch (e) {
       __post({ ok: false, error: __describe(e) });
     }
@@ -130,6 +133,20 @@ export const SANDBOX_CSP =
  *   A later run may succeed. The script's own errors never carry the tag: a throw, a compile error (the
  *   prelude's `{ loadError }` before ready, STUDY-BACKSTOP-FOLLOW-b), or anything the worker
  *   posts (r1).
+ *
+ * Time limits (FLAKE-CUSTOM-SCRIPT-WEBKIT). The worker has `WORKER_BOOT_TIMEOUT_MS` to post
+ * ready and the script then has `timeoutMs`, both on this frame's clock. In webkit2gtk and
+ * WKWebView the frame shares the app's main thread, and WebKit runs an overdue timer ahead of a
+ * worker message that is already queued, so a busy app used to turn a valid 1 ms script into a
+ * timeout. Now a timer that runs out takes one more task turn (`expire`) before it ends the run,
+ * so a ready or reply already queued is handled first; the worker is killed in `finish` after
+ * that turn either way. An ok reply also carries `ms`, the script's own time measured by the
+ * prelude inside the worker, and one with `ms` missing or over `timeoutMs` is a timeout, so a
+ * late-handled reply can't stretch the limit. The bound a lying script gains: it can post a fake
+ * small `ms` through the prelude's `__post` (it can already post any result), but that reply is
+ * honoured only if it is already queued when the hop runs, i.e. at most one task turn past the
+ * limit, and the worker is killed at the hop whatever it posts. The endless-script cut-off, the
+ * 1000 ms boot cap and the script limit are otherwise unchanged.
  */
 export function sandboxDocument(): string {
   const frameScript = `
@@ -154,8 +171,15 @@ addEventListener("message", (event) => {
     send({ type: "jade-sched-result", id, reply });
   };
   const retry = (error) => finish({ ok: false, error: String(error), retry: true });
+  // A timer that runs out takes one more task turn before it ends the run: WebKit runs an overdue
+  // timer ahead of a worker message already queued, so a stall of this (shared) main thread would
+  // otherwise turn a ready or a reply that arrived in time into a timeout. The worker is killed in
+  // finish, after the hop; terminating it first throws the queued message away.
+  const expire = () => {
+    timer = setTimeout(() => retry("timeout"), 0);
+  };
   // Worker start-up doesn't count against the script: its limit starts once the worker is ready.
-  let timer = setTimeout(() => retry("timeout"), BOOT_TIMEOUT_MS);
+  let timer = setTimeout(expire, BOOT_TIMEOUT_MS);
   let started = false;
   try {
     url = URL.createObjectURL(new Blob([workerSource(String(script), HIDDEN_GLOBALS)], { type: "text/javascript" }));
@@ -164,7 +188,7 @@ addEventListener("message", (event) => {
       if (!started && m.data && m.data.ready === true) {
         started = true;
         clearTimeout(timer);
-        timer = setTimeout(() => retry("timeout"), timeoutMs);
+        timer = setTimeout(expire, timeoutMs);
         worker.postMessage(input);
         return;
       }
@@ -175,8 +199,11 @@ addEventListener("message", (event) => {
       // comes from a script that escaped its function body.
       const d = m.data || {};
       const error = typeof d.error === "string" ? d.error : "error";
+      // An ok reply is held to the script time the prelude measured, not to when this thread got
+      // round to it: a missing or non-numeric ms fails the check too.
       if (!started && typeof d.hostError === "string") retry(d.hostError);
       else if (!started) finish({ ok: false, error: typeof d.loadError === "string" ? d.loadError : "protocol" });
+      else if (d.ok === true && (typeof d.ms !== "number" || !(d.ms <= timeoutMs))) retry("timeout");
       else finish(d.ok === true ? { ok: true, states: d.states, customData: d.customData } : { ok: false, error });
     };
     // An ErrorEvent (it has a message) comes from running the worker's code; the prelude itself
