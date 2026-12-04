@@ -415,6 +415,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     jobsCancel: () => null,
     // Windows (platform, P09.05): the browser has one page, so opening a window is a no-op.
     windowsOpen: () => null,
+    // No native window to hide: a close sync in the browser keeps its overlay (SYNC-CLOSE-BG-b).
+    windowsCloseSyncBackground: () => false,
 
     // Undo
     collectionUndo: () => {

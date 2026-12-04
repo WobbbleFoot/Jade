@@ -13,6 +13,16 @@
  * it. A second close request while syncing cancels and closes at once (no grace), except during a
  * full sync, where it asks first; a third closes at once. Either way the window is destroyed by
  * us, so a refused destroy gives the window back instead of leaving the overlay stuck.
+ *
+ * In the background (SYNC-CLOSE-BG-b, A-SYNC-CLOSE-BG): when no full sync runs, the window asks
+ * the shell to hide it, so the close looks instant while the same bounded sync finishes behind
+ * it. The shell answers false where an OS keeps the overlay (no answer within 2 s counts as false;
+ * a later "hidden" shows the window again), and destroys main itself 45 s after hiding
+ * (shell/close.rs). A full sync starting while hidden shows the window again, with the overlay,
+ * and it is never hidden again; a refused destroy shows it again too. Opening the app again while
+ * the window is hidden (second launch, Dock, menu) cancels the close: the shell shows the window
+ * and says so (`close_sync_reopened`), the window is kept, and the sync finishes in it as in an
+ * open window: no close record, and a full sync required opens the choice.
  */
 import { useEffect, useRef, useState } from "react";
 import type { Progress } from "../../ipc/bindings";
@@ -28,6 +38,8 @@ export const CLOSE_SYNC_LIMIT_MS = 30_000;
 export const CLOSE_SYNC_GRACE_MS = 2_000;
 /** Past the limit, how often a running full sync is checked for having ended. */
 export const CLOSE_SYNC_FULL_POLL_MS = 1_000;
+/** How long the shell gets to answer a hide request; no answer by then counts as "kept visible". */
+export const CLOSE_SYNC_HIDE_ANSWER_MS = 2_000;
 
 export interface Timers {
   set: (fn: () => void, ms: number) => unknown;
@@ -45,13 +57,17 @@ const REAL_TIMERS: Timers = {
 export type ClosePhase = "idle" | "syncing" | "confirmAbandon";
 
 /** How the close ended: the sync's own outcome, or how it was cut short. */
-export type CloseResult = CloseSyncOutcome | "timedOut" | "forced" | "destroyFailed";
+export type CloseResult = CloseSyncOutcome | "timedOut" | "forced" | "destroyFailed" | "reopened";
 
 export interface CloseSyncDeps {
   closeSync: () => Promise<CloseSyncOutcome>;
   cancel: () => Promise<void>;
   isFullRunning: () => boolean;
   destroy: () => Promise<void>;
+  /** `CloseWindowApi.background`: hide for the sync (true) or show again (false). */
+  background: (on: boolean) => Promise<boolean>;
+  /** `SyncController.closeCancelled`: a reopen cancelled the close, the sync goes on in the window. */
+  closeCancelled: () => void;
   timers: Timers;
   onPhase: (phase: ClosePhase) => void;
 }
@@ -63,6 +79,8 @@ export interface CloseSession {
   closeNow: () => void;
   confirmAbandon: () => void;
   keepWaiting: () => void;
+  /** The shell showed the window again while hidden: true when this cancelled the close. */
+  cancelOnReopen: () => boolean;
   done: Promise<CloseResult>;
 }
 
@@ -90,16 +108,39 @@ export function runCloseSync(d: CloseSyncDeps): CloseSession {
     d.onPhase(next);
   };
 
+  // The window's part in a background close sync (SYNC-CLOSE-BG-b): "asking" while the shell is
+  // asked to hide it, "hidden" once it is, "shown" once the page showed it again itself. Any
+  // failure to ask counts as not hidden.
+  let hide: "none" | "asking" | "hidden" | "shown" = "none";
+  const background = (on: boolean): Promise<boolean> =>
+    Promise.resolve()
+      .then(() => d.background(on))
+      .catch(() => false);
+  const show = async () => {
+    if (hide !== "hidden") return;
+    hide = "shown";
+    // The overlay first, so the window comes back showing it.
+    setPhase("syncing");
+    await background(false);
+  };
+
+  // finish() has started: the window is being destroyed (or given back if that fails).
+  let destroying = false;
   const finish = async () => {
     if (ending) return;
     ending = true;
+    destroying = true;
     stopTimers();
     const result: CloseResult = forcing ?? outcome ?? "failed";
     try {
       await d.destroy();
       resolveDone(result);
     } catch {
-      // Not allowed to close (no destroy permission yet): give the window back to the user.
+      // Not allowed to close (no destroy permission yet): give the window back to the user. The
+      // shell shows it if hidden and drops a quit that waited for this close (r1 finding 7).
+      await hiding;
+      if (hide === "hidden") hide = "shown";
+      await background(false);
       setPhase("idle");
       resolveDone("destroyFailed");
     }
@@ -118,7 +159,13 @@ export function runCloseSync(d: CloseSyncDeps): CloseSession {
     else force("timedOut");
   };
 
-  setPhase("syncing");
+  // While hidden, a full sync starting brings the window back with its overlay, for good.
+  const watchFull = () => {
+    if (ending || hide !== "hidden") return;
+    if (d.isFullRunning()) void show();
+    else later(watchFull, CLOSE_SYNC_FULL_POLL_MS);
+  };
+
   void d
     .closeSync()
     .catch((): CloseSyncOutcome => "failed")
@@ -127,6 +174,48 @@ export function runCloseSync(d: CloseSyncDeps): CloseSession {
       void finish();
     });
   later(onLimit, CLOSE_SYNC_LIMIT_MS);
+  // A full sync shows the overlay at once; an incremental one first asks to hide the window, and
+  // the overlay shows only if the shell keeps it. Asked only after closeSync() has started, so its
+  // pessimistic "failed" record is written before the hide: a watchdog destroy then reads at the
+  // next launch like any interrupted close sync.
+  let hiding: Promise<void> = Promise.resolve();
+  if (!d.isFullRunning()) {
+    hide = "asking";
+    // Not once the window is being destroyed (a second close came first): a hide after the
+    // destroy could only leave the shell a background stay for a window that is gone.
+    const asked = Promise.resolve().then(() => (ending ? false : background(true)));
+    // Bounded (r2 item 8): no answer within CLOSE_SYNC_HIDE_ANSWER_MS counts as "kept visible", so
+    // the overlay shows and the visible close goes on, and a refused destroy never waits on it.
+    // Its own timer, not `later`: finish() stops those, and its catch path waits for this.
+    let late = false;
+    const answer = new Promise<boolean>((resolve) => {
+      const timer = d.timers.set(() => {
+        late = true;
+        resolve(false);
+      }, CLOSE_SYNC_HIDE_ANSWER_MS);
+      void asked.then((h) => {
+        d.timers.clear(timer);
+        resolve(h);
+      });
+    });
+    // The shell hid the window after the page stopped waiting: show it again (the overlay is up),
+    // unless it is being destroyed anyway.
+    void asked.then((h) => {
+      if (h && late && !destroying) void background(false);
+    });
+    hiding = answer.then((h) => {
+      // Reopened while asking: the shell already showed the window again.
+      if (hide !== "asking") return;
+      hide = h ? "hidden" : "none";
+      if (ending) return;
+      if (h) later(watchFull, CLOSE_SYNC_FULL_POLL_MS);
+      // The shell keeps the window: now the overlay (r1 finding 6: never a frame of it before a
+      // hide).
+      else setPhase("syncing");
+    });
+  } else {
+    setPhase("syncing");
+  }
 
   return {
     done,
@@ -140,6 +229,21 @@ export function runCloseSync(d: CloseSyncDeps): CloseSession {
     },
     keepWaiting: () => {
       if (!ending && !forcing && phase === "confirmAbandon") setPhase("syncing");
+    },
+    cancelOnReopen: () => {
+      // Only a window hidden for this close (or being hidden) can be brought back; the shell also
+      // reports the page's own show, which is not the user coming back.
+      if (ending || (hide !== "asking" && hide !== "hidden")) return false;
+      // D1: the user brought the window back, so the close is cancelled. The window is kept and
+      // the sync finishes in it like any sync in an open window: the close bound stops here.
+      ending = true;
+      hide = "none";
+      stopTimers();
+      setPhase("idle");
+      // No close record, and a full sync required opens the choice (r2 item 6).
+      d.closeCancelled();
+      resolveDone("reopened");
+      return true;
     },
     closeAgain: () => {
       if (ending) return false;
@@ -198,7 +302,7 @@ export function useSyncOnClose(
     void (async () => {
       const win = given ?? (await loadCloseWindow());
       if (gone() || win?.label !== MAIN_WINDOW) return;
-      const unlisten = await win.onCloseRequested((event) => {
+      const unlistenClose = await win.onCloseRequested((event) => {
         const running = session.current;
         if (running) {
           if (running.closeAgain()) event.preventDefault();
@@ -211,6 +315,8 @@ export function useSyncOnClose(
           cancel: s.cancel,
           isFullRunning: s.isFullRunning,
           destroy: () => win.destroy(),
+          background: (on) => win.background(on),
+          closeCancelled: s.closeCancelled,
           timers,
           onPhase: setPhase,
         });
@@ -221,6 +327,20 @@ export function useSyncOnClose(
           setBroken(true);
         });
       });
+      // D1: the shell showed the window again while it was hidden for its close sync (second
+      // launch, Dock, menu): the close is cancelled and the next close starts a new one. A window
+      // without the event (a test fake) just never reports it.
+      const unlistenReopen = await Promise.resolve()
+        .then(() =>
+          win.onReopened(() => {
+            if (session.current?.cancelOnReopen()) session.current = null;
+          }),
+        )
+        .catch(() => noop);
+      const unlisten = () => {
+        unlistenClose();
+        unlistenReopen();
+      };
       if (gone()) unlisten();
       else life.off = unlisten;
     })();

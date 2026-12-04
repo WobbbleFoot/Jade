@@ -20,9 +20,17 @@ import {
 import { buildMockHandlers } from "../../ipc/mock/install";
 import { syncScenarioFor } from "../../ipc/mock/scenarios/sync";
 import { defaultApi, noop, type SyncApi } from "./api";
-import { type CloseRecord, memoryCloseRecord, storageCloseRecord } from "./closeRecord";
 import {
+  type CloseRecord,
+  type CloseRecordStore,
+  memoryCloseRecord,
+  storageCloseRecord,
+} from "./closeRecord";
+import { loadCloseWindow } from "./closeWindow";
+import {
+  CLOSE_SYNC_FULL_POLL_MS,
   CLOSE_SYNC_GRACE_MS,
+  CLOSE_SYNC_HIDE_ANSWER_MS,
   CLOSE_SYNC_LIMIT_MS,
   type CloseSyncDeps,
   type CloseWindowApi,
@@ -385,6 +393,93 @@ describe("closeSync (the controller)", () => {
   });
 });
 
+describe("closeSync cancelled by a reopen (SYNC-CLOSE-BG-b-r2 item 6)", () => {
+  it("leaves no close record, and a full sync it finds required opens the choice", async () => {
+    const record = memoryCloseRecord();
+    const round = deferred<{ status: "ok"; data: SyncOutcome }>();
+    const { result } = await signedIn(fakeApi({ syncCollection: () => round.promise }), record);
+    let out: Promise<CloseSyncOutcome> | undefined;
+    act(() => {
+      out = result.current.closeSync();
+    });
+    await settle();
+    expect(record.read()?.outcome).toBe("failed");
+    act(() => {
+      result.current.closeCancelled();
+    });
+    // The close is cancelled: its pessimistic record goes too.
+    expect(record.read()).toBeNull();
+    await act(async () => {
+      round.resolve({ status: "ok", data: { fullSyncRequired: "schemaChanged" } });
+      await out;
+    });
+    await expect(out).resolves.toBe("fullRequired");
+    expect(record.read()).toBeNull();
+    expect(result.current.state.fullOpen).toBe(true);
+  });
+
+  it("a failure after the reopen shows in the window and leaves no record", async () => {
+    const record = memoryCloseRecord();
+    const round = deferred<{ status: "error"; error: AppError }>();
+    const { result } = await signedIn(fakeApi({ syncCollection: () => round.promise }), record);
+    let out: Promise<CloseSyncOutcome> | undefined;
+    act(() => {
+      out = result.current.closeSync();
+    });
+    await settle();
+    act(() => {
+      result.current.closeCancelled();
+    });
+    await act(async () => {
+      round.resolve({ status: "error", error: NETWORK });
+      await out;
+    });
+    expect(record.read()).toBeNull();
+    expect(result.current.state.status).toBe("error");
+  });
+
+  it("cancelled while waiting for a sync that ends needing a choice: no record", async () => {
+    const record = memoryCloseRecord();
+    const running = deferred<{ status: "ok"; data: SyncOutcome }>();
+    const { result } = await signedIn(fakeApi({ syncCollection: () => running.promise }), record);
+    act(() => {
+      void result.current.syncNow();
+    });
+    let out: Promise<CloseSyncOutcome> | undefined;
+    act(() => {
+      out = result.current.closeSync();
+    });
+    await settle();
+    act(() => {
+      result.current.closeCancelled();
+    });
+    await act(async () => {
+      running.resolve({ status: "ok", data: { fullSyncRequired: "schemaChanged" } });
+      await out;
+    });
+    await expect(out).resolves.toBe("fullRequired");
+    expect(record.read()).toBeNull();
+  });
+
+  it("the next close sync is a close sync again", async () => {
+    const record = memoryCloseRecord();
+    const api = fakeApi({
+      syncCollection: () => ok<SyncOutcome>({ fullSyncRequired: "schemaChanged" }),
+    });
+    const { result } = await signedIn(api, record);
+    act(() => {
+      result.current.closeCancelled();
+    });
+    let out: CloseSyncOutcome | undefined;
+    await act(async () => {
+      out = await result.current.closeSync();
+    });
+    expect(out).toBe("fullRequired");
+    expect(record.read()?.outcome).toBe("fullRequired");
+    expect(result.current.state.fullOpen).toBe(false);
+  });
+});
+
 describe("the next launch reads what the close sync left (master change 4)", () => {
   it("fullRequired: the toolbar shows 'needs your choice' with the dialog closed", async () => {
     const record = memoryCloseRecord({
@@ -549,8 +644,13 @@ class FakeTimers implements Timers {
   clear(handle: unknown): void {
     this.pending.delete(handle as number);
   }
-  /** Advances time, running due timers in order. */
+  /**
+   * Advances time, running due timers in order. Work already queued (resolved promises) runs
+   * first, as it does before any real timer fires: an answer that is already there is never
+   * beaten by a timer (r2 item 8's hide-answer bound).
+   */
   async tick(ms: number): Promise<void> {
+    await flush();
     const end = this.now + ms;
     for (;;) {
       const due = [...this.pending.entries()]
@@ -571,13 +671,28 @@ const flush = async () => {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
 };
 
-function deps(over: Partial<CloseSyncDeps> = {}) {
+/**
+ * `hides`: what the shell answers `background(true)` (SYNC-CLOSE-BG-b). Off by default, as on an
+ * OS that keeps the overlay, so the overlay tests above run unchanged; when on, every background
+ * call also goes into `log` (`bg:true` / `bg:false`) to check the order.
+ */
+function deps(over: Partial<CloseSyncDeps> = {}, hides = false) {
   const sync = deferred<CloseSyncOutcome>();
   const log: string[] = [];
+  const bg: boolean[] = [];
   const phases: ClosePhase[] = [];
   let full = false;
   const timers = new FakeTimers();
+  const cancelled = { count: 0 };
   const d: CloseSyncDeps = {
+    closeCancelled: () => {
+      cancelled.count += 1;
+    },
+    background: (on) => {
+      bg.push(on);
+      if (hides) log.push(`bg:${String(on)}`);
+      return Promise.resolve(hides);
+    },
     closeSync: () => {
       log.push("sync");
       return sync.promise;
@@ -599,8 +714,10 @@ function deps(over: Partial<CloseSyncDeps> = {}) {
     d,
     sync,
     log,
+    bg,
     phases,
     timers,
+    cancelled,
     setFull: (v: boolean) => {
       full = v;
     },
@@ -611,6 +728,8 @@ describe("runCloseSync", () => {
   it("closes the window as soon as the sync finishes", async () => {
     const t = deps();
     const session = runCloseSync(t.d);
+    // The overlay shows once the shell answers that it keeps the window (finding 6).
+    await flush();
     expect(t.phases).toEqual(["syncing"]);
     t.sync.resolve("done");
     await expect(session.done).resolves.toBe("done");
@@ -745,22 +864,346 @@ describe("runCloseSync", () => {
   });
 });
 
+describe("runCloseSync behind a hidden window (SYNC-CLOSE-BG-b)", () => {
+  it("T1: an incremental close hides the window instead of the overlay and destroys it when done", async () => {
+    const t = deps({}, true);
+    const session = runCloseSync(t.d);
+    await flush();
+    // The sync starts first: its pessimistic "failed" record is written before the window hides.
+    expect(t.log).toEqual(["sync", "bg:true"]);
+    // No overlay: it would flash for a frame before the window hides (r1 finding 6).
+    expect(t.phases).toEqual([]);
+    t.sync.resolve("done");
+    await expect(session.done).resolves.toBe("done");
+    expect(t.log).toEqual(["sync", "bg:true", "destroy"]);
+  });
+
+  it("T2: a full sync at close keeps the overlay and never hides", async () => {
+    const t = deps({}, true);
+    t.setFull(true);
+    const session = runCloseSync(t.d);
+    await t.timers.tick(CLOSE_SYNC_LIMIT_MS * 2);
+    expect(t.bg).toEqual([]);
+    t.sync.resolve("done");
+    await expect(session.done).resolves.toBe("done");
+    expect(t.log).toEqual(["sync", "destroy"]);
+  });
+
+  it("T3: a full sync starting while hidden shows the window within one poll, never hides again, and is not cut off", async () => {
+    const t = deps({}, true);
+    const session = runCloseSync(t.d);
+    await t.timers.tick(3_000);
+    expect(t.bg).toEqual([true]);
+    t.setFull(true);
+    await t.timers.tick(CLOSE_SYNC_FULL_POLL_MS);
+    expect(t.bg).toEqual([true, false]);
+    // The 30 s limit waits for the full sync, as with the overlay.
+    await t.timers.tick(CLOSE_SYNC_LIMIT_MS * 2);
+    expect(t.log).toEqual(["sync", "bg:true", "bg:false"]);
+    t.setFull(false);
+    t.sync.resolve("done");
+    await expect(session.done).resolves.toBe("done");
+    await t.timers.tick(CLOSE_SYNC_LIMIT_MS);
+    expect(t.bg).toEqual([true, false]);
+    expect(t.log).toEqual(["sync", "bg:true", "bg:false", "destroy"]);
+  });
+
+  it("T4: when the shell does not hide (false), the overlay flow is unchanged", async () => {
+    const t = deps({}, false);
+    const session = runCloseSync(t.d);
+    await flush();
+    expect(t.bg).toEqual([true]);
+    // Not hidden, so nothing to show again when a full sync starts.
+    t.setFull(true);
+    await t.timers.tick(CLOSE_SYNC_FULL_POLL_MS * 3);
+    expect(t.bg).toEqual([true]);
+    t.setFull(false);
+    await t.timers.tick(CLOSE_SYNC_LIMIT_MS);
+    await t.timers.tick(CLOSE_SYNC_GRACE_MS);
+    expect(t.log).toEqual(["sync", "cancel", "destroy"]);
+    await expect(session.done).resolves.toBe("timedOut");
+  });
+
+  it("T4: a refused or failing background call counts as not hidden", async () => {
+    const t = deps({ background: () => Promise.reject(new Error("not allowed")) });
+    const session = runCloseSync(t.d);
+    await flush();
+    expect(t.phases).toEqual(["syncing"]);
+    t.sync.resolve("noChanges");
+    await expect(session.done).resolves.toBe("noChanges");
+    expect(t.log).toEqual(["sync", "destroy"]);
+  });
+
+  it("T5: while hidden, the page's 30 s bound still cancels and closes after the grace", async () => {
+    const t = deps({}, true);
+    const session = runCloseSync(t.d);
+    await t.timers.tick(CLOSE_SYNC_LIMIT_MS - 1);
+    expect(t.log).toEqual(["sync", "bg:true"]);
+    await t.timers.tick(1);
+    expect(t.log).toEqual(["sync", "bg:true", "cancel"]);
+    await t.timers.tick(CLOSE_SYNC_GRACE_MS);
+    expect(t.log).toEqual(["sync", "bg:true", "cancel", "destroy"]);
+    await expect(session.done).resolves.toBe("timedOut");
+  });
+
+  it("T6: a refused destroy while hidden shows the window again, then gives up", async () => {
+    const shared: { log: string[] } = { log: [] };
+    const t = deps(
+      {
+        destroy: () => {
+          shared.log.push("destroy");
+          return Promise.reject(new Error("not allowed"));
+        },
+      },
+      true,
+    );
+    shared.log = t.log;
+    const session = runCloseSync(t.d);
+    await flush();
+    void session.done.then((r) => t.log.push(`done:${r}`));
+    t.sync.resolve("done");
+    await t.timers.tick(10);
+    expect(t.log).toEqual(["sync", "bg:true", "destroy", "bg:false", "done:destroyFailed"]);
+    expect(t.phases.at(-1)).toBe("idle");
+  });
+});
+
+describe("runCloseSync fix round 1 (SYNC-CLOSE-BG-b-r1)", () => {
+  it("D1: reopened while hidden cancels the close: the sync finishes in the window, never destroyed", async () => {
+    const t = deps({}, true);
+    const session = runCloseSync(t.d);
+    await flush();
+    expect(t.log).toEqual(["sync", "bg:true"]);
+    expect(session.cancelOnReopen()).toBe(true);
+    expect(t.phases.at(-1)).toBe("idle");
+    // The page's close bound no longer applies: nothing is cancelled, nothing destroyed.
+    await t.timers.tick(CLOSE_SYNC_LIMIT_MS * 2);
+    t.sync.resolve("done");
+    await flush();
+    expect(t.log).toEqual(["sync", "bg:true"]);
+    await expect(session.done).resolves.toBe("reopened");
+    expect(t.phases.at(-1)).toBe("idle");
+    expect(session.cancelOnReopen()).toBe(false);
+    expect(t.bg).toEqual([true]);
+  });
+
+  it("D1: a reopen while the hide is still being asked for cancels the close too", async () => {
+    const answer = deferred<boolean>();
+    const t = deps({
+      background: (on) => {
+        t.bg.push(on);
+        return on ? answer.promise : Promise.resolve(false);
+      },
+    });
+    const session = runCloseSync(t.d);
+    await flush();
+    expect(t.bg).toEqual([true]);
+    expect(session.cancelOnReopen()).toBe(true);
+    answer.resolve(true);
+    t.setFull(true);
+    await t.timers.tick(CLOSE_SYNC_LIMIT_MS * 2);
+    t.sync.resolve("done");
+    await flush();
+    // Not shown again by the page (the shell already did), not destroyed, no overlay.
+    expect(t.bg).toEqual([true]);
+    expect(t.log).toEqual(["sync"]);
+    expect(t.phases).not.toContain("syncing");
+  });
+
+  it("D1: a reopen is ignored when the window is not hidden, or the page showed it itself", async () => {
+    const shown = deps({}, false);
+    const visible = runCloseSync(shown.d);
+    await flush();
+    expect(visible.cancelOnReopen()).toBe(false);
+    shown.sync.resolve("done");
+    await expect(visible.done).resolves.toBe("done");
+    expect(shown.log).toEqual(["sync", "destroy"]);
+
+    const t = deps({}, true);
+    const session = runCloseSync(t.d);
+    await flush();
+    t.setFull(true);
+    await t.timers.tick(CLOSE_SYNC_FULL_POLL_MS);
+    expect(t.bg).toEqual([true, false]);
+    // The shell reports the page's own show too: it is not the user coming back.
+    expect(session.cancelOnReopen()).toBe(false);
+    t.setFull(false);
+    t.sync.resolve("done");
+    await expect(session.done).resolves.toBe("done");
+    expect(t.log.at(-1)).toBe("destroy");
+  });
+
+  it("D2: the page never asks to hide once the window is being destroyed", async () => {
+    const t = deps({}, true);
+    const session = runCloseSync(t.d);
+    expect(session.closeAgain()).toBe(true);
+    await flush();
+    expect(t.bg).toEqual([]);
+    await expect(session.done).resolves.toBe("forced");
+  });
+
+  it("finding 6: no overlay while the hide is asked for; it shows when the shell keeps the window", async () => {
+    const t = deps({}, false);
+    runCloseSync(t.d);
+    expect(t.phases).toEqual([]);
+    await flush();
+    expect(t.phases).toEqual(["syncing"]);
+  });
+
+  it("finding 6: a full sync starting while hidden shows the overlay before the window", async () => {
+    const t = deps({}, true);
+    t.d.onPhase = (p) => {
+      t.phases.push(p);
+      t.log.push(`phase:${p}`);
+    };
+    runCloseSync(t.d);
+    await flush();
+    expect(t.phases).toEqual([]);
+    t.setFull(true);
+    await t.timers.tick(CLOSE_SYNC_FULL_POLL_MS);
+    expect(t.log).toEqual(["sync", "bg:true", "phase:syncing", "bg:false"]);
+  });
+
+  it("finding 7: a refused destroy of a visible window still gives it back (drops a pending quit)", async () => {
+    const t = deps({ destroy: () => Promise.reject(new Error("not allowed")) }, false);
+    const session = runCloseSync(t.d);
+    t.sync.resolve("done");
+    await expect(session.done).resolves.toBe("destroyFailed");
+    expect(t.bg).toEqual([true, false]);
+    expect(t.phases.at(-1)).toBe("idle");
+  });
+});
+
+describe("runCloseSync fix round 2 (SYNC-CLOSE-BG-b-r2)", () => {
+  it("item 6: a reopen that cancels the close tells the sync, once; one that does not, never", async () => {
+    const t = deps({}, true);
+    const session = runCloseSync(t.d);
+    await flush();
+    expect(session.cancelOnReopen()).toBe(true);
+    expect(t.cancelled.count).toBe(1);
+    expect(session.cancelOnReopen()).toBe(false);
+    expect(t.cancelled.count).toBe(1);
+
+    const shown = deps({}, false);
+    const visible = runCloseSync(shown.d);
+    await flush();
+    expect(visible.cancelOnReopen()).toBe(false);
+    expect(shown.cancelled.count).toBe(0);
+  });
+
+  it("item 8: a hide answer that never comes counts as refused after 2 s: overlay, then the visible close", async () => {
+    const t = deps({
+      background: (on) => {
+        t.bg.push(on);
+        return on ? new Promise<boolean>(noop) : Promise.resolve(false);
+      },
+    });
+    const session = runCloseSync(t.d);
+    await t.timers.tick(CLOSE_SYNC_HIDE_ANSWER_MS - 1);
+    expect(t.phases).toEqual([]);
+    await t.timers.tick(1);
+    expect(t.phases).toEqual(["syncing"]);
+    t.sync.resolve("done");
+    await expect(session.done).resolves.toBe("done");
+    expect(t.log).toEqual(["sync", "destroy"]);
+  });
+
+  it("item 8: a hung hide answer does not block a refused destroy from giving the window back", async () => {
+    const t = deps({
+      background: (on) => {
+        t.bg.push(on);
+        return on ? new Promise<boolean>(noop) : Promise.resolve(false);
+      },
+      destroy: () => Promise.reject(new Error("not allowed")),
+    });
+    const session = runCloseSync(t.d);
+    let result: string | null = null;
+    void session.done.then((r) => {
+      result = r;
+    });
+    t.sync.resolve("done");
+    await t.timers.tick(CLOSE_SYNC_HIDE_ANSWER_MS);
+    expect(result).toBe("destroyFailed");
+    expect(t.bg).toEqual([true, false]);
+    expect(t.phases.at(-1)).toBe("idle");
+  });
+
+  it("item 8: a 'hidden' answer after the bound shows the window again, under the overlay", async () => {
+    const answer = deferred<boolean>();
+    const t = deps({
+      background: (on) => {
+        t.bg.push(on);
+        return on ? answer.promise : Promise.resolve(false);
+      },
+    });
+    runCloseSync(t.d);
+    await t.timers.tick(CLOSE_SYNC_HIDE_ANSWER_MS);
+    expect(t.phases).toEqual(["syncing"]);
+    answer.resolve(true);
+    await flush();
+    expect(t.bg).toEqual([true, false]);
+    expect(t.phases).toEqual(["syncing"]);
+  });
+
+  it("item 8: an answer within the bound is used as before", async () => {
+    const answer = deferred<boolean>();
+    const t = deps({
+      background: (on) => {
+        t.bg.push(on);
+        return on ? answer.promise : Promise.resolve(false);
+      },
+    });
+    runCloseSync(t.d);
+    await t.timers.tick(CLOSE_SYNC_HIDE_ANSWER_MS - 1);
+    answer.resolve(true);
+    await t.timers.tick(CLOSE_SYNC_HIDE_ANSWER_MS * 2);
+    expect(t.phases).toEqual([]);
+    expect(t.bg).toEqual([true]);
+  });
+});
+
 // ─────────────────────────────── useSyncOnClose ───────────────────────────────
 
 interface FakeWindow extends CloseWindowApi {
   listeners: number;
   destroyed: number;
+  /** Every `background(on)` call, in order. */
+  bg: boolean[];
+  /** Runs at each `background(on)` call (to look at the state at that moment). */
+  onBackground: (on: boolean) => void;
   /** Fires a close request; resolves to whether it was prevented. */
   requestClose: () => boolean;
+  /** The shell showed the window again while hidden (`close_sync_reopened`). */
+  reopen: () => void;
 }
 
-/** `refuseDestroy`: destroying fails, as it does without `core:window:allow-destroy`. */
-function fakeWindow(label = "main", refuseDestroy = false): FakeWindow {
+/**
+ * `refuseDestroy`: destroying fails, as it does without `core:window:allow-destroy`.
+ * `hides`: what the shell answers `background(true)` (false: this OS keeps the overlay).
+ */
+function fakeWindow(label = "main", refuseDestroy = false, hides = false): FakeWindow {
   let handler: ((e: { preventDefault: () => void }) => void) | null = null;
+  const reopenHandlers = new Set<() => void>();
   const w: FakeWindow = {
+    onReopened: (h) => {
+      reopenHandlers.add(h);
+      return Promise.resolve(() => {
+        reopenHandlers.delete(h);
+      });
+    },
+    reopen: () => {
+      for (const h of reopenHandlers) h();
+    },
     label,
     listeners: 0,
     destroyed: 0,
+    bg: [],
+    onBackground: noop,
+    background: (on) => {
+      w.bg.push(on);
+      w.onBackground(on);
+      return Promise.resolve(on && hides);
+    },
     onCloseRequested: (h) => {
       handler = h;
       w.listeners += 1;
@@ -794,12 +1237,14 @@ function OnClose({
   api,
   armed,
   win,
+  store,
 }: {
   api: SyncApi;
   armed: boolean;
   win: CloseWindowApi | null | undefined;
+  store?: CloseRecordStore;
 }) {
-  const [record] = useState(() => memoryCloseRecord());
+  const [record] = useState(() => store ?? memoryCloseRecord());
   const sync = useSync(api, { closeRecord: record });
   const closing = useSyncOnClose(sync, { armed, window: win });
   return <CloseSyncOverlay {...closing} />;
@@ -875,6 +1320,20 @@ describe("useSyncOnClose", () => {
       });
     };
 
+    it("D1: the real loader's onReopened listens for close_sync_reopened", async () => {
+      vi.stubGlobal("isTauri", true);
+      const win = await loadCloseWindow();
+      let reopened = 0;
+      const off = await win?.onReopened(() => {
+        reopened += 1;
+      });
+      await emit("close_sync_reopened");
+      expect(reopened).toBe(1);
+      off?.();
+      await emit("close_sync_reopened");
+      expect(reopened).toBe(1);
+    });
+
     it("no Tauri (browser, mock mode): a close request is not held and no overlay shows", async () => {
       const api = fakeApi({ syncCollection: () => new Promise(noop) });
       renderThemed(<OnClose api={api} armed win={undefined} />);
@@ -897,6 +1356,169 @@ describe("useSyncOnClose", () => {
       expect(await screen.findByRole("dialog", { name: "Syncing before closing" })).toBeVisible();
       expect(api.calls).toContain("syncCollection");
       expect(invoked).not.toContain("plugin:window|destroy");
+      // T8: the real window asks the shell to hide; a null answer is "not hidden", so the overlay.
+      await waitFor(() => {
+        expect(invoked).toContain("windows_close_sync_background");
+      });
+    });
+  });
+
+  describe("T8: the real loader's background() calls windows_close_sync_background", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      clearMocks();
+    });
+
+    const answer = async (reply: () => unknown) => {
+      const seen: unknown[] = [];
+      mockWindows("main");
+      mockIPC((cmd, args) => {
+        if (cmd !== "windows_close_sync_background") return null;
+        seen.push(args);
+        return reply();
+      });
+      vi.stubGlobal("isTauri", true);
+      const win = await loadCloseWindow();
+      const hidden = await win?.background(true);
+      return { hidden, seen };
+    };
+
+    it("true only when the shell answers true", async () => {
+      const yes = await answer(() => true);
+      expect(yes.hidden).toBe(true);
+      expect(yes.seen).toEqual([{ background: true }]);
+      expect((await answer(() => false)).hidden).toBe(false);
+    });
+
+    it("null, an error or a rejection is not hidden", async () => {
+      expect((await answer(() => null)).hidden).toBe(false);
+      expect(
+        (
+          await answer(() => {
+            // eslint-disable-next-line @typescript-eslint/only-throw-error -- typed command error
+            throw NETWORK;
+          })
+        ).hidden,
+      ).toBe(false);
+      expect(
+        (
+          await answer(() => {
+            throw new Error("not allowed");
+          })
+        ).hidden,
+      ).toBe(false);
+    });
+  });
+
+  it("T8: the hook hands the window's background() to the close: hidden, synced, destroyed", async () => {
+    const win = fakeWindow("main", false, true);
+    const done = deferred<{ status: "ok"; data: SyncOutcome }>();
+    const api = fakeApi({ syncCollection: () => done.promise });
+    renderThemed(<OnClose api={api} armed win={win} />);
+    await settle();
+    act(() => {
+      win.requestClose();
+    });
+    await waitFor(() => {
+      expect(win.bg).toEqual([true]);
+    });
+    expect(win.destroyed).toBe(0);
+    await act(async () => {
+      done.resolve({ status: "ok", data: "success" });
+      for (let i = 0; i < 30; i += 1) await Promise.resolve();
+    });
+    expect(win.destroyed).toBe(1);
+    expect(win.bg).toEqual([true]);
+  });
+
+  it("D1: reopened while hidden, the window stays: no destroy, no overlay, and a later close starts again", async () => {
+    const win = fakeWindow("main", false, true);
+    const first = deferred<{ status: "ok"; data: SyncOutcome }>();
+    let n = 0;
+    const api = fakeApi({
+      syncCollection: () => {
+        n += 1;
+        return n === 1 ? first.promise : new Promise(noop);
+      },
+    });
+    renderThemed(<OnClose api={api} armed win={win} />);
+    await settle();
+    act(() => {
+      win.requestClose();
+    });
+    await waitFor(() => {
+      expect(win.bg).toEqual([true]);
+    });
+    act(() => {
+      win.reopen();
+    });
+    await act(async () => {
+      first.resolve({ status: "ok", data: "success" });
+      for (let i = 0; i < 30; i += 1) await Promise.resolve();
+    });
+    expect(win.destroyed).toBe(0);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // The close was cancelled, so the next one is a new close sync (held, hidden again).
+    let prevented = false;
+    act(() => {
+      prevented = win.requestClose();
+    });
+    expect(prevented).toBe(true);
+    await waitFor(() => {
+      expect(win.bg).toEqual([true, true]);
+    });
+    expect(win.destroyed).toBe(0);
+  });
+
+  it("item 6: reopened while hidden, a full sync the close sync finds required leaves no record", async () => {
+    const win = fakeWindow("main", false, true);
+    const store = memoryCloseRecord();
+    const round = deferred<{ status: "ok"; data: SyncOutcome }>();
+    const api = fakeApi({ syncCollection: () => round.promise });
+    renderThemed(<OnClose api={api} armed win={win} store={store} />);
+    await settle();
+    act(() => {
+      win.requestClose();
+    });
+    await waitFor(() => {
+      expect(win.bg).toEqual([true]);
+    });
+    act(() => {
+      win.reopen();
+    });
+    await act(async () => {
+      round.resolve({ status: "ok", data: { fullSyncRequired: "schemaChanged" } });
+      for (let i = 0; i < 30; i += 1) await Promise.resolve();
+    });
+    expect(win.destroyed).toBe(0);
+    expect(store.read()).toBeNull();
+  });
+
+  it("T7: a watchdog kill is an interrupted close sync: 'failed' is recorded before the hide", async () => {
+    const win = fakeWindow("main", false, true);
+    const store = memoryCloseRecord();
+    // The record at the first hide request (a later one could only see a later write).
+    let atHide: CloseRecord | null | "never asked" = "never asked";
+    win.onBackground = (on) => {
+      if (on && atHide === "never asked") atHide = store.read();
+    };
+    const api = fakeApi({ syncCollection: () => new Promise(noop) });
+    const view = renderThemed(<OnClose api={api} armed win={win} store={store} />);
+    await settle();
+    act(() => {
+      win.requestClose();
+    });
+    await waitFor(() => {
+      expect(win.bg).toEqual([true]);
+    });
+    expect(atHide).toEqual({ outcome: "failed", reason: null, error: "other", account: ACCOUNT });
+    // The watchdog destroys main: the page just goes. The next launch reads the same record.
+    view.unmount();
+    expect(store.read()).toEqual({
+      outcome: "failed",
+      reason: null,
+      error: "other",
+      account: ACCOUNT,
     });
   });
 

@@ -152,6 +152,14 @@ pub struct ProfileSwitchedEvent {
     pub profile: String,
 }
 
+/// Main was shown again (second launch, Dock, menu) while it was hidden for a background close
+/// sync (SYNC-CLOSE-BG-b-r1, CCR-SYNC-CLOSE-BG-1): the close is cancelled. Sent to main only; its
+/// page keeps the window and lets the sync finish in it.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+#[tauri_specta(event_name = "close_sync_reopened")]
+pub struct CloseSyncReopenedEvent;
+
 /// Every event, for the tauri-specta builder.
 pub fn all() -> tauri_specta::Events {
     tauri_specta::collect_events![
@@ -162,6 +170,7 @@ pub fn all() -> tauri_specta::Events {
         DeepLinkEvent,
         MediaChangedEvent,
         MenuActionEvent,
-        ProfileSwitchedEvent
+        ProfileSwitchedEvent,
+        CloseSyncReopenedEvent
     ]
 }

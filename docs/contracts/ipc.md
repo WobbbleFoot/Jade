@@ -22,6 +22,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `sync_state` | `SyncStateEvent { status }` | sync (P13.06/P13.07) |
 | `deep_link` | `DeepLinkEvent { url }` | platform (P09.06) |
 | `media_changed` | `MediaChangedEvent { changed }` | sync media tracking (P07.03) |
+| `close_sync_reopened` | `CloseSyncReopenedEvent` (no payload: `null`) — to main only | platform `shell/close.rs`, when main is shown again (second launch, Dock, menu, a new main) while it is hidden for a background close sync; the page cancels the close and keeps the window (SYNC-CLOSE-BG-b-r1 D1, CCR-SYNC-CLOSE-BG-1) |
 | `menu_action` | `MenuActionEvent { action: MenuAction }` (57 actions, `app/src/platform/actions.json`) — to the focused window only | platform native menu (P09.05, CCR-1) |
 
 ## Commands
@@ -274,6 +275,7 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `windows_open` | window: WindowKind | `()` | P09.05 | Opens or focuses main/add/browse/note-types/settings/card-info/deck-options/stats (`index.html?window=<label>`). |
+| `windows_close_sync_background` | background: bool | `bool` | SYNC-CLOSE-BG-b (CCR-SYNC-CLOSE-BG-1) | Main window only (`cmds-main-shell`). `true`: hide main (window-level hide only) so its incremental close sync finishes in the background; returns `true` only when main is now hidden (false off main, on an OS that keeps the overlay, or if hiding failed). Main is destroyed 45 s later if still hidden (no job cancel). `false`: show main again (a full sync started, or destroy failed); returns `false`. |
 
 ### `plugins_*` — `protocols/plugin_commands.rs` — owner: platform (CCR-26)
 

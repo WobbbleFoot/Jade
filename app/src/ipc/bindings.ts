@@ -347,10 +347,19 @@ export const commands = {
 	syncFullSyncSummary: (options?: InvokeOptions) => typedError<FullSyncSummary, AppError>(__TAURI_INVOKE("sync_full_sync_summary", undefined, options)),
 	/**  Opens the window, or focuses it (unminimising and showing it) if it is already open. */
 	windowsOpen: (window: WindowKind, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_open", { window }, options)),
+	/**
+	 *  Sync on close (SYNC-CLOSE-BG-b): the main page asks to run its incremental close sync behind a
+	 *  hidden window (`background`), or to be shown again (a full sync started, or destroying failed).
+	 *  Returns true only when main is now hidden for it; false for any other window, when this OS
+	 *  keeps the overlay, or when hiding failed (the page then shows its overlay as before). Main is
+	 *  destroyed 45 s after hiding if its page has not ended the close by then.
+	 */
+	windowsCloseSyncBackground: (background: boolean, options?: InvokeOptions) => typedError<boolean, AppError>(__TAURI_INVOKE("windows_close_sync_background", { background }, options)),
 };
 
 /** Events */
 export const events = {
+	closeSyncReopened: makeEvent<CloseSyncReopenedEvent, CloseSyncReopenedEvent>("close_sync_reopened"),
 	dayRolledOver: makeEvent<DayRolledOverEvent, DayRolledOverEvent>("day_rolled_over"),
 	deepLink: makeEvent<DeepLinkEvent, DeepLinkEvent>("deep_link"),
 	mediaChanged: makeEvent<MediaChangedEvent, MediaChangedEvent>("media_changed"),
@@ -780,6 +789,13 @@ export type CheckDatabaseOutput = {
 	/**  `PRAGMA integrity_check` passed. */
 	integrityOk: boolean,
 };
+
+/**
+ *  Main was shown again (second launch, Dock, menu) while it was hidden for a background close
+ *  sync (SYNC-CLOSE-BG-b-r1, CCR-SYNC-CLOSE-BG-1): the close is cancelled. Sent to main only; its
+ *  page keeps the window and lets the sync finish in it.
+ */
+export type CloseSyncReopenedEvent = null;
 
 export type ComputeParamsResponse = {
 	/**  Trained parameters (defaults when there is not enough data). */
@@ -2329,6 +2345,7 @@ export type MockCommandHandlers = {
     syncWhoami: () => SyncIdentity | null | Promise<SyncIdentity | null>,
     syncFullSyncSummary: () => FullSyncSummary | Promise<FullSyncSummary>,
     windowsOpen: (args: { window: WindowKind }) => null | Promise<null>,
+    windowsCloseSyncBackground: (args: { background: boolean }) => boolean | Promise<boolean>,
 };
 
 /**
@@ -2512,6 +2529,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "sync_whoami": return mockCommandHandler(mockHandlers.syncWhoami, "sync_whoami", args);
             case "sync_full_sync_summary": return mockCommandHandler(mockHandlers.syncFullSyncSummary, "sync_full_sync_summary", args);
             case "windows_open": return mockCommandHandler(mockHandlers.windowsOpen, "windows_open", args);
+            case "windows_close_sync_background": return mockCommandHandler(mockHandlers.windowsCloseSyncBackground, "windows_close_sync_background", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

@@ -9,8 +9,8 @@ permissions = ["allow-app-info", "allow-app-legal", "allow-config-get-json", "al
 
 [[set]]
 identifier = "cmds-main-shell"
-description = "Main window shell: deep links and profile management."
-permissions = ["allow-app-take-deep-links", "allow-profiles-create", "allow-profiles-current", "allow-profiles-list", "allow-profiles-open", "allow-profiles-remove", "allow-profiles-rename"]
+description = "Main window shell: deep links, profile management and hiding main for its close sync."
+permissions = ["allow-app-take-deep-links", "allow-profiles-create", "allow-profiles-current", "allow-profiles-list", "allow-profiles-open", "allow-profiles-remove", "allow-profiles-rename", "allow-windows-close-sync-background"]
 
 [[set]]
 identifier = "cmds-undo"
