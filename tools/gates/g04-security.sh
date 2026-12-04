@@ -42,7 +42,11 @@ if in_lane policy; then
     python3 -I -c 'import json,sys;c=json.load(open(sys.argv[1]));csp=c["app"]["security"].get("csp");sys.exit(0 if csp else 1)' app/src-tauri/tauri.conf.json || fail "app CSP missing (ADR-0006)"
     notes+=("csp")
   fi
-  base=$(git merge-base HEAD main 2>/dev/null || echo HEAD)
+  # Compare with origin/main when there is one: a local `main` ref in a shared repo can be far
+  # behind and report capability changes that main already has (GATE-G4-BASE, 2026-12-04).
+  ref=main
+  git rev-parse -q --verify origin/main >/dev/null && ref=origin/main
+  base=$(git merge-base HEAD "$ref" 2>/dev/null || echo HEAD)
   if ! git diff --quiet "$base" -- app/src-tauri/capabilities 2>/dev/null; then
     echo "REVIEW: Tauri capabilities changed — master must review the diff (ORCHESTRATION §7.7)"
     notes+=("capabilities CHANGED→review")
