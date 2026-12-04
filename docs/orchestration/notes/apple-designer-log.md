@@ -2629,7 +2629,7 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 ### 2026-12-04T03:43Z — NAV-JITTER CI SUCCESS; MERGE-UNLOCK; step closed
 - Main CI run `47259634986` on `616d3ff4`: success (all jobs; fork-build/heavy skipped). MSG-OUT (master): result + MERGE-UNLOCK; SCREEN-DATA-WARM may rebase; next ROW-6B-UNDER-LOAD then AW-MOTION-b.
 
-### 2026-12-04T03:46Z — master: plan ROW-6B-UNDER-LOAD with FLAKE-SCREEN-CHANGE-CANCEL
+### 2026-12-04T03:43Z — master: plan ROW-6B-UNDER-LOAD with FLAKE-SCREEN-CHANGE-CANCEL
 - MSG-IN (master): unlock logged; plan ROW-6B-UNDER-LOAD together with FLAKE-SCREEN-CHANGE-CANCEL (screen-change-cancel ×2, -supersede, maintenance/job-ids.guard, + paged.test.tsx), one diagnosis (diagnosing-bugs first); AW-MOTION-b after; SCREEN-DATA-WARM's rebase agent starts now and asks for a Playwright slot; ask before mine.
 - MSG-OUT (master): agreed in principle; the plan goes to wobbblefoot before code (new joined step, paths outside mine: maintenance, features/browser → per-file grant or tested patches to the owner agent); slots after SCREEN-DATA-WARM's. Told the owner; planning starts on his go.
 
