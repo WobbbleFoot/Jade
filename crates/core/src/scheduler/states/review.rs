@@ -9,6 +9,7 @@ use super::{
 };
 use crate::cards::FsrsMemoryState;
 use crate::revlog::RevlogReviewKind;
+use crate::scheduler::fuzz::minimum_review_fuzz_interval;
 
 /// ANALYSIS §6.1 constants.
 #[allow(dead_code)] // Consumed by P03.06 (graduation, `ReviewState` defaults).
@@ -148,12 +149,34 @@ impl ReviewState {
     pub(crate) fn passing_review_intervals(self, ctx: &StateContext<'_>) -> (u32, u32, u32) {
         if let Some(states) = ctx.fsrs_next_states {
             // ANALYSIS §8.3: FSRS intervals (elapsed time is already in the model, so early
-            // and late reviews share this path), chained minimums, fuzz, no interval modifier.
-            let hard = constrain_passing_interval(ctx, states.hard.interval, 1, true);
-            let good =
-                constrain_passing_interval(ctx, states.good.interval, hard.saturating_add(1), true);
-            let easy =
-                constrain_passing_interval(ctx, states.easy.interval, good.saturating_add(1), true);
+            // and late reviews share this path), fuzz, no interval modifier. Each minimum keeps
+            // fuzz from going below the previous interval, then chains 1 / hard+1 / good+1
+            // (Anki `passing_fsrs_review_intervals`, states/review.rs:179-218).
+            let minimum = |interval: f32| {
+                minimum_review_fuzz_interval(
+                    interval,
+                    self.scheduled_days,
+                    ctx.maximum_review_interval,
+                )
+            };
+            let hard = constrain_passing_interval(
+                ctx,
+                states.hard.interval,
+                minimum(states.hard.interval).max(1),
+                true,
+            );
+            let good = constrain_passing_interval(
+                ctx,
+                states.good.interval,
+                minimum(states.good.interval).max(hard.saturating_add(1)),
+                true,
+            );
+            let easy = constrain_passing_interval(
+                ctx,
+                states.easy.interval,
+                minimum(states.easy.interval).max(good.saturating_add(1)),
+                true,
+            );
             (hard, good, easy)
         } else if self.days_late() < 0 {
             self.passing_early_review_intervals(ctx)

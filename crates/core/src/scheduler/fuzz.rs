@@ -101,7 +101,6 @@ pub(crate) fn anki_overshoot_possible(factor: Option<f32>, max: u32) -> bool {
 
 /// Minimum interval to use when fuzzing a review/reschedule interval, based on
 /// the previously scheduled interval.
-#[allow(dead_code)] // Consumed by P04.01/P04.04 (FSRS next states, rescheduling).
 pub(crate) fn minimum_review_fuzz_interval(
     interval: f32,
     previous_interval: u32,

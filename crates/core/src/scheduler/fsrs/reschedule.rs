@@ -18,7 +18,9 @@ use crate::error::{AppError, Result};
 use crate::ids::DeckConfigId;
 use crate::progress::JobContext;
 use crate::revlog::{RevlogEntry, RevlogReviewKind};
-use crate::scheduler::fuzz::{fuzz_factor, fuzz_seed, with_review_fuzz};
+use crate::scheduler::fuzz::{
+    fuzz_factor, fuzz_seed, minimum_review_fuzz_interval, with_review_fuzz,
+};
 
 /// Fixed simulator seed: the options screen shows the same curve for the same inputs.
 const SIMULATOR_SEED: u64 = 42;
@@ -32,6 +34,24 @@ fn counts_as_last_review(entry: &RevlogEntry) -> bool {
             RevlogReviewKind::Manual | RevlogReviewKind::Rescheduled
         )
         && !(entry.review_kind == RevlogReviewKind::Filtered && entry.ease_factor == 0)
+}
+
+/// The interval before the latest review, used as the reschedule fuzz minimum (ANALYSIS §8.3).
+/// Port of `previous_interval` in Anki's `get_last_revlog_info` (fsrs/memory_state.rs:479-510):
+/// the last rated, non-cram row's `lastIvl` when its button is above Again and `lastIvl ≥ 0`;
+/// a reset (Manual, factor 0) clears it; none reads as 0.
+fn previous_interval(entries: &[RevlogEntry]) -> u32 {
+    let mut previous = None;
+    for e in entries {
+        let cram = e.review_kind == RevlogReviewKind::Filtered && e.ease_factor == 0;
+        if e.button_chosen > 0 && !cram {
+            previous = (e.last_interval >= 0 && e.button_chosen > 1)
+                .then(|| u32::try_from(e.last_interval).unwrap_or(0));
+        } else if e.review_kind == RevlogReviewKind::Manual && e.ease_factor == 0 {
+            previous = None;
+        }
+    }
+    previous.unwrap_or(0)
 }
 
 impl Collection {
@@ -113,7 +133,12 @@ impl Collection {
                 .inner()
                 .next_interval(Some(memory.stability), desired_retention, 0);
             let fuzz = fuzz_factor(fuzz_seed(card.id, card.reps, self.fuzz_mode()));
-            let interval = with_review_fuzz(fuzz, ideal, 1, config.maximum_review_interval.max(1));
+            let max_interval = config.maximum_review_interval.max(1);
+            // Anki fsrs/memory_state.rs:207-209: fuzz never goes below the previous interval.
+            let min_interval =
+                minimum_review_fuzz_interval(ideal, previous_interval(&entries), max_interval)
+                    .max(1);
+            let interval = with_review_fuzz(fuzz, ideal, min_interval, max_interval);
             let in_filtered = card.original_deck_id.0 != 0;
             let today = i64::from(timing.days_elapsed);
             let last_review_day = today - i64::from(days_elapsed(last_review, timing.next_day_at));

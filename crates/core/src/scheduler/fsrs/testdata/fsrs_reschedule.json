@@ -889,6 +889,45 @@
       ],
       "idx": 21,
       "name": "filtered_deck_review"
+     },
+     {
+      "card": {
+       "dueDays": 30,
+       "ivl": 48,
+       "lrtDaysAgo": 17,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 21,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 21,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 48,
+        "lastIvl": 47,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "idx": 22,
+      "name": "review_previous_interval_above_ideal"
      }
     ],
     "ctx": {},
@@ -1181,6 +1220,18 @@
       "odueDaysFromToday": 28,
       "queue": 2,
       "type": 2
+     },
+     {
+      "dueDaysFromToday": 29,
+      "factor": 0,
+      "hasMemory": true,
+      "ivl": 47,
+      "memoryAfter": {
+       "difficulty": 2.1040000915527344,
+       "stability": 13.835800170898438
+      },
+      "queue": 2,
+      "type": 2
      }
     ],
     "before": [
@@ -1360,6 +1411,14 @@
       "odueDaysFromToday": 3,
       "queue": 2,
       "type": 2
+     },
+     {
+      "dueDaysFromToday": 30,
+      "factor": 0,
+      "hasMemory": false,
+      "ivl": 48,
+      "queue": 2,
+      "type": 2
      }
     ],
     "newRevlog": [
@@ -1486,6 +1545,15 @@
       "factor": 222,
       "ivl": 46,
       "lastIvl": 20,
+      "time": 0,
+      "type": 5
+     },
+     {
+      "cid": 102300,
+      "ease": 0,
+      "factor": 222,
+      "ivl": 47,
+      "lastIvl": 48,
       "time": 0,
       "type": 5
      }
@@ -2378,6 +2446,45 @@
       ],
       "idx": 21,
       "name": "filtered_deck_review"
+     },
+     {
+      "card": {
+       "dueDays": 30,
+       "ivl": 48,
+       "lrtDaysAgo": 17,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 21,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 21,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 48,
+        "lastIvl": 47,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "idx": 22,
+      "name": "review_previous_interval_above_ideal"
      }
     ],
     "ctx": {
@@ -2672,6 +2779,18 @@
       "odueDaysFromToday": 12,
       "queue": 2,
       "type": 2
+     },
+     {
+      "dueDaysFromToday": 12,
+      "factor": 0,
+      "hasMemory": true,
+      "ivl": 30,
+      "memoryAfter": {
+       "difficulty": 2.1040000915527344,
+       "stability": 13.835800170898438
+      },
+      "queue": 2,
+      "type": 2
      }
     ],
     "before": [
@@ -2851,6 +2970,14 @@
       "odueDaysFromToday": 3,
       "queue": 2,
       "type": 2
+     },
+     {
+      "dueDaysFromToday": 30,
+      "factor": 0,
+      "hasMemory": false,
+      "ivl": 48,
+      "queue": 2,
+      "type": 2
      }
     ],
     "newRevlog": [
@@ -2977,6 +3104,15 @@
       "factor": 222,
       "ivl": 30,
       "lastIvl": 20,
+      "time": 0,
+      "type": 5
+     },
+     {
+      "cid": 102300,
+      "ease": 0,
+      "factor": 222,
+      "ivl": 30,
+      "lastIvl": 48,
       "time": 0,
       "type": 5
      }
@@ -3869,6 +4005,45 @@
       ],
       "idx": 21,
       "name": "filtered_deck_review"
+     },
+     {
+      "card": {
+       "dueDays": 30,
+       "ivl": 48,
+       "lrtDaysAgo": 17,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 21,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 21,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 48,
+        "lastIvl": 47,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "idx": 22,
+      "name": "review_previous_interval_above_ideal"
      }
     ],
     "ctx": {},
@@ -4099,6 +4274,15 @@
       "odueDaysFromToday": 3,
       "queue": 2,
       "type": 2
+     },
+     {
+      "dueDaysFromToday": 30,
+      "factor": 0,
+      "hasMemory": false,
+      "ivl": 48,
+      "memoryAfter": null,
+      "queue": 2,
+      "type": 2
      }
     ],
     "before": [
@@ -4276,6 +4460,14 @@
       "hasMemory": false,
       "ivl": 20,
       "odueDaysFromToday": 3,
+      "queue": 2,
+      "type": 2
+     },
+     {
+      "dueDaysFromToday": 30,
+      "factor": 0,
+      "hasMemory": false,
+      "ivl": 48,
       "queue": 2,
       "type": 2
      }
