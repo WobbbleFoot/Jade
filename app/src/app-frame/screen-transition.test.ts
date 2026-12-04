@@ -558,3 +558,86 @@ describe("changeScreen", () => {
     });
   });
 });
+
+/**
+ * SCREEN-HOLD-OWED-TEST: what the screen on show is owed (its `after`: scroll, focus) runs at most
+ * once, and never once a newer change has committed, whichever ends first: the change's own wait
+ * for its screen, a cancel, or a newer change. The orders below are every way the three can meet.
+ */
+describe("a change's `after` runs at most once, never after a newer commit", () => {
+  /** A `ready` the test settles by hand. */
+  function gate() {
+    let open: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return { ready: () => ready, open };
+  }
+  /** Lets every settled promise chain run (no timers). */
+  const flush = async () => {
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+  };
+
+  for (const api of [true, false]) {
+    const how = api ? "with the View Transitions API" : "without it";
+
+    it(`${how}: commit, cancel, then its own wait ends: once, at the cancel`, async () => {
+      if (api) installFakeApi();
+      const a = gate();
+      const after = vi.fn();
+      const p = changeScreen({ direction: "forward", commit: vi.fn(), ready: a.ready, after });
+      await flush();
+      expect(after).not.toHaveBeenCalled();
+      cancelScreenChange();
+      expect(after).toHaveBeenCalledTimes(1);
+      a.open();
+      await p;
+      await flush();
+      expect(after).toHaveBeenCalledTimes(1);
+    });
+
+    it(`${how}: commit, a newer commit, then the first wait ends: only the newer one's`, async () => {
+      if (api) installFakeApi();
+      const a = gate();
+      const b = gate();
+      const afterA = vi.fn();
+      const afterB = vi.fn();
+      const first = changeScreen({
+        direction: "forward",
+        commit: vi.fn(),
+        ready: a.ready,
+        after: afterA,
+      });
+      await flush();
+      const second = changeScreen({
+        direction: "forward",
+        commit: vi.fn(),
+        ready: b.ready,
+        after: afterB,
+      });
+      await flush();
+      a.open();
+      await first;
+      await flush();
+      expect(afterA).not.toHaveBeenCalled();
+      b.open();
+      await second;
+      await flush();
+      expect(afterA).not.toHaveBeenCalled();
+      expect(afterB).toHaveBeenCalledTimes(1);
+    });
+
+    it(`${how}: its wait ends, then a cancel: once, at the wait`, async () => {
+      if (api) installFakeApi();
+      const a = gate();
+      const after = vi.fn();
+      const p = changeScreen({ direction: "forward", commit: vi.fn(), ready: a.ready, after });
+      a.open();
+      await p;
+      await flush();
+      expect(after).toHaveBeenCalledTimes(1);
+      cancelScreenChange();
+      expect(after).toHaveBeenCalledTimes(1);
+    });
+  }
+});

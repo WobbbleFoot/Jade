@@ -84,7 +84,12 @@ interface Owed {
 /** What the screen on show is still owed: set at each commit, cleared once its `after` runs. */
 let owed: Owed | null = null;
 
-/** Runs `entry`'s `after` if it is still the one owed; never twice. */
+/**
+ * Runs `entry`'s `after` if it is still the one owed; never twice. One of two guards for the same
+ * rule (SCREEN-HOLD-OWED-TEST): each call site also checks `latest()`, and either guard alone
+ * keeps a stale or second `after` from running. Removing one leaves every test green; removing
+ * both on a path turns `screen-transition.test.ts` red. Keep both: a new call site may skip one.
+ */
 function settle(entry: Owed | null): void {
   if (entry === null || owed !== entry) return;
   owed = null;
