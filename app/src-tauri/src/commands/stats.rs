@@ -99,22 +99,34 @@ mod tests {
     use crate::commands::browser::test_support::{open_state, seed};
     use jade_core::AppErrorKind;
     use jade_core::search::SearchOrder;
+    use jade_core::stats::CardCounts;
 
     #[test]
     fn graphs_and_card_stats_read_the_open_collection() {
         let (_dir, st) = open_state("cmd-stats");
-        st.with_col_blocking(|col| {
-            seed(col);
-            Ok(())
-        })
-        .unwrap();
-        st.with_col_blocking(|col| col.graphs("deck:*", 30).map(|_| ()))
+        let (apple, _) = st.with_col_blocking(|col| Ok(seed(col))).unwrap();
+        let graphs = st
+            .with_col_blocking(|col| col.graphs("deck:*", 30))
             .unwrap();
+        // Three fresh notes: three new cards and nothing else.
+        assert_eq!(
+            graphs.card_counts,
+            CardCounts {
+                new: 3,
+                ..CardCounts::default()
+            }
+        );
         let card = st
             .with_col_blocking(|col| col.search_cards("front:apple", SearchOrder::None))
             .unwrap()[0];
-        st.with_col_blocking(|col| col.card_stats(card).map(|_| ()))
-            .unwrap();
+        let stats = st.with_col_blocking(|col| col.card_stats(card)).unwrap();
+        assert_eq!(stats.card_id, card);
+        assert_eq!(stats.note_id, apple);
+        assert_eq!(stats.deck, "Default");
+        // The seed's "Basic" meets the stock "Basic" of a fresh collection, so core makes the
+        // name unique with a "+", like Anki's `ensure_notetype_name_unique`.
+        assert_eq!(stats.notetype, "Basic+");
+        assert_eq!(stats.template, "Card 1");
     }
 
     #[test]
@@ -127,13 +139,17 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        st.with_col_blocking(|col| col.insights_tree(InsightsPeriod::Week).map(|_| ()))
+        let tree = st
+            .with_col_blocking(|col| col.insights_tree(InsightsPeriod::Week))
             .unwrap();
-        st.with_col_blocking(|col| {
-            col.deck_insights(DeckId(1), InsightsPeriod::Month, true)
-                .map(|_| ())
-        })
-        .unwrap();
+        let default = tree.nodes.iter().find(|n| n.deck_id == DeckId(1));
+        assert_eq!(default.map(|n| n.card_count), Some(3));
+        let deck = st
+            .with_col_blocking(|col| col.deck_insights(DeckId(1), InsightsPeriod::Month, true))
+            .unwrap();
+        assert_eq!(deck.node.deck_id, DeckId(1));
+        assert_eq!(deck.node.card_count, 3);
+        assert_eq!(deck.forecast_next_7.len(), 7);
     }
 
     #[test]
@@ -156,8 +172,12 @@ mod tests {
             map.due_day.len(),
         ];
         assert_eq!(lens, [n; 5]);
-        st.with_col_blocking(|col| col.trouble_spots(DeckId(1)).map(|_| ()))
+        // Nothing has been reviewed, so there are no leeches and no hardest cards.
+        let spots = st
+            .with_col_blocking(|col| col.trouble_spots(DeckId(1)))
             .unwrap();
+        assert!(spots.leeches.is_empty());
+        assert!(spots.hardest_cards.is_empty());
         let card = map.card_ids[0];
         let ci = st.with_col_blocking(|col| col.card_insights(card)).unwrap();
         assert_eq!(ci.card_id, card);
@@ -173,6 +193,6 @@ mod tests {
         let err = st
             .with_col_blocking(|col| col.graphs("\"open", 30).map(|_| ()))
             .unwrap_err();
-        assert_ne!(err.kind, AppErrorKind::NotFound);
+        assert_eq!(err.kind, AppErrorKind::SearchError);
     }
 }
