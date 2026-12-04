@@ -201,6 +201,43 @@ describe("job ids come from the core", () => {
     expect(check('export { newJobId } from "../maintenance/api";')).toEqual([]);
   });
 
+  // Every snippet the rules above flag. The tree scan only parses files the text filter lets
+  // through (FLAKE-UNDER-LOAD: parsing every file took 9 s on a quarter of a core, past the 15 s
+  // limit at the gate's load), so the filter must let each of these through.
+  const FLAGGED: readonly (readonly [string, string])[] = [
+    ["api.schedulerFsrsSimulate(req, 0);", "x.ts"],
+    ["commands.mediaCheck(base + 1);", "x.ts"],
+    ["api.importColpkg(path, newJobId());", "x.ts"],
+    ["api.syncMedia(Date.now());", "x.ts"],
+    ["api.jobsCancel(-1);", "x.ts"],
+    ["let nextJob = 1_000;", "x.ts"],
+    ["const jobId = Math.floor(Math.random() * 1e9);", "x.ts"],
+    ["const o = { jobId: Date.now() % 100000 };", "x.ts"],
+    ["this.jobId = performance.now();", "x.ts"],
+    ["nextJobId++;", "x.ts"],
+    ["state.currentJobId += 1;", "x.ts"],
+    ["export function newJobId() { return 1; }", "features/sync/api.ts"],
+    ["const nextJobId = () => 7;", "features/x.ts"],
+    // Each job command, given a literal id at its own position.
+    ...[...COMMANDS].map(
+      ([name, at]) =>
+        [`api.${name}(${[...Array<string>(at).fill("a"), "0"].join(", ")});`, "x.ts"] as const,
+    ),
+  ];
+
+  it("the scan's text filter lets through every snippet the rules flag", () => {
+    for (const [source, path] of FLAGGED) {
+      expect(check(source, path), source).not.toEqual([]);
+      expect(mayHaveJobIdProblems(source, COMMANDS), source).toBe(true);
+    }
+  });
+
+  it("the scan's text filter passes over a file with no job words", () => {
+    expect(mayHaveJobIdProblems("const n = Math.random() * 10; api.decksGet(0);", COMMANDS)).toBe(
+      false,
+    );
+  });
+
   it("no source file makes up a job id", () => {
     const problems = files(SRC).flatMap((p) =>
       findJobIdProblems(readFileSync(p, "utf8"), relative(SRC, p), COMMANDS),
