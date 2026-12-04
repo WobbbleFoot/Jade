@@ -90,6 +90,7 @@ function worstData(): GraphsData {
     },
     fsrs: false,
     rolloverHour: 4,
+    todayDate: "2026-11-25",
   };
 }
 

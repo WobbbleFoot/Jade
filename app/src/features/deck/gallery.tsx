@@ -19,6 +19,7 @@ const info = (over: Partial<CongratsInfo> = {}): CongratsInfo => ({
   haveUserBuried: false,
   isFilteredDeck: false,
   nextDayAt: Math.floor(new Date(2026, 10, 26, 4, 0).getTime() / 1000),
+  nextDayWhen: "tomorrow",
   ...over,
 });
 

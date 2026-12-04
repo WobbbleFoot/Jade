@@ -194,7 +194,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `study_queued_cards` | scope: StudyScope, fetch_limit: u32, intraday_learning_only: bool | `QueuedCards` | P05.04 | Next cards for the scope (`StudyScope` = `"currentDeck"` \| `"collection"`; collection is "Study All", A-P11.01, CCR-29). With `intraday_learning_only` the result is every now and ahead learning card and `fetch_limit` is ignored, as in Anki (LEARN-FETCH-LIMIT). |
 | `study_counts` | scope: StudyScope | `QueueCounts` | P05.04 | Counts for the scope (CCR-29). |
 | `study_deck_tree` | — | `DeckTreeNodeWithCounts` | P05.05 | Deck list with counts, `estimatedSecs` and `totalCards` (subtree, all queues; CCR-22). |
-| `study_congrats_info` | deck_id: Option<DeckId> | `CongratsInfo` | P05.05 | Congrats screen info; `None` = current deck, `Some` leaves the current deck unchanged (CCR-22). |
+| `study_congrats_info` | deck_id: Option<DeckId> | `CongratsInfo` | P05.05 | Congrats screen info; `None` = current deck, `Some` leaves the current deck unchanged (CCR-22). `nextDayWhen` = "today"/"tomorrow" for `nextDayAt` in local dates at the real offset (CCR-DAY-1). |
 
 ### `search_*` — `commands/search.rs` — owner: queues-search
 
@@ -226,7 +226,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `stats_graphs` | search: String, days: u32 | `GraphsData` | P06.05 | Statistics screen data (home heatmap uses it too). |
+| `stats_graphs` | search: String, days: u32 | `GraphsData` | P06.05 | Statistics screen data (home heatmap uses it too). `todayDate` = "YYYY-MM-DD" on which the current study day began, day 0 of `futureDue` (CCR-DAY-1). |
 | `stats_card` | card_id: CardId | `CardStats` | P06.05 | Card Info. |
 | `stats_insights_tree` | period: InsightsPeriod | `InsightsTree` | P18.01 | Insights dashboard tree (phase 18). Wired (CCR-30). |
 | `stats_insights_deck` | deck_id: DeckId, period: InsightsPeriod, include_streak: bool | `DeckInsights` | P18.01 | Insights deck screen KPIs + series. Wired (CCR-30). |

@@ -5,6 +5,7 @@
 
 pub(crate) mod builder;
 pub(crate) mod counts;
+mod day;
 pub(crate) mod gather;
 pub(crate) mod limits;
 mod session;
@@ -150,6 +151,20 @@ pub struct CongratsInfo {
     pub is_filtered_deck: bool,
     /// When the next study day begins.
     pub next_day_at: TimestampSecs,
+    /// Whether `next_day_at` falls on today's local calendar date or tomorrow's, at the UTC
+    /// offset really in effect at each instant, so the word agrees with the time the UI shows
+    /// (DAY-FROM-CORE, ANALYSIS §4).
+    pub next_day_when: NextDayWhen,
+}
+
+/// The calendar day on which the next study day starts, relative to now (the completion
+/// screen's "the next day starts today/tomorrow at …"). It is never more than 24 h away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum NextDayWhen {
+    Today,
+    Tomorrow,
 }
 
 impl Collection {

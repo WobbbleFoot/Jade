@@ -4,19 +4,23 @@
 //! card of the first note is in intraday learning, due a minute ago). P uses the "parent"
 //! preset, P::C1 the "child" preset, P::C2 and P::C2::G the default preset.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicI64;
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::Instant;
 
 use crate::cards::{Card, CardQueue, CardType};
-use crate::collection::Collection;
-use crate::config::BoolKey;
+use crate::collection::{Collection, CollectionBuilder};
+use crate::config::{BoolKey, ConfigKey};
 use crate::deckconfig::DeckConfigInner;
 use crate::decks::DeckKind;
 use crate::ids::{DeckId, NotetypeId};
 use crate::notes::Note;
 use crate::notetype::{CardTemplate, NoteField, Notetype};
 use crate::ops::Op;
-use crate::scheduler::queue::DeckTreeNodeWithCounts;
-use crate::time::FixedClock;
+use crate::scheduler::fuzz::FuzzMode;
+use crate::scheduler::queue::{DeckTreeNodeWithCounts, NextDayWhen};
+use crate::time::{Clock, FixedClock, TimestampMillis, TimestampSecs};
 
 const NOW: i64 = 1_710_084_600;
 
@@ -472,4 +476,129 @@ fn deck_tree_budget() {
     if !cfg!(debug_assertions) && crate::heavy_cases::is_full(200_000) {
         assert!(elapsed.as_millis() < 100, "deck tree took {elapsed:?}");
     }
+}
+
+// ---- next_day_when: "the next day starts today/tomorrow", from core (DAY-FROM-CORE) ----
+
+/// A clock in a real time zone: `local_offset_mins_at` reads the zone's offset at each instant,
+/// as `SystemClock` does (timing.rs `zone_west`).
+#[derive(Debug)]
+struct ZoneClock {
+    now: AtomicI64,
+    tz: jiff::tz::TimeZone,
+}
+
+impl Clock for ZoneClock {
+    fn now_millis(&self) -> TimestampMillis {
+        TimestampSecs(self.now.load(SeqCst)).as_millis()
+    }
+
+    fn local_offset_mins_at(&self, stamp: TimestampSecs) -> i32 {
+        let ts = jiff::Timestamp::from_second(stamp.0).unwrap();
+        -self.tz.to_offset(ts).seconds() / 60
+    }
+}
+
+impl ZoneClock {
+    fn set(&self, rfc3339: &str) {
+        self.now.store(instant(rfc3339), SeqCst);
+    }
+}
+
+/// Seconds of an RFC 3339 instant with an explicit offset.
+fn instant(rfc3339: &str) -> i64 {
+    rfc3339.parse::<jiff::Timestamp>().unwrap().as_second()
+}
+
+/// A collection created at `created` in `zone` (crt = that day's 04:00 local, rollover 4).
+fn zone_collection(zone: &str, created: &str) -> (Collection, Arc<ZoneClock>) {
+    let clock = Arc::new(ZoneClock {
+        now: AtomicI64::new(instant(created)),
+        tz: jiff::tz::TimeZone::get(zone).unwrap(),
+    });
+    let col = CollectionBuilder::in_memory()
+        .clock(clock.clone())
+        .fuzz(FuzzMode::Off)
+        .build()
+        .unwrap();
+    (col, clock)
+}
+
+#[test]
+fn next_day_when_serializes_as_camel_case_words() {
+    assert_eq!(
+        serde_json::to_string(&NextDayWhen::Today).unwrap(),
+        r#""today""#
+    );
+    assert_eq!(
+        serde_json::to_string(&NextDayWhen::Tomorrow).unwrap(),
+        r#""tomorrow""#
+    );
+}
+
+/// The DST table (rollover 4, America/New_York): the word compares the local date of
+/// `next_day_at` with today's local date, so before 04:00 the next day starts "today".
+#[test]
+fn next_day_when_across_new_york_dst_changes() {
+    let (mut col, clock) = zone_collection("America/New_York", "2024-01-01T12:00:00-05:00");
+    let cases = [
+        // Spring forward, 2024-03-10 02:00 EST -> 03:00 EDT.
+        ("2024-03-10T03:59:59-04:00", NextDayWhen::Today),
+        ("2024-03-10T04:30:00-04:00", NextDayWhen::Tomorrow),
+        // Fall back, 2024-11-03 02:00 EDT -> 01:00 EST.
+        ("2024-11-03T03:30:00-05:00", NextDayWhen::Today),
+        ("2024-11-03T04:00:00-05:00", NextDayWhen::Tomorrow),
+        // Anki's fixed offset at now puts next_day_at at 04:00 EDT = 03:00 EST: still today.
+        ("2024-11-03T01:30:00-04:00", NextDayWhen::Today),
+        // Just after midnight on an ordinary day: the day began yesterday, ends today at 04:00.
+        ("2024-06-15T00:00:01-04:00", NextDayWhen::Today),
+        ("2024-06-15T12:00:00-04:00", NextDayWhen::Tomorrow),
+    ];
+    for (now, expected) in cases {
+        clock.set(now);
+        let info = col.congrats_info(None).unwrap();
+        assert_eq!(info.next_day_when, expected, "at {now}");
+    }
+}
+
+/// Rollover 0: the next day starts at the coming local midnight, so "tomorrow", also on both
+/// New York DST days, except in the fall-back night's EDT hours (below).
+#[test]
+fn next_day_when_with_rollover_0_is_tomorrow() {
+    let (mut col, clock) = zone_collection("America/New_York", "2024-01-01T12:00:00-05:00");
+    col.set_config(ConfigKey::Rollover, &0u8).unwrap();
+    for now in [
+        "2024-03-09T12:00:00-05:00",
+        "2024-03-10T00:00:00-05:00",
+        "2024-03-10T03:30:00-04:00",
+        "2024-03-10T23:59:59-04:00",
+        "2024-11-02T23:59:59-04:00",
+        "2024-11-03T01:30:00-05:00",
+        "2024-11-03T12:00:00-05:00",
+    ] {
+        clock.set(now);
+        let info = col.congrats_info(None).unwrap();
+        assert_eq!(info.next_day_when, NextDayWhen::Tomorrow, "at {now}");
+    }
+    // Computed in the fall-back night's EDT hours, Anki's fixed EDT offset puts next_day_at at
+    // 2024-11-04 00:00 EDT = 2024-11-03 23:00 EST (timing.rs `dst_fall_back_day` quirk). The UI
+    // shows 11 PM for it, so the real-offset word is "today".
+    clock.set("2024-11-03T01:30:00-04:00");
+    let info = col.congrats_info(None).unwrap();
+    assert_eq!(info.next_day_at.0, instant("2024-11-04T00:00:00-04:00"));
+    assert_eq!(info.next_day_when, NextDayWhen::Today);
+}
+
+/// The real-offset choice (owner's answer Q3, ANALYSIS §4): in a zone whose DST change falls at
+/// midnight, Anki's fixed offset at now gives next_day_at = 00:00 -03 on 2024-04-07, which is
+/// 23:00 -04 on 2024-04-06 at the offset really in effect then (America/Santiago falls back at
+/// 03:00 UTC). The UI shows that time as 23:00 today, so the word is "today", not "tomorrow".
+#[test]
+fn next_day_when_uses_the_real_offset_when_dst_changes_at_midnight() {
+    let (mut col, clock) = zone_collection("America/Santiago", "2024-01-01T12:00:00-03:00");
+    col.set_config(ConfigKey::Rollover, &0u8).unwrap();
+    clock.set("2024-04-06T12:00:00-03:00");
+    let info = col.congrats_info(None).unwrap();
+    assert_eq!(info.next_day_at.0, instant("2024-04-07T00:00:00-03:00"));
+    assert_eq!(info.next_day_when, NextDayWhen::Today);
 }

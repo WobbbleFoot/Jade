@@ -321,6 +321,7 @@ impl Collection {
             have_user_buried: user_buried > 0,
             is_filtered_deck: deck.is_filtered(),
             next_day_at: timing.next_day_at,
+            next_day_when: self.next_day_when(&timing),
         })
     }
 }

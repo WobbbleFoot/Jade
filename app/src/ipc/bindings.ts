@@ -819,6 +819,12 @@ export type CongratsInfo = {
 	isFilteredDeck: boolean,
 	/**  When the next study day begins. */
 	nextDayAt: TimestampSecs,
+	/**
+	 *  Whether `next_day_at` falls on today's local calendar date or tomorrow's, at the UTC
+	 *  offset really in effect at each instant, so the word agrees with the time the UI shows
+	 *  (DAY-FROM-CORE, ANALYSIS §4).
+	 */
+	nextDayWhen: NextDayWhen,
 };
 
 export type CramKind = "new" | "due" | "review" | "all";
@@ -1256,6 +1262,11 @@ export type GraphsData = {
 	trueRetention: TrueRetentionTable,
 	fsrs: boolean,
 	rolloverHour: number,
+	/**
+	 *  The local calendar date (`YYYY-MM-DD`) on which the current study day began: day 0 of
+	 *  `future_due`. The UI labels days from it (DAY-FROM-CORE, ANALYSIS §4).
+	 */
+	todayDate: string,
 };
 
 export type HistogramBucket = {
@@ -1466,6 +1477,12 @@ export type NewState = {
 	/**  Position in the new-card order. */
 	position: number,
 };
+
+/**
+ *  The calendar day on which the next study day starts, relative to now (the completion
+ *  screen's "the next day starts today/tomorrow at …"). It is never more than 24 h away.
+ */
+export type NextDayWhen = "today" | "tomorrow";
 
 /**  Settings of a normal deck. */
 export type NormalDeck = {

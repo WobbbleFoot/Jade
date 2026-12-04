@@ -69,6 +69,7 @@ describe("deck overview model", () => {
       haveUserBuried: true,
       isFilteredDeck: false,
       nextDayAt: 1000,
+      nextDayWhen: "tomorrow",
     };
     expect(completionView(info)).toEqual({
       learningWait: { cards: 3, secs: 120 },

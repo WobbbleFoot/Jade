@@ -169,6 +169,7 @@ impl Collection {
             true_retention: self.true_retention(&scope, nda)?,
             fsrs,
             rollover_hour: prefs.rollover,
+            today_date: self.study_day_date(&timing),
         })
         .map(|mut data| {
             data.future_due_has_backlog = data.future_due.iter().any(|d| d.day < 0);

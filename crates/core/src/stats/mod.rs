@@ -175,6 +175,9 @@ pub struct GraphsData {
     pub true_retention: TrueRetentionTable,
     pub fsrs: bool,
     pub rollover_hour: u8,
+    /// The local calendar date (`YYYY-MM-DD`) on which the current study day began: day 0 of
+    /// `future_due`. The UI labels days from it (DAY-FROM-CORE, ANALYSIS §4).
+    pub today_date: String,
 }
 
 /// Card Info (P11.18).

@@ -332,6 +332,7 @@ function graphs(store: MockStore, days: number): GraphsData {
     },
     fsrs: store.bools.get("fsrs") ?? true,
     rolloverHour: 4,
+    todayDate: "2026-11-18", // NOW_SECS (fixtures.ts)
   };
 }
 
@@ -834,6 +835,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       haveUserBuried: false,
       isFilteredDeck: false,
       nextDayAt: NOW_SECS + 6 * 3600,
+      nextDayWhen: "tomorrow",
     }),
 
     // Search & browser (substring match on fields; the real engine is P06)

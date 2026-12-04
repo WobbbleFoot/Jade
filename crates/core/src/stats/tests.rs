@@ -5,6 +5,13 @@ use super::*;
 use crate::config::BoolKey;
 use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype};
 use crate::time::FixedClock;
+use std::sync::Arc;
+use std::sync::atomic::AtomicI64;
+use std::sync::atomic::Ordering::SeqCst;
+
+use crate::collection::CollectionBuilder;
+use crate::scheduler::fuzz::FuzzMode;
+use crate::time::{Clock, TimestampMillis};
 
 const NOW: i64 = 1_710_084_600;
 const DAY: i64 = 86_400;
@@ -366,4 +373,103 @@ fn card_stats_new_learning_and_fsrs() {
 fn card_stats_unknown_card() {
     let mut f = Fixture::new();
     assert!(f.col.card_stats(CardId(1)).is_err());
+}
+
+// ---- today_date: the study day's calendar date, from core (DAY-FROM-CORE, ANALYSIS §4) ----
+
+/// A clock in a real time zone: `local_offset_mins_at` reads the zone's offset at each instant,
+/// as `SystemClock` does (timing.rs `zone_west`).
+#[derive(Debug)]
+struct ZoneClock {
+    now: AtomicI64,
+    tz: jiff::tz::TimeZone,
+}
+
+impl Clock for ZoneClock {
+    fn now_millis(&self) -> TimestampMillis {
+        TimestampSecs(self.now.load(SeqCst)).as_millis()
+    }
+
+    fn local_offset_mins_at(&self, stamp: TimestampSecs) -> i32 {
+        let ts = jiff::Timestamp::from_second(stamp.0).unwrap();
+        -self.tz.to_offset(ts).seconds() / 60
+    }
+}
+
+impl ZoneClock {
+    fn set(&self, rfc3339: &str) {
+        self.now.store(instant(rfc3339), SeqCst);
+    }
+}
+
+/// Seconds of an RFC 3339 instant with an explicit offset.
+fn instant(rfc3339: &str) -> i64 {
+    rfc3339.parse::<jiff::Timestamp>().unwrap().as_second()
+}
+
+/// A collection created at `created` in `zone` (crt = that day's 04:00 local, rollover 4).
+fn zone_collection(zone: &str, created: &str) -> (Collection, Arc<ZoneClock>) {
+    let clock = Arc::new(ZoneClock {
+        now: AtomicI64::new(instant(created)),
+        tz: jiff::tz::TimeZone::get(zone).unwrap(),
+    });
+    let col = CollectionBuilder::in_memory()
+        .clock(clock.clone())
+        .fuzz(FuzzMode::Off)
+        .build()
+        .unwrap();
+    (col, clock)
+}
+
+/// The DST table (rollover 4, America/New_York): `today_date` is the local date on which the
+/// current study day began, so it changes at 04:00 local, not at midnight, on both DST days.
+#[test]
+fn today_date_across_new_york_dst_changes() {
+    let (mut col, clock) = zone_collection("America/New_York", "2024-01-01T12:00:00-05:00");
+    let cases = [
+        // Spring forward, 2024-03-10 02:00 EST -> 03:00 EDT.
+        ("2024-03-10T03:59:59-04:00", "2024-03-09"),
+        ("2024-03-10T04:30:00-04:00", "2024-03-10"),
+        // Fall back, 2024-11-03 02:00 EDT -> 01:00 EST.
+        ("2024-11-03T03:30:00-05:00", "2024-11-02"),
+        ("2024-11-03T04:00:00-05:00", "2024-11-03"),
+        // Anki's fixed offset at now: at the first 01:30 (EDT) the day still began on Nov 2.
+        ("2024-11-03T01:30:00-04:00", "2024-11-02"),
+        // An ordinary day, before and after the rollover.
+        ("2024-06-15T03:00:00-04:00", "2024-06-14"),
+        ("2024-06-15T23:59:59-04:00", "2024-06-15"),
+    ];
+    for (now, expected) in cases {
+        clock.set(now);
+        assert_eq!(col.graphs("", 0).unwrap().today_date, expected, "at {now}");
+    }
+}
+
+/// ANALYSIS §4: `today_date` advances exactly when `days_elapsed` does (Anki's cutoff,
+/// anki-ref rslib/src/scheduler/timing.rs:27-77), here across Sydney's 2024-04-07 change
+/// (03:00 AEDT -> 02:00 AEST), in 15-minute steps.
+#[test]
+fn today_date_advances_with_days_elapsed_across_sydney_dst() {
+    let (mut col, clock) = zone_collection("Australia/Sydney", "2024-01-01T12:00:00+11:00");
+    let start = instant("2024-04-05T12:00:00+11:00");
+    clock.now.store(start, SeqCst);
+    let date_now = |col: &mut Collection| -> jiff::civil::Date {
+        col.graphs("", 0).unwrap().today_date.parse().unwrap()
+    };
+    let mut prev_day = col.timing_today().unwrap().days_elapsed;
+    let mut prev_date = date_now(&mut col);
+    assert_eq!(prev_date.to_string(), "2024-04-05");
+    for step in 1..=(4 * 96) {
+        clock.now.store(start + step * 900, SeqCst);
+        let day = col.timing_today().unwrap().days_elapsed;
+        let date = date_now(&mut col);
+        if day == prev_day {
+            assert_eq!(date, prev_date, "step {step}");
+        } else {
+            assert_eq!(day, prev_day + 1, "step {step}");
+            assert_eq!(date, prev_date.tomorrow().unwrap(), "step {step}");
+        }
+        (prev_day, prev_date) = (day, date);
+    }
+    assert_eq!(prev_date.to_string(), "2024-04-09");
 }
