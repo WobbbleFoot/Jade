@@ -23,7 +23,8 @@
 //! `window.onerror` and unhandled rejections report through `probe_info` with an `error`. Rust
 //! waits up to 60 s for the info (or an error) and then up to 60 s for `probe_done`.
 //!
-//! Exit codes: 0 complete (under `--self-test-jank`: jank seen in every measured change scenario);
+//! Exit codes: 0 complete (under `--self-test-jank`: jank seen in every change of blur, noblur and,
+//! with view transitions, vt_blur);
 //! 1 incomplete, a page error, or jank not seen under the self-test; 2 the 150 s watchdog; 3 the
 //! app or its window could not start; 5 the event loop ended before the run did (the window was
 //! closed); 6 SLOW START, no page info within 60 s; 64 a bad argument.
@@ -34,8 +35,9 @@
 //! idle=p50/p95/max/over33/frames/worst,…/changes_over blur=… noblur=… vt_blur=… selftest=on|off`
 //! (`-` for a scenario that was not measured, `rm` the page's prefers-reduced-motion), which CI
 //! copies into the step summary. Percentiles are nearest-rank; `over33` counts deltas strictly
-//! over 33 ms (a dropped frame at 60 Hz); `worst,…` is each change's worst delta in order and
-//! `changes_over` how many changes had one over 33 ms (idle's 1 s window counts as one change).
+//! over 33 ms (a dropped frame at 60 Hz); `worst,…` is each change's worst delta in order (`-` for
+//! a change with no valid delta) and `changes_over` how many changes had one over 33 ms (idle's 1 s
+//! window counts as one change).
 //!
 //! ```text
 //! cargo run -p jade-app --example webview_motion_probe                    # the measurement
@@ -43,7 +45,8 @@
 //! ```
 //!
 //! `--self-test-jank` makes the page busy-wait 50 ms on every other frame during a change, so a run
-//! shows that the measurement can see jank on this engine (exit 1 "JANK NOT SEEN" otherwise).
+//! shows that the measurement can see jank on this engine: every change of every change scenario
+//! must have a delta over 33 ms (exit 1 "JANK NOT SEEN" otherwise, naming the counts).
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -275,14 +278,15 @@ fn frame_stats(deltas: &[f64]) -> Option<FrameStats> {
     })
 }
 
-/// Each change's worst delta, in order (a change with no valid delta is left out), and how many of
-/// those are over [`JANK_MS`]: whether the dropped frames hit one change or many.
-fn change_worsts(changes: &[Vec<f64>]) -> (Vec<f64>, usize) {
-    let worsts: Vec<f64> = changes
+/// Each change's worst delta, in order (`None` for a change with no valid delta, so there is one
+/// entry per change), and how many of those are over [`JANK_MS`]: whether the dropped frames hit
+/// one change or many.
+fn change_worsts(changes: &[Vec<f64>]) -> (Vec<Option<f64>>, usize) {
+    let worsts: Vec<Option<f64>> = changes
         .iter()
-        .filter_map(|c| frame_stats(c).map(|s| s.max))
+        .map(|c| frame_stats(c).map(|s| s.max))
         .collect();
-    let over = worsts.iter().filter(|w| **w > JANK_MS).count();
+    let over = worsts.iter().flatten().filter(|w| **w > JANK_MS).count();
     (worsts, over)
 }
 
@@ -290,7 +294,8 @@ fn change_worsts(changes: &[Vec<f64>]) -> (Vec<f64>, usize) {
 #[derive(Debug, Clone, PartialEq)]
 struct ScenarioStats {
     all: FrameStats,
-    worst_per_change: Vec<f64>,
+    /// One entry per change; `None` when the change had no valid delta.
+    worst_per_change: Vec<Option<f64>>,
     /// Changes whose worst delta is over [`JANK_MS`].
     changes_over: usize,
 }
@@ -300,7 +305,7 @@ impl ScenarioStats {
         let worsts: Vec<String> = self
             .worst_per_change
             .iter()
-            .map(|w| format!("{w:.1}"))
+            .map(|w| w.map_or_else(|| "-".to_owned(), |w| format!("{w:.1}")))
             .collect();
         worsts.join(sep)
     }
@@ -410,8 +415,9 @@ fn summary_line(os: &str, webview: &str, outcome: &Outcome, self_test: bool) -> 
 }
 
 /// Exit code and the RESULT line. A page error wins over everything else, even a missing info
-/// (the page failed before it could report). Under the self-test every measured change scenario
-/// (not `idle`, which has no change and so no injected jank) must show a delta over 33 ms.
+/// (the page failed before it could report). Under the self-test every change of every change
+/// scenario (not `idle`, which has no change and so no injected jank) must show a delta over
+/// 33 ms; blur and noblur, and vt_blur when the page has view transitions, must be measured.
 fn verdict(outcome: &Outcome, self_test: bool) -> (i32, String) {
     if !outcome.errors.is_empty() {
         return (
@@ -443,32 +449,36 @@ fn verdict(outcome: &Outcome, self_test: bool) -> (i32, String) {
     if !self_test {
         return (EXIT_COMPLETE, "COMPLETE".to_owned());
     }
-    let measured: Vec<(&str, ScenarioStats)> = SCENARIOS
-        .iter()
-        .filter(|name| **name != "idle")
-        .filter_map(|name| outcome.stats(name).map(|s| (*name, s)))
-        .collect();
-    let missed: Vec<&str> = measured
-        .iter()
-        .filter(|(_, s)| s.all.over_33 == 0)
-        .map(|(name, _)| *name)
-        .collect();
-    if measured.is_empty() {
-        (
-            EXIT_FAILED,
-            "JANK NOT SEEN: no change scenario was measured".to_owned(),
-        )
-    } else if missed.is_empty() {
-        (
-            EXIT_COMPLETE,
-            "COMPLETE (self-test: jank seen in every change scenario)".to_owned(),
-        )
-    } else {
-        (
-            EXIT_FAILED,
-            format!("JANK NOT SEEN in {}", missed.join(", ")),
-        )
+    // The page always runs blur and noblur, and vt_blur where it has view transitions.
+    let vt = outcome.info.as_ref().is_some_and(|i| i.vt);
+    let mut missed: Vec<String> = Vec::new();
+    let mut unmeasured: Vec<&str> = Vec::new();
+    for name in SCENARIOS.iter().filter(|name| **name != "idle") {
+        match outcome.stats(name) {
+            Some(s) if s.changes_over < s.worst_per_change.len() => missed.push(format!(
+                "{name} ({}/{} changes)",
+                s.changes_over,
+                s.worst_per_change.len()
+            )),
+            Some(_) => {}
+            None if *name != "vt_blur" || vt => unmeasured.push(name),
+            None => {}
+        }
     }
+    if missed.is_empty() && unmeasured.is_empty() {
+        return (
+            EXIT_COMPLETE,
+            "COMPLETE (self-test: jank seen in every change of every change scenario)".to_owned(),
+        );
+    }
+    let mut line = "JANK NOT SEEN".to_owned();
+    if !missed.is_empty() {
+        let _ = write!(line, " in {}", missed.join(", "));
+    }
+    if !unmeasured.is_empty() {
+        let _ = write!(line, "; not measured: {}", unmeasured.join(", "));
+    }
+    (EXIT_FAILED, line)
 }
 
 /// On Linux the two WebKitGTK switches that change how it composites, `unset` when not set.
@@ -775,7 +785,7 @@ mod tests {
     #[test]
     fn reveals_per_change_worst_delta_and_changes_over_33() {
         // Two dropped frames in one change are one hitch, not two; a change with no valid delta
-        // is left out.
+        // still counts as a change and shows as `-` (PROBE-SELFTEST-STRICT item 4).
         let o = outcome(&[
             ("blur", &[16.7, 35.0, 40.0, 17.0]),
             ("blur", &[17.0, 16.0]),
@@ -785,8 +795,8 @@ mod tests {
         let s = o.stats("blur");
         assert_eq!(
             s.as_ref()
-                .map(|s| (s.worst_per_change.clone(), s.changes_over)),
-            Some((vec![40.0, 17.0, 50.0], 2))
+                .map(|s| (s.worsts(", "), s.worst_per_change.len(), s.changes_over)),
+            Some(("40.0, 17.0, -, 50.0".to_owned(), 4, 2))
         );
         // All deltas still count together for the frame statistics.
         assert_eq!(s.map(|s| s.all), Some(stats(17.0, 50.0, 50.0, 3, 8)));
@@ -939,5 +949,90 @@ mod tests {
         // No change scenario measured at all is not a pass either.
         let (code, _) = verdict(&outcome(&[("idle", &[16.7])]), true);
         assert_eq!(code, 1);
+    }
+
+    #[test]
+    fn reveals_self_test_needs_jank_in_every_change() {
+        // The page injects 50 ms on every other frame of every change, so a change without a
+        // delta over 33 ms means the measurement missed it; one janky change must not carry the
+        // scenario (PROBE-SELFTEST-STRICT item 2).
+        let one_of_two = outcome(&[
+            ("blur", &[16.7, 66.0]),
+            ("blur", &[16.7, 16.8]),
+            ("noblur", &[50.0]),
+        ]);
+        let (code, line) = verdict(&one_of_two, true);
+        assert_eq!(code, 1, "{line}");
+        assert!(
+            line.starts_with("JANK NOT SEEN in blur (1/2 changes)"),
+            "{line}"
+        );
+
+        // A change with no valid delta is a change where no jank was seen.
+        let unmeasured_change = outcome(&[
+            ("blur", &[16.7, 66.0]),
+            ("blur", &[f64::NAN]),
+            ("noblur", &[50.0]),
+        ]);
+        let (code, line) = verdict(&unmeasured_change, true);
+        assert_eq!(code, 1, "{line}");
+        assert!(
+            line.starts_with("JANK NOT SEEN in blur (1/2 changes)"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn reveals_change_without_valid_delta_is_counted() {
+        // The table's denominator and the SUMMARY worst list count every change, `-` for one
+        // with no valid delta (PROBE-SELFTEST-STRICT item 4).
+        let o = outcome(&[
+            ("blur", &[16.7, 35.0, 40.0, 17.0]),
+            ("blur", &[17.0, 16.0]),
+            ("blur", &[f64::NAN]),
+            ("blur", &[33.0, 50.0]),
+        ]);
+        let (table, _) = report("linux", "2.48.3", None, &o, false);
+        assert!(
+            table
+                .lines()
+                .any(|l| l == "| blur | 8 | 17.0 | 50.0 | 50.0 | 3 | 40.0, 17.0, -, 50.0 | 2/4 |"),
+            "{table}"
+        );
+        assert!(
+            summary_line("linux", "2.48.3", &o, false)
+                .contains(" blur=17.0/50.0/50.0/3/8/40.0,17.0,-,50.0/2 "),
+            "{}",
+            summary_line("linux", "2.48.3", &o, false)
+        );
+    }
+
+    #[test]
+    fn reveals_self_test_needs_every_change_scenario() {
+        // blur and noblur always run; vt_blur runs where the engine has view transitions. One
+        // that never arrived (or arrived with no valid delta) is not a pass.
+        let (code, line) = verdict(&outcome(&[("blur", &[16.7, 66.0])]), true);
+        assert_eq!(code, 1, "{line}");
+        assert!(line.starts_with("JANK NOT SEEN"), "{line}");
+        assert!(line.contains("not measured: noblur"), "{line}");
+
+        let (code, line) = verdict(
+            &outcome(&[("blur", &[16.7, 66.0]), ("noblur", &[f64::NAN])]),
+            true,
+        );
+        assert_eq!(code, 1, "{line}");
+        assert!(line.contains("not measured: noblur"), "{line}");
+
+        let mut vt = outcome(&[("blur", &[16.7, 66.0]), ("noblur", &[50.0])]);
+        if let Some(info) = vt.info.as_mut() {
+            info.vt = true;
+        }
+        let (code, line) = verdict(&vt, true);
+        assert_eq!(code, 1, "{line}");
+        assert!(line.contains("not measured: vt_blur"), "{line}");
+
+        vt.record("vt_blur".to_owned(), vec![16.7, 70.0]);
+        let (code, line) = verdict(&vt, true);
+        assert_eq!(code, 0, "{line}");
     }
 }
