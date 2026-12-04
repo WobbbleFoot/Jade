@@ -36,7 +36,9 @@
 - DESIGN_SYSTEM §3, §4, §5.9.
 - Results: red → green → red on revert; e2e/nav + smooth 51/51; quick gate PASS G0 G1 G8.
 
-**r1 findings to fix (the master, 06:08Z):**
+**UPDATE 06:12Z: r1 is FIXED** (`f180ff38`, the report is updated, origin/main `f139e181` merged as `d29bfb38`). The next step is the full merge gate in a master slot, then MERGE-LOCK and §12. The findings below are kept for reference.
+
+**r1 findings (the master, 06:08Z):**
 1. `docs/DESIGN_SYSTEM.md:294` says Settings opens in the main window as a screen. But `openSettings` still opens a **separate window** from Browse/Add, or from the macOS menu with no window focused (`platform/windows.ts:37`, `menu.rs:358-364`). Put that case back into the line.
 2. §5.9's body says "Tabbed window:". Make it "Tabbed screen". The `SettingsWindow.tsx` header comment says the same thing; fix it too (check the path is granted, or ask the master: it is in `features/settings/`).
 3. **Should:** `SidebarButton` has no hover or pressed wash, and §3 requires one. Add the `press` utility (see how other primitives use it, e.g. `grep -rn '"press\| press ' app/src/design/primitives`). Add a test if cheap (the class is present).

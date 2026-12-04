@@ -2666,6 +2666,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Overnight queue after SIDEBAR-SETTINGS: V1-HIDE-b (plan `notes/V1-HIDE-SYNC-PLUGINS-plan.md`, after V1-HIDE-a merges), FLAKE-UNDER-LOAD, TOOLBAR-MATERIAL-UNSCROLLED; plan first, the master approves overnight.
 - Handoff rewritten (06:10Z): `handoffs/APPLE_DESIGNER_HANDOFF.md` with the r1 findings, the merge steps and the queue.
 
+### 2026-12-04T06:12Z — SIDEBAR-SETTINGS r1 fixed; main merged; merge-gate slot asked
+- `f180ff38`: §4 separate-window case back; §5.9 and the SettingsWindow header say "tabbed screen"; `press` on SidebarButton (test red without it); nits (shared `treeIndent`, no `className`, local `SIDEBAR_FOOTER`, `shownScreen`). vitest 73/73; check-fast OK (after a prettier --write on Sidebar.tsx).
+- origin/main `f139e181` merged (`d29bfb38`, with the trailer); my docs/orchestration untouched by it. Report r1 `b125820f`. Handoff §3 updated.
+- MSG-OUT (master): r1 done; ask the slot for the `--level merge` gate.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
