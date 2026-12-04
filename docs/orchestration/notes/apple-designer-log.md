@@ -2621,10 +2621,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 
 - 03:29Z final checks on the r1 head: quick gate PASS G0 G8, G1 FAIL only on the skip count 5 > 4 (the one new skip = jitter.spec.ts:22, master-approved), vitest 3180/3180; e2e/nav + smooth 50/50. Report updated. MSG-OUT (master): final head + lines; ask for review and MERGE-LOCK.
 
+### 2026-12-04T03:30Z — NAV-JITTER MERGED `616d3ff4`
+- MSG-IN (master): **APPROVED** at cfe57c05; MERGE-LOCK granted; in the merge commit set `docs/orchestration/metrics.json` `ignored.ts` 4 → 5 only (granted, for jitter.spec.ts:22); push only if main is still 30d8bb11 with green CI (run 47250648996, yes).
+- main 30d8bb11 confirmed, CI success. `switch --detach origin/main`, `merge --no-ff --no-commit`, docs/orchestration restored from main, then only metrics.json `ts` 4 → 5 added. Staged: 16 app/ files, DESIGN_SYSTEM.md, metrics.json; no pictures. Commit `616d3ff4` (noreply), pushed 30d8bb11..616d3ff4.
+- MSG-OUT (master): MERGED 616d3ff4. Watching CI. Step handoff `handoffs/NAV-JITTER.md` deleted on the branch.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **NAV-JITTER** (Lane A, top): built, A3 done, report written; master review → full merge gate → MERGE-LOCK → code-only merge → CI → unlock → tell the owner what to look at in `just dev` | master's review | 02:50Z |
+| **NAV-JITTER** merged `616d3ff4`: main CI → MERGE-UNLOCK → tell the owner what to look at in `just dev` | CI | 03:30Z |
 | NAV-COMMIT-RENDER (follow-up): the incoming screen's commit render (~20–65 ms) runs with painting paused; measure in the real window (WEBVIEW-MOTION-PROBE rerun) before choosing a fix | me | 02:50Z |
 | (closed 02:11Z: merged `3a972071`, CI green, unlocked, worktree removed) FLAKE-SCROLL-RESTORE | — | 01:37Z |
 | ROW-6B-UNDER-LOAD: row 6b's premise fails under heavy load; make it hold by construction | me | 01:37Z |
