@@ -2757,6 +2757,9 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Gate on a11a880f: `GATES merge: PASS G0 G2 G3 G4 G5 G6 G7 G8 · SKIP — · FAIL G1 (1620s)`; G1's only failure 1/1434 [webkit] custom-scheduling.security.spec.ts:159 (reply ok:false), outside my diff; rerun alone 3/3 passed (load 8.3).
 - MSG-OUT (master): final report head 987407b5, gate line, the WebKit candidate, MERGE-LOCK asked.
 
+### 2026-12-04T09:49Z — FLAKE-UNDER-LOAD APPROVED; merge held (main red)
+- MSG-IN (master): APPROVED. Hold MERGE-LOCK: main red, CI 47304880970 on f50b8611 (BATCH-84 WARM-TIDY) failed on the same [webkit] custom-scheduling.security.spec.ts:159; merges frozen; rerunning failed jobs (~15 min). Pass → FLAKE-CUSTOM-SCRIPT-WEBKIT queued, unfreeze, "MERGE-LOCK granted"; fail → revert BATCH-84 first.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
