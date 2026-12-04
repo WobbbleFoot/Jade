@@ -13,6 +13,32 @@ import type { DeckApi } from "./api";
 import { DeckOverview } from "./DeckOverview";
 
 let store: MockStore;
+
+/**
+ * Records every `data-enter` added to, changed on or removed from an element already on screen.
+ * A step rises on insertion only (§2.5); one an element gains later restarts its rise under
+ * `html[data-nav="forward"]`, so content already visible snaps out and rises again (NAV-JITTER).
+ */
+function watchLateEnterMarks() {
+  const records: MutationRecord[] = [];
+  // The callback drains the queue as it runs, so the records are kept here as they arrive.
+  const observer = new MutationObserver((batch) => records.push(...batch));
+  observer.observe(document.body, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["data-enter"],
+    attributeOldValue: true,
+  });
+  return () => {
+    records.push(...observer.takeRecords());
+    observer.disconnect();
+    return records.map((r) => {
+      const el = r.target as Element;
+      const name = el.getAttribute("aria-label") ?? el.textContent.slice(0, 24);
+      return `<${el.tagName.toLowerCase()}> ${name}: ${r.oldValue ?? "none"} -> ${el.getAttribute("data-enter") ?? "none"}`;
+    });
+  };
+}
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const now = () => new Date(2026, 10, 25, 22, 0);
 
@@ -82,15 +108,18 @@ const dueDeck = () => {
 };
 
 describe("Deck overview", () => {
-  /** The rise of a forward screen change (§2.5): each mark once, on the loaded screen only. */
+  /**
+   * The rise of a forward screen change (§2.5): each mark once. The hero is drawn while loading
+   * and carries its mark from the first render.
+   */
   const enterMarks = () =>
     [...document.querySelectorAll("[data-enter]")]
       .map((el) => el.getAttribute("data-enter"))
       .sort();
 
-  it("marks its two entrance steps once each when loaded, and none while loading", async () => {
+  it("marks its two entrance steps once each when loaded, the hero's from the first render", async () => {
     setup(dueDeck().id);
-    expect(enterMarks()).toEqual([]);
+    expect(enterMarks()).toEqual(["1"]);
     await screen.findByRole("heading", { level: 2, name: "Coming up" });
     // Two steps: the hero, then the whole Coming up tile (nothing rises inside a still tile).
     expect(enterMarks()).toEqual(["1", "2"]);
@@ -100,6 +129,27 @@ describe("Deck overview", () => {
     expect(document.querySelector('[data-enter="2"]')).toBe(
       screen.getByRole("region", { name: "Coming up" }),
     );
+  });
+
+  it("reveals bug: never gives an element already on screen an entrance mark when the data lands", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api: DeckApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        await gate;
+        return commands.studyDeckTree();
+      },
+    };
+    setup(dueDeck().id, { api });
+    const late = watchLateEnterMarks();
+    act(() => {
+      release();
+    });
+    await screen.findByRole("heading", { level: 2, name: "Coming up" });
+    expect(late()).toEqual([]);
   });
 
   it("shows the counts from the backend and studies with Study Now, which carries the time", async () => {

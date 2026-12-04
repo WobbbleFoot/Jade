@@ -18,6 +18,32 @@ import type { HomeApi } from "./api";
 import { TodayScreen } from "./TodayScreen";
 
 let store: MockStore;
+
+/**
+ * Records every `data-enter` added to, changed on or removed from an element already on screen.
+ * A step rises on insertion only (§2.5); one an element gains later restarts its rise under
+ * `html[data-nav="forward"]`, so content already visible snaps out and rises again (NAV-JITTER).
+ */
+function watchLateEnterMarks() {
+  const records: MutationRecord[] = [];
+  // The callback drains the queue as it runs, so the records are kept here as they arrive.
+  const observer = new MutationObserver((batch) => records.push(...batch));
+  observer.observe(document.body, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["data-enter"],
+    attributeOldValue: true,
+  });
+  return () => {
+    records.push(...observer.takeRecords());
+    observer.disconnect();
+    return records.map((r) => {
+      const el = r.target as Element;
+      const name = el.getAttribute("aria-label") ?? el.textContent.slice(0, 24);
+      return `<${el.tagName.toLowerCase()}> ${name}: ${r.oldValue ?? "none"} -> ${el.getAttribute("data-enter") ?? "none"}`;
+    });
+  };
+}
 const morning = () => new Date(2026, 10, 25, 9, 0);
 
 function setup(props: Parameters<typeof TodayScreen>[0] = {}) {
@@ -86,15 +112,18 @@ afterEach(() => {
 });
 
 describe("Today screen", () => {
-  /** The rise of a forward screen change (§2.5): marks 1, 2 and 3, once each, on the loaded screen only. */
+  /**
+   * The rise of a forward screen change (§2.5): marks 1, 2 and 3, once each. A part drawn while
+   * loading (the hero) carries its mark from the first render, so it never gains one later.
+   */
   const enterMarks = () =>
     [...document.querySelectorAll("[data-enter]")]
       .map((el) => el.getAttribute("data-enter"))
       .sort();
 
-  it("marks its three entrance steps once each when loaded, and none while loading", async () => {
+  it("marks its three entrance steps once each when loaded, the hero's from the first render", async () => {
     setup();
-    expect(enterMarks()).toEqual([]);
+    expect(enterMarks()).toEqual(["1"]);
     await tiles();
     expect(enterMarks()).toEqual(["1", "2", "3"]);
     expect(document.querySelector('[data-enter="1"]')).toContainElement(
@@ -103,6 +132,27 @@ describe("Today screen", () => {
     expect(document.querySelector('[data-enter="3"]')).toBe(
       screen.getByRole("list", { name: "Decks with cards due" }),
     );
+  });
+
+  it("reveals bug: never gives an element already on screen an entrance mark when the data lands", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        await gate;
+        return commands.studyDeckTree();
+      },
+    };
+    setup({ api });
+    const late = watchLateEnterMarks();
+    act(() => {
+      release();
+    });
+    await tiles();
+    expect(late()).toEqual([]);
   });
 
   it("greets in the hero tile with the ring, one sentence and Study All", async () => {

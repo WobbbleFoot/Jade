@@ -18,6 +18,32 @@ import { DecksScreen } from "./DecksScreen";
 
 let store: MockStore;
 
+/**
+ * Records every `data-enter` added to, changed on or removed from an element already on screen.
+ * A step rises on insertion only (§2.5); one an element gains later restarts its rise under
+ * `html[data-nav="forward"]`, so content already visible snaps out and rises again (NAV-JITTER).
+ */
+function watchLateEnterMarks() {
+  const records: MutationRecord[] = [];
+  // The callback drains the queue as it runs, so the records are kept here as they arrive.
+  const observer = new MutationObserver((batch) => records.push(...batch));
+  observer.observe(document.body, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["data-enter"],
+    attributeOldValue: true,
+  });
+  return () => {
+    records.push(...observer.takeRecords());
+    observer.disconnect();
+    return records.map((r) => {
+      const el = r.target as Element;
+      const name = el.getAttribute("aria-label") ?? el.textContent.slice(0, 24);
+      return `<${el.tagName.toLowerCase()}> ${name}: ${r.oldValue ?? "none"} -> ${el.getAttribute("data-enter") ?? "none"}`;
+    });
+  };
+}
+
 function setup(props: Parameters<typeof DecksScreen>[0] = {}) {
   const bus = createCommandBus();
   const dispatched: MenuAction[] = [];
@@ -46,15 +72,18 @@ afterEach(() => {
 });
 
 describe("Decks page", () => {
-  /** The rise of a forward screen change (§2.5): marks 1, 2 and 3, once each, on the loaded screen only. */
+  /**
+   * The rise of a forward screen change (§2.5): marks 1, 2 and 3, once each. The header (title
+   * block, New Deck) is drawn while loading and carries its marks from the first render.
+   */
   const enterMarks = () =>
     [...document.querySelectorAll("[data-enter]")]
       .map((el) => el.getAttribute("data-enter"))
       .sort();
 
-  it("marks its three entrance steps once each when loaded, and none while loading", async () => {
+  it("marks its three entrance steps once each when loaded, the header's from the first render", async () => {
     setup();
-    expect(enterMarks()).toEqual([]);
+    expect(enterMarks()).toEqual(["1", "2"]);
     await tree();
     expect(enterMarks()).toEqual(["1", "2", "3"]);
     expect(document.querySelector('[data-enter="1"]')).toContainElement(
@@ -63,6 +92,27 @@ describe("Decks page", () => {
     expect(document.querySelector('[data-enter="3"]')).toContainElement(
       screen.getByRole("tree", { name: "Decks" }),
     );
+  });
+
+  it("reveals bug: never gives an element already on screen an entrance mark when the data lands", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        await gate;
+        return commands.studyDeckTree();
+      },
+    };
+    setup({ api });
+    const late = watchLateEnterMarks();
+    act(() => {
+      release();
+    });
+    await tree();
+    expect(late()).toEqual([]);
   });
 
   it("opens with its title and lists every deck with spoken counts", async () => {
