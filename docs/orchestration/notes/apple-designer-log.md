@@ -2593,10 +2593,17 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - njw's e2e premise list: at risk if warm latency-0 data misses 50 ms: `smooth/today.spec.ts:50`, `smooth/decks.spec.ts:48` (warm does not move), `nav/screen-change.spec.ts:393-450` (rise counts/delays). Run in A3.
 - Prod bundle rebuilt on cb780e40+docs. MSG-OUT (master): A2-3 summary; slot ask ~30 min.
 
+### 2026-12-04T02:50Z — A3 done; report written; to the master for review
+- MSG-IN (master): A3 slot granted (load 2.6; workers=2 OK). Run: jitter guards + Back scroll probe (dev) 12/12; nav-jitter dev 16/16; prod (rebuilt bundle) nav-jitter + probe; e2e/nav + e2e/smooth workers=2 **50/50** (check 7 and today row 16 Reduce Motion; njw's at-risk specs green); a 2nd prod run. Load 2.4–7.3.
+- Results: late rises 0/64; prod gap median lat 0 85 → 60–66 ms, lat 200 150 → 78–102 ms; callback lat 200 143 → 80–104 ms; press→finished 431/490 → 362/419 ms; CLS ≤ 0.0002; Back probe 0 wrong-offset frames at 0/100/300 (dev+prod). Probe spec deleted (kept in scratch).
+- MSG-OUT (master): slot done + numbers; proposal to skip the real window. MSG-IN (master): skip OK if the report names each part (real-window check → WEBVIEW-MOTION-PROBE, main `30d8bb11`, + its idle rerun; WebKit e2e/nav → AW-MOTION-c); note the ~65 ms commit-render high-gap runs as a known item; include A-NAV-DATA-WAIT and the G1 5th-skip approval.
+- Merged origin/main `30d8bb11` (probe; no overlap). Report `reports/NAV-JITTER.md` written with all of that.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
-| **NAV-JITTER** (Lane A, top): A1, A2-1, guards, prod measurement done; A2-3 = A-NAV-DATA-WAIT (50 ms cap) building (helper njw); then A3 (dev + prod + real window, slot ask), report (incl. the G1 5th-skip line and A-NAV-DATA-WAIT), review, gate, merge | me | 02:36Z |
+| **NAV-JITTER** (Lane A, top): built, A3 done, report written; master review → full merge gate → MERGE-LOCK → code-only merge → CI → unlock → tell the owner what to look at in `just dev` | master's review | 02:50Z |
+| NAV-COMMIT-RENDER (follow-up): the incoming screen's commit render (~20–65 ms) runs with painting paused; measure in the real window (WEBVIEW-MOTION-PROBE rerun) before choosing a fix | me | 02:50Z |
 | (closed 02:11Z: merged `3a972071`, CI green, unlocked, worktree removed) FLAKE-SCROLL-RESTORE | — | 01:37Z |
 | ROW-6B-UNDER-LOAD: row 6b's premise fails under heavy load; make it hold by construction | me | 01:37Z |
 | (closed 02:10Z: round 2 reviewed; band fix re-checked PASS; to the owner in the morning) Deep Jade round-2 look review | — | 01:37Z |
