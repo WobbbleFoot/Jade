@@ -50,13 +50,21 @@ pub struct SessionSummary {
 }
 
 /// First millisecond of study day `day` (0 = today) for a given `next_day_at` (secs). The
-/// inverse of the floor rule in `revlog_day_sql`; the one place the streak walk does day math.
+/// inverse of the floor rule in `revlog_day_sql`. Test only since STREAK-BUDGET: the walk does
+/// its day math in SQL (`day_start_sql`), and this is that expression's Rust twin.
+#[cfg(test)]
 pub(crate) fn day_start_ms(next_day_at: i64, day: i64) -> i64 {
     (next_day_at + (day - 1) * DAY_SECS) * 1000
 }
 
+/// `day_start_ms` written in SQL, for the recursive walk: `?1` is `next_day_at` (secs) and `day`
+/// is an SQL expression. Pinned to `day_start_ms` by a test.
+pub(crate) fn day_start_sql(day: &str) -> String {
+    format!("((?1 + ({day} - 1) * {DAY_SECS}) * 1000)")
+}
+
 /// Relative study day of a positive revlog id (ms): the floor rule of `revlog_day_sql`. Test
-/// only since STREAK-JOIN (the walk asks per day); it pins `day_start_ms` as its inverse.
+/// only since STREAK-JOIN; it pins `day_start_ms` as its inverse.
 #[cfg(test)]
 pub(crate) fn day_of_id(next_day_at: i64, id_ms: i64) -> i64 {
     (id_ms / 1000 - next_day_at).div_euclid(DAY_SECS) + 1
@@ -65,47 +73,39 @@ pub(crate) fn day_of_id(next_day_at: i64, id_ms: i64) -> i64 {
 impl Collection {
     /// The current study streak (read-only).
     ///
-    /// Asks one study day at a time whether it holds a counted answer on a live card (STREAK-JOIN).
-    /// Each step reads at most one day's rows, so a long stretch of orphan rows costs one day's
-    /// scan, not one card lookup per orphan row (the `MAX(id) < day` walk took ~95 ms on 500k
-    /// newest orphan rows; this takes about a millisecond).
+    /// Walks back one study day at a time while the day holds a counted answer on a live card
+    /// (STREAK-JOIN), as one recursive SQL statement (STREAK-BUDGET: 1,235 separate per-day
+    /// statements cost ~5 µs each in statement and read-transaction overhead). Each step reads at
+    /// most one day's rows, so a long stretch of orphan rows costs one day's scan, not one card
+    /// lookup per orphan row.
     pub fn study_streak(&self) -> Result<StudyStreak> {
         let next_day_at = self.timing_today()?.next_day_at.0;
+        // `?2` is the first day asked; the count is the run of studied days from it backwards.
+        // Only positive ids count. The lower bound is clamped with `max(1, …)`, not added as
+        // `r.id > 0`: with two lower bounds SQLite seeks on the constant one and scans the
+        // whole older log. Once a day ends at or before id 1 its range is empty and the walk
+        // stops on its own. The live-card check is a join (`c.id` is the primary key, so it is
+        // still a pure existence test): written as a nested `EXISTS`, SQLite turns the outer
+        // one into a join and runs the card check as a correlated subquery per row, ~20% slower
+        // on a day full of orphan rows.
         let mut stmt = self.storage.db().prepare_cached(&format!(
-            "SELECT EXISTS (SELECT 1 FROM revlog r WHERE {ANSWERS} AND r.id >= ?1 AND r.id < ?2 \
-             AND EXISTS (SELECT 1 FROM cards c WHERE c.id = r.cid))"
+            "WITH RECURSIVE w(day) AS (SELECT ?2 UNION ALL SELECT day - 1 FROM w WHERE EXISTS (\
+             SELECT 1 FROM revlog r JOIN cards c ON c.id = r.cid \
+             WHERE {ANSWERS} AND r.id >= max(1, {start}) AND r.id < {end})) \
+             SELECT COUNT(*) - 1 FROM w",
+            start = day_start_sql("day"),
+            end = day_start_sql("day + 1"),
         ))?;
-        let mut studied = |day: i64| -> Result<bool> {
-            let (start, end) = (
-                day_start_ms(next_day_at, day),
-                day_start_ms(next_day_at, day + 1),
-            );
-            // Only positive ids count. The bound is clamped here, not added as `r.id > 0`: with
-            // two lower bounds SQLite seeks on the constant one and scans the whole older log.
-            let start = start.max(1);
-            if end <= start {
-                return Ok(false);
-            }
-            Ok(stmt.query_row([start, end], |r| r.get::<_, bool>(0))?)
+        let mut run_from = |day: i64| -> Result<i64> {
+            Ok(stmt.query_row([next_day_at, day], |r| r.get::<_, i64>(0))?)
         };
         // The streak ends today or, when today has no answer yet, yesterday. Rows at or after
         // tomorrow's start (future-dated) are never seen.
-        let mut day = if studied(0)? {
-            0
-        } else if studied(-1)? {
-            -1
-        } else {
-            return Ok(StudyStreak { days: 0 });
+        let days = match run_from(0)? {
+            0 => run_from(-1)?,
+            days => days,
         };
-        let mut days = 1u32;
-        loop {
-            day -= 1;
-            if !studied(day)? {
-                break;
-            }
-            days = days.saturating_add(1);
-        }
-        Ok(StudyStreak { days })
+        Ok(StudyStreak { days: to_u32(days) })
     }
 
     /// The start of a session: now from the injected clock.

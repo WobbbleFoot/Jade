@@ -4,7 +4,8 @@
 //! Data: 2,000,000 revlog rows for 200,000 real `cards` rows (the streak joins `cards` by
 //! `EXISTS`, A-STREAK-ORPHANS). Three shapes: a 365-day streak, a 1,234-day streak, and an
 //! orphan-heavy log whose newest ~500k rows (92 days) belong to cards that no longer exist (the
-//! per-day walk reads one of those days and stops).
+//! per-day walk, one recursive SQL statement since STREAK-BUDGET, reads one of those days and
+//! stops).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
