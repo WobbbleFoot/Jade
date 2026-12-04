@@ -8,8 +8,12 @@
  * The app's own screens have code to fetch, so the old screen holds while it loads
  * (`preloadScreen`, faked here); the browser calls a transition's update callback on a later frame.
  * Today can be held loading (`gate`): it suspends, so its change waits for it within the hold.
- */
-import { act, screen, waitFor } from "@testing-library/react";
+ *
+ * Time is the test's (FLAKE-UNDER-LOAD): the hold is wall-clock time (`setTimeout`,
+ * `performance.now`), so on a loaded machine one slow step (a click, a render) could outlast it and
+ * a second action meant to land inside the hold would land after it. Both are faked here, so the
+ * hold ends only when `wait` moves the clock; `findBy…`/`waitFor` poll on the real `setInterval`.
+ */ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { use } from "react";
 import { renderThemed } from "../design/testing";
@@ -83,6 +87,11 @@ function installFakeApi() {
   });
 }
 
+/** The clocks the hold reads, faked so it ends only when a test moves them. */
+const TIME: Parameters<typeof vi.useFakeTimers>[0] = {
+  toFake: ["setTimeout", "clearTimeout", "performance"],
+};
+
 beforeEach(() => {
   app.loading.clear();
   gate = null;
@@ -90,6 +99,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Before anything else, so a failed test never leaves the next one on a fake clock.
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
   uninstall?.();
   Reflect.deleteProperty(document, "startViewTransition");
   document.documentElement.removeAttribute("data-nav");
@@ -115,9 +127,22 @@ function renderFrame(options: { initialRoute?: Route; insightsEnabled?: boolean 
   return { bus, view };
 }
 
+/**
+ * Waits for Today, the first screen, on the real clock; from then on the clock is the test's: the
+ * hold (and every timer the frame starts) moves only with `wait`.
+ */
+async function todayOnShow() {
+  await screen.findByRole("heading", { level: 1, name: "Today screen" });
+  vi.useFakeTimers(TIME);
+  // Testing Library drains a user action and polls `waitFor` on the fake clock only when it sees
+  // Jest's timers; this is the one call it makes.
+  vi.stubGlobal("jest", { advanceTimersByTime: (ms: number) => vi.advanceTimersByTime(ms) });
+}
+
+/** Moves the test's clock `ms` on, running what falls due (the hold, the browser's frame). */
 const wait = (ms: number) =>
   act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
+    await vi.advanceTimersByTimeAsync(ms);
   });
 
 const press = (bus: CommandBus, action: MenuAction) =>
@@ -153,7 +178,7 @@ function holdToday(): () => Promise<void> {
  * commits and waits for Today, which is still loading.
  */
 async function backToLoadingToday(bus: CommandBus): Promise<() => Promise<void>> {
-  await screen.findByRole("heading", { level: 1, name: "Today screen" });
+  await todayOnShow();
   scroller().scrollTop = 120;
   await press(bus, "goDecks");
   await wait(SCREEN_HOLD_MS + 20);
@@ -209,7 +234,7 @@ describe("a change cancelled after an earlier one has committed (with the View T
   });
 
   it("reveals bug: Today in the sidebar while a change to Browse waits keeps the on-show change's scroll", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { bus } = renderFrame();
     const release = await backToLoadingToday(bus);
     app.loading.add("browse");
@@ -262,7 +287,7 @@ describe("a change cancelled after an earlier one has committed (with the View T
   it("reveals bug: with Insights off, Forward then Back during the hold returns to the entry it left", async () => {
     // History: Insights (shown as Today), Today, Decks. On show: the Today entry.
     const { bus } = renderFrame({ initialRoute: { screen: "insights" }, insightsEnabled: false });
-    await screen.findByRole("heading", { level: 1, name: "Today screen" });
+    await todayOnShow();
     await press(bus, "goToday");
     await press(bus, "goDecks");
     await wait(SCREEN_HOLD_MS + 20);
@@ -286,7 +311,7 @@ describe("a change cancelled after an earlier one has committed (with the View T
 
   it("reveals bug: unmounting during the hold leaves the change uncommitted", async () => {
     const { bus, view } = renderFrame();
-    await screen.findByRole("heading", { level: 1, name: "Today screen" });
+    await todayOnShow();
     app.loading.add("decks");
     await press(bus, "goDecks");
     view.unmount();
@@ -312,7 +337,7 @@ describe("the same sequence without the View Transitions API", () => {
 
   it("reveals bug: two navigations in one tick give no entry another screen's position", async () => {
     const { bus } = renderFrame();
-    await screen.findByRole("heading", { level: 1, name: "Today screen" });
+    await todayOnShow();
     scroller().scrollTop = 120;
     // Decks, then Browse before React has rendered Decks: Decks is never on show.
     await act(async () => {
