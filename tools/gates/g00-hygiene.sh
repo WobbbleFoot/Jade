@@ -46,7 +46,7 @@ fi
 if in_lane rust-lint && paths_match '^tools/gates/' '^tools/agent-target\.sh$' '^\.github/workflows/ci\.yml$' '^tools/ci/apt-install\.sh$' '^\.github/actions/linux-setup/'; then
   # The gates' own self-tests (seconds): run_logged, the JUnit reuse check (CI-SPEED) and the
   # per-agent target dir slots (TOOLING-2), quick-level reuse and crate selection (TEST-OPT C, D) and the CI lanes (A1).
-  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/agent_target.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh && bash tools/gates/tests/reuse.sh && bash tools/gates/tests/touched_packages.sh && bash tools/gates/tests/vitest_selection.sh && bash tools/gates/tests/lanes.sh && bash tools/gates/tests/ci_fanout.sh && bash tools/gates/tests/run_paths.sh && bash tools/gates/tests/apt_install.sh' || fail "gate self-tests"
+  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/nextest_junit.sh && bash tools/gates/tests/agent_target.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh && bash tools/gates/tests/reuse.sh && bash tools/gates/tests/touched_packages.sh && bash tools/gates/tests/vitest_selection.sh && bash tools/gates/tests/lanes.sh && bash tools/gates/tests/ci_fanout.sh && bash tools/gates/tests/run_paths.sh && bash tools/gates/tests/apt_install.sh' || fail "gate self-tests"
   did+=(gates)
 fi
 # `/?$`: paths_match gives a deleted file a trailing slash (round 1 SHOULD 7). Stylesheets and

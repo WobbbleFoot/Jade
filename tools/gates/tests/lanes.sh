@@ -17,6 +17,8 @@ SCRATCH="$(mktemp -d)"
 trap 'rm -rf "$SCRATCH"' EXIT
 BIN="$SCRATCH/bin"; mkdir -p "$BIN" "$SCRATCH/target/nextest/default"
 export STUB_LOG="$SCRATCH/calls.log" STUB_TARGET="$SCRATCH/target"
+# G1 reads the stubbed nextest's report here, not the worktree's real one (lib.sh nextest_junit).
+export GATE_NEXTEST_STORE="$STUB_TARGET/nextest"
 
 # One stub for every tool: it logs its command line and fakes just enough output.
 cat >"$BIN/stub" <<'EOF'
