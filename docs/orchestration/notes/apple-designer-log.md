@@ -2753,6 +2753,10 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - (d): 8 parallel × 5, 8 burners, load 20–36: frame 0/40, guard 0/40 (before 7/40); paged 1/40 (ui-authoring).
 - Quick gate PASS G0 G1 G8. origin/main f50b8611 merged (`a11a880f`). Full merge gate running in the background. Report `reports/FLAKE-UNDER-LOAD.md`.
 
+### 2026-12-04T09:48Z — FLAKE-UNDER-LOAD merge gate: G1 one unrelated WebKit failure, rerun green; MERGE-LOCK asked
+- Gate on a11a880f: `GATES merge: PASS G0 G2 G3 G4 G5 G6 G7 G8 · SKIP — · FAIL G1 (1620s)`; G1's only failure 1/1434 [webkit] custom-scheduling.security.spec.ts:159 (reply ok:false), outside my diff; rerun alone 3/3 passed (load 8.3).
+- MSG-OUT (master): final report head 987407b5, gate line, the WebKit candidate, MERGE-LOCK asked.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
