@@ -1,4 +1,17 @@
-import { BarChart3, Filter, Folder, Layers, Plus, RefreshCw, Tag, Trash2 } from "lucide-react";
+import {
+  BarChart3,
+  CalendarCheck,
+  ChartColumn,
+  Filter,
+  Folder,
+  Layers,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Tag,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 import {
   Badge,
@@ -8,6 +21,7 @@ import {
   EmptyState,
   type RowKey,
   Sidebar,
+  SidebarButton,
   SplitView,
   Tab,
   TabList,
@@ -20,6 +34,33 @@ import {
   type TreeNode,
 } from "../../design/primitives";
 import { Frame, type GallerySection, Variant } from "./layout";
+
+/** The app sidebar's shape: a short tree, then Settings pinned to the bottom (SIDEBAR-SETTINGS). */
+function PinnedSidebar({ current = false }: { current?: boolean }) {
+  return (
+    <Frame>
+      <div className="flex h-72 w-56 flex-col bg-sidebar">
+        <Sidebar
+          label="Sidebar"
+          nodes={[
+            { id: "today", label: "Today", icon: <CalendarCheck /> },
+            { id: "decks", label: "Decks", icon: <Layers /> },
+            { id: "browse", label: "Browse", icon: <Search /> },
+            { id: "stats", label: "Statistics", icon: <ChartColumn /> },
+          ]}
+          selectedId={current ? null : "today"}
+          className="min-h-0 flex-1"
+        />
+        <SidebarButton
+          label="Settings"
+          icon={<Settings />}
+          current={current}
+          onClick={() => undefined}
+        />
+      </div>
+    </Frame>
+  );
+}
 
 interface CardRow {
   id: number;
@@ -242,6 +283,27 @@ export const STRUCTURE_SECTIONS: GallerySection[] = [
           />
         </div>
       </Frame>
+    ),
+  },
+  {
+    id: "sidebar-button",
+    title: "SidebarButton",
+    group: "Structure",
+    covers: ["SidebarButton"],
+    render: () => (
+      <>
+        <Variant label="pinned below the tree, at rest">
+          <PinnedSidebar />
+        </Variant>
+        <Variant label="current (its page is showing)">
+          <PinnedSidebar current />
+        </Variant>
+        <Variant label="right to left">
+          <div dir="rtl">
+            <PinnedSidebar current />
+          </div>
+        </Variant>
+      </>
     ),
   },
   {

@@ -119,6 +119,63 @@ export const SIDEBAR_ICON = "flex shrink-0 text-label-2 [&_svg]:size-4";
 export const SIDEBAR_RENAME =
   "min-w-0 flex-1 rounded-xs bg-content px-1 text-label outline-2 outline-focus-ring";
 
+export interface SidebarButtonProps {
+  /** The visible name, also its accessible name (already translated). */
+  label: string;
+  icon?: ReactNode;
+  /** The page it leads to is the one showing (`aria-current="page"`, the selected fill). */
+  current?: boolean | undefined;
+  onClick: () => void;
+  /** The screen it leads to, for preload on intent (§2.5). */
+  screenIntent?: string | undefined;
+}
+
+/** Holds a `SidebarButton` below the tree: the tree's padding, never shrinking or scrolling away. */
+const SIDEBAR_FOOTER = "shrink-0 p-2 text-label select-none";
+
+/** A row's inset at a depth (0 = top level), shared by tree rows and `SidebarButton`. */
+function treeIndent(depth: number): CSSProperties {
+  return { "--tree-indent": `calc(var(--space-unit) * ${String(2 + depth * 4)})` } as CSSProperties;
+}
+
+/**
+ * One action shaped like a chrome row, pinned below a navigation `Sidebar` (DESIGN_SYSTEM §3,
+ * SIDEBAR-SETTINGS): Settings at the bottom of the app sidebar. A button, not a tree item, so the
+ * tree's arrow keys and positions stay its own; it is the next Tab stop after the tree.
+ */
+export function SidebarButton({ label, icon, current, onClick, screenIntent }: SidebarButtonProps) {
+  return (
+    <div className={SIDEBAR_FOOTER}>
+      <button
+        type="button"
+        aria-current={current ? "page" : undefined}
+        data-screen-intent={screenIntent}
+        onClick={onClick}
+        style={treeIndent(0)}
+        className={cx(
+          // The hover and pressed wash every pressable control has (§3).
+          "press",
+          SIDEBAR_ROW,
+          SIDEBAR_ROW_SIZES.chrome,
+          SIDEBAR_SIZES.chrome,
+          "w-full text-start aria-[current=page]:bg-fill-2",
+        )}
+      >
+        {/* The chevron's room, so icon and name line up with the tree's rows. */}
+        <span aria-hidden className="size-4 shrink-0" />
+        {icon !== undefined && (
+          <span aria-hidden className={SIDEBAR_ICON}>
+            {icon}
+          </span>
+        )}
+        <span className="min-w-0 flex-1 truncate">
+          <bdi>{label}</bdi>
+        </span>
+      </button>
+    </div>
+  );
+}
+
 interface DragState {
   id: string;
   x: number;
@@ -390,9 +447,7 @@ export function Sidebar({
   const rendered = rows.map((row, rowIndex) => {
     const { node, level } = row;
     const depth = depths[rowIndex] ?? 0;
-    const style = {
-      "--tree-indent": `calc(var(--space-unit) * ${String(2 + depth * 4)})`,
-    } as CSSProperties;
+    const style = treeIndent(depth);
     const dropHere = drop?.targetId === node.id ? drop.position : undefined;
     const common = {
       ref: (element: HTMLDivElement | null) => {

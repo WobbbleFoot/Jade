@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { Folder } from "lucide-react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { CountPill, MenuItem, Sidebar, type SidebarProps, type TreeNode } from ".";
+import { CountPill, MenuItem, Sidebar, SidebarButton, type SidebarProps, type TreeNode } from ".";
 import { renderThemed } from "../testing";
 
 const NODES: TreeNode[] = [
@@ -387,6 +387,77 @@ describe("Sidebar screen intent", () => {
     );
     expect(screen.getByRole("treeitem", { name: "Other" })).not.toHaveAttribute(
       "data-screen-intent",
+    );
+  });
+});
+
+describe("SidebarButton (SIDEBAR-SETTINGS, DESIGN_SYSTEM §3)", () => {
+  function Pinned(props: { current?: boolean; onClick?: () => void }) {
+    return (
+      <>
+        <Sidebar label="Library" nodes={[{ id: "today", label: "Today", icon: <Folder /> }]} />
+        <SidebarButton
+          label="Settings"
+          icon={<Folder data-testid="gear" />}
+          current={props.current}
+          screenIntent="settings"
+          onClick={props.onClick ?? (() => undefined)}
+        />
+      </>
+    );
+  }
+
+  it("is a button named by its visible label, with the icon hidden, outside the tree", () => {
+    renderThemed(<Pinned />);
+    const button = screen.getByRole("button", { name: "Settings" });
+    expect(button).toHaveAttribute("type", "button");
+    expect(screen.getByTestId("gear").closest("[aria-hidden]")).not.toBeNull();
+    expect(screen.queryByRole("treeitem", { name: "Settings" })).not.toBeInTheDocument();
+    expect(button.querySelector("bdi")).toHaveTextContent("Settings");
+  });
+
+  it("looks like a chrome tree row: 32 px, the row's inset, the quiet icon", () => {
+    renderThemed(<Pinned />);
+    const button = screen.getByRole("button", { name: "Settings" });
+    const row = screen.getByRole("treeitem", { name: "Today" });
+    expect(button).toHaveClass("min-h-(--row-chrome)", "text-ui");
+    // The same inset as a top-level tree row, and the chevron's room before the icon.
+    expect(button.style.getPropertyValue("--tree-indent")).toBe(
+      row.style.getPropertyValue("--tree-indent"),
+    );
+    expect(button.firstElementChild).toHaveClass("size-4", "shrink-0");
+    expect(screen.getByTestId("gear").parentElement).toHaveClass("text-label-2");
+    // The hover and pressed wash of every pressable control (§3).
+    expect(button).toHaveClass("press");
+  });
+
+  it("says it is the current page only when current, with the selected fill", () => {
+    const { unmount } = renderThemed(<Pinned />);
+    expect(screen.getByRole("button", { name: "Settings" })).not.toHaveAttribute("aria-current");
+    unmount();
+    renderThemed(<Pinned current />);
+    const button = screen.getByRole("button", { name: "Settings" });
+    expect(button).toHaveAttribute("aria-current", "page");
+    expect(button).toHaveClass("aria-[current=page]:bg-fill-2");
+  });
+
+  it("runs onClick from a click, Enter and Space", async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    renderThemed(<Pinned onClick={onClick} />);
+    const button = screen.getByRole("button", { name: "Settings" });
+    await user.click(button);
+    button.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+    expect(onClick).toHaveBeenCalledTimes(3);
+  });
+
+  it("marks its screen for preload on intent (§2.5)", () => {
+    renderThemed(<Pinned />);
+    expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute(
+      "data-screen-intent",
+      "settings",
     );
   });
 });

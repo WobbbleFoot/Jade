@@ -23,7 +23,7 @@ import { IconButton } from "../design/primitives/IconButton";
 import { preload, useLazyModule } from "../design/primitives/lazy-popup";
 import { Menu, MenuItem, MenuSeparator, Submenu } from "../design/primitives/Menu";
 import { PageTint } from "../design/primitives/PageTint";
-import { Sidebar, type TreeNode } from "../design/primitives/Sidebar";
+import { Sidebar, SidebarButton, type TreeNode } from "../design/primitives/Sidebar";
 import {
   type FoldState,
   SplitView,
@@ -649,6 +649,8 @@ export function AppFrame({
     </div>
   );
 
+  /** The screen the sidebar marks: the one being opened, else the one showing. */
+  const shownScreen = (waitingFor ?? route).screen;
   const sidebar = (
     // Only a vibrant (macOS) sidebar paints its own translucent fill. Elsewhere the sidebar is
     // the page colour (§2.1), which the frame already paints, so the tint runs under it unbroken.
@@ -657,17 +659,26 @@ export function AppFrame({
       <Sidebar
         label={STRINGS.sidebar.label}
         nodes={nodes}
-        selectedId={
-          sidebarScreens.includes((waitingFor ?? route).screen as SidebarScreen)
-            ? (waitingFor ?? route).screen
-            : null
-        }
+        selectedId={sidebarScreens.includes(shownScreen as SidebarScreen) ? shownScreen : null}
         onSelect={(id) => {
           go(id as SidebarScreen);
           setNarrowOpen(false);
         }}
         className="min-h-0 flex-1"
       />
+      {/* Pinned to the bottom (A-SIDEBAR-SETTINGS): the openSettings action, as ⌘, runs it. */}
+      {screenRegistry.settings && (
+        <SidebarButton
+          label={STRINGS.screens.settings}
+          icon={SCREEN_ICONS.settings}
+          current={shownScreen === "settings"}
+          screenIntent="settings"
+          onClick={() => {
+            run("openSettings");
+            setNarrowOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 

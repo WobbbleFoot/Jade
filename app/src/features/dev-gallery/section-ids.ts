@@ -35,6 +35,7 @@ export const SECTION_IDS = [
   "disclosure",
   "toolbar",
   "sidebar",
+  "sidebar-button",
   "split-view",
   "table",
   "bar-chart",

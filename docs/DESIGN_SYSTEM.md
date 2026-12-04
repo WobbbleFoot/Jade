@@ -220,7 +220,7 @@ Lucide icons at 1.5 px stroke, aligned to text baseline: 16 px beside `ui` text,
 
 ## 3. Components (build in `app/src/design/primitives/`, each with a gallery page)
 
-Tile · Button (primary, secondary, plain, destructive; sizes S/M/L; loading state) · IconButton · SegmentedControl · Toggle (switch) · Checkbox · Radio · Slider (with tick marks + value bubble) · Stepper (number with −/+) · TextField (with clear button, inline validation) · SearchField (token chips, autocomplete, recent searches) · Select/Popup button · Combobox (searchable deck/note type pickers) · Menu & ContextMenu (with shortcuts right-aligned) · Popover · Tooltip (500 ms delay, instant once one is open) · Sheet (slides from the window top on macOS-style, center modal elsewhere) · Dialog/Alert (title, explanation, destructive button on the right with ⌘⌫) · Toast (bottom-center, undo action, auto-dismiss 4 s, pausable on hover) · Sidebar list (disclosure, drag & drop, badges, inline rename) · Table (virtualised, resizable/reorderable columns, sticky header, multi-select with ⇧/⌘) · Tabs · Disclosure group · Grouped Form (Settings-style rows: label left, control right, footnote) · Progress (bar, ring, indeterminate) · Badge/Count pill · Empty state (icon, title, one sentence, primary action) · Skeleton loaders (only if > 150 ms) · Keyboard hint (`<kbd>` chips) · Charts (axis, bars, line, heatmap, tooltip).
+Tile · Button (primary, secondary, plain, destructive; sizes S/M/L; loading state) · IconButton · SegmentedControl · Toggle (switch) · Checkbox · Radio · Slider (with tick marks + value bubble) · Stepper (number with −/+) · TextField (with clear button, inline validation) · SearchField (token chips, autocomplete, recent searches) · Select/Popup button · Combobox (searchable deck/note type pickers) · Menu & ContextMenu (with shortcuts right-aligned) · Popover · Tooltip (500 ms delay, instant once one is open) · Sheet (slides from the window top on macOS-style, center modal elsewhere) · Dialog/Alert (title, explanation, destructive button on the right with ⌘⌫) · Toast (bottom-center, undo action, auto-dismiss 4 s, pausable on hover) · Sidebar list (disclosure, drag & drop, badges, inline rename; below it, an optional pinned `SidebarButton`: one action shaped like a chrome row, a button rather than a tree item) · Table (virtualised, resizable/reorderable columns, sticky header, multi-select with ⇧/⌘) · Tabs · Disclosure group · Grouped Form (Settings-style rows: label left, control right, footnote) · Progress (bar, ring, indeterminate) · Badge/Count pill · Empty state (icon, title, one sentence, primary action) · Skeleton loaders (only if > 150 ms) · Keyboard hint (`<kbd>` chips) · Charts (axis, bars, line, heatmap, tooltip).
 
 Every component: hover, pressed, focus-visible, disabled and loading states; light/dark; RTL-safe; keyboard operable; ARIA via Base UI; documented props. Primitives use the new type tokens only and no resting shadow.
 
@@ -279,17 +279,19 @@ Hover and pressed are colour shifts: the `press` utility lays a `--fill-2` wash 
 ┌───────────────┬───────────────────────────────────────────────┐
 │  Sidebar      │  Toolbar: title · search (⌘F) · + Add · Sync  │
 │  ─ Today      ├───────────────────────────────────────────────┤
-│  ─ Decks ▸    │                                               │
+│  ─ Decks      │                                               │
 │  ─ Browse     │            Main content                       │
-│  ─ Stats      │                                               │
-│  Filtered ▸   │                                               │
-│  Tags ▸       │                                               │
+│  ─ Statistics │                                               │
+│  ─ Insights   │                                               │
+│               │                                               │
+│  ⚙ Settings   │                                               │
 └───────────────┴───────────────────────────────────────────────┘
 ```
 
 - Sidebar is collapsible (⌘⌃S) and resizable (180–320 px); remembers state.
 - Navigation is a stack with ← / → (⌘[ / ⌘]) like a native app.
-- Separate windows (multi-window allowed): **Add**, **Browse**, **Note Types**, **Settings**, **Card Info**. Each restores size/position.
+- The sidebar lists the screens (Insights only while its setting is on), and **Settings is pinned to its bottom edge** (A-SIDEBAR-SETTINGS): a `SidebarButton` that runs the same `openSettings` action as ⌘, (no second path), shown with the selected fill and `aria-current="page"` while Settings is showing. It is the next Tab stop after the tree, not a tree item, and it goes with the sidebar when the sidebar is collapsed.
+- Separate windows (multi-window allowed): **Add**, **Browse**, **Note Types**, **Card Info**. Each restores size/position. **Settings** opens in the main window, as a screen (⌘,, the menu, the palette or the sidebar); from another window (Browse, Add), or from the macOS menu with no window open, `openSettings` opens it in a window of its own.
 - ⌘K command palette searches actions, decks, note types, settings and recent notes.
 - **One visual language on every screen** (§2.2): `reading` content, 44 px rows, tiles on the page colour. How a screen *opens* follows its job:
 
@@ -435,8 +437,8 @@ The lead counts every deck, subdecks included ("7 decks, 14 cards due today."). 
 - Tile grid of charts: Today, Future Due, Calendar, Reviews, Card Counts, Intervals, Difficulty/Ease, Stability & Retrievability (FSRS), Hourly Breakdown, Answer Buttons, Added, True Retention table.
 - Charts: clean axes, no chart junk, hover crosshair + tooltip, accessible data table fallback, light/dark aware.
 
-### 5.9 Settings (⌘,)
-Tabbed window: **General** (language, startup deck, sidebar), **Study** (next-day starts at, learn-ahead limit, show remaining counts, show interval labels, two-button mode, card width, timer), **Editing** (paste behavior, default deck), **Appearance** (theme System/Light/Dark, accent, text size, reduce transparency, reduce motion), **Sync** (account, auto-sync on open/close, media sync), **Backups** (frequency, retention, open folder, restore), **Advanced** (FSRS global toggle, load balancer, new cards ignore review limit, apply all parent limits, developer tools).
+### 5.9 Settings (⌘, or the sidebar)
+Tabbed screen: **General** (language, startup deck, sidebar), **Study** (next-day starts at, learn-ahead limit, show remaining counts, show interval labels, two-button mode, card width, timer), **Editing** (paste behavior, default deck), **Appearance** (theme System/Light/Dark, accent, text size, reduce transparency, reduce motion), **Sync** (account, auto-sync on open/close, media sync), **Backups** (frequency, retention, open folder, restore), **Advanced** (FSRS global toggle, load balancer, new cards ignore review limit, apply all parent limits, developer tools).
 
 Look: the grouped form of §3, as Deck options (§5.6), with three differences (owner, 2026-12-03: titles "Like Today's 'Decks'"; explanations "Move into an info hover and make the info hover Jade themed", opening on "Hover, focus or click"):
 - each tab opens with its name as its title, `section-title` (28 px, the size of "Decks" on Today), in the page column, staying put while the settings scroll;
