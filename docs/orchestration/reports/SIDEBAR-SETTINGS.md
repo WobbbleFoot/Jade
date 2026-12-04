@@ -63,6 +63,17 @@
   - Every picture viewed by me in light, dark, high contrast and right to left. The row matches the tree rows' inset, icon column, height and selected fill.
 - Quick gate on the changed paths (head `ac4be294`): `PASS G0 G1 G8` (vitest 1211). Merge gate: after review.
 
+## Review rounds
+- **r1 (master, 06:08Z: CHANGES_REQUESTED, small; the code is correct and the spec is met).** All fixed in one commit, which I wrote myself:
+  - §4: Settings still opens in a window of its own from another window (Browse, Add), or from the macOS menu with no window open (`windows.ts:37`, `menu.rs:358-364`). That case is back in the line.
+  - §5.9 "Tabbed window" → "Tabbed screen". The `SettingsWindow.tsx` header comment says the same now.
+  - `SidebarButton` gets the `press` hover and pressed wash (§3). Test: the class is present; red with it taken out.
+  - Nits: a shared `treeIndent(depth)` for tree rows and the button; the unused `className` prop is gone; `SIDEBAR_FOOTER` is local; `shownScreen` in AppFrame.
+  - The rest pictures shouldn't change, because the wash is invisible at rest. G6 in the merge gate checks this.
+  - vitest for sidebar, sidebar-settings, insights-nav and AppFrame: 73/73. `just check-fast` OK.
+  - origin/main `f139e181` merged in.
+- G6 sensitivity is queued by the master as G6-FRAME-SENSITIVITY.
+
 ## Notes
 - The merge of origin/main `7a11cd9b` has no Co-Authored-By trailer. Redoing it was refused (a hard reset), so it was left as it is. The master was told.
 
