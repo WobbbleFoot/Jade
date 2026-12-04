@@ -15,6 +15,12 @@ if (!WEBKIT)
       "pnpm -C app exec playwright install webkit",
   );
 
+/** Opt-in tags left out of the run unless their switch is set. */
+const OPT_OUT = [
+  ...(process.env.PW_VISUAL === "1" ? [] : ["@visual"]),
+  ...(process.env.PW_JITTER === "1" ? [] : ["@jitter"]),
+];
+
 /** UI tests run in a plain browser against the mock IPC backend (P00.08). */
 export default defineConfig({
   testDir: "./e2e",
@@ -23,7 +29,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: true,
   // Screenshot baselines are Linux/Chromium-only: @visual runs only when PW_VISUAL=1 (gate G6).
-  ...(process.env.PW_VISUAL === "1" ? {} : { grepInvert: /@visual/ }),
+  // NAV-JITTER: @jitter (measurements that assert nothing) runs only when PW_JITTER=1, no gate.
+  ...(OPT_OUT.length > 0 ? { grepInvert: new RegExp(OPT_OUT.join("|")) } : {}),
   retries: 0,
   reporter: [["list"]],
   use: {
