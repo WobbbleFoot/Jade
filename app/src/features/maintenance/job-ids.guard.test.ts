@@ -40,6 +40,8 @@ export function jobCommands(bindings: string): Map<string, number> {
 }
 
 const JOB_NAME = /(jobid|job_id)$|^nextjob/i;
+/** The id helper's name; declared anywhere but `HELPER_HOME` it is a second helper. */
+const HELPER_NAME = /^(new|next)JobId$/;
 const MADE_CALLS = new Set(["Math.random", "Date.now", "performance.now"]);
 
 /** A number made on this side: a literal, a clock or random value, or arithmetic over them. */
@@ -118,7 +120,7 @@ export function findJobIdProblems(
     if (
       (ts.isFunctionDeclaration(n) || ts.isVariableDeclaration(n)) &&
       n.name &&
-      /^(new|next)JobId$/.test(n.name.getText(sf)) &&
+      HELPER_NAME.test(n.name.getText(sf)) &&
       path !== HELPER_HOME
     ) {
       at(n, `${n.name.getText(sf)} declared outside ${HELPER_HOME}`);
@@ -127,6 +129,26 @@ export function findJobIdProblems(
   };
   visit(sf);
   return out;
+}
+
+/** A rule's name pattern as a search anywhere in the text (its anchors dropped). */
+const anywhere = (pattern: RegExp) =>
+  new RegExp(pattern.source.replace(/[$^]/g, ""), pattern.flags);
+const NAME_WORDS = [anywhere(JOB_NAME), anywhere(HELPER_NAME)];
+
+/**
+ * Whether `source` can hold a problem at all: every rule needs a job command's name (a) or a
+ * name its patterns match (b, c) in the text. The tree scan parses only these files
+ * (FLAKE-UNDER-LOAD: parsing all of them took 9 s on a quarter of a core). The words come from the
+ * rules' own patterns and the command list, so a new rule pattern or job command is searched too.
+ */
+export function mayHaveJobIdProblems(
+  source: string,
+  commands: ReadonlyMap<string, number>,
+): boolean {
+  if (NAME_WORDS.some((words) => words.test(source))) return true;
+  for (const name of commands.keys()) if (source.includes(name)) return true;
+  return false;
 }
 
 function files(dir: string): string[] {
@@ -239,9 +261,12 @@ describe("job ids come from the core", () => {
   });
 
   it("no source file makes up a job id", () => {
-    const problems = files(SRC).flatMap((p) =>
-      findJobIdProblems(readFileSync(p, "utf8"), relative(SRC, p), COMMANDS),
-    );
+    const problems = files(SRC).flatMap((p) => {
+      const source = readFileSync(p, "utf8");
+      return mayHaveJobIdProblems(source, COMMANDS)
+        ? findJobIdProblems(source, relative(SRC, p), COMMANDS)
+        : [];
+    });
     expect(problems).toEqual([]);
   });
 });
