@@ -71,7 +71,16 @@ describe("occlusion model", () => {
   it("treats null (non-finite) numbers as 0 instead of throwing", () => {
     const s = { rect: { left: null, top: null, width: null, height: 0.2 } };
     expect(boundsOf(s)).toEqual({ left: 0, top: 0, right: 0, bottom: 0.2 });
-    expect(() => moveShape(s, 0.1, 0.1)).not.toThrow();
+    // A move starts from 0, not from the bad value (TEST-AUDIT-1). `null + 0.1` is 0.1 in JS,
+    // so the NaN row is the one that proves `num` runs.
+    for (const bad of [null, Number.NaN]) {
+      const moved = moveShape({ rect: { left: bad, top: bad, width: 0.3, height: 0.2 } }, 0.1, 0.1);
+      expect(moved).toMatchObject({ rect: { left: 0.1, top: 0.1 } });
+      const b = boundsOf(moved);
+      expect([b.left, b.top, b.right, b.bottom].map((n) => Math.round(n * 1e4) / 1e4)).toEqual([
+        0.1, 0.1, 0.4, 0.3,
+      ]);
+    }
   });
 
   it("normalises any drag direction", () => {

@@ -100,7 +100,14 @@ describe("plugin method handlers (P14.01b)", () => {
     }
     expect(api.statsCard).not.toHaveBeenCalled();
     expect(api.notesGet).not.toHaveBeenCalled();
-    await expect(run("note.get", { noteId: Number.MAX_SAFE_INTEGER })).resolves.toBeTruthy();
+    // The largest safe id reaches the API unchanged (no 32-bit truncation) (TEST-AUDIT-1).
+    await expect(run("note.get", { noteId: Number.MAX_SAFE_INTEGER })).resolves.toEqual({
+      id: 7,
+      notetypeId: 3,
+      tags: ["a"],
+      fields: ["front", "back"],
+    });
+    expect(api.notesGet).toHaveBeenCalledExactlyOnceWith(Number.MAX_SAFE_INTEGER);
   });
 
   it("note.get returns fields and tags but not internals", async () => {

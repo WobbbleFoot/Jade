@@ -3,6 +3,7 @@ import * as charts from "../../design/charts";
 import * as insights from "../../design/insights";
 import * as primitives from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
+import { commandBus } from "../../platform";
 import { Gallery } from "./Gallery";
 import { galleryAppearance, galleryHref, parseGalleryParams } from "./params";
 import { GALLERY_SECTIONS, findSection } from "./registry";
@@ -174,9 +175,19 @@ describe("window.__gallery (GALLERY-AXE-FAST: the walker hook in main.tsx)", () 
   });
 
   it("reinstall can run repeatedly (the previous command bus is disposed first)", () => {
-    expect(() => {
-      hook().reinstall();
-      hook().reinstall();
-    }).not.toThrow();
+    hook().reinstall();
+    hook().reinstall();
+    // One keydown listener must remain. The event is not cancelable, so a leftover listener
+    // cannot be hidden by `defaultPrevented` and would dispatch a second time (TEST-AUDIT-1).
+    const seen: string[] = [];
+    const unsubscribe = commandBus.subscribe(({ action }) => seen.push(action));
+    try {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "n", ctrlKey: true, cancelable: false }),
+      );
+    } finally {
+      unsubscribe();
+    }
+    expect(seen).toEqual(["openAdd"]);
   });
 });

@@ -48,14 +48,28 @@ describe("onActivate (CCR-10)", () => {
     expect(onActivate).toHaveBeenCalledTimes(2);
   });
 
-  it("does nothing without the prop", () => {
-    render(<BarChart title="Reviews" data={DATA} />);
-    expect(() => {
-      fireEvent.click(screen.getByRole("group", { name: "Reviews" }), {
-        clientX: xOf(0),
-        clientY: 50,
-      });
-    }).not.toThrow();
+  it("does nothing without the prop", async () => {
+    // React 19 routes a throw inside an event handler to reportError, not to fireEvent,
+    // so a crash shows up only as a window "error" event (TEST-AUDIT-1).
+    const onError = vi.fn((e: Event) => {
+      e.preventDefault();
+    });
+    window.addEventListener("error", onError);
+    try {
+      const user = userEvent.setup();
+      render(<BarChart title="Reviews" data={DATA} />);
+      const group = screen.getByRole("group", { name: "Reviews" });
+      fireEvent.click(group, { clientX: xOf(0), clientY: 50 });
+      await user.tab();
+      await user.keyboard("{ArrowRight}");
+      // fireEvent returns false when the default was prevented: with no prop, Space and
+      // Enter at the cursor stay inert and keep their default.
+      expect(fireEvent.keyDown(group, { key: " " })).toBe(true);
+      expect(fireEvent.keyDown(group, { key: "Enter" })).toBe(true);
+      expect(onError).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("error", onError);
+    }
   });
 });
 
