@@ -4,7 +4,12 @@
  * one transition per navigation, a newer navigation wins, the direction is on <html>, and the old
  * screen is held at most 150 ms while the new one gets its code and first data.
  */
-import { cancelScreenChange, changeScreen, SCREEN_HOLD_MS } from "./screen-transition";
+import {
+  cancelScreenChange,
+  changeScreen,
+  SCREEN_HOLD_MS,
+  SNAPSHOT_WAIT_MS,
+} from "./screen-transition";
 
 interface FakeTransition {
   skipped: boolean;
@@ -422,4 +427,110 @@ describe("changeScreen", () => {
       expect(signals.map((signal) => signal.aborted)).toEqual([true]);
     },
   );
+
+  /**
+   * A-NAV-DATA-WAIT (short wait): painting is paused while the update callback runs, so it waits
+   * for the new screen's data at most `SNAPSHOT_WAIT_MS`; slower data fills in place. `after`
+   * (scroll, focus) still waits for the screen within the whole hold, outside the callback.
+   */
+  describe("the short wait for data with painting paused", () => {
+    /** A `ready` that resolves `at` ms after the change starts (never, if `at` is null). */
+    function readyAt(at: number | null, signals: AbortSignal[] = []) {
+      return (ended: AbortSignal) => {
+        signals.push(ended);
+        return new Promise<void>((resolve) => {
+          if (at !== null) setTimeout(resolve, at);
+        });
+      };
+    }
+    function settledFlag(run: FakeTransition | undefined) {
+      const flag = { settled: false };
+      void run?.done.then(() => {
+        flag.settled = true;
+      });
+      return flag;
+    }
+
+    it("data slower than the short wait: the callback settles at it, `after` waits for the data", async () => {
+      vi.useFakeTimers();
+      const runs = installFakeApi();
+      const after = vi.fn();
+      await changeScreen({ direction: "forward", commit: vi.fn(), ready: readyAt(120), after });
+      const callback = settledFlag(runs[0]);
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_WAIT_MS + 5);
+      expect(callback.settled, "update callback settled by the short wait").toBe(true);
+      expect(after).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(120 - SNAPSHOT_WAIT_MS);
+      expect(after, "runs once the data is in, before the hold ends").toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(SCREEN_HOLD_MS);
+      expect(after).toHaveBeenCalledTimes(1);
+    });
+
+    it("data faster than the short wait: the callback settles right after it, `after` runs once", async () => {
+      vi.useFakeTimers();
+      const runs = installFakeApi();
+      const after = vi.fn();
+      await changeScreen({ direction: "forward", commit: vi.fn(), ready: readyAt(20), after });
+      const callback = settledFlag(runs[0]);
+      await vi.advanceTimersByTimeAsync(15);
+      expect(callback.settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(6);
+      expect(callback.settled).toBe(true);
+      expect(after).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(SCREEN_HOLD_MS);
+      expect(after).toHaveBeenCalledTimes(1);
+    });
+
+    it("data that never comes: the callback settles at the short wait, `after` at the hold's end", async () => {
+      vi.useFakeTimers();
+      const runs = installFakeApi();
+      const after = vi.fn();
+      await changeScreen({ direction: "forward", commit: vi.fn(), ready: readyAt(null), after });
+      const callback = settledFlag(runs[0]);
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_WAIT_MS + 5);
+      expect(callback.settled).toBe(true);
+      expect(after).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(SCREEN_HOLD_MS - SNAPSHOT_WAIT_MS - 15);
+      expect(after, "not before the hold ends").not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(20);
+      expect(after).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["data at 120 ms", 120, 125],
+      ["data that never comes", null, SCREEN_HOLD_MS + 5],
+    ])(
+      "the wait is dropped when the whole wait ends, not when the callback settles (%s)",
+      async (_label, at, endsBy) => {
+        vi.useFakeTimers();
+        installFakeApi();
+        const signals: AbortSignal[] = [];
+        await changeScreen({ direction: "forward", commit: vi.fn(), ready: readyAt(at, signals) });
+        await vi.advanceTimersByTimeAsync(60);
+        expect(signals.map((signal) => signal.aborted)).toEqual([false]);
+        await vi.advanceTimersByTimeAsync(endsBy - 60);
+        expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+      },
+    );
+
+    it("a newer navigation during the wait after the callback: only the newer `after` runs", async () => {
+      vi.useFakeTimers();
+      const runs = installFakeApi();
+      const first = vi.fn();
+      await changeScreen({
+        direction: "forward",
+        commit: vi.fn(),
+        ready: readyAt(120),
+        after: first,
+      });
+      const callback = settledFlag(runs[0]);
+      await vi.advanceTimersByTimeAsync(70);
+      expect(callback.settled).toBe(true);
+      const second = vi.fn();
+      await changeScreen({ direction: "back", commit: vi.fn(), ready: readyAt(10), after: second });
+      await vi.advanceTimersByTimeAsync(SCREEN_HOLD_MS * 2);
+      expect(first).not.toHaveBeenCalled();
+      expect(second).toHaveBeenCalledTimes(1);
+    });
+  });
 });
