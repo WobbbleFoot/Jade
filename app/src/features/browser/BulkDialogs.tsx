@@ -7,6 +7,7 @@ import { Select } from "../../design/primitives/Select";
 import { Stepper } from "../../design/primitives/Stepper";
 import { TextField } from "../../design/primitives/TextField";
 import type { DuplicateGroup, Notetype, NotetypeId, RepositionOptions } from "../../ipc/bindings";
+import { featureEnabled } from "../../platform/features";
 import { useAsync } from "../maintenance/api";
 import { ACTIONS } from "./actions-strings";
 import { type BulkApi, tagList, validDueDays } from "./bulk";
@@ -519,7 +520,8 @@ export function NotetypeDialog({
                 {lostFields.length > 0 && (
                   <p className="text-warning-text">{s.fieldLost(lostFields)}</p>
                 )}
-                <p>{s.fullSync}</p>
+                {/* A full sync is only worth naming in a build that ships sync (A-V1-HIDE-SCOPE). */}
+                {featureEnabled("sync") && <p>{s.fullSync}</p>}
               </div>
             </>
           )}

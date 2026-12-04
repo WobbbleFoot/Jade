@@ -8,11 +8,19 @@ import { commands, type MenuAction } from "../../ipc/bindings";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
+import shipped from "../../platform/features.json";
 import type { OnboardingApi } from "./api";
 import { OnboardingHost } from "./OnboardingHost";
 import { CAPITALS, GUIDE, SAMPLE_LICENCE } from "./sample";
 
 configure({ asyncUtilTimeout: 5000 });
+
+// The build's feature switches (V1-HIDE-c): the shipped values unless a test turns sync on.
+const flags = vi.hoisted(() => ({ sync: false, plugins: false }));
+vi.mock("../../platform/features", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../platform/features")>()),
+  featureEnabled: (feature: "sync" | "plugins") => flags[feature],
+}));
 
 let store: MockStore;
 
@@ -40,12 +48,36 @@ const toChoice = async (user: ReturnType<typeof userEvent.setup>) => {
 
 beforeEach(() => {
   store = installMockIpc("?dataset=typical");
+  flags.sync = shipped.sync;
+  flags.plugins = shipped.plugins;
 });
 afterEach(() => {
   act(() => {
     toast.dismiss();
   });
   clearMocks();
+});
+
+// A-V1-HIDE-SCOPE: the start step promises sync only in a build that has it.
+describe("Onboarding and sync (V1-HIDE-c)", () => {
+  it("says everything stays local, with no word of sync, when the build has no sync", async () => {
+    const { user } = setup();
+    await toChoice(user);
+    const dialog = screen.getByRole("dialog", { name: "How would you like to start?" });
+    expect(dialog).toHaveAccessibleDescription(
+      "Everything stays on this computer. There are no accounts and no tracking.",
+    );
+    expect(dialog.textContent).not.toMatch(/sync/i);
+  });
+
+  it("offers sync later in Settings when the build has sync", async () => {
+    flags.sync = true;
+    const { user } = setup();
+    await toChoice(user);
+    expect(
+      screen.getByRole("dialog", { name: "How would you like to start?" }),
+    ).toHaveAccessibleDescription(/you can set up sync later in Settings/);
+  });
 });
 
 describe("Onboarding", () => {

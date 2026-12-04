@@ -1009,37 +1009,49 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
   function countedDoneApi() {
     const base = doneApi(info());
     const calls = { trees: 0 };
+    /** When set, the reads name deck 1 this (a change the page shows: a positive barrier). */
+    const rename: { to: string | null } = { to: null };
     const setCurrent = vi.fn(base.decksSetCurrent);
     const api: DeckApi = {
       ...base,
       decksSetCurrent: setCurrent,
-      studyDeckTree: () => {
+      studyDeckTree: async () => {
         calls.trees += 1;
-        return base.studyDeckTree();
+        const r = await base.studyDeckTree();
+        const to = rename.to;
+        if (r.status === "error" || to === null) return r;
+        const named = (n: typeof r.data): typeof r.data => ({
+          ...n,
+          name: n.deckId === 1 ? to : n.name,
+          children: n.children.map(named),
+        });
+        return { status: "ok", data: named(r.data) };
       },
     };
-    return { api, calls, setCurrent };
+    return { api, calls, setCurrent, rename };
   }
 
   it("makes a finished deck current once per visit, not on every refresh", async () => {
     const client = createQueryClient();
-    const { api, calls, setCurrent } = countedDoneApi();
+    const { api, calls, setCurrent, rename } = countedDoneApi();
     setup(1, { api }, client);
     await screen.findByRole("region", { name: "Done for today" });
     await waitFor(() => {
       expect(setCurrent).toHaveBeenCalledTimes(1);
     });
+    // Let set-current's own refresh land first, so the barrier below is the op's re-read.
+    await waitFor(() => {
+      expect(calls.trees).toBe(2);
+    });
     const before = calls.trees;
     // Another window's op makes the page stale: it reads again, but sets nothing.
+    rename.to = "Renamed elsewhere";
     await act(async () => {
       await applyChanges(client, { ...NONE, cards: true, studyQueues: true });
     });
-    await waitFor(() => {
-      expect(calls.trees).toBeGreaterThan(before);
-    });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20));
-    });
+    expect(calls.trees).toBeGreaterThan(before);
+    // The page shows the re-read's answer: it rendered, and its effects ran.
+    await screen.findByRole("heading", { level: 1, name: "Renamed elsewhere" });
     expect(setCurrent).toHaveBeenCalledTimes(1);
   });
 
@@ -1091,11 +1103,16 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
       await applyChanges(client, { ...NONE, cards: true });
     });
     expect((await screen.findAllByText(REFRESH_FAILED)).length).toBeGreaterThan(0);
-    // Once per failed refresh, not on every render.
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20));
-    });
     expect(notices(show, REFRESH_FAILED)).toBe(1);
+    // Once per failed refresh, not on every render. A second failure toasts again: by the time it
+    // has, everything the first one set off has run, and the count is exactly one more.
+    await act(async () => {
+      await applyChanges(client, { ...NONE, cards: true });
+    });
+    await waitFor(() => {
+      expect(notices(show, REFRESH_FAILED)).toBeGreaterThanOrEqual(2);
+    });
+    expect(notices(show, REFRESH_FAILED)).toBe(2);
     expect(screen.getByRole("heading", { level: 1, name: /Japanese/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
@@ -1172,11 +1189,26 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
       // A new day: cards are due again. The kept page still says done until its refresh lands.
       state.done = false;
       setup(deck.id, { api }, client);
+      // The kept done page was committed and its effects ran (the only place set-current is
+      // called), inside setup's act.
+      expect(screen.getByRole("region", { name: "Done for today" })).toBeInTheDocument();
       await screen.findByRole("region", { name: "Cards due today" });
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 20));
-      });
       expect(setCurrent).not.toHaveBeenCalled();
+    });
+
+    it("logs, and shows nothing, when refreshing after making the deck current fails (WARM-TIDY)", async () => {
+      const client = createQueryClient();
+      const { api, setCurrent } = countedDoneApi();
+      vi.spyOn(client, "invalidateQueries").mockRejectedValue(new Error("x"));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const show = vi.spyOn(toast, "show");
+      setup(1, { api }, client);
+      await screen.findByRole("region", { name: "Done for today" });
+      await waitFor(() => {
+        expect(warn).toHaveBeenCalled();
+      });
+      expect(setCurrent).toHaveBeenCalledTimes(1);
+      expect(show).not.toHaveBeenCalled();
     });
 
     it("logs, and shows nothing, when making a finished deck current fails", async () => {

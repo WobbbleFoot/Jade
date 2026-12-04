@@ -1,7 +1,8 @@
 /**
  * Note types manager (P11.13, DESIGN_SYSTEM §5.7): master list (add from stock / duplicate,
  * rename, delete with note counts) + detail tabs Fields / Cards / Options. Edits are a draft;
- * Save warns when the change needs a full sync (ANALYSIS §23) and when cards would be deleted.
+ * Save confirms a schema change (ANALYSIS §23): it warns when cards would be deleted and, in a
+ * build that ships sync, that the change needs a full sync (V1-HIDE-c, A-V1-HIDE-SCOPE).
  */
 import { useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
@@ -21,6 +22,7 @@ import type {
   StockNotetypeKind,
 } from "../../ipc/bindings";
 import { errorSentence } from "../../i18n/errors";
+import { featureEnabled } from "../../platform/features";
 import { useAsync } from "../maintenance/api";
 import { ErrorView, Loading } from "./shared";
 import { defaultApi, type NotetypesApi } from "./api";
@@ -479,6 +481,8 @@ function Editor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const dirty = isDirty(saved, draft);
   const schema = isSchemaChange(saved, draft);
+  // A full sync is only worth naming in a build that ships sync (A-V1-HIDE-SCOPE).
+  const sync = featureEnabled("sync");
   /** Bumped by every save and every edit: a refusal that lands after an edit is stale. */
   const saveSeq = useRef(0);
   /** Any edit (or Discard) makes the last refusal stale. */
@@ -535,7 +539,7 @@ function Editor({
         <div className="flex-1" />
         {dirty && (
           <span className="text-footnote text-label-2" role="status">
-            {schema ? STRINGS.schema.badge : STRINGS.detail.unsaved}
+            {schema && sync ? STRINGS.schema.badge : STRINGS.detail.unsaved}
           </span>
         )}
         <Button
@@ -586,12 +590,17 @@ function Editor({
           if (!open) setConfirm(null);
         }}
         title={STRINGS.schema.title}
+        // Without sync the sentence about the full sync goes; the title alone asks when no card
+        // is deleted (master, V1-HIDE-c plan).
         message={
-          confirm && confirm.removals > 0
-            ? `${STRINGS.schema.body} ${STRINGS.schema.removals(confirm.removals)}`
-            : STRINGS.schema.body
+          [
+            sync ? STRINGS.schema.body : null,
+            confirm && confirm.removals > 0 ? STRINGS.schema.removals(confirm.removals) : null,
+          ]
+            .filter((part) => part !== null)
+            .join(" ") || undefined
         }
-        confirmLabel={STRINGS.schema.confirm}
+        confirmLabel={sync ? STRINGS.schema.confirm : STRINGS.detail.save}
         cancelLabel={STRINGS.common.cancel}
         destructive={(confirm?.removals ?? 0) > 0}
         onConfirm={async () => {

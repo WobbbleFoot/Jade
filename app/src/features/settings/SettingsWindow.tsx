@@ -1,8 +1,9 @@
 /**
  * Settings (⌘, or the sidebar) — P11.15, DESIGN_SYSTEM §5.9: a tabbed screen in the main window,
  * or a window of its own when opened from another window. Tabs General / Study / Editing /
- * Appearance / Sync / Backups / Advanced. Collection settings are bound to config through IPC;
- * Appearance is per-device and applies live through ThemeProvider.
+ * Appearance / Sync / Backups / Plugins / Advanced; Sync and Plugins only when the build ships them
+ * (V1-HIDE-c). Collection settings are bound to config through IPC; Appearance is per-device and
+ * applies live through ThemeProvider.
  */
 import { useId } from "react";
 import { Button } from "../../design/primitives/Button";
@@ -10,6 +11,7 @@ import { EmptyState } from "../../design/primitives/EmptyState";
 import { InfoBeside } from "../../design/primitives/InfoHover";
 import { Spinner } from "../../design/primitives/Spinner";
 import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
+import { featureEnabled } from "../../platform/features";
 import type { PluginsApi } from "../plugins/api";
 import { Loading } from "../maintenance/shared";
 import { PluginsSettings } from "../plugins/PluginsSettings";
@@ -46,6 +48,18 @@ const TABS: readonly SettingsTab[] = [
   "plugins",
   "advanced",
 ];
+
+/**
+ * The tabs this build shows (A-V1-NO-SYNC-PLUGINS): a switched-off feature has no tab and no
+ * panel, so its panel never mounts or calls a command. Read per render so tests can flip a flag.
+ */
+function visibleTabs(): readonly SettingsTab[] {
+  return TABS.filter(
+    (tab) =>
+      (tab !== "sync" || featureEnabled("sync")) &&
+      (tab !== "plugins" || featureEnabled("plugins")),
+  );
+}
 
 function SaveIndicator({ status }: { status: SaveStatus }) {
   const s = STRINGS.common;
@@ -137,14 +151,16 @@ export function SettingsWindow({
     }
   };
 
+  const tabs = visibleTabs();
   return (
     <Tabs
-      defaultValue={initialTab}
+      // A tab the build doesn't ship opens General instead.
+      defaultValue={tabs.includes(initialTab) ? initialTab : "general"}
       className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-window"
     >
       <div className="flex flex-wrap items-end justify-between gap-x-4 border-b border-separator px-5 pt-3">
         <TabList label={STRINGS.window.tabs} className="flex-wrap gap-y-0">
-          {TABS.map((tab) => (
+          {tabs.map((tab) => (
             <Tab key={tab} value={tab}>
               {STRINGS.tabs[tab]}
             </Tab>
@@ -152,7 +168,7 @@ export function SettingsWindow({
         </TabList>
         <SaveIndicator status={status} />
       </div>
-      {TABS.map((tab) => (
+      {tabs.map((tab) => (
         <TabPanel
           key={tab}
           value={tab}

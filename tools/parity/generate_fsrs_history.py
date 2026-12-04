@@ -263,6 +263,11 @@ RESCHEDULE = [
      hist_to(18) + [review(0, 3, 30, 4, 2500, off=1000)]),
     ("filtered_deck_review", {"type": 2, "ivl": 20, "dueDays": 3, "filtered": True,
                               "lrtDaysAgo": 17}, hist_to(18)),
+    # FSRS-MIN-FUZZ (append-only: earlier cards keep their indices). Same memory as
+    # review_queue (ideal 46 days at DR 0.8), but the last review's lastIvl is 47: Anki keeps the
+    # previous interval as the fuzz minimum (memory_state.rs:197-230), so the card gets 47, not 46.
+    ("review_previous_interval_above_ideal", {"type": 2, "ivl": 48, "dueDays": 30, "lrtDaysAgo": 17},
+     hist_to(18)[:2] + [review(18, 3, 48, 47)]),
 ]
 
 

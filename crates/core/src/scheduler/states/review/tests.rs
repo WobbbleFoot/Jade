@@ -356,3 +356,96 @@ fn early_intervals_are_ordered_and_bounded() {
         }
     }
 }
+
+/// An FSRS context whose next states have the given Hard/Good/Easy intervals (memory states are
+/// irrelevant to the interval arithmetic).
+fn fsrs_ctx(config: &DeckConfigInner, hard: f32, good: f32, easy: f32) -> StateContext<'_> {
+    use crate::cards::FsrsMemoryState;
+    use crate::scheduler::fsrs::model::{FsrsItemState, FsrsNextStates};
+    let item = |interval| FsrsItemState {
+        memory: FsrsMemoryState {
+            stability: interval,
+            difficulty: 5.0,
+        },
+        interval,
+    };
+    let mut ctx = ctx(config);
+    ctx.fsrs_next_states = Some(FsrsNextStates {
+        again: item(1.0),
+        hard: item(hard),
+        good: item(good),
+        easy: item(easy),
+    });
+    ctx
+}
+
+/// ANALYSIS §8.3, §7 (Anki `passing_fsrs_review_intervals`, states/review.rs:179-218): each
+/// button's minimum is `minimum_review_fuzz_interval(fsrs_ivl, scheduled_days, max)`, so fuzz
+/// never takes a review below the previous interval while FSRS's interval is within fuzz range.
+/// Previous interval 10, factor 0, FSRS hard 9.0 / good 9.6 / easy 15.0:
+/// - hard: round(9.0)=9 ≤ 10, 10 ≤ upper(9.0)=11 → min 10; bounds of 10 clamped → (10, 12) → 10.
+/// - good: round(9.6)=10 ≤ 10, 10 ≤ upper(9.6)=12 → 10, raised to hard+1 = 11; bounds of 11 →
+///   (11, 13) → 11.
+/// - easy: round(15)=15 > 10 → 11, raised to good+1 = 12; bounds of 15 → (13, 17) → 13.
+///
+/// Before the fix (fixed minimums 1 / hard+1 / good+1) this gave (7, 8, 13).
+#[test]
+fn fsrs_minimum_keeps_previous_interval() {
+    let config = DeckConfigInner::default();
+    let mut ctx = fsrs_ctx(&config, 9.0, 9.6, 15.0);
+    ctx.fuzz_factor = Some(0.0);
+    assert_eq!(
+        review(10, 10, 2.5).passing_review_intervals(&ctx),
+        (10, 11, 13)
+    );
+}
+
+/// ANALYSIS §8.3, §7: the same case with the real seeded factor of card 1_700_000_000_000 at
+/// 8 reps (seed card id + reps, ADR-0005). The factor is pinned first so the seed cannot drift.
+/// f = 0.1736: hard ⌊10 + 3f⌋ = 10, good ⌊11 + 3f⌋ = 11, easy ⌊13 + 5f⌋ = 13.
+/// Before the fix: hard ⌊7 + 5f⌋ = 7, good ⌊8 + 5f⌋ = 8, easy 13.
+#[test]
+fn fsrs_minimum_with_seeded_fuzz() {
+    use crate::ids::CardId;
+    use crate::scheduler::fuzz::{fuzz_factor, fuzz_seed};
+    let config = DeckConfigInner::default();
+    let mut ctx = fsrs_ctx(&config, 9.0, 9.6, 15.0);
+    ctx.fuzz_factor = fuzz_factor(fuzz_seed(CardId(1_700_000_000_000), 8, FuzzMode::On));
+    assert_eq!(ctx.fuzz_factor, Some(0.173_563_24));
+    assert_eq!(
+        review(10, 10, 2.5).passing_review_intervals(&ctx),
+        (10, 11, 13)
+    );
+}
+
+/// ANALYSIS §8.3: the minimum binds with fuzz off too. Previous interval 11, FSRS hard 8.0 /
+/// good 9.6 / easy 15.0, no fuzz:
+/// - hard: 8 ≤ 11 and 11 > upper(8.0)=10 → 0 (shrunk), raised to 1 → round(8.0) = 8.
+/// - good: 10 ≤ 11 ≤ upper(9.6)=12 → 11, raised to hard+1 = 9 → 11; round(9.6)=10 → 11.
+/// - easy: 15 > 11 → 12, raised to good+1 = 12 → 15.
+///
+/// Before the fix this gave (8, 10, 15).
+#[test]
+fn fuzz_off_minimum_binds() {
+    let config = DeckConfigInner::default();
+    let ctx = fsrs_ctx(&config, 8.0, 9.6, 15.0);
+    assert_eq!(ctx.fuzz_factor, None);
+    assert_eq!(
+        review(11, 11, 2.5).passing_review_intervals(&ctx),
+        (8, 11, 15)
+    );
+}
+
+/// ANALYSIS §8.3 non-regression, "interval shrank" branch: previous interval 30 is above every
+/// upper fuzz bound (11, 12, 17), so each minimum is 0 and only the chain 1 / hard+1 / good+1
+/// applies: factor 0 gives (7, 8, 13) both before and after the fix.
+#[test]
+fn fsrs_minimum_zero_when_interval_shrank() {
+    let config = DeckConfigInner::default();
+    let mut ctx = fsrs_ctx(&config, 9.0, 9.6, 15.0);
+    ctx.fuzz_factor = Some(0.0);
+    assert_eq!(
+        review(30, 30, 2.5).passing_review_intervals(&ctx),
+        (7, 8, 13)
+    );
+}

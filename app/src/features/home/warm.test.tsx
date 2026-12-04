@@ -6,7 +6,13 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { toast } from "../../design/primitives/toast-store";
 import { commands, type OpChanges } from "../../ipc/bindings";
-import { CommandError, IpcQueryProvider, createQueryClient } from "../../ipc/queries";
+import {
+  applyProfileSwitch,
+  CommandError,
+  IpcQueryProvider,
+  createQueryClient,
+} from "../../ipc/queries";
+import { STRINGS } from "./strings";
 import { apiTag, decksKey, deckOverviewKey, settleOp, todayKey, useWarmQuery } from "./warm";
 
 const KEY = ["study", "deckTree", "warm:test"];
@@ -194,15 +200,77 @@ describe("useWarmQuery: review round 2 (SCREEN-DATA-WARM r2)", () => {
       .catch(() => undefined);
     expect(client.getQueryState(KEY_B)?.status).toBe("error");
     const show = vi.spyOn(toast, "show");
+    let fail: (e: Error) => void = () => undefined;
     const { result, rerender } = renderHook(
       ({ k }: { k: string[] }) =>
-        useWarmQuery(k, () => new Promise<{ found: boolean }>(() => undefined)),
+        useWarmQuery(k, () =>
+          k === KEY
+            ? new Promise<{ found: boolean }>(() => undefined)
+            : new Promise<{ found: boolean }>((_, reject) => (fail = reject)),
+        ),
       { wrapper, initialProps: { k: KEY } },
     );
+    // `rerender` runs in act: the render that brought KEY_B and its effects have run, and the old
+    // failure is read from the cache on that same render.
     rerender({ k: KEY_B });
     expect(result.current.data).toEqual({ found: true });
-    await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(show).not.toHaveBeenCalled();
+    // Positive control: a failure during this visit does toast, so the path above was live.
+    act(() => {
+      void result.current.refetch();
+    });
+    act(() => {
+      fail(new Error("y"));
+    });
+    await waitFor(() => {
+      expect(show).toHaveBeenCalledTimes(1);
+    });
+    expect(show).toHaveBeenCalledWith(
+      expect.objectContaining({ title: STRINGS.toast.refreshFailed }),
+    );
+  });
+});
+
+describe("useWarmQuery: WARM-TIDY", () => {
+  const missing = (d: { found: boolean } | null) => d === null;
+
+  it("counts a read after a profile switch cleared a mounted screen's cache as fresh", async () => {
+    const { client, wrapper } = withClient();
+    client.setQueryData(KEY, { found: true });
+    let answer: { found: boolean } | null = { found: true };
+    const { result, rerender } = renderHook(
+      () => useWarmQuery(KEY, () => Promise.resolve(answer), { forget: missing }),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.fresh).toBe(true);
+    });
+    // The new profile has no such deck: the read after the switch says it is missing.
+    answer = null;
+    act(() => {
+      applyProfileSwitch(client);
+    });
+    rerender();
+    await waitFor(() => {
+      expect(result.current.data === null && result.current.fresh).toBe(true);
+    });
+  });
+
+  it("counts a setQueryData during this visit as fresh", async () => {
+    const { client, wrapper } = withClient();
+    client.setQueryData(KEY, { found: true });
+    const { result } = renderHook(
+      () => useWarmQuery(KEY, () => new Promise<{ found: boolean }>(() => undefined)),
+      { wrapper },
+    );
+    expect(result.current.fresh).toBe(false);
+    act(() => {
+      client.setQueryData(KEY, { found: false });
+    });
+    await waitFor(() => {
+      expect(result.current.fresh).toBe(true);
+    });
+    expect(result.current.data).toEqual({ found: false });
   });
 });
 
@@ -232,15 +300,12 @@ describe("settleOp (SCREEN-DATA-WARM r2)", () => {
     };
     await client.query({ queryKey: today, queryFn });
     const own = decksKey(commands);
-    const settled = settleOp(client, changes, own).then(() => "settled");
-    const timeout = new Promise((r) => {
-      setTimeout(() => {
-        r("waiting");
-      }, 50);
-    });
-    expect(await Promise.race([settled, timeout])).toBe("settled");
-    // The background refresh was still started.
+    // The background read never answers: were it waited for, this could never resolve (the
+    // test would fail on Vitest's timeout).
+    await settleOp(client, changes, own);
+    // The background refresh was still started, and is still running.
     expect(reads).toBe(2);
+    expect(client.getQueryState(today)?.fetchStatus).toBe("fetching");
   });
 });
 

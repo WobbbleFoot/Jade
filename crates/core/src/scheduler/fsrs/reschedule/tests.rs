@@ -211,6 +211,145 @@ fn rescheduled_interval_hits_desired_retention() {
     assert!((r - 0.9).abs() < 0.005, "{r}");
 }
 
+/// A revlog row `ago` study days before today (`offset_secs` orders rows on the same day).
+fn revlog_row(
+    card: CardId,
+    ago: i64,
+    offset_secs: i64,
+    button: u8,
+    last_interval: i32,
+    kind: RevlogReviewKind,
+    ease_factor: u32,
+) -> RevlogEntry {
+    RevlogEntry {
+        id: crate::ids::RevlogId((NOW - ago * DAY + offset_secs) * 1000),
+        card_id: card,
+        button_chosen: button,
+        interval: 10,
+        last_interval,
+        ease_factor,
+        review_kind: kind,
+        ..RevlogEntry::default()
+    }
+}
+
+/// Insert `rows` directly (same-day rows are ordered by `offset_secs`).
+fn add_rows(col: &mut Collection, rows: Vec<RevlogEntry>) {
+    col.transact(Op::SkipUndo, |col| {
+        for mut row in rows {
+            col.add_revlog_entry(&mut row)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// A review card with S = 9.6 (ideal interval at DR 0.9 ≈ 9.6 → rounds to 10), last graded
+/// 2 days ago, with `rows` as its revlog. Returns the stored interval after rescheduling.
+fn reschedule_with_rows(rows: impl Fn(CardId) -> Vec<RevlogEntry>) -> (u32, i32) {
+    let mut col = col(true);
+    let id = add_review_card(&mut col, 9.6, 2, 11);
+    add_rows(&mut col, rows(id));
+    let out = col
+        .reschedule_cards_on_change(DeckConfigId::DEFAULT, &JobContext::none())
+        .unwrap();
+    assert_eq!(out.output, 1);
+    let revlog = col.get_revlog_for_card(id).unwrap();
+    let last = revlog.last().unwrap();
+    assert_eq!(last.review_kind, RevlogReviewKind::Rescheduled);
+    (stored(&col, id).interval, last.interval)
+}
+
+/// ANALYSIS §8.3 (Anki fsrs/memory_state.rs:197-230): rescheduling fuzzes with minimum
+/// `minimum_review_fuzz_interval(ideal, previous_interval, max).max(1)`. Fuzz off, ideal 9.6
+/// (round 10), last graded row is Good with lastIvl 11: 10 ≤ 11 ≤ upper(9.6)=12 → minimum 11,
+/// so the card gets 11 (and the kind-5 row logs 11). Before the fix: 10.
+#[test]
+fn reschedule_does_not_fuzz_below_previous_interval() {
+    let (ivl, logged) = reschedule_with_rows(|id| {
+        vec![revlog_row(id, 2, 0, 3, 11, RevlogReviewKind::Review, 2500)]
+    });
+    assert_eq!((ivl, logged), (11, 11));
+}
+
+/// ANALYSIS §8.3 (memory_state.rs:497-501): an Again answer has no previous interval (button
+/// ≤ 1 → None → 0), so the minimum is 1 and the rounded ideal 10 stands.
+#[test]
+fn reschedule_after_again_has_no_previous_interval() {
+    let (ivl, logged) = reschedule_with_rows(|id| {
+        vec![
+            revlog_row(id, 3, 0, 3, 4, RevlogReviewKind::Review, 2500),
+            revlog_row(id, 2, 0, 1, 11, RevlogReviewKind::Review, 2500),
+        ]
+    });
+    assert_eq!((ivl, logged), (10, 10));
+}
+
+/// ANALYSIS §8.3 (memory_state.rs:490-506): the previous interval comes from the latest graded
+/// row after a reset (Manual, factor 0), not from history before it.
+#[test]
+fn reschedule_previous_interval_after_reset() {
+    let (ivl, logged) = reschedule_with_rows(|id| {
+        vec![
+            revlog_row(id, 40, 0, 3, 30, RevlogReviewKind::Review, 2500),
+            revlog_row(id, 20, 0, 0, 30, RevlogReviewKind::Manual, 0),
+            revlog_row(id, 2, 0, 3, 11, RevlogReviewKind::Review, 2500),
+        ]
+    });
+    assert_eq!((ivl, logged), (11, 11));
+}
+
+/// ANALYSIS §8.3: port of Anki `get_last_revlog_info`'s `previous_interval`
+/// (fsrs/memory_state.rs:479-510): the last rated, non-cram row's lastIvl when its button > 1
+/// and lastIvl ≥ 0; a reset clears it; `None` reads as 0.
+#[test]
+fn previous_interval_mirrors_last_revlog_info() {
+    use RevlogReviewKind::{Filtered, Learning, Manual, Rescheduled, Review};
+    let c = CardId(1);
+    let row = |ago, button, last, kind, ease| revlog_row(c, ago, 0, button, last, kind, ease);
+    assert_eq!(previous_interval(&[]), 0);
+    // Hard / Good / Easy keep lastIvl.
+    for button in [2, 3, 4] {
+        assert_eq!(previous_interval(&[row(1, button, 11, Review, 2500)]), 11);
+    }
+    // Again → None.
+    assert_eq!(previous_interval(&[row(1, 1, 11, Review, 2500)]), 0);
+    // A negative lastIvl (learning, seconds) → None.
+    assert_eq!(previous_interval(&[row(1, 3, -600, Learning, 0)]), 0);
+    // The latest rated row wins.
+    assert_eq!(
+        previous_interval(&[row(3, 3, 7, Review, 2500), row(1, 3, 11, Review, 2500)]),
+        11
+    );
+    assert_eq!(
+        previous_interval(&[row(3, 3, 7, Review, 2500), row(1, 1, 11, Review, 2500)]),
+        0
+    );
+    // Unrated rows (rescheduled, set due date) are skipped.
+    assert_eq!(
+        previous_interval(&[row(3, 3, 7, Review, 2500), row(1, 0, 20, Rescheduled, 2500)]),
+        7
+    );
+    assert_eq!(
+        previous_interval(&[row(3, 3, 7, Review, 2500), row(1, 0, 20, Manual, 2500)]),
+        7
+    );
+    // Cram rows (filtered, factor 0) are skipped; an early review (factor ≠ 0) counts.
+    assert_eq!(
+        previous_interval(&[row(3, 3, 7, Review, 2500), row(1, 3, 20, Filtered, 0)]),
+        7
+    );
+    assert_eq!(
+        previous_interval(&[row(3, 3, 7, Review, 2500), row(1, 3, 20, Filtered, 2500)]),
+        20
+    );
+    // A reset (Manual, factor 0) clears it.
+    assert_eq!(
+        previous_interval(&[row(3, 3, 7, Review, 2500), row(1, 0, 7, Manual, 0)]),
+        0
+    );
+}
+
 /// The simulator returns one finite point per retention; higher retention costs more reviews.
 #[test]
 fn simulate_workload_points() {
