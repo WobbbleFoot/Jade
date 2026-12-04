@@ -430,10 +430,11 @@ describe("SidebarButton (SIDEBAR-SETTINGS, DESIGN_SYSTEM §3)", () => {
   });
 
   it("says it is the current page only when current, with the selected fill", () => {
-    const { rerender } = renderThemed(<Pinned />);
+    const { unmount } = renderThemed(<Pinned />);
+    expect(screen.getByRole("button", { name: "Settings" })).not.toHaveAttribute("aria-current");
+    unmount();
+    renderThemed(<Pinned current />);
     const button = screen.getByRole("button", { name: "Settings" });
-    expect(button).not.toHaveAttribute("aria-current");
-    rerender(<Pinned current />);
     expect(button).toHaveAttribute("aria-current", "page");
     expect(button).toHaveClass("aria-[current=page]:bg-fill-2");
   });

@@ -23,7 +23,7 @@ import { IconButton } from "../design/primitives/IconButton";
 import { preload, useLazyModule } from "../design/primitives/lazy-popup";
 import { Menu, MenuItem, MenuSeparator, Submenu } from "../design/primitives/Menu";
 import { PageTint } from "../design/primitives/PageTint";
-import { Sidebar, type TreeNode } from "../design/primitives/Sidebar";
+import { Sidebar, SidebarButton, type TreeNode } from "../design/primitives/Sidebar";
 import {
   type FoldState,
   SplitView,
@@ -668,6 +668,19 @@ export function AppFrame({
         }}
         className="min-h-0 flex-1"
       />
+      {/* Pinned to the bottom (A-SIDEBAR-SETTINGS): the openSettings action, as ⌘, runs it. */}
+      {screenRegistry.settings && (
+        <SidebarButton
+          label={STRINGS.screens.settings}
+          icon={SCREEN_ICONS.settings}
+          current={(waitingFor ?? route).screen === "settings"}
+          screenIntent="settings"
+          onClick={() => {
+            run("openSettings");
+            setNarrowOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 

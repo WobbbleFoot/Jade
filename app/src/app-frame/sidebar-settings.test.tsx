@@ -154,7 +154,7 @@ describe("Settings pinned to the sidebar (SIDEBAR-SETTINGS)", () => {
     const input = await screen.findByRole("combobox", { name: "Search actions and screens" });
     await user.type(input, "settings");
     const options = await screen.findAllByRole("option");
-    const named = options.filter((option) => /^Settings/.test(option.textContent));
+    const named = options.filter((option) => option.textContent.startsWith("Settings"));
     expect(named).toHaveLength(1);
   });
 
