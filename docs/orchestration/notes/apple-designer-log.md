@@ -2528,6 +2528,13 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): playwright.config.ts +6 **granted** in NAV-JITTER; dropping suspect 2 agreed; A4 (toolbar) out unless prod shows a cost; slot order FLAKE gate+push → assistant 8 min → my prod measurement ~15 min. FYI owner: faint champagne glow for Deep Jade Light; barely-visible jade glow for Dark (design-system).
 - MSG-IN (master): WEBVIEW-MOTION-PROBE on this desktop (Wayland, WebKitGTK 2.54.3, VT yes): p50/p95/max ms, frames > 33 ms: idle 17/20/27 0/60; blur 17/23/35 2/236; noblur 17/22/34 2/238; vt_blur 17/23/37 2/230. The engine holds 60 Hz through a change; blur ≈ 1 ms at p95 → jitter is the app's own work (fits A1); **A4 stays dropped**. macOS/Windows numbers from CI after merge.
 
+### 2026-12-04T01:18Z — A2-1 rises only on insertion: merged into NAV-JITTER
+- njr report read; diff read; accepted. Red `8970192f` (3 screens: Today 'Today's summary' none→1; Decks header none→1 and New Deck none→2; deck hero none→1 — the measured elements), fix `580004cf`, red again on revert; vitest home+deck 125/125; check-fast OK 793.
+- Three AW-MOTION-a tests asserted "no marks while loading" (my own old rule that caused the replays); their loading expectation now matches the new rule (Today ["1"], Decks ["1","2"], deck ["1"]); loaded assertions unchanged. Accepted as a spec change, to state in the report.
+- Visible change: the Decks header and the heroes now rise on every forward visit, including empty/failed loads (before: Decks header only when listed).
+- §2.5 updated: a step rises only on insertion; elements drawn while loading carry the mark from the first render; never gained later.
+- Merged `776f9ed4`; worktree removed. Browser check of the rise timing with the jitter spec in the next slot.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
