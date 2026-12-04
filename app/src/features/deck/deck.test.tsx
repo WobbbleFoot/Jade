@@ -107,7 +107,7 @@ describe("Deck overview", () => {
     );
   });
 
-  it("reveals bug: never gives an element already on screen an entrance mark when the data lands", async () => {
+  it("never gives an element already on screen an entrance mark when the data lands", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
