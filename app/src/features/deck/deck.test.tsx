@@ -4,7 +4,15 @@ import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import { commands, type CongratsInfo, type MenuAction, type Op } from "../../ipc/bindings";
+import type { QueryClient } from "@tanstack/react-query";
+import {
+  commands,
+  type CongratsInfo,
+  type MenuAction,
+  type Op,
+  type OpChanges,
+} from "../../ipc/bindings";
+import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
@@ -53,18 +61,25 @@ function doneApi(congrats: CongratsInfo, extra: Partial<DeckApi> = {}): DeckApi 
   };
 }
 
-function setup(deckId: number, props: Partial<Parameters<typeof DeckOverview>[0]> = {}) {
+function setup(
+  deckId: number,
+  props: Partial<Parameters<typeof DeckOverview>[0]> = {},
+  client?: QueryClient,
+) {
   const bus = createCommandBus();
   const dispatched: MenuAction[] = [];
   bus.subscribe((c) => dispatched.push(c.action));
   const user = userEvent.setup();
-  renderThemed(
+  const ui = (
     <CommandBusContext.Provider value={bus}>
       <DeckOverview deckId={deckId} now={now} {...props} />
       <ToastViewport label="Notifications" closeLabel="Close" />
-    </CommandBusContext.Provider>,
+    </CommandBusContext.Provider>
   );
-  return { dispatched, user };
+  const { unmount } = renderThemed(
+    client ? <IpcQueryProvider client={client}>{ui}</IpcQueryProvider> : ui,
+  );
+  return { dispatched, user, unmount };
 }
 
 beforeEach(() => {
@@ -738,5 +753,445 @@ describe("More actions (•••): the review's fixes", () => {
     setup(1, { api: doneApi(info()) });
     const done = await screen.findByRole("region", { name: "Done for today" });
     expect(within(done).getByRole("button", { name: /^More actions for / })).toBeInTheDocument();
+  });
+});
+
+describe("warm return visit (SCREEN-DATA-WARM)", () => {
+  const NO_CHANGES: OpChanges = {
+    cards: false,
+    notes: false,
+    decks: false,
+    tags: false,
+    notetypes: false,
+    config: false,
+    deckConfig: false,
+    studyQueues: false,
+    browserTable: false,
+    noteText: false,
+    mtime: false,
+  };
+
+  it("shows the last title and counts on the first frame of a return visit, then refreshes", async () => {
+    const client = createQueryClient();
+    const deck = dueDeck();
+    let calls = 0;
+    const api: DeckApi = {
+      ...commands,
+      studyDeckTree: () => {
+        calls += 1;
+        return calls === 1 ? commands.studyDeckTree() : new Promise(() => undefined);
+      },
+    };
+    const first = setup(deck.id, { api }, client);
+    await screen.findByRole("region", { name: "Cards due today" });
+    first.unmount();
+    setup(deck.id, { api }, client);
+    expect(screen.getByRole("heading", { level: 1, name: /Japanese/ })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Cards due today" })).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading deck" })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(calls).toBe(2);
+    });
+  });
+
+  it("shows the remembered page on a revisit's first frame, and its refresh replays no rise", async () => {
+    // §2.5: a revisit whose data is kept shows it on its first frame, and data landing never
+    // replays a rise on a part already on screen (SCREEN-DATA-WARM on NAV-JITTER).
+    const client = createQueryClient();
+    const deck = dueDeck();
+    let calls = 0;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api: DeckApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        calls += 1;
+        if (calls > 1) await gate;
+        return commands.studyDeckTree();
+      },
+    };
+    const first = setup(deck.id, { api }, client);
+    await screen.findByRole("heading", { level: 2, name: "Coming up" });
+    first.unmount();
+    setup(deck.id, { api }, client);
+    // The first frame: the title, Coming up and both steps, before the refresh has answered.
+    expect(screen.getByRole("heading", { level: 1, name: /Japanese/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Coming up" })).toBeInTheDocument();
+    const steps = [enterStep(1), enterStep(2)];
+    expect(steps).not.toContain(null);
+    expect(document.querySelectorAll("[data-enter]")).toHaveLength(2);
+    const late = watchLateEnterMarks();
+    // The refresh brings different data, so the screen really renders again when it lands.
+    await commands.decksRename(deck.id, "Nihongo");
+    act(() => {
+      release();
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: /Nihongo/ })).toBeInTheDocument();
+    expect(late()).toEqual([]);
+    steps.forEach((node, i) => {
+      expect(enterStep(i + 1), `step ${String(i + 1)} is the same node, not a remount`).toBe(node);
+    });
+  });
+
+  it("starts the fetches that do not depend on each other together", async () => {
+    const base = doneApi(info());
+    const log: string[] = [];
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api: DeckApi = {
+      ...base,
+      studyDeckTree: async () => {
+        log.push("tree");
+        await gate;
+        return base.studyDeckTree();
+      },
+      decksGet: (id) => {
+        log.push("decksGet");
+        return base.decksGet(id);
+      },
+      // Stats never answer: the congrats info must not wait for them.
+      statsGraphs: () => {
+        log.push("statsGraphs");
+        return new Promise(() => undefined);
+      },
+      studyCongratsInfo: (id) => {
+        log.push("congrats");
+        return base.studyCongratsInfo(id);
+      },
+      decksSetCurrent: (id) => {
+        log.push("setCurrent");
+        return base.decksSetCurrent(id);
+      },
+    };
+    setup(1, { api });
+    await waitFor(() => {
+      expect(log).toEqual(["tree", "decksGet"]);
+    });
+    release();
+    await waitFor(() => {
+      expect(log.slice(2).sort()).toEqual(["congrats", "statsGraphs"]);
+    });
+    // The read only reads: making the deck current is the visit's own step (r1 item 2).
+    expect(log).not.toContain("setCurrent");
+  });
+
+  it("drops the remembered page when the deck no longer exists", async () => {
+    const client = createQueryClient();
+    const deck = dueDeck();
+    setup(deck.id, {}, client);
+    await screen.findByRole("heading", { level: 1, name: /Japanese/ });
+    await commands.decksRemove([deck.id], "delete");
+    await act(async () => {
+      await applyChanges(client, { ...NO_CHANGES, decks: true });
+    });
+    expect(await screen.findByText("This deck no longer exists.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1, name: /Japanese/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps the page, with no error, when a refresh fails", async () => {
+    const client = createQueryClient();
+    let fail = false;
+    let calls = 0;
+    const base = doneApi(info({ haveSchedBuried: true }), {
+      schedulerUnburyDeck: () => ok({ output: 4, changes: {} as never, op: "unbury" as const }),
+      // Already current: core reports no changes (r1: the visit's set-current refreshes nothing).
+      decksSetCurrent: () =>
+        ok({ output: null, changes: NO_CHANGES, op: "setCurrentDeck" as const }),
+    });
+    const api: DeckApi = {
+      ...base,
+      studyDeckTree: () => {
+        calls += 1;
+        return fail
+          ? Promise.resolve({ status: "error", error: { kind: "Internal", message: "boom" } })
+          : base.studyDeckTree();
+      },
+    };
+    const { user } = setup(1, { api }, client);
+    const unbury = await screen.findByRole("button", { name: "Unbury cards" });
+    fail = true;
+    // Unburying reloads the page; that reload fails.
+    await user.click(unbury);
+    expect((await screen.findAllByText("Unburied 4 cards")).length).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(calls).toBe(2);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.getByRole("region", { name: "Done for today" })).toBeInTheDocument();
+    expect(screen.queryByText("boom")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+});
+
+describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
+  const NONE: OpChanges = {
+    cards: false,
+    notes: false,
+    decks: false,
+    tags: false,
+    notetypes: false,
+    config: false,
+    deckConfig: false,
+    studyQueues: false,
+    browserTable: false,
+    noteText: false,
+    mtime: false,
+  };
+  const MISSING = "This deck no longer exists.";
+  const REFRESH_FAILED = "Couldn’t refresh. Showing the last data.";
+  /** How many times `show` put up a toast titled `title`. */
+  const notices = (show: { mock: { calls: unknown[][] } }, title: string) =>
+    show.mock.calls.filter(([o]) => (o as { title?: string } | undefined)?.title === title).length;
+
+  /** The real backend, except that the deck can be hidden from the tree (deleted, then undone). */
+  function hideableApi(deckId: number) {
+    const state = { gone: false };
+    const api: DeckApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        const r = await commands.studyDeckTree();
+        if (r.status === "error" || !state.gone) return r;
+        const drop = (n: typeof r.data): typeof r.data => ({
+          ...n,
+          children: n.children.filter((c) => c.deckId !== deckId).map(drop),
+        });
+        return { status: "ok", data: drop(r.data) };
+      },
+    };
+    return { api, state };
+  }
+
+  it("never opens a revisit on the missing view a deleted-then-restored deck left behind", async () => {
+    const client = createQueryClient();
+    const deck = dueDeck();
+    const { api, state } = hideableApi(deck.id);
+    const first = setup(deck.id, { api }, client);
+    await screen.findByRole("heading", { level: 1, name: /Japanese/ });
+    // Deleted while its overview is open: the page says so.
+    state.gone = true;
+    await act(async () => {
+      await applyChanges(client, { ...NONE, decks: true });
+    });
+    expect(await screen.findByText(MISSING)).toBeInTheDocument();
+    first.unmount();
+    // Undo brings it back; the next visit's first frame must not claim it is gone.
+    state.gone = false;
+    setup(deck.id, { api }, client);
+    expect(screen.queryByText(MISSING)).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /Japanese/ })).toBeInTheDocument();
+    expect(screen.queryByText(MISSING)).not.toBeInTheDocument();
+  });
+
+  it("never opens a revisit on a missing answer fetched while the page was away", async () => {
+    const client = createQueryClient();
+    const deck = dueDeck();
+    const { api, state } = hideableApi(deck.id);
+    const first = setup(deck.id, { api }, client);
+    await screen.findByRole("heading", { level: 1, name: /Japanese/ });
+    first.unmount();
+    state.gone = true;
+    await act(async () => {
+      await client.refetchQueries({ type: "inactive" });
+    });
+    state.gone = false;
+    setup(deck.id, { api }, client);
+    expect(screen.queryByText(MISSING)).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /Japanese/ })).toBeInTheDocument();
+  });
+
+  /** A finished deck whose tree reads and set-current calls are counted. */
+  function countedDoneApi() {
+    const base = doneApi(info());
+    const calls = { trees: 0 };
+    const setCurrent = vi.fn(base.decksSetCurrent);
+    const api: DeckApi = {
+      ...base,
+      decksSetCurrent: setCurrent,
+      studyDeckTree: () => {
+        calls.trees += 1;
+        return base.studyDeckTree();
+      },
+    };
+    return { api, calls, setCurrent };
+  }
+
+  it("makes a finished deck current once per visit, not on every refresh", async () => {
+    const client = createQueryClient();
+    const { api, calls, setCurrent } = countedDoneApi();
+    setup(1, { api }, client);
+    await screen.findByRole("region", { name: "Done for today" });
+    await waitFor(() => {
+      expect(setCurrent).toHaveBeenCalledTimes(1);
+    });
+    const before = calls.trees;
+    // Another window's op makes the page stale: it reads again, but sets nothing.
+    await act(async () => {
+      await applyChanges(client, { ...NONE, cards: true, studyQueues: true });
+    });
+    await waitFor(() => {
+      expect(calls.trees).toBeGreaterThan(before);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(setCurrent).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies the changes of making the deck current, so stale pages refresh", async () => {
+    const client = createQueryClient();
+    const { api, calls, setCurrent } = countedDoneApi();
+    setup(1, { api }, client);
+    await screen.findByRole("region", { name: "Done for today" });
+    await waitFor(() => {
+      expect(setCurrent).toHaveBeenCalledTimes(1);
+    });
+    // Its changes (config, study queues) reach the cache: the page reads once more.
+    await waitFor(() => {
+      expect(calls.trees).toBe(2);
+    });
+  });
+
+  it("refreshes when settings change, since Coming up and the next day depend on them", async () => {
+    const client = createQueryClient();
+    const deck = dueDeck();
+    const graphs = vi.fn(commands.statsGraphs);
+    setup(deck.id, { api: { ...commands, statsGraphs: graphs } }, client);
+    await screen.findByRole("heading", { level: 2, name: "Coming up" });
+    expect(graphs).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await applyChanges(client, { ...NONE, config: true });
+    });
+    await waitFor(() => {
+      expect(graphs).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("tells the user once when a refresh fails, and keeps the page", async () => {
+    const client = createQueryClient();
+    const deck = dueDeck();
+    let fail = false;
+    const api: DeckApi = {
+      ...commands,
+      studyDeckTree: () =>
+        fail
+          ? Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } })
+          : commands.studyDeckTree(),
+    };
+    const show = vi.spyOn(toast, "show");
+    setup(deck.id, { api }, client);
+    await screen.findByRole("heading", { level: 1, name: /Japanese/ });
+    fail = true;
+    await act(async () => {
+      await applyChanges(client, { ...NONE, cards: true });
+    });
+    expect((await screen.findAllByText(REFRESH_FAILED)).length).toBeGreaterThan(0);
+    // Once per failed refresh, not on every render.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(notices(show, REFRESH_FAILED)).toBe(1);
+    expect(screen.getByRole("heading", { level: 1, name: /Japanese/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("forgets a deck's page 30 minutes after the last visit", async () => {
+    const client = createQueryClient();
+    const deck = dueDeck();
+    const first = setup(deck.id, {}, client);
+    await screen.findByRole("heading", { level: 1, name: /Japanese/ });
+    const kept = () =>
+      client.getQueryCache().findAll({ queryKey: ["study", "deckTree", "deck:overview"] });
+    expect(kept()).toHaveLength(1);
+    vi.useFakeTimers();
+    try {
+      first.unmount();
+      vi.advanceTimersByTime(29 * 60_000);
+      expect(kept()).toHaveLength(1);
+      vi.advanceTimersByTime(2 * 60_000);
+      expect(kept()).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  describe("review round 2 (SCREEN-DATA-WARM r2)", () => {
+    it("shows the error view with Try again when a kept missing answer cannot be refreshed", async () => {
+      const client = createQueryClient();
+      const deck = dueDeck();
+      const { api: hideable, state } = hideableApi(deck.id);
+      let fail = false;
+      const api: DeckApi = {
+        ...hideable,
+        studyDeckTree: () =>
+          fail
+            ? Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } })
+            : hideable.studyDeckTree(),
+      };
+      const show = vi.spyOn(toast, "show");
+      const first = setup(deck.id, { api }, client);
+      await screen.findByRole("heading", { level: 1, name: /Japanese/ });
+      first.unmount();
+      // Found missing while the page was away (a background refresh after a delete).
+      state.gone = true;
+      await act(async () => {
+        await client.refetchQueries({ type: "inactive" });
+      });
+      // The revisit's own refresh fails: nothing it can trust, so the error view, not "gone".
+      fail = true;
+      setup(deck.id, { api }, client);
+      expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+      expect(screen.queryByText(MISSING)).not.toBeInTheDocument();
+      expect(notices(show, REFRESH_FAILED)).toBe(0);
+    });
+
+    it("never makes a deck current from the kept page of an earlier day", async () => {
+      const client = createQueryClient();
+      const deck = dueDeck();
+      const state = { done: true };
+      const finished = doneApi(info());
+      const setCurrent = vi.fn(commands.decksSetCurrent);
+      const api: DeckApi = {
+        ...commands,
+        decksSetCurrent: setCurrent,
+        studyCongratsInfo: finished.studyCongratsInfo,
+        studyDeckTree: () => (state.done ? finished.studyDeckTree() : commands.studyDeckTree()),
+      };
+      const first = setup(deck.id, { api }, client);
+      await screen.findByRole("region", { name: "Done for today" });
+      await waitFor(() => {
+        expect(setCurrent).toHaveBeenCalledTimes(1);
+      });
+      first.unmount();
+      setCurrent.mockClear();
+      // A new day: cards are due again. The kept page still says done until its refresh lands.
+      state.done = false;
+      setup(deck.id, { api }, client);
+      await screen.findByRole("region", { name: "Cards due today" });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      expect(setCurrent).not.toHaveBeenCalled();
+    });
+
+    it("logs, and shows nothing, when making a finished deck current fails", async () => {
+      const client = createQueryClient();
+      const base = doneApi(info());
+      const setCurrent = vi.fn(() => Promise.reject(new Error("socket closed")));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const show = vi.spyOn(toast, "show");
+      setup(1, { api: { ...base, decksSetCurrent: setCurrent } }, client);
+      await screen.findByRole("region", { name: "Done for today" });
+      await waitFor(() => {
+        expect(warn).toHaveBeenCalled();
+      });
+      expect(setCurrent).toHaveBeenCalledTimes(1);
+      expect(show).not.toHaveBeenCalled();
+    });
   });
 });

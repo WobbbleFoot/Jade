@@ -9,7 +9,19 @@ import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import { commands, type DeckTreeNodeWithCounts, type MenuAction } from "../../ipc/bindings";
+import type { QueryClient } from "@tanstack/react-query";
+import {
+  commands,
+  type DeckTreeNodeWithCounts,
+  type MenuAction,
+  type OpChanges,
+} from "../../ipc/bindings";
+import {
+  applyChanges,
+  applyProfileSwitch,
+  createQueryClient,
+  IpcQueryProvider,
+} from "../../ipc/queries";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
@@ -22,18 +34,21 @@ let store: MockStore;
 
 const morning = () => new Date(2026, 10, 25, 9, 0);
 
-function setup(props: Parameters<typeof TodayScreen>[0] = {}) {
+function setup(props: Parameters<typeof TodayScreen>[0] = {}, client?: QueryClient) {
   const bus = createCommandBus();
   const dispatched: MenuAction[] = [];
   bus.subscribe((c) => dispatched.push(c.action));
   const user = userEvent.setup();
-  renderThemed(
+  const ui = (
     <CommandBusContext.Provider value={bus}>
       <TodayScreen now={morning} {...props} />
       <ToastViewport label="Notifications" closeLabel="Close" />
-    </CommandBusContext.Provider>,
+    </CommandBusContext.Provider>
   );
-  return { bus, dispatched, user };
+  const { unmount } = renderThemed(
+    client ? <IpcQueryProvider client={client}>{ui}</IpcQueryProvider> : ui,
+  );
+  return { bus, dispatched, user, unmount };
 }
 
 /** The deck tiles, once loaded. */
@@ -387,5 +402,153 @@ describe("Today screen", () => {
     fail = false;
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await tiles();
+  });
+});
+
+describe("warm return visit (SCREEN-DATA-WARM)", () => {
+  /** The real backend, except that every call after the first never answers. */
+  const holdAfterFirst = () => {
+    const calls = { tree: 0 };
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: () => {
+        calls.tree += 1;
+        return calls.tree === 1 ? commands.studyDeckTree() : new Promise(() => undefined);
+      },
+    };
+    return { api, calls };
+  };
+
+  it("shows the last hero and due decks on the first frame of a return visit, then refreshes", async () => {
+    const client = createQueryClient();
+    const { api, calls } = holdAfterFirst();
+    const first = setup({ api }, client);
+    await tiles();
+    first.unmount();
+    setup({ api }, client);
+    expect(screen.getByRole("progressbar", { name: "Today’s progress" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Decks with cards due" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Study All" })).toBeInTheDocument();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    await waitFor(() => {
+      expect(calls.tree).toBe(2);
+    });
+  });
+
+  it("shows the remembered page on a revisit's first frame, and its refresh replays no rise", async () => {
+    // §2.5: a revisit whose data is kept shows it on its first frame, and data landing never
+    // replays a rise on a part already on screen (SCREEN-DATA-WARM on NAV-JITTER).
+    const client = createQueryClient();
+    let calls = 0;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        calls += 1;
+        if (calls > 1) await gate;
+        return commands.studyDeckTree();
+      },
+    };
+    const first = setup({ api }, client);
+    await tiles();
+    first.unmount();
+    setup({ api }, client);
+    // The first frame: the hero, the due decks and every step, before the refresh has answered.
+    expect(screen.getByRole("list", { name: "Decks with cards due" })).toBeInTheDocument();
+    const steps = [enterStep(1), enterStep(2), enterStep(3)];
+    expect(steps).not.toContain(null);
+    expect(document.querySelectorAll("[data-enter]")).toHaveLength(3);
+    const late = watchLateEnterMarks();
+    // The refresh brings different data, so the screen really renders again when it lands.
+    const japanese = store.decks.find((d) => d.name === "Japanese");
+    if (!japanese) throw new Error("no Japanese deck");
+    await commands.decksRename(japanese.id, "Nihongo");
+    act(() => {
+      release();
+    });
+    const due = screen.getByRole("list", { name: "Decks with cards due" });
+    expect(await within(due).findByText(/Nihongo/)).toBeInTheDocument();
+    expect(late()).toEqual([]);
+    steps.forEach((node, i) => {
+      expect(enterStep(i + 1), `step ${String(i + 1)} is the same node, not a remount`).toBe(node);
+    });
+  });
+
+  it("forgets everything on a profile switch: the next visit starts from loading", async () => {
+    const client = createQueryClient();
+    const { api } = holdAfterFirst();
+    const first = setup({ api }, client);
+    await tiles();
+    first.unmount();
+    applyProfileSwitch(client);
+    setup({ api }, client);
+    expect(screen.getByRole("status", { name: "Loading your decks…" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    expect(screen.queryByRole("list", { name: "Decks with cards due" })).not.toBeInTheDocument();
+  });
+});
+
+describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
+  const NONE: OpChanges = {
+    cards: false,
+    notes: false,
+    decks: false,
+    tags: false,
+    notetypes: false,
+    config: false,
+    deckConfig: false,
+    studyQueues: false,
+    browserTable: false,
+    noteText: false,
+    mtime: false,
+  };
+  const REFRESH_FAILED = "Couldn’t refresh. Showing the last data.";
+
+  it("refreshes a mounted Today when settings change (its stats and rollover hour read them)", async () => {
+    const client = createQueryClient();
+    const graphs = vi.fn(commands.statsGraphs);
+    const streak = vi.fn(commands.statsStudyStreak);
+    setup({ api: { ...commands, statsGraphs: graphs, statsStudyStreak: streak } }, client);
+    await tiles();
+    expect(graphs).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await applyChanges(client, { ...NONE, config: true });
+    });
+    await waitFor(() => {
+      expect(graphs).toHaveBeenCalledTimes(2);
+    });
+    expect(streak).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells the user once when a refresh fails, and keeps the page", async () => {
+    const client = createQueryClient();
+    let fail = false;
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: () =>
+        fail
+          ? Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } })
+          : commands.studyDeckTree(),
+    };
+    const show = vi.spyOn(toast, "show");
+    setup({ api }, client);
+    await tiles();
+    fail = true;
+    await act(async () => {
+      await applyChanges(client, { ...NONE, cards: true });
+    });
+    expect((await screen.findAllByText(REFRESH_FAILED)).length).toBeGreaterThan(0);
+    expect(screen.getByRole("list", { name: "Decks with cards due" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    // Once per failed refresh, not on every render.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(show.mock.calls.filter(([o]) => o.title === REFRESH_FAILED)).toHaveLength(1);
   });
 });

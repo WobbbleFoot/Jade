@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { toast } from "../../design/primitives/toast-store";
-import type { DeckId } from "../../ipc/bindings";
+import type { DeckId, OpChanges } from "../../ipc/bindings";
 import { requestStudyScope } from "../study/scope";
 import type { HomeApi } from "./api";
 import { STRINGS } from "./strings";
@@ -42,8 +42,14 @@ export function useStudyDeck(
   };
 }
 
-/** The New Deck dialog's state and its create action (⌘⇧N on either screen). */
-export function useNewDeck(api: Pick<HomeApi, "decksAdd">, refresh: () => Promise<void>) {
+/**
+ * The New Deck dialog's state and its create action (⌘⇧N on either screen). `settle` refreshes
+ * what the new deck made stale (the screen's `settleOp`).
+ */
+export function useNewDeck(
+  api: Pick<HomeApi, "decksAdd">,
+  settle: (changes: OpChanges) => Promise<void>,
+) {
   const [open, setOpen] = useState(false);
   const create = async (name: string) => {
     const r = await api.decksAdd(name);
@@ -51,7 +57,7 @@ export function useNewDeck(api: Pick<HomeApi, "decksAdd">, refresh: () => Promis
       toast.show({ title: STRINGS.toast.createFailed, kind: "error" });
       return false;
     }
-    await refresh();
+    await settle(r.data.changes);
     toast.show({ title: STRINGS.toast.created(name), kind: "success" });
     return true;
   };

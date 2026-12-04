@@ -8,7 +8,7 @@
  * cards due; everything else is managed here. Counts come from core (`study_deck_tree`).
  */
 import { Plus } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
@@ -17,8 +17,16 @@ import type { TreeMove } from "../../design/primitives/Sidebar";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
 import { Tile } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
-import type { AppError, DeckId, DeckTreeNodeWithCounts, MenuAction } from "../../ipc/bindings";
+import type {
+  AppError,
+  DeckId,
+  DeckTreeNodeWithCounts,
+  MenuAction,
+  OpChanges,
+} from "../../ipc/bindings";
+import { CommandError } from "../../ipc/queries";
 import { defaultApi, type HomeApi } from "./api";
+import { decksKey, settleOp, useWarmQuery } from "./warm";
 import { COUNT_COLUMN, DeckList } from "./DeckList";
 import { useNewDeck, useStudyDeck } from "./deck-actions";
 import {
@@ -64,38 +72,33 @@ export function DecksScreen({
   onOpenStats,
 }: DecksScreenProps) {
   const bus = useCommandBus();
-  const [load, setLoad] = useState<Load>({ state: "loading" });
   /** Try again is working: the error view stays until the answer, so nothing blinks. */
   const [retrying, setRetrying] = useState(false);
 
-  const fetchLoad = useCallback(async (): Promise<Load> => {
-    try {
-      const tree = await api.studyDeckTree();
-      return tree.status === "error"
-        ? { state: "error", error: tree.error }
-        : { state: "ok", tree: tree.data };
-    } catch (e) {
-      return { state: "error", error: { kind: "Internal", message: String(e) } };
-    }
-  }, [api]);
-
+  // The last list shows at once on a return visit and refreshes behind it (SCREEN-DATA-WARM).
+  const key = decksKey(api);
+  const query = useWarmQuery(key, async () => {
+    const tree = await api.studyDeckTree();
+    if (tree.status === "error") throw new CommandError(tree.error);
+    return tree.data;
+  });
+  // A failed refresh keeps the list it has: the error view is only for a screen with nothing.
+  const load: Load =
+    query.data !== undefined
+      ? { state: "ok", tree: query.data }
+      : query.error
+        ? { state: "error", error: query.error.appError }
+        : { state: "loading" };
+  const { refetch, client } = query;
   const refresh = useCallback(async () => {
-    setLoad(await fetchLoad());
-  }, [fetchLoad]);
-
-  useEffect(() => {
-    let live = true;
-    void fetchLoad().then((next) => {
-      if (live) setLoad(next);
-    });
-    return () => {
-      live = false;
-    };
-  }, [fetchLoad]);
+    await refetch();
+  }, [refetch]);
+  /** After an op here: this list, and the other screens' kept answers, refresh (r1 item 7). */
+  const settle = (changes: OpChanges) => settleOp(client, changes, key);
 
   const dispatch = (action: MenuAction) => bus.dispatch(action, "program");
   const study = useStudyDeck(api, onStudy);
-  const newDeck = useNewDeck(api, refresh);
+  const newDeck = useNewDeck(api, settle);
 
   const withCurrent = async (id: DeckId, action: MenuAction) => {
     const r = await api.decksSetCurrent(id);
@@ -117,7 +120,7 @@ export function DecksScreen({
       toast.show({ title: STRINGS.toast.deleteFailed, kind: "error" });
       return;
     }
-    await refresh();
+    await settle(r.data.changes);
     toast.undoable(STRINGS.toast.deleted(name, r.data.output), {
       label: STRINGS.toast.undo,
       onUndo: () => {
@@ -127,7 +130,7 @@ export function DecksScreen({
             toast.show({ title: STRINGS.toast.undoFailed, kind: "error" });
             return;
           }
-          await refresh();
+          await settle(u.data.changes);
           toast.show({ title: STRINGS.toast.restored(name), kind: "success" });
         })();
       },
@@ -138,7 +141,11 @@ export function DecksScreen({
     const full = index.get(id)?.fullName;
     if (full === undefined) return;
     const r = await api.decksRename(id, renamedFullName(full, leaf));
-    if (r.status === "error") toast.show({ title: STRINGS.toast.renameFailed, kind: "error" });
+    if (r.status === "ok") {
+      await settle(r.data.changes);
+      return;
+    }
+    toast.show({ title: STRINGS.toast.renameFailed, kind: "error" });
     await refresh();
   };
 
@@ -151,11 +158,13 @@ export function DecksScreen({
       toast.show({ title: STRINGS.toast.moveFailed, kind: "error" });
       return;
     }
-    await refresh();
+    await settle(r.data.changes);
     toast.undoable(STRINGS.toast.moved(idx.get(id)?.node.name ?? ""), {
       label: STRINGS.toast.undo,
       onUndo: () => {
-        void api.collectionUndo().then(refresh);
+        void api
+          .collectionUndo()
+          .then((u) => (u.status === "ok" ? settle(u.data.changes) : refresh()));
       },
     });
   };

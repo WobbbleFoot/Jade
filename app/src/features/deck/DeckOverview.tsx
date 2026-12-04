@@ -3,8 +3,8 @@
  *
  * Counts, the time estimate, the learning wait and the next study day are all core's
  * (`study_deck_tree`, `study_congrats_info`, `stats_graphs`); React only displays them.
- * Opening a deck makes it the current one (`decks_set_current`), because core's congrats info is
- * about the current deck. Navigation goes out through props or the command bus.
+ * Opening a finished deck makes it the current one (`decks_set_current`), once per visit; the
+ * congrats info names the deck itself. Navigation goes out through props or the command bus.
  */
 import { Check, ChevronLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,6 +21,7 @@ import type {
   DeckId,
   DeckTreeNodeWithCounts,
   MenuAction,
+  OpChanges,
 } from "../../ipc/bindings";
 import { CustomStudyDialog } from "../filtered/CustomStudyDialog";
 import { FilteredDeckSheet } from "../filtered/FilteredDeckSheet";
@@ -30,6 +31,8 @@ import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { STRINGS as FILTERED } from "../filtered/strings";
 import { estimateOf, renamedFullName } from "../home/model";
 import { SCREEN } from "../home/layout";
+import { applyChanges, CommandError } from "../../ipc/queries";
+import { deckOverviewKey, settleOp, useWarmQuery } from "../home/warm";
 import { defaultApi, type DeckApi } from "./api";
 import { DeckMoreMenu, DescriptionSheet, RenameDeckDialog } from "./DeckMore";
 import { requestStudyScope } from "../study/scope";
@@ -83,6 +86,13 @@ type Load =
     };
 
 const FORECAST_DAYS = 7;
+/**
+ * How long a deck's page stays after its visit (r1 item 5): long enough for the back-and-forth
+ * of a study session, short enough that pages of decks not seen for a while don't pile up.
+ */
+const KEEP_PAGE_MS = 30 * 60_000;
+/** The deck is gone: shown while on screen, never kept for a later visit (it may come back). */
+const isMissing = (page: unknown) => page === null;
 /** The page column (§2.3): the hero tile and Coming up are one group, so 12 px apart. */
 const COLUMN = "mx-auto flex w-full max-w-page flex-col gap-3 px-8 py-8";
 
@@ -97,7 +107,76 @@ export function DeckOverview({
   now = () => new Date(),
 }: DeckOverviewProps) {
   const bus = useCommandBus();
-  const [load, setLoad] = useState<Load>({ state: "loading" });
+  // The last page shows at once on a return visit and refreshes behind it (SCREEN-DATA-WARM).
+  // The read only reads: making the deck current is the visit's own step, below.
+  const key = deckOverviewKey(deckId, api);
+  const query = useWarmQuery(
+    key,
+    async () => {
+      // Wave 1: the tree and the deck record do not depend on each other.
+      const [tree, deck] = await Promise.all([
+        api.studyDeckTree(),
+        api.decksGet(deckId).catch(() => null),
+      ]);
+      if (tree.status === "error") throw new CommandError(tree.error);
+      const hit = findDeck(tree.data, deckId);
+      // An answer, not a failure: it replaces the page of a deck deleted since (never kept).
+      if (!hit) return null;
+      // Wave 2: the forecast, and the congrats info for this deck (CCR-22; it names the deck).
+      const congratsOf = async (): Promise<CongratsInfo | null> => {
+        const info = await api.studyCongratsInfo(deckId);
+        return info.status === "ok" ? info.data : null;
+      };
+      const [graphs, congrats] = await Promise.all([
+        api.statsGraphs(deckSearch(hit.fullName), 30).catch(() => null),
+        isDone(hit.node) && !isEmptyDeck(hit.node) ? congratsOf() : null,
+      ]);
+      return {
+        node: hit.node,
+        fullName: hit.fullName,
+        deck: deck?.status === "ok" ? deck.data : null,
+        upcoming: graphs?.status === "ok" ? comingUp(graphs.data.futureDue, FORECAST_DAYS) : null,
+        rolloverHour: graphs?.status === "ok" ? graphs.data.rolloverHour : 0,
+        congrats,
+      };
+    },
+    { gcTime: KEEP_PAGE_MS, forget: isMissing },
+  );
+  // A failed refresh keeps the page it has: the error view is only for a page with nothing.
+  const load: Load =
+    query.data === null
+      ? { state: "error", error: { kind: "NotFound", message: STRINGS.error.notFound } }
+      : query.data !== undefined
+        ? { state: "ok", ...query.data }
+        : query.error
+          ? { state: "error", error: query.error.appError }
+          : { state: "loading" };
+  const { refetch, client } = query;
+  const reload = useCallback(async () => {
+    await refetch();
+  }, [refetch]);
+  /** After an op here: this page, and the other screens' kept answers, refresh (r1 item 7). */
+  const settle = (changes: OpChanges) => settleOp(client, changes, key);
+
+  // A finished deck becomes the current one, once per visit (as before SCREEN-DATA-WARM; not in
+  // the read, which every invalidation re-runs). Its changes refresh what they make stale. Only a
+  // page read during this visit counts: a kept one may be from a day the deck was finished.
+  const finished =
+    query.fresh && query.data ? isDone(query.data.node) && !isEmptyDeck(query.data.node) : false;
+  const madeCurrent = useRef<DeckId | null>(null);
+  useEffect(() => {
+    if (!finished || madeCurrent.current === deckId) return;
+    madeCurrent.current = deckId;
+    api
+      .decksSetCurrent(deckId)
+      .then((r) => {
+        if (r.status === "ok") void applyChanges(client, r.data.changes);
+      })
+      // Nothing for the user to do (Study sets it again); keep a trace for debugging.
+      .catch((e: unknown) => {
+        console.warn("decks_set_current failed", e);
+      });
+  }, [finished, deckId, api, client]);
   const showSkeleton = useDelayedFlag(load.state === "loading");
   // The screen change waits for this (within its hold) before showing the screen (AW-MOTION).
   useScreenReady(load.state !== "loading");
@@ -106,52 +185,6 @@ export function DeckOverview({
   const [retrying, setRetrying] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [descriptionOpen, setDescriptionOpen] = useState(false);
-
-  const fetchLoad = useCallback(async (): Promise<Load> => {
-    try {
-      const tree = await api.studyDeckTree();
-      if (tree.status === "error") return { state: "error", error: tree.error };
-      const hit = findDeck(tree.data, deckId);
-      if (!hit)
-        return { state: "error", error: { kind: "NotFound", message: STRINGS.error.notFound } };
-      const [deck, graphs] = await Promise.all([
-        api.decksGet(deckId).catch(() => null),
-        api.statsGraphs(deckSearch(hit.fullName), 30).catch(() => null),
-      ]);
-      let congrats: CongratsInfo | null = null;
-      if (isDone(hit.node) && !isEmptyDeck(hit.node)) {
-        // Congrats info for this deck (CCR-22).
-        const cur = await api.decksSetCurrent(deckId);
-        const info = cur.status === "ok" ? await api.studyCongratsInfo(deckId) : null;
-        congrats = info?.status === "ok" ? info.data : null;
-      }
-      return {
-        state: "ok",
-        node: hit.node,
-        fullName: hit.fullName,
-        deck: deck?.status === "ok" ? deck.data : null,
-        upcoming: graphs?.status === "ok" ? comingUp(graphs.data.futureDue, FORECAST_DAYS) : null,
-        rolloverHour: graphs?.status === "ok" ? graphs.data.rolloverHour : 0,
-        congrats,
-      };
-    } catch (e) {
-      return { state: "error", error: { kind: "Internal", message: String(e) } };
-    }
-  }, [api, deckId]);
-
-  const reload = useCallback(async () => {
-    setLoad(await fetchLoad());
-  }, [fetchLoad]);
-
-  useEffect(() => {
-    let live = true;
-    void fetchLoad().then((next) => {
-      if (live) setLoad(next);
-    });
-    return () => {
-      live = false;
-    };
-  }, [fetchLoad]);
 
   const dispatch = useCallback((a: MenuAction) => bus.dispatch(a, "program"), [bus]);
 
@@ -181,10 +214,12 @@ export function DeckOverview({
     toast.undoable(STRINGS.done.unburied(r.data.output), {
       label: STRINGS.done.undo,
       onUndo: () => {
-        void api.collectionUndo().then(reload);
+        void api
+          .collectionUndo()
+          .then((u) => (u.status === "ok" ? settle(u.data.changes) : reload()));
       },
     });
-    await reload();
+    await settle(r.data.changes);
   };
 
   const rebuild = async () => {
@@ -198,7 +233,7 @@ export function DeckOverview({
       return;
     }
     toast.show({ title: FILTERED.actions.rebuilt(r.data.output), kind: "success" });
-    await reload();
+    await settle(r.data.changes);
   };
 
   const empty = async () => {
@@ -214,10 +249,12 @@ export function DeckOverview({
     toast.undoable(FILTERED.actions.emptied, {
       label: FILTERED.actions.undo,
       onUndo: () => {
-        void filteredApi.collectionUndo().then(reload);
+        void filteredApi
+          .collectionUndo()
+          .then((u) => (u.status === "ok" ? settle(u.data.changes) : reload()));
       },
     });
-    await reload();
+    await settle(r.data.changes);
   };
 
   /** Renames the deck's own name, keeping its parent (as the Decks page's inline rename). */
@@ -225,7 +262,7 @@ export function DeckOverview({
     if (load.state !== "ok") return false;
     const r = await api.decksRename(deckId, renamedFullName(load.fullName, leaf));
     if (r.status === "error") return false;
-    await reload();
+    await settle(r.data.changes);
     return true;
   };
 

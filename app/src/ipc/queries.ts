@@ -2,6 +2,10 @@
 //
 // - One hook per read command: `useDecksTree()`, `useStudyCounts(deckId)`, ...
 //   Query keys are `[namespace, endpoint, ...args]` (see invalidation.ts).
+// - Screen aggregates (SCREEN-DATA-WARM) are the other key kind: one key per screen,
+//   `[namespace, endpoint, "<feature>:<screen>", ...args]`, holding that screen's whole answer
+//   read from several commands. `SCREEN_AGGREGATES` in invalidation.ts names the other
+//   namespaces each reads, so their invalidations reach it too.
 // - `useMutationOp(run, { undoToast })` for mutations: applies `invalidateFor(changes)` to
 //   this window and shows an undo toast; other windows refresh via the `op_changes` event
 //   (`useOpChangesListener`, installed once by `IpcQueryProvider`).

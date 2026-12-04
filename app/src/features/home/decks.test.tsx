@@ -8,7 +8,9 @@ import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import { commands, type MenuAction } from "../../ipc/bindings";
+import type { QueryClient } from "@tanstack/react-query";
+import { commands, type MenuAction, type OpChanges } from "../../ipc/bindings";
+import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
@@ -16,21 +18,25 @@ import { enterStep, watchLateEnterMarks } from "../../test/enter-marks";
 import { peekStudyScope } from "../study/scope";
 import type { HomeApi } from "./api";
 import { DecksScreen } from "./DecksScreen";
+import { TodayScreen } from "./TodayScreen";
 
 let store: MockStore;
 
-function setup(props: Parameters<typeof DecksScreen>[0] = {}) {
+function setup(props: Parameters<typeof DecksScreen>[0] = {}, client?: QueryClient) {
   const bus = createCommandBus();
   const dispatched: MenuAction[] = [];
   bus.subscribe((c) => dispatched.push(c.action));
   const user = userEvent.setup();
-  renderThemed(
+  const ui = (
     <CommandBusContext.Provider value={bus}>
       <DecksScreen {...props} />
       <ToastViewport label="Notifications" closeLabel="Close" />
-    </CommandBusContext.Provider>,
+    </CommandBusContext.Provider>
   );
-  return { bus, dispatched, user };
+  const { unmount } = renderThemed(
+    client ? <IpcQueryProvider client={client}>{ui}</IpcQueryProvider> : ui,
+  );
+  return { bus, dispatched, user, unmount };
 }
 
 const tree = () => screen.findByRole("tree", { name: "Decks" });
@@ -430,5 +436,205 @@ describe("Decks page", () => {
       answer(await commands.studyDeckTree());
     });
     await tree();
+  });
+});
+
+describe("warm return visit (SCREEN-DATA-WARM)", () => {
+  const changes = (over: Partial<OpChanges>): OpChanges => ({
+    cards: false,
+    notes: false,
+    decks: false,
+    tags: false,
+    notetypes: false,
+    config: false,
+    deckConfig: false,
+    studyQueues: false,
+    browserTable: false,
+    noteText: false,
+    mtime: false,
+    ...over,
+  });
+
+  it("shows the last deck list on the first frame of a return visit, then refreshes it", async () => {
+    const client = createQueryClient();
+    let calls = 0;
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: () => {
+        calls += 1;
+        // The return visit's refresh never answers: what shows is the remembered list.
+        return calls === 1 ? commands.studyDeckTree() : new Promise(() => undefined);
+      },
+    };
+    const first = setup({ api }, client);
+    await tree();
+    first.unmount();
+    setup({ api }, client);
+    expect(screen.getByRole("tree", { name: "Decks" })).toBeInTheDocument();
+    expect(row("Japanese")).toBeInTheDocument();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    await waitFor(() => {
+      expect(calls).toBe(2);
+    });
+  });
+
+  it("shows the remembered list on a revisit's first frame, and its refresh replays no rise", async () => {
+    // §2.5: a revisit whose data is kept shows it on its first frame, and data landing never
+    // replays a rise on a part already on screen (SCREEN-DATA-WARM on NAV-JITTER).
+    const client = createQueryClient();
+    let calls = 0;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        calls += 1;
+        if (calls > 1) await gate;
+        return commands.studyDeckTree();
+      },
+    };
+    const first = setup({ api }, client);
+    await tree();
+    first.unmount();
+    setup({ api }, client);
+    // The first frame: the list and every step, before the refresh has answered.
+    expect(row("Spanish")).toBeInTheDocument();
+    const steps = [enterStep(1), enterStep(2), enterStep(3)];
+    expect(steps).not.toContain(null);
+    expect(document.querySelectorAll("[data-enter]")).toHaveLength(3);
+    const late = watchLateEnterMarks();
+    // The refresh brings different data, so the screen really renders again when it lands.
+    const spanish = store.decks.find((d) => d.name === "Spanish");
+    if (!spanish) throw new Error("no Spanish deck");
+    await commands.decksRename(spanish.id, "Español");
+    act(() => {
+      release();
+    });
+    expect(await screen.findByRole("treeitem", { name: /^Español/ })).toBeInTheDocument();
+    expect(late()).toEqual([]);
+    steps.forEach((node, i) => {
+      expect(enterStep(i + 1), `step ${String(i + 1)} is the same node, not a remount`).toBe(node);
+    });
+  });
+
+  it("refreshes the list when a deck change makes it stale", async () => {
+    const client = createQueryClient();
+    setup({}, client);
+    await tree();
+    const spanish = store.decks.find((d) => d.name === "Spanish");
+    if (!spanish) throw new Error("no Spanish deck");
+    await commands.decksRename(spanish.id, "Español");
+    await act(async () => {
+      await applyChanges(client, changes({ decks: true }));
+    });
+    expect(await screen.findByRole("treeitem", { name: /^Español/ })).toBeInTheDocument();
+  });
+
+  it("keeps the list, with no error, when a refresh fails", async () => {
+    const client = createQueryClient();
+    let fail = false;
+    let calls = 0;
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: () => {
+        calls += 1;
+        return fail
+          ? Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } })
+          : commands.studyDeckTree();
+      },
+    };
+    const { user } = setup({ api, onOpenDeck: vi.fn() }, client);
+    await tree();
+    fail = true;
+    // A rename refreshes the list; that refresh fails.
+    await user.click(row("Spanish"));
+    await user.keyboard("{Enter}");
+    const field = screen.getByRole("textbox", { name: "Deck name" });
+    await user.clear(field);
+    await user.type(field, "Español{Enter}");
+    await waitFor(() => {
+      expect(calls).toBe(2);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.getByRole("tree", { name: "Decks" })).toBeInTheDocument();
+    expect(screen.queryByText("Couldn’t load your decks")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+});
+
+describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
+  const REFRESH_FAILED = "Couldn’t refresh. Showing the last data.";
+
+  it("tells the user once when a refresh fails, and keeps the list", async () => {
+    const client = createQueryClient();
+    let fail = false;
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: () =>
+        fail
+          ? Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } })
+          : commands.studyDeckTree(),
+    };
+    const show = vi.spyOn(toast, "show");
+    setup({ api }, client);
+    await tree();
+    fail = true;
+    await act(async () => {
+      await applyChanges(client, {
+        cards: true,
+        notes: false,
+        decks: false,
+        tags: false,
+        notetypes: false,
+        config: false,
+        deckConfig: false,
+        studyQueues: false,
+        browserTable: false,
+        noteText: false,
+        mtime: false,
+      });
+    });
+    expect((await screen.findAllByText(REFRESH_FAILED)).length).toBeGreaterThan(0);
+    expect(row("Spanish")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    // Once per failed refresh, not on every render.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(show.mock.calls.filter(([o]) => o.title === REFRESH_FAILED)).toHaveLength(1);
+  });
+
+  it("refreshes Today's kept page after a delete here, so its next visit never shows the deck", async () => {
+    const client = createQueryClient();
+    const today = renderThemed(
+      <IpcQueryProvider client={client}>
+        <TodayScreen />
+      </IpcQueryProvider>,
+    );
+    await screen.findByRole("button", { name: "Study Spanish" });
+    today.unmount();
+
+    const decks = setup({ onOpenDeck: vi.fn() }, client);
+    await tree();
+    await decks.user.click(row("Spanish"));
+    await decks.user.keyboard("{Delete}");
+    await decks.user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete deck/ }),
+    );
+    // The delete is settled (its toast is up) before the user can leave.
+    expect((await screen.findAllByText(/Deleted “Spanish”/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("treeitem", { name: /^Spanish/ })).not.toBeInTheDocument();
+    decks.unmount();
+
+    renderThemed(
+      <IpcQueryProvider client={client}>
+        <TodayScreen />
+      </IpcQueryProvider>,
+    );
+    expect(screen.queryByRole("button", { name: "Study Spanish" })).not.toBeInTheDocument();
   });
 });

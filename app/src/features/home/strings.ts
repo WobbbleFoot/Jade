@@ -142,6 +142,8 @@ export const STRINGS = {
     restored: (name: string) => t("home.toast.restored", { name }),
     created: (name: string) => t("home.toast.created", { name }),
     moved: (name: string) => t("home.toast.moved", { name }),
+    /** A screen's refresh failed; it keeps what it showed (SCREEN-DATA-WARM). */
+    refreshFailed: t("home.toast.refreshFailed"),
     renameFailed: t("home.toast.renameFailed"),
     moveFailed: t("home.toast.moveFailed"),
     deleteFailed: t("home.toast.deleteFailed"),

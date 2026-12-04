@@ -47,8 +47,36 @@ const MAP: Record<keyof OpChanges, readonly QueryKeyPrefix[]> = {
   mtime: [["collection", "undoStatus"]],
 };
 
+/**
+ * Screen aggregates, the second kind of query key (SCREEN-DATA-WARM, `features/home/warm.ts`):
+ * one key holds a whole screen's answer, read from several namespaces. It sits under the
+ * namespace of its main read (`["study", "deckTree", <screen>, ...]`), so that namespace's
+ * invalidations reach it; `alsoReads` lists the other namespaces it reads, whose invalidations
+ * must reach it too.
+ */
+export const SCREEN_AGGREGATES = {
+  /** Today: the deck tree, plus today's stats graphs (with the rollover hour) and the streak. */
+  today: { key: ["study", "deckTree", "home:today"], alsoReads: [["stats"], ["config"]] },
+  /** Decks: the deck tree only. */
+  decks: { key: ["study", "deckTree", "home:decks"], alsoReads: [] },
+  /**
+   * A deck's overview: the tree, the deck, its forecast (stats, rollover hour), congrats info.
+   * The deck read needs no entry: every change that makes a `["decks", ...]` read stale also
+   * names `["study"]` (decks, deckConfig), which covers this key.
+   */
+  deckOverview: {
+    key: ["study", "deckTree", "deck:overview"],
+    alsoReads: [["stats"], ["config"]],
+  },
+} as const satisfies Record<string, { key: QueryKeyPrefix; alsoReads: readonly QueryKeyPrefix[] }>;
+
 function key(prefix: QueryKeyPrefix): string {
   return prefix.join("\u0000");
+}
+
+/** One prefix covers the other (either is a prefix of the other). */
+function overlaps(a: QueryKeyPrefix, b: QueryKeyPrefix): boolean {
+  return matchesPrefix(a, b) || matchesPrefix(b, a);
 }
 
 /**
@@ -60,6 +88,13 @@ export function invalidateFor(changes: OpChanges): QueryKeyPrefix[] {
   for (const flag of Object.keys(MAP) as (keyof OpChanges)[]) {
     if (!changes[flag]) continue;
     for (const prefix of MAP[flag]) seen.set(key(prefix), prefix);
+  }
+  const stale = [...seen.values()];
+  // A screen aggregate is stale when anything it reads is, unless a prefix already covers it.
+  for (const { key: aggregate, alsoReads } of Object.values(SCREEN_AGGREGATES)) {
+    if (stale.some((p) => matchesPrefix(aggregate, p))) continue;
+    if (alsoReads.some((r) => stale.some((p) => overlaps(p, r))))
+      seen.set(key(aggregate), aggregate);
   }
   return [...seen.values()];
 }
