@@ -2775,6 +2775,11 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): approved with TEST-WAITS-1 item 1. Notes: quote old/new structure assertion in the report; band tolerance stays ≤1; **Deep Jade 110 % stays tonight** (owner-approved look) — numbers + picture in the report for MORNING.md; v1-hide barrier approved, swarm ×20 in my slot. Main green through BATCH-89 777d52d3.
 - Branch from origin/main; log carried over.
 
+### 2026-12-04T12:11Z — TOOLBAR-MATERIAL-UNSCROLLED built; merge gate running; report written
+- Red `3d81f490` (structure + band probe: Jade light 3,1,1,4,6, dark 1,0,1,2,3 red; Deep Jade ≤1; control 6). Fix `ec0c42ee`: material-bar on TOOLBAR_BACKDROP; finding: a filtered layer at opacity 0 still shifts pixels ±1 in Chromium → `invisible` after transitionend (React; motion-rules forbids a visibility transition). Band ×3: Jade 1,0,0,0,0 / 0,1,1,1,1, Deep Jade 0. Revert → 3+2 red. Spec `e1ea15fd`. TEST-WAITS-1 `4f41c2c5` (barrier; reverted gate red 24/24, green 24/24). Pictures `79d30163` viewed. 474/474, smooth+nav 57/57, check-fast OK, quick gate PASS on rerun (first run empty-log FAIL during queues-search nextest).
+- A `rm -f $OUT/*` of mine was refused by the safety check (variable path); not retried; wrote to a fresh folder instead.
+- Deep Jade 110 % kept (master); comparison pictures in scratch dj2; question for MORNING.md in the report. Merge gate running in the background.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
