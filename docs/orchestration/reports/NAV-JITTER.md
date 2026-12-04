@@ -11,7 +11,7 @@ The owner's words (A-NAV-JITTER): "When clicking between decks and today, … a 
 1. **Rises replayed on parts already shown (A2-1).** The Today hero, the Decks header (title, New Deck) and the deck page hero got their `data-enter` mark only when the data landed, so their `screen-rise` restarted on something already visible. Now they carry the mark from the first render, and no element gains a mark later. Data landing never replays a rise.
 2. **Frozen paint (A2-3).** The view transition's update callback waited for the new screen's first data for up to the rest of the 150 ms hold, and painting is paused for that whole time. The production build was no better than dev (prod gaps 65–183 ms), so this is not React dev-mode overhead. On the owner's choice (A-NAV-DATA-WAIT, "Short wait"), the callback now waits at most `SNAPSHOT_WAIT_MS = 50` ms. Slower data fills in place with no rise. `after` (scroll restore, focus) still waits for readiness within the hold, outside the callback.
 
-Dropped after measuring: the crossfade dip (≤ 1.7 %), toolbar fades (only the Back button's own press feedback) and A4 blur (the master agreed). Remount and refetch on a revisit is Lane B (SCREEN-DATA-WARM, ui-authoring), which rebases after this merge.
+Dropped after measuring: the crossfade dip (≤ 1.7 %) and toolbar fades (only the Back button's own press feedback). **A4 (toolbar blur) is not dropped, it is routed:** WebKitGTK is still unmeasured, and the root cause goes to **TOOLBAR-MATERIAL-UNSCROLLED** (queued: the `backdrop-filter` is on only while the screen is scrolled, `Toolbar.tsx:73`). The degrade ladder for slow devices goes to **AW-MOTION-b**. Remount and refetch on a revisit is Lane B (SCREEN-DATA-WARM, ui-authoring), which rebases after this merge.
 
 ## Files
 - `app/src/app-frame/screen-transition.ts` (+ `.test.ts`), `ScreenReady.tsx` (comment)
@@ -68,5 +68,5 @@ Dropped after measuring: the crossfade dip (≤ 1.7 %), toolbar fades (only the 
 - The click on Today/Decks/a deck answers sooner. A first visit whose data is slower than 50 ms shows the screen's loading outline for a moment, then the content fills in place.
 
 ## Known limits
-- **Known item, high-gap runs:** the commit render itself (`flushSync` of the incoming screen, ~20–65 ms headless) still runs with painting paused. In 3–4 of 16 prod runs per pass it took ~65 ms and the gap reached ~130–180 ms (load 6–7). Making it cheaper is per-screen render work. It is not part of this step and is open in my queue as a follow-up, to measure in the real window (WEBVIEW-MOTION-PROBE rerun) before choosing a fix.
+- **Known item, high-gap runs:** the commit render itself (`flushSync` of the incoming screen, ~20–65 ms headless) still runs with painting paused. In 3–4 of 16 prod runs per pass it took ~65 ms and the gap reached ~130–180 ms (load 6–7). Making it cheaper is per-screen render work. It is not part of this step: it is step **NAV-COMMIT-RENDER** (in the master's QUEUE), to be measured in the real window (WEBVIEW-MOTION-PROBE rerun) before choosing a fix.
 - Revisits still remount and refetch until Lane B lands (they then show the kept data on frame 1).
