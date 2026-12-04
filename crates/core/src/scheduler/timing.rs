@@ -119,16 +119,18 @@ impl SchedTimingToday {
     /// The study day (same scale as `days_elapsed`) that `stamp` falls in, using today's day
     /// boundaries: day `days_elapsed` is `[next_day_at − 1 day, next_day_at)` and every earlier
     /// or later day is a whole 86 400 s step from it, as Anki does for `rated:`/`added:` searches
-    /// and stats. Negative before the collection's first day.
-    #[allow(dead_code)] // Consumed by search (`rated:`/`added:`), stats and revlog grouping.
+    /// and stats. Negative before the collection's first day. Test-only: search, stats and the
+    /// browser compute days inline.
+    #[cfg(test)]
     pub(crate) fn day_for(&self, stamp: TimestampSecs) -> i64 {
         let today_start = self.next_day_at.0.saturating_sub(DAY);
         let days_from_today = stamp.0.saturating_sub(today_start).div_euclid(DAY);
         i64::from(self.days_elapsed).saturating_add(days_from_today)
     }
 
-    /// The instant study day `day` starts (inverse of [`Self::day_for`]).
-    #[allow(dead_code)] // Consumed by search (`rated:`/`added:`) and stats cutoffs.
+    /// The instant study day `day` starts (inverse of [`Self::day_for`]). Test-only: search,
+    /// stats and the browser compute days inline.
+    #[cfg(test)]
     pub(crate) fn day_start(&self, day: i64) -> TimestampSecs {
         // i128 so extreme `day`s saturate as a whole instead of clamping an intermediate step.
         let days_from_today = i128::from(day) - i128::from(self.days_elapsed);

@@ -12,6 +12,7 @@ use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, DeckId, Usn};
 use crate::ops::{Op, OpChanges, OpOutput};
+use crate::scheduler::states::review::INITIAL_EASE_FACTOR;
 use crate::time::TimestampSecs;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -165,7 +166,7 @@ impl Default for DeckConfigInner {
             new_per_day: 20,
             reviews_per_day: 200,
             new_per_day_minimum: 0,
-            initial_ease: 2.5,
+            initial_ease: INITIAL_EASE_FACTOR,
             easy_multiplier: 1.3,
             hard_multiplier: 1.2,
             lapse_multiplier: 0.0,

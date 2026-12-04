@@ -90,7 +90,6 @@ impl<'a> LearningSteps<'a> {
     }
 
     /// No steps configured.
-    #[allow(dead_code)] // Consumed by P03.06 (learning/relearning transitions).
     pub(crate) fn is_empty(self) -> bool {
         self.steps.is_empty()
     }

@@ -45,7 +45,6 @@ use crate::time::TimestampSecs;
 #[derive(Clone, Default)]
 pub(crate) struct SchedulerSlot(Option<Arc<dyn Any + Send + Sync>>);
 
-#[allow(dead_code)] // The scheduler attaches its load balancer here (P04.05).
 impl SchedulerSlot {
     /// The attached value if it is a `T`.
     pub(crate) fn get<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
@@ -55,11 +54,6 @@ impl SchedulerSlot {
     /// Attaches `value`, replacing any previous one.
     pub(crate) fn set<T: Any + Send + Sync>(&mut self, value: T) {
         self.0 = Some(Arc::new(value));
-    }
-
-    /// Detaches the value.
-    pub(crate) fn clear(&mut self) {
-        self.0 = None;
     }
 }
 
@@ -502,7 +496,6 @@ impl Collection {
 
     /// The built queues for the current session, if any, without rebuilding — the hook for
     /// scheduler-owned session state (`CardQueues::scheduler_slot`, e.g. the load balancer).
-    #[allow(dead_code)] // Consumed by the load balancer (P04.05).
     pub(crate) fn session_queues_mut(&mut self) -> Option<&mut CardQueues> {
         self.state.card_queues.as_mut()
     }

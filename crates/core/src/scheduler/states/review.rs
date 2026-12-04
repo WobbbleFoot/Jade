@@ -12,7 +12,6 @@ use crate::revlog::RevlogReviewKind;
 use crate::scheduler::fuzz::minimum_review_fuzz_interval;
 
 /// ANALYSIS §6.1 constants.
-#[allow(dead_code)] // Consumed by P03.06 (graduation, `ReviewState` defaults).
 pub(crate) const INITIAL_EASE_FACTOR: f32 = 2.5;
 pub(crate) const MINIMUM_EASE_FACTOR: f32 = 1.3;
 pub(crate) const EASE_FACTOR_AGAIN_DELTA: f32 = -0.2;

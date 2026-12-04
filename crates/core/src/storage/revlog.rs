@@ -30,8 +30,9 @@ impl SqliteStorage {
         Ok(())
     }
 
-    /// The revlog row `id`, if present.
-    #[allow(dead_code)] // Consumed by P04 (reschedule lookups); tests use it now.
+    /// The revlog row `id`, if present. Mirrors anki-ref rslib/src/storage/revlog/mod.rs:89,
+    /// which serves only Anki's sync; our sync differs, so it is test-only here.
+    #[cfg(test)]
     pub(crate) fn get_revlog_entry(&self, id: RevlogId) -> Result<Option<RevlogEntry>> {
         self.get_row(Table::Revlog, &[Value::Integer(id.0)])?
             .map(revlog_from_row)
