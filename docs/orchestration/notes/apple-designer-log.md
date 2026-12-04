@@ -2730,6 +2730,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - Guard tree scan: 2.57 s alone → 8.98 s on ¼ core: linear CPU cost (H4 confirmed). Proposed text pre-filter + snippet self-test (no whole-tree re-parse), asked the master.
 - MSG-OUT (master): numbers; waiting for "slot go" for 1a/1c and its word on the self-test form.
 
+### 2026-12-04T08:24Z — guard fixed; V1-HIDE-c pictures for the master; slot go for 1a/1c
+- MSG-IN (master): guard approved (filter words from the rules' own patterns and the command list; snippet self-test + mutation; no whole-tree re-parse). Then: V1-HIDE-c pictures job; then "slot go" (machine mine); merge origin/main 43f45b27 first.
+- Guard: red `bd…` (filter tests), fix `366db42e`: tree scan 2570 ms → 151 ms alone; 8.98 s → 0.91 s on ¼ core. Mutations: no command names → red; no name words → red; planted offender → red. Restored.
+- Reading (master's ask): screen-transition.ts keeps module state (`running`, `generation`, `owed`) across tests in a file. Candidate: after a stall, the hold's timer and the test's `wait()` timer are overdue together; the hold's callback schedules the fake transition's setTimeout(0) update *after* the already-expired wait timer, so the test resumes before the update and the late commit leaks into the next test (sets `owed`, data-nav). To confirm in 1a. Note: the perturbation check whether the setup file applied at all failed to run (/usr/bin/time) — re-check.
+- V1-HIDE-c pictures on `agent/apple-designer/V1-HIDE-c-pictures` `492e14f6` (not on ui-authoring's checked-out branch): 21 settings-* rewritten, viewed light/dark (tabs General…Advanced, no Sync/Plugins); no-update 474 passed; walker settings 49 passed. MSG-OUT (master).
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
