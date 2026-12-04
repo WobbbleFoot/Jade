@@ -2724,6 +2724,12 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): PLAN-OK. BATCH-79 on main `1051061c` (CI running). Grant: `features/maintenance/job-ids.guard.test.ts`; `screen-transition.ts` only via a plan change (H2 app bug → master first). Phase 1b (perturbation) now; 1a (burners) and 1c (e2e throttle) wait for its "slot go" (ui-authoring V1-HIDE-c running vitest). Send Phase 1 numbers + minimised cause before any fix. R44 → sync lane as FLAKE-SYNC-BUSY; paged.test stays ui-authoring. Merge: me by §12 after its review.
 - Branch `agent/apple-designer/FLAKE-UNDER-LOAD` from origin/main `1051061c`; log carried over.
 
+### 2026-12-04T08:10Z — FLAKE-UNDER-LOAD Phase 1b: frame not reproduced; guard cause confirmed
+- Scratch (untracked): `app/vitest.zz-scratch.config.ts` + scratchpad `flu/perturb.ts` (seeded busy-wait 0..MAX ms per timer callback), `flu/loop.sh`, `flu/pinned.sh` (vitest + N busy loops on CPU 7).
+- Frame cancel + supersede (20 tests): perturbation MAX 0 ×2, 40 ×4, 150 ×4 → 0 fail; pinned ¼ core ×3 → 0 fail. H2/H3 in simple form not supported; failures were only in whole-suite runs → next: parallel-worker hypotheses (cross-test leftovers, GC pauses) in loop 1a.
+- Guard tree scan: 2.57 s alone → 8.98 s on ¼ core: linear CPU cost (H4 confirmed). Proposed text pre-filter + snippet self-test (no whole-tree re-parse), asked the master.
+- MSG-OUT (master): numbers; waiting for "slot go" for 1a/1c and its word on the self-test form.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
