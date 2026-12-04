@@ -2646,6 +2646,14 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - OWNER approved the plan (ExitPlanMode): a `SidebarButton` primitive (a native button with the tree row's look, `aria-current="page"`) pinned under the tree; it runs `run("openSettings")`; shown when the Settings screen exists, whatever the Insights setting; tests a–i red first; a gallery section; §3, §4 and §5.9; an e2e/nav guard; G6 frame-* ×4 plus new pictures; no helpers.
 - Branch `agent/apple-designer/SIDEBAR-SETTINGS` cut from the NAV-JITTER head, then origin/main merged in.
 
+### 2026-12-04T05:48Z — SIDEBAR-SETTINGS built; red → green → red; check-fast OK
+- MSG-IN (master): A-SIDEBAR-SETTINGS recorded (pinned to the bottom; before FLAKE-UNDER-LOAD). Grants confirmed: `dev-gallery/sections-structure.tsx`, the new `e2e/nav/sidebar-settings.spec.ts`, DESIGN_SYSTEM §3/§4/§5.9 incl. the two stale §4 lines; it reviews G6 pictures with the diff. Heads-ups: THEMES-JADE-AMBER (BATCH-76) merged as `45fafe26` (tokens, theme, Toolbar `material-bar`, Reviewer, 2 deep-jade baselines): merge main before the gate. A-V1-NO-SYNC-PLUGINS: v1 ships without sync and plugins, the Settings Sync/Plugins tabs will be hidden (V1-HIDE-SYNC-PLUGINS); nothing of mine points at sync.
+- Red `e33faae9`: 13 fail (no primitive, no row); f, h, i pass as guards. Fix `a6b33725`: `SidebarButton` in `Sidebar.tsx`; AppFrame pins it under the tree when `screenRegistry.settings`; `run("openSettings")`; `current` from `(waitingFor ?? route).screen`. 31/31; fix reverted → 13 fail again; restored. Two test-mechanics changes in the fix commit: re-query after remount (renderThemed's rerender remounts), `startsWith` (lint).
+- Gallery: new section `sidebar-button` (rest, current, RTL) + one line in `section-ids.ts` (the companion list gallery.test keeps equal; I edited it in SCREEN-ERROR-BOUNDARY; master told). vitest app-frame + design 1183/1183, dev-gallery 14/14; `just check-fast` OK (8 files).
+- origin/main `45fafe26` merged (`7a11cd9b`). **That merge commit has no Co-Authored-By trailer** (`--no-edit`). My attempt to redo it (`git reset --hard` + re-merge + cherry-pick, branch local and unpushed) was **REFUSED** by the auto-mode check (destructive). Nothing ran; branch unchanged. Left as is; told the master and the owner. The main merge commit under §12 carries the trailer.
+- Spec `2dff9c61`: §4 diagram (Today, Decks, Browse, Statistics, Insights, gap, ⚙ Settings), the pinned-row paragraph, windows line without Settings (opens in main), §3 Sidebar list, §5.9 title.
+- e2e guard written (`app/e2e/nav/sidebar-settings.spec.ts`), not run yet: slot asked.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
