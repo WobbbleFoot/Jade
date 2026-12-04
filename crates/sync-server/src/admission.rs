@@ -234,6 +234,17 @@ impl UploadAdmission {
         }
     }
 
+    /// Waits until no admitted upload holds a server slot (FLAKE-MEDIA-DROPPED-UPLOAD). Taking
+    /// every server slot at once can only succeed after each permit was dropped, so a test
+    /// waits on the release itself instead of polling against a wall-clock bound that a slow
+    /// disk can outlast. The slots are handed back at once.
+    #[cfg(test)]
+    pub(crate) async fn idle(&self) {
+        let all = u32::try_from(self.capacity).unwrap_or(u32::MAX);
+        // `Err` only if the semaphore were closed, which it never is.
+        let _slots = self.server.acquire_many(all).await;
+    }
+
     /// Users with an entry in the slot table.
     #[cfg(test)]
     fn tracked_users(&self) -> usize {

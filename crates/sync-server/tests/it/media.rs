@@ -558,21 +558,25 @@ async fn a_waiter_is_refused_409_at_the_wait_bound_and_stores_nothing() {
     );
 }
 
-/// Reads one response head (through the blank line), failing after 10 s.
+/// Reads one response head (through the blank line). A `200` waits behind the upload's real
+/// fsyncs, which a loaded disk stretches well past 10 s (FLAKE-MEDIA-DROPPED-UPLOAD), so the
+/// only bound is a 120 s hang guard: hitting it means a hang, not a slow disk.
 async fn read_head(stream: &mut tokio::net::TcpStream) -> String {
-    let mut got = Vec::new();
-    let mut byte = [0u8; 1];
-    while !got.ends_with(b"\r\n\r\n") {
-        let n = timeout(Duration::from_secs(10), stream.read(&mut byte))
-            .await
-            .unwrap_or_else(|_| panic!("no reply within 10 s"))
-            .unwrap();
-        if n == 0 {
-            break;
+    let read = async {
+        let mut got = Vec::new();
+        let mut byte = [0u8; 1];
+        while !got.ends_with(b"\r\n\r\n") {
+            let n = stream.read(&mut byte).await.unwrap();
+            if n == 0 {
+                break;
+            }
+            got.push(byte[0]);
         }
-        got.push(byte[0]);
-    }
-    String::from_utf8_lossy(&got).into_owned()
+        String::from_utf8_lossy(&got).into_owned()
+    };
+    timeout(Duration::from_secs(120), read)
+        .await
+        .unwrap_or_else(|_| panic!("hang guard: no reply within 120 s"))
 }
 
 /// `100 Continue` goes out only once the upload is admitted: a queued device uploads nothing
