@@ -23,7 +23,9 @@ export const THEME_VERSION = 1;
 
 /**
  * Built-in themes, in Settings order. "default" is the stock token set, shown under the app's
- * own name; "deep-jade" is the same language on nephrite-dark, green surfaces (§2.1).
+ * own name; "deep-jade" is the same language on nephrite-dark, green surfaces (§2.1). "paper" is
+ * shown as Amber (A-THEME-AMBER, A-AMBER-NAME-ONLY): the id stays, because it is stored in
+ * `jade.appearance.v2` and resolveAppearance drops an unknown id back to "default".
  */
 export const BUILT_IN_THEME_IDS = ["default", "deep-jade", "graphite", "paper"] as const;
 export type BuiltInThemeId = (typeof BUILT_IN_THEME_IDS)[number];

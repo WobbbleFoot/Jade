@@ -282,7 +282,8 @@ describe("Colour theme picker (DESIGN_SYSTEM §2.1)", () => {
       `${APP_NAME} Light`,
       `Deep ${APP_NAME} Light`,
       "Graphite Light",
-      "Paper Light",
+      // A-THEME-AMBER: the theme with id `paper` is shown as Amber.
+      "Amber Light",
     ]);
     await userEvent.click(screen.getByRole("option", { name: `Deep ${APP_NAME} Light` }));
     expect(theme).toBe("deep-jade");
@@ -308,6 +309,14 @@ describe("Colour theme picker (DESIGN_SYSTEM §2.1)", () => {
     expect(screen.getByRole("combobox", { name: "Colour theme" })).toHaveTextContent(
       "Graphite Dark",
     );
+  });
+
+  // A-AMBER-NAME-ONLY: only the shown name changed; a saved "paper" keeps its choice.
+  it("shows a saved Paper theme as Amber", () => {
+    renderThemed(<SettingsWindow initialTab="appearance" />, {
+      preferences: { colorScheme: "dark", theme: "paper" },
+    });
+    expect(screen.getByRole("combobox", { name: "Colour theme" })).toHaveTextContent("Amber Dark");
   });
 });
 

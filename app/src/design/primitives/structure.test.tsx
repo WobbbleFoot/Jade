@@ -153,7 +153,7 @@ describe("Toolbar", () => {
       />,
     );
     const toolbar = screen.getByRole("toolbar", { name: "Browse" });
-    expect(toolbar).toHaveClass("material");
+    expect(toolbar).toHaveClass("material-bar");
     const add = screen.getByRole("button", { name: "Add" });
     const mark = screen.getByRole("button", { name: "Mark" });
     expect(mark).toHaveAttribute("aria-pressed", "true");

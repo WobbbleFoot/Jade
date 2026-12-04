@@ -693,7 +693,7 @@ export function Reviewer({
           </div>
           <footer
             className={cx(
-              "shrink-0 border-t border-separator bg-material-bar px-6 py-3 material",
+              "shrink-0 border-t border-separator bg-material-bar px-6 py-3 material-bar",
               edgeBarClass(fullScreen.full, fullScreen.edge === "bottom"),
             )}
           >

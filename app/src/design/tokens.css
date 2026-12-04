@@ -259,6 +259,9 @@
 
   /* Materials (§2.4). */
   --material-blur: saturate(180%) blur(20px);
+  /* The in-app bars' blur (toolbar, answer bar; `material-bar`). The shared one unless a theme
+     sets its own (Deep Jade). */
+  --material-bar-blur: var(--material-blur);
   --material-bar-bg: color-mix(in srgb, var(--bg-content) 72%, transparent);
   --material-popover-bg: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
   --bg-sidebar: var(--bg-sidebar-translucent);
@@ -685,7 +688,7 @@
   --control-border: rgba(222, 228, 238, 0.44);
 }
 
-/* Paper: warm, low-glare reading surfaces with ink-brown labels. */
+/* Amber (id `paper`, A-AMBER-NAME-ONLY): warm, low-glare reading surfaces, ink-brown labels. */
 [data-theme="paper"].theme-light {
   --bg-window: #f8f5ee;
   --bg-content: #fffdf8;
@@ -736,8 +739,9 @@
 /* Deep Jade: the default look's language on jade surfaces (§2.1). The surfaces take nephrite, the
    dark, low-chroma green stone: a near-black green page with dark green tiles, or a pale jade
    page with ivory tiles and deep green ink. The action colour is a deepened imperial green pulled
-   toward teal, so it stays apart from the green of Good (design/accent-distance.test.ts). Its tint
-   sets plum and violet beside the jade. */
+   toward teal, so it stays apart from the green of Good (design/accent-distance.test.ts). In light
+   its glow is a faint champagne (A-DEEP-JADE-LIGHT-GLOW); in dark a barely visible jade
+   (A-DEEP-JADE-GLOW-GREEN, A-DEEP-JADE-SUBTLE). */
 [data-theme="deep-jade"].theme-light {
   /* A sage page under near-white tiles (owner, 2026-12-01: "Sage"), clearly darker and moodier
      than Jade's near-white page. */
@@ -748,11 +752,13 @@
   --bg-grouped-row: #f8faf5;
   --bg-sidebar-translucent: rgba(213, 226, 216, 0.82);
   --bg-sidebar-opaque: #d5e2d8;
-  /* Jade, with plum (the -gold slot) and violet (the -olive slot); each as bright as the page,
-     so the tint changes the hue and never the contrast. */
-  --tint-glaukos: #c9f2dc;
-  --tint-olive: #e6ddfb;
-  --tint-gold: #f3d8ef;
+  /* A faint warm light (A-DEEP-JADE-LIGHT-GLOW, owner 2026-12-04: "a faint colour that
+     compliments the background colours in deep jade … faint and barely visible"): champagne in
+     the open top-end corner (the -gold slot), a fainter ivory top-start (-glaukos); the -olive
+     slot is the page itself. Brightest point 1.03 : 1 over the page, never darker than it. */
+  --tint-glaukos: #e2e3d5;
+  --tint-olive: #d5e2d8;
+  --tint-gold: #eee4d5;
 
   --fill-1: rgba(40, 84, 64, 0.17);
   --fill-2: rgba(40, 84, 64, 0.14);
@@ -797,32 +803,37 @@
 }
 
 [data-theme="deep-jade"].theme-dark {
-  /* An almost-black green page under bold green tiles (owner, 2026-12-01: "bolder more striking
-     dark … moodier than regular jade"). */
-  --bg-window: #03110c;
-  --bg-content: #06291c;
-  --bg-elevated: #083223;
-  --bg-grouped: #03110c;
-  --bg-grouped-row: #06291c;
-  --bg-sidebar-translucent: rgba(3, 17, 12, 0.72);
-  --bg-sidebar-opaque: #03110c;
-  /* The tint: jade, with plum (the -gold slot) and violet (the -olive slot) as its
-     complements (owner, 2026-11-30: "Plum and violet"). */
-  --tint-glaukos: #10b585;
-  --tint-olive: #6b45c4;
-  --tint-gold: #9c3889;
-  --tint-opacity: 0.2;
+  /* A near-black green page under dark green tiles (A-DEEP-JADE-DARKER, owner 2026-12-03: "a lot
+     more darker while keeping the green undertones and being distinct from the other appearance
+     themes"). Darker than Jade Dark's tiles, still green to the eye and apart from every other
+     dark theme (tokens.test.ts). */
+  --bg-window: #020a07;
+  --bg-content: #091d15;
+  --bg-elevated: #0c261c;
+  --bg-grouped: #020a07;
+  --bg-grouped-row: #091d15;
+  --bg-sidebar-translucent: rgba(2, 10, 7, 0.72);
+  --bg-sidebar-opaque: #020a07;
+  /* The glow is green only (A-DEEP-JADE-GLOW-GREEN, owner 2026-12-04: "Remove the violet and
+     plum, keep the green, be minimalistic yet not reductive") and barely there
+     (A-DEEP-JADE-SUBTLE, owner 2026-12-04: "the diffused lighting … is too bright"): one faint
+     jade and a fainter forest (the -olive slot) at a third of the old strength. The -gold slot
+     is the page itself, so it adds nothing; the brightest point is 1.03 : 1 over the page. */
+  --tint-glaukos: #0e8f68;
+  --tint-olive: #08281c;
+  --tint-gold: #020a07;
+  --tint-opacity: 0.04;
 
-  --fill-1: rgba(110, 150, 132, 0.26);
-  --fill-2: rgba(110, 150, 132, 0.22);
-  --fill-3: rgba(110, 150, 132, 0.16);
+  --fill-1: rgba(100, 140, 122, 0.26);
+  --fill-2: rgba(100, 140, 122, 0.22);
+  --fill-3: rgba(100, 140, 122, 0.16);
 
   --label: rgba(238, 248, 242, 0.92);
   --label-2: rgba(206, 228, 216, 0.76);
   --label-3: rgba(206, 228, 216, 0.74);
   --label-disabled: rgba(206, 228, 216, 0.3);
-  --separator: rgba(70, 104, 88, 0.55);
-  --separator-opaque: #24352d;
+  --separator: rgba(62, 96, 82, 0.5);
+  --separator-opaque: #1c2c24;
   --control-border: rgba(206, 228, 216, 0.44);
   --control-knob: #e6efe9;
 
@@ -831,6 +842,15 @@
   --system-glaukos-text: #47dcd4;
   --system-glaukos-fill: #00bdb8;
   --system-glaukos-on-fill: #01140d;
+}
+
+/* Deep Jade's bar material, both schemes (designer's look review, 2026-12-04): the shared
+   saturate(180%) turned the glow under the unscrolled toolbar into a green strip on the sage
+   page. 110 % keeps the bar's edge within one level per channel of the page (tokens.test.ts).
+   Bars only (toolbar, answer bar); popovers, menus and toasts keep --material-blur. Reduce
+   Transparency's `none` still wins: it comes later in this file at the same specificity. */
+[data-theme="deep-jade"] {
+  --material-bar-blur: saturate(110%) blur(20px);
 }
 
 /* ─────────────────────────── Increased contrast ────────────────────────── */
@@ -975,6 +995,7 @@
   --material-bar-bg: var(--bg-content);
   --material-popover-bg: var(--bg-elevated);
   --material-blur: none;
+  --material-bar-blur: none;
 }
 
 /* Reduce Motion (§2.5): every spring becomes the 150 ms crossfade. Components also drop their
