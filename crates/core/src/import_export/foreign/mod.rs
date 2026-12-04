@@ -9,9 +9,6 @@
 //! `notes`, `cards` and `revlog` have the same columns in both schemas and are read here.
 //! Nothing is validated against our own collection; that is the merge's job (P08.03).
 
-// Consumed by the merge (P08.03); until then only tests reach this module.
-#![allow(dead_code)]
-
 use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags};

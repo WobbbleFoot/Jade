@@ -128,7 +128,6 @@ impl CollectionBuilder {
 
 /// An open collection. Not `Sync`: callers hold it behind a `Mutex` (ADR-0007).
 #[derive(Debug)]
-#[allow(dead_code)] // Contract skeleton: fields are read once P01.02/P01.10/P05.04 land.
 pub struct Collection {
     pub(crate) storage: SqliteStorage,
     pub(crate) paths: CollectionPaths,
@@ -138,7 +137,6 @@ pub struct Collection {
 
 /// In-memory, per-session state.
 #[derive(Debug, Default)]
-#[allow(dead_code)] // Contract skeleton: fields are read once P01.02/P01.10/P05.04 land.
 pub(crate) struct CollectionState {
     pub(crate) ids: IdGenerator,
     pub(crate) undo: UndoManager,

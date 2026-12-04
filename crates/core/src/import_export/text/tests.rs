@@ -6,71 +6,14 @@ use std::path::PathBuf;
 use super::parse::{self, MatchScope};
 use super::*;
 use crate::import_export::CsvMatchScope;
-use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, NotetypeConfig, NotetypeKind};
 use crate::progress::CancellationToken;
 use crate::time::FixedClock;
 
 const NOW: i64 = 1_710_000_000;
 
-/// A collection with "Basic" (current note type) and "Cloze".
-// TODO(P02.06): use the stock note types (`add_stock_notetypes`) once P02.06 is merged; these
-// are stand-ins with the same names and fields.
+/// A collection with the stock note types ("Basic" is the current one, "Cloze", ...).
 fn col() -> Collection {
-    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
-    add_notetype(
-        &mut col,
-        "Basic",
-        NotetypeKind::Normal,
-        &["Front", "Back"],
-        "{{Front}}",
-    );
-    add_notetype(
-        &mut col,
-        "Cloze",
-        NotetypeKind::Cloze,
-        &["Text", "Back Extra"],
-        "{{cloze:Text}}",
-    );
-    col
-}
-
-fn add_notetype(
-    col: &mut Collection,
-    name: &str,
-    kind: NotetypeKind,
-    fields: &[&str],
-    front: &str,
-) {
-    let nt = Notetype {
-        name: name.into(),
-        config: NotetypeConfig {
-            kind,
-            ..NotetypeConfig::default()
-        },
-        fields: fields
-            .iter()
-            .map(|&name| NoteField {
-                name: name.into(),
-                ..NoteField::default()
-            })
-            .collect(),
-        templates: vec![CardTemplate {
-            name: "Card 1".into(),
-            config: CardTemplateConfig {
-                q_format: front.into(),
-                // A cloze back needs the cloze filter too (template checks on save, §11.7).
-                a_format: if kind == NotetypeKind::Cloze {
-                    front.into()
-                } else {
-                    "{{FrontSide}}".into()
-                },
-                ..CardTemplateConfig::default()
-            },
-            ..CardTemplate::default()
-        }],
-        ..Notetype::default()
-    };
-    col.add_notetype(nt).unwrap();
+    Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap()
 }
 
 struct TempFile(PathBuf);

@@ -63,7 +63,7 @@ pub(crate) mod keys {
     pub(crate) const MISSING_NOTETYPES: &str = "dbcheck.missingNotetypes";
     pub(crate) const FIELD_COUNT_FIXED: &str = "dbcheck.fieldCountFixed";
     /// Defined for the UI's string table but never emitted: Anki updates `nextPos` silently.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) const NEXT_POSITION_FIXED: &str = "dbcheck.nextPositionFixed";
     pub(crate) const LAST_REVIEW_TIME_FIXED: &str = "dbcheck.lastReviewTimeFixed";
     pub(crate) const CARDS_WITHOUT_NOTES: &str = "dbcheck.cardsWithoutNotes";

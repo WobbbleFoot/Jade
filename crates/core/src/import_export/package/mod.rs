@@ -9,10 +9,6 @@
 //! Everything here is crate-private; P08.02 (collection reading), P08.03 (merge) and P08.05
 //! (`.colpkg`) build on it.
 
-// The reader's extraction and media APIs are consumed by P08.02/P08.03/P08.05; until those land,
-// only version detection is reachable from non-test code.
-#![allow(dead_code)]
-
 // Later steps import the other types through these modules (e.g. `package::media::PackageMediaEntry`).
 pub(crate) mod error;
 pub(crate) mod limits;

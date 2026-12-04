@@ -418,7 +418,6 @@ pub(crate) fn extract_cloze_for_typing(text: &str, cloze_ord: u16) -> String {
 }
 
 /// Whether `text` has a cloze with an ordinal above 0 (Anki's `contains_cloze`).
-#[allow(dead_code)] // Consumed by P02.07 (`note_fields_check`: missing cloze).
 pub(crate) fn contains_cloze(text: &str) -> bool {
     parse_text_with_clozes(text)
         .iter()
@@ -447,7 +446,6 @@ pub(crate) fn expand_clozes_to_reveal_latex(text: &str) -> String {
 }
 
 /// Anki's `strip_clozes`:`{{c1::text::hint}}` → `text` (regex-based, not nesting-aware).
-#[allow(dead_code)] // Consumed by search (`nc:`) and type-in.
 pub(crate) fn strip_clozes(text: &str) -> Cow<'_, str> {
     CLOZE.replace_all(text, "$1")
 }
