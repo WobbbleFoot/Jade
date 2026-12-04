@@ -177,6 +177,37 @@ jobs:
         run: |
           args=(); [ "$FULL" = true ] || args=(--paths "$CHANGED")
           tools/gates/run.sh --level merge --only G1,G2,G3,G4,G5 "${args[@]}"
+      - name: webview motion probe under xvfb, report-only (WEBVIEW-MOTION-PROBE)
+        # Screen-change frame times in WebKitGTK (A-NAV-JITTER). xvfb has no GPU, so this is a
+        # software-rendering floor, not what a desktop sees. Never fails the job.
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          # Its own package-list update, so the step does not lean on linux-setup's.
+          # (tools/ci/apt-install.sh installs a fixed package list, so it does not fit.)
+          command -v xvfb-run || { sudo timeout 300 apt-get update && sudo timeout 300 apt-get install -y xvfb; }
+          code=0
+          xvfb-run -a -s "-screen 0 1920x1080x24" cargo run -p jade-app --example webview_motion_probe | tee motion.log || code=$?
+          echo "webview motion probe, Linux under xvfb (software-rendering floor), exit $code:" >> "$GITHUB_STEP_SUMMARY"
+          grep '^SUMMARY ' motion.log >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
+      - name: webview motion probe self-test under xvfb, report-only (WEBVIEW-MOTION-PROBE)
+        # Busy-waits 50 ms on every other frame during a change: exit 0 means the probe saw the
+        # jank in WebKitGTK under xvfb, exit 1 "JANK NOT SEEN" that its numbers cannot be trusted
+        # there. Runs after the step above, which installed xvfb.
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          command -v xvfb-run || { sudo timeout 300 apt-get update && sudo timeout 300 apt-get install -y xvfb; }
+          code=0
+          xvfb-run -a -s "-screen 0 1920x1080x24" cargo run -p jade-app --example webview_motion_probe -- --self-test-jank | tee motion-self-test.log || code=$?
+          echo "webview motion probe --self-test-jank, Linux under xvfb, exit $code (0 = jank seen):" >> "$GITHUB_STEP_SUMMARY"
+          grep '^SUMMARY ' motion-self-test.log >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
 
   app:
     name: app (eslint, tsc, prettier, vitest, bundle)
@@ -481,6 +512,30 @@ jobs:
             echo "::error::hidden_ipc_probe x$runs: $pass/$runs PASS (exit codes:$codes)"
             exit 1
           fi
+      - name: webview motion probe, report-only (WEBVIEW-MOTION-PROBE)
+        # Screen-change frame times in WKWebView / WebView2 (A-NAV-JITTER). A hosted runner has
+        # no real display GPU path, so read the numbers as indicative. Never fails the job.
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          code=0
+          cargo run -p jade-app --example webview_motion_probe | tee motion.log || code=$?
+          echo "webview motion probe, ${{ runner.os }}, exit $code:" >> "$GITHUB_STEP_SUMMARY"
+          grep '^SUMMARY ' motion.log >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
+      - name: webview motion probe self-test, report-only (WEBVIEW-MOTION-PROBE)
+        # Busy-waits 50 ms on every other frame during a change: exit 0 means the probe saw the
+        # jank on this engine, exit 1 "JANK NOT SEEN" that its numbers cannot be trusted here.
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          code=0
+          cargo run -p jade-app --example webview_motion_probe -- --self-test-jank | tee motion-self-test.log || code=$?
+          echo "webview motion probe --self-test-jank, ${{ runner.os }}, exit $code (0 = jank seen):" >> "$GITHUB_STEP_SUMMARY"
+          grep '^SUMMARY ' motion-self-test.log >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
 
   heavy:
     name: heavy cases (full size)
