@@ -350,6 +350,123 @@ fn previous_interval_mirrors_last_revlog_info() {
     );
 }
 
+/// ANALYSIS §8.3: port of Anki `get_last_revlog_info`'s `last_reviewed_at`
+/// (fsrs/memory_state.rs:479-510): the latest graded, non-cram row; unrated, Manual /
+/// Rescheduled and cram rows are skipped; a reset clears it.
+#[test]
+fn last_revlog_info_tracks_last_review() {
+    use RevlogReviewKind::{Filtered, Manual, Rescheduled, Review};
+    let c = CardId(1);
+    let row = |ago, button, kind, ease| revlog_row(c, ago, 0, button, 4, kind, ease);
+    let last = |rows: &[RevlogEntry]| last_revlog_info(rows).last_review.map(|e| e.id);
+    assert_eq!(last(&[]), None);
+    let rows = [row(5, 3, Review, 2500), row(3, 1, Review, 2500)];
+    assert_eq!(last(&rows), Some(rows[1].id));
+    let rows = [
+        row(5, 3, Review, 2500),
+        row(4, 0, Rescheduled, 2500),
+        row(3, 0, Manual, 2500),
+        row(2, 3, Filtered, 0),
+    ];
+    assert_eq!(last(&rows), Some(rows[0].id));
+    // An early review in a rescheduling filtered deck (factor ≠ 0) counts.
+    let rows = [row(5, 3, Review, 2500), row(2, 3, Filtered, 2500)];
+    assert_eq!(last(&rows), Some(rows[1].id));
+    // A reset clears it; a later review sets it again.
+    let rows = [row(5, 3, Review, 2500), row(3, 0, Manual, 0)];
+    assert_eq!(last(&rows), None);
+    let rows = [
+        row(5, 3, Review, 2500),
+        row(3, 0, Manual, 0),
+        row(2, 3, Review, 2500),
+    ];
+    assert_eq!(last(&rows), Some(rows[2].id));
+}
+
+/// ANALYSIS §8.3, §7 (FSRS-RESCHED-SEED): rescheduling seeds fuzz with `card_id + reps − 1`,
+/// the seed of the answer that produced the current interval (Anki `get_fuzz_seed(card, true)`,
+/// answering/mod.rs:672-682, used by fsrs/memory_state.rs:220,225). Fuzz on, S = 46 (ideal 46
+/// days at DR 0.9), reps 3, no previous interval.
+#[test]
+fn reschedule_fuzz_seed_is_previous_rep() {
+    let mut col = CollectionBuilder::in_memory()
+        .clock(Arc::new(FixedClock::at_secs(NOW)))
+        .fuzz(FuzzMode::On)
+        .build()
+        .unwrap();
+    col.set_bool(BoolKey::Fsrs, true).unwrap();
+    col.set_bool(BoolKey::LoadBalancerEnabled, false).unwrap();
+    let id = add_review(&mut col, 46.0, 3, 5);
+    let reps = stored(&col, id).reps;
+    assert_eq!(reps, 3);
+    let max = col
+        .get_deck_config(DeckConfigId::DEFAULT)
+        .unwrap()
+        .unwrap()
+        .inner
+        .maximum_review_interval;
+    let ideal = Fsrs::new(&[])
+        .unwrap()
+        .inner()
+        .next_interval(Some(46.0), 0.9, 0);
+    let min = minimum_review_fuzz_interval(ideal, 0, max).max(1);
+    let fuzzed = |seed_reps: u32| {
+        with_review_fuzz(
+            fuzz_factor(fuzz_seed(id, seed_reps, FuzzMode::On)),
+            ideal,
+            min,
+            max,
+        )
+    };
+    let (previous_rep, current_rep) = (fuzzed(reps - 1), fuzzed(reps));
+    // Precondition: the two seeds give different intervals, so the test can tell them apart.
+    assert_ne!(previous_rep, current_rep, "ideal {ideal}");
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    col.reschedule_cards_on_change(DeckConfigId::DEFAULT, &JobContext::none())
+        .unwrap();
+    let card = stored(&col, id);
+    assert_eq!(
+        (card.interval, i64::from(card.due)),
+        (previous_rep, today - 3 + i64::from(previous_rep)),
+        "seed reps-1 → {previous_rep}, seed reps → {current_rep}"
+    );
+}
+
+/// ANALYSIS §8.3 (FSRS-RESCHED-SEED guard): a card whose last relevant row is a reset has no
+/// FSRS item, so it is never rescheduled even when a set-due-date row follows (Anki
+/// `get_last_revlog_info` clears the last review at a reset, memory_state.rs:488-499, and
+/// `reviews_for_fsrs` gives no item, params.rs:427-443).
+#[test]
+fn reschedule_skips_card_reset_after_last_review() {
+    use RevlogReviewKind::{Learning, Manual, Review};
+    let mut col = col(true);
+    let id = add_review_card(&mut col, 20.0, 18, 4);
+    add_rows(
+        &mut col,
+        vec![
+            revlog_row(id, 21, 0, 3, -600, Learning, 0),
+            revlog_row(id, 21, 1000, 3, -600, Learning, 2500),
+            revlog_row(id, 18, 0, 3, 1, Review, 2500),
+            revlog_row(id, 10, 0, 0, 0, Manual, 0),
+            revlog_row(id, 5, 0, 0, 0, Manual, 2500),
+        ],
+    );
+    let before = stored(&col, id);
+    let out = col
+        .reschedule_cards_on_change(DeckConfigId::DEFAULT, &JobContext::none())
+        .unwrap();
+    assert_eq!(out.output, 0);
+    let after = stored(&col, id);
+    assert_eq!((after.interval, after.due), (before.interval, before.due));
+    let revlog = col.get_revlog_for_card(id).unwrap();
+    assert!(
+        revlog
+            .iter()
+            .all(|e| e.review_kind != RevlogReviewKind::Rescheduled),
+        "{revlog:?}"
+    );
+}
+
 /// The simulator returns one finite point per retention; higher retention costs more reviews.
 #[test]
 fn simulate_workload_points() {

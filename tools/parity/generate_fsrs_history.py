@@ -4,21 +4,30 @@ optimizer training-set size and simulator defaults, all computed by Anki 26.09.4
 Reuses the helpers in generate.py (same directory). Run with a UTC timezone so the local-midnight
 cutoff date is reproducible:
 
-    TZ=UTC ANKI_TEST_MODE=1 python3 -I tools/parity/generate_fsrs_history.py <out_dir> [memory|reschedule|workload|training]
+    TZ=UTC ANKI_TEST_MODE=1 python3 -I tools/parity/generate_fsrs_history.py <out_dir> [memory|reschedule|reschedule_fuzz|workload|training]
 
 Revlog rows are written relative to the collection's next rollover (`day_cutoff`):
 `id = (next_day_at - daysAgo * 86400 - offSecs) * 1000 + cardIndex`, so the Rust replay can
-rebuild the same rows with its own clock. Output: `fsrs_memory.json`, `fsrs_reschedule.json`, `fsrs_workload.json`, `fsrs_training.json`.
+rebuild the same rows with its own clock. Output: `fsrs_memory.json`, `fsrs_reschedule.json`,
+`fsrs_reschedule_fuzz.json`, `fsrs_workload.json`, `fsrs_training.json`.
+
+Every kind is unfuzzed (ANKI_TEST_MODE) except `reschedule_fuzz`: main() runs it in a child
+process with PARITY_FUZZ_ON=1 and without ANKI_TEST_MODE, as generate.py does for its load
+balancer kind (FSRS-RESCHED-SEED).
 """
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 
-os.environ.setdefault("ANKI_TEST_MODE", "1")
+if os.environ.get("PARITY_FUZZ_ON") == "1":
+    os.environ.pop("ANKI_TEST_MODE", None)
+else:
+    os.environ.setdefault("ANKI_TEST_MODE", "1")
 os.environ.setdefault("TZ", "UTC")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -268,10 +277,17 @@ RESCHEDULE = [
     # previous interval as the fuzz minimum (memory_state.rs:197-230), so the card gets 47, not 46.
     ("review_previous_interval_above_ideal", {"type": 2, "ivl": 48, "dueDays": 30, "lrtDaysAgo": 17},
      hist_to(18)[:2] + [review(18, 3, 48, 47)]),
+    # FSRS-RESCHED-SEED (append-only). A reset after the last review, then a set-due-date row:
+    # the card has no FSRS item and get_last_revlog_info clears its last review
+    # (memory_state.rs:488-499, params.rs:427-443), so it is not rescheduled.
+    ("reset_after_last_review_then_set_due", {"type": 2, "ivl": 20, "dueDays": 3, "lrtDaysAgo": 17},
+     hist_to(18) + [reset(10), manual(5, 3600, 2500)]),
 ]
 
 
-def scenario_reschedule(tmp, name, preset_changes, new_retention, ctx_kwargs=None):
+def scenario_reschedule(tmp, name, preset_changes, new_retention, ctx_kwargs=None, extra_input=None):
+    """`extra_input` (fuzz kind only) is recorded in the scenario's input, so older fixtures keep
+    their exact shape."""
     ctx, cfg = new_ctx(tmp, name, len(RESCHEDULE), **(ctx_kwargs or {}))
     col = ctx.col
     nda = col.sched.day_cutoff
@@ -329,7 +345,7 @@ def scenario_reschedule(tmp, name, preset_changes, new_retention, ctx_kwargs=Non
         "input": {"cards": [{"name": n, "card": st, "entries": e, "idx": i}
                             for i, (n, st, e) in enumerate(RESCHEDULE)],
                   "preset": preset_changes, "newRetention": new_retention, "fsrsParams": g.FSRS_PARAMS,
-                  "ctx": ctx_kwargs or {}},
+                  "ctx": ctx_kwargs or {}, **(extra_input or {})},
         "output": {"before": before, "after": after,
                    "newRevlog": [dict(zip(("cid", "ease", "ivl", "lastIvl", "factor", "time", "type"), r[:7]))
                                  for r in new_rows]},
@@ -424,6 +440,23 @@ def scenario_workload(tmp):
     return out
 
 
+def reschedule_fuzz_scenarios(tmp):
+    """Child (fuzz on): reschedule seeds. `lb_off`: g.Ctx turns the load balancer off, so only
+    the seed `card_id + reps - 1` decides the fuzz (answering/mod.rs:672-682)."""
+    assert "ANKI_TEST_MODE" not in os.environ, "reschedule_fuzz needs fuzz on"
+    return [scenario_reschedule(tmp, "lb_off", {"desired_retention": 0.8}, 0.8,
+                                extra_input={"fuzz": True, "loadBalancer": False})]
+
+
+def scenario_reschedule_fuzz():
+    """Parent: run the fuzz-on scenarios in a child process (fuzz is a per-process setting)."""
+    env = {k: v for k, v in os.environ.items() if k != "ANKI_TEST_MODE"}
+    env["PARITY_FUZZ_ON"] = "1"
+    child = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "--fuzz-child"],
+                           env=env, capture_output=True, text=True, check=True)
+    return json.loads(child.stdout)
+
+
 def write(out_dir, kind, payload):
     doc = {"kind": kind, "ankiVersion": g.anki_version, "generator": "tools/parity/generate_fsrs_history.py",
            **payload}
@@ -434,6 +467,10 @@ def write(out_dir, kind, payload):
 
 
 def main():
+    if sys.argv[1:] == ["--fuzz-child"]:
+        with tempfile.TemporaryDirectory() as tmp:
+            print(json.dumps(reschedule_fuzz_scenarios(tmp)))
+        return
     out_dir = os.path.abspath(sys.argv[1])
     only = set(sys.argv[2:])
     os.makedirs(out_dir, exist_ok=True)
@@ -448,6 +485,8 @@ def main():
                 scenario_reschedule(tmp, "retention_0_8_max_ivl_30", {"desired_retention": 0.8}, 0.8,
                                     {"rev__maxIvl": 30}),
                 scenario_reschedule(tmp, "nothing_changed", {}, 0.9)]})
+        if not only or "reschedule_fuzz" in only:
+            write(out_dir, "fsrs_reschedule_fuzz", {"scenarios": scenario_reschedule_fuzz()})
         if not only or "workload" in only:
             write(out_dir, "fsrs_workload", {"scenarios": scenario_workload(tmp)})
         if not only or "training" in only:  # slow: ~2 s per optimizer call

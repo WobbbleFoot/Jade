@@ -4,7 +4,8 @@
 //! ANALYSIS §8.2–§8.3 (RULE).
 //!
 //! The generator writes revlog rows relative to the collection's next rollover, so the replay
-//! rebuilds them from its own clock. Fuzz is off (the fixtures are unfuzzed).
+//! rebuilds them from its own clock. Fuzz is off (the fixtures are unfuzzed), except for
+//! `fsrs_reschedule_fuzz.json`, which Anki generated with fuzz on.
 
 use serde_json::Value;
 
@@ -26,6 +27,7 @@ use crate::time::{FixedClock, TimestampSecs};
 
 const MEMORY: &str = include_str!("testdata/fsrs_memory.json");
 const RESCHEDULE: &str = include_str!("testdata/fsrs_reschedule.json");
+const RESCHEDULE_FUZZ: &str = include_str!("testdata/fsrs_reschedule_fuzz.json");
 const TRAINING: &str = include_str!("testdata/fsrs_training.json");
 const WORKLOAD: &str = include_str!("testdata/fsrs_workload.json");
 const OPTIMIZER: &str = include_str!("testdata/fsrs_optimizer.json");
@@ -50,9 +52,13 @@ fn f32s(v: &Value) -> Vec<f32> {
 }
 
 fn collection() -> Collection {
+    collection_with(FuzzMode::Off)
+}
+
+fn collection_with(fuzz: FuzzMode) -> Collection {
     let mut col = CollectionBuilder::in_memory()
         .clock(std::sync::Arc::new(FixedClock::at_secs(NOW)))
-        .fuzz(FuzzMode::Off)
+        .fuzz(fuzz)
         .build()
         .unwrap();
     col.set_bool(BoolKey::Fsrs, true).unwrap();
@@ -311,12 +317,37 @@ fn reschedule_matches_anki() {
     let doc = fixture(RESCHEDULE);
     let scenarios = doc["scenarios"].as_array().unwrap();
     assert_eq!(scenarios.len(), 3);
+    let failures = replay_reschedule(scenarios, FuzzMode::Off);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// ANALYSIS §8.3, §7 (FSRS-RESCHED-SEED): with fuzz on, rescheduling gives Anki's exact
+/// intervals and dues: the seed is `card_id + reps − 1` (answering/mod.rs:672-682). The card
+/// ids and reps are the generator's (`nid·100`, reps 3); `lb_off` has the load balancer off.
+#[test]
+fn reschedule_fuzz_matches_anki() {
+    let doc = fixture(RESCHEDULE_FUZZ);
+    let scenarios = doc["scenarios"].as_array().unwrap();
+    assert_eq!(scenarios.len(), 1);
+    for sc in scenarios {
+        assert_eq!(sc["input"]["fuzz"], Value::Bool(true));
+    }
+    let failures = replay_reschedule(scenarios, FuzzMode::On);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Replays reschedule scenarios: the generator's cards, revlogs and preset change, then
+/// compares each card (ivl, due/odue, queue, type, stability) and the kind-5 rows with Anki.
+fn replay_reschedule(scenarios: &[Value], fuzz: FuzzMode) -> Vec<String> {
     let mut failures = Vec::new();
     for sc in scenarios {
         let name = sc["name"].as_str().unwrap();
         let input = &sc["input"];
         let cards = input["cards"].as_array().unwrap();
-        let mut col = collection();
+        let mut col = collection_with(fuzz);
+        let load_balancer = input["loadBalancer"].as_bool().unwrap_or(false);
+        col.set_bool(BoolKey::LoadBalancerEnabled, load_balancer)
+            .unwrap();
         preset_fsrs(&mut col, &input["fsrsParams"]);
         if let Some(max) = input["ctx"]["rev__maxIvl"].as_i64() {
             edit_preset(&mut col, |c| {
@@ -418,7 +449,7 @@ fn reschedule_matches_anki() {
             }
         }
     }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    failures
 }
 
 /// ANALYSIS §8.3 (optimizer): the training set holds Anki's number of items for every history

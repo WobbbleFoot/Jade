@@ -25,33 +25,49 @@ use crate::scheduler::fuzz::{
 /// Fixed simulator seed: the options screen shows the same curve for the same inputs.
 const SIMULATOR_SEED: u64 = 42;
 
-/// Anki's last-review lookup: a graded answer (1-4) that is not a manual/rescheduled row and
-/// not a cram review (filtered, no rescheduling: factor 0).
-fn counts_as_last_review(entry: &RevlogEntry) -> bool {
-    (1..=4).contains(&entry.button_chosen)
-        && !matches!(
-            entry.review_kind,
-            RevlogReviewKind::Manual | RevlogReviewKind::Rescheduled
-        )
-        && !(entry.review_kind == RevlogReviewKind::Filtered && entry.ease_factor == 0)
+/// What rescheduling needs from a card's revlog: port of Anki's `LastRevlogInfo` /
+/// `get_last_revlog_info` (fsrs/memory_state.rs:465-510), one pass over the rows in order.
+#[derive(Debug, Default, Clone, Copy)]
+struct LastRevlogInfo<'a> {
+    /// The last graded review (Anki keeps its time): the new due counts from its day. A reset
+    /// clears it.
+    last_review: Option<&'a RevlogEntry>,
+    /// The interval before that review (its `lastIvl` when above Again and ≥ 0): the reschedule
+    /// fuzz minimum. A reset or an Again answer clears it.
+    previous_interval: Option<u32>,
 }
 
-/// The interval before the latest review, used as the reschedule fuzz minimum (ANALYSIS §8.3).
-/// Port of `previous_interval` in Anki's `get_last_revlog_info` (fsrs/memory_state.rs:479-510):
-/// the last rated, non-cram row's `lastIvl` when its button is above Again and `lastIvl ≥ 0`;
-/// a reset (Manual, factor 0) clears it; none reads as 0.
-fn previous_interval(entries: &[RevlogEntry]) -> u32 {
-    let mut previous = None;
+/// Port of Anki's `get_last_revlog_info` for one card's rows (ANALYSIS §8.3). Anki uses one
+/// predicate, `has_rating_and_affects_scheduling` (button > 0, not cram), for both fields. We
+/// keep our stricter last-review rule (button 1-4, not Manual / Rescheduled), as
+/// `reviews_for_fsrs` does: the two only differ on malformed rows (FSRS-MALFORMED-ROWS), and a
+/// card with such a row after its last real review has no FSRS item, so it is never rescheduled.
+fn last_revlog_info(entries: &[RevlogEntry]) -> LastRevlogInfo<'_> {
+    let mut info = LastRevlogInfo::default();
     for e in entries {
         let cram = e.review_kind == RevlogReviewKind::Filtered && e.ease_factor == 0;
         if e.button_chosen > 0 && !cram {
-            previous = (e.last_interval >= 0 && e.button_chosen > 1)
+            if (1..=4).contains(&e.button_chosen)
+                && !matches!(
+                    e.review_kind,
+                    RevlogReviewKind::Manual | RevlogReviewKind::Rescheduled
+                )
+            {
+                info.last_review = Some(e);
+            }
+            info.previous_interval = (e.last_interval >= 0 && e.button_chosen > 1)
                 .then(|| u32::try_from(e.last_interval).unwrap_or(0));
         } else if e.review_kind == RevlogReviewKind::Manual && e.ease_factor == 0 {
-            previous = None;
+            info = LastRevlogInfo::default();
         }
     }
-    previous.unwrap_or(0)
+    info
+}
+
+/// The reschedule fuzz minimum's previous interval (`None` reads as 0); see `last_revlog_info`.
+#[cfg(test)]
+fn previous_interval(entries: &[RevlogEntry]) -> u32 {
+    last_revlog_info(entries).previous_interval.unwrap_or(0)
 }
 
 impl Collection {
@@ -125,19 +141,26 @@ impl Collection {
             {
                 continue;
             }
-            let Some(last_review) = entries.iter().rev().find(|e| counts_as_last_review(e)) else {
+            let info = last_revlog_info(&entries);
+            let Some(last_review) = info.last_review else {
                 continue;
             };
             let desired_retention = self.card_desired_retention(&card, &config)?;
             let ideal = fsrs
                 .inner()
                 .next_interval(Some(memory.stability), desired_retention, 0);
-            let fuzz = fuzz_factor(fuzz_seed(card.id, card.reps, self.fuzz_mode()));
+            // Anki `get_fuzz_seed(card, true)` (answering/mod.rs:672-682): the seed of the answer
+            // that set the current interval, `reps − 1`. Computed once for the whole card.
+            let seed = fuzz_seed(card.id, card.reps.saturating_sub(1), self.fuzz_mode());
+            let fuzz = fuzz_factor(seed);
             let max_interval = config.maximum_review_interval.max(1);
             // Anki fsrs/memory_state.rs:207-209: fuzz never goes below the previous interval.
-            let min_interval =
-                minimum_review_fuzz_interval(ideal, previous_interval(&entries), max_interval)
-                    .max(1);
+            let min_interval = minimum_review_fuzz_interval(
+                ideal,
+                info.previous_interval.unwrap_or(0),
+                max_interval,
+            )
+            .max(1);
             let interval = with_review_fuzz(fuzz, ideal, min_interval, max_interval);
             let in_filtered = card.original_deck_id.0 != 0;
             let today = i64::from(timing.days_elapsed);

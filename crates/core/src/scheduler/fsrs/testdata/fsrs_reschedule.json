@@ -928,6 +928,63 @@
       ],
       "idx": 22,
       "name": "review_previous_interval_above_ideal"
+     },
+     {
+      "card": {
+       "dueDays": 3,
+       "ivl": 20,
+       "lrtDaysAgo": 17,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 21,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 21,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 0,
+        "factor": 0,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       },
+       {
+        "daysAgo": 5,
+        "ease": 0,
+        "factor": 2500,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       }
+      ],
+      "idx": 23,
+      "name": "reset_after_last_review_then_set_due"
      }
     ],
     "ctx": {},
@@ -1232,6 +1289,15 @@
       },
       "queue": 2,
       "type": 2
+     },
+     {
+      "dueDaysFromToday": 3,
+      "factor": 0,
+      "hasMemory": false,
+      "ivl": 20,
+      "memoryAfter": null,
+      "queue": 2,
+      "type": 2
      }
     ],
     "before": [
@@ -1417,6 +1483,14 @@
       "factor": 0,
       "hasMemory": false,
       "ivl": 48,
+      "queue": 2,
+      "type": 2
+     },
+     {
+      "dueDaysFromToday": 3,
+      "factor": 0,
+      "hasMemory": false,
+      "ivl": 20,
       "queue": 2,
       "type": 2
      }
@@ -2485,6 +2559,63 @@
       ],
       "idx": 22,
       "name": "review_previous_interval_above_ideal"
+     },
+     {
+      "card": {
+       "dueDays": 3,
+       "ivl": 20,
+       "lrtDaysAgo": 17,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 21,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 21,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 0,
+        "factor": 0,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       },
+       {
+        "daysAgo": 5,
+        "ease": 0,
+        "factor": 2500,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       }
+      ],
+      "idx": 23,
+      "name": "reset_after_last_review_then_set_due"
      }
     ],
     "ctx": {
@@ -2791,6 +2922,15 @@
       },
       "queue": 2,
       "type": 2
+     },
+     {
+      "dueDaysFromToday": 3,
+      "factor": 0,
+      "hasMemory": false,
+      "ivl": 20,
+      "memoryAfter": null,
+      "queue": 2,
+      "type": 2
      }
     ],
     "before": [
@@ -2976,6 +3116,14 @@
       "factor": 0,
       "hasMemory": false,
       "ivl": 48,
+      "queue": 2,
+      "type": 2
+     },
+     {
+      "dueDaysFromToday": 3,
+      "factor": 0,
+      "hasMemory": false,
+      "ivl": 20,
       "queue": 2,
       "type": 2
      }
@@ -4044,6 +4192,63 @@
       ],
       "idx": 22,
       "name": "review_previous_interval_above_ideal"
+     },
+     {
+      "card": {
+       "dueDays": 3,
+       "ivl": 20,
+       "lrtDaysAgo": 17,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 21,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 21,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 0,
+        "factor": 0,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       },
+       {
+        "daysAgo": 5,
+        "ease": 0,
+        "factor": 2500,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       }
+      ],
+      "idx": 23,
+      "name": "reset_after_last_review_then_set_due"
      }
     ],
     "ctx": {},
@@ -4283,6 +4488,15 @@
       "memoryAfter": null,
       "queue": 2,
       "type": 2
+     },
+     {
+      "dueDaysFromToday": 3,
+      "factor": 0,
+      "hasMemory": false,
+      "ivl": 20,
+      "memoryAfter": null,
+      "queue": 2,
+      "type": 2
      }
     ],
     "before": [
@@ -4468,6 +4682,14 @@
       "factor": 0,
       "hasMemory": false,
       "ivl": 48,
+      "queue": 2,
+      "type": 2
+     },
+     {
+      "dueDaysFromToday": 3,
+      "factor": 0,
+      "hasMemory": false,
+      "ivl": 20,
       "queue": 2,
       "type": 2
      }
