@@ -2633,13 +2633,15 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - MSG-IN (master): unlock logged; plan ROW-6B-UNDER-LOAD together with FLAKE-SCREEN-CHANGE-CANCEL (screen-change-cancel ×2, -supersede, maintenance/job-ids.guard, + paged.test.tsx), one diagnosis (diagnosing-bugs first); AW-MOTION-b after; SCREEN-DATA-WARM's rebase agent starts now and asks for a Playwright slot; ask before mine.
 - MSG-OUT (master): agreed in principle; the plan goes to wobbblefoot before code (new joined step, paths outside mine: maintenance, features/browser → per-file grant or tested patches to the owner agent); slots after SCREEN-DATA-WARM's. Told the owner; planning starts on his go.
 
+- MSG-IN (master): both conditions agreed; new step id **FLAKE-UNDER-LOAD** (merges FLAKE-SCREEN-CHANGE-CANCEL and ROW-6B-UNDER-LOAD in QUEUE); owner approves the plan before code; the plan names each file outside my paths (maintenance/, features/browser/) for a per-file grant, or patches to the owning agent; slots from the master after SCREEN-DATA-WARM. Waiting for the owner's go.
+
 ## Open items (kept current)
 | Item | Waiting on | Since |
 |---|---|---|
 | (closed 03:43Z: merged `616d3ff4`, CI green, unlocked) NAV-JITTER. Owner told what to look at in `just dev` | — | 03:43Z |
 | NAV-COMMIT-RENDER (follow-up): the incoming screen's commit render (~20–65 ms) runs with painting paused; measure in the real window (WEBVIEW-MOTION-PROBE rerun) before choosing a fix | me | 02:50Z |
 | (closed 02:11Z: merged `3a972071`, CI green, unlocked, worktree removed) FLAKE-SCROLL-RESTORE | — | 01:37Z |
-| **Next: UNDER-LOAD flakes** (ROW-6B-UNDER-LOAD + FLAKE-SCREEN-CHANGE-CANCEL: screen-change-cancel ×2, -supersede, maintenance/job-ids.guard, paged.test.tsx): plan on the owner's go, diagnosing-bugs first; grants for non-AW paths | owner (go) | 03:46Z |
+| **Next: FLAKE-UNDER-LOAD** (ROW-6B-UNDER-LOAD + FLAKE-SCREEN-CHANGE-CANCEL: screen-change-cancel ×2, -supersede, maintenance/job-ids.guard, paged.test.tsx): plan on the owner's go, diagnosing-bugs first; grants for non-AW paths | owner (go) | 03:46Z |
 | (closed 02:10Z: round 2 reviewed; band fix re-checked PASS; to the owner in the morning) Deep Jade round-2 look review | — | 01:37Z |
 | (closed 21:22Z: merged `bc78d7b5`, CI green, unlocked) ROW-MENU-BUBBLE | — |
 | (closed 20:28Z: merged `c4b37b51`, CI green, unlocked) SCREEN-ERROR-BOUNDARY | — |
