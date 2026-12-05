@@ -53,8 +53,36 @@ pub(crate) fn build_query(
     mode: SearchMode,
     order: &SearchOrder,
 ) -> Result<(String, Vec<String>)> {
+    build_query_with(col, nodes, mode, order, true)
+}
+
+/// [`build_query`]; `notes_driven: false` keeps the join for every search (the differential
+/// tests compare both forms).
+pub(super) fn build_query_with(
+    col: &Collection,
+    nodes: &[Node],
+    mode: SearchMode,
+    order: &SearchOrder,
+    notes_driven: bool,
+) -> Result<(String, Vec<String>)> {
     let mut writer = SqlWriter::new(col)?;
     writer.write_nodes(nodes)?;
+    if notes_driven
+        && mode == SearchMode::Notes
+        && writer.notes_only()
+        && let Some(order_sql) = notes_driven_order(order)
+    {
+        // NOTES-FILTER-ALL-BUDGET (R53): a notes-only term holds for all of a note's cards or
+        // none, so reading notes alone (EXISTS drops notes without cards, as the join does)
+        // gives the same notes without the join or GROUP BY. The parentheses keep a top-level
+        // OR inside the search.
+        let sql = format!(
+            "SELECT n.id FROM notes n WHERE ({}) \
+             AND EXISTS (SELECT 1 FROM cards c WHERE c.nid = n.id){order_sql}",
+            writer.sql
+        );
+        return Ok((sql, writer.args));
+    }
     let mut sql = format!(
         "SELECT {} FROM {} WHERE ",
         id_column(mode),
@@ -89,6 +117,25 @@ pub(crate) fn build_query(
         sql.push_str(&order_sql);
     }
     Ok((sql, writer.args))
+}
+
+/// The `ORDER BY` of a notes-driven search, `None` when `order` needs the cards. Notes mode
+/// sorts Created by `n.id, MIN(c.ord), n.id` and Filtered by `n.id`; `n.id` is unique, so
+/// `n.id` alone gives the same order.
+fn notes_driven_order(order: &SearchOrder) -> Option<&'static str> {
+    match order {
+        SearchOrder::None => Some(""),
+        SearchOrder::Filtered(_) => Some(" ORDER BY n.id"),
+        SearchOrder::Column {
+            column: BrowserColumn::CardCreated,
+            reverse,
+        } => Some(if *reverse {
+            " ORDER BY n.id DESC"
+        } else {
+            " ORDER BY n.id ASC"
+        }),
+        SearchOrder::Column { .. } => None,
+    }
 }
 
 /// The row id a search returns.
@@ -236,8 +283,10 @@ struct SqlWriter<'a> {
     timing: SchedTimingToday,
     sql: String,
     args: Vec<String>,
-    /// Some term reads a notes column ([`touches_notes`]).
+    /// Some term reads a notes column ([`term_side`]).
     notes_referenced: bool,
+    /// Some term reads a cards column, or is `true` ([`term_side`]).
+    cards_referenced: bool,
 }
 
 impl<'a> SqlWriter<'a> {
@@ -248,7 +297,13 @@ impl<'a> SqlWriter<'a> {
             sql: String::new(),
             args: Vec::new(),
             notes_referenced: false,
+            cards_referenced: false,
         })
+    }
+
+    /// Every term reads notes columns only: the notes-driven form applies.
+    fn notes_only(&self) -> bool {
+        self.notes_referenced && !self.cards_referenced
     }
 
     /// The notes-mode `GROUP BY` key (NOTES-FIRSTPAGE-BUDGET, R52). The join makes
@@ -310,7 +365,9 @@ impl<'a> SqlWriter<'a> {
     }
 
     fn write_search(&mut self, node: &SearchNode) -> Result<()> {
-        self.notes_referenced |= touches_notes(node);
+        let side = term_side(node);
+        self.notes_referenced |= side != TermSide::Cards;
+        self.cards_referenced |= side != TermSide::Notes;
         match node {
             SearchNode::WholeCollection => self.sql.push_str("true"),
             SearchNode::UnqualifiedText(text) => self.write_unqualified(text),
@@ -835,15 +892,22 @@ impl<'a> SqlWriter<'a> {
     }
 }
 
-/// A top-level key of `cards.data` (`NULL` when the column is not valid JSON).
-/// The SQL of `node` reads a notes column (picks the notes-mode group key,
-/// [`SqlWriter::notes_group_key`]). Exhaustive on purpose: a new search term must decide.
-fn touches_notes(node: &SearchNode) -> bool {
+/// Which table the SQL of a search term reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TermSide {
+    Notes,
+    Cards,
+    Both,
+}
+
+/// The table `node`'s SQL reads: a notes column picks the notes-mode group key
+/// ([`SqlWriter::notes_group_key`]), notes only allows the notes-driven form
+/// ([`build_query_with`]). Exhaustive on purpose: a new search term must decide.
+pub(super) fn term_side(node: &SearchNode) -> TermSide {
     match node {
         SearchNode::UnqualifiedText(_)
         | SearchNode::SingleField { .. }
         | SearchNode::EditedInDays(_)
-        | SearchNode::CardTemplate(TemplateKind::Name(_))
         | SearchNode::NotetypeId(_)
         | SearchNode::Notetype(_)
         | SearchNode::Tag { .. }
@@ -852,7 +916,10 @@ fn touches_notes(node: &SearchNode) -> bool {
         | SearchNode::Regex(_)
         | SearchNode::NoCombining(_)
         | SearchNode::WordBoundary(_)
-        | SearchNode::StripClozes(_) => true,
+        | SearchNode::StripClozes(_) => TermSide::Notes,
+        // `(n.mid = … AND c.ord = …)`.
+        SearchNode::CardTemplate(TemplateKind::Name(_)) => TermSide::Both,
+        // `true` (and `deck:*`) count as cards, so the empty search keeps the `c.nid` path.
         SearchNode::WholeCollection
         | SearchNode::AddedInDays(_)
         | SearchNode::IntroducedInDays(_)
@@ -865,10 +932,11 @@ fn touches_notes(node: &SearchNode) -> bool {
         | SearchNode::CardIds(_)
         | SearchNode::Property { .. }
         | SearchNode::CustomData(_)
-        | SearchNode::Preset(_) => false,
+        | SearchNode::Preset(_) => TermSide::Cards,
     }
 }
 
+/// A top-level key of `cards.data` (`NULL` when the column is not valid JSON).
 fn data_expr(key: &str) -> String {
     format!("(CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.{key}') END)")
 }

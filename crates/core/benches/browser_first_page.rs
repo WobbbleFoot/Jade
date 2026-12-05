@@ -161,7 +161,8 @@ fn browser_first_page(c: &mut Criterion) {
     }
     // NOTES-FIRSTPAGE-BUDGET (R52): more notes-mode paged first pages (ids + total + 50 rows).
     // A card-only search groups by `c.nid`; a note-side filter that matches every note keeps
-    // `GROUP BY n.id` and tracks that unchanged path (R53). `mid:` rather than `note:Basic`:
+    // `GROUP BY n.id` on the Due page; its count and Created page read notes alone with
+    // `EXISTS` (R53, NOTES-FILTER-ALL-BUDGET). `mid:` rather than `note:Basic`:
     // the stock notetypes are in the collection too, so `note:Basic` names one with no notes.
     let every_note = format!("mid:{}", ntid.0);
     let notes_cases = [
@@ -171,6 +172,12 @@ fn browser_first_page(c: &mut Criterion) {
             "Due (notes, mid: every note)",
             every_note.as_str(),
             BrowserColumn::Due,
+        ),
+        // NOTES-FILTER-ALL-BUDGET: a notes-only search sorted by Created reads notes alone.
+        (
+            "created (notes, mid: every note)",
+            every_note.as_str(),
+            BrowserColumn::CardCreated,
         ),
     ];
     for (name, search, column) in notes_cases {

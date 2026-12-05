@@ -1317,3 +1317,264 @@ fn notes_group_by_cnid_matches_nid() {
     // Most of the searches match something, so the comparison is not vacuous.
     assert!(non_empty >= 10 * EVERY_COLUMN.len() * 2, "{non_empty}");
 }
+
+/// The orders the notes-driven form covers (None, Created both ways, Filtered) plus one it
+/// leaves on the join (Due).
+fn notes_driven_orders() -> [SearchOrder; 5] {
+    [
+        SearchOrder::None,
+        SearchOrder::Column {
+            column: BrowserColumn::CardCreated,
+            reverse: false,
+        },
+        SearchOrder::Column {
+            column: BrowserColumn::CardCreated,
+            reverse: true,
+        },
+        SearchOrder::Filtered(FilteredSearchOrder::Lapses),
+        SearchOrder::Column {
+            column: BrowserColumn::Due,
+            reverse: false,
+        },
+    ]
+}
+
+/// `fixture()` plus an untagged Basic note with no cards (the join never returns it).
+fn fixture_with_cardless_note() -> (Fx, i64) {
+    let mut f = fixture();
+    let basic = f.col.get_notetype_by_name("Basic").unwrap().unwrap().id;
+    let (cardless, _) = note(&mut f.col, basic, &["hola", "lonely"], &[], vec![]);
+    (f, cardless)
+}
+
+/// Searches for the notes-driven differential: note-only terms alone, in an OR and under NOT,
+/// a top-level OR (the parentheses), the Both term, card-only and mixed searches.
+fn notes_driven_searches(f: &Fx) -> Vec<String> {
+    let basic = f.col.get_notetype_by_name("Basic").unwrap().unwrap().id.0;
+    vec![
+        format!("mid:{basic}"),
+        "note:Basic".into(),
+        "note:Vocab".into(),
+        format!("nid:{}", f.n_hola),
+        format!("nid:{},{}", f.n_hola, f.n_cafe),
+        format!("nid:{} OR tag:none", f.n_comer),
+        format!("-nid:{}", f.n_hola),
+        "tag:none".into(),
+        "-tag:x".into(),
+        "tag:none OR note:Vocab".into(),
+        "front:*o*".into(),
+        "front:x".into(),
+        "hola".into(),
+        "re:h.la".into(),
+        format!("dupe:{basic},hola"),
+        "edited:1".into(),
+        "-edited:1".into(),
+        "w:hola OR nc:cafe".into(),
+        "sc:secret".into(),
+        "\"card:Card 1\"".into(),
+        "deck:Spanish".into(),
+        "is:due".into(),
+        "prop:ivl>3".into(),
+        format!("cid:{}", f.hola_new),
+        "tag:spanish* deck:Spanish".into(),
+        "note:Basic OR is:suspended".into(),
+        "deck:French".into(),
+        String::new(),
+    ]
+}
+
+fn ids_of(f: &Fx, sql: &str, args: &[String]) -> Vec<i64> {
+    let mut stmt = f.col.storage.db().prepare(sql).unwrap();
+    stmt.query_map(rusqlite::params_from_iter(args.iter()), |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// NOTES-FILTER-ALL-BUDGET (R53): the notes-driven form (`FROM notes … AND EXISTS(card)`)
+/// returns the same notes, in the same order, and the same count as the join, for every
+/// search and order, with and without `sqlite_stat1`. The collection has multi-card notes, a
+/// note with no cards, two notetypes and filtered, suspended, buried and learning cards.
+#[test]
+fn notes_driven_matches_join() {
+    use super::sqlwriter::{SearchMode, build_query_with};
+    let (f, cardless) = fixture_with_cardless_note();
+    let mut compared = 0;
+    let mut driven = 0;
+    for with_stats in [false, true] {
+        if with_stats {
+            assert!(f.col.storage.refresh_planner_stats(true).unwrap());
+        }
+        for search in notes_driven_searches(&f) {
+            let nodes = super::parser::parse(&search).unwrap();
+            for order in notes_driven_orders() {
+                let case = format!("{search:?} {order:?} stats={with_stats}");
+                let (join_sql, join_args) =
+                    build_query_with(&f.col, &nodes, SearchMode::Notes, &order, false).unwrap();
+                let (sql, args) =
+                    build_query_with(&f.col, &nodes, SearchMode::Notes, &order, true).unwrap();
+                driven += usize::from(sql.contains("EXISTS"));
+                let mut want = ids_of(&f, &join_sql, &join_args);
+                let mut got = ids_of(&f, &sql, &args);
+                assert!(!got.contains(&cardless), "{case}: {sql}");
+                if order == SearchOrder::None {
+                    want.sort_unstable();
+                    got.sort_unstable();
+                }
+                assert_eq!(got, want, "{case}: {sql}");
+                let count = |sql: &str, args: &[String]| -> u32 {
+                    f.col
+                        .storage
+                        .db()
+                        .query_row(
+                            &format!("SELECT COUNT(*) FROM ({sql})"),
+                            rusqlite::params_from_iter(args.iter()),
+                            |row| row.get(0),
+                        )
+                        .unwrap()
+                };
+                let total = count(&join_sql, &join_args);
+                assert_eq!(count(&sql, &args), total, "{case} count");
+                // The browser's paged path (page + count) takes the notes-driven form.
+                let (page, page_total) = f
+                    .col
+                    .search_ids_page(&search, SearchMode::Notes, &order, 0, 2)
+                    .unwrap();
+                assert_eq!(page_total, total, "{case} page count");
+                if order == SearchOrder::None {
+                    assert!(page.iter().all(|id| want.contains(id)), "{case} page");
+                    assert_eq!(page.len(), want.len().min(2), "{case} page");
+                } else {
+                    assert_eq!(page, want[..want.len().min(2)], "{case} page");
+                }
+                compared += usize::from(!want.is_empty());
+            }
+        }
+    }
+    // Not vacuous: most comparisons match notes, and many take the notes-driven form.
+    assert!(compared >= 100, "{compared}");
+    assert!(driven >= 2 * 18 * 4, "{driven}");
+}
+
+/// Which table each term kind reads (`term_side`), and which searches take the notes-driven
+/// form: notes mode, notes-only terms, ordered by None, Created or Filtered.
+#[test]
+fn term_side_choice() {
+    use super::parser::{Node, SearchNode};
+    use super::sqlwriter::{SearchMode, TermSide, build_query, term_side};
+    fn first_term(nodes: &[Node]) -> Option<&SearchNode> {
+        nodes.iter().find_map(|node| match node {
+            Node::Search(term) => Some(term),
+            Node::Not(inner) => first_term(std::slice::from_ref(inner.as_ref())),
+            Node::Group(inner) => first_term(inner),
+            Node::And | Node::Or => None,
+        })
+    }
+    let f = fixture();
+    let basic = f.col.get_notetype_by_name("Basic").unwrap().unwrap().id.0;
+    let sides: Vec<(String, TermSide)> = vec![
+        ("hola".into(), TermSide::Notes),
+        ("front:x".into(), TermSide::Notes),
+        ("edited:1".into(), TermSide::Notes),
+        (format!("mid:{basic}"), TermSide::Notes),
+        ("note:Basic".into(), TermSide::Notes),
+        ("tag:x".into(), TermSide::Notes),
+        (format!("dupe:{basic},hola"), TermSide::Notes),
+        (format!("nid:{}", f.n_hola), TermSide::Notes),
+        ("re:h.la".into(), TermSide::Notes),
+        ("nc:cafe".into(), TermSide::Notes),
+        ("w:hola".into(), TermSide::Notes),
+        ("sc:secret".into(), TermSide::Notes),
+        ("\"card:Card 1\"".into(), TermSide::Both),
+        ("card:2".into(), TermSide::Cards),
+        (String::new(), TermSide::Cards),
+        ("deck:*".into(), TermSide::Cards),
+        ("added:1".into(), TermSide::Cards),
+        ("introduced:1".into(), TermSide::Cards),
+        ("rated:1".into(), TermSide::Cards),
+        ("deck:Spanish".into(), TermSide::Cards),
+        ("preset:Default".into(), TermSide::Cards),
+        ("is:due".into(), TermSide::Cards),
+        ("flag:1".into(), TermSide::Cards),
+        (format!("cid:{}", f.hola_new), TermSide::Cards),
+        ("prop:ivl>3".into(), TermSide::Cards),
+        ("has-cd:v".into(), TermSide::Cards),
+    ];
+    for (search, side) in &sides {
+        let nodes = super::parser::parse(search).unwrap();
+        let term = first_term(&nodes).unwrap_or_else(|| panic!("{search:?}"));
+        assert_eq!(term_side(term), *side, "{search:?}");
+    }
+    let driven_searches = [
+        format!("mid:{basic}"),
+        "tag:none OR note:Vocab".into(),
+        format!("-nid:{}", f.n_hola),
+        "front:x -tag:x".into(),
+    ];
+    let join_searches = [
+        String::new(),
+        "\"card:Card 1\"".into(),
+        "deck:Spanish".into(),
+        "note:Basic is:due".into(),
+        "note:Basic OR deck:*".into(),
+    ];
+    let orders = notes_driven_orders();
+    let driven_orders = &orders[..4];
+    let cases = driven_searches
+        .iter()
+        .map(|s| (s, true))
+        .chain(join_searches.iter().map(|s| (s, false)));
+    for (search, driven) in cases {
+        let nodes = super::parser::parse(search).unwrap();
+        for order in &orders {
+            let (sql, _) = build_query(&f.col, &nodes, SearchMode::Notes, order).unwrap();
+            let want = driven && driven_orders.contains(order);
+            assert_eq!(
+                sql.starts_with("SELECT n.id FROM notes n WHERE ("),
+                want,
+                "{search:?} {order:?}: {sql}"
+            );
+            assert_eq!(
+                !sql.contains("GROUP BY"),
+                want,
+                "{search:?} {order:?}: {sql}"
+            );
+            let (sql, _) = build_query(&f.col, &nodes, SearchMode::Cards, order).unwrap();
+            assert!(!sql.contains("EXISTS"), "{search:?} cards: {sql}");
+        }
+    }
+}
+
+/// The count of a notes-only search (`mid:` over every note, R53) reads notes and probes
+/// `ix_cards_nid` per note through EXISTS: no join aggregate, with and without `sqlite_stat1`.
+#[test]
+fn notes_only_count_plan_uses_exists() {
+    use super::sqlwriter::{SearchMode, build_query};
+    let (f, _) = fixture_with_cardless_note();
+    let basic = f.col.get_notetype_by_name("Basic").unwrap().unwrap().id.0;
+    let nodes = super::parser::parse(&format!("mid:{basic}")).unwrap();
+    let (sql, args) = build_query(&f.col, &nodes, SearchMode::Notes, &SearchOrder::None).unwrap();
+    for with_stats in [false, true] {
+        if with_stats {
+            assert!(f.col.storage.refresh_planner_stats(true).unwrap());
+        }
+        let mut stmt = f
+            .col
+            .storage
+            .db()
+            .prepare(&format!("EXPLAIN QUERY PLAN SELECT COUNT(*) FROM ({sql})"))
+            .unwrap();
+        let plan: Vec<String> = stmt
+            .query_map(rusqlite::params_from_iter(args.iter()), |row| {
+                row.get::<_, String>(3)
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let text = plan.join(" | ");
+        assert!(!text.contains("GROUP BY"), "stats={with_stats}: {text}");
+        assert!(!text.contains("CO-ROUTINE"), "stats={with_stats}: {text}");
+        assert!(text.contains("ix_cards_nid"), "stats={with_stats}: {text}");
+        assert!(text.contains("EXISTS"), "stats={with_stats}: {text}");
+    }
+}
