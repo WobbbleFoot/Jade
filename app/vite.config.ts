@@ -5,7 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defaultAllowedOrigins, defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 
-const host = process.env.TAURI_DEV_HOST;
+const host = process.env["TAURI_DEV_HOST"];
 
 /** The screen the main window opens on. */
 const DEFAULT_SCREEN = "/src/features/home/TodayScreen.tsx";
@@ -54,7 +54,7 @@ function preloadDefaultScreen(): Plugin {
 }
 
 // https://vite.dev/config/
-export default defineConfig(() => ({
+export default defineConfig(({ mode }) => ({
   // React Compiler 1.0 provides automatic memoisation (ADR-0011).
   // Tailwind v4 compiles app/src/design/global.css (theme mapped to tokens, P10.01).
   plugins: [
@@ -70,7 +70,7 @@ export default defineConfig(() => ({
     // hint and load the same chunks through their imports. The polyfill was also the one module
     // the app and the card frame shared (see `codeSplitting` below).
     modulePreload: { polyfill: false },
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
         cardFrame: fileURLToPath(new URL("./src/card-frame/frame.html", import.meta.url)),
@@ -102,8 +102,14 @@ export default defineConfig(() => ({
     port: 1420,
     strictPort: true,
     host: host ?? false,
-    hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
+    ...(host ? { hmr: { protocol: "ws", host, port: 1421 } } : {}),
     watch: { ignored: ["**/src-tauri/**"] },
+    // DEV-WARMUP (docs/research/BLANK-WINDOW.md): `tauri dev` opens the window ~3 s after Vite
+    // starts, and the first load then waited for ~200 modules to go through Babel, the React
+    // Compiler and Tailwind on demand. Warming the entry (and so its static import graph) and the
+    // lazy default screen in that gap took the first frame from ~1.3 s to ~0.7 s. Dev server only;
+    // not under vitest, which never serves a page.
+    warmup: { clientFiles: mode === "test" ? [] : ["./src/main.tsx", `.${DEFAULT_SCREEN}`] },
     // The card frame is a sandboxed iframe (ADR-0006), so its origin is opaque and its module
     // scripts are requested with `Origin: null`. Vite answers only localhost origins by default,
     // which left the frame without scripts and every card stuck on its placeholder in `just dev`.
