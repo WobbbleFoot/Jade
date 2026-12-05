@@ -57,7 +57,7 @@ function installFakeApi() {
 
 /** Today with one deck tile's name; the deck page's h1 goes in when `showDeck` runs. */
 function today() {
-  document.body.innerHTML = `<main><button class="tile-name">Japanese</button><button class="other">Spanish</button></main>`;
+  document.body.innerHTML = `<main><div data-screen-scroller=""><button class="tile-name">Japanese</button><button class="other">Spanish</button></div></main>`;
   const name = document.querySelector<HTMLElement>(".tile-name");
   if (!name) throw new Error("no tile name");
   const showDeck = () => {
@@ -65,6 +65,38 @@ function today() {
   };
   return { name, showDeck };
 }
+
+/**
+ * A view transition timed like the browser's: the old snapshot is taken at the next frame (16 ms
+ * after the call), just before the update callback runs.
+ */
+function installFrameApi() {
+  const runs: { old: string[] | null }[] = [];
+  const api = (update: () => Promise<void> | void) => {
+    const run: { old: string[] | null } = { old: null };
+    runs.push(run);
+    setTimeout(() => {
+      run.old = marked();
+      void update();
+    }, 16);
+    return { skipTransition: () => undefined, finished: new Promise<void>(() => undefined) };
+  };
+  Object.defineProperty(document, "startViewTransition", { value: api, configurable: true });
+  return runs;
+}
+
+/** Gives `el` a layout box (jsdom has none). */
+const box = (el: Element, top: number, bottom: number, left = 300, right = 600) =>
+  vi.spyOn(el, "getBoundingClientRect").mockReturnValue({
+    top,
+    bottom,
+    left,
+    right,
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+  } as DOMRect);
 
 /** Lets the `finished` handlers run. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -217,6 +249,65 @@ describe("the shared deck title (§2.5)", () => {
     await settle();
     await runs[0]?.updated;
     expect(runs[0]?.new).toEqual(["deck-title"]);
+  });
+
+  it("keeps a newer change's start when an older change's swap wait ends after it", async () => {
+    vi.useFakeTimers();
+    try {
+      const runs = installFrameApi();
+      const { name } = today();
+      const other = document.querySelector(".other");
+      // The first change's swap waits up to 50 ms for its data, which never comes.
+      void changeScreen({
+        direction: "forward",
+        commit: () => undefined,
+        ready: () => new Promise(() => undefined),
+      });
+      // Its frame comes at 16 ms and its wait ends at 66 ms.
+      await vi.advanceTimersByTimeAsync(55);
+      // A second, from a name, while that wait runs; its old snapshot comes a frame later, after
+      // the first's wait has ended.
+      withSharedTitle(name, () => {
+        void changeScreen({ direction: "forward", commit: () => undefined });
+      });
+      expect(other).not.toHaveAttribute("data-shared-title");
+      await vi.advanceTimersByTimeAsync(40);
+      expect(runs[1]?.old, "the second's start is in its old snapshot").toEqual(["tile-name"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts only from a name shown whole in its screen's scroller", async () => {
+    const runs = installFakeApi();
+    const { name, showDeck } = today();
+    const scroller = document.querySelector("[data-screen-scroller]");
+    if (!scroller) throw new Error("no scroller");
+    box(scroller, 48, 648);
+    // Half under the toolbar (the scroller's top edge): no glide over the frame.
+    box(name, 40, 62);
+    withSharedTitle(name, () => {
+      void changeScreen({ direction: "forward", commit: vi.fn() });
+    });
+    await settle();
+    await runs[0]?.updated;
+    expect(runs[0]?.old, "partly hidden").toEqual([]);
+    // Past the end edge (under the sidebar in RTL, or a narrow window).
+    box(name, 100, 122, 500, 1300);
+    withSharedTitle(name, () => {
+      void changeScreen({ direction: "forward", commit: vi.fn() });
+    });
+    await settle();
+    await runs[1]?.updated;
+    expect(runs[1]?.old, "partly hidden sideways").toEqual([]);
+    // Shown whole.
+    box(name, 100, 122);
+    withSharedTitle(name, () => {
+      void changeScreen({ direction: "forward", commit: showDeck });
+    });
+    await settle();
+    await runs[2]?.updated;
+    expect(runs[2]?.old, "shown whole").toEqual(["tile-name"]);
   });
 
   it("names nothing without the API", () => {
