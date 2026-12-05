@@ -186,13 +186,15 @@ fn graphs_all_time_for_a_search() {
         g.reviews,
         [
             ReviewDay {
-                day: -400,
+                // Rows at an exact day start: Anki truncates toward zero (reviews.rs:18), so
+                // `next_day_at − 401 days` is day −401 and `− 11 days` is day −11.
+                day: -401,
                 mature: 1,
                 mature_millis: 3000,
                 ..ReviewDay::default()
             },
             ReviewDay {
-                day: -10,
+                day: -11,
                 relearn: 1,
                 relearn_millis: 4000,
                 ..ReviewDay::default()
@@ -668,4 +670,277 @@ fn today_date_advances_with_days_elapsed_across_sydney_dst() {
         (prev_day, prev_date) = (day, date);
     }
     assert_eq!(prev_date.to_string(), "2024-04-09");
+}
+
+// STATS-GRAPHS-PARITY-b: the card graphs (ANALYSIS §22 "RULE (Stats graphs, cards)").
+
+/// Ids for extra cards, clear of the fixture's (which are a minute into a day).
+fn extra_id(f: &Fixture, n: i64) -> i64 {
+    f.today_start * 1000 + 500 + n
+}
+
+/// Anki's Review Intervals count review *and* relearning cards
+/// (rslib/src/stats/graphs/intervals.rs:12-18).
+#[test]
+fn intervals_include_relearning_cards_like_anki() {
+    let mut f = Fixture::new();
+    let id = extra_id(&f, 1);
+    card(&f.col, id, 1, 3, 1, f.next_day_at - 60, 7, 2100, "");
+    let g = f.col.graphs("deck:Default", 0).unwrap();
+    assert_eq!(
+        g.intervals,
+        [
+            bucket(5.0, 1),
+            bucket(7.0, 1),
+            bucket(10.0, 1),
+            bucket(30.0, 1)
+        ]
+    );
+}
+
+/// Anki's Ease graph counts review and relearning cards without a memory state; a card with
+/// both `s` and `d` goes to Difficulty instead (rslib/src/stats/graphs/eases.rs:16-30,
+/// storage/card/data.rs:81-91).
+#[test]
+fn ease_counts_relearning_and_skips_memory_state_cards_like_anki() {
+    let mut f = Fixture::new();
+    let id = extra_id(&f, 1);
+    card(&f.col, id, 1, 3, 1, f.next_day_at - 60, 7, 2100, "");
+    // A has a memory state: out of Ease. D has only `s`: no memory state, still counted.
+    exec(
+        &f.col,
+        "UPDATE cards SET data = ?1 WHERE id = ?2",
+        rusqlite::params![r#"{"s":3.0,"d":5.0}"#, f.a.0],
+    );
+    exec(
+        &f.col,
+        "UPDATE cards SET data = ?1 WHERE queue = -1",
+        [r#"{"s":3.0}"#],
+    );
+    let g = f.col.graphs("deck:Default", 0).unwrap();
+    assert_eq!(
+        g.eases,
+        [bucket(210.0, 1), bucket(230.0, 1), bucket(250.0, 1)]
+    );
+}
+
+/// FSRS mode: Anki's Difficulty, Stability and Retrievability count every card with a memory
+/// state, whatever its type (eases.rs:16-22, intervals.rs:23-34, retrievability.rs:25-46).
+#[test]
+fn fsrs_histograms_count_every_card_with_a_memory_state_like_anki() {
+    let mut f = Fixture::new();
+    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
+    let lrt = NOW - 10 * DAY;
+    let data = format!(r#"{{"s":10.0,"d":5.5,"lrt":{lrt}}}"#);
+    let (learn, relearn, new) = (extra_id(&f, 1), extra_id(&f, 2), extra_id(&f, 3));
+    card(&f.col, learn, 1, 1, 1, f.next_day_at - 60, 0, 0, &data);
+    card(&f.col, relearn, 1, 3, 1, f.next_day_at - 60, 3, 2500, &data);
+    card(&f.col, new, 1, 0, 0, 9, 0, 0, &data);
+    let g = f
+        .col
+        .graphs(&format!("cid:{learn},{relearn},{new}"), 0)
+        .unwrap();
+    assert_eq!(g.difficulty, [bucket(50.0, 3)]);
+    assert_eq!(g.stability, [bucket(10.0, 3)]);
+    assert_eq!(g.retrievability.iter().map(|b| b.count).sum::<u32>(), 3);
+}
+
+/// Anki bins difficulty and retrievability percents by flooring, with 100 % in the 99 bin
+/// (eases.rs:18-21, 88-95; retrievability.rs:38-41); stability rounds (intervals.rs:29).
+#[test]
+fn fsrs_percent_bins_floor_like_anki() {
+    let mut f = Fixture::new();
+    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
+    let lrt = NOW - 10 * DAY;
+    // (5.554 − 1) / 9 = 50.6 %: bin 50 (rounding said 51). d = 10 is 100 %: bin 99.
+    let (x, y) = (extra_id(&f, 1), extra_id(&f, 2));
+    let data = |s: f32, d: f32| format!(r#"{{"s":{s},"d":{d},"lrt":{lrt}}}"#);
+    card(
+        &f.col,
+        x,
+        1,
+        2,
+        2,
+        f.today + 1,
+        11,
+        2500,
+        &data(10.6, 5.554),
+    );
+    card(&f.col, y, 1, 2, 2, f.today + 1, 11, 2500, &data(10.4, 10.0));
+    let g = f.col.graphs(&format!("cid:{x},{y}"), 0).unwrap();
+    assert_eq!(g.difficulty, [bucket(50.0, 1), bucket(99.0, 1)]);
+    assert_eq!(g.stability, [bucket(10.0, 1), bucket(11.0, 1)]);
+}
+
+/// Anki's own cases (rslib/src/stats/graphs/eases.rs:101-109), plus the 1-wide bins it uses.
+#[test]
+fn percent_to_bin_matches_anki() {
+    use super::graphs::percent_to_bin;
+    assert_eq!(percent_to_bin(0.0, 5), 0);
+    assert_eq!(percent_to_bin(4.9, 5), 0);
+    assert_eq!(percent_to_bin(5.0, 5), 5);
+    assert_eq!(percent_to_bin(9.9, 5), 5);
+    assert_eq!(percent_to_bin(99.9, 5), 95);
+    assert_eq!(percent_to_bin(100.0, 5), 95);
+    assert_eq!(percent_to_bin(50.6, 1), 50);
+    assert_eq!(percent_to_bin(99.99, 1), 99);
+    assert_eq!(percent_to_bin(100.0, 1), 99);
+}
+
+/// Anki's Future Due (rslib/src/stats/graphs/future_due.rs:18-41): skips new and suspended
+/// cards, keeps a buried card unless it is due today or earlier, reads the home due of a
+/// filtered card, and turns a timestamp due into days by truncating `(due − next_day_at)`.
+#[test]
+fn future_due_matches_anki_for_buried_and_timestamp_dues() {
+    let mut f = Fixture::new();
+    let ids: Vec<i64> = (1..=5).map(|n| extra_id(&f, n)).collect();
+    let nda = f.next_day_at;
+    // 1. Buried review due in 3 days: counted on day 3.
+    card(&f.col, ids[0], 1, 2, -3, f.today + 3, 5, 2500, "");
+    // 2. Buried review due today: left out.
+    card(&f.col, ids[1], 1, 2, -2, f.today, 5, 2500, "");
+    // 3. Learning due an hour after the next day start: day 0 (truncated), not 1.
+    card(&f.col, ids[2], 1, 1, 1, nda + 3600, 0, 0, "");
+    // 4. Relearning due exactly a day before the next day start: day −1, not 0.
+    card(&f.col, ids[3], 1, 3, 1, nda - DAY, 2, 2500, "");
+    // 5. Previewed in a filtered deck (queue 4, timestamp due): its home due, day 5.
+    card(&f.col, ids[4], 1, 2, 4, nda + 600, 5, 2500, "");
+    exec(
+        &f.col,
+        "UPDATE cards SET odid = 2, odue = ?1 WHERE id = ?2",
+        rusqlite::params![f.today + 5, ids[4]],
+    );
+    let search = format!(
+        "cid:{}",
+        ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+    );
+    let g = f.col.graphs(&search, 0).unwrap();
+    assert_eq!(g.future_due, [day(-1, 1), day(0, 1), day(3, 1), day(5, 1)]);
+    assert!(g.future_due_has_backlog);
+}
+
+/// Anki's Today, Hourly Breakdown and Reviews filter rows on their kind only, so a review row
+/// with no button (ease 0) still counts (today.rs:17-22, hours.rs:33-40, reviews.rs:13-17);
+/// Answer Buttons also need a button 1–4 (buttons.rs:36-38, 86-92).
+#[test]
+fn today_hours_and_reviews_count_rows_without_a_button_like_anki() {
+    let mut f = Fixture::new();
+    let before = f.col.graphs("deck:Default", 0).unwrap();
+    let a = f.a;
+    // A review row with ease 0, three hours into the day (7 o'clock with rollover 4).
+    rev(&f.col, f.today_start + 3 * 3600 + 10, a, 0, 30, 1000, 1);
+    let g = f.col.graphs("deck:Default", 0).unwrap();
+    let (t, t0) = (&g.today, &before.today);
+    assert_eq!(t.answer_count, t0.answer_count + 1);
+    assert_eq!(t.review_count, t0.review_count + 1);
+    assert_eq!(t.correct_count, t0.correct_count);
+    assert_eq!(t.mature_count, t0.mature_count + 1);
+    assert_eq!((g.hours[7].total, g.hours[7].correct), (1, 0));
+    let mature = |g: &GraphsData| g.reviews.iter().find(|d| d.day == 0).unwrap().mature;
+    assert_eq!(mature(&g), mature(&before) + 1);
+    assert_eq!(g.buttons, before.buttons);
+}
+
+/// Reviews, Hourly Breakdown and Answer Buttons in a range of `days` start exactly
+/// `days` × 86400 s before the next day start: Anki's Hours and Buttons buckets skip a row
+/// only when it is earlier than that stamp (hours.rs:44-49, buttons.rs:41-45). Reviews has its
+/// own window (`reviews_month_window_like_anki`).
+#[test]
+fn hours_and_buttons_window_starts_days_before_the_next_day() {
+    let mut f = Fixture::new();
+    let before = f.col.graphs("deck:Default", 30).unwrap();
+    let start = f.next_day_at - 30 * DAY;
+    let b = f.b;
+    rev(&f.col, start, b, 3, 5, 1000, 1); // first second of the range: counted
+    rev(&f.col, start - 1, b, 3, 5, 1000, 1); // one second before: not counted
+    let g = f.col.graphs("deck:Default", 30).unwrap();
+    let total = |g: &GraphsData| g.hours.iter().map(|h| h.total).sum::<u32>();
+    assert_eq!(total(&g), total(&before) + 1);
+    let mut young = before.buttons.young;
+    young[2] += 1;
+    assert_eq!(g.buttons.young, young);
+}
+
+/// Anki's Reviews day is `(secs − next_day_at) / 86400` truncated toward zero
+/// (rslib/src/stats/graphs/reviews.rs:18): a row at exactly the start of today is day −1, and
+/// a row just after the next day start (clock skew) is day 0.
+#[test]
+fn reviews_day_truncates_like_anki() {
+    let mut f = Fixture::new();
+    let before = f.col.graphs("deck:Default", 0).unwrap();
+    let b = f.b;
+    rev(&f.col, f.next_day_at - DAY, b, 3, 5, 1000, 1);
+    rev(&f.col, f.next_day_at + 10, b, 3, 5, 1000, 1);
+    let g = f.col.graphs("deck:Default", 0).unwrap();
+    let young = |g: &GraphsData, day: i32| {
+        g.reviews
+            .iter()
+            .find(|d| d.day == day)
+            .map_or(0, |d| d.young)
+    };
+    assert_eq!(young(&g, -1), young(&before, -1) + 1);
+    assert_eq!(young(&g, 0), young(&before, 0) + 1);
+    assert_eq!(g.reviews.iter().map(|d| d.day).max(), Some(0));
+}
+
+/// Anki's month Reviews: the revlog loads from `next_day_at − 31 days` (L4) and the graph
+/// starts at day −30 (ts/routes/graphs/reviews.ts:97-100), so a row a second before
+/// `next_day_at − 30 days` is day −30 and shows; a row at `next_day_at − 31 days` is day −31
+/// and does not.
+#[test]
+fn reviews_month_window_like_anki() {
+    let mut f = Fixture::new();
+    let b = f.b;
+    let month = f.next_day_at - 30 * DAY;
+    rev(&f.col, month, b, 3, 5, 1000, 1); // day −30
+    rev(&f.col, month - 1, b, 3, 5, 1000, 1); // day −30
+    rev(&f.col, f.next_day_at - 31 * DAY, b, 3, 5, 1000, 1); // day −31: left out
+    let g = f.col.graphs("deck:Default", 30).unwrap();
+    let first = g.reviews.first().unwrap();
+    assert_eq!((first.day, first.young), (-30, 2));
+}
+
+/// A `cards.data` that is not text is no memory state, as Anki's `CardData` FromSql
+/// (storage/card/data.rs:115-123); it must not fail the graphs. A blob, since the column's
+/// TEXT affinity would turn an integer 0 into the text "0".
+#[test]
+fn fsrs_graphs_read_non_text_card_data_as_no_memory_state() {
+    let mut f = Fixture::new();
+    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
+    let id = extra_id(&f, 1);
+    card(&f.col, id, 1, 0, 0, 9, 0, 0, "");
+    exec(
+        &f.col,
+        r#"UPDATE cards SET data = CAST('{"s":10.0,"d":5.5}' AS BLOB) WHERE id = ?1"#,
+        [id],
+    );
+    let g = f.col.graphs(&format!("cid:{id}"), 0).unwrap();
+    assert!(g.difficulty.is_empty() && g.stability.is_empty() && g.retrievability.is_empty());
+}
+
+/// Ease leaves out exactly the cards `CardData::memory_state` sees: `s = 1e39` is infinite as
+/// `f32`, so it is no memory state and the card stays in Ease.
+#[test]
+fn ease_uses_the_same_memory_state_check_as_fsrs() {
+    let mut f = Fixture::new();
+    exec(
+        &f.col,
+        "UPDATE cards SET data = ?1 WHERE id = ?2",
+        rusqlite::params![r#"{"s":1e39,"d":5}"#, f.a.0],
+    );
+    let g = f.col.graphs("deck:Default", 0).unwrap();
+    assert_eq!(g.eases, [bucket(230.0, 1), bucket(250.0, 2)]);
+}
+
+/// Anki's hour is the local clock hour of the review (hours.rs:42, at today's offset); Jade's
+/// hours since the rollover plus the rollover hour give the same, also at a half-hour offset.
+#[test]
+fn hours_use_the_local_clock_hour_at_a_half_hour_offset() {
+    let (mut col, _clock) = zone_collection("Asia/Kolkata", "2024-03-10T12:00:00+05:30");
+    let at = instant("2024-03-10T10:15:00+05:30");
+    rev(&col, at, CardId(1), 3, 5, 1000, 1);
+    let g = col.graphs("", 0).unwrap();
+    assert_eq!(g.rollover_hour, 4);
+    assert_eq!((g.hours[10].total, g.hours[10].correct), (1, 1));
+    assert_eq!(g.hours.iter().map(|h| h.total).sum::<u32>(), 1);
 }

@@ -3,9 +3,12 @@
 //!
 //! Conventions (Anki's stats screen):
 //! - A revlog row's study day is relative to today (0 = today, −1 = yesterday), using the
-//!   rollover through `next_day_at`: `day = floor((secs − next_day_at) / 86400) + 1`.
-//! - Answers are rows with `ease` 1–4 and kind learn / review / relearn / filtered; manual and
-//!   rescheduled rows are left out.
+//!   rollover through `next_day_at`: `day = floor((secs − next_day_at) / 86400) + 1`
+//!   (`revlog_day_sql`; True Retention, Insights). The Reviews series uses Anki's own day,
+//!   `(secs − next_day_at) / 86400` truncated toward zero (`review_days`).
+//! - Today, Reviews and Hours count every row of kind learn / review / relearn / filtered,
+//!   whatever its button (Anki filters on the kind only); Answer Buttons also need `ease` 1–4.
+//!   Manual and rescheduled rows are left out.
 //! - Young/mature reviews split on the interval *before* the answer (`lastIvl` < 21 days; a
 //!   NULL `lastIvl` from a damaged file reads as 0, young).
 //! - `days` limits the revlog-based series and the future-due / added ranges (0 = all time);
@@ -14,6 +17,10 @@
 //!   every answer kind; Hours skip filtered rows; Answer Buttons put filtered rows in Learning;
 //!   True Retention reads the revlog from a day before the range (`next_day_at − (days + 1)`
 //!   days, all of it when `days` is 0) up to the next day start.
+//! - Card parity (ANALYSIS §22 "RULE (Stats graphs, cards)"): Intervals and Ease count review
+//!   and relearning cards (Ease only those without a memory state); Difficulty, Stability and
+//!   Retrievability count every card with a memory state; Future Due follows Anki's
+//!   future_due.rs.
 
 use std::collections::BTreeMap;
 
@@ -31,12 +38,19 @@ use crate::scheduler::timing::SchedTimingToday;
 use crate::search::SearchOrder;
 
 pub(crate) const DAY_SECS: i64 = 86_400;
+/// A due above this is a timestamp, not a day number (Anki scheduler/timing.rs:182-184).
+const DUE_IS_TIMESTAMP: i64 = 1_000_000_000;
 /// Shifts timestamps positive before integer division, so SQLite's truncation is a floor.
 pub(crate) const DAY_SHIFT: i64 = 1_000_000;
 /// Mature = interval ≥ 21 days.
 pub(crate) const MATURE_DAYS: i64 = 21;
 /// Answer rows (not manual / rescheduled).
 pub(crate) const ANSWERS: &str = "r.type IN (0, 1, 2, 3) AND r.ease BETWEEN 1 AND 4";
+/// Rows Anki's Today, Reviews and Hours graphs count: the kind alone, any button
+/// (rslib/src/stats/graphs/today.rs:17-22, reviews.rs:13-17, hours.rs:33-40).
+const ANSWER_KINDS: &str = "r.type IN (0, 1, 2, 3)";
+/// Review and relearning cards (rslib/src/stats/graphs/intervals.rs:12-18).
+const REVIEW_OR_RELEARN: &str = "c.type IN (2, 3)";
 /// Rows that count toward true retention, as in Anki (rslib/src/stats/graphs/retention.rs:55-61,
 /// rslib/src/revlog/mod.rs:115-131): a rated answer that is not cramming (filtered row with
 /// factor 0) on a card whose previous interval was at least a day (a review row, or `lastIvl`
@@ -93,6 +107,13 @@ fn buckets(rows: impl IntoIterator<Item = (f32, u32)>) -> Vec<HistogramBucket> {
         })
         .collect()
 }
+
+/// Difficulty, stability and retrievability buckets.
+type FsrsHistograms = (
+    Vec<HistogramBucket>,
+    Vec<HistogramBucket>,
+    Vec<HistogramBucket>,
+);
 
 struct Scope {
     /// `cid IN (…)` / `c.id IN (…)` restriction (bound `?1`), or none for the whole collection.
@@ -151,33 +172,26 @@ impl Collection {
         };
 
         let fsrs = prefs.fsrs;
+        let (difficulty, stability, retrievability) = if fsrs {
+            self.fsrs_histograms(&scope, &timing)?
+        } else {
+            Default::default()
+        };
         Ok(GraphsData {
             today: self.today_stats(&scope, nda)?,
             future_due: self.future_due(&scope, &timing, days)?,
             future_due_has_backlog: false,
-            reviews: self.review_days(&scope, nda, since_ms)?,
+            reviews: self.review_days(&scope, nda, days)?,
             card_counts: self.card_counts(&scope)?,
-            intervals: self.card_histogram(&scope, "c.ivl")?,
+            intervals: self.card_histogram(&scope, "c.ivl", REVIEW_OR_RELEARN)?,
             eases: if fsrs {
                 Vec::new()
             } else {
-                self.card_histogram(&scope, "c.factor / 10")?
+                self.ease_histogram(&scope)?
             },
-            difficulty: if fsrs {
-                self.card_histogram(&scope, &fsrs_value_sql("d", "((v - 1.0) / 9.0 * 100.0)"))?
-            } else {
-                Vec::new()
-            },
-            stability: if fsrs {
-                self.card_histogram(&scope, &fsrs_value_sql("s", "v"))?
-            } else {
-                Vec::new()
-            },
-            retrievability: if fsrs {
-                self.retrievability_histogram(&scope, &timing)?
-            } else {
-                Vec::new()
-            },
+            difficulty,
+            stability,
+            retrievability,
             hours: self.hours(&scope, nda, since_ms, prefs.rollover)?,
             buttons: self.buttons(&scope, since_ms)?,
             added: self.added(&scope, nda, days)?,
@@ -198,7 +212,7 @@ impl Collection {
                TOTAL(r.lastIvl >= {MATURE_DAYS} AND r.ease > 1), \
                TOTAL(r.lastIvl >= {MATURE_DAYS}), \
                TOTAL(r.type = 0), TOTAL(r.type = 1), TOTAL(r.type = 2), TOTAL(r.type = 3) \
-             FROM revlog r WHERE {ANSWERS} AND r.id >= ?2 AND {}",
+             FROM revlog r WHERE {ANSWER_KINDS} AND r.id >= ?2 AND {}",
             scope.revlog_filter()
         );
         let mut stmt = self.storage.db().prepare_cached(&sql)?;
@@ -221,16 +235,29 @@ impl Collection {
         Ok(stats)
     }
 
-    fn review_days(&self, scope: &Scope, nda: i64, since_ms: i64) -> Result<Vec<ReviewDay>> {
-        let day = revlog_day_sql(nda);
+    /// Reviews per day, as Anki: the day is `(secs − next_day_at) / 86400` truncated toward
+    /// zero (rslib/src/stats/graphs/reviews.rs:18); a range loads the revlog from
+    /// `next_day_at − (days + 1)` days (L4) and keeps the days from the graph's first day on
+    /// (`reviews_first_day`).
+    fn review_days(&self, scope: &Scope, nda: i64, days: u32) -> Result<Vec<ReviewDay>> {
         let sql = format!(
-            "SELECT {day} AS day, r.type, COALESCE(r.lastIvl, 0) >= {MATURE_DAYS}, COUNT(*), \
-               TOTAL(r.time) \
-             FROM revlog r WHERE {ANSWERS} AND r.id >= ?2 AND {} GROUP BY 1, 2, 3 ORDER BY 1",
+            "SELECT day, kind, mature, COUNT(*), TOTAL(ms) FROM ( \
+               SELECT (r.id / 1000 - {nda}) / {DAY_SECS} AS day, r.type AS kind, \
+                 COALESCE(r.lastIvl, 0) >= {MATURE_DAYS} AS mature, r.time AS ms \
+               FROM revlog r WHERE {ANSWER_KINDS} AND r.id >= ?2 AND {}) \
+             WHERE day >= ?3 GROUP BY 1, 2, 3 ORDER BY 1",
             scope.revlog_filter()
         );
+        let (since_ms, first_day) = if days == 0 {
+            (0, i64::MIN)
+        } else {
+            (
+                (nda - (i64::from(days) + 1) * DAY_SECS) * 1000,
+                reviews_first_day(days),
+            )
+        };
         let mut stmt = self.storage.db().prepare_cached(&sql)?;
-        let mut rows = stmt.query(rusqlite::params![scope.param(), since_ms])?;
+        let mut rows = stmt.query(rusqlite::params![scope.param(), since_ms, first_day])?;
         let mut days: BTreeMap<i32, ReviewDay> = BTreeMap::new();
         while let Some(row) = rows.next()? {
             let d = i32::try_from(row.get::<_, i64>(0)?).unwrap_or(i32::MIN);
@@ -256,12 +283,15 @@ impl Collection {
     }
 
     fn hours(&self, scope: &Scope, nda: i64, since_ms: i64, rollover: u8) -> Result<Vec<HourStat>> {
-        // Hours since the start of the study day, then shifted to the local clock hour.
-        // Filtered rows are skipped, as in Anki (rslib/src/stats/graphs/hours.rs:32-40).
+        // Hours since the start of the study day, then shifted to the local clock hour. Anki
+        // takes the local clock hour at today's UTC offset (hours.rs:42); the two agree because
+        // the study day starts at the rollover hour, local time, also at half-hour offsets
+        // (ANALYSIS §22, Hours note). Filtered rows are skipped, as in Anki (hours.rs:32-40).
         let sql = format!(
             "SELECT ((r.id / 1000 - {nda} + {shift}) % {DAY_SECS}) / 3600, COUNT(*), \
                TOTAL(r.ease > 1) \
-             FROM revlog r WHERE {ANSWERS} AND r.type != 3 AND r.id >= ?2 AND {} GROUP BY 1",
+             FROM revlog r WHERE {ANSWER_KINDS} AND r.type != 3 AND r.id >= ?2 AND {} \
+             GROUP BY 1",
             scope.revlog_filter(),
             shift = DAY_SHIFT * DAY_SECS
         );
@@ -397,11 +427,17 @@ impl Collection {
         Ok(out)
     }
 
-    /// Histogram of `value_sql` (rounded) over review cards (`type = 2`); NULLs are skipped.
-    fn card_histogram(&self, scope: &Scope, value_sql: &str) -> Result<Vec<HistogramBucket>> {
+    /// Histogram of `value_sql` (rounded) over the cards matching `where_sql`; NULLs are
+    /// skipped.
+    fn card_histogram(
+        &self,
+        scope: &Scope,
+        value_sql: &str,
+        where_sql: &str,
+    ) -> Result<Vec<HistogramBucket>> {
         let sql = format!(
             "SELECT ROUND({value_sql}) AS v, COUNT(*) FROM cards c \
-             WHERE c.type = 2 AND {} AND v IS NOT NULL GROUP BY 1",
+             WHERE {where_sql} AND {} AND v IS NOT NULL GROUP BY 1",
             scope.card_filter()
         );
         let mut stmt = self.storage.db().prepare_cached(&sql)?;
@@ -413,31 +449,61 @@ impl Collection {
         Ok(buckets(rows))
     }
 
-    /// Retrievability (percent) of review cards with an FSRS state.
-    fn retrievability_histogram(
-        &self,
-        scope: &Scope,
-        timing: &SchedTimingToday,
-    ) -> Result<Vec<HistogramBucket>> {
+    /// Ease (SM-2): review and relearning cards without a memory state, by `factor / 10`
+    /// (rslib/src/stats/graphs/eases.rs:16-30). The memory-state check is the FSRS graphs' own
+    /// (`card_data` + `CardData::memory_state`), so a card is in exactly one of them.
+    fn ease_histogram(&self, scope: &Scope) -> Result<Vec<HistogramBucket>> {
         let sql = format!(
-            "SELECT c.data, CASE WHEN c.odid != 0 AND c.odue != 0 THEN c.odue ELSE c.due END, \
-               c.ivl FROM cards c WHERE c.type = 2 AND {}",
+            "SELECT c.factor / 10, c.data FROM cards c WHERE {REVIEW_OR_RELEARN} AND {}",
             scope.card_filter()
         );
         let mut stmt = self.storage.db().prepare_cached(&sql)?;
         let mut rows = stmt.query(rusqlite::params![scope.param()])?;
-        let mut values = Vec::new();
+        let mut counts: BTreeMap<i64, u32> = BTreeMap::new();
         while let Some(row) = rows.next()? {
-            let data = CardData::from_json(&row.get::<_, String>(0)?);
-            let due: i32 = row.get(1)?;
-            let ivl = to_u32(row.get(2)?);
-            if let Some(r) = card_retrievability(&data, due, ivl, timing) {
-                values.push(((r * 100.0).round(), 1));
+            if card_data(row.get_ref(1)?).is_some_and(|d| d.memory_state().is_some()) {
+                continue;
             }
+            *counts.entry(row.get(0)?).or_default() += 1;
         }
-        Ok(buckets(values))
+        Ok(buckets(counts.into_iter().map(|(v, n)| (v as f32, n))))
     }
 
+    /// Difficulty, stability and retrievability histograms over every card with a memory
+    /// state, whatever its type, as Anki (eases.rs:16-22, intervals.rs:23-34,
+    /// retrievability.rs:25-46): percents floor into 1-wide bins, stability rounds.
+    fn fsrs_histograms(&self, scope: &Scope, timing: &SchedTimingToday) -> Result<FsrsHistograms> {
+        let sql = format!(
+            "SELECT c.data, CASE WHEN c.odid != 0 AND c.odue != 0 THEN c.odue ELSE c.due END, \
+               c.ivl FROM cards c WHERE c.data != '' AND {}",
+            scope.card_filter()
+        );
+        let mut stmt = self.storage.db().prepare_cached(&sql)?;
+        let mut rows = stmt.query(rusqlite::params![scope.param()])?;
+        let (mut d, mut s, mut r) = (Vec::new(), Vec::new(), Vec::new());
+        while let Some(row) = rows.next()? {
+            let Some(data) = card_data(row.get_ref(0)?) else {
+                continue;
+            };
+            let Some(state) = data.memory_state() else {
+                continue;
+            };
+            let percent = (state.difficulty - 1.0) / 9.0 * 100.0;
+            d.push((percent_to_bin(percent, 1) as f32, 1));
+            s.push((state.stability.round().max(0.0), 1));
+            let due: i32 = row.get(1)?;
+            let ivl = to_u32(row.get(2)?);
+            if let Some(value) = card_retrievability(&data, due, ivl, timing) {
+                r.push((percent_to_bin(value * 100.0, 1) as f32, 1));
+            }
+        }
+        Ok((buckets(d), buckets(s), buckets(r)))
+    }
+
+    /// Anki's Future Due (rslib/src/stats/graphs/future_due.rs:18-41): new and suspended cards
+    /// are skipped; the due is the home due of a filtered card (Jade also needs `odue != 0`,
+    /// ANALYSIS §22 C4); a timestamp due becomes `(due − next_day_at) / 86400` truncated, a day
+    /// number `due − today`; a buried card is dropped only when due today or earlier.
     fn future_due(
         &self,
         scope: &Scope,
@@ -447,14 +513,14 @@ impl Collection {
         let nda = timing.next_day_at.0;
         let today = i64::from(timing.days_elapsed);
         let sql = format!(
-            "SELECT CASE WHEN c.queue IN (1, 4) \
-                      THEN (c.due - {nda} + {shift}) / {DAY_SECS} - {big} + 1 \
-                      ELSE (CASE WHEN c.odid != 0 AND c.odue != 0 THEN c.odue ELSE c.due END) \
-                           - {today} END AS day, COUNT(*) \
-             FROM cards c WHERE c.queue IN (1, 2, 3, 4) AND {} GROUP BY 1 ORDER BY 1",
-            scope.card_filter(),
-            shift = DAY_SHIFT * DAY_SECS,
-            big = DAY_SHIFT
+            "SELECT day, COUNT(*) FROM ( \
+               SELECT CASE WHEN dd > {DUE_IS_TIMESTAMP} THEN (dd - {nda}) / {DAY_SECS} \
+                        ELSE dd - {today} END AS day, q \
+               FROM (SELECT CASE WHEN c.odid != 0 AND c.odue != 0 THEN c.odue ELSE c.due END \
+                              AS dd, c.queue AS q \
+                     FROM cards c WHERE c.type != 0 AND c.queue != -1 AND {})) \
+             WHERE NOT (day <= 0 AND q IN (-2, -3)) GROUP BY 1 ORDER BY 1",
+            scope.card_filter()
         );
         let mut stmt = self.storage.db().prepare_cached(&sql)?;
         let rows = stmt
@@ -495,11 +561,33 @@ impl Collection {
     }
 }
 
-/// A numeric FSRS value from `cards.data` (`v` in `expr` stands for it); NULL when absent.
-fn fsrs_value_sql(key: &str, expr: &str) -> String {
-    let value = format!("(CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.{key}') END)");
-    format!(
-        "(CASE WHEN {value} IS NULL THEN NULL ELSE {} END)",
-        expr.replace('v', &value)
-    )
+/// `cards.data` as Anki reads it (storage/card/data.rs:115-123): text is parsed, anything else
+/// (a blob, NULL, a number) is no data.
+fn card_data(value: rusqlite::types::ValueRef<'_>) -> Option<CardData> {
+    match value {
+        rusqlite::types::ValueRef::Text(text) => {
+            Some(CardData::from_json(&String::from_utf8_lossy(text)))
+        }
+        _ => None,
+    }
+}
+
+/// The first day Anki's Reviews graph shows for a range (ts/routes/graphs/reviews.ts:97-110):
+/// month −30, three months −89, year −364; another range starts at `−days`.
+fn reviews_first_day(days: u32) -> i64 {
+    match days {
+        90 => -89,
+        365 => -364,
+        d => -i64::from(d),
+    }
+}
+
+/// Anki's bin of a percent: floor to a multiple of `bin_size`, with 100 in the top bin
+/// (rslib/src/stats/graphs/eases.rs:88-95).
+pub(super) fn percent_to_bin(x: f32, bin_size: u32) -> u32 {
+    if x == 100.0 {
+        100 - bin_size
+    } else {
+        ((x / bin_size as f32).floor() * bin_size as f32) as u32
+    }
 }
