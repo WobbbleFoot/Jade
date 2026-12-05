@@ -835,18 +835,19 @@ export function selectTests({
         if (regexps.some((re) => re.test(change.path))) pickLoaders(module, `deleted ${change.path} matched a glob in ${module}`);
       }
     }
+    // A stylesheet another stylesheet @imports loads without a record wherever that one loads
+    // (round 1 SHOULD): its loaders in the map are not all of them. Checked before the map lookup so
+    // the reason names this cause even when the file is missing from the map.
+    if (cssImported.has(change.path)) {
+      out.all = `${change.path} is @import-ed by another stylesheet`;
+      return out;
+    }
     const idx = fileIndex.get(change.path);
     if (idx === undefined) {
       // A script no test loaded can't affect one. Other files can load without a record: a
       // stylesheet through CSS @import (tokens, theme), a font through url() (finding 5).
       if (SCRIPT_RE.test(change.path)) continue;
       out.all = `${change.path} is not in the map (CSS @import, fonts and other assets load without a record)`;
-      return out;
-    }
-    // A stylesheet another stylesheet @imports loads without a record wherever that one loads
-    // (round 1 SHOULD): its loaders in the map are not all of them.
-    if (cssImported.has(change.path)) {
-      out.all = `${change.path} is @import-ed by another stylesheet`;
       return out;
     }
     if (change.moduleLevel) {

@@ -585,6 +585,15 @@ test("selectTests: a stylesheet another stylesheet @imports picks everything, ev
   assert.deepEqual(pick([change]), ["css and globs", "loaded a only"], "not @import-ed: its loaders");
 });
 
+test("selectTests: an @import-ed stylesheet missing from the map gives the @import reason (lib.mjs order nit)", () => {
+  // The reason must name the cause the pick acts on: the stylesheet loads through another one's
+  // @import, which the "not in the map" text only guesses at.
+  const out = selectTests({ map: MAP, changes: [{ path: "app/src/new.css", status: "M", hunks: [{ start: 1, end: 1 }] }], cssImported: new Set(["app/src/new.css"]) });
+  assert.equal(out.all, "app/src/new.css is @import-ed by another stylesheet");
+  const plain = selectTests({ map: MAP, changes: [{ path: "app/src/new.css", status: "M", hunks: [{ start: 1, end: 1 }] }] });
+  assert.match(plain.all, /^app\/src\/new\.css is not in the map/);
+});
+
 // ---- TEST-OPT-1c-USE round 2 ----
 
 test("exportedNames: rebinding and named-to-default change the export list [R2 M1, M2]", () => {
