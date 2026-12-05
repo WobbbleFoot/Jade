@@ -156,11 +156,11 @@ pub(super) fn ord_changes(original: &Notetype, draft: &Notetype) -> Result<OrdCh
 
 /// The sort field `update_notetype` saves for `draft`: `config.sort_field_idx` is the field's
 /// position in the draft (what the manager sends, SORTFIELD-REORDER-IDX), not its original `ord`.
-/// Out of range → 0 (Anki clamps to the last field instead: SORTFIELD-CLAMP-PARITY).
+/// Out of range → the last field, as Anki's clamp (rslib/src/notetype/mod.rs:362-365,
+/// SORTFIELD-CLAMP-PARITY).
 pub(super) fn saved_sort_idx(draft: &Notetype) -> u32 {
-    let idx = draft.config.sort_field_idx;
-    let in_range = usize::try_from(idx).is_ok_and(|i| i < draft.fields.len());
-    if in_range { idx } else { 0 }
+    let last = u32::try_from(draft.fields.len().saturating_sub(1)).unwrap_or(u32::MAX);
+    draft.config.sort_field_idx.min(last)
 }
 
 /// Incoming `ord`s validated against the stored note type: each `Some(o)` is `< old_len` and

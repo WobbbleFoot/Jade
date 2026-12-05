@@ -323,8 +323,8 @@ fn json_with_defaults<T: Default + Serialize + DeserializeOwned>(
 /// - names: NFC, non-empty (note type/template names lose `"`, untrimmed); field names lose `:{}"` and leading `#/^` (Anki
 ///   `NoteField::fix_name`); duplicate field/template names (unicase) get `+` appended;
 /// - at least one field and one template; cloze note types keep only their first template;
-/// - the sort field follows its field when fields move (Anki `reposition_sort_idx`), else is
-///   clamped to a valid index;
+/// - the sort field follows its field when fields move (Anki `reposition_sort_idx`); an index
+///   that matches no field's ord is clamped to the last field;
 /// - field/template ords are renumbered `0..n` (incoming `ord` = the item's previous position);
 /// - a template that is new, renamed, reconfigured or moved gets `mtime = now`, `usn = -1`;
 ///   others keep the stored `mtime`/`usn`.
@@ -432,22 +432,18 @@ fn make_names_unique<'a>(names: impl Iterator<Item = &'a mut String>) {
     }
 }
 
+/// Anki `reposition_sort_idx` (rslib/src/notetype/mod.rs:347-366): the field whose `ord` is the
+/// sort index gives its new position; if no field has that ord (new note type, removed field),
+/// the raw index is clamped to the last field.
 fn reposition_sort_field(notetype: &mut Notetype) {
     let sort_idx = notetype.config.sort_field_idx;
-    let any_saved = notetype.fields.iter().any(|f| f.ord.is_some());
-    let new_idx = if any_saved {
-        notetype
-            .fields
-            .iter()
-            .position(|f| f.ord == Some(sort_idx))
-            .unwrap_or(0)
-    } else {
-        usize::try_from(sort_idx)
-            .ok()
-            .filter(|&i| i < notetype.fields.len())
-            .unwrap_or(0)
-    };
-    notetype.config.sort_field_idx = u32::try_from(new_idx).unwrap_or(0);
+    let last = u32::try_from(notetype.fields.len().saturating_sub(1)).unwrap_or(u32::MAX);
+    notetype.config.sort_field_idx = notetype
+        .fields
+        .iter()
+        .position(|f| f.ord == Some(sort_idx))
+        .and_then(|i| u32::try_from(i).ok())
+        .unwrap_or_else(|| sort_idx.min(last));
 }
 
 fn stamp_templates(notetype: &mut Notetype, original: Option<&Notetype>, now: TimestampSecs) {

@@ -605,3 +605,144 @@ fn guid_map_is_built_once_and_notes_are_never_looked_up_one_by_one() {
     assert_eq!(probe::maps_built(), 1);
     assert_eq!(probe::point_lookups(), 0);
 }
+
+/// latest.apkg with the "Basic" note type's sort field index set to `sort_field_idx`.
+fn with_basic_sort_field(dir: &TestDir, sort_field_idx: u32) -> PathBuf {
+    use crate::import_export::foreign::proto::NotetypeConfigProto;
+    use prost::Message;
+
+    super::answers_tests::patched_with(dir, "latest.apkg", move |db| {
+        let (id, blob): (i64, Vec<u8>) = db
+            .query_row(
+                "SELECT id, config FROM notetypes WHERE name = 'Basic'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        let mut c = NotetypeConfigProto::decode(blob.as_slice()).unwrap();
+        c.sort_field_idx = sort_field_idx;
+        db.execute(
+            "UPDATE notetypes SET config = ?1 WHERE id = ?2",
+            rusqlite::params![c.encode_to_vec(), id],
+        )
+        .unwrap();
+    })
+}
+
+/// The "Basic" note type's id, after checking it has 2 fields and sort field 1.
+fn basic_sorted_by_field_1(col: &Collection) -> NotetypeId {
+    let ntid = col
+        .get_notetype_names()
+        .unwrap()
+        .into_iter()
+        .find(|n| n.name == "Basic")
+        .unwrap()
+        .id;
+    let nt = col.get_notetype(ntid).unwrap().unwrap();
+    assert_eq!(nt.fields.len(), 2);
+    assert_eq!(nt.config.sort_field_idx, 1);
+    ntid
+}
+
+/// SORTFIELD-CLAMP-PARITY: a package whose note type names a sort field past its last field is
+/// stored clamped to the last field, as Anki's `reposition_sort_idx` does on add
+/// (rslib/src/notetype/mod.rs:347-366), and the imported notes' sort field comes from that field.
+#[test]
+fn imported_notetype_with_out_of_range_sortf_clamps_to_last_field() {
+    let dir = TestDir::new();
+    let pkg = with_basic_sort_field(&dir, 9);
+    let mut col = col_without_stock(&dir, 0);
+    super::answers_tests::try_import(&mut col, &pkg).unwrap();
+
+    let ntid = basic_sorted_by_field_1(&col);
+    assert_notes_sorted_by_field_1(&col, ntid);
+}
+
+/// SORTFIELD-CLAMP-PARITY (folds SORTFIELD-APKG-UPDATE-SFLD): an import that updates an existing
+/// note type and moves its sort field refills the sort field of the notes already in the
+/// collection and marks the schema modified, as Anki's `update_notes_for_changed_fields`
+/// (rslib/src/notetype/schemachange.rs:76-94) does on the import's note type update.
+#[test]
+fn an_import_that_moves_the_sort_field_refills_existing_notes_and_marks_the_schema() {
+    let dir = TestDir::new();
+    let mut col = col_without_stock(&dir, 0);
+    import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
+    col.storage
+        .db()
+        .execute("UPDATE col SET scm = 0", [])
+        .unwrap();
+
+    let pkg = with_basic_sort_field(&dir, 9);
+    let options = ImportAnkiPackageOptions {
+        update_notetypes: UpdateCondition::Always,
+        ..ImportAnkiPackageOptions::default()
+    };
+    col.import_apkg(&pkg, options, &JobContext::none()).unwrap();
+
+    let ntid = basic_sorted_by_field_1(&col);
+    assert_notes_sorted_by_field_1(&col, ntid);
+    assert!(col.schema_modified().unwrap().0 > 0);
+}
+
+/// The twin of the test above: an import that updates the note type without moving its sort
+/// field leaves the schema and the existing notes' sort fields alone (schemachange.rs:77).
+#[test]
+fn an_import_that_keeps_the_sort_field_leaves_notes_and_schema_alone() {
+    let dir = TestDir::new();
+    let mut col = col_without_stock(&dir, 0);
+    import(&mut col, "latest.apkg", ImportAnkiPackageOptions::default());
+    col.storage
+        .db()
+        .execute("UPDATE col SET scm = 0", [])
+        .unwrap();
+    let sort_fields = |col: &Collection| -> Vec<(i64, Option<String>)> {
+        let nids: Vec<i64> = col
+            .storage
+            .db()
+            .prepare("SELECT id FROM notes ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        nids.into_iter()
+            .map(|id| (id, col.get_note(NoteId(id)).unwrap().unwrap().sort_field))
+            .collect()
+    };
+    let before = sort_fields(&col);
+    assert!(!before.is_empty());
+
+    let options = ImportAnkiPackageOptions {
+        update_notetypes: UpdateCondition::Always,
+        ..ImportAnkiPackageOptions::default()
+    };
+    col.import_apkg(&fixture("latest.apkg"), options, &JobContext::none())
+        .unwrap();
+
+    assert_eq!(col.schema_modified().unwrap().0, 0);
+    assert_eq!(sort_fields(&col), before);
+}
+
+/// Every note of `ntid` takes its sort field from field 1.
+fn assert_notes_sorted_by_field_1(col: &Collection, ntid: NotetypeId) {
+    let nids: Vec<NoteId> = col
+        .storage
+        .db()
+        .prepare("SELECT id FROM notes WHERE mid = ?1")
+        .unwrap()
+        .query_map([ntid.0], |r| Ok(NoteId(r.get(0)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(!nids.is_empty());
+    for nid in nids {
+        let note = col.get_note(nid).unwrap().unwrap();
+        let expected = crate::text::strip_html_preserving_media_filenames(&note.fields[1]);
+        assert!(!expected.is_empty(), "{nid:?}");
+        assert_eq!(
+            note.sort_field.as_deref(),
+            Some(expected.as_ref()),
+            "{nid:?}"
+        );
+    }
+}

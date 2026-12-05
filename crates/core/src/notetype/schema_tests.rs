@@ -348,10 +348,11 @@ fn changing_only_the_sort_field_bumps_schema_and_rewrites_sfld() {
     assert_eq!(note.sort_field.as_deref(), Some("back"));
 }
 
-/// An out-of-range sort field is clamped to 0 on save (Anki `reposition_sort_idx`), so on a type
-/// whose sort field is already 0 nothing moved and the schema is untouched.
+/// An out-of-range sort field is clamped to the last field on save (Anki `reposition_sort_idx`,
+/// rslib/src/notetype/mod.rs:347-366). Parity correction (SORTFIELD-CLAMP-PARITY): this case
+/// used to expect a clamp to 0 and no schema change; from field 0 the sort field now moves.
 #[test]
-fn an_out_of_range_sort_field_that_clamps_to_the_same_field_is_not_a_schema_change() {
+fn an_out_of_range_sort_field_clamps_to_the_last_field() {
     let (mut col, clock) = col_with_clock();
     let ntid = basic_reversed(&mut col);
     let nid = add(&mut col, ntid, &["front", "back"]);
@@ -363,11 +364,36 @@ fn an_out_of_range_sort_field_that_clamps_to_the_same_field_is_not_a_schema_chan
     nt.config.sort_field_idx = 9;
     col.update_notetype(nt).unwrap();
 
+    assert!(col.schema_modified().unwrap() > scm);
+    let nt = col.get_notetype(ntid).unwrap().unwrap();
+    assert_eq!(nt.config.sort_field_idx, 1);
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.sort_field.as_deref(), Some("back"));
+}
+
+/// The old intent of the test above: on a type whose sort field is already the last field, an
+/// out-of-range index clamps to that same field, so nothing moved and the schema is untouched.
+#[test]
+fn an_out_of_range_sort_field_that_clamps_to_the_same_field_is_not_a_schema_change() {
+    let (mut col, clock) = col_with_clock();
+    let ntid = basic_reversed(&mut col);
+    let nid = add(&mut col, ntid, &["front", "back"]);
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    nt.config.sort_field_idx = 1;
+    col.update_notetype(nt).unwrap();
+    clock.advance_secs(10);
+    let scm = col.schema_modified().unwrap();
+    clock.advance_secs(10);
+
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    nt.config.sort_field_idx = 9;
+    col.update_notetype(nt).unwrap();
+
     assert_eq!(col.schema_modified().unwrap(), scm);
     let nt = col.get_notetype(ntid).unwrap().unwrap();
-    assert_eq!(nt.config.sort_field_idx, 0);
+    assert_eq!(nt.config.sort_field_idx, 1);
     let note = col.get_note(nid).unwrap().unwrap();
-    assert_eq!(note.sort_field.as_deref(), Some("front"));
+    assert_eq!(note.sort_field.as_deref(), Some("back"));
 }
 
 /// SORTFIELD-REORDER-IDX: `update_notetype` reads `sort_field_idx` as a position in the incoming

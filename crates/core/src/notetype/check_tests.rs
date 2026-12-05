@@ -91,7 +91,19 @@ fn sort_field_change_is_a_schema_change() {
     b.config.sort_field_idx = 1;
     assert!(schema(&a, &b));
 
-    // Out of range clamps to 0 on save, the field it already was.
+    // Parity correction (SORTFIELD-CLAMP-PARITY): out of range clamps to the last field on save
+    // (Anki rslib notetype/mod.rs:347-366), so from field 0 the sort field moves: was `!schema`.
+    let mut clamped = a.clone();
+    clamped.config.sort_field_idx = 9;
+    assert!(schema(&a, &clamped));
+}
+
+// The old intent of the case above: an out-of-range index that clamps to the field the sort
+// field already is changes nothing.
+#[test]
+fn out_of_range_sort_field_clamping_to_the_same_field_is_not_a_schema_change() {
+    let mut a = basic();
+    a.config.sort_field_idx = 1;
     let mut clamped = a.clone();
     clamped.config.sort_field_idx = 9;
     assert!(!schema(&a, &clamped));
@@ -270,8 +282,10 @@ fn preview_matches_what_save_does_to_the_schema() {
         ("css", false, |n| n.config.css = ".card{color:red}".into()),
         // Anki: schemachange.rs:76-79.
         ("sort field", true, |n| n.config.sort_field_idx = 1),
-        // Clamped to 0 on save: the sort field didn't move.
-        ("sort field out of range", false, |n| {
+        // Parity correction (SORTFIELD-CLAMP-PARITY), was `false`: clamped to the last field on
+        // save (Anki rslib notetype/mod.rs:362-365), so from field 0 the sort field moves. The
+        // old intent (clamping to the same field) is the test below.
+        ("sort field out of range", true, |n| {
             n.config.sort_field_idx = 9;
         }),
         ("add field", true, |n| n.fields.push(field(None, "Extra"))),
@@ -305,4 +319,31 @@ fn preview_matches_what_save_does_to_the_schema() {
         assert_eq!(predicted, expected, "preview: {label}");
         assert_eq!(bumped, expected, "save: {label}");
     }
+}
+
+// Preview and save agree that an out-of-range sort field clamping to the field it already is
+// (the last one) is not a schema change.
+#[test]
+fn preview_matches_save_when_out_of_range_clamps_to_the_same_field() {
+    let clock = FixedClock::at_secs(1_710_000_000);
+    let mut col = Collection::new_in_memory(clock.clone()).unwrap();
+    let mut stock = nt(&["Front", "Back"], &["Card 1"]);
+    stock.templates[0].ord = None;
+    for f in &mut stock.fields {
+        f.ord = None;
+    }
+    stock.config.sort_field_idx = 1;
+    let id = col.add_notetype(stock).unwrap().output;
+    let original = col.get_notetype(id).unwrap().unwrap();
+    assert_eq!(original.config.sort_field_idx, 1);
+    let scm = col.schema_modified().unwrap();
+    clock.advance_secs(10);
+
+    let mut draft = original.clone();
+    draft.config.sort_field_idx = 9;
+    assert!(!schema(&original, &draft));
+    col.update_notetype(draft).unwrap();
+    assert_eq!(col.schema_modified().unwrap(), scm);
+    let saved = col.get_notetype(id).unwrap().unwrap();
+    assert_eq!(saved.config.sort_field_idx, 1);
 }

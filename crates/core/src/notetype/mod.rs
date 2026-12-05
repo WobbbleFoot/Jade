@@ -245,7 +245,11 @@ impl Collection {
     /// The stored copy is normalized like [`Collection::add_notetype_inner`] (clashing name gets
     /// `+`, ords renumbered, changed templates stamped), so re-read it with `get_notetype`.
     /// Nothing is written if the content is unchanged; otherwise `mtime = now`, `usn = -1`.
-    /// Notes and cards are not touched (schema changes are P02.08's `update_notetype`).
+    /// If the stored sort field moved while the incoming field ords are unchanged, the schema is
+    /// marked modified and every note of the type gets its `sfld`/`csum` refilled (Anki
+    /// `update_notes_for_changed_fields`, rslib/src/notetype/schemachange.rs:76-94); the notes'
+    /// mtime/usn are kept. Changed field or template ords are NOT remapped here: notes and cards
+    /// keep their old layout (queued: APKG-UPDATE-REORDER; the user op `update_notetype` remaps).
     pub fn update_notetype_inner(&mut self, notetype: &Notetype) -> Result<()> {
         let original = self.storage.get_notetype(notetype.id)?.ok_or_else(|| {
             crate::error::AppError::not_found(format!("note type {} not found", notetype.id))
@@ -253,7 +257,24 @@ impl Collection {
         let now = self.now_secs();
         let mut prepared = notetype.clone();
         crate::storage::normalize_notetype_for_save(&mut prepared, Some(&original), now)?;
-        self.put_normalized_notetype(prepared, &original, now)
+        let sort_moved = prepared.config.sort_field_idx != original.config.sort_field_idx;
+        self.put_normalized_notetype(prepared, &original, now)?;
+        // Anki `update_notes_for_changed_fields` (rslib/src/notetype/schemachange.rs:76-94): with
+        // the field ords unchanged, a moved sort field marks the schema modified and refills every
+        // note's sfld/csum. Changed ords are not remapped here (APKG-UPDATE-REORDER).
+        if sort_moved && !ords_changed(&notetype.fields, original.fields.len()) {
+            self.set_schema_modified()?;
+            let stored = self.storage.get_notetype(notetype.id)?.ok_or_else(|| {
+                crate::error::AppError::not_found(format!("note type {} not found", notetype.id))
+            })?;
+            for nid in self.note_ids_of_notetype(notetype.id)? {
+                if let Some(mut note) = self.storage.get_note(nid)? {
+                    crate::storage::fill_sort_field_and_checksum(&mut note, &stored);
+                    self.storage.put_note(&note)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The end of [`Collection::update_notetype_inner`]: `prepared` is already normalised
@@ -283,6 +304,16 @@ impl Collection {
             }
         }
     }
+}
+
+/// Anki `ords_changed` (rslib/src/notetype/schemachange.rs:18-24): the incoming field ords are
+/// not exactly `0..previous_len`.
+fn ords_changed(fields: &[NoteField], previous_len: usize) -> bool {
+    fields.len() != previous_len
+        || fields
+            .iter()
+            .enumerate()
+            .any(|(i, f)| f.ord.and_then(|o| usize::try_from(o).ok()) != Some(i))
 }
 
 // Operations (templates, P02.06 / P02.08).

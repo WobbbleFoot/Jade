@@ -253,9 +253,51 @@ fn sort_field_follows_its_field_when_fields_move() {
     assert_eq!(loaded.fields[0].name, "Back");
     assert_eq!(loaded.config.sort_field_idx, 0);
 
+    // Parity correction (SORTFIELD-CLAMP-PARITY): was 0. Anki clamps an out-of-range index to
+    // the last field (rslib notetype/mod.rs:347-366); an in-range one is kept (test below).
     let mut out_of_range = basic("Other");
     out_of_range.config.sort_field_idx = 9;
-    assert_eq!(add(&mut col, out_of_range).config.sort_field_idx, 0);
+    assert_eq!(add(&mut col, out_of_range).config.sort_field_idx, 1);
+}
+
+/// Anki `reposition_sort_idx` (rslib/src/notetype/mod.rs:347-366): a new note type's index that
+/// names no field is clamped to the last field, not reset to 0; an in-range one is kept.
+#[test]
+fn an_out_of_range_sort_field_clamps_to_the_last_field_on_add() {
+    let mut col = col();
+    let mut nt = basic("Basic");
+    nt.config.sort_field_idx = 9;
+    assert_eq!(add(&mut col, nt).config.sort_field_idx, 1);
+
+    let mut in_range = basic("Kept");
+    in_range.config.sort_field_idx = 0;
+    assert_eq!(add(&mut col, in_range).config.sort_field_idx, 0);
+}
+
+/// When the sort field itself is removed, Anki keeps the old ord as a position, clamped to the
+/// last field (rslib/src/notetype/mod.rs:347-366), instead of falling back to field 0.
+#[test]
+fn a_removed_sort_field_keeps_its_old_ord_as_a_position() {
+    let mut col = col();
+    for (names, sort_idx) in [
+        (["Front", "Extra", "Back"], 1),
+        (["Front", "Back", "Extra"], 2),
+    ] {
+        let mut nt = basic(&format!("Three {sort_idx}"));
+        nt.fields = names.iter().map(|n| field(n)).collect();
+        nt.config.sort_field_idx = sort_idx;
+        let added = add(&mut col, nt);
+        assert_eq!(added.config.sort_field_idx, sort_idx);
+
+        let mut edited = added.clone();
+        edited.fields.remove(sort_idx as usize);
+        col.update_notetype_inner(&edited).unwrap();
+        let loaded = col.get_notetype(added.id).unwrap().unwrap();
+        assert_eq!(
+            loaded.config.sort_field_idx, 1,
+            "sort ord {sort_idx} removed"
+        );
+    }
 }
 
 #[test]
