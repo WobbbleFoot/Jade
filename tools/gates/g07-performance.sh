@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# G7 Performance: app bundle size within +20% of baseline; Criterion benches vs baseline once
+# G7 Performance: app bundle total within +32% and startup within +10% of baseline; Criterion benches vs baseline once
 # crates/core/benches exists (fail at >20% regression); budgets from ARCHITECTURE §7.
 source "$(dirname "$0")/lib.sh"
 cd "$ROOT"
@@ -13,7 +13,10 @@ if app_changed || [ "$LEVEL" = checkpoint ]; then
   # Total baseline re-measured with the real secondary windows included (owner answer A-BUNDLE-REBASE,
   # 2026-11-29; ends the temporary +12% of A-BUNDLE-TEMP). Startup baseline unchanged. A Preact merge
   # re-locks both at +10% of its new numbers.
-  for pair in "total:$bytes:bundle.bytes:110" "startup:$startup:bundle.startup_bytes:110"; do
+  # Owner, 2026-12-05: "increase the app size limit by 20% of its current value to meet future
+  # requirements", answer "Limit x 1.2; this while keeping startup as small as possible": the total
+  # cap goes from baseline +10% to (+10%) x 1.2 = baseline +32% (2,988,154 B); startup stays +10%.
+  for pair in "total:$bytes:bundle.bytes:132" "startup:$startup:bundle.startup_bytes:110"; do
     IFS=: read -r name now key pct <<<"$pair"
     base=$(metric "$key")
     if [ -n "$base" ] && [ "$base" -gt 0 ] && [ "$now" -gt $(( base * pct / 100 )) ]; then
