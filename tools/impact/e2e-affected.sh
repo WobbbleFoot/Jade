@@ -10,6 +10,12 @@
 # between the map's commit and the working tree (tools/impact/select.mjs). When the pick is
 # "everything" (a manifest or config changed, no map, an unknown app file) it runs nothing and says
 # so, unless --all-ok: the full suite belongs in CI.
+#
+# Trust (TEST-OPT L1.3): it runs only while tools/impact/shadow-status.sh says READY, and refuses
+# (exit 3) otherwise, failing closed when the status can't be checked. The verdict is cached for
+# JADE_IMPACT_STATUS_TTL seconds (default 3600; 0 checks every time) in
+# ~/.cache/jade-impact/status.json. Opt-in for agents only: no gate or CI workflow calls it
+# (tools/impact/e2e-affected.test.mjs checks that).
 set -euo pipefail
 here=$PWD
 
@@ -20,7 +26,7 @@ while [ $# -gt 0 ]; do
     --dry-run) dry=true; shift ;;
     --all-ok) all_ok=true; shift ;;
     --) shift; pw_args=("$@"); break ;;
-    -h | --help) sed -n 2,12p "$0"; exit 0 ;;
+    -h | --help) sed -n 2,18p "$0"; exit 0 ;;
     *) echo "e2e-affected: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -29,6 +35,30 @@ case "$map" in "" | /*) ;; *) map="$here/$map" ;; esac
 cd "$(git rev-parse --show-toplevel)"
 
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/jade-impact"
+
+# L1.3: only a selection shadow-status trusts (READY) may pick tests here; anything else refuses.
+status="$cache/status.json" ttl=${JADE_IMPACT_STATUS_TTL:-3600}
+[[ "$ttl" =~ ^[0-9]+$ ]] || ttl=0
+if [ "$ttl" -eq 0 ] || [ ! -f "$status" ] || [ $(($(date +%s) - $(stat -c %Y "$status"))) -ge "$ttl" ]; then
+  mkdir -p "$cache"
+  rm -f "$status"
+  rc=0
+  tools/impact/shadow-status.sh --json "$status.tmp" >/dev/null 2>&1 || rc=$?
+  if { [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; } || [ ! -s "$status.tmp" ]; then
+    rm -f "$status.tmp"
+    echo "e2e-affected: could not check whether the selection is trusted (tools/impact/shadow-status.sh exit $rc: gh, network?); run the e2e specs you touched by name. CI runs everything." >&2
+    exit 3
+  fi
+  mv "$status.tmp" "$status"
+fi
+verdict=$(python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+c,r,k=d.get("clean"),d.get("realPicks"),d.get("caught")
+print(("READY" if d.get("ready") is True else "NOT")+f" clean {c}, real picks {r}, caught {k}")' "$status" 2>/dev/null) || verdict="NOT unreadable $status"
+if [ "${verdict%% *}" != READY ]; then
+  echo "e2e-affected: the selection is not trusted yet (shadow-status: ${verdict#* }); run the e2e specs you touched by name. CI runs everything." >&2
+  exit 3
+fi
 if [ -z "$map" ]; then
   runs=$(gh run list --workflow CI --branch main --limit 30 --json databaseId,headSha,status \
     --jq '.[] | select(.status == "completed") | "\(.databaseId) \(.headSha)"' 2>/dev/null) || runs=""

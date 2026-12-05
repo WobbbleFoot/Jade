@@ -61,7 +61,7 @@ fi
 # The Playwright test-impact selector's and recorder's own tests (TEST-OPT B; seconds, needs
 # app/node_modules for the TypeScript parser and Playwright).
 if in_lane app && paths_match '^tools/impact/' '^app/e2e/impact\.ts$'; then
-  run_logged g0-impact-tests node --test tools/impact/select.test.mjs tools/impact/probe.test.mjs tools/impact/recorder.test.mjs tools/impact/shadow-status.test.mjs || fail "impact tests"
+  run_logged g0-impact-tests node --test tools/impact/select.test.mjs tools/impact/probe.test.mjs tools/impact/recorder.test.mjs tools/impact/shadow-status.test.mjs tools/impact/e2e-affected.test.mjs || fail "impact tests"
   did+=(impact)
 fi
 # JADE-RENAME (A-NAME-JADE): the old product name must not come back anywhere, so --check scans the
