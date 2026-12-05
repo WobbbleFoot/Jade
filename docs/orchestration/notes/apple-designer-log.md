@@ -3121,3 +3121,4 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - 2026-12-05T21:48Z  Main run 47572263853 on 152bb0d5 green; MERGE-UNLOCK sent. STUDY-CARD-RESTYLE closed.
 - 2026-12-05T21:49Z  AW-MOTION-b start (plan 13, PLAN-OK; refresh sent: start points Today tile name + Decks row name; reveal on Today tiles + deck page tiles). Branch from origin/main 152bb0d5; notes carried. M1 (b1) + M2 (b2) next.
 - 2026-12-05T21:49Z  Dispatched M1 (b1 shared deck-title, c1-frame) + M2 (b2 view() reveal, c1-bar) on AW-MOTION-b-M1/M2. MSG-IN (master): plan 13 refresh logged; Rust build + helper's FINAL-UX-PASS slot next; 2 scoped vitest max. Told M1/M2: no Playwright until my slot.
+- 2026-12-05T21:57Z  MSG-IN (master): FINAL-UX-PASS slot ~15 min; ≤1 scoped vitest, no Playwright/pictures. M2 paused (edit/read only), M1 one scoped run; asked to be queued next for M1/M2 specs.
