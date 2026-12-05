@@ -18,6 +18,8 @@ import { toast } from "../../design/primitives/toast-store";
 import { commands, type OpChanges } from "../../ipc/bindings";
 import { invalidateFor, matchesPrefix, SCREEN_AGGREGATES } from "../../ipc/invalidation";
 import { applyChanges, CommandError, createQueryClient } from "../../ipc/queries";
+import type { HomeApi } from "./api";
+import type { TodayData } from "./model";
 import { STRINGS } from "./strings";
 
 const tags = new WeakMap<object, number>();
@@ -41,6 +43,29 @@ export const deckOverviewKey = (deckId: number, api: object) => [
   deckId,
   apiTag(api),
 ];
+
+/** Days of review history Today's heatmap needs (12 weeks). */
+export const HEATMAP_DAYS = 84;
+
+/**
+ * Today's data: the tree, and (best effort) today's stats and the streak, in one go. Throws a
+ * `CommandError` when the tree cannot be read. The Study end screen reads the ring the same way.
+ */
+export async function loadToday(
+  api: Pick<HomeApi, "studyDeckTree" | "statsGraphs" | "statsStudyStreak">,
+): Promise<TodayData> {
+  const [tree, graphs, streak] = await Promise.all([
+    api.studyDeckTree(),
+    api.statsGraphs("", HEATMAP_DAYS).catch(() => null),
+    api.statsStudyStreak().catch(() => null),
+  ]);
+  if (tree.status === "error") throw new CommandError(tree.error);
+  return {
+    tree: tree.data,
+    graphs: graphs?.status === "ok" ? graphs.data : null,
+    streak: streak?.status === "ok" ? streak.data.days : 0,
+  };
+}
 
 /** One toast for any screen whose refresh failed: a second failure replaces it. */
 const REFRESH_FAILED_TOAST = "warm-refresh-failed";

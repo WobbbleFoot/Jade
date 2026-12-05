@@ -87,6 +87,8 @@ export interface SmoothOptions {
   /** The Insights switch saved as on (`?insights=on`): a saved setting that arrives late. */
   insights?: boolean;
   size?: readonly [number, number];
+  /** More URL parameters for the mock app (`{ studyQueue: "long" }`). */
+  query?: Record<string, string>;
 }
 
 /**
@@ -102,6 +104,7 @@ export async function openSmooth(
     reduceMotion = false,
     insights = false,
     size = [1280, 800],
+    query: extra = {},
   }: SmoothOptions = {},
 ) {
   await page.addInitScript(installRecorder);
@@ -117,6 +120,7 @@ export async function openSmooth(
   const query = new URLSearchParams();
   if (latency > 0) query.set("latency", String(latency));
   if (insights) query.set("insights", "on");
+  for (const [key, value] of Object.entries(extra)) query.set(key, value);
   await page.goto(query.size > 0 ? `/?${query.toString()}` : "/");
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
 }

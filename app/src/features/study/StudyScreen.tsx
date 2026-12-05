@@ -3,7 +3,9 @@
  * The app frame mounts this for the `study` route (request to master: add the route).
  * P14.02b: the custom scheduling script (if set) runs in a sandbox owned by this screen.
  */
-import { lazy, Suspense, useEffect, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { toast } from "../../design/primitives/toast-store";
 import { type CardId, commands } from "../../ipc/bindings";
 import { openWindow } from "../../platform/windows";
@@ -14,8 +16,10 @@ import { ipcStudyApi } from "./api";
 import { scriptCustomizer } from "./custom-scheduling";
 import { useConfigChanged } from "./custom-scheduling/live";
 import type { ScriptSandbox } from "./custom-scheduling/runner";
+import { loadEnd, markSession, type StudyEndApi } from "./end-data";
 import { Reviewer } from "./Reviewer";
-import { peekStudyScope, resetStudyScope } from "./scope";
+import { StudyEndLoader } from "./StudyEnd";
+import { peekStudyScope, resetStudyScope, type StudyScope } from "./scope";
 import { afterNextPaint } from "./paint";
 import { type StudyApi, StudySession } from "./session";
 import { STUDY_STRINGS } from "./strings";
@@ -31,6 +35,8 @@ export interface StudyScreenProps {
   api?: StudyApi;
   /** The custom scheduling script's sandbox (tests; the app uses the hidden iframe). */
   makeSandbox?: () => ScriptSandbox;
+  /** The end screen's reads (§5.3); the IPC commands by default. */
+  endApi?: StudyEndApi;
 }
 
 export function StudyScreen({
@@ -39,10 +45,14 @@ export function StudyScreen({
   onBrowse,
   api = ipcStudyApi,
   makeSandbox,
+  endApi = commands,
 }: StudyScreenProps) {
-  const [{ session, customizer, scope, reread, editApi }] = useState(() => {
-    const scope = peekStudyScope();
+  const [{ session, customizer, scope: firstScope, setScope, reread, editApi }] = useState(() => {
+    let scope = peekStudyScope();
     const scoped: StudyApi = { ...api, queuedCards: (limit) => api.queuedCards(limit, scope) };
+    const setScope = (next: StudyScope) => {
+      scope = next;
+    };
     // Once a read applies after cards gave up on a timed-out one, those cards run again.
     const c = api.customScript
       ? scriptCustomizer(() => api.customScript?.() ?? Promise.resolve(""), deckName, makeSandbox, {
@@ -94,9 +104,16 @@ export function StudyScreen({
         return result;
       },
     };
-    return { customizer: c, scope, session, reread, editApi };
+    return { customizer: c, scope, setScope, session, reread, editApi };
   });
+  const [scope, showScope] = useState(firstScope);
   useConfigChanged(reread);
+  // The sitting's start, asked once as Study opens (before the first queue read, never waited
+  // for); Keep going keeps it, so the end screen counts the whole sitting.
+  const mark = useRef<Promise<number | null>>(Promise.resolve(null));
+  useEffect(() => {
+    mark.current = markSession(endApi);
+  }, [endApi]);
   useEffect(() => {
     resetStudyScope();
     void session.start();
@@ -124,6 +141,19 @@ export function StudyScreen({
       toast.show({ title: STUDY_STRINGS.actions.windowFailed, kind: "error" });
     });
   };
+  const bus = useCommandBus();
+  const queryClient = useContext(QueryClientContext);
+  const loadEndData = useCallback(
+    () => loadEnd(endApi, mark.current, queryClient),
+    [endApi, queryClient],
+  );
+  // Keep going (§5.3): what Study All studies, in place. The same session restarts over the whole
+  // collection, so the customizer, the mark and the reviewer (its time-limit timer) all stay.
+  const keepGoing = () => {
+    setScope("collection");
+    showScope("collection");
+    void session.start();
+  };
   // Settings › Study, as saved in the collection (this session or an earlier one).
   const { ui, prefs } = useAppSettings();
   return (
@@ -144,6 +174,13 @@ export function StudyScreen({
         showIntervals={ui.showIntervalLabels}
         cardWidth={ui.cardWidth}
         timeLimitMins={prefs?.timeLimitMins ?? 0}
+        end={
+          <StudyEndLoader
+            load={loadEndData}
+            onKeepGoing={keepGoing}
+            onBackToday={() => bus.dispatch("goToday", "program")}
+          />
+        }
       />
       {sheet}
       {info === null ? null : (
