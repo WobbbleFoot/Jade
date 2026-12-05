@@ -51,7 +51,7 @@ pub(crate) use checkpointer::WalFrames;
 pub(crate) use checkpointer::trace as checkpointer_trace;
 pub use inspect::{CollectionInfo, QueryResult};
 pub(crate) use note::fill_sort_field_and_checksum;
-pub(crate) use notetype::{normalize_notetype_for_save, same_content};
+pub(crate) use notetype::{fixed_field_name, normalize_notetype_for_save, same_content};
 #[cfg(test)]
 pub(crate) use revlog::{revlog_kind_from_i64, revlog_kind_to_i64};
 pub(crate) use rows::{RowChange, Table};

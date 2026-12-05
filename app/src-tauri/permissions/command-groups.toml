@@ -70,7 +70,7 @@ permissions = ["allow-decks-config-add", "allow-decks-config-all", "allow-decks-
 [[set]]
 identifier = "cmds-notetype-admin"
 description = "Create, edit, clone and delete note types."
-permissions = ["allow-notetypes-add", "allow-notetypes-card-removals", "allow-notetypes-clone", "allow-notetypes-remove", "allow-notetypes-update"]
+permissions = ["allow-notetypes-add", "allow-notetypes-card-removals", "allow-notetypes-check-draft", "allow-notetypes-clone", "allow-notetypes-remove", "allow-notetypes-update"]
 
 [[set]]
 identifier = "cmds-tags-admin"

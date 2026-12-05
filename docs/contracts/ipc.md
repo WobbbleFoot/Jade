@@ -147,6 +147,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `notetypes_clone` | id: NotetypeId, new_name: String | `OpOutput<NotetypeId>` | P02.08 | Clones a note type. |
 | `notetypes_remove` | id: NotetypeId | `OpOutput<()>` | P02.08 | Deletes a note type and its notes. |
 | `notetypes_change` | request: ChangeNotetypeRequest | `OpOutput<()>` | P02.08 | Change Note Type with mapping. |
+| `notetypes_check_draft` | original: Notetype, draft: Notetype | `NotetypeDraftCheck` | SCHEMA-CHECK-CORE (CCR-SCHEMA-1) | Schema change and per-item name problems for an unsaved draft (pure, no collection lock). `NameProblem` = `"empty"\|"characters"\|"reserved"\|"duplicate"`. |
 
 ### `render_*` — `commands/render.rs` — owner: templates
 

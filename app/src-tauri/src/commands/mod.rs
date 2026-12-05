@@ -106,6 +106,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         notetypes::notetypes_clone,
         notetypes::notetypes_remove,
         notetypes::notetypes_change,
+        notetypes::notetypes_check_draft,
         render::render_card,
         render::render_note_preview,
         render::notetypes_render_preview,

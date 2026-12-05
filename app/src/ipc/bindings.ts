@@ -181,6 +181,11 @@ export const commands = {
 	notetypesRemove: (id: NotetypeId, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notetypes_remove", { id }, options)),
 	/**  Change Note Type with mapping. (core step P02.08) */
 	notetypesChange: (request: ChangeNotetypeRequest, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notetypes_change", { request }, options)),
+	/**
+	 *  Schema change and per-item name problems for an unsaved draft (pure, no collection lock).
+	 *  (SCHEMA-CHECK-CORE, CCR-SCHEMA-1)
+	 */
+	notetypesCheckDraft: (original: Notetype, draft: Notetype, options?: InvokeOptions) => typedError<NotetypeDraftCheck, AppError>(__TAURI_INVOKE("notetypes_check_draft", { original, draft }, options)),
 	/**  Renders a card for the card frame. (core step P02.09) */
 	renderCard: (cardId: CardId, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("render_card", { cardId, options }, _options)),
 	/**  Renders an unsaved note. (core step P02.09) */
@@ -1467,6 +1472,17 @@ export type MenuActionEvent = {
 	action: MenuAction,
 };
 
+/**  Why the note types manager refuses a field or template name. */
+export type NameProblem = 
+/**  Nothing but whitespace. */
+"empty" | 
+/**  Fields only: a character save would strip (`:` `{` `}` `"`, or a leading `#` `/` `^`). */
+"characters" | 
+/**  Fields only: a template keyword (`SPECIAL_FIELDS`, case-sensitive). A Jade rule. */
+"reserved" | 
+/**  Same name (trimmed, NFC, case-insensitive) as another item of the same list. */
+"duplicate";
+
 export type NewCardGatherPriority = "deck" | "deckThenRandomNotes" | "lowestPosition" | "highestPosition" | "randomNotes" | "randomCards";
 
 export type NewCardInsertOrder = "due" | "random";
@@ -1587,6 +1603,20 @@ export type NotetypeConfig = {
 	latexSvg: boolean,
 	originalStockKind: StockNotetypeKind | null,
 	originalId: NotetypeId | null,
+};
+
+/**
+ *  What [`check_notetype_draft`] found. `fields[i]` / `templates[i]` describe the draft's item
+ *  `i` (`None` = the name is fine).
+ */
+export type NotetypeDraftCheck = {
+	/**
+	 *  Saving would add, remove or reorder fields or (normal note types) templates, which
+	 *  forces a full sync.
+	 */
+	schemaChange: boolean,
+	fields: (NameProblem | null)[],
+	templates: (NameProblem | null)[],
 };
 
 /**  `notetypes.id`. */
@@ -2285,6 +2315,7 @@ export type MockCommandHandlers = {
     notetypesClone: (args: { id: NotetypeId; newName: string }) => OpOutput<NotetypeId> | Promise<OpOutput<NotetypeId>>,
     notetypesRemove: (args: { id: NotetypeId }) => OpOutput<null> | Promise<OpOutput<null>>,
     notetypesChange: (args: { request: ChangeNotetypeRequest }) => OpOutput<null> | Promise<OpOutput<null>>,
+    notetypesCheckDraft: (args: { original: Notetype; draft: Notetype }) => NotetypeDraftCheck | Promise<NotetypeDraftCheck>,
     renderCard: (args: { cardId: CardId; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     renderNotePreview: (args: { note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     notetypesRenderPreview: (args: { notetype: Notetype; note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
@@ -2469,6 +2500,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "notetypes_clone": return mockCommandHandler(mockHandlers.notetypesClone, "notetypes_clone", args);
             case "notetypes_remove": return mockCommandHandler(mockHandlers.notetypesRemove, "notetypes_remove", args);
             case "notetypes_change": return mockCommandHandler(mockHandlers.notetypesChange, "notetypes_change", args);
+            case "notetypes_check_draft": return mockCommandHandler(mockHandlers.notetypesCheckDraft, "notetypes_check_draft", args);
             case "render_card": return mockCommandHandler(mockHandlers.renderCard, "render_card", args);
             case "render_note_preview": return mockCommandHandler(mockHandlers.renderNotePreview, "render_note_preview", args);
             case "notetypes_render_preview": return mockCommandHandler(mockHandlers.notetypesRenderPreview, "notetypes_render_preview", args);

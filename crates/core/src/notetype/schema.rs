@@ -22,33 +22,8 @@ use crate::notes::Note;
 use crate::template::ParsedTemplate;
 use crate::time::TimestampSecs;
 
+use super::check::{OrdChanges, checked_ords, ord_changes};
 use super::{ChangeNotetypeRequest, Notetype};
-
-/// Incoming `ord`s validated against the stored note type: each `Some(o)` is `< old_len` and
-/// used once.
-fn checked_ords(ords: &[Option<u32>], old_len: usize, what: &str) -> Result<Vec<Option<usize>>> {
-    let mut seen = vec![false; old_len];
-    ords.iter()
-        .map(|ord| match ord {
-            None => Ok(None),
-            Some(o) => {
-                let idx = usize::try_from(*o).unwrap_or(usize::MAX);
-                match seen.get_mut(idx) {
-                    Some(slot) if !*slot => {
-                        *slot = true;
-                        Ok(Some(idx))
-                    }
-                    _ => Err(AppError::invalid_input(format!("bad {what} ord {o}"))),
-                }
-            }
-        })
-        .collect()
-}
-
-/// True unless `ords` is exactly `0..old_len` (nothing added, removed or moved).
-fn ords_changed(ords: &[Option<usize>], old_len: usize) -> bool {
-    ords.len() != old_len || ords.iter().enumerate().any(|(i, o)| *o != Some(i))
-}
 
 /// Old field values rearranged into the new layout (`None` → empty).
 fn remap_fields(old: &[String], map: &[Option<usize>]) -> Vec<String> {
@@ -194,21 +169,13 @@ impl Collection {
 
     pub(super) fn update_notetype_schema(&mut self, notetype: &Notetype) -> Result<()> {
         let original = self.require_nt(notetype.id)?;
-        if notetype.config.kind != original.config.kind {
-            return Err(AppError::invalid_input(
-                "a note type's kind (normal/cloze) can't be changed",
-            ));
-        }
-        let field_ords: Vec<_> = notetype.fields.iter().map(|f| f.ord).collect();
-        let field_map = checked_ords(&field_ords, original.fields.len(), "field")?;
-        let mut template_ords: Vec<_> = notetype.templates.iter().map(|t| t.ord).collect();
-        if notetype.is_cloze() {
-            template_ords.truncate(1);
-        }
-        let template_map = checked_ords(&template_ords, original.templates.len(), "template")?;
-        let fields_changed = ords_changed(&field_map, original.fields.len());
-        let templates_changed =
-            !original.is_cloze() && ords_changed(&template_map, original.templates.len());
+        // Shared with the manager's draft check, so its full-sync warning matches what this does.
+        let OrdChanges {
+            field_map,
+            template_map,
+            fields_changed,
+            templates_changed,
+        } = ord_changes(&original, notetype)?;
 
         // Anki's `prepare_for_update` order: normalise names/ords, rewrite the templates for
         // renamed/removed fields, check, and only then make the name unique and write. An Err

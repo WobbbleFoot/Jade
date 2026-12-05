@@ -17,7 +17,10 @@ import type {
   GraphsData,
   InsightsNode,
   MockCommandHandlers,
+  NameProblem,
   Note,
+  Notetype,
+  NotetypeDraftCheck,
   Op,
   OpChanges,
   OpOutput,
@@ -368,6 +371,51 @@ function browserMatches(store: MockStore, search: string, mode: "cards" | "notes
     : store.cards.filter((c) => notes.some((n) => n.id === c.noteId)).map((c) => c.id);
 }
 
+/**
+ * Test fixture: a small port of core's `check_notetype_draft` (SCHEMA-CHECK-CORE) so the note
+ * types manager works on the mock. Core is the source of truth; scenarios may override this.
+ */
+const SPECIAL_FIELDS = new Set([
+  "FrontSide",
+  "Card",
+  "CardFlag",
+  "Deck",
+  "Subdeck",
+  "Tags",
+  "Type",
+  "CardID",
+]);
+
+function nameProblems(names: readonly string[], fields: boolean): (NameProblem | null)[] {
+  const keys = names.map((n) => n.normalize("NFC").trim());
+  return keys.map((key, i) => {
+    if (!key) return "empty";
+    if (fields && (/[:{}"]/.test(key) || /^[#/^]/.test(key))) return "characters";
+    if (fields && SPECIAL_FIELDS.has(key)) return "reserved";
+    const lower = key.toLowerCase();
+    return keys.some((o, j) => j !== i && o.toLowerCase() === lower) ? "duplicate" : null;
+  });
+}
+
+function checkDraft(original: Notetype, draft: Notetype): NotetypeDraftCheck {
+  const moved = (xs: readonly { ord: number | null }[], len: number) =>
+    xs.length !== len || xs.some((x, i) => x.ord !== i);
+  const cloze = original.config.kind === "cloze";
+  return {
+    schemaChange:
+      moved(draft.fields, original.fields.length) ||
+      (!cloze && moved(draft.templates, original.templates.length)),
+    fields: nameProblems(
+      draft.fields.map((f) => f.name),
+      true,
+    ),
+    templates: nameProblems(
+      draft.templates.map((t) => t.name),
+      false,
+    ),
+  };
+}
+
 export function baseHandlers(store: MockStore): MockCommandHandlers {
   const findNote = (id: number) => store.notes.find((n) => n.id === id) ?? null;
   const findCard = (id: number) =>
@@ -684,6 +732,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       return op(store, "removeNotetype", null, "notetypes", "notes", "cards", "studyQueues");
     },
     notetypesChange: () => op(store, "changeNotetype", null, "notes", "cards", "notetypes"),
+    notetypesCheckDraft: ({ original, draft }) => checkDraft(original, draft),
 
     // Rendering
     renderCard: ({ cardId }) => {

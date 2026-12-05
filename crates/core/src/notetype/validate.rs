@@ -31,7 +31,7 @@ use super::Notetype;
 
 /// Anki's `SPECIAL_FIELDS` (rslib/src/notetype/mod.rs:71-82): names a template may use that
 /// aren't note fields. Case-sensitive.
-const SPECIAL_FIELDS: [&str; 8] = [
+pub(super) const SPECIAL_FIELDS: [&str; 8] = [
     "FrontSide",
     "Card",
     "CardFlag",

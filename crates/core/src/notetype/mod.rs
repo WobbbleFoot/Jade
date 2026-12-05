@@ -123,6 +123,8 @@ impl Notetype {
     }
 }
 
+pub use check::{NameProblem, NotetypeDraftCheck, check_notetype_draft};
+
 /// A note type with usage count (note types manager).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -145,6 +147,9 @@ pub struct ChangeNotetypeRequest {
     pub new_templates: Option<Vec<Option<u32>>>,
 }
 
+mod check;
+#[cfg(test)]
+mod check_tests;
 mod schema;
 #[cfg(test)]
 mod schema_tests;

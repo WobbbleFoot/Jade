@@ -409,7 +409,7 @@ fn index_to_ord(index: usize) -> Result<u32> {
 }
 
 /// Anki `NoteField::fix_name`: drop `:{}"`, leading `#/^`/whitespace and trailing whitespace.
-fn fixed_field_name(name: &str) -> String {
+pub(crate) fn fixed_field_name(name: &str) -> String {
     let name = normalize_to_nfc(name);
     let cleaned: String = name
         .chars()

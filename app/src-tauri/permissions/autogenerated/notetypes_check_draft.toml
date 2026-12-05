@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notetypes-check-draft"
+description = "Enables the notetypes_check_draft command without any pre-configured scope."
+commands.allow = ["notetypes_check_draft"]
+
+[[permission]]
+identifier = "deny-notetypes-check-draft"
+description = "Denies the notetypes_check_draft command without any pre-configured scope."
+commands.deny = ["notetypes_check_draft"]
