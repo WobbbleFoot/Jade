@@ -12,7 +12,7 @@
 #      target/ and node_modules/, and no process running inside the worktree);
 #   b. ~/.cache/jade-target/<slot> and its .owner when the owner worktree is gone or idle for 2 h;
 #   c. .claude/integ/target over 15 G when nothing runs in .claude/integ (criterion/ is kept).
-# It never touches apple-designer*, assistant-*, test-opt*, repo-rename-*, the main checkout,
+# It never touches apple-designer*, assistant-*, helper-*, test-opt*, repo-rename-*, the main checkout,
 # node_modules, or anything outside those target dirs. Self-test: tools/disk-guard.test.sh.
 set -euo pipefail
 
@@ -30,7 +30,7 @@ integ_max_gb=${DG_INTEG_MAX_GB:-15}
 
 free_gb() { if [ -n "${DG_FREE_GB:-}" ]; then echo "$DG_FREE_GB"; else df -P -BG "${1:-$fs}" | awk 'NR==2 {print $4+0}'; fi; }
 kb() { du -sk "$1" 2>/dev/null | cut -f1; }
-excluded() { case $(basename "$1") in apple-designer* | assistant-* | test-opt* | repo-rename-*) return 0 ;; esac; return 1; }
+excluded() { case $(basename "$1") in apple-designer* | assistant-* | helper-* | test-opt* | repo-rename-*) return 0 ;; esac; return 1; }
 busy() { # a process (cargo, a gate, a dev server) has its cwd inside $1
   local p c
   for p in /proc/[0-9]*; do

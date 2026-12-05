@@ -19,13 +19,14 @@ mk() { mkdir -p "$1" && echo x >"$1/f"; }
 
 mk "$DG_REPO/target/debug"                                     # main checkout: never touched
 for w in agent-aold agent-aidle agent-anew agent-ahalf agent-abusy apple-designer apple-designer-njf \
-  assistant-jobs test-opt-follow repo-rename-jade; do
+  assistant-jobs helper-jobs test-opt-follow repo-rename-jade; do
   mk "$W/$w/src"; mk "$W/$w/target/debug"; mk "$W/$w/node_modules/pkg"
 done
 mk "$T/slots/gone"; echo "$T/nowhere" >"$T/slots/gone.owner"          # owner worktree removed
 mk "$T/slots/idle"; echo "$W/agent-aidle" >"$T/slots/idle.owner"      # owner idle > 2 h
 mk "$T/slots/live"; echo "$W/agent-anew" >"$T/slots/live.owner"       # owner active
 mk "$T/slots/designer"; echo "$W/apple-designer" >"$T/slots/designer.owner" # excluded owner
+mk "$T/slots/helper"; echo "$W/helper-jobs" >"$T/slots/helper.owner"       # excluded owner (helper role)
 mk "$DG_INTEG/target/debug"; mk "$DG_INTEG/target/criterion/bench"
 find "$T" -exec touch -h -d '3 hours ago' {} +
 echo edit >"$W/agent-anew/src/f"                                        # a fresh source edit
@@ -40,12 +41,13 @@ kept() { [ -e "$1" ] || fail "deleted $1"$'\n'"$out"; }
 gone "$W/agent-aold/target"; gone "$W/agent-aidle/target"
 kept "$W/agent-aold/src/f"; kept "$W/agent-aold/node_modules/pkg/f"
 kept "$W/agent-anew/target/debug/f"; kept "$W/agent-ahalf/target/debug/f"; kept "$W/agent-abusy/target/debug/f"
-for w in apple-designer apple-designer-njf assistant-jobs test-opt-follow repo-rename-jade; do
+for w in apple-designer apple-designer-njf assistant-jobs helper-jobs test-opt-follow repo-rename-jade; do
   kept "$W/$w/target/debug/f"; kept "$W/$w/node_modules/pkg/f"
 done
 kept "$DG_REPO/target/debug/f"
 gone "$T/slots/gone"; gone "$T/slots/gone.owner"; gone "$T/slots/idle"; gone "$T/slots/idle.owner"
 kept "$T/slots/live/f"; kept "$T/slots/live.owner"; kept "$T/slots/designer/f"; kept "$T/slots/designer.owner"
+kept "$T/slots/helper/f"; kept "$T/slots/helper.owner"
 kept "$DG_INTEG/target/debug/f"
 grep -q "deleting $W/agent-aold/target" <<<"$out" || fail "deletion not printed"$'\n'"$out"
 grep -q "freed .* MB" <<<"$out" || fail "freed size not printed"$'\n'"$out"
