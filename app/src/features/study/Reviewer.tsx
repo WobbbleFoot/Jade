@@ -281,7 +281,7 @@ export function AnswerBar({
           {STUDY_STRINGS.showAnswer}
           <kbd
             aria-hidden="true"
-            className="rounded-xs px-1 font-sans text-fine font-normal text-accent-fg ring-1 ring-current ring-inset"
+            className="rounded-xs px-1 font-sans text-fine font-normal text-current ring-1 ring-current ring-inset"
           >
             {STUDY_STRINGS.keys.space}
           </kbd>

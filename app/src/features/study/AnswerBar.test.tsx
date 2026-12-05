@@ -183,7 +183,12 @@ describe("AnswerBar keeps one height in both phases", () => {
     const { reveal, answers } = render({ phase: "loading", intervals: null });
     expect(isShown(reveal)).toBe(true);
     expect(isHidden(answers)).toBe(true);
-    expect(screen.getByRole("button", { name: /Show Answer/ })).toBeDisabled();
+    const show = screen.getByRole("button", { name: /Show Answer/ });
+    expect(show).toBeDisabled();
+    // The Space hint takes the disabled button's own text colour, never the white of the fill.
+    const hint = show.querySelector("kbd");
+    expect(hint).toHaveClass("text-current", "ring-current");
+    expect(hint).not.toHaveClass("text-accent-fg");
     const lines = answers.querySelectorAll('[data-line="2"]');
     expect(lines).toHaveLength(4);
     for (const line of lines) expect(line).toHaveClass("text-ui");

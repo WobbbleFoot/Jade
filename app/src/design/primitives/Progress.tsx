@@ -200,7 +200,7 @@ export const SESSION_TRACK = "relative h-1.5 w-full overflow-hidden rounded-full
  * Only `translate` moves; it lands in `dur.land` on ease-out (§2.5, §3 "Session bar").
  */
 export const SESSION_FILL =
-  "absolute inset-0 rounded-full bg-accent -translate-x-(--session-gap) rtl:translate-x-(--session-gap)";
+  "absolute inset-0 rounded-full bg-label-2 -translate-x-(--session-gap) rtl:translate-x-(--session-gap)";
 export const SESSION_FILL_MOTION = "transition-[translate] duration-(--motion-dur-land) ease-out";
 /** The leading end: a 6 px segment at the fill's end, carried by the fill's transform. */
 export const SESSION_CAP = "absolute inset-y-0 end-0 w-1.5 rounded-full";
