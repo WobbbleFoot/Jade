@@ -11,9 +11,18 @@
  * The ring's value arc is `--success-text` on a `--fill-3` track and does not animate.
  * shortcut: the ring jumps to a new value; the old-to-new sweep (two half rings turned by
  * transform, sequenced across 50 %) is authored with the end screen in AW-REF-c.
+ *
+ * The session bar (Study) is one 6 px bar for a session of any length:
+ *
+ *   <SessionBar label={t("study.progress")} value={done / total} last={lastRating} />
+ *
+ * A full-length fill is moved along its track by transform; its leading end keeps the colour of
+ * the last answer and lands there in `dur.land` (160 ms) on ease-out. Under Reduce Motion it jumps.
  */
 import { Progress as BaseProgress } from "@base-ui/react/progress";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import type { Rating } from "../../ipc/bindings";
+import { useReducedMotion } from "../motion";
 import { cx } from "./cx";
 
 export type ProgressSize = "sm" | "md" | "lg";
@@ -171,6 +180,65 @@ export function ProgressRing({
           {children}
         </span>
       )}
+    </BaseProgress.Root>
+  );
+}
+
+export interface SessionBarProps {
+  /** Share of the session done, 0–1 (clamped). */
+  value: number;
+  /** The last answer, whose colour the leading end keeps; `null` before the first. */
+  last: Rating | null;
+  /** Accessible name ("Session progress"), already translated. */
+  label: string;
+  className?: string | undefined;
+}
+
+export const SESSION_TRACK = "relative h-1.5 w-full overflow-hidden rounded-full bg-fill-3";
+/**
+ * Full length, shifted back towards the inline start by the share still to do (`--session-gap`).
+ * Only `translate` moves; it lands in `dur.land` on ease-out (§2.5, §3 "Session bar").
+ */
+export const SESSION_FILL =
+  "absolute inset-0 rounded-full bg-accent -translate-x-(--session-gap) rtl:translate-x-(--session-gap)";
+export const SESSION_FILL_MOTION = "transition-[translate] duration-(--motion-dur-land) ease-out";
+/** The leading end: a 6 px segment at the fill's end, carried by the fill's transform. */
+export const SESSION_CAP = "absolute inset-y-0 end-0 w-1.5 rounded-full";
+
+const SESSION_CAP_COLOUR: Readonly<Record<Rating, string>> = {
+  again: "bg-again",
+  hard: "bg-hard",
+  good: "bg-good",
+  easy: "bg-easy",
+};
+
+export function SessionBar({ value, last, label, className }: SessionBarProps) {
+  const reduced = useReducedMotion();
+  const done = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+  const gap = Math.round((1 - done) * 1000) / 10;
+  return (
+    <BaseProgress.Root
+      value={Math.round(done * 100)}
+      max={100}
+      aria-label={label}
+      className={cx("w-full", className)}
+    >
+      <BaseProgress.Track className={SESSION_TRACK}>
+        <span
+          aria-hidden="true"
+          data-session-fill=""
+          className={cx(SESSION_FILL, !reduced && SESSION_FILL_MOTION)}
+          style={{ "--session-gap": `${String(gap)}%` } as CSSProperties}
+        >
+          {last !== null && (
+            <span
+              aria-hidden="true"
+              data-session-cap=""
+              className={cx(SESSION_CAP, SESSION_CAP_COLOUR[last])}
+            />
+          )}
+        </span>
+      </BaseProgress.Track>
     </BaseProgress.Root>
   );
 }

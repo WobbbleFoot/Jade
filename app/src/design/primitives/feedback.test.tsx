@@ -9,6 +9,7 @@ import {
   DEFAULT_TOAST_DURATION_MS,
   ProgressBar,
   ProgressRing,
+  SessionBar,
   Skeleton,
   SKELETON_DELAY_MS,
   ToastViewport,
@@ -311,6 +312,93 @@ describe("Progress", () => {
     const centre = ring.querySelector("[data-ring-centre]");
     expect(centre).toHaveAttribute("aria-hidden", "true");
     expect(centre).toHaveTextContent("6of 14");
+  });
+});
+
+describe("SessionBar", () => {
+  const parts = (name = "Session") => {
+    const bar = screen.getByRole("progressbar", { name });
+    const fill = bar.querySelector<HTMLElement>("[data-session-fill]");
+    const cap = bar.querySelector<HTMLElement>("[data-session-cap]");
+    return { bar, fill, cap };
+  };
+
+  it("exposes progressbar semantics in whole percent", () => {
+    renderThemed(<SessionBar label="Session" value={0.354} last={null} />);
+    const { bar } = parts();
+    expect(bar).toHaveAttribute("aria-valuemin", "0");
+    expect(bar).toHaveAttribute("aria-valuemax", "100");
+    expect(bar).toHaveAttribute("aria-valuenow", "35");
+  });
+
+  it("clamps the value to 0–1", () => {
+    const { rerender } = renderThemed(<SessionBar label="Session" value={1.7} last={null} />);
+    expect(parts().bar).toHaveAttribute("aria-valuenow", "100");
+    expect(parts().fill?.style.getPropertyValue("--session-gap")).toBe("0%");
+    rerender(<SessionBar label="Session" value={-0.2} last={null} />);
+    expect(parts().bar).toHaveAttribute("aria-valuenow", "0");
+    expect(parts().fill?.style.getPropertyValue("--session-gap")).toBe("100%");
+  });
+
+  it("is a 6 px track on --fill-3 with a full-length fill", () => {
+    renderThemed(<SessionBar label="Session" value={0.5} last={null} />);
+    const { fill } = parts();
+    const track = fill?.parentElement;
+    expect(track).toHaveClass("h-1.5", "bg-fill-3", "rounded-full", "overflow-hidden");
+    expect(fill).toHaveClass("absolute", "inset-0", "bg-accent");
+  });
+
+  it("moves the fill by transform only: the gap is a translate, never a width or an offset", () => {
+    renderThemed(<SessionBar label="Session" value={0.35} last="good" />);
+    const { fill, cap } = parts();
+    expect(fill?.style.getPropertyValue("--session-gap")).toBe("65%");
+    expect(fill).toHaveClass("-translate-x-(--session-gap)");
+    for (const el of [fill, cap]) {
+      expect(el?.style.width).toBe("");
+      expect(el?.style.left).toBe("");
+      expect(el?.style.right).toBe("");
+      expect(el?.style.insetInlineStart).toBe("");
+    }
+    // The cap rides on the fill's end, so the same transform carries it.
+    expect(cap?.parentElement).toBe(fill);
+    expect(cap).toHaveClass("end-0", "w-1.5");
+  });
+
+  it("mirrors in RTL: the fill travels from the inline start", () => {
+    renderThemed(<SessionBar label="Session" value={0.35} last={null} />);
+    expect(parts().fill).toHaveClass("rtl:translate-x-(--session-gap)");
+  });
+
+  it("the leading end takes the last answer's colour, and is absent before the first", () => {
+    const { rerender } = renderThemed(<SessionBar label="Session" value={0.2} last={null} />);
+    expect(parts().cap).toBeNull();
+    for (const [rating, colour] of [
+      ["again", "bg-again"],
+      ["hard", "bg-hard"],
+      ["good", "bg-good"],
+      ["easy", "bg-easy"],
+    ] as const) {
+      rerender(<SessionBar label="Session" value={0.2} last={rating} />);
+      expect(parts().cap).toHaveClass(colour);
+      // Colours change at once: the cap itself never transitions.
+      expect(parts().cap?.className).not.toMatch(/transition/);
+    }
+  });
+
+  it("lands in 160 ms on ease-out, transform only", () => {
+    renderThemed(<SessionBar label="Session" value={0.5} last="good" />);
+    expect(parts().fill).toHaveClass(
+      "transition-[translate]",
+      "duration-(--motion-dur-land)",
+      "ease-out",
+    );
+  });
+
+  it("under Reduce Motion the value jumps (no transition)", () => {
+    renderThemed(<SessionBar label="Session" value={0.5} last="good" />, {
+      system: { reduceMotion: true },
+    });
+    expect(parts().fill?.className).not.toMatch(/transition|duration-/);
   });
 });
 
