@@ -115,7 +115,7 @@ fn browser_first_page(c: &mut Criterion) {
     if std::env::var_os("JADE_BENCH_NO_INDEX").is_some() {
         db.execute_batch("DROP INDEX ix_notes_sfld_nocase").unwrap();
     }
-    drop(db);
+    settle(db, &path);
 
     let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
     let columns = [
@@ -412,7 +412,13 @@ fn two_card_notes(c: &mut Criterion, swapped: bool) {
         .and_then(|v| v.parse().ok())
         .unwrap_or(DEFAULT_N)
         .max(4);
-    let path = std::env::temp_dir().join(format!("jade-bench-two-card-{}.db", std::process::id()));
+    // Its own file per variant, so `JADE_BENCH_KEEP` keeps both (NOTES-TOTAL-REUSE).
+    let variant = if swapped {
+        "two-card-pairs"
+    } else {
+        "two-card"
+    };
+    let path = std::env::temp_dir().join(format!("jade-bench-{variant}-{}.db", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
     let templates = [("Card 1", "{{Front}}"), ("Card 2", "{{Back}}")]
@@ -525,7 +531,7 @@ fn two_card_notes(c: &mut Criterion, swapped: bool) {
         matched * 5 < all * 3 && read == all,
         "two-card fixture: {matched} matched, {read} read of {all}"
     );
-    drop(db);
+    settle(db, &path);
 
     let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
     let columns = [
@@ -546,8 +552,35 @@ fn two_card_notes(c: &mut Criterion, swapped: bool) {
             ("deck: every card", "deck:Default"),
         ]
     };
+    // NOTES-TOTAL-REUSE: CARD-NAME-ORD-REWRITE timed the first case (paged ASC) at twice its
+    // DESC twin on the same SQL. One untimed pass over every case warms the page cache and
+    // SQLite's schema first, and `JADE_BENCH_DESC_FIRST=1` swaps the directions, so an ABBA run
+    // order can tell a first-case cost from the query's own.
+    let dirs = if std::env::var_os("JADE_BENCH_DESC_FIRST").is_some() {
+        [(" DESC", true), ("", false)]
+    } else {
+        [("", false), (" DESC", true)]
+    };
+    for &(_, search) in cases {
+        for (_, reverse) in dirs {
+            let page = col
+                .browser_search_page(
+                    search,
+                    BrowserMode::Notes,
+                    BrowserColumn::Due,
+                    reverse,
+                    0,
+                    50,
+                )
+                .unwrap();
+            col.browser_rows(&page.ids, BrowserMode::Notes, &columns)
+                .unwrap();
+        }
+        col.browser_index_of(search, BrowserMode::Notes, BrowserColumn::Due, false, &one)
+            .unwrap();
+    }
     for &(name, search) in cases {
-        for (dir, reverse) in [("", false), (" DESC", true)] {
+        for (dir, reverse) in dirs {
             c.bench_function(
                 &format!("two-card notes: paged by Due{dir} (notes, {name}) + 50 rows"),
                 |b| {
@@ -590,6 +623,30 @@ fn two_card_notes(c: &mut Criterion, swapped: bool) {
     } else {
         eprintln!("kept {}", path.display());
     }
+}
+
+/// Closes the fixture writer after folding the WAL into the database file and syncing it
+/// (NOTES-TOTAL-REUSE), so the first timed case does not pay for the checkpoint or the dirty
+/// pages of the bulk insert.
+fn settle(db: rusqlite::Connection, path: &std::path::Path) {
+    // `(busy, log, checkpointed)`: not blocked, and every WAL frame copied into the file.
+    let (busy, log, checkpointed): (i64, i64, i64) = db
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .unwrap();
+    assert!(
+        busy == 0 && log == checkpointed,
+        "fixture checkpoint: busy {busy}, log {log}, checkpointed {checkpointed}"
+    );
+    drop(db);
+    // Write access: Windows' FlushFileBuffers refuses a read-only handle.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .sync_all()
+        .unwrap();
 }
 
 criterion_group! {

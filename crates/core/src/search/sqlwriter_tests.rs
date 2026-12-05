@@ -2790,3 +2790,195 @@ fn card_name_is_nfc_normalised() {
         }
     }
 }
+
+// NOTES-TOTAL-REUSE: guards of the browser page (`search_ids_page`). A one-statement
+// `COUNT(*) OVER ()` page was measured slower than page + count at 200k notes (report), so the
+// page keeps two queries. These tests check what it returns (ids and total), not how many
+// statements it runs: core has no safe statement hook (`unsafe_code` is forbidden, rusqlite's
+// `trace` feature is off).
+
+/// The two-query oracle: the sorted search with `LIMIT/OFFSET`, then `COUNT(*)` over the
+/// unsorted search. It writes its SQL with the same `build_query` as `search_ids_page`, so it
+/// guards the page and count wrapper (paging, the count's order, the total), not the SQL writer.
+fn two_query_page(
+    f: &Fx,
+    search: &str,
+    mode: super::sqlwriter::SearchMode,
+    order: &SearchOrder,
+    offset: u32,
+    limit: u32,
+) -> (Vec<i64>, u32) {
+    use super::sqlwriter::build_query;
+    let nodes = super::parser::parse(search).unwrap();
+    let (sql, args) = build_query(&f.col, &nodes, mode, order).unwrap();
+    let ids = ids_of(f, &format!("{sql} LIMIT {limit} OFFSET {offset}"), &args);
+    let (sql, args) = build_query(&f.col, &nodes, mode, &SearchOrder::None).unwrap();
+    let total = f
+        .col
+        .storage
+        .db()
+        .query_row(
+            &format!("SELECT COUNT(*) FROM ({sql})"),
+            rusqlite::params_from_iter(args.iter()),
+            |row| row.get(0),
+        )
+        .unwrap();
+    (ids, total)
+}
+
+/// `search_ids_page`, unwrapped.
+fn page(
+    f: &Fx,
+    search: &str,
+    mode: super::sqlwriter::SearchMode,
+    order: &SearchOrder,
+    offset: u32,
+    limit: u32,
+) -> (Vec<i64>, u32) {
+    f.col
+        .search_ids_page(search, mode, order, offset, limit)
+        .unwrap()
+}
+
+/// T2: `search_ids_page` against two paths, over both modes, every column and direction, the
+/// forced one-pass forms on notes-mode Due, and offsets and limits inside, at and past the end
+/// (and `LIMIT 0`), with and without `sqlite_stat1`.
+/// - The two-query oracle ([`two_query_page`]), exact ordered ids and total. It shares
+///   `build_query`, so it guards the wrapper only.
+/// - An independent path: the slice `[offset, offset + limit)` of the whole sorted
+///   `search_ids` list, and that list's length as the total (no `LIMIT`, no `COUNT`).
+///
+/// Due and SortField take every window; the other columns take a few, which keeps the test
+/// near 10 s in a debug build.
+#[test]
+fn page_total_matches_two_queries() {
+    use super::sqlwriter::{OnePassForm, SearchMode, force_one_pass_form};
+    let (f, _) = fixture_with_cardless_note();
+    let mut searches: Vec<String> = CARD_ONLY_SEARCHES.iter().map(|s| s.to_string()).collect();
+    searches.extend(notes_driven_searches(&f).into_iter().step_by(2));
+    searches.extend([
+        "-deck:*".to_string(),
+        format!("cid:{} OR tag:none", f.hola_new),
+    ]);
+    let every_window: &[(u32, u32)] = &[
+        (0, 1),
+        (0, 2),
+        (1, 2),
+        (2, 50),
+        (0, 50),
+        (5, 1),
+        (0, 0),
+        (3, 0),
+        (100, 5),
+    ];
+    let few_windows: &[(u32, u32)] = &[(1, 2), (0, 0), (100, 5)];
+    let mut compared = 0;
+    for with_stats in [false, true] {
+        if with_stats {
+            assert!(f.col.storage.refresh_planner_stats(true).unwrap());
+        }
+        for search in &searches {
+            for mode in [SearchMode::Cards, SearchMode::Notes] {
+                for column in EVERY_COLUMN {
+                    let wide = matches!(column, BrowserColumn::Due | BrowserColumn::SortField);
+                    let windows = if wide { every_window } else { few_windows };
+                    let forms: &[Option<OnePassForm>] =
+                        if mode == SearchMode::Notes && column == BrowserColumn::Due {
+                            &[
+                                None,
+                                Some(OnePassForm::Having),
+                                Some(OnePassForm::MatchingNotes),
+                            ]
+                        } else {
+                            &[None]
+                        };
+                    for &form in forms {
+                        let _forced = force_one_pass_form(form);
+                        for reverse in [false, true] {
+                            let order = SearchOrder::Column { column, reverse };
+                            let all = f.col.search_ids(search, mode, &order).unwrap();
+                            for &(offset, limit) in windows {
+                                let case = format!(
+                                    "{search:?} {mode:?} {column:?} reverse={reverse} \
+                                     {form:?} stats={with_stats} offset={offset} limit={limit}"
+                                );
+                                let got = page(&f, search, mode, &order, offset, limit);
+                                assert_eq!(
+                                    got,
+                                    two_query_page(&f, search, mode, &order, offset, limit),
+                                    "{case}"
+                                );
+                                let start = (offset as usize).min(all.len());
+                                let end = (start + limit as usize).min(all.len());
+                                assert_eq!(got.0, all[start..end], "{case} vs search_ids");
+                                assert_eq!(got.1 as usize, all.len(), "{case} total vs search_ids");
+                                compared += usize::from(!got.0.is_empty());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Not vacuous: many pages hold rows.
+    assert!(compared >= 3000, "{compared}");
+}
+
+/// T3: the edges of the page: a middle page, the last partial page, past the end and `LIMIT 0`
+/// all report the full total; a search with no match is the empty page with total 0.
+#[test]
+fn page_total_edges() {
+    use super::sqlwriter::SearchMode;
+    let f = fixture();
+    let order = SearchOrder::Column {
+        column: BrowserColumn::Due,
+        reverse: false,
+    };
+    let all = f.col.search_ids("", SearchMode::Notes, &order).unwrap();
+    let total = u32::try_from(all.len()).unwrap();
+    assert!(total >= 4, "{total}");
+    for (offset, limit) in [(1, 2), (total - 1, 5), (total, 5), (total + 3, 5), (0, 0)] {
+        let case = format!("offset={offset} limit={limit}");
+        let (ids, got_total) = page(&f, "", SearchMode::Notes, &order, offset, limit);
+        assert_eq!(got_total, total, "{case}");
+        let start = (offset as usize).min(all.len());
+        let end = (start + limit as usize).min(all.len());
+        assert_eq!(ids, all[start..end], "{case}");
+    }
+    // No match: empty page, total 0.
+    assert_eq!(
+        page(&f, "flag:7", SearchMode::Notes, &order, 0, 50),
+        (vec![], 0)
+    );
+}
+
+/// T4: search values stay bound parameters on the paged path: injection attempts match
+/// nothing, report total 0 and leave the tables intact.
+#[test]
+fn page_total_sql_injection_is_inert() {
+    use super::sqlwriter::SearchMode;
+    let mut f = fixture();
+    let attempts = [
+        r#""x' OR 1=1 --""#,
+        r#""'); DROP TABLE cards; --""#,
+        r#"tag:"x' OR 1=1 --""#,
+        r#"deck:"x') OR 1=1 --""#,
+        r#"front:"' OR '1'='1""#,
+        r#"card:"x' OR 1=1 --""#,
+        r#""x) OVER () --""#,
+    ];
+    for attempt in attempts {
+        for column in [BrowserColumn::SortField, BrowserColumn::Due] {
+            let order = SearchOrder::Column {
+                column,
+                reverse: false,
+            };
+            assert_eq!(
+                page(&f, attempt, SearchMode::Notes, &order, 0, 50),
+                (vec![], 0),
+                "{attempt} {column:?}"
+            );
+        }
+    }
+    assert_eq!(f.cards("").len(), 6);
+}
