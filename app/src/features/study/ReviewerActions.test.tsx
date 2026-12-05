@@ -410,6 +410,44 @@ describe("the undo chip (§5.3 Undo)", () => {
     expect(bar()).toHaveAttribute("aria-valuenow", "33");
   });
 
+  // AW-REF-c1 r2: the mark is saved (a new change, the redo chain ends) even when reading the note
+  // back for the toast fails afterwards.
+  it("after Undo, a saved mark ends Redo even when re-reading the note fails", async () => {
+    const t = await mount();
+    t.api.collectionUndo = () => {
+      t.calls.push("undo");
+      t.queue.unshift(fakeCard(t.answers.at(-1)?.cardId ?? 0));
+      return out(null, "answerCard");
+    };
+    t.api.collectionRedo = () => {
+      t.calls.push("redo");
+      return out(null, "answerCard");
+    };
+    t.api.notesGet = () =>
+      Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } });
+    const bar = () => screen.getByRole("progressbar", { name: "Session progress" });
+    await answer(t.session);
+    await answer(t.session);
+    act(() => {
+      t.bus.dispatch("undo", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
+    act(() => {
+      t.bus.dispatch("toggleMark", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    act(() => {
+      t.bus.dispatch("redo", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    expect(t.calls).toEqual(["undo", "mark:2", "redo"]);
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
+  });
+
   // AW-REF-c1 r2: Z, then 3 before the collection's undo returns. The undo reverts the answer the
   // backend had last; an answer landing meanwhile would be the one `undoAnswer` drops instead.
   it("an answer while an Undo is in flight does not land; the right answer is undone and redone", async () => {

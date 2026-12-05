@@ -112,16 +112,17 @@ export function useReviewerActions(o: ReviewerActionOptions) {
     busy.current = true;
     try {
       await o.session.idle();
-      const outcome = await runCardAction(o.api, action, {
-        cardId: card.id,
-        noteId: card.noteId,
-        flags: card.flags,
-      });
-      if (outcome) {
+      const outcome = await runCardAction(
+        o.api,
+        action,
+        { cardId: card.id, noteId: card.noteId, flags: card.flags },
         // A new change ends the collection's redo chain: no answer undone before it comes back.
-        o.session.changed();
-        settle(outcome);
-      }
+        // Once it is written, even if a read-back after it fails.
+        () => {
+          o.session.changed();
+        },
+      );
+      if (outcome) settle(outcome);
     } catch {
       fail();
     } finally {
