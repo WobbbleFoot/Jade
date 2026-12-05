@@ -70,3 +70,16 @@ None move (proved above). The quiet toolbar is shown live at the gate.
   - G7 PASS: total 2,440,482 B (+7.81 %, **headroom 49,646 B**), startup 542,366 B (+1.87 %, **headroom 43,288 B**);
   - non-test lines in round 2: +75 / −56.
 - Slot after round 1 (`0ee53d42`): reviewer 5/5; every `e2e/nav/` spec, plus keyboard.flows, sidebar-narrow and toolbar-band: 49/49. *Pending: the same set on the round-2 head.*
+
+## AW-REF-c3-EDGES (named by the master at approval; before the owner's gate)
+Branch `agent/apple-designer/AW-REF-c3-EDGES-step` from main 706e1764, with H16's `394629cf` merged. Each fix is red first, then green, then red again with the fix removed.
+1. **A same-route replace focuses and scrolls like a screen change.** `screenKey()` (Study: `study:<param>#<entryKey>`; any other screen: its route) is also `<Screen>`'s key. When it changes, the old scroll is saved and the new entry gets `scrollMemory.restore` + `followHeading`. When it doesn't change, nothing happens.
+   - Entry keys were tried first and broke two `screen-change-cancel` tests: reselecting the screen on show while a change is pending must stay a no-op. The mount key keeps that.
+   - Guard test (the master's ask): "choosing the screen on show again stays a no-op, even while a change is pending".
+2. **A failed curDeck read after a build inside Study** replaces the entry with the same param, so the heading stays.
+3. **A delayed Custom Study** opens with `setOverlay(open => open ?? "customStudy")`, so an overlay opened meanwhile (Card Info) stays.
+4. **`onStudyDeck`'s effect deps** include `endApi`. Test: a new end API re-reads the deck.
+No retargets.
+- Full vitest: 219/219 files, 3619/3619 tests.
+- G7: PASS. Total 2,440,857 B (+7.82 %, **headroom 49,271 B**). Startup 542,739 B (+1.94 %, **headroom 42,915 B**).
+- Non-test lines: +41 / −15.
