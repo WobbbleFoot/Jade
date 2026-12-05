@@ -41,7 +41,7 @@ describe("study settings", () => {
     expect(screen.queryByRole("timer")).toBeNull();
     const buttons = await reveal();
     expect(buttons).toHaveLength(4);
-    expect(buttons[0]).toHaveAccessibleName(/next in/);
+    expect(buttons[0]).toHaveAccessibleName(/^Again, in /);
   });
 
   it("two answer buttons", async () => {
@@ -67,8 +67,8 @@ describe("study settings", () => {
     await study({ showIntervalLabels: false });
     const buttons = await reveal();
     expect(buttons).toHaveLength(4);
-    for (const button of buttons) expect(button).not.toHaveAccessibleName(/next in/);
-    expect(buttons[0]).toHaveAccessibleName(/Again/);
+    for (const button of buttons) expect(button).not.toHaveAccessibleName(/, in /);
+    expect(buttons[0]).toHaveAccessibleName("Again");
   });
 
   it.each(["narrow", "default", "wide"] as const)("card width: %s", async (cardWidth) => {

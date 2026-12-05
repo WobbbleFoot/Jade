@@ -37,6 +37,11 @@ const SCREEN_SECTIONS = [
   "deck-worst",
   "deck-loading",
   "deck-error",
+  // AW-REF-c1: Study (the end screen, `study-reviewer-done`, joins with its own step).
+  "study-reviewer",
+  "study-reviewer-answer",
+  "study-reviewer-worst",
+  "study-reviewer-error",
   // AW-SETTINGS: the Settings window's titles and explanations.
   "settings",
   "settings-study",
@@ -90,7 +95,8 @@ export const MIGRATED = [
   "heatmap",
   "retention-table",
   "insights-kpi",
-  // Screens join with their step (AW-REF-a: Today and the Decks page; AW-REF-b: the deck page).
+  // Screens join with their step (AW-REF-a: Today and the Decks page; AW-REF-b: the deck page;
+  // AW-REF-c1: Study).
   ...SCREEN_SECTIONS,
 ] as const;
 
@@ -126,8 +132,17 @@ function measure(page: Page): Promise<Measures> {
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const el = n.parentElement;
       const text = n.textContent?.trim() ?? "";
-      if (!el || text === "" || el.closest("iframe, [aria-hidden='true'], .sr-only")) continue;
+      // aria-hidden text is still seen (an answer button's lines, a key hint): the floor is about
+      // what the eye meets, so only sr-only text and card frames are skipped. Inside an inert or
+      // aria-hidden subtree, text under a faded-out or hidden ancestor (a gone undo chip) is not
+      // seen; elsewhere text still fading in is measured.
+      if (!el || text === "" || el.closest("iframe, .sr-only")) continue;
       if (!visible(el)) continue;
+      if (
+        el.closest("[inert], [aria-hidden='true']") &&
+        !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+      )
+        continue;
       const size = Number.parseFloat(getComputedStyle(el).fontSize);
       if (size < minFont) {
         minFont = size;

@@ -88,7 +88,7 @@ for (const theme of THEMES) {
       await show.focus();
       await expectFocusVisible(page);
       await page.keyboard.press("Enter");
-      const good = page.getByRole("button", { name: /^Good\b.*next in/ });
+      const good = page.getByRole("button", { name: /^Good\s*,\s*in / });
       await expect(good).toBeVisible();
       await tabThrough(page, 8);
       await good.focus();

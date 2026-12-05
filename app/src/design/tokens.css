@@ -139,6 +139,11 @@
   /* Spacing (§2.3): 4-pt grid. Tailwind's `p-1` = 4 px, `p-0.5` = 2 px … `p-16` = 64 px.
      Use only 0, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16. */
   --space-unit: 4px;
+  /* Study: how far above the card area's middle the card's top edge sits (§5.3). */
+  --study-card-anchor: calc(var(--space-unit) * 60);
+  /* Study: where a revealed #answer lands below the card area's top. Script scrolls to it, so
+     Reviewer.tsx keeps it as ANSWER_MARGIN; Reviewer.test.tsx keeps the two equal. */
+  --study-answer-margin: calc(var(--space-unit) * 2);
 
   /* Radius (§2.3). Concentric rule: inner radius = outer radius − padding. */
   --r-xs: 4px;

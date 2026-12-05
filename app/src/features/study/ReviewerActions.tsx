@@ -85,9 +85,20 @@ export function useReviewerActions(o: ReviewerActionOptions) {
     if (busy.current) return;
     busy.current = true;
     try {
-      // Pending answers reach the backend first, so Undo reverts the latest one.
-      await o.session.idle();
-      settle(await runUndo(o.api, which));
+      // No answer is taken until the history is in step with the collection again: one landing
+      // meanwhile would be the entry `undoAnswer` drops (Z, then 3 quickly).
+      const outcome = await o.session.whileReverting(async () => {
+        // Pending answers reach the backend first, so Undo reverts the latest one.
+        await o.session.idle();
+        const result = await runUndo(o.api, which);
+        // The session bar counts answers from the session's history: keep it in step.
+        if (result.answer) {
+          if (which === "undo") o.session.undoAnswer();
+          else o.session.redoAnswer();
+        }
+        return result;
+      });
+      settle(outcome);
     } catch {
       fail(which === "undo" ? STUDY_STRINGS.actions.nothingToUndo : undefined);
     } finally {
@@ -101,11 +112,16 @@ export function useReviewerActions(o: ReviewerActionOptions) {
     busy.current = true;
     try {
       await o.session.idle();
-      const outcome = await runCardAction(o.api, action, {
-        cardId: card.id,
-        noteId: card.noteId,
-        flags: card.flags,
-      });
+      const outcome = await runCardAction(
+        o.api,
+        action,
+        { cardId: card.id, noteId: card.noteId, flags: card.flags },
+        // A new change ends the collection's redo chain: no answer undone before it comes back.
+        // Once it is written, even if a read-back after it fails.
+        () => {
+          o.session.changed();
+        },
+      );
       if (outcome) settle(outcome);
     } catch {
       fail();
@@ -290,7 +306,7 @@ export function CardTimer({ seq, now = () => Date.now() }: { seq: number; now?: 
   const secs = Math.max(0, Math.floor((now() - start) / 1000));
   const text = `${String(Math.floor(secs / 60))}:${String(secs % 60).padStart(2, "0")}`;
   return (
-    <span role="timer" className="text-subheadline text-label-2 tabular-nums">
+    <span role="timer" className="text-ui text-label-2 tabular-nums">
       <span className="sr-only">{`${STUDY_STRINGS.timer.label} `}</span>
       {text}
     </span>

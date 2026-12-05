@@ -63,6 +63,149 @@ describe("StudySession", () => {
     expect(a?.customData).toBeNull();
   });
 
+  it("keeps the last answer's rating for the session bar; start() clears it", async () => {
+    const t = setup();
+    await t.session.start();
+    await settle();
+    expect(t.snap().lastRating).toBeNull();
+    t.session.reveal();
+    t.session.answer("hard");
+    expect(t.snap().lastRating).toBe("hard");
+    await settle();
+    t.session.reveal();
+    t.tick(1000);
+    expect(t.session.answerFromFrame("again")).toBe(true);
+    expect(t.snap().lastRating).toBe("again");
+    await t.session.start();
+    expect(t.snap().lastRating).toBeNull();
+  });
+
+  it("a refused answer was not an answer: the restart clears the last rating", async () => {
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    t.api.answer = () =>
+      Promise.reject(new CommandError({ kind: "InvalidInput", message: "not at top of queue" }));
+    t.session.reveal();
+    t.session.answer("easy");
+    expect(t.snap().lastRating).toBe("easy");
+    await settle();
+    expect(t.snap().phase).toBe("question");
+    expect(t.snap().history).toHaveLength(0);
+    expect(t.snap().lastRating).toBeNull();
+  });
+
+  it("an undone answer leaves the history; its redo puts it back; a new answer ends the redo", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    for (const r of ["good", "hard"] as const) {
+      t.session.reveal();
+      t.session.answer(r);
+      await settle();
+    }
+    expect(t.snap().history.map((c) => c.card.id)).toEqual([1, 2]);
+    t.session.undoAnswer();
+    expect(t.snap().history.map((c) => c.card.id)).toEqual([1]);
+    t.session.redoAnswer();
+    expect(t.snap().history.map((c) => c.card.id)).toEqual([1, 2]);
+    t.session.undoAnswer();
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    // The collection drops its redo on a new change: so does the session.
+    t.session.redoAnswer();
+    expect(t.snap().history).toHaveLength(2);
+    // Undo with nothing answered in this session (an older change) leaves the history alone.
+    t.session.undoAnswer();
+    t.session.undoAnswer();
+    t.session.undoAnswer();
+    expect(t.snap().history).toHaveLength(0);
+  });
+
+  // AW-REF-c1 r1: only a saved answer ends the collection's redo chain, so only it ends the
+  // session's; otherwise Redo restores the answer and the session bar would not count it.
+  it("an answer that fails to save leaves Redo able to restore the undone answer", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    for (const r of ["good", "hard"] as const) {
+      t.session.reveal();
+      t.session.answer(r);
+      await settle();
+    }
+    t.session.undoAnswer();
+    await t.session.start(); // the reviewer reloads after an Undo
+    await settle();
+    t.api.fail.answer = true;
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().history.map((c) => c.card.id)).toEqual([1]);
+    t.session.redoAnswer();
+    expect(t.snap().history.map((c) => c.card.id)).toEqual([1, 2]);
+  });
+
+  // AW-REF-c1 r1: the undo chip's key; it must never repeat, whatever happens to the answer.
+  it("counts every answer given in answerSeq, never down: not on Undo, a failure or a restart", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    expect(t.snap().answerSeq).toBe(0);
+    t.session.reveal();
+    t.session.answer("good");
+    expect(t.snap().answerSeq).toBe(1);
+    await settle();
+    t.session.undoAnswer();
+    await t.session.start();
+    await settle();
+    expect(t.snap().answerSeq).toBe(1);
+    t.api.fail.answer = true;
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().answerSeq).toBe(2);
+  });
+
+  // AW-REF-c1 r2: an answer landing during a collection Undo would be the entry undoAnswer drops.
+  it("takes no answer while an Undo or Redo is in flight, and takes them again once it settles", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    let finish = (): void => undefined;
+    const work = t.session.whileReverting(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.answers).toHaveLength(0);
+    expect(t.snap().history).toHaveLength(0);
+    expect(t.snap().phase).toBe("answer");
+    finish();
+    await work;
+    t.session.answer("good");
+    await settle();
+    expect(t.answers.map((a) => a.cardId)).toEqual([1]);
+  });
+
+  it("another change (bury, flag, edit) ends the redo chain", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    t.session.undoAnswer();
+    t.session.changed();
+    t.session.redoAnswer(); // the collection redid an older answer, not this session's
+    expect(t.snap().history).toHaveLength(0);
+  });
+
   it("shows the prefetched card synchronously on answer (no IPC on the critical path)", async () => {
     const t = setup();
     await t.session.start();
@@ -410,6 +553,83 @@ describe("StudySession", () => {
     expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
   });
 
+  // AW-REF-c1 r1 (data safety): an answer that was not saved must not stay offered for Undo, or
+  // the chip's Undo would revert an earlier, saved change.
+  it("an answer refused as not at the top leaves no last rating and no history entry", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    t.session.answer("hard"); // card 1, saved
+    await settle();
+    t.api.answer = refuse;
+    t.session.reveal();
+    t.session.answer("good"); // refused: the one restart of this streak
+    await settle();
+    t.session.reveal();
+    t.session.answer("easy"); // refused again in a row: the error screen
+    await settle();
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().lastRating).toBeNull();
+    expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
+  });
+
+  it("an answer that fails with another error leaves no last rating and no history entry", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    t.session.answer("hard"); // card 1, saved
+    await settle();
+    t.api.fail.answer = true;
+    t.session.reveal();
+    t.session.answer("good"); // card 2, not saved
+    t.session.reveal();
+    t.session.answer("easy"); // card 3, queued behind it, never sent
+    await settle();
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().lastRating).toBeNull();
+    expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
+  });
+
+  it("a saved answer whose queue refresh fails stays in the history with its rating", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    t.api.fail.queue = true;
+    t.session.reveal();
+    t.session.answer("hard");
+    await settle();
+    expect(t.answers).toHaveLength(1);
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().lastRating).toBe("hard");
+    expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
+  });
+
+  it("a failed queue refresh drops the answers queued behind the saved one, never sent", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    const read = t.api.queuedCards.bind(t.api);
+    let reject: (e: unknown) => void = () => undefined;
+    t.api.queuedCards = () =>
+      new Promise((_, rej) => {
+        reject = rej;
+      });
+    t.session.reveal();
+    t.session.answer("hard"); // card 1, saved; its refresh is in flight
+    await settle();
+    t.session.reveal();
+    t.session.answer("good"); // card 2, queued behind it
+    t.api.queuedCards = read;
+    reject(new Error("queue failed"));
+    await settle();
+    expect(t.answers.map((a) => a.cardId)).toEqual([1]);
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
+    expect(t.snap().lastRating).toBe("hard");
+  });
+
   it("reports answer errors and recovers with retry", async () => {
     const t = setup(3);
     await t.session.start();
@@ -467,5 +687,106 @@ describe("StudySession", () => {
     expect(t.snap().phase).toBe("answer");
     expect(t.snap().current?.rendered.answerHtml).not.toContain("EDITED");
     expect(t.snap().current?.queued.card.id).toBe(1);
+  });
+});
+
+// §5.3 / §2.5: the next card's first frame must not wait for the queue refresh. The answer is
+// written at once; reading the queue (counts, prefetch: more React commits and a card-frame load)
+// waits until the next card has painted.
+describe("StudySession waits for the next card's paint before refreshing the queue", () => {
+  it("writes the answer at once, reads the queue only after the paint", async () => {
+    const f = fakeApi(4);
+    let painted: () => void = () => undefined;
+    const paints: Promise<void>[] = [];
+    const session = new StudySession(f.api, {
+      now: () => 1_000_000,
+      afterNextPaint: () => {
+        const p = new Promise<void>((resolve) => {
+          painted = resolve;
+        });
+        paints.push(p);
+        return p;
+      },
+    });
+    await session.start();
+    await settle();
+    const queueReads = f.calls.queuedCards;
+    const renders = f.calls.render;
+    session.reveal();
+    session.answer("good");
+    await settle();
+    expect(session.getSnapshot().current?.queued.card.id).toBe(2);
+    expect(f.answers).toHaveLength(1);
+    expect(paints).toHaveLength(1);
+    expect(f.calls.queuedCards, "queue read before the paint").toBe(queueReads);
+    expect(f.calls.render, "prefetch rendered before the paint").toBe(renders);
+    painted();
+    await settle();
+    expect(f.calls.queuedCards).toBe(queueReads + 1);
+    expect(session.getSnapshot().next?.queued.card.id).toBe(3);
+  });
+
+  it("without the option nothing waits (tests, the gallery)", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    const queueReads = t.calls.queuedCards;
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.calls.queuedCards).toBe(queueReads + 1);
+  });
+});
+
+describe("StudySession does not wait for the paint once the user acts again", () => {
+  it("a reveal before the paint refreshes the queue at once, so a fast answer has its next card", async () => {
+    const f = fakeApi(4);
+    const session = new StudySession(f.api, {
+      now: () => 1_000_000,
+      // A paint that never comes: only the user's next key can end the wait.
+      afterNextPaint: () => new Promise<void>(() => undefined),
+    });
+    await session.start();
+    await settle();
+    session.reveal();
+    session.answer("good");
+    await settle();
+    const queueReads = f.calls.queuedCards;
+    session.reveal();
+    await settle();
+    expect(f.calls.queuedCards).toBe(queueReads + 1);
+    expect(session.getSnapshot().next?.queued.card.id).toBe(3);
+    session.answer("good");
+    await settle();
+    expect(session.getSnapshot().phase).toBe("question");
+    expect(session.getSnapshot().current?.queued.card.id).toBe(3);
+    expect(f.answers).toHaveLength(2);
+  });
+});
+
+// AW-REF-c1 r1: with no card shown there is no paint to wait for; waiting would leave the session
+// on its loading state (no done screen) until a paint that may never come.
+describe("StudySession does not wait for a paint when no card is shown", () => {
+  it("after the last card is answered, the queue refresh runs at once and the session is done", async () => {
+    const f = fakeApi(2);
+    const session = new StudySession(f.api, {
+      now: () => 1_000_000,
+      afterNextPaint: () => new Promise<void>(() => undefined),
+    });
+    await session.start();
+    await settle();
+    session.reveal();
+    session.answer("good"); // card 2 was prefetched: shown at once
+    await settle();
+    session.reveal(); // ends the wait for card 2's paint
+    await settle();
+    expect(session.getSnapshot().current?.queued.card.id).toBe(2);
+    const queueReads = f.calls.queuedCards;
+    session.reveal();
+    session.answer("good"); // the last card: nothing prefetched, the session shows loading
+    expect(session.getSnapshot().phase).toBe("loading");
+    await settle();
+    expect(f.calls.queuedCards).toBe(queueReads + 1);
+    expect(session.getSnapshot().phase).toBe("done");
   });
 });

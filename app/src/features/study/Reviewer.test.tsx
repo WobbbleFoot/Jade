@@ -1,5 +1,5 @@
 // Reviewer UI (P11.04, DESIGN_SYSTEM §5.3).
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { connectKeyPort, forgeWindowKey } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
@@ -14,12 +14,17 @@ async function flush() {
   });
 }
 
-async function mount(count = 3, kinds?: Parameters<typeof fakeApi>[1]) {
+async function mount(
+  count = 3,
+  kinds?: Parameters<typeof fakeApi>[1],
+  options?: Parameters<typeof renderThemed>[1],
+) {
   const f = fakeApi(count, kinds);
   const session = new StudySession(f.api);
   const onExit = vi.fn();
   const utils = renderThemed(
     <Reviewer session={session} deckName="Spanish::Verbs" onExit={onExit} />,
+    options,
   );
   await act(() => session.start());
   await flush();
@@ -35,9 +40,9 @@ describe("Reviewer", () => {
     performance.clearMarks();
   });
 
-  it("shows deck name, counts with the current kind underlined and Show Answer", async () => {
+  it("shows the deck path, counts with the current kind underlined and Show Answer", async () => {
     await mount(3, (i) => (i === 0 ? "new" : "review"));
-    expect(screen.getByText("Spanish::Verbs")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Spanish › Verbs" })).toBeInTheDocument();
     const counts = screen.getByRole("group", { name: "Cards left" });
     const current = within(counts).getByText("1", { selector: "[aria-current]" });
     expect(current).toHaveAttribute("data-kind", "new");
@@ -49,7 +54,7 @@ describe("Reviewer", () => {
     const t = await mount(4);
     const user = userEvent.setup();
     await user.keyboard(" ");
-    expect(screen.getByRole("button", { name: /^Good, next in 8d\b/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Good, in 8 days" })).toBeInTheDocument();
     await user.keyboard("1");
     await flush();
     expect(t.answers.at(-1)?.rating).toBe("again");
@@ -71,10 +76,10 @@ describe("Reviewer", () => {
     // No aria-label: the visible text forms the name (axe label-content-name-mismatch).
     expect(buttons.every((b) => !b.hasAttribute("aria-label"))).toBe(true);
     const names = [
-      /^Again, next in <1m\b/,
-      /^Hard, next in 4d\b/,
-      /^Good, next in 8d\b/,
-      /^Easy, next in 12d\b/,
+      "Again, in under 1 min",
+      "Hard, in 4 days",
+      "Good, in 8 days",
+      "Easy, in 12 days",
     ];
     buttons.forEach((b, i) => {
       expect(b).toHaveAccessibleName(names[i]);
@@ -146,6 +151,71 @@ describe("Reviewer", () => {
     expect(document.querySelectorAll("iframe")).toHaveLength(3);
   });
 
+  // AW-REF-c1 (DESIGN_SYSTEM §2.5 "next card": a fade of at most 120 ms and no movement).
+  describe.each([false, true])("next-card motion (Reduce Motion %s)", (reduceMotion) => {
+    const slot = (role: string) => {
+      const el = document.querySelector<HTMLElement>(`[data-slot-role="${role}"]`);
+      if (!el) throw new Error(`no ${role} slot`);
+      return el;
+    };
+    const classes = (el: HTMLElement) => el.className.split(/\s+/);
+    const noMovement = (el: HTMLElement) => {
+      expect(el.style.transform === "" || el.style.transform === "none").toBe(true);
+      expect(el.className).not.toMatch(/translate|spring-|crossfade/);
+    };
+
+    it("the active card fades in over the card duration, with no movement", async () => {
+      await mount(3, undefined, { system: { reduceMotion } });
+      const active = slot("active");
+      noMovement(active);
+      expect(active.style.opacity).toBe("1");
+      expect(classes(active)).toEqual(
+        expect.arrayContaining(["transition-opacity", "duration-(--motion-dur-card)", "ease-fade"]),
+      );
+      expect(active.style.transitionDuration).toBe("");
+      expect(active.style.transitionTimingFunction).toBe("");
+    });
+
+    it("the next and the answered card are hidden at once, with no transition and no movement", async () => {
+      await mount(3, undefined, { system: { reduceMotion } });
+      fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^Good\b/ }));
+      await flush();
+      for (const role of ["next", "outgoing"]) {
+        const el = slot(role);
+        noMovement(el);
+        expect(el.style.opacity).toBe("0");
+        expect(classes(el)).toContain("transition-none");
+        expect(el.className).not.toMatch(/transition-(opacity|\[)/);
+        expect(el.style.transitionDuration).toBe("");
+      }
+    });
+  });
+
+  it("the card surface is a flat Tile (no shadow)", async () => {
+    await mount();
+    const tile = activeFrame()?.closest("[data-tile]");
+    expect(tile).toBeInstanceOf(HTMLElement);
+    expect(tile?.className).toMatch(/\bbg-content\b/);
+    expect(tile?.className).toMatch(/\brounded-xl\b/);
+    expect(tile?.className).toMatch(/\bp-6\b/);
+    expect(tile?.className).not.toMatch(/shadow/);
+  });
+
+  it("anchors the tile's top edge: near the middle of a tall card area, at the top of a short one", async () => {
+    await mount();
+    const area = screen.getByRole("region", { name: "Card area" });
+    // The card area is a size container, so the stage's padding can read its height.
+    expect(area.className.split(/\s+/)).toContain("@container-size");
+    const stage = activeFrame()?.closest("[data-tile]")?.parentElement;
+    expect(stage?.parentElement).toBe(area);
+    expect(stage?.className.split(/\s+/)).toContain(
+      "pt-[max(calc(var(--spacing)*8),calc(50cqh-var(--study-card-anchor)))]",
+    );
+    expect(stage?.className).not.toMatch(/\bpy-/);
+    expect(stage?.className.split(/\s+/)).toContain("pb-8");
+  });
+
   it("keeps the placeholder until the active frame says its card is drawn (REVIEWER-SHOT-STABLE)", async () => {
     await mount();
     const frame = activeFrame();
@@ -203,8 +273,81 @@ describe("Reviewer", () => {
     fromFrame({ v: 1, type: "drawn", seq: lastSeq(), height: 300, answerTop: null });
     fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
     fromFrame({ v: 1, type: "drawn", seq: lastSeq(), height: 2000, answerTop: 1800 });
-    expect(top).toBe(1800);
+    // jsdom lays nothing out: the stage sits at the card area's top, so #answer lands 8 above.
+    expect(top).toBe(1792);
     expect(heightWhenScrolled).toEqual(["2000px"]);
+  });
+
+  it("the card area resolves the --study-answer-margin token as its scroll padding", async () => {
+    await mount();
+    const area = screen.getByRole("region", { name: "Card area" });
+    expect(area.className.split(/\s+/)).toContain("scroll-pt-(--study-answer-margin)");
+  });
+
+  describe("scroll to #answer in the card area's coordinates (AW-REF-c1)", () => {
+    // The card area is 800 tall and starts at 100; the card's host (inside the tile's padding)
+    // starts 400 below the card area's top, where the anchor padding put it.
+    async function reveal(answerTop: number, prepare?: (area: HTMLElement) => void) {
+      await mount();
+      const frame = activeFrame();
+      const win = frame?.contentWindow;
+      if (!win) throw new Error("no active frame");
+      const sent = vi.spyOn(win, "postMessage");
+      const fromFrame = (data: unknown) => {
+        act(() => {
+          window.dispatchEvent(new MessageEvent("message", { data, source: win }));
+        });
+      };
+      const lastSeq = () =>
+        sent.mock.calls
+          .map((c) => c[0] as { type: string; payload?: { seq: number } })
+          .filter((m) => m.type === "render")
+          .at(-1)?.payload?.seq;
+      const area = screen.getByRole("region", { name: "Card area" });
+      const host = frame.closest("[data-slot-role]")?.parentElement;
+      if (!host) throw new Error("no card host");
+      let top = 0;
+      const scrolls: number[] = [];
+      Object.defineProperty(area, "scrollTop", {
+        configurable: true,
+        get: () => top,
+        set: (v: number) => {
+          top = v;
+          scrolls.push(v);
+        },
+      });
+      Object.defineProperty(area, "clientHeight", { configurable: true, value: 800 });
+      area.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 0, y: 100, width: 600, height: 800 });
+      host.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 0, y: 500 - top, width: 552, height: 2000 });
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame({ v: 1, type: "drawn", seq: lastSeq(), height: 300, answerTop: null });
+      scrolls.length = 0;
+      prepare?.(area);
+      fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+      fromFrame({ v: 1, type: "drawn", seq: lastSeq(), height: 2000, answerTop });
+      return scrolls;
+    }
+
+    it("scrolls when #answer is below 60 % of the view, and lands it 8 below the top", async () => {
+      // #answer at 400 + 300 = 700 in the view (> 480): scroll by 700 − 8.
+      expect(await reveal(300)).toEqual([692]);
+    });
+
+    // AW-REF-c1 r2: the margin is the --study-answer-margin token as the browser resolves it on
+    // the card area (its scroll-padding-top), read when the scroll is computed; 8 without CSS.
+    it("lands #answer the card area's resolved --study-answer-margin below the top", async () => {
+      const scrolls = await reveal(300, (area) => {
+        area.style.setProperty("scroll-padding-top", "20px");
+      });
+      expect(scrolls).toEqual([680]);
+    });
+
+    it("does not scroll when #answer is already in the upper 60 % of the view", async () => {
+      // #answer at 400 + 50 = 450 in the view (≤ 480).
+      expect(await reveal(50)).toEqual([]);
+    });
   });
 
   // Budget unchanged (p95 < 50 ms) with the full 40 samples; only the test timeout is longer so
@@ -279,5 +422,178 @@ describe("Reviewer", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     expect(spy).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe("the reviewer bar (§5.3 Bar)", () => {
+  it("leaves the session from a round End Session button", async () => {
+    const t = await mount();
+    fireEvent.click(screen.getByRole("button", { name: "End Session" }));
+    expect(t.onExit).toHaveBeenCalledTimes(1);
+  });
+
+  it("names a short path by itself, with nothing hidden", async () => {
+    await mount();
+    const heading = screen.getByRole("heading", { level: 2, name: "Spanish › Verbs" });
+    expect(heading.querySelector(".sr-only")).toBeNull();
+  });
+
+  it("has no leave button when there is nowhere to go", async () => {
+    const session = new StudySession(fakeApi(2).api);
+    renderThemed(<Reviewer session={session} deckName="Spanish" />);
+    await act(() => session.start());
+    expect(screen.queryByRole("button", { name: "End Session" })).toBeNull();
+  });
+
+  it("shows the last two parts of the deck path, isolated, with the whole path in a tooltip", async () => {
+    const session = new StudySession(fakeApi(2).api);
+    renderThemed(<Reviewer session={session} deckName="Languages::Spanish::Vocabulary" />);
+    await act(() => session.start());
+    // Screen readers hear the whole path; the visible text is its end (label in name, 2.5.3).
+    const heading = screen.getByRole("heading", {
+      level: 2,
+      name: "Languages › Spanish › Vocabulary",
+    });
+    const hidden = heading.querySelector(".sr-only");
+    expect(hidden).toHaveTextContent(/^Languages ›$/);
+    expect(heading.querySelector("[data-deck-path-shown]")).toHaveTextContent(
+      /^Spanish › Vocabulary$/,
+    );
+    expect(heading.querySelector("bdi")).toHaveTextContent(/^Languages › Spanish › Vocabulary$/);
+    expect(heading).toHaveClass("truncate");
+    await userEvent.setup().hover(heading);
+    expect(
+      await screen.findByText("Languages › Spanish › Vocabulary", {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows session progress after the counts are known, its end in the last answer's colour", async () => {
+    const t = await mount(3);
+    const bar = screen.getByRole("progressbar", { name: "Session progress" });
+    expect(bar).toHaveAttribute("aria-valuenow", "0");
+    expect(document.querySelector("[data-session-cap]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Hard/ }));
+    await flush();
+    // One answered, two left.
+    expect(bar).toHaveAttribute("aria-valuenow", "33");
+    expect(document.querySelector("[data-session-cap]")).toHaveClass("bg-hard");
+    fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Easy/ }));
+    await flush();
+    expect(bar).toHaveAttribute("aria-valuenow", "67");
+    expect(document.querySelector("[data-session-cap]")).toHaveClass("bg-easy");
+    expect(t.answers.map((a) => a.rating)).toEqual(["hard", "easy"]);
+  });
+
+  // AW-REF-c1 r2: the reviewer takes focus only from code (the undo chip's last fallback); a click
+  // on empty bar space must not focus it (and draw its focus ring).
+  it("a click on empty bar space does not focus the reviewer", async () => {
+    await mount();
+    const region = screen.getByRole("region", { name: "Study" });
+    const header = region.querySelector("header");
+    if (!header) throw new Error("no bar");
+    await userEvent.setup().click(header);
+    expect(region).not.toHaveFocus();
+  });
+
+  // AW-REF-c1 r3: the guard is for keyboard focus only. After a mouse pick in the ••• menu, the
+  // menu hands focus back to its trigger; Space must then reveal, not reopen the menu.
+  // (Here, not in ReviewerActions.test.tsx: a menu click there fails to open after that file's
+  // fake-timer tests, with or without this fix.)
+  it("after a mouse pick in the ••• menu, Space reveals and Enter grades", async () => {
+    const f = fakeApi(3);
+    const session = new StudySession(f.api);
+    renderThemed(<Reviewer session={session} deckName="Spanish" onCardInfo={vi.fn()} />);
+    await act(() => session.start());
+    await flush();
+    const t = { session, answers: f.answers, user: userEvent.setup() };
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    await t.user.click(trigger);
+    const menu = await screen.findByRole("menu", { name: "More actions" });
+    await t.user.click(within(menu).getByRole("menuitem", { name: /Card Info/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+    expect(trigger).toHaveFocus();
+    await t.user.keyboard(" ");
+    expect(t.session.getSnapshot().phase).toBe("answer");
+    expect(screen.queryByRole("menu")).toBeNull();
+    await t.user.keyboard("{Enter}");
+    await act(() => t.session.idle());
+    expect(t.answers.map((a) => a.rating)).toEqual(["good"]);
+  });
+
+  it("hides the session bar until the counts are known", () => {
+    const session = new StudySession(fakeApi(2).api);
+    renderThemed(<Reviewer session={session} deckName="Spanish" />);
+    expect(screen.queryByRole("progressbar", { name: "Session progress" })).toBeNull();
+  });
+
+  // WCAG 2.1.1 and 1.4.13: the full path and the count names are reachable by keyboard; focus
+  // shows the tooltip and Escape dismisses it.
+  it("Tab reaches the deck path and each count; focus opens its tooltip, Escape closes it", async () => {
+    const session = new StudySession(fakeApi(3, (i) => (i === 0 ? "new" : "review")).api);
+    renderThemed(
+      <Reviewer session={session} deckName="Languages::Spanish::Vocabulary" onExit={vi.fn()} />,
+    );
+    await act(() => session.start());
+    await flush();
+    const user = userEvent.setup();
+    const heading = screen.getByRole("heading", {
+      level: 2,
+      name: "Languages › Spanish › Vocabulary",
+    });
+    const counts = within(screen.getByRole("group", { name: "Cards left" }));
+    const trigger = (text: string) => counts.getByText(text).parentElement;
+    const stops: [HTMLElement | null, string][] = [
+      [heading, "Languages › Spanish › Vocabulary"],
+      [trigger("1"), "1 new"],
+      [trigger("0"), "0 learning"],
+      [trigger("2"), "2 to review"],
+    ];
+    await user.tab(); // End Session
+    for (const [stop, tip] of stops) {
+      await user.tab();
+      // jsdom has no `inert`: Tab would stop on the hidden undo chip, which a browser skips.
+      if (document.activeElement?.closest("[data-undo-chip]")) await user.tab();
+      expect(stop).toHaveFocus();
+      expect(await screen.findByText(tip, {}, { timeout: 3000 })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(screen.queryByText(tip)).toBeNull();
+      });
+      expect(stop).toHaveFocus();
+    }
+  });
+
+  it("Space and 1–4 still grade the card while a bar tooltip's trigger has focus", async () => {
+    const t = await mount(3, (i) => (i === 0 ? "new" : "review"));
+    const user = userEvent.setup();
+    for (const stop of [
+      screen.getByRole("heading", { level: 2, name: "Spanish › Verbs" }),
+      within(screen.getByRole("group", { name: "Cards left" })).getByText("2").parentElement,
+    ]) {
+      if (!stop) throw new Error("no trigger");
+      act(() => {
+        stop.focus();
+      });
+      expect(stop).toHaveFocus();
+      await user.keyboard(" ");
+      await flush();
+      expect(screen.getByRole("group", { name: "Answer" })).toBeInTheDocument();
+      await user.keyboard("2");
+      await flush();
+    }
+    expect(t.answers.map((a) => a.rating)).toEqual(["hard", "hard"]);
+  });
+
+  it("gives each count a tooltip with its kind", async () => {
+    await mount(3, (i) => (i === 0 ? "new" : "review"));
+    const counts = screen.getByRole("group", { name: "Cards left" });
+    const review = within(counts).getByText("2");
+    expect(review).toHaveClass("font-semibold", "tabular-nums");
+    await userEvent.setup().hover(review);
+    expect(await screen.findByText("2 to review", {}, { timeout: 3000 })).toBeInTheDocument();
   });
 });

@@ -11,6 +11,7 @@ import {
   Kbd,
   ProgressBar,
   ProgressRing,
+  SessionBar,
   Radio,
   RadioGroup,
   SegmentedControl,
@@ -310,7 +311,7 @@ export const CONTROL_SECTIONS: GallerySection[] = [
     id: "progress",
     title: "Progress, Spinner and Skeleton",
     group: "Controls",
-    covers: ["ProgressBar", "ProgressRing", "Spinner", "Skeleton"],
+    covers: ["ProgressBar", "ProgressRing", "SessionBar", "Spinner", "Skeleton"],
     render: () => (
       <>
         <Variant label="bar: 0 %, 40 %, 100 %, indeterminate">
@@ -320,6 +321,16 @@ export const CONTROL_SECTIONS: GallerySection[] = [
               <ProgressBar label="Importing" value={40} />
               <ProgressBar label="Done" value={100} />
               <ProgressBar label="Waiting" value={null} />
+            </div>
+          </Column>
+        </Variant>
+        <Variant label="session bar (Study): 0 %, 35 % after Good, 60 % after Again, 100 % after Easy">
+          <Column>
+            <div className="flex flex-col gap-3">
+              <SessionBar label="Not started" value={0} last={null} />
+              <SessionBar label="After Good" value={0.35} last="good" />
+              <SessionBar label="After Again" value={0.6} last="again" />
+              <SessionBar label="Done" value={1} last="easy" />
             </div>
           </Column>
         </Variant>

@@ -1,17 +1,23 @@
 /**
- * The reviewer (P11.04, DESIGN_SYSTEM §5.3): focus layout with a slim bar (deck name + counts,
- * the current card's count underlined), the card surface hosting three sandboxed card frames
+ * The reviewer (P11.04, DESIGN_SYSTEM §5.3): focus layout with a slim bar (from the start: leave,
+ * the deck path, the session bar, the undo chip, the timer, the counts with the current card's
+ * underlined, and the ••• menu), the card surface hosting three sandboxed card frames
  * (active, outgoing, prefetched), and the answer bar (Show Answer, then Again · Hard · Good · Easy
  * with interval labels). Keys: Space/↩ reveal then Good, 1–4 answer; keys pressed inside the
  * card frame are forwarded by the frame (protocol `key`).
  *
- * Motion: the answered card exits up with opacity (180 ms), the next enters from 12 px below
- * (the smooth spring); Again uses the same motion. Reduce Motion turns both into a crossfade.
- * CSS transitions on opacity and transform only.
+ * Motion (§2.5, studied all day): the answered card goes at once and the next fades in over the
+ * card duration (100 ms), with no movement; Again uses the same motion, and Reduce Motion changes
+ * nothing (it is already only a fade). A CSS transition on opacity only.
+ *
+ * The card surface is a flat Tile anchored at its top edge: near the middle of a tall window, at
+ * the top of a short one, growing downward, so showing the answer never moves the question.
  */
+import { ChevronLeft } from "lucide-react";
 import {
   type CSSProperties,
   type RefObject,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -25,8 +31,12 @@ import { useReducedMotion } from "../../design/motion";
 import { Button } from "../../design/primitives/Button";
 import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
+import { IconButton } from "../../design/primitives/IconButton";
 import { Kbd } from "../../design/primitives/Kbd";
+import { RATING_FILL, SessionBar } from "../../design/primitives/Progress";
 import { Skeleton } from "../../design/primitives/Skeleton";
+import { Tile } from "../../design/primitives/Tile";
+import { Tooltip } from "../../design/primitives/Tooltip";
 import { useOptionalAppearance } from "../../design/theme";
 import type {
   CardId,
@@ -49,20 +59,20 @@ import {
 } from "./ReviewerModes";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { type ActionHandler, DECLINED } from "../../platform";
-import { DEFAULT_COLLAPSE_SECS, formatAnswerInterval } from "./format";
-import { isEditableTarget, type StudyKey, studyKeyAction } from "./keys";
+import { deckPath, deckPathLead, fullDeckPath } from "./deck-path";
+import { DEFAULT_COLLAPSE_SECS, formatAnswerIntervalLong } from "./format";
+import {
+  isButtonTarget,
+  isEditableTarget,
+  type StudyKey,
+  studyKeyAction,
+  trackKeyboardFocus,
+} from "./keys";
 import { markNextShown } from "./perf";
 import type { SlotIndex, StudySession, StudySnapshot } from "./session";
 import { STUDY_STRINGS } from "./strings";
 
 const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
-
-const RATING_DOT: Readonly<Record<Rating, string>> = {
-  again: "bg-again",
-  hard: "bg-hard",
-  good: "bg-good",
-  easy: "bg-easy",
-};
 
 const COUNT_TEXT: Readonly<Record<QueueEntryKind, string>> = {
   new: "text-count-new",
@@ -83,42 +93,29 @@ const BLANK_CARD: RenderedCard = {
   latexMissing: false,
 };
 
-/** Exit: 180 ms (DESIGN_SYSTEM §5.3). */
-const EXIT_MS = 180;
-const ENTER_OFFSET = 12;
-const SLOT_TRANSITION = "transition-[opacity,transform]";
+/**
+ * Where a revealed #answer lands below the card area's top, in CSS px: the
+ * `--study-answer-margin` token (tokens.css), read at run time. The token is a `calc()`, and a
+ * custom property's computed value keeps it unevaluated ("calc(4px * 2)"), so the card area takes
+ * it as its `scroll-padding-top`, which the browser resolves to px. Without a stylesheet (jsdom)
+ * that is empty: the token's value today, 8.
+ */
+function answerMargin(area: HTMLElement): number {
+  const px = parseFloat(getComputedStyle(area).scrollPaddingTop);
+  return Number.isNaN(px) ? 8 : px;
+}
 
-const offset = (y: number): string => (y === 0 ? "none" : `translateY(${String(y)}px)`);
+/** The next card fades in over the card duration (§2.5: within 120 ms, no movement). */
+const SLOT_FADE_IN = "transition-opacity duration-(--motion-dur-card) ease-fade";
 
 /**
- * Where a slot sits and how it gets there. The active card springs in (the spring tokens become
- * the crossfade under Reduce Motion); the answered one leaves in 180 ms; the prefetched one jumps
- * below, unseen, with no transition.
+ * How a slot shows. The active card fades in; the answered one and the prefetched one are hidden
+ * at once, with no transition. Nothing moves, so Reduce Motion needs no other path.
  */
-function slotMotion(role: SlotRole, reduced: boolean): { className: string; style: CSSProperties } {
-  if (role === "active") {
-    return {
-      className: cx(SLOT_TRANSITION, "spring-smooth"),
-      style: { opacity: 1, transform: "none" },
-    };
-  }
-  if (role === "next") {
-    return {
-      className: "transition-none",
-      style: { opacity: 0, transform: offset(reduced ? 0 : ENTER_OFFSET) },
-    };
-  }
-  return reduced
-    ? { className: cx(SLOT_TRANSITION, "crossfade"), style: { opacity: 0, transform: "none" } }
-    : {
-        className: SLOT_TRANSITION,
-        style: {
-          opacity: 0,
-          transform: offset(-ENTER_OFFSET),
-          transitionDuration: `${String(EXIT_MS)}ms`,
-          transitionTimingFunction: "var(--motion-ease-out)",
-        },
-      };
+function slotMotion(role: SlotRole): { className: string; style: CSSProperties } {
+  return role === "active"
+    ? { className: SLOT_FADE_IN, style: { opacity: 1 } }
+    : { className: "transition-none", style: { opacity: 0 } };
 }
 
 type SlotRole = "active" | "next" | "outgoing";
@@ -142,29 +139,126 @@ export function StudyCounts({
     <div
       role="group"
       aria-label={STUDY_STRINGS.counts.label}
-      className="flex items-center gap-3 text-headline tabular-nums"
+      className="flex items-center gap-3 text-ui"
     >
       {kinds.map((kind) => {
         const isCurrent = kind === current;
         return (
-          <span key={kind} className="inline-flex items-baseline">
-            <span
-              data-kind={kind}
-              aria-current={isCurrent ? "true" : undefined}
-              className={cx(
-                COUNT_TEXT[kind],
-                isCurrent && "underline decoration-2 underline-offset-4",
-              )}
-            >
-              {counts[kind]}
+          // The tooltip names the kind for sighted users, on hover or keyboard focus (WCAG 2.1.1);
+          // screen readers hear it in the sr-only text.
+          <Tooltip key={kind} content={STUDY_STRINGS.counts.tips[kind](counts[kind])}>
+            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the tooltip's trigger */}
+            <span tabIndex={0} className="inline-flex items-baseline">
+              <span
+                data-kind={kind}
+                aria-current={isCurrent ? "true" : undefined}
+                className={cx(
+                  "font-semibold tabular-nums",
+                  COUNT_TEXT[kind],
+                  isCurrent && "underline decoration-2 underline-offset-4",
+                )}
+              >
+                {counts[kind]}
+              </span>
+              <span className="sr-only">
+                {` ${STUDY_STRINGS.counts.kinds[kind]}`}
+                {isCurrent ? `, ${STUDY_STRINGS.counts.current}` : ""}
+              </span>
             </span>
-            <span className="sr-only">
-              {` ${STUDY_STRINGS.counts.kinds[kind]}`}
-              {isCurrent ? `, ${STUDY_STRINGS.counts.current}` : ""}
-            </span>
-          </span>
+          </Tooltip>
         );
       })}
+    </div>
+  );
+}
+
+// ───────────────────────────────── Undo chip ─────────────────────────────────
+
+/** How long the undo chip offers itself after each answer (§5.3 "Undo"). */
+export const UNDO_CHIP_MS = 5000;
+
+/**
+ * True for 5 s after each answer. `answer` names the answer (the session's `answerSeq`, which
+ * never repeats); a new one restarts the 5 s, and `null` (before the first answer, after a
+ * restart or a failed answer) hides the chip.
+ */
+function useFreshAnswer(answer: string | null): boolean {
+  const [expired, setExpired] = useState<string | null>(null);
+  useEffect(() => {
+    if (answer === null) return;
+    const id = setTimeout(() => {
+      setExpired(answer);
+    }, UNDO_CHIP_MS);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [answer]);
+  return answer !== null && expired !== answer;
+}
+
+/**
+ * The undo chip (§3 "Undo chip"): a secondary pill with its key hint. Its slot is always there so
+ * nothing in the bar moves; when it goes it fades out in `dur.micro` (opacity only, so Reduce
+ * Motion needs nothing else) and is inert and hidden from assistive tech.
+ */
+function UndoChip({
+  live,
+  last,
+  onUndo,
+  focusAway,
+}: {
+  live: boolean;
+  /** The answer it undoes, named in its label (the session bar's end shows it by colour only). */
+  last: Rating | null;
+  onUndo: () => void;
+  /** Where focus goes when the chip leaves while it has it (the card area, or a fallback). */
+  focusAway: () => void;
+}) {
+  const slot = useRef<HTMLDivElement>(null);
+  // Before paint, so before the browser's focus fix-up drops focus from the now inert chip to the
+  // page: a keyboard user stays in the reviewer (WCAG 2.4.3).
+  useLayoutEffect(() => {
+    if (!live && slot.current?.contains(document.activeElement)) focusAway();
+  }, [live, focusAway]);
+  return (
+    <div
+      ref={slot}
+      data-undo-chip=""
+      aria-hidden={live ? undefined : true}
+      inert={!live}
+      className={cx(
+        "shrink-0 transition-opacity duration-(--motion-dur-micro) ease-fade",
+        !live && "pointer-events-none opacity-0",
+      )}
+    >
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => {
+          // `inert` is the guard; this one also holds where inert is not supported.
+          if (live) onUndo();
+        }}
+      >
+        {/* All four labels share one cell, so the chip is always as wide as the longest (no shift). */}
+        <span className="grid">
+          {RATINGS.map((rating) => {
+            const shown = rating === (last ?? "good");
+            return (
+              <span
+                key={rating}
+                data-undo-label=""
+                aria-hidden={shown ? undefined : true}
+                className={cx("col-start-1 row-start-1", !shown && "invisible")}
+              >
+                {STUDY_STRINGS.undoAnswer(STUDY_STRINGS.ratings[rating])}
+              </span>
+            );
+          })}
+        </span>
+        <span aria-hidden="true" className="inline-flex">
+          <Kbd keys={[STUDY_STRINGS.keys.undo]} variant="subtle" />
+        </span>
+      </Button>
     </div>
   );
 }
@@ -192,17 +286,53 @@ export function AnswerBar({
   twoButton = false,
   showIntervals = true,
 }: AnswerBarProps) {
-  if (phase === "answer" && intervals) {
-    return (
+  // Both states share one grid cell, so the bar is as tall as the taller one in either phase, at
+  // any text size: the card area, and the card anchored in it, never moves on reveal or on the
+  // next card (§5.3). The state not in use is invisible, inert and hidden from assistive tech; it
+  // switches at once, nothing animates.
+  const answering = phase === "answer" && intervals !== null;
+  const hidden = (yes: boolean) =>
+    yes ? ({ inert: true, "aria-hidden": true } as const) : ({} as const);
+  return (
+    <div data-answer-bar="" className="grid w-full">
       <div
+        {...hidden(answering)}
+        className={cx("col-start-1 row-start-1 flex items-center", answering && "invisible")}
+      >
+        <Button
+          variant="primary"
+          size="lg"
+          fullWidth
+          disabled={phase !== "question"}
+          onClick={onReveal}
+          data-show-answer=""
+        >
+          {STUDY_STRINGS.showAnswer}
+          <kbd
+            aria-hidden="true"
+            className="rounded-xs px-1 font-sans text-fine font-normal text-current ring-1 ring-current ring-inset"
+          >
+            {STUDY_STRINGS.keys.space}
+          </kbd>
+        </Button>
+      </div>
+      <div
+        {...hidden(!answering)}
         role="group"
         aria-label={STUDY_STRINGS.answerBar}
-        className={cx("grid w-full gap-2", twoButton ? "grid-cols-2" : "grid-cols-4")}
+        className={cx(
+          "col-start-1 row-start-1 flex w-full justify-center gap-2",
+          !answering && "invisible",
+        )}
       >
         {(twoButton ? TWO_BUTTON_RATINGS : RATINGS).map((rating) => {
           const i = RATINGS.indexOf(rating);
-          const label = formatAnswerInterval(intervals[i] ?? 0, collapseSecs);
+          const secs = intervals?.[i] ?? null;
           const name = STUDY_STRINGS.ratings[rating];
+          const interval =
+            showIntervals && secs !== null ? formatAnswerIntervalLong(secs, collapseSecs) : null;
+          const filled = rating === "good";
+          const key = String(i + 1);
           return (
             <button
               key={rating}
@@ -211,49 +341,59 @@ export function AnswerBar({
                 onAnswer(rating);
               }}
               className={cx(
-                "press flex min-h-14 cursor-default flex-col items-center justify-center gap-0.5 rounded-md px-2 py-1.5 select-none",
-                rating === "good"
-                  ? "bg-elevated text-label shadow-raised ring-2 ring-good ring-inset"
-                  : "bg-elevated text-label shadow-raised",
+                "press flex min-h-14 max-w-55 min-w-0 flex-1 basis-0 cursor-default flex-col justify-center gap-0.5 rounded-tall px-4 py-2 text-start select-none",
+                filled
+                  ? "bg-accent text-accent-fg"
+                  : "bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-control-border contrast-more:ring-inset",
               )}
             >
-              {/* DOM order = the accessible name ("Again, next in <1m 1"); the interval is
-                  drawn on top with `order-first` so the visible text stays in the name. */}
-              <span className="inline-flex items-center gap-1.5 text-headline">
-                <span
-                  aria-hidden="true"
-                  className={cx("size-2 rounded-full", RATING_DOT[rating])}
-                />
+              {/* The name is the visible words, "Good, in 4 days" (WCAG 2.5.3), from one template a
+                  translation can reorder; the lines below are its picture, and the key hint is
+                  visual only (the key is in the menu). */}
+              <span className="sr-only">
+                {interval === null ? name : STUDY_STRINGS.answerName(name, interval)}
+              </span>
+              <span
+                aria-hidden="true"
+                data-line="1"
+                className="flex items-center gap-1.5 text-reading font-semibold"
+              >
+                {!filled && (
+                  <span
+                    aria-hidden="true"
+                    data-rating-dot=""
+                    className={cx("size-2 shrink-0 rounded-full", RATING_FILL[rating])}
+                  />
+                )}
                 {name}
+                {filled ? (
+                  <kbd
+                    aria-hidden="true"
+                    className="ms-auto rounded-xs px-1 font-sans text-fine font-normal text-accent-fg ring-1 ring-current ring-inset"
+                  >
+                    {key}
+                  </kbd>
+                ) : (
+                  <span aria-hidden="true" className="ms-auto inline-flex">
+                    <Kbd keys={[key]} variant="subtle" className="font-normal" />
+                  </span>
+                )}
               </span>
               {showIntervals && (
-                <>
-                  <span className="sr-only">{STUDY_STRINGS.nextIn}</span>{" "}
-                  <span className="order-first text-footnote text-label-2 tabular-nums">
-                    {label}
-                  </span>
-                </>
-              )}{" "}
-              <Kbd keys={[String(i + 1)]} variant="subtle" className="text-footnote" />
+                <span
+                  aria-hidden="true"
+                  data-line="2"
+                  className={cx("text-ui tabular-nums", !filled && "text-label-2")}
+                >
+                  {/* No intervals yet (loading): an empty line of the same height keeps the room. */}
+                  {interval ?? "\u00a0"}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
-    );
-  }
-  return (
-    <Button
-      variant="primary"
-      size="lg"
-      fullWidth
-      disabled={phase !== "question"}
-      onClick={onReveal}
-    >
-      {STUDY_STRINGS.showAnswer}
-      <kbd className="rounded-xs px-1 font-sans text-subheadline font-normal text-accent-fg ring-1 ring-current ring-inset">
-        {STUDY_STRINGS.keys.space}
-      </kbd>
-    </Button>
+    </div>
   );
 }
 
@@ -261,7 +401,6 @@ export function AnswerBar({
 
 function CardStage({
   snap,
-  reduced,
   scheme,
   platform,
   fontScale,
@@ -273,7 +412,6 @@ function CardStage({
   frameRef: RefObject<CardFrameHandle | null>;
   tts: TtsEngine;
   snap: StudySnapshot;
-  reduced: boolean;
   scheme: "light" | "dark";
   platform: CardPlatform;
   fontScale: number;
@@ -296,9 +434,9 @@ function CardStage({
     activeCard !== undefined && activeDrawn !== null && sameRenderedCard(activeDrawn, activeCard);
 
   return (
-    <div className="rounded-xl bg-content p-6 shadow-raised">
+    <Tile padding="md">
       {/* The height is set, never animated: motion is transform and opacity only (§2.5). */}
-      <div className="relative" style={showing ? { height } : undefined}>
+      <div data-card-host="" className="relative" style={showing ? { height } : undefined}>
         {!showing && (
           <div aria-busy="true" className="flex flex-col gap-3 py-2">
             <Skeleton shape="text" lines={3} />
@@ -309,7 +447,7 @@ function CardStage({
           const card = snap.slots[slot];
           const side =
             role === "next" || (role === "active" && !showAnswer) ? "question" : "answer";
-          const motion = slotMotion(role, reduced);
+          const motion = slotMotion(role);
           return (
             <div
               key={slot}
@@ -356,7 +494,7 @@ function CardStage({
           );
         })}
       </div>
-    </div>
+    </Tile>
   );
 }
 
@@ -521,9 +659,29 @@ export function Reviewer({
     runKey.current = runActionKey;
   });
 
+  // Which element has keyboard focus, kept across the key handler's re-subscriptions.
+  const focusModality = useRef<ReturnType<typeof trackKeyboardFocus>>(null);
+  useEffect(() => {
+    const tracker = trackKeyboardFocus(window);
+    focusModality.current = tracker;
+    return () => {
+      tracker.dispose();
+      focusModality.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || isEditableTarget(e.target)) return;
+      // Space/↩ on a button the keyboard focused press it (Tab to "Undo Good", ↩ undoes). After a
+      // click, or a mouse pick in the ••• menu that hands focus back to its trigger, they still
+      // reveal and grade. 1–4 grade from anywhere.
+      if (
+        (e.key === " " || e.key === "Enter") &&
+        isButtonTarget(e.target) &&
+        focusModality.current?.hasKeyboardFocus(e.target)
+      )
+        return;
       // Catalogue shortcuts reach the bus through the app's keyboard layer; only the reviewer's
       // aliases (Z, F5) are handled here.
       if (limit.open || sheetOpen) return;
@@ -553,14 +711,21 @@ export function Reviewer({
   const onAnswerTop = (top: number) => {
     setAnswerAt({ seq: snap.shownSeq, top });
   };
+  // `answerAt.top` is measured in the card frame; the frame's host sits below the anchor padding
+  // and the tile's padding, so read where it is in the view now and measure from the card area.
   useEffect(() => {
     const el = scroller.current;
     if (!el || answerAt?.seq !== snap.shownSeq) return;
-    if (scrolledFor.current === snap.shownSeq || answerAt.top <= el.clientHeight * 0.6) return;
+    if (scrolledFor.current === snap.shownSeq) return;
+    const host = el.querySelector("[data-card-host]");
+    const hostTop = host ? host.getBoundingClientRect().top - el.getBoundingClientRect().top : 0;
+    const answerInView = hostTop + answerAt.top;
+    if (answerInView <= el.clientHeight * 0.6) return;
     scrolledFor.current = snap.shownSeq;
+    const target = el.scrollTop + answerInView - answerMargin(el);
     if (typeof el.scrollTo === "function")
-      el.scrollTo({ top: answerAt.top, behavior: reduced ? "auto" : "smooth" });
-    else el.scrollTop = answerAt.top;
+      el.scrollTo({ top: target, behavior: reduced ? "auto" : "smooth" });
+    else el.scrollTop = target;
   }, [answerAt, snap.shownSeq, reduced]);
 
   useEffect(() => {
@@ -583,6 +748,32 @@ export function Reviewer({
   const studying = snap.phase === "question" || snap.phase === "answer";
   // No counts before the first queue answer or after an error (they would read "0 0 0").
   const countsKnown = snap.phase !== "error" && (snap.shownSeq > 0 || snap.phase === "done");
+  // Session progress, for display only: answered of answered + still due (0 of 0 → empty).
+  const answered = snap.history.length;
+  const remaining = snap.counts.new + snap.counts.learning + snap.counts.review;
+  const progress = answered + remaining > 0 ? answered / (answered + remaining) : 0;
+  // The card area; on the done and error screens (no card area) their button, else the reviewer
+  // itself, so focus never falls to the page (WCAG 2.4.3).
+  const focusAway = useCallback(() => {
+    const target =
+      scroller.current ??
+      root.current?.querySelector<HTMLElement>("[data-screen-action]") ??
+      root.current;
+    if (target && target === root.current) {
+      // The reviewer is focusable only while it holds this focus: a permanent tabIndex would let
+      // a click on empty bar space focus it (and draw its ring).
+      target.setAttribute("tabindex", "-1");
+      target.addEventListener(
+        "blur",
+        () => {
+          target.removeAttribute("tabindex");
+        },
+        { once: true },
+      );
+    }
+    target?.focus({ preventScroll: true });
+  }, []);
+  const undoLive = useFreshAnswer(snap.lastRating === null ? null : String(snap.answerSeq));
 
   return (
     <section
@@ -591,22 +782,60 @@ export function Reviewer({
       data-fullscreen={fullScreen.full || undefined}
       onPointerMove={fullScreen.onPointerMove}
       // No fill of its own: the window paints the page colour and the tint behind it (§2.1).
-      className="flex h-full min-h-0 w-full flex-col"
+      className="flex h-full min-h-0 w-full flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
     >
       {runActionKey.voiceDialog}
+      {/* One row that never wraps: the path truncates first (it gives way a hundred times faster),
+          then the session bar shrinks to its minimum; the rest keeps its size. */}
       <header
         className={cx(
-          "flex min-h-10 shrink-0 items-center justify-between gap-4 border-b border-separator px-4 py-1.5",
+          "flex min-h-10 shrink-0 items-center gap-3 border-b border-separator px-4 py-1.5 text-ui",
           edgeBarClass(fullScreen.full, fullScreen.edge === "top"),
         )}
       >
-        {/* The `studyNow` route carries no deck name yet: no empty heading (axe empty-heading). */}
-        {deckName ? (
-          <h2 className="min-w-0 truncate text-headline text-label">{deckName}</h2>
-        ) : (
-          <span />
+        {onExit && (
+          <IconButton label={STUDY_STRINGS.leave} onClick={onExit}>
+            <ChevronLeft className="rtl:-scale-x-100" />
+          </IconButton>
         )}
-        <div className="flex items-center gap-3">
+        {/* The `studyNow` route carries no deck name yet: no empty heading (axe empty-heading). */}
+        {deckName && (
+          <Tooltip content={<bdi>{fullDeckPath(deckName)}</bdi>}>
+            {/* Focusable so keyboard users get the full path's tooltip too (WCAG 2.1.1, 1.4.13). */}
+            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the tooltip's trigger */}
+            <h2 tabIndex={0} className="min-w-0 shrink-100 truncate font-semibold text-label">
+              {/* The name is the whole path; the visible text is its end (WCAG 2.5.3). */}
+              <bdi>
+                {/* The space stays outside the hidden span (it is trimmed inside it), and at the
+                    start of the line it takes no room on screen. */}
+                {deckPathLead(deckName) && (
+                  <>
+                    <span className="sr-only">{deckPathLead(deckName).trimEnd()}</span>{" "}
+                  </>
+                )}
+                <span data-deck-path-shown="">{deckPath(deckName)}</span>
+              </bdi>
+            </h2>
+          </Tooltip>
+        )}
+        <div className="flex min-w-16 flex-1 basis-60 items-center">
+          {countsKnown && (
+            <SessionBar
+              value={progress}
+              last={snap.lastRating}
+              label={STUDY_STRINGS.sessionProgress}
+            />
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          <UndoChip
+            live={undoLive}
+            last={snap.lastRating}
+            onUndo={() => {
+              bus.dispatch("undo", "program");
+            }}
+            focusAway={focusAway}
+          />
           {showTimer && studying && <CardTimer seq={snap.shownSeq} />}
           {showCounts && countsKnown && (
             <StudyCounts
@@ -628,7 +857,7 @@ export function Reviewer({
           description={STUDY_STRINGS.done.description}
           action={
             onExit && (
-              <Button variant="primary" onClick={onExit}>
+              <Button variant="primary" onClick={onExit} data-screen-action="">
                 {STUDY_STRINGS.done.back}
               </Button>
             )
@@ -642,6 +871,7 @@ export function Reviewer({
           action={
             <Button
               variant="primary"
+              data-screen-action=""
               onClick={() => {
                 void session.start();
               }}
@@ -663,15 +893,21 @@ export function Reviewer({
             // Scrollable regions must be keyboard-focusable (WCAG 2.1.1, axe scrollable-region-focusable).
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
-            className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+            // scroll-padding-top carries --study-answer-margin for the #answer scroll (answerMargin).
+            className="@container-size min-h-0 flex-1 scroll-pt-(--study-answer-margin) overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
           >
+            {/* The tile's top edge is anchored: half the card area's height less
+                --study-card-anchor (240), never under 32. Near the middle of a tall window, at the top of a short
+                one; the card grows downward, so revealing the answer never moves the question. */}
             <div
               data-card-width={cardWidth}
-              className={cx("mx-auto w-full px-6 py-8", CARD_WIDTHS[cardWidth])}
+              className={cx(
+                "mx-auto w-full px-6 pt-[max(calc(var(--spacing)*8),calc(50cqh-var(--study-card-anchor)))] pb-8",
+                CARD_WIDTHS[cardWidth],
+              )}
             >
               <CardStage
                 snap={snap}
-                reduced={reduced}
                 scheme={scheme}
                 platform={platform}
                 fontScale={fontScale}

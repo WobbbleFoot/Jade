@@ -69,6 +69,16 @@ export interface StudySnapshot {
   shownSeq: number;
   /** Cards answered in this session, oldest first. */
   history: readonly QueuedCard[];
+  /**
+   * The last answer's rating in this run (the session bar's leading end); null after a (re)start,
+   * so an Undo or a refused answer leaves no colour behind.
+   */
+  lastRating: Rating | null;
+  /**
+   * Answers the user gave in this session, counted up on every one and never down (not on Undo, a
+   * failed answer or a restart): the undo chip's key for "a fresh answer", which never repeats.
+   */
+  answerSeq: number;
   error: string | null;
 }
 
@@ -93,6 +103,13 @@ export interface StudySessionOptions {
    * before the queue is read; the study screen re-reads the script there.
    */
   onStart?: () => void;
+  /**
+   * Resolves once the next card has painted (the study screen: `afterNextPaint`). The queue
+   * refresh after an answer (counts, prefetch: more React commits and a card-frame load) waits
+   * for it, so the next card's first frame and its fade are not held up (§2.5, §5.3). The answer
+   * itself is written at once. Without it nothing waits (tests, the gallery).
+   */
+  afterNextPaint?: () => Promise<void>;
 }
 
 /** A-P11.04: grading keys from the card frame need the answer shown this long. */
@@ -128,6 +145,8 @@ export class StudySession {
     active: 0,
     shownSeq: 0,
     history: [],
+    lastRating: null,
+    answerSeq: 0,
     error: null,
   };
   private readonly listeners = new Set<() => void>();
@@ -154,11 +173,18 @@ export class StudySession {
    */
   private readonly customizing = new Map<CardId, { original: string; run: number }>();
   private readonly onStart: StudySessionOptions["onStart"];
+  private readonly afterNextPaint: StudySessionOptions["afterNextPaint"];
+  /** Ends the wait for the next card's paint early: the user acted again (reveal, answer). */
+  private hurryPaint: (() => void) | null = null;
   /**
    * The not-at-top backstop restarts once per refusal streak: a second refusal before any answer
    * succeeds shows the error. A successful answer or the user's `start()` re-arms it.
    */
   private backstopArmed = true;
+  /** Answers undone in this session, newest last, for Redo (`undoAnswer`, `redoAnswer`). */
+  private readonly undone: QueuedCard[] = [];
+  /** Collection Undos/Redos in flight (`whileReverting`): no answer is taken while one is. */
+  private reverting = 0;
   /** When the answer side of the current card was shown (A-P11.04). */
   private revealedAt: number | null = null;
 
@@ -172,6 +198,7 @@ export class StudySession {
     this.onLeech = options.onLeech;
     this.customizer = options.customizer;
     this.onStart = options.onStart;
+    this.afterNextPaint = options.afterNextPaint;
   }
 
   // ───────────────────────────── store interface ─────────────────────────────
@@ -212,6 +239,7 @@ export class StudySession {
       current: null,
       next: null,
       slots: [null, null, null],
+      lastRating: null,
       error: null,
     });
     try {
@@ -274,6 +302,7 @@ export class StudySession {
   }
 
   reveal(): void {
+    this.hurryPaint?.();
     if (this.snapshot.phase === "question") {
       this.revealedAt = this.now();
       this.set({ phase: "answer" });
@@ -294,7 +323,8 @@ export class StudySession {
 
   answer(rating: Rating): void {
     const { phase, current } = this.snapshot;
-    if (phase !== "answer" || !current) return;
+    if (phase !== "answer" || !current || this.reverting > 0) return;
+    this.hurryPaint?.();
     const { queued } = current;
     this.revealedAt = null;
     const { newState, customData } = chosenAnswer(queued.states, this.customFor(queued), rating);
@@ -309,25 +339,31 @@ export class StudySession {
       customData,
     };
     this.onAnswer?.(queued.card.id, rating);
-    // A refused answer (and the ones queued after it) was never written: history drops back here.
+    // A failed answer (and the ones queued after it) was never written: history drops back here.
     const historyBefore = this.snapshot.history.length;
     const history = [...this.snapshot.history, queued];
     const counts = {
       ...this.snapshot.counts,
       [queued.kind]: Math.max(0, this.snapshot.counts[queued.kind] - 1),
     };
+    const given = { history, counts, lastRating: rating, answerSeq: this.snapshot.answerSeq + 1 };
     if (this.snapshot.next) {
-      this.advanceTo(this.snapshot.next, { history, counts });
+      this.advanceTo(this.snapshot.next, given);
     } else {
-      this.set({ phase: "loading", current: null, history, counts });
+      this.set({ phase: "loading", current: null, ...given });
     }
 
     const gen = this.generation;
     this.pendingAnswers += 1;
     this.chain = this.chain.then(async () => {
       if (gen !== this.generation) return;
+      let saved = false;
       try {
         const result = await this.api.answer(answer);
+        saved = true;
+        // A saved answer ends the collection's redo chain, so an undone answer can't come back.
+        // One that failed wrote nothing: Redo still restores the undone answer.
+        this.changed();
         // Only this generation's answer ends its refusal streak (an older one may land after Undo).
         if (gen === this.generation) this.backstopArmed = true;
         if (result?.leeched) this.onLeech?.(answer.cardId);
@@ -335,13 +371,34 @@ export class StudySession {
         if (gen === this.generation) this.pendingAnswers -= 1;
         // A later answer is already queued: it will refresh with fresher data.
         if (this.pendingAnswers > 0 || gen !== this.generation) return;
+        // With no card shown (the answer left the session loading) there is no paint to wait
+        // for: refresh at once, or the session would sit on its loading state.
+        const paint = this.snapshot.phase === "loading" ? undefined : this.afterNextPaint;
+        if (paint) {
+          // A reveal or an answer during the wait ends it: a fast answer then finds its next card
+          // prefetched instead of a loading state that would drop its keys.
+          await new Promise<void>((resolve) => {
+            this.hurryPaint = resolve;
+            void paint().then(resolve);
+          });
+          this.hurryPaint = null;
+          if (this.pendingAnswers > 0 || gen !== this.generation) return;
+        }
         const queue = await this.api.queuedCards(this.fetchLimit);
         if (gen !== this.generation || this.pendingAnswers > 0) return;
         await this.reconcile(queue, gen);
       } catch (error) {
         if (gen !== this.generation) return;
+        // The answers queued after this one are never sent; if this one failed, it wasn't written
+        // either. They leave the history, and no Undo is offered for them: it would revert an
+        // earlier, saved change instead. A saved answer whose queue refresh failed stays.
+        const kept = saved ? historyBefore + 1 : historyBefore;
+        if (this.snapshot.history.length > kept)
+          this.set({
+            history: this.snapshot.history.slice(0, kept),
+            lastRating: saved ? rating : null,
+          });
         if (notAtTop(error)) {
-          this.set({ history: this.snapshot.history.slice(0, historyBefore) });
           // A rebuild put another card ahead of the one answered, or dropped it from the queues,
           // after `reconcile` last read them (so its `answerable` flag was stale): nothing was
           // written, so re-read from the head.
@@ -354,6 +411,49 @@ export class StudySession {
         this.fail(error);
       }
     });
+  }
+
+  /**
+   * Runs a collection Undo or Redo (`work`): no answer is taken until it settles. The backend
+   * reverts the change it has last, and `undoAnswer`/`redoAnswer` move the history's last entry, so
+   * an answer landing in between would be the one dropped (or would end the redo chain while
+   * `undone` still holds an entry). With answers held off, the history's last entry is the answer
+   * the backend reverted, and nothing can drift.
+   */
+  async whileReverting<T>(work: () => Promise<T>): Promise<T> {
+    this.reverting += 1;
+    try {
+      return await work();
+    } finally {
+      this.reverting -= 1;
+    }
+  }
+
+  /**
+   * The collection undid an answer (the reviewer's Undo, op `answerCard`): it leaves the history,
+   * so the session bar no longer counts it, and waits for a Redo. Nothing when this session has no
+   * answer left to undo (the answer was from before it).
+   */
+  undoAnswer(): void {
+    const undone = this.snapshot.history.at(-1);
+    if (!undone) return;
+    this.undone.push(undone);
+    this.set({ history: this.snapshot.history.slice(0, -1) });
+  }
+
+  /** The collection redid an answer: the last undone one counts again. */
+  redoAnswer(): void {
+    const redone = this.undone.pop();
+    if (redone) this.set({ history: [...this.snapshot.history, redone] });
+  }
+
+  /**
+   * A new change was saved (an answer, or another op: bury, flag, an edit; not an Undo or Redo).
+   * It ends the collection's redo chain, so no answer undone before it can come back: a later
+   * Redo redoes something else and must not count one.
+   */
+  changed(): void {
+    this.undone.length = 0;
   }
 
   /** Replaces the leech listener (the reviewer shows a toast). */

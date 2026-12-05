@@ -5,9 +5,10 @@
  */
 import { lazy, Suspense, useEffect, useState } from "react";
 import { toast } from "../../design/primitives/toast-store";
-import type { CardId } from "../../ipc/bindings";
+import { type CardId, commands } from "../../ipc/bindings";
 import { openWindow } from "../../platform/windows";
 import { useAppSettings } from "../settings/AppSettings";
+import type { EditNoteApi } from "../editor/EditNoteSheet";
 import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { ipcStudyApi } from "./api";
 import { scriptCustomizer } from "./custom-scheduling";
@@ -15,6 +16,7 @@ import { useConfigChanged } from "./custom-scheduling/live";
 import type { ScriptSandbox } from "./custom-scheduling/runner";
 import { Reviewer } from "./Reviewer";
 import { peekStudyScope, resetStudyScope } from "./scope";
+import { afterNextPaint } from "./paint";
 import { type StudyApi, StudySession } from "./session";
 import { STUDY_STRINGS } from "./strings";
 
@@ -38,7 +40,7 @@ export function StudyScreen({
   api = ipcStudyApi,
   makeSandbox,
 }: StudyScreenProps) {
-  const [{ session, customizer, scope, reread }] = useState(() => {
+  const [{ session, customizer, scope, reread, editApi }] = useState(() => {
     const scope = peekStudyScope();
     const scoped: StudyApi = { ...api, queuedCards: (limit) => api.queuedCards(limit, scope) };
     // Once a read applies after cards gave up on a timed-out one, those cards run again.
@@ -59,9 +61,10 @@ export function StudyScreen({
         }
       : null;
     let starts = 0;
-    const session: StudySession = new StudySession(
-      scoped,
-      c
+    const session: StudySession = new StudySession(scoped, {
+      // The queue refresh after an answer waits for the next card's first frames (§2.5, §5.3).
+      afterNextPaint: () => afterNextPaint(),
+      ...(c
         ? {
             customizer: (q) => c.customize(q),
             // Undo/Redo and retry restart the session; Undo of a script save made in this window
@@ -75,9 +78,23 @@ export function StudyScreen({
               if (starts > 1) void c.refresh();
             },
           }
-        : {},
-    );
-    return { customizer: c, scope, session, reread };
+        : {}),
+    });
+    // A saved edit is a new change: it ends the collection's redo chain, so the session's too.
+    // Only the save itself: the edit's Undo (the sheet's toast) calls `onSaved` as well.
+    const editApi: EditNoteApi = {
+      notesGet: commands.notesGet,
+      notetypesGet: commands.notetypesGet,
+      tagsAll: commands.tagsAll,
+      collectionUndo: commands.collectionUndo,
+      mediaAddFile: commands.mediaAddFile,
+      notesUpdate: async (...args) => {
+        const result = await commands.notesUpdate(...args);
+        if (result.status === "ok") session.changed();
+        return result;
+      },
+    };
+    return { customizer: c, scope, session, reread, editApi };
   });
   useConfigChanged(reread);
   useEffect(() => {
@@ -91,6 +108,7 @@ export function StudyScreen({
     [customizer],
   );
   const { open, sheet, noteId } = useEditNoteSheet({
+    api: editApi,
     onSaved: () => {
       void session.refreshCurrent();
     },

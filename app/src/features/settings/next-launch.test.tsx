@@ -149,11 +149,18 @@ describe("Study settings on the next launch", () => {
     expect(screen.queryByRole("group", { name: "Cards left" })).toBeNull();
   });
 
+  it("Show next review time above answer buttons, turned on", async () => {
+    await today({ ui: { showIntervalLabels: true } });
+    await studying();
+    // fakeApi's cards: Good is due in 8 days.
+    expect((await answerButtons())[2]).toHaveAccessibleName("Good, in 8 days");
+  });
+
   it("Show next review time above answer buttons, turned off", async () => {
     await today({ ui: { showIntervalLabels: false } });
     await studying();
     for (const button of await answerButtons()) {
-      expect(button).not.toHaveAccessibleName(/next in/);
+      expect(button).not.toHaveAccessibleName(/, in /);
     }
   });
 

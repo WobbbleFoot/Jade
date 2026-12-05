@@ -132,4 +132,17 @@ describe("runCardAction over the mock backend", () => {
     };
     await expect(runCardAction(api, "buryCard", target())).rejects.toThrow("x");
   });
+
+  // AW-REF-c1 r2: the redo chain ends on the write, not on the toast's read-back.
+  it("reports the saved mark before the note's read-back fails; a failed write reports none", async () => {
+    const error = { status: "error" as const, error: { kind: "Db" as const, message: "x" } };
+    const saved = vi.fn();
+    const readFails = { ...commands, notesGet: () => Promise.resolve(error) };
+    await expect(runCardAction(readFails, "toggleMark", target(), saved)).rejects.toThrow("x");
+    expect(saved).toHaveBeenCalledTimes(1);
+    const writeFails = { ...commands, browserToggleMark: () => Promise.resolve(error) };
+    saved.mockClear();
+    await expect(runCardAction(writeFails, "toggleMark", target(), saved)).rejects.toThrow("x");
+    expect(saved).not.toHaveBeenCalled();
+  });
 });
