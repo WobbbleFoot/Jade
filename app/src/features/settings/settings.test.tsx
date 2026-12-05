@@ -1,5 +1,5 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { APP_NAME } from "../../config/brand";
 import { renderThemed } from "../../design/testing";
@@ -55,6 +55,15 @@ describe("model", () => {
     expect(ui.showTimer).toBe(false);
     expect(ui.language).toBe("en");
     expect(ui).not.toHaveProperty("extra");
+  });
+
+  // STUDY-CARD-RESTYLE R3 (owner: "Study section, on by default (Recommended)").
+  it("Focus mode while studying is on by default; only a boolean is kept", () => {
+    expect(DEFAULT_UI_PREFS.studyFocus).toBe(true);
+    expect(sanitizeUiPrefs({}).studyFocus).toBe(true);
+    expect(sanitizeUiPrefs({ studyFocus: "no" }).studyFocus).toBe(true);
+    expect(sanitizeUiPrefs({ studyFocus: 0 }).studyFocus).toBe(true);
+    expect(sanitizeUiPrefs({ studyFocus: false }).studyFocus).toBe(false);
   });
 
   it("clamps preference numbers", () => {
@@ -241,6 +250,28 @@ describe("Settings window", () => {
     await waitFor(() => {
       expect(set).toHaveBeenCalledWith(UI_PREFS_KEY, expect.objectContaining({ showTimer: true }));
     });
+  });
+
+  // STUDY-CARD-RESTYLE R3 (owner: "a single setting that sits in the correct section";
+  // "Study section, on by default (Recommended)").
+  it("has Focus mode while studying in Study › Reviewing, on by default, explained, and saved", async () => {
+    const user = userEvent.setup();
+    const set = vi.fn(commands.configSetJson);
+    renderThemed(<SettingsWindow api={withApi({ configSetJson: set })} initialTab="study" />);
+    const reviewing = await screen.findByRole("group", { name: "Reviewing" });
+    const focus = within(reviewing).getByRole("switch", { name: "Focus mode while studying" });
+    expect(focus).toBeChecked();
+    expect(focus).toHaveAccessibleDescription(
+      "Hides the sidebar and the toolbar buttons while you study.",
+    );
+    await user.click(focus);
+    await waitFor(() => {
+      expect(set).toHaveBeenCalledWith(
+        UI_PREFS_KEY,
+        expect.objectContaining({ studyFocus: false }),
+      );
+    });
+    expect(focus).not.toBeChecked();
   });
 
   it("rolls back and explains a failed save", async () => {

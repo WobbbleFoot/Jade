@@ -37,6 +37,7 @@ import type { SyncApi } from "../sync/api";
 import { AppSettingsProvider, useAppSettings } from "./AppSettings";
 import { useSettings } from "./api";
 import type { UiPrefs } from "./model";
+import { SettingsWindow } from "./SettingsWindow";
 
 // jsdom has no layout: ProseMirror's scroll-into-view asks ranges/text nodes for rects.
 beforeAll(() => {
@@ -232,6 +233,53 @@ describe("General settings on the next launch", () => {
     await commands.decksSetCurrent(1);
     await tomorrow(frame(memoryStorage()));
     expect(screen.getByText("today screen")).toBeInTheDocument();
+  });
+});
+
+describe("Focus mode while studying on the next launch (STUDY-CARD-RESTYLE R3)", () => {
+  /** The main window with a Study screen; opens Study the way the menu does. */
+  async function studyInFrame() {
+    const bus = createCommandBus();
+    await tomorrow(
+      <CommandBusContext value={bus}>
+        <AppFrame
+          platform="linux"
+          tauri={false}
+          storage={memoryStorage()}
+          screens={{ ...SCREENS, study: () => <p>study screen</p> }}
+          overlays={{}}
+        />
+      </CommandBusContext>,
+    );
+    act(() => {
+      bus.dispatch("studyNow", "program");
+    });
+    await screen.findByText("study screen");
+  }
+  const sidebarShown = () =>
+    screen.getByRole("button", { name: "Toggle Sidebar" }).getAttribute("aria-pressed");
+
+  it("turned off: Study keeps the sidebar and the toolbar's Search and Add", async () => {
+    await today({ ui: { studyFocus: false } });
+    await studyInFrame();
+    expect(sidebarShown()).toBe("true");
+    expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
+  });
+
+  it("on (the default): Study folds the sidebar and hides Search and Add", async () => {
+    await studyInFrame();
+    expect(sidebarShown()).toBe("false");
+    expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+  });
+
+  it("turned off: the Settings window shows it off", async () => {
+    await today({ ui: { studyFocus: false } });
+    await tomorrow(<SettingsWindow initialTab="study" />);
+    expect(
+      await screen.findByRole("switch", { name: "Focus mode while studying" }),
+    ).not.toBeChecked();
   });
 });
 

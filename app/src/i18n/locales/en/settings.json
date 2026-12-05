@@ -123,6 +123,8 @@
   "settings.insights.statRowsNote": "Choose which rows the card details show, and in what order.",
   "settings.insights.streak": "Show study streak on deck screens",
   "settings.study.cardWidth": "Card width",
+  "settings.study.focus": "Focus mode while studying",
+  "settings.study.focusNote": "Hides the sidebar and the toolbar buttons while you study.",
   "settings.study.hour": "{h}:00",
   "settings.study.intervals": "Show next review time above answer buttons",
   "settings.study.learnAhead": "Show learning cards early by",

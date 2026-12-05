@@ -289,15 +289,17 @@ export function AppFrame({
   const route = shownRoute(currentRoute(nav), insightsEnabled);
   // Focus layout (§5.3, AW-REF-c1): Study folds the sidebar away. The toggle opens it for this
   // visit only (`studyPeek`); nothing about Study is saved, so leaving it brings back the sidebar
-  // as the user had it.
+  // as the user had it. Settings › Study › "Focus mode while studying" (STUDY-CARD-RESTYLE R3)
+  // turns it off: then Study is laid out like any other screen. A change applies at once.
   const studying = route.screen === "study";
+  const focused = studying && settings.ui.studyFocus;
   const [studyPeek, setStudyPeek] = useState(false);
-  const [wasStudying, setWasStudying] = useState(studying);
-  if (wasStudying !== studying) {
-    setWasStudying(studying);
+  const [wasFocused, setWasFocused] = useState(focused);
+  if (wasFocused !== focused) {
+    setWasFocused(focused);
     setStudyPeek(false);
   }
-  const wideCollapsed = studying ? !studyPeek : savedCollapsed;
+  const wideCollapsed = focused ? !studyPeek : savedCollapsed;
   // The deck Study reports it is studying (`onStudyDeck`; null: the whole collection, none known,
   // or Study gone). Custom study from Study uses only this.
   const [studyDeck, setStudyDeck] = useState<number | null>(null);
@@ -468,7 +470,7 @@ export function AppFrame({
       setNarrowOpen(!next);
       return;
     }
-    if (studying) {
+    if (focused) {
       setStudyPeek(!next);
       return;
     }
@@ -652,7 +654,7 @@ export function AppFrame({
   // shortcuts and the palette still run them; End Session stands in for Back), the title is only
   // for `main`'s name, and the bar keeps its height so the card does not move.
   const toolbarActions: ToolbarAction[] = [
-    ...(studying
+    ...(focused
       ? []
       : [
           {
@@ -709,7 +711,7 @@ export function AppFrame({
       >
         <PanelLeft className="rtl:-scale-x-100" />
       </IconButton>
-      {!studying && (
+      {!focused && (
         <>
           <IconButton
             label={STRINGS.toolbar.back}
@@ -735,7 +737,7 @@ export function AppFrame({
       )}
       <div
         id={titleId}
-        className={studying ? "sr-only" : "ms-1 min-w-0 truncate text-ui font-semibold text-label"}
+        className={focused ? "sr-only" : "ms-1 min-w-0 truncate text-ui font-semibold text-label"}
       >
         {STRINGS.screens[route.screen]}
       </div>

@@ -19,6 +19,8 @@ export interface UiPrefs {
   showIntervalLabels: boolean;
   twoButtonMode: boolean;
   cardWidth: CardWidth;
+  /** Focus layout while studying (DESIGN_SYSTEM §5.3): sidebar folded, quiet toolbar. */
+  studyFocus: boolean;
   showTimer: boolean;
   pasteBehavior: PasteBehavior;
   autoSyncOnOpenClose: boolean;
@@ -34,6 +36,7 @@ export const DEFAULT_UI_PREFS: Readonly<UiPrefs> = {
   showIntervalLabels: true,
   twoButtonMode: false,
   cardWidth: "default",
+  studyFocus: true,
   showTimer: false,
   pasteBehavior: "keepFormatting",
   autoSyncOnOpenClose: true,
@@ -69,6 +72,7 @@ export function sanitizeUiPrefs(input: unknown): UiPrefs {
     showIntervalLabels: bool(raw["showIntervalLabels"], d.showIntervalLabels),
     twoButtonMode: bool(raw["twoButtonMode"], d.twoButtonMode),
     cardWidth: oneOf(WIDTHS, raw["cardWidth"], d.cardWidth),
+    studyFocus: bool(raw["studyFocus"], d.studyFocus),
     showTimer: bool(raw["showTimer"], d.showTimer),
     pasteBehavior: oneOf(PASTE, raw["pasteBehavior"], d.pasteBehavior),
     autoSyncOnOpenClose: bool(raw["autoSyncOnOpenClose"], d.autoSyncOnOpenClose),

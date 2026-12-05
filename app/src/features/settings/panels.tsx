@@ -209,6 +209,14 @@ export function StudyPanel({ data, setPrefs, setUi }: PanelProps) {
       </FormSection>
       <FormSection headerStyle="title" header={s.sectionReview}>
         <ToggleRow
+          label={s.focus}
+          description={s.focusNote}
+          checked={data.ui.studyFocus}
+          onChange={(studyFocus) => {
+            setUi({ studyFocus });
+          }}
+        />
+        <ToggleRow
           label={s.remaining}
           checked={data.ui.showRemainingCounts}
           onChange={(showRemainingCounts) => {
