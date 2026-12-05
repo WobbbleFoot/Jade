@@ -598,11 +598,11 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
       reveal(render);
       render({ html: Q, side: "answer", seq: 3 });
       expect(anims.every((a) => a.cancelled)).toBe(true);
-      // Neither a late resize nor the fallback timer touches the torn-down animations.
+      // Neither a late resize nor the fallback or ceiling timers touch the torn-down animations.
       for (const a of anims) a.playState = "paused";
       inner(89);
       window.dispatchEvent(new Event("resize"));
-      vi.advanceTimersByTime(1000);
+      vi.advanceTimersByTime(2000);
       expect(held()).toBe(true);
     });
 
@@ -655,6 +655,25 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
       expect(held()).toBe(true);
       await vi.advanceTimersByTimeAsync(1);
       expect(playing()).toBe(true);
+    });
+
+    // Review round 2: a render that never sends `drawn` (the frame has no width when it settles)
+    // must not keep the answer at opacity 0 forever: a ceiling from the reveal plays it.
+    it("plays after a ceiling from the reveal when drawn never goes out (zero width)", () => {
+      vi.useFakeTimers();
+      const { render, posted } = setup();
+      inner(33);
+      height(document.body, "scrollHeight", 33);
+      render({ html: Q });
+      vi.spyOn(window, "innerWidth", "get").mockReturnValue(0);
+      height(document.body, "scrollHeight", 89);
+      render({ html: Q, side: "answer", seq: 2 });
+      expect(posted.some((m) => m.type === "drawn" && m.seq === 2)).toBe(false);
+      vi.advanceTimersByTime(1799);
+      expect(held()).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(playing()).toBe(true);
+      expect(anims.every((a) => a.plays === 1)).toBe(true);
     });
 
     it("does not replay an animation that is no longer held (finished or idle)", () => {

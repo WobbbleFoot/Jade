@@ -28,6 +28,8 @@ const IMAGE_DELAY_MS = 800;
 /** The delayed image's file name (served from the media base, whatever host it is on), and its height. */
 const SLOW_IMAGE = "jade-reveal-slow.svg";
 const SLOW_IMAGE_PX = 200;
+/** The reveal fade's length (runtime.ts REVEAL_MS, DESIGN_SYSTEM §5.3), the same under Reduce Motion. */
+const REVEAL_MS = 120;
 /** Opacity at or under this counts as hidden. */
 const HIDDEN = 0.01;
 /** Sub-pixel tolerance for the question's text box. */
@@ -97,9 +99,35 @@ async function activeFrame(page: Page): Promise<Frame> {
 /** Starts the per-frame sampler inside the card frame; it stops itself `sampleMs` after the answer is in. */
 async function startSampler(frame: Frame, sampleMs: number) {
   await frame.evaluate((ms) => {
-    const w = window as unknown as { __samples: unknown[]; __sampled: boolean };
+    const w = window as unknown as {
+      __samples: unknown[];
+      __sampled: boolean;
+      __fades?: { duration: unknown; finished: boolean }[];
+    };
     w.__samples = [];
     w.__sampled = false;
+    // Records the opacity animations the frame starts (the reveal fade) and whether each ran to
+    // its end: a check that does not depend on catching a 120 ms fade between rAF gaps.
+    if (!w.__fades) {
+      const animate = Object.getOwnPropertyDescriptor(Element.prototype, "animate")
+        ?.value as Element["animate"];
+      Element.prototype.animate = function (this: Element, keyframes, options) {
+        const a = animate.call(this, keyframes, options);
+        if (JSON.stringify(keyframes).includes("opacity")) {
+          const fade = {
+            duration: typeof options === "object" ? options.duration : options,
+            finished: false,
+          };
+          w.__fades?.push(fade);
+          a.finished.then(
+            () => (fade.finished = true),
+            () => undefined,
+          );
+        }
+        return a;
+      };
+    }
+    w.__fades = [];
     const now = () => performance.timeOrigin + performance.now();
     let started: number | null = null;
     const tick = () => {
@@ -152,9 +180,17 @@ async function startSampler(frame: Frame, sampleMs: number) {
   );
 }
 
-async function readSamples(frame: Frame): Promise<Sample[]> {
+async function readSamples(
+  frame: Frame,
+): Promise<{ samples: Sample[]; fades: { duration: unknown; finished: boolean }[] }> {
   await frame.waitForFunction(() => (window as unknown as { __sampled: boolean }).__sampled);
-  return frame.evaluate(() => (window as unknown as { __samples: Sample[] }).__samples);
+  return frame.evaluate(() => {
+    const w = window as unknown as {
+      __samples: Sample[];
+      __fades: { duration: unknown; finished: boolean }[];
+    };
+    return { samples: w.__samples, fades: w.__fades };
+  });
 }
 
 /** The largest gap between two answer samples, in ms (WebKit may throttle a frame's rAF). */
@@ -167,7 +203,8 @@ const gaps = (samples: Sample[]) =>
  * `IMAGE_DELAY_MS`. The card's HTML and CSS in the collection are untouched.
  */
 async function installSlowImage(page: Page) {
-  await page.route(`**/${SLOW_IMAGE}`, async (route) => {
+  // Any query: each answer asks for its own URL, so no round finds the image in the cache.
+  await page.route(new RegExp(`/${SLOW_IMAGE.replace(".", "\\.")}(\\?|$)`), async (route) => {
     await new Promise((resolve) => setTimeout(resolve, IMAGE_DELAY_MS));
     await route.fulfill({
       contentType: "image/svg+xml",
@@ -182,7 +219,7 @@ async function installSlowImage(page: Page) {
         const d = e.data as { type?: unknown; payload?: { side?: unknown; html?: unknown } } | null;
         if (d?.type !== "render" || d.payload?.side !== "answer") return;
         if (typeof d.payload.html === "string")
-          d.payload.html += `<div><img src="${name}" alt=""></div>`;
+          d.payload.html += `<div><img src="${name}?r=${Math.random().toString(36).slice(2)}" alt=""></div>`;
       },
       true,
     );
@@ -211,10 +248,12 @@ async function revealRounds(
   const sampleMs = slowImage ? SAMPLE_MS + IMAGE_DELAY_MS * 2 : SAMPLE_MS;
   const label = `slow=${String(slow)}${reduceMotion ? " reduceMotion" : ""}${slowImage ? " slowImage" : ""}`;
   const results: {
+    visibleMs: number | null;
     clipped: number;
     dips: number;
     grew: number;
     fading: number;
+    fades: { duration: unknown; finished: boolean }[];
     moved: number;
     summary: string;
   }[] = [];
@@ -225,7 +264,7 @@ async function revealRounds(
     });
     await startSampler(frame, sampleMs);
     await page.keyboard.press("Space");
-    const samples = await readSamples(frame);
+    const { samples, fades } = await readSamples(frame);
     const press = await page.evaluate(
       () => (window as unknown as { __press?: number }).__press ?? Number.NaN,
     );
@@ -278,15 +317,18 @@ async function revealRounds(
       `round ${String(round)} ${label}: clipped frames ${String(clipped.length)}` +
       ` (${clipped.map((s) => `${String(s.scrollHeight)}>${String(s.innerHeight)}`).join(" ")}),` +
       ` opacity dips ${String(dips.length)}, mid-fade frames ${String(fading.length)},` +
+      ` fades ${String(fades.length)} (ran to the end ${String(fades.filter((f) => f.finished).length)}, ms ${fades.map((f) => String(f.duration)).join("/")}),` +
       ` grew after visible ${String(grew.length)} (${String(firstVisible?.scrollHeight)}→${String(last?.scrollHeight)}),` +
       ` Space→answer visible ${String(visibleMs)} ms, question moved ${moved.toFixed(2)} px,` +
       ` ${String(after.length)} answer frames, largest gap ${gaps(after)} ms`;
     note("reveal", summary);
     results.push({
+      visibleMs,
       clipped: clipped.length,
       dips: dips.length,
       grew: grew.length,
       fading: fading.length,
+      fades,
       moved,
       summary,
     });
@@ -319,15 +361,25 @@ test("the reveal without a slow commit: never clipped, question still", async ({
 });
 
 test("an answer image that loads late: the fade waits for it, never clipped", async ({ page }) => {
-  expectSteadyReveal(await revealRounds(page, { slow: false, slowImage: true }));
+  const results = await revealRounds(page, { slow: false, slowImage: true });
+  expectSteadyReveal(results);
+  // Every round waited for its own cold image: the answer shows only after it arrived.
+  for (const r of results)
+    expect(r.visibleMs ?? 0, `Space→answer visible; ${r.summary}`).toBeGreaterThanOrEqual(
+      IMAGE_DELAY_MS,
+    );
 });
 
 test("Reduce Motion: the same fade, never clipped (§5.3)", async ({ page }) => {
   const results = await revealRounds(page, { slow: true, reduceMotion: true });
   expectSteadyReveal(results);
-  // The fade still runs under Reduce Motion: some reveal is caught mid-fade.
-  expect(
-    results.some((r) => r.fading > 0),
-    results.map((r) => r.summary).join("; "),
-  ).toBe(true);
+  // The fade still runs under Reduce Motion: every reveal starts its 120 ms opacity fade and it
+  // runs to the end (mid-fade frames are reported, but WebKit's iframe rAF can skip them all).
+  for (const r of results) {
+    expect(r.fades.length, `reveal fades; ${r.summary}`).toBeGreaterThan(0);
+    expect(
+      r.fades.every((f) => f.duration === REVEAL_MS && f.finished),
+      `every fade is ${String(REVEAL_MS)} ms and ran to the end; ${r.summary}`,
+    ).toBe(true);
+  }
 });
