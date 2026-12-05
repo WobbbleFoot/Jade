@@ -3,7 +3,7 @@
  * studying (`onStudyDeck`), never a deck it remembered itself; no deck means the "open a deck"
  * toast. Custom study built from inside Study replaces the Study entry rather than stacking one.
  */
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { useEffect, useState } from "react";
@@ -93,6 +93,12 @@ const SCREENS: ScreenRegistry = {
 };
 
 const OVERLAYS: OverlayRegistry = {
+  cardInfo: ({ open }) =>
+    open ? (
+      <div role="dialog" aria-label="Card Info">
+        fake card info
+      </div>
+    ) : null,
   customStudy: ({ open, deckId, onStudy }) =>
     open ? (
       <div role="dialog" aria-label="Custom Study">
@@ -330,5 +336,88 @@ describe("custom study from Study, round 2 (AW-REF-c3 r2)", () => {
     });
     expect(await screen.findByText("fake custom study 2")).toBeInTheDocument();
     expect(screen.queryByText("Open a deck to use Custom Study.")).toBeNull();
+  });
+});
+
+describe("custom study from Study, rare paths (AW-REF-c3-EDGES)", () => {
+  const session = () => screen.getByText(/^session \d+$/).textContent;
+  const settle = () =>
+    act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    });
+
+  it("a replaced Study on the same route is a new screen: focus with nowhere to be goes to its heading", async () => {
+    const user = userEvent.setup();
+    await studyFrench();
+    customStudy();
+    await user.click(await screen.findByRole("button", { name: "Build" }));
+    await heading("study Custom Study Session");
+    const first = session();
+    // Focus in the old session, which the rebuild takes away (a click that doesn't move focus).
+    screen.getByRole("button", { name: "End Session" }).focus();
+    fireEvent.click(screen.getByRole("button", { name: "Build" }));
+    await waitFor(() => {
+      expect(session()).not.toBe(first);
+    });
+    await waitFor(() => {
+      expect(document.activeElement?.tagName).toBe("H1");
+    });
+    expect(document.activeElement?.closest("main")).not.toBeNull();
+  });
+
+  it("choosing the screen on show again stays a no-op, even while a change is pending", async () => {
+    launch();
+    await heading("today screen");
+    (document.activeElement as HTMLElement | null)?.blur();
+    // Plain: the same entry, nothing happens.
+    act(() => {
+      bus.dispatch("goToday", "menu");
+    });
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+    // Chosen again while a change to Decks is pending: the change is cancelled and Today stays
+    // the same screen (no remount, no focus move), as before.
+    act(() => {
+      bus.dispatch("goDecks", "menu");
+      bus.dispatch("goToday", "menu");
+    });
+    await settle();
+    expect(screen.getByRole("heading", { name: "today screen" })).toBeInTheDocument();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("a failed deck read after a build inside Study keeps Study's heading", async () => {
+    const user = userEvent.setup();
+    await studyFrench();
+    customStudy();
+    const first = session();
+    frameRead = () => {
+      throw new Error("backend down");
+    };
+    await user.click(await screen.findByRole("button", { name: "Build" }));
+    await waitFor(() => {
+      expect(session()).not.toBe(first);
+    });
+    expect(screen.getByRole("heading", { name: "study French" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "study Spanish" })).toBeNull();
+  });
+
+  it("an overlay opened while custom study waits for the deck read stays: custom study skips", async () => {
+    const read = deferred<number | null>();
+    studyRead = () => read.promise;
+    await studyFrench();
+    customStudy();
+    act(() => {
+      bus.dispatch("openCardInfo", "menu");
+    });
+    expect(await screen.findByText("fake card info")).toBeInTheDocument();
+    await act(async () => {
+      read.resolve(2);
+      await read.promise;
+    });
+    await settle();
+    expect(screen.getByText("fake card info")).toBeInTheDocument();
+    expect(screen.queryByText(/fake custom study/)).toBeNull();
   });
 });

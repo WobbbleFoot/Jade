@@ -139,7 +139,7 @@ export function StudyScreen({
   const deck = scope === "collection" ? null : currentDeck;
   useEffect(() => {
     onStudyDeck?.(scope === "collection" ? Promise.resolve(null) : deckRead.current);
-  }, [onStudyDeck, scope]);
+  }, [onStudyDeck, scope, endApi]);
   useEffect(
     () => () => {
       onStudyDeck?.(Promise.resolve(null));
