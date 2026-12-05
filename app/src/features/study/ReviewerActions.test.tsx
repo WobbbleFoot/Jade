@@ -68,7 +68,7 @@ async function mount(props: Partial<Parameters<typeof Reviewer>[0]> = {}) {
     </CommandBusContext.Provider>,
   );
   await act(() => session.start());
-  return { ...f, ...a, session, bus, user: userEvent.setup() };
+  return { ...f, ...a, studyApi: f.api, session, bus, user: userEvent.setup() };
 }
 
 afterEach(() => {
@@ -341,6 +341,19 @@ describe("the undo chip (§5.3 Undo)", () => {
     await wait(0);
     expect(t.calls).toEqual(["undo"]);
     expect(bar()).toHaveAttribute("aria-valuenow", "33");
+  });
+
+  // AW-REF-c1 r1 (data safety): its Undo would revert an earlier, saved change instead.
+  it("is not offered for an answer that failed to save", async () => {
+    const t = await mount();
+    await answer(t.session);
+    await wait(5000);
+    expectGone();
+    t.studyApi.fail.answer = true;
+    await answer(t.session);
+    await wait(0);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expectGone();
   });
 
   it("restarts its 5 s on each new answer", async () => {

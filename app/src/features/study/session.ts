@@ -331,11 +331,9 @@ export class StudySession {
       customData,
     };
     this.onAnswer?.(queued.card.id, rating);
-    // A refused answer (and the ones queued after it) was never written: history drops back here.
+    // A failed answer (and the ones queued after it) was never written: history drops back here.
     const historyBefore = this.snapshot.history.length;
     const history = [...this.snapshot.history, queued];
-    // A new change ends the collection's redo chain, so an undone answer can't come back.
-    this.undone.length = 0;
     const counts = {
       ...this.snapshot.counts,
       [queued.kind]: Math.max(0, this.snapshot.counts[queued.kind] - 1),
@@ -352,6 +350,9 @@ export class StudySession {
       if (gen !== this.generation) return;
       try {
         const result = await this.api.answer(answer);
+        // A saved answer ends the collection's redo chain, so an undone answer can't come back.
+        // One that failed wrote nothing: Redo still restores the undone answer.
+        this.changed();
         // Only this generation's answer ends its refusal streak (an older one may land after Undo).
         if (gen === this.generation) this.backstopArmed = true;
         if (result?.leeched) this.onLeech?.(answer.cardId);
@@ -375,8 +376,10 @@ export class StudySession {
         await this.reconcile(queue, gen);
       } catch (error) {
         if (gen !== this.generation) return;
+        // Nothing was written: the answer (and the ones queued after it) leaves the history, and
+        // no Undo is offered for it, which would revert an earlier, saved change instead.
+        this.set({ history: this.snapshot.history.slice(0, historyBefore), lastRating: null });
         if (notAtTop(error)) {
-          this.set({ history: this.snapshot.history.slice(0, historyBefore) });
           // A rebuild put another card ahead of the one answered, or dropped it from the queues,
           // after `reconcile` last read them (so its `answerable` flag was stale): nothing was
           // written, so re-read from the head.
@@ -407,6 +410,15 @@ export class StudySession {
   redoAnswer(): void {
     const redone = this.undone.pop();
     if (redone) this.set({ history: [...this.snapshot.history, redone] });
+  }
+
+  /**
+   * A new change was saved (an answer, or another op: bury, flag, an edit; not an Undo or Redo).
+   * It ends the collection's redo chain, so no answer undone before it can come back: a later
+   * Redo redoes something else and must not count one.
+   */
+  changed(): void {
+    this.undone.length = 0;
   }
 
   /** Replaces the leech listener (the reviewer shows a toast). */

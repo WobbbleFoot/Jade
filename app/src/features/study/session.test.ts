@@ -123,6 +123,43 @@ describe("StudySession", () => {
     expect(t.snap().history).toHaveLength(0);
   });
 
+  // AW-REF-c1 r1: only a saved answer ends the collection's redo chain, so only it ends the
+  // session's; otherwise Redo restores the answer and the session bar would not count it.
+  it("an answer that fails to save leaves Redo able to restore the undone answer", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    for (const r of ["good", "hard"] as const) {
+      t.session.reveal();
+      t.session.answer(r);
+      await settle();
+    }
+    t.session.undoAnswer();
+    await t.session.start(); // the reviewer reloads after an Undo
+    await settle();
+    t.api.fail.answer = true;
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().history.map((c) => c.card.id)).toEqual([1]);
+    t.session.redoAnswer();
+    expect(t.snap().history.map((c) => c.card.id)).toEqual([1, 2]);
+  });
+
+  it("another change (bury, flag, edit) ends the redo chain", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    t.session.undoAnswer();
+    t.session.changed();
+    t.session.redoAnswer(); // the collection redid an older answer, not this session's
+    expect(t.snap().history).toHaveLength(0);
+  });
+
   it("shows the prefetched card synchronously on answer (no IPC on the critical path)", async () => {
     const t = setup();
     await t.session.start();
@@ -467,6 +504,45 @@ describe("StudySession", () => {
     reject(new CommandError({ kind: "InvalidInput", message: "not at top of queue" }));
     await settle();
     expect(t.snap().phase).toBe("question");
+    expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
+  });
+
+  // AW-REF-c1 r1 (data safety): an answer that was not saved must not stay offered for Undo, or
+  // the chip's Undo would revert an earlier, saved change.
+  it("an answer refused as not at the top leaves no last rating and no history entry", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    t.session.answer("hard"); // card 1, saved
+    await settle();
+    t.api.answer = refuse;
+    t.session.reveal();
+    t.session.answer("good"); // refused: the one restart of this streak
+    await settle();
+    t.session.reveal();
+    t.session.answer("easy"); // refused again in a row: the error screen
+    await settle();
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().lastRating).toBeNull();
+    expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
+  });
+
+  it("an answer that fails with another error leaves no last rating and no history entry", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    t.session.answer("hard"); // card 1, saved
+    await settle();
+    t.api.fail.answer = true;
+    t.session.reveal();
+    t.session.answer("good"); // card 2, not saved
+    t.session.reveal();
+    t.session.answer("easy"); // card 3, queued behind it, never sent
+    await settle();
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().lastRating).toBeNull();
     expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
   });
 
