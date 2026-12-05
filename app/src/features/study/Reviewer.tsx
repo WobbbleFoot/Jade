@@ -61,7 +61,7 @@ import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandl
 import { type ActionHandler, DECLINED } from "../../platform";
 import { deckPath, deckPathLead, fullDeckPath } from "./deck-path";
 import { DEFAULT_COLLAPSE_SECS, formatAnswerIntervalLong } from "./format";
-import { isEditableTarget, type StudyKey, studyKeyAction } from "./keys";
+import { isButtonTarget, isEditableTarget, type StudyKey, studyKeyAction } from "./keys";
 import { markNextShown } from "./perf";
 import type { SlotIndex, StudySession, StudySnapshot } from "./session";
 import { STUDY_STRINGS } from "./strings";
@@ -89,10 +89,15 @@ const BLANK_CARD: RenderedCard = {
 
 /**
  * Where a revealed #answer lands below the card area's top, in CSS px: the
- * `--study-answer-margin` token (tokens.css), which the scroll needs as a number. jsdom has no
- * stylesheet to read it from at run time, so Reviewer.test.tsx keeps the two equal.
+ * `--study-answer-margin` token (tokens.css), read at run time. The token is a `calc()`, and a
+ * custom property's computed value keeps it unevaluated ("calc(4px * 2)"), so the card area takes
+ * it as its `scroll-padding-top`, which the browser resolves to px. Without a stylesheet (jsdom)
+ * that is empty: the token's value today, 8.
  */
-export const ANSWER_MARGIN = 8;
+function answerMargin(area: HTMLElement): number {
+  const px = parseFloat(getComputedStyle(area).scrollPaddingTop);
+  return Number.isNaN(px) ? 8 : px;
+}
 
 /** The next card fades in over the card duration (§2.5: within 120 ms, no movement). */
 const SLOT_FADE_IN = "transition-opacity duration-(--motion-dur-card) ease-fade";
@@ -651,6 +656,8 @@ export function Reviewer({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || isEditableTarget(e.target)) return;
+      // Space/↩ on a focused button press it (Tab to "Undo Good", ↩ undoes); 1–4 still grade.
+      if ((e.key === " " || e.key === "Enter") && isButtonTarget(e.target)) return;
       // Catalogue shortcuts reach the bus through the app's keyboard layer; only the reviewer's
       // aliases (Z, F5) are handled here.
       if (limit.open || sheetOpen) return;
@@ -691,7 +698,7 @@ export function Reviewer({
     const answerInView = hostTop + answerAt.top;
     if (answerInView <= el.clientHeight * 0.6) return;
     scrolledFor.current = snap.shownSeq;
-    const target = el.scrollTop + answerInView - ANSWER_MARGIN;
+    const target = el.scrollTop + answerInView - answerMargin(el);
     if (typeof el.scrollTo === "function")
       el.scrollTo({ top: target, behavior: reduced ? "auto" : "smooth" });
     else el.scrollTop = target;
@@ -728,6 +735,18 @@ export function Reviewer({
       scroller.current ??
       root.current?.querySelector<HTMLElement>("[data-screen-action]") ??
       root.current;
+    if (target && target === root.current) {
+      // The reviewer is focusable only while it holds this focus: a permanent tabIndex would let
+      // a click on empty bar space focus it (and draw its ring).
+      target.setAttribute("tabindex", "-1");
+      target.addEventListener(
+        "blur",
+        () => {
+          target.removeAttribute("tabindex");
+        },
+        { once: true },
+      );
+    }
     target?.focus({ preventScroll: true });
   }, []);
   const undoLive = useFreshAnswer(snap.lastRating === null ? null : String(snap.answerSeq));
@@ -736,8 +755,6 @@ export function Reviewer({
     <section
       ref={root}
       aria-label={STUDY_STRINGS.region}
-      // Focus lands here only from code: the undo chip's last fallback (UndoChip `focusAway`).
-      tabIndex={-1}
       data-fullscreen={fullScreen.full || undefined}
       onPointerMove={fullScreen.onPointerMove}
       // No fill of its own: the window paints the page colour and the tint behind it (§2.1).
@@ -852,7 +869,8 @@ export function Reviewer({
             // Scrollable regions must be keyboard-focusable (WCAG 2.1.1, axe scrollable-region-focusable).
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
-            className="@container-size min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+            // scroll-padding-top carries --study-answer-margin for the #answer scroll (answerMargin).
+            className="@container-size min-h-0 flex-1 scroll-pt-(--study-answer-margin) overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
           >
             {/* The tile's top edge is anchored: half the card area's height less
                 --study-card-anchor (240), never under 32. Near the middle of a tall window, at the top of a short

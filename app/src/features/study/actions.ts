@@ -149,17 +149,27 @@ function opLabel(op: Op): string {
     : STUDY_STRINGS.ops.default;
 }
 
-/** Runs a card/note action. Throws on backend errors (the caller shows an error toast). */
+/**
+ * Runs a card/note action. Throws on backend errors (the caller shows an error toast). `saved`
+ * runs once the change is written, before any read-back that may still fail (the mark's toast
+ * re-reads the note): a saved change ends the collection's redo chain either way.
+ */
 export async function runCardAction(
   api: ReviewerActionsApi,
   action: MenuAction,
   target: ActionTarget,
+  saved: () => void = () => undefined,
 ): Promise<ActionOutcome | null> {
   const s = STUDY_STRINGS.actions;
+  const write = async <T>(r: Promise<Res<T>>): Promise<T> => {
+    const data = await ok(r);
+    saved();
+    return data;
+  };
   const flag = FLAG_ACTIONS[action];
   if (flag) {
     const next = nextFlag(flagOf(target.flags), flag);
-    await ok(api.schedulerSetFlag([target.cardId], next));
+    await write(api.schedulerSetFlag([target.cardId], next));
     return {
       message: next === "none" ? s.flagCleared : s.flagged(STUDY_STRINGS.flags[next]),
       reload: true,
@@ -168,27 +178,27 @@ export async function runCardAction(
   }
   switch (action) {
     case "buryCard":
-      await ok(api.schedulerBuryOrSuspend([target.cardId], "buryUser"));
+      await write(api.schedulerBuryOrSuspend([target.cardId], "buryUser"));
       return { message: s.buriedCard, reload: true, undoable: true };
     case "buryNote":
-      await ok(api.schedulerBuryNotes([target.noteId]));
+      await write(api.schedulerBuryNotes([target.noteId]));
       return { message: s.buriedNote, reload: true, undoable: true };
     case "suspendCard":
-      await ok(api.schedulerBuryOrSuspend([target.cardId], "suspend"));
+      await write(api.schedulerBuryOrSuspend([target.cardId], "suspend"));
       return { message: s.suspendedCard, reload: true, undoable: true };
     case "suspendNote": {
       const ids = await ok(api.notesCardIds(target.noteId));
-      await ok(api.schedulerBuryOrSuspend(ids, "suspend"));
+      await write(api.schedulerBuryOrSuspend(ids, "suspend"));
       return { message: s.suspendedNote, reload: true, undoable: true };
     }
     case "toggleMark": {
-      await ok(api.browserToggleMark([target.noteId]));
+      await write(api.browserToggleMark([target.noteId]));
       const note = await ok(api.notesGet(target.noteId));
       const marked = note?.tags.some((t) => t.toLowerCase() === "marked") ?? false;
       return { message: marked ? s.marked : s.unmarked, reload: false, undoable: true };
     }
     case "deleteNote":
-      await ok(api.notesRemove([target.noteId]));
+      await write(api.notesRemove([target.noteId]));
       return { message: s.deletedNote, reload: true, undoable: true };
     default:
       return null;

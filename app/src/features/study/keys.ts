@@ -34,6 +34,16 @@ export function studyKeyAction(e: StudyKey, phase: StudyKeyPhase): StudyKeyActio
   return rating ? { type: "answer", rating } : null;
 }
 
+/**
+ * Whether a key event comes from a button, a link or a `[role=button]` (or something inside one):
+ * there Space and ↩ press that control (the undo chip, End Session, the ••• trigger), so the
+ * reviewer must not take them for reveal or Good. The digits still grade from anywhere.
+ */
+export function isButtonTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return target.closest('button, a[href], [role="button"]') !== null;
+}
+
 /** Whether a key event comes from a text-entry control (the reviewer must not steal it). */
 export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
