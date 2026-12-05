@@ -12,19 +12,19 @@ import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Select } from "../../design/primitives/Select";
 import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
 import { TextField } from "../../design/primitives/TextField";
-import type { CardTemplateConfig, Deck, Note, Notetype, RenderedCard } from "../../ipc/bindings";
+import {
+  type CardTemplateConfig,
+  type CardTypeIssues,
+  type Deck,
+  type Note,
+  type Notetype,
+  type RenderedCard,
+  SPECIAL_FIELDS,
+} from "../../ipc/bindings";
 import { useAsync } from "../maintenance/api";
 import type { NotetypesApi } from "./api";
 import { ItemList } from "./ItemList";
-import {
-  freshFrontField,
-  lintTemplate,
-  moveItem,
-  newTemplate,
-  sampleNote,
-  SPECIAL_FIELDS,
-  uniqueName,
-} from "./logic";
+import { freshFrontField, moveItem, newTemplate, sampleNote, uniqueName } from "./logic";
 import { lintMessage, STRINGS } from "./strings";
 import type { CheckName } from "./useDraftCheck";
 
@@ -38,12 +38,15 @@ export function CardsTab({
   draft,
   onChange,
   checkName,
+  templateIssues,
 }: {
   api: NotetypesApi;
   saved: Notetype;
   draft: Notetype;
   onChange: (next: Notetype) => void;
   checkName: CheckName;
+  /** Core's lint of the draft (`NotetypeDraftCheck.templateIssues`, index-aligned with it). */
+  templateIssues: readonly CardTypeIssues[];
 }) {
   const [selected, setSelected] = useState(0);
   const [part, setPart] = useState<Part>("front");
@@ -70,13 +73,11 @@ export function CardsTab({
       : part === "back"
         ? template.config.aFormat
         : draft.config.css;
-  const otherFronts = draft.templates.flatMap((t, i) =>
-    i === sel ? [] : [{ name: t.name, front: t.config.qFormat }],
-  );
-  const issues =
-    part === "styling"
-      ? []
-      : lintTemplate(source, fieldNames, { side: part, cloze, template: sel, otherFronts });
+  const issues = part === "styling" ? [] : (templateIssues[sel]?.[part] ?? []);
+  const messages = issues.flatMap((issue) => {
+    const text = lintMessage(issue, names);
+    return text === null ? [] : [{ key: JSON.stringify(issue), text }];
+  });
   const partLabel = part === "front" ? S.front : part === "back" ? S.back : S.styling;
   const deckOptions = [
     { value: "none", label: S.deckOverrideNone },
@@ -183,7 +184,7 @@ export function CardsTab({
             </TabPanel>
           ))}
         </Tabs>
-        {issues.length > 0 && (
+        {messages.length > 0 && (
           <div
             role="status"
             aria-label={S.lintTitle}
@@ -191,8 +192,8 @@ export function CardsTab({
           >
             <p className="font-semibold">{S.lintTitle}</p>
             <ul className="list-disc ps-5">
-              {issues.map((issue) => (
-                <li key={JSON.stringify(issue)}>{lintMessage(issue)}</li>
+              {messages.map((m) => (
+                <li key={m.key}>{m.text}</li>
               ))}
             </ul>
           </div>

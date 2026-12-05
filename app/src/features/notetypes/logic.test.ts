@@ -4,7 +4,6 @@ import {
   fieldCompletions,
   freshFrontField,
   isDirty,
-  lintTemplate,
   moveItem,
   newField,
   newTemplate,
@@ -97,46 +96,8 @@ describe("fieldCompletions", () => {
   });
 });
 
-describe("lintTemplate", () => {
-  const fields = ["Front", "Back"];
-  it("accepts a valid template", () => {
-    expect(
-      lintTemplate("{{Front}}{{#Back}}{{Back}}{{/Back}}", fields, { side: "front", cloze: false }),
-    ).toEqual([]);
-    expect(
-      lintTemplate("{{FrontSide}}<hr id=answer>{{tts en_US:Back}}", fields, {
-        side: "back",
-        cloze: false,
-      }),
-    ).toEqual([]);
-  });
-  it("reports unknown fields and section errors", () => {
-    expect(lintTemplate("{{Frnt}}", fields, { side: "back", cloze: false })).toContainEqual({
-      kind: "unknownField",
-      name: "Frnt",
-    });
-    expect(lintTemplate("{{#Front}}x", fields, { side: "back", cloze: false })).toContainEqual({
-      kind: "unclosedSection",
-      name: "Front",
-    });
-    expect(lintTemplate("{{/Front}}", fields, { side: "back", cloze: false })).toContainEqual({
-      kind: "unexpectedClose",
-      name: "Front",
-    });
-    expect(lintTemplate("{{Front", fields, { side: "back", cloze: false })).toContainEqual({
-      kind: "unclosedTag",
-    });
-  });
-  it("requires a field on a normal front and cloze on a cloze front", () => {
-    expect(lintTemplate("hello", fields, { side: "front", cloze: false })).toContainEqual({
-      kind: "noFrontField",
-    });
-    expect(lintTemplate("{{Front}}", fields, { side: "front", cloze: true })).toContainEqual({
-      kind: "noCloze",
-    });
-    expect(lintTemplate("{{cloze:Front}}", fields, { side: "front", cloze: true })).toEqual([]);
-  });
-});
+// The template lint moved to core (NOTETYPE-LINT-CORE): its cases live in
+// `crates/core/src/notetype/lint_tests.rs`; the banner wiring is in `cardsLint.test.tsx`.
 
 describe("freshFrontField", () => {
   it("picks the first field whose plain replacement isn't already a front", () => {
@@ -147,53 +108,6 @@ describe("freshFrontField", () => {
   it("falls back to the first field when every one is used", () => {
     expect(freshFrontField(["Front", "Back"], ["{{Front}}", "{{Back}}"])).toBe("Front");
     expect(freshFrontField([], ["{{Front}}"])).toBe("");
-  });
-});
-
-describe("lintTemplate duplicate fronts and cloze", () => {
-  const fields = ["Front", "Back"];
-  const others = [{ name: "Card 1", front: "{{Front}}" }];
-  it("flags a front identical to another card type's front", () => {
-    expect(
-      lintTemplate("{{Front}}", fields, { side: "front", cloze: false, otherFronts: others }),
-    ).toContainEqual({ kind: "duplicateFront", name: "Card 1" });
-  });
-  it("compares the raw text, exempts {{Card}} and never flags the back", () => {
-    const lint = (src: string, side: "front" | "back") =>
-      lintTemplate(src, fields, { side, cloze: false, otherFronts: others });
-    expect(lint("{{Front}} ", "front")).toEqual([]);
-    expect(lint("{{Back}}", "front")).toEqual([]);
-    expect(lint("{{Front}}", "back")).toEqual([]);
-    const withCard = [{ name: "Card 1", front: "{{Front}}{{ Card }}" }];
-    expect(
-      lintTemplate("{{Front}}{{ Card }}", fields, {
-        side: "front",
-        cloze: false,
-        otherFronts: withCard,
-      }),
-    ).toEqual([]);
-  });
-  it("needs a cloze replacement on the back too", () => {
-    expect(lintTemplate("{{Front}}", fields, { side: "back", cloze: true })).toContainEqual({
-      kind: "noCloze",
-    });
-    expect(
-      lintTemplate("{{cloze:Front}}<br>{{Back}}", fields, { side: "back", cloze: true }),
-    ).toEqual([]);
-  });
-  it("reveals bug: checks cloze only on the first card type, as the core does", () => {
-    // crates/core/src/notetype/validate.rs (NOTETYPE-SAVE-VALIDATION): only template 0 needs cloze.
-    for (const side of ["front", "back"] as const) {
-      expect(lintTemplate("{{Front}}", fields, { side, cloze: true, template: 1 })).toEqual([]);
-      expect(lintTemplate("{{Front}}", fields, { side, cloze: true, template: 0 })).toContainEqual({
-        kind: "noCloze",
-      });
-    }
-  });
-  it("knows {{CardID}}", () => {
-    expect(lintTemplate("{{Front}}{{CardID}}", fields, { side: "front", cloze: false })).toEqual(
-      [],
-    );
   });
 });
 

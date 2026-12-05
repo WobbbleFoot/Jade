@@ -224,13 +224,16 @@ describe("selects at every branch", () => {
   });
   it("note type lint, every kind", () => {
     expect(lintMessage({ kind: "unknownField", name: "Back" })).toBe(
-      "There’s no field called “Back”.",
+      "There’s no field called “\u2068Back\u2069”.",
     );
     expect(lintMessage({ kind: "unclosedSection", name: "X" })).toBe(
-      "{{#X}} is missing its {{/X}}.",
+      "\u2068{{#X}}\u2069 is missing its \u2068{{/X}}\u2069.",
     );
-    expect(lintMessage({ kind: "unexpectedClose", name: "X" })).toBe(
-      "{{/X}} doesn’t close an open section.",
+    expect(lintMessage({ kind: "unexpectedClose", name: "X", expected: null })).toBe(
+      "\u2068{{/X}}\u2069 doesn’t close an open section.",
+    );
+    expect(lintMessage({ kind: "unexpectedClose", name: "X", expected: "Y" })).toBe(
+      "Found \u2068{{/X}}\u2069 where \u2068{{/Y}}\u2069 was expected.",
     );
     expect(lintMessage({ kind: "unclosedTag" })).toBe("A {{ isn’t closed with }}.");
     expect(lintMessage({ kind: "noFrontField" })).toBe(
@@ -239,7 +242,8 @@ describe("selects at every branch", () => {
     expect(lintMessage({ kind: "noCloze" })).toBe(
       "A cloze card type needs a {{cloze:Field}} replacement on the front and the back.",
     );
-    expect(lintMessage({ kind: "duplicateFront", name: "Card 1" })).toBe(
+    expect(lintMessage({ kind: "duplicateFront", other: 3 }, ["Card 1"])).toBeNull();
+    expect(lintMessage({ kind: "duplicateFront", other: 0 }, ["Card 1"])).toBe(
       "This front is the same as the front of “\u2068Card 1\u2069”. Each card type needs its own front.",
     );
   });

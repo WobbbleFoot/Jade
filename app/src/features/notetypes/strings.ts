@@ -2,8 +2,7 @@
  * User-facing strings for the note types manager (P11.13). Moves to `app/src/i18n/` in P15.05.
  */
 import { t } from "../../i18n/ns/notetypes";
-import type { NameProblem, StockNotetypeKind } from "../../ipc/bindings";
-import type { LintIssue } from "./logic";
+import type { NameProblem, StockNotetypeKind, TemplateIssue } from "../../ipc/bindings";
 
 export const STRINGS = {
   common: {
@@ -161,22 +160,47 @@ export const STOCK_NAMES: Record<StockNotetypeKind, string> = {
 /** First-strong isolate around a name, so a right-to-left name can't reorder the sentence. */
 export const isolate = (s: string) => `\u2068${s}\u2069`;
 
-export function lintMessage(issue: LintIssue): string {
+/**
+ * A whole template token (`{{#X}}`, `{{/X}}`) isolated as one piece, so the token a user copies
+ * from the message has no isolate inside the braces. One exception: an unclosed inverted section
+ * `{{^X}}` is shown as `{{#X}}`, because core sends no sigil
+ * (crates/core/src/notetype/lint.rs:131-132); follow-up LINT-INVERTED-SIGIL.
+ */
+const token = (inner: string) => isolate(`{{${inner}}}`);
+
+/**
+ * The sentence for one of core's template issues, with every name and template token isolated.
+ * `cardNames` are the draft's card type names, for `duplicateFront.other`; `null` for a twin they
+ * don't have (only defensive: the banner shows only answers given for the current draft).
+ */
+export function lintMessage(
+  issue: TemplateIssue,
+  cardNames: readonly string[] = [],
+): string | null {
   switch (issue.kind) {
     case "unknownField":
-      return t("notetypes.lint.unknownField", { name: issue.name });
+      return t("notetypes.lint.unknownField", { name: isolate(issue.name) });
     case "unclosedSection":
-      return t("notetypes.lint.unclosedSection", { name: issue.name });
+      return t("notetypes.lint.unclosedSection", {
+        open: token(`#${issue.name}`),
+        close: token(`/${issue.name}`),
+      });
     case "unexpectedClose":
-      return t("notetypes.lint.unexpectedClose", { name: issue.name });
+      return issue.expected === null
+        ? t("notetypes.lint.unexpectedClose", { close: token(`/${issue.name}`) })
+        : SAVE_ERROR.wrongClose(token(`/${issue.name}`), token(`/${issue.expected}`));
     case "unclosedTag":
       return t("notetypes.lint.unclosedTag");
     case "noFrontField":
       return t("notetypes.lint.noFrontField");
     case "noCloze":
       return t("notetypes.lint.noCloze");
-    case "duplicateFront":
-      return t("notetypes.lint.duplicateFront", { name: isolate(issue.name) });
+    case "duplicateFront": {
+      const name = cardNames[issue.other];
+      return name === undefined
+        ? null
+        : t("notetypes.lint.duplicateFront", { name: isolate(name) });
+    }
   }
 }
 
@@ -196,6 +220,7 @@ export const SAVE_ERROR = {
   templateParseNumbered: (n: number, problem: string) =>
     t("notetypes.saveError.templateParseNumbered", { n, problem }),
   templateParseGeneric: (card: string) => t("notetypes.saveError.templateParseGeneric", { card }),
+  /** `found` and `expected` are whole, isolated tokens (`{{/X}}`); see `lintMessage`. */
   wrongClose: (found: string, expected: string) =>
     t("notetypes.saveError.wrongClose", { found, expected }),
   emptyName: () => t("notetypes.saveError.emptyName"),

@@ -1,7 +1,6 @@
 /**
  * Pure helpers for the note types manager (P11.13, DESIGN_SYSTEM §5.7). Core owns validation,
- * name checks and rendering; these only shape the draft the user edits and flag obvious template
- * mistakes early.
+ * name checks, template lint and rendering; these only shape the draft the user edits.
  */
 import type { CardTemplate, Note, NoteField, Notetype } from "../../ipc/bindings";
 
@@ -104,21 +103,8 @@ export function reorderFields(nt: Notetype, from: number, to: number): Notetype 
 }
 
 // ---- Template helpers ---------------------------------------------------------------------
-
-/** Built-in replacements usable in any template. */
-export const SPECIAL_FIELDS = [
-  "FrontSide",
-  "Tags",
-  "Deck",
-  "Subdeck",
-  "Card",
-  "CardFlag",
-  "Type",
-  "CardID",
-] as const;
-
-/** The core's `mentions_card` (`{{ Card }}`, any spacing): such a front may repeat another. */
-const MENTIONS_CARD = /\{\{\s*Card\s*\}\}/u;
+// The template lint lives in core (`NotetypeDraftCheck.templateIssues`, NOTETYPE-LINT-CORE);
+// these only help the editor.
 
 /**
  * Field-name completion after an unclosed `{{` (also after a filter prefix or `#`/`^`/`/`).
@@ -137,77 +123,6 @@ export function fieldCompletions(
   const lower = prefix.toLowerCase();
   const options = names.filter((n) => n.toLowerCase().startsWith(lower) && n !== prefix);
   return { from: open + 2 + lead.length, prefix, options };
-}
-
-export type LintIssue =
-  | { kind: "unknownField"; name: string }
-  | { kind: "unclosedSection"; name: string }
-  | { kind: "unexpectedClose"; name: string }
-  | { kind: "unclosedTag" }
-  | { kind: "noFrontField" }
-  | { kind: "noCloze" }
-  | { kind: "duplicateFront"; name: string };
-
-/**
- * Quick template checks shown as an inline banner while typing. The core still validates on save
- * (`TemplateError`); this only catches the common mistakes early. `otherFronts` are the other
- * card types' fronts: a front with the same raw text is refused on save unless it mentions
- * `{{Card}}`.
- */
-export function lintTemplate(
-  source: string,
-  fieldNames: readonly string[],
-  opts: {
-    side: "front" | "back";
-    cloze: boolean;
-    /** 0-based index of the card type being checked; absent means the first. */
-    template?: number;
-    otherFronts?: readonly { name: string; front: string }[];
-  },
-): LintIssue[] {
-  const issues: LintIssue[] = [];
-  const known = new Set<string>([...fieldNames, ...SPECIAL_FIELDS]);
-  const stack: string[] = [];
-  let usesField = false;
-  let usesCloze = false;
-  const re = /\{\{([^{}]*)\}\}/g;
-  for (const m of source.matchAll(re)) {
-    const raw = (m[1] ?? "").trim();
-    if (!raw || raw.startsWith("!")) continue;
-    const sigil = raw[0];
-    if (sigil === "#" || sigil === "^") {
-      const name = raw.slice(1).trim();
-      stack.push(name);
-      if (!known.has(name)) issues.push({ kind: "unknownField", name });
-      continue;
-    }
-    if (sigil === "/") {
-      const name = raw.slice(1).trim();
-      if (stack[stack.length - 1] === name) stack.pop();
-      else issues.push({ kind: "unexpectedClose", name });
-      continue;
-    }
-    const parts = raw.split(":");
-    const name = (parts[parts.length - 1] ?? "").trim();
-    const filters = parts.slice(0, -1).map((f) => f.trim());
-    if (filters.includes("cloze")) usesCloze = true;
-    if (name && name !== "FrontSide" && fieldNames.includes(name)) usesField = true;
-    // Filters like tts may have no field; type:/cloze:/etc. name a field.
-    if (name && !known.has(name) && !filters.some((f) => f.startsWith("tts"))) {
-      issues.push({ kind: "unknownField", name });
-    }
-  }
-  for (const name of stack) issues.push({ kind: "unclosedSection", name });
-  const stripped = source.replace(re, "");
-  if (stripped.includes("{{")) issues.push({ kind: "unclosedTag" });
-  if (opts.side === "front" && !opts.cloze && !usesField) issues.push({ kind: "noFrontField" });
-  // The core needs cloze on the first card type only (notetype/validate.rs).
-  if (opts.cloze && (opts.template ?? 0) === 0 && !usesCloze) issues.push({ kind: "noCloze" });
-  if (opts.side === "front" && !MENTIONS_CARD.test(source)) {
-    const twin = opts.otherFronts?.find((o) => o.front === source);
-    if (twin) issues.push({ kind: "duplicateFront", name: twin.name });
-  }
-  return issues;
 }
 
 /** A sample note whose fields show their own names, used when the note type has no notes. */

@@ -68,6 +68,16 @@ describe("saveErrorMessage", () => {
     expect(parse({ code: "noSuchField", found: "{{text:X}}", field: "X" }, NAMES)).toBe(
       "“Recall” has a mistake: There’s no field called “X”.",
     );
+    // The isolates wrap whole tokens, so a token copied from the message is valid template text.
+    expect(
+      saveErrorMessage(
+        card("templateParse", {
+          parse: { code: "wrongConditionalClosed", found: "A", expected: "B" },
+        }),
+      ),
+    ).toBe(
+      "Card type 2 has a mistake: Found \u2068{{/A}}\u2069 where \u2068{{/B}}\u2069 was expected.",
+    );
     expect(parse({ code: "somethingNew" }, NAMES)).toBe(
       "The template for “Recall” has a mistake. Check the preview.",
     );

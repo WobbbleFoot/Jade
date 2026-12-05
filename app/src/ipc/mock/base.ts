@@ -29,6 +29,7 @@ import type {
   RenderedCard,
   Value,
 } from "../bindings";
+import { SPECIAL_FIELDS as TEMPLATE_KEYWORDS } from "../bindings";
 import { APP_NAME } from "../../config/brand";
 import {
   type Dataset,
@@ -375,16 +376,7 @@ function browserMatches(store: MockStore, search: string, mode: "cards" | "notes
  * Test fixture: a small port of core's `check_notetype_draft` (SCHEMA-CHECK-CORE) so the note
  * types manager works on the mock. Core is the source of truth; scenarios may override this.
  */
-const SPECIAL_FIELDS = new Set([
-  "FrontSide",
-  "Card",
-  "CardFlag",
-  "Deck",
-  "Subdeck",
-  "Tags",
-  "Type",
-  "CardID",
-]);
+const SPECIAL_FIELDS = new Set<string>(TEMPLATE_KEYWORDS);
 
 function nameProblems(names: readonly string[], fields: boolean): (NameProblem | null)[] {
   const keys = names.map((n) => n.normalize("NFC").trim());

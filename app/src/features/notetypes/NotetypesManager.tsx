@@ -592,7 +592,14 @@ function Editor({
         <FieldsTab draft={draft} onChange={change} checkName={nameCheck} />
       </TabPanel>
       <TabPanel value="cards" className={PANEL}>
-        <CardsTab api={api} saved={saved} draft={draft} onChange={change} checkName={nameCheck} />
+        <CardsTab
+          api={api}
+          saved={saved}
+          draft={draft}
+          onChange={change}
+          checkName={nameCheck}
+          templateIssues={check.templateIssues ?? []}
+        />
       </TabPanel>
       <TabPanel value="options" className={PANEL}>
         <OptionsTab draft={draft} onChange={change} />

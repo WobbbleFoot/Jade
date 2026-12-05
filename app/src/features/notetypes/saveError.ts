@@ -20,10 +20,8 @@ const index = (v: Value | undefined): number | null =>
 /** The sentence about one template mistake, or null when the parse details aren't readable. */
 function parseProblem(parse: Value | undefined): string | null {
   if (!isObj(parse)) return null;
-  const name = (key: string) => {
-    const v = str(parse[key]);
-    return v === null ? null : isolate(v);
-  };
+  /** Raw: `lintMessage` isolates the names it puts in a sentence. */
+  const name = (key: string) => str(parse[key]);
   switch (parse["code"]) {
     case "conditionalNotClosed": {
       const missing = name("missing");
@@ -32,11 +30,15 @@ function parseProblem(parse: Value | undefined): string | null {
     case "wrongConditionalClosed": {
       const found = name("found");
       const expected = name("expected");
-      return found === null || expected === null ? null : SAVE_ERROR.wrongClose(found, expected);
+      return found === null || expected === null
+        ? null
+        : lintMessage({ kind: "unexpectedClose", name: found, expected });
     }
     case "conditionalNotOpen": {
       const found = name("found");
-      return found === null ? null : lintMessage({ kind: "unexpectedClose", name: found });
+      return found === null
+        ? null
+        : lintMessage({ kind: "unexpectedClose", name: found, expected: null });
     }
     case "emptyFieldName":
       return SAVE_ERROR.emptyName();
