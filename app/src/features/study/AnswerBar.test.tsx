@@ -89,7 +89,14 @@ describe("AnswerBar", () => {
 
   it("names each button by its visible words, without the key hint", () => {
     const { buttons } = bar();
-    expect(buttons.every((b) => !b.hasAttribute("aria-label"))).toBe(true);
+    // The label is the two visible lines joined by the one template (WCAG 2.5.3).
+    for (const b of buttons) {
+      const line = (n: number) => b.querySelector(`[data-line="${String(n)}"]`)?.textContent;
+      expect(b).toHaveAttribute(
+        "aria-label",
+        `${String(line(1)?.replace(/\d$/, ""))}, ${String(line(2))}`,
+      );
+    }
     ["Again, in under 1 min", "Hard, in under 10 min", "Good, in 4 days", "Easy, in 10 days"]
       .map((name, i) => [buttons[i], name] as const)
       .forEach(([button, name]) => {
@@ -98,22 +105,21 @@ describe("AnswerBar", () => {
   });
 
   // One template ("{rating}, {interval}") holds the whole name, so a translation can reorder it;
-  // the two visible lines are its picture and are hidden from assistive tech.
-  it("takes the whole name from one text, the visible lines hidden", () => {
+  // the visible lines stay exposed so the gallery walker still checks their text.
+  it("takes the whole name from one template, the visible lines not hidden", () => {
     const { at } = bar();
     const good = at(2);
-    const names = good.querySelectorAll(".sr-only");
-    expect(names).toHaveLength(1);
-    expect(names[0]).toHaveTextContent(/^Good, in 4 days$/);
-    for (const line of good.querySelectorAll("[data-line]"))
-      expect(line).toHaveAttribute("aria-hidden", "true");
+    expect(good).toHaveAttribute("aria-label", "Good, in 4 days");
+    expect(good.querySelector(".sr-only")).toBeNull();
+    const lines = good.querySelectorAll("[data-line]");
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line).not.toHaveAttribute("aria-hidden");
   });
 
-  it("with no interval to say, the one text is the rating alone", () => {
+  it("with no interval to say, the label is the rating alone", () => {
     const { at } = bar({ showIntervals: false });
-    const names = at(2).querySelectorAll(".sr-only");
-    expect(names).toHaveLength(1);
-    expect(names[0]).toHaveTextContent(/^Good$/);
+    expect(at(2)).toHaveAttribute("aria-label", "Good");
+    expect(at(2).querySelector(".sr-only")).toBeNull();
   });
 
   it("answers on click", () => {
