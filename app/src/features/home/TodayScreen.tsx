@@ -16,20 +16,11 @@ import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandl
 import { HeatmapCalendar } from "../../design/charts/HeatmapCalendar";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
-import { ProgressRing } from "../../design/primitives/Progress";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
 import { Tile } from "../../design/primitives/Tile";
-import type {
-  AppError,
-  DeckId,
-  DeckTreeNodeWithCounts,
-  GraphsData,
-  MenuAction,
-  OpChanges,
-} from "../../ipc/bindings";
-import { CommandError } from "../../ipc/queries";
+import type { AppError, DeckId, MenuAction, OpChanges } from "../../ipc/bindings";
 import { defaultApi, type HomeApi } from "./api";
-import { settleOp, todayKey, useWarmQuery } from "./warm";
+import { loadToday, settleOp, todayKey, useWarmQuery } from "./warm";
 import { useNewDeck, useStudyDeck } from "./deck-actions";
 import { DeckTile } from "./DeckTile";
 import { COLUMN, SCREEN } from "./layout";
@@ -42,9 +33,11 @@ import {
   leadOf,
   summarize,
   timeOfDay,
+  type TodayData,
   todayTiles,
 } from "./model";
 import { NewDeckDialog } from "./NewDeckDialog";
+import { TodayRing } from "./TodayRing";
 import { STRINGS } from "./strings";
 import { useScreenReady } from "../../app-frame/ScreenReady";
 
@@ -61,18 +54,8 @@ export interface TodayScreenProps {
 }
 
 type Load =
-  | { state: "loading" }
-  | { state: "error"; error: AppError }
-  | {
-      state: "ok";
-      tree: DeckTreeNodeWithCounts;
-      graphs: GraphsData | null;
-      /** Consecutive study days; 0 hides the line (core's contract). */
-      streak: number;
-    };
+  { state: "loading" } | { state: "error"; error: AppError } | ({ state: "ok" } & TodayData);
 
-/** Days of review history the heatmap needs (12 weeks). */
-const HEATMAP_DAYS = 84;
 const HEATMAP_WEEKS = 12;
 
 export function TodayScreen({
@@ -91,19 +74,7 @@ export function TodayScreen({
    * once on a return visit and refreshes behind it (SCREEN-DATA-WARM).
    */
   const key = todayKey(api);
-  const query = useWarmQuery(key, async () => {
-    const [tree, graphs, streak] = await Promise.all([
-      api.studyDeckTree(),
-      api.statsGraphs("", HEATMAP_DAYS).catch(() => null),
-      api.statsStudyStreak().catch(() => null),
-    ]);
-    if (tree.status === "error") throw new CommandError(tree.error);
-    return {
-      tree: tree.data,
-      graphs: graphs?.status === "ok" ? graphs.data : null,
-      streak: streak?.status === "ok" ? streak.data.days : 0,
-    };
-  });
+  const query = useWarmQuery(key, () => loadToday(api));
   // A failed refresh keeps what it has: the error view is only for a screen with nothing.
   const load: Load =
     query.data !== undefined
@@ -284,20 +255,7 @@ export function TodayScreen({
     body = (
       <>
         {hero({
-          ring: known && (
-            <ProgressRing
-              size="xl"
-              label={STRINGS.progress.label}
-              value={progress.done}
-              max={progress.max}
-              valueText={() => STRINGS.progress.value(progress.done)}
-            >
-              <RingNumber value={STRINGS.count(progress.done)} />
-              <span className="text-fine text-label-2">
-                {STRINGS.progress.studied(progress.done)}
-              </span>
-            </ProgressRing>
-          ),
+          ring: known && <TodayRing done={progress.done} max={progress.max} />,
           lead: (
             <p className="text-lead text-label-2">
               {"cards" in lead ? (
@@ -421,19 +379,5 @@ function LeadSentence({ parts: [before, count, after] }: { parts: [string, strin
       {count && <strong className="font-semibold text-label tabular-nums">{count}</strong>}
       {after}
     </bdi>
-  );
-}
-
-/**
- * The number inside the hero ring. Heavy days run to thousands of answers: past five characters
- * ("12,345") it steps down a type size so it stays inside the ring's 80 px (break-ui, today-worst).
- */
-function RingNumber({ value }: { value: string }) {
-  return (
-    <span
-      className={`${value.length > 5 ? "text-ui font-semibold" : "text-tile-title"} text-label tabular-nums`}
-    >
-      {value}
-    </span>
   );
 }
