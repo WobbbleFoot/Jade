@@ -15,6 +15,12 @@
 //   probe.mjs check <playwright.json> <test-list file | ALL> [--json <out.json>]
 //       Every test that failed in a full run must be in the pick. Prints the counts and every
 //       miss; exit 1 on a miss. --json also writes { total, failedOrFlaky, picked, all, missed }.
+//
+//   probe.mjs result <dir> --kind <k> --seed <n> --map-run <id>
+//       One verdict for the probe from the step files in <dir> (planted.json, summary.json,
+//       check.json, picked.json): caught when a picked test ran and failed, no unpicked test
+//       failed, and the pick was not ALL. An ALL pick is marked trivial and never counts
+//       (TEST-OPT option B, owner 2026-12-05). shadow-status.sh reads it.
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -150,12 +156,61 @@ function check() {
   return misses.length === 0;
 }
 
-// Run as a command only (the tests import plantInFunction).
+/**
+ * The verdict of one probe (TEST-OPT option B). Inputs are the parsed step files; any may be
+ * undefined when its step did not run. `picked` is the Playwright JSON of the picked tests.
+ */
+export function probeResult({ planted, summary, check: checked, picked }) {
+  const all = Boolean(summary?.all);
+  const failed = [];
+  if (picked) walkReport(picked, (key, test) => { if (test.status === "unexpected") failed.push(testListLine(key)); });
+  const ran = (picked?.stats?.expected ?? 0) + (picked?.stats?.unexpected ?? 0) + (picked?.stats?.flaky ?? 0);
+  const setupFailed = Boolean(picked && ran === 0 && (picked.errors ?? []).length > 0);
+  const missed = checked?.missed ?? [];
+  let why;
+  if (!planted) why = "nothing was planted";
+  else if (!picked) why = "the picked tests did not run";
+  else if (setupFailed) why = "global setup failed: no test ran";
+  else if (failed.length === 0) why = "no picked test failed: the bug did not bite";
+  else if (all) why = "an ALL pick: every test is picked, so it says nothing about the selection (trivial)";
+  else if (!checked) why = "no check report: misses unknown";
+  else if (missed.length > 0) why = `${missed.length} unpicked test failed: a miss`;
+  else why = "a picked test ran and failed; no unpicked test failed";
+  const caught = Boolean(planted && picked && !setupFailed && failed.length > 0 && !all && checked && missed.length === 0);
+  return {
+    planted,
+    all: summary?.all || false,
+    selected: summary?.selected ?? null,
+    total: summary?.total ?? null,
+    failed,
+    missed,
+    setupFailed,
+    trivial: all,
+    caught,
+    why,
+  };
+}
+
+function result() {
+  const dir = rest[0];
+  const read = (name) => {
+    try {
+      return JSON.parse(readFileSync(join(dir, name), "utf8"));
+    } catch {
+      return undefined; // the step that writes it did not run
+    }
+  };
+  const verdict = probeResult({ planted: read("planted.json"), summary: read("summary.json"), check: read("check.json"), picked: read("picked.json") });
+  return { kind: opt("--kind"), seed: Number(opt("--seed")), mapRun: opt("--map-run"), ...verdict };
+}
+
+// Run as a command only (the tests import plantInFunction and probeResult).
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (command === "plant") console.log(JSON.stringify(plant()));
   else if (command === "check") process.exit(check() ? 0 : 1);
+  else if (command === "result") console.log(JSON.stringify(result(), null, 2));
   else {
-    console.error("usage: probe.mjs plant --map <map> --seed <n> --kind fn|css | probe.mjs check <playwright.json> <list|ALL>");
+    console.error("usage: probe.mjs plant --map <map> --seed <n> --kind fn|css | probe.mjs check <playwright.json> <list|ALL> | probe.mjs result <dir> --kind <k> --seed <n> --map-run <id>");
     process.exit(2);
   }
 }

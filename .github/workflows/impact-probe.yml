@@ -17,6 +17,9 @@ on:
       seeds:
         description: "probes per kind (fn, css; module is not measurable: global setup imports every module): seeds 1..n"
         default: "3"
+      kinds:
+        description: "probe kinds, comma-separated: fn, css or fn,css"
+        default: "fn,css"
 
 permissions:
   contents: read
@@ -34,11 +37,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MAP_RUN: ${{ inputs.map_run }}
           SEEDS: ${{ inputs.seeds }}
+          KINDS: ${{ inputs.kinds }}
         run: |
-          [[ "$MAP_RUN" =~ ^[0-9]+$ && "$SEEDS" =~ ^[1-9][0-9]?$ ]] || { echo "bad inputs"; exit 1; }
+          [[ "$MAP_RUN" =~ ^[0-9]+$ && "$SEEDS" =~ ^[1-9][0-9]?$ && "$KINDS" =~ ^(fn|css)(,(fn|css))?$ ]] || { echo "bad inputs"; exit 1; }
           sha=$(gh run view "$MAP_RUN" -R "$GITHUB_REPOSITORY" --json headSha -q .headSha)
           echo "sha=$sha" >>"$GITHUB_OUTPUT"
-          python3 -I -c 'import json,sys;print("matrix="+json.dumps({"kind":["fn","css"],"seed":list(range(1,int(sys.argv[1])+1))}))' "$SEEDS" >>"$GITHUB_OUTPUT"
+          python3 -I -c 'import json,sys;print("matrix="+json.dumps({"kind":sorted(set(sys.argv[2].split(","))),"seed":list(range(1,int(sys.argv[1])+1))}))' "$SEEDS" "$KINDS" >>"$GITHUB_OUTPUT"
 
   probe:
     name: probe ${{ matrix.kind }} ${{ matrix.seed }}
@@ -84,15 +88,26 @@ jobs:
           export PW_PORT=$(python3 -I -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])")
           PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/rest.json" pnpm -C app exec playwright test \
             --test-list-invert "$RUNNER_TEMP/picked.txt" --reporter=json >/dev/null || true
-          node probe-tools/tools/impact/probe.mjs check "$RUNNER_TEMP/rest.json" "$RUNNER_TEMP/picked.txt"
-      - name: The bug bites (a few picked tests; report only)
-        if: steps.pick.outputs.all == 'false'
+          node probe-tools/tools/impact/probe.mjs check "$RUNNER_TEMP/rest.json" "$RUNNER_TEMP/picked.txt" --json "$RUNNER_TEMP/check.json"
+      # Runs for an ALL pick too (every test is picked then): the result marks it trivial, because an
+      # ALL pick says nothing about selection quality (TEST-OPT option B, owner 2026-12-05).
+      - name: The bug bites (a few picked tests)
         run: |
-          [ -s "$RUNNER_TEMP/picked.txt" ] || { echo "nothing picked: the planted code never ran in a test"; exit 0; }
+          [ "${{ steps.pick.outputs.all }}" = true ] || [ -s "$RUNNER_TEMP/picked.txt" ] || { echo "nothing picked: the planted code never ran in a test"; exit 0; }
+          list=(); [ "${{ steps.pick.outputs.all }}" = true ] || list=(--test-list "$RUNNER_TEMP/picked.txt")
           export PW_PORT=$(python3 -I -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])")
           PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/picked.json" pnpm -C app exec playwright test \
-            --test-list "$RUNNER_TEMP/picked.txt" --max-failures=5 --reporter=json >/dev/null || true
+            "${list[@]}" --max-failures=5 --reporter=json >/dev/null || true
           python3 -I -c 'import json,sys;s=json.load(open(sys.argv[1]))["stats"];print(f"picked tests: {s[\"expected\"]} passed, {s[\"unexpected\"]} failed, {s[\"skipped\"]} not run (max 5 failures)")' "$RUNNER_TEMP/picked.json"
+      # One verdict per probe for shadow-status.sh (TEST-OPT option B): caught when a picked test
+      # ran and failed, no unpicked test failed, and the pick was not ALL (ALL is marked trivial).
+      - name: Probe result
+        if: always()
+        env:
+          KIND: ${{ matrix.kind }}
+          SEED: ${{ matrix.seed }}
+          MAP_RUN: ${{ inputs.map_run }}
+        run: node probe-tools/tools/impact/probe.mjs result "$RUNNER_TEMP" --kind "$KIND" --seed "$SEED" --map-run "$MAP_RUN" | tee "$RUNNER_TEMP/probe-result.json"
       - name: Probe record
         if: always()
         uses: actions/upload-artifact@v4
@@ -104,3 +119,6 @@ jobs:
             ${{ runner.temp }}/planted.json
             ${{ runner.temp }}/summary.json
             ${{ runner.temp }}/picked.txt
+            ${{ runner.temp }}/picked.json
+            ${{ runner.temp }}/check.json
+            ${{ runner.temp }}/probe-result.json

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
-import { plantInFunction } from "./probe.mjs";
+import { plantInFunction, probeResult } from "./probe.mjs";
 
 const ts = createRequire(fileURLToPath(new URL("../../app/package.json", import.meta.url)))("typescript");
 const PROBE = fileURLToPath(new URL("./probe.mjs", import.meta.url));
@@ -401,4 +401,77 @@ test("global-setup.ts hands the tests no state: no storageState, file writes or 
   assert.doesNotMatch(src, /process\.env\.[A-Za-z_]+\s*=(?!=)|process\.env\[[^\]]+\]\s*=(?!=)/);
   assert.doesNotMatch(src, /launchPersistentContext|userDataDir/);
   assert.doesNotMatch(src, /^\s*return\s+(?!errors)/m, "no teardown or value handed on (only page.evaluate returns)");
+});
+
+// probeResult (TEST-OPT option B, owner 2026-12-05): one verdict per planted-bug probe.
+const report = (...tests) => ({
+  suites: [{ title: "a.spec.ts", file: "a.spec.ts", specs: tests.map(([title, status]) => ({ title, file: "a.spec.ts", tests: [{ projectName: "chromium", status }] })) }],
+  stats: { expected: tests.filter((t) => t[1] === "expected").length, unexpected: tests.filter((t) => t[1] === "unexpected").length },
+});
+const planted = { kind: "fn", file: "app/src/x.ts", line: 3 };
+const real = { all: false, selected: 2, total: 10 };
+
+test("probeResult: a picked test that ran and failed, nothing missed, real pick → caught", () => {
+  const r = probeResult({ planted, summary: real, check: { missed: [] }, picked: report(["t1", "unexpected"], ["t2", "expected"]) });
+  assert.equal(r.caught, true);
+  assert.equal(r.trivial, false);
+  assert.deepEqual(r.failed, ["[chromium] › a.spec.ts › t1"]);
+  assert.equal(r.why, "a picked test ran and failed; no unpicked test failed");
+});
+
+test("probeResult: no picked test failed → not caught (the bug didn't bite)", () => {
+  const r = probeResult({ planted, summary: real, check: { missed: [] }, picked: report(["t1", "expected"]) });
+  assert.equal(r.caught, false);
+  assert.match(r.why, /no picked test failed/);
+});
+
+test("probeResult: a miss (an unpicked test failed) → not caught, whatever bit", () => {
+  const r = probeResult({ planted, summary: real, check: { missed: ["[chromium] › b.spec.ts › u"] }, picked: report(["t1", "unexpected"]) });
+  assert.equal(r.caught, false);
+  assert.deepEqual(r.missed, ["[chromium] › b.spec.ts › u"]);
+  assert.match(r.why, /1 unpicked test failed/);
+});
+
+test("probeResult: no check report on a real pick → not caught (misses unknown)", () => {
+  const r = probeResult({ planted, summary: real, check: undefined, picked: report(["t1", "unexpected"]) });
+  assert.equal(r.caught, false);
+  assert.match(r.why, /no check report/);
+});
+
+test("probeResult: global setup failed, no test ran → not caught", () => {
+  const picked = { suites: [], errors: [{ message: "Error: impact-probe" }], stats: { expected: 0, unexpected: 0 } };
+  const r = probeResult({ planted, summary: real, check: { missed: [] }, picked });
+  assert.equal(r.caught, false);
+  assert.equal(r.setupFailed, true);
+  assert.match(r.why, /global setup failed/);
+});
+
+test("probeResult: an ALL pick that bites is trivial, never caught", () => {
+  const r = probeResult({ planted: { ...planted, kind: "css" }, summary: { all: "x is @import-ed", total: 10 }, check: undefined, picked: report(["t1", "unexpected"]) });
+  assert.equal(r.caught, false);
+  assert.equal(r.trivial, true);
+  assert.deepEqual(r.failed, ["[chromium] › a.spec.ts › t1"]);
+  assert.match(r.why, /ALL pick/);
+});
+
+test("probeResult: nothing planted or no picked run → not caught", () => {
+  assert.equal(probeResult({ planted: undefined, summary: real, check: { missed: [] }, picked: undefined }).caught, false);
+  assert.match(probeResult({ planted, summary: real, check: { missed: [] }, picked: undefined }).why, /picked tests did not run/);
+});
+
+test("probe.mjs result <dir>: reads the step files and prints the verdict JSON", () => {
+  const dir = mkdtempSync(join(tmpdir(), "probe-result-"));
+  try {
+    writeFileSync(join(dir, "planted.json"), JSON.stringify(planted));
+    writeFileSync(join(dir, "summary.json"), JSON.stringify(real));
+    writeFileSync(join(dir, "check.json"), JSON.stringify({ missed: [] }));
+    writeFileSync(join(dir, "picked.json"), JSON.stringify(report(["t1", "unexpected"])));
+    const out = JSON.parse(execFileSync("node", [PROBE, "result", dir, "--kind", "fn", "--seed", "2", "--map-run", "42"], { encoding: "utf8" }));
+    assert.equal(out.caught, true);
+    assert.equal(out.seed, 2);
+    assert.equal(out.mapRun, "42");
+    assert.equal(out.planted.file, "app/src/x.ts");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
