@@ -94,8 +94,8 @@ export interface TodayTiles {
   moreDue: number;
   /** Top-level decks with nothing due today. */
   nothingDue: number;
-  /** Every deck, subdecks included: the number the Decks page leads with. */
-  total: number;
+  /** Top-level decks, the number the Decks link and the Decks page's lead count (DECK-COUNT-TOPLEVEL). */
+  topLevel: number;
 }
 
 /** Today's tiles and what the line under them says is not shown (DESIGN_SYSTEM §5.1). */
@@ -105,13 +105,8 @@ export function todayTiles(root: DeckTreeNodeWithCounts, max = TODAY_TILE_MAX): 
     tiles: due.slice(0, max),
     moreDue: Math.max(0, due.length - max),
     nothingDue: root.children.length - due.length,
-    total: deckCount(root),
+    topLevel: root.children.length,
   };
-}
-
-/** Every deck under the (virtual) root, at every level. */
-export function deckCount(root: DeckTreeNodeWithCounts): number {
-  return root.children.reduce((n, child) => n + 1 + deckCount(child), 0);
 }
 
 /** The names of a deck's direct subdecks, for the tile's one-line list. */

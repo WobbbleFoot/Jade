@@ -30,7 +30,6 @@ import { decksKey, settleOp, useWarmQuery } from "./warm";
 import { COUNT_COLUMN, DeckList } from "./DeckList";
 import { useNewDeck, useStudyDeck } from "./deck-actions";
 import {
-  deckCount,
   dueCount,
   type DeckIndexEntry,
   indexDecks,
@@ -285,7 +284,7 @@ export function DecksScreen({
             {/* The line is there from the first frame, so New Deck never moves when data lands. */}
             <p className="text-lead text-label-2">
               {load.state === "ok" && !isEmptyCollection(load.tree)
-                ? STRINGS.decks.pageLead(deckCount(load.tree), dueCount(load.tree))
+                ? STRINGS.decks.pageLead(load.tree.children.length, dueCount(load.tree))
                 : " "}
             </p>
           </div>

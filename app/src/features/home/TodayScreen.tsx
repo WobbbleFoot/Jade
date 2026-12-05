@@ -352,7 +352,7 @@ export function TodayScreen({
                 dispatch("goDecks");
               }}
             >
-              {STRINGS.decks.all(decks.total)}
+              {STRINGS.decks.all(decks.topLevel)}
             </Button>
           </p>
         </section>

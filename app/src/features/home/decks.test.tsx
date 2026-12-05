@@ -114,14 +114,48 @@ describe("Decks page", () => {
     }
   });
 
-  it("leads with every deck in the collection, subdecks included", async () => {
+  it("leads with the top-level decks only: the rows the list shows (DECK-COUNT-TOPLEVEL)", async () => {
     setup();
     await tree();
-    // The whole tree's count lives here: Today's link says "All decks" with no number
-    // (A-HOME-DECKS-LINK), so Today and this page cannot disagree.
-    expect(
-      screen.getByText(new RegExp(`^${String(store.decks.length)} decks, `)),
-    ).toBeInTheDocument();
+    // Owner, 2026-12-05: "Top-level only". Subdecks are neither counted nor mentioned, so the
+    // number matches the rows and does not change when a deck is expanded or collapsed.
+    const topLevel = screen
+      .getAllByRole("treeitem")
+      .filter((el) => el.getAttribute("aria-level") === "1").length;
+    const topLevelInStore = store.decks.filter((d) => !d.name.includes("::")).length;
+    // The mock has subdecks, so a whole-tree count can't pass by accident.
+    expect(topLevelInStore).toBeGreaterThan(0);
+    expect(store.decks.length).toBeGreaterThan(topLevelInStore);
+    expect(topLevel).toBe(topLevelInStore);
+    expect(screen.getByText(new RegExp(`^${String(topLevel)} decks, `))).toBeInTheDocument();
+  });
+
+  it('says "1 deck" for one top-level deck with subdecks (DECK-COUNT-TOPLEVEL)', async () => {
+    clearMocks();
+    installMockIpc("?dataset=typical");
+    const leaf = (deckId: number, name: string, level: number) => ({
+      deckId,
+      name,
+      level,
+      collapsed: false,
+      filtered: false,
+      newCount: 1,
+      learnCount: 0,
+      reviewCount: 0,
+      estimatedSecs: null,
+      totalCards: 1,
+      children: [],
+    });
+    const biology = {
+      ...leaf(1, "Biology", 1),
+      children: [leaf(2, "Cells", 2), leaf(3, "Genes", 2)],
+    };
+    const root = { ...leaf(0, "", 0), children: [biology] };
+    setup({
+      api: { ...commands, studyDeckTree: () => Promise.resolve({ status: "ok", data: root }) },
+    });
+    await tree();
+    expect(screen.getByText(/^1 deck, /)).toBeInTheDocument();
   });
 
   it("welcomes an empty collection: Import, or try a sample deck; New Deck stays in the header", async () => {

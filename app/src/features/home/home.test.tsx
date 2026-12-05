@@ -273,6 +273,15 @@ describe("Today screen", () => {
     expect(dispatched).toEqual(["goDecks"]);
   });
 
+  it('says "Your deck" for one top-level deck, even with subdecks (DECK-COUNT-TOPLEVEL)', async () => {
+    const biology = { ...deck(1, "Biology", [1, 0, 0]), children: [deck(2, "Cells", [1, 0, 0])] };
+    setup({ api: { ...commands, studyDeckTree: () => ok(rootOf([biology])) } });
+    await tiles();
+    // Today counts top-level decks, like the Decks page's lead ("1 deck, …"), so the two agree.
+    expect(screen.getByRole("button", { name: "Your deck" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "All decks" })).not.toBeInTheDocument();
+  });
+
   it("shows the streak as a fact, and nothing at all without one", async () => {
     setup({ api: { ...commands, statsStudyStreak: () => ok({ days: 12 }) } });
     await tiles();
