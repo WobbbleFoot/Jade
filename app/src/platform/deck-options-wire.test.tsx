@@ -67,9 +67,7 @@ function mount(ui: React.ReactNode) {
 describe("Deck Options button (WIRE-DECKOPTIONS)", () => {
   it("deck page: Options makes the deck current, then opens the Deck Options window", async () => {
     const deck = japanese();
-    const { user } = mount(
-      <DeckOverview deckId={deck.id} now={() => new Date(2026, 10, 25, 22)} />,
-    );
+    const { user } = mount(<DeckOverview deckId={deck.id} />);
     await screen.findByRole("heading", { level: 1, name: /Japanese/ });
     await user.click(screen.getByRole("button", { name: "Options" }));
     await waitFor(() => {

@@ -8,7 +8,6 @@ import type { DeckApi } from "./api";
 import { ComingUp, DeckOverview } from "./DeckOverview";
 
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
-const now = () => new Date(2026, 10, 25, 22, 0);
 
 const info = (over: Partial<CongratsInfo> = {}): CongratsInfo => ({
   learnRemaining: 0,
@@ -130,7 +129,7 @@ const entry = (id: string, title: string, api: DeckApi, deckId = JAPANESE): Gall
   title,
   group: "Frame",
   covers: [],
-  render: () => frame(<DeckOverview deckId={deckId} api={api} now={now} />),
+  render: () => frame(<DeckOverview deckId={deckId} api={api} />),
 });
 
 export const DECK_SECTIONS: GallerySection[] = [
@@ -159,7 +158,7 @@ export const DECK_SECTIONS: GallerySection[] = [
     covers: [],
     render: () => (
       <div className="w-full max-w-4xl">
-        <ComingUp counts={[0, 14, 3, 0, 27, 9, 1]} from={now()} />
+        <ComingUp counts={[0, 14, 3, 0, 27, 9, 1]} from="2026-11-25" />
       </div>
     ),
   },

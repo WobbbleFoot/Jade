@@ -41,13 +41,11 @@ import {
   comingUp,
   completionView,
   deckSearch,
-  dayWord,
   descriptionOf,
   findDeck,
   isDone,
   isEmptyDeck,
   remaining,
-  schedulerDay,
   waitOf,
 } from "./model";
 import { STRINGS } from "./strings";
@@ -67,8 +65,6 @@ export interface DeckOverviewProps {
   backTo?: "today" | "decks" | "back" | undefined;
   /** Open Statistics pinned to this deck. Default: make it current, then dispatch `openStats`. */
   onOpenStats?: ((id: DeckId) => void) | undefined;
-  /** The clock for "today / tomorrow" (tests, gallery). */
-  now?: (() => Date) | undefined;
 }
 
 type Load =
@@ -80,8 +76,8 @@ type Load =
       fullName: string;
       deck: Deck | null;
       upcoming: number[] | null;
-      /** The scheduler's rollover hour (Coming up's days start there). */
-      rolloverHour: number;
+      /** Core's study day, "YYYY-MM-DD" (Coming up's days count from it; DAY-FROM-CORE). */
+      todayDate: string;
       congrats: CongratsInfo | null;
     };
 
@@ -104,7 +100,6 @@ export function DeckOverview({
   onBack,
   backTo = "decks",
   onOpenStats,
-  now = () => new Date(),
 }: DeckOverviewProps) {
   const bus = useCommandBus();
   // The last page shows at once on a return visit and refreshes behind it (SCREEN-DATA-WARM).
@@ -136,7 +131,7 @@ export function DeckOverview({
         fullName: hit.fullName,
         deck: deck?.status === "ok" ? deck.data : null,
         upcoming: graphs?.status === "ok" ? comingUp(graphs.data.futureDue, FORECAST_DAYS) : null,
-        rolloverHour: graphs?.status === "ok" ? graphs.data.rolloverHour : 0,
+        todayDate: graphs?.status === "ok" ? graphs.data.todayDate : "",
         congrats,
       };
     },
@@ -484,7 +479,6 @@ export function DeckOverview({
         <Completion
           info={load.congrats}
           filteredDeck={load.node.filtered}
-          now={now}
           onUnbury={() => void unbury()}
           onRefresh={() => void reload()}
           links={links}
@@ -548,7 +542,7 @@ export function DeckOverview({
       <div className={COLUMN}>
         {hero}
         {load.state === "ok" && !emptyDeck && load.upcoming && (
-          <ComingUp counts={load.upcoming} from={schedulerDay(now(), load.rolloverHour)} />
+          <ComingUp counts={load.upcoming} from={load.todayDate} />
         )}
       </div>
       <CustomStudyDialog
@@ -667,14 +661,12 @@ function Counts({ node }: { node: DeckTreeNodeWithCounts }) {
 function Completion({
   info,
   filteredDeck,
-  now,
   onUnbury,
   onRefresh,
   links,
 }: {
   info: CongratsInfo | null;
   filteredDeck: boolean;
-  now: () => Date;
   onUnbury: () => void;
   onRefresh: () => void;
   links: React.ReactNode;
@@ -724,7 +716,7 @@ function Completion({
               </p>
             </>
           ) : (
-            nextDay && <p>{STRINGS.done.nextDay(dayWord(now(), nextDay), time)}</p>
+            nextDay && <p>{STRINGS.done.nextDay(view.nextDayWhen, time)}</p>
           )}
           {view.reviewsLimited && <p>{STRINGS.done.reviewLimit}</p>}
           {view.newLimited && <p>{STRINGS.done.newLimit}</p>}
@@ -749,7 +741,7 @@ function Completion({
  * name under it; today's bar is `success`, the others a quiet fill (the numbers carry the values,
  * so colour adds nothing but "today"). Spoken as one sentence (the parts are presentational).
  */
-export function ComingUp({ counts, from }: { counts: readonly number[]; from: Date }) {
+export function ComingUp({ counts, from }: { counts: readonly number[]; from: string }) {
   const max = Math.max(1, ...counts);
   const total = counts.reduce((a, b) => a + b, 0);
   return (

@@ -3,7 +3,13 @@
  * learning waits and the next study day all come from core (`study_deck_tree`,
  * `study_congrats_info`, `stats_graphs`); this only reshapes and formats them.
  */
-import type { CongratsInfo, DayCount, Deck, DeckTreeNodeWithCounts } from "../../ipc/bindings";
+import type {
+  CongratsInfo,
+  DayCount,
+  Deck,
+  DeckTreeNodeWithCounts,
+  NextDayWhen,
+} from "../../ipc/bindings";
 
 /** The node for `deckId` anywhere under the (virtual) root, with its full "A::B" name. */
 export function findDeck(
@@ -82,6 +88,8 @@ export interface CompletionView {
   buried: boolean;
   filtered: boolean;
   nextDayAt: number;
+  /** Core's word for the next study day's start (DAY-FROM-CORE: never worked out here). */
+  nextDayWhen: NextDayWhen;
 }
 
 export function completionView(info: CongratsInfo): CompletionView {
@@ -95,27 +103,11 @@ export function completionView(info: CongratsInfo): CompletionView {
     buried: info.haveSchedBuried || info.haveUserBuried,
     filtered: info.isFilteredDeck,
     nextDayAt: info.nextDayAt,
+    nextDayWhen: info.nextDayWhen,
   };
 }
 
 /** Seconds left on a countdown that started at `secs` and `elapsedMs` ago (never negative). */
 export function remaining(secs: number, elapsedMs: number): number {
   return Math.max(0, secs - Math.floor(elapsedMs / 1000));
-}
-
-/** "today" / "tomorrow" / "later" for the start of the next study day, in the user's calendar. */
-export function dayWord(now: Date, at: Date): "today" | "tomorrow" | "later" {
-  const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((start(at) - start(now)) / 86_400_000);
-  return days <= 0 ? "today" : days === 1 ? "tomorrow" : "later";
-}
-
-/**
- * The scheduler's day for a moment: the day starts at the rollover hour (the "next day starts
- * at", 4 am by default), so between midnight and then it is still yesterday. Coming up's days
- * (core's `futureDue`) count from it.
- */
-export function schedulerDay(now: Date, rolloverHour: number): Date {
-  const shifted = new Date(now.getTime() - rolloverHour * 3_600_000);
-  return new Date(shifted.getFullYear(), shifted.getMonth(), shifted.getDate());
 }

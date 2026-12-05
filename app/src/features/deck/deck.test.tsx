@@ -24,7 +24,6 @@ import { DeckOverview } from "./DeckOverview";
 let store: MockStore;
 
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
-const now = () => new Date(2026, 10, 25, 22, 0);
 
 const info = (over: Partial<CongratsInfo> = {}): CongratsInfo => ({
   learnRemaining: 0,
@@ -73,7 +72,7 @@ function setup(
   const user = userEvent.setup();
   const ui = (
     <CommandBusContext.Provider value={bus}>
-      <DeckOverview deckId={deckId} now={now} {...props} />
+      <DeckOverview deckId={deckId} {...props} />
       <ToastViewport label="Notifications" closeLabel="Close" />
     </CommandBusContext.Provider>
   );
@@ -255,12 +254,65 @@ describe("Deck overview", () => {
     expect(within(chart).getByText("Today")).toBeInTheDocument();
   });
 
+  // DAY-FROM-CORE: Coming up's day names count from core's study day (todayDate), never from a
+  // day the screen works out itself. Across a DST change the local "now minus the rollover hour"
+  // lands on the wrong date, and every name after Today is off by one.
+  describe("day names across a DST change (America/New_York, rollover 4 am)", () => {
+    const at = (todayDate: string): DeckApi => ({
+      ...commands,
+      statsGraphs: async (search, days) => {
+        const r = await commands.statsGraphs(search, days);
+        return r.status === "ok"
+          ? { status: "ok", data: { ...r.data, rolloverHour: 4, todayDate } }
+          : r;
+      },
+    });
+    const dayNames = async () => {
+      const chart = await screen.findByRole("img", { name: /Cards due in the next 7 days: / });
+      return [...chart.children].map((bar) => bar.lastElementChild?.textContent);
+    };
+    beforeEach(() => {
+      vi.stubEnv("TZ", "America/New_York");
+      vi.useFakeTimers({ toFake: ["Date"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+
+    it("spring-forward, 04:30 EDT on Sun 10 Mar 2024: bar 1 is Monday", async () => {
+      vi.setSystemTime(new Date("2024-03-10T08:30:00Z"));
+      setup(dueDeck().id, { api: at("2024-03-10") });
+      expect(await dayNames()).toEqual(["Today", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+    });
+
+    it("fall-back, 03:30 EST on Sun 3 Nov 2024 (still Saturday's study day): bar 1 is Sunday", async () => {
+      vi.setSystemTime(new Date("2024-11-03T08:30:00Z"));
+      setup(dueDeck().id, { api: at("2024-11-02") });
+      expect(await dayNames()).toEqual(["Today", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"]);
+    });
+  });
+
   it("shows the completion state with the next study day", async () => {
     setup(1, { api: doneApi(info()) });
     const done = await screen.findByRole("region", { name: "Done for today" });
     expect(within(done).getByText(/New cards arrive tomorrow at/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Study Now" })).not.toBeInTheDocument();
     expect(within(done).getByRole("button", { name: "Custom Study…" })).toBeInTheDocument();
+  });
+
+  // DAY-FROM-CORE: the word is core's (nextDayWhen); the screen applies no calendar rule. Here
+  // the local clock would call 04:00 the next morning "tomorrow", and core's answer wins.
+  it("says the next study day starts today when core says so", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 25, 22, 0));
+    try {
+      setup(1, { api: doneApi(info({ nextDayWhen: "today" })) });
+      const done = await screen.findByRole("region", { name: "Done for today" });
+      expect(within(done).getByText(/New cards arrive today at/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows learning cards with the wait core reports", async () => {

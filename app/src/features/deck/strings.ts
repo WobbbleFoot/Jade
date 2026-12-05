@@ -70,11 +70,18 @@ export const STRINGS = {
     label: (counts: readonly number[]) =>
       t("deck.comingUp.label", { days: counts.length, counts: counts.join(", ") }),
     today: t("deck.comingUp.today"),
-    /** The bar's day: "Today", then the locale's short weekday. */
-    weekday: (i: number, from: Date) => {
+    /**
+     * The bar's day: "Today", then the locale's short weekday. `from` is core's study day
+     * ("YYYY-MM-DD", `GraphsData.todayDate`); the days after it are plain calendar dates, built
+     * and named in UTC so the local zone (and its DST changes) never moves them (DAY-FROM-CORE).
+     */
+    weekday: (i: number, from: string) => {
       if (i === 0) return t("deck.comingUp.today");
-      const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i);
-      return new Intl.DateTimeFormat(currentLocale(), { weekday: "short" }).format(day);
+      const [y = 0, m = 1, d = 1] = from.split("-").map(Number);
+      const day = new Date(Date.UTC(y, m - 1, d + i));
+      return new Intl.DateTimeFormat(currentLocale(), { weekday: "short", timeZone: "UTC" }).format(
+        day,
+      );
     },
     day: (i: number, n: number) =>
       t("deck.comingUp.day", { when: i === 0 ? "today" : i === 1 ? "tomorrow" : "later", i, n }),
