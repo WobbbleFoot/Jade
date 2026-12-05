@@ -89,6 +89,7 @@
   "study.sessionProgress": "Session progress",
   "study.showAnswer": "Show Answer",
   "study.summary.backToday": "Back to Today",
+  "study.summary.customStudy": "Custom Study…",
   "study.summary.facts": "This session",
   "study.summary.headline": "{cards, plural, one {# card done.} other {# cards done.}}",
   "study.summary.keepGoing": "Keep going · {count, plural, one {# card left} other {# cards left}}",

@@ -62,6 +62,7 @@ import {
   initialNavigation,
   MAX_HISTORY,
   navigate,
+  replace,
   routeKey,
   sameRoute,
 } from "./navigation";
@@ -83,6 +84,7 @@ import {
 import { installPreloadIntent } from "./preload-intent";
 import { createScrollMemory } from "./scroll-memory";
 import { useScrolledUnder } from "./useScrolledUnder";
+import { readCurrentDeck } from "./current-deck";
 import { deckSearch } from "../features/deck/model";
 import { useAppSettings } from "../features/settings/AppSettings";
 import { markStartup } from "./startup-marks";
@@ -296,6 +298,19 @@ export function AppFrame({
     setStudyPeek(false);
   }
   const wideCollapsed = studying ? !studyPeek : savedCollapsed;
+  // The deck Study reports it is studying (`onStudyDeck`; null: the whole collection, none known,
+  // or Study gone). Custom study from Study uses only this.
+  const [studyDeck, setStudyDeck] = useState<number | null>(null);
+  /** Study's latest read of its deck: custom study waits for it, so an early shortcut can't toast. */
+  const studyDeckRead = useRef<Promise<number | null>>(Promise.resolve(null));
+  const reportStudyDeck = useCallback((read: Promise<number | null>) => {
+    studyDeckRead.current = read;
+    void read.then((deck) => {
+      if (studyDeckRead.current === read) setStudyDeck(deck);
+    });
+  }, []);
+  const routeDeck = route.screen === "deck" && route.param ? Number(route.param) : undefined;
+  const customStudyDeck = routeDeck ?? (studying ? (studyDeck ?? undefined) : undefined);
   const collapsed = narrow ? !narrowOpen : wideCollapsed;
   // Where the sidebar shows is the stylesheet's call at the `fold` breakpoint (SIDEBAR-FOLD): the
   // wide choice above it, the peek below it. `narrow` arrives one change event after the first
@@ -405,15 +420,22 @@ export function AppFrame({
     if (screen === "insights" && !insightsEnabled) return;
     move((state) => navigate(state, { screen, param }), "forward");
   };
-  // Study opens on the deck being looked at, else the collection's current deck; its full name is
-  // the Reviewer's heading. A name that cannot be read leaves the heading out.
-  const study = () => {
+  // Study opens on the deck the screen asked for (null: Study All), else the deck being looked at,
+  // else the collection's current deck; its full name is the Reviewer's heading. A name that
+  // cannot be read leaves the heading out. `replaceKey`: replace that Study entry, and only while
+  // it is still the one on show (the user may have left it while the deck was read).
+  const study = (deckId?: number | null, replaceKey: number | null = null) => {
     const viewed = route.screen === "deck" && route.param ? Number(route.param) : null;
-    const id = viewed ?? settings.lastDeckId;
-    if (id === null) go("study");
+    const id = deckId !== undefined ? deckId : (viewed ?? settings.lastDeckId);
+    const open = (param?: string) => {
+      if (replaceKey === null) go("study", param);
+      else if (entryKey(pending.current ?? navNow.current) === replaceKey)
+        move((state) => replace(state, { screen: "study", param }), "forward");
+    };
+    if (id === null) open();
     else
       void deckName(id).then((name) => {
-        go("study", name);
+        open(name);
       });
   };
   // The window's width as it is now, not as of the last change event: an action in the ~50 ms
@@ -468,7 +490,9 @@ export function AppFrame({
       go("browse");
     },
     // Study and Statistics live in the main window (A-Q24); Browse also has its own window.
-    studyNow: study,
+    studyNow: () => {
+      study();
+    },
     openStats: () => {
       go("stats");
     },
@@ -506,11 +530,23 @@ export function AppFrame({
         setOverlay("newFilteredDeck");
       },
     }),
-    // Custom study applies to the open deck; elsewhere it says to open one.
+    // Custom study applies to the open deck or the one being studied; elsewhere it says to open one.
     ...(overlayRegistry.customStudy && {
       customStudy: () => {
-        if (route.screen === "deck") setOverlay("customStudy");
-        else toast.show({ id: "custom-study-needs-deck", title: STRINGS.toast.openDeckFirst });
+        const needsDeck = () => {
+          toast.show({ id: "custom-study-needs-deck", title: STRINGS.toast.openDeckFirst });
+        };
+        if (routeDeck !== undefined) setOverlay("customStudy");
+        else if (!studying) needsDeck();
+        else {
+          const read = studyDeckRead.current;
+          void read.then((deck) => {
+            // Study changed (left, Keep going) while its read was pending: that read is not asked.
+            if (studyDeckRead.current !== read) return;
+            if (deck === null) needsDeck();
+            else setOverlay("customStudy");
+          });
+        }
       },
     }),
     ...(overlayRegistry.cardInfo && {
@@ -591,25 +627,32 @@ export function AppFrame({
     screenIntent: screen,
   }));
 
+  // §5.3 Focus layout: Study's toolbar is quiet. Back, Forward, Search and Add leave it (their
+  // shortcuts and the palette still run them; End Session stands in for Back), the title is only
+  // for `main`'s name, and the bar keeps its height so the card does not move.
   const toolbarActions: ToolbarAction[] = [
-    {
-      id: "find",
-      label: STRINGS.toolbar.search,
-      icon: <Search />,
-      shortcut: shortcutOf("find"),
-      onSelect: () => {
-        run("find");
-      },
-    },
-    {
-      id: "add",
-      label: STRINGS.toolbar.add,
-      icon: <Plus />,
-      shortcut: shortcutOf("openAdd"),
-      onSelect: () => {
-        run("openAdd");
-      },
-    },
+    ...(studying
+      ? []
+      : [
+          {
+            id: "find",
+            label: STRINGS.toolbar.search,
+            icon: <Search />,
+            shortcut: shortcutOf("find"),
+            onSelect: () => {
+              run("find");
+            },
+          },
+          {
+            id: "add",
+            label: STRINGS.toolbar.add,
+            icon: <Plus />,
+            shortcut: shortcutOf("openAdd"),
+            onSelect: () => {
+              run("openAdd");
+            },
+          },
+        ]),
     // With the sync mount the real button (state-aware) sits in the toolbar's trailing slot; a
     // build without sync has neither (V1-HIDE-b).
     ...(frameMounts.sync || !featureEnabled("sync")
@@ -645,27 +688,34 @@ export function AppFrame({
       >
         <PanelLeft className="rtl:-scale-x-100" />
       </IconButton>
-      <IconButton
-        label={STRINGS.toolbar.back}
-        shortcut={shortcutOf("goBack")}
-        disabled={!canGoBack(nav)}
-        onClick={() => {
-          run("goBack");
-        }}
+      {!studying && (
+        <>
+          <IconButton
+            label={STRINGS.toolbar.back}
+            shortcut={shortcutOf("goBack")}
+            disabled={!canGoBack(nav)}
+            onClick={() => {
+              run("goBack");
+            }}
+          >
+            <ChevronLeft className="rtl:-scale-x-100" />
+          </IconButton>
+          <IconButton
+            label={STRINGS.toolbar.forward}
+            shortcut={shortcutOf("goForward")}
+            disabled={!canGoForward(nav)}
+            onClick={() => {
+              run("goForward");
+            }}
+          >
+            <ChevronRight className="rtl:-scale-x-100" />
+          </IconButton>
+        </>
+      )}
+      <div
+        id={titleId}
+        className={studying ? "sr-only" : "ms-1 min-w-0 truncate text-ui font-semibold text-label"}
       >
-        <ChevronLeft className="rtl:-scale-x-100" />
-      </IconButton>
-      <IconButton
-        label={STRINGS.toolbar.forward}
-        shortcut={shortcutOf("goForward")}
-        disabled={!canGoForward(nav)}
-        onClick={() => {
-          run("goForward");
-        }}
-      >
-        <ChevronRight className="rtl:-scale-x-100" />
-      </IconButton>
-      <div id={titleId} className="ms-1 min-w-0 truncate text-ui font-semibold text-label">
         {STRINGS.screens[route.screen]}
       </div>
     </div>
@@ -725,7 +775,8 @@ export function AppFrame({
         className="flex min-h-0 flex-1 flex-col overflow-auto"
       >
         <Screen
-          key={routeKey(route)}
+          // Study is keyed on its entry too: a replaced Study entry is a new session.
+          key={route.screen === "study" ? `${routeKey(route)}#${entryKey(nav)}` : routeKey(route)}
           screen={route.screen}
           param={route.param}
           registry={screenRegistry}
@@ -740,6 +791,7 @@ export function AppFrame({
             go("deck", String(deckId));
           }}
           onStudy={study}
+          onStudyDeck={reportStudyDeck}
           onOpenStats={(deckId) => {
             // The deck is handed to Statistics in the route, as its search. Only its name is read;
             // nothing is written, so no undo entry and "Study" still starts where it did. An
@@ -796,13 +848,19 @@ export function AppFrame({
         <Suspense fallback={null}>
           <Overlay
             open
-            deckId={route.screen === "deck" && route.param ? Number(route.param) : undefined}
+            deckId={overlay === "customStudy" ? customStudyDeck : routeDeck}
             cardId={cardInfoId}
             onOpenDeck={(id) => {
               go("deck", String(id));
             }}
+            // Custom study built a deck and made it current: study it. From inside Study this
+            // replaces the Study entry, so End Session does not land in the old one.
             onStudy={() => {
-              go("study");
+              const studyEntry = studying ? entryKey(pending.current ?? navNow.current) : null;
+              // An unreadable deck is not Study All (null): fall back to the usual heading.
+              void readCurrentDeck().then((id) => {
+                study(id ?? undefined, studyEntry);
+              });
             }}
             onBrowse={(search) => {
               setOverlay(null);

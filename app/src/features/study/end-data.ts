@@ -18,6 +18,7 @@ export type StudyEndApi = Pick<
   | "studyCongratsInfo"
   | "studyDeckTree"
   | "statsGraphs"
+  | "configGetJson"
 >;
 
 export interface EndData {

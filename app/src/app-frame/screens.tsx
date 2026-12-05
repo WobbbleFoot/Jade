@@ -61,8 +61,17 @@ export interface ScreenContext {
   onBrowse: (search: string) => void;
   /** Open a deck's overview (`deck/<id>`). */
   onOpenDeck: (deckId: number) => void;
-  /** Start studying (the current deck). */
-  onStudy: () => void;
+  /**
+   * Start studying: the deck the screen just made current (its id, so a stale read can't swap it),
+   * null for the whole collection ("Study All"), or nothing for the current deck.
+   */
+  onStudy: (deckId?: number | null) => void;
+  /**
+   * Study reports its read of the deck it is studying (core's current deck), resolving to null for
+   * the whole collection, none known, or Study gone. The frame's custom study from Study uses only
+   * this, and waits for the read (AW-REF-c3 r2).
+   */
+  onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
   /** Open Statistics for a deck (Insights "Detailed charts"). */
   onOpenStats: (deckId: number) => void;
   /** Open the Card Info sheet on a card (Insights "Full card info"). */
@@ -87,22 +96,27 @@ export type ScreenRegistry = Partial<Record<ScreenId, ScreenComponent>>;
 
 /** The props each feature module accepts (only what the frame passes). */
 interface FeatureProps {
-  today: { onOpenDeck?: (id: number) => void; onStudy?: () => void };
+  today: { onOpenDeck?: (id: number) => void; onStudy?: (deckId?: number | null) => void };
   decks: {
     onOpenDeck?: (id: number) => void;
-    onStudy?: () => void;
+    onStudy?: (deckId?: number | null) => void;
     onOpenStats?: (id: number) => void;
   };
   deck: {
     deckId: number;
-    onStudy?: () => void;
+    onStudy?: (deckId?: number | null) => void;
     onBack?: () => void;
     backTo?: "today" | "decks" | "back";
     onOpenStats?: (id: number) => void;
   };
   notetypes: Record<string, never>;
   settings: Record<string, never>;
-  study: { deckName: string; onExit?: () => void; onBrowse?: (search: string) => void };
+  study: {
+    deckName: string;
+    onExit?: () => void;
+    onBrowse?: (search: string) => void;
+    onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
+  };
   stats: {
     onBrowse?: (search: string) => void;
     defaultScope?: "collection" | "deck";
@@ -319,8 +333,8 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
   ...(Notetypes && { notetypes: () => <Notetypes /> }),
   ...(Settings_ && { settings: () => <Settings_ /> }),
   ...(Study && {
-    study: ({ param, onExit, onBrowse }: ScreenContext) => (
-      <Study deckName={param ?? ""} onExit={onExit} onBrowse={onBrowse} />
+    study: ({ param, onExit, onBrowse, onStudyDeck }: ScreenContext) => (
+      <Study deckName={param ?? ""} onExit={onExit} onBrowse={onBrowse} onStudyDeck={onStudyDeck} />
     ),
   }),
   // Param: a `deck:"Name"` search (from Insights' "Detailed charts") scopes Statistics to that

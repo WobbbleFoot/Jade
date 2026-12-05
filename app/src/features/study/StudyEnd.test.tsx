@@ -86,13 +86,14 @@ async function mountEnd(
   };
   const bus = createCommandBus();
   const dispatch = vi.spyOn(bus, "dispatch");
-  renderThemed(
+  const onStudyDeck = vi.fn<(deck: Promise<number | null>) => void>();
+  const { unmount } = renderThemed(
     <CommandBusContext.Provider value={bus}>
-      {wrap(<StudyScreen deckName="Spanish" api={api} />)}
+      {wrap(<StudyScreen deckName="Spanish" api={api} onStudyDeck={onStudyDeck} />)}
     </CommandBusContext.Provider>,
   );
   await settled();
-  return { ...spies, scopes, limits, dispatch, f, handlers };
+  return { ...spies, scopes, limits, dispatch, f, handlers, onStudyDeck, unmount };
 }
 
 const headline = () => screen.queryByRole("heading", { level: 2, name: /done\.$|caught up/ });
@@ -459,6 +460,74 @@ describe("Keep going", () => {
   });
 });
 
+/** Today's deck tree with nothing due anywhere: no Keep going. */
+function nothingDue(): Partial<MockCommandHandlers> {
+  const { handlers } = buildMockHandlers("typical");
+  return {
+    studyDeckTree: async () => ({
+      ...(await handlers.studyDeckTree()),
+      newCount: 0,
+      learnCount: 0,
+      reviewCount: 0,
+    }),
+  };
+}
+
+describe("Custom Study at the end (AW-REF-c3)", () => {
+  const customStudy = () => screen.queryByRole("button", { name: "Custom Study…" });
+
+  it("a deck session with nothing left offers it beside Back to Today, through the bus", async () => {
+    const t = await mountEnd("default", nothingDue());
+    expect(screen.getByRole("button", { name: "Back to Today" })).toHaveAttribute(
+      "data-variant",
+      "primary",
+    );
+    const link = customStudy();
+    expect(link).toHaveAttribute("data-variant", "plain");
+    expect(primaries()).toHaveLength(1);
+    if (!link) throw new Error("no Custom Study link");
+    fireEvent.click(link);
+    expect(t.dispatch).toHaveBeenCalledWith("customStudy", "program");
+  });
+
+  it("'All caught up' on a deck session offers it too, through the bus", async () => {
+    const t = await mountEnd("empty");
+    expect(headline()).toHaveTextContent("All caught up");
+    const link = customStudy();
+    expect(link).toHaveAttribute("data-variant", "plain");
+    expect(primaries()).toHaveLength(1);
+    if (!link) throw new Error("no Custom Study link");
+    fireEvent.click(link);
+    expect(t.dispatch).toHaveBeenCalledWith("customStudy", "program");
+  });
+
+  it("'All caught up' on a collection session has no link", async () => {
+    requestStudyScope("collection");
+    await mountEnd("empty");
+    expect(headline()).toHaveTextContent("All caught up");
+    expect(customStudy()).toBeNull();
+  });
+
+  it("is absent when the studied deck can't be read: it would only dead-end (c3 r1)", async () => {
+    await mountEnd("default", { ...nothingDue(), configGetJson: fail });
+    expect(screen.getByRole("button", { name: "Back to Today" })).toBeInTheDocument();
+    expect(customStudy()).toBeNull();
+  });
+
+  it("is absent while Keep going is offered", async () => {
+    await mountEnd("default");
+    expect(screen.getByRole("button", { name: /Keep going/ })).toBeInTheDocument();
+    expect(customStudy()).toBeNull();
+  });
+
+  it("is absent on a collection session: there is no deck to apply it to", async () => {
+    requestStudyScope("collection");
+    await mountEnd("default", nothingDue());
+    expect(screen.getByRole("button", { name: "Back to Today" })).toBeInTheDocument();
+    expect(customStudy()).toBeNull();
+  });
+});
+
 describe("focus at the end (r1 #1, WCAG 2.4.3)", () => {
   /** Answers the shown card by clicking (a click does not move focus in jsdom's fireEvent). */
   const answerByClick = async () => {
@@ -542,7 +611,7 @@ describe("StudyEnd", () => {
     expect(back).toHaveAttribute("data-variant", "primary");
     fireEvent.click(back);
     expect(t.onBackToday).toHaveBeenCalled();
-    // No Custom Study link until the frame can open it from Study (c3, with the toolbar).
+    // No Custom Study link without a deck to apply it to (no `onCustomStudy`: a collection session).
     expect(screen.queryByRole("button", { name: /Custom Study/ })).toBeNull();
     expect(screen.getAllByRole("button")).toHaveLength(1);
   });
@@ -613,5 +682,39 @@ describe("StudyEnd", () => {
       expect(primaries()).toHaveLength(1);
       unmount();
     }
+  });
+});
+
+describe("Study tells the frame which deck it studies (c3 r1; a read since r2)", () => {
+  type Reports = Awaited<ReturnType<typeof mountEnd>>["onStudyDeck"];
+  /** What the last read Study handed the frame resolves to. */
+  const lastReported = (spy: Reports) => spy.mock.lastCall?.[0];
+  /** What every read it handed the frame resolves to. */
+  const allReported = (spy: Reports) => Promise.all(spy.mock.calls.map(([read]) => read));
+
+  it("a deck session reports core's current deck", async () => {
+    const t = await mountEnd("default");
+    // The typical mock's current deck (`curDeck`).
+    expect(await lastReported(t.onStudyDeck)).toBe(1);
+  });
+
+  it("a collection session reports none", async () => {
+    requestStudyScope("collection");
+    const t = await mountEnd("default");
+    expect(t.onStudyDeck).toHaveBeenCalled();
+    expect(new Set(await allReported(t.onStudyDeck))).toEqual(new Set([null]));
+  });
+
+  it("Keep going (the whole collection) clears it", async () => {
+    const t = await mountEnd("default");
+    fireEvent.click(screen.getByRole("button", { name: /Keep going/ }));
+    await settled();
+    expect(await lastReported(t.onStudyDeck)).toBeNull();
+  });
+
+  it("leaving Study clears it", async () => {
+    const t = await mountEnd("default");
+    t.unmount();
+    expect(await lastReported(t.onStudyDeck)).toBeNull();
   });
 });

@@ -1,9 +1,11 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { useEffect } from "react";
 import { toast } from "../design/primitives/Toast";
 import { APP_NAME } from "../config/brand";
 import { renderThemed } from "../design/testing";
+import type { Platform } from "../design/theme";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame, type FrameStorage, SIDEBAR_COLLAPSED_KEY } from "./AppFrame";
 import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
@@ -43,14 +45,15 @@ function renderFrame(
   screens: ScreenRegistry = {},
   overlays: OverlayRegistry = {},
   initialRoute?: Route,
+  platform: Platform = "linux",
 ) {
   bus = createCommandBus();
-  // The browser mock has no native menu: the keyboard layer handles every shortcut (linux).
-  uninstall = installKeyboardShortcuts(bus, window, { platform: "linux", nativeMenu: false });
+  // The browser mock has no native menu: the keyboard layer handles every shortcut.
+  uninstall = installKeyboardShortcuts(bus, window, { platform, nativeMenu: false });
   const result = renderThemed(
     <CommandBusContext value={bus}>
       <AppFrame
-        platform="linux"
+        platform={platform}
         tauri={false}
         storage={storage}
         screens={screens}
@@ -58,7 +61,7 @@ function renderFrame(
         initialRoute={initialRoute}
       />
     </CommandBusContext>,
-    { platform: "linux" },
+    { platform },
   );
   return { ...result, storage };
 }
@@ -650,6 +653,51 @@ describe("AppFrame wired screens and sheets (FRAME-WIRE-3)", () => {
     expect(await screen.findByText("fake custom study 42")).toBeInTheDocument();
   });
 
+  describe("custom study from Study (AW-REF-c3)", () => {
+    /** What the Study screen reports it studies (StudyScreen: core's current deck, or none). */
+    let reported: number | null = null;
+    function ReportingStudy({ onStudyDeck }: ScreenContext) {
+      useEffect(() => {
+        onStudyDeck?.(Promise.resolve(reported));
+      }, [onStudyDeck]);
+      return <Fake name="study" />;
+    }
+    afterEach(() => {
+      reported = null;
+    });
+    const studyFrom = async (initialRoute?: Route) => {
+      renderFrame(memoryStorage(), { ...registry, study: ReportingStudy }, overlays, initialRoute);
+      act(() => {
+        bus.dispatch("studyNow", "menu");
+      });
+      await screen.findByRole("main", { name: "Study" });
+      act(() => {
+        bus.dispatch("customStudy", "menu");
+      });
+    };
+
+    it("opens for the deck being studied", async () => {
+      mockIPC((cmd) => (cmd === "decks_get" ? { id: 42, name: "Spanish" } : null));
+      reported = 42;
+      await studyFrom({ screen: "deck", param: "42" });
+      expect(await screen.findByText("fake custom study 42")).toBeInTheDocument();
+    });
+
+    it("says to open a deck when no deck is known", async () => {
+      mockIPC(() => null);
+      await studyFrom();
+      expect(await screen.findAllByText("Open a deck to use Custom Study.")).not.toHaveLength(0);
+      expect(screen.queryByText(/fake custom study/)).not.toBeInTheDocument();
+    });
+
+    it("says to open a deck while studying the whole collection (Study reports none)", async () => {
+      mockIPC((cmd) => (cmd === "decks_get" ? { id: 42, name: "Spanish" } : null));
+      await studyFrom({ screen: "deck", param: "42" });
+      expect(await screen.findAllByText("Open a deck to use Custom Study.")).not.toHaveLength(0);
+      expect(screen.queryByText(/fake custom study/)).not.toBeInTheDocument();
+    });
+  });
+
   it("leaves the actions unhandled when the modules are missing", () => {
     renderFrame(memoryStorage(), {});
     expect(bus.dispatch("openSettings", "menu")).toBe(false);
@@ -684,5 +732,105 @@ describe("one h1 per page (FRAME-H1)", () => {
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Good morning");
     expect(screen.getByRole("main", { name: "Today" })).toBeInTheDocument();
+  });
+});
+
+describe("a quiet toolbar in Study (DESIGN_SYSTEM §5.3 Focus layout, AW-REF-c2)", () => {
+  const bar = () => screen.getByRole("toolbar", { name: "Toolbar" });
+  const barButtons = () =>
+    within(bar())
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+  const FULL_BAR = ["Back", "Forward", "Search", "Add"];
+
+  async function openStudy() {
+    act(() => {
+      bus.dispatch("studyNow", "program");
+    });
+    await routeIs("Study");
+  }
+
+  it("shows only the sidebar toggle in Study", async () => {
+    renderFrame();
+    await openStudy();
+    expect(barButtons()).toEqual(["Toggle Sidebar"]);
+  });
+
+  it("keeps Sync in Study in a build that ships it", async () => {
+    flags.sync = true;
+    renderFrame();
+    await openStudy();
+    expect(barButtons()).toEqual(["Toggle Sidebar", "Sync"]);
+  });
+
+  it("keeps the Windows menu in Study on Windows", async () => {
+    renderFrame(memoryStorage(), {}, {}, undefined, "win");
+    await openStudy();
+    expect(barButtons()).toEqual(["Menu", "Toggle Sidebar"]);
+  });
+
+  it("keeps the title in the DOM, visually hidden, so main is still named Study", async () => {
+    renderFrame();
+    await openStudy();
+    const main = screen.getByRole("main", { name: "Study" });
+    const label = document.getElementById(main.getAttribute("aria-labelledby") ?? "");
+    expect(label).toHaveClass("sr-only");
+    expect(label).toHaveTextContent("Study");
+  });
+
+  it("keeps the bar's height", async () => {
+    renderFrame();
+    await openStudy();
+    expect(bar()).toHaveClass("min-h-12");
+  });
+
+  it("brings everything back on leaving Study", async () => {
+    renderFrame();
+    expect(barButtons()).toEqual(["Toggle Sidebar", ...FULL_BAR]);
+    await openStudy();
+    act(() => {
+      bus.dispatch("goToday", "program");
+    });
+    await routeIs("Today");
+    expect(barButtons()).toEqual(["Toggle Sidebar", ...FULL_BAR]);
+    const main = screen.getByRole("main", { name: "Today" });
+    const label = document.getElementById(main.getAttribute("aria-labelledby") ?? "");
+    expect(label).not.toHaveClass("sr-only");
+  });
+
+  it("still runs Back, Search and Add by their shortcuts in Study", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    const add = vi.fn();
+    bus.register("openAdd", add);
+    await openStudy();
+
+    await user.keyboard("{Control>}n{/Control}");
+    expect(add).toHaveBeenCalledWith({ action: "openAdd", source: "keyboard" });
+
+    await user.keyboard("{Control>}f{/Control}");
+    expect(await screen.findByRole("dialog", { name: "Command Palette" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    await user.keyboard("{Control>}[[{/Control}");
+    await routeIs("Today");
+  });
+
+  it("still runs Forward by its shortcut in Study", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await openStudy();
+    act(() => {
+      bus.dispatch("goDecks", "program");
+    });
+    await routeIs("Decks");
+    await user.keyboard("{Control>}[[{/Control}");
+    await routeIs("Study");
+    expect(screen.queryByRole("button", { name: "Forward" })).toBeNull();
+    await user.keyboard("{Control>}]{/Control}");
+    await routeIs("Decks");
   });
 });
