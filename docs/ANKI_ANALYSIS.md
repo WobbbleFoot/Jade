@@ -838,6 +838,8 @@ Anki's stats page (per deck or collection, period 1 month / 1 year / all):
 
 Today (studied count, time, again count, correct %, learn/review/relearn/filtered split) · Future Due (forecast histogram, with backlog) · Calendar heatmap · Reviews (count & time per day, stacked by type) · Card Counts (new/learning/relearning/young/mature/suspended/buried) · Review Intervals histogram · Ease (SM-2) **or** Card Difficulty / Stability / Retrievability (FSRS) · Hourly Breakdown · Answer Buttons · Added · **True Retention** table (pass rate of young/mature reviews by period). Young = interval < 21 days, mature ≥ 21.
 
+**RULE (true retention rows):** a revlog row counts toward true retention when it has a rating (`ease > 0`), is not cramming (not a filtered-deck row with `factor = 0`), and the card's previous interval was at least a day: `type = 1` (review), or `lastIvl ≥ 1` (days), or `lastIvl ≤ −86400` (seconds). So a learn or relearn answer whose previous interval was a day or more counts, and so does a non-cram filtered review; a 10-minute step (`lastIvl = −600`) does not. Pass = button > 1, fail = Again; young/mature split on `lastIvl < 21` (negative values are young). Source: `tools/parity/anki-ref/rslib/src/stats/graphs/retention.rs:55-72`, `rslib/src/revlog/mod.rs:115-131`. Jade applies it in `TRUE_RETENTION_ROWS` (`crates/core/src/stats/graphs.rs`), used by the Stats true-retention table and the Insights retention; it keeps Jade's `ANSWERS` bound (`type` 0–3, `ease` 1–4) in place of `ease > 0`, which differs only on malformed rows (the FSRS-MALFORMED-ROWS precedent).
+
 All stats are computed from `revlog` + `cards`. Card Info shows one card's full history and FSRS state.
 
 ---

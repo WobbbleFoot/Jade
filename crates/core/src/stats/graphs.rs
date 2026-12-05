@@ -32,6 +32,16 @@ pub(crate) const DAY_SHIFT: i64 = 1_000_000;
 pub(crate) const MATURE_DAYS: i64 = 21;
 /// Answer rows (not manual / rescheduled).
 pub(crate) const ANSWERS: &str = "r.type IN (0, 1, 2, 3) AND r.ease BETWEEN 1 AND 4";
+/// Rows that count toward true retention, as in Anki (rslib/src/stats/graphs/retention.rs:55-61,
+/// rslib/src/revlog/mod.rs:115-131): a rated answer that is not cramming (filtered row with
+/// factor 0) on a card whose previous interval was at least a day (a review row, or `lastIvl`
+/// ≥ 1 day, or ≤ −86400 seconds). So learn and relearn rows with a day-long previous interval
+/// count, and so does a non-cram filtered review. Built on `ANSWERS` rather than Anki's
+/// `ease > 0` (the FSRS-MALFORMED-ROWS precedent): the two differ only on malformed rows
+/// (manual/rescheduled rows with a button, or ease above 4).
+pub(crate) const TRUE_RETENTION_ROWS: &str = "r.type IN (0, 1, 2, 3) AND r.ease BETWEEN 1 AND 4 \
+     AND NOT (r.type = 3 AND r.factor = 0) \
+     AND (r.type = 1 OR r.lastIvl >= 1 OR r.lastIvl <= -86400)";
 
 pub(crate) fn to_u32(value: i64) -> u32 {
     u32::try_from(value.max(0)).unwrap_or(u32::MAX)
@@ -299,7 +309,7 @@ impl Collection {
         let day = revlog_day_sql(nda);
         let sql = format!(
             "SELECT {day}, r.lastIvl >= {MATURE_DAYS}, TOTAL(r.ease > 1), TOTAL(r.ease = 1) \
-             FROM revlog r WHERE r.type = 1 AND r.ease BETWEEN 1 AND 4 AND {} GROUP BY 1, 2",
+             FROM revlog r WHERE {TRUE_RETENTION_ROWS} AND {} GROUP BY 1, 2",
             scope.revlog_filter()
         );
         let mut table = TrueRetentionTable::default();

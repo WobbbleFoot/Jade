@@ -3,6 +3,7 @@
 //!
 //! - The home deck of a card is `COALESCE(NULLIF(odid, 0), did)`; filtered decks never appear.
 //! - Only counted answers (`ANSWERS`) are used; `revlog.time` is summed as stored (D10).
+//! - Retention counts the rows Anki's true retention counts (`TRUE_RETENTION_ROWS`).
 //! - Roll-ups add counts and sums, so a parent equals the direct union of its subtree.
 //! - All "now" values come from `timing_today()` (the injected clock).
 
@@ -11,7 +12,7 @@ use std::collections::HashMap;
 
 use rusqlite::types::Value;
 
-use super::graphs::{ANSWERS, DAY_SECS, MATURE_DAYS, revlog_day_sql, to_u32};
+use super::graphs::{ANSWERS, DAY_SECS, MATURE_DAYS, TRUE_RETENTION_ROWS, revlog_day_sql, to_u32};
 use super::insights::{
     DailySeries, DeckInsights, InsightsNode, InsightsPeriod, InsightsTree, MasteryMethod,
     RetentionKpi,
@@ -449,8 +450,14 @@ impl Collection {
         drop(rows);
         let window = i64::try_from(WINDOW).unwrap_or(60);
         let since_ms = (nda - window * DAY_SECS) * 1000;
-        let revlog_sql =
-            format!("SELECT r.cid, r.id, r.ease, r.type, r.time FROM revlog r WHERE {ANSWERS}");
+        // Column 3: whether the row counts toward retention (Anki's true-retention rule).
+        // COALESCE: a NULL `lastIvl`/`factor` in a damaged file makes the rule NULL; such a row
+        // is not a retention row, and must not fail the whole scan.
+        let revlog_sql = format!(
+            "SELECT r.cid, r.id, r.ease, COALESCE(({TRUE_RETENTION_ROWS}), 0), r.time \
+             FROM revlog r \
+             WHERE {ANSWERS}"
+        );
         let mut stmt = self.storage.db().prepare_cached(&revlog_sql)?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
@@ -459,7 +466,7 @@ impl Collection {
             };
             let id: i64 = row.get(1)?;
             let ease: i64 = row.get(2)?;
-            let kind: i64 = row.get(3)?;
+            let retention_row: bool = row.get(3)?;
             let time_ms = u64::try_from(row.get::<_, i64>(4)?.max(0)).unwrap_or(0);
             let agg = out.entry(DeckId(*deck)).or_default();
             agg.time_total_ms = agg.time_total_ms.saturating_add(time_ms);
@@ -474,7 +481,7 @@ impl Collection {
             if let Some(cell) = agg.days.get_mut(slot) {
                 cell.answers = cell.answers.saturating_add(1);
                 cell.time_ms = cell.time_ms.saturating_add(time_ms);
-                if kind == 1 {
+                if retention_row {
                     cell.reviews = cell.reviews.saturating_add(1);
                     if ease > 1 {
                         cell.passes = cell.passes.saturating_add(1);

@@ -87,18 +87,39 @@ impl Fx {
         self.raw_card(did, 0, 2, 2, due, ivl, "")
     }
 
-    /// A revlog row `day` study days from today, `secs` after that day's start.
+    /// A revlog row `day` study days from today, `secs` after that day's start. Learn and
+    /// relearn rows (kinds 0 and 2) carry a 10-minute step as their previous interval
+    /// (`lastIvl` -600, as a real step answer does); other kinds carry one day.
     fn ans(&mut self, cid: CardId, day: i64, secs: i64, ease: i64, kind: i64, ms: i64) {
+        let last_ivl = if kind == 0 || kind == 2 { -600 } else { 1 };
+        self.ans_row(cid, day * DAY + secs, ease, kind, last_ivl, 2500, ms);
+    }
+
+    /// A revlog row `offset` seconds after today's start, with explicit `lastIvl` and
+    /// `factor` (0 on a filtered row marks cramming).
+    #[allow(clippy::too_many_arguments)]
+    fn ans_row(
+        &mut self,
+        cid: CardId,
+        offset: i64,
+        ease: i64,
+        kind: i64,
+        last_ivl: i64,
+        factor: i64,
+        ms: i64,
+    ) {
         self.col
             .storage
             .db()
             .execute(
                 "INSERT OR IGNORE INTO revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
-                 VALUES (?1, ?2, 0, ?3, 1, 1, 2500, ?4, ?5)",
+                 VALUES (?1, ?2, 0, ?3, 1, ?4, ?5, ?6, ?7)",
                 rusqlite::params![
-                    (self.today_start + day * DAY + secs) * 1000,
+                    (self.today_start + offset) * 1000,
                     cid.0,
                     ease,
+                    last_ivl,
+                    factor,
                     ms,
                     kind
                 ],
@@ -366,6 +387,66 @@ fn learning_steps_count_as_time_but_not_as_retention() {
     assert_eq!(n.avg_secs, Some(3.0));
 }
 
+/// Anki's true-retention row rule (rslib/src/stats/graphs/retention.rs:55-61) on the
+/// Insights retention: learn and relearn rows whose previous interval was at least a day
+/// count, and so does a non-cram filtered review.
+#[test]
+fn retention_counts_rows_as_anki_true_retention_does() {
+    let mut f = Fx::new();
+    let d = f.deck("T");
+    let c = f.review(d, 5, 10);
+    // Counted.
+    f.ans_row(c, 10, 1, 2, 3, 2500, 1000); // relearn, lastIvl 3 days: fail
+    f.ans_row(c, 11, 3, 2, -86_400, 2500, 1000); // relearn, lastIvl one day (secs)
+    f.ans_row(c, 12, 3, 0, -86_400, 2500, 1000); // learn, lastIvl one day (secs)
+    f.ans_row(c, 13, 1, 3, 30, 2500, 1000); // filtered non-cram: fail
+    f.ans_row(c, 14, 3, 1, 30, 2500, 1000); // review control: pass
+    // Not counted.
+    f.ans_row(c, 15, 3, 0, -86_399, 2500, 1000); // learn, one second short of a day
+    f.ans_row(c, 16, 3, 3, 30, 0, 1000); // cram (filtered, factor 0)
+    f.ans_row(c, 17, 0, 4, 30, 2500, 1000); // manual
+    f.ans_row(c, 18, 0, 5, 30, 2500, 1000); // rescheduled
+    let n = f.node(d, Week);
+    assert_eq!(n.retention.reviews_current, 5);
+    assert_eq!(n.retention.current, Some(0.6));
+}
+
+/// A foreign or damaged file can hold NULL in `lastIvl` / `factor` (our schema and Anki's
+/// say NOT NULL, so the test rebuilds `revlog` without the constraint to model that file).
+/// Such a row is not a retention row, and it must not fail the whole tree.
+#[test]
+fn a_null_last_interval_row_does_not_fail_the_tree() {
+    let mut f = Fx::new();
+    let d = f.deck("N");
+    let c = f.review(d, 5, 10);
+    f.col
+        .storage
+        .db()
+        .execute_batch(
+            "ALTER TABLE revlog RENAME TO revlog_strict; \
+             CREATE TABLE revlog (id integer PRIMARY KEY, cid integer NOT NULL, \
+               usn integer NOT NULL, ease integer NOT NULL, ivl integer NOT NULL, \
+               lastIvl integer, factor integer, time integer NOT NULL, type integer NOT NULL); \
+             DROP TABLE revlog_strict; \
+             CREATE INDEX ix_revlog_cid ON revlog (cid);",
+        )
+        .unwrap();
+    f.ans(c, 0, 10, 3, 1, 1000); // review, Good
+    f.col
+        .storage
+        .db()
+        .execute(
+            "INSERT INTO revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
+             VALUES (?1, ?2, 0, 3, 1, NULL, NULL, 1000, 0)",
+            rusqlite::params![(f.today_start + 20) * 1000, c.0],
+        )
+        .unwrap();
+    let tree = f.col.insights_tree(Week).unwrap();
+    let n = tree.nodes.iter().find(|n| n.deck_id == d).unwrap();
+    assert_eq!(n.retention.reviews_current, 1);
+    assert_eq!(n.time_total_ms, 2000);
+}
+
 #[test]
 fn mastery_uses_shared_retrievability_when_fsrs_is_on() {
     let mut f = Fx::new();
@@ -528,14 +609,22 @@ fn random_fixture(seed: u64) -> (Fx, Vec<DeckId>) {
                 _ => f.raw_card(d, 0, 1, 1, NOW - rng.random_range(-4000..4000), 0, ""),
             };
             for _ in 0..rng.random_range(0..6) {
-                f.ans(
-                    c,
-                    -rng.random_range(0..70),
-                    rng.random_range(0..80_000),
-                    rng.random_range(0..6),
-                    rng.random_range(0..6),
-                    rng.random_range(0..9000),
-                );
+                // Previous intervals on both sides of the one-day rule, and cram rows (factor
+                // 0 on a filtered row), so the oracle sees every branch of the retention rule.
+                const LAST_IVLS: [i64; 5] = [-600, -86_400, -86_399, 1, 30];
+                // Mostly inside the week the oracle checks; the rest reach past the 60-day window.
+                let day = -if rng.random_bool(0.8) {
+                    rng.random_range(0..7)
+                } else {
+                    rng.random_range(0..70)
+                };
+                let secs = rng.random_range(0..80_000);
+                let ease = rng.random_range(0..6);
+                let kind = rng.random_range(0..6);
+                let last_ivl = LAST_IVLS[rng.random_range(0..LAST_IVLS.len())];
+                let factor = if rng.random_bool(0.5) { 0 } else { 2500 };
+                let ms = rng.random_range(0..9000);
+                f.ans_row(c, day * DAY + secs, ease, kind, last_ivl, factor, ms);
             }
         }
     }
@@ -596,7 +685,10 @@ fn property_parent_equals_the_direct_union_of_its_subtree() {
                 .query_row(
                     &format!(
                         "SELECT COUNT(*) FROM revlog r JOIN cards c ON c.id=r.cid \
-                         WHERE r.type = 1 AND r.ease BETWEEN 1 AND 4 AND r.id >= {} \
+                         WHERE r.type IN (0,1,2,3) AND r.ease BETWEEN 1 AND 4 \
+                         AND NOT (r.type = 3 AND r.factor = 0) \
+                         AND (r.type = 1 OR r.lastIvl >= 1 OR r.lastIvl <= -86400) \
+                         AND r.id >= {} \
                          AND COALESCE(NULLIF(c.odid,0),c.did) IN {list}",
                         (f.next_day_at - 7 * DAY) * 1000
                     ),

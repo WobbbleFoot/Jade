@@ -62,6 +62,25 @@ fn rev(col: &Collection, secs: i64, cid: CardId, ease: i64, last_ivl: i64, ms: i
     );
 }
 
+/// Revlog row with an explicit `factor` (0 marks cramming in a filtered deck):
+/// `(secs, card, ease, lastIvl, type, factor)`, time 1 s.
+fn rev_factor(
+    col: &Collection,
+    secs: i64,
+    cid: CardId,
+    ease: i64,
+    last_ivl: i64,
+    kind: i64,
+    factor: i64,
+) {
+    exec(
+        col,
+        "INSERT INTO revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
+         VALUES (?1, ?2, 0, ?3, 1, ?4, ?5, 1000, ?6)",
+        rusqlite::params![secs * 1000, cid.0, ease, last_ivl, factor, kind],
+    );
+}
+
 impl Fixture {
     fn new() -> Self {
         let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
@@ -277,6 +296,46 @@ fn empty_search_is_the_whole_collection() {
     let none = f.col.graphs("deck:Other -deck:Other", 0).unwrap();
     assert_eq!(none.today, TodayStats::default());
     assert!(none.reviews.is_empty() && none.future_due.is_empty() && none.added.is_empty());
+}
+
+/// Anki's true-retention row rule (rslib/src/stats/graphs/retention.rs:55-61): a rated,
+/// non-cram answer on a card whose previous interval was at least a day. Learn and relearn
+/// rows count when `lastIvl` is ≥ 1 day; a non-cram filtered review counts too.
+#[test]
+fn true_retention_counts_rows_as_anki_does() {
+    let mut f = Fixture::new();
+    let before = f.col.graphs("deck:Default", 0).unwrap().true_retention;
+    let at = f.today_start - 2 * DAY;
+    let b = f.b;
+    // Counted (Anki's rule).
+    rev_factor(&f.col, at + 1, b, 1, 3, 2, 2500); // relearn, lastIvl 3 days: young fail
+    rev_factor(&f.col, at + 2, b, 3, -86_400, 2, 2500); // relearn, lastIvl one day (secs)
+    rev_factor(&f.col, at + 3, b, 3, -86_400, 0, 2500); // learn, lastIvl one day (secs)
+    rev_factor(&f.col, at + 4, b, 1, 30, 3, 2500); // filtered non-cram, mature fail
+    rev_factor(&f.col, at + 5, b, 3, 30, 1, 2500); // review control, mature pass
+    // Not counted (guards).
+    rev_factor(&f.col, at + 6, b, 3, -86_399, 0, 2500); // learn, one second short of a day
+    rev_factor(&f.col, at + 7, b, 3, 30, 3, 0); // cram (filtered, factor 0)
+    rev_factor(&f.col, at + 8, b, 0, 30, 4, 2500); // manual
+    rev_factor(&f.col, at + 9, b, 0, 30, 5, 2500); // rescheduled
+    let after = f.col.graphs("deck:Default", 0).unwrap().true_retention;
+    // Day -2 sits in the week, month, year and all time; today and yesterday are unchanged.
+    let added = |was: TrueRetentionRow| TrueRetentionRow {
+        young: cell(was.young.passed + 2, was.young.failed + 1),
+        mature: cell(was.mature.passed + 1, was.mature.failed + 1),
+    };
+    assert_eq!(after.week, added(before.week), "week");
+    assert_eq!(after.month, added(before.month), "month");
+    assert_eq!(after.year, added(before.year), "year");
+    assert_eq!(after.all_time, added(before.all_time), "all time");
+    assert_eq!(after.today, before.today, "today");
+    assert_eq!(after.yesterday, before.yesterday, "yesterday");
+}
+
+/// Structural: the true-retention rows stay inside the counted answers (`ANSWERS`).
+#[test]
+fn true_retention_rows_keep_the_answers_bound() {
+    assert!(graphs::TRUE_RETENTION_ROWS.starts_with(&format!("{} AND ", graphs::ANSWERS)));
 }
 
 #[test]

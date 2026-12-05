@@ -59,7 +59,8 @@ pub enum CardState {
     Buried,
 }
 
-/// True retention over review answers (M1) and the deck's target (M2).
+/// True retention (M1) over the rows Anki's true retention counts (`TRUE_RETENTION_ROWS`:
+/// non-cram answers whose previous interval was at least a day), and the deck's target (M2).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
