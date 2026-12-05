@@ -32,8 +32,6 @@ export const STUDY_STRINGS = {
   keys: { space: t("study.keys.space"), undo: t("study.keys.undo") },
   /** Joins a deck path's parts in the bar: "Spanish › Vocabulary" (never the raw "::"). */
   deckPathSeparator: t("study.deckPathSeparator"),
-  /** The bar's round button that leaves the session. */
-  leave: t("study.leave"),
   /** The session bar's accessible name. */
   sessionProgress: t("study.sessionProgress"),
   /** The undo chip offered for 5 s after each answer. */

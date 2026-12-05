@@ -17,6 +17,7 @@ import { ChevronLeft } from "lucide-react";
 import {
   type CSSProperties,
   type RefObject,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -58,7 +59,7 @@ import {
 } from "./ReviewerModes";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { type ActionHandler, DECLINED } from "../../platform";
-import { deckPath, fullDeckPath } from "./deck-path";
+import { deckPath, deckPathLead, fullDeckPath } from "./deck-path";
 import { DEFAULT_COLLAPSE_SECS, formatAnswerIntervalLong } from "./format";
 import { isEditableTarget, type StudyKey, studyKeyAction } from "./keys";
 import { markNextShown } from "./perf";
@@ -189,9 +190,25 @@ function useFreshAnswer(answer: string | null): boolean {
  * nothing in the bar moves; when it goes it fades out in `dur.micro` (opacity only, so Reduce
  * Motion needs nothing else) and is inert and hidden from assistive tech.
  */
-function UndoChip({ live, onUndo }: { live: boolean; onUndo: () => void }) {
+function UndoChip({
+  live,
+  onUndo,
+  focusAway,
+}: {
+  live: boolean;
+  onUndo: () => void;
+  /** Where focus goes when the chip leaves while it has it (the card area). */
+  focusAway: () => void;
+}) {
+  const slot = useRef<HTMLDivElement>(null);
+  // Before paint, so before the browser's focus fix-up drops focus from the now inert chip to the
+  // page: a keyboard user stays in the reviewer (WCAG 2.4.3).
+  useLayoutEffect(() => {
+    if (!live && slot.current?.contains(document.activeElement)) focusAway();
+  }, [live, focusAway]);
   return (
     <div
+      ref={slot}
       data-undo-chip=""
       aria-hidden={live ? undefined : true}
       inert={!live}
@@ -658,6 +675,9 @@ export function Reviewer({
   const answered = snap.history.length;
   const remaining = snap.counts.new + snap.counts.learning + snap.counts.review;
   const progress = answered + remaining > 0 ? answered / (answered + remaining) : 0;
+  const focusCardArea = useCallback(() => {
+    scroller.current?.focus({ preventScroll: true });
+  }, []);
   const undoLive = useFreshAnswer(
     snap.lastRating === null ? null : `${String(answered)}:${snap.lastRating}`,
   );
@@ -681,7 +701,7 @@ export function Reviewer({
         )}
       >
         {onExit && (
-          <IconButton label={STUDY_STRINGS.leave} onClick={onExit}>
+          <IconButton label={STUDY_STRINGS.modes.end} onClick={onExit}>
             <ChevronLeft className="rtl:-scale-x-100" />
           </IconButton>
         )}
@@ -689,7 +709,17 @@ export function Reviewer({
         {deckName && (
           <Tooltip content={<bdi>{fullDeckPath(deckName)}</bdi>}>
             <h2 className="min-w-0 shrink-100 truncate font-semibold text-label">
-              <bdi>{deckPath(deckName)}</bdi>
+              {/* The name is the whole path; the visible text is its end (WCAG 2.5.3). */}
+              <bdi>
+                {/* The space stays outside the hidden span (it is trimmed inside it), and at the
+                    start of the line it takes no room on screen. */}
+                {deckPathLead(deckName) && (
+                  <>
+                    <span className="sr-only">{deckPathLead(deckName).trimEnd()}</span>{" "}
+                  </>
+                )}
+                <span data-deck-path-shown="">{deckPath(deckName)}</span>
+              </bdi>
             </h2>
           </Tooltip>
         )}
@@ -708,6 +738,7 @@ export function Reviewer({
             onUndo={() => {
               bus.dispatch("undo", "program");
             }}
+            focusAway={focusCardArea}
           />
           {showTimer && studying && <CardTimer seq={snap.shownSeq} />}
           {showCounts && countsKnown && (

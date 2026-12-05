@@ -199,7 +199,7 @@ export async function runCardAction(
 export async function runUndo(
   api: ReviewerActionsApi,
   which: "undo" | "redo",
-): Promise<ActionOutcome> {
+): Promise<ActionOutcome & { answer: boolean }> {
   const out = await ok(which === "undo" ? api.collectionUndo() : api.collectionRedo());
   const label = opLabel(out.op);
   return {
@@ -207,5 +207,7 @@ export async function runUndo(
       which === "undo" ? STUDY_STRINGS.actions.undid(label) : STUDY_STRINGS.actions.redid(label),
     reload: true,
     undoable: false,
+    /** The change undone or redone was an answer (the session bar counts it again or not). */
+    answer: out.op === "answerCard",
   };
 }

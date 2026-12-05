@@ -69,7 +69,10 @@ export interface StudySnapshot {
   shownSeq: number;
   /** Cards answered in this session, oldest first. */
   history: readonly QueuedCard[];
-  /** The last answer's rating in this run (the session bar's leading end); null after start(). */
+  /**
+   * The last answer's rating in this run (the session bar's leading end); null after a (re)start,
+   * so an Undo or a refused answer leaves no colour behind.
+   */
   lastRating: Rating | null;
   error: string | null;
 }
@@ -162,6 +165,8 @@ export class StudySession {
    * succeeds shows the error. A successful answer or the user's `start()` re-arms it.
    */
   private backstopArmed = true;
+  /** Answers undone in this session, newest last, for Redo (`undoAnswer`, `redoAnswer`). */
+  private readonly undone: QueuedCard[] = [];
   /** When the answer side of the current card was shown (A-P11.04). */
   private revealedAt: number | null = null;
 
@@ -198,7 +203,6 @@ export class StudySession {
   /** Loads (or reloads after an error) the session from the queue head. */
   start(): Promise<void> {
     this.backstopArmed = true;
-    this.set({ lastRating: null });
     return this.restart();
   }
 
@@ -216,6 +220,7 @@ export class StudySession {
       current: null,
       next: null,
       slots: [null, null, null],
+      lastRating: null,
       error: null,
     });
     try {
@@ -316,6 +321,8 @@ export class StudySession {
     // A refused answer (and the ones queued after it) was never written: history drops back here.
     const historyBefore = this.snapshot.history.length;
     const history = [...this.snapshot.history, queued];
+    // A new change ends the collection's redo chain, so an undone answer can't come back.
+    this.undone.length = 0;
     const counts = {
       ...this.snapshot.counts,
       [queued.kind]: Math.max(0, this.snapshot.counts[queued.kind] - 1),
@@ -358,6 +365,24 @@ export class StudySession {
         this.fail(error);
       }
     });
+  }
+
+  /**
+   * The collection undid an answer (the reviewer's Undo, op `answerCard`): it leaves the history,
+   * so the session bar no longer counts it, and waits for a Redo. Nothing when this session has no
+   * answer left to undo (the answer was from before it).
+   */
+  undoAnswer(): void {
+    const undone = this.snapshot.history.at(-1);
+    if (!undone) return;
+    this.undone.push(undone);
+    this.set({ history: this.snapshot.history.slice(0, -1) });
+  }
+
+  /** The collection redid an answer: the last undone one counts again. */
+  redoAnswer(): void {
+    const redone = this.undone.pop();
+    if (redone) this.set({ history: [...this.snapshot.history, redone] });
   }
 
   /** Replaces the leech listener (the reviewer shows a toast). */

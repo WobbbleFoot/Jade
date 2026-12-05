@@ -11,7 +11,7 @@ import type { ReviewerActionsApi } from "./actions";
 import { Reviewer } from "./Reviewer";
 import { CardTimer } from "./ReviewerActions";
 import { StudySession } from "./session";
-import { fakeApi } from "./test-fixtures";
+import { fakeApi, fakeCard } from "./test-fixtures";
 
 const out = <T,>(output: T, op: OpOutput<T>["op"] = "bury") =>
   Promise.resolve({
@@ -252,6 +252,69 @@ describe("the undo chip (§5.3 Undo)", () => {
     fireEvent.click(hidden);
     await wait(0);
     expect(t.calls).toEqual([]);
+  });
+
+  it("hands focus to the card area when it goes while focused", async () => {
+    const t = await mount();
+    await answer(t.session);
+    const offered = chip();
+    if (!offered) throw new Error("no undo chip");
+    offered.focus();
+    const area = screen.getByRole("region", { name: "Card area" });
+    const focus = vi.spyOn(area, "focus");
+    await wait(5000);
+    expectGone();
+    expect(area).toHaveFocus();
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(t.calls).toEqual([]);
+  });
+
+  it("an Undo of an answer is no longer counted by the session bar; Redo counts it again", async () => {
+    const t = await mount();
+    // The fake collection: undo puts the last answered card back at the head, redo takes it out.
+    let undone: (typeof t.queue)[number] | undefined;
+    t.api.collectionUndo = () => {
+      t.calls.push("undo");
+      undone = fakeCard(t.answers.at(-1)?.cardId ?? 0);
+      t.queue.unshift(undone);
+      return out(null, "answerCard");
+    };
+    t.api.collectionRedo = () => {
+      t.calls.push("redo");
+      if (undone) t.queue.splice(t.queue.indexOf(undone), 1);
+      return out(null, "answerCard");
+    };
+    const bar = () => screen.getByRole("progressbar", { name: "Session progress" });
+    await answer(t.session);
+    await answer(t.session);
+    expect(bar()).toHaveAttribute("aria-valuenow", "67");
+    act(() => {
+      t.bus.dispatch("undo", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    expect(t.calls).toEqual(["undo"]);
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
+    act(() => {
+      t.bus.dispatch("redo", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    expect(bar()).toHaveAttribute("aria-valuenow", "67");
+  });
+
+  it("an Undo of something else leaves the answers counted", async () => {
+    const t = await mount();
+    await answer(t.session);
+    const bar = () => screen.getByRole("progressbar", { name: "Session progress" });
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
+    act(() => {
+      t.bus.dispatch("undo", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    expect(t.calls).toEqual(["undo"]);
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
   });
 
   it("restarts its 5 s on each new answer", async () => {

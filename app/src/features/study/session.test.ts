@@ -80,6 +80,49 @@ describe("StudySession", () => {
     expect(t.snap().lastRating).toBeNull();
   });
 
+  it("a refused answer was not an answer: the restart clears the last rating", async () => {
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    t.api.answer = () =>
+      Promise.reject(new CommandError({ kind: "InvalidInput", message: "not at top of queue" }));
+    t.session.reveal();
+    t.session.answer("easy");
+    expect(t.snap().lastRating).toBe("easy");
+    await settle();
+    expect(t.snap().phase).toBe("question");
+    expect(t.snap().history).toHaveLength(0);
+    expect(t.snap().lastRating).toBeNull();
+  });
+
+  it("an undone answer leaves the history; its redo puts it back; a new answer ends the redo", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    for (const r of ["good", "hard"] as const) {
+      t.session.reveal();
+      t.session.answer(r);
+      await settle();
+    }
+    expect(t.snap().history.map((c) => c.card.id)).toEqual([1, 2]);
+    t.session.undoAnswer();
+    expect(t.snap().history.map((c) => c.card.id)).toEqual([1]);
+    t.session.redoAnswer();
+    expect(t.snap().history.map((c) => c.card.id)).toEqual([1, 2]);
+    t.session.undoAnswer();
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    // The collection drops its redo on a new change: so does the session.
+    t.session.redoAnswer();
+    expect(t.snap().history).toHaveLength(2);
+    // Undo with nothing answered in this session (an older change) leaves the history alone.
+    t.session.undoAnswer();
+    t.session.undoAnswer();
+    t.session.undoAnswer();
+    expect(t.snap().history).toHaveLength(0);
+  });
+
   it("shows the prefetched card synchronously on answer (no IPC on the critical path)", async () => {
     const t = setup();
     await t.session.start();

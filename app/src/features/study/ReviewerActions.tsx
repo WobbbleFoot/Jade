@@ -87,7 +87,13 @@ export function useReviewerActions(o: ReviewerActionOptions) {
     try {
       // Pending answers reach the backend first, so Undo reverts the latest one.
       await o.session.idle();
-      settle(await runUndo(o.api, which));
+      const outcome = await runUndo(o.api, which);
+      // The session bar counts answers from the session's history: keep it in step.
+      if (outcome.answer) {
+        if (which === "undo") o.session.undoAnswer();
+        else o.session.redoAnswer();
+      }
+      settle(outcome);
     } catch {
       fail(which === "undo" ? STUDY_STRINGS.actions.nothingToUndo : undefined);
     } finally {

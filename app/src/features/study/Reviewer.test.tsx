@@ -416,6 +416,12 @@ describe("the reviewer bar (§5.3 Bar)", () => {
     expect(t.onExit).toHaveBeenCalledTimes(1);
   });
 
+  it("names a short path by itself, with nothing hidden", async () => {
+    await mount();
+    const heading = screen.getByRole("heading", { level: 2, name: "Spanish › Verbs" });
+    expect(heading.querySelector(".sr-only")).toBeNull();
+  });
+
   it("has no leave button when there is nowhere to go", async () => {
     const session = new StudySession(fakeApi(2).api);
     renderThemed(<Reviewer session={session} deckName="Spanish" />);
@@ -427,9 +433,17 @@ describe("the reviewer bar (§5.3 Bar)", () => {
     const session = new StudySession(fakeApi(2).api);
     renderThemed(<Reviewer session={session} deckName="Languages::Spanish::Vocabulary" />);
     await act(() => session.start());
-    const heading = screen.getByRole("heading", { level: 2 });
-    expect(heading).toHaveTextContent(/^Spanish › Vocabulary$/);
-    expect(heading.querySelector("bdi")).toHaveTextContent(/^Spanish › Vocabulary$/);
+    // Screen readers hear the whole path; the visible text is its end (label in name, 2.5.3).
+    const heading = screen.getByRole("heading", {
+      level: 2,
+      name: "Languages › Spanish › Vocabulary",
+    });
+    const hidden = heading.querySelector(".sr-only");
+    expect(hidden).toHaveTextContent(/^Languages ›$/);
+    expect(heading.querySelector("[data-deck-path-shown]")).toHaveTextContent(
+      /^Spanish › Vocabulary$/,
+    );
+    expect(heading.querySelector("bdi")).toHaveTextContent(/^Languages › Spanish › Vocabulary$/);
     expect(heading).toHaveClass("truncate");
     await userEvent.setup().hover(heading);
     expect(
