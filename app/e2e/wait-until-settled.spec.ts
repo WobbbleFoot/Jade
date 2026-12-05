@@ -39,6 +39,36 @@ test.describe("waitUntilSettled", () => {
     expect(running.length).toBeGreaterThan(0);
   });
 
+  test("resolves although a scroll-driven animation waits below the fold (§2.5 Scroll)", async ({
+    page,
+  }) => {
+    await page.setContent(
+      '<div id="sc" style="height:100px;overflow:auto"><div style="height:400px"></div>' +
+        '<div id="tile" style="height:50px">x</div></div>',
+    );
+    await page.evaluate(() => {
+      const tile = document.getElementById("tile");
+      if (!tile) throw new Error("no tile");
+      // `ViewTimeline` is not in every DOM lib yet: reach it through the window.
+      const View = (window as unknown as { ViewTimeline?: new (o: object) => AnimationTimeline })
+        .ViewTimeline;
+      if (!View) return;
+      tile.animate([{ opacity: 0 }, { opacity: 1 }], {
+        timeline: new View({ subject: tile }),
+      });
+    });
+    const waiting = await page.evaluate(() =>
+      document
+        .getAnimations()
+        .filter((a) => !(a.timeline instanceof DocumentTimeline))
+        .map((a) => a.playState),
+    );
+    test.skip(waiting.length === 0, "no view timelines in this browser");
+    // The control: the animation is "running" while its subject waits below the fold.
+    expect(waiting).toEqual(["running"]);
+    await waitUntilSettled(page);
+  });
+
   test("does not resolve while the DOM is still changing frame by frame", async ({ page }) => {
     await page.setContent('<div id="log"></div>');
     await page.evaluate(() => {

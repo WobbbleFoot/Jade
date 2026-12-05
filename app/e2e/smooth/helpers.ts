@@ -194,6 +194,8 @@ export function markTime(page: Page, name: string): Promise<number | null> {
 /**
  * Unfinished document animations: `finite` (running or paused: a paused fade is still half
  * done) and `infinite` (spinners, skeleton pulses). Each is `target|what|state|endTime`.
+ * Scroll-driven animations (the below-the-fold reveal, §2.5 Scroll) are not on the document's
+ * clock and move only when the page scrolls: they are left out.
  */
 export function runningAnimations(page: Page) {
   return page.evaluate(() => {
@@ -201,6 +203,7 @@ export function runningAnimations(page: Page) {
     const infinite: string[] = [];
     for (const a of document.getAnimations()) {
       if (a.playState !== "running" && a.playState !== "paused") continue;
+      if (!(a.timeline instanceof DocumentTimeline)) continue;
       const effect = a.effect as KeyframeEffect | null;
       const target = effect?.target;
       const what =
