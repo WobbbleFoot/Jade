@@ -122,11 +122,11 @@ export function StudyEnd({
   const left = useCountdown(wait ?? 0, onWaitOver);
 
   if (!shown) {
-    // The screen's shape, shown after 150 ms (each Skeleton waits on its own).
+    // The screen's shape, shown after 150 ms (each Skeleton waits on its own): the summary case
+    // with its ring, so no headline bar (the heading is for screen readers there).
     return (
       <div className={COLUMN} role="status" aria-busy="true" aria-label={S.loading}>
         <Skeleton shape="circle" className="size-20" />
-        <Skeleton className="h-10 w-64 max-w-full" />
         <Skeleton className="h-6 w-72 max-w-full" />
         <div className="flex flex-wrap justify-center gap-3">
           {[0, 1, 2].map((i) => (
@@ -176,12 +176,14 @@ export function StudyEnd({
       <section aria-labelledby={headingId} className={COLUMN}>
         {ring && <TodayRing done={ring.done} max={ring.max} sweepFrom={ringFrom ?? undefined} />}
         <div className="flex flex-col items-center gap-2">
-          {/* The screen's one heading. With a summary the ring's "N studied" is the only count
-              (owner: no "N cards done." line), so the heading is for screen readers only; without
-              one the old sentence stays as the visible fallback. */}
+          {/* The screen's one heading. With a summary and the ring, the ring's "N studied" is the
+              one number shown (owner: no "N cards done." line): that is today's total (50 this
+              morning and 3 now read 53), not this session's count. The heading is then for screen
+              readers only. Without the ring (Today's read failed) nothing on screen says what
+              happened, so it shows; without a summary the old sentence is the visible fallback. */}
           <h2
             id={headingId}
-            className={summary ? "sr-only" : "text-display text-balance text-label"}
+            className={summary && ring ? "sr-only" : "text-display text-balance text-label"}
           >
             {summary ? S.heading : STUDY_STRINGS.done.title}
           </h2>

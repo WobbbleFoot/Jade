@@ -265,7 +265,9 @@ describe("StudyEnd data", () => {
       "data-variant",
       "primary",
     );
+    // No ring, so no count on screen: the heading says what happened, visibly.
     expect(heading()).toHaveTextContent("Session complete");
+    expect(heading()).not.toHaveClass("sr-only");
   });
 
   it("reads the streak once, with Today's data (r1 #6)", async () => {
@@ -688,8 +690,33 @@ describe("StudyEnd", () => {
     act(() => {
       vi.advanceTimersByTime(150);
     });
-    expect(busy.querySelectorAll("[data-visible]").length).toBeGreaterThanOrEqual(4);
+    // The summary screen's parts, in order: the ring, the streak line, three facts, the pill. No
+    // headline bar: the ring carries the number, so nothing jumps when the data comes in.
+    const parts = [...busy.querySelectorAll("[data-visible]")].map(
+      (part) => part.firstElementChild?.className ?? "",
+    );
+    expect(parts).toHaveLength(6);
+    expect(parts[0]).toMatch(/\brounded-full\b.*\bsize-20\b/);
+    expect(parts[1]).toMatch(/\bh-6\b/);
+    for (const fact of parts.slice(2, 5)) expect(fact).toMatch(/\bh-20\b.*\brounded-tall\b/);
+    expect(parts[5]).toMatch(/\bh-\(--control-lg\).*\brounded-full\b/);
+    expect(busy.querySelector(".h-10")).toBeNull();
     expect(primaries()).toHaveLength(0);
+  });
+
+  it("with no ring (Today's read failed) the heading is visible: the screen still says what happened", () => {
+    renderEnd(data({ ring: null }));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(heading()).toHaveTextContent("Session complete");
+    expect(heading()).not.toHaveClass("sr-only");
+    expect(heading()).toHaveClass("text-display");
+  });
+
+  it("with the ring the heading is for screen readers only (the ring holds the one number)", () => {
+    renderEnd(data());
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    expect(heading()).toHaveTextContent("Session complete");
+    expect(heading()).toHaveClass("sr-only");
   });
 
   it("keeps one filled button in every state", () => {
