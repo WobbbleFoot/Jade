@@ -87,6 +87,9 @@ const BLANK_CARD: RenderedCard = {
   latexMissing: false,
 };
 
+/** Where a revealed #answer lands: 8 (2 × the 4-pt unit) below the card area's top. */
+const ANSWER_MARGIN = 8;
+
 /** The next card fades in over the card duration (§2.5: within 120 ms, no movement). */
 const SLOT_FADE_IN = "transition-opacity duration-(--motion-dur-card) ease-fade";
 
@@ -275,7 +278,7 @@ function CardStage({
   return (
     <Tile padding="md">
       {/* The height is set, never animated: motion is transform and opacity only (§2.5). */}
-      <div className="relative" style={showing ? { height } : undefined}>
+      <div data-card-host="" className="relative" style={showing ? { height } : undefined}>
         {!showing && (
           <div aria-busy="true" className="flex flex-col gap-3 py-2">
             <Skeleton shape="text" lines={3} />
@@ -530,14 +533,21 @@ export function Reviewer({
   const onAnswerTop = (top: number) => {
     setAnswerAt({ seq: snap.shownSeq, top });
   };
+  // `answerAt.top` is measured in the card frame; the frame's host sits below the anchor padding
+  // and the tile's padding, so read where it is in the view now and measure from the card area.
   useEffect(() => {
     const el = scroller.current;
     if (!el || answerAt?.seq !== snap.shownSeq) return;
-    if (scrolledFor.current === snap.shownSeq || answerAt.top <= el.clientHeight * 0.6) return;
+    if (scrolledFor.current === snap.shownSeq) return;
+    const host = el.querySelector("[data-card-host]");
+    const hostTop = host ? host.getBoundingClientRect().top - el.getBoundingClientRect().top : 0;
+    const answerInView = hostTop + answerAt.top;
+    if (answerInView <= el.clientHeight * 0.6) return;
     scrolledFor.current = snap.shownSeq;
+    const target = el.scrollTop + answerInView - ANSWER_MARGIN;
     if (typeof el.scrollTo === "function")
-      el.scrollTo({ top: answerAt.top, behavior: reduced ? "auto" : "smooth" });
-    else el.scrollTop = answerAt.top;
+      el.scrollTo({ top: target, behavior: reduced ? "auto" : "smooth" });
+    else el.scrollTop = target;
   }, [answerAt, snap.shownSeq, reduced]);
 
   useEffect(() => {
@@ -642,13 +652,13 @@ export function Reviewer({
             tabIndex={0}
             className="@container-size min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
           >
-            {/* The tile's top edge is anchored: half the card area's height less 240 (60 × the
-                4-pt unit), never under 32. Near the middle of a tall window, at the top of a short
+            {/* The tile's top edge is anchored: half the card area's height less
+                --study-card-anchor (240), never under 32. Near the middle of a tall window, at the top of a short
                 one; the card grows downward, so revealing the answer never moves the question. */}
             <div
               data-card-width={cardWidth}
               className={cx(
-                "mx-auto w-full px-6 pt-[max(calc(var(--spacing)*8),calc(50cqh-var(--spacing)*60))] pb-8",
+                "mx-auto w-full px-6 pt-[max(calc(var(--spacing)*8),calc(50cqh-var(--study-card-anchor)))] pb-8",
                 CARD_WIDTHS[cardWidth],
               )}
             >
