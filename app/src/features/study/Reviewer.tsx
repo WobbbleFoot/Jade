@@ -279,7 +279,10 @@ export function AnswerBar({
           data-show-answer=""
         >
           {STUDY_STRINGS.showAnswer}
-          <kbd className="rounded-xs px-1 font-sans text-subheadline font-normal text-accent-fg ring-1 ring-current ring-inset">
+          <kbd
+            aria-hidden="true"
+            className="rounded-xs px-1 font-sans text-fine font-normal text-accent-fg ring-1 ring-current ring-inset"
+          >
             {STUDY_STRINGS.keys.space}
           </kbd>
         </Button>

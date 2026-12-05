@@ -37,6 +37,11 @@ const SCREEN_SECTIONS = [
   "deck-worst",
   "deck-loading",
   "deck-error",
+  // AW-REF-c1: Study (the end screen, `study-reviewer-done`, joins with its own step).
+  "study-reviewer",
+  "study-reviewer-answer",
+  "study-reviewer-worst",
+  "study-reviewer-error",
   // AW-SETTINGS: the Settings window's titles and explanations.
   "settings",
   "settings-study",
@@ -90,7 +95,8 @@ export const MIGRATED = [
   "heatmap",
   "retention-table",
   "insights-kpi",
-  // Screens join with their step (AW-REF-a: Today and the Decks page; AW-REF-b: the deck page).
+  // Screens join with their step (AW-REF-a: Today and the Decks page; AW-REF-b: the deck page;
+  // AW-REF-c1: Study).
   ...SCREEN_SECTIONS,
 ] as const;
 
