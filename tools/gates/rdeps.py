@@ -48,6 +48,7 @@ EXTERNAL_INPUTS = [
     ("packaging/legal/THIRD_PARTY_NOTICES.md", "jade-app", QUICK_AND_MERGE),  # legal.rs include_str!
     ("LICENSE", "jade-app", QUICK_AND_MERGE),  # legal.rs include_str!
     ("Cargo.lock", "jade-app", QUICK_AND_MERGE),  # frame_ipc.rs reads it (also selects --workspace)
+    ("tools/parity/anki-ref/rslib/src/search/note_due_order.sql", "jade-core", QUICK_AND_MERGE),  # sqlwriter_tests.rs include_str! (NOTES-DUE-SORT-EXACT port differential)
 ]
 # Generated or scratch locations tests write or read back: never an input.
 SCRATCH = ("target/",)

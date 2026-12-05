@@ -30,6 +30,7 @@ on:
       - "app/src/**"
       - "app/index.html"
       - "packaging/legal/THIRD_PARTY_NOTICES.md"
+      - "tools/parity/anki-ref/rslib/src/search/note_due_order.sql"
       - "LICENSE"
       - "Cargo.lock"
   pull_request:
@@ -47,6 +48,7 @@ on:
       - "app/src/**"
       - "app/index.html"
       - "packaging/legal/THIRD_PARTY_NOTICES.md"
+      - "tools/parity/anki-ref/rslib/src/search/note_due_order.sql"
       - "LICENSE"
       - "Cargo.lock"
   workflow_dispatch:
