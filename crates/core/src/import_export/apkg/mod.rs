@@ -11,6 +11,8 @@
 #[cfg(test)]
 mod answers_tests;
 #[cfg(test)]
+mod card_ord_tests;
+#[cfg(test)]
 mod mtime_tests;
 #[cfg(test)]
 mod other_tests;

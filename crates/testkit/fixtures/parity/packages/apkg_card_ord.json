@@ -1,0 +1,431 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/gen_apkg_card_ord.py",
+ "kind": "apkg_card_ord",
+ "scenarios": [
+  {
+   "name": "orphans",
+   "output": {
+    "imports": [
+     {
+      "duplicate": 0,
+      "new": 3,
+      "updated": 0
+     }
+    ],
+    "notes": {
+     "ordCloze": {
+      "cards": [
+       {
+        "ord": 0,
+        "template": null,
+        "type": 0
+       },
+       {
+        "ord": 6,
+        "template": null,
+        "type": 0
+       }
+      ],
+      "fields": [
+       "{{c1::x}}",
+       ""
+      ],
+      "notetype": "Cloze",
+      "templateNames": [
+       "Cloze"
+      ],
+      "templateOrds": [
+       0
+      ]
+     },
+     "ordExtra": {
+      "cards": [
+       {
+        "ord": 0,
+        "template": "Card 1",
+        "type": 0
+       },
+       {
+        "ord": 4,
+        "template": null,
+        "type": 0
+       }
+      ],
+      "fields": [
+       "extra",
+       "b"
+      ],
+      "notetype": "Basic",
+      "templateNames": [
+       "Card 1"
+      ],
+      "templateOrds": [
+       0
+      ]
+     },
+     "ordOnly": {
+      "cards": [
+       {
+        "ord": 4,
+        "template": null,
+        "type": 0
+       }
+      ],
+      "fields": [
+       "only",
+       "b"
+      ],
+      "notetype": "Basic",
+      "templateNames": [
+       "Card 1"
+      ],
+      "templateOrds": [
+       0
+      ]
+     }
+    },
+    "schemaMarked": false
+   },
+   "packages": [
+    "apkg_card_ord_orphans.apkg"
+   ]
+  },
+  {
+   "name": "orphansCheckDatabase",
+   "output": {
+    "checkDatabase": [
+     "Deleted ⁨2⁩ cards with missing template.",
+     "Database rebuilt and optimized."
+    ],
+    "imports": [
+     {
+      "duplicate": 0,
+      "new": 3,
+      "updated": 0
+     }
+    ],
+    "notes": {
+     "ordCloze": {
+      "cards": [
+       {
+        "ord": 0,
+        "template": null,
+        "type": 0
+       },
+       {
+        "ord": 6,
+        "template": null,
+        "type": 0
+       }
+      ],
+      "fields": [
+       "{{c1::x}}",
+       ""
+      ],
+      "notetype": "Cloze",
+      "templateNames": [
+       "Cloze"
+      ],
+      "templateOrds": [
+       0
+      ]
+     },
+     "ordExtra": {
+      "cards": [
+       {
+        "ord": 0,
+        "template": "Card 1",
+        "type": 0
+       },
+       {
+        "ord": 4,
+        "template": null,
+        "type": 0
+       }
+      ],
+      "fields": [
+       "extra",
+       "b"
+      ],
+      "notetype": "Basic",
+      "templateNames": [
+       "Card 1"
+      ],
+      "templateOrds": [
+       0
+      ]
+     },
+     "ordOnly": {
+      "cards": [
+       {
+        "ord": 4,
+        "template": null,
+        "type": 0
+       }
+      ],
+      "fields": [
+       "only",
+       "b"
+      ],
+      "notetype": "Basic",
+      "templateNames": [
+       "Card 1"
+      ],
+      "templateOrds": [
+       0
+      ]
+     }
+    },
+    "notesAfterCheck": {
+     "ordCloze": {
+      "cards": [
+       {
+        "ord": 0,
+        "template": null,
+        "type": 0
+       },
+       {
+        "ord": 6,
+        "template": null,
+        "type": 0
+       }
+      ],
+      "fields": [
+       "{{c1::x}}",
+       ""
+      ],
+      "notetype": "Cloze",
+      "templateNames": [
+       "Cloze"
+      ],
+      "templateOrds": [
+       0
+      ]
+     },
+     "ordExtra": {
+      "cards": [
+       {
+        "ord": 0,
+        "template": "Card 1",
+        "type": 0
+       }
+      ],
+      "fields": [
+       "extra",
+       "b"
+      ],
+      "notetype": "Basic",
+      "templateNames": [
+       "Card 1"
+      ],
+      "templateOrds": [
+       0
+      ]
+     },
+     "ordOnly": {
+      "cards": [
+       {
+        "ord": 0,
+        "template": "Card 1",
+        "type": 0
+       }
+      ],
+      "fields": [
+       "only",
+       "b"
+      ],
+      "notetype": "Basic",
+      "templateNames": [
+       "Card 1"
+      ],
+      "templateOrds": [
+       0
+      ]
+     }
+    }
+   },
+   "packages": [
+    "apkg_card_ord_orphans.apkg"
+   ]
+  },
+  {
+   "name": "gapped",
+   "output": {
+    "imports": [
+     {
+      "duplicate": 0,
+      "new": 1,
+      "updated": 0
+     }
+    ],
+    "notes": {
+     "gapped": {
+      "cards": [
+       {
+        "ord": 0,
+        "template": "Card 1",
+        "type": 0
+       },
+       {
+        "ord": 2,
+        "template": null,
+        "type": 0
+       }
+      ],
+      "fields": [
+       "front",
+       "back"
+      ],
+      "notetype": "Basic (and reversed card)",
+      "templateNames": [
+       "Card 1",
+       "Card 2"
+      ],
+      "templateOrds": [
+       0,
+       1
+      ]
+     }
+    },
+    "schemaMarked": false
+   },
+   "packages": [
+    "apkg_card_ord_gapped.apkg"
+   ]
+  },
+  {
+   "name": "gappedCheckDatabase",
+   "output": {
+    "checkDatabase": [
+     "Deleted ⁨1⁩ card with missing template.",
+     "Database rebuilt and optimized."
+    ],
+    "imports": [
+     {
+      "duplicate": 0,
+      "new": 1,
+      "updated": 0
+     }
+    ],
+    "notes": {
+     "gapped": {
+      "cards": [
+       {
+        "ord": 0,
+        "template": "Card 1",
+        "type": 0
+       },
+       {
+        "ord": 2,
+        "template": null,
+        "type": 0
+       }
+      ],
+      "fields": [
+       "front",
+       "back"
+      ],
+      "notetype": "Basic (and reversed card)",
+      "templateNames": [
+       "Card 1",
+       "Card 2"
+      ],
+      "templateOrds": [
+       0,
+       1
+      ]
+     }
+    },
+    "notesAfterCheck": {
+     "gapped": {
+      "cards": [
+       {
+        "ord": 0,
+        "template": "Card 1",
+        "type": 0
+       },
+       {
+        "ord": 1,
+        "template": "Card 2",
+        "type": 0
+       }
+      ],
+      "fields": [
+       "front",
+       "back"
+      ],
+      "notetype": "Basic (and reversed card)",
+      "templateNames": [
+       "Card 1",
+       "Card 2"
+      ],
+      "templateOrds": [
+       0,
+       1
+      ]
+     }
+    }
+   },
+   "packages": [
+    "apkg_card_ord_gapped.apkg"
+   ]
+  },
+  {
+   "name": "gappedUpdate",
+   "output": {
+    "imports": [
+     {
+      "duplicate": 0,
+      "new": 1,
+      "updated": 0
+     },
+     {
+      "duplicate": 1,
+      "new": 0,
+      "updated": 0
+     }
+    ],
+    "notes": {
+     "gapped": {
+      "cards": [
+       {
+        "ord": 0,
+        "template": "Card 1",
+        "type": 0
+       },
+       {
+        "ord": 1,
+        "template": "Card 2",
+        "type": 0
+       },
+       {
+        "ord": 2,
+        "template": null,
+        "type": 0
+       }
+      ],
+      "fields": [
+       "front",
+       "back"
+      ],
+      "notetype": "Basic (and reversed card)",
+      "templateNames": [
+       "Card 1",
+       "Card 2"
+      ],
+      "templateOrds": [
+       0,
+       1
+      ]
+     }
+    },
+    "schemaMarked": false
+   },
+   "packages": [
+    "apkg_card_ord_v1.apkg",
+    "apkg_card_ord_gapped.apkg"
+   ]
+  }
+ ]
+}
