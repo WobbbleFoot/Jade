@@ -127,6 +127,8 @@ impl Notetype {
 }
 
 pub use check::{NameProblem, NotetypeDraftCheck, check_notetype_draft};
+pub use lint::{CardTypeIssues, TemplateIssue};
+pub use validate::SPECIAL_FIELDS;
 
 /// A note type with usage count (note types manager).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +155,9 @@ pub struct ChangeNotetypeRequest {
 mod check;
 #[cfg(test)]
 mod check_tests;
+mod lint;
+#[cfg(test)]
+mod lint_tests;
 mod schema;
 #[cfg(test)]
 mod schema_tests;

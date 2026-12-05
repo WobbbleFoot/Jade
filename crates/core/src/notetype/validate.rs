@@ -30,8 +30,9 @@ use crate::template::{ParsedTemplate, TemplateError};
 use super::Notetype;
 
 /// Anki's `SPECIAL_FIELDS` (rslib/src/notetype/mod.rs:71-82): names a template may use that
-/// aren't note fields. Case-sensitive.
-pub(super) const SPECIAL_FIELDS: [&str; 8] = [
+/// aren't note fields. Case-sensitive. Exported to the UI (field-name completion) as a bindings
+/// constant.
+pub const SPECIAL_FIELDS: [&str; 8] = [
     "FrontSide",
     "Card",
     "CardFlag",
@@ -167,21 +168,31 @@ fn check(notetype: &Notetype) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Anki's `ensure_template_fronts_unique`: raw `q_format` text; a front that mentions
-/// `{{Card}}` (any spacing) is exempt.
+/// Anki's `ensure_template_fronts_unique`: the first card type whose front repeats an earlier
+/// one, naming the most recent earlier twin.
 fn fronts_unique(notetype: &Notetype) -> Result<(), Refusal> {
-    for (index, template) in notetype.templates.iter().enumerate() {
-        let front = &template.config.q_format;
-        let earlier = notetype.templates[..index]
-            .iter()
-            .rposition(|t| t.config.q_format == *front);
-        if let Some(earlier) = earlier
-            && !mentions_card(front)
+    for index in 0..notetype.templates.len() {
+        if let Some(earlier) = same_front(notetype, index)
+            .take_while(|i| *i < index)
+            .last()
         {
             return Err(Refusal::at(index)(Problem::Duplicate { index: earlier }));
         }
     }
     Ok(())
+}
+
+/// The other card types whose raw `q_format` equals card type `index`'s, in order. None when that
+/// front mentions `{{Card}}` (any spacing): such fronts may repeat. Shared with the lint.
+pub(super) fn same_front(notetype: &Notetype, index: usize) -> impl Iterator<Item = usize> + '_ {
+    let front = notetype.templates.get(index).map(|t| &t.config.q_format);
+    let exempt = front.is_none_or(|front| mentions_card(front));
+    notetype
+        .templates
+        .iter()
+        .enumerate()
+        .filter(move |(i, t)| !exempt && *i != index && Some(&t.config.q_format) == front)
+        .map(|(i, _)| i)
 }
 
 /// Anki's `\{\{\s*Card\s*\}\}` (Rust regex `\s` = Unicode whitespace, as `trim_start`). The
@@ -203,23 +214,36 @@ fn check_card_type(
     front: &ParsedTemplate,
     back: &ParsedTemplate,
 ) -> Result<(), Problem> {
-    let front_names = front.referenced_field_names();
-    if front_names.is_empty() {
+    if !front_has_field(front) {
         return Err(Problem::NoFrontField);
     }
-    let unknown = front_names
-        .into_iter()
-        .chain(back.referenced_field_names())
-        .find(|name| {
-            // The empty name is allowed (add-ons use it), as in Anki.
-            !name.is_empty()
-                && !SPECIAL_FIELDS.contains(name)
-                && notetype.fields.iter().all(|f| f.name != *name)
-        });
+    let unknown = unknown_names(notetype, front)
+        .chain(unknown_names(notetype, back))
+        .next();
     match unknown {
         Some(field) => Err(Problem::NoSuchField {
             field: field.to_owned(),
         }),
         None => Ok(()),
     }
+}
+
+/// Anki's "no front field" rule: the front references some name (special fields, `{{}}` and
+/// conditional keys count; cloze conditionals don't). Shared with the lint.
+pub(super) fn front_has_field(front: &ParsedTemplate) -> bool {
+    !front.referenced_field_names().is_empty()
+}
+
+/// Anki's `first_unknown_field_name`, all of them: the side's referenced names (deduplicated, in
+/// order of appearance) that are not empty (add-ons use `{{}}`), not a special field and not a
+/// field of `notetype` (case-sensitive). Shared with the lint.
+pub(super) fn unknown_names<'a>(
+    notetype: &'a Notetype,
+    side: &'a ParsedTemplate,
+) -> impl Iterator<Item = &'a str> + 'a {
+    side.referenced_field_names().into_iter().filter(|name| {
+        !name.is_empty()
+            && !SPECIAL_FIELDS.contains(name)
+            && notetype.fields.iter().all(|f| f.name != *name)
+    })
 }

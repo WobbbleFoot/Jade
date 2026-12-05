@@ -27,6 +27,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .events(events::all())
         .constant("APP_NAME", jade_core::brand::APP_NAME)
         .constant("APP_ID", jade_core::brand::APP_ID)
+        // Template keywords that aren't note fields (field-name completion; NOTETYPE-LINT-CORE).
+        .constant("SPECIAL_FIELDS", jade_core::notetype::SPECIAL_FIELDS)
         .error_handling(ErrorHandlingMode::Result)
         // One TS type per Rust type (no _Serialize/_Deserialize split); optional fields become `?:`.
         .disable_serde_phases()

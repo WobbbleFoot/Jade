@@ -1,6 +1,7 @@
 //! Checks for an unsaved note type draft (SCHEMA-CHECK-CORE): whether saving it would change the
-//! schema (full sync, ANALYSIS §23) and which field/template names the note types manager
-//! refuses. Pure: no collection, no transaction, nothing written.
+//! schema (full sync, ANALYSIS §23), which field/template names the note types manager refuses
+//! and the template lint (NOTETYPE-LINT-CORE, `lint.rs`). Pure: no collection, no transaction,
+//! nothing written.
 //!
 //! The schema answer comes from [`ord_changes`], the same function `update_notetype` uses, so the
 //! preview can't drift from what save does.
@@ -16,6 +17,7 @@ use crate::error::{AppError, Result};
 use crate::text::normalize_to_nfc;
 
 use super::Notetype;
+use super::lint::{CardTypeIssues, lint_templates};
 
 /// Why the note types manager refuses a field or template name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -43,6 +45,9 @@ pub struct NotetypeDraftCheck {
     pub schema_change: bool,
     pub fields: Vec<Option<NameProblem>>,
     pub templates: Vec<Option<NameProblem>>,
+    /// The template lint, index-aligned with `draft.templates` (advisory; save runs Anki's
+    /// checks, ANALYSIS §11.7).
+    pub template_issues: Vec<CardTypeIssues>,
 }
 
 /// Checks `draft` (an edited copy of the saved `original`) without saving it.
@@ -57,6 +62,7 @@ pub fn check_notetype_draft(original: &Notetype, draft: &Notetype) -> Result<Not
         schema_change,
         fields: name_problems(&field_names, Item::Field),
         templates: name_problems(&template_names, Item::Template),
+        template_issues: lint_templates(draft),
     })
 }
 

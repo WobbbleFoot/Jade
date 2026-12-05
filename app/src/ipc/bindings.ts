@@ -380,6 +380,8 @@ export const APP_ID = "io.github.wobbblefoot.athena" as const;
 
 export const APP_NAME = "Jade" as const;
 
+export const SPECIAL_FIELDS = ["FrontSide","Card","CardFlag","Deck","Subdeck","Tags","Type","CardID"] as const;
+
 /* Types */
 /**  Auto-advance action after the answer timeout. */
 export type AnswerAction = "buryCard" | "answerAgain" | "answerGood" | "answerHard" | "showReminder";
@@ -719,6 +721,12 @@ export type CardTemplateConfig = {
 
 /**  `cards.type` (exact integer values). */
 export type CardType = "new" | "learn" | "review" | "relearn";
+
+/**  The issues of one card type (`CardTypeIssues[i]` is the draft's card type `i`). */
+export type CardTypeIssues = {
+	front: TemplateIssue[],
+	back: TemplateIssue[],
+};
 
 /**
  *  A typed cell value (A-P06.03): the UI formats and styles it through i18n. Serialised as
@@ -1632,6 +1640,11 @@ export type NotetypeDraftCheck = {
 	schemaChange: boolean,
 	fields: (NameProblem | null)[],
 	templates: (NameProblem | null)[],
+	/**
+	 *  The template lint, index-aligned with `draft.templates` (advisory; save runs Anki's
+	 *  checks, ANALYSIS §11.7).
+	 */
+	templateIssues: CardTypeIssues[],
 };
 
 /**  `notetypes.id`. */
@@ -2119,6 +2132,39 @@ export type TagTreeNode = {
 	collapsed: boolean,
 	children: TagTreeNode[],
 };
+
+/**
+ *  One problem on a front or back. Order per side: a parse issue or the unknown fields, the
+ *  unclosed `{{` hint, then (front) no field, (template 0 of a cloze note type, either side) no
+ *  cloze, then (front) duplicate.
+ */
+export type TemplateIssue = 
+/**
+ *  A replacement or conditional names something that is neither a field of the draft nor a
+ *  special field (case-sensitive; `{{}}` is allowed). Save refuses it (`noSuchField`).
+ */
+{ kind: "unknownField"; name: string } | 
+/**  `{{#name}}` / `{{^name}}` is never closed. The side doesn't parse (`templateParse`). */
+{ kind: "unclosedSection"; name: string } | 
+/**
+ *  `{{/name}}` closes nothing (`expected` = `None`) or not the innermost open section
+ *  (`expected` = its name). The side doesn't parse (`templateParse`).
+ */
+{ kind: "unexpectedClose"; name: string; expected: string | null } | 
+/**  A `{{` that is never closed (renders as text). A Jade hint: save allows it. */
+{ kind: "unclosedTag" } | 
+/**  The front names no field (special fields and `{{}}` count). Save: `noFrontField`. */
+{ kind: "noFrontField" } | 
+/**
+ *  The first card type of a cloze note type has no `{{cloze:…}}` on this side. Save:
+ *  `missingCloze`.
+ */
+{ kind: "noCloze" } | 
+/**
+ *  Same raw front text as card type `other` (0-based: the most recent earlier twin, else the
+ *  first later one). Save refuses the later twin (`duplicate`).
+ */
+{ kind: "duplicateFront"; other: number };
 
 /**  Milliseconds since the Unix epoch (UTC). Used for ids, `notetypes.mtime`-style fields and undo. */
 export type TimestampMillis = number;

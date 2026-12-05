@@ -413,6 +413,9 @@ function checkDraft(original: Notetype, draft: Notetype): NotetypeDraftCheck {
       draft.templates.map((t) => t.name),
       false,
     ),
+    // The template lint is core-only (NOTETYPE-LINT-CORE): no copy here; tests pass issues
+    // through overrides.
+    templateIssues: draft.templates.map(() => ({ front: [], back: [] })),
   };
 }
 

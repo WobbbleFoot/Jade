@@ -325,6 +325,30 @@ fn rename_nodes(
     out
 }
 
+/// True when a standard `{{` in `template` is never closed (outside comments): Anki renders it as
+/// text, so a typo like `{{Front` shows up literally on the card. Jade's lint hint; false for
+/// a template in the legacy `{{=<% %>=}}` syntax, where `{{` is ordinary text. Works on templates
+/// that don't parse. Pass `parsed` (this template's own tree) when it parsed: its text nodes are
+/// searched instead of tokenizing again.
+pub(crate) fn has_unclosed_handle(template: &str, parsed: Option<&ParsedTemplate>) -> bool {
+    fn in_text(nodes: &[ParsedNode]) -> bool {
+        nodes.iter().any(|node| match node {
+            ParsedNode::Text(text) => text.contains("{{"),
+            ParsedNode::Comment(_) | ParsedNode::Replacement { .. } => false,
+            ParsedNode::Conditional { children, .. }
+            | ParsedNode::NegatedConditional { children, .. } => in_text(children),
+        })
+    }
+    let mut tokens = Tokenizer::new(template);
+    if tokens.start_tag != "{{" {
+        return false;
+    }
+    match parsed {
+        Some(tree) => in_text(&tree.0),
+        None => tokens.any(|token| matches!(token, Token::Text(text) if text.contains("{{"))),
+    }
+}
+
 /// Anki's `is_cloze_conditional`: `c` followed by anything `u32::from_str` accepts (so `c+1`
 /// counts too). Shared with the renderer.
 pub(super) fn is_cloze_conditional(key: &str) -> bool {
