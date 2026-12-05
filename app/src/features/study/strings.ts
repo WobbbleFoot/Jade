@@ -34,8 +34,8 @@ export const STUDY_STRINGS = {
   deckPathSeparator: t("study.deckPathSeparator"),
   /** The session bar's accessible name. */
   sessionProgress: t("study.sessionProgress"),
-  /** The undo chip offered for 5 s after each answer. */
-  undoChip: t("study.undoChip"),
+  /** The undo chip offered for 5 s after each answer, naming it: "Undo Good". */
+  undoAnswer: (answer: string) => t("study.undoAnswer", { answer }),
   answerBar: t("study.answerBar"),
   ratings: {
     again: t("study.ratings.again"),

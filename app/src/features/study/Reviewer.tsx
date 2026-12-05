@@ -192,10 +192,13 @@ function useFreshAnswer(answer: string | null): boolean {
  */
 function UndoChip({
   live,
+  last,
   onUndo,
   focusAway,
 }: {
   live: boolean;
+  /** The answer it undoes, named in its label (the session bar's end shows it by colour only). */
+  last: Rating | null;
   onUndo: () => void;
   /** Where focus goes when the chip leaves while it has it (the card area). */
   focusAway: () => void;
@@ -225,7 +228,22 @@ function UndoChip({
           if (live) onUndo();
         }}
       >
-        {STUDY_STRINGS.undoChip}
+        {/* All four labels share one cell, so the chip is always as wide as the longest (no shift). */}
+        <span className="grid">
+          {RATINGS.map((rating) => {
+            const shown = rating === (last ?? "good");
+            return (
+              <span
+                key={rating}
+                data-undo-label=""
+                aria-hidden={shown ? undefined : true}
+                className={cx("col-start-1 row-start-1", !shown && "invisible")}
+              >
+                {STUDY_STRINGS.undoAnswer(STUDY_STRINGS.ratings[rating])}
+              </span>
+            );
+          })}
+        </span>
         <span aria-hidden="true" className="inline-flex">
           <Kbd keys={[STUDY_STRINGS.keys.undo]} variant="subtle" />
         </span>
@@ -754,6 +772,7 @@ export function Reviewer({
         <div className="flex shrink-0 items-center gap-3">
           <UndoChip
             live={undoLive}
+            last={snap.lastRating}
             onUndo={() => {
               bus.dispatch("undo", "program");
             }}
