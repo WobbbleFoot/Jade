@@ -2082,3 +2082,110 @@ fn the_watched_file_resolves_a_symlink_even_without_sqlites_path() {
         std::path::absolute(missing).unwrap()
     );
 }
+
+// ---- PAUSE-DEADLINE-TEST: a pause whose pass never ends. ---------------------------------------
+// The pause tests above all see the pass end in time. This one covers the production path where
+// it does not: the pause gives up at its deadline, stays held anyway (no pass may start), and the
+// backup's TRUNCATE after it stays bounded (4 attempts, then `checkpointBusy`) instead of hanging.
+//
+// The "pass" is a second connection the test registers itself, holding a read transaction that
+// pins the WAL. An interrupt cannot end it (no statement is running), so while its registration is
+// held the deadline is certain to be hit; the pause wait is cut to 50 ms so the test is quick.
+// No duration is asserted (a loaded machine may take any time), and neither is `interrupts >= 1`:
+// the deadline is computed before the pause takes the lock, so on a slow machine the first loop
+// check may already be past it and no interrupt is sent, which is correct behaviour.
+//
+// Removing the deadline `break` in `Pause::new` makes this test hang (the pause waits forever for
+// a registration only the test thread can drop), not fail; nextest's slow-test timeout catches it.
+
+use super::checkpointer::trace;
+use crate::error::AppErrorKind;
+
+#[test]
+fn a_pause_that_times_out_stays_held_and_the_backup_is_bounded() {
+    let dir = TempDir::new("pause-deadline");
+    let path = dir.path("collection.db");
+    let _off = NoCheckpointer::new();
+    let mut col = open(&path);
+    col.storage.checkpointer = Some(idle_checkpointer(&path));
+    let checkpointer = col.storage.checkpointer.as_ref().unwrap();
+    let shared = checkpointer.shared_arc();
+    shared.set_pause_wait(Duration::from_millis(50));
+    make_scratch(&col);
+    scratch_commit(&col);
+
+    // The stuck pass: a reader pinned to the current WAL state, registered as running work.
+    let stuck = rusqlite::Connection::open(&path).unwrap();
+    stuck.execute_batch("BEGIN").unwrap();
+    let _: i64 = stuck
+        .query_row("SELECT count(*) FROM col", [], |r| r.get(0))
+        .unwrap();
+    let guard = shared.begin_work(stuck.get_interrupt_handle()).unwrap();
+    // A frame past the reader's snapshot, so the TRUNCATE has something it cannot reset.
+    scratch_commit(&col);
+
+    // Part 1: the pause itself.
+    let pause = checkpointer.pause();
+    let report = pause.report();
+    assert!(
+        report.pass_was_running,
+        "the pause did not see the registered pass: {report:?}"
+    );
+    assert!(
+        report.deadline_hit,
+        "the pause did not report its deadline: {report:?}"
+    );
+    assert!(checkpointer.is_paused(), "a timed-out pause is not held");
+    let other = rusqlite::Connection::open(&path).unwrap();
+    assert!(
+        shared.begin_work(other.get_interrupt_handle()).is_none(),
+        "a pass could start under a timed-out pause"
+    );
+    drop(pause);
+    assert!(
+        !checkpointer.is_paused(),
+        "dropping the pause did not resume"
+    );
+
+    // Part 2: the backup's TRUNCATE behind the same stuck pass is bounded and fails busy.
+    let _ = trace::take();
+    let err = col.storage.checkpoint_truncate_counted().unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Conflict, "{err:?}");
+    assert_eq!(
+        err.details,
+        Some(serde_json::json!({ "reason": "checkpointBusy" })),
+        "{err:?}"
+    );
+    let t = trace::take();
+    assert_eq!(t.attempts, 4, "the TRUNCATE is not bounded: {t:?}");
+    assert!(
+        t.pause.pass_was_running,
+        "the backup's pause missed the pass: {t:?}"
+    );
+    assert!(
+        t.pause.deadline_hit,
+        "the backup's pause did not time out: {t:?}"
+    );
+    assert!(
+        !checkpointer.is_paused(),
+        "the backup left the checkpointer paused"
+    );
+
+    // Part 3: once the pass ends, the next backup needs one attempt and empties the WAL.
+    stuck.execute_batch("COMMIT").unwrap();
+    drop(guard);
+    drop(stuck);
+    assert_eq!(col.storage.checkpoint_truncate_counted().unwrap(), 1);
+    let t = trace::take();
+    assert!(
+        !t.pause.pass_was_running,
+        "a pass is still registered: {t:?}"
+    );
+    assert!(
+        !t.pause.deadline_hit,
+        "the pause timed out with no pass: {t:?}"
+    );
+    assert_eq!(len(&wal(&path)), 0);
+    drop(other);
+    col.close().unwrap();
+}
