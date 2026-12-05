@@ -15,6 +15,12 @@ source "$HERE/../lib.sh"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
+# The real gh, when installed (before the fake goes on PATH): a keyring or hosts.yml login must not
+# leak inside. Logged out, `gh api user` stops locally with exit 4 and no network call.
+if command -v gh >/dev/null 2>&1; then
+  if run_without_gh gh api user >/dev/null 2>&1; then fail "real gh: 'gh api user' works inside run_without_gh"; fi
+fi
+
 # A fake gh: "logged in" when any token is set or the config dir has hosts.yml, as real gh does.
 mkdir -p "$SCRATCH/bin" "$SCRATCH/gh" "$SCRATCH/cache/jade-impact"
 cat >"$SCRATCH/bin/gh" <<'GH'
@@ -57,5 +63,22 @@ cache_dir="${inner##*cache=}"
 set +e; run_without_gh bash -c 'exit 7'; rc=$?; set -e
 [ "$rc" -eq 7 ] || fail "exit code $rc, wanted 7"
 run_without_gh true || fail "true failed"
+
+# Interrupted (Ctrl-C sends the whole process group a signal): the temp dir is still removed.
+for sig in INT TERM; do
+  : >"$SCRATCH/where"
+  set -m
+  # shellcheck disable=SC2016 # expanded by the inner shell
+  run_without_gh bash -c 'echo "$XDG_CACHE_HOME" >"$1"; sleep 30' _ "$SCRATCH/where" 2>/dev/null &
+  pid=$!
+  set +m
+  for _ in $(seq 1 100); do [ -s "$SCRATCH/where" ] && break; sleep 0.05; done
+  where=$(cat "$SCRATCH/where")
+  [ -n "$where" ] && [ -d "$where" ] || fail "$sig: inner command did not start"
+  kill -"$sig" -- -"$pid"
+  wait "$pid" 2>/dev/null || true
+  for _ in $(seq 1 40); do [ -e "$where" ] || break; sleep 0.05; done
+  [ ! -e "$where" ] || fail "$sig: temp dir left behind after an interrupt: ${where%/cache}"
+done
 
 echo "no_gh: ok"

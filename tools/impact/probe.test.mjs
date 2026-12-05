@@ -99,13 +99,14 @@ test("e2e-affected --map takes a path relative to where it is run (TEST-OPT-1c-U
     const script = fileURLToPath(new URL("./e2e-affected.sh", import.meta.url));
     const rel = join(dir.slice(app.length), "map.json.gz");
     // Past the L1.3 trust check without gh or network (CI has neither): a fresh READY verdict in
-    // the script's own cache, so this test checks only the --map path handling.
+    // the script's own cache, kept fresh by its own TTL (a caller's JADE_IMPACT_STATUS_TTL=0 would
+    // send it to gh), so this test checks only the --map path handling.
     mkdirSync(join(cache, "jade-impact"));
     writeFileSync(join(cache, "jade-impact", "status.json"), JSON.stringify({ ready: true, clean: 10, realPicks: 5, caught: 1 }));
     const out = execFileSync("bash", [script, "--map", rel, "--dry-run"], {
       cwd: app,
       encoding: "utf8",
-      env: { ...process.env, XDG_CACHE_HOME: cache },
+      env: { ...process.env, XDG_CACHE_HOME: cache, JADE_IMPACT_STATUS_TTL: "3600" },
     });
     assert.doesNotMatch(out, /no impact map/, out);
     assert.match(out, /^ALL: map commit 0+ is not in this clone/m, out);

@@ -425,18 +425,19 @@ run_logged() {
 # GH_CONFIG_DIR, every gh token variable empty) and an empty XDG_CACHE_HOME, so a cached
 # shadow-status READY verdict can't help either. Locally gh is logged in, so a test that forgot
 # its gh stub passed here and failed on CI (red main, run 47473518746). PATH is kept: tests put
-# their own gh stub first. Returns the command's exit code. Self-test: tests/no_gh.sh.
+# their own gh stub first. Returns the command's exit code. The subshell owns the temp dir and
+# removes it on any exit, Ctrl-C and TERM included (IMPACT-TESTS-NO-GH-b). Self-test: tests/no_gh.sh.
 run_without_gh() {
-  local tmp rc=0
-  tmp="$(mktemp -d)"
-  mkdir -p "$tmp/gh" "$tmp/cache"
   (
+    tmp="$(mktemp -d)"
+    trap 'rm -rf -- "$tmp"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    mkdir -p "$tmp/gh" "$tmp/cache"
     export GH_CONFIG_DIR="$tmp/gh" XDG_CACHE_HOME="$tmp/cache"
     export GH_TOKEN="" GITHUB_TOKEN="" GH_ENTERPRISE_TOKEN="" GITHUB_ENTERPRISE_TOKEN=""
     "$@"
-  ) || rc=$?
-  rm -rf -- "$tmp"
-  return "$rc"
+  )
 }
 
 # Reads a number from metrics.json by jq-like dotted path (python, no jq dependency).
