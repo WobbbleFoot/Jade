@@ -10,6 +10,15 @@ import {
 } from "./gallery-helpers";
 
 /**
+ * G6-FRAME-SENSITIVITY: the app frame pictures get a pixel budget of their own. The shared budget
+ * (0.002 of 1280×800 = 2048 px) let a whole sidebar row come or go: adding a row cost 443–686 px,
+ * removing Statistics 197–277 px, removing the Settings row 172–426 px. With nothing changed the
+ * frame shots differed by 0 px in 100 of 100 runs, idle and under load. 64 px sits well under the
+ * smallest row; Playwright applies the smaller of this and the config ratio.
+ */
+const FRAME = { maxDiffPixels: 64 } as const;
+
+/**
  * Screenshot diffs of every gallery entry in light, dark and increased contrast (P10.07, gate G6).
  * Baselines are Linux (the CI runner); refresh with `pnpm exec playwright test --grep @visual
  * --update-snapshots` and review every changed image.
@@ -20,7 +29,10 @@ for (const theme of THEMES) {
       test(section, async ({ page }) => {
         await openSection(page, section, { theme });
         await waitForCardFrames(page);
-        await expect(page).toHaveScreenshot(`${section}-${theme}.png`, { fullPage: true });
+        await expect(page).toHaveScreenshot(`${section}-${theme}.png`, {
+          fullPage: true,
+          ...(section === "frame" ? FRAME : {}),
+        });
       });
     }
   });
@@ -67,7 +79,10 @@ test.describe("reduced motion", { tag: "@visual" }, () => {
     test(section, async ({ page }) => {
       await openSection(page, section, { reduceMotion: true });
       await expect(page.locator("html")).toHaveClass(/reduce-motion/);
-      await expect(page).toHaveScreenshot(`${section}-reduced-motion.png`, { fullPage: true });
+      await expect(page).toHaveScreenshot(`${section}-reduced-motion.png`, {
+        fullPage: true,
+        ...(section === "frame" ? FRAME : {}),
+      });
     });
   }
 
@@ -96,6 +111,21 @@ test.describe("the screenshot gate itself", { tag: "@visual" }, () => {
       "[...document.querySelectorAll('[role=group]')].filter((g) => g.textContent.includes('disabled, full width') && !g.textContent.includes('md, sm')).forEach((g) => g.remove())",
     );
     await expect(page).toHaveScreenshot("segmented-light.png", { fullPage: true, timeout: 3000 });
+  });
+
+  // G6-FRAME-SENSITIVITY: the frame shot once passed with a sidebar row missing (172–426 px under a
+  // 2048 px budget). Removing the Settings row must fail the comparison.
+  test("fails when a sidebar row disappears from the frame", async ({ page }) => {
+    test.fail();
+    await openSection(page, "frame", { theme: "light" });
+    await page.getByRole("button", { name: "Settings", exact: true }).evaluate((row) => {
+      row.remove();
+    });
+    await expect(page).toHaveScreenshot("frame-light.png", {
+      fullPage: true,
+      timeout: 3000,
+      ...FRAME,
+    });
   });
 });
 

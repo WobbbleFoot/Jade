@@ -519,4 +519,5 @@ Shortcuts are defined once with a `Mod` key abstraction and rendered with the ri
 - [ ] Screen changes use the shared transition, and Back restores the scroll position (§2.5).
 - [ ] Motion stays inside the budget by frequency (§2.5): nothing done all day moves, a screen change ends within 300 ms, a rare moment within 400 ms.
 - [ ] The page tint is behind the screen and nothing but tiles, bars and text sits on it; text on the page passes contrast at the tint's worst point (§2.1).
+- [ ] A screenshot budget is small enough to see the smallest change that matters on the screen: the app frame pictures allow 64 px, under the 172 px of one sidebar row, and a `test.fail()` check in `gallery.visual.spec.ts` proves it (G6-FRAME-SENSITIVITY).
 - [ ] A single-column grid that holds text may shrink (`minmax(0, 1fr)`): a long name or number wraps or ends in an ellipsis inside its tile, and never widens it.
