@@ -97,6 +97,25 @@ describe("AnswerBar", () => {
       });
   });
 
+  // One template ("{rating}, {interval}") holds the whole name, so a translation can reorder it;
+  // the two visible lines are its picture and are hidden from assistive tech.
+  it("takes the whole name from one text, the visible lines hidden", () => {
+    const { at } = bar();
+    const good = at(2);
+    const names = good.querySelectorAll(".sr-only");
+    expect(names).toHaveLength(1);
+    expect(names[0]).toHaveTextContent(/^Good, in 4 days$/);
+    for (const line of good.querySelectorAll("[data-line]"))
+      expect(line).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("with no interval to say, the one text is the rating alone", () => {
+    const { at } = bar({ showIntervals: false });
+    const names = at(2).querySelectorAll(".sr-only");
+    expect(names).toHaveLength(1);
+    expect(names[0]).toHaveTextContent(/^Good$/);
+  });
+
   it("answers on click", () => {
     const { at, onAnswer } = bar();
     at(1).click();

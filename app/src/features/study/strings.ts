@@ -43,8 +43,8 @@ export const STUDY_STRINGS = {
     good: t("study.ratings.good"),
     easy: t("study.ratings.easy"),
   },
-  /** Spoken between an answer button's name and its interval: "Good, in 4 days". */
-  nameSeparator: t("study.nameSeparator"),
+  /** An answer button's accessible name with its interval: "Good, in 4 days". */
+  answerName: (rating: string, interval: string) => t("study.answerName", { rating, interval }),
   loading: t("study.loading"),
   done: {
     title: t("study.done.title"),

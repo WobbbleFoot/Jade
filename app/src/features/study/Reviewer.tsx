@@ -318,6 +318,8 @@ export function AnswerBar({
           const i = RATINGS.indexOf(rating);
           const secs = intervals?.[i] ?? null;
           const name = STUDY_STRINGS.ratings[rating];
+          const interval =
+            showIntervals && secs !== null ? formatAnswerIntervalLong(secs, collapseSecs) : null;
           const filled = rating === "good";
           const key = String(i + 1);
           return (
@@ -334,9 +336,17 @@ export function AnswerBar({
                   : "bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-control-border contrast-more:ring-inset",
               )}
             >
-              {/* The name is the visible words, "Good, in 4 days" (WCAG 2.5.3): an sr-only comma
-                  joins the two lines; the key hint is visual only (the key is in the menu). */}
-              <span data-line="1" className="flex items-center gap-1.5 text-reading font-semibold">
+              {/* The name is the visible words, "Good, in 4 days" (WCAG 2.5.3), from one template a
+                  translation can reorder; the lines below are its picture, and the key hint is
+                  visual only (the key is in the menu). */}
+              <span className="sr-only">
+                {interval === null ? name : STUDY_STRINGS.answerName(name, interval)}
+              </span>
+              <span
+                aria-hidden="true"
+                data-line="1"
+                className="flex items-center gap-1.5 text-reading font-semibold"
+              >
                 {!filled && (
                   <span
                     aria-hidden="true"
@@ -345,7 +355,6 @@ export function AnswerBar({
                   />
                 )}
                 {name}
-                {showIntervals && <span className="sr-only">{STUDY_STRINGS.nameSeparator}</span>}
                 {filled ? (
                   <kbd
                     aria-hidden="true"
@@ -359,14 +368,14 @@ export function AnswerBar({
                   </span>
                 )}
               </span>
-              {showIntervals && " "}
               {showIntervals && (
                 <span
+                  aria-hidden="true"
                   data-line="2"
                   className={cx("text-ui tabular-nums", !filled && "text-label-2")}
                 >
                   {/* No intervals yet (loading): an empty line of the same height keeps the room. */}
-                  {secs === null ? "\u00a0" : formatAnswerIntervalLong(secs, collapseSecs)}
+                  {interval ?? "\u00a0"}
                 </span>
               )}
             </button>
