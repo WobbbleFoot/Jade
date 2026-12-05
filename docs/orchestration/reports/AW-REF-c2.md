@@ -1,6 +1,6 @@
 # Report AW-REF-c2 (P19.04c part 2): the end of a session and the ring sweep
 **Agent:** apple-designer (helpers H14, H15) · **Branch:** agent/apple-designer/AW-REF-c2 · **Base:** origin/main (110632bf+; origin/main 64ae70b6 merged in for `?studyQueue=long`) · **Plan:** plan 12 (`notes/apple-designer-plan-12-ref-c2.md`, PLAN-OK with three notes)
-**Status:** PARTIAL: code, tests and gates done; the Playwright slot (pictures, walker, a11y, specs) is still to run.
+**Status:** DONE. Ready for the master's review.
 
 ## Summary
 - **End of a session (`features/study/StudyEnd.tsx`)**, centred, in this order:
@@ -28,13 +28,16 @@
 - **Full vitest** (`ce203601`): 218/218 files, 3561/3561 tests.
 - **Quick gate** (`9f25b7f5`): `G0 PASS — app rename (78s)` · `G1 PASS — vitest 510` · `G8 PASS — brand clean` → `GATES quick: PASS G0 G1 G8 · SKIP — · FAIL —`.
 - **G7**: `PASS — bundle total 2439003B (baseline 2263753) bundle startup 541354B (baseline 532413)`. Startup is +1,171 B against main (110632bf: 540,183 B), from Today's ring and loader becoming shared modules: +1.7 % of the +10 % budget.
-- *Pending (slot):*
-  - reviewer.spec ×1 (rule 3: ten answers);
-  - keyboard.flows, card-frame-reveal, nav/screen-change;
-  - the full walker (with `study-reviewer-done` and `study-end-*`);
-  - gallery.a11y study;
-  - gallery.visual study|progress|home|today with `--update-snapshots=all` and a per-picture diff. Today should show zero differences.
-  - The 50 % seam of the ring, checked by eye.
+- **Playwright slot** (Chromium, load 4.9 → 10):
+  - reviewer.spec: 5/5 on the first run. **Rule 3: ten answers of 12, none lost** (keys 559 ms). 2(b) 44.6 ms. Rule 5: median 9.8 ms, max 11.4 ms.
+  - keyboard.flows + card-frame-reveal + nav/screen-change + **the full walker, 733/733** (now with `study-reviewer-done` and `study-end-*`).
+  - gallery.a11y study: 48/48.
+  - gallery.visual study|progress|today|home|decks, rewritten with `--update-snapshots=all` and diffed one picture at a time:
+    - **Today, Decks and the deck page: pixel-identical.**
+    - Changed: progress ×4 (the sweep row shifts the rows below it), study-reviewer-done ×3 (it now shows the real end screen).
+    - New: study-end ×5 states ×3 looks, plus Deep Jade light and dark of the default.
+    - Every picture viewed. Three no-update runs: 96/96 each.
+  - The ring's 50 % seam: no hairline visible in the sweep row at 100 %.
 
 ## Tests changed (D4)
 None. `Reviewer.test.tsx` › "shows the done state with a way back" is unchanged. `Reviewer` gained an optional `end` slot and keeps its old done fallback when no slot is given, which that test and the two focus tests still exercise. The app's real done screen (`StudyScreen` always passes `StudyEnd`) is covered by `StudyEnd.test.tsx`, 23 tests. Nothing was weakened: the old assertions still run, and new ones cover the new screen. The master agreed this is the better route.
@@ -73,4 +76,9 @@ Branch `agent/apple-designer/AW-REF-c3` from `main` after c2 merges, taking H16'
 - Checks: toolbar-band, sidebar-narrow, nav, keyboard.flows; G7 (a new import of `features/study/scope.ts` into the frame chunk).
 
 ## Pictures
-*Pending:* contact sheet of `study-end-*` (5 states) and `study-reviewer-done`, in light, dark and light-hc, plus Deep Jade.
+Contact sheet: `reports/assets/AW-REF-c2/sheet-end.png`. It shows the session end as it was on `main@f8139813` beside the new one, and the default, long and all-again states, in light and dark.
+
+**For the owner's gate:**
+1. The ring reads "7 studied" (answers today) next to "6 cards done." (distinct cards). Both are right, but side by side they could puzzle someone; I'd ask, not change now.
+2. In the gallery the fact tiles and the card are white on the gallery's white frame. In the app they sit on the page colour, so check them there.
+3. The one-row Study bar variant (c3).
