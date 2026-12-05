@@ -191,6 +191,9 @@ export function StudyScreen({
             onBackToday={() => bus.dispatch("goToday", "program")}
             onWaitOver={studyDueCard}
             canKeepGoing={scope !== "collection"}
+            onCustomStudy={
+              scope === "collection" ? undefined : () => bus.dispatch("customStudy", "program")
+            }
           />
         }
       />

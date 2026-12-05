@@ -28,6 +28,8 @@ const COLUMN =
 export interface StudyEndActions {
   onKeepGoing: () => void;
   onBackToday: () => void;
+  /** Custom study for the session's deck; absent on a collection session (no deck to apply it to). */
+  onCustomStudy?: (() => void) | undefined;
 }
 
 export interface StudyEndProps extends StudyEndActions {
@@ -92,6 +94,7 @@ export function StudyEnd({
   onBackToday,
   onWaitOver,
   canKeepGoing = true,
+  onCustomStudy,
 }: StudyEndProps) {
   const headingId = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -145,6 +148,11 @@ export function StudyEnd({
       {S.backToday}
     </Button>
   );
+  const customStudy = onCustomStudy && (
+    <Button variant="plain" size="md" onClick={onCustomStudy}>
+      {S.customStudy}
+    </Button>
+  );
 
   if (summary?.answered === 0) {
     // Nothing answered (a deck with nothing due): the old sentence and the way back.
@@ -154,6 +162,7 @@ export function StudyEnd({
           title={STUDY_STRINGS.done.title}
           description={STUDY_STRINGS.done.description}
           action={backToday(true)}
+          secondaryAction={customStudy}
           className="flex-1"
         />
       </div>
@@ -200,7 +209,10 @@ export function StudyEnd({
               {backToday(false)}
             </>
           ) : (
-            backToday(true)
+            <>
+              {backToday(true)}
+              {customStudy}
+            </>
           )}
         </div>
       </section>
