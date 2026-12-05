@@ -54,7 +54,7 @@ describe("Reviewer", () => {
     const t = await mount(4);
     const user = userEvent.setup();
     await user.keyboard(" ");
-    expect(screen.getByRole("button", { name: /^Good, next in 8d\b/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Good, in 8 days" })).toBeInTheDocument();
     await user.keyboard("1");
     await flush();
     expect(t.answers.at(-1)?.rating).toBe("again");
@@ -76,10 +76,10 @@ describe("Reviewer", () => {
     // No aria-label: the visible text forms the name (axe label-content-name-mismatch).
     expect(buttons.every((b) => !b.hasAttribute("aria-label"))).toBe(true);
     const names = [
-      /^Again, next in <1m\b/,
-      /^Hard, next in 4d\b/,
-      /^Good, next in 8d\b/,
-      /^Easy, next in 12d\b/,
+      "Again, in under 1 min",
+      "Hard, in 4 days",
+      "Good, in 8 days",
+      "Easy, in 12 days",
     ];
     buttons.forEach((b, i) => {
       expect(b).toHaveAccessibleName(names[i]);

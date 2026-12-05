@@ -153,7 +153,7 @@ describe("Study settings on the next launch", () => {
     await today({ ui: { showIntervalLabels: false } });
     await studying();
     for (const button of await answerButtons()) {
-      expect(button).not.toHaveAccessibleName(/next in/);
+      expect(button).not.toHaveAccessibleName(/, in /);
     }
   });
 
