@@ -340,12 +340,14 @@ describe("SessionBar", () => {
     expect(parts().fill?.style.getPropertyValue("--session-gap")).toBe("100%");
   });
 
-  it("is a 6 px track on --fill-3 with a full-length fill", () => {
+  it("is a 6 px track on --fill-3 with a full-length neutral fill", () => {
     renderThemed(<SessionBar label="Session" value={0.5} last={null} />);
     const { fill } = parts();
     const track = fill?.parentElement;
     expect(track).toHaveClass("h-1.5", "bg-fill-3", "rounded-full", "overflow-hidden");
-    expect(fill).toHaveClass("absolute", "inset-0", "bg-accent");
+    // Neutral fill: the accent marks actions only (§2.1); the cap alone carries a data colour.
+    expect(fill).toHaveClass("absolute", "inset-0", "bg-label-2");
+    expect(fill).not.toHaveClass("bg-accent");
   });
 
   it("moves the fill by transform only: the gap is a translate, never a width or an offset", () => {
