@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { Tile, TILE, TILE_PADDING } from "./Tile";
+import { Tile, TILE, TILE_PADDING, TILE_SURFACE } from "./Tile";
 
 describe("Tile (DESIGN_SYSTEM §3)", () => {
   it("is a flat surface on the page: tile colour, the tile radius, no border and no shadow", () => {
@@ -8,6 +8,12 @@ describe("Tile (DESIGN_SYSTEM §3)", () => {
     expect(tile).toHaveAttribute("data-tile", "");
     expect(tile).toHaveClass("rounded-xl", "bg-content", "p-6");
     expect(tile.className).not.toMatch(/\bshadow-|\bborder\b/);
+  });
+
+  it("is the tile radius on the shared surface, which has no radius of its own", () => {
+    expect(TILE).toBe(`rounded-xl ${TILE_SURFACE}`);
+    expect(TILE_SURFACE.split(" ")).toContain("bg-content");
+    expect(TILE_SURFACE).not.toMatch(/\brounded-/);
   });
 
   it("gains a hairline only under increased contrast (§2.3, §7)", () => {

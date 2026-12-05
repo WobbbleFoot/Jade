@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton } from "../../design/primitives/Skeleton";
+import { TILE_SURFACE } from "../../design/primitives/Tile";
 import { remaining, waitOf } from "../deck/model";
 import { TodayRing } from "../home/TodayRing";
 import type { EndData } from "./end-data";
@@ -16,11 +17,10 @@ import { STUDY_STRINGS } from "./strings";
 const S = STUDY_STRINGS.summary;
 
 /**
- * A fact tile: the tile surface (`TILE`'s fill and its contrast hairline) at the tall radius
+ * A fact tile: the tile surface (`TILE_SURFACE`, the fill and its contrast hairline) at the tall radius
  * (§2.4 `--r-tall`), too tall to be a pill.
  */
-const FACT =
-  "flex min-w-36 flex-col items-center gap-0.5 rounded-tall bg-content px-5 py-4 contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-separator";
+const FACT = `flex min-w-36 flex-col items-center gap-0.5 rounded-tall px-5 py-4 ${TILE_SURFACE}`;
 
 const COLUMN =
   "mx-auto flex min-h-full w-full max-w-180 flex-col items-center justify-center gap-6 px-6 py-12 text-center";

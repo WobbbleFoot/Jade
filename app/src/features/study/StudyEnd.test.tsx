@@ -22,6 +22,7 @@ import { createCommandBus } from "../../platform";
 import { todayKey } from "../home/warm";
 import { AppSettingsContext } from "../settings/AppSettings";
 import { DEFAULT_UI_PREFS } from "../settings/model";
+import { TILE_SURFACE } from "../../design/primitives/Tile";
 import { requestStudyScope, type StudyScope } from "./scope";
 import type { EndData } from "./end-data";
 import { StudyEnd } from "./StudyEnd";
@@ -123,6 +124,7 @@ describe("StudyEnd scenarios", () => {
     expect(items[0]).toHaveAttribute("data-tile");
     expect(items[0]).toHaveClass("rounded-tall");
     expect(items[0]).not.toHaveClass("rounded-xl");
+    expect(items[0]).toHaveClass(...TILE_SURFACE.split(" "));
     expect(within(list).getByText("6 of 7")).toHaveClass("text-section-title");
     expect(within(list).getByText("answers remembered")).toHaveClass("text-ui");
     const keep = screen.getByRole("button", { name: /^Keep going · \d[\d,]* cards? left$/ });
