@@ -591,25 +591,32 @@ export function AppFrame({
     screenIntent: screen,
   }));
 
+  // §5.3 Focus layout: Study's toolbar is quiet. Back, Forward, Search and Add leave it (their
+  // shortcuts and the palette still run them; End Session stands in for Back), the title is only
+  // for `main`'s name, and the bar keeps its height so the card does not move.
   const toolbarActions: ToolbarAction[] = [
-    {
-      id: "find",
-      label: STRINGS.toolbar.search,
-      icon: <Search />,
-      shortcut: shortcutOf("find"),
-      onSelect: () => {
-        run("find");
-      },
-    },
-    {
-      id: "add",
-      label: STRINGS.toolbar.add,
-      icon: <Plus />,
-      shortcut: shortcutOf("openAdd"),
-      onSelect: () => {
-        run("openAdd");
-      },
-    },
+    ...(studying
+      ? []
+      : [
+          {
+            id: "find",
+            label: STRINGS.toolbar.search,
+            icon: <Search />,
+            shortcut: shortcutOf("find"),
+            onSelect: () => {
+              run("find");
+            },
+          },
+          {
+            id: "add",
+            label: STRINGS.toolbar.add,
+            icon: <Plus />,
+            shortcut: shortcutOf("openAdd"),
+            onSelect: () => {
+              run("openAdd");
+            },
+          },
+        ]),
     // With the sync mount the real button (state-aware) sits in the toolbar's trailing slot; a
     // build without sync has neither (V1-HIDE-b).
     ...(frameMounts.sync || !featureEnabled("sync")
@@ -645,27 +652,34 @@ export function AppFrame({
       >
         <PanelLeft className="rtl:-scale-x-100" />
       </IconButton>
-      <IconButton
-        label={STRINGS.toolbar.back}
-        shortcut={shortcutOf("goBack")}
-        disabled={!canGoBack(nav)}
-        onClick={() => {
-          run("goBack");
-        }}
+      {!studying && (
+        <>
+          <IconButton
+            label={STRINGS.toolbar.back}
+            shortcut={shortcutOf("goBack")}
+            disabled={!canGoBack(nav)}
+            onClick={() => {
+              run("goBack");
+            }}
+          >
+            <ChevronLeft className="rtl:-scale-x-100" />
+          </IconButton>
+          <IconButton
+            label={STRINGS.toolbar.forward}
+            shortcut={shortcutOf("goForward")}
+            disabled={!canGoForward(nav)}
+            onClick={() => {
+              run("goForward");
+            }}
+          >
+            <ChevronRight className="rtl:-scale-x-100" />
+          </IconButton>
+        </>
+      )}
+      <div
+        id={titleId}
+        className={studying ? "sr-only" : "ms-1 min-w-0 truncate text-ui font-semibold text-label"}
       >
-        <ChevronLeft className="rtl:-scale-x-100" />
-      </IconButton>
-      <IconButton
-        label={STRINGS.toolbar.forward}
-        shortcut={shortcutOf("goForward")}
-        disabled={!canGoForward(nav)}
-        onClick={() => {
-          run("goForward");
-        }}
-      >
-        <ChevronRight className="rtl:-scale-x-100" />
-      </IconButton>
-      <div id={titleId} className="ms-1 min-w-0 truncate text-ui font-semibold text-label">
         {STRINGS.screens[route.screen]}
       </div>
     </div>
