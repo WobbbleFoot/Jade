@@ -2,7 +2,6 @@ import type { DeckTreeNodeWithCounts } from "../../ipc/bindings";
 import { setLocale } from "../../i18n";
 import {
   dailyProgress,
-  deckCount,
   estimateOf,
   expandedIds,
   heatmapDays,
@@ -158,8 +157,8 @@ describe("Today's deck tiles (DESIGN_SYSTEM §5.1: due top-level decks, at most 
     ]);
     const today = todayTiles(tree);
     expect(today.tiles.map((d) => d.name)).toEqual(["Biology", "Spanish"]);
-    // `total` is every deck, subdecks included: the same number the Decks page leads with.
-    expect(today).toMatchObject({ moreDue: 0, nothingDue: 2, total: 6 });
+    // `topLevel` counts the top-level decks only, like the Decks page's lead (DECK-COUNT-TOPLEVEL).
+    expect(today).toMatchObject({ moreDue: 0, nothingDue: 2, topLevel: 4 });
   });
 
   it("caps the tiles at eight and counts the decks it leaves out", () => {
@@ -170,18 +169,13 @@ describe("Today's deck tiles (DESIGN_SYSTEM §5.1: due top-level decks, at most 
     const today = todayTiles(tree);
     expect(today.tiles).toHaveLength(8);
     expect(today.tiles[7]?.name).toBe("Deck 7");
-    expect(today).toMatchObject({ moreDue: 3, nothingDue: 1, total: 12 });
+    expect(today).toMatchObject({ moreDue: 3, nothingDue: 1, topLevel: 12 });
   });
 
   it("counts learning-only and filtered decks as due", () => {
     const filtered = { ...node(7, "Leeches", [], [0, 0, 4]), filtered: true };
     const tree = node(0, "", [node(6, "Verbs", [], [0, 2, 0]), filtered]);
     expect(todayTiles(tree).tiles.map((d) => d.deckId)).toEqual([6, 7]);
-  });
-
-  it("counts every deck under the root, at every level", () => {
-    expect(deckCount(root)).toBe(4);
-    expect(deckCount(node(0, ""))).toBe(0);
   });
 
   it("names a deck's subdecks in order, one level down", () => {

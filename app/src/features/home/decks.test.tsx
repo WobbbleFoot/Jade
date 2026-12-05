@@ -127,7 +127,35 @@ describe("Decks page", () => {
     expect(topLevelInStore).toBeGreaterThan(0);
     expect(store.decks.length).toBeGreaterThan(topLevelInStore);
     expect(topLevel).toBe(topLevelInStore);
-    expect(screen.getByText(new RegExp(`^${String(topLevel)} decks?, `))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`^${String(topLevel)} decks, `))).toBeInTheDocument();
+  });
+
+  it('says "1 deck" for one top-level deck with subdecks (DECK-COUNT-TOPLEVEL)', async () => {
+    clearMocks();
+    installMockIpc("?dataset=typical");
+    const leaf = (deckId: number, name: string, level: number) => ({
+      deckId,
+      name,
+      level,
+      collapsed: false,
+      filtered: false,
+      newCount: 1,
+      learnCount: 0,
+      reviewCount: 0,
+      estimatedSecs: null,
+      totalCards: 1,
+      children: [],
+    });
+    const biology = {
+      ...leaf(1, "Biology", 1),
+      children: [leaf(2, "Cells", 2), leaf(3, "Genes", 2)],
+    };
+    const root = { ...leaf(0, "", 0), children: [biology] };
+    setup({
+      api: { ...commands, studyDeckTree: () => Promise.resolve({ status: "ok", data: root }) },
+    });
+    await tree();
+    expect(screen.getByText(/^1 deck, /)).toBeInTheDocument();
   });
 
   it("welcomes an empty collection: Import, or try a sample deck; New Deck stays in the header", async () => {
