@@ -1,6 +1,99 @@
+**This file:** /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md. Start a fresh designer with: "you are the new apple designer, read /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md"
+
 # Apple Designer handoff: the choice is made; the mix page is being built
 
 Written 2026-11-30T09:07Z (`date -u`) by the Apple Designer session `redesign-athena-ux-plan` (id `4439f725`), at wobbblefoot's request, verbatim: "can you write a detailed handoff for the next apple designer agent?"
+
+## 0. Successor start here (written 2026-12-05T02:29Z, refreshed ~08:45Z after c1 and c2 merged; refresh after every merge)
+
+**Role check first (CRITICAL, owner 2026-12-05): run ListAgents and confirm your session name and ref are the designer's ([935380] tonight). If another live session holds the role, stop and ask the master; do not take over.**
+
+Everything from §1 down is the 2026-11-30 record: history, not status. This section and the state box below it are the status.
+
+**Who you are:** the Apple Designer (`claude --agent apple-designer`), worktree `/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer`. Equal lead with the master; you merge your own AW steps by ORCHESTRATION §12 (MERGE-LOCK from the master, `git switch --detach origin/main`, `git merge --no-ff --no-commit <branch>`, `git restore --source=origin/main --staged --worktree -- docs/orchestration`, quick gate, commit with the trailer, `git push origin HEAD:main`, MERGED <sha>, watch main's CI with `gh run watch`, MERGE-UNLOCK). Log every event in `notes/apple-designer-log.md` with `date -u`; carry the log between branches (copy the file, it is not on main).
+
+**Owner rules in force:**
+- Coordinate, don't code (owner 2026-12-04, verbatim: "I want you to give more coding work to your subagents with the appropriate skills while you act more like the co-ordinator. You will also report to master regarding this"). Helpers code in their own worktrees (`../apple-designer-<id>`, branch `agent/apple-designer/<STEP>-<id>`), Opus at medium effort; you brief, review every diff, merge into your step branch, own design decisions, pictures and reports.
+- Skill cap (owner, 2026-12-05): at most 7 skills per step for you, at most 3 per helper (SKILLS.md "Skill cap").
+- Overnight (A-OVERNIGHT-2026-12-05, `record:docs/orchestration/MORNING2.md`): "Continue with Motion work and if that is finished and I am still not here then continue with all designer tasks and Ill take a look in the morning". Plans and approvals come from the master (PLAN-OK). Decisions go to MORNING2.md through the master as "time · decision · why · undo" lines.
+- Compaction: two auto-compacts allowed; before a third, write this handoff, send it to the master, stop.
+- Machine: T480, 15 GB. At most 2 helpers running vitest at once; Playwright only in a slot the master grants ("slot start"/"slot done" to the master); `tools/disk-guard.sh ensure 20` before Rust builds; no Playwright while the master runs G6.
+
+**Work order (refreshed 2026-12-05 ~08:45Z, session [935380]):** AW-REF-c3 (in review) → owner's gate P19.05 → AW-MOTION-b → AW-MOTION-c → G6-GLOBAL-BUDGET → AW-READ / AW-WORK / AW-REST (plan 4 order) → AW-CLEAN. Every step is plan-first to the master. **Every plan and report gives G7 headroom** (master, 2026-12-05: total was +7.76 % of +10 % after c3's build; stop and tell the master before crossing +10 %).
+
+**Done today (merged by me, main CI green on each):**
+- **AW-REF-c1 (P19.04c part 1), `110632bf`.** Reviewer, Focus layout (sidebar fold), two-line answer buttons (names from one sr-only i18n template), flat card Tile anchored at its top, a one-height answer bar, the queue refresh waiting for the next card's paint, Study bar (leave, deck path, neutral SessionBar, "Undo Good" chip), the walker measuring visible aria-hidden text. Three review rounds. Report: `reports/AW-REF-c1.md` (branch AW-REF-c1).
+- **AW-REF-c2 (P19.04c part 2), `6cc87fb5`.** StudyEnd (ring sweep from Today's cached value, "6 cards done.", streak, three fact tiles, Keep going or Back to Today, focus hand-off, a due learning card restarting at once with a once-per-card guard), ProgressRing `sweepFrom`, `--motion-ease-linear`, rule 3 at ten answers (`?studyQueue=long`). Report: `reports/AW-REF-c2.md` (branch AW-REF-c2).
+
+**In progress: AW-REF-c3 (P19.04c part 3)**, branch `agent/apple-designer/AW-REF-c3` from main `6cc87fb5`.
+- What it holds:
+  - the quiet Study toolbar (only the sidebar toggle, the Windows menu and sync; 48 px unchanged; title sr-only);
+  - screen-change.spec leaving Study by End Session;
+  - customStudy opening from Study;
+  - the Custom Study… link on the end screen and on All caught up (deck sessions only).
+- Slot results (`7387e8a4`): all specs green; **c3 moves no picture** (5 noise rewrites restored and re-checked).
+- **Master review round 1: CHANGES_REQUESTED**, all in customStudy-from-Study:
+  - `study()` uses a stale `lastDeckId`;
+  - `studyDeck` is set only by `study()`;
+  - building from inside Study pushes a second Study entry;
+  - the scope after Keep going is wrong.
+  - Plus a nit: add a Forward-shortcut test.
+- **Plan (approved): StudyScreen is the one source of truth** for the studied deck (context or callback to the frame; null on collection scope; cleared on unmount); replace the Study entry instead of pushing.
+- Helper **H16** is on it in worktree `../apple-designer-c1-head`, branch `AW-REF-c3-r1` (based at `7387e8a4`).
+- **Next:**
+  1. review H16's diff and merge it into c3;
+  2. full vitest;
+  3. a short slot (nav/screen-change, keyboard.flows);
+  4. the round-1 report in `reports/AW-REF-c3.md` (not written yet; the c2 report's last section has the c3 plan delta);
+  5. MERGE-LOCK and the §12 merge (no PR);
+  6. then the gate.
+
+**The owner's gate (P19.05), right after c3.** Show the contact sheets (`reports/assets/AW-REF-c1/sheet-study.png`, `reports/assets/AW-REF-c2/sheet-end.png`) and `just dev` on the T480 (Today → deck → Study → answers → end → Keep going → Back). Questions:
+1. the one-row Study bar or the quiet toolbar;
+2. "7 studied" (the ring, answers) beside "6 cards done." (distinct cards);
+3. "Keep going · N cards left" can overstate (the tree count vs the queue): keep it, "about N", or a CCR for the exact size;
+4. black dark mode, text size, pills, flat tiles;
+5. the white-on-white tiles in the gallery are a gallery-frame artifact; check them in the app.
+
+**Follow-ups named (not built):**
+- the frame-in-Study gallery entry (the quiet toolbar has no picture);
+- the streak number tick (AW-CLEAN);
+- the section's tabindex dropped on window blur;
+- `answer()` returning a boolean while `whileReverting`;
+- a test for the margin fallback;
+- the walker and overlays animating out;
+- toggleMark with no Undo after a failed re-read;
+- the ReviewerActions.test fake-timer leak;
+- CARDINFO-EDIT-REDO (AW-READ);
+- the Kbd variant, the card-host ref, Progress → Rating (AW-CLEAN).
+
+**Habits that saved time today:**
+- `--update-snapshots=all` plus a per-picture diff (`/tmp/.../pxdiff.cjs`, which reads PNGs via `playwright-core/lib/utilsBundle.js` by absolute path). If an unexpected rewrite appears, restore the baseline and run with no update twice before believing it.
+- Helper worktrees are reused: `apple-designer-c1-e2e`, `apple-designer-c1-head`, `apple-designer-c1-bar`, each with `git switch -c <new branch> <c-head>`.
+
+**Merged on main since 12-03 (own):** SIDEBAR-SETTINGS `b8827e76`, FLAKE-UNDER-LOAD `c0554331`, TOOLBAR-MATERIAL-UNSCROLLED `ad573312`, SCREEN-HOLD-OWED-TEST `4a3a99f9`, G6-FRAME-SENSITIVITY `ab7dd18d`, THEME-DEEP-JADE-BOOST `eb0cd0aa` (owner chose 180 %); V1-HIDE-b via BATCH-79 `1051061c`.
+
+**Queued for me:** G6-GLOBAL-BUDGET (measure noise across all gallery.visual shots, tighter global maxDiffPixels, overlays keep a looser budget); AW-MOTION-b/c (plan 10, `notes/apple-designer-plan-10-motion.md` on branch AW-MOTION-a).
+
+> **Step table, 2026-12-05T02:29Z.**
+>
+> | Step | Id | State |
+> |---|---|---|
+> | AW-SPEC | P19.01 | merged `6e5b6440` |
+> | AW-TOKENS | P19.02 | merged `b9a74e91` |
+> | AW-EXPLORE | P19.11 | merged `04e674c6` |
+> | AW-PRIM a–f | P19.03 | merged `146324dc` |
+> | AW-REF-a (Today, Decks) | P19.04a | merged `34e6ed3d`, fix `5cdf81ec` |
+> | AW-REF-b (deck page) | P19.04b | merged `d0662820` |
+> | AW-REF-c (Study, end screen) | P19.04c | **in progress**: plan 11 (`notes/apple-designer-plan-11-ref-c.md`), two merges c1 (reviewer + Focus layout) and c2 (end screen) |
+> | AW-GATE (owner) | P19.05 | right after AW-REF-c (owner, 2026-12-04: "Review earlier"); no longer waits for P19.06 |
+> | AW-MOTION | P19.06 | part a merged `22afc49a` (+ NAV-JITTER `616d3ff4`); b and c after the gate (plan 10) |
+> | AW-READ, AW-WORK, AW-REST | P19.07–09 | after the gate; pieces on main: AW-SETTINGS `d8b7d84c`, SIDEBAR-SETTINGS `b8827e76`, TOOLBAR-MATERIAL-UNSCROLLED `ad573312` |
+> | AW-CLEAN | P19.10 | last |
+>
+> **Order:** AW-REF-c → gate P19.05 → G6-GLOBAL-BUDGET and AW-MOTION-b/c → AW-READ / AW-WORK / AW-REST → AW-CLEAN.
+> Also merged since 12-03 (own steps): G6-FRAME-SENSITIVITY `ab7dd18d`, THEME-DEEP-JADE-BOOST `eb0cd0aa`, SCREEN-HOLD-OWED-TEST `4a3a99f9`, TOOLBAR-MATERIAL-UNSCROLLED `ad573312`, FLAKE-UNDER-LOAD `c0554331`, SIDEBAR-SETTINGS `b8827e76`; V1-HIDE-b via BATCH-79 `1051061c`.
+> The full record is `notes/apple-designer-log.md` (append-only). Run `tools/disk-guard.sh ensure 20` before Rust builds.
 
 > **State 2026-11-30T10:33Z:** the owner confirmed the mix, verbatim: "Leave them. Also keep whisper and owl color. remove the config bar at the bottom of the app. after the changes, D is perfect and good to go to be implemented into the main app with You and master working together". The bar is gone from D (`?bar=1` brings it back for the checks). The master's review round 1 is answered (the Today cap is marked "proposed" in the spec; invented names in the test data). Waiting for its APPROVE, then the docs-only merge. The build plan still needs the owner's approval in plan mode.
 >
@@ -17,9 +110,9 @@ You are the next Apple Designer of Project Hercules (the Jade app). You own the 
 2. `docs/orchestration/notes/apple-designer.md` (the summary), then the "Open items" table at the end of `docs/orchestration/notes/apple-designer-log.md` (the full record, 950+ lines; read the rest when you need the detail).
 3. `docs/orchestration/reports/AW-EXPLORE.md`, then open the prototypes (§5).
 4. The two approved plans, copied into the repo: `docs/orchestration/notes/apple-designer-plan-1-aw.md` (token design, motion design, the step table) and `docs/orchestration/notes/apple-designer-plan-2-change.md` (the changed goal; it amends plan 1 and plan 1 holds for everything it does not change).
-5. On `origin/main` (`git fetch origin` first): in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` the entries **A-APPLE-WEB, A-AW-MERGE, A-APPLE-WEB-2, A-Q19**; in `docs/orchestration/ORCHESTRATION.md` §12 "Equal leadership" and "CI speed policy"; `docs/orchestration/handoffs/MASTER_HANDOFF.md` §3 and §4; `docs/orchestration/RISKS.md` rows R31 and R33.
+5. On `origin/main` (`git fetch origin` first): in `docs/ANSWERS_FOR_OPEN_QUESTIONS.md` the entries **A-APPLE-WEB, A-AW-MERGE, A-APPLE-WEB-2, A-Q19**; in `docs/orchestration/ORCHESTRATION.md` §12 "Equal leadership" and "CI speed policy"; `/home/wobbblefoot/Projects/project-hercules/docs/orchestration/handoffs/MASTER_HANDOFF.md` §3 and §4; `docs/orchestration/RISKS.md` rows R31 and R33.
 6. `docs/DESIGN_SYSTEM.md` (rewritten in AW-SPEC; it is the only design source) and `docs/orchestration/reports/AW-SPEC.md`, `AW-TOKENS.md`.
-7. `docs/orchestration/handoffs/APPLE_WEB_HANDOFF.md` is the original brief. Its §4.1 (two kinds of screen) is superseded by the owner's D2 answer, and its goal is widened by A-APPLE-WEB-2.
+7. `/home/wobbblefoot/Projects/project-hercules/docs/orchestration/handoffs/APPLE_WEB_HANDOFF.md` is the original brief. Its §4.1 (two kinds of screen) is superseded by the owner's D2 answer, and its goal is widened by A-APPLE-WEB-2.
 
 **Before you act:** run `date -u`, `git status`, `git fetch origin`, `git log --oneline -5 origin/main`, `gh pr list`, `gh run list --limit 5`, and ListAgents. If the repo and this file disagree, trust the repo for code and this file for intent.
 
@@ -136,7 +229,7 @@ Checks that ran on the committed pages: `check/click.cjs`, 189 checks, 0 failed,
 
 > **Current order (plan 3, approved 2026-11-30):** (a) send the master the approved wording and the data questions; (b) build and check the mix page `d.html`, pick the glow strength and the button colour; (c) report to DONE, amend `DESIGN_SYSTEM.md`, the docs-only merge (§7); (d) plan mode again with the re-plan of P19.03–P19.10. Items 1–3 of the list below are done; items 4–8 still hold, with "the choice" now made.
 
-1. **Take over.** Run the checks under "Before you act". Find the master with ListAgents and tell it your session name: `MASTER_HANDOFF.md` §4 names the old one (`redesign-athena-ux-plan`). Present the resume plan to wobbblefoot.
+1. **Take over.** Run the checks under "Before you act". Find the master with ListAgents and tell it your session name: `/home/wobbblefoot/Projects/project-hercules/docs/orchestration/handoffs/MASTER_HANDOFF.md` §4 names the old one (`redesign-athena-ux-plan`). Present the resume plan to wobbblefoot.
 2. **Keep the CI count** (§7, the R33 rule): two of five runs are counted.
 3. **When wobbblefoot chooses:** log their words verbatim. Send them to the master, who records the decision under A-APPLE-WEB-2. If B's Today is in the choice, settle "4 due".
 4. **Send the master the data questions** the choice raises (a CCR if a value is missing; contract, IPC and `crates/core` are not my paths):
@@ -155,9 +248,9 @@ Checks that ran on the committed pages: `check/click.cjs`, 189 checks, 0 failed,
 
 The master is the session running `claude --agent master`. It owns `main` except my AW merges, all gates, LOG, BOARD, PROGRESS, ASSIGNMENTS, RISKS, metrics and `docs/ANSWERS_FOR_OPEN_QUESTIONS.md`.
 
-**The master now, by its own message to me (read after 09:07Z):** session `project-hercules-72`, shown to me as `master-session-housekeeping-plan`. It says it took over from the previous master (`ci-speed-pipeline-optimization`, id `3df9e55c`) through `MASTER_HANDOFF.md` and that wobbblefoot approved its session plan. ListAgents at 09:05Z fits that: a new `project-hercules-72` (interactive, busy) had just started. Session names change, so run ListAgents again and reply to the address the latest message came from.
+**The master now, by its own message to me (read after 09:07Z):** session `project-hercules-72`, shown to me as `master-session-housekeeping-plan`. It says it took over from the previous master (`ci-speed-pipeline-optimization`, id `3df9e55c`) through `/home/wobbblefoot/Projects/project-hercules/docs/orchestration/handoffs/MASTER_HANDOFF.md` and that wobbblefoot approved its session plan. ListAgents at 09:05Z fits that: a new `project-hercules-72` (interactive, busy) had just started. Session names change, so run ListAgents again and reply to the address the latest message came from.
 
-**Update 09:42Z (session `apple-designer-f7`).** The master is `master-session-housekeeping-plan` [f8388e]; it knows my session name and `MASTER_HANDOFF.md` §4 names it. I read its three plans; all three are PLAN-OK with my asks binding (MAINTENANCE-MOUNT adds no new sub-12 px text or `shadow-raised` and names any changed gallery image; CARDINFO-BROWSE keeps `go("browse", s)`), and all merge before AW-PRIM branches. PALETTE-ESC-TEST is done (BATCH-17); its finding, that `palette-type-ahead.spec.ts:58` passes with the closing line deleted, becomes PALETTE-E2E-VACUOUS, design-system's now, plan to me first. **A docs-only AW step merges without CI** (`ci.yml` ignores `docs/**` and `*.md`; the master's DECISION): its APPROVE → MERGE-LOCK → merge `main` in → quick gate (G0, G8) and gitleaks over the branch's commits → no external URL, no large binary → a PR as the record, merged with `gh pr merge --merge --match-head-commit <head> --author-email <noreply>` → author read back → MERGED, MERGE-UNLOCK. For AW-PRIM's full local run (owner, answer 4) it books about 70 quiet minutes and wants the wording before I present the re-plan.
+**Update 09:42Z (session `apple-designer-f7`).** The master is `master-session-housekeeping-plan` [f8388e]; it knows my session name and `/home/wobbblefoot/Projects/project-hercules/docs/orchestration/handoffs/MASTER_HANDOFF.md` §4 names it. I read its three plans; all three are PLAN-OK with my asks binding (MAINTENANCE-MOUNT adds no new sub-12 px text or `shadow-raised` and names any changed gallery image; CARDINFO-BROWSE keeps `go("browse", s)`), and all merge before AW-PRIM branches. PALETTE-ESC-TEST is done (BATCH-17); its finding, that `palette-type-ahead.spec.ts:58` passes with the closing line deleted, becomes PALETTE-E2E-VACUOUS, design-system's now, plan to me first. **A docs-only AW step merges without CI** (`ci.yml` ignores `docs/**` and `*.md`; the master's DECISION): its APPROVE → MERGE-LOCK → merge `main` in → quick gate (G0, G8) and gitleaks over the branch's commits → no external URL, no large binary → a PR as the record, merged with `gh pr merge --merge --match-head-commit <head> --author-email <noreply>` → author read back → MERGED, MERGE-UNLOCK. For AW-PRIM's full local run (owner, answer 4) it books about 70 quiet minutes and wants the wording before I present the re-plan.
 
 **What that master had in flight in my paths at 09:09Z** (its message; three read-only plan phases, builds after its PLAN-OK; it sends me each plan before approving):
 - MAINTENANCE-MOUNT (ui-authoring, fix): Tools > Check Database, Check Media, Empty Cards. Likely `app/src/features/maintenance/`, the `App.tsx` mount, and three `KNOWN_GAPS` lines in `handlers-coverage.test.ts` (not the two allowlist entries I hold a grant for).
@@ -165,7 +258,7 @@ The master is the session running `claude --agent master`. It owns `main` except
 - PALETTE-ESC-TEST (design-system): a test file in `app-frame/`.
 All three are wiring fixes with no new UI, so by our rule they merge before the AW step that restyles those folders. It also holds five Rust PERF builds on disk space; their timing proofs will need quiet slots booked with me one at a time.
 
-**Joint standing rules** (they are in `MASTER_HANDOFF.md` §4 on `main`; I checked the text at 07:29Z):
+**Joint standing rules** (they are in `/home/wobbblefoot/Projects/project-hercules/docs/orchestration/handoffs/MASTER_HANDOFF.md` §4 on `main`; I checked the text at 07:29Z):
 - **Quiet machine.** Either side says "quiet please" before a timed or visual run and "done" after. Size a slot from the run count, not from hope. **I tell the master before any Playwright run, debug build or `opsz.mjs` run.**
 - **Any change to `openSection`** (`app/e2e/gallery-helpers.ts`) gets one `gallery.visual` run with `PW_VISUAL=1`, zero differences, no update, on its final commit, before merge. This binds my steps too.
 - **The R33 one-re-run rule.** A CI failure on an AW PR at the unchanged gallery ready wait: tell the master first, then one re-run. Anything else, or a second failure, is real. **The rule lapses after five consecutive CI runs whose gallery-ready line shows a max of 3.5 s or less. I count and tell the master.** Read it with `gh run view <id> --log`, search "Fresh-page gallery ready". Counted so far:
@@ -271,7 +364,7 @@ Plan 1 §3–§5 stays the base: the step table, the six parts of AW-PRIM, the o
 - Summary notes: `docs/orchestration/notes/apple-designer.md`. Full log: `docs/orchestration/notes/apple-designer-log.md`.
 - Plans: `docs/orchestration/notes/apple-designer-plan-1-aw.md`, `apple-designer-plan-2-change.md` (copies of `~/.claude/plans/tender-toasting-tide-of-797f350c-d07b-48df-93fc-164f6900b214.md` and `~/.claude/plans/tidy-swinging-wigderson-of-4439f725-f497-44db-aeca-02ee19f6ccae.md`).
 - Reports: `docs/orchestration/reports/AW-SPEC.md`, `AW-TOKENS.md`, `AW-EXPLORE.md`; pictures and prototypes under `reports/assets/`.
-- The brief: `docs/orchestration/handoffs/APPLE_WEB_HANDOFF.md`. The agent file: `.claude/agents/apple-designer.md`.
-- The master's side: `docs/orchestration/handoffs/MASTER_HANDOFF.md`, `LOG.md`, `BOARD.md`, `RISKS.md`, `plans/E2E-NO-TIMEOUTS.md`, `plans/WARMUP-SCREENS.md`, `reports/WARMUP-SCREENS.md`.
+- The brief: `/home/wobbblefoot/Projects/project-hercules/docs/orchestration/handoffs/APPLE_WEB_HANDOFF.md`. The agent file: `.claude/agents/apple-designer.md`.
+- The master's side: `/home/wobbblefoot/Projects/project-hercules/docs/orchestration/handoffs/MASTER_HANDOFF.md`, `LOG.md`, `BOARD.md`, `RISKS.md`, `plans/E2E-NO-TIMEOUTS.md`, `plans/WARMUP-SCREENS.md`, `reports/WARMUP-SCREENS.md`.
 - Real-webview tools: `tools/smoke/` (`node tools/smoke/opsz.mjs`).
 - This session's transcript: `~/.claude/projects/-home-wobbblefoot-Projects-project-hercules/4439f725-f497-44db-aeca-02ee19f6ccae.jsonl`.
