@@ -44,12 +44,17 @@ export default defineConfig({
   // segmented controls counted 358 px, under the 2048 px budget. At 0.02, every non-overlay
   // baseline still matched with 0 px, open overlays (backdrop blur) differed by up to 1455 px,
   // and the same removal counted 82960 px.
+  // G6-GLOBAL-BUDGET: the budget is 64 px per shot (it was 0.2 % of the shot, about 2048 px, which
+  // passed a missing 743 px button and a 312 px hint-colour fix). Three full runs on 2026-12-05:
+  // 486 of 492 shots differed by 0 px and the worst real noise was 2 px. @visual runs only locally
+  // (PW_VISUAL=1, gate G6; CI sets GATES_SKIP_VISUAL=1), so this floor is the one that applies.
+  // A section that needs more gets a named override with its own measurement, never a looser global.
   expect: {
     toHaveScreenshot: {
       animations: "disabled",
       caret: "hide",
       threshold: 0.02,
-      maxDiffPixelRatio: 0.002,
+      maxDiffPixels: 64,
     },
   },
   projects: [
