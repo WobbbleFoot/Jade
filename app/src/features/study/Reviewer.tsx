@@ -167,8 +167,9 @@ export function StudyCounts({
 export const UNDO_CHIP_MS = 5000;
 
 /**
- * True for 5 s after each answer. `answer` names the answer (history length and rating); a new
- * one restarts the 5 s, and `null` (before the first answer, after a restart) hides the chip.
+ * True for 5 s after each answer. `answer` names the answer (the session's `answerSeq`, which
+ * never repeats); a new one restarts the 5 s, and `null` (before the first answer, after a
+ * restart or a failed answer) hides the chip.
  */
 function useFreshAnswer(answer: string | null): boolean {
   const [expired, setExpired] = useState<string | null>(null);
@@ -199,7 +200,7 @@ function UndoChip({
   /** The answer it undoes, named in its label (the session bar's end shows it by colour only). */
   last: Rating | null;
   onUndo: () => void;
-  /** Where focus goes when the chip leaves while it has it (the card area). */
+  /** Where focus goes when the chip leaves while it has it (the card area, or a fallback). */
   focusAway: () => void;
 }) {
   const slot = useRef<HTMLDivElement>(null);
@@ -712,21 +713,27 @@ export function Reviewer({
   const answered = snap.history.length;
   const remaining = snap.counts.new + snap.counts.learning + snap.counts.review;
   const progress = answered + remaining > 0 ? answered / (answered + remaining) : 0;
-  const focusCardArea = useCallback(() => {
-    scroller.current?.focus({ preventScroll: true });
+  // The card area; on the done and error screens (no card area) their button, else the reviewer
+  // itself, so focus never falls to the page (WCAG 2.4.3).
+  const focusAway = useCallback(() => {
+    const target =
+      scroller.current ??
+      root.current?.querySelector<HTMLElement>("[data-screen-action]") ??
+      root.current;
+    target?.focus({ preventScroll: true });
   }, []);
-  const undoLive = useFreshAnswer(
-    snap.lastRating === null ? null : `${String(answered)}:${snap.lastRating}`,
-  );
+  const undoLive = useFreshAnswer(snap.lastRating === null ? null : String(snap.answerSeq));
 
   return (
     <section
       ref={root}
       aria-label={STUDY_STRINGS.region}
+      // Focus lands here only from code: the undo chip's last fallback (UndoChip `focusAway`).
+      tabIndex={-1}
       data-fullscreen={fullScreen.full || undefined}
       onPointerMove={fullScreen.onPointerMove}
       // No fill of its own: the window paints the page colour and the tint behind it (§2.1).
-      className="flex h-full min-h-0 w-full flex-col"
+      className="flex h-full min-h-0 w-full flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
     >
       {runActionKey.voiceDialog}
       {/* One row that never wraps: the path truncates first (it gives way a hundred times faster),
@@ -778,7 +785,7 @@ export function Reviewer({
             onUndo={() => {
               bus.dispatch("undo", "program");
             }}
-            focusAway={focusCardArea}
+            focusAway={focusAway}
           />
           {showTimer && studying && <CardTimer seq={snap.shownSeq} />}
           {showCounts && countsKnown && (
@@ -801,7 +808,7 @@ export function Reviewer({
           description={STUDY_STRINGS.done.description}
           action={
             onExit && (
-              <Button variant="primary" onClick={onExit}>
+              <Button variant="primary" onClick={onExit} data-screen-action="">
                 {STUDY_STRINGS.done.back}
               </Button>
             )
@@ -815,6 +822,7 @@ export function Reviewer({
           action={
             <Button
               variant="primary"
+              data-screen-action=""
               onClick={() => {
                 void session.start();
               }}

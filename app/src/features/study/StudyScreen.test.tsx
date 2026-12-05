@@ -391,6 +391,106 @@ describe("StudyScreen Card Info Edit", { timeout: 30_000 }, () => {
   });
 });
 
+// AW-REF-c1 r1: a saved edit is a new change, so it ends the collection's redo chain; a Redo
+// after it redoes something else and the session bar must not count the undone answer again.
+describe("StudyScreen Redo after an edit", { timeout: 30_000 }, () => {
+  const REAL_CARD = 1_790_000_001_001;
+
+  function setup() {
+    const { handlers } = buildMockHandlers("typical");
+    const undoOut = { output: null, op: "answerCard" as const, changes: {} as never };
+    mockCommands({
+      ...handlers,
+      // The fake queue's notes are not in the mock collection: edit a real one.
+      notesGet: async () =>
+        handlers.notesGet({ id: (await handlers.statsCard({ cardId: REAL_CARD })).noteId }),
+      // The collection undoes and redoes answers (the fake queue keeps its own cards).
+      collectionUndo: () => undoOut,
+      collectionRedo: () => undoOut,
+    });
+    const bus = createCommandBus();
+    const off = installCommandBus(bus, { platform: "linux", tauri: false });
+    const f = fakeApi(3);
+    renderThemed(
+      <CommandBusContext.Provider value={bus}>
+        <StudyScreen deckName="Spanish" api={f.api} />
+        <ToastViewport label="Notifications" closeLabel="Close" />
+      </CommandBusContext.Provider>,
+    );
+    return { bus, off, user: userEvent.setup() };
+  }
+  const settled = () =>
+    act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    });
+  const bar = () => screen.getByRole("progressbar", { name: "Session progress" });
+  /** Runs Undo or Redo and waits for its toast (the session has heard of it by then). */
+  const run = async (bus: ReturnType<typeof createCommandBus>, action: "undo" | "redo") => {
+    act(() => {
+      toast.dismiss();
+    });
+    act(() => {
+      bus.dispatch(action, "keyboard");
+    });
+    await screen.findAllByText(action === "undo" ? /^Undid / : /^Redid /);
+    await settled();
+  };
+
+  beforeAll(async () => {
+    const empty = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] });
+    Range.prototype.getClientRects = empty;
+    Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+    await import("../editor/EditNoteSheet");
+  });
+  afterEach(() => {
+    act(() => {
+      toast.dismiss();
+    });
+    clearMocks();
+  });
+
+  async function answerGood(user: ReturnType<typeof userEvent.setup>) {
+    await user.keyboard(" ");
+    await user.keyboard(" ");
+    await settled();
+  }
+
+  it("answer, Undo, a saved edit, Redo: the undone answer is not counted again", async () => {
+    const t = setup();
+    await settled();
+    await answerGood(t.user);
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
+    await run(t.bus, "undo");
+    expect(bar()).toHaveAttribute("aria-valuenow", "0");
+    await t.user.keyboard("e");
+    const box = await screen.findByRole("textbox", { name: "Front" }, { timeout: 10_000 });
+    const editor = (box as HTMLElement & { editor?: Editor }).editor;
+    if (!editor) throw new Error("no editor");
+    await act(async () => {
+      editor.chain().focus().selectAll().insertContent("edited").run();
+      await Promise.resolve();
+    });
+    await t.user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Edit Note" })).not.toBeInTheDocument();
+    });
+    await run(t.bus, "redo");
+    expect(bar()).toHaveAttribute("aria-valuenow", "0");
+    t.off();
+  });
+
+  it("answer, Undo, Redo with nothing in between: the answer is counted again", async () => {
+    const t = setup();
+    await settled();
+    await answerGood(t.user);
+    await run(t.bus, "undo");
+    expect(bar()).toHaveAttribute("aria-valuenow", "0");
+    await run(t.bus, "redo");
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
+    t.off();
+  });
+});
+
 // CARDINFO-BROWSE: Card Info's Browse (opened with I) hands the frame a `cid:<id>` search for the
 // card being studied. Without a host handler there is no Browse button.
 describe("StudyScreen Card Info Browse", { timeout: 30_000 }, () => {
