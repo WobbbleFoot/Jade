@@ -422,6 +422,7 @@ function CardStage({
   onAnswerTop: (top: number) => void;
 }) {
   const [heights, setHeights] = useState<[number, number, number]>([0, 0, 0]);
+  const hostRef = useRef<HTMLDivElement>(null);
   // The card each slot's frame last reported drawn (fonts, images and size included).
   const [drawn, setDrawn] = useState<
     [RenderedCard | null, RenderedCard | null, RenderedCard | null]
@@ -434,11 +435,33 @@ function CardStage({
   const activeDrawn = drawn[snap.active];
   const showing =
     activeCard !== undefined && activeDrawn !== null && sameRenderedCard(activeDrawn, activeCard);
+  // STUDY-REVEAL-JITTER: what the host's direct height write may trust. A frame's handlers are
+  // refreshed in a passive effect, so a leaving frame's late `resize` can still carry the closure
+  // of a render where it was active: the gate reads these refs, set at commit instead.
+  const committed = useRef({ active: snap.active, showing });
+  // The latest height each slot's frame reported (every slot: the next card reports while it is
+  // not active). Ahead of `heights`, whose update may land after a more urgent commit; the latest
+  // report, not the largest, since a card can shrink.
+  const reported = useRef<[number?, number?, number?]>([]);
+  useLayoutEffect(() => {
+    committed.current = { active: snap.active, showing };
+    // Re-assert the height after every commit: React skips the style when the prop did not
+    // change, which would leave a stray direct write in place; and an urgent commit that runs
+    // before the `heights` update must not put an older height back.
+    const host = hostRef.current;
+    if (host)
+      host.style.height = showing ? `${String(reported.current[snap.active] ?? height)}px` : "";
+  });
 
   return (
     <Tile padding="md">
       {/* The height is set, never animated: motion is transform and opacity only (§2.5). */}
-      <div data-card-host="" className="relative" style={showing ? { height } : undefined}>
+      <div
+        ref={hostRef}
+        data-card-host=""
+        className="relative"
+        style={showing ? { height } : undefined}
+      >
         {!showing && (
           <div aria-busy="true" className="flex flex-col gap-3 py-2">
             <Skeleton shape="text" lines={3} />
@@ -482,6 +505,15 @@ function CardStage({
                   });
                 }}
                 onHeight={(h, answerTop) => {
+                  reported.current[slot] = h;
+                  // STUDY-REVEAL-JITTER: the tile grows with the frame, in this task, when this
+                  // slot is the committed active one; React's commit writes the same height.
+                  if (
+                    committed.current.active === slot &&
+                    committed.current.showing &&
+                    hostRef.current
+                  )
+                    hostRef.current.style.height = `${String(h)}px`;
                   setHeights((prev) => {
                     if (prev[slot] === h) return prev;
                     const copy: [number, number, number] = [...prev];

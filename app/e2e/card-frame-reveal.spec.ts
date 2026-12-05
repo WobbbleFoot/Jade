@@ -14,13 +14,15 @@ test("the card-frame animation wait sees a fade held half-way inside the frame",
   page,
 }) => {
   // Runs in every frame (the card frame included) before its scripts: hold each opacity fade at
-  // 60 ms. Passed as a string because the e2e tsconfig has no DOM lib.
+  // 60 ms (and keep it there when the runtime would play it). Passed as a string because the e2e tsconfig has no DOM lib.
   await page.addInitScript(`(() => {
     const original = Element.prototype.animate;
     Element.prototype.animate = function (keyframes, options) {
       const animation = original.call(this, keyframes, options);
       animation.pause();
       animation.currentTime = 60;
+      // STUDY-REVEAL-JITTER: the runtime plays a reveal it held for the frame's height; keep it held.
+      animation.play = () => {};
       return animation;
     };
   })()`);

@@ -372,8 +372,12 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
     onfinish: (() => void) | null;
     oncancel: (() => void) | null;
     cancelled: boolean;
+    playState: AnimationPlayState;
+    plays: number;
     cancel: () => void;
     finish: () => void;
+    pause: () => void;
+    play: () => void;
   }
   let anims: FakeAnim[] = [];
   let awaited = 0;
@@ -396,12 +400,21 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
         onfinish: null,
         oncancel: null,
         cancelled: false,
+        playState: "running",
+        plays: 0,
         cancel() {
           a.cancelled = true;
           a.oncancel?.();
         },
         finish() {
           a.onfinish?.();
+        },
+        pause() {
+          a.playState = "paused";
+        },
+        play() {
+          a.plays += 1;
+          a.playState = "running";
         },
       };
       // Anything that would await the fade reads one of these promises.
@@ -423,13 +436,13 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
 
   const Q = '<p id="q">Front</p><hr id="answer"><p id="a">Back</p><b id="b">More</b>';
 
-  it("fades the elements after #answer: 120 ms, ease-out, opacity only, fill backwards", () => {
+  it("fades the elements after #answer in from opacity 0 (offset 0): 120 ms, ease-out, opacity only, fill backwards", () => {
     const { render } = setup();
     render({ html: Q });
     expect(anims).toHaveLength(0);
     render({ html: Q, side: "answer", seq: 2 });
     expect(anims.map((a) => a.el.id)).toEqual(["a", "b"]);
-    expect(anims[0]?.keyframes).toEqual([{ opacity: 0 }]);
+    expect(anims[0]?.keyframes).toEqual([{ opacity: 0, offset: 0 }]);
     expect(anims[0]?.options).toEqual({ duration: 120, easing: "ease-out", fill: "backwards" });
   });
 
@@ -514,6 +527,166 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
     const drawn = posted.filter((m) => (m as { type: string }).type === "drawn");
     expect(drawn).toHaveLength(drawnBefore + 1);
     expect(awaited).toBe(0);
+  });
+
+  // STUDY-REVEAL-JITTER: the frame draws the answer before the host has grown the iframe; until
+  // the frame's own viewport fits the content, the fade waits at opacity 0 (never clipped).
+  describe("holds the fade until the frame is tall enough", () => {
+    const height = (target: object, name: string, value: number) => {
+      Object.defineProperty(target, name, { configurable: true, value });
+    };
+    const inner = (value: number) => vi.spyOn(window, "innerHeight", "get").mockReturnValue(value);
+    afterEach(() => {
+      delete (document.body as unknown as Record<string, unknown>)["scrollHeight"];
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+    /** Question at 33 px in a 33 px frame; the answer is 89 px. */
+    const reveal = (render: (p: Partial<RenderPayload>) => void) => {
+      inner(33);
+      height(document.body, "scrollHeight", 33);
+      render({ html: Q });
+      height(document.body, "scrollHeight", 89);
+      render({ html: Q, side: "answer", seq: 2 });
+    };
+    const held = () => anims.length > 0 && anims.every((a) => a.playState === "paused");
+    const playing = () => anims.length > 0 && anims.every((a) => a.playState === "running");
+
+    it("holds the fade at its start while the frame is shorter than the answer", () => {
+      const { render, posted } = setup();
+      reveal(render);
+      expect(anims.map((a) => a.el.id)).toEqual(["a", "b"]);
+      expect(held()).toBe(true);
+      // The host still gets `drawn` in the same task, with the answer's height.
+      expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 2, height: 89 });
+    });
+
+    it("plays once a resize makes the frame tall enough, not before", () => {
+      const { render } = setup();
+      reveal(render);
+      inner(60);
+      window.dispatchEvent(new Event("resize"));
+      expect(held()).toBe(true);
+      inner(89);
+      window.dispatchEvent(new Event("resize"));
+      expect(playing()).toBe(true);
+    });
+
+    it("plays at once when the answer already fits (no resize will come)", () => {
+      const { render } = setup();
+      inner(200);
+      height(document.body, "scrollHeight", 33);
+      render({ html: Q });
+      height(document.body, "scrollHeight", 89);
+      render({ html: Q, side: "answer", seq: 2 });
+      expect(playing()).toBe(true);
+    });
+
+    it("plays after the fallback timer, so an answer is never stuck hidden", () => {
+      vi.useFakeTimers();
+      const { render } = setup();
+      reveal(render);
+      vi.advanceTimersByTime(299);
+      expect(held()).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(playing()).toBe(true);
+    });
+
+    it("a new render tears the hold down: a later resize or the fallback timer replays nothing", () => {
+      vi.useFakeTimers();
+      const { render } = setup();
+      reveal(render);
+      render({ html: Q, side: "answer", seq: 3 });
+      expect(anims.every((a) => a.cancelled)).toBe(true);
+      // Neither a late resize nor the fallback or ceiling timers touch the torn-down animations.
+      for (const a of anims) a.playState = "paused";
+      inner(89);
+      window.dispatchEvent(new Event("resize"));
+      vi.advanceTimersByTime(2000);
+      expect(held()).toBe(true);
+    });
+
+    // Round 1 review: the hold lasts until the render has SETTLED (images, fonts, MathJax), the
+    // moment `drawn` goes out; the render task's height is not the answer's height yet.
+    const slowImage =
+      '<p id="q">Front</p><hr id="answer"><p id="a">Back</p><img id="i" src="x.png">';
+    const revealWithImage = (render: (p: Partial<RenderPayload>) => void) => {
+      inner(200);
+      height(document.body, "scrollHeight", 33);
+      render({ html: Q });
+      vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(false);
+      // In the render task the image has no size yet: the text alone fits the 200 px frame.
+      height(document.body, "scrollHeight", 89);
+      render({ html: slowImage, side: "answer", seq: 2 });
+    };
+    const loadImage = () => {
+      height(document.body, "scrollHeight", 300);
+      document.getElementById("i")?.dispatchEvent(new Event("load"));
+    };
+
+    it("holds until the render settles, then plays once the frame takes the drawn height (1 px tolerance)", async () => {
+      const { render, posted } = setup();
+      revealWithImage(render);
+      expect(held()).toBe(true);
+      loadImage();
+      await vi.waitFor(() => {
+        expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 2, height: 300 });
+      });
+      expect(held()).toBe(true);
+      inner(298);
+      window.dispatchEvent(new Event("resize"));
+      expect(held()).toBe(true);
+      inner(299);
+      window.dispatchEvent(new Event("resize"));
+      expect(playing()).toBe(true);
+    });
+
+    it("starts the fallback when drawn goes out, not at the render", async () => {
+      vi.useFakeTimers();
+      const { render, posted } = setup();
+      revealWithImage(render);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(posted.some((m) => m.type === "drawn" && m.seq === 2)).toBe(false);
+      expect(held()).toBe(true);
+      loadImage();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 2, height: 300 });
+      await vi.advanceTimersByTimeAsync(299);
+      expect(held()).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(playing()).toBe(true);
+    });
+
+    // Review round 2: a render that never sends `drawn` (the frame has no width when it settles)
+    // must not keep the answer at opacity 0 forever: a ceiling from the reveal plays it.
+    it("plays after a ceiling from the reveal when drawn never goes out (zero width)", () => {
+      vi.useFakeTimers();
+      const { render, posted } = setup();
+      inner(33);
+      height(document.body, "scrollHeight", 33);
+      render({ html: Q });
+      vi.spyOn(window, "innerWidth", "get").mockReturnValue(0);
+      height(document.body, "scrollHeight", 89);
+      render({ html: Q, side: "answer", seq: 2 });
+      expect(posted.some((m) => m.type === "drawn" && m.seq === 2)).toBe(false);
+      vi.advanceTimersByTime(1799);
+      expect(held()).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(playing()).toBe(true);
+      expect(anims.every((a) => a.plays === 1)).toBe(true);
+    });
+
+    it("does not replay an animation that is no longer held (finished or idle)", () => {
+      const { render } = setup();
+      reveal(render);
+      const [first, second] = anims;
+      if (!first || !second) throw new Error("two reveal animations expected");
+      first.playState = "finished";
+      inner(89);
+      window.dispatchEvent(new Event("resize"));
+      expect(first.plays).toBe(0);
+      expect(second.plays).toBe(1);
+    });
   });
 
   it("autoplays at reveal and forwards keys during the fade", () => {

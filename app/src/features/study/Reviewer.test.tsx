@@ -1,6 +1,8 @@
 // Reviewer UI (P11.04, DESIGN_SYSTEM §5.3).
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { startTransition, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { connectKeyPort, forgeWindowKey } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import { ANSWER_TO_NEXT_MEASURE, answerToNextDurations, percentile } from "./perf";
@@ -29,6 +31,35 @@ async function mount(
   await act(() => session.start());
   await flush();
   return { ...f, session, onExit, ...utils };
+}
+
+/**
+ * Posts a late `resize` from the frame that was active, in the commit that swaps cards (a layout
+ * effect, before React's passive effects refresh the leaving frame's handlers).
+ */
+function LateResize({
+  session,
+  from,
+  onSent,
+}: {
+  session: StudySession;
+  from: { win: Window | null; height: number };
+  /** Called with the host's height right after the stray message, before any later commit. */
+  onSent: (hostHeight: string | undefined) => void;
+}) {
+  const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const first = useRef(snap.active);
+  useLayoutEffect(() => {
+    if (snap.active === first.current || !from.win) return;
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { v: 1, type: "resize", height: from.height, answerTop: null },
+        source: from.win,
+      }),
+    );
+    onSent(document.querySelector<HTMLElement>("[data-card-host]")?.style.height);
+  }, [snap.active, from, onSent]);
+  return null;
 }
 
 const activeFrame = () =>
@@ -276,6 +307,153 @@ describe("Reviewer", () => {
     // jsdom lays nothing out: the stage sits at the card area's top, so #answer lands 8 above.
     expect(top).toBe(1792);
     expect(heightWhenScrolled).toEqual(["2000px"]);
+  });
+
+  // STUDY-REVEAL-JITTER: the tile grows in the task of the active frame's message, with the frame,
+  // not at React's later commit: no rendering update shows the answer cut off at the old height.
+  it("grows the card host in the task of the active frame's drawn, before React commits", async () => {
+    await mount();
+    const frame = activeFrame();
+    const win = frame?.contentWindow;
+    if (!win) throw new Error("no active frame");
+    const sent = vi.spyOn(win, "postMessage");
+    const post = (data: unknown) => {
+      window.dispatchEvent(new MessageEvent("message", { data, source: win }));
+    };
+    const lastSeq = () =>
+      sent.mock.calls
+        .map((c) => c[0] as { type: string; payload?: { seq: number } })
+        .filter((m) => m.type === "render")
+        .at(-1)?.payload?.seq;
+    const host = frame.closest<HTMLElement>("[data-card-host]");
+    act(() => {
+      post({ v: 1, type: "ready" });
+    });
+    act(() => {
+      post({ v: 1, type: "drawn", seq: lastSeq(), height: 33, answerTop: null });
+    });
+    expect(host?.style.height).toBe("33px");
+    fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+    const inTask: (string | undefined)[] = [];
+    act(() => {
+      post({ v: 1, type: "drawn", seq: lastSeq(), height: 89, answerTop: 40 });
+      inTask.push(host?.style.height, frame.style.height);
+      post({ v: 1, type: "resize", height: 120, answerTop: 40 });
+      inTask.push(host?.style.height, frame.style.height);
+    });
+    expect(inTask).toEqual(["89px", "89px", "120px", "120px"]);
+    expect(host?.style.height).toBe("120px");
+  });
+
+  // Review round 1: the leaving frame's handlers are refreshed in a passive effect, so its late
+  // resize can still look "active"; the tile must keep the new card's height.
+  it("a late resize from the frame that just left does not change the card host's height", async () => {
+    const f = fakeApi(3);
+    const session = new StudySession(f.api);
+    const from: { win: Window | null; height: number } = { win: null, height: 500 };
+    let seen: string | undefined;
+    const onSent = (hostHeight: string | undefined) => {
+      seen = hostHeight;
+    };
+    renderThemed(
+      <>
+        <Reviewer session={session} deckName="Spanish::Verbs" onExit={vi.fn()} />
+        <LateResize session={session} from={from} onSent={onSent} />
+      </>,
+    );
+    await act(() => session.start());
+    await flush();
+    const frameOf = (role: string) => {
+      const frame = document.querySelector<HTMLIFrameElement>(`[data-slot-role="${role}"] iframe`);
+      const win = frame?.contentWindow;
+      if (!frame || !win) throw new Error(`no ${role} frame`);
+      const sent = vi.spyOn(win, "postMessage");
+      const seq = () =>
+        sent.mock.calls
+          .map((c) => c[0] as { type: string; payload?: { seq: number } })
+          .filter((m) => m.type === "render")
+          .at(-1)?.payload?.seq;
+      const post = (data: object) => {
+        act(() => {
+          window.dispatchEvent(new MessageEvent("message", { data, source: win }));
+        });
+      };
+      return { frame, win, seq, post };
+    };
+    const active = frameOf("active");
+    const next = frameOf("next");
+    const host = active.frame.closest<HTMLElement>("[data-card-host]");
+    active.post({ v: 1, type: "ready" });
+    active.post({ v: 1, type: "drawn", seq: active.seq(), height: 89, answerTop: null });
+    next.post({ v: 1, type: "ready" });
+    next.post({ v: 1, type: "drawn", seq: next.seq(), height: 89, answerTop: null });
+    fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+    active.post({ v: 1, type: "drawn", seq: active.seq(), height: 89, answerTop: 40 });
+    expect(host?.style.height).toBe("89px");
+    from.win = active.win;
+    fireEvent.click(screen.getByRole("button", { name: /^Good\b/ }));
+    await flush();
+    expect(next.frame.closest("[data-slot-role]")).toHaveAttribute("data-slot-role", "active");
+    // Not written at all (the gate), not just repaired by the next commit (the re-assert).
+    expect(seen).toBe("89px");
+    expect(host?.style.height).toBe("89px");
+  });
+
+  // Review round 2: a direct write lands before its default-lane `heights` update; a more urgent
+  // commit in between (a key, a menu) must not put the stale height back (one clipped frame).
+  it("an urgent commit before the heights state updates keeps the height the frame reported", async () => {
+    await mount();
+    const frameOf = (role: string) => {
+      const frame = document.querySelector<HTMLIFrameElement>(`[data-slot-role="${role}"] iframe`);
+      const win = frame?.contentWindow;
+      if (!frame || !win) throw new Error(`no ${role} frame`);
+      const sent = vi.spyOn(win, "postMessage");
+      const seq = () =>
+        sent.mock.calls
+          .map((c) => c[0] as { type: string; payload?: { seq: number } })
+          .filter((m) => m.type === "render")
+          .at(-1)?.payload?.seq;
+      const message = (data: object) => {
+        window.dispatchEvent(new MessageEvent("message", { data, source: win }));
+      };
+      return { frame, seq, message };
+    };
+    const active = frameOf("active");
+    const next = frameOf("next");
+    const host = active.frame.closest<HTMLElement>("[data-card-host]");
+    act(() => {
+      active.message({ v: 1, type: "ready" });
+    });
+    act(() => {
+      active.message({ v: 1, type: "drawn", seq: active.seq(), height: 89, answerTop: null });
+      next.message({ v: 1, type: "ready" });
+    });
+    expect(host?.style.height).toBe("89px");
+    // Outside act, so React schedules the default-lane update as the app would (a later task).
+    const actEnv = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined };
+    const wasAct = actEnv.IS_REACT_ACT_ENVIRONMENT;
+    actEnv.IS_REACT_ACT_ENVIRONMENT = false;
+    let afterUrgent: string | undefined;
+    try {
+      // The answer grows: direct write now, the `heights` update in a lane below the urgent one
+      // (a transition here; a default-lane message update in the app).
+      startTransition(() => {
+        active.message({ v: 1, type: "resize", height: 300, answerTop: null });
+      });
+      expect(host?.style.height).toBe("300px");
+      // An urgent commit (sync lane) of the same stage, before the default-lane update renders.
+      flushSync(() => {
+        next.message({ v: 1, type: "resize", height: 40, answerTop: null });
+      });
+      afterUrgent = host?.style.height;
+    } finally {
+      actEnv.IS_REACT_ACT_ENVIRONMENT = wasAct;
+    }
+    expect(afterUrgent).toBe("300px");
+    // And once the lower-priority update commits, the height stays.
+    await waitFor(() => {
+      expect(host?.style.height).toBe("300px");
+    });
   });
 
   it("the card area resolves the --study-answer-margin token as its scroll padding", async () => {
