@@ -53,3 +53,20 @@ Each fix: red first, green, then red again with that fix removed (H16's table: 1
 
 ## Pictures
 None move (proved above). The quiet toolbar is shown live at the gate.
+
+## Review round 2 (master, the last; all fixed in `77194a38`, each red, then green, then red again)
+| # | Finding | Fix |
+|---|---|---|
+| 1 | `replace()` did nothing when the route was unchanged, so a second build inside "Custom Study Session" kept the old session | `replace()` always makes a new entry with a new key. Study's React key includes the entry key, so a replaced Study is a new session. Test: build twice from inside Study |
+| 2 | `onStudy` awaited reads and then replaced whatever entry was on show | It captures the Study entry's key at click time and replaces only if that key is still current. If the user left Study, nothing happens (a push would pull them back) |
+| 3 | A failed curDeck read passed `null`, which means Study All | A failure passes `undefined`, so `null` means only Study All. The overlay doesn't know the built deck's id (`onApplied(builtDeck: boolean)`) |
+| 4 | The reported deck was null until the async read resolved | `onStudyDeck` takes a `Promise<number \| null>`, and in Study `customStudy` waits for it. If Study changed meanwhile, the request is dropped. This was chosen over an opening id because history and restored entries never pass through `study()` |
+| nits | `onStudy` types; two curDeck helpers | `(deckId?: number \| null) => void`; one shared `app-frame/current-deck.ts` |
+
+- **Named follow-ups:** Study Now's heading uses `settings.lastDeckId`, not core's curDeck (pre-existing). A same-route replace remounts Study without the screen-change transition (rare path).
+- **Retargets (round 2):** test fakes now report a promise (`study-deck.test`, `StudyEnd.test`, `AppFrame.test`). Tests that took the single h1 now query by name, because the frame's sr-only "Study" h1 is also on the page. No assertion was dropped.
+- **Checks after round 2:**
+  - full vitest: 219/219 files, 3614/3614 tests;
+  - G7 PASS: total 2,440,482 B (+7.81 %, **headroom 49,646 B**), startup 542,366 B (+1.87 %, **headroom 43,288 B**);
+  - non-test lines in round 2: +75 / −56.
+- Slot after round 1 (`0ee53d42`): reviewer 5/5; every `e2e/nav/` spec, plus keyboard.flows, sidebar-narrow and toolbar-band: 49/49. *Pending: the same set on the round-2 head.*
