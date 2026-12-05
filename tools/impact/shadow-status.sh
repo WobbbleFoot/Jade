@@ -3,25 +3,30 @@
 # Is the test-impact selection ready for local use? (TEST-OPT B, A-TEST-OPT 3 "local now" L0.1;
 # rule approved by the master, LOG 2026-12-03 PLAN-OK.)
 #
-#   tools/impact/shadow-status.sh [--runs N] [--json <out.json>]
+#   tools/impact/shadow-status.sh [--runs N] [--probe-runs N] [--json <out.json>]
 #
 # Reads the shadow reports (e2e-impact-shadow.json in the e2e-impact-map artifact) of the newest
 # N completed CI runs on main (default 60), newest first, and prints one line per report plus a
 # verdict. READY when, counting only the reports after the newest miss:
 #   - at least 10 reports that were not skipped,
 #   - at least 5 of them with a real pick (not ALL),
-#   - at least 1 with a failing test inside a real pick (the selection caught a real failure).
-# Any miss resets the count. Runs with no artifact (no app change, so no e2e lanes) don't count.
+#   - at least 1 with a failing test inside a real pick (the selection caught a real failure), or
+#     a planted-bug probe (impact-probe.yml) whose verdict is caught: a picked test ran and failed,
+#     no unpicked test failed, and the pick was not ALL (option B, owner 2026-12-05; an ALL pick
+#     is listed as trivial and never counts).
+# Any miss on main resets the main counts. Runs with no artifact (no app change, so no e2e lanes) don't count.
 # Exit 0 READY, 3 NOT READY, 1 when the runs can't be listed (never READY then).
-# Downloads are cached in ${XDG_CACHE_HOME:-~/.cache}/jade-impact/shadow/<run id>/.
+# Probe verdicts come from the newest N completed impact-probe runs (default 20), any branch.
+# Downloads are cached in ${XDG_CACHE_HOME:-~/.cache}/jade-impact/shadow/<run id>/ and probe-<run id>/.
 set -uo pipefail
 
-runs_n=60 json=""
+runs_n=60 probe_n=20 json=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --runs) runs_n="$2"; shift 2 ;;
+    --probe-runs) probe_n="$2"; shift 2 ;;
     --json) json="$2"; shift 2 ;;
-    -h | --help) sed -n 2,17p "$0"; exit 0 ;;
+    -h | --help) sed -n 2,21p "$0"; exit 0 ;;
     *) echo "shadow-status: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -46,12 +51,31 @@ for id in $ids; do
   [ -f "$f" ] && reports+=("$id=$f")
 done
 
-python3 -I - "$json" "${reports[@]}" <<'PY'
+# Planted-bug probe verdicts (option B). Not listing them only loses that evidence.
+probes=()
+probe_ids=$(gh run list --workflow "impact probe" --limit "$probe_n" --json databaseId,status \
+  --jq '.[] | select(.status == "completed") | .databaseId' 2>/dev/null) || {
+  echo "shadow-status: cannot list impact-probe runs; counting main runs only" >&2
+  probe_ids=""
+}
+for id in $probe_ids; do
+  [ -n "$id" ] || continue
+  d="$cache/probe-$id"
+  if [ ! -d "$d" ]; then
+    gh run download "$id" -p 'probe-*' -D "$d" >/dev/null 2>&1 || mkdir -p "$d"
+  fi
+  while IFS= read -r f; do probes+=("$id=$f"); done < <(find "$d" -name probe-result.json | sort)
+done
+
+python3 -I - "$json" "${reports[@]}" -- "${probes[@]}" <<'PY'
 import json, sys
 
-out, entries = sys.argv[1], sys.argv[2:]
+out, rest = sys.argv[1], sys.argv[2:]
+cut = rest.index("--")
+entries, probe_entries = rest[:cut], rest[cut + 1:]
 RULE = ("READY when: >=10 non-skipped reports after the newest miss, >=5 of them a real pick (not ALL), "
-        ">=1 with a failing test inside a real pick; any miss resets the count")
+        ">=1 with a failing test inside a real pick (on main, or a planted-bug probe that caught it: "
+        "option B); any miss resets the main counts")
 rows, clean, real, caught, last_miss = [], 0, 0, 0, None
 for entry in entries:  # newest first
     run, path = entry.split("=", 1)
@@ -76,16 +100,33 @@ for entry in entries:  # newest first
         real += 1
         if (r.get("failedOrFlaky") or 0) > 0:
             caught += 1
-ready = clean >= 10 and real >= 5 and caught >= 1
+probe_rows, probe_caught = [], 0
+for entry in probe_entries:
+    run, path = entry.split("=", 1)
+    try:
+        p = json.load(open(path))
+    except (OSError, ValueError):
+        probe_rows.append(f"  probe {run}  unreadable verdict")
+        continue
+    pick = f"ALL, trivial ({p.get('all')})" if p.get("all") else f"{p.get('selected')} of {p.get('total')}"
+    counted = p.get("caught") is True
+    probe_caught += counted
+    probe_rows.append(f"  probe {run} {p.get('kind')} {p.get('seed')}  pick {pick}  failed {len(p.get('failed') or [])}  "
+                      f"missed {len(p.get('missed') or [])}  {'CAUGHT' if counted else 'not counted'}: {p.get('why')}")
+caught_all = caught + probe_caught
+ready = clean >= 10 and real >= 5 and caught_all >= 1
 since = f" (run {last_miss})" if last_miss else ""
 print(f"e2e impact shadow status, {len(entries)} reports (newest first):")
 print("\n".join(rows) if rows else "  none")
+print(f"planted-bug probes, {len(probe_entries)} verdicts:")
+print("\n".join(probe_rows) if probe_rows else "  none")
 print(f"clean reports since the last miss{since}: {clean} of 10; real picks: {real} of 5; "
-      f"a failing test inside a real pick: {caught} of 1")
+      f"a failing test inside a real pick: {caught_all} of 1 ({caught} on main, {probe_caught} planted)")
 print(RULE)
 print("READY" if ready else "NOT READY")
 if out:
-    json.dump({"ready": ready, "clean": clean, "realPicks": real, "caught": caught, "lastMiss": last_miss,
+    json.dump({"ready": ready, "clean": clean, "realPicks": real, "caught": caught_all, "caughtMain": caught,
+               "caughtPlanted": probe_caught, "probes": len(probe_entries), "lastMiss": last_miss,
                "reports": len(entries), "rule": RULE}, open(out, "w"), indent=2)
 sys.exit(0 if ready else 3)
 PY
