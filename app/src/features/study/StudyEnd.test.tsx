@@ -96,7 +96,9 @@ async function mountEnd(
   return { ...spies, scopes, limits, dispatch, f, handlers, onStudyDeck, unmount };
 }
 
-const headline = () => screen.queryByRole("heading", { level: 2, name: /done\.$|caught up/ });
+/** The screen's one heading: "Session complete" (screen readers only) or the visible fallback. */
+const heading = () =>
+  screen.queryByRole("heading", { level: 2, name: /^Session complete$|^All caught up$/ });
 const primaries = () => document.querySelectorAll('[data-variant="primary"]');
 const facts = () => screen.queryByRole("list", { name: "This session" });
 /** ProgressRing's sweep layer: the turning halves, or Reduce Motion's crossfade layers. */
@@ -108,10 +110,18 @@ afterEach(() => {
 });
 
 describe("StudyEnd scenarios", () => {
-  it("default: ring, headline, streak, three facts, Keep going with Back to Today", async () => {
+  it("default: ring, streak, three facts, Keep going with Back to Today", async () => {
     await mountEnd("default");
-    expect(screen.getByRole("progressbar", { name: "Today’s progress" })).toBeInTheDocument();
-    expect(headline()).toHaveTextContent("6 cards done.");
+    const ring = screen.getByRole("progressbar", { name: "Today’s progress" });
+    // One number (owner, STUDY-CARD-RESTYLE): the ring's "N studied"; no "N cards done." line.
+    expect(within(ring).getByText("studied")).toBeInTheDocument();
+    expect(screen.queryByText(/cards? done/)).toBeNull();
+    // The screen keeps its one heading, for screen readers only.
+    expect(heading()).toHaveTextContent("Session complete");
+    expect(heading()).toHaveClass("sr-only");
+    // The end screen's section is named by it and holds no other heading.
+    const end = screen.getByRole("region", { name: "Session complete" });
+    expect(within(end).getAllByRole("heading")).toEqual([heading()]);
     expect(screen.getByText("That makes a 12-day streak.")).toBeInTheDocument();
     const list = facts();
     if (!list) throw new Error("no facts");
@@ -128,7 +138,8 @@ describe("StudyEnd scenarios", () => {
     expect(items[0]).toHaveClass(...TILE_SURFACE.split(" "));
     expect(within(list).getByText("6 of 7")).toHaveClass("text-section-title");
     expect(within(list).getByText("answers remembered")).toHaveClass("text-ui");
-    const keep = screen.getByRole("button", { name: /^Keep going · \d[\d,]* cards? left$/ });
+    // Owner: "Keep button, drop number".
+    const keep = screen.getByRole("button", { name: "Keep going" });
     expect(keep).toHaveAttribute("data-variant", "primary");
     expect(screen.getByRole("button", { name: "Back to Today" })).toHaveAttribute(
       "data-variant",
@@ -144,7 +155,7 @@ describe("StudyEnd scenarios", () => {
 
   it("day-one: three cards, two of three remembered", async () => {
     await mountEnd("day-one");
-    expect(headline()).toHaveTextContent("3 cards done.");
+    expect(heading()).toHaveTextContent("Session complete");
     expect(screen.getByText("Day 1 of a new streak.")).toBeInTheDocument();
     expect(screen.getByText("2 of 3")).toBeInTheDocument();
     expect(screen.getByText("2 min")).toBeInTheDocument();
@@ -152,14 +163,14 @@ describe("StudyEnd scenarios", () => {
 
   it("all-again: nothing remembered is said as it is", async () => {
     await mountEnd("all-again");
-    expect(headline()).toHaveTextContent("4 cards done.");
+    expect(heading()).toHaveTextContent("Session complete");
     expect(screen.getByText("0 of 4")).toBeInTheDocument();
     expect(screen.getByText("48 s")).toBeInTheDocument();
   });
 
   it("empty: nothing answered keeps the old sentence and Back to Today", async () => {
     await mountEnd("empty");
-    expect(headline()).toHaveTextContent("All caught up");
+    expect(heading()).toHaveTextContent("All caught up");
     expect(
       screen.getByText("There are no more cards due in this deck right now."),
     ).toBeInTheDocument();
@@ -176,7 +187,7 @@ describe("StudyEnd scenarios", () => {
 
   it("long: large numbers stay as core gave them, formatted", async () => {
     await mountEnd("long");
-    expect(headline()).toHaveTextContent("135 cards done.");
+    expect(heading()).toHaveTextContent("Session complete");
     expect(screen.getByText("That makes a 1,234-day streak.")).toBeInTheDocument();
     expect(screen.getByText("2 h 5 min")).toBeInTheDocument();
     expect(screen.getByText("140 of 160")).toBeInTheDocument();
@@ -209,10 +220,11 @@ describe("StudyEnd data", () => {
     expect(t.f.calls.render).toBeGreaterThan(0);
   });
 
-  it("a failed mark means no summary: the headline falls back, facts from it are absent", async () => {
+  it("a failed mark means no summary: the heading falls back, facts from it are absent", async () => {
     const t = await mountEnd("default", { studySessionMark: fail });
     expect(t.summary).not.toHaveBeenCalled();
-    expect(headline()).toHaveTextContent("All caught up");
+    expect(heading()).toHaveTextContent("All caught up");
+    expect(heading()).not.toHaveClass("sr-only");
     expect(screen.queryByText("6 of 7")).toBeNull();
     expect(screen.queryByText("Studying")).toBeNull();
     // The rest stays.
@@ -223,7 +235,7 @@ describe("StudyEnd data", () => {
 
   it("a failed summary leaves the same parts absent", async () => {
     await mountEnd("default", { studySessionSummary: fail });
-    expect(headline()).toHaveTextContent("All caught up");
+    expect(heading()).toHaveTextContent("All caught up");
     expect(screen.queryByText("Studying")).toBeNull();
     expect(screen.getByText("Tomorrow")).toBeInTheDocument();
   });
@@ -231,7 +243,7 @@ describe("StudyEnd data", () => {
   it("a failed streak leaves only the streak sentence absent", async () => {
     await mountEnd("default", { statsStudyStreak: fail });
     expect(screen.queryByText(/streak/)).toBeNull();
-    expect(headline()).toHaveTextContent("6 cards done.");
+    expect(heading()).toHaveTextContent("Session complete");
   });
 
   it("a congrats error leaves only the next-card fact absent", async () => {
@@ -253,7 +265,7 @@ describe("StudyEnd data", () => {
       "data-variant",
       "primary",
     );
-    expect(headline()).toHaveTextContent("6 cards done.");
+    expect(heading()).toHaveTextContent("Session complete");
   });
 
   it("reads the streak once, with Today's data (r1 #6)", async () => {
@@ -349,7 +361,7 @@ describe("the next card's wait (r1 #2, #4)", () => {
   it("a due-now restart that finds no card is not repeated: the end screen shows (r1b #1)", async () => {
     const t = await mountEnd("default", { studyCongratsInfo: waiting(0) });
     expect(t.scopes).toEqual(["currentDeck", "currentDeck"]);
-    expect(headline()).toHaveTextContent("6 cards done.");
+    expect(heading()).toHaveTextContent("Session complete");
     expect(screen.queryByRole("timer")).toBeNull();
     expect(screen.queryByText("0 s")).toBeNull();
     expect(screen.getByText("Tomorrow")).toBeInTheDocument();
@@ -408,7 +420,7 @@ describe("Keep going", () => {
     await mountEnd("default");
     fireEvent.click(screen.getByRole("button", { name: /Keep going/ }));
     await settled();
-    expect(headline()).toHaveTextContent("6 cards done.");
+    expect(heading()).toHaveTextContent("Session complete");
     expect(screen.queryByRole("button", { name: /Keep going/ })).toBeNull();
   });
 
@@ -492,7 +504,7 @@ describe("Custom Study at the end (AW-REF-c3)", () => {
 
   it("'All caught up' on a deck session offers it too, through the bus", async () => {
     const t = await mountEnd("empty");
-    expect(headline()).toHaveTextContent("All caught up");
+    expect(heading()).toHaveTextContent("All caught up");
     const link = customStudy();
     expect(link).toHaveAttribute("data-variant", "plain");
     expect(primaries()).toHaveLength(1);
@@ -504,7 +516,7 @@ describe("Custom Study at the end (AW-REF-c3)", () => {
   it("'All caught up' on a collection session has no link", async () => {
     requestStudyScope("collection");
     await mountEnd("empty");
-    expect(headline()).toHaveTextContent("All caught up");
+    expect(heading()).toHaveTextContent("All caught up");
     expect(customStudy()).toBeNull();
   });
 
@@ -553,7 +565,7 @@ describe("focus at the end (r1 #1, WCAG 2.4.3)", () => {
     const menu = screen.getByRole("button", { name: "More actions" });
     menu.focus();
     await answerByClick();
-    expect(headline()).toHaveTextContent("6 cards done.");
+    expect(heading()).toHaveTextContent("Session complete");
     expect(menu).toHaveFocus();
   });
 
@@ -616,9 +628,13 @@ describe("StudyEnd", () => {
     expect(screen.getAllByRole("button")).toHaveLength(1);
   });
 
-  it("one card left reads in the singular", () => {
-    renderEnd(data({ due: 1 }));
-    expect(screen.getByRole("button", { name: "Keep going · 1 card left" })).toBeInTheDocument();
+  it("Keep going carries no count, however many are left (owner: drop number)", () => {
+    for (const due of [1, 9, 12_345]) {
+      const { unmount } = renderEnd(data({ due }));
+      const keep = screen.getByRole("button", { name: "Keep going" });
+      expect(keep).toHaveTextContent(/^Keep going$/);
+      unmount();
+    }
   });
 
   it("counts down to the next learning card, live", () => {

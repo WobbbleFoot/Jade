@@ -67,7 +67,7 @@ export const STUDY_STRINGS = {
   },
   /** The end of a session (§5.3). Every number is core's; these only word it. */
   summary: {
-    headline: (cards: number) => t("study.summary.headline", { cards }),
+    heading: t("study.summary.heading"),
     streak: (days: number) => t("study.summary.streak", { days }),
     facts: t("study.summary.facts"),
     time: studyTime,
@@ -79,7 +79,7 @@ export const STUDY_STRINGS = {
     waitLabel: t("study.summary.next.waitLabel"),
     day: (when: NextDayWhen) => t("study.summary.next.day", { when }),
     dayLabel: t("study.summary.next.dayLabel"),
-    keepGoing: (count: number) => t("study.summary.keepGoing", { count }),
+    keepGoing: t("study.summary.keepGoing"),
     backToday: t("study.summary.backToday"),
     customStudy: t("study.summary.customStudy"),
     loading: t("study.summary.loading"),
