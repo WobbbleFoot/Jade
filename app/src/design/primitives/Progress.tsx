@@ -212,7 +212,7 @@ type RingSide = "right" | "left";
 interface RingLeg {
   duration: number;
   delay: number;
-  ease: "linear" | "var(--motion-ease-out)";
+  ease: "var(--motion-ease-linear)" | "var(--motion-ease-out)";
 }
 
 /** Initial speed of `ease.out` relative to its average (the slope of its curve at 0). */
@@ -238,7 +238,7 @@ function sweepLegs(from: number, to: number): Record<RingSide, RingLeg> {
   if (firstTurn === 0) return { [first]: still, [second]: whole } as Record<RingSide, RingLeg>;
   const split = share(firstTurn / (firstTurn + EASE_OUT_START_SLOPE * secondTurn));
   return {
-    [first]: { duration: split, delay: 0, ease: "linear" },
+    [first]: { duration: split, delay: 0, ease: "var(--motion-ease-linear)" },
     [second]: { duration: share(1 - split), delay: split, ease: "var(--motion-ease-out)" },
   } as Record<RingSide, RingLeg>;
 }
