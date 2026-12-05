@@ -1,6 +1,7 @@
 // Reviewer UI (P11.04, DESIGN_SYSTEM §5.3).
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { connectKeyPort, forgeWindowKey } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import { ANSWER_TO_NEXT_MEASURE, answerToNextDurations, percentile } from "./perf";
@@ -29,6 +30,31 @@ async function mount(
   await act(() => session.start());
   await flush();
   return { ...f, session, onExit, ...utils };
+}
+
+/**
+ * Posts a late `resize` from the frame that was active, in the commit that swaps cards (a layout
+ * effect, before React's passive effects refresh the leaving frame's handlers).
+ */
+function LateResize({
+  session,
+  from,
+}: {
+  session: StudySession;
+  from: { win: Window | null; height: number };
+}) {
+  const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const first = useRef(snap.active);
+  useLayoutEffect(() => {
+    if (snap.active === first.current || !from.win) return;
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { v: 1, type: "resize", height: from.height, answerTop: null },
+        source: from.win,
+      }),
+    );
+  }, [snap.active, from]);
+  return null;
 }
 
 const activeFrame = () =>
@@ -312,6 +338,54 @@ describe("Reviewer", () => {
     });
     expect(inTask).toEqual(["89px", "89px", "120px", "120px"]);
     expect(host?.style.height).toBe("120px");
+  });
+
+  // Review round 1: the leaving frame's handlers are refreshed in a passive effect, so its late
+  // resize can still look "active"; the tile must keep the new card's height.
+  it("a late resize from the frame that just left does not change the card host's height", async () => {
+    const f = fakeApi(3);
+    const session = new StudySession(f.api);
+    const from: { win: Window | null; height: number } = { win: null, height: 500 };
+    renderThemed(
+      <>
+        <Reviewer session={session} deckName="Spanish::Verbs" onExit={vi.fn()} />
+        <LateResize session={session} from={from} />
+      </>,
+    );
+    await act(() => session.start());
+    await flush();
+    const frameOf = (role: string) => {
+      const frame = document.querySelector<HTMLIFrameElement>(`[data-slot-role="${role}"] iframe`);
+      const win = frame?.contentWindow;
+      if (!frame || !win) throw new Error(`no ${role} frame`);
+      const sent = vi.spyOn(win, "postMessage");
+      const seq = () =>
+        sent.mock.calls
+          .map((c) => c[0] as { type: string; payload?: { seq: number } })
+          .filter((m) => m.type === "render")
+          .at(-1)?.payload?.seq;
+      const post = (data: object) => {
+        act(() => {
+          window.dispatchEvent(new MessageEvent("message", { data, source: win }));
+        });
+      };
+      return { frame, win, seq, post };
+    };
+    const active = frameOf("active");
+    const next = frameOf("next");
+    const host = active.frame.closest<HTMLElement>("[data-card-host]");
+    active.post({ v: 1, type: "ready" });
+    active.post({ v: 1, type: "drawn", seq: active.seq(), height: 89, answerTop: null });
+    next.post({ v: 1, type: "ready" });
+    next.post({ v: 1, type: "drawn", seq: next.seq(), height: 89, answerTop: null });
+    fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+    active.post({ v: 1, type: "drawn", seq: active.seq(), height: 89, answerTop: 40 });
+    expect(host?.style.height).toBe("89px");
+    from.win = active.win;
+    fireEvent.click(screen.getByRole("button", { name: /^Good\b/ }));
+    await flush();
+    expect(next.frame.closest("[data-slot-role]")).toHaveAttribute("data-slot-role", "active");
+    expect(host?.style.height).toBe("89px");
   });
 
   it("the card area resolves the --study-answer-margin token as its scroll padding", async () => {

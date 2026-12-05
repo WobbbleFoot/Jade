@@ -372,7 +372,8 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
     onfinish: (() => void) | null;
     oncancel: (() => void) | null;
     cancelled: boolean;
-    playState: "running" | "paused";
+    playState: AnimationPlayState;
+    plays: number;
     cancel: () => void;
     finish: () => void;
     pause: () => void;
@@ -400,6 +401,7 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
         oncancel: null,
         cancelled: false,
         playState: "running",
+        plays: 0,
         cancel() {
           a.cancelled = true;
           a.oncancel?.();
@@ -411,6 +413,7 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
           a.playState = "paused";
         },
         play() {
+          a.plays += 1;
           a.playState = "running";
         },
       };
@@ -532,15 +535,15 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
     const height = (target: object, name: string, value: number) => {
       Object.defineProperty(target, name, { configurable: true, value });
     };
-    const innerHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    const inner = (value: number) => vi.spyOn(window, "innerHeight", "get").mockReturnValue(value);
     afterEach(() => {
       delete (document.body as unknown as Record<string, unknown>)["scrollHeight"];
-      if (innerHeight) Object.defineProperty(window, "innerHeight", innerHeight);
+      vi.restoreAllMocks();
       vi.useRealTimers();
     });
     /** Question at 33 px in a 33 px frame; the answer is 89 px. */
     const reveal = (render: (p: Partial<RenderPayload>) => void) => {
-      height(window, "innerHeight", 33);
+      inner(33);
       height(document.body, "scrollHeight", 33);
       render({ html: Q });
       height(document.body, "scrollHeight", 89);
@@ -561,17 +564,17 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
     it("plays once a resize makes the frame tall enough, not before", () => {
       const { render } = setup();
       reveal(render);
-      height(window, "innerHeight", 60);
+      inner(60);
       window.dispatchEvent(new Event("resize"));
       expect(held()).toBe(true);
-      height(window, "innerHeight", 89);
+      inner(89);
       window.dispatchEvent(new Event("resize"));
       expect(playing()).toBe(true);
     });
 
     it("plays at once when the answer already fits (no resize will come)", () => {
       const { render } = setup();
-      height(window, "innerHeight", 200);
+      inner(200);
       height(document.body, "scrollHeight", 33);
       render({ html: Q });
       height(document.body, "scrollHeight", 89);
@@ -597,10 +600,73 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
       expect(anims.every((a) => a.cancelled)).toBe(true);
       // Neither a late resize nor the fallback timer touches the torn-down animations.
       for (const a of anims) a.playState = "paused";
-      height(window, "innerHeight", 89);
+      inner(89);
       window.dispatchEvent(new Event("resize"));
       vi.advanceTimersByTime(1000);
       expect(held()).toBe(true);
+    });
+
+    // Round 1 review: the hold lasts until the render has SETTLED (images, fonts, MathJax), the
+    // moment `drawn` goes out; the render task's height is not the answer's height yet.
+    const slowImage =
+      '<p id="q">Front</p><hr id="answer"><p id="a">Back</p><img id="i" src="x.png">';
+    const revealWithImage = (render: (p: Partial<RenderPayload>) => void) => {
+      inner(200);
+      height(document.body, "scrollHeight", 33);
+      render({ html: Q });
+      vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(false);
+      // In the render task the image has no size yet: the text alone fits the 200 px frame.
+      height(document.body, "scrollHeight", 89);
+      render({ html: slowImage, side: "answer", seq: 2 });
+    };
+    const loadImage = () => {
+      height(document.body, "scrollHeight", 300);
+      document.getElementById("i")?.dispatchEvent(new Event("load"));
+    };
+
+    it("holds until the render settles, then plays once the frame takes the drawn height (1 px tolerance)", async () => {
+      const { render, posted } = setup();
+      revealWithImage(render);
+      expect(held()).toBe(true);
+      loadImage();
+      await vi.waitFor(() => {
+        expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 2, height: 300 });
+      });
+      expect(held()).toBe(true);
+      inner(298);
+      window.dispatchEvent(new Event("resize"));
+      expect(held()).toBe(true);
+      inner(299);
+      window.dispatchEvent(new Event("resize"));
+      expect(playing()).toBe(true);
+    });
+
+    it("starts the fallback when drawn goes out, not at the render", async () => {
+      vi.useFakeTimers();
+      const { render, posted } = setup();
+      revealWithImage(render);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(posted.some((m) => m.type === "drawn" && m.seq === 2)).toBe(false);
+      expect(held()).toBe(true);
+      loadImage();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 2, height: 300 });
+      await vi.advanceTimersByTimeAsync(299);
+      expect(held()).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(playing()).toBe(true);
+    });
+
+    it("does not replay an animation that is no longer held (finished or idle)", () => {
+      const { render } = setup();
+      reveal(render);
+      const [first, second] = anims;
+      if (!first || !second) throw new Error("two reveal animations expected");
+      first.playState = "finished";
+      inner(89);
+      window.dispatchEvent(new Event("resize"));
+      expect(first.plays).toBe(0);
+      expect(second.plays).toBe(1);
     });
   });
 
