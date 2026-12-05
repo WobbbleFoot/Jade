@@ -628,3 +628,41 @@
     translate: 0 var(--motion-rise);
   }
 }
+
+/* ─────────────────────────── Below-the-fold reveal ─────────────────────────── */
+/* DESIGN_SYSTEM §2.5 "Scroll" (AW-MOTION-b b2). A tile marked `data-reveal` (Today's deck tiles;
+   on the deck page, the tile after the hero) fades in and rises --motion-rise as it enters the
+   screen's scroller from below, on a view timeline: no script, no observer, and it runs off the
+   main thread. Transform and opacity only; `transform`, not `translate`, so a deck tile's hover
+   lift (.lift, on `translate`) is never overridden. It is done by `entry 40%`: the tile is opaque
+   by the time 40% of it shows, so text is never read through a half-faded tile. A tile already
+   in view sits past the end of the range and shows its static look, so the entrance (data-enter,
+   on the list or a wrapper, never on the same element) stays the only rise there. No marked
+   element carries data-enter: one element runs one `animation`, and the stronger rule would drop
+   the other. Only inside a screen ([data-screen-main]), as the entrance is: the gallery keeps the
+   static look. Without view timelines, and under Reduce Motion (the setting or the system's),
+   the static look is all there is. */
+@supports (animation-timeline: view()) {
+  [data-screen-main] [data-reveal] {
+    animation: tile-reveal var(--motion-ease-out) both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 40%;
+  }
+
+  .reduce-motion [data-screen-main] [data-reveal] {
+    animation: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-screen-main] [data-reveal] {
+      animation: none;
+    }
+  }
+
+  @keyframes tile-reveal {
+    from {
+      opacity: 0;
+      transform: translateY(var(--motion-rise));
+    }
+  }
+}

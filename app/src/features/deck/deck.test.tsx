@@ -122,6 +122,19 @@ describe("Deck overview", () => {
     );
   });
 
+  it("reveals the tile after the hero below the fold, around its entrance step (§2.5 Scroll)", async () => {
+    setup(dueDeck().id);
+    const comingUp = await screen.findByRole("region", { name: "Coming up" });
+    const marked = [...document.querySelectorAll("[data-reveal]")];
+    expect(marked).toHaveLength(1);
+    // A wrapper, not the tile: the tile is the entrance's second step, and one element can run
+    // only one of the two animations (the shorthand of the stronger rule wins).
+    expect(marked[0]).toContainElement(comingUp);
+    expect(marked[0]).not.toBe(comingUp);
+    expect(marked[0]).not.toContainElement(screen.getByRole("heading", { level: 1 }));
+    expect(document.querySelectorAll("[data-reveal][data-enter]")).toHaveLength(0);
+  });
+
   it("never gives an element already on screen an entrance mark when the data lands", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {

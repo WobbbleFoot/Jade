@@ -542,7 +542,11 @@ export function DeckOverview({
       <div className={COLUMN}>
         {hero}
         {load.state === "ok" && !emptyDeck && load.upcoming && (
-          <ComingUp counts={load.upcoming} from={load.todayDate} />
+          // The below-the-fold reveal (§2.5 Scroll) on a wrapper: the tile is the entrance's
+          // second step, and one element runs only one of the two animations.
+          <div data-reveal="">
+            <ComingUp counts={load.upcoming} from={load.todayDate} />
+          </div>
         )}
       </div>
       <CustomStudyDialog
