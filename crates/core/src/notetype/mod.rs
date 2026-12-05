@@ -94,6 +94,9 @@ pub struct CardTemplate {
 #[serde(rename_all = "camelCase")]
 pub struct NotetypeConfig {
     pub kind: NotetypeKind,
+    /// The Browser's sort field. Sent to `update_notetype` (and `check_notetype_draft`) it is the
+    /// field's position in that edited note type, so it can name a field added in the same edit;
+    /// storage and import read it as the field's original `ord`, like Anki.
     pub sort_field_idx: u32,
     pub css: String,
     pub latex_pre: String,
@@ -324,6 +327,7 @@ impl Collection {
     /// Saves a note type: field/template add/rename/remove/reorder rewrite notes and cards;
     /// renames update `{{Field}}` references; schema changes bump `col.scm`. The saved card
     /// templates must pass the template checks (ANALYSIS §11.7), even when nothing changed.
+    /// `config.sort_field_idx` is a position in `notetype.fields`, not an original `ord`.
     pub fn update_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<()>> {
         self.transact(Op::UpdateNotetype, |col| {
             col.update_notetype_schema(&notetype)

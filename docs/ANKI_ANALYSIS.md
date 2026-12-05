@@ -540,6 +540,7 @@ The three numbers shown on the deck list and study screen are **New (blue)**, **
 `kind (normal|cloze), sort_field_idx, css, latex_pre, latex_post, latex_svg, reqs` (legacy card requirements), `original_stock_kind, original_id`.
 
 **Saving a note type (P01.06, from Anki `prepare_for_update`).** Names trimmed + NFC; field names cleaned like Anki `fix_name`; duplicate field/template names get `+` (unicase); ≥1 field and ≥1 template; cloze keeps only its first template; sort field follows its field on reorder (an out-of-range one clamps to 0); adding, removing or reordering fields or templates, or changing only the sort field, marks the schema modified (`notetype/schemachange.rs:76-79,102,136`); ords renumbered 0..n; only changed templates get new mtime/usn.
+**Jade deviation (SORTFIELD-REORDER-IDX):** the user op `update_notetype` reads `sort_field_idx` as the sort field's position in the edited note type (what the manager sends, so a new field can be picked); the "follows its field by original `ord`" rule (rslib `notetype/mod.rs:348-366`) applies to storage and import only.
 
 ### 11.4 Stock note types to ship
 Basic; Basic (and reversed card); Basic (optional reversed card) — the reverse template wraps in `{{#Add Reverse}}`; Basic (type in the answer) — `{{type:Back}}`; Cloze — fields `Text`, `Back Extra`; Image Occlusion — fields Occlusions, Image, Header, Back Extra, Comments.

@@ -47,7 +47,8 @@ pub struct NotetypeDraftCheck {
 
 /// Checks `draft` (an edited copy of the saved `original`) without saving it.
 ///
-/// Errors like save does: `InvalidInput` for a changed kind or a bad/duplicate `ord`.
+/// Errors like save does: `InvalidInput` for a changed kind or a bad/duplicate `ord`. As on
+/// save, `draft.config.sort_field_idx` is a position in `draft.fields`.
 pub fn check_notetype_draft(original: &Notetype, draft: &Notetype) -> Result<NotetypeDraftCheck> {
     let schema_change = ord_changes(original, draft)?.schema_change();
     let field_names: Vec<&str> = draft.fields.iter().map(|f| f.name.as_str()).collect();
@@ -136,14 +137,8 @@ pub(super) fn ord_changes(original: &Notetype, draft: &Notetype) -> Result<OrdCh
     let fields_changed = ords_changed(&field_map, original.fields.len());
     let templates_changed =
         !original.is_cloze() && ords_changed(&template_map, original.templates.len());
-    // With the field map the identity, storage's `reposition_sort_field` keeps an in-range index
-    // and clamps anything else to 0.
-    let sort_field_changed = !fields_changed && {
-        let idx = draft.config.sort_field_idx;
-        let in_range = usize::try_from(idx).is_ok_and(|i| i < draft.fields.len());
-        let saved = if in_range { idx } else { 0 };
-        saved != original.config.sort_field_idx
-    };
+    let sort_field_changed =
+        !fields_changed && saved_sort_idx(draft) != original.config.sort_field_idx;
     Ok(OrdChanges {
         field_map,
         template_map,
@@ -151,6 +146,15 @@ pub(super) fn ord_changes(original: &Notetype, draft: &Notetype) -> Result<OrdCh
         templates_changed,
         sort_field_changed,
     })
+}
+
+/// The sort field `update_notetype` saves for `draft`: `config.sort_field_idx` is the field's
+/// position in the draft (what the manager sends, SORTFIELD-REORDER-IDX), not its original `ord`.
+/// Out of range → 0 (Anki clamps to the last field instead: SORTFIELD-CLAMP-PARITY).
+pub(super) fn saved_sort_idx(draft: &Notetype) -> u32 {
+    let idx = draft.config.sort_field_idx;
+    let in_range = usize::try_from(idx).is_ok_and(|i| i < draft.fields.len());
+    if in_range { idx } else { 0 }
 }
 
 /// Incoming `ord`s validated against the stored note type: each `Some(o)` is `< old_len` and

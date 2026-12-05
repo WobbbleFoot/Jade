@@ -8,7 +8,8 @@
 //!   are re-serialised, and a side left without a field gets the first one (Anki, §11.7);
 //! - templates removed → their cards are deleted; reordered → card ords are remapped (normal
 //!   note types only; cloze ords are cloze numbers);
-//! - a changed sort field recomputes `sfld`;
+//! - `config.sort_field_idx` is the sort field's position in the incoming note type (what the
+//!   manager sends), not its original `ord`; a changed sort field recomputes `sfld`;
 //! - any field/template add/remove/reorder bumps `col.scm` (full sync, ANALYSIS §23).
 //!
 //! Afterwards missing cards are generated for every note (additive, ANALYSIS §11.5).
@@ -22,7 +23,7 @@ use crate::notes::Note;
 use crate::template::ParsedTemplate;
 use crate::time::TimestampSecs;
 
-use super::check::{OrdChanges, checked_ords, ord_changes};
+use super::check::{OrdChanges, checked_ords, ord_changes, saved_sort_idx};
 use super::{ChangeNotetypeRequest, Notetype};
 
 /// Old field values rearranged into the new layout (`None` → empty).
@@ -186,6 +187,9 @@ impl Collection {
         let now = self.now_secs();
         let mut stored = notetype.clone();
         crate::storage::normalize_notetype_for_save(&mut stored, Some(&original), now)?;
+        // The user op's sort field is a draft position, not storage's ord (SORTFIELD-REORDER-IDX).
+        // Normalising keeps the field order, so the position still names the same field.
+        stored.config.sort_field_idx = saved_sort_idx(notetype);
         let renames = renamed_and_removed_fields(&original, &stored, &field_map);
         if !renames.is_empty() {
             update_templates_for_renamed_and_removed_fields(&mut stored, &renames, now);

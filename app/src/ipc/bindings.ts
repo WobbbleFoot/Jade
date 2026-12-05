@@ -1606,6 +1606,11 @@ export type Notetype = {
 /**  Note type options (ANALYSIS §11.3). */
 export type NotetypeConfig = {
 	kind: NotetypeKind,
+	/**
+	 *  The Browser's sort field. Sent to `update_notetype` (and `check_notetype_draft`) it is the
+	 *  field's position in that edited note type, so it can name a field added in the same edit;
+	 *  storage and import read it as the field's original `ord`, like Anki.
+	 */
 	sortFieldIdx: number,
 	css: string,
 	latexPre: string,

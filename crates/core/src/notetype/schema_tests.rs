@@ -84,6 +84,9 @@ fn reordering_fields_keeps_data_aligned_and_bumps_schema() {
     let mut nt = col.get_notetype(ntid).unwrap().unwrap();
     nt.fields.swap(0, 1);
     nt.fields.push(field("Extra"));
+    // The draft's position of "Front", as the manager sends it (SORTFIELD-REORDER-IDX; this
+    // test used to leave Front's original ord 0 here).
+    nt.config.sort_field_idx = 1;
     col.update_notetype(nt).unwrap();
 
     let nt = col.get_notetype(ntid).unwrap().unwrap();
@@ -365,6 +368,62 @@ fn an_out_of_range_sort_field_that_clamps_to_the_same_field_is_not_a_schema_chan
     assert_eq!(nt.config.sort_field_idx, 0);
     let note = col.get_note(nid).unwrap().unwrap();
     assert_eq!(note.sort_field.as_deref(), Some("front"));
+}
+
+/// SORTFIELD-REORDER-IDX: `update_notetype` reads `sort_field_idx` as a position in the incoming
+/// draft, as the note types manager sends it (`reorderFields`, `removeField` and the sort-field
+/// switch in app/src/features/notetypes). Each case saves a draft shaped like that payload: saved
+/// fields keep their `ord`, a new field has none.
+fn save_draft(edit: impl FnOnce(&mut Notetype)) -> (Collection, NotetypeId, NoteId) {
+    let mut col = col();
+    let ntid = basic_reversed(&mut col);
+    let nid = add(&mut col, ntid, &["front", "back"]);
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    edit(&mut nt);
+    col.update_notetype(nt).unwrap();
+    (col, ntid, nid)
+}
+
+fn sort_state(col: &Collection, ntid: NotetypeId, nid: NoteId) -> (u32, Option<String>) {
+    let nt = col.get_notetype(ntid).unwrap().unwrap();
+    let note = col.get_note(nid).unwrap().unwrap();
+    (nt.config.sort_field_idx, note.sort_field)
+}
+
+/// (a) Moving Back above Front: the manager keeps the sort field on Front, now position 1.
+#[test]
+fn reveals_bug_a_plain_reorder_moves_the_sort_field_to_another_field() {
+    let (col, ntid, nid) = save_draft(|nt| {
+        nt.fields.swap(0, 1);
+        nt.config.sort_field_idx = 1;
+    });
+    assert_eq!(sort_state(&col, ntid, nid), (1, Some("front".into())));
+}
+
+/// (b) A new field picked as the sort field in the same draft has no `ord` to name it by.
+#[test]
+fn reveals_bug_a_new_field_picked_as_sort_field_falls_back_to_the_first() {
+    let mut col = col();
+    let ntid = basic_reversed(&mut col);
+    let nid = add(&mut col, ntid, &["front", "back"]);
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    nt.fields.push(field("Extra"));
+    nt.config.sort_field_idx = 2;
+    col.update_notetype(nt).unwrap();
+    let mut note = col.get_note(nid).unwrap().unwrap();
+    note.fields[2] = "extra".into();
+    col.update_note(&mut note).unwrap();
+    assert_eq!(sort_state(&col, ntid, nid), (2, Some("extra".into())));
+}
+
+/// (c) Reorder and pick another existing field: Back, now at position 0.
+#[test]
+fn reveals_bug_a_reorder_plus_new_pick_sorts_by_the_wrong_field() {
+    let (col, ntid, nid) = save_draft(|nt| {
+        nt.fields.swap(0, 1);
+        nt.config.sort_field_idx = 0;
+    });
+    assert_eq!(sort_state(&col, ntid, nid), (0, Some("back".into())));
 }
 
 #[test]

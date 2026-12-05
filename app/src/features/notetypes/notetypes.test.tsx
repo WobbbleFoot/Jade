@@ -158,6 +158,31 @@ describe("note type detail", () => {
     expect(savedArg(update).fields.map((f) => f.name)).toEqual(["Back", "Front"]);
   });
 
+  // SORTFIELD-REORDER-IDX: the payload sends the sort field as a position in the saved draft;
+  // core reads it that way (crates/core/src/notetype/schema_tests.rs `reveals_bug_*`).
+  it("saves a reorder with the sort field as its position in the draft", async () => {
+    shipSync();
+    const update = vi.fn(commands.notetypesUpdate);
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Move Back up" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Save and Require Full Sync",
+      }),
+    );
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    const saved = savedArg(update);
+    expect(saved.fields.map((f) => [f.name, f.ord])).toEqual([
+      ["Back", 1],
+      ["Front", 0],
+    ]);
+    // Front, the sort field, is now at position 1 (its original ord is 0).
+    expect(saved.config.sortFieldIdx).toBe(1);
+  });
+
   it("warns how many cards a template deletion removes", async () => {
     const api = withApi({
       notetypesCardRemovals: () => Promise.resolve({ status: "ok", data: 12 }),
