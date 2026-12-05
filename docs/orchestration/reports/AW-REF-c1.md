@@ -147,4 +147,4 @@ Decisions of mine:
 | 5 | The section's `tabIndex=-1` took mouse focus | `tabindex=-1` is set only inside `focusAway` and removed on blur | `afc1d452` |
 | 6 | The walker's `checkVisibility` skipped text still fading in | The skip applies only inside inert or `aria-hidden` subtrees | `3488e103` |
 
-No existing assertion changed. **Checks after round 2:** typecheck and eslint clean; full vitest 215/215 files, 3465/3465 tests (166 s). Playwright: *pending* (slot booked).
+No existing assertion changed. **Checks after round 2:** typecheck and eslint clean; full vitest 215/215 files, 3465/3465 tests (166 s). Playwright (slot, Chromium, load 4.3–7.5): reviewer.spec 5/5 (2(b) 33.1 ms, fade 100, rule 5 median 9.3 / max 11.4, keys 296 ms); keyboard.flows + card-frame-reveal + **full walker 681/681**; gallery.a11y study 33/33; gallery.visual study|progress with `--update-snapshots=all`: 41 rewritten, **0 changed**.
