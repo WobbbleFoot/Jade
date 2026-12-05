@@ -92,3 +92,12 @@ export function isEditableTarget(target: EventTarget | null): boolean {
     target instanceof HTMLSelectElement
   );
 }
+
+/**
+ * Focus has fallen out of the page: on `body`, or on an element no longer in it (its region
+ * unmounted). A screen may then place it (WCAG 2.4.3); focus anywhere else is the user's.
+ */
+export function focusIsLost(doc: Document = document): boolean {
+  const active = doc.activeElement;
+  return active === null || active === doc.body || !active.isConnected;
+}

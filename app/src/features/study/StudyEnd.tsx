@@ -10,6 +10,7 @@ import { Skeleton } from "../../design/primitives/Skeleton";
 import { remaining, waitOf } from "../deck/model";
 import { TodayRing } from "../home/TodayRing";
 import type { EndData } from "./end-data";
+import { focusIsLost } from "./keys";
 import { STUDY_STRINGS } from "./strings";
 
 const S = STUDY_STRINGS.summary;
@@ -90,6 +91,15 @@ export function StudyEnd({
   canKeepGoing = true,
 }: StudyEndProps) {
   const headingId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const loaded = data !== null;
+  // The card area that held focus is gone: the end screen's one action takes it (WCAG 2.4.3).
+  useEffect(() => {
+    if (loaded && focusIsLost())
+      root.current
+        ?.querySelector<HTMLElement>("[data-screen-action]")
+        ?.focus({ preventScroll: true });
+  }, [loaded]);
   const wait = data?.nextLearnSecs ?? null;
   const left = useCountdown(wait ?? 0, onWaitOver);
 
@@ -125,18 +135,20 @@ export function StudyEnd({
   if (summary?.answered === 0) {
     // Nothing answered (a deck with nothing due): the old sentence and the way back.
     return (
-      <EmptyState
-        title={STUDY_STRINGS.done.title}
-        description={STUDY_STRINGS.done.description}
-        action={backToday(true)}
-        className="flex-1"
-      />
+      <div ref={root} className="flex min-h-0 flex-1 flex-col">
+        <EmptyState
+          title={STUDY_STRINGS.done.title}
+          description={STUDY_STRINGS.done.description}
+          action={backToday(true)}
+          className="flex-1"
+        />
+      </div>
     );
   }
 
   const keepGoing = canKeepGoing && due !== null && due > 0;
   return (
-    <div data-screen-scroller="" className="min-h-0 flex-1 overflow-y-auto">
+    <div ref={root} data-screen-scroller="" className="min-h-0 flex-1 overflow-y-auto">
       <section aria-labelledby={headingId} className={COLUMN}>
         {ring && <TodayRing done={ring.done} max={ring.max} sweepFrom={ringFrom ?? undefined} />}
         <div className="flex flex-col items-center gap-2">
