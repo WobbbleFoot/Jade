@@ -9,14 +9,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
+use super::checkpointer::busy_wait_counter::{busy_waits, last_applied_timeout_ms};
 use super::checkpointer::{
-    Checkpointer, JOURNAL_SIZE_LIMIT_BYTES, NoCheckpointer, Policy, Trigger,
-    WAL_AUTOCHECKPOINT_PAGES, WalSig, poll_once, poll_once_with, run_once, wal_signature,
+    Checkpointer, JOURNAL_SIZE_LIMIT_BYTES, NoCheckpointer, PASS_BUSY_TIMEOUT, Policy, Trigger,
+    WAL_AUTOCHECKPOINT_PAGES, WalSig, poll_once, poll_once_with, run_once, run_once_full,
+    wal_signature,
 };
 use crate::collection::{Collection, CollectionBuilder};
 use crate::time::FixedClock;
 
 const NOW: i64 = 1_710_084_600;
+/// A pass that runs longer than this hangs (see test 6 for why it is this loose).
+const PASS_BACKSTOP: Duration = Duration::from_secs(30);
 /// One WAL frame with the default 4 KiB page.
 const FRAME: u64 = 4096 + 24;
 
@@ -326,18 +330,86 @@ fn a_pinning_reader_does_not_block_the_pass_or_the_writer() {
     for _ in 0..60 {
         scratch_commit(&col);
     }
+    // What each check proves (FLAKE-PINNING-READER; a 2 s budget here failed on a slow runner's
+    // I/O):
+    // - `last_applied_timeout_ms() == Some(0)`: the production setting reached SQLite, so the
+    //   pass's connection gives up at once on any lock that goes through the busy handler.
+    // - zero busy-handler calls: the pass asked for no such lock. It holds for PASSIVE by
+    //   construction (PASSIVE never calls the handler); it goes red if the pass's mode becomes a
+    //   waiting one (see the FULL control below).
+    // - the loose wall-clock backstop: neither check sees SQLite's own retry sleeps while it
+    //   begins the read transaction the pragma needs (`walTryBeginRead`, up to about 10 s), so a
+    //   real multi-second wait must still fail somewhere. 30 s is far above any I/O stall seen on
+    //   CI and far above that retry limit, so only a pass that truly hangs trips it.
+    let waits = busy_waits();
     let started = Instant::now();
     let pass = run_once(&path).unwrap();
     assert!(
-        started.elapsed() < Duration::from_secs(2),
+        started.elapsed() < PASS_BACKSTOP,
+        "the pass hung: {:?}",
+        started.elapsed()
+    );
+    assert_eq!(
+        last_applied_timeout_ms(),
+        Some(0),
+        "the pass's busy timeout"
+    );
+    assert_eq!(
+        busy_waits() - waits,
+        0,
         "a pass must not wait for the reader"
     );
     assert_eq!(pass.busy, 0, "{pass:?}");
     assert!(!pass.complete(), "the reader pins the tail: {pass:?}");
     scratch_commit(&col);
     reader.execute_batch("COMMIT").unwrap();
+    let waits = busy_waits();
+    let started = Instant::now();
     let pass = run_once(&path).unwrap();
+    assert!(
+        started.elapsed() < PASS_BACKSTOP,
+        "the pass hung: {:?}",
+        started.elapsed()
+    );
+    assert_eq!(
+        busy_waits() - waits,
+        0,
+        "the second pass must not wait either"
+    );
     assert!(pass.complete(), "{pass:?}");
+    col.close().unwrap();
+}
+
+// 6b. The constant the pass's connection is opened with is zero (6 checks it reached SQLite).
+#[test]
+fn the_pass_never_busy_waits_by_construction() {
+    assert_eq!(PASS_BUSY_TIMEOUT, Duration::ZERO);
+}
+
+// 6c. Positive control for 6: through the same pass path, the counter does see a checkpoint
+// that waits for a pinning reader. FULL calls the busy handler for the reader's old snapshot;
+// the handler gives up, so FULL reports busy.
+#[test]
+fn the_busy_wait_counter_sees_a_checkpoint_that_waits_for_a_pinned_reader() {
+    let dir = TempDir::new("pinned-full");
+    let path = dir.path("collection.db");
+    let _off = NoCheckpointer::new();
+    let col = open(&path);
+    make_scratch(&col);
+    scratch_commit(&col);
+    let reader = rusqlite::Connection::open(&path).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let _: i64 = reader
+        .query_row("SELECT count(*) FROM scratch", [], |r| r.get(0))
+        .unwrap();
+    for _ in 0..60 {
+        scratch_commit(&col);
+    }
+    let waits = busy_waits();
+    let pass = run_once_full(&path).unwrap();
+    assert!(busy_waits() - waits > 0, "FULL must wait for the reader");
+    assert_eq!(pass.busy, 1, "{pass:?}");
+    reader.execute_batch("COMMIT").unwrap();
     col.close().unwrap();
 }
 

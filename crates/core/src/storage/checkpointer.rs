@@ -244,15 +244,69 @@ fn probe(db: &Path, shared: Option<&Shared>) -> Probe {
     }
 }
 
+/// The busy timeout of a pass's and a probe's private connection: zero, so a lock that needs the
+/// busy handler (the writer's, or a reader's in a waiting checkpoint mode) is answered with
+/// `SQLITE_BUSY` at once instead of a wait. PASSIVE never calls the busy handler at all.
+/// SQLite's `SQLITE_SETLK_TIMEOUT` blocking locks are not compiled into the bundled
+/// libsqlite3-sys 0.40.0. Not covered by either: SQLite's own short retry sleeps when it begins
+/// the read transaction the pragma needs (`walTryBeginRead`, up to about 10 s under heavy WAL
+/// churn), which no setting here turns off.
+pub(crate) const PASS_BUSY_TIMEOUT: Duration = Duration::ZERO;
+
 /// The private connection a pass or a backlog probe uses: no create, no mutex (one thread), and
-/// busy timeout 0, so it never waits for a reader or the writer.
+/// busy timeout [`PASS_BUSY_TIMEOUT`], so it never waits on the busy handler for a reader or the
+/// writer.
 fn open_private(db: &Path) -> Result<Connection> {
     let conn = Connection::open_with_flags(
         db,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
-    conn.busy_timeout(Duration::ZERO)?;
+    conn.busy_timeout(PASS_BUSY_TIMEOUT)?;
+    // Test builds record the timeout SQLite actually applied, then replace it with a handler that
+    // behaves the same (it gives up at once) but counts its calls (FLAKE-PINNING-READER).
+    #[cfg(test)]
+    let conn = {
+        let applied: i64 = conn.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?;
+        busy_wait_counter::record_applied_timeout(applied);
+        let mut conn = conn;
+        conn.busy_handler(Some(busy_wait_counter::count))?;
+        conn
+    };
     Ok(conn)
+}
+
+/// Test builds: what [`open_private`] did on this thread. Thread-local, so it sees only the
+/// passes and probes a test runs on its own thread (`run_once`, `poll_once`); passes on a
+/// background [`Checkpointer`] thread are not counted.
+#[cfg(test)]
+pub(crate) mod busy_wait_counter {
+    use std::cell::Cell;
+
+    thread_local! {
+        static WAITS: Cell<u64> = const { Cell::new(0) };
+        static APPLIED_TIMEOUT_MS: Cell<Option<i64>> = const { Cell::new(None) };
+    }
+
+    /// The handler: records the call and gives up at once, as a zero busy timeout does.
+    pub(super) fn count(_attempt: i32) -> bool {
+        WAITS.with(|w| w.set(w.get() + 1));
+        false
+    }
+
+    pub(super) fn record_applied_timeout(ms: i64) {
+        APPLIED_TIMEOUT_MS.with(|t| t.set(Some(ms)));
+    }
+
+    /// Busy-handler calls so far on this thread; compare two readings.
+    pub(crate) fn busy_waits() -> u64 {
+        WAITS.with(Cell::get)
+    }
+
+    /// `PRAGMA busy_timeout` (ms) of the last private connection opened on this thread, read
+    /// after `open_private` set it and before the counting handler replaced it.
+    pub(crate) fn last_applied_timeout_ms() -> Option<i64> {
+        APPLIED_TIMEOUT_MS.with(Cell::get)
+    }
 }
 
 /// The `wal_checkpoint` modes the checkpointer uses.
@@ -262,6 +316,10 @@ enum CheckpointMode {
     Noop,
     /// Copies what no reader pins; never waits for a lock.
     Passive,
+    /// Waits (through the busy handler) for readers on an old snapshot; tests only, as the
+    /// positive control of the busy-wait counter.
+    #[cfg(test)]
+    Full,
 }
 
 impl CheckpointMode {
@@ -269,6 +327,8 @@ impl CheckpointMode {
         match self {
             Self::Noop => "PRAGMA wal_checkpoint(NOOP)",
             Self::Passive => "PRAGMA wal_checkpoint(PASSIVE)",
+            #[cfg(test)]
+            Self::Full => "PRAGMA wal_checkpoint(FULL)",
         }
     }
 }
@@ -440,17 +500,29 @@ impl Trigger {
 /// One non-blocking checkpoint on a private connection: `PRAGMA wal_checkpoint(PASSIVE)`.
 ///
 /// Never waits for a reader or the writer (busy timeout 0; PASSIVE does not call the busy
-/// handler), never creates the file, and closes the connection explicitly, so a leaked statement
+/// handler; see [`PASS_BUSY_TIMEOUT`] for SQLite's own short retry sleeps), never creates the file, and closes the connection explicitly, so a leaked statement
 /// or handle is an error here rather than a Windows "file in use" later.
 #[cfg(test)]
 pub(crate) fn run_once(db: &Path) -> Result<Pass> {
     run_once_with(db, None)
 }
 
+/// [`run_once`] through the same path but as `wal_checkpoint(FULL)`, which waits on the busy
+/// handler for a reader on an old snapshot: the positive control of the busy-wait counter.
+#[cfg(test)]
+pub(crate) fn run_once_full(db: &Path) -> Result<Pass> {
+    run_once_in(db, None, CheckpointMode::Full)
+}
+
 /// [`run_once`] as the thread runs it: with `shared`, the pass registers its connection's
 /// interrupt handle so a backup can interrupt it (see [`Pause`]), and it does not start while a
 /// pause is held (the error is then `Conflict`, and the trigger retries after its pause).
 fn run_once_with(db: &Path, shared: Option<&Shared>) -> Result<Pass> {
+    run_once_in(db, shared, CheckpointMode::Passive)
+}
+
+/// The body of a pass; `mode` is always PASSIVE outside tests.
+fn run_once_in(db: &Path, shared: Option<&Shared>, mode: CheckpointMode) -> Result<Pass> {
     let conn = open_private(db)?;
     let mut registration = None;
     if let Some(shared) = shared {
@@ -464,7 +536,7 @@ fn run_once_with(db: &Path, shared: Option<&Shared>) -> Result<Pass> {
     }
     #[cfg(test)]
     let started = Instant::now();
-    let pass = wal_checkpoint(&conn, CheckpointMode::Passive);
+    let pass = wal_checkpoint(&conn, mode);
     #[cfg(test)]
     if let Some(shared) = shared {
         shared.record_pass(PassRecord {
