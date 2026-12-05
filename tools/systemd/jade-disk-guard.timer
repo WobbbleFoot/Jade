@@ -1,0 +1,10 @@
+# DISK-GUARD (R55): run jade-disk-guard.service every 10 minutes. See the service file to install.
+[Unit]
+Description=Run the Jade disk guard every 10 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

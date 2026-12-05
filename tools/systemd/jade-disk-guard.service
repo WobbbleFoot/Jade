@@ -1,0 +1,14 @@
+# DISK-GUARD (R55): delete idle build output, then warn on the desktop if /home stays under 10 G.
+# Not installed by default. To install (master, after the owner's OK):
+#   cp tools/systemd/jade-disk-guard.{service,timer} ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now jade-disk-guard.timer
+# The paths assume the main checkout at ~/Projects/project-hercules; edit them if it moves.
+[Unit]
+Description=Jade disk guard: reclaim idle Rust build output
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/bin/bash %h/Projects/project-hercules/tools/disk-guard.sh reclaim
+ExecStartPost=/usr/bin/bash -c '/usr/bin/bash %h/Projects/project-hercules/tools/disk-guard.sh ensure 10 || /usr/bin/notify-send -u critical "Disk almost full" "Under 10 G free on /home after disk-guard reclaim. Run tools/disk-guard.sh status."'

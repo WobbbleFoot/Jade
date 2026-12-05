@@ -61,4 +61,10 @@ echo "$SCRATCH/gone" >"$JADE_TARGET_BASE/old-agent.owner"
 [ -e "$JADE_TARGET_BASE/ui-study-2.owner" ] || fail "total cap deleted a slot held by live wt2"
 [ "$(target_of "$SCRATCH/wt4")" = "$JADE_TARGET_BASE/scheduler" ] || fail "wt4 slot: $(target_of "$SCRATCH/wt4")"
 
+# No free slot: the worktree keeps its own target/ only while /home has room (DISK-GUARD).
+for s in full full-2 full-3; do echo "$SCRATCH/wt2" >"$JADE_TARGET_BASE/$s.owner"; done
+(cd "$SCRATCH/wt4" && DG_FREE_GB=50 bash "$SCRIPT" full >/dev/null 2>&1) || fail "no slot, 50 G free: should exit 0"
+set +e; (cd "$SCRATCH/wt4" && DG_FREE_GB=5 bash "$SCRIPT" full >/dev/null 2>&1); rc=$?; set -e
+[ "$rc" -eq 4 ] || fail "no slot, 5 G free: exit $rc, wanted 4"
+
 echo "agent_target: OK"

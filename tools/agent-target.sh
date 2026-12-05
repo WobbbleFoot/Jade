@@ -13,7 +13,8 @@
 # Slots: <agent>, then <agent>-2 and <agent>-3 while another live worktree holds the first (a
 # parked PARTIAL plus a fix agent). Two worktrees never share a target dir, so neither replaces
 # test binaries the other is running or overwrites its nextest JUnit report. A slot is free once
-# its owner worktree is gone. With no free slot the worktree keeps its own target/.
+# its owner worktree is gone. With no free slot the worktree keeps its own target/, and only
+# while /home has 20 G free (tools/disk-guard.sh ensure; exit 4 otherwise, DISK-GUARD).
 # Disk: a slot over JADE_TARGET_MAX_GB (default 8) starts empty; while all slots together exceed
 # JADE_TARGET_TOTAL_GB (default 40), free slots are deleted, least recently claimed first.
 set -euo pipefail
@@ -50,7 +51,12 @@ for s in "$base/$agent" "$base/$agent-2" "$base/$agent-3"; do
   if claimable "$s"; then slot=$s; break; fi
 done
 if [ -z "$slot" ]; then
-  echo "agent-target: every $agent slot is held by a live worktree; $root keeps its own target/" >&2
+  echo "agent-target: WARNING every $agent slot is held by a live worktree; $root keeps its own target/ (uncapped)" >&2
+  # DISK-GUARD (R55): a private target/ is ~6 G per agent; stop before it fills /home.
+  if ! bash "$(dirname "${BASH_SOURCE[0]}")/disk-guard.sh" ensure "${JADE_PRIVATE_TARGET_MIN_GB:-20}"; then
+    echo "agent-target: not enough free disk for a private target/; run tools/disk-guard.sh reclaim, or ask the master" >&2
+    exit 4
+  fi
   exit 0
 fi
 echo "$root" >"$slot.owner"
