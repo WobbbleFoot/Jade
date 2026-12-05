@@ -20,6 +20,8 @@ import {
 import { createQueryClient } from "../../ipc/queries";
 import { createCommandBus } from "../../platform";
 import { todayKey } from "../home/warm";
+import { AppSettingsContext } from "../settings/AppSettings";
+import { DEFAULT_UI_PREFS } from "../settings/model";
 import { requestStudyScope, type StudyScope } from "./scope";
 import type { EndData } from "./end-data";
 import { StudyEnd } from "./StudyEnd";
@@ -46,7 +48,7 @@ async function mountEnd(
   }: {
     cards?: number;
     wrap?: (n: ReactNode) => ReactNode;
-    /** Cards the queue holds only after its first read (Keep going finds them). */
+    /** Cards only a collection read finds (Keep going's; other decks' cards). */
     later?: number;
   } = {},
 ) {
@@ -71,8 +73,8 @@ async function mountEnd(
     queuedCards: (limit: number, scope?: StudyScope) => {
       scopes.push(scope);
       limits.push(limit);
-      // After the first read, the cards held back join the queue.
-      if (scopes.length > 1) f.queue.push(...kept.splice(0));
+      // Other decks' cards: a collection read takes them in.
+      if (scope === "collection") f.queue.push(...kept.splice(0));
       return f.api.queuedCards(limit, scope);
     },
   };
@@ -383,6 +385,47 @@ describe("Keep going", () => {
     await settled();
     expect(headline()).toHaveTextContent("6 cards done.");
     expect(screen.queryByRole("button", { name: /Keep going/ })).toBeNull();
+  });
+
+  it("keeps the time-limit timer: the limit still falls when it would have (r1 #9)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-01-01T10:00:00Z"));
+      const settings = {
+        ui: DEFAULT_UI_PREFS,
+        prefs: { timeLimitMins: 2 } as never,
+        lastDeckId: null,
+        insightsEnabled: false,
+        loaded: true,
+      };
+      await mountEnd(
+        "default",
+        {},
+        {
+          cards: 1,
+          later: 3,
+          wrap: (n) => <AppSettingsContext value={settings}>{n}</AppSettingsContext>,
+        },
+      );
+      const answer = async () => {
+        fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+        fireEvent.click(screen.getByRole("button", { name: /^Good\b/ }));
+        await settled();
+      };
+      vi.setSystemTime(new Date("2026-01-01T10:00:30Z"));
+      await answer();
+      vi.setSystemTime(new Date("2026-01-01T10:01:00Z"));
+      fireEvent.click(screen.getByRole("button", { name: /Keep going/ }));
+      await settled();
+      // 1 min into the 2 min limit: no pause yet.
+      expect(screen.queryByRole("dialog")).toBeNull();
+      // 2 min 10 s after Study opened (1 min 10 s after Keep going): the limit falls now.
+      vi.setSystemTime(new Date("2026-01-01T10:02:10Z"));
+      await answer();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Back to Today goes through the command bus", async () => {
