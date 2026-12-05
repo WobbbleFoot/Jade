@@ -107,3 +107,29 @@ Decisions of mine:
 - **Item 10 (cap under Reduce Motion):** §3 amended. Under Reduce Motion the end changes colour at once, with no crossfade. Plan c1.6's crossfade is dropped: an instant change is the Reduce Motion behaviour.
 - **Item 11 (rule 3 runs 5 answers, not plan c1.8's ten):** recorded. The study mock queue (`ipc/mock/scenarios/study.ts`) has six cards and is not in my paths. Follow-up for the master: a mock study queue of at least 11 cards, then rule 3 goes to ten answers.
 - **Follow-ups not done in c1** (AW-CLEAN unless named): the key-hint classes as a Kbd variant; `[data-card-host]` lookup as a ref; `Progress` importing `Rating` (layering).
+
+### Round 1: findings → commits (helpers H11, H12; each red, then green, then red again with the fix removed)
+| # | Finding | Fix | Commits |
+|---|---|---|---|
+| 1 | A failed answer kept `lastRating` and its history entry; the chip then undid an earlier saved change | The catch drops the unsent answers from `history`, and `lastRating` only if this answer failed. An answer that saved but whose refresh failed keeps its Undo | `8f1cd407`, `d22823b5` |
+| 2 | The chip key `${history.length}:${lastRating}` repeated after an Undo | `answerSeq` in the snapshot: counts up on every answer, never down | `1209b9ee` |
+| 3 | The chip's focus fell to the page on the done or error screen (2.4.3) | Fallback order: card area → the screen's primary button (`data-screen-action`) → the reviewer section (`tabIndex=-1`); always `preventScroll` | `1209b9ee` |
+| 4 | Slim toolbar silently dropped | Restored in §5.3 and moved to **AW-REF-c2** (my call, accepted) | `5ecccac2` |
+| 5 | The answer name was assembled, so a translator couldn't reorder it | One ICU key `study.answerName` "{rating}, {interval}" as the button's `aria-label`; the visible lines stay visible to the walker. `study.nameSeparator` removed | `7618e1b0`, `dca81dc3` |
+| 6 | Keyboard couldn't reach the path and count tooltips (2.1.1, 1.4.13) | The h2 path and each count are focusable triggers: focus opens, Escape closes. The Space/1–4 key guard is tested | `23a1654f` |
+| 7 | `undone` was cleared before the save; other ops didn't clear it | `StudySession.changed()` after a saved answer, a card action, or a successful edit save from the E sheet | `8f1cd407`, `94bfc72c` |
+| 8 | Paint wait when the answer left the session loading | No wait when no card is shown | `7babd545` |
+| 9 | `ANSWER_MARGIN = 8` raw px | Token `--study-answer-margin`; the constant is kept equal by a test, as `breakpoints.ts` does (jsdom reads no stylesheet) | `aabf03d8` |
+| 10 | Cap crossfade under Reduce Motion missing | §3 amended: the end changes colour at once (my call) | `5ecccac2` |
+| 11 | Rule 3 runs 5 answers, not 10 | Recorded; the master queued STUDY-MOCK-QUEUE-11 (ui-study), then rule 3 goes to ten | — |
+| 12 | Report: what c2 takes; next-launch positive check | The section above; `633a3121` | `633a3121` |
+| tidy | Leave-button key, duplicate colour map, unused exports | `study.leave`; `RATING_FILL` shared; `SESSION_*` private | `d77306fb` |
+
+**Retargets in round 1** (approved by the master):
+- `AnswerBar.test.tsx` › "names each button by its visible words…" (c1's own): "no answer button has an `aria-label`" → "each `aria-label` equals line 1 (without its key hint) + ", " + line 2". The exact names are unchanged.
+- `Reviewer.test.tsx` › "answer buttons show interval labels and answer on click" (P11.04 r1, `5648321b`, on `main`): the same change. It is at least as strict (label = visible words exactly); the names and the click check are unchanged.
+- `ReviewerActions.test.tsx` `mount()` also returns `studyApi` (no assertion changed).
+
+**Deferred, named:** the slim Study toolbar → AW-REF-c2. CARDINFO-EDIT-REDO → AW-READ's Card info step: an edit saved from Card Info's own Edit sheet doesn't end the redo list, a display miscount on Redo only. STUDY-MOCK-QUEUE-11 → ui-study. Kbd variant, the card-host ref, and the Progress → Rating import → AW-CLEAN.
+
+**Checks after round 1:** typecheck and eslint clean; **full vitest 215/215 files, 3451/3451 tests** (176 s). Playwright: *pending*, in the next slot.
