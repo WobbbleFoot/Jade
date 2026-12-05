@@ -435,6 +435,17 @@ function CardStage({
   const activeDrawn = drawn[snap.active];
   const showing =
     activeCard !== undefined && activeDrawn !== null && sameRenderedCard(activeDrawn, activeCard);
+  // STUDY-REVEAL-JITTER: what the host's direct height write may trust. A frame's handlers are
+  // refreshed in a passive effect, so a leaving frame's late `resize` can still carry the closure
+  // of a render where it was active: the gate reads these refs, set at commit instead.
+  const committed = useRef({ active: snap.active, showing });
+  useLayoutEffect(() => {
+    committed.current = { active: snap.active, showing };
+    // Re-assert the committed height after every commit: React skips the style when the prop did
+    // not change, which would leave a stray direct write in place.
+    const host = hostRef.current;
+    if (host) host.style.height = showing ? `${String(height)}px` : "";
+  });
 
   return (
     <Tile padding="md">
@@ -488,9 +499,13 @@ function CardStage({
                   });
                 }}
                 onHeight={(h, answerTop) => {
-                  // STUDY-REVEAL-JITTER: the tile grows with the frame, in this task; React's
-                  // commit writes the same height.
-                  if (role === "active" && showing && hostRef.current)
+                  // STUDY-REVEAL-JITTER: the tile grows with the frame, in this task, when this
+                  // slot is the committed active one; React's commit writes the same height.
+                  if (
+                    committed.current.active === slot &&
+                    committed.current.showing &&
+                    hostRef.current
+                  )
                     hostRef.current.style.height = `${String(h)}px`;
                   setHeights((prev) => {
                     if (prev[slot] === h) return prev;

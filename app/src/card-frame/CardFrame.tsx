@@ -202,8 +202,10 @@ export function CardFrame({
   useEffect(() => {
     // STUDY-REVEAL-JITTER: the frame takes its new height in this task, not at React's later
     // commit (which writes the same value), so no frame shows new content clipped at the old one.
-    const growNow = (height: number) => {
-      if (iframe.current) iframe.current.style.height = `${String(height)}px`;
+    // One helper sets both, so the element and the state never disagree.
+    const applyHeight = (next: number) => {
+      if (iframe.current) iframe.current.style.height = `${String(next)}px`;
+      setHeight(next);
     };
     const onMessage = (event: MessageEvent) => {
       const win = iframe.current?.contentWindow;
@@ -241,15 +243,13 @@ export function CardFrame({
         case "drawn":
           // An ack for a render the host has since replaced says nothing about what is on screen.
           if (msg.seq !== seqRef.current) break;
-          growNow(msg.height);
-          setHeight(msg.height);
+          applyHeight(msg.height);
           h.onHeight?.(msg.height, msg.answerTop);
           setDrawn({ seq: msg.seq, card: cardRef.current });
           h.onDrawn?.(cardRef.current);
           break;
         case "resize":
-          growNow(msg.height);
-          setHeight(msg.height);
+          applyHeight(msg.height);
           h.onHeight?.(msg.height, msg.answerTop);
           break;
         case "typeAnswer":

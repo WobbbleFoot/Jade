@@ -89,8 +89,8 @@ function imageSettled(img: HTMLImageElement): Promise<void> {
 /** Reveal fade (CARDFRAME-REVEAL): opacity only, the same under Reduce Motion. */
 const REVEAL_MS = 120;
 /**
- * STUDY-REVEAL-JITTER: the longest the fade waits at opacity 0 for the host to grow the frame to
- * the answer's height, so an answer is never stuck hidden.
+ * STUDY-REVEAL-JITTER: the longest the fade waits at opacity 0, from `drawn`, for the host to grow
+ * the frame to the answer's height, so an answer is never stuck hidden.
  */
 const REVEAL_HOLD_MS = 300;
 /** Unknown hyphenated element: wraps a bare text run during the fade; no class, id or style. */
@@ -122,6 +122,8 @@ export function createFrameRuntime({
   const queue = new AudioQueue(audio, post);
   /** Tears down the running reveal fade (cancels animations, unwraps text runs). */
   let endFade: (() => void) | null = null;
+  /** Lets a held reveal fade go once its render's `drawn` is out, with the drawn height. */
+  let releaseFade: ((height: number) => void) | null = null;
   let current: RenderPayload | null = null;
   let lastHeight = -1;
   /** The render whose content has settled but whose `drawn` is not sent yet (no width). */
@@ -160,6 +162,7 @@ export function createFrameRuntime({
       awaiting = null;
       lastHeight = size.height;
       post({ v: 1, type: "drawn", seq: p.seq, ...size });
+      releaseFade?.(size.height);
       if (p.autoplay && p.avTags.length > 0) queue.play(p.avTags);
       return;
     }
@@ -176,8 +179,10 @@ export function createFrameRuntime({
   /**
    * Fades in what `#answer` introduces. Created in the render task, so no frame shows it unfaded.
    * STUDY-REVEAL-JITTER: the frame draws the answer before the host has grown it to the answer's
-   * height; until the frame's own viewport fits the content (its `resize`), the fade waits at its
-   * start (opacity 0), so no frame shows the answer cut off. Same under Reduce Motion (§5.3).
+   * height. The fade waits at its start (opacity 0) until the render has settled (images, fonts,
+   * MathJax: the moment `drawn` goes out) and the frame's own viewport fits that drawn height
+   * (checked then and on each `resize`), so no frame shows the answer cut off. Same under Reduce
+   * Motion (§5.3). With nothing to wait for, `drawn` goes out in the render task.
    */
   function startReveal(): void {
     const marker = doc.getElementById("answer");
@@ -206,25 +211,36 @@ export function createFrameRuntime({
     if (animations.length === 0) return;
     const win = doc.defaultView;
     let holdTimer = 0;
+    let drawnHeight = Infinity;
     const play = () => {
+      releaseFade = null;
       win?.removeEventListener("resize", onResize);
       win?.clearTimeout(holdTimer);
-      for (const a of animations) a.play();
+      // Card JS may have finished or cancelled one: replaying it would count it twice.
+      for (const a of animations) if (a.playState === "paused") a.play();
     };
-    const fits = () => doc.body.scrollHeight <= (win?.innerHeight ?? Infinity);
+    // 1 px for zoom and device-pixel rounding between the drawn height and the frame's viewport.
+    const fits = () => (win?.innerHeight ?? Infinity) + 1 >= drawnHeight;
     function onResize() {
       if (fits()) play();
     }
-    if (win && !fits()) {
-      for (const a of animations) a.pause();
+    for (const a of animations) a.pause();
+    releaseFade = (height: number) => {
+      releaseFade = null;
+      drawnHeight = height;
+      if (!win || fits()) {
+        play();
+        return;
+      }
       win.addEventListener("resize", onResize);
       holdTimer = win.setTimeout(play, REVEAL_HOLD_MS);
-    }
+    };
     let done = false;
     const end = () => {
       if (done) return;
       done = true;
       endFade = null;
+      releaseFade = null;
       win?.removeEventListener("resize", onResize);
       win?.clearTimeout(holdTimer);
       for (const a of animations) {
