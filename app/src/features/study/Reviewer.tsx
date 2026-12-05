@@ -49,7 +49,7 @@ import {
 } from "./ReviewerModes";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { type ActionHandler, DECLINED } from "../../platform";
-import { DEFAULT_COLLAPSE_SECS, formatAnswerInterval } from "./format";
+import { DEFAULT_COLLAPSE_SECS, formatAnswerInterval, formatAnswerIntervalLong } from "./format";
 import { isEditableTarget, type StudyKey, studyKeyAction } from "./keys";
 import { markNextShown } from "./perf";
 import type { SlotIndex, StudySession, StudySnapshot } from "./session";
@@ -197,12 +197,14 @@ export function AnswerBar({
       <div
         role="group"
         aria-label={STUDY_STRINGS.answerBar}
-        className={cx("grid w-full gap-2", twoButton ? "grid-cols-2" : "grid-cols-4")}
+        className="flex w-full justify-center gap-2"
       >
         {(twoButton ? TWO_BUTTON_RATINGS : RATINGS).map((rating) => {
           const i = RATINGS.indexOf(rating);
-          const label = formatAnswerInterval(intervals[i] ?? 0, collapseSecs);
+          const secs = intervals[i] ?? 0;
           const name = STUDY_STRINGS.ratings[rating];
+          const filled = rating === "good";
+          const key = String(i + 1);
           return (
             <button
               key={rating}
@@ -211,30 +213,45 @@ export function AnswerBar({
                 onAnswer(rating);
               }}
               className={cx(
-                "press flex min-h-14 cursor-default flex-col items-center justify-center gap-0.5 rounded-md px-2 py-1.5 select-none",
-                rating === "good"
-                  ? "bg-elevated text-label shadow-raised ring-2 ring-good ring-inset"
-                  : "bg-elevated text-label shadow-raised",
+                "press flex min-h-14 max-w-55 min-w-0 flex-1 basis-0 cursor-default flex-col justify-center gap-0.5 rounded-tall px-4 py-2 text-start select-none",
+                filled
+                  ? "bg-accent text-accent-fg"
+                  : "bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-control-border contrast-more:ring-inset",
               )}
             >
-              {/* DOM order = the accessible name ("Again, next in <1m 1"); the interval is
-                  drawn on top with `order-first` so the visible text stays in the name. */}
-              <span className="inline-flex items-center gap-1.5 text-headline">
-                <span
-                  aria-hidden="true"
-                  className={cx("size-2 rounded-full", RATING_DOT[rating])}
-                />
+              {/* Line 1 carries the accessible name ("Good, next in 4d 3"): the short interval is
+                  spoken from an sr-only span; line 2 draws it in words and is not read twice. */}
+              <span data-line="1" className="flex items-center gap-1.5 text-reading font-semibold">
+                {!filled && (
+                  <span
+                    aria-hidden="true"
+                    data-rating-dot=""
+                    className={cx("size-2 shrink-0 rounded-full", RATING_DOT[rating])}
+                  />
+                )}
                 {name}
+                {showIntervals && (
+                  <span className="sr-only">
+                    {STUDY_STRINGS.nextIn} {formatAnswerInterval(secs, collapseSecs)}
+                  </span>
+                )}{" "}
+                {filled ? (
+                  <kbd className="ms-auto rounded-xs px-1 font-sans text-fine font-normal text-accent-fg ring-1 ring-current ring-inset">
+                    {key}
+                  </kbd>
+                ) : (
+                  <Kbd keys={[key]} variant="subtle" className="ms-auto font-normal" />
+                )}
               </span>
               {showIntervals && (
-                <>
-                  <span className="sr-only">{STUDY_STRINGS.nextIn}</span>{" "}
-                  <span className="order-first text-footnote text-label-2 tabular-nums">
-                    {label}
-                  </span>
-                </>
-              )}{" "}
-              <Kbd keys={[String(i + 1)]} variant="subtle" className="text-footnote" />
+                <span
+                  data-line="2"
+                  aria-hidden="true"
+                  className={cx("text-ui tabular-nums", !filled && "text-label-2")}
+                >
+                  {formatAnswerIntervalLong(secs, collapseSecs)}
+                </span>
+              )}
             </button>
           );
         })}
