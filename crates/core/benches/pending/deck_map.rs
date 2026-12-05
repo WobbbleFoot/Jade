@@ -63,7 +63,7 @@ fn build(path: &PathBuf) -> i64 {
                 "INSERT INTO revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
                  VALUES (?1, ?2, 0, ?3, 1, 1, 2500, 4000, 1)",
                 rusqlite::params![
-                    (today_start - (k + 1) * DAY) * 1000 + i % 1000,
+                    (today_start - (k + 1) * DAY) * 1000 + i,
                     FIRST_CARD + i,
                     1 + (i + k) % 4
                 ],
