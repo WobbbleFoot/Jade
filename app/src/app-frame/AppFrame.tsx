@@ -234,11 +234,6 @@ export function AppFrame({
     setWasNarrow(narrow);
     setNarrowOpen(false);
   }
-  const collapsed = narrow ? !narrowOpen : savedCollapsed;
-  // Where the sidebar shows is the stylesheet's call at the `fold` breakpoint (SIDEBAR-FOLD): the
-  // saved choice above it, the peek below it. `narrow` arrives one change event after the first
-  // layout at a new width; the stylesheet needs no event, so the fold and the resize are one layout.
-  const fold = { showWide: !savedCollapsed, showNarrow: narrowOpen };
 
   // Settings › General, read back from the collection (`useAppSettings`).
   const settings = useAppSettings();
@@ -290,6 +285,22 @@ export function AppFrame({
   // The palette's code loads after first paint (SIZE-2); asking for it earlier loads it at once.
   const palette = useLazyModule(commandPalette);
   const route = shownRoute(currentRoute(nav), insightsEnabled);
+  // Focus layout (§5.3, AW-REF-c1): Study folds the sidebar away. The toggle opens it for this
+  // visit only (`studyPeek`); nothing about Study is saved, so leaving it brings back the sidebar
+  // as the user had it.
+  const studying = route.screen === "study";
+  const [studyPeek, setStudyPeek] = useState(false);
+  const [wasStudying, setWasStudying] = useState(studying);
+  if (wasStudying !== studying) {
+    setWasStudying(studying);
+    setStudyPeek(false);
+  }
+  const wideCollapsed = studying ? !studyPeek : savedCollapsed;
+  const collapsed = narrow ? !narrowOpen : wideCollapsed;
+  // Where the sidebar shows is the stylesheet's call at the `fold` breakpoint (SIDEBAR-FOLD): the
+  // wide choice above it, the peek below it. `narrow` arrives one change event after the first
+  // layout at a new width; the stylesheet needs no event, so the fold and the resize are one layout.
+  const fold = { showWide: !wideCollapsed, showNarrow: narrowOpen };
   const sidebarScreens = SIDEBAR_SCREENS.filter((id) => id !== "insights" || insightsEnabled);
 
   // Every route change after launch is a screen change (DESIGN_SYSTEM §2.5): the old screen holds
@@ -415,6 +426,10 @@ export function AppFrame({
       setNarrowOpen(!next);
       return;
     }
+    if (studying) {
+      setStudyPeek(!next);
+      return;
+    }
     setCollapsed(next);
     try {
       store?.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
@@ -458,7 +473,7 @@ export function AppFrame({
       go("stats");
     },
     toggleSidebar: () => {
-      changeCollapsed(narrowNow() ? narrowOpen : !savedCollapsed);
+      changeCollapsed(narrowNow() ? narrowOpen : !wideCollapsed);
     },
     commandPalette: () => {
       preload(commandPalette);
