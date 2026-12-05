@@ -410,6 +410,57 @@ describe("the undo chip (§5.3 Undo)", () => {
     expect(bar()).toHaveAttribute("aria-valuenow", "33");
   });
 
+  // AW-REF-c1 r2: Z, then 3 before the collection's undo returns. The undo reverts the answer the
+  // backend had last; an answer landing meanwhile would be the one `undoAnswer` drops instead.
+  it("an answer while an Undo is in flight does not land; the right answer is undone and redone", async () => {
+    const t = await mount();
+    let finishUndo = (): void => undefined;
+    let undone: (typeof t.queue)[number] | undefined;
+    t.api.collectionUndo = () => {
+      t.calls.push("undo");
+      return new Promise((resolve) => {
+        finishUndo = () => {
+          undone = fakeCard(t.answers.at(-1)?.cardId ?? 0);
+          t.queue.unshift(undone);
+          void out(null, "answerCard").then(resolve);
+        };
+      });
+    };
+    t.api.collectionRedo = () => {
+      t.calls.push("redo");
+      if (undone) t.queue.splice(t.queue.indexOf(undone), 1);
+      return out(null, "answerCard");
+    };
+    const bar = () => screen.getByRole("progressbar", { name: "Session progress" });
+    const historyIds = () => t.session.getSnapshot().history.map((q) => q.card.id);
+    await answer(t.session);
+    await answer(t.session);
+    expect(historyIds()).toEqual([1, 2]);
+    act(() => {
+      t.bus.dispatch("undo", "keyboard");
+    });
+    await wait(0);
+    expect(t.calls).toEqual(["undo"]);
+    // 3 (Good) on the third card while the undo is still running.
+    await answer(t.session);
+    act(() => {
+      finishUndo();
+    });
+    await wait(0);
+    await wait(0);
+    await act(() => t.session.idle());
+    expect(t.answers.map((a) => a.cardId)).toEqual([1, 2]);
+    expect(historyIds()).toEqual([1]);
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
+    act(() => {
+      t.bus.dispatch("redo", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    expect(historyIds()).toEqual([1, 2]);
+    expect(bar()).toHaveAttribute("aria-valuenow", "67");
+  });
+
   it("an Undo of something else leaves the answers counted", async () => {
     const t = await mount();
     await answer(t.session);

@@ -85,14 +85,19 @@ export function useReviewerActions(o: ReviewerActionOptions) {
     if (busy.current) return;
     busy.current = true;
     try {
-      // Pending answers reach the backend first, so Undo reverts the latest one.
-      await o.session.idle();
-      const outcome = await runUndo(o.api, which);
-      // The session bar counts answers from the session's history: keep it in step.
-      if (outcome.answer) {
-        if (which === "undo") o.session.undoAnswer();
-        else o.session.redoAnswer();
-      }
+      // No answer is taken until the history is in step with the collection again: one landing
+      // meanwhile would be the entry `undoAnswer` drops (Z, then 3 quickly).
+      const outcome = await o.session.whileReverting(async () => {
+        // Pending answers reach the backend first, so Undo reverts the latest one.
+        await o.session.idle();
+        const result = await runUndo(o.api, which);
+        // The session bar counts answers from the session's history: keep it in step.
+        if (result.answer) {
+          if (which === "undo") o.session.undoAnswer();
+          else o.session.redoAnswer();
+        }
+        return result;
+      });
       settle(outcome);
     } catch {
       fail(which === "undo" ? STUDY_STRINGS.actions.nothingToUndo : undefined);

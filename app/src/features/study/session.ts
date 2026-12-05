@@ -183,6 +183,8 @@ export class StudySession {
   private backstopArmed = true;
   /** Answers undone in this session, newest last, for Redo (`undoAnswer`, `redoAnswer`). */
   private readonly undone: QueuedCard[] = [];
+  /** Collection Undos/Redos in flight (`whileReverting`): no answer is taken while one is. */
+  private reverting = 0;
   /** When the answer side of the current card was shown (A-P11.04). */
   private revealedAt: number | null = null;
 
@@ -321,7 +323,7 @@ export class StudySession {
 
   answer(rating: Rating): void {
     const { phase, current } = this.snapshot;
-    if (phase !== "answer" || !current) return;
+    if (phase !== "answer" || !current || this.reverting > 0) return;
     this.hurryPaint?.();
     const { queued } = current;
     this.revealedAt = null;
@@ -409,6 +411,22 @@ export class StudySession {
         this.fail(error);
       }
     });
+  }
+
+  /**
+   * Runs a collection Undo or Redo (`work`): no answer is taken until it settles. The backend
+   * reverts the change it has last, and `undoAnswer`/`redoAnswer` move the history's last entry, so
+   * an answer landing in between would be the one dropped (or would end the redo chain while
+   * `undone` still holds an entry). With answers held off, the history's last entry is the answer
+   * the backend reverted, and nothing can drift.
+   */
+  async whileReverting<T>(work: () => Promise<T>): Promise<T> {
+    this.reverting += 1;
+    try {
+      return await work();
+    } finally {
+      this.reverting -= 1;
+    }
   }
 
   /**
