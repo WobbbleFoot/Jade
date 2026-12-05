@@ -70,10 +70,14 @@ fn renamed_and_removed_fields(
 /// left empty; Anki parses "" as an empty template and appends the first field to it.
 ///
 /// A template whose text changes is stamped `mtime = now`, `usn = -1`, like any edited one.
+///
+/// `Repair::No` (the draft lint) only renames and prunes, so a side left without a field or
+/// cloze keeps that issue where the user can see it.
 fn update_templates_for_renamed_and_removed_fields(
     notetype: &mut Notetype,
     fields: &HashMap<String, Option<String>>,
     now: TimestampSecs,
+    repair: Repair,
 ) {
     let Some(first) = notetype.fields.first().map(|f| f.name.clone()) else {
         return;
@@ -89,7 +93,7 @@ fn update_templates_for_renamed_and_removed_fields(
             Side::Front => missing_cloze || !parsed.contains_field_replacement(),
             Side::Back => missing_cloze,
         };
-        if missing {
+        if missing && repair == Repair::Yes {
             parsed.add_missing_field_replacement(&first, is_cloze);
         }
         *text = parsed.template_to_string();
@@ -110,6 +114,40 @@ fn update_templates_for_renamed_and_removed_fields(
             template.usn = Usn::PENDING;
         }
     }
+}
+
+/// The note type `update_notetype` would check and write for `draft` over the saved `original`
+/// (`field_map` = `ord_changes(original, draft)?.field_map`). Anki's `prepare_for_update` order:
+/// normalise names/ords, take the sort field from the draft position, then rewrite the templates
+/// for renamed/removed fields (with `Repair::Yes`, as save). Not yet checked (`check_templates`)
+/// nor made unique by name. The draft check lints this copy with `Repair::No`
+/// (LINT-SAVE-NORMALIZE), so it can't drift from save.
+pub(super) fn prepared_for_save(
+    original: &Notetype,
+    draft: Notetype,
+    field_map: &[Option<usize>],
+    now: TimestampSecs,
+    repair: Repair,
+) -> Result<Notetype> {
+    // The user op's sort field is a draft position, not storage's ord (SORTFIELD-REORDER-IDX).
+    // Normalising keeps the field order, so the position still names the same field.
+    let sort_field_idx = saved_sort_idx(&draft);
+    let mut stored = draft;
+    crate::storage::normalize_notetype_for_save(&mut stored, Some(original), now)?;
+    stored.config.sort_field_idx = sort_field_idx;
+    let renames = renamed_and_removed_fields(original, &stored, field_map);
+    if !renames.is_empty() {
+        update_templates_for_renamed_and_removed_fields(&mut stored, &renames, now, repair);
+    }
+    Ok(stored)
+}
+
+/// Whether the template rewrite adds the first field to a side a removed field left without a
+/// field or cloze. Save does; the draft lint doesn't, so it can report the gap.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Repair {
+    Yes,
+    No,
 }
 
 /// Which side of a card type a template is (the repair differs).
@@ -170,8 +208,19 @@ impl Collection {
 
     pub(super) fn update_notetype_schema(&mut self, notetype: &Notetype) -> Result<()> {
         let original = self.require_nt(notetype.id)?;
-        // Shared with the manager's draft check, so its full-sync warning matches what this does.
+        // Anki's `prepare_for_update` order: normalise names/ords, rewrite the templates for
+        // renamed/removed fields, check, and only then make the name unique and write. An Err
+        // rolls the whole op back. Shared with the manager's draft check, so its full-sync
+        // warning and template lint match what this does.
         let changes = ord_changes(&original, notetype)?;
+        let now = self.now_secs();
+        let stored = prepared_for_save(
+            &original,
+            notetype.clone(),
+            &changes.field_map,
+            now,
+            Repair::Yes,
+        )?;
         let schema_change = changes.schema_change();
         let OrdChanges {
             field_map,
@@ -180,20 +229,6 @@ impl Collection {
             templates_changed,
             ..
         } = changes;
-
-        // Anki's `prepare_for_update` order: normalise names/ords, rewrite the templates for
-        // renamed/removed fields, check, and only then make the name unique and write. An Err
-        // rolls the whole op back.
-        let now = self.now_secs();
-        let mut stored = notetype.clone();
-        crate::storage::normalize_notetype_for_save(&mut stored, Some(&original), now)?;
-        // The user op's sort field is a draft position, not storage's ord (SORTFIELD-REORDER-IDX).
-        // Normalising keeps the field order, so the position still names the same field.
-        stored.config.sort_field_idx = saved_sort_idx(notetype);
-        let renames = renamed_and_removed_fields(&original, &stored, &field_map);
-        if !renames.is_empty() {
-            update_templates_for_renamed_and_removed_fields(&mut stored, &renames, now);
-        }
         super::validate::check_templates(&stored)?;
         let sort_field_idx = stored.config.sort_field_idx;
         self.put_normalized_notetype(stored, &original, now)?;

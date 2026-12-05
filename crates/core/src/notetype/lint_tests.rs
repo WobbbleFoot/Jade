@@ -8,9 +8,12 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::TemplateIssue::*;
+use super::check::ord_changes;
 use super::lint::lint_templates;
+use super::schema::{Repair, prepared_for_save};
 use super::validate::check_templates;
 use super::*;
+use crate::time::TimestampSecs;
 
 fn field(name: &str) -> NoteField {
     NoteField {
@@ -31,9 +34,21 @@ fn template(name: &str, front: &str, back: &str) -> CardTemplate {
     }
 }
 
-/// A normal note type with fields Front/Back and one card type per `(front, back)` pair.
+/// `nt` as `get_notetype` returns it: every field and template carries its position as `ord`.
+/// The draft check maps the draft onto the saved original by these ords, as save does.
+fn saved(mut nt: Notetype) -> Notetype {
+    for (i, f) in (0u32..).zip(&mut nt.fields) {
+        f.ord = Some(i);
+    }
+    for (i, t) in (0u32..).zip(&mut nt.templates) {
+        t.ord = Some(i);
+    }
+    nt
+}
+
+/// A saved normal note type with fields Front/Back and one card type per `(front, back)` pair.
 fn normal(sides: &[(&str, &str)]) -> Notetype {
-    Notetype {
+    saved(Notetype {
         name: "Linted".into(),
         fields: vec![field("Front"), field("Back")],
         templates: sides
@@ -42,19 +57,20 @@ fn normal(sides: &[(&str, &str)]) -> Notetype {
             .map(|(i, (q, a))| template(&format!("Card {}", i + 1), q, a))
             .collect(),
         ..Notetype::default()
-    }
+    })
 }
 
-/// A cloze note type with fields Text/Back Extra and one card type per `(front, back)` pair.
+/// A saved cloze note type with fields Text/Back Extra and one card type per `(front, back)`
+/// pair.
 fn cloze(sides: &[(&str, &str)]) -> Notetype {
-    Notetype {
+    saved(Notetype {
         config: NotetypeConfig {
             kind: NotetypeKind::Cloze,
             ..NotetypeConfig::default()
         },
         fields: vec![field("Text"), field("Back Extra")],
         ..normal(sides)
-    }
+    })
 }
 
 /// Issues of a single-card-type note type.
@@ -441,11 +457,180 @@ fn issues_serialize_with_the_ts_kinds() {
     );
 }
 
+// --- The lint checks the copy save would write (LINT-SAVE-NORMALIZE): save renames and prunes
+// template references to renamed/removed fields and normalises field names first, so none of
+// these drafts is refused and none may show an issue.
+
+/// The draft check's template issues for `draft`, an edit of the saved `original`.
+fn draft_issues(original: &Notetype, draft: &Notetype) -> Vec<CardTypeIssues> {
+    check_notetype_draft(original, draft)
+        .unwrap()
+        .template_issues
+}
+
+#[test]
+fn reveals_bug_renamed_field_reported_unknown() {
+    let original = normal(&[("{{Front}}", "{{Back}}")]);
+    let mut draft = original.clone();
+    draft.fields[1].name = "Answer".into();
+    assert_eq!(draft_issues(&original, &draft), [clean()]);
+}
+
+#[test]
+fn reveals_bug_nfd_field_name_reported_unknown() {
+    let mut original = normal(&[("{{Front}}", "{{Caf\u{e9}}}")]);
+    original.fields[1].name = "Caf\u{e9}".into();
+    let mut draft = original.clone();
+    // The same name typed decomposed: save stores it as NFC.
+    draft.fields[1].name = "Cafe\u{301}".into();
+    assert_eq!(draft_issues(&original, &draft), [clean()]);
+}
+
+#[test]
+fn reveals_bug_trailing_space_field_reported_unknown() {
+    let original = normal(&[("{{Front}}", "{{Back}}")]);
+    let mut draft = original.clone();
+    draft.fields[1].name = "Back ".into();
+    assert_eq!(draft_issues(&original, &draft), [clean()]);
+}
+
+#[test]
+fn reveals_bug_removed_field_reported_unknown() {
+    // Save prunes `{{Back}}` everywhere, so it's not unknown. The second front is left without a
+    // field: save would quietly add `{{Front}}`, the lint says so (review round 1, item 2).
+    let original = normal(&[("Q {{Front}}", "{{Back}}"), ("{{Back}}", "{{Front}}")]);
+    let mut draft = original.clone();
+    draft.fields.remove(1);
+    assert_eq!(
+        draft_issues(&original, &draft),
+        [
+            clean(),
+            CardTypeIssues {
+                front: vec![NoFrontField],
+                back: vec![]
+            }
+        ]
+    );
+}
+
+// Review round 1, item 1: a field name that is briefly invalid while retyped (save refuses it)
+// must not bring back the unknown-field issues for every template naming that field.
+#[test]
+fn reveals_bug_field_name_being_retyped_reported_unknown() {
+    for retyping in ["", "#", "  ", "{}"] {
+        let original = normal(&[("{{Front}}", "{{Back}}")]);
+        let mut draft = original.clone();
+        draft.fields[1].name = retyping.into();
+        assert_eq!(draft_issues(&original, &draft), [clean()], "{retyping:?}");
+    }
+}
+
+#[test]
+fn reveals_bug_new_unnamed_field_hides_rename() {
+    // A new field without a name yet, next to a pending rename: the rename is still modelled.
+    let original = normal(&[("{{Front}}", "{{Back}}")]);
+    let mut draft = original.clone();
+    draft.fields[0].name = "Question".into();
+    draft.fields.push(NoteField::default());
+    assert_eq!(draft_issues(&original, &draft), [clean()]);
+}
+
+// Review round 1, item 2: save's repair (adding the first field) must not hide the issue the
+// user's own text has.
+#[test]
+fn reveals_bug_rename_hides_no_front_field() {
+    let original = normal(&[("{{Front}}", "{{Back}}"), ("hello", "{{Back}}")]);
+    let mut draft = original.clone();
+    draft.fields[1].name = "Answer".into();
+    let issues = draft_issues(&original, &draft);
+    assert_eq!(issues[0], clean());
+    assert_eq!(issues[1].front, [NoFrontField]);
+}
+
+#[test]
+fn reveals_bug_rename_hides_no_cloze() {
+    let original = cloze(&[("{{Text}}", "{{Back Extra}}")]);
+    let mut draft = original.clone();
+    draft.fields[1].name = "Extra".into();
+    assert_eq!(
+        draft_issues(&original, &draft),
+        [CardTypeIssues {
+            front: vec![NoCloze],
+            back: vec![NoCloze]
+        }]
+    );
+}
+
+// Review round 1, item 4: an original without ords was never saved (`get_notetype` always
+// fills them), so there's no save rewrite to model: the draft is linted as typed. Modelling it
+// would read every field as removed and prune every template.
+#[test]
+fn ordless_note_type_is_linted_as_typed() {
+    let mut nt = normal(&[("{{Front}}", "{{Back}}{{Nope}}")]);
+    for f in &mut nt.fields {
+        f.ord = None;
+    }
+    for t in &mut nt.templates {
+        t.ord = None;
+    }
+    assert_eq!(
+        draft_issues(&nt, &nt),
+        [CardTypeIssues {
+            front: vec![],
+            back: vec![UnknownField {
+                name: "Nope".into()
+            }]
+        }]
+    );
+}
+
+// Review round 1, item 5: save makes a duplicate name unique ("Front+") and points the renamed
+// field's references at it; those references are known fields, so no issue names "Front+". The
+// names issues carry come from the user's own template text.
+#[test]
+fn issues_never_name_a_deduplicated_field() {
+    let original = normal(&[("{{Front}}", "{{Back}}{{Nope}}"), ("{{Back}}", "{{X}}")]);
+    let mut draft = original.clone();
+    draft.fields[1].name = "Front".into();
+    let issues = draft_issues(&original, &draft);
+    assert_eq!(
+        issues,
+        [
+            CardTypeIssues {
+                front: vec![],
+                back: vec![UnknownField {
+                    name: "Nope".into()
+                }]
+            },
+            CardTypeIssues {
+                front: vec![],
+                back: vec![UnknownField { name: "X".into() }]
+            }
+        ]
+    );
+}
+
+#[test]
+fn rename_keeps_real_errors() {
+    // A name save doesn't rewrite stays an issue.
+    let original = normal(&[("{{Front}}", "{{Back}}{{Nope}}")]);
+    let mut draft = original.clone();
+    draft.fields[1].name = "Answer".into();
+    let issues = draft_issues(&original, &draft);
+    assert_eq!(issues[0].front, []);
+    assert_eq!(
+        issues[0].back,
+        [UnknownField {
+            name: "Nope".into()
+        }]
+    );
+}
+
 /// Drift guard: a note type whose lint shows no blocking issue saves, and one that save refuses
 /// shows an issue of the same kind on the refused card type.
 #[test]
 fn lint_agrees_with_save() {
-    let cases = [
+    let unchanged = [
         normal(&[("{{Front}}", "{{Back}}")]),
         normal(&[("{{Front}}", "{{Back}}"), ("{{Back}}", "{{Front}}")]),
         normal(&[("{{Front}}", "{{Back}}"), ("{{Front}}", "{{Front}}")]),
@@ -468,15 +653,75 @@ fn lint_agrees_with_save() {
         cloze(&[("{{cloze:Text}}", "{{cloze:Text}}{{Extra}}")]),
         cloze(&[("{{#c1}}x{{/c1}}", "{{cloze:Text}}")]),
     ];
-    for nt in cases {
-        let issues = lint_templates(&nt);
+    // Edits save rewrites before its check (LINT-SAVE-NORMALIZE), and one it doesn't.
+    type Edit = fn(&mut Notetype);
+    let edited: [(Notetype, Edit); 6] = [
+        (normal(&[("{{Front}}", "{{Back}}")]), |d| {
+            d.fields[1].name = "Answer".into();
+        }),
+        (
+            {
+                let mut nt = normal(&[("{{Front}}", "{{Caf\u{e9}}}")]);
+                nt.fields[1].name = "Caf\u{e9}".into();
+                nt
+            },
+            |d| d.fields[1].name = "Cafe\u{301}".into(),
+        ),
+        (normal(&[("{{Front}}", "{{Back}}")]), |d| {
+            d.fields[1].name = "Back ".into();
+        }),
+        (
+            normal(&[("Q {{Front}}", "{{Back}}"), ("{{Back}}", "{{Front}}")]),
+            |d| {
+                d.fields.remove(1);
+            },
+        ),
+        // The second front is left as just `{{Front}}`, the first front's twin.
+        (
+            normal(&[("{{Front}}", "{{Back}}"), ("{{Back}}", "{{Front}}")]),
+            |d| {
+                d.fields.remove(1);
+            },
+        ),
+        (normal(&[("{{Front}}", "{{Back}}{{Nope}}")]), |d| {
+            d.fields[1].name = "Answer".into();
+        }),
+    ];
+    let pairs = unchanged
+        .into_iter()
+        .map(|nt| (nt.clone(), nt))
+        .chain(edited.into_iter().map(|(original, edit)| {
+            let mut draft = original.clone();
+            edit(&mut draft);
+            (original, draft)
+        }));
+    for (original, draft) in pairs {
+        let issues = check_notetype_draft(&original, &draft)
+            .unwrap()
+            .template_issues;
+        let prepared = |repair| {
+            let map = ord_changes(&original, &draft).unwrap().field_map;
+            prepared_for_save(&original, draft.clone(), &map, TimestampSecs(0), repair).unwrap()
+        };
+        // The lint reads the renamed/pruned copy before save's repair, so it matches that copy's
+        // check exactly. Save's own copy only adds the first field where that copy has no field
+        // or cloze, so a lint with no blocking issue means save accepts.
+        let nt = prepared(Repair::No);
         let blocking = |i: &TemplateIssue| *i != UnclosedTag;
         let any_blocking = issues
             .iter()
             .any(|c| c.front.iter().chain(&c.back).any(blocking));
+        if !any_blocking {
+            assert!(
+                check_templates(&prepared(Repair::Yes)).is_ok(),
+                "lint is clean but save refuses {:?}",
+                draft.templates
+            );
+        }
         let label = format!(
             "{:?}",
-            nt.templates
+            draft
+                .templates
                 .iter()
                 .map(|t| (&t.config.q_format, &t.config.a_format))
                 .collect::<Vec<_>>()
@@ -541,6 +786,16 @@ fn lint_latency() {
         })
         .collect();
     nt.config.kind = NotetypeKind::Normal;
+    // As the manager sends it: a saved note type, ords filled.
+    let nt = saved(nt);
+    // A pending rename of a field every side names: the check models save's template rewrite.
+    let mut renamed = nt.clone();
+    let header = renamed
+        .fields
+        .iter_mut()
+        .find(|f| f.name == "Header")
+        .unwrap();
+    header.name = "Title".into();
     let bytes: usize = nt
         .templates
         .iter()
@@ -558,6 +813,12 @@ fn lint_latency() {
         std::hint::black_box(check_notetype_draft(&nt, &nt).unwrap());
     }
     let check = start.elapsed() / runs;
+    let _ = check_notetype_draft(&nt, &renamed).unwrap();
+    let start = Instant::now();
+    for _ in 0..runs {
+        std::hint::black_box(check_notetype_draft(&nt, &renamed).unwrap());
+    }
+    let check_renamed = start.elapsed() / runs;
     let start = Instant::now();
     for _ in 0..runs {
         std::hint::black_box(lint_templates(&nt));
@@ -579,8 +840,12 @@ fn lint_latency() {
     }
     let parse = start.elapsed() / runs;
     println!(
-        "lint_latency: {bytes} template bytes, check_notetype_draft {check:?}, lint {lint:?}, \
-         parse only {parse:?}"
+        "lint_latency: {bytes} template bytes, check_notetype_draft {check:?}, with a pending \
+         rename {check_renamed:?}, lint {lint:?}, parse only {parse:?}"
     );
     assert_eq!(lint_templates(&nt), vec![clean(); 10]);
+    assert_eq!(
+        check_notetype_draft(&nt, &renamed).unwrap().template_issues,
+        vec![clean(); 10]
+    );
 }

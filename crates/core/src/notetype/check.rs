@@ -3,8 +3,9 @@
 //! and the template lint (NOTETYPE-LINT-CORE, `lint.rs`). Pure: no collection, no transaction,
 //! nothing written.
 //!
-//! The schema answer comes from [`ord_changes`], the same function `update_notetype` uses, so the
-//! preview can't drift from what save does.
+//! The schema answer comes from [`ord_changes`], the same function `update_notetype` uses, and the
+//! lint runs on the copy save would check (`schema::prepared_for_save`), so the preview can't
+//! drift from what save does.
 //!
 //! The name rules are the manager's, stricter than Anki's save (ANALYSIS §11.6): Anki silently
 //! fixes bad characters and appends `+` to duplicates, and never refuses a `SPECIAL_FIELDS` name.
@@ -15,9 +16,11 @@ use unicase::UniCase;
 
 use crate::error::{AppError, Result};
 use crate::text::normalize_to_nfc;
+use crate::time::TimestampSecs;
 
 use super::Notetype;
 use super::lint::{CardTypeIssues, lint_templates};
+use super::schema::{Repair, prepared_for_save};
 
 /// Why the note types manager refuses a field or template name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -55,15 +58,106 @@ pub struct NotetypeDraftCheck {
 /// Errors like save does: `InvalidInput` for a changed kind or a bad/duplicate `ord`. As on
 /// save, `draft.config.sort_field_idx` is a position in `draft.fields`.
 pub fn check_notetype_draft(original: &Notetype, draft: &Notetype) -> Result<NotetypeDraftCheck> {
-    let schema_change = ord_changes(original, draft)?.schema_change();
+    let changes = ord_changes(original, draft)?;
     let field_names: Vec<&str> = draft.fields.iter().map(|f| f.name.as_str()).collect();
     let template_names: Vec<&str> = draft.templates.iter().map(|t| t.name.as_str()).collect();
     Ok(NotetypeDraftCheck {
-        schema_change,
+        schema_change: changes.schema_change(),
         fields: name_problems(&field_names, Item::Field),
         templates: name_problems(&template_names, Item::Template),
-        template_issues: lint_templates(draft),
+        template_issues: lint_as_saved(original, draft, &changes.field_map),
     })
+}
+
+/// The template lint of the copy save would check (LINT-SAVE-NORMALIZE): field names normalised
+/// and references to renamed/removed fields renamed/pruned, as save does before its check. Save's
+/// repair (adding the first field to a side left without one) is not applied, so the lint still
+/// reports that gap in the user's text. Index-aligned with `draft.templates`: the cloze card types
+/// save drops get no issues.
+///
+/// - Fast path, most keystrokes (template text): no field renamed or removed and every name is
+///   one save keeps, so the draft is the copy save checks.
+/// - An original without ords was never saved (`get_notetype` fills them): there is no save
+///   rewrite to model, so the draft is linted as typed.
+/// - A field name save would refuse (empty, only stripped characters: being retyped) keeps its
+///   saved name, or is left out if the field is new, so it doesn't hide the other renames.
+/// - Anything else save can't normalise (no fields, no templates) is linted as typed; save
+///   reports it.
+fn lint_as_saved(
+    original: &Notetype,
+    draft: &Notetype,
+    field_map: &[Option<usize>],
+) -> Vec<CardTypeIssues> {
+    if !has_ords(original) || names_kept(original, draft, field_map) {
+        return lint_templates(draft);
+    }
+    let (lintable, field_map) = with_lintable_names(original, draft, field_map);
+    match prepared_for_save(original, lintable, &field_map, TimestampSecs(0), Repair::No) {
+        Ok(prepared) => {
+            let mut issues = lint_templates(&prepared);
+            issues.resize_with(draft.templates.len(), CardTypeIssues::default);
+            issues
+        }
+        Err(_) => lint_templates(draft),
+    }
+}
+
+/// Every field and template has an `ord`, as a note type read back from storage does.
+fn has_ords(notetype: &Notetype) -> bool {
+    notetype.fields.iter().all(|f| f.ord.is_some())
+        && notetype.templates.iter().all(|t| t.ord.is_some())
+}
+
+/// Save would store `draft`'s field names unchanged and rewrite no template: every original field
+/// is kept under its saved name, and new names are already normalised and unique.
+fn names_kept(original: &Notetype, draft: &Notetype, field_map: &[Option<usize>]) -> bool {
+    let all_kept = (0..original.fields.len()).all(|i| field_map.contains(&Some(i)));
+    let same_names = draft.fields.iter().zip(field_map).all(|(f, o)| match o {
+        Some(i) => original
+            .fields
+            .get(*i)
+            .is_some_and(|saved| saved.name == f.name),
+        None => crate::storage::fixed_field_name(&f.name) == f.name,
+    });
+    let mut seen = std::collections::HashSet::new();
+    all_kept
+        && same_names
+        && draft
+            .fields
+            .iter()
+            .all(|f| seen.insert(UniCase::new(f.name.as_str())))
+}
+
+/// `draft` with the names save would refuse replaced, and its field map to match: a field whose
+/// name normalises to nothing keeps its saved name (a new one is left out), and an empty note type
+/// or template name gets a stand-in (the lint doesn't read them).
+fn with_lintable_names(
+    original: &Notetype,
+    draft: &Notetype,
+    field_map: &[Option<usize>],
+) -> (Notetype, Vec<Option<usize>>) {
+    let mut lintable = draft.clone();
+    let fields = std::mem::take(&mut lintable.fields);
+    let mut map = Vec::with_capacity(field_map.len());
+    for (mut field, &from) in fields.into_iter().zip(field_map) {
+        if crate::storage::fixed_field_name(&field.name).is_empty() {
+            match from.and_then(|i| original.fields.get(i)) {
+                Some(saved) => field.name.clone_from(&saved.name),
+                None => continue,
+            }
+        }
+        lintable.fields.push(field);
+        map.push(from);
+    }
+    if lintable.name.replace('"', "").is_empty() {
+        lintable.name = "-".into();
+    }
+    for template in &mut lintable.templates {
+        if template.name.replace('"', "").is_empty() {
+            template.name = "-".into();
+        }
+    }
+    (lintable, map)
 }
 
 /// Which list a name belongs to: fields get every rule, templates only empty and duplicate.

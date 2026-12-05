@@ -347,3 +347,40 @@ fn preview_matches_save_when_out_of_range_clamps_to_the_same_field() {
     let saved = col.get_notetype(id).unwrap().unwrap();
     assert_eq!(saved.config.sort_field_idx, 1);
 }
+
+// LINT-SAVE-NORMALIZE: a draft the check passes saves. The field is renamed (with a trailing
+// space save trims) while the template still names the old field: save rewrites the template,
+// so the lint must be clean too.
+#[test]
+fn draft_without_issues_saves() {
+    let clock = FixedClock::at_secs(1_710_000_000);
+    let mut col = Collection::new_in_memory(clock.clone()).unwrap();
+    let mut stock = nt(&["Front", "Back"], &["Card 1"]);
+    stock.templates[0].ord = None;
+    for f in &mut stock.fields {
+        f.ord = None;
+    }
+    let id = col.add_notetype(stock).unwrap().output;
+    let original = col.get_notetype(id).unwrap().unwrap();
+    clock.advance_secs(10);
+
+    let mut draft = original.clone();
+    draft.fields[1].name = "Answer ".into();
+    let check = check_notetype_draft(&original, &draft).unwrap();
+    assert!(
+        check
+            .template_issues
+            .iter()
+            .all(|c| c.front.is_empty() && c.back.is_empty()),
+        "{:?}",
+        check.template_issues
+    );
+    col.update_notetype(draft).unwrap();
+    let saved = col.get_notetype(id).unwrap().unwrap();
+    assert_eq!(saved.fields[1].name, "Answer");
+    assert!(
+        saved.templates[0].config.a_format.contains("{{Answer}}"),
+        "{}",
+        saved.templates[0].config.a_format
+    );
+}
