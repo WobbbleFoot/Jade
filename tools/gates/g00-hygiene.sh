@@ -46,7 +46,7 @@ fi
 if in_lane rust-lint && paths_match '^tools/gates/' '^tools/agent-target\.sh$' '^\.github/workflows/ci\.yml$' '^tools/ci/apt-install\.sh$' '^\.github/actions/linux-setup/'; then
   # The gates' own self-tests (seconds): run_logged, the JUnit reuse check (CI-SPEED) and the
   # per-agent target dir slots (TOOLING-2), quick-level reuse and crate selection (TEST-OPT C, D) and the CI lanes (A1).
-  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/nextest_junit.sh && bash tools/gates/tests/agent_target.sh && bash tools/disk-guard.test.sh && bash tools/gates/tests/disk_min.sh && bash tools/gates/tests/g06_visual.sh && bash tools/gates/tests/gate_id.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh && bash tools/gates/tests/reuse.sh && bash tools/gates/tests/touched_packages.sh && bash tools/gates/tests/vitest_selection.sh && bash tools/gates/tests/lanes.sh && bash tools/gates/tests/ci_fanout.sh && bash tools/gates/tests/run_paths.sh && bash tools/gates/tests/apt_install.sh' || fail "gate self-tests"
+  run_logged g0-gate-selftests bash -c 'bash tools/gates/tests/run_logged.sh && bash tools/gates/tests/junit_check.sh && bash tools/gates/tests/nextest_junit.sh && bash tools/gates/tests/agent_target.sh && bash tools/disk-guard.test.sh && bash tools/gates/tests/disk_min.sh && bash tools/gates/tests/g06_visual.sh && bash tools/gates/tests/gate_id.sh && bash tools/gates/tests/changed_paths.sh && bash tools/gates/tests/audit_offline.sh && bash tools/gates/tests/reuse.sh && bash tools/gates/tests/touched_packages.sh && bash tools/gates/tests/vitest_selection.sh && bash tools/gates/tests/lanes.sh && bash tools/gates/tests/ci_fanout.sh && bash tools/gates/tests/run_paths.sh && bash tools/gates/tests/apt_install.sh && bash tools/gates/tests/no_gh.sh' || fail "gate self-tests"
   did+=(gates)
 fi
 # `/?$`: paths_match gives a deleted file a trailing slash (round 1 SHOULD 7). Stylesheets and
@@ -60,8 +60,10 @@ if in_lane app && paths_match '^app/src/.*\.test\.tsx?/?$' '\.css/?$' '^app/src-
 fi
 # The Playwright test-impact selector's and recorder's own tests (TEST-OPT B; seconds, needs
 # app/node_modules for the TypeScript parser and Playwright).
+# run_without_gh: CI's G0 lane has no gh login, so these run with gh cut off here too (red main,
+# run 47473518746). Any future self-test that touches gh must also run through run_without_gh.
 if in_lane app && paths_match '^tools/impact/' '^app/e2e/impact\.ts$'; then
-  run_logged g0-impact-tests node --test tools/impact/select.test.mjs tools/impact/probe.test.mjs tools/impact/recorder.test.mjs tools/impact/shadow-status.test.mjs tools/impact/e2e-affected.test.mjs || fail "impact tests"
+  run_logged g0-impact-tests run_without_gh node --test tools/impact/select.test.mjs tools/impact/probe.test.mjs tools/impact/recorder.test.mjs tools/impact/shadow-status.test.mjs tools/impact/e2e-affected.test.mjs || fail "impact tests"
   did+=(impact)
 fi
 # JADE-RENAME (A-NAME-JADE): the old product name must not come back anywhere, so --check scans the
