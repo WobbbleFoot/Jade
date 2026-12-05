@@ -2,7 +2,40 @@
 
 Written 2026-11-30T09:07Z (`date -u`) by the Apple Designer session `redesign-athena-ux-plan` (id `4439f725`), at wobbblefoot's request, verbatim: "can you write a detailed handoff for the next apple designer agent?"
 
-> **Current state, 2026-12-05T02:01Z (refreshed in AW-REF-c1; everything below this box is the 2026-11-30 record and is history, not status).**
+## 0. Successor start here (written 2026-12-05T02:29Z; refresh after every merge)
+
+Everything from §1 down is the 2026-11-30 record: history, not status. This section and the state box below it are the status.
+
+**Who you are:** the Apple Designer (`claude --agent apple-designer`), worktree `/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer`. Equal lead with the master; you merge your own AW steps by ORCHESTRATION §12 (MERGE-LOCK from the master, `git switch --detach origin/main`, `git merge --no-ff --no-commit <branch>`, `git restore --source=origin/main --staged --worktree -- docs/orchestration`, quick gate, commit with the trailer, `git push origin HEAD:main`, MERGED <sha>, watch main's CI with `gh run watch`, MERGE-UNLOCK). Log every event in `notes/apple-designer-log.md` with `date -u`; carry the log between branches (copy the file, it is not on main).
+
+**Owner rules in force:**
+- Coordinate, don't code (owner 2026-12-04, verbatim: "I want you to give more coding work to your subagents with the appropriate skills while you act more like the co-ordinator. You will also report to master regarding this"). Helpers code in their own worktrees (`../apple-designer-<id>`, branch `agent/apple-designer/<STEP>-<id>`), Opus at medium effort; you brief, review every diff, merge into your step branch, own design decisions, pictures and reports.
+- Skill cap (owner, 2026-12-05): at most 7 skills per step for you, at most 3 per helper (SKILLS.md "Skill cap").
+- Overnight (A-OVERNIGHT-2026-12-05, `record:docs/orchestration/MORNING2.md`): "Continue with Motion work and if that is finished and I am still not here then continue with all designer tasks and Ill take a look in the morning". Plans and approvals come from the master (PLAN-OK). Decisions go to MORNING2.md through the master as "time · decision · why · undo" lines.
+- Compaction: two auto-compacts allowed; before a third, write this handoff, send it to the master, stop.
+- Machine: T480, 15 GB. At most 2 helpers running vitest at once; Playwright only in a slot the master grants ("slot start"/"slot done" to the master); `tools/disk-guard.sh ensure 20` before Rust builds; no Playwright while the master runs G6.
+
+**Work order:** AW-REF-c1 → AW-REF-c2 (each under MERGE-LOCK) → owner's gate P19.05 (morning; keep the Study pictures ready) → AW-MOTION-b → AW-MOTION-c → G6-GLOBAL-BUDGET → AW-READ / AW-WORK / AW-REST (plan 4 order) → AW-CLEAN. Every step is plan-first to the master.
+
+**AW-REF-c (plan 11, `notes/apple-designer-plan-11-ref-c.md`, PLAN-OK with owner answers: Focus layout "Add it now"; "No hint line").**
+- Branch `agent/apple-designer/AW-REF-c1`, head `ac8db644` (+ log commits). In it, each diff reviewed by me:
+  - `b1ad73db` Focus layout (Study folds the sidebar; toggle opens it for the visit; nothing saved) + `study-focus.test.tsx`.
+  - H1 `03207b07` `formatAnswerIntervalLong` ("in under 10 min", "in 4 days"; ICU plurals).
+  - H2 `6f72d83a` `SessionBar` primitive (Progress.tsx; fill = accent, cap = last answer's data colour, translate only, 160 ms). **Open:** judge in the picture whether a green Good cap stands out on the Glaukos accent fill; if not, make the fill neutral (`bg-label-2`).
+  - H4 `e2d0f9d5` AppFrame.test retarget (opens the sidebar before checking no row is current).
+  - H6 `6300f22f` + `e2efc31c` card stage: `<Tile padding="md">`, top anchor `max(32, 50cqh − --study-card-anchor)` (new token 240), next card = 100 ms opacity fade, no movement; scroll to `#answer` measured from `[data-card-host]` (retarget 1800 → 1792); motion-rules KNOWN entries for Reviewer removed.
+  - H5 `2df9f72f` two-line answer buttons (Good filled accent, others fill-3, `rounded-tall`, key hint aria-hidden), names = visible words "Good, in 4 days" (WCAG 2.5.3; my decision; master accepted). 12 retargets listed in H5's report (10 vitest, e2e `card-frame-reveal.spec.ts:30`, `a11y/keyboard.flows.spec.ts:91`, `docs/A11Y_WALKTHROUGH.md:97`); `study.nextIn`, `ratingWithInterval` deleted.
+  - H7 `ac8db644` Study bar: leave IconButton (End Session), deck path "Spanish › Vocabulary" (`deck-path.ts`; full path sr-only + tooltip), SessionBar (answered/(answered+remaining), `lastRating` in the snapshot, reset in `restart()`), 5 s undo chip (always in its slot, fades, inert after; focus moves to the card area), undo/redo of an answer pops/pushes history (`undoAnswer`/`redoAnswer`, from the core's op `answerCard`), count tooltips. Retarget: Reviewer.test deck heading.
+  - Combined: 119 files / 1698 vitest green (study, app-frame, design, settings, i18n), tsc clean. Full vitest suite NOT yet run on the branch.
+- **In flight now:** H3 (worktree `../apple-designer-c1-e2e`, branch `agent/apple-designer/AW-REF-c1-e2e`) writing `app/e2e/study/reviewer.spec.ts` (question stays put, no transform, ten answers, layout shift 0 with the undo chip, answer → next < 50 ms), 1 worker, port 1499. **Playwright slot is open** ("slot start" sent 02:2xZ).
+- **Left for c1:** merge H3 after review; run the named specs (card-frame-reveal, a11y/keyboard.flows, image-occlusion-review, nav/screen-change, smooth/toolbar-band) and the full vitest once; regenerate `study-*` gallery pictures ×3 themes + new Deep Jade light/dark Study pictures (add to the "gallery Deep Jade" describe in gallery.visual.spec.ts); gallery.a11y on study entries; look at every picture; DESIGN_SYSTEM §3/§5.3 corrections (no gloss; names = visible words; session bar cap; anchor token); `study*` into `MIGRATED`; report `reports/AW-REF-c1.md` with every D4 retarget before → after; quick gate + G7; master review; §12 merge. Size check: if c1 > ~600 lines without tests, the master wanted it split (c1a bar + buttons, c1b stage + motion + focus) — it is past that; tell the master the measured size and ask before merging as one.
+- **AW-REF-c2 (end screen):** not started; plan 11 §c2 is the brief (mark at Study open, summary/streak/congrats from core, ring sweep old→new ≤ 400 ms, "6 cards done.", streak sentence, three fact tiles, Keep going · N cards left in place with collection scope keeping the mark, one test per mock scenario `ipc/mock/scenarios/study-summary.ts`).
+
+**Merged on main since 12-03 (own):** SIDEBAR-SETTINGS `b8827e76`, FLAKE-UNDER-LOAD `c0554331`, TOOLBAR-MATERIAL-UNSCROLLED `ad573312`, SCREEN-HOLD-OWED-TEST `4a3a99f9`, G6-FRAME-SENSITIVITY `ab7dd18d`, THEME-DEEP-JADE-BOOST `eb0cd0aa` (owner chose 180 %); V1-HIDE-b via BATCH-79 `1051061c`.
+
+**Queued for me:** G6-GLOBAL-BUDGET (measure noise across all gallery.visual shots, tighter global maxDiffPixels, overlays keep a looser budget); AW-MOTION-b/c (plan 10, `notes/apple-designer-plan-10-motion.md` on branch AW-MOTION-a).
+
+> **Step table, 2026-12-05T02:29Z.**
 >
 > | Step | Id | State |
 > |---|---|---|
