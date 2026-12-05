@@ -640,8 +640,9 @@
    on the list or a wrapper, never on the same element) stays the only rise there. No marked
    element carries data-enter: one element runs one `animation`, and the stronger rule would drop
    the other. Only inside a screen ([data-screen-main]), as the entrance is: the gallery keeps the
-   static look. Without view timelines, and under Reduce Motion (the setting or the system's),
-   the static look is all there is. */
+   static look. Without view timelines, and under Reduce Motion, the static look is all there
+   is. Reduce Motion is the app's `.reduce-motion` class alone, as everywhere: it follows the
+   system unless the user sets it On or Off, and a media query here would override an Off. */
 @supports (animation-timeline: view()) {
   [data-screen-main] [data-reveal] {
     animation: tile-reveal var(--motion-ease-out) both;
@@ -651,12 +652,6 @@
 
   .reduce-motion [data-screen-main] [data-reveal] {
     animation: none;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    [data-screen-main] [data-reveal] {
-      animation: none;
-    }
   }
 
   @keyframes tile-reveal {

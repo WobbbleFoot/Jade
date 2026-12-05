@@ -4,7 +4,7 @@
  * AW-MOTION-b b2 (DESIGN_SYSTEM §2.5 "Scroll"): the below-the-fold reveal. Tiles marked
  * `data-reveal` fade in and rise `--motion-rise` as they first enter view, on a view timeline
  * behind `@supports (animation-timeline: view())` (the static look is the fallback), on transform
- * and opacity only, and not at all under Reduce Motion.
+ * and opacity only, and not at all under Reduce Motion (the app's `.reduce-motion` class).
  */
 import { readFileSync } from "node:fs";
 
@@ -111,16 +111,15 @@ describe("the below-the-fold reveal's CSS (§2.5 Scroll)", () => {
     }
   });
 
-  it("is off under Reduce Motion: the app's setting and the system's", () => {
+  it("is off under Reduce Motion, by the app's class alone (it follows the system unless set)", () => {
     const off = (b: Block) =>
       declarations(b.body).some((d) => d.prop === "animation" && d.value === "none");
     expect(revealRules.some((b) => /(?<!:not\()\.reduce-motion\b/.test(b.prelude) && off(b))).toBe(
       true,
     );
+    // No media query of its own: one would override a user who set Reduce Motion to Off.
     expect(
-      revealRules.some(
-        (b) => b.context.includes("@media (prefers-reduced-motion: reduce)") && off(b),
-      ),
-    ).toBe(true);
+      revealRules.filter((b) => b.context.some((c) => c.includes("prefers-reduced-motion"))),
+    ).toEqual([]);
   });
 });
