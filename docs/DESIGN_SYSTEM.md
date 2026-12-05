@@ -15,7 +15,7 @@
 ## 1. Principles
 
 1. **Content first.** The card is the hero. Chrome recedes; controls appear when needed and get out of the way while studying.
-2. **One obvious next action** on every screen ("Study Now", "Show Answer", "Add"). It is the screen's one filled primary pill (§3). Everything else is a quiet pill, a plain link or behind a menu.
+2. **One obvious next action** on every screen ("Study Now", "Show Answer", "Add"). It is the screen's one filled primary pill (§3); Study is the exception: its Show Answer is tinted, not filled, and its four answer buttons look alike (owner, 2026-12-05, §5.3). Everything else is a quiet pill, a plain link or behind a menu.
 3. **Instant.** Every interaction gives feedback within 100 ms; answering a card feels *physical* — never waits.
 4. **Keyboard-complete, pointer-friendly.** Every action has a shortcut, and is discoverable through menus, tooltips and ⌘K.
 5. **Forgiving.** Every destructive action is undoable (⌘Z), or confirmed with a clear explanation when it can't be undone (full sync, deleting a deck with cards).
