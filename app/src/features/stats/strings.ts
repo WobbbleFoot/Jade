@@ -145,6 +145,8 @@ export const STRINGS = {
   retention: {
     title: t("stats.retention.title"),
     subtitle: t("stats.retention.subtitle"),
+    /** Tooltip on the Last year / All time rows: they only see the selected range's reviews. */
+    rangeHint: t("stats.retention.rangeHint"),
     periods: {
       today: t("stats.retention.periods.today"),
       yesterday: t("stats.retention.periods.yesterday"),

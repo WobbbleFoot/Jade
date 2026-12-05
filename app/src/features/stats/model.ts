@@ -27,6 +27,28 @@ export function pastSpan(range: StatsRange, days: readonly { day: number }[]): n
   return Math.max(30, 1 - oldest);
 }
 
+/**
+ * The first day of the Reviews graph, like the reference app (ts/routes/graphs/reviews.ts:97-110):
+ * a month shows 31 days (−30..0), a year 365 (−364..0); "all" starts at the oldest review day
+ * (`min(reviewCount.keys())`), never later than −30. Pass the review days only.
+ */
+export function reviewsFirstDay(range: StatsRange, reviews: readonly { day: number }[]): number {
+  if (range === "month") return -30;
+  if (range === "year") return -364;
+  return reviews.reduce((min, r) => Math.min(min, r.day), -30);
+}
+
+/**
+ * The True Retention rows the selected range cuts short: the backend reads the revlog from
+ * `days + 1` days back (graphs.rs true_retention), all of it for "all". A month (31 days read)
+ * cuts Last year and All time; a year (366 days read) only All time.
+ */
+export function retentionCutRows(range: StatsRange): readonly ("year" | "allTime")[] {
+  if (range === "month") return ["year", "allTime"];
+  if (range === "year") return ["allTime"];
+  return [];
+}
+
 /** The days shown for Future Due: `[0, to]`. */
 export function futureSpan(range: StatsRange, days: readonly { day: number }[]): number {
   if (range !== "all") return RANGE_DAYS[range];

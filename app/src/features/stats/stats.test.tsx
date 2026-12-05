@@ -1,5 +1,5 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { renderThemed } from "../../design/testing";
@@ -166,6 +166,72 @@ describe("Statistics screen", () => {
     const { user, dispatched } = setup();
     await user.click(await screen.findByRole("button", { name: "Browse cards due today" }));
     expect(dispatched).toEqual(["openBrowse"]);
+  });
+
+  it("shows 31 days of Reviews for a month, like the reference app", async () => {
+    // ts/routes/graphs/reviews.ts:97-110: the month range starts at day −30.
+    setup();
+    const section = (await heading("Reviews")).closest("section");
+    if (!section) throw new Error("no section");
+    const table = within(section).getByRole("table", { hidden: true });
+    expect(within(table).getAllByRole("rowheader", { hidden: true })).toHaveLength(31);
+    expect(within(table).getByRole("rowheader", { name: "−30d", hidden: true })).toBeTruthy();
+  });
+
+  it("explains the range-limited retention rows in a tooltip, labels unchanged", async () => {
+    const { user } = setup();
+    const table = await screen.findByRole("table", { name: "How often you remember" });
+    const hint = "Counts reviews in the selected range.";
+    for (const name of ["Last year", "All time"]) {
+      const header = within(table).getByRole("rowheader", { name });
+      const trigger = within(header).getByText(name);
+      expect(trigger).toHaveAttribute("tabindex", "0");
+      expect(trigger).toHaveAccessibleDescription(hint);
+    }
+    for (const name of ["Today", "Yesterday", "Last week", "Last month"])
+      expect(
+        within(within(table).getByRole("rowheader", { name })).getByText(name),
+      ).not.toHaveAttribute("tabindex");
+    // Keyboard focus opens the tooltip; Escape closes it (WCAG 1.4.13). The hidden description
+    // span is not the tooltip, so it is ignored here.
+    const shown = { ignore: "script, style, [hidden]" };
+    act(() => {
+      within(within(table).getByRole("rowheader", { name: "Last year" }))
+        .getByText("Last year")
+        .focus();
+    });
+    expect(await screen.findByText(hint, shown)).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByText(hint, shown)).toBeNull();
+    });
+  });
+
+  it.each([
+    // The backend reads the revlog from `days + 1` days back (graphs.rs:360-363): a month cuts
+    // Last year and All time short, a year only All time, "all" nothing.
+    ["month", ["Last year", "All time"]],
+    ["year", ["All time"]],
+    ["all", []],
+  ] as const)("hints only the retention rows the %s range cuts short", async (range, hinted) => {
+    setup({ defaultRange: range });
+    const table = await screen.findByRole("table", { name: "How often you remember" });
+    for (const name of ["Today", "Yesterday", "Last week", "Last month", "Last year", "All time"]) {
+      const label = within(within(table).getByRole("rowheader", { name })).getByText(name);
+      if ((hinted as readonly string[]).includes(name))
+        expect(label).toHaveAccessibleDescription("Counts reviews in the selected range.");
+      else expect(label).not.toHaveAttribute("tabindex");
+    }
+  });
+
+  it("lays out Today as a full-width band and Future Due wide (§5.8 order kept)", async () => {
+    setup();
+    const today = (await heading("Today")).closest("section");
+    const future = (await heading("Coming up")).closest("section");
+    expect(today).toHaveClass("col-span-full");
+    expect(future).toHaveClass("col-span-full");
+    // §5.8: 12 px between tiles.
+    expect(today?.parentElement).toHaveClass("gap-3");
   });
 
   it("switches reviews between count and time", async () => {

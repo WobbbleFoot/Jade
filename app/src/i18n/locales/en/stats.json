@@ -70,6 +70,7 @@
   "stats.retention.periods.week": "Last week",
   "stats.retention.periods.year": "Last year",
   "stats.retention.periods.yesterday": "Yesterday",
+  "stats.retention.rangeHint": "Counts reviews in the selected range.",
   "stats.retention.retention": "Share remembered",
   "stats.retention.subtitle": "How often you pressed Hard, Good or Easy instead of Again on reviews. Also called true retention. Learning steps are not counted.",
   "stats.retention.title": "How often you remember",

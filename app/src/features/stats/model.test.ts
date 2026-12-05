@@ -7,6 +7,7 @@ import {
   futureSpan,
   isEmpty,
   pastSpan,
+  reviewsFirstDay,
   scopeSearch,
   spanLabel,
   todaySummary,
@@ -21,6 +22,16 @@ describe("stats model", () => {
     expect(pastSpan("all", [{ day: -400 }])).toBe(401);
     expect(pastSpan("all", [])).toBe(30);
     expect(futureSpan("all", [{ day: 90 }])).toBe(91);
+  });
+
+  it("starts Reviews where the reference app does (31 days for a month)", () => {
+    // ts/routes/graphs/reviews.ts:97-110: month -30, year -364, all = the oldest review day
+    // (never later than -30, so a short history still shows a month).
+    expect(reviewsFirstDay("month", [])).toBe(-30);
+    expect(reviewsFirstDay("year", [])).toBe(-364);
+    expect(reviewsFirstDay("all", [{ day: -400 }])).toBe(-400);
+    expect(reviewsFirstDay("all", [{ day: -3 }])).toBe(-30);
+    expect(reviewsFirstDay("all", [])).toBe(-30);
   });
 
   it("keeps axis labels short (no collisions in worst cases)", () => {

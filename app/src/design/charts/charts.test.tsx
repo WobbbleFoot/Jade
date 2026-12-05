@@ -304,6 +304,56 @@ describe("RetentionTable", () => {
     expect(screen.getByRole("region", { name: "True retention" })).toBe(t.parentElement);
     expect(screen.getAllByRole("region")).toHaveLength(1);
   });
+
+  it("gives a hinted period a focusable label described by its hint", () => {
+    const zero = { passed: 0, failed: 0 };
+    const row = { young: zero, mature: zero };
+    const table: TrueRetentionTable = {
+      today: row,
+      yesterday: row,
+      week: row,
+      month: row,
+      year: row,
+      allTime: row,
+    };
+    const periods = {
+      today: "Today",
+      yesterday: "Yesterday",
+      week: "Week",
+      month: "Month",
+      year: "Year",
+      allTime: "All time",
+    };
+    render(
+      <RetentionTable
+        title="True retention"
+        table={table}
+        periodHints={{ year: "In range." }}
+        labels={{
+          periods,
+          young: "Young",
+          mature: "Mature",
+          total: "Total",
+          passed: "Pass",
+          failed: "Fail",
+          retention: "Rate",
+          period: "Period",
+        }}
+      />,
+    );
+    const t = screen.getByRole("table", { name: "True retention" });
+    // The row header's name stays the label; the hint is a description, not part of the name.
+    const year = within(t).getByRole("rowheader", { name: "Year" });
+    const trigger = within(year).getByText("Year");
+    expect(trigger).toHaveAttribute("tabindex", "0");
+    expect(trigger).toHaveAccessibleDescription("In range.");
+    // The focus ring (3 px + 2 px offset) must not be clipped by the scroll box: the box pads
+    // 6 px on every side and pulls back by the same amount, so the table does not move.
+    expect(t.parentElement).toHaveClass("-m-1.5", "p-1.5");
+    expect(
+      within(t).getByRole("rowheader", { name: "Month" }).querySelector("[tabindex]"),
+    ).toBeNull();
+  });
 });
 
 // DESIGN_SYSTEM §3 Charts: tick labels `fine`, legends, captions and tooltips `ui`, titles

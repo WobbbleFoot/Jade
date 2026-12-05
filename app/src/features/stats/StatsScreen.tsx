@@ -42,6 +42,8 @@ import {
   isEmpty,
   pastSpan,
   RANGE_DAYS,
+  retentionCutRows,
+  reviewsFirstDay,
   scopeSearch,
   spanLabel,
   type StatsRange,
@@ -72,8 +74,10 @@ type Load =
 
 export const SCREEN = "flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto bg-window";
 export const CARD = "flex min-w-0 flex-col gap-3 rounded-xl bg-content p-4 shadow-raised";
-/** Two columns from ~46rem; charts measure their own width. */
-export const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-4";
+/** Two columns from ~46rem; charts measure their own width. Tiles 12 px apart (§5.8). */
+export const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3";
+/** Today's counters in one row that wraps on narrow windows. */
+const TODAY_STATS = "grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-x-4 gap-y-3";
 
 const REVIEW_SERIES: SeriesDef[] = REVIEW_KINDS.map((k) => ({
   key: k,
@@ -89,6 +93,13 @@ const BUTTON_SERIES: SeriesDef[] = (["again", "hard", "good", "easy"] as const).
   label: STRINGS.buttons[k],
   color: BUTTON_COLORS[i] ?? "chart-good",
 }));
+
+/**
+ * A tooltip on the True Retention rows the selected range cuts short (owner 2026-12-05:
+ * "Tooltip only"); rows with complete data get none.
+ */
+const retentionHints = (range: StatsRange) =>
+  Object.fromEntries(retentionCutRows(range).map((p) => [p, STRINGS.retention.rangeHint]));
 
 function Card({ children, wide }: { children: ReactNode; wide?: boolean }) {
   return <section className={wide ? `${CARD} col-span-full` : CARD}>{children}</section>;
@@ -181,43 +192,47 @@ export function StatsScreen({
   } else {
     const g = load.data;
     const past = pastSpan(range, [...g.reviews, ...g.added]);
+    const reviewsFrom = reviewsFirstDay(range, g.reviews);
     const future = futureSpan(range, g.futureDue);
     const today = todaySummary(g.today);
     const pct = (v: number | null) => (v === null ? "—" : percent.format(v));
     body = (
       <div className={GRID}>
-        <Card>
-          <h2 className="text-headline text-label">{STRINGS.today.title}</h2>
-          {today.studied === 0 ? (
-            <p className="text-body text-label-2">{STRINGS.today.none}</p>
-          ) : (
-            <>
-              <p className="text-body text-label">
-                {STRINGS.today.studied(today.studied, today.minutes)}
-              </p>
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-body tabular-nums">
-                {(
-                  [
-                    [STRINGS.today.again, number.format(today.again)],
-                    [STRINGS.today.correct, pct(today.correct)],
-                    [STRINGS.today.matureCorrect, pct(today.matureCorrect)],
-                    [STRINGS.today.learn, number.format(g.today.learnCount)],
-                    [STRINGS.today.review, number.format(g.today.reviewCount)],
-                    [STRINGS.today.relearn, number.format(g.today.relearnCount)],
-                    [STRINGS.today.filtered, number.format(g.today.earlyReviewCount)],
-                  ] as const
-                ).map(([term, value]) => (
-                  <div key={term} className="flex justify-between gap-2">
-                    <dt className="text-label-2">{term}</dt>
-                    <dd className="text-label">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </>
+        {/* Layout A (STATS-UI-POLISH): Today is a full-width summary band, so the next row
+            (Future Due, wide) starts flush; a day with no study is one compact line. */}
+        <Card wide>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            {/* Same title style as the chart tiles below (`tile-title`, §3 Charts). */}
+            <h2 className="text-tile-title font-semibold text-label">{STRINGS.today.title}</h2>
+            <p className={today.studied === 0 ? "text-ui text-label-2" : "text-ui text-label"}>
+              {today.studied === 0
+                ? STRINGS.today.none
+                : STRINGS.today.studied(today.studied, today.minutes)}
+            </p>
+          </div>
+          {today.studied > 0 && (
+            <dl className={TODAY_STATS}>
+              {(
+                [
+                  [STRINGS.today.again, number.format(today.again)],
+                  [STRINGS.today.correct, pct(today.correct)],
+                  [STRINGS.today.matureCorrect, pct(today.matureCorrect)],
+                  [STRINGS.today.learn, number.format(g.today.learnCount)],
+                  [STRINGS.today.review, number.format(g.today.reviewCount)],
+                  [STRINGS.today.relearn, number.format(g.today.relearnCount)],
+                  [STRINGS.today.filtered, number.format(g.today.earlyReviewCount)],
+                ] as const
+              ).map(([term, value]) => (
+                <div key={term} className="flex min-w-0 flex-col gap-0.5">
+                  <dt className="text-ui text-label-2">{term}</dt>
+                  <dd className="text-tile-title text-label tabular-nums">{value}</dd>
+                </div>
+              ))}
+            </dl>
           )}
         </Card>
 
-        <Card>
+        <Card wide>
           <BarChart
             title={STRINGS.futureDue.title}
             xLabel={STRINGS.futureDue.xLabel}
@@ -282,7 +297,7 @@ export function StatsScreen({
           <BarChart
             title={STRINGS.reviews.title}
             xLabel={STRINGS.reviews.xLabel}
-            data={binDays(reviewData(g.reviews, 1 - past, 0, dayLabel, metric))}
+            data={binDays(reviewData(g.reviews, reviewsFrom, 0, dayLabel, metric))}
             series={REVIEW_SERIES}
             formatValue={metric === "time" ? STRINGS.reviews.minutes : undefined}
             headingLevel={2}
@@ -391,6 +406,7 @@ export function StatsScreen({
             title={STRINGS.retention.title}
             table={g.trueRetention}
             labels={STRINGS.retention}
+            periodHints={retentionHints(range)}
             headingLevel={2}
           />
           <p className="mt-2 text-footnote text-label-2">{STRINGS.retention.subtitle}</p>
