@@ -1,6 +1,6 @@
 # DECK-COUNT-TOPLEVEL — report (Apple Designer)
 
-**Status:** PARTIAL — built, gates green; pictures (slot) and the owner's check pending.
+**Status:** PARTIAL — built, gates and pictures green; the master's review and the owner's check pending.
 **Branch:** `agent/apple-designer/DECK-COUNT-TOPLEVEL` from origin/main `97537466`. Done by me (a tiny edit; no helper).
 **Owner:** "there are only 4 decks but under the Decks header, it shows 6 total" → choice "Top-level only" (2026-12-05, via the master). Helper's note: `docs/helper/DECK-COUNT-MISMATCH.md` (record).
 
@@ -17,4 +17,4 @@
 
 ## Gates
 - Quick PASS G0 G1 G8. G7 PASS: total 2,442,135 B (+2 B), startup 542,804 B (unchanged).
-- Pictures (`decks*`, `frame-*`, `=all` with per-picture diff): _pending slot_.
+- Pictures (slot, 19:51Z, load 4.0): `gallery.visual -g "decks|frame"` `=all`. 8 rewritten, each differing only in the lead line's box (x 89–419, y 188–208; 2,432–3,204 px YIQ): decks light/dark/light-hc, deep-jade light/dark, decks-worst light/dark/light-hc. Viewed `decks-light`: "7 decks, 14 cards due today." → "4 decks, 14 cards due today." over 4 top-level rows (Biology, Default, Japanese, Spanish). `frame-light` (456 px, the gate's self-check: "Expected to fail, but passed" after the rewrite) and `frame-reduced-motion` (0 px) restored. Two no-update runs: 23/23 each.
