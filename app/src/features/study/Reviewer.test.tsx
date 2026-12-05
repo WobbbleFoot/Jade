@@ -14,12 +14,17 @@ async function flush() {
   });
 }
 
-async function mount(count = 3, kinds?: Parameters<typeof fakeApi>[1]) {
+async function mount(
+  count = 3,
+  kinds?: Parameters<typeof fakeApi>[1],
+  options?: Parameters<typeof renderThemed>[1],
+) {
   const f = fakeApi(count, kinds);
   const session = new StudySession(f.api);
   const onExit = vi.fn();
   const utils = renderThemed(
     <Reviewer session={session} deckName="Spanish::Verbs" onExit={onExit} />,
+    options,
   );
   await act(() => session.start());
   await flush();
@@ -144,6 +149,71 @@ describe("Reviewer", () => {
       expect(s).toHaveAttribute("inert");
     }
     expect(document.querySelectorAll("iframe")).toHaveLength(3);
+  });
+
+  // AW-REF-c1 (DESIGN_SYSTEM §2.5 "next card": a fade of at most 120 ms and no movement).
+  describe.each([false, true])("next-card motion (Reduce Motion %s)", (reduceMotion) => {
+    const slot = (role: string) => {
+      const el = document.querySelector<HTMLElement>(`[data-slot-role="${role}"]`);
+      if (!el) throw new Error(`no ${role} slot`);
+      return el;
+    };
+    const classes = (el: HTMLElement) => el.className.split(/\s+/);
+    const noMovement = (el: HTMLElement) => {
+      expect(el.style.transform === "" || el.style.transform === "none").toBe(true);
+      expect(el.className).not.toMatch(/translate|spring-|crossfade/);
+    };
+
+    it("the active card fades in over the card duration, with no movement", async () => {
+      await mount(3, undefined, { system: { reduceMotion } });
+      const active = slot("active");
+      noMovement(active);
+      expect(active.style.opacity).toBe("1");
+      expect(classes(active)).toEqual(
+        expect.arrayContaining(["transition-opacity", "duration-(--motion-dur-card)", "ease-fade"]),
+      );
+      expect(active.style.transitionDuration).toBe("");
+      expect(active.style.transitionTimingFunction).toBe("");
+    });
+
+    it("the next and the answered card are hidden at once, with no transition and no movement", async () => {
+      await mount(3, undefined, { system: { reduceMotion } });
+      fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^Good\b/ }));
+      await flush();
+      for (const role of ["next", "outgoing"]) {
+        const el = slot(role);
+        noMovement(el);
+        expect(el.style.opacity).toBe("0");
+        expect(classes(el)).toContain("transition-none");
+        expect(el.className).not.toMatch(/transition-(opacity|\[)/);
+        expect(el.style.transitionDuration).toBe("");
+      }
+    });
+  });
+
+  it("the card surface is a flat Tile (no shadow)", async () => {
+    await mount();
+    const tile = activeFrame()?.closest("[data-tile]");
+    expect(tile).toBeInstanceOf(HTMLElement);
+    expect(tile?.className).toMatch(/\bbg-content\b/);
+    expect(tile?.className).toMatch(/\brounded-xl\b/);
+    expect(tile?.className).toMatch(/\bp-6\b/);
+    expect(tile?.className).not.toMatch(/shadow/);
+  });
+
+  it("anchors the tile's top edge: near the middle of a tall card area, at the top of a short one", async () => {
+    await mount();
+    const area = screen.getByRole("region", { name: "Card area" });
+    // The card area is a size container, so the stage's padding can read its height.
+    expect(area.className.split(/\s+/)).toContain("@container-size");
+    const stage = activeFrame()?.closest("[data-tile]")?.parentElement;
+    expect(stage?.parentElement).toBe(area);
+    expect(stage?.className.split(/\s+/)).toContain(
+      "pt-[max(calc(var(--spacing)*8),calc(50cqh-var(--spacing)*60))]",
+    );
+    expect(stage?.className).not.toMatch(/\bpy-/);
+    expect(stage?.className.split(/\s+/)).toContain("pb-8");
   });
 
   it("keeps the placeholder until the active frame says its card is drawn (REVIEWER-SHOT-STABLE)", async () => {
