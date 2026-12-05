@@ -40,9 +40,9 @@ describe("Reviewer", () => {
     performance.clearMarks();
   });
 
-  it("shows deck name, counts with the current kind underlined and Show Answer", async () => {
+  it("shows the deck path, counts with the current kind underlined and Show Answer", async () => {
     await mount(3, (i) => (i === 0 ? "new" : "review"));
-    expect(screen.getByText("Spanish::Verbs")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Spanish › Verbs" })).toBeInTheDocument();
     const counts = screen.getByRole("group", { name: "Cards left" });
     const current = within(counts).getByText("1", { selector: "[aria-current]" });
     expect(current).toHaveAttribute("data-kind", "new");
@@ -406,5 +406,68 @@ describe("Reviewer", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     expect(spy).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe("the reviewer bar (§5.3 Bar)", () => {
+  it("leaves the session from a round End Session button", async () => {
+    const t = await mount();
+    fireEvent.click(screen.getByRole("button", { name: "End Session" }));
+    expect(t.onExit).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no leave button when there is nowhere to go", async () => {
+    const session = new StudySession(fakeApi(2).api);
+    renderThemed(<Reviewer session={session} deckName="Spanish" />);
+    await act(() => session.start());
+    expect(screen.queryByRole("button", { name: "End Session" })).toBeNull();
+  });
+
+  it("shows the last two parts of the deck path, isolated, with the whole path in a tooltip", async () => {
+    const session = new StudySession(fakeApi(2).api);
+    renderThemed(<Reviewer session={session} deckName="Languages::Spanish::Vocabulary" />);
+    await act(() => session.start());
+    const heading = screen.getByRole("heading", { level: 2 });
+    expect(heading).toHaveTextContent(/^Spanish › Vocabulary$/);
+    expect(heading.querySelector("bdi")).toHaveTextContent(/^Spanish › Vocabulary$/);
+    expect(heading).toHaveClass("truncate");
+    await userEvent.setup().hover(heading);
+    expect(
+      await screen.findByText("Languages › Spanish › Vocabulary", {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows session progress after the counts are known, its end in the last answer's colour", async () => {
+    const t = await mount(3);
+    const bar = screen.getByRole("progressbar", { name: "Session progress" });
+    expect(bar).toHaveAttribute("aria-valuenow", "0");
+    expect(document.querySelector("[data-session-cap]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Hard/ }));
+    await flush();
+    // One answered, two left.
+    expect(bar).toHaveAttribute("aria-valuenow", "33");
+    expect(document.querySelector("[data-session-cap]")).toHaveClass("bg-hard");
+    fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Easy/ }));
+    await flush();
+    expect(bar).toHaveAttribute("aria-valuenow", "67");
+    expect(document.querySelector("[data-session-cap]")).toHaveClass("bg-easy");
+    expect(t.answers.map((a) => a.rating)).toEqual(["hard", "easy"]);
+  });
+
+  it("hides the session bar until the counts are known", () => {
+    const session = new StudySession(fakeApi(2).api);
+    renderThemed(<Reviewer session={session} deckName="Spanish" />);
+    expect(screen.queryByRole("progressbar", { name: "Session progress" })).toBeNull();
+  });
+
+  it("gives each count a tooltip with its kind", async () => {
+    await mount(3, (i) => (i === 0 ? "new" : "review"));
+    const counts = screen.getByRole("group", { name: "Cards left" });
+    const review = within(counts).getByText("2");
+    expect(review).toHaveClass("font-semibold", "tabular-nums");
+    await userEvent.setup().hover(review);
+    expect(await screen.findByText("2 to review", {}, { timeout: 3000 })).toBeInTheDocument();
   });
 });

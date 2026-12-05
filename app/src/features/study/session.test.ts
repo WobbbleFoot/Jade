@@ -63,6 +63,23 @@ describe("StudySession", () => {
     expect(a?.customData).toBeNull();
   });
 
+  it("keeps the last answer's rating for the session bar; start() clears it", async () => {
+    const t = setup();
+    await t.session.start();
+    await settle();
+    expect(t.snap().lastRating).toBeNull();
+    t.session.reveal();
+    t.session.answer("hard");
+    expect(t.snap().lastRating).toBe("hard");
+    await settle();
+    t.session.reveal();
+    t.tick(1000);
+    expect(t.session.answerFromFrame("again")).toBe(true);
+    expect(t.snap().lastRating).toBe("again");
+    await t.session.start();
+    expect(t.snap().lastRating).toBeNull();
+  });
+
   it("shows the prefetched card synchronously on answer (no IPC on the critical path)", async () => {
     const t = setup();
     await t.session.start();

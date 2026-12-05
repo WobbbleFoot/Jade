@@ -69,6 +69,8 @@ export interface StudySnapshot {
   shownSeq: number;
   /** Cards answered in this session, oldest first. */
   history: readonly QueuedCard[];
+  /** The last answer's rating in this run (the session bar's leading end); null after start(). */
+  lastRating: Rating | null;
   error: string | null;
 }
 
@@ -128,6 +130,7 @@ export class StudySession {
     active: 0,
     shownSeq: 0,
     history: [],
+    lastRating: null,
     error: null,
   };
   private readonly listeners = new Set<() => void>();
@@ -195,6 +198,7 @@ export class StudySession {
   /** Loads (or reloads after an error) the session from the queue head. */
   start(): Promise<void> {
     this.backstopArmed = true;
+    this.set({ lastRating: null });
     return this.restart();
   }
 
@@ -317,9 +321,9 @@ export class StudySession {
       [queued.kind]: Math.max(0, this.snapshot.counts[queued.kind] - 1),
     };
     if (this.snapshot.next) {
-      this.advanceTo(this.snapshot.next, { history, counts });
+      this.advanceTo(this.snapshot.next, { history, counts, lastRating: rating });
     } else {
-      this.set({ phase: "loading", current: null, history, counts });
+      this.set({ phase: "loading", current: null, history, counts, lastRating: rating });
     }
 
     const gen = this.generation;
