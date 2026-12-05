@@ -1,7 +1,8 @@
 /**
  * The end of a session (DESIGN_SYSTEM §5.3, AW-REF-c2): rare, so it is a moment. Centred: Today's
- * ring, the cards done, the streak, three facts as small tiles, then one filled pill. Every number
- * is the core's (`end-data.ts`); a part whose read failed is absent, never an error or a spinner.
+ * ring (its "N studied" is the screen's one count, owner STUDY-CARD-RESTYLE), the streak, three
+ * facts as small tiles, then one filled pill. Every number is the core's (`end-data.ts`); a part
+ * whose read failed is absent, never an error or a spinner.
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
@@ -175,8 +176,14 @@ export function StudyEnd({
       <section aria-labelledby={headingId} className={COLUMN}>
         {ring && <TodayRing done={ring.done} max={ring.max} sweepFrom={ringFrom ?? undefined} />}
         <div className="flex flex-col items-center gap-2">
-          <h2 id={headingId} className="text-display text-balance text-label">
-            {summary ? S.headline(summary.cards) : STUDY_STRINGS.done.title}
+          {/* The screen's one heading. With a summary the ring's "N studied" is the only count
+              (owner: no "N cards done." line), so the heading is for screen readers only; without
+              one the old sentence stays as the visible fallback. */}
+          <h2
+            id={headingId}
+            className={summary ? "sr-only" : "text-display text-balance text-label"}
+          >
+            {summary ? S.heading : STUDY_STRINGS.done.title}
           </h2>
           {streak !== null && streak > 0 && (
             <p className="text-lead text-balance text-label-2">{S.streak(streak)}</p>
@@ -204,7 +211,7 @@ export function StudyEnd({
           {keepGoing ? (
             <>
               <Button variant="primary" size="lg" onClick={onKeepGoing} data-screen-action="">
-                {S.keepGoing(due)}
+                {S.keepGoing}
               </Button>
               {backToday(false)}
             </>

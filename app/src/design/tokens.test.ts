@@ -356,8 +356,9 @@ describe("tokens.css structure", () => {
   it("the spacing, radius and type scales match the spec (§2.2–2.3)", () => {
     const props = computeCustomProperties(rules, { classes: [] });
     expect(props.get("--space-unit")).toBe("4px");
-    // AW-REF-c1 (§5.3): the study card's top edge sits 240 (60 units) above the card area's middle.
-    expect(props.get("--study-card-anchor")).toBe("calc(var(--space-unit) * 60)");
+    // STUDY-CARD-RESTYLE (§5.3): the study card sits a fixed 32 px under the Study bar; the
+    // middle anchor (AW-REF-c1's --study-card-anchor) is gone.
+    expect(props.has("--study-card-anchor")).toBe(false);
     // A revealed #answer lands 8 (2 units) below the card area's top (Reviewer's answerMargin).
     expect(props.get("--study-answer-margin")).toBe("calc(var(--space-unit) * 2)");
     // D4 (A-APPLE-WEB): sm was 6px, xl was 20px; tall is new (controls too tall to be a pill).

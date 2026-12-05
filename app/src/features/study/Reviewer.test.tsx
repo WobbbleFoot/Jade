@@ -223,28 +223,38 @@ describe("Reviewer", () => {
     });
   });
 
-  it("the card surface is a flat Tile (no shadow)", async () => {
+  it("the card is a subtle frame: no fill, a hairline at the tile radius, no shadow (STUDY-CARD-RESTYLE)", async () => {
     await mount();
     const tile = activeFrame()?.closest("[data-tile]");
     expect(tile).toBeInstanceOf(HTMLElement);
-    expect(tile?.className).toMatch(/\bbg-content\b/);
-    expect(tile?.className).toMatch(/\brounded-xl\b/);
-    expect(tile?.className).toMatch(/\bp-6\b/);
+    const classes = tile?.className.split(/\s+/) ?? [];
+    // The page colour shows through: no background utility at all.
+    expect(tile?.className).not.toMatch(/(^|\s)bg-/);
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "rounded-xl",
+        "p-6",
+        "border",
+        "border-separator",
+        "contrast-more:border-control-border",
+      ]),
+    );
     expect(tile?.className).not.toMatch(/shadow/);
+    // One hairline, also under increased contrast: no inset ring doubling the border.
+    expect(tile?.className).not.toMatch(/\bring-/);
   });
 
-  it("anchors the tile's top edge: near the middle of a tall card area, at the top of a short one", async () => {
+  it("sits a fixed 32 px under the Study bar, top-anchored, so the reveal never moves the question (STUDY-CARD-RESTYLE)", async () => {
     await mount();
     const area = screen.getByRole("region", { name: "Card area" });
-    // The card area is a size container, so the stage's padding can read its height.
-    expect(area.className.split(/\s+/)).toContain("@container-size");
     const stage = activeFrame()?.closest("[data-tile]")?.parentElement;
     expect(stage?.parentElement).toBe(area);
-    expect(stage?.className.split(/\s+/)).toContain(
-      "pt-[max(calc(var(--spacing)*8),calc(50cqh-var(--study-card-anchor)))]",
-    );
-    expect(stage?.className).not.toMatch(/\bpy-/);
-    expect(stage?.className.split(/\s+/)).toContain("pb-8");
+    const classes = stage?.className.split(/\s+/) ?? [];
+    expect(classes).toContain("pt-8");
+    expect(classes).toContain("pb-8");
+    // No height-derived anchor pushing it toward the middle, and no vertical centring.
+    expect(stage?.className).not.toMatch(/cqh|study-card-anchor|\bpy-/);
+    expect(area.className).not.toMatch(/justify-center|items-center/);
   });
 
   it("keeps the placeholder until the active frame says its card is drawn (REVIEWER-SHOT-STABLE)", async () => {
