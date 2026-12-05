@@ -348,8 +348,10 @@ export class StudySession {
     this.pendingAnswers += 1;
     this.chain = this.chain.then(async () => {
       if (gen !== this.generation) return;
+      let saved = false;
       try {
         const result = await this.api.answer(answer);
+        saved = true;
         // A saved answer ends the collection's redo chain, so an undone answer can't come back.
         // One that failed wrote nothing: Redo still restores the undone answer.
         this.changed();
@@ -376,9 +378,15 @@ export class StudySession {
         await this.reconcile(queue, gen);
       } catch (error) {
         if (gen !== this.generation) return;
-        // Nothing was written: the answer (and the ones queued after it) leaves the history, and
-        // no Undo is offered for it, which would revert an earlier, saved change instead.
-        this.set({ history: this.snapshot.history.slice(0, historyBefore), lastRating: null });
+        // The answers queued after this one are never sent; if this one failed, it wasn't written
+        // either. They leave the history, and no Undo is offered for them: it would revert an
+        // earlier, saved change instead. A saved answer whose queue refresh failed stays.
+        const kept = saved ? historyBefore + 1 : historyBefore;
+        if (this.snapshot.history.length > kept)
+          this.set({
+            history: this.snapshot.history.slice(0, kept),
+            lastRating: saved ? rating : null,
+          });
         if (notAtTop(error)) {
           // A rebuild put another card ahead of the one answered, or dropped it from the queues,
           // after `reconcile` last read them (so its `answerable` flag was stale): nothing was

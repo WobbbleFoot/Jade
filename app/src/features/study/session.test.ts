@@ -546,6 +546,44 @@ describe("StudySession", () => {
     expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
   });
 
+  it("a saved answer whose queue refresh fails stays in the history with its rating", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    t.api.fail.queue = true;
+    t.session.reveal();
+    t.session.answer("hard");
+    await settle();
+    expect(t.answers).toHaveLength(1);
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().lastRating).toBe("hard");
+    expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
+  });
+
+  it("a failed queue refresh drops the answers queued behind the saved one, never sent", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    const read = t.api.queuedCards.bind(t.api);
+    let reject: (e: unknown) => void = () => undefined;
+    t.api.queuedCards = () =>
+      new Promise((_, rej) => {
+        reject = rej;
+      });
+    t.session.reveal();
+    t.session.answer("hard"); // card 1, saved; its refresh is in flight
+    await settle();
+    t.session.reveal();
+    t.session.answer("good"); // card 2, queued behind it
+    t.api.queuedCards = read;
+    reject(new Error("queue failed"));
+    await settle();
+    expect(t.answers.map((a) => a.cardId)).toEqual([1]);
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
+    expect(t.snap().lastRating).toBe("hard");
+  });
+
   it("reports answer errors and recovers with retry", async () => {
     const t = setup(3);
     await t.session.start();
