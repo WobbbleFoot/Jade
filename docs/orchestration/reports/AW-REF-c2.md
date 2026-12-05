@@ -82,6 +82,7 @@ Contact sheet: `reports/assets/AW-REF-c2/sheet-end.png`. It shows the session en
 1. The ring reads "7 studied" (answers today) next to "6 cards done." (distinct cards). Both are right, but side by side they could puzzle someone; I'd ask, not change now.
 2. In the gallery the fact tiles and the card are white on the gallery's white frame. In the app they sit on the page colour, so check them there.
 3. The one-row Study bar variant (c3).
+4. **"Keep going · N cards left" can overstate.** N is the deck tree's due count. The queue Keep going builds can be smaller, because the gather buries sibling cards and uses the default preset's order and mix (`gather.rs:340, 474`; `limits.rs:220`). It can't loop any more, but the count is an upper bound. Options: keep it as is, word it as "about N", or ask core for the real queue size (a CCR). Owner's call.
 
 ## Review round 1 (master, CHANGES_REQUESTED) → fixes (H14; each red, then green, then red again)
 | # | Finding | Fix | Commit |
