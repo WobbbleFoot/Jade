@@ -37,11 +37,18 @@ const SCREEN_SECTIONS = [
   "deck-worst",
   "deck-loading",
   "deck-error",
-  // AW-REF-c1: Study (the end screen, `study-reviewer-done`, joins with its own step).
+  // AW-REF-c1: Study.
   "study-reviewer",
   "study-reviewer-answer",
   "study-reviewer-worst",
   "study-reviewer-error",
+  // AW-REF-c2: the end of a session.
+  "study-reviewer-done",
+  "study-end",
+  "study-end-day-one",
+  "study-end-all-again",
+  "study-end-empty",
+  "study-end-long",
   // AW-SETTINGS: the Settings window's titles and explanations.
   "settings",
   "settings-study",
