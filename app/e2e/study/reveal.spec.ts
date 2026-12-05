@@ -163,7 +163,7 @@ async function revealRounds(page: Page, slow: boolean) {
   await waitForCardFrames(page);
   await waitUntilSettled(page);
   await installSlowCommit(page, slow);
-  const results: { clipped: number; moved: number; summary: string }[] = [];
+  const results: { clipped: number; dips: number; moved: number; summary: string }[] = [];
   for (let round = 0; round < ROUNDS; round++) {
     const frame = await activeFrame(page);
     await page.evaluate(() => {
@@ -199,6 +199,9 @@ async function revealRounds(page: Page, slow: boolean) {
     ).toBe(true);
 
     const clipped = after.filter((s) => s.maxOpacity > HIDDEN && s.scrollHeight > s.innerHeight);
+    // A fade in: the answer's opacity only goes up (a one-keyframe `[{ opacity: 0 }]` is a fade
+    // OUT from the underlying 1, then a snap back to 1).
+    const dips = after.filter((s, i) => i > 0 && s.maxOpacity < (after[i - 1]?.maxOpacity ?? 0));
     const firstVisible = after.find((s) => s.maxOpacity > HIDDEN);
     const moved = Math.max(
       ...after.map((s) =>
@@ -211,10 +214,11 @@ async function revealRounds(page: Page, slow: boolean) {
     const summary =
       `round ${String(round)} slow=${String(slow)}: clipped frames ${String(clipped.length)}` +
       ` (${clipped.map((s) => `${String(s.scrollHeight)}>${String(s.innerHeight)}`).join(" ")}),` +
+      ` opacity dips ${String(dips.length)},` +
       ` Space→answer visible ${String(visibleMs)} ms, question moved ${moved.toFixed(2)} px,` +
       ` ${String(after.length)} answer frames, largest gap ${gaps(after)} ms`;
     note("reveal", summary);
-    results.push({ clipped: clipped.length, moved, summary });
+    results.push({ clipped: clipped.length, dips: dips.length, moved, summary });
 
     await page.keyboard.press("3");
     await expect(showAnswer(page)).toBeEnabled();
@@ -230,6 +234,7 @@ test("the answer is never shown clipped at the question's height, and the questi
   const results = await revealRounds(page, true);
   for (const r of results) {
     expect(r.clipped, `frames showing the answer clipped; ${r.summary}`).toBe(0);
+    expect(r.dips, `frames where the answer got fainter; ${r.summary}`).toBe(0);
     expect(r.moved, `question text box movement (px); ${r.summary}`).toBeLessThanOrEqual(STILL_PX);
   }
 });
@@ -238,6 +243,7 @@ test("the reveal without a slow commit: never clipped, question still", async ({
   const results = await revealRounds(page, false);
   for (const r of results) {
     expect(r.clipped, `frames showing the answer clipped; ${r.summary}`).toBe(0);
+    expect(r.dips, `frames where the answer got fainter; ${r.summary}`).toBe(0);
     expect(r.moved, `question text box movement (px); ${r.summary}`).toBeLessThanOrEqual(STILL_PX);
   }
 });

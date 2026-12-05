@@ -28,7 +28,7 @@ function mount(props: Partial<Parameters<typeof CardFrame>[0]> = {}) {
       window.dispatchEvent(new MessageEvent("message", { data, source }));
     });
   };
-  return { ...utils, iframe, sent, fromFrame };
+  return { ...utils, iframe, sent, fromFrame, win };
 }
 
 describe("CardFrame", () => {
@@ -134,6 +134,37 @@ describe("CardFrame", () => {
     fromFrame({ v: 1, type: "resize", height: 240, answerTop: 80 });
     expect(onHeight).toHaveBeenCalledWith(240, 80);
     expect(iframe.style.height).toBe(`${String(240)}px`);
+  });
+
+  // STUDY-REVEAL-JITTER: the frame grows in the message's own task, not at React's later commit,
+  // so no rendering update shows the new content clipped at the old height.
+  it("sets its height in the task of the drawn or resize message, before React commits", () => {
+    const { iframe, sent, fromFrame, win } = mount();
+    fromFrame({ v: 1, type: "ready" });
+    const seq = sent.mock.calls
+      .map((c) => c[0] as { type: string; payload?: { seq: number } })
+      .filter((m) => m.type === "render")
+      .at(-1)?.payload?.seq;
+    const inTask: string[] = [];
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { v: 1, type: "drawn", seq, height: 89, answerTop: 40 },
+          source: win,
+        }),
+      );
+      inTask.push(iframe.style.height);
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { v: 1, type: "resize", height: 120, answerTop: 40 },
+          source: win,
+        }),
+      );
+      inTask.push(iframe.style.height);
+    });
+    expect(inTask).toEqual(["89px", "120px"]);
+    // React's commit writes the same value.
+    expect(iframe.style.height).toBe("120px");
   });
 
   it("surfaces type-in and links, and ignores messages from other sources or invalid ones", () => {

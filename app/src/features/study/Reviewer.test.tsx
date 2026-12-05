@@ -278,6 +278,42 @@ describe("Reviewer", () => {
     expect(heightWhenScrolled).toEqual(["2000px"]);
   });
 
+  // STUDY-REVEAL-JITTER: the tile grows in the task of the active frame's message, with the frame,
+  // not at React's later commit: no rendering update shows the answer cut off at the old height.
+  it("grows the card host in the task of the active frame's drawn, before React commits", async () => {
+    await mount();
+    const frame = activeFrame();
+    const win = frame?.contentWindow;
+    if (!win) throw new Error("no active frame");
+    const sent = vi.spyOn(win, "postMessage");
+    const post = (data: unknown) => {
+      window.dispatchEvent(new MessageEvent("message", { data, source: win }));
+    };
+    const lastSeq = () =>
+      sent.mock.calls
+        .map((c) => c[0] as { type: string; payload?: { seq: number } })
+        .filter((m) => m.type === "render")
+        .at(-1)?.payload?.seq;
+    const host = frame.closest<HTMLElement>("[data-card-host]");
+    act(() => {
+      post({ v: 1, type: "ready" });
+    });
+    act(() => {
+      post({ v: 1, type: "drawn", seq: lastSeq(), height: 33, answerTop: null });
+    });
+    expect(host?.style.height).toBe("33px");
+    fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+    const inTask: (string | undefined)[] = [];
+    act(() => {
+      post({ v: 1, type: "drawn", seq: lastSeq(), height: 89, answerTop: 40 });
+      inTask.push(host?.style.height, frame.style.height);
+      post({ v: 1, type: "resize", height: 120, answerTop: 40 });
+      inTask.push(host?.style.height, frame.style.height);
+    });
+    expect(inTask).toEqual(["89px", "89px", "120px", "120px"]);
+    expect(host?.style.height).toBe("120px");
+  });
+
   it("the card area resolves the --study-answer-margin token as its scroll padding", async () => {
     await mount();
     const area = screen.getByRole("region", { name: "Card area" });
