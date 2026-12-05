@@ -214,8 +214,11 @@ describe("AnswerBar keeps one height in both phases", () => {
     );
     expect(show).not.toHaveClass("bg-accent");
     expect(show).not.toHaveClass("text-accent-fg");
-    expect(show).not.toHaveClass("ring-1");
-    expect(show).not.toHaveAttribute("data-variant", "primary");
+    // The Button primitive (Base UI, CLAUDE.md hard rule), in its `tinted` variant: flat at rest,
+    // so no ring and no shadow on the pill itself.
+    expect(show).toHaveAttribute("data-variant", "tinted");
+    expect(show).toHaveAttribute("data-size", "lg");
+    expect(show.className).not.toMatch(/(^|\s)(ring-|shadow-)/);
     expect(document.querySelector('[data-variant="primary"]')).toBeNull();
     const hint = show.querySelector("kbd");
     expect(hint).toHaveTextContent("Space");
@@ -237,6 +240,7 @@ describe("AnswerBar keeps one height in both phases", () => {
     expect(isHidden(answers)).toBe(true);
     const show = screen.getByRole("button", { name: /Show Answer/ });
     expect(show).toBeDisabled();
+    expect(show).toHaveAttribute("data-variant", "tinted");
     // The Space hint takes the disabled button's own text colour, never the white of the fill.
     const hint = show.querySelector("kbd");
     expect(hint).toHaveClass("text-current", "ring-current");

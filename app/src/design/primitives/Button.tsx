@@ -1,5 +1,6 @@
 /**
- * Button (DESIGN_SYSTEM §3): primary, secondary, plain, destructive · sizes sm/md/lg · loading.
+ * Button (DESIGN_SYSTEM §3): primary, secondary, plain, destructive, tinted · sizes sm/md/lg ·
+ * loading.
  *
  *   <Button variant="primary" onClick={study}>{t("study.now")}</Button>
  *   <Button variant="destructive" loading={deleting}>{t("deck.delete")}</Button>
@@ -17,7 +18,7 @@ import type { ComponentPropsWithRef, ReactNode } from "react";
 import { cx } from "./cx";
 import { Spinner } from "./Spinner";
 
-export type ButtonVariant = "primary" | "secondary" | "plain" | "destructive";
+export type ButtonVariant = "primary" | "secondary" | "plain" | "destructive" | "tinted";
 export type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps extends Omit<ComponentPropsWithRef<"button">, "className"> {
@@ -52,6 +53,10 @@ export const BUTTON_VARIANTS: Readonly<Record<ButtonVariant, string>> = {
     "bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-control-border",
   plain: "bg-transparent text-accent-text",
   destructive: "bg-danger-fill text-danger-fg",
+  /* Study's Show Answer (owner, 2026-12-05: "Tinted, not filled"): accent text and a 1 px accent
+     edge on the quiet fill. A border, not a ring: rings are box-shadows and pills are flat at rest.
+     Not a primary: it never counts as the view's one filled action. */
+  tinted: "border border-accent bg-fill-3 text-accent-text",
 };
 
 /** Disabled look: the hue drops away; `label-disabled` is for inactive controls only. */
@@ -60,6 +65,8 @@ export const BUTTON_DISABLED: Readonly<Record<ButtonVariant, string>> = {
   secondary: "bg-fill-3 text-label-disabled",
   plain: "bg-transparent text-label-disabled",
   destructive: "bg-fill-3 text-label-disabled",
+  /* The border stays, clear, so the box keeps its size. */
+  tinted: "border border-transparent bg-fill-3 text-label-disabled",
 };
 
 export const BUTTON_SIZES: Readonly<Record<ButtonSize, string>> = {

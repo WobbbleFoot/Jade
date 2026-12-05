@@ -108,6 +108,33 @@ exports[`class output > Button secondary (sizes, disabled, loading) 1`] = `
 }
 `;
 
+exports[`class output > Button tinted (sizes, disabled, loading) 1`] = `
+{
+  "disabled": [
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 border border-transparent bg-fill-3 text-label-disabled min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
+    "span: inline-flex items-center gap-1.5",
+  ],
+  "lg": [
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 border border-accent bg-fill-3 text-accent-text min-h-(--control-lg) px-6 py-2 rounded-full text-reading [&_svg]:size-5",
+    "span: inline-flex items-center gap-1.5",
+  ],
+  "loading": [
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 border border-accent bg-fill-3 text-accent-text min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
+    "span: inline-flex items-center gap-1.5 opacity-0",
+    "span: absolute inset-0 flex items-center justify-center",
+    "svg: size-[1em] shrink-0 animate-spin motion-reduce:animate-pulse",
+  ],
+  "md": [
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 border border-accent bg-fill-3 text-accent-text min-h-(--control-md) px-4 py-1 rounded-full text-ui [&_svg]:size-4",
+    "span: inline-flex items-center gap-1.5",
+  ],
+  "sm": [
+    "button: press inline-flex shrink-0 items-center justify-center gap-1.5 font-sans whitespace-nowrap select-none cursor-default [&_svg]:shrink-0 border border-accent bg-fill-3 text-accent-text min-h-(--control-sm) px-3 py-0.5 rounded-full text-ui [&_svg]:size-4",
+    "span: inline-flex items-center gap-1.5",
+  ],
+}
+`;
+
 exports[`class output > IconButton variants and sizes 1`] = `
 [
   [

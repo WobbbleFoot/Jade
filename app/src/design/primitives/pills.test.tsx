@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import {
   Button,
+  BUTTON_DISABLED,
   BUTTON_SIZES,
   BUTTON_VARIANTS,
   type ButtonSize,
@@ -21,7 +22,7 @@ const OLD_TYPE =
   /\btext-(large-title|title-[123]|headline|body|callout|subheadline|footnote|numeral-xl)\b/;
 const SHADOW = /\bshadow-/;
 
-const VARIANTS: ButtonVariant[] = ["primary", "secondary", "plain", "destructive"];
+const VARIANTS: ButtonVariant[] = ["primary", "secondary", "plain", "destructive", "tinted"];
 const SIZES: ButtonSize[] = ["sm", "md", "lg"];
 
 describe("Button is a pill (DESIGN_SYSTEM §3)", () => {
@@ -60,6 +61,22 @@ describe("Button is a pill (DESIGN_SYSTEM §3)", () => {
     const edge = classes.filter((c) => /ring|border|outline/.test(c));
     expect(edge.length).toBeGreaterThan(0);
     for (const c of edge) expect(c.startsWith("contrast-more:")).toBe(true);
+  });
+
+  // Show Answer (owner, 2026-12-05: "Tinted, not filled"). The edge is a border, not a ring: rings
+  // are box-shadows, and every pill is flat at rest. Disabled, the hue goes and the border turns
+  // clear, so the box keeps its size.
+  it("tinted is accent text and a 1 px accent border on the quiet fill, never a ring", () => {
+    const classes = BUTTON_VARIANTS.tinted.split(" ");
+    expect(classes).toEqual(
+      expect.arrayContaining(["bg-fill-3", "text-accent-text", "border", "border-accent"]),
+    );
+    expect(BUTTON_VARIANTS.tinted).not.toMatch(/(^|\s)(ring-|shadow-|bg-accent\b)/);
+    const off = BUTTON_DISABLED.tinted.split(" ");
+    expect(off).toEqual(
+      expect.arrayContaining(["bg-fill-3", "text-label-disabled", "border", "border-transparent"]),
+    );
+    expect(BUTTON_DISABLED.tinted).not.toMatch(/accent/);
   });
 
   it("a plain navigation link ends in a chevron that mirrors in right-to-left (§3)", () => {
