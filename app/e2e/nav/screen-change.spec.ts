@@ -74,8 +74,12 @@ test("check 4: one view transition per navigation, and the loading fallback neve
   ).toBeVisible();
   await transitionsDone(page, 2);
 
-  await toolbarBack(page).hover();
-  await toolbarBack(page).click();
+  // Study's toolbar is quiet (§5.3): the Study bar's End Session is its way back.
+  const endSession = page
+    .getByRole("main", { name: "Study" })
+    .getByRole("button", { name: "End Session", exact: true });
+  await endSession.hover();
+  await endSession.click();
   await waitForScreen(page, "Deck");
   await transitionsDone(page, 3);
 
