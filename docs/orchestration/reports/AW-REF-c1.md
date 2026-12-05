@@ -41,7 +41,8 @@ Size under `app/`: 34 files, +1976 / −172 (tests are about 1150 of the added l
 - *Pending:* gallery.visual for `study-*` (×3 looks) and the 4 Deep Jade Study pictures, updated once and then 3 no-update runs with zero differences; every picture viewed.
 - *Pending:* gallery-walker on the 4 Study sections × 5 looks; gallery.a11y on the Study entries.
 - *Pending:* named specs card-frame-reveal, a11y/keyboard.flows, image-occlusion-review, nav/screen-change, smooth/toolbar-band.
-- *Pending:* quick gate and G7.
+- **Quick gate** (at `94a3effc`): G0 PASS, G8 PASS, G1 FAIL only on the skip count (6 > baseline 5). The one new skip is `e2e/study/reviewer.spec.ts:31`, on the WebKit project only (`CHROMIUM_ONLY`: layout-shift, long-animation-frame and frame-timing entries are Chromium-only; WebKit comes with row 23, AW-MOTION; same constant and reason as `smooth/helpers.ts:324`). The Chromium project runs all 5 rules. **Approved by the master** (2026-12-05): `metrics.json` `ignored.ts` 5 → 6, recorded in the c1 merge commit. Rerun after the merge commit: *pending*.
+- **G7 PASS:** total 2,422,478 B (baseline 2,263,753, +7.0 % of +10 %); startup 539,888 B (baseline 532,413, +1.4 %, +7,475 B).
 
 ## Why the next card was late (rule 2(b)), and the fix
 H3 traced one answer in Chromium (DevTools timeline and long-animation-frame entries):
