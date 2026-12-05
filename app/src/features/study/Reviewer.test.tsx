@@ -273,8 +273,65 @@ describe("Reviewer", () => {
     fromFrame({ v: 1, type: "drawn", seq: lastSeq(), height: 300, answerTop: null });
     fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
     fromFrame({ v: 1, type: "drawn", seq: lastSeq(), height: 2000, answerTop: 1800 });
-    expect(top).toBe(1800);
+    // jsdom lays nothing out: the stage sits at the card area's top, so #answer lands 8 above.
+    expect(top).toBe(1792);
     expect(heightWhenScrolled).toEqual(["2000px"]);
+  });
+
+  describe("scroll to #answer in the card area's coordinates (AW-REF-c1)", () => {
+    // The card area is 800 tall and starts at 100; the card's host (inside the tile's padding)
+    // starts 400 below the card area's top, where the anchor padding put it.
+    async function reveal(answerTop: number) {
+      await mount();
+      const frame = activeFrame();
+      const win = frame?.contentWindow;
+      if (!win) throw new Error("no active frame");
+      const sent = vi.spyOn(win, "postMessage");
+      const fromFrame = (data: unknown) => {
+        act(() => {
+          window.dispatchEvent(new MessageEvent("message", { data, source: win }));
+        });
+      };
+      const lastSeq = () =>
+        sent.mock.calls
+          .map((c) => c[0] as { type: string; payload?: { seq: number } })
+          .filter((m) => m.type === "render")
+          .at(-1)?.payload?.seq;
+      const area = screen.getByRole("region", { name: "Card area" });
+      const host = frame.closest("[data-slot-role]")?.parentElement;
+      if (!host) throw new Error("no card host");
+      let top = 0;
+      const scrolls: number[] = [];
+      Object.defineProperty(area, "scrollTop", {
+        configurable: true,
+        get: () => top,
+        set: (v: number) => {
+          top = v;
+          scrolls.push(v);
+        },
+      });
+      Object.defineProperty(area, "clientHeight", { configurable: true, value: 800 });
+      area.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 0, y: 100, width: 600, height: 800 });
+      host.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 0, y: 500 - top, width: 552, height: 2000 });
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame({ v: 1, type: "drawn", seq: lastSeq(), height: 300, answerTop: null });
+      scrolls.length = 0;
+      fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+      fromFrame({ v: 1, type: "drawn", seq: lastSeq(), height: 2000, answerTop });
+      return scrolls;
+    }
+
+    it("scrolls when #answer is below 60 % of the view, and lands it 8 below the top", async () => {
+      // #answer at 400 + 300 = 700 in the view (> 480): scroll by 700 − 8.
+      expect(await reveal(300)).toEqual([692]);
+    });
+
+    it("does not scroll when #answer is already in the upper 60 % of the view", async () => {
+      // #answer at 400 + 50 = 450 in the view (≤ 480).
+      expect(await reveal(50)).toEqual([]);
+    });
   });
 
   // Budget unchanged (p95 < 50 ms) with the full 40 samples; only the test timeout is longer so
