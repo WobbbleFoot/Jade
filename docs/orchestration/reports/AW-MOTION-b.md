@@ -51,3 +51,14 @@
 - The reveal replays when a tile leaves through the bottom and re-enters; a tile cut by the fold at load is drawn partly faded; each revealed tile may keep a compositor layer.
 - The deck page's reveal is unit-tested only; Back to Today's 183 ms worst under 4× throttle → measure on the T480 (AW-MOTION-c).
 - The throttle spec hard-codes the ladder key and budget (frame-probe.ts touches `document` at import).
+
+## Review round 1 (master: CHANGES_REQUESTED; all 7 fixed)
+1. **First change untimed (M3, `fd78a601`):** the probe module is captured when the change starts (`const probe = motion`), so the import finishing before the update callback can't time the first change. My earlier "3/3 green" and the reviewer's red were both real: a race on the module-level read. New `screen-change-first-untimed.test.tsx` (red → green → revert-red). The spec was not loosened.
+2. **Late cleanup vs a newer pair (M1, `aefab866`):** marks are touched only when `glide && latest()`. Red-first test (two quick changes; the second's start survives).
+3. **Clipped names (M1):** only a name shown whole inside its `[data-screen-scroller]` glides (`shownWhole`, 1 px tolerance); otherwise a plain change. Red-first test (half above, past the end, fully inside).
+4. **Opaque materials at boot (M3):** `app/public/appearance-boot.js` sets `materials-opaque` on Linux from `jade.motion-ladder.v1` (`opaque === true` only) before first paint, inside `try` (garbage or blocked storage = no class), no new literals. **Path grant:** the master granted this file for this step only (outside the D10 list). 4 tests in `window-background.test.ts`.
+5. **No timing under Reduce Motion (M3):** `measure` isn't called while `html.reduce-motion` is set, so the ladder can't remove the 150 ms crossfade. Red-first test.
+6. **RTL flake (M1):** `openJapaneseTwice` awaits `import(MODULES.deck)` in the page before the hover-preload poll (state-based).
+7. **Tile cut by the fold (M2, `e0f2b08a`):** `design/reveal.ts` `revealBelowFold` ref callback marks a tile only when it is drawn wholly below its screen scroller's fold at attach time, measured without the entrance's rise; DeckTile and the Coming up wrapper use it. Tests: 9 unit + home + deck; reveal.spec: in-view tiles carry no reveal; a tile cut by the fold at 1280×480 is opacity 1 and still. Follow-ups (approved, not built): Back with scroll restore and a resize after mount can still leave a marked tile across the fold.
+- A merge conflict in `screen-transition.ts` (items 2 and 5 on the same lines) was resolved by me, keeping both guards; the three affected test files 21/21.
+- Checks on the merged head: vitest design + app-frame + home + deck + dev-gallery + study 132 files 2090/2090; typecheck; quick G0 G8 PASS (G1 = the approved skips); G7 total 2,447,392 B, startup 544,865 B (+1,912 B vs main 542,953; headroom 40,789 B; my +3 % stop line 548,385 B is 3,520 B away).
