@@ -871,3 +871,74 @@ describe("checks from core (SCHEMA-CHECK-CORE)", () => {
     expect(screen.queryByText("That name is already used.")).not.toBeInTheDocument();
   });
 });
+
+// SORTFIELD-CONFIRM-TEST: core counts a sort-field-only change as a schema change
+// (crates/core/src/notetype/check.rs:122-124, 146-147), so Save asks before it commits.
+describe("sort field change (SORTFIELD-CONFIRM-TEST)", () => {
+  const pickSortField = async (name: string) => {
+    await userEvent.click(screen.getByRole("combobox", { name: "Sort field" }));
+    await userEvent.click(await screen.findByRole("option", { name }));
+  };
+  const openOptions = async () => {
+    await userEvent.click(await screen.findByRole("tab", { name: "Options" }));
+  };
+
+  it("confirms a sort-field-only change with no sync sentence when the build has no sync", async () => {
+    const update = vi.fn(commands.notetypesUpdate);
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
+    await openOptions();
+    await pickSortField("Back");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alertdialog", { name: "Save changes?" });
+    expect(alert).not.toHaveAccessibleDescription();
+    expect(alert.textContent).not.toMatch(/sync/i);
+    await userEvent.click(within(alert).getByRole("button", { name: "Cancel" }));
+    expect(update).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Save" }),
+    );
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledTimes(1);
+    });
+    expect(savedArg(update).config.sortFieldIdx).toBe(1);
+  });
+
+  it("warns about the full sync a sort-field change forces when the build ships sync", async () => {
+    shipSync();
+    const update = vi.fn(commands.notetypesUpdate);
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
+    await openOptions();
+    await pickSortField("Back");
+    expect(await screen.findByText("Requires a full sync")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alertdialog", { name: "Save changes?" });
+    expect(alert).toHaveAccessibleDescription(
+      "Adding, removing or reordering fields or card types requires a full sync. The next sync will upload this whole collection.",
+    );
+    await userEvent.click(
+      within(alert).getByRole("button", { name: "Save and Require Full Sync" }),
+    );
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledTimes(1);
+    });
+    expect(savedArg(update).config.sortFieldIdx).toBe(1);
+  });
+
+  it("saves without asking when the sort field ends where it started", async () => {
+    const update = vi.fn(commands.notetypesUpdate);
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
+    await openOptions();
+    await pickSortField("Back");
+    await userEvent.type(screen.getByRole("textbox", { name: "Header" }), "x");
+    await pickSortField("Front");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    const saved = savedArg(update);
+    expect(saved.config.sortFieldIdx).toBe(0);
+    expect(saved.config.latexPre.endsWith("x")).toBe(true);
+  });
+});

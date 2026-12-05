@@ -393,10 +393,15 @@ function checkDraft(original: Notetype, draft: Notetype): NotetypeDraftCheck {
   const moved = (xs: readonly { ord: number | null }[], len: number) =>
     xs.length !== len || xs.some((x, i) => x.ord !== i);
   const cloze = original.config.kind === "cloze";
+  const fieldsMoved = moved(draft.fields, original.fields.length);
+  // A different sort field after save's clamp is a schema change too (core check.rs
+  // `sort_field_changed`, `saved_sort_idx`; SORTFIELD-CONFIRM-TEST).
+  const savedSort = Math.min(draft.config.sortFieldIdx, Math.max(0, draft.fields.length - 1));
   return {
     schemaChange:
-      moved(draft.fields, original.fields.length) ||
-      (!cloze && moved(draft.templates, original.templates.length)),
+      fieldsMoved ||
+      (!cloze && moved(draft.templates, original.templates.length)) ||
+      savedSort !== original.config.sortFieldIdx,
     fields: nameProblems(
       draft.fields.map((f) => f.name),
       true,
