@@ -200,11 +200,11 @@ describe("the undo chip (§5.3 Undo)", () => {
       await vi.advanceTimersByTimeAsync(ms);
     });
   const slot = () => document.querySelector<HTMLElement>("[data-undo-chip]");
-  const chip = () => screen.queryByRole("button", { name: "Undo" });
-  const answer = async (session: StudySession) => {
+  const chip = () => screen.queryByRole("button", { name: "Undo Good" });
+  const answer = async (session: StudySession, rating: "again" | "good" = "good") => {
     act(() => {
       session.reveal();
-      session.answer("good");
+      session.answer(rating);
     });
     await wait(0);
   };
@@ -238,6 +238,32 @@ describe("the undo chip (§5.3 Undo)", () => {
     await wait(0);
     await wait(0);
     expect(t.calls).toEqual(["undo"]);
+  });
+
+  // The bar's end shows the last answer by colour only; the chip says it in words (WCAG 1.4.1).
+  it("names the answer it undoes: Undo Good, then Undo Again", async () => {
+    const t = await mount();
+    await answer(t.session);
+    expect(screen.getByRole("button", { name: "Undo Good" })).toBeInTheDocument();
+    await answer(t.session, "again");
+    expect(screen.getByRole("button", { name: "Undo Again" })).toBeInTheDocument();
+  });
+
+  it("stacks all four labels in one cell so its width never changes; only the answer's shows", async () => {
+    const t = await mount();
+    await answer(t.session);
+    const labels = [...(slot()?.querySelectorAll<HTMLElement>("[data-undo-label]") ?? [])];
+    expect(labels.map((l) => l.textContent)).toEqual([
+      "Undo Again",
+      "Undo Hard",
+      "Undo Good",
+      "Undo Easy",
+    ]);
+    const shown = labels.filter(
+      (l) => !l.classList.contains("invisible") && !l.hasAttribute("aria-hidden"),
+    );
+    expect(shown.map((l) => l.textContent)).toEqual(["Undo Good"]);
+    for (const l of labels) expect(l).toHaveClass("col-start-1", "row-start-1");
   });
 
   it("goes after 5 s and can no longer be clicked", async () => {

@@ -88,7 +88,7 @@
   "study.sessionProgress": "Session progress",
   "study.showAnswer": "Show Answer",
   "study.timer.label": "Time on this card",
-  "study.undoChip": "Undo",
+  "study.undoAnswer": "Undo {answer}",
   "study.units.days": "{amount}d",
   "study.units.hours": "{amount}h",
   "study.units.minutes": "{amount}m",
