@@ -29,7 +29,7 @@ import type { CardPlatform } from "../../card-frame/protocol";
 import { CardFrame, type CardFrameHandle, sameRenderedCard } from "../../card-frame/CardFrame";
 import type { TtsEngine } from "../../card-frame/tts";
 import { useReducedMotion } from "../../design/motion";
-import { BUTTON_BASE, BUTTON_DISABLED, BUTTON_SIZES, Button } from "../../design/primitives/Button";
+import { Button } from "../../design/primitives/Button";
 import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { IconButton } from "../../design/primitives/IconButton";
@@ -301,35 +301,23 @@ export function AnswerBar({
         {...hidden(answering)}
         className={cx("col-start-1 row-start-1 flex items-center", answering && "invisible")}
       >
-        {/* Tinted, not filled (owner, 2026-12-05): accent text and a 1 px accent outline on the
-            neutral fill, so Study has no filled primary. It takes Button's `lg` pill classes and
-            its own colours (a variant's colour classes would compete with these); the outline is a
-            border, not a ring, because rings are box-shadows and buttons stay flat at rest.
-            Disabled, the hue drops away and the border goes clear, so the box never changes. */}
-        <button
-          type="button"
+        {/* Tinted, not filled (owner, 2026-12-05), so Study has no filled primary. */}
+        <Button
+          variant="tinted"
+          size="lg"
+          fullWidth
           disabled={phase !== "question"}
           onClick={onReveal}
           data-show-answer=""
-          className={cx(
-            BUTTON_BASE,
-            BUTTON_SIZES.lg,
-            "w-full border",
-            phase === "question"
-              ? "border-accent bg-fill-3 text-accent-text"
-              : cx(BUTTON_DISABLED.secondary, "border-transparent"),
-          )}
         >
-          <span className="inline-flex items-center gap-1.5">
-            {STUDY_STRINGS.showAnswer}
-            <kbd
-              aria-hidden="true"
-              className="rounded-xs px-1 font-sans text-fine font-normal text-current ring-1 ring-current ring-inset"
-            >
-              {STUDY_STRINGS.keys.space}
-            </kbd>
-          </span>
-        </button>
+          {STUDY_STRINGS.showAnswer}
+          <kbd
+            aria-hidden="true"
+            className="rounded-xs px-1 font-sans text-fine font-normal text-current ring-1 ring-current ring-inset"
+          >
+            {STUDY_STRINGS.keys.space}
+          </kbd>
+        </Button>
       </div>
       <div
         {...hidden(!answering)}
