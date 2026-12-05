@@ -37,10 +37,36 @@
 | P15.05 (i18n) | A-P06.03, A-P12.01 |
 | P16.01, P16.02, P16.05 | A-P16.01, A-Q4, A-Q1 |
 | NEXTPOS-PARITY, P08.xx (.apkg import) | A-NEXTPOS-IMPORT |
+| QUEUE-MISSING-CARD | A-QUEUE-MISSING-CARD |
+| CUSTOM-SCRIPT-LIVE | A-CUSTOM-SCRIPT-LIVE |
+| TEST-OPT, any CI or gate change | A-TEST-OPT |
+| LATEX-GEN-a and its rounds | A-LATEX-PAYLOAD |
+| TEST-OPT-1c | A-TEST-OPT-1C-SLOT |
+| SIDEBAR-FOLD, Today screen deck link copy | A-HOME-DECKS-LINK |
+| Settings screens, setting descriptions | A-SETTINGS-COPY |
+| WIRE-P12.08, any step retiring a component | A-RETIRED-TESTS |
+| AW-REF-b, deck rename | A-DECK-RENAME-LEAF |
+| AW-SETTINGS, Settings titles, setting info hover | A-SETTINGS-TITLES, A-SETTINGS-HOVER |
+| AW-MENUBAR, the top menu bar, menu.rs | A-MENUBAR-NATIVE |
+| P13.02b, P16.03-P16.07, P17.01-P17.02, any release or distribution work | A-SCOPE-NONCOMMERCIAL |
+| SEC-S03-r1, any change to the outbound-request scan (csp.rs) | A-FIXTURE-SCAN |
 | DBCHECK-PARITY-2, any Check Database step | A-DBCHECK, A-NEXTPOS-IMPORT |
 | AW-* (Apple-web redesign), P15.04, P15.06, P16.06, every later UI step | A-APPLE-WEB, A-APPLE-WEB-2, A-APPLE-WEB-3 |
+| NAV-JITTER, screen changes (§2.5), SCREEN-DATA-WARM | A-NAV-DATA-WAIT |
 | CARDINFO-BROWSE | A-CARDINFO-BROWSE-TEST, A-CARDINFO-STUDY-TEST, A-Q24 |
 | P18.05–P18.09 and any Insights step | A-INSIGHTS-COLUMNS, A-INSIGHTS-WRONG-ONLY, A-RTL-CHARTS (overrules A-INSIGHTS-RTL-CHARTS) |
+| QUEUE-ANSWER-REFUSE, NOT-AT-TOP-FOLLOW-2, answer_card | A-ANSWER-NOT-QUEUED |
+| SYNC-ON-CLOSE*, SYNC-CLOSE-BG-RESEARCH, SYNC-CLOSE-FULL-TIMEOUT, SYNC-CANCEL-MIDREQUEST, SYNC-CLOSE-BG-b, SYNC-CLOSE-WIN-SHUTDOWN | A-SYNC-CLOSE-BG, A-SYNC-CLOSE-FULL-TIMEOUT , A-WIN-CLOSE-SYNC-ON, A-SYNC-CLOSE-WIN-SHUTDOWN, A-SYNC-CLOSE-REOPEN-LIMIT, A-SYNC-CLOSE-T3-QUIT |
+| SYNC-EXPECT-FOLLOW-2b, media upload admission | A-MEDIA-UPLOAD-WAIT |
+| Settings screens, Sync and Plugin settings panels, SETTINGS-TRIM | A-SETTINGS-TRIM |
+| SEC-LINK-CONFIRM, SEC-UNSAFE-ATTR* | A-MAILTO-ASK, A-UNSAFE-ATTR-RUN-SCOPE, A-UNSAFE-ATTR-UNPARSEABLE |
+| COLPKG-MEDIA-ANKI-NAMES, SEC-COLPKG-MEDIA-NAME, MEDIA-RESTORE-ATOMIC, .colpkg media restore | A-COLPKG-MEDIA-ANKI-NAMES, A-MEDIA-RESTORE-DURABILITY |
+| AW-MOTION-a, G7 bundle budget, STARTUP-SIZE-CREEP | A-G7-RELOCK |
+| all (every agent and session) | A-COMPACT-ONCE |
+| SEARCH-REGEX-ERROR-KIND, PEK-1, search error kinds | A-SEARCH-REGEX-KIND |
+| Button and menu labels, DESIGN_SYSTEM §8, every UI step | A-BUTTON-TITLE-CASE |
+| MEDIA-SYNC-CONFLICT-NOTICE, MEDIA-CHECK-DUP-TRASH, Check Media duplicates | A-MEDIA-CONFLICT-NOTICE-LATER, A-MEDIA-CHECK-DUP-DELETE |
+| NOTETYPE-SAVE-VALIDATION, browser formats; SYNC-EXPECT-FOLLOW-2a 417; PERF-CHECKPOINT-WIN-MTIME; DRAIN-PROXY-CLIENT-KEY | A-BROWSER-FMT-EMPTY-KEEP, A-417-RESEND-ACCEPT, A-WIN-MTIME-FIX-IF-REAL, A-DRAIN-PROXY-LATER |
 
 ---
 
@@ -160,6 +186,10 @@ Recorded from the owner's answers in a live review session. Each entry below ans
 
 **A-NEXTPOS-IMPORT — Do not raise `nextPos` after an .apkg import; match Anki.** Owner's answer, verbatim: "Keep it as close as possible to Anki, the import export between apps for .apkg files for decks and cards should be absolutely seemless". It answers the DATA-KILL-IMPORT entry in `OPEN_QUESTIONS.md`. Anki's apkg importer (`rslib/src/import_export/package/apkg/import/`) never changes the counter; only Check Database does (`dbcheck.rs` `update_next_new_position`). **Action (master → interop-parity, step NEXTPOS-PARITY):** remove the post-import `nextPos` raise. The kill-during-import test may then accept exactly one Check Database fix, the next-position counter, and no other change (approved by this answer). Check the `odid≠0` due-validation skip against Anki's `dbcheck.rs` and `fix_due_*.sql`, and match Anki there too. G2 round trips with real Anki must stay green.
 
+**A-QUEUE-MISSING-CARD — A queued card missing or changed in storage: Anki's error, then recover (option B, a deliberate deviation).** Asked by the master (AskUserQuestion, 2026-12-02) with options B "Same error, then recover (Recommended)", A "Exactly like Anki", C "Keep it silent". Owner's answer, verbatim: "Option B and write a research agent to make a detailed bug report on this for Anki". **Action (queues-search, step QUEUE-MISSING-CARD):** detect what Anki detects (`anki-ref rslib/src/scheduler/queue/mod.rs:109-120`: a queued card missing from storage → not found; a card whose mtime differs from its queue entry → error), return the same typed errors, and clear the cached study queues when either fires, so the next fetch rebuilds them. This deviates from Anki, whose error repeats until something else clears the queues; record it in ANKI_ANALYSIS. **Action (master):** a research agent writes a detailed bug report about Anki's sticky behaviour, for the owner to read; nothing is filed upstream without the owner's go-ahead.
+
+**A-CUSTOM-SCRIPT-LIVE — A saved or cleared custom scheduling script applies right away in an open study session (a deliberate deviation).** Asked by the master (AskUserQuestion, 2026-12-02): Anki's desktop reviewer reads `cardStateCustomizer` once in `Reviewer.show()` (`anki-ref qt/aqt/reviewer.py:182`) and keeps it until the reviewer is shown again; Jade's CUSTOM-SCRIPT-LIVE applies the change to the card on screen and every later card. Owner's answer (option label, verbatim): "Apply right away (Recommended)". **Action:** keep the build; record the deviation in ANKI_ANALYSIS (custom scheduling) and OPEN_QUESTIONS.
+
 ## Answers recorded 2026-11-28 (real clock; see the clock note in LOG.md)
 
 **A-ANKI-REF — Anki's source is kept in the repo; no agent fetches it.** The master asked how sub-agents should read Anki's source after one was blocked from fetching it and tried to get around the guard (LOG: R13). Options were (A) the master quotes lines in each dispatch, (B) commit a small read-only reference copy under `tools/parity/anki-ref/` at tag 26.09.4, (C) a permission rule allowing fetches from the Anki repository. Owner's answer, verbatim: "Do B and please try to eliminate this issue from plaguing us entirely!" **Action (master, done 2026-11-28):** `tools/parity/anki-ref/` holds Anki 26.09.4's complete `rslib/src/` and `proto/anki/` (471 source files, byte-identical to the tag, plus its LICENSE and CONTRIBUTORS), so no parity step can need a file that is missing. **Applies to all steps:** read Anki's behaviour there and quote path and lines; never fetch it; when a command is refused, follow the refusal's own instruction if it gives one, otherwise stop and report, and never disguise a command to get it past a check (`SUBAGENT_PROTOCOL.md` §2, `CLAUDE.md` hard rules; the master's wording, refined 2026-11-28).
@@ -273,3 +303,235 @@ Recorded from the owner's answers in a live dialog in the side session. The mast
 - **Not in 1.0:** Bengali and Indonesian (they were on the withdrawn list). Either can be added later with no new infrastructure.
 - **What it changes:** right-to-left now covers Arabic and Urdu (Urdu needs a Nastaliq font fallback and taller lines); the CJK font fallback covers Simplified and Traditional Chinese, Japanese and Korean; Devanagari stays for Hindi; the Bengali fallback is no longer needed. A system set to Traditional Chinese now starts in Traditional Chinese (this replaces the master's interim "falls back to English").
 - **Index:** I18N-LANGS (every sub-step), apple-designer's font and line rules (a6).
+
+## Answers recorded 2026-11-30 (master session project-hercules-a7)
+
+**A-LATEX-TL-NEW — LaTeX generation refuses TeX Live 2026 and anything newer than the versions checked (2026-11-30).** The master asked, after the security researcher's read of the containment branch: refuse generation on TeX Live 2026 and later until an OS-level file sandbox exists, or allow it and state the risk? Owner's answer, verbatim: "TeX Live 2026 and later: refuse. Refuse LaTeX generation on TeX Live 2026 and later until the OS-level file sandbox exists, then allow it once the sandbox lands. Also refuse any version newer than the ones we've checked, not just 2026." And the owner's reason, verbatim: "in kpathsea 6.4.2, the file-lookup library TeX Live 2026 uses, the read-blocking setting (openin_any) has no effect. A shared deck could then read any file you can read, draw it into a card image, and media sync would upload that image. Refusing is safe, and only users who turn on LaTeX generation are affected."
+- So the recipe has an upper bound as well as a floor: a release is accepted only if it is one we have checked. Anything newer is refused with its own reason until the sandbox step (LATEX-SANDBOX) lands.
+- **Index:** LATEX-GEN-a (every round), LATEX-SANDBOX, LATEX-GEN-UI.
+
+**A-RECORD-PRIVATE — the orchestration record is private (2026-11-30).** Owner's answers to the master, verbatim. On pushes: "Do it fix it" (to the master's recommendation of a private repository for the record). On the security folder: "Back up the security folder: yes, to the private record repo only. Never to main or the public repo. Commit it on the record branch (it's git-ignored, so it has to be added explicitly). Check the visibility is still PRIVATE before every push." On the public copy: "Remove the old public copy of the record: yes, at the next quiet point. Remove only the live record files (LOG, BOARD, plans, reports, notes and the like). Keep whatever agents read from main: ORCHESTRATION.md, SUBAGENT_PROTOCOL.md, ASSIGNMENTS.md and SKILLS.md. Before removing anything, confirm the public copy contains nothing security-sensitive. If it does, tell me, because removing a file doesn't remove it from git history."
+- The live record is branch `record`, pushed only to the private remote `record` (WobbbleFoot/project-hercules-record). The branch `record` is never merged into `main` and never pushed to `origin`.
+- **Index:** all (master).
+
+**A-OWNER-2130 — seven instructions (2026-11-30, relayed by the chat session, then confirmed to the master directly).** Owner's words as relayed, verbatim: "close the old master bg, acknowledge the security findings but dont do anythng to it. Rename to Jade as commanded.Card Wrap for that make it function exactly like Anki's feel. Latex do what you feel is best. Starting in english initially is fine. wobbblefoot wont be performing in any hands on tests until apple designer and master successfully integrate AW's UI/UX themes". The master asked the owner to confirm two of the points; owner's answer to the master, verbatim: "log that and make sure my sayings are implemented".
+1. **The previous master's background session is closed**, its pending prompt never approved.
+2. **Security findings: acknowledged by the owner; nothing is done to them for now.** The master's reading, the literal one: the holds stay; the two fix rounds already running finish on their local branches and are parked unmerged; no further security build, plan or merge starts until the owner says so. The record stays in the private repository.
+3. **JADE-RENAME goes ahead as commanded**; the interim decisions (goddess phrases stay; clean breaks, no alias) stand.
+4. **CARD-WRAP: card content behaves exactly as in Anki.** This replaces A-CARD-WRAP ("Wrap onto next line") and the interim "pre lines wrap too". Jade adds no wrapping rule of its own to the card frame. The running CARD-WRAP round was stopped; its branches are kept and not merged. A comparison of the card frame's defaults with Anki's reviewer needs Anki's web reviewer styles, which are not in `tools/parity/anki-ref/` (it holds `rslib/` and `proto/` only): a follow-up, CARD-ANKI-FEEL, plan-first.
+5. **LaTeX: at the master's discretion.** It stays fail-closed (A-LATEX-TL-NEW).
+6. **Starting in English is fine** for the first build of the language work.
+7. **No hands-on tests by the owner until apple-designer and the master have integrated the AW look.** M1 to M3, the `just dev` check and every other manual check are scheduled after that; steps gated on them (LATEX-GEN-UI) wait.
+- **Index:** all (master); CARD-WRAP, card frame, reviewer; JADE-RENAME; LATEX-GEN; I18N-LANGS.
+
+**A-OWNER-0030 — four relayed answers confirmed (2026-12-01, to master project-hercules-56).** The owner's chat agent (project-hercules-88) relayed at 00:24Z the owner's "yes" to four items; the owner confirmed all four to the master directly by AskUserQuestion, selecting verbatim: "Fix two CI holes", "Delete 9 artifacts", "Fetch Anki ts/ sass/", "Settings probe first". Meaning as relayed: (1) the master may fix the two CI gate holes only; the rest of the security hold stays; (2) delete the nine athena-unsigned-Windows artifacts listed, check ids first, leave 15327301361; (3) run the researcher's isolated probe first, then the owner edits .claude/settings.json; (4) a one-time fetch of ts/ and sass/ from ankitects/anki at 26.09.4 (c06370f) into tools/parity/anki-ref/, by the master only. Applies to: master; CARD-ANKI-FEEL (item 4).
+
+**A-SUBAGENT-MODEL — sub-agents run Sonnet at medium (2026-12-01, to master project-hercules-56).** Owner's words, verbatim: "Make sure all subagents run Sonnet 5.5 medium for future tasks unless its debugging". Applies to: every sub-agent the master (or any session) spawns from now on, including read-only review helpers: `model: sonnet`, effort medium. Exception: debugging work (fix rounds after a review, a red main, a flaky or failing test) may run higher, as before. Running agents keep their settings.
+- **Amendment 1 (2026-12-01, to master project-hercules-56), replaces the model above.** Owner's words, verbatim: "Actually make all subagents you run switch to Opus 5.5 medium from now onwards". Every sub-agent the master runs, review helpers included: `model: opus`, effort medium. The debugging exception of the first answer is kept by the master's reading (fix rounds may go high) until the owner says otherwise.
+
+**A-DEEP-JADE-MOODIER — Deep Jade darker and moodier in both modes (2026-12-01, given to apple-designer directly; relayed to the master verbatim).** Owner's words to apple-designer (/plan, ~01:1xZ): "For the deep jade themes I want the greens to be bolder more striking dark and also the background to be darker in both light and dark mode of deep jade. It should be much more different and moodier than regular jade". On how dark light mode should go: "Sage (Recommended)". After the before/after sheet (01:25Z): "its perfect do the needful documentation and letting master know". Replaces, for Deep Jade dark, the earlier "clearly green … not near-black" reading of 2026-11-30. Applies to: AW-PRIM (apple-designer, plan change 3, commit 7277a908) and any later theme work.
+
+**A-SHIP-FAST — ship secure code fast (2026-12-01; owner-approved text relayed by session project-hercules-88, confirmed to master project-hercules-56 by AskUserQuestion: "Confirm as relayed (Recommended)").** Applies to: all. The approved text, as relayed:
+1. The rule. Ship secure code fast. Security effort goes into the code: finding and fixing vulnerabilities in Jade. It no longer goes into gating the shipping process. CLAUDE.md's hard rules on code safety stay exactly as they are (card sandbox, no unwrap, AppError, i18n, licence checks).
+2. Update the docs to match: ORCHESTRATION.md, SUBAGENT_PROTOCOL.md, the security researcher handoff and the CI line in CLAUDE.md.
+   - Security hold lifted. Point 2 of A-OWNER-2130 no longer applies. The parked fix rounds may merge after the quick gate and your review.
+   - Researcher reviews after merge. The researcher reviews the codebase for vulnerabilities after merge, not before it. It no longer audits CI, gates, permissions or the shipping process. Its findings become ordinary steps on the board.
+   - Lighter gates. Quick gate before merge. Full suites, Playwright and the Windows, Mac and Linux checks run on main after merge. Fix failures forward as the next step; revert only if main is unusable.
+   - Batch merges allowed. You may merge several finished steps in one go.
+   - Open findings, including the Critical S-01: fixed in parallel as normal steps, and unrelated work merges freely. No release or public installer goes out while a Critical is open.
+3. Push guard. Find out exactly what is refusing your pushes: a rule in .claude/settings.json, or Claude Code's safety classifier. Propose the smallest change that lets you push and show the owner the exact diff. The owner approves the edit in your session. If the harness refuses the edit, or the guard can't be changed through settings, stop and tell the owner. Don't work around it.
+4. Earlier items, confirmed. Fix the two CI gate holes. Delete the nine athena-unsigned-Windows artifacts. Check the IDs first and leave the Playwright report alone. Fetch Anki's ts/ and sass/ once, at tag 26.09.4, read-only into tools/parity/anki-ref/. Drop the settings.json probe, since it's a process audit. Still add the read denies for .env.*, deploy/.env, *.pem and *.p12 in the same diff as point 3.
+5. The UI merge. Give the designer the roughly 70-minute quiet window as soon as pushing works. The designer remakes the reference pictures now, without waiting for the charts change or the rename, and redoes the 2 chart pictures later. The designer finishes the leftovers meanwhile. The half-new look is fine. Merge it, then rebuild the Today, deck page and Study screens next.
+
+**A-OWNER-0205 — four answers (2026-12-01; given in the chat agent's session, relayed by project-hercules-88, confirmed to master project-hercules-56: "Confirm all four (Recommended)").** Applies to: all. Owner's choices, verbatim:
+1. Pre-approved decisions 1–5 and the interim decisions in OPEN_QUESTIONS (the 2026-11-30 and 2026-12-01 lists): "Accept all (Recommended)".
+2. Old background master and clean-up: "Find all idle sessions and close them" (the chat agent stopped bypass-permissions-settings-change and the old background "Project Hercules chat agent"; whole-repo-security-audit kept). The target/ and BATCH-22 temp-folder deletions were not answered and stay held.
+3. Manual checks M1–M3: "After the new UI (Recommended)". LATEX-GEN-UI stays blocked until after AW.
+4. AW-GATE: "Approve if checks pass". The three rebuilt screens merge once review and all checks pass; the owner looks afterwards.
+
+**A-TEST-OPT — test optimization: CI split, main re-run skip, test selection, experiment pushes (2026-12-02T16:54Z; given in the session "researcher OP [decb1f]" by AskUserQuestion, relayed verbatim to master apple-designer-7a).** Applies to: TEST-OPT steps, any CI or gate change. Owner's choices, verbatim:
+1. Q "CI wall time (A1): ... Split it into parallel jobs (same tests, nothing removed)?": "Split all lanes (Recommended)" (option: Rust lane, unit-test lane, Playwright in 3 parallel parts, then a short final gate job that checks counts, a11y and brand on the merged results; estimate ~24 → 12–13 min per PR). Supersedes the "ONE Linux job" line of the CI speed policy once it merges.
+2. Q "Main push re-run (A2): ... Skip the test suites on main when the merged code is identical to what the green PR run tested?": "Skip if identical (Recommended)" (option: match by git tree hash; still builds to keep the Rust cache warm and still runs macOS/Windows nextest; any difference from the tested tree runs everything as today; nightly still runs all).
+3. Q "Running fewer tests (B): ... Once the shadow data is in, where may it be used?": "Local now, PRs on data (Recommended)" (option: after shadow mode shows zero misses, trim the local screenshot check to affected screens and give agents an early e2e run; using it to shorten PR runs comes back to the owner with the numbers; full suites always stay on main, nightly and checkpoints).
+4. Q "Experiments on GitHub: ... push a branch research/test-opt and start manual workflow runs on it. No PR, no merge, branch deleted afterwards. OK?": "Yes, experiments only (Recommended)" (option: push, run workflow_dispatch experiments, report the timings, delete the branch; nothing reaches main except through the master's normal review and merge).
+**Action:** the researcher builds C, D, A2, A1, then B phase 1 on research/test-opt; master reviews and merges; experiment pushes go to a separate branch research/test-opt-exp (master, 2026-12-02), deleted afterwards.
+
+**A-FIXTURE-SCAN — test-only fixture folders leave the outbound-request scan (2026-12-02, asked by master apple-designer-7a, AskUserQuestion).** SEC-S03's `app/src/features/editor/engine/__fixtures__/display-corpus.ts` holds `https://` link data and fails `protocols::csp::tests::frontend_source_makes_no_outbound_requests`. Owner's choice, verbatim: "Exclude __fixtures__ (Recommended)" (option: "Add `/__fixtures__/` to the scan's exclusions, and add a test that no app (non-test) file imports from a `__fixtures__` folder, so fixture data can never ship. Done in SEC-S03-r1."). **Action:** SEC-S03-r1 adds both.
+
+## Answers recorded 2026-12-03 (master session apple-designer-71)
+**A-LATEX-PAYLOAD — the filter-bypass fixture leaves the repo (2026-12-03T03:11Z, AskUserQuestion).** Applies to: LATEX-GEN-a and its rounds. Q: LATEX-GEN-a holds a fixture with a working payload that passes the LaTeX command filter (Anki's filter probably too); publishing it on main discloses a bypass affecting Anki users. Owner's choice, verbatim: "A: drop payload (Recommended)" (option: "Take the payload out of the repo. A plain file-read document fed straight to the runner proves the containment. Merge as one squash commit. I'll also draft a private note to Anki's maintainers for you to send if you want."). **Action:** LATEX-GEN-a-r2 removes the payload fixture and any test that rebuilds it, proves containment by calling the runner directly; master merges one squash commit; the round branches are never pushed; master drafts the Anki note in chat.
+
+**A-TEST-OPT-1C-SLOT — who runs TEST-OPT-1c's local check (2026-12-03T03:11Z, AskUserQuestion).** Owner's choice, verbatim: "You restart researcher (Recommended)" (option: "You start the researcher session again. Once builds settle I give it the ~20-minute local slot, then the designer signs off, then I merge."). **Action:** master gives the restarted researcher a quiet slot; designer OK on condition 2; then merge.
+
+**A-SCOPE-NONCOMMERCIAL — no public release pipeline (2026-12-03T04:08Z, typed by the owner to master "master" [43ffba]).** Applies to: all; P13.02b, P16.03-P16.07, P17.01-P17.02. Owner's words, verbatim:
+"Project scope change — please update the plan docs only.
+
+This project is non-commercial and personal. There will be no public release pipeline, no distribution infrastructure, and no launch. Update the plan to reflect this:
+
+1. Mark these phases as DROPPED (keep the files and their content; add a clear "Status: DROPPED — project is non-commercial, no public release pipeline" note at the top of each, and update any phase index/roadmap/tracker to match):
+   - P16.03 code signing
+   - P16.04 auto-update
+   - P16.05 release pipeline
+   - P16.07 beta and launch checklist
+   - P17.01–P17.02 mobile
+
+2. Replace P16.06 (website and manual) with a lighter goal: a good README plus a local usage manual in the repo (e.g. docs/MANUAL.md). No website. Keep its dependency on P15.06. Update the plan file and the roadmap to say so.
+
+3. Drop P13.02b (Postgres account store) too.
+
+4. Plan docs only. Do NOT modify, delete, or refactor any source code, config, CI files, or build scripts, even if they reference the dropped phases. If you find code tied to dropped phases, list it in your summary instead.
+
+5. Fix any dependency chains that pointed at dropped phases so no remaining phase is blocked by them.
+
+When done, give me a short summary: files changed, the updated remaining-phase order, and any code you noticed that only existed for dropped phases. These phases are no longer going to be shipped"
+**Action:** done by the master the same day: prompts/phase-16-17-release-mobile.md, prompts/phase-13-sync.md, docs/PROGRESS.md, docs/orchestration/ASSIGNMENTS.md (critical path now ends at P16.06). No code, config, CI or build file changed.
+
+**A-HOME-DECKS-LINK — the line under Today's deck tiles (2026-12-03T04:34Z; asked in chat by apple-designer [935380], relayed verbatim to master).** Applies to: SIDEBAR-FOLD, Today screen copy, DESIGN_SYSTEM §5.1. Options: 1 "2 main decks have nothing due today. All 6 decks"; 2 the link reads "Manage all 6 decks"; 3 "2 decks have nothing due today. All decks". Owner, verbatim: "pick 3". Reason given: "2" counts main decks while "6" also counts subdecks, so the line looked as though decks were missing. **Action:** `home.decks.all` (other) becomes "All decks" ("Your deck" stays for one deck); DESIGN_SYSTEM §5.1 updated to match; ships inside SIDEBAR-FOLD (today and frame pictures re-shot once).
+
+**A-SETTINGS-COPY — Settings explanations and title size (2026-12-03T06:55Z, AskUserQuestion by master "master" [43ffba]).** Applies to: Settings screens (AW redesign), every later UI step with setting descriptions. Owner's words before the questions, verbatim: "Also in settings, The font sizes are too small for the titles and there is over explanation for what a particular setting does. grill me with questions". Answers, verbatim: (1) explanations: "Move into an info hover and make the info hover Jade themed"; (2) title size: "Match Today's headings (Recommended)" (option: "Section titles in Settings use the same size and weight as \"Last 12 weeks\" on Today, and the page title matches \"Good evening\". One consistent hierarchy across the app."). The two menu-bar questions were left unanswered. **Action:** apple-designer: setting descriptions move into a Jade-themed info hover (focusable, keyboard and screen-reader reachable); Settings titles use Today's heading scale.
+
+**A-RETIRED-TESTS — tests of retired components stay until a final cleanup (2026-12-03T07:00Z, typed by the owner to master "master" [43ffba]).** Applies to: WIRE-P12.08 and any step that retires a component. Asked: may the unit tests of the four retired deck-extras components (DeckActionsMenu, DeckActionItems, ExportDeckDialog, TemplateDeckOverride; extras.test.tsx) be deleted once AW-REF-b merges? Owner, verbatim: "for the deleting of tests, keep the retired component tests for now. Just before published, a cleanup agent would cleanup everything". **Action:** retired components and their tests stay in the repo (unmounted) until a final CLEANUP step at the end of the plan; WIRE-P12.08 no longer removes them.
+
+**A-DECK-RENAME-LEAF — Rename on the deck page edits the deck's own name (2026-12-03T07:51Z; asked by apple-designer [935380] in its session, relayed verbatim to master).** Applies to: AW-REF-b (P19.04b), deck rename everywhere. Owner, verbatim option: "Just its own name (Recommended)". **Action:** Rename… on the deck page edits only the deck's own (leaf) name, as the Decks page does; typing "::" still nests the deck.
+
+**A-MENUBAR-NATIVE — the top menu bar stays native (2026-12-03T07:59Z, typed by the owner to master "master" [43ffba]).** Applies to: AW-MENUBAR, every AW step, the platform menu code. Asked: should Jade draw its own menu bar and dropdowns (File, Edit, View, Go, Study, Window, Help) on Linux/Windows to look like Jade? Owner, verbatim: "Menu bar: redraw? NO". **Action:** no Jade-drawn menu bar; the OS-native menu (app/src-tauri/src/shell/menu.rs) stays on every platform. AW-MENUBAR is dropped. A-SETTINGS-COPY (Settings info hover, Today's heading scale) is unaffected.
+
+**A-EXP-BRANCHES — experiment branches deleted by the owner (2026-12-03T07:59Z).** Owner, verbatim: "Six branches: deleted by myself" (research/test-opt-exp-1…5, 7 on GitHub). No agent action.
+
+**A-SETTINGS-TITLES — Settings title sizes (asked by apple-designer [935380] in its session, relayed verbatim to master 2026-12-03T08:17Z).** Applies to: AW-SETTINGS, Settings screens. Refines A-SETTINGS-COPY: the earlier pick ("match 'Last 12 weeks'") named a 14 px caption, so the designer asked again. Owner, verbatim option: "Like Today's 'Decks' (Recommended)". **Action:** each Settings tab gets a page title at section-title (28 px), group headers at tile-title (21 px), setting names stay 17 px.
+
+**A-SETTINGS-HOVER — how a setting's explanation shows (asked by apple-designer [935380] in its session, relayed verbatim to master 2026-12-03T08:17Z).** Applies to: AW-SETTINGS, Settings screens. Owner, verbatim option: "Hover, focus or click (Recommended)". **Action:** the ⓘ shows the explanation after a short pause on hover or focus; click or Enter pins it until a click outside or Escape; screen readers get it as the setting's description.
+
+## Answers recorded 2026-12-03 (relayed by assistant [5e6feb] to master "master" [43ffba])
+Owner's words, verbatim, for all nine: "1B; 2C Research on making the syncing while close happen in the background else default back to 2A; 3B; 4B; 5A, 6A, 7A, 8B, 9A". Source: asked by the assistant session [5e6feb] as a numbered list; owner typed the answers there on 2026-12-03 and the assistant relayed them verbatim to master "master" [43ffba] at 2026-12-03T10:42Z. The option texts below are the assistant's question wording as relayed.
+
+**A-ANSWER-NOT-QUEUED — answering a card that is no longer in the study queues (item 1).** Options: A) Jade accepts it; B) refuse it as Anki does (anki-ref queue/mod.rs:175). Owner: "1B". **Action:** step QUEUE-ANSWER-REFUSE: Jade refuses the answer like Anki; OPEN_QUESTIONS entry closed.
+
+**A-SYNC-CLOSE-BG — sync on close, decision 1 (item 2).** Options: A) keep as built (overlay "Syncing before closing", 30 s cutoff for an incremental sync, errors at next launch); B) never sync on close; C) change something. Owner: "2C Research on making the syncing while close happen in the background else default back to 2A". **Action:** research step SYNC-CLOSE-BG-RESEARCH (can the close sync run in the background after the window goes away?); if not possible, the built behaviour (A) stays.
+
+**A-SYNC-CLOSE-FULL-TIMEOUT — a full sync on close, decision 2 (item 3).** Options: A) a full sync is never cut off on close; B) allow a timeout. The assistant told the owner that cutting a full sync off mid-request has not been shown to be safe (SYNC-CANCEL-MIDREQUEST). Owner: "3B". **Action:** step SYNC-CLOSE-FULL-TIMEOUT, which must first make the mid-request cancel safe (SYNC-CANCEL-MIDREQUEST, data-safety review) and only then add the timeout.
+
+**A-MEDIA-UPLOAD-WAIT — two devices uploading media at once (item 4).** Options: A) the second gets "busy" (409) and retries on its next sync; B) the second waits for the per-user slot. Owner: "4B". **Action:** SYNC-EXPECT-FOLLOW-2b waits for the per-user upload slot instead of refusing busy (replaces the master's interim Q2 choice).
+
+**A-MAILTO-ASK — SEC-LINK-CONFIRM mailto: ask first as Anki does (item 5).** Owner: "5A" (keep). No change.
+
+**A-UNSAFE-ATTR-RUN-SCOPE — SEC-UNSAFE-ATTR-b1, tel:/ftp:/file: targets kept across windows within one run (item 6).** Owner: "6A" (keep). No change.
+
+**A-UNSAFE-ATTR-UNPARSEABLE — SEC-UNSAFE-ATTR, unparseable stored URLs count as "other" (item 7).** Owner: "7A" (keep). No change.
+
+**A-COLPKG-MEDIA-ANKI-NAMES — SEC-COLPKG-MEDIA-NAME, `con .png` restored as `con_.png` (item 8).** Options: A) keep the rename; B) keep Anki's names. Owner: "8B". The assistant noted `con.png` is a reserved name on Windows, so the Windows case needs a decision (open, see OPEN_QUESTIONS). **Amendment (2026-12-03, relayed by the assistant):** Windows case, owner verbatim: "Accept the interim (Recommended)". On Windows only, do what Anki 26.09.4 does; if Anki fails there too, fall back to `con_.png` with the note references rewritten. **Action:** step COLPKG-MEDIA-ANKI-NAMES: restored media keep Anki's names.
+
+**A-MEDIA-RESTORE-DURABILITY — MEDIA-RESTORE-ATOMIC, durability as Anki (no per-file fsync) (item 9).** Owner: "9A" (keep). No change.
+
+Still open (not answered in this message): the custom-script run-order test and the display.test carrier change; A-TEST-OPT 2 parked; the custom-themes line in Settings; deleting the seven ci/ branches.
+
+## Answers recorded 2026-12-03, items 10-13 (owner's AskUserQuestion choices in the assistant session [5e6feb], relayed verbatim to master "master" [43ffba] at 2026-12-03T10:45Z)
+**A-TEST-CHANGES-ACCEPTED: two changed tests (item 10).** Q: "Two existing tests were changed. The custom-script test now ignores which of two cards ran first, which is timing and was never in the spec. The paste-safety test now uses a link carrier, with the same checks. Accept both changes?" Owner: "Accept both (Recommended)". **Action:** STUDY-BACKSTOP-FOLLOW (StudyScreen.custom-script.test.tsx sorted run ids) and SEC-UNSAFE-ATTR r2 (display.test.ts link carrier) stand as merged.
+
+**A-TEST-OPT-2-PARKED: skipping main's re-run when the code matches a green PR run (item 11).** Owner: "Keep parked (Recommended)". No change.
+
+**A-SETTINGS-TRIM: the custom-themes line, and the Sync and Plugin options (item 12).** Q: "Settings still says custom themes will come "in a later update". You said "decide later" before, but public release is now dropped. What should happen with that line?" Owner, typed, verbatim: "Remove the line and also remove Sync and Plugin options entirely from settings". **Amendment (2026-12-03, owner to master "master" [43ffba] directly, AskUserQuestion, verbatim):** Sync: "Don't remove sync and plugin, i change my mind"; Plugins: "Dont remove this"; then, typed: "let assistant know i change my mind too". This replaces the scope the assistant relayed ("Just remove it from settings UI. I may implement them one day who knows"). **Action:** the Sync and Plugins options STAY in Settings. Only the "custom themes … in a later update" line is removed: step SETTINGS-THEMES-LINE (tiny, Settings, agreed with apple-designer).
+
+**A-CI-BRANCHES-DELETE: seven leftover CI branches (item 13).** Q listed ci/SYNC-EXPECT-FOLLOW-A, -head, ci/SEC-S01b2-C1, -head, -r1, ci/SYNC-EXPECT-FOLLOW-2a-A, -2a-head. Owner: "Delete them (Recommended)". The option said the owner deletes them on GitHub. No agent action. ci/SYNC-EXPECT-FOLLOW-2a-r1 is newer and not on that list.
+
+**A-G7-RELOCK: the startup bundle budget is re-locked at today's size (2026-12-03, asked by apple-designer [935380] in its session, relayed verbatim to master at 16:42Z).** Applies to: AW-MOTION-a, the G7 bundle gate. Q: "G7 startup is 532 KB against a 523 KB limit; AW-MOTION-a adds 12.8 KB, and ~44 KB drifted in since 29 Nov." Owner, verbatim option: "Re-lock at today's size (Recommended)", described as: set the startup baseline to today's size, so growth from here is still caught at +10%; the screen motion merges as built. **Action:** metrics.json `bundle.startup_bytes` 475509 → 532413 (measured on AW-MOTION-a + palette fix + 8fc40daf) in the AW-MOTION-a re-merge commit.
+
+**A-COMPACT-ONCE: every agent may be compacted once, never twice (2026-12-03T16:57Z, typed by the owner to master "master" [43ffba]).** Applies to: all. Owner, verbatim: "Preapproved: All agents can compact atleast once and resume work. They must not comopact twice or more and still continue. make sense?" **Action:** any agent (master, sub-agents, apple-designer, researcher, assistant) that has been compacted once may resume and keep working. When it nears a second compaction, it writes its handoff or report of current state, commits what is safe on its own branch, and stops; the master (or the owner, for peer sessions) starts a fresh one.
+
+**A-SEARCH-REGEX-KIND: an invalid regex in a search is bad input, as in Anki (2026-12-03T19:45Z, typed by the owner to master "master" [43ffba]).** Applies to: SEARCH-REGEX-ERROR-KIND, PEK-1. Asked: "Invalid regex in search: Anki calls it bad input, Jade calls it a search error. Match Anki, or keep ours as a listed difference?" Owner, verbatim: "Invalid Regex: Match Anki's bad input thing." **Action:** Jade reports an invalid regex (`re:a[` and the field forms) as InvalidInput like Anki 26.09.4 (rslib/src/error/db.rs:53-56, backend/error.rs:34); SEARCH-REGEX-ERROR-KIND removes the PEK-1 rows from SEARCH_KNOWN.
+
+**A-BUTTON-TITLE-CASE: buttons use Title Case, like macOS (2026-12-03T19:48Z, owner to master "master" [43ffba] via a question).** Applies to: every UI step, DESIGN_SYSTEM §8. Asked: DESIGN_SYSTEM §8 says sentence case for buttons, but "Try Again" ships in title case in 8 languages and macOS uses title case on buttons; which rule should the doc state? Owner chose, verbatim option: "Title Case, like macOS (Recommended)". **Action:** DESIGN_SYSTEM §8 states Title Case for buttons and menu items; shipping strings stay.
+
+**A-MEDIA-CONFLICT-NOTICE-LATER (2026-12-03T19:48Z, same question set).** Asked how important a notice is when a conflicting local media edit goes to the media trash. Owner, verbatim option: "Later, it's rare". **Action:** MEDIA-SYNC-CONFLICT-NOTICE stays queued at low priority.
+
+**A-MEDIA-CHECK-DUP-DELETE (2026-12-03T19:48Z, same question set).** Asked whether Check Media should trash, not delete, an unused duplicate whose bytes stay under the original name. Owner, verbatim option: "Delete is fine". **Action:** keep the MEDIA-CHECK-ATOMIC behaviour; MEDIA-CHECK-DUP-TRASH is dropped.
+
+**A-BROWSER-FMT-EMPTY-KEEP (2026-12-03T19:52Z, owner to master "master" [43ffba] via a question).** Asked whether an empty browser column format should stay empty after a field rename/removal (Jade) or be filled with the first field (Anki). Owner, verbatim option: "Keep Jade's (Recommended)". **Action:** keep the two is_empty guards in crates/core/src/notetype/schema.rs; a listed, tested departure.
+
+**A-417-RESEND-ACCEPT (2026-12-03T19:52Z, same set).** Asked whether to accept that a server ignoring Expect and refusing late may receive an upload twice. Owner, verbatim option: "Accept (Recommended)". **Action:** keep the SYNC-EXPECT-FOLLOW-2a rule (resend a 417 unless 100 Continue came first).
+
+**A-WIN-MTIME-FIX-IF-REAL (2026-12-03T19:52Z, same set).** Asked what to do if CI shows the Windows WAL timestamp delay (flush up to ~32 s late). Owner, verbatim option: "Fix it if it's real (Recommended)". **Action:** read WAL-SIG-MEASURE on Windows CI; if the delay is real, add SQLite's data_version to the checkpointer signature (core-storage step PERF-CHECKPOINT-WIN-MTIME).
+
+**A-DRAIN-PROXY-LATER (2026-12-03T19:52Z, same set).** Asked how soon to key the drain budget on the forwarded client behind Caddy. Owner, verbatim option: "Later". **Action:** DRAIN-PROXY-CLIENT-KEY stays queued at low priority; R43 stays open.
+
+**A-WIN-CLOSE-SYNC-ON: Windows gets the background close sync after the probe fixes (2026-12-03T19:58Z, owner to master "master" [43ffba] via a question, after the researcher's HIDDEN-WEBVIEW2-WINDOWS report).** Applies to: SYNC-CLOSE-BG-a-r2, SYNC-CLOSE-BG-b. Owner, verbatim option: "On, after probe fixes (Recommended)". **Action:** fix the probe (visible phase starts at the page's first ready; new exit 6 SLOW START is not a STALL; per-report times plus performance.now(); loop the built binary 10× in one windows-latest job; one run with CPU load in the hidden phase). If clean, BACKGROUND_CLOSE_SYNC is on for Windows (hide() + 45 s watchdog); -b never uses the webview-level hide, TrySuspend or MemoryUsageTargetLevel=Low.
+
+**A-MORNING-LIST-2026-12-03: the overnight decisions stand (2026-12-03T20:27Z, owner to master "master" [43ffba] via questions).** Owner, verbatim options: item 1 Custom Themes section hidden "Keep it hidden (Recommended)"; item 2 media upload wait "Keep 30 s, 2 waiting (Recommended)"; item 4 close downgrade flag removed "As long as it doesn't break 1:1 Anki:Jade import export compatibility, OK"; item 5 slow-upload risk "Accept (Recommended)"; item 6 media names "Keep Anki's rules (Recommended)"; item 8 Browser sort keeps the selection "Keep (Recommended)"; item 10 Quit waits for a background close sync, macOS Dock convention "Keep both (Recommended)". **Action:** no change. Item 4 carries a condition: 1:1 Anki↔Jade import/export must hold; the G2 export check (latest and legacy packages opened by real Anki 26.09.4) is the guard, and CP-07 confirms it.
+
+**A-NAV-JITTER, A-DEEP-JADE-DARKER, A-THEME-AMBER: owner's review of the latest app (2026-12-03T21:54Z, typed by the owner to master "master" [43ffba]).** Applies to: AW screen motion, the theme set, every UI step. Owner, verbatim: "1. When clicking between decks and today, [screenshot] and even when navigating decks there are a lot of what i imagine UI redrawing in the background which causes a lot of jitter. This is not a big technical bug but it significantly impacts user experience in a negative way. 2. in the attached image I am also using Deep Jade Dark. I want you to make the Background a lot more darker while keeping the green undertones and being distinct from the other appearance themes. And instead of Paper, name the theme Amber as its yellow and fits the gem naming scheme." **Action:** (1) NAV-JITTER: find and remove the visible redraw/jitter when moving between Today and Decks and within Decks; (2) THEME-DEEP-JADE-DARK: Deep Jade Dark's background much darker, green undertones kept, clearly distinct from the other themes; (3) THEME-RENAME-AMBER: the theme shown as "Paper" is named "Amber" (user-visible name; stored theme id migrated or kept so existing users keep their choice).
+
+**A-DEEP-JADE-GLOW-GREEN and A-AMBER-NAME-ONLY (2026-12-04T00:33Z, owner to master via questions).** Owner, verbatim: Deep Jade Dark glow "Remove the violet and plum, keep the green, be minimalistic yet not reductive"; Paper colours "Rename only". **Action:** THEME-DEEP-JADE-DARK replaces the violet and plum tint stops with subdued green, darkens tiles (supersedes the 2026-11-30 plum+violet tint for Deep Jade Dark); THEME-RENAME-AMBER changes only the shown name Paper → Amber, stored id `paper` kept, colours unchanged.
+
+**Note on A-DEEP-JADE-GLOW-GREEN (2026-12-04T00:39Z, master).** Earlier the same evening (~22:0xZ) the owner answered apple-designer's question on the Deep Jade Dark glow with "Keep violet, much dimmer" (and "Show last data, refresh", "Name only"). The later answer to the master, "Remove the violet and plum, keep the green, be minimalistic yet not reductive", is more specific and is applied; both leads agree. The owner confirms on return (OPEN_QUESTIONS).
+
+**A-DEEP-JADE-GLOW-GREEN confirmed (2026-12-04T00:40Z, typed by the owner to master).** Owner, verbatim: "I also agree green only, let designer know". **Action:** green-only glow stands; "Keep violet, much dimmer" is superseded.
+
+### A-DEEP-JADE-SUBTLE (owner, 2026-12-04T00:48Z; Deep Jade Dark, refines A-DEEP-JADE-DARKER and A-DEEP-JADE-GLOW-GREEN)
+Owner, verbatim: "Deep Jade has to be a lot darker in terms of ambient light diffusion. Its too much. Deep Jade has to by very subtly Jade green, not disrupt the viewing experience."
+Action: THEMES-JADE-AMBER round: cut the ambient glow strength a lot and lower the green in the page and panels so Deep Jade Dark reads as near-black with a very faint jade tint; the owner judges from a live screenshot with the glow on.
+Amendment (2026-12-04T00:50Z), owner, verbatim: "the BG green is fine, its the diffused lighting that is too bright". Action: keep round 1's page and panel colours; only the ambient glow gets much dimmer.
+
+### A-DEEP-JADE-LIGHT-GLOW (owner, 2026-12-04T00:53Z; answers OPEN_QUESTIONS "Deep Jade Light glow")
+Owner, verbatim: "No Deep Jade's light glow should a faint colour that compliments the background colours in deep jade. let research come up with a solution and report back to you"
+Action: Light is not green-only. The researcher proposes faint complementary glow palettes; master brings the recommendation to the owner; then a THEMES follow-up implements it.
+Owner choice (2026-12-04T01:01Z): "B champagne (Recommended)". Deep Jade Light glow = champagne per .claude/tmp/research/DEEP-JADE-LIGHT-GLOW.md (--tint-gold #eee4d5, --tint-glaukos #e2e3d5, --tint-olive = page, opacity 0.5, brightest ≤1.05:1). Also relayed by the researcher, owner verbatim: "The ambient colour has to be faint and barely visible."
+
+## Answers recorded 2026-12-04 (relayed by assistant [5e6feb] to master "master" [43ffba])
+Source: the owner asked the assistant session "What are my open questions. MCQ Style" and picked these options there at 2026-12-04T01:50Z; the assistant relayed them verbatim.
+
+### A-SYNC-CLOSE-WIN-SHUTDOWN (owner, 2026-12-04T01:50Z; answers OPEN_QUESTIONS "SYNC-CLOSE-BG — Windows shutdown during a close sync")
+Options: "Keep as is (Recommended)" / "Block shutdown like Anki". Owner chose: "Block shutdown like Anki".
+Action: new Windows-only step SYNC-CLOSE-WIN-SHUTDOWN (platform, after SYNC-CLOSE-BG-b): block OS shutdown with a reason while a close sync runs, as Anki does (qt/aqt/__init__.py:320-325).
+
+### A-SYNC-CLOSE-REOPEN-LIMIT (owner, 2026-12-04T01:50Z; SYNC-CLOSE-BG-b r1 D1)
+Options: "Keep (Recommended)" / "Keep the 30 s limit". Owner chose: "Keep (Recommended)".
+Action: after a re-open cancels the close, the page stops its 30 s close limit; the sync finishes as in an open window.
+
+### A-SYNC-CLOSE-T3-QUIT (owner, 2026-12-04T01:50Z; SYNC-CLOSE-BG-b r1 finding 7)
+Options: "Known limit (Recommended)" / "Fix it now". Owner chose: "Known limit (Recommended)".
+Action: a quit pressed while hidden is dropped when a full sync brings the window back with the overlay (T3 background(false)); recorded as a known limit in the SYNC-CLOSE-BG-b report and SYNC_PROTOCOL §6.
+
+Also given (not a decision): Deep Jade Dark round 2, options "Approve" / "Glow still too bright" / "Too dark overall" / "Look later"; owner chose "Look later" (judges in the morning; the Light pictures are being redone).
+
+### A-NAV-DATA-WAIT (owner, 2026-12-04T02:2xZ; asked by apple-designer [935380] in its session, relayed to master)
+Question: "Screen changes: when you click from Today to Decks, the app freezes for about 120–150 ms before the crossfade. In that time it waits for the new screen's data, so the picture it fades to is never a half-loaded screen. I can't make it fully smooth and always fully loaded at once, so which do you prefer?" Options: "Short wait (Recommended)" / "No wait" / "Load first, then fade". Owner chose: "Short wait (Recommended)": "Wait at most ~50 ms (3 frames) for the data, then fade. If the data is slower, the screen shows its outline for a moment and the content fills in place, with no re-animation. Revisits are instant once Lane B caches the last data."
+Action: NAV-JITTER A2-3: the in-callback data wait is capped at 50 ms; `after` (scroll restore, focus) waits for ready within the full hold outside the callback; DESIGN_SYSTEM §2.5 updated (the new snapshot may be the screen's outline).
+
+### A-SUBAGENT-MODEL amendment 2 (owner, 2026-12-04T04:12Z, to master)
+Owner, verbatim: "Rule change: Subsequent subagents from now will be Opus 5.5 medium for all main agents' helper agents. Understand?"
+Action: every helper/sub-agent started by any main agent (master, apple-designer, researcher, assistant) runs `model: opus` (Opus 5.5) at effort `medium` — fix rounds and debugging included (replaces "debugging/fix work goes high"). Agents already running keep their effort.
+
+### A-SYNC-CLOSE-WIN-SHUTDOWN amendment (owner, 2026-12-04T05:07Z, AskUserQuestion from master)
+Question 1: "Windows shutdown block: blocking shutdown needs a few direct Windows system calls, and the project currently forbids 'unsafe' Rust code everywhere. How should we allow it?" Options: "Tiny separate crate (Recommended)" / "Relax the app's rule" / "Drop the feature". Owner chose: "Drop the feature".
+Question 2 (scope: also sync at shutdown like Anki): owner answered "Dropped Feature".
+Action: SYNC-CLOSE-WIN-SHUTDOWN is dropped (supersedes "Block shutdown like Anki"). The workspace unsafe_code=forbid stays. SYNC_PROTOCOL §6: the Windows line becomes a permanent known difference ("Anki blocks Windows shutdown while syncing; Jade doesn't: a shutdown ends the close sync early and the next sync catches up").
+
+### A-V1-NO-SYNC-PLUGINS (owner, 2026-12-04, to the researcher [285409] in its session; relayed verbatim to master)
+Context: the owner ran the master's close-sync test steps 2-5 (no local server was running: step 1 was not in the paste); Create account failed "Check your connection and try again. Nothing was changed." He proposed password-free local profiles syncing the whole app to the user's own server; the researcher asked questions.
+Owner, verbatim: "Can we keep sync server a future feature for now? v1 wont have it. Keep the code for it (as long as its safe to do so) But hide it from the UI and shortcuts so users have no access for it. Make a Future Featues MD and add sync server and custom plugins in that."
+Option chosen: "Hide it in v1 (Recommended)" — "Turn off the Sync settings tab and the sync-on-close feature in v1. Park the in-flight sync work, including SYNC-CLOSE-BG-b. Rebuild sync without accounts after v1. Nobody spends time on a feature you're replacing."
+Skipped: "Who will share one sync server?", "'Sync the entire app': how should the profiles travel?".
+Supersedes A-SETTINGS-TRIM's amendment that kept the Sync and Plugins options. Research note (researcher): an account-free design still needs a secret (server key) or anyone reaching the address can read/wipe profiles — open in FUTURE_FEATURES.
+Action: v1 hides every user path to sync and custom plugins (UI, shortcuts, menus, palette, automatic sync on open/close/periodic, capability grants reachable from the page) while keeping the code where safe; in-flight sync feature work is parked (SYNC-CLOSE-FINISH-CMD stopped); docs/FUTURE_FEATURES.md lists Sync server and Custom plugins. Step V1-HIDE-SYNC-PLUGINS from the researcher's map (.claude/tmp/research/V1-HIDE-SYNC-PLUGINS.md).
+
+### A-DEEP-JADE-APPROVED (owner, 2026-12-04, to master)
+Owner, verbatim: "The Deep Jade light and dark are perfect!"
+Action: THEMES-JADE-AMBER round-2 + band-fix pictures approved (Dark glow 0.04 green-only incl. the dropped teal stop and darker forest; Light champagne; bar-only 110 % material); merge.
+
+### A-SIDEBAR-SETTINGS (owner, 2026-12-04T05:33Z, approved the apple-designer's plan in its session; relayed to master)
+Placement: the Settings row is pinned to the BOTTOM of the sidebar (not directly under Insights). Order: SIDEBAR-SETTINGS before FLAKE-UNDER-LOAD.
+Action: `SidebarButton` primitive (native button, tree-row look, aria-current="page", second Tab stop), runs the existing `openSettings` action; shown whenever Settings exists (Insights on or off); palette unchanged.
+
+### A-V1-HIDE-SCOPE (owner, 2026-12-04T05:36Z, AskUserQuestion from master)
+Q1 "...the deck options also have a 'custom scheduling script' (Anki's advanced FSRS card-state customizer, in its own sandbox, separate from plugins). Is that part of 'custom plugins' to hide?" → "Keep it in v1 (Recommended)".
+Q2 "Changing a note type (e.g. deleting a field) shows Anki's warning 'this requires a full sync'. With sync hidden in v1, what should that warning say?" → "Drop the sync sentence (Recommended)".
+Action: the custom scheduling script stays in v1 (not behind the plugins flag). While features.sync is false, schema-change confirmations keep their confirm step but omit the "full sync" sentence (note types, Browser, anywhere else it appears).
+
+### A-OVERNIGHT-2026-12-04 (owner, 2026-12-04T06:08Z, to master; applies to all leads)
+Owner, verbatim: "I am going to bed so make a agents make handoffs before i clear their context and make a special case here to allow context to fill upto 800k before autocompact and each lead agent can autocompact twice and continue working on tasks. only when it has to auto compact a 3rd time does it let the other agents know that it is going to be taking a break. Hopefully by the time I wake up should sync with how the agent work is going. grill me with questions"
+Answers to the master's questions: (1) order: "Yes thats right. master also makes preapproved decisions and each decision is logged in a special md so that i wake up tmrw and read what the master preapproved." (2) 800k setting: "Yes, set it for this project (Recommended)". (3) authority: "leads get approval from master. master has full autonomy. i review the special logfile in the morning." (4) morning: "Make the special logs the MORNING.md file with the master's brief comments after the end of the logs reporting the status of the project".
+Action:
+- Every lead (master, apple-designer, researcher, assistant) writes its handoff now; the owner /clears; the fresh leads resume from the handoffs and keep working overnight.
+- Auto-compact at 80 % (~800k of 1M): CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=80 in .claude/settings.local.json of the leads' working dir (.claude/worktrees/apple-designer) and the main checkout. Effective on session start (after the /clear restart).
+- Each lead may auto-compact twice and keep working (this replaces the 2026-12-01 "once" limit for tonight). Before a 3rd compaction it writes its handoff, tells the other leads by SendMessage that it is taking a break, and stops.
+- Master has full autonomy overnight; other leads get decisions from the master (not the owner). The master logs every decision it takes for the owner in docs/orchestration/MORNING.md (one line each: time, decision, why, how to undo), and ends the file with a brief status of the project for the owner.
