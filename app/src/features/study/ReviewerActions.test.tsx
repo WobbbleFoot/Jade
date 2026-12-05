@@ -471,6 +471,78 @@ describe("the undo chip (§5.3 Undo)", () => {
   });
 });
 
+// AW-REF-c1 r2 (WCAG 2.1.1): Enter and Space on a focused bar button press that button; the
+// reviewer's Space/↩ (reveal, Good) must not take them. The digits still grade from anywhere.
+describe("keys on the bar's buttons", () => {
+  const reveal = (session: StudySession) => {
+    act(() => {
+      session.reveal();
+    });
+  };
+
+  it.each([
+    ["Enter", "{Enter}"],
+    ["Space", " "],
+  ])("%s on the focused undo chip undoes; the card is not answered", async (_name, key) => {
+    const t = await mount();
+    reveal(t.session);
+    act(() => {
+      t.session.answer("good");
+    });
+    await act(() => t.session.idle());
+    reveal(t.session);
+    const chip = screen.getByRole("button", { name: "Undo Good" });
+    act(() => {
+      chip.focus();
+    });
+    await t.user.keyboard(key);
+    await waitFor(() => {
+      expect(t.calls).toEqual(["undo"]);
+    });
+    await act(() => t.session.idle());
+    expect(t.answers.map((a) => a.rating)).toEqual(["good"]);
+  });
+
+  it("Enter on End Session leaves; it does not reveal", async () => {
+    const onExit = vi.fn();
+    const t = await mount({ onExit });
+    const leave = screen.getByRole("button", { name: "End Session" });
+    act(() => {
+      leave.focus();
+    });
+    await t.user.keyboard("{Enter}");
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(t.session.getSnapshot().phase).toBe("question");
+  });
+
+  it("Space on the card area still reveals, then grades Good", async () => {
+    const t = await mount();
+    const area = screen.getByRole("region", { name: "Card area" });
+    act(() => {
+      area.focus();
+    });
+    await t.user.keyboard(" ");
+    expect(t.session.getSnapshot().phase).toBe("answer");
+    await t.user.keyboard(" ");
+    await act(() => t.session.idle());
+    expect(t.answers.map((a) => a.rating)).toEqual(["good"]);
+  });
+
+  it("1 grades while a bar button has focus", async () => {
+    const t = await mount({ onExit: vi.fn() });
+    reveal(t.session);
+    for (const name of ["End Session", "More actions"]) {
+      act(() => {
+        screen.getByRole("button", { name }).focus();
+      });
+      reveal(t.session);
+      await t.user.keyboard("1");
+      await act(() => t.session.idle());
+    }
+    expect(t.answers.map((a) => a.rating)).toEqual(["again", "again"]);
+  });
+});
+
 describe("CardTimer", () => {
   it("counts per card and restarts on the next one", () => {
     vi.useFakeTimers();

@@ -61,7 +61,7 @@ import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandl
 import { type ActionHandler, DECLINED } from "../../platform";
 import { deckPath, deckPathLead, fullDeckPath } from "./deck-path";
 import { DEFAULT_COLLAPSE_SECS, formatAnswerIntervalLong } from "./format";
-import { isEditableTarget, type StudyKey, studyKeyAction } from "./keys";
+import { isButtonTarget, isEditableTarget, type StudyKey, studyKeyAction } from "./keys";
 import { markNextShown } from "./perf";
 import type { SlotIndex, StudySession, StudySnapshot } from "./session";
 import { STUDY_STRINGS } from "./strings";
@@ -651,6 +651,8 @@ export function Reviewer({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || isEditableTarget(e.target)) return;
+      // Space/↩ on a focused button press it (Tab to "Undo Good", ↩ undoes); 1–4 still grade.
+      if ((e.key === " " || e.key === "Enter") && isButtonTarget(e.target)) return;
       // Catalogue shortcuts reach the bus through the app's keyboard layer; only the reviewer's
       // aliases (Z, F5) are handled here.
       if (limit.open || sheetOpen) return;

@@ -1,5 +1,5 @@
 // DESIGN_SYSTEM §5.3: Space/↩ show the answer, then Space/↩ = Good; 1–4 answer.
-import { type StudyKey, studyKeyAction } from "./keys";
+import { isButtonTarget, type StudyKey, studyKeyAction } from "./keys";
 
 const k = (key: string, extra: Partial<StudyKey> = {}): StudyKey => ({
   key,
@@ -33,5 +33,30 @@ describe("studyKeyAction", () => {
     expect(studyKeyAction(k(" ", { repeat: true }), "answer")).toBeNull();
     expect(studyKeyAction(k(" "), "loading")).toBeNull();
     expect(studyKeyAction(k("x"), "answer")).toBeNull();
+  });
+});
+
+// AW-REF-c1 r2: Space/↩ on a focused button press that button, not the reviewer's reveal/Good.
+describe("isButtonTarget", () => {
+  const el = (html: string) => {
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    return host.firstElementChild;
+  };
+  it("is true for buttons, links and role=button, and for what is inside them", () => {
+    expect(isButtonTarget(el("<button>Undo</button>"))).toBe(true);
+    expect(isButtonTarget(el('<a href="#x">Go</a>'))).toBe(true);
+    expect(isButtonTarget(el('<div role="button" tabindex="0">X</div>'))).toBe(true);
+    expect(
+      isButtonTarget(el("<button><span>Undo</span></button>")?.firstElementChild ?? null),
+    ).toBe(true);
+  });
+  it("is false for the card area, tooltip triggers, the page and non-elements", () => {
+    expect(isButtonTarget(el('<div role="region" tabindex="0">Card</div>'))).toBe(false);
+    expect(isButtonTarget(el('<h2 tabindex="0">Deck</h2>'))).toBe(false);
+    expect(isButtonTarget(el("<a>no href</a>"))).toBe(false);
+    expect(isButtonTarget(document.body)).toBe(false);
+    expect(isButtonTarget(window)).toBe(false);
+    expect(isButtonTarget(null)).toBe(false);
   });
 });
