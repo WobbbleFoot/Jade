@@ -282,8 +282,8 @@ export function DeckList({ root, ...props }: DeckListProps) {
         selectedId={null}
         onSelect={(id) => {
           // The row's name glides into the deck page's title (§2.5 "Shared element").
-          const name = list.current?.querySelector(`[data-tree-id="${id}"] > span > bdi`);
-          withSharedTitle(name?.parentElement, () => {
+          const name = list.current?.querySelector(`[data-tree-id="${id}"] [data-tree-label]`);
+          withSharedTitle(name, () => {
             actions.onOpen(Number(id));
           });
         }}

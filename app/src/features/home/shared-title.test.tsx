@@ -65,6 +65,8 @@ describe("the start of the shared deck title", () => {
     expect(atCall).toHaveLength(1);
     expect(atCall[0]).toHaveLength(1);
     expect(row).toContainElement(atCall[0]?.[0] as HTMLElement);
+    // The tree's own mark for a row's name (Sidebar), not a guess at its markup.
+    expect(atCall[0]?.[0]).toHaveAttribute("data-tree-label");
     expect(atCall[0]?.[0]).toHaveTextContent(/^Japanese$/);
   });
 
