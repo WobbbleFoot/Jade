@@ -9,7 +9,7 @@
 
 use serde::Serialize;
 
-use crate::template::{ParsedTemplate, TemplateError, has_unclosed_handle};
+use crate::template::{ParsedTemplate, SectionSigil, TemplateError, has_unclosed_handle};
 
 use super::Notetype;
 use super::validate::{front_has_field, same_front, unknown_names};
@@ -33,8 +33,9 @@ pub enum TemplateIssue {
     /// A replacement or conditional names something that is neither a field of the draft nor a
     /// special field (case-sensitive; `{{}}` is allowed). Save refuses it (`noSuchField`).
     UnknownField { name: String },
-    /// `{{#name}}` / `{{^name}}` is never closed. The side doesn't parse (`templateParse`).
-    UnclosedSection { name: String },
+    /// `{{#name}}` / `{{^name}}` (per `sigil`: `"#"` or `"^"`) is never closed; the innermost
+    /// unclosed section is reported. The side doesn't parse (`templateParse`).
+    UnclosedSection { name: String, sigil: SectionSigil },
     /// `{{/name}}` closes nothing (`expected` = `None`) or not the innermost open section
     /// (`expected` = its name). The side doesn't parse (`templateParse`).
     UnexpectedClose {
@@ -128,8 +129,8 @@ fn lint_side(notetype: &Notetype, text: &str) -> (Option<ParsedTemplate>, Vec<Te
 
 fn parse_issue(err: TemplateError) -> TemplateIssue {
     match err {
-        TemplateError::ConditionalNotClosed { open } => {
-            TemplateIssue::UnclosedSection { name: open }
+        TemplateError::ConditionalNotClosed { open, sigil } => {
+            TemplateIssue::UnclosedSection { name: open, sigil }
         }
         TemplateError::ConditionalNotOpen {
             closed,

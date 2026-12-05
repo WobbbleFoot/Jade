@@ -126,6 +126,8 @@ impl Notetype {
     }
 }
 
+/// `TemplateIssue::UnclosedSection::sigil` (LINT-INVERTED-SIGIL).
+pub use crate::template::SectionSigil;
 pub use check::{NameProblem, NotetypeDraftCheck, check_notetype_draft};
 pub use lint::{CardTypeIssues, TemplateIssue};
 pub use validate::SPECIAL_FIELDS;

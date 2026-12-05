@@ -53,9 +53,21 @@ describe("saveErrorMessage", () => {
   it("explains each template mistake", () => {
     const parse = (p: Record<string, Value>, names?: readonly string[]) =>
       plain(saveErrorMessage(card("templateParse", { parse: p }), names));
-    expect(parse({ code: "conditionalNotClosed", missing: "Hint" }, NAMES)).toBe(
+    expect(parse({ code: "conditionalNotClosed", missing: "Hint", sigil: "#" }, NAMES)).toBe(
       "“Recall” has a mistake: {{#Hint}} is missing its {{/Hint}}.",
     );
+    // LINT-INVERTED-SIGIL: an inverted section is quoted as written.
+    expect(parse({ code: "conditionalNotClosed", missing: "Hint", sigil: "^" }, NAMES)).toBe(
+      "“Recall” has a mistake: {{^Hint}} is missing its {{/Hint}}.",
+    );
+    // No guessed sigil: a missing or unknown one gets the generic template sentence.
+    for (const sigil of [undefined, "", "/", "#^", 1, null] as (Value | undefined)[]) {
+      const details: Record<string, Value> = { code: "conditionalNotClosed", missing: "Hint" };
+      if (sigil !== undefined) details["sigil"] = sigil;
+      expect(parse(details, NAMES)).toBe(
+        "The template for “Recall” has a mistake. Check the preview.",
+      );
+    }
     expect(parse({ code: "wrongConditionalClosed", found: "A", expected: "B" })).toBe(
       "Card type 2 has a mistake: Found {{/A}} where {{/B}} was expected.",
     );

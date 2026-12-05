@@ -81,7 +81,7 @@ describe("template lint from core (NOTETYPE-LINT-CORE)", () => {
   it("shows the issues of the selected card type and side, none on Styling", async () => {
     const check = lintCheck(() => [
       { front: [{ kind: "unknownField", name: "OneFront" }], back: [{ kind: "unclosedTag" }] },
-      { front: [{ kind: "unclosedSection", name: "TwoFront" }], back: [] },
+      { front: [{ kind: "unclosedSection", name: "TwoFront", sigil: "#" }], back: [] },
     ]);
     renderThemed(
       <NotetypesManager api={withApi({ notetypesCheckDraft: check.fn })} initialId={REVERSED} />,
@@ -212,7 +212,7 @@ describe("template lint from core (NOTETYPE-LINT-CORE)", () => {
 
   it("isolates a whole template token, so a copied token is valid template text", async () => {
     const check = lintCheck(() => [
-      { front: [{ kind: "unclosedSection", name: "X" }], back: [] },
+      { front: [{ kind: "unclosedSection", name: "X", sigil: "#" }], back: [] },
       { front: [], back: [] },
     ]);
     renderThemed(
@@ -226,6 +226,25 @@ describe("template lint from core (NOTETYPE-LINT-CORE)", () => {
       "listitem",
     ).textContent;
     expect(raw).toBe("\u2068{{#X}}\u2069 is missing its \u2068{{/X}}\u2069.");
+  });
+
+  it("quotes an unclosed inverted section as written (LINT-INVERTED-SIGIL)", async () => {
+    const check = lintCheck(() => [
+      { front: [{ kind: "unclosedSection", name: "X", sigil: "^" }], back: [] },
+      { front: [], back: [] },
+    ]);
+    renderThemed(
+      <NotetypesManager api={withApi({ notetypesCheckDraft: check.fn })} initialId={REVERSED} />,
+    );
+    await openCards();
+    await waitFor(() => {
+      expect(shown()).toEqual(["{{^X}} is missing its {{/X}}."]);
+    });
+    const raw = within(screen.getByRole("status", { name: "Template problems" })).getByRole(
+      "listitem",
+    ).textContent;
+    // The copied token is the opener the user typed.
+    expect(raw).toBe("\u2068{{^X}}\u2069 is missing its \u2068{{/X}}\u2069.");
   });
 
   /** Card 1's front has an unknown field, Card 2 is clean (by name, wherever they sit). */

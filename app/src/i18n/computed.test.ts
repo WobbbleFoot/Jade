@@ -226,8 +226,12 @@ describe("selects at every branch", () => {
     expect(lintMessage({ kind: "unknownField", name: "Back" })).toBe(
       "There’s no field called “\u2068Back\u2069”.",
     );
-    expect(lintMessage({ kind: "unclosedSection", name: "X" })).toBe(
+    expect(lintMessage({ kind: "unclosedSection", name: "X", sigil: "#" })).toBe(
       "\u2068{{#X}}\u2069 is missing its \u2068{{/X}}\u2069.",
+    );
+    // LINT-INVERTED-SIGIL: an inverted section is quoted as written.
+    expect(lintMessage({ kind: "unclosedSection", name: "X", sigil: "^" })).toBe(
+      "\u2068{{^X}}\u2069 is missing its \u2068{{/X}}\u2069.",
     );
     expect(lintMessage({ kind: "unexpectedClose", name: "X", expected: null })).toBe(
       "\u2068{{/X}}\u2069 doesn’t close an open section.",

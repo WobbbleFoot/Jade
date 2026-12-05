@@ -141,13 +141,24 @@ fn unclosed_section_is_reported() {
     assert_eq!(
         back_issues("{{#Front}}x"),
         [UnclosedSection {
-            name: "Front".into()
+            name: "Front".into(),
+            sigil: SectionSigil::Conditional,
         }]
     );
+    // LINT-INVERTED-SIGIL: an inverted section keeps its `^`, so the banner quotes it as written.
     assert_eq!(
         back_issues("{{^Back}}x"),
         [UnclosedSection {
-            name: "Back".into()
+            name: "Back".into(),
+            sigil: SectionSigil::Negated,
+        }]
+    );
+    // The innermost unclosed section is the one reported, with its own sigil.
+    assert_eq!(
+        back_issues("{{^Back}}{{#Front}}x"),
+        [UnclosedSection {
+            name: "Front".into(),
+            sigil: SectionSigil::Conditional,
         }]
     );
 }
@@ -182,7 +193,8 @@ fn unclosed_handle_is_a_hint() {
         back_issues("{{#Front}}{{Back"),
         [
             UnclosedSection {
-                name: "Front".into()
+                name: "Front".into(),
+                sigil: SectionSigil::Conditional,
             },
             UnclosedTag
         ]
@@ -349,7 +361,8 @@ fn all_unknown_names_listed_once() {
     assert_eq!(
         back_issues("{{X}}{{#Front}}"),
         [UnclosedSection {
-            name: "Front".into()
+            name: "Front".into(),
+            sigil: SectionSigil::Conditional,
         }]
     );
     // tts handles name fields too, and parts around `:` aren't trimmed (Anki's parser).
@@ -436,7 +449,18 @@ fn issues_serialize_with_the_ts_kinds() {
             UnclosedTag,
             DuplicateFront { other: 2 },
         ],
-        back: vec![NoFrontField, NoCloze, UnclosedSection { name: "B".into() }],
+        back: vec![
+            NoFrontField,
+            NoCloze,
+            UnclosedSection {
+                name: "B".into(),
+                sigil: SectionSigil::Conditional,
+            },
+            UnclosedSection {
+                name: "C".into(),
+                sigil: SectionSigil::Negated,
+            },
+        ],
     })
     .unwrap();
     assert_eq!(
@@ -451,7 +475,8 @@ fn issues_serialize_with_the_ts_kinds() {
             "back": [
                 { "kind": "noFrontField" },
                 { "kind": "noCloze" },
-                { "kind": "unclosedSection", "name": "B" },
+                { "kind": "unclosedSection", "name": "B", "sigil": "#" },
+                { "kind": "unclosedSection", "name": "C", "sigil": "^" },
             ],
         })
     );

@@ -2050,6 +2050,16 @@ export type SearchTerm =
 /**  `-(…)`. */
 ({ not: SearchTerm }) & { addedInDays?: never; deck?: never; flag?: never; notetype?: never; ratedInDays?: never; state?: never; tag?: never; text?: never };
 
+/**
+ *  How a section opens: `{{#X}}` shows its content when `X` is non-empty, `{{^X}}` when it is
+ *  empty. Serialised as the sigil itself, so the UI can quote the opener as written.
+ */
+export type SectionSigil = 
+/**  `{{#X}}`. */
+"#" | 
+/**  `{{^X}}`. */
+"^";
+
 /**  Where a study session starts: `now` in ms from the collection's clock. */
 export type SessionMark = {
 	sinceMs: number,
@@ -2147,8 +2157,11 @@ export type TemplateIssue =
  *  special field (case-sensitive; `{{}}` is allowed). Save refuses it (`noSuchField`).
  */
 { kind: "unknownField"; name: string } | 
-/**  `{{#name}}` / `{{^name}}` is never closed. The side doesn't parse (`templateParse`). */
-{ kind: "unclosedSection"; name: string } | 
+/**
+ *  `{{#name}}` / `{{^name}}` (per `sigil`: `"#"` or `"^"`) is never closed; the innermost
+ *  unclosed section is reported. The side doesn't parse (`templateParse`).
+ */
+{ kind: "unclosedSection"; name: string; sigil: SectionSigil } | 
 /**
  *  `{{/name}}` closes nothing (`expected` = `None`) or not the innermost open section
  *  (`expected` = its name). The side doesn't parse (`templateParse`).

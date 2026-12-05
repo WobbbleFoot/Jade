@@ -162,9 +162,7 @@ export const isolate = (s: string) => `\u2068${s}\u2069`;
 
 /**
  * A whole template token (`{{#X}}`, `{{/X}}`) isolated as one piece, so the token a user copies
- * from the message has no isolate inside the braces. One exception: an unclosed inverted section
- * `{{^X}}` is shown as `{{#X}}`, because core sends no sigil
- * (crates/core/src/notetype/lint.rs:131-132); follow-up LINT-INVERTED-SIGIL.
+ * from the message has no isolate inside the braces.
  */
 const token = (inner: string) => isolate(`{{${inner}}}`);
 
@@ -182,7 +180,7 @@ export function lintMessage(
       return t("notetypes.lint.unknownField", { name: isolate(issue.name) });
     case "unclosedSection":
       return t("notetypes.lint.unclosedSection", {
-        open: token(`#${issue.name}`),
+        open: token(`${issue.sigil}${issue.name}`),
         close: token(`/${issue.name}`),
       });
     case "unexpectedClose":

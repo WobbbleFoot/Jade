@@ -20,7 +20,7 @@
 //!   with the same front;
 //! - `field` (`noSuchField` only): the unknown name as written in the template;
 //! - `parse` (`templateParse` only): the parse error's own details (`TemplateError::details`,
-//!   e.g. `{ code: "conditionalNotClosed", missing }`).
+//!   e.g. `{ code: "conditionalNotClosed", missing, sigil }`, `sigil` = `"#"` | `"^"`).
 
 use std::fmt;
 

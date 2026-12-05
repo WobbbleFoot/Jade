@@ -24,12 +24,35 @@ const COMMENT_START: &str = "<!--";
 const COMMENT_END: &str = "-->";
 const ALT_HANDLEBAR_DIRECTIVE: &str = "{{=<% %>=}}";
 
+/// How a section opens: `{{#X}}` shows its content when `X` is non-empty, `{{^X}}` when it is
+/// empty. Serialised as the sigil itself, so the UI can quote the opener as written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub enum SectionSigil {
+    /// `{{#X}}`.
+    #[serde(rename = "#")]
+    Conditional,
+    /// `{{^X}}`.
+    #[serde(rename = "^")]
+    Negated,
+}
+
+impl SectionSigil {
+    /// The sigil character as written in a template.
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Conditional => "#",
+            Self::Negated => "^",
+        }
+    }
+}
+
 /// A syntax error in a template. Field names in messages come from the template, never from
 /// card content (ADR-0010).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TemplateError {
-    /// `{{#X}}` or `{{^X}}` without a matching `{{/X}}`.
-    ConditionalNotClosed { open: String },
+    /// `{{#X}}` or `{{^X}}` (per `sigil`) without a matching `{{/X}}`.
+    ConditionalNotClosed { open: String, sigil: SectionSigil },
     /// `{{/X}}` that doesn't close the innermost open conditional.
     ConditionalNotOpen {
         closed: String,
@@ -47,9 +70,9 @@ impl TemplateError {
     /// Stable code + parameters, so the UI can show a translated message.
     pub(crate) fn details(&self) -> serde_json::Value {
         match self {
-            Self::ConditionalNotClosed { open } => {
-                serde_json::json!({ "code": "conditionalNotClosed", "missing": open })
-            }
+            Self::ConditionalNotClosed { open, sigil } => serde_json::json!({
+                "code": "conditionalNotClosed", "missing": open, "sigil": sigil.as_str()
+            }),
             Self::ConditionalNotOpen {
                 closed,
                 currently_open: Some(open),
@@ -72,7 +95,8 @@ impl TemplateError {
 impl fmt::Display for TemplateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ConditionalNotClosed { open } => write!(f, "Missing '{{{{/{open}}}}}'"),
+            // Anki's message names only the close, whatever the opener's sigil.
+            Self::ConditionalNotClosed { open, .. } => write!(f, "Missing '{{{{/{open}}}}}'"),
             Self::ConditionalNotOpen {
                 closed,
                 currently_open: Some(open),
@@ -550,11 +574,13 @@ fn classify_handle(body: &str) -> Token<'_> {
     }
 }
 
-/// Builds nodes until the matching close of `open_tag` (or the end, at top level).
+/// Builds nodes until the matching close of `open_tag` (or the end, at top level). The close
+/// matches by name only (Anki); the sigil is kept for the not-closed error.
 fn parse_inner<'a>(
     tokens: &mut Tokenizer<'a>,
-    open_tag: Option<&'a str>,
+    open_tag: Option<(&'a str, SectionSigil)>,
 ) -> Result<Vec<ParsedNode>, TemplateError> {
+    let open_name = open_tag.map(|(name, _)| name);
     let mut nodes = Vec::new();
     while let Some(token) = tokens.next() {
         nodes.push(match token {
@@ -573,26 +599,27 @@ fn parse_inner<'a>(
             }
             Token::OpenConditional(t) => ParsedNode::Conditional {
                 key: t.to_owned(),
-                children: parse_inner(tokens, Some(t))?,
+                children: parse_inner(tokens, Some((t, SectionSigil::Conditional)))?,
             },
             Token::OpenNegated(t) => ParsedNode::NegatedConditional {
                 key: t.to_owned(),
-                children: parse_inner(tokens, Some(t))?,
+                children: parse_inner(tokens, Some((t, SectionSigil::Negated)))?,
             },
             Token::CloseConditional(t) => {
-                if open_tag == Some(t) {
+                if open_name == Some(t) {
                     return Ok(nodes);
                 }
                 return Err(TemplateError::ConditionalNotOpen {
                     closed: t.to_owned(),
-                    currently_open: open_tag.map(str::to_owned),
+                    currently_open: open_name.map(str::to_owned),
                 });
             }
         });
     }
     match open_tag {
-        Some(open) => Err(TemplateError::ConditionalNotClosed {
+        Some((open, sigil)) => Err(TemplateError::ConditionalNotClosed {
             open: open.to_owned(),
+            sigil,
         }),
         None => Ok(nodes),
     }

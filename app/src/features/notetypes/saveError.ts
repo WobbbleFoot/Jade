@@ -6,7 +6,7 @@
  * safely gets a generic sentence.
  */
 import { errorSentence } from "../../i18n/errors";
-import type { AppError, Value } from "../../ipc/bindings";
+import type { AppError, SectionSigil, Value } from "../../ipc/bindings";
 import { isolate, lintMessage, SAVE_ERROR } from "./strings";
 
 type Obj = Readonly<Record<string, Value>>;
@@ -14,6 +14,9 @@ type Obj = Readonly<Record<string, Value>>;
 const isObj = (v: Value | undefined): v is Obj =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: Value | undefined): string | null => (typeof v === "string" ? v : null);
+/** A section opener's sigil; anything else is unreadable (no guessed `#`). */
+const sectionSigil = (v: Value | undefined): SectionSigil | null =>
+  v === "#" || v === "^" ? v : null;
 const index = (v: Value | undefined): number | null =>
   typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
 
@@ -25,7 +28,10 @@ function parseProblem(parse: Value | undefined): string | null {
   switch (parse["code"]) {
     case "conditionalNotClosed": {
       const missing = name("missing");
-      return missing === null ? null : lintMessage({ kind: "unclosedSection", name: missing });
+      const sigil = sectionSigil(parse["sigil"]);
+      return missing === null || sigil === null
+        ? null
+        : lintMessage({ kind: "unclosedSection", name: missing, sigil });
     }
     case "wrongConditionalClosed": {
       const found = name("found");

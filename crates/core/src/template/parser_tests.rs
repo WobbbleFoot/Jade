@@ -1,7 +1,7 @@
 //! Parser tests (ANALYSIS §12). Table-driven: each case is a template and the expected
 //! `Debug` rendering of its parse tree (`insta` is not a dependency; see report P02.02).
 
-use super::parser::{ParsedTemplate, TemplateError};
+use super::parser::{ParsedTemplate, SectionSigil, TemplateError};
 use crate::error::AppErrorKind;
 
 fn tree(template: &str) -> String {
@@ -191,10 +191,26 @@ fn parse_trees_match_expected() {
 #[test]
 fn parse_errors_match_expected() {
     let cases: &[(&str, &str)] = &[
-        ("{{#A}}x", r#"ERR ConditionalNotClosed { open: "A" }"#),
+        (
+            "{{#A}}x",
+            r#"ERR ConditionalNotClosed { open: "A", sigil: Conditional }"#,
+        ),
         (
             "{{#A}}{{#B}}{{/B}}",
-            r#"ERR ConditionalNotClosed { open: "A" }"#,
+            r#"ERR ConditionalNotClosed { open: "A", sigil: Conditional }"#,
+        ),
+        // LINT-INVERTED-SIGIL: the error keeps the opener's sigil, of the innermost section.
+        (
+            "{{^A}}x",
+            r#"ERR ConditionalNotClosed { open: "A", sigil: Negated }"#,
+        ),
+        (
+            "{{^A}}{{#B}}x",
+            r#"ERR ConditionalNotClosed { open: "B", sigil: Conditional }"#,
+        ),
+        (
+            "{{#A}}{{^B}}x",
+            r#"ERR ConditionalNotClosed { open: "B", sigil: Negated }"#,
         ),
         (
             "{{#A}}x{{/B}}",
@@ -220,6 +236,14 @@ fn error_messages_are_user_readable() {
         (
             TemplateError::ConditionalNotClosed {
                 open: "Back".into(),
+                sigil: SectionSigil::Conditional,
+            },
+            "Missing '{{/Back}}'",
+        ),
+        (
+            TemplateError::ConditionalNotClosed {
+                open: "Back".into(),
+                sigil: SectionSigil::Negated,
             },
             "Missing '{{/Back}}'",
         ),
@@ -262,6 +286,29 @@ fn errors_convert_to_template_app_errors_with_details() {
             serde_json::json!({ "code": "wrongConditionalClosed", "found": "B", "expected": "A" })
         )
     );
+}
+
+/// LINT-INVERTED-SIGIL: the save-error details carry the opener's sigil, so the UI can quote
+/// `{{^X}}` as written.
+#[test]
+fn unclosed_section_details_carry_the_sigil() {
+    for (sigil, text) in [
+        (SectionSigil::Conditional, "#"),
+        (SectionSigil::Negated, "^"),
+    ] {
+        let err: crate::error::AppError = TemplateError::ConditionalNotClosed {
+            open: "Hint".into(),
+            sigil,
+        }
+        .into();
+        assert_eq!(err.message, "Missing '{{/Hint}}'");
+        assert_eq!(
+            err.details,
+            Some(serde_json::json!({
+                "code": "conditionalNotClosed", "missing": "Hint", "sigil": text
+            }))
+        );
+    }
 }
 
 #[test]

@@ -26,6 +26,7 @@ mod render;
 mod render_tests;
 mod typeanswer;
 
+pub use parser::SectionSigil;
 pub(crate) use parser::{ParsedNode, ParsedTemplate, TemplateError, has_unclosed_handle};
 pub(crate) use render::field_is_empty;
 

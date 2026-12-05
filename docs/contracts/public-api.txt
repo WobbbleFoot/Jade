@@ -312,7 +312,7 @@ crates/core/src/notetype/check.rs: #[derive(Debug, Clone, PartialEq, Eq, Seriali
 crates/core/src/notetype/check.rs: pub fn check_notetype_draft(original: &Notetype, draft: &Notetype) -> Result<NotetypeDraftCheck>
 crates/core/src/notetype/check.rs: pub fn schema_change(&self) -> bool
 crates/core/src/notetype/lint.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CardTypeIssues { pub front: Vec<TemplateIssue>, pub back: Vec<TemplateIssue>, }
-crates/core/src/notetype/lint.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(tag = "kind", rename_all = "camelCase")] pub enum TemplateIssue { UnknownField { name: String }, UnclosedSection { name: String }, UnexpectedClose { name: String, expected: Option<String>, }, UnclosedTag, NoFrontField, NoCloze, DuplicateFront { other: u32 }, }
+crates/core/src/notetype/lint.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(tag = "kind", rename_all = "camelCase")] pub enum TemplateIssue { UnknownField { name: String }, UnclosedSection { name: String, sigil: SectionSigil }, UnexpectedClose { name: String, expected: Option<String>, }, UnclosedTag, NoFrontField, NoCloze, DuplicateFront { other: u32 }, }
 crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NotetypeKind { #[default] Normal, Cloze, }
 crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum StockNotetypeKind { Basic, BasicAndReversed, BasicOptionalReversed, BasicTyping, Cloze, ImageOcclusion, }
 crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct NoteFieldConfig { pub sticky: bool, pub rtl: bool, pub font_name: String, pub font_size: u32, pub description: String, pub plain_text: bool, pub collapsed: bool, pub exclude_from_search: bool, pub prevent_deletion: bool, pub tag: Option<u32>, }
@@ -322,6 +322,7 @@ crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Seri
 crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct NotetypeConfig { pub kind: NotetypeKind, pub sort_field_idx: u32, pub css: String, pub latex_pre: String, pub latex_post: String, pub latex_svg: bool, pub original_stock_kind: Option<StockNotetypeKind>, pub original_id: Option<NotetypeId>, }
 crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct Notetype { pub id: NotetypeId, pub name: String, pub mtime: TimestampSecs, pub usn: Usn, pub config: NotetypeConfig, pub fields: Vec<NoteField>, pub templates: Vec<CardTemplate>, }
 crates/core/src/notetype/mod.rs: pub fn is_cloze(&self) -> bool
+crates/core/src/notetype/mod.rs: pub use crate::template::SectionSigil;
 crates/core/src/notetype/mod.rs: pub use check::{NameProblem, NotetypeDraftCheck, check_notetype_draft};
 crates/core/src/notetype/mod.rs: pub use lint::{CardTypeIssues, TemplateIssue};
 crates/core/src/notetype/mod.rs: pub use validate::SPECIAL_FIELDS;
@@ -610,6 +611,7 @@ crates/core/src/tags/mod.rs: pub fn reparent_tags( &mut self, tags: &[String], n
 crates/core/src/tags/mod.rs: pub fn remove_tags(&mut self, tags: &[String]) -> Result<OpOutput<u32>>
 crates/core/src/tags/mod.rs: pub fn clear_unused_tags(&mut self) -> Result<OpOutput<u32>>
 crates/core/src/tags/mod.rs: pub fn set_tag_collapsed(&mut self, tag: &str, collapsed: bool) -> Result<OpOutput<()>>
+crates/core/src/template/mod.rs: pub use parser::SectionSigil;
 crates/core/src/template/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq)] pub struct RenderContext { pub fields: HashMap<String, String>, pub card_ord: u16, pub answer_side: bool, pub front_side: Option<String>, pub tags: String, pub notetype_name: String, pub deck_name: String, pub template_name: String, pub card_flag: u8, pub card_id: i64, }
 crates/core/src/template/mod.rs: pub fn render_template(template: &str, ctx: &RenderContext) -> Result<String>
 crates/core/src/template/mod.rs: pub fn template_field_refs(template: &str) -> Result<Vec<String>>
@@ -622,6 +624,7 @@ crates/core/src/template/mod.rs: pub fn compare_typed_answer( expected: &str, pr
 crates/core/src/template/mod.rs: pub fn render_card(&mut self, card_id: CardId, options: RenderOptions) -> Result<RenderedCard>
 crates/core/src/template/mod.rs: pub fn render_note_preview( &mut self, note: &Note, template_idx: u16, options: RenderOptions, ) -> Result<RenderedCard>
 crates/core/src/template/mod.rs: pub fn render_notetype_preview( &mut self, notetype: &crate::notetype::Notetype, note: &Note, template_idx: usize, options: RenderOptions, ) -> Result<RenderedCard>
+crates/core/src/template/parser.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] pub enum SectionSigil { #[serde(rename = "#")] Conditional, #[serde(rename = "^")] Negated, }
 crates/core/src/text/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] pub enum MediaRefKind { Html, Sound, }
 crates/core/src/text/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)] pub struct MediaRef { pub fname: String, pub kind: MediaRefKind, }
 crates/core/src/text/mod.rs: pub fn strip_html(html: &str) -> Cow<'_, str>
