@@ -29,7 +29,7 @@ import type { CardPlatform } from "../../card-frame/protocol";
 import { CardFrame, type CardFrameHandle, sameRenderedCard } from "../../card-frame/CardFrame";
 import type { TtsEngine } from "../../card-frame/tts";
 import { useReducedMotion } from "../../design/motion";
-import { Button } from "../../design/primitives/Button";
+import { BUTTON_BASE, BUTTON_DISABLED, BUTTON_SIZES, Button } from "../../design/primitives/Button";
 import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { IconButton } from "../../design/primitives/IconButton";
@@ -301,22 +301,35 @@ export function AnswerBar({
         {...hidden(answering)}
         className={cx("col-start-1 row-start-1 flex items-center", answering && "invisible")}
       >
-        <Button
-          variant="primary"
-          size="lg"
-          fullWidth
+        {/* Tinted, not filled (owner, 2026-12-05): accent text and a 1 px accent outline on the
+            neutral fill, so Study has no filled primary. It takes Button's `lg` pill classes and
+            its own colours (a variant's colour classes would compete with these); the outline is a
+            border, not a ring, because rings are box-shadows and buttons stay flat at rest.
+            Disabled, the hue drops away and the border goes clear, so the box never changes. */}
+        <button
+          type="button"
           disabled={phase !== "question"}
           onClick={onReveal}
           data-show-answer=""
+          className={cx(
+            BUTTON_BASE,
+            BUTTON_SIZES.lg,
+            "w-full border",
+            phase === "question"
+              ? "border-accent bg-fill-3 text-accent-text"
+              : cx(BUTTON_DISABLED.secondary, "border-transparent"),
+          )}
         >
-          {STUDY_STRINGS.showAnswer}
-          <kbd
-            aria-hidden="true"
-            className="rounded-xs px-1 font-sans text-fine font-normal text-current ring-1 ring-current ring-inset"
-          >
-            {STUDY_STRINGS.keys.space}
-          </kbd>
-        </Button>
+          <span className="inline-flex items-center gap-1.5">
+            {STUDY_STRINGS.showAnswer}
+            <kbd
+              aria-hidden="true"
+              className="rounded-xs px-1 font-sans text-fine font-normal text-current ring-1 ring-current ring-inset"
+            >
+              {STUDY_STRINGS.keys.space}
+            </kbd>
+          </span>
+        </button>
       </div>
       <div
         {...hidden(!answering)}
@@ -333,7 +346,6 @@ export function AnswerBar({
           const name = STUDY_STRINGS.ratings[rating];
           const interval =
             showIntervals && secs !== null ? formatAnswerIntervalLong(secs, collapseSecs) : null;
-          const filled = rating === "good";
           const key = String(i + 1);
           return (
             <button
@@ -342,55 +354,41 @@ export function AnswerBar({
               onClick={() => {
                 onAnswer(rating);
               }}
-              className={cx(
-                "press flex min-h-14 max-w-55 min-w-0 flex-1 basis-0 cursor-default flex-col justify-center gap-0.5 rounded-tall px-4 py-2 text-start select-none",
-                filled
-                  ? "bg-accent text-accent-fg"
-                  : "bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-control-border contrast-more:ring-inset",
-              )}
+              className="press flex min-h-14 max-w-55 min-w-0 flex-1 basis-0 cursor-default flex-col items-center justify-center gap-0.5 rounded-tall bg-fill-3 px-4 py-2 text-center text-label select-none contrast-more:ring-1 contrast-more:ring-control-border contrast-more:ring-inset"
             >
-              {/* The name is the visible words, "Good, in 4 days" (WCAG 2.5.3), from one template a
-                  translation can reorder; the lines below are its picture, and the key hint is
+              {/* All four alike (owner, 2026-12-05), three lines: the interval on top, the dot and
+                  the name, the key number below. The name is "Good, in 4 days" (WCAG 2.5.3), from
+                  one template a translation can reorder, so it still starts with the answer's
+                  word; the lines are its picture and hidden from assistive tech, and the key is
                   visual only (the key is in the menu). */}
               <span className="sr-only">
                 {interval === null ? name : STUDY_STRINGS.answerName(name, interval)}
               </span>
-              <span
-                aria-hidden="true"
-                data-line="1"
-                className="flex items-center gap-1.5 text-reading font-semibold"
-              >
-                {!filled && (
-                  <span
-                    aria-hidden="true"
-                    data-rating-dot=""
-                    className={cx("size-2 shrink-0 rounded-full", RATING_FILL[rating])}
-                  />
-                )}
-                {name}
-                {filled ? (
-                  <kbd
-                    aria-hidden="true"
-                    className="ms-auto rounded-xs px-1 font-sans text-fine font-normal text-accent-fg ring-1 ring-current ring-inset"
-                  >
-                    {key}
-                  </kbd>
-                ) : (
-                  <span aria-hidden="true" className="ms-auto inline-flex">
-                    <Kbd keys={[key]} variant="subtle" className="font-normal" />
-                  </span>
-                )}
-              </span>
               {showIntervals && (
                 <span
                   aria-hidden="true"
-                  data-line="2"
-                  className={cx("text-ui tabular-nums", !filled && "text-label-2")}
+                  data-line="interval"
+                  className="text-ui text-label-2 tabular-nums"
                 >
                   {/* No intervals yet (loading): an empty line of the same height keeps the room. */}
                   {interval ?? "\u00a0"}
                 </span>
               )}
+              <span
+                aria-hidden="true"
+                data-line="name"
+                className="flex items-center gap-1.5 text-ui font-semibold text-label"
+              >
+                <span
+                  aria-hidden="true"
+                  data-rating-dot=""
+                  className={cx("size-2 shrink-0 rounded-full", RATING_FILL[rating])}
+                />
+                {name}
+              </span>
+              <span aria-hidden="true" data-line="key" className="text-fine text-label-2">
+                <kbd className="font-sans tabular-nums">{key}</kbd>
+              </span>
             </button>
           );
         })}

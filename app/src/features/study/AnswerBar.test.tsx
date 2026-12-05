@@ -30,7 +30,8 @@ function bar(props: Partial<AnswerBarProps> = {}) {
 const dot = (button: HTMLElement) => button.querySelector("[data-rating-dot]");
 
 describe("AnswerBar", () => {
-  it("draws two lines: name and key hint first, then the interval in words", () => {
+  // Owner, 2026-12-05 (STUDY-CARD-RESTYLE R2): "Interval on top, Coloured dot, Key number below".
+  it("draws three centred lines: the interval, then the dot and name, then the key number", () => {
     const { buttons, at } = bar();
     expect(buttons.map((b) => b.textContent)).toEqual([
       expect.stringContaining("Again"),
@@ -39,18 +40,26 @@ describe("AnswerBar", () => {
       expect.stringContaining("Easy"),
     ]);
     const good = at(2);
-    const name = within(good).getByText("Good");
+    expect(good).toHaveClass("items-center", "text-center");
+    const lines = Array.from(good.querySelectorAll("[data-line]"));
+    expect(lines.map((l) => l.getAttribute("data-line"))).toEqual(["interval", "name", "key"]);
+    const [intervalLine, nameLine, keyLine] = lines as [HTMLElement, HTMLElement, HTMLElement];
     const interval = within(good).getByText("in 4 days");
+    const name = within(good).getByText("Good");
     const key = within(good).getByText("3");
-    // Line 1 (name, key hint at its end) precedes line 2 (the interval).
+    expect(interval.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(name.compareDocumentPosition(key) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(key.compareDocumentPosition(interval) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(name.closest("[data-line]")).toHaveAttribute("data-line", "1");
-    expect(key.closest("[data-line]")).toHaveAttribute("data-line", "1");
-    expect(interval.closest("[data-line]")).toHaveAttribute("data-line", "2");
-    expect(interval.closest("[data-line]")).toHaveClass("text-ui", "tabular-nums");
-    expect(interval.closest("[data-line]")).not.toHaveClass("truncate");
-    expect(name.closest("[data-line]")).toHaveClass("text-reading", "font-semibold");
+    expect(intervalLine).toContainElement(interval);
+    expect(intervalLine).toHaveClass("text-ui", "text-label-2", "tabular-nums");
+    expect(intervalLine).not.toHaveClass("truncate");
+    expect(nameLine).toContainElement(name);
+    expect(nameLine).toContainElement(dot(good) as HTMLElement);
+    expect(nameLine).toHaveClass("text-ui", "font-semibold", "text-label");
+    expect(keyLine).toContainElement(key);
+    expect(keyLine).toHaveClass("text-fine", "text-label-2");
+    // The key number is plain small text: no chip, no ring.
+    expect(key).not.toHaveClass("bg-fill-3");
+    expect(key).not.toHaveClass("ring-1");
   });
 
   it("spells the interval out, with 'under' inside the learn-ahead limit", () => {
@@ -61,29 +70,25 @@ describe("AnswerBar", () => {
     expect(within(at(3)).getByText("in 10 days")).toBeInTheDocument();
   });
 
-  it("Good is the filled one with no dot; the others are quiet fills with a dot", () => {
+  // Owner, 2026-12-05: "All four alike": Good is no longer filled or highlighted.
+  it("all four are alike: one neutral fill, a coloured dot each, none filled", () => {
     const { buttons } = bar();
-    const [again, hard, good, easy] = buttons as [
-      HTMLElement,
-      HTMLElement,
-      HTMLElement,
-      HTMLElement,
-    ];
-    expect(good).toHaveClass("bg-accent", "text-accent-fg", "rounded-tall");
-    expect(dot(good)).toBeNull();
-    // Its key hint takes the button's own colour with a thin ring of it, never a chip.
-    const goodKey = within(good).getByText("3");
-    expect(goodKey).toHaveClass("ring-1", "ring-current", "ring-inset", "text-accent-fg");
-    expect(goodKey).not.toHaveClass("bg-fill-3");
+    const classes = buttons.map((b) => b.className);
+    expect(new Set(classes).size).toBe(1);
     for (const [button, colour] of [
-      [again, "bg-again"],
-      [hard, "bg-hard"],
-      [easy, "bg-easy"],
+      [buttons[0], "bg-again"],
+      [buttons[1], "bg-hard"],
+      [buttons[2], "bg-good"],
+      [buttons[3], "bg-easy"],
     ] as const) {
-      expect(button).toHaveClass("bg-fill-3", "text-label", "rounded-tall");
+      if (!button) throw new Error("missing answer button");
+      expect(button).toHaveClass("press", "bg-fill-3", "text-label", "rounded-tall");
       expect(button).toHaveClass("contrast-more:ring-control-border");
+      expect(button).not.toHaveClass("bg-accent");
+      expect(button).not.toHaveClass("text-accent-fg");
       expect(button).not.toHaveClass("shadow-raised");
       expect(dot(button)).toHaveClass(colour);
+      expect(dot(button)).toHaveAttribute("aria-hidden", "true");
     }
   });
 
@@ -98,7 +103,7 @@ describe("AnswerBar", () => {
   });
 
   // One template ("{rating}, {interval}") holds the whole name, so a translation can reorder it;
-  // the two visible lines are its picture and are hidden from assistive tech.
+  // the three visible lines are its picture and are hidden from assistive tech.
   it("takes the whole name from one text, the visible lines hidden", () => {
     const { at } = bar();
     const good = at(2);
@@ -130,10 +135,12 @@ describe("AnswerBar", () => {
     expect(within(at(1)).getByText("3")).toBeInTheDocument();
   });
 
-  it("without interval labels there is no second line and no interval in the name", () => {
+  it("without interval labels there is no interval line and no interval in the name", () => {
     const { buttons } = bar({ showIntervals: false });
     for (const button of buttons) {
-      expect(button.querySelector('[data-line="2"]')).toBeNull();
+      expect(button.querySelector('[data-line="interval"]')).toBeNull();
+      expect(button.querySelector('[data-line="name"]')).not.toBeNull();
+      expect(button.querySelector('[data-line="key"]')).not.toBeNull();
       expect(button).not.toHaveAccessibleName(/, in /);
     }
     expect(buttons[2]).toHaveAccessibleName("Good");
@@ -190,6 +197,32 @@ describe("AnswerBar keeps one height in both phases", () => {
     expect(screen.queryByRole("button", { name: /^Good/ })).toBeNull();
   });
 
+  // Owner, 2026-12-05: Show Answer is "Tinted, not filled": accent text and a 1 px accent outline
+  // on the neutral fill, the Space hint kept. A border, not a ring: rings are box-shadows, and
+  // buttons stay flat at rest (the gallery walker). No filled primary is left on Study.
+  it("question: Show Answer is tinted, not filled, and keeps its Space hint", () => {
+    render({ phase: "question" });
+    const show = screen.getByRole("button", { name: "Show Answer" });
+    expect(show).toHaveClass(
+      "press",
+      "rounded-full",
+      "w-full",
+      "bg-fill-3",
+      "text-accent-text",
+      "border",
+      "border-accent",
+    );
+    expect(show).not.toHaveClass("bg-accent");
+    expect(show).not.toHaveClass("text-accent-fg");
+    expect(show).not.toHaveClass("ring-1");
+    expect(show).not.toHaveAttribute("data-variant", "primary");
+    expect(document.querySelector('[data-variant="primary"]')).toBeNull();
+    const hint = show.querySelector("kbd");
+    expect(hint).toHaveTextContent("Space");
+    expect(hint).toHaveAttribute("aria-hidden", "true");
+    expect(hint).toHaveClass("text-current", "ring-current");
+  });
+
   it("answer: the answer row is shown, Show Answer is there but hidden", () => {
     const { reveal, answers } = render({ phase: "answer" });
     expect(isShown(answers)).toBe(true);
@@ -198,7 +231,7 @@ describe("AnswerBar keeps one height in both phases", () => {
     expect(screen.getByRole("group", { name: "Answer" })).toBeInTheDocument();
   });
 
-  it("loading: Show Answer is shown disabled, the hidden row keeps an empty second line", () => {
+  it("loading: Show Answer is shown disabled, the hidden row keeps an empty interval line", () => {
     const { reveal, answers } = render({ phase: "loading", intervals: null });
     expect(isShown(reveal)).toBe(true);
     expect(isHidden(answers)).toBe(true);
@@ -208,7 +241,11 @@ describe("AnswerBar keeps one height in both phases", () => {
     const hint = show.querySelector("kbd");
     expect(hint).toHaveClass("text-current", "ring-current");
     expect(hint).not.toHaveClass("text-accent-fg");
-    const lines = answers.querySelectorAll('[data-line="2"]');
+    // Disabled drops the hue: no accent text, and the outline goes clear (same box, no shift).
+    expect(show).toHaveClass("bg-fill-3", "text-label-disabled", "border", "border-transparent");
+    expect(show).not.toHaveClass("text-accent-text");
+    expect(show).not.toHaveClass("border-accent");
+    const lines = answers.querySelectorAll('[data-line="interval"]');
     expect(lines).toHaveLength(4);
     for (const line of lines) expect(line).toHaveClass("text-ui");
   });
