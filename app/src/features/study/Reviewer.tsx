@@ -61,7 +61,13 @@ import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandl
 import { type ActionHandler, DECLINED } from "../../platform";
 import { deckPath, deckPathLead, fullDeckPath } from "./deck-path";
 import { DEFAULT_COLLAPSE_SECS, formatAnswerIntervalLong } from "./format";
-import { isButtonTarget, isEditableTarget, type StudyKey, studyKeyAction } from "./keys";
+import {
+  isButtonTarget,
+  isEditableTarget,
+  type StudyKey,
+  studyKeyAction,
+  trackKeyboardFocus,
+} from "./keys";
 import { markNextShown } from "./perf";
 import type { SlotIndex, StudySession, StudySnapshot } from "./session";
 import { STUDY_STRINGS } from "./strings";
@@ -653,11 +659,29 @@ export function Reviewer({
     runKey.current = runActionKey;
   });
 
+  // Which element has keyboard focus, kept across the key handler's re-subscriptions.
+  const focusModality = useRef<ReturnType<typeof trackKeyboardFocus>>(null);
+  useEffect(() => {
+    const tracker = trackKeyboardFocus(window);
+    focusModality.current = tracker;
+    return () => {
+      tracker.dispose();
+      focusModality.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || isEditableTarget(e.target)) return;
-      // Space/↩ on a focused button press it (Tab to "Undo Good", ↩ undoes); 1–4 still grade.
-      if ((e.key === " " || e.key === "Enter") && isButtonTarget(e.target)) return;
+      // Space/↩ on a button the keyboard focused press it (Tab to "Undo Good", ↩ undoes). After a
+      // click, or a mouse pick in the ••• menu that hands focus back to its trigger, they still
+      // reveal and grade. 1–4 grade from anywhere.
+      if (
+        (e.key === " " || e.key === "Enter") &&
+        isButtonTarget(e.target) &&
+        focusModality.current?.hasKeyboardFocus(e.target)
+      )
+        return;
       // Catalogue shortcuts reach the bus through the app's keyboard layer; only the reviewer's
       // aliases (Z, F5) are handled here.
       if (limit.open || sheetOpen) return;

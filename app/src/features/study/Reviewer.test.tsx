@@ -497,6 +497,33 @@ describe("the reviewer bar (§5.3 Bar)", () => {
     expect(region).not.toHaveFocus();
   });
 
+  // AW-REF-c1 r3: the guard is for keyboard focus only. After a mouse pick in the ••• menu, the
+  // menu hands focus back to its trigger; Space must then reveal, not reopen the menu.
+  // (Here, not in ReviewerActions.test.tsx: a menu click there fails to open after that file's
+  // fake-timer tests, with or without this fix.)
+  it("after a mouse pick in the ••• menu, Space reveals and Enter grades", async () => {
+    const f = fakeApi(3);
+    const session = new StudySession(f.api);
+    renderThemed(<Reviewer session={session} deckName="Spanish" onCardInfo={vi.fn()} />);
+    await act(() => session.start());
+    await flush();
+    const t = { session, answers: f.answers, user: userEvent.setup() };
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    await t.user.click(trigger);
+    const menu = await screen.findByRole("menu", { name: "More actions" });
+    await t.user.click(within(menu).getByRole("menuitem", { name: /Card Info/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+    expect(trigger).toHaveFocus();
+    await t.user.keyboard(" ");
+    expect(t.session.getSnapshot().phase).toBe("answer");
+    expect(screen.queryByRole("menu")).toBeNull();
+    await t.user.keyboard("{Enter}");
+    await act(() => t.session.idle());
+    expect(t.answers.map((a) => a.rating)).toEqual(["good"]);
+  });
+
   it("hides the session bar until the counts are known", () => {
     const session = new StudySession(fakeApi(2).api);
     renderThemed(<Reviewer session={session} deckName="Spanish" />);

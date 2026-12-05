@@ -645,6 +645,21 @@ describe("keys on the bar's buttons", () => {
     }
     expect(t.answers.map((a) => a.rating)).toEqual(["again", "again"]);
   });
+
+  it("Tab back onto a button after a mouse click: Enter presses it again", async () => {
+    const onExit = vi.fn();
+    const t = await mount({ onExit });
+    const area = screen.getByRole("region", { name: "Card area" });
+    await t.user.click(area);
+    // From the card area, Shift+Tab walks back through the bar to its first stop, End Session.
+    const leave = screen.getByRole("button", { name: "End Session" });
+    for (let i = 0; i < 10 && document.activeElement !== leave; i += 1)
+      await t.user.tab({ shift: true });
+    expect(leave).toHaveFocus();
+    await t.user.keyboard("{Enter}");
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(t.session.getSnapshot().phase).toBe("question");
+  });
 });
 
 describe("CardTimer", () => {

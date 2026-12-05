@@ -1,5 +1,5 @@
 // DESIGN_SYSTEM §5.3: Space/↩ show the answer, then Space/↩ = Good; 1–4 answer.
-import { isButtonTarget, type StudyKey, studyKeyAction } from "./keys";
+import { isButtonTarget, type StudyKey, studyKeyAction, trackKeyboardFocus } from "./keys";
 
 const k = (key: string, extra: Partial<StudyKey> = {}): StudyKey => ({
   key,
@@ -58,5 +58,36 @@ describe("isButtonTarget", () => {
     expect(isButtonTarget(document.body)).toBe(false);
     expect(isButtonTarget(window)).toBe(false);
     expect(isButtonTarget(null)).toBe(false);
+  });
+});
+
+// AW-REF-c1 r3: the Space/↩ button guard holds for keyboard focus only (like :focus-visible).
+describe("trackKeyboardFocus", () => {
+  it("tells keyboard focus from pointer focus", () => {
+    const a = document.createElement("button");
+    const b = document.createElement("button");
+    document.body.append(a, b);
+    const t = trackKeyboardFocus(window);
+    try {
+      // Focus from code with no pointer before it counts as keyboard focus.
+      a.focus();
+      expect(t.hasKeyboardFocus(a)).toBe(true);
+      b.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      b.focus();
+      expect(t.hasKeyboardFocus(b)).toBe(false);
+      // A menu handing focus back after a mouse pick: still pointer focus.
+      a.focus();
+      expect(t.hasKeyboardFocus(a)).toBe(false);
+      // Tab: a key, then the focus move.
+      b.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      b.focus();
+      expect(t.hasKeyboardFocus(b)).toBe(true);
+      expect(t.hasKeyboardFocus(a)).toBe(false);
+      expect(t.hasKeyboardFocus(null)).toBe(false);
+    } finally {
+      t.dispose();
+      a.remove();
+      b.remove();
+    }
   });
 });
