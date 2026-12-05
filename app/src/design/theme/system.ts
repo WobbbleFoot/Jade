@@ -80,13 +80,18 @@ export function createSystemAppearanceSource(
 
   let snapshot = read();
   const listeners = new Set<() => void>();
-  const refresh = () => {
+  /**
+   * Re-reads the OS and replaces the snapshot only if a value changed, so `get()` keeps returning
+   * the same object otherwise (the contract above). Returns whether it changed.
+   */
+  const syncSnapshot = (): boolean => {
     const next = read();
-    const changed = (Object.keys(next) as (keyof SystemAppearance)[]).some(
-      (key) => next[key] !== snapshot[key],
-    );
-    if (!changed) return;
+    if (sameAppearance(next, snapshot)) return false;
     snapshot = next;
+    return true;
+  };
+  const refresh = () => {
+    if (!syncSnapshot()) return;
     for (const listener of listeners) listener();
   };
 
@@ -128,7 +133,10 @@ export function createSystemAppearanceSource(
     subscribe(onChange) {
       listeners.add(onChange);
       if (listeners.size === 1) {
-        snapshot = read();
+        // Catch up on anything that changed while nobody listened, but keep the same object if
+        // nothing did: a fresh object here made useSyncExternalStore re-render, resubscribe and
+        // loop until React unmounted the root (THEME-SUBSCRIBE-LOOP, docs/research/BLANK-WINDOW.md).
+        syncSnapshot();
         teardown = start();
       }
       return () => {
@@ -140,6 +148,10 @@ export function createSystemAppearanceSource(
       };
     },
   };
+}
+
+function sameAppearance(a: SystemAppearance, b: SystemAppearance): boolean {
+  return (Object.keys(a) as (keyof SystemAppearance)[]).every((key) => a[key] === b[key]);
 }
 
 /** True inside the Tauri webview (not in the browser mock, which only fakes IPC). */

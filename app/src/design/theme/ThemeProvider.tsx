@@ -16,6 +16,7 @@ import { Tooltip } from "@base-ui/react/tooltip";
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useLayoutEffect,
   useState,
@@ -109,10 +110,14 @@ export function ThemeProvider({
   const [themeStore] = useState(() => themeStorage ?? createLocalThemeStorage());
   const [userThemes, setUserThemes] = useState<readonly ThemeDefinition[]>(() => themeStore.load());
 
-  const system = useSyncExternalStore(
-    (onChange) => systemSource.subscribe(onChange),
-    () => systemSource.get(),
+  // Stable callbacks, so useSyncExternalStore subscribes once and not on every render, with or
+  // without the React Compiler (THEME-SUBSCRIBE-LOOP).
+  const subscribeSystem = useCallback(
+    (onChange: () => void) => systemSource.subscribe(onChange),
+    [systemSource],
   );
+  const getSystem = useCallback(() => systemSource.get(), [systemSource]);
+  const system = useSyncExternalStore(subscribeSystem, getSystem);
   const resolved = resolveAppearance(
     preferences,
     system,
