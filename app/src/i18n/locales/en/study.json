@@ -39,6 +39,8 @@
   "study.flags.purple": "Purple",
   "study.flags.red": "Red",
   "study.flags.turquoise": "Turquoise",
+  "study.interval.in": "in {interval}",
+  "study.interval.inUnder": "in under {interval}",
   "study.keys.space": "Space",
   "study.loading": "Loading the next card…",
   "study.menu.buryCard": "Bury Card",
@@ -86,5 +88,11 @@
   "study.units.minutes": "{amount}m",
   "study.units.months": "{amount}mo",
   "study.units.seconds": "{amount}s",
-  "study.units.years": "{amount}y"
+  "study.units.years": "{amount}y",
+  "study.unitsLong.days": "{amount, plural, one{# day} other{# days}}",
+  "study.unitsLong.hours": "{amount, plural, one{# hour} other{# hours}}",
+  "study.unitsLong.minutes": "{amount, plural, one{# min} other{# min}}",
+  "study.unitsLong.months": "{amount, plural, one{# month} other{# months}}",
+  "study.unitsLong.seconds": "{amount, plural, one{# second} other{# seconds}}",
+  "study.unitsLong.years": "{amount, plural, one{# year} other{# years}}"
 }

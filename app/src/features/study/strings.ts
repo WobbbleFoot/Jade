@@ -125,4 +125,18 @@ export const STUDY_STRINGS = {
     months: (amount: number) => t("study.units.months", { amount }),
     years: (amount: number) => t("study.units.years", { amount }),
   },
+  /** Spelled-out units for the long answer-interval label ("1 hour", "4 days", "10 min"). */
+  unitsLong: {
+    seconds: (amount: number) => t("study.unitsLong.seconds", { amount }),
+    minutes: (amount: number) => t("study.unitsLong.minutes", { amount }),
+    hours: (amount: number) => t("study.unitsLong.hours", { amount }),
+    days: (amount: number) => t("study.unitsLong.days", { amount }),
+    months: (amount: number) => t("study.unitsLong.months", { amount }),
+    years: (amount: number) => t("study.unitsLong.years", { amount }),
+  },
+  /** Wraps a long interval: "in 1 day", or "in under 10 min" below the learn-ahead limit. */
+  interval: {
+    in: (interval: string) => t("study.interval.in", { interval }),
+    inUnder: (interval: string) => t("study.interval.inUnder", { interval }),
+  },
 } as const;
