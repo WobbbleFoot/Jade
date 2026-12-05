@@ -23,7 +23,7 @@ import {
 } from "../../design/primitives";
 import { Column, type GallerySection, Variant } from "./layout";
 
-const VARIANTS = ["primary", "secondary", "plain", "destructive"] as const;
+const VARIANTS = ["primary", "secondary", "plain", "destructive", "tinted"] as const;
 
 export const CONTROL_SECTIONS: GallerySection[] = [
   {

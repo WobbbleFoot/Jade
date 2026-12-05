@@ -31,7 +31,7 @@ function classTree(ui: ReactElement): string[] {
   return out;
 }
 
-const VARIANTS: ButtonVariant[] = ["primary", "secondary", "plain", "destructive"];
+const VARIANTS: ButtonVariant[] = ["primary", "secondary", "plain", "destructive", "tinted"];
 const SIZES: ButtonSize[] = ["sm", "md", "lg"];
 
 describe("class output", () => {

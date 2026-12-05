@@ -10,8 +10,8 @@
  * card duration (100 ms), with no movement; Again uses the same motion, and Reduce Motion changes
  * nothing (it is already only a fade). A CSS transition on opacity only.
  *
- * The card surface is a flat Tile anchored at its top edge: near the middle of a tall window, at
- * the top of a short one, growing downward, so showing the answer never moves the question.
+ * The card sits in a subtle frame (no fill, a hairline) a fixed 32 px under the Study bar, anchored
+ * at its top edge and growing downward, so showing the answer never moves the question.
  */
 import { ChevronLeft } from "lucide-react";
 import {
@@ -36,7 +36,7 @@ import { IconButton } from "../../design/primitives/IconButton";
 import { Kbd } from "../../design/primitives/Kbd";
 import { RATING_FILL, SessionBar } from "../../design/primitives/Progress";
 import { Skeleton } from "../../design/primitives/Skeleton";
-import { Tile } from "../../design/primitives/Tile";
+import { TILE_PADDING } from "../../design/primitives/Tile";
 import { Tooltip } from "../../design/primitives/Tooltip";
 import { useOptionalAppearance } from "../../design/theme";
 import type {
@@ -301,8 +301,9 @@ export function AnswerBar({
         {...hidden(answering)}
         className={cx("col-start-1 row-start-1 flex items-center", answering && "invisible")}
       >
+        {/* Tinted, not filled (owner, 2026-12-05), so Study has no filled primary. */}
         <Button
-          variant="primary"
+          variant="tinted"
           size="lg"
           fullWidth
           disabled={phase !== "question"}
@@ -333,7 +334,6 @@ export function AnswerBar({
           const name = STUDY_STRINGS.ratings[rating];
           const interval =
             showIntervals && secs !== null ? formatAnswerIntervalLong(secs, collapseSecs) : null;
-          const filled = rating === "good";
           const key = String(i + 1);
           return (
             <button
@@ -342,55 +342,41 @@ export function AnswerBar({
               onClick={() => {
                 onAnswer(rating);
               }}
-              className={cx(
-                "press flex min-h-14 max-w-55 min-w-0 flex-1 basis-0 cursor-default flex-col justify-center gap-0.5 rounded-tall px-4 py-2 text-start select-none",
-                filled
-                  ? "bg-accent text-accent-fg"
-                  : "bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-control-border contrast-more:ring-inset",
-              )}
+              className="press flex min-h-14 max-w-55 min-w-0 flex-1 basis-0 cursor-default flex-col items-center justify-center gap-0.5 rounded-tall bg-fill-3 px-4 py-2 text-center text-label select-none contrast-more:ring-1 contrast-more:ring-control-border contrast-more:ring-inset"
             >
-              {/* The name is the visible words, "Good, in 4 days" (WCAG 2.5.3), from one template a
-                  translation can reorder; the lines below are its picture, and the key hint is
+              {/* All four alike (owner, 2026-12-05), three lines: the interval on top, the dot and
+                  the name, the key number below. The name is "Good, in 4 days" (WCAG 2.5.3), from
+                  one template a translation can reorder, so it still starts with the answer's
+                  word; the lines are its picture and hidden from assistive tech, and the key is
                   visual only (the key is in the menu). */}
               <span className="sr-only">
                 {interval === null ? name : STUDY_STRINGS.answerName(name, interval)}
               </span>
-              <span
-                aria-hidden="true"
-                data-line="1"
-                className="flex items-center gap-1.5 text-reading font-semibold"
-              >
-                {!filled && (
-                  <span
-                    aria-hidden="true"
-                    data-rating-dot=""
-                    className={cx("size-2 shrink-0 rounded-full", RATING_FILL[rating])}
-                  />
-                )}
-                {name}
-                {filled ? (
-                  <kbd
-                    aria-hidden="true"
-                    className="ms-auto rounded-xs px-1 font-sans text-fine font-normal text-accent-fg ring-1 ring-current ring-inset"
-                  >
-                    {key}
-                  </kbd>
-                ) : (
-                  <span aria-hidden="true" className="ms-auto inline-flex">
-                    <Kbd keys={[key]} variant="subtle" className="font-normal" />
-                  </span>
-                )}
-              </span>
               {showIntervals && (
                 <span
                   aria-hidden="true"
-                  data-line="2"
-                  className={cx("text-ui tabular-nums", !filled && "text-label-2")}
+                  data-line="interval"
+                  className="text-ui text-label-2 tabular-nums"
                 >
                   {/* No intervals yet (loading): an empty line of the same height keeps the room. */}
                   {interval ?? "\u00a0"}
                 </span>
               )}
+              <span
+                aria-hidden="true"
+                data-line="name"
+                className="flex items-center gap-1.5 text-ui font-semibold text-label"
+              >
+                <span
+                  aria-hidden="true"
+                  data-rating-dot=""
+                  className={cx("size-2 shrink-0 rounded-full", RATING_FILL[rating])}
+                />
+                {name}
+              </span>
+              <span aria-hidden="true" data-line="key" className="text-fine text-label-2">
+                <kbd className="font-sans tabular-nums">{key}</kbd>
+              </span>
             </button>
           );
         })}
@@ -400,6 +386,19 @@ export function AnswerBar({
 }
 
 // ───────────────────────────────── Card stage ─────────────────────────────────
+
+/**
+ * The card's frame (owner, STUDY-CARD-RESTYLE: "Old frame, subtle"): the content colour, as the
+ * old card had, and one 1 px separator hairline at the tile radius; under increased contrast the
+ * hairline takes the control border. The fill stays because the stock note types paint `.card`
+ * in that same colour inside the frame (notetype/stock.rs): without it the card would show as a
+ * block inside a page-coloured gap. Flat: no shadow, and no inset ring on top of the border
+ * (Tile's surface would add a second contrast hairline).
+ */
+const CARD_FRAME = cx(
+  "rounded-xl border border-separator bg-content contrast-more:border-control-border",
+  TILE_PADDING.md,
+);
 
 function CardStage({
   snap,
@@ -454,7 +453,7 @@ function CardStage({
   });
 
   return (
-    <Tile padding="md">
+    <div data-tile="" className={CARD_FRAME}>
       {/* The height is set, never animated: motion is transform and opacity only (§2.5). */}
       <div
         ref={hostRef}
@@ -528,7 +527,7 @@ function CardStage({
           );
         })}
       </div>
-    </Tile>
+    </div>
   );
 }
 
@@ -944,17 +943,14 @@ export function Reviewer({
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
             // scroll-padding-top carries --study-answer-margin for the #answer scroll (answerMargin).
-            className="@container-size min-h-0 flex-1 scroll-pt-(--study-answer-margin) overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+            className="min-h-0 flex-1 scroll-pt-(--study-answer-margin) overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
           >
-            {/* The tile's top edge is anchored: half the card area's height less
-                --study-card-anchor (240), never under 32. Near the middle of a tall window, at the top of a short
-                one; the card grows downward, so revealing the answer never moves the question. */}
+            {/* The card sits a fixed 32 px under the Study bar (owner, STUDY-CARD-RESTYLE: "Near the
+                top after all"), its top edge anchored; it grows downward, so revealing the answer
+                never moves the question. */}
             <div
               data-card-width={cardWidth}
-              className={cx(
-                "mx-auto w-full px-6 pt-[max(calc(var(--spacing)*8),calc(50cqh-var(--study-card-anchor)))] pb-8",
-                CARD_WIDTHS[cardWidth],
-              )}
+              className={cx("mx-auto w-full px-6 pt-8 pb-8", CARD_WIDTHS[cardWidth])}
             >
               <CardStage
                 snap={snap}
