@@ -112,7 +112,11 @@ export function useReviewerActions(o: ReviewerActionOptions) {
         noteId: card.noteId,
         flags: card.flags,
       });
-      if (outcome) settle(outcome);
+      if (outcome) {
+        // A new change ends the collection's redo chain: no answer undone before it comes back.
+        o.session.changed();
+        settle(outcome);
+      }
     } catch {
       fail();
     } finally {

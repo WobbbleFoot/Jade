@@ -374,6 +374,42 @@ describe("the undo chip (§5.3 Undo)", () => {
     expect(bar()).toHaveAttribute("aria-valuenow", "67");
   });
 
+  // AW-REF-c1 r1: a bury after the Undo ends the collection's redo chain, so a later Redo redoes
+  // something else (here an older answer, from before the session) and the undone answer is gone.
+  it("after Undo, a card action ends Redo: the undone answer is not counted again", async () => {
+    const t = await mount();
+    t.api.collectionUndo = () => {
+      t.calls.push("undo");
+      t.queue.unshift(fakeCard(t.answers.at(-1)?.cardId ?? 0));
+      return out(null, "answerCard");
+    };
+    t.api.collectionRedo = () => {
+      t.calls.push("redo");
+      return out(null, "answerCard");
+    };
+    const bar = () => screen.getByRole("progressbar", { name: "Session progress" });
+    await answer(t.session);
+    await answer(t.session);
+    act(() => {
+      t.bus.dispatch("undo", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
+    act(() => {
+      t.bus.dispatch("buryCard", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    act(() => {
+      t.bus.dispatch("redo", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    expect(t.calls).toEqual(["undo", "bury:buryUser:2", "redo"]);
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
+  });
+
   it("an Undo of something else leaves the answers counted", async () => {
     const t = await mount();
     await answer(t.session);
