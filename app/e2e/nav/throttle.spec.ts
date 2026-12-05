@@ -93,6 +93,17 @@ test("row 19: on a 4× slower CPU every screen change holds, at full motion or a
   await expect(japaneseTile(page).name).toBeVisible();
   expect(await ladderLevel(page)).toBe(3);
 
+  // Warm-up, unthrottled: the probe loads lazily at the first screen change, which is therefore
+  // not timed (§2.5). Two sidebar changes load it and print one line; the loop counts from here.
+  await sidebarItem(page, "Decks").click();
+  await waitForScreen(page, "Decks");
+  await sidebarItem(page, "Today").click();
+  await waitForScreen(page, "Today");
+  await expect.poll(() => lines.length, "the probe has loaded and timed a change").toBe(1);
+  const linesBase = lines.length;
+  const callsBase = (await readProbe(page)).calls.length;
+  await expect(japaneseTile(page).name).toBeVisible();
+
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_RATE });
 
@@ -208,8 +219,8 @@ test("row 19: on a 4× slower CPU every screen change holds, at full motion or a
 
       // The probe's numbers: one line per animated change (none for the plain swap).
       await expect
-        .poll(() => lines.length, `${label}: the probe's dev line`)
-        .toBe(probe.calls.length);
+        .poll(() => lines.length - linesBase, `${label}: the probe's dev line`)
+        .toBe(probe.calls.length - callsBase);
       const line = ranAt > 0 ? lines.at(-1) : undefined;
       if (line) expect(`${line.from}→${line.to}`, `${label}: the line names it`).toBe(change.route);
       note("probe", {
