@@ -63,6 +63,11 @@ test-app:
 test-e2e:
     pnpm -C app test:e2e
 
+# Optional: only the Playwright tests a change can affect. Refuses unless impact shadow-status is READY;
+# never replaces CI or the gate (CI runs everything).
+e2e-affected *args:
+    tools/impact/e2e-affected.sh {{args}}
+
 # Real-webview smoke test: the real app in WebKitGTK via WebKitWebDriver (tools/smoke/README.md).
 smoke: smoke-dev smoke-dist
 

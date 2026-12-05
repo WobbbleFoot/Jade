@@ -35,6 +35,7 @@ Every dispatch runs in two phases. The master approves your plan before you writ
 - **Tests first** for core logic. Cite the RULE section in the test name or doc comment (`// ANALYSIS §6.3`).
 - **Small, meaningful commits** on your branch: Conventional Commits with the step id.
 - Run `tools/gates/run.sh --level quick --paths <your changed paths>` before your final commit. Everything must pass. Never skip, ignore or weaken a test to get green.
+- For a quick local e2e check, `just e2e-affected` runs only the Playwright tests your change can affect. It's optional, never replaces CI or the gate, and refuses while the selection isn't trusted.
 - Other agents are working at the same time. Don't reformat or refactor code outside your step, to keep merges clean.
 - Don't spawn other agents. Don't merge, rebase onto anything other than `main`, push, tag or publish.
 - **Anki's source is local:** `tools/parity/anki-ref/` holds Anki 26.09.4's `rslib/src/` and `proto/anki/` (its README maps topics to paths). Read it there and quote the path and lines in your report. If your base predates it, run `git merge --no-edit main` once to get it. Something missing from it goes under "Requests".
