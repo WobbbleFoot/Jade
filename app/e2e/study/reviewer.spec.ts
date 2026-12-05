@@ -14,7 +14,14 @@
 import { type Page, expect, test } from "@playwright/test";
 import { waitForCardFrames, waitUntilSettled } from "../gallery-helpers";
 import { japaneseTile } from "../nav/helpers";
-import { CHROMIUM_ONLY, note, openSmooth, readShifts, resetShifts } from "../smooth/helpers";
+import {
+  CHROMIUM_ONLY,
+  note,
+  openSmooth,
+  readShifts,
+  resetShifts,
+  type SmoothOptions,
+} from "../smooth/helpers";
 
 /** The performance measure `src/features/study/perf.ts` adds for each answer. */
 const ANSWER_TO_NEXT = "jade:study:answer-to-next";
@@ -38,8 +45,8 @@ const sessionBar = (page: Page) => page.getByRole("progressbar", { name: "Sessio
 const countsGroup = (page: Page) => page.getByRole("group", { name: "Cards left" });
 
 /** Opens Japanese's Study from Today, with the layout-shift recorder installed, and waits for the first card drawn. */
-async function openStudy(page: Page) {
-  await openSmooth(page);
+async function openStudy(page: Page, options?: SmoothOptions) {
+  await openSmooth(page, options);
   await expect(japaneseTile(page).study).toBeVisible();
   await japaneseTile(page).study.click();
   await expect(showAnswer(page)).toBeEnabled();
@@ -218,12 +225,13 @@ test("rule 2: nothing moves during the next card; it starts within 50 ms and fad
     .toBeLessThanOrEqual(NEXT_CARD_BUDGET_MS + FRAME_MS);
 });
 
-test("rule 3: five fast answers (the mock queue has six cards) lose none", async ({ page }) => {
-  await openStudy(page);
+test("rule 3: ten fast answers (the long mock queue) lose none", async ({ page }) => {
+  // `?studyQueue=long` (STUDY-MOCK-QUEUE-11): a 12-card queue, so ten answers fit (plan 12 part E).
+  await openStudy(page, { query: { studyQueue: "long" } });
   const total = await remaining(page);
+  const answers = 10;
   // One card is left unanswered so the reviewer (bar, counts, slots) is still there to read.
-  const answers = Math.min(10, total - 1);
-  expect(answers, "cards in the mock queue to answer").toBeGreaterThanOrEqual(3);
+  expect(total, "cards in the long mock queue").toBeGreaterThan(answers);
 
   const start = await page.evaluate(() => performance.now());
   for (let i = 0; i < answers; i++) {
