@@ -155,9 +155,11 @@ Create each as `docs/adr/NNNN-title.md` in Phase 0.
 | Deck list with 500 decks / 200k cards | < 100 ms to compute counts |
 | Browser search over 200k cards | < 150 ms first page. Measured 2026-12-04 (bench browser_first_page, after NOTES-FIRSTPAGE-BUDGET): cards paged by sort field 15.2 ms, by Due 50.1 ms; notes by Due 91.2 ms, by sort field 90.0, by created 78.9; notes with a note-side filter over every note (mid:) 161.7 ms (R53); deck:X over a whole-collection deck 190–290 ms without ANALYZE (R54). |
 | Study streak (`stats_study_streak`, end screen) | ≤ 5 ms median at 2M revlog rows / 200k cards for a 365- or 1,234-day streak; ≤ 50 ms when the newest 500k rows belong to deleted cards (orphan-only days). Orphans mixed into studied days cost about one card lookup each and are not yet budgeted (STREAK-JOIN-FOLLOW). Measured 2026-12-02: 0.94 / 3.3 / 1.0 ms; CP-07 bench 2026-12-04 (main fa4e526c): 1.97 / 6.60 / 1.09 ms (1,234 d over budget, R49); after STREAK-BUDGET (one recursive CTE): 0.43 / 1.22 / ≈1.1 ms |
+| Insights dashboard (`stats_insights_tree`) | < 150 ms on 200k cards / 500k revlog rows (D16, phase 18). 98.7 ms (2026-12-05, release, load ~1, T480; P18.01 had measured 1.4–1.9 s cold at load 15–30 on 2026-11-28). Bench `insights` (`benches/pending/insights.rs`). If it misses at idle: cache aggregates keyed by (deck, period, max revlog id, collection mtime) first (A-P05.05 style); only then a rollup table or index (P18.01b), justified in the commit. |
+| Insights card map (`stats_deck_map`) | < 200 ms for a 50k-card deck, raw payload < 24 B per card (D16). Payload checked by test (`insights_core_tests.rs`); 97.9 ms (2026-12-05, release, load ~1, T480; P18.02 had 1.2–1.8 s under load). Bench `deck_map` (`benches/pending/deck_map.rs`). |
 | Import 30k-note `.apkg` with media | < 20 s, with progress, cancellable |
 | Frame rate during animations | 60 fps (120 on ProMotion) |
-| Idle CPU | ~0 % |
+| Idle CPU | ~0 %. Insights adds no polling or timers (D16). |
 
 ---
 
