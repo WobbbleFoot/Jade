@@ -1,5 +1,5 @@
 // Reviewer UI (P11.04, DESIGN_SYSTEM §5.3).
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { connectKeyPort, forgeWindowKey } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
@@ -474,6 +474,64 @@ describe("the reviewer bar (§5.3 Bar)", () => {
     const session = new StudySession(fakeApi(2).api);
     renderThemed(<Reviewer session={session} deckName="Spanish" />);
     expect(screen.queryByRole("progressbar", { name: "Session progress" })).toBeNull();
+  });
+
+  // WCAG 2.1.1 and 1.4.13: the full path and the count names are reachable by keyboard; focus
+  // shows the tooltip and Escape dismisses it.
+  it("Tab reaches the deck path and each count; focus opens its tooltip, Escape closes it", async () => {
+    const session = new StudySession(fakeApi(3, (i) => (i === 0 ? "new" : "review")).api);
+    renderThemed(
+      <Reviewer session={session} deckName="Languages::Spanish::Vocabulary" onExit={vi.fn()} />,
+    );
+    await act(() => session.start());
+    await flush();
+    const user = userEvent.setup();
+    const heading = screen.getByRole("heading", {
+      level: 2,
+      name: "Languages › Spanish › Vocabulary",
+    });
+    const counts = within(screen.getByRole("group", { name: "Cards left" }));
+    const trigger = (text: string) => counts.getByText(text).parentElement;
+    const stops: [HTMLElement | null, string][] = [
+      [heading, "Languages › Spanish › Vocabulary"],
+      [trigger("1"), "1 new"],
+      [trigger("0"), "0 learning"],
+      [trigger("2"), "2 to review"],
+    ];
+    await user.tab(); // End Session
+    for (const [stop, tip] of stops) {
+      await user.tab();
+      // jsdom has no `inert`: Tab would stop on the hidden undo chip, which a browser skips.
+      if (document.activeElement?.closest("[data-undo-chip]")) await user.tab();
+      expect(stop).toHaveFocus();
+      expect(await screen.findByText(tip, {}, { timeout: 3000 })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(screen.queryByText(tip)).toBeNull();
+      });
+      expect(stop).toHaveFocus();
+    }
+  });
+
+  it("Space and 1–4 still grade the card while a bar tooltip's trigger has focus", async () => {
+    const t = await mount(3, (i) => (i === 0 ? "new" : "review"));
+    const user = userEvent.setup();
+    for (const stop of [
+      screen.getByRole("heading", { level: 2, name: "Spanish › Verbs" }),
+      within(screen.getByRole("group", { name: "Cards left" })).getByText("2").parentElement,
+    ]) {
+      if (!stop) throw new Error("no trigger");
+      act(() => {
+        stop.focus();
+      });
+      expect(stop).toHaveFocus();
+      await user.keyboard(" ");
+      await flush();
+      expect(screen.getByRole("group", { name: "Answer" })).toBeInTheDocument();
+      await user.keyboard("2");
+      await flush();
+    }
+    expect(t.answers.map((a) => a.rating)).toEqual(["hard", "hard"]);
   });
 
   it("gives each count a tooltip with its kind", async () => {

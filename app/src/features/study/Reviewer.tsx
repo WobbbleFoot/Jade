@@ -136,9 +136,11 @@ export function StudyCounts({
       {kinds.map((kind) => {
         const isCurrent = kind === current;
         return (
-          // The tooltip names the kind for the pointer; screen readers hear it in the sr-only text.
+          // The tooltip names the kind for sighted users, on hover or keyboard focus (WCAG 2.1.1);
+          // screen readers hear it in the sr-only text.
           <Tooltip key={kind} content={STUDY_STRINGS.counts.tips[kind](counts[kind])}>
-            <span className="inline-flex items-baseline">
+            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the tooltip's trigger */}
+            <span tabIndex={0} className="inline-flex items-baseline">
               <span
                 data-kind={kind}
                 aria-current={isCurrent ? "true" : undefined}
@@ -754,7 +756,9 @@ export function Reviewer({
         {/* The `studyNow` route carries no deck name yet: no empty heading (axe empty-heading). */}
         {deckName && (
           <Tooltip content={<bdi>{fullDeckPath(deckName)}</bdi>}>
-            <h2 className="min-w-0 shrink-100 truncate font-semibold text-label">
+            {/* Focusable so keyboard users get the full path's tooltip too (WCAG 2.1.1, 1.4.13). */}
+            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the tooltip's trigger */}
+            <h2 tabIndex={0} className="min-w-0 shrink-100 truncate font-semibold text-label">
               {/* The name is the whole path; the visible text is its end (WCAG 2.5.3). */}
               <bdi>
                 {/* The space stays outside the hidden span (it is trimmed inside it), and at the
