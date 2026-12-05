@@ -92,16 +92,26 @@ test("select --print-commit prints the map's own commit (TEST-OPT-1c-USE 11)", (
 test("e2e-affected --map takes a path relative to where it is run (TEST-OPT-1c-USE 12)", () => {
   const app = fileURLToPath(new URL("../../app/", import.meta.url));
   const dir = mkdtempSync(join(app, ".impact-test-"));
+  const cache = mkdtempSync(join(tmpdir(), "impact-cache-"));
   try {
     // A map whose commit is in no clone: the script must find the file, then select says ALL.
     writeFileSync(join(dir, "map.json.gz"), gzipSync(JSON.stringify({ commit: "0".repeat(40), files: [], tests: [] })));
     const script = fileURLToPath(new URL("./e2e-affected.sh", import.meta.url));
     const rel = join(dir.slice(app.length), "map.json.gz");
-    const out = execFileSync("bash", [script, "--map", rel, "--dry-run"], { cwd: app, encoding: "utf8" });
+    // Past the L1.3 trust check without gh or network (CI has neither): a fresh READY verdict in
+    // the script's own cache, so this test checks only the --map path handling.
+    mkdirSync(join(cache, "jade-impact"));
+    writeFileSync(join(cache, "jade-impact", "status.json"), JSON.stringify({ ready: true, clean: 10, realPicks: 5, caught: 1 }));
+    const out = execFileSync("bash", [script, "--map", rel, "--dry-run"], {
+      cwd: app,
+      encoding: "utf8",
+      env: { ...process.env, XDG_CACHE_HOME: cache },
+    });
     assert.doesNotMatch(out, /no impact map/, out);
     assert.match(out, /^ALL: map commit 0+ is not in this clone/m, out);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    rmSync(cache, { recursive: true, force: true });
   }
 });
 
