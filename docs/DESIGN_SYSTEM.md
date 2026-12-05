@@ -234,6 +234,7 @@ Every component: hover, pressed, focus-visible, disabled and loading states; lig
 | `secondary` | `--fill-3` fill, `--label` text. |
 | `plain` | `--accent-text`, no fill. As a navigation link it takes a trailing chevron that flips in RTL. |
 | `destructive` | `--danger-fill`, `--danger-fg`. In dialogs. |
+| `tinted` | `--accent-text` label and a 1 px `--accent` border on `--fill-3` (a border, not a ring: flat at rest). Study's Show Answer only (owner, 2026-12-05: "Tinted, not filled"); never counts as the view's filled primary. Disabled: the hue goes, the border turns clear, the box keeps its size. |
 
 | Size | Height | Label | Horizontal padding | Where |
 |---|---|---|---|---|
