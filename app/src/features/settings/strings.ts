@@ -85,6 +85,8 @@ export const STRINGS = {
     intervals: t("settings.study.intervals"),
     twoButton: t("settings.study.twoButton"),
     timer: t("settings.study.timer"),
+    focus: t("settings.study.focus"),
+    focusNote: t("settings.study.focusNote"),
     cardWidth: t("settings.study.cardWidth"),
     widthNarrow: t("settings.study.widthNarrow"),
     widthDefault: t("settings.study.widthDefault"),
