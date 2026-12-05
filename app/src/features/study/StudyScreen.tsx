@@ -16,7 +16,7 @@ import { ipcStudyApi } from "./api";
 import { scriptCustomizer } from "./custom-scheduling";
 import { useConfigChanged } from "./custom-scheduling/live";
 import type { ScriptSandbox } from "./custom-scheduling/runner";
-import { loadEnd, markSession, type StudyEndApi } from "./end-data";
+import { loadEnd, markSession, type StudyEndApi, studiedDeck } from "./end-data";
 import { Reviewer } from "./Reviewer";
 import { StudyEndLoader } from "./StudyEnd";
 import { peekStudyScope, resetStudyScope, type StudyScope } from "./scope";
@@ -37,6 +37,8 @@ export interface StudyScreenProps {
   makeSandbox?: () => ScriptSandbox;
   /** The end screen's reads (§5.3); the IPC commands by default. */
   endApi?: StudyEndApi;
+  /** Told the deck this session studies, null over the whole collection or once Study goes. */
+  onStudyDeck?: ((deckId: number | null) => void) | undefined;
 }
 
 export function StudyScreen({
@@ -46,6 +48,7 @@ export function StudyScreen({
   api = ipcStudyApi,
   makeSandbox,
   endApi = commands,
+  onStudyDeck,
 }: StudyScreenProps) {
   const [{ session, customizer, scope: firstScope, setScope, reread, editApi }] = useState(() => {
     let scope = peekStudyScope();
@@ -114,6 +117,28 @@ export function StudyScreen({
   useEffect(() => {
     mark.current = markSession(endApi);
   }, [endApi]);
+  // The deck this session studies (core's current deck, read as Study opens), none over the whole
+  // collection: the frame's custom study and the end screen's link use only this (c3 r1).
+  const [currentDeck, setCurrentDeck] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    void studiedDeck(endApi).then((id) => {
+      if (live) setCurrentDeck(id);
+    });
+    return () => {
+      live = false;
+    };
+  }, [endApi]);
+  const deck = scope === "collection" ? null : currentDeck;
+  useEffect(() => {
+    onStudyDeck?.(deck);
+  }, [onStudyDeck, deck]);
+  useEffect(
+    () => () => {
+      onStudyDeck?.(null);
+    },
+    [onStudyDeck],
+  );
   useEffect(() => {
     resetStudyScope();
     void session.start();
@@ -191,9 +216,7 @@ export function StudyScreen({
             onBackToday={() => bus.dispatch("goToday", "program")}
             onWaitOver={studyDueCard}
             canKeepGoing={scope !== "collection"}
-            onCustomStudy={
-              scope === "collection" ? undefined : () => bus.dispatch("customStudy", "program")
-            }
+            onCustomStudy={deck === null ? undefined : () => bus.dispatch("customStudy", "program")}
           />
         }
       />

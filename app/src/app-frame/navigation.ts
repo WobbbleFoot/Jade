@@ -71,6 +71,17 @@ export function navigate(state: NavigationState, route: Route): NavigationState 
   return { stack, index: stack.length - 1, keys, nextKey: state.nextKey + 1 };
 }
 
+/** `route` takes the place of the entry on show (a new entry key); the entries after it go. */
+export function replace(state: NavigationState, route: Route): NavigationState {
+  if (sameRoute(currentRoute(state), route)) return state;
+  return {
+    stack: [...state.stack.slice(0, state.index), route],
+    keys: [...state.keys.slice(0, state.index), state.nextKey],
+    index: state.index,
+    nextKey: state.nextKey + 1,
+  };
+}
+
 export const canGoBack = (state: NavigationState) => state.index > 0;
 export const canGoForward = (state: NavigationState) => state.index < state.stack.length - 1;
 

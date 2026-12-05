@@ -86,13 +86,14 @@ async function mountEnd(
   };
   const bus = createCommandBus();
   const dispatch = vi.spyOn(bus, "dispatch");
-  renderThemed(
+  const onStudyDeck = vi.fn<(deckId: number | null) => void>();
+  const { unmount } = renderThemed(
     <CommandBusContext.Provider value={bus}>
-      {wrap(<StudyScreen deckName="Spanish" api={api} />)}
+      {wrap(<StudyScreen deckName="Spanish" api={api} onStudyDeck={onStudyDeck} />)}
     </CommandBusContext.Provider>,
   );
   await settled();
-  return { ...spies, scopes, limits, dispatch, f, handlers };
+  return { ...spies, scopes, limits, dispatch, f, handlers, onStudyDeck, unmount };
 }
 
 const headline = () => screen.queryByRole("heading", { level: 2, name: /done\.$|caught up/ });
@@ -507,6 +508,12 @@ describe("Custom Study at the end (AW-REF-c3)", () => {
     expect(customStudy()).toBeNull();
   });
 
+  it("is absent when the studied deck can't be read: it would only dead-end (c3 r1)", async () => {
+    await mountEnd("default", { ...nothingDue(), configGetJson: fail });
+    expect(screen.getByRole("button", { name: "Back to Today" })).toBeInTheDocument();
+    expect(customStudy()).toBeNull();
+  });
+
   it("is absent while Keep going is offered", async () => {
     await mountEnd("default");
     expect(screen.getByRole("button", { name: /Keep going/ })).toBeInTheDocument();
@@ -675,5 +682,32 @@ describe("StudyEnd", () => {
       expect(primaries()).toHaveLength(1);
       unmount();
     }
+  });
+});
+
+describe("Study tells the frame which deck it studies (c3 r1)", () => {
+  it("a deck session reports core's current deck", async () => {
+    const t = await mountEnd("default");
+    // The typical mock's current deck (`curDeck`).
+    expect(t.onStudyDeck).toHaveBeenLastCalledWith(1);
+  });
+
+  it("a collection session reports none", async () => {
+    requestStudyScope("collection");
+    const t = await mountEnd("default");
+    expect(t.onStudyDeck).not.toHaveBeenCalledWith(1);
+  });
+
+  it("Keep going (the whole collection) clears it", async () => {
+    const t = await mountEnd("default");
+    fireEvent.click(screen.getByRole("button", { name: /Keep going/ }));
+    await settled();
+    expect(t.onStudyDeck).toHaveBeenLastCalledWith(null);
+  });
+
+  it("leaving Study clears it", async () => {
+    const t = await mountEnd("default");
+    t.unmount();
+    expect(t.onStudyDeck).toHaveBeenLastCalledWith(null);
   });
 });

@@ -18,6 +18,7 @@ export type StudyEndApi = Pick<
   | "studyCongratsInfo"
   | "studyDeckTree"
   | "statsGraphs"
+  | "configGetJson"
 >;
 
 export interface EndData {
@@ -53,6 +54,16 @@ async function data<T>(
 /** The session's start in the collection's clock; null when it could not be read. */
 export function markSession(api: Pick<StudyEndApi, "studySessionMark">): Promise<number | null> {
   return data(() => api.studySessionMark()).then((m) => m?.sinceMs ?? null);
+}
+
+/**
+ * The deck a current-deck session studies: core's current deck (`curDeck`, the key the settings
+ * read too), read fresh; null when it could not be read.
+ */
+export function studiedDeck(api: Pick<StudyEndApi, "configGetJson">): Promise<number | null> {
+  return data(() => api.configGetJson("curDeck")).then((id) =>
+    typeof id === "number" ? id : null,
+  );
 }
 
 export async function loadEnd(

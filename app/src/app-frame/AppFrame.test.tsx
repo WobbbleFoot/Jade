@@ -1,11 +1,11 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { useEffect } from "react";
 import { toast } from "../design/primitives/Toast";
 import { APP_NAME } from "../config/brand";
 import { renderThemed } from "../design/testing";
 import type { Platform } from "../design/theme";
-import { requestStudyScope, resetStudyScope } from "../features/study/scope";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame, type FrameStorage, SIDEBAR_COLLAPSED_KEY } from "./AppFrame";
 import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
@@ -654,11 +654,19 @@ describe("AppFrame wired screens and sheets (FRAME-WIRE-3)", () => {
   });
 
   describe("custom study from Study (AW-REF-c3)", () => {
+    /** What the Study screen reports it studies (StudyScreen: core's current deck, or none). */
+    let reported: number | null = null;
+    function ReportingStudy({ onStudyDeck }: ScreenContext) {
+      useEffect(() => {
+        onStudyDeck?.(reported);
+      }, [onStudyDeck]);
+      return <Fake name="study" />;
+    }
     afterEach(() => {
-      resetStudyScope();
+      reported = null;
     });
     const studyFrom = async (initialRoute?: Route) => {
-      renderFrame(memoryStorage(), registry, overlays, initialRoute);
+      renderFrame(memoryStorage(), { ...registry, study: ReportingStudy }, overlays, initialRoute);
       act(() => {
         bus.dispatch("studyNow", "menu");
       });
@@ -670,6 +678,7 @@ describe("AppFrame wired screens and sheets (FRAME-WIRE-3)", () => {
 
     it("opens for the deck being studied", async () => {
       mockIPC((cmd) => (cmd === "decks_get" ? { id: 42, name: "Spanish" } : null));
+      reported = 42;
       await studyFrom({ screen: "deck", param: "42" });
       expect(await screen.findByText("fake custom study 42")).toBeInTheDocument();
     });
@@ -681,9 +690,8 @@ describe("AppFrame wired screens and sheets (FRAME-WIRE-3)", () => {
       expect(screen.queryByText(/fake custom study/)).not.toBeInTheDocument();
     });
 
-    it("says to open a deck while studying the whole collection", async () => {
+    it("says to open a deck while studying the whole collection (Study reports none)", async () => {
       mockIPC((cmd) => (cmd === "decks_get" ? { id: 42, name: "Spanish" } : null));
-      requestStudyScope("collection");
       await studyFrom({ screen: "deck", param: "42" });
       expect(await screen.findAllByText("Open a deck to use Custom Study.")).not.toHaveLength(0);
       expect(screen.queryByText(/fake custom study/)).not.toBeInTheDocument();
@@ -809,5 +817,20 @@ describe("a quiet toolbar in Study (DESIGN_SYSTEM §5.3 Focus layout, AW-REF-c2)
 
     await user.keyboard("{Control>}[[{/Control}");
     await routeIs("Today");
+  });
+
+  it("still runs Forward by its shortcut in Study", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+    await openStudy();
+    act(() => {
+      bus.dispatch("goDecks", "program");
+    });
+    await routeIs("Decks");
+    await user.keyboard("{Control>}[[{/Control}");
+    await routeIs("Study");
+    expect(screen.queryByRole("button", { name: "Forward" })).toBeNull();
+    await user.keyboard("{Control>}]{/Control}");
+    await routeIs("Decks");
   });
 });
