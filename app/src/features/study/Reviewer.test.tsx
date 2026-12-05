@@ -1,10 +1,14 @@
 // Reviewer UI (P11.04, DESIGN_SYSTEM §5.3).
-import { act, fireEvent, screen, within } from "@testing-library/react";
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { connectKeyPort, forgeWindowKey } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import { ANSWER_TO_NEXT_MEASURE, answerToNextDurations, percentile } from "./perf";
-import { Reviewer } from "./Reviewer";
+import { ANSWER_MARGIN, Reviewer } from "./Reviewer";
 import { StudySession } from "./session";
 import { fakeApi } from "./test-fixtures";
 
@@ -73,8 +77,6 @@ describe("Reviewer", () => {
     fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
     const bar = screen.getByRole("group", { name: "Answer" });
     const buttons = within(bar).getAllByRole("button");
-    // No aria-label: the visible text forms the name (axe label-content-name-mismatch).
-    expect(buttons.every((b) => !b.hasAttribute("aria-label"))).toBe(true);
     const names = [
       "Again, in under 1 min",
       "Hard, in 4 days",
@@ -83,6 +85,12 @@ describe("Reviewer", () => {
     ];
     buttons.forEach((b, i) => {
       expect(b).toHaveAccessibleName(names[i]);
+      // The aria-label is the visible words (label in name, WCAG 2.5.3): rating, then interval.
+      const line = (n: number) => b.querySelector(`[data-line="${String(n)}"]`)?.textContent;
+      expect(b).toHaveAttribute(
+        "aria-label",
+        `${String(line(1)?.replace(/\d$/, ""))}, ${String(line(2))}`,
+      );
     });
     fireEvent.click(within(bar).getByRole("button", { name: /^Hard/ }));
     await flush();
@@ -276,6 +284,16 @@ describe("Reviewer", () => {
     // jsdom lays nothing out: the stage sits at the card area's top, so #answer lands 8 above.
     expect(top).toBe(1792);
     expect(heightWhenScrolled).toEqual(["2000px"]);
+  });
+
+  it("scrolls #answer to the --study-answer-margin token: ANSWER_MARGIN equals it", () => {
+    const css = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "../../design/tokens.css"),
+      "utf8",
+    );
+    const unit = /--space-unit:\s*(\d+)px;/.exec(css)?.[1];
+    const steps = /--study-answer-margin:\s*calc\(var\(--space-unit\) \* (\d+)\);/.exec(css)?.[1];
+    expect(ANSWER_MARGIN).toBe(Number(unit) * Number(steps));
   });
 
   describe("scroll to #answer in the card area's coordinates (AW-REF-c1)", () => {
@@ -474,6 +492,64 @@ describe("the reviewer bar (§5.3 Bar)", () => {
     const session = new StudySession(fakeApi(2).api);
     renderThemed(<Reviewer session={session} deckName="Spanish" />);
     expect(screen.queryByRole("progressbar", { name: "Session progress" })).toBeNull();
+  });
+
+  // WCAG 2.1.1 and 1.4.13: the full path and the count names are reachable by keyboard; focus
+  // shows the tooltip and Escape dismisses it.
+  it("Tab reaches the deck path and each count; focus opens its tooltip, Escape closes it", async () => {
+    const session = new StudySession(fakeApi(3, (i) => (i === 0 ? "new" : "review")).api);
+    renderThemed(
+      <Reviewer session={session} deckName="Languages::Spanish::Vocabulary" onExit={vi.fn()} />,
+    );
+    await act(() => session.start());
+    await flush();
+    const user = userEvent.setup();
+    const heading = screen.getByRole("heading", {
+      level: 2,
+      name: "Languages › Spanish › Vocabulary",
+    });
+    const counts = within(screen.getByRole("group", { name: "Cards left" }));
+    const trigger = (text: string) => counts.getByText(text).parentElement;
+    const stops: [HTMLElement | null, string][] = [
+      [heading, "Languages › Spanish › Vocabulary"],
+      [trigger("1"), "1 new"],
+      [trigger("0"), "0 learning"],
+      [trigger("2"), "2 to review"],
+    ];
+    await user.tab(); // End Session
+    for (const [stop, tip] of stops) {
+      await user.tab();
+      // jsdom has no `inert`: Tab would stop on the hidden undo chip, which a browser skips.
+      if (document.activeElement?.closest("[data-undo-chip]")) await user.tab();
+      expect(stop).toHaveFocus();
+      expect(await screen.findByText(tip, {}, { timeout: 3000 })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(screen.queryByText(tip)).toBeNull();
+      });
+      expect(stop).toHaveFocus();
+    }
+  });
+
+  it("Space and 1–4 still grade the card while a bar tooltip's trigger has focus", async () => {
+    const t = await mount(3, (i) => (i === 0 ? "new" : "review"));
+    const user = userEvent.setup();
+    for (const stop of [
+      screen.getByRole("heading", { level: 2, name: "Spanish › Verbs" }),
+      within(screen.getByRole("group", { name: "Cards left" })).getByText("2").parentElement,
+    ]) {
+      if (!stop) throw new Error("no trigger");
+      act(() => {
+        stop.focus();
+      });
+      expect(stop).toHaveFocus();
+      await user.keyboard(" ");
+      await flush();
+      expect(screen.getByRole("group", { name: "Answer" })).toBeInTheDocument();
+      await user.keyboard("2");
+      await flush();
+    }
+    expect(t.answers.map((a) => a.rating)).toEqual(["hard", "hard"]);
   });
 
   it("gives each count a tooltip with its kind", async () => {

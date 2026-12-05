@@ -43,8 +43,8 @@ export const STUDY_STRINGS = {
     good: t("study.ratings.good"),
     easy: t("study.ratings.easy"),
   },
-  /** Spoken between an answer button's name and its interval: "Good, in 4 days". */
-  nameSeparator: t("study.nameSeparator"),
+  /** An answer button's accessible name with its interval: "Good, in 4 days". */
+  answerName: (rating: string, interval: string) => t("study.answerName", { rating, interval }),
   loading: t("study.loading"),
   done: {
     title: t("study.done.title"),
@@ -56,6 +56,8 @@ export const STUDY_STRINGS = {
     retry: t("study.error.retry"),
   },
   end: t("study.end"),
+  /** The bar's leave button (its own key, so it can change apart from the time-limit sheet's). */
+  leave: t("study.leave"),
   /** P11.05: the ••• menu, action toasts and the timer. */
   menu: {
     label: t("study.menu.label"),

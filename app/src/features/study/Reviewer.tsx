@@ -33,7 +33,7 @@ import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { IconButton } from "../../design/primitives/IconButton";
 import { Kbd } from "../../design/primitives/Kbd";
-import { SessionBar } from "../../design/primitives/Progress";
+import { RATING_FILL, SessionBar } from "../../design/primitives/Progress";
 import { Skeleton } from "../../design/primitives/Skeleton";
 import { Tile } from "../../design/primitives/Tile";
 import { Tooltip } from "../../design/primitives/Tooltip";
@@ -68,13 +68,6 @@ import { STUDY_STRINGS } from "./strings";
 
 const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
 
-const RATING_DOT: Readonly<Record<Rating, string>> = {
-  again: "bg-again",
-  hard: "bg-hard",
-  good: "bg-good",
-  easy: "bg-easy",
-};
-
 const COUNT_TEXT: Readonly<Record<QueueEntryKind, string>> = {
   new: "text-count-new",
   learning: "text-count-learn",
@@ -94,8 +87,12 @@ const BLANK_CARD: RenderedCard = {
   latexMissing: false,
 };
 
-/** Where a revealed #answer lands: 8 (2 × the 4-pt unit) below the card area's top. */
-const ANSWER_MARGIN = 8;
+/**
+ * Where a revealed #answer lands below the card area's top, in CSS px: the
+ * `--study-answer-margin` token (tokens.css), which the scroll needs as a number. jsdom has no
+ * stylesheet to read it from at run time, so Reviewer.test.tsx keeps the two equal.
+ */
+export const ANSWER_MARGIN = 8;
 
 /** The next card fades in over the card duration (§2.5: within 120 ms, no movement). */
 const SLOT_FADE_IN = "transition-opacity duration-(--motion-dur-card) ease-fade";
@@ -136,9 +133,11 @@ export function StudyCounts({
       {kinds.map((kind) => {
         const isCurrent = kind === current;
         return (
-          // The tooltip names the kind for the pointer; screen readers hear it in the sr-only text.
+          // The tooltip names the kind for sighted users, on hover or keyboard focus (WCAG 2.1.1);
+          // screen readers hear it in the sr-only text.
           <Tooltip key={kind} content={STUDY_STRINGS.counts.tips[kind](counts[kind])}>
-            <span className="inline-flex items-baseline">
+            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the tooltip's trigger */}
+            <span tabIndex={0} className="inline-flex items-baseline">
               <span
                 data-kind={kind}
                 aria-current={isCurrent ? "true" : undefined}
@@ -318,12 +317,17 @@ export function AnswerBar({
           const i = RATINGS.indexOf(rating);
           const secs = intervals?.[i] ?? null;
           const name = STUDY_STRINGS.ratings[rating];
+          const interval =
+            showIntervals && secs !== null ? formatAnswerIntervalLong(secs, collapseSecs) : null;
           const filled = rating === "good";
           const key = String(i + 1);
           return (
             <button
               key={rating}
               type="button"
+              // The name is the visible words, "Good, in 4 days" (WCAG 2.5.3), from one template a
+              // translation can reorder; the key hint is visual only (the key is in the menu).
+              aria-label={interval === null ? name : STUDY_STRINGS.answerName(name, interval)}
               onClick={() => {
                 onAnswer(rating);
               }}
@@ -334,18 +338,15 @@ export function AnswerBar({
                   : "bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-control-border contrast-more:ring-inset",
               )}
             >
-              {/* The name is the visible words, "Good, in 4 days" (WCAG 2.5.3): an sr-only comma
-                  joins the two lines; the key hint is visual only (the key is in the menu). */}
               <span data-line="1" className="flex items-center gap-1.5 text-reading font-semibold">
                 {!filled && (
                   <span
                     aria-hidden="true"
                     data-rating-dot=""
-                    className={cx("size-2 shrink-0 rounded-full", RATING_DOT[rating])}
+                    className={cx("size-2 shrink-0 rounded-full", RATING_FILL[rating])}
                   />
                 )}
                 {name}
-                {showIntervals && <span className="sr-only">{STUDY_STRINGS.nameSeparator}</span>}
                 {filled ? (
                   <kbd
                     aria-hidden="true"
@@ -359,14 +360,13 @@ export function AnswerBar({
                   </span>
                 )}
               </span>
-              {showIntervals && " "}
               {showIntervals && (
                 <span
                   data-line="2"
                   className={cx("text-ui tabular-nums", !filled && "text-label-2")}
                 >
                   {/* No intervals yet (loading): an empty line of the same height keeps the room. */}
-                  {secs === null ? "\u00a0" : formatAnswerIntervalLong(secs, collapseSecs)}
+                  {interval ?? "\u00a0"}
                 </span>
               )}
             </button>
@@ -738,14 +738,16 @@ export function Reviewer({
         )}
       >
         {onExit && (
-          <IconButton label={STUDY_STRINGS.modes.end} onClick={onExit}>
+          <IconButton label={STUDY_STRINGS.leave} onClick={onExit}>
             <ChevronLeft className="rtl:-scale-x-100" />
           </IconButton>
         )}
         {/* The `studyNow` route carries no deck name yet: no empty heading (axe empty-heading). */}
         {deckName && (
           <Tooltip content={<bdi>{fullDeckPath(deckName)}</bdi>}>
-            <h2 className="min-w-0 shrink-100 truncate font-semibold text-label">
+            {/* Focusable so keyboard users get the full path's tooltip too (WCAG 2.1.1, 1.4.13). */}
+            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the tooltip's trigger */}
+            <h2 tabIndex={0} className="min-w-0 shrink-100 truncate font-semibold text-label">
               {/* The name is the whole path; the visible text is its end (WCAG 2.5.3). */}
               <bdi>
                 {/* The space stays outside the hidden span (it is trimmed inside it), and at the
