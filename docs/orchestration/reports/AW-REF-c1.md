@@ -94,3 +94,16 @@ Removed strings: `study.nextIn`, `study.ratingWithInterval`, `study.leave` (End 
 Before/after contact sheet: `reports/assets/AW-REF-c1/sheet-study.png`. It shows Study question, answer and worst case, in light and dark, `main@f8139813` against the branch. The Deep Jade, light-hc, error, done and parts pictures are in `app/e2e/__screenshots__/gallery.visual.spec.ts/`. All 26 changed or new pictures were viewed.
 
 **For the owner's gate:** in the gallery the card tile is white on the gallery's white frame, so its edge shows only in light-hc. In the app the Reviewer sets no background and sits on the page colour, so the tile shows there. Check that in the app pictures for the gate.
+
+## What AW-REF-c2 takes (P19.04c part 2)
+- The end screen (plan 11 §c2): the mark at Study open, the summary, streak and congrats from the core, "6 cards done.", the streak sentence, three fact tiles, **Keep going · N cards left** in place (collection scope keeps the mark), one test per mock scenario (`ipc/mock/scenarios/study-summary.ts`).
+- The **ring sweep** in `ProgressRing` (two half rings turned by transform, ≤ 400 ms; Reduce Motion a 150 ms crossfade). This retires §3's "Until AW-REF-c builds the sweep … the ring jumps" line.
+- The **slim toolbar in Study** (§5.3 Focus layout; review round 1, item 4). c1 built the sidebar fold only, and §5.3 now names c2 for the toolbar.
+- `study-reviewer-done` joins the gallery walker.
+
+## Review round 1 (master, CHANGES_REQUESTED)
+Decisions of mine:
+- **Item 4 (slim toolbar):** moved to c2, and the requirement is restored in §5.3 with that step named. Reason: it changes the frame for every entry into Study (macOS overlay title bar, the toolbar and nav specs), and c2 is still Study and still before the owner's gate.
+- **Item 10 (cap under Reduce Motion):** §3 amended. Under Reduce Motion the end changes colour at once, with no crossfade. Plan c1.6's crossfade is dropped: an instant change is the Reduce Motion behaviour.
+- **Item 11 (rule 3 runs 5 answers, not plan c1.8's ten):** recorded. The study mock queue (`ipc/mock/scenarios/study.ts`) has six cards and is not in my paths. Follow-up for the master: a mock study queue of at least 11 cards, then rule 3 goes to ten answers.
+- **Follow-ups not done in c1** (AW-CLEAN unless named): the key-hint classes as a Kbd variant; `[data-card-host]` lookup as a ref; `Progress` importing `Rating` (layering).
