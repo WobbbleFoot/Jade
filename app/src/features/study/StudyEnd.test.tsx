@@ -24,7 +24,7 @@ import { AppSettingsContext } from "../settings/AppSettings";
 import { DEFAULT_UI_PREFS } from "../settings/model";
 import { TILE_SURFACE } from "../../design/primitives/Tile";
 import { requestStudyScope, type StudyScope } from "./scope";
-import type { EndData } from "./end-data";
+import type { EndData, StudyEndApi } from "./end-data";
 import { StudyEnd } from "./StudyEnd";
 import { StudyScreen } from "./StudyScreen";
 import { fakeApi } from "./test-fixtures";
@@ -710,6 +710,30 @@ describe("Study tells the frame which deck it studies (c3 r1; a read since r2)",
     fireEvent.click(screen.getByRole("button", { name: /Keep going/ }));
     await settled();
     expect(await lastReported(t.onStudyDeck)).toBeNull();
+  });
+
+  it("a new end API re-reads the deck and hands the frame the new read (c3-EDGES)", async () => {
+    const { handlers } = buildMockHandlers("typical");
+    mockCommands(handlers);
+    const api = fakeApi(0).api;
+    const onStudyDeck = vi.fn<(deck: Promise<number | null>) => void>();
+    const endApi = (deck: number): StudyEndApi => ({
+      ...commands,
+      configGetJson: () => Promise.resolve({ status: "ok", data: deck }),
+    });
+    const bus = createCommandBus();
+    const ui = (reads: StudyEndApi) => (
+      <CommandBusContext.Provider value={bus}>
+        <StudyScreen deckName="Spanish" api={api} endApi={reads} onStudyDeck={onStudyDeck} />
+      </CommandBusContext.Provider>
+    );
+    // Plain `render`: its `rerender` keeps the same tree (renderThemed's would remount it).
+    const { rerender } = render(ui(endApi(1)));
+    await settled();
+    expect(await lastReported(onStudyDeck)).toBe(1);
+    rerender(ui(endApi(5)));
+    await settled();
+    expect(await lastReported(onStudyDeck)).toBe(5);
   });
 
   it("leaving Study clears it", async () => {
