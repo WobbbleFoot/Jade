@@ -43,3 +43,12 @@
 ## Checks
 - vitest study + settings + app-frame + i18n + tokens: 79 files, 1205/1205; typecheck clean; eslint/prettier clean on changed files.
 - Quick PASS G0 G1 G8. G7 PASS: total 2,442,576 B (+480 B vs main; headroom ~545.6 KB), startup 542,864 B (+60 B; headroom 42,790 B).
+
+## Review round 1 (master: CHANGES_REQUESTED)
+1. **Ring null (helper A, `3f3556ca`):** the "Session complete" h2 is visually hidden only when `summary && ring`; with no ring it shows in `display`. New red-first test (ring null → visible, `text-display`) + a guard for the normal case; "a failed deck tree…" also checks not sr-only.
+2. **Button primitive (helper B, `85d3ba5e`):** new `tinted` variant in `design/primitives/Button.tsx` (`border border-accent bg-fill-3 text-accent-text`; disabled `border-transparent bg-fill-3 text-label-disabled`; `data-variant="tinted"`, never counted as primary); Show Answer is `<Button variant="tinted" size="lg" fullWidth>`; the gallery's Button section and `classes.test` list it (one snapshot entry added). Tests: pills.test covers tinted at sm/md/lg + a new "accent text and a 1 px accent border, never a ring"; AnswerBar.test Show Answer checks `data-variant="tinted"`, `data-size="lg"`, no ring/shadow (was: not primary, no ring-1). Red 3 → green → revert-red.
+3. **Ring = today's total:** StudyEnd comment (helper A) and §5.3 (me).
+4. **Skeleton (helper A):** no `h-10` headline bar; the test pins 6 parts in order (ring, streak line, 3 facts, pill) (was: at least 4).
+5–7. **Spec (me, `a736ffbd` + §3 table):** answer-bar diagram redrawn; rule 11 and the §9 checklist name the Study card hairline as the exception; "every visible word except the key hint"; §3 Button table lists `tinted`.
+- Checks on the merged head: vitest study + settings + app-frame + i18n + design + dev-gallery 127 files 1981/1981; typecheck; quick PASS G0 G1 G8; G7 total 2,442,409 B, startup 542,953 B (+149 B vs main: the variant's classes; headroom 42,701 B).
+- Pictures: Show Answer's classes are unchanged from R2 (no Study picture should move); the Button gallery picture gains a tinted row → short slot.
