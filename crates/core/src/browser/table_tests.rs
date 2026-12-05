@@ -639,6 +639,29 @@ fn sort_field_order_follows_anki_then_card_id() {
     assert_eq!(ids, vec![f.a, a2c, f.b, f.c]);
 }
 
+/// SORTFIELD-RAW-INDEX: a sort index stored raw past the last field (sync, schema11, package
+/// import; only the next note-type save clamps it, ANALYSIS §11.3). Anki's browser indexes the
+/// fields directly and panics (`rslib/src/browser_table.rs:470-478`); Jade shows the note's
+/// `sfld` (here "") and `is_rtl` false, even when the last field is RTL (no clamp on read).
+#[test]
+fn browser_sort_field_cell_out_of_range_idx_is_empty() {
+    let mut f = Fixture::new();
+    let mut nt = f.col.get_notetype_by_name("Basic").unwrap().unwrap();
+    nt.fields[1].config.rtl = true;
+    nt.config.sort_field_idx = 5;
+    f.col.storage.begin_trx().unwrap();
+    f.col.storage.put_notetype(&nt).unwrap();
+    f.col.storage.commit_trx().unwrap();
+    let id = add(&mut f.col, nt.id, "date", "brown", &[]);
+    let card = f.col.card_ids_of_note(id).unwrap()[0];
+    let rows = f
+        .col
+        .browser_rows(&[card.0], BrowserMode::Cards, &[BrowserColumn::SortField])
+        .unwrap();
+    assert_eq!(rows[0].cells[0].value, CellValue::Empty);
+    assert!(!rows[0].cells[0].is_rtl);
+}
+
 // Local dates (BROWSER-DAY-START). At local noon, now + n whole days and the start of study day
 // n fall on the same local date, so these hold under both rules; the window between local
 // midnight and the rollover hour and rollover-0 DST days are pinned by the BROWSER-DUE-PARITY

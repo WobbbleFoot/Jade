@@ -148,6 +148,31 @@ fn sort_field_follows_the_notetype_and_sorts_numerically() {
     assert_eq!(note.sort_field.as_deref(), Some("10"), "read back as text");
 }
 
+/// SORTFIELD-RAW-INDEX: sync, schema11 and package import store `sort_field_idx` raw, so a note
+/// type can point past its last field until its next save clamps it. Like Anki
+/// (`rslib/src/notes/mod.rs:209-218`, `.get(idx)` then empty), such a note gets `sfld` "" and
+/// `csum` still comes from the first field (ANALYSIS §11.3).
+#[test]
+fn fill_sort_field_out_of_range_idx_is_empty_like_anki() {
+    let mut nt = Notetype {
+        fields: ["Front", "Back"]
+            .map(|name| NoteField {
+                name: name.into(),
+                ..NoteField::default()
+            })
+            .to_vec(),
+        ..Notetype::default()
+    };
+    nt.config.sort_field_idx = 5;
+    let mut n = note(nt.id, &["<b>front</b>", "back"], &[]);
+    crate::storage::fill_sort_field_and_checksum(&mut n, &nt);
+    assert_eq!(n.sort_field.as_deref(), Some(""));
+    assert_eq!(
+        n.checksum,
+        Some(crate::notes::field_checksum("<b>front</b>"))
+    );
+}
+
 #[test]
 fn media_filenames_are_kept_in_sort_field_and_checksum() {
     let mut col = col();
