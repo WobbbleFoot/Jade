@@ -26,24 +26,28 @@ case "$*" in
 esac
 `;
 
-/** Runs shadow-status.sh against 10 clean main reports (5 real picks, none failing) and the given probe verdicts. */
-function status(probes) {
+/**
+ * Runs shadow-status.sh against 10 main reports, newest first with ids 109..100 (5 real picks,
+ * none failing; `missAt` makes that run a miss), and the given probe verdicts (ids 900.. unless
+ * `probeIds` says otherwise; run ids grow with time, so 900 is newer than every main run).
+ */
+function status(probes, { missAt, probeIds } = {}) {
   const t = mkdtempSync(join(tmpdir(), "shadow-status-"));
   try {
     const stub = join(t, "stub");
     mkdirSync(join(stub, "bin"), { recursive: true });
     writeFileSync(join(stub, "bin", "gh"), GH);
     chmodSync(join(stub, "bin", "gh"), 0o755);
-    const ci = Array.from({ length: 10 }, (_, i) => 100 + i);
+    const ci = Array.from({ length: 10 }, (_, i) => 109 - i);
     writeFileSync(join(stub, "ci-ids"), ci.join("\n") + "\n");
     for (const [i, id] of ci.entries()) {
       mkdirSync(join(stub, "ci", String(id)), { recursive: true });
       const r = i < 5 ? { all: false, selected: 70, total: 1439 } : { all: "x is not in the map", total: 1439 };
-      writeFileSync(join(stub, "ci", String(id), "e2e-impact-shadow.json"), JSON.stringify({ ...r, failedOrFlaky: 0, missed: [], mapRun: id - 1 }));
+      writeFileSync(join(stub, "ci", String(id), "e2e-impact-shadow.json"), JSON.stringify({ ...r, failedOrFlaky: 0, missed: id === missAt ? ["[chromium] › x.spec.ts › m"] : [], mapRun: id - 1 }));
     }
-    writeFileSync(join(stub, "probe-ids"), probes.map((_, i) => 900 + i).join("\n") + "\n");
+    writeFileSync(join(stub, "probe-ids"), probes.map((_, i) => probeIds?.[i] ?? 900 + i).join("\n") + "\n");
     for (const [i, p] of probes.entries()) {
-      const d = join(stub, "probe", String(900 + i), `probe-${p.kind}-${p.seed}`);
+      const d = join(stub, "probe", String(probeIds?.[i] ?? 900 + i), `probe-${p.kind}-${p.seed}`);
       mkdirSync(d, { recursive: true });
       writeFileSync(join(d, "probe-result.json"), JSON.stringify(p));
     }
@@ -84,4 +88,15 @@ test("shadow-status: an ALL (trivial) probe or an uncaught one does not count", 
   assert.equal(r.json.caughtPlanted, 0);
   assert.match(r.stdout, /pick ALL, trivial/);
   assert.match(r.stdout, /not counted: global setup failed/);
+});
+
+test("shadow-status: a miss on main resets the planted count too; only probes after the miss count", () => {
+  const caught = { ...base, all: false, trivial: false, caught: true, why: "a picked test ran and failed; no unpicked test failed" };
+  // Main run 105 missed. Probe 104 ran before it, probe 106 after it.
+  const r = status([caught, { ...caught, seed: 2 }], { missAt: 105, probeIds: [104, 106] });
+  assert.equal(r.code, 3, r.stdout);
+  assert.equal(r.json.caughtPlanted, 1);
+  assert.equal(r.json.lastMiss, "105");
+  assert.match(r.stdout, /probe 104 fn 1 .* not counted: before the newest miss \(run 105\)/);
+  assert.match(r.stdout, /probe 106 fn 2 .* CAUGHT/);
 });

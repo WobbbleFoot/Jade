@@ -14,7 +14,8 @@
 #     a planted-bug probe (impact-probe.yml) whose verdict is caught: a picked test ran and failed,
 #     no unpicked test failed, and the pick was not ALL (option B, owner 2026-12-05; an ALL pick
 #     is listed as trivial and never counts).
-# Any miss on main resets the main counts. Runs with no artifact (no app change, so no e2e lanes) don't count.
+# Any miss on main resets every count, the probes' too: a probe counts only when its run is newer
+# than the newest miss (run ids grow with time). Runs with no artifact (no app change, so no e2e lanes) don't count.
 # Exit 0 READY, 3 NOT READY, 1 when the runs can't be listed (never READY then).
 # Probe verdicts come from the newest N completed impact-probe runs (default 20), any branch.
 # Downloads are cached in ${XDG_CACHE_HOME:-~/.cache}/jade-impact/shadow/<run id>/ and probe-<run id>/.
@@ -75,7 +76,7 @@ cut = rest.index("--")
 entries, probe_entries = rest[:cut], rest[cut + 1:]
 RULE = ("READY when: >=10 non-skipped reports after the newest miss, >=5 of them a real pick (not ALL), "
         ">=1 with a failing test inside a real pick (on main, or a planted-bug probe that caught it: "
-        "option B); any miss resets the main counts")
+        "option B); any miss resets every count, probes run before it included")
 rows, clean, real, caught, last_miss = [], 0, 0, 0, None
 for entry in entries:  # newest first
     run, path = entry.split("=", 1)
@@ -109,10 +110,12 @@ for entry in probe_entries:
         probe_rows.append(f"  probe {run}  unreadable verdict")
         continue
     pick = f"ALL, trivial ({p.get('all')})" if p.get("all") else f"{p.get('selected')} of {p.get('total')}"
-    counted = p.get("caught") is True
+    stale = last_miss is not None and int(run) < int(last_miss)  # ran before the newest miss on main
+    counted = p.get("caught") is True and not stale
     probe_caught += counted
+    why = f"before the newest miss (run {last_miss})" if stale else p.get("why")
     probe_rows.append(f"  probe {run} {p.get('kind')} {p.get('seed')}  pick {pick}  failed {len(p.get('failed') or [])}  "
-                      f"missed {len(p.get('missed') or [])}  {'CAUGHT' if counted else 'not counted'}: {p.get('why')}")
+                      f"missed {len(p.get('missed') or [])}  {'CAUGHT' if counted else 'not counted'}: {why}")
 caught_all = caught + probe_caught
 ready = clean >= 10 and real >= 5 and caught_all >= 1
 since = f" (run {last_miss})" if last_miss else ""
