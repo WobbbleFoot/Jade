@@ -13,7 +13,7 @@ use rusqlite::types::Value;
 
 use super::SearchOrder;
 use super::parser;
-use super::sqlwriter::{self, OrderTerm, SearchMode};
+use super::sqlwriter::{self, FLIP_KEY, OrderTerm, SearchMode};
 use crate::browser::BrowserColumn;
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
@@ -61,9 +61,14 @@ impl Collection {
         let mut distinct = ids.to_vec();
         distinct.sort_unstable();
         distinct.dedup();
-        let (found, total) = match PositionPath::resolve(forced, distinct.len()) {
-            PositionPath::Walk => self.walk_positions(&nodes, mode, column, reverse, &distinct)?,
+        let ranked = match PositionPath::resolve(forced, distinct.len()) {
+            PositionPath::Walk => None,
             PositionPath::Rank => self.rank_positions(&nodes, mode, column, reverse, &distinct)?,
+        };
+        // The rank path gives up on a key it cannot bind as the sort compares it.
+        let (found, total) = match ranked {
+            Some(ranked) => ranked,
+            None => self.walk_positions(&nodes, mode, column, reverse, &distinct)?,
         };
         let positions = ids.iter().map(|id| found.get(id).copied()).collect();
         Ok((positions, total))
@@ -76,7 +81,7 @@ impl Collection {
         column: BrowserColumn,
         reverse: bool,
         distinct: &[i64],
-    ) -> Result<Found> {
+    ) -> Result<Option<Found>> {
         let db = self.storage.db();
         let keyed = sqlwriter::build_keyed_query(self, nodes, mode, column)?;
         // 1. The targets that match, with their sort keys (as stored: storage class kept).
@@ -95,11 +100,13 @@ impl Collection {
         }
         // 2. One unsorted pass: the match count and, per target, the rows sorting before it.
         let mut params: Vec<Value> = keyed.args.iter().cloned().map(Value::Text).collect();
-        let lhs = row_value(&keyed.terms);
+        let lhs = row_value(&keyed.terms, reverse);
         let op = if reverse { ">" } else { "<" };
         let mut sql = String::from("SELECT COUNT(*)");
         for (_, keys) in &targets {
-            let rhs = bound_row_value(&keyed.terms, keys, &mut params);
+            let Some(rhs) = bound_row_value(&keyed.terms, keys, reverse, &mut params) else {
+                return Ok(None);
+            };
             sql.push_str(&format!(
                 ", SUM(CASE WHEN ({lhs}) {op} ({rhs}) THEN 1 ELSE 0 END)"
             ));
@@ -116,7 +123,7 @@ impl Collection {
         for ((id, _), before) in targets.iter().zip(counts.iter().skip(1)) {
             found.insert(*id, to_u32(*before)?);
         }
-        Ok((found, total))
+        Ok(Some((found, total)))
     }
 
     fn walk_positions(
@@ -151,13 +158,18 @@ impl Collection {
 /// INTEGER, REAL and TEXT), so a bound key compares by storage class as the sort does. The
 /// sort-field key is `COLLATE NOCASE` (SQLite takes the left operand's collation), and a
 /// nullable key becomes `(k IS NOT NULL), COALESCE(k, 0)`, so `NULL` sorts first ascending and
-/// last descending.
-fn row_value(terms: &[OrderTerm]) -> String {
+/// last descending. Descending, a term with `flip_desc_when_null` is negated on the rows whose
+/// key is `NULL`, as in `order_clause`.
+fn row_value(terms: &[OrderTerm], reverse: bool) -> String {
     let mut parts = Vec::with_capacity(terms.len() + 1);
     for (j, term) in terms.iter().enumerate() {
         let k = format!("+r.k{j}");
         let nocase = if term.nocase { " COLLATE NOCASE" } else { "" };
-        if term.nullable {
+        if term.flip_desc_when_null && reverse {
+            parts.push(format!(
+                "(CASE WHEN +r.k{FLIP_KEY} IS NULL THEN -({k}) ELSE {k} END){nocase}"
+            ));
+        } else if term.nullable {
             parts.push(format!("({k} IS NOT NULL)"));
             parts.push(format!("COALESCE({k}, 0){nocase}"));
         } else {
@@ -168,11 +180,26 @@ fn row_value(terms: &[OrderTerm]) -> String {
 }
 
 /// The right-hand row value for one target: its keys as bound parameters, same shape as the
-/// left (`row_value`), numbered after the ones already in `params`.
-fn bound_row_value(terms: &[OrderTerm], keys: &[Value], params: &mut Vec<Value>) -> String {
+/// left (`row_value`), numbered after the ones already in `params`. `None` when a key cannot
+/// be bound as the left side computes it: a flipped id of `i64::MIN`, which SQLite negates to
+/// a REAL (2^63) and Rust cannot negate as an integer. The caller then walks the sorted search.
+fn bound_row_value(
+    terms: &[OrderTerm],
+    keys: &[Value],
+    reverse: bool,
+    params: &mut Vec<Value>,
+) -> Option<String> {
     let mut parts = Vec::with_capacity(terms.len() + 1);
     for (term, value) in terms.iter().zip(keys) {
-        if term.nullable {
+        if term.flip_desc_when_null && reverse {
+            // The flipped term is the integer id tie-break.
+            let null_key = matches!(keys.get(FLIP_KEY), Some(Value::Null));
+            params.push(match value {
+                Value::Integer(id) if null_key => Value::Integer(id.checked_neg()?),
+                other => other.clone(),
+            });
+            parts.push(format!("?{}", params.len()));
+        } else if term.nullable {
             let present = !matches!(value, Value::Null);
             params.push(Value::Integer(i64::from(present)));
             parts.push(format!("?{}", params.len()));
@@ -187,7 +214,7 @@ fn bound_row_value(terms: &[OrderTerm], keys: &[Value], params: &mut Vec<Value>)
             parts.push(format!("?{}", params.len()));
         }
     }
-    parts.join(", ")
+    Some(parts.join(", "))
 }
 
 fn to_u32(count: i64) -> Result<u32> {

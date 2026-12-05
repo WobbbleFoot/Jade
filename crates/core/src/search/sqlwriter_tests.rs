@@ -979,7 +979,9 @@ const EVERY_COLUMN: [BrowserColumn; 21] = [
 
 /// Golden `ORDER BY` bodies for every column, mode and direction (BROWSER-INDEX-OF). Captured
 /// before the `OrderTerm` refactor, which must not change a byte. The Due lines changed on
-/// purpose in BROWSER-DUE-SORT-PARITY (Anki's one-timeline key, ANALYSIS §17).
+/// purpose in BROWSER-DUE-SORT-PARITY (Anki's one-timeline key, ANALYSIS §17), and the Notes Due
+/// DESC tie-break in NOTES-DUE-SORT-EXACT (no-due notes in ascending id order, the order a port
+/// of Anki's query gives on the bundled SQLite; ANALYSIS §17).
 #[test]
 fn order_clause_snapshot_every_column() {
     use super::sqlwriter::{SearchMode, order_clause};
@@ -1048,7 +1050,7 @@ Notes Answer true: n.id DESC\n\
 Notes Deck false: MIN(RANK) ASC, n.id ASC\n\
 Notes Deck true: MIN(RANK) DESC, n.id DESC\n\
 Notes Due false: MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) END) ASC, n.id ASC\n\
-Notes Due true: MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) END) DESC, n.id DESC\n\
+Notes Due true: MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) END) DESC, (CASE WHEN MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) END) IS NULL THEN -n.id ELSE n.id END) DESC\n\
 Notes Interval false: MIN(c.ivl) ASC, n.id ASC\n\
 Notes Interval true: MIN(c.ivl) DESC, n.id DESC\n\
 Notes Ease false: MIN((c.type = 0)) ASC, MIN(c.factor) ASC, n.id ASC\n\
@@ -1209,7 +1211,9 @@ const CARD_ONLY_SEARCHES: [&str; 12] = [
 /// `GROUP BY n.id` so SQLite can still drive from a notes index. Cards mode has no `GROUP BY`.
 #[test]
 fn notes_group_key_choice() {
-    use super::sqlwriter::{SearchMode, build_keyed_query, build_query};
+    use super::sqlwriter::{
+        OnePassForm, SearchMode, build_keyed_query, build_query, force_one_pass_form,
+    };
     let f = fixture();
     let basic = f.col.get_notetype_by_name("Basic").unwrap().unwrap().id.0;
     let note_side = [
@@ -1231,33 +1235,65 @@ fn notes_group_key_choice() {
         "deck:Spanish tag:x".into(),
         "is:due OR (flag:1 -front:x)".into(),
     ];
-    let cases = CARD_ONLY_SEARCHES
+    // The searches with a card-side term: only these may take a one-pass Due form.
+    let card_side: Vec<String> = CARD_ONLY_SEARCHES
+        .iter()
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .chain([
+            "\"card:Card 1\"".to_string(),
+            "deck:Spanish tag:x".into(),
+            "is:due OR (flag:1 -front:x)".into(),
+        ])
+        .collect();
+    let cases: Vec<(String, &str)> = CARD_ONLY_SEARCHES
         .iter()
         .map(|s| (s.to_string(), "c.nid"))
-        .chain(note_side.into_iter().map(|s| (s, "n.id")));
-    for (search, key) in cases {
-        let nodes = super::parser::parse(&search).unwrap();
-        let group_by = format!(" GROUP BY {key}");
-        for column in [BrowserColumn::Due, BrowserColumn::SortField] {
-            let order = SearchOrder::Column {
-                column,
-                reverse: false,
-            };
-            let (sql, _) = build_query(&f.col, &nodes, SearchMode::Notes, &order).unwrap();
-            assert!(sql.contains(&group_by), "{search:?} {column:?}: {sql}");
-            let (sql, _) = build_query(&f.col, &nodes, SearchMode::Cards, &order).unwrap();
-            assert!(!sql.contains("GROUP BY"), "{search:?} cards: {sql}");
-            let keyed = build_keyed_query(&f.col, &nodes, SearchMode::Notes, column).unwrap();
-            assert!(
-                keyed.sql(None).ends_with(&group_by),
-                "{search:?} {column:?} keyed"
-            );
-            assert!(
-                keyed.sql(Some(&[f.n_hola])).ends_with(&group_by),
-                "{search:?} {column:?} keyed filter"
-            );
+        .chain(note_side.into_iter().map(|s| (s, "n.id")))
+        .collect();
+    // NOTES-DUE-SORT-EXACT r2: both one-pass forms, forced.
+    for form in [OnePassForm::MatchingNotes, OnePassForm::Having] {
+        force_one_pass_form(Some(form));
+        for (search, key) in &cases {
+            let search = search.as_str();
+            let nodes = super::parser::parse(search).unwrap();
+            let group_by = format!(" GROUP BY {key}");
+            for column in [BrowserColumn::Due, BrowserColumn::SortField] {
+                let order = SearchOrder::Column {
+                    column,
+                    reverse: false,
+                };
+                let (sql, _) = build_query(&f.col, &nodes, SearchMode::Notes, &order).unwrap();
+                assert!(sql.contains(&group_by), "{search:?} {column:?}: {sql}");
+                let (sql, _) = build_query(&f.col, &nodes, SearchMode::Cards, &order).unwrap();
+                assert!(!sql.contains("GROUP BY"), "{search:?} cards: {sql}");
+                let keyed = build_keyed_query(&f.col, &nodes, SearchMode::Notes, column).unwrap();
+                // NOTES-DUE-SORT-EXACT: every keyed form ends with its group key, except the
+                // `HAVING` one-pass form, which adds its match after it; that is allowed only for a
+                // Due search with a card-side term (`one_pass_choice` pins the whole form).
+                let having_allowed = form == OnePassForm::Having
+                    && column == BrowserColumn::Due
+                    && card_side.iter().any(|s| s == search);
+                let ends_with_group = |sql: &str| {
+                    sql.ends_with(&group_by)
+                        || (having_allowed
+                            && sql.contains(&format!("{group_by} HAVING MAX(("))
+                            && sql.ends_with(") IS TRUE)"))
+                };
+                let sql = keyed.sql(None);
+                assert!(
+                    ends_with_group(&sql),
+                    "{search:?} {column:?} {form:?} keyed: {sql}"
+                );
+                let sql = keyed.sql(Some(&[f.n_hola]));
+                assert!(
+                    ends_with_group(&sql),
+                    "{search:?} {column:?} {form:?} keyed filter: {sql}"
+                );
+            }
         }
     }
+    force_one_pass_form(None);
 }
 
 /// Every row of `sql`, each column as a SQLite value.
@@ -1456,6 +1492,159 @@ fn notes_driven_matches_join() {
     assert!(driven >= 2 * 18 * 4, "{driven}");
 }
 
+/// NOTES-DUE-SORT-EXACT r2: the one-pass Due form is picked by a count. A dense search
+/// (`-cid:0`, every card) groups every card and matches in `HAVING`, one flat scan; a sparse
+/// one (`cid:`, one card) reads the matching notes first (`c.nid IN (SELECT …)`). The keyed
+/// (`index_of`) form makes the same choice. Both give the same rows.
+#[test]
+fn one_pass_form_by_density() {
+    use super::sqlwriter::{SearchMode, build_keyed_query, build_query};
+    let f = fixture();
+    let having = " HAVING MAX((";
+    let matching = " WHERE c.nid IN (SELECT c.nid FROM cards c WHERE ";
+    let order = SearchOrder::Column {
+        column: BrowserColumn::Due,
+        reverse: false,
+    };
+    let sparse = format!("cid:{}", f.hola_new);
+    for (search, dense) in [("-cid:0".to_string(), true), (sparse, false)] {
+        let nodes = super::parser::parse(&search).unwrap();
+        let (sql, args) = build_query(&f.col, &nodes, SearchMode::Notes, &order).unwrap();
+        assert_eq!(sql.contains(having), dense, "{search:?}: {sql}");
+        assert_eq!(sql.contains(matching), !dense, "{search:?}: {sql}");
+        let keyed =
+            build_keyed_query(&f.col, &nodes, SearchMode::Notes, BrowserColumn::Due).unwrap();
+        let keyed_sql = keyed.sql(None);
+        assert_eq!(
+            keyed_sql.contains(having),
+            dense,
+            "{search:?} keyed: {keyed_sql}"
+        );
+        assert_eq!(
+            keyed_sql.contains(matching),
+            !dense,
+            "{search:?} keyed: {keyed_sql}"
+        );
+        let got = ids_of(&f, &sql, &args);
+        let (join_sql, join_args) =
+            build_query(&f.col, &nodes, SearchMode::Notes, &SearchOrder::None).unwrap();
+        let mut want = ids_of(&f, &join_sql, &join_args);
+        let mut sorted = got.clone();
+        sorted.sort_unstable();
+        want.sort_unstable();
+        assert_eq!(sorted, want, "{search:?}");
+        assert!(!got.is_empty(), "{search:?}");
+    }
+}
+
+/// NOTES-DUE-SORT-EXACT r1: the one-pass Due form (notes mode, a search that filters cards)
+/// returns the same notes, and the same count, as the plain join under `SearchOrder::None`, in
+/// both directions, with and without `sqlite_stat1`; so do its keyed (`index_of`) and paged
+/// forms. `notes_driven_matches_join` cannot see this: both its forms take the one-pass path.
+/// The one-pass form keeps the notes with a matching card in `WHERE` (`c.nid IN (SELECT …)`),
+/// so a selective search reads only those notes' cards. r2: checked for the form the count
+/// picks and for each form forced (`HAVING` and `IN`).
+#[test]
+fn one_pass_matches_join_rows() {
+    use super::positions::PositionPath;
+    use super::sqlwriter::{OnePassForm, SearchMode, build_query_with, force_one_pass_form};
+    let (f, cardless) = fixture_with_cardless_note();
+    let mut searches = notes_driven_searches(&f);
+    searches.extend(CARD_ONLY_SEARCHES.iter().map(|s| s.to_string()));
+    searches.extend([
+        "tag:x deck:Spanish".to_string(),
+        format!("cid:{} OR tag:none", f.hola_new),
+        "deck:*".into(),
+        "-deck:*".into(),
+    ]);
+    // r2: the form the count picks, then each form forced.
+    let forms = [
+        None,
+        Some(OnePassForm::Having),
+        Some(OnePassForm::MatchingNotes),
+    ];
+    let mut one_pass = 0;
+    let mut one_pass_having = 0;
+    let mut compared = 0;
+    for with_stats in [false, true] {
+        if with_stats {
+            assert!(f.col.storage.refresh_planner_stats(true).unwrap());
+        }
+        for search in &searches {
+            let nodes = super::parser::parse(search).unwrap();
+            force_one_pass_form(None);
+            let (join_sql, join_args) =
+                build_query_with(&f.col, &nodes, SearchMode::Notes, &SearchOrder::None, false)
+                    .unwrap();
+            let mut want = ids_of(&f, &join_sql, &join_args);
+            want.sort_unstable();
+            for (reverse, form) in [false, true]
+                .into_iter()
+                .flat_map(|r| forms.map(|form| (r, form)))
+            {
+                force_one_pass_form(form);
+                let case = format!("{search:?} reverse={reverse} stats={with_stats} {form:?}");
+                let order = SearchOrder::Column {
+                    column: BrowserColumn::Due,
+                    reverse,
+                };
+                let (sql, args) =
+                    build_query_with(&f.col, &nodes, SearchMode::Notes, &order, true).unwrap();
+                let is_having = sql.contains(" HAVING MAX((");
+                let is_matching = sql.contains(" WHERE c.nid IN (SELECT c.nid FROM cards c");
+                match form {
+                    Some(OnePassForm::Having) => {
+                        assert!(!is_matching, "{case}: {sql}");
+                        one_pass_having += usize::from(is_having);
+                    }
+                    Some(OnePassForm::MatchingNotes) => {
+                        assert!(!is_having, "{case}: {sql}");
+                        one_pass += usize::from(is_matching);
+                    }
+                    None => {}
+                }
+                if CARD_ONLY_SEARCHES.contains(&search.as_str()) && !search.is_empty() {
+                    assert!(is_having || is_matching, "{case}: {sql}");
+                }
+                let mut got = ids_of(&f, &sql, &args);
+                assert!(!got.contains(&cardless), "{case}: {sql}");
+                assert_eq!(got.len(), want.len(), "{case} count: {sql}");
+                got.sort_unstable();
+                assert_eq!(got, want, "{case}: {sql}");
+                let (page, total) = f
+                    .col
+                    .search_ids_page(search, SearchMode::Notes, &order, 0, 2)
+                    .unwrap();
+                assert_eq!(total as usize, want.len(), "{case} page count");
+                assert!(page.iter().all(|id| want.contains(id)), "{case} page");
+                let mut targets = want.clone();
+                targets.push(cardless);
+                let (positions, total) = f
+                    .col
+                    .search_positions(
+                        search,
+                        SearchMode::Notes,
+                        BrowserColumn::Due,
+                        reverse,
+                        &targets,
+                        Some(PositionPath::Rank),
+                    )
+                    .unwrap();
+                assert_eq!(total as usize, want.len(), "{case} keyed count");
+                let (cardless_pos, matched_pos) = positions.split_last().unwrap();
+                assert_eq!(*cardless_pos, None, "{case} keyed cardless");
+                assert!(matched_pos.iter().all(Option::is_some), "{case} keyed");
+                compared += usize::from(!want.is_empty());
+            }
+        }
+    }
+    force_one_pass_form(None);
+    // Not vacuous: many searches match notes, and many take each one-pass form.
+    assert!(compared >= 100, "{compared}");
+    assert!(one_pass >= 2 * 2 * 18, "{one_pass}");
+    assert!(one_pass_having >= 2 * 2 * 18, "{one_pass_having}");
+}
+
 /// Which table each term kind reads (`term_side`), and which searches take the notes-driven
 /// form: notes mode, notes-only terms, ordered by None, Created or Filtered.
 #[test]
@@ -1577,4 +1766,363 @@ fn notes_only_count_plan_uses_exists() {
         assert!(text.contains("ix_cards_nid"), "stats={with_stats}: {text}");
         assert!(text.contains("EXISTS"), "stats={with_stats}: {text}");
     }
+}
+
+/// One card state of the Anki-port fixture: `(type, queue, due)` from `k` (0..3, for ties),
+/// and whether the card sits in a filtered deck (`odid` set).
+fn due_port_state(state: usize, k: i64, today: i64) -> (CardType, CardQueue, i64, bool) {
+    match state {
+        0 => (CardType::New, CardQueue::New, k, false),
+        1 => (CardType::Learn, CardQueue::Learn, NOW + 600 * k, false),
+        2 => (CardType::Relearn, CardQueue::Learn, NOW + 600 * k, false),
+        3 => (CardType::Learn, CardQueue::DayLearn, today + k, false),
+        4 => (CardType::Review, CardQueue::Review, today - 1 + k, false),
+        5 => (CardType::Review, CardQueue::Suspended, today + k, false),
+        6 => (CardType::Review, CardQueue::SchedBuried, today + k, false),
+        7 => (CardType::Review, CardQueue::UserBuried, today + k, false),
+        _ => (CardType::Review, CardQueue::Review, today + k, true),
+    }
+}
+
+const DUE_PORT_STATES: usize = 9;
+
+/// A collection for the Anki-port differential: one-card notes in every state, two-card notes
+/// (templates Front and Back) over every pair of states and both decks, tied keys (learning
+/// now = review today, day learning = review on the same day), flags, a tag, cards rated
+/// today and a note with no cards.
+fn due_port_fixture() -> (Collection, i64) {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    col.remove_all_notetypes_for_test().unwrap();
+    let timing = col.timing_today().unwrap();
+    let today = i64::from(timing.days_elapsed);
+    let next_day = timing.next_day_at.0;
+    let basic = notetype(&mut col, "Basic", &["Front", "Back"], &["Front", "Back"]);
+    let vocab = notetype(&mut col, "Vocab", &["Word", "Meaning"], &["Recognition"]);
+    let decks = [
+        col.add_deck("1").unwrap().output,
+        col.add_deck("2").unwrap().output,
+    ];
+    let filtered = col.add_deck("F").unwrap().output;
+    let make = |state: usize, k: i64, deck: DeckId, ord: u16, flags: u8| {
+        let (ctype, queue, due, in_filtered) = due_port_state(state, k, today);
+        let due = i32::try_from(due).unwrap();
+        Card {
+            ctype,
+            queue,
+            due,
+            flags,
+            template_idx: ord,
+            deck_id: if in_filtered { filtered } else { deck },
+            original_deck_id: if in_filtered { deck } else { DeckId(0) },
+            original_due: if in_filtered { due } else { 0 },
+            ..Card::default()
+        }
+    };
+    let mut n: i64 = 0;
+    let mut rated = Vec::new();
+    for state in 0..DUE_PORT_STATES {
+        let tags: &[&str] = if n % 3 == 0 { &["x"] } else { &[] };
+        let deck = decks[usize::try_from(n % 2).unwrap()];
+        note(
+            &mut col,
+            vocab,
+            &[&format!("v{n}"), "m"],
+            tags,
+            vec![make(state, n % 3, deck, 0, u8::from(n % 4 == 1))],
+        );
+        n += 1;
+    }
+    for a in 0..DUE_PORT_STATES {
+        for b in 0..DUE_PORT_STATES {
+            let tags: &[&str] = if n % 3 == 0 { &["x"] } else { &[] };
+            let swap = usize::try_from(n % 2).unwrap();
+            let (_, cids) = note(
+                &mut col,
+                basic,
+                &[&format!("b{n}"), "back"],
+                tags,
+                vec![
+                    make(a, n % 3, decks[swap], 0, u8::from(n % 4 == 1)),
+                    make(b, (n + 1) % 3, decks[1 - swap], 1, u8::from(n % 5 == 2)),
+                ],
+            );
+            if n % 7 == 3 {
+                rated.push(cids[1]);
+            }
+            n += 1;
+        }
+    }
+    for (ms, &cid) in (0_i64..).zip(&rated) {
+        revlog(
+            &mut col,
+            (next_day - 1800) * 1000 + ms,
+            cid,
+            3,
+            RevlogReviewKind::Review,
+        );
+    }
+    let (cardless, _) = note(&mut col, basic, &["lonely", ""], &["x"], vec![]);
+    (col, cardless)
+}
+
+/// Anki's notes-mode Due search, ported literally: `note_due_order.sql` (all of a note's cards
+/// that are not new, filtered or suspended/buried, keyed by Anki's one timeline with the
+/// writer's today and now; anki-ref `rslib/src/search/mod.rs:428-433`), then Anki's notes query
+/// (`sqlwriter.rs:80`, `mod.rs:401`, reverse swaps `asc` for `desc` at `mod.rs:344-352`) over
+/// the cards Jade's cards-mode search matches.
+fn anki_note_due_order(col: &Collection, search: &str, reverse: bool) -> Vec<i64> {
+    use super::sqlwriter::{SearchMode, build_query};
+    let timing = col.timing_today().unwrap();
+    let prepare = format!(
+        "{} ORDER BY MIN(CASE WHEN due > 1000000000 OR type = 0 THEN due \
+         ELSE (due - {}) * 86400 + {} END);",
+        include_str!("../../../../tools/parity/anki-ref/rslib/src/search/note_due_order.sql"),
+        timing.days_elapsed,
+        timing.now.0
+    );
+    let db = col.storage.db();
+    db.execute_batch(&prepare).unwrap();
+    let nodes = super::parser::parse(search).unwrap();
+    let (cards_sql, args) =
+        build_query(col, &nodes, SearchMode::Cards, &SearchOrder::None).unwrap();
+    let dir = if reverse { "desc" } else { "asc" };
+    let sql = format!(
+        "select distinct n.id from cards c, notes n where c.nid = n.id and c.id in ({cards_sql}) \
+         order by (select pos from sort_order where nid = n.id) {dir}"
+    );
+    let ids = {
+        let mut stmt = db.prepare(&sql).unwrap();
+        stmt.query_map(rusqlite::params_from_iter(args.iter()), |row| row.get(0))
+            .unwrap()
+            .collect::<Result<Vec<i64>, _>>()
+            .unwrap()
+    };
+    db.execute_batch("DROP TABLE sort_order").unwrap();
+    ids
+}
+
+const DUE_PORT_SEARCHES: [&str; 13] = [
+    "",
+    "deck:*",
+    "deck:2",
+    "is:review",
+    "is:learn deck:1",
+    "flag:1",
+    "card:2",
+    "-is:new",
+    "tag:x",
+    "tag:x OR deck:2",
+    "note:Basic card:Back",
+    "rated:1",
+    "is:suspended OR is:buried",
+];
+
+/// NOTES-DUE-SORT-EXACT (ANALYSIS §17): notes mode sorted by Due gives Anki's exact order. A
+/// note's key reads all of its due cards, matched by the search or not, and in descending
+/// order the notes with no due card come last in ascending id order. Full id lists against the
+/// literal Anki port, both directions, on the full search, a page of it and its count.
+#[test]
+fn notes_due_matches_anki_port() {
+    use super::sqlwriter::{OnePassForm, SearchMode, force_one_pass_form};
+    let (col, cardless) = due_port_fixture();
+    let mut compared = 0;
+    // r2: the form the count picks, then each one-pass form forced.
+    let forms = [
+        None,
+        Some(OnePassForm::Having),
+        Some(OnePassForm::MatchingNotes),
+    ];
+    for search in DUE_PORT_SEARCHES {
+        for (reverse, form) in [false, true]
+            .into_iter()
+            .flat_map(|r| forms.map(|form| (r, form)))
+        {
+            force_one_pass_form(form);
+            let case = format!("{search:?} reverse={reverse} {form:?}");
+            let want = anki_note_due_order(&col, search, reverse);
+            let order = SearchOrder::Column {
+                column: BrowserColumn::Due,
+                reverse,
+            };
+            let got = col
+                .search_ids(search, SearchMode::Notes, &order)
+                .unwrap_or_else(|e| panic!("{case}: {e:?}"));
+            assert!(!got.contains(&cardless), "{case}");
+            assert_eq!(got, want, "{case}");
+            let (page, total) = col
+                .search_ids_page(search, SearchMode::Notes, &order, 3, 5)
+                .unwrap();
+            let end = want.len().min(8);
+            assert_eq!(page, want[3.min(end)..end], "{case} page");
+            assert_eq!(total as usize, want.len(), "{case} count");
+            compared += usize::from(want.len() > 3);
+        }
+    }
+    force_one_pass_form(None);
+    // Not vacuous: every search matches several notes, in each direction and form.
+    assert_eq!(compared, DUE_PORT_SEARCHES.len() * 2 * forms.len());
+}
+
+/// The `WHERE` body of `search`'s cards-mode SQL (`SELECT c.id FROM … WHERE (<body>)`).
+fn search_body(f: &Fx, search: &str) -> String {
+    use super::sqlwriter::{SearchMode, build_query};
+    let nodes = super::parser::parse(search).unwrap();
+    let (sql, _) = build_query(&f.col, &nodes, SearchMode::Cards, &SearchOrder::None).unwrap();
+    let (_, body) = sql.split_once(" WHERE ").unwrap();
+    body.to_string()
+}
+
+/// NOTES-DUE-SORT-EXACT: which notes-mode Due searches take the one-pass form. A search that
+/// filters cards (anything but the whole collection) keeps the notes with a matching card
+/// (`c.nid IN (SELECT c.nid …)`, r1: was a `HAVING` over every card) and groups all their
+/// cards; the subquery joins notes only for a note-side term. The empty search, `deck:*`
+/// (whole collection) and a notes-only search keep the join, which is already exact for them.
+/// DESC flips the id tie-break of the notes with no due card, in both forms. r2: the `IN` form
+/// is pinned here with `MatchingNotes` forced, and the `HAVING` form below with `Having`
+/// forced; `one_pass_form_by_density` pins which one the count picks.
+#[test]
+fn one_pass_choice() {
+    use super::sqlwriter::{
+        OnePassForm, SearchMode, build_keyed_query, build_query, force_one_pass_form,
+    };
+    let f = fixture();
+    force_one_pass_form(Some(OnePassForm::MatchingNotes));
+    let key = "MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN \
+               (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due \
+               ELSE (c.due - 0) * 86400 + 1710084600 END) END)";
+    let query = |search: &str, reverse: bool| {
+        let nodes = super::parser::parse(search).unwrap();
+        let order = SearchOrder::Column {
+            column: BrowserColumn::Due,
+            reverse,
+        };
+        build_query(&f.col, &nodes, SearchMode::Notes, &order).unwrap()
+    };
+    let asc = " ASC, n.id ASC".to_string();
+    let desc = format!(" DESC, (CASE WHEN {key} IS NULL THEN -n.id ELSE n.id END) DESC");
+    for search in ["", "deck:*"] {
+        for (reverse, tail) in [(false, &asc), (true, &desc)] {
+            let want = format!(
+                "SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) \
+                 GROUP BY c.nid ORDER BY {key}{tail}"
+            );
+            assert_eq!(query(search, reverse), (want, vec![]), "{search:?}");
+        }
+    }
+    let deck = search_body(&f, "deck:Spanish");
+    for (reverse, tail) in [(false, &asc), (true, &desc)] {
+        let want = format!(
+            "SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE c.nid IN \
+             (SELECT c.nid FROM cards c WHERE ({deck})) GROUP BY c.nid ORDER BY {key}{tail}"
+        );
+        assert_eq!(query("deck:Spanish", reverse).0, want);
+    }
+    // A note-side term next to a card-side one keeps the `n.id` group key (R52), and the
+    // subquery joins notes.
+    let mixed = search_body(&f, "tag:x deck:Spanish");
+    let (sql, args) = query("tag:x deck:Spanish", false);
+    assert_eq!(
+        sql,
+        format!(
+            "SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE c.nid IN \
+             (SELECT c.nid FROM cards c JOIN notes n ON c.nid = n.id WHERE ({mixed})) \
+             GROUP BY n.id ORDER BY {key}{asc}"
+        )
+    );
+    assert_eq!(args.len(), 1);
+    // A notes-only search keeps the join (Due never takes the notes-driven form); the Both
+    // term filters cards.
+    let basic = f.col.get_notetype_by_name("Basic").unwrap().unwrap().id.0;
+    let mid = search_body(&f, &format!("mid:{basic}"));
+    assert_eq!(
+        query(&format!("mid:{basic}"), false).0,
+        format!(
+            "SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE {mid} \
+             GROUP BY n.id ORDER BY {key}{asc}"
+        )
+    );
+    assert!(
+        query("\"card:Card 1\"", false)
+            .0
+            .contains(" WHERE c.nid IN (SELECT c.nid FROM cards c JOIN notes n ")
+    );
+    // The `IN` form writes no `HAVING`.
+    for search in ["deck:Spanish", "tag:x deck:Spanish", "\"card:Card 1\"", ""] {
+        assert!(!query(search, true).0.contains("HAVING"), "{search:?}");
+    }
+    // Cards mode never groups.
+    let nodes = super::parser::parse("deck:Spanish").unwrap();
+    let order = SearchOrder::Column {
+        column: BrowserColumn::Due,
+        reverse: true,
+    };
+    let (sql, _) = build_query(&f.col, &nodes, SearchMode::Cards, &order).unwrap();
+    assert!(
+        !sql.contains("GROUP BY") && !sql.contains("HAVING"),
+        "{sql}"
+    );
+    // The keyed (index_of) form: the matching notes, then the id filter, before GROUP BY.
+    let keyed = build_keyed_query(&f.col, &nodes, SearchMode::Notes, BrowserColumn::Due).unwrap();
+    assert_eq!(
+        keyed.sql(Some(&[7, 8])),
+        format!(
+            "SELECT n.id AS id, {key} AS k0, n.id AS k1 FROM cards c JOIN notes n \
+             ON c.nid = n.id WHERE c.nid IN (SELECT c.nid FROM cards c WHERE ({deck})) \
+             AND n.id IN (7,8) GROUP BY c.nid"
+        )
+    );
+    assert!(!keyed.terms[0].flip_desc_when_null);
+    assert!(keyed.terms[0].nullable);
+    assert!(keyed.terms[1].flip_desc_when_null);
+
+    // The `HAVING` form (r2, the round-0 SQL): every card grouped, the search in `HAVING`.
+    force_one_pass_form(Some(OnePassForm::Having));
+    for (reverse, tail) in [(false, &asc), (true, &desc)] {
+        let want = format!(
+            "SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id GROUP BY c.nid \
+             HAVING MAX(({deck}) IS TRUE) ORDER BY {key}{tail}"
+        );
+        assert_eq!(query("deck:Spanish", reverse).0, want);
+    }
+    let (sql, args) = query("tag:x deck:Spanish", false);
+    assert_eq!(
+        sql,
+        format!(
+            "SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id GROUP BY n.id \
+             HAVING MAX(({mixed}) IS TRUE) ORDER BY {key}{asc}"
+        )
+    );
+    assert_eq!(args.len(), 1);
+    // A search that is not one-pass ignores the forced form.
+    for search in ["", "deck:*"] {
+        let want = format!(
+            "SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) \
+             GROUP BY c.nid ORDER BY {key}{asc}"
+        );
+        assert_eq!(query(search, false), (want, vec![]), "{search:?}");
+    }
+    let keyed = build_keyed_query(&f.col, &nodes, SearchMode::Notes, BrowserColumn::Due).unwrap();
+    assert_eq!(
+        keyed.sql(Some(&[7, 8])),
+        format!(
+            "SELECT n.id AS id, {key} AS k0, n.id AS k1 FROM cards c JOIN notes n \
+             ON c.nid = n.id WHERE 1 AND n.id IN (7,8) GROUP BY c.nid \
+             HAVING MAX(({deck}) IS TRUE)"
+        )
+    );
+    force_one_pass_form(None);
+}
+
+/// NOTES-DUE-SORT-EXACT r2: the dense threshold is 3/5 of the cards, rounded up, and 0 only
+/// for an empty collection (which then takes the `IN` form).
+#[test]
+fn one_pass_dense_threshold() {
+    use super::sqlwriter::{DENSE_DEN, DENSE_NUM, dense_threshold};
+    assert_eq!((DENSE_NUM, DENSE_DEN), (3, 5));
+    assert_eq!(dense_threshold(0), 0);
+    assert_eq!(dense_threshold(1), 1);
+    assert_eq!(dense_threshold(5), 3);
+    assert_eq!(dense_threshold(6), 4);
+    assert_eq!(dense_threshold(200_000), 120_000);
+    assert_eq!(dense_threshold(i64::MAX), i64::MAX / DENSE_DEN);
 }

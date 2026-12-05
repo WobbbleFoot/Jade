@@ -5,7 +5,7 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
 use super::positions::{PositionPath, RANK_MAX_IDS};
-use super::sqlwriter::SearchMode;
+use super::sqlwriter::{OnePassForm, SearchMode, force_one_pass_form};
 use crate::browser::{BrowserColumn, BrowserMode};
 use crate::cards::Card;
 use crate::collection::Collection;
@@ -32,7 +32,9 @@ const DATA: [&str; 7] = [
     "not json",
     r#"{"s":"txt"}"#,
 ];
-const SEARCHES: [&str; 5] = ["", "tag:t1", "deck:b", "a", "nomatchword"];
+/// `-is:new` filters cards, so notes mode sorted by Due takes the one-pass keyed form
+/// (NOTES-DUE-SORT-EXACT).
+const SEARCHES: [&str; 6] = ["", "tag:t1", "deck:b", "a", "nomatchword", "-is:new"];
 const MISSING: [i64; 5] = [0, -1, 999, i64::MAX, i64::MIN];
 
 const EVERY_COLUMN: [BrowserColumn; 21] = [
@@ -432,8 +434,9 @@ fn index_of_bad_search_is_search_error() {
 
 /// ANALYSIS §17 (BROWSER-DUE-SORT-PARITY): the one-timeline Due sort, and `index_of` agrees
 /// with it on both paths, in both modes and directions. Cards mode puts a learning card due in
-/// an hour between today's and tomorrow's review cards; notes mode keys a note by its matched
-/// cards (a note with only new or suspended cards has no key and sorts first ascending).
+/// an hour between today's and tomorrow's review cards; notes mode keys a note by its earliest
+/// due card (a note with only new or suspended cards has no key: first ascending, and last
+/// descending in ascending id order, NOTES-DUE-SORT-EXACT).
 #[test]
 fn index_of_due_one_timeline() {
     let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
@@ -494,6 +497,12 @@ fn index_of_due_one_timeline() {
             let mut want = want.clone();
             if reverse {
                 want.reverse();
+                // NOTES-DUE-SORT-EXACT: the notes with no due card (0 and 1) come last in
+                // ascending id order, not reversed, as a port of Anki's query orders them on
+                // the bundled SQLite (golden change, was `notes[1], notes[0]`; ANALYSIS §17).
+                if mode == BrowserMode::Notes {
+                    want = vec![notes[2], notes[3], notes[4], notes[0], notes[1]];
+                }
             }
             assert_eq!(full, want, "{mode:?} reverse {reverse}");
             for strategy in [PositionPath::Rank, PositionPath::Walk] {
@@ -559,6 +568,190 @@ fn index_of_dangling_deck_and_notetype_ids() {
                         assert_eq!(total as usize, full.len(), "{ctx}");
                     }
                 }
+            }
+        }
+    }
+}
+
+/// NOTES-DUE-SORT-EXACT: notes mode by Due, as Anki. A note's key is its earliest due card,
+/// whether the search matched that card or not (note 1 under `deck:b`); descending lists the
+/// notes with no due card (new, suspended, in a filtered deck) last in ascending id order; tied
+/// keys follow the id in the sort direction. `index_of` agrees on both paths.
+#[test]
+fn index_of_notes_due_desc_no_due_block() {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    col.remove_all_notetypes_for_test().unwrap();
+    let nt = notetype(&mut col, "Basic", &["Front", "Back"], &["Card 1", "Card 2"]);
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    let b = col.add_deck("b").unwrap().output;
+    let c = col.add_deck("c").unwrap().output;
+    let f = col.add_deck("f").unwrap().output;
+    let none = DeckId(0);
+    // (deck, type, queue, due, odid) of one card; each layout row is one note's cards.
+    type Placed = (DeckId, i64, i64, i64, DeckId);
+    let layout: [&[Placed]; 9] = [
+        // 0: new in b (no key).
+        &[(b, 0, 0, 1, none)],
+        // 1: new in b, review yesterday in c (key: yesterday, also under `deck:b`).
+        &[(b, 0, 0, 2, none), (c, 2, 2, today - 1, none)],
+        // 2: review today in b, new in c (key: now).
+        &[(b, 2, 2, today, none), (c, 0, 0, 3, none)],
+        // 3: suspended review in b (no key).
+        &[(b, 2, -1, today, none)],
+        // 4: review today in c (key: now; not under `deck:b`).
+        &[(c, 2, 2, today, none)],
+        // 5: new in c, review tomorrow in b (key: tomorrow).
+        &[(c, 0, 0, 4, none), (b, 2, 2, today + 1, none)],
+        // 6: new in b (no key).
+        &[(b, 0, 0, 5, none)],
+        // 7: learning, due now, in b (key: now).
+        &[(b, 1, 1, NOW, none)],
+        // 8: review today in a filtered deck, from b (no key).
+        &[(f, 2, 2, today, b)],
+    ];
+    let mut notes = Vec::new();
+    for (k, placed) in layout.iter().enumerate() {
+        let ords: Vec<(DeckId, u16)> = placed
+            .iter()
+            .enumerate()
+            .map(|(o, p)| (p.0, u16::try_from(o).unwrap()))
+            .collect();
+        let (nid, cids) = add_note(
+            &mut col,
+            nt,
+            vec![format!("n{k}"), String::new()],
+            vec![],
+            NOW,
+            &ords,
+        );
+        for (cid, &(_, ctype, queue, due, odid)) in cids.iter().zip(placed.iter()) {
+            col.storage
+                .db()
+                .execute(
+                    "UPDATE cards SET type = ?1, queue = ?2, due = ?3, odid = ?4 WHERE id = ?5",
+                    [ctype, queue, due, odid.0, *cid],
+                )
+                .unwrap();
+        }
+        notes.push(nid);
+    }
+    let asc = [0, 3, 6, 8, 1, 2, 4, 7, 5];
+    let desc = [5, 7, 4, 2, 1, 0, 3, 6, 8];
+    // r2: the form the count picks, then each one-pass form forced.
+    let forms = [
+        None,
+        Some(OnePassForm::Having),
+        Some(OnePassForm::MatchingNotes),
+    ];
+    for (search, form) in ["", "deck:b"]
+        .into_iter()
+        .flat_map(|s| forms.map(|form| (s, form)))
+    {
+        force_one_pass_form(form);
+        let matched = col
+            .browser_search(
+                search,
+                BrowserMode::Notes,
+                BrowserColumn::CardCreated,
+                false,
+            )
+            .unwrap();
+        assert!(matched.len() >= 7, "{search:?} {matched:?}");
+        for (reverse, order) in [(false, asc), (true, desc)] {
+            let want: Vec<i64> = order
+                .iter()
+                .map(|&k| notes[k])
+                .filter(|id| matched.contains(id))
+                .collect();
+            let full = col
+                .browser_search(search, BrowserMode::Notes, BrowserColumn::Due, reverse)
+                .unwrap();
+            let ctx = format!("{search:?} reverse {reverse} {form:?}");
+            assert_eq!(full, want, "{ctx}");
+            for strategy in [PositionPath::Rank, PositionPath::Walk] {
+                let (got, total) = col
+                    .search_positions(
+                        search,
+                        SearchMode::Notes,
+                        BrowserColumn::Due,
+                        reverse,
+                        &notes,
+                        Some(strategy),
+                    )
+                    .unwrap();
+                assert_eq!(got, expected(&full, &notes), "{ctx} {strategy:?}");
+                assert_eq!(total as usize, full.len(), "{ctx} {strategy:?}");
+            }
+        }
+    }
+    force_one_pass_form(None);
+}
+
+/// NOTES-DUE-SORT-EXACT r1: a note id of `i64::MIN` with no due card, notes by Due descending.
+/// The sort negates it in SQL (`-n.id`), where it overflows to a REAL (2^63) and so sorts first
+/// in the no-due block; Rust cannot negate it as an integer, so the rank path hands the search
+/// to the walk path, and both paths give the sort's positions.
+#[test]
+fn index_of_notes_due_desc_min_id() {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    col.remove_all_notetypes_for_test().unwrap();
+    let nt = notetype(&mut col, "Basic", &["Front", "Back"], &["Card 1"]);
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    let d = col.add_deck("d").unwrap().output;
+    let mut notes = Vec::new();
+    for k in 0..4 {
+        let (nid, cids) = add_note(
+            &mut col,
+            nt,
+            vec![format!("n{k}"), String::new()],
+            vec![],
+            NOW,
+            &[(d, 0)],
+        );
+        // Notes 0 and 1: new (no key). Notes 2 and 3: review today (key: now).
+        if k >= 2 {
+            col.storage
+                .db()
+                .execute(
+                    "UPDATE cards SET type = 2, queue = 2, due = ?1 WHERE id = ?2",
+                    [today, cids[0]],
+                )
+                .unwrap();
+        }
+        notes.push(nid);
+    }
+    for (k, id) in [(0, i64::MIN), (2, i64::MIN + 1)] {
+        let db = col.storage.db();
+        db.execute("UPDATE cards SET nid = ?1 WHERE nid = ?2", [id, notes[k]])
+            .unwrap();
+        db.execute("UPDATE notes SET id = ?1 WHERE id = ?2", [id, notes[k]])
+            .unwrap();
+        notes[k] = id;
+    }
+    // Ascending: the no-due notes first by id, then the keyed ones by id. Descending: the keyed
+    // ones by id descending, then the no-due block in ascending id order.
+    let asc = vec![notes[0], notes[1], notes[2], notes[3]];
+    let desc = vec![notes[3], notes[2], notes[0], notes[1]];
+    for search in ["", "deck:d"] {
+        for (reverse, want) in [(false, &asc), (true, &desc)] {
+            let ctx = format!("{search:?} reverse {reverse}");
+            let full = col
+                .browser_search(search, BrowserMode::Notes, BrowserColumn::Due, reverse)
+                .unwrap();
+            assert_eq!(&full, want, "{ctx}");
+            for strategy in [PositionPath::Rank, PositionPath::Walk] {
+                let (got, total) = col
+                    .search_positions(
+                        search,
+                        SearchMode::Notes,
+                        BrowserColumn::Due,
+                        reverse,
+                        &notes,
+                        Some(strategy),
+                    )
+                    .unwrap();
+                assert_eq!(got, expected(&full, &notes), "{ctx} {strategy:?}");
+                assert_eq!(total as usize, full.len(), "{ctx} {strategy:?}");
             }
         }
     }

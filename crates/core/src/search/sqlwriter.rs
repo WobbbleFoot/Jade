@@ -56,8 +56,10 @@ pub(crate) fn build_query(
     build_query_with(col, nodes, mode, order, true)
 }
 
-/// [`build_query`]; `notes_driven: false` keeps the join for every search (the differential
-/// tests compare both forms).
+/// [`build_query`]; `notes_driven: false` turns off the notes-driven form (R53), so the
+/// differential tests can compare it with the join. It does not turn off the one-pass Due form
+/// ([`due_one_pass`]), which is needed for the order, not for speed; `one_pass_matches_join_rows`
+/// compares its rows with the join's.
 pub(super) fn build_query_with(
     col: &Collection,
     nodes: &[Node],
@@ -83,15 +85,35 @@ pub(super) fn build_query_with(
         );
         return Ok((sql, writer.args));
     }
+    let one_pass = match order {
+        SearchOrder::Column { column, .. } => one_pass_form(col, mode, *column, &writer)?,
+        _ => None,
+    };
     let mut sql = format!(
-        "SELECT {} FROM {} WHERE ",
+        "SELECT {} FROM {}",
         id_column(mode),
         from_clause(mode, order)
     );
-    sql.push_str(&writer.sql);
+    // NOTES-DUE-SORT-EXACT: in the one-pass forms the group holds every card of a matching
+    // note, so a note's Due key reads all its cards as in Anki.
+    match one_pass {
+        Some(OnePassForm::Having) => {}
+        Some(OnePassForm::MatchingNotes) => {
+            sql.push_str(" WHERE ");
+            sql.push_str(&notes_with_matching_card(&writer));
+        }
+        None => {
+            sql.push_str(" WHERE ");
+            sql.push_str(&writer.sql);
+        }
+    }
     if mode == SearchMode::Notes {
         sql.push_str(" GROUP BY ");
         sql.push_str(writer.notes_group_key());
+        if one_pass == Some(OnePassForm::Having) {
+            sql.push_str(" HAVING ");
+            sql.push_str(&any_card_matches(&writer));
+        }
     }
     let ranks = name_ranks(col, order)?;
     let order_sql = match order {
@@ -138,6 +160,131 @@ fn notes_driven_order(order: &SearchOrder) -> Option<&'static str> {
     }
 }
 
+/// Notes mode sorted by Due over a search that filters cards: the one-pass form
+/// (NOTES-DUE-SORT-EXACT). The joined form groups only the matched cards, so its Due key
+/// would miss a note's unmatched due cards; with no card filter (the empty search, `deck:*`,
+/// notes-only terms) every card of a matching note is in its group and the join is exact.
+fn due_one_pass(mode: SearchMode, column: BrowserColumn, writer: &SqlWriter<'_>) -> bool {
+    mode == SearchMode::Notes && column == BrowserColumn::Due && writer.cards_filtered
+}
+
+/// How a one-pass Due search keeps the notes with a matching card. Both forms give the same
+/// rows; they differ in cost (NOTES-DUE-SORT-EXACT r2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OnePassForm {
+    /// Group every card and match in `HAVING`: one flat scan of all cards, whatever the search
+    /// matches. Cheaper for a dense search.
+    Having,
+    /// `WHERE c.nid IN (SELECT c.nid … WHERE <search>)`: reads the matching cards first, then
+    /// only those notes' cards. Cost grows with the matches; a selective search keeps its index.
+    MatchingNotes,
+}
+
+/// A search matching at least `DENSE_NUM / DENSE_DEN` of all cards takes the `HAVING` form.
+/// Source: the `browser_first_page` bench at 200k cards (NOTES-DUE-SORT-EXACT r1 quiet slot,
+/// sqlite3 3.54.1 on the bench database). `HAVING` is a flat scan, about 92 ms whatever the
+/// search matches. The `IN` form costs per match: about 146 ms when every card matches, 6.6 ms
+/// for 1 card in 1000 and 0.1 ms for one card. They break even near 92 / 146 = 63 % of the
+/// cards, rounded down to 3/5.
+pub(crate) const DENSE_NUM: i64 = 3;
+pub(crate) const DENSE_DEN: i64 = 5;
+
+/// The number of matching cards from which a search counts as dense: `DENSE_NUM / DENSE_DEN`
+/// of `cards`, rounded up. It is 0 only for an empty collection.
+pub(crate) fn dense_threshold(cards: i64) -> i64 {
+    cards
+        .saturating_mul(DENSE_NUM)
+        .saturating_add(DENSE_DEN - 1)
+        / DENSE_DEN
+}
+
+#[cfg(test)]
+thread_local! {
+    static FORCED_ONE_PASS: std::cell::Cell<Option<OnePassForm>> = const { std::cell::Cell::new(None) };
+}
+
+/// Tests: make every one-pass search on this thread take `form` (`None` = choose by count),
+/// so both forms are tested on every path (query, page, keyed).
+#[cfg(test)]
+pub(crate) fn force_one_pass_form(form: Option<OnePassForm>) {
+    FORCED_ONE_PASS.with(|forced| forced.set(form));
+}
+
+/// The one-pass form for this search, `None` when it is not one-pass ([`due_one_pass`]).
+/// Counts the matching cards up to the dense threshold. The count stops at the threshold, so
+/// a dense search reads only part of the table; a sparse one with an index (`cid:`) reads its
+/// few rows. The collection caches no card count, so it is read here with
+/// `SELECT COUNT(*) FROM cards`, which walks the table's smallest index.
+fn one_pass_form(
+    col: &Collection,
+    mode: SearchMode,
+    column: BrowserColumn,
+    writer: &SqlWriter<'_>,
+) -> Result<Option<OnePassForm>> {
+    if !due_one_pass(mode, column, writer) {
+        return Ok(None);
+    }
+    #[cfg(test)]
+    if let Some(form) = FORCED_ONE_PASS.with(std::cell::Cell::get) {
+        return Ok(Some(form));
+    }
+    let db = col.storage.db();
+    let cards: i64 = db.query_row("SELECT COUNT(*) FROM cards", [], |row| row.get(0))?;
+    let threshold = dense_threshold(cards);
+    if threshold == 0 {
+        return Ok(Some(OnePassForm::MatchingNotes));
+    }
+    // The threshold is an integer, so it is inlined; the search keeps its `?1..?N`.
+    let sql = format!(
+        "SELECT COUNT(*) FROM (SELECT 1 FROM {} WHERE ({}) LIMIT {threshold})",
+        matching_cards_from(writer),
+        writer.sql
+    );
+    let matched: i64 = db.query_row(
+        &sql,
+        rusqlite::params_from_iter(writer.args.iter()),
+        |row| row.get(0),
+    )?;
+    Ok(Some(if matched >= threshold {
+        OnePassForm::Having
+    } else {
+        OnePassForm::MatchingNotes
+    }))
+}
+
+/// The `FROM` of a subquery over the search's cards: notes are joined only when it reads them.
+fn matching_cards_from(writer: &SqlWriter<'_>) -> &'static str {
+    if writer.notes_referenced {
+        "cards c JOIN notes n ON c.nid = n.id"
+    } else {
+        "cards c"
+    }
+}
+
+/// The `HAVING` form's match: some card of the group matches. The parentheses keep a top-level
+/// `OR` inside the search; `IS TRUE` turns a `NULL` match into 0.
+fn any_card_matches(writer: &SqlWriter<'_>) -> String {
+    format!("MAX(({}) IS TRUE)", writer.sql)
+}
+
+/// The `IN` form's filter: the notes with a matching card, so the group holds all their cards.
+/// A selective search (`cid:`, a small deck) keeps its index: SQLite reads the matching cards
+/// first, then only those notes' cards through `ix_cards_nid`. The subquery's `c` and `n`
+/// shadow the outer ones. The parentheses keep a top-level `OR` inside.
+fn notes_with_matching_card(writer: &SqlWriter<'_>) -> String {
+    format!(
+        "c.nid IN (SELECT c.nid FROM {} WHERE ({}))",
+        matching_cards_from(writer),
+        writer.sql
+    )
+}
+
+/// `deck:*`: every deck, written as `true` ([`SqlWriter::write_deck`]), so it filters no
+/// card ([`due_one_pass`]).
+fn is_every_deck(deck: &str) -> bool {
+    deck == "*"
+}
+
 /// The row id a search returns.
 fn id_column(mode: SearchMode) -> &'static str {
     match mode {
@@ -175,6 +322,12 @@ pub(crate) struct OrderTerm {
     /// May be `NULL` (the `cards.data` keys, the notes-mode Due key); SQLite sorts `NULL`
     /// first ascending.
     pub(crate) nullable: bool,
+    /// Descending only: on the rows whose first term (`terms[0]`, nullable) is `NULL`, this
+    /// integer term is negated, so those rows sort by it ascending. Set only on the notes-mode
+    /// Due id tie-break (NOTES-DUE-SORT-EXACT): Anki leaves the order of the notes with no due
+    /// card to SQLite's sorter, which on the bundled SQLite lists them in ascending id order
+    /// (checked against a port of Anki's query on that build only; ANALYSIS §17).
+    pub(crate) flip_desc_when_null: bool,
 }
 
 impl OrderTerm {
@@ -183,9 +336,13 @@ impl OrderTerm {
             expr: expr.into(),
             nocase: false,
             nullable: false,
+            flip_desc_when_null: false,
         }
     }
 }
+
+/// The term a `flip_desc_when_null` term reads its `NULL` test from: the first one.
+pub(crate) const FLIP_KEY: usize = 0;
 
 /// A search that returns each row's id and its sort keys (`id, k0, k1, …`) instead of sorting:
 /// the ranking side of `search_positions` (BROWSER-INDEX-OF). Written once (one timing
@@ -196,6 +353,9 @@ pub(crate) struct KeyedQuery {
     mode: SearchMode,
     /// The Notes `GROUP BY` key ([`SqlWriter::notes_group_key`]).
     group_key: &'static str,
+    /// The `HAVING` one-pass form's match ([`OnePassForm::Having`]); its head then filters
+    /// nothing.
+    having: Option<String>,
     /// The search's bound text, `?1..?N` in the SQL.
     pub(crate) args: Vec<String>,
     /// One per key column `k0..`, in sort order; the last is the id tie-break.
@@ -206,8 +366,8 @@ pub(crate) struct KeyedQuery {
 }
 
 impl KeyedQuery {
-    /// `<head> [AND <id> IN (<filter>)] [GROUP BY <key>]`. The filter sits before `GROUP BY`,
-    /// so a note keeps all its cards. Filter ids are integers, inlined.
+    /// `<head> [AND <id> IN (<filter>)] [GROUP BY <key> [HAVING <match>]]`. The filter sits
+    /// before `GROUP BY`, so a note keeps all its cards. Filter ids are integers, inlined.
     pub(crate) fn sql(&self, filter: Option<&[i64]>) -> String {
         let mut sql = self.head.clone();
         if let Some(ids) = filter {
@@ -216,6 +376,10 @@ impl KeyedQuery {
         if self.mode == SearchMode::Notes {
             sql.push_str(" GROUP BY ");
             sql.push_str(self.group_key);
+            if let Some(having) = &self.having {
+                sql.push_str(" HAVING ");
+                sql.push_str(having);
+            }
         }
         sql
     }
@@ -262,15 +426,22 @@ pub(crate) fn build_keyed_query(
     for (i, term) in terms.iter().enumerate() {
         let _ = write!(head, ", {} AS k{i}", term.expr);
     }
+    let one_pass = one_pass_form(col, mode, column, &writer)?;
+    let (filter, having) = match one_pass {
+        // The `HAVING` form filters nothing before `GROUP BY`; `1` keeps the id filter's `AND`.
+        Some(OnePassForm::Having) => ("1".to_string(), Some(any_card_matches(&writer))),
+        Some(OnePassForm::MatchingNotes) => (notes_with_matching_card(&writer), None),
+        None => (format!("({})", writer.sql), None),
+    };
     let _ = write!(
         head,
-        " FROM {} WHERE ({})",
+        " FROM {} WHERE {filter}",
         from_clause(mode, &SearchOrder::None),
-        writer.sql
     );
     Ok(KeyedQuery {
         head,
         mode,
+        having,
         group_key: writer.notes_group_key(),
         args: writer.args,
         computed_keys: ranks.is_some() || terms.iter().any(|t| t.nullable),
@@ -287,6 +458,9 @@ struct SqlWriter<'a> {
     notes_referenced: bool,
     /// Some term reads a cards column, or is `true` ([`term_side`]).
     cards_referenced: bool,
+    /// Some term reads a cards column and is not the whole collection, so it may match only
+    /// some of a note's cards ([`due_one_pass`]).
+    cards_filtered: bool,
 }
 
 impl<'a> SqlWriter<'a> {
@@ -298,6 +472,7 @@ impl<'a> SqlWriter<'a> {
             args: Vec::new(),
             notes_referenced: false,
             cards_referenced: false,
+            cards_filtered: false,
         })
     }
 
@@ -368,6 +543,10 @@ impl<'a> SqlWriter<'a> {
         let side = term_side(node);
         self.notes_referenced |= side != TermSide::Cards;
         self.cards_referenced |= side != TermSide::Notes;
+        // `deck:*` writes `true`, like the whole collection.
+        let whole = matches!(node, SearchNode::WholeCollection)
+            || matches!(node, SearchNode::Deck(deck) if is_every_deck(deck));
+        self.cards_filtered |= side != TermSide::Notes && !whole;
         match node {
             SearchNode::WholeCollection => self.sql.push_str("true"),
             SearchNode::UnqualifiedText(text) => self.write_unqualified(text),
@@ -643,16 +822,13 @@ impl<'a> SqlWriter<'a> {
     }
 
     fn write_deck(&mut self, deck: &str) -> Result<()> {
-        match deck {
-            "*" => {
-                self.sql.push_str("true");
-                return Ok(());
-            }
-            "filtered" => {
-                self.sql.push_str("c.odid != 0");
-                return Ok(());
-            }
-            _ => {}
+        if is_every_deck(deck) {
+            self.sql.push_str("true");
+            return Ok(());
+        }
+        if deck == "filtered" {
+            self.sql.push_str("c.odid != 0");
+            return Ok(());
         }
         let ids: Vec<i64> = if deck == "current" {
             let current = self.col.current_deck_id()?;
@@ -1056,7 +1232,15 @@ pub(super) fn order_clause(
                 .iter()
                 .map(|t| {
                     let collate = if t.nocase { " COLLATE NOCASE" } else { "" };
-                    format!("{}{collate}{dir}", t.expr)
+                    let flip_key = terms.get(FLIP_KEY).filter(|_| t.flip_desc_when_null);
+                    match flip_key {
+                        Some(key) if *reverse => format!(
+                            "(CASE WHEN {} IS NULL THEN -{e} ELSE {e} END){collate}{dir}",
+                            key.expr,
+                            e = t.expr
+                        ),
+                        _ => format!("{}{collate}{dir}", t.expr),
+                    }
                 })
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -1109,12 +1293,14 @@ fn name_ranks(col: &Collection, order: &SearchOrder) -> Result<Option<String>> {
 /// The Due sort key, one timeline as Anki (ANALYSIS §17): a new card by its position, an
 /// intraday learning card by its timestamp, a day-based card at `(due - today) * 86400 + now`.
 /// A card in a filtered deck keeps its raw `c.due` (Anki rslib/src/search/mod.rs:367).
-/// Notes mode: the earliest key over the note's cards that are not new, filtered or
-/// suspended/buried, `NULL` when none is (Anki note_due_order.sql, mod.rs:430-433). Anki reads
-/// all the note's cards; Jade reads the cards the search matched, like its other notes-mode
-/// columns, because a correlated MIN over all cards cost +82 ms at 200k notes (the 150 ms
-/// first-page budget, BROWSER-DUE-SORT-PARITY). The two differ only when a search matches
-/// some of a note's cards.
+/// Notes mode: the earliest key over all the note's cards that are not new, filtered or
+/// suspended/buried, `NULL` when none is (Anki note_due_order.sql, mod.rs:430-433). The MIN
+/// reads the grouped cards, so a search that filters cards takes the one-pass form
+/// ([`due_one_pass`]), which groups every card of the notes with a matching card: the key is
+/// Anki's exactly (NOTES-DUE-SORT-EXACT). Descending, the notes with no key come last in
+/// ascending id order (the id tie-break's `flip_desc_when_null`): Anki leaves their order to
+/// SQLite's sorter, and that is the order a port of its query gives on the bundled SQLite
+/// (checked there only; ANALYSIS §17).
 /// `today` and `now` come from the collection's clock and are integers, so they are inlined.
 fn due_order_term(mode: SearchMode, today: u32, now: i64) -> OrderTerm {
     let key = |c: &str| {
@@ -1184,8 +1370,14 @@ fn column_order_terms(
             SearchMode::Notes => vec![OrderTerm::new("COUNT(c.id)")],
         },
     };
-    // Stable tie-break.
-    terms.push(OrderTerm::new(id_column(mode)));
+    // Stable tie-break. Notes by Due, descending: the notes with no due card (key `NULL`) keep
+    // ascending id order, the order Anki's query gives on the bundled SQLite (ANALYSIS §17).
+    let flip = column == BrowserColumn::Due && mode == SearchMode::Notes;
+    debug_assert!(!flip || terms.get(FLIP_KEY).is_some_and(|t| t.nullable));
+    terms.push(OrderTerm {
+        flip_desc_when_null: flip,
+        ..OrderTerm::new(id_column(mode))
+    });
     terms
 }
 

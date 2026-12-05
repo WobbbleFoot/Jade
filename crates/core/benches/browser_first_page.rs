@@ -9,11 +9,22 @@ use std::sync::Arc;
 use criterion::{Criterion, criterion_group, criterion_main};
 use jade_core::browser::{BrowserColumn, BrowserMode};
 use jade_core::collection::Collection;
+use jade_core::ids::CardId;
 use jade_core::notetype::{CardTemplate, NoteField, Notetype};
 use jade_core::time::FixedClock;
 
 const NOW: i64 = 1_710_084_600;
 const DEFAULT_N: i64 = 200_000;
+
+/// One `browser_index_of` bench case: (name, search, mode, column, reverse, ids).
+type IndexCase<'a> = (
+    &'a str,
+    &'a str,
+    BrowserMode,
+    BrowserColumn,
+    bool,
+    &'a [i64],
+);
 
 fn browser_first_page(c: &mut Criterion) {
     // `JADE_BENCH_N=50000` shrinks the collection for the 50k-card numbers.
@@ -165,28 +176,47 @@ fn browser_first_page(c: &mut Criterion) {
     // `EXISTS` (R53, NOTES-FILTER-ALL-BUDGET). `mid:` rather than `note:Basic`:
     // the stock notetypes are in the collection too, so `note:Basic` names one with no notes.
     let every_note = format!("mid:{}", ntid.0);
+    // NOTES-DUE-SORT-EXACT: a search that reads cards sorts notes by Due over all the cards of
+    // the notes with a matching card (the one-pass form); `deck:Default` holds every card,
+    // `is:learn` 1 in 50. Every card is in the Default deck (`did` 1) until the selective
+    // cases at the end.
     let notes_cases = [
-        ("sort field (notes)", "", BrowserColumn::SortField),
-        ("created (notes)", "", BrowserColumn::CardCreated),
+        ("sort field (notes)", "", BrowserColumn::SortField, false),
+        ("created (notes)", "", BrowserColumn::CardCreated, false),
         (
             "Due (notes, mid: every note)",
             every_note.as_str(),
             BrowserColumn::Due,
+            false,
         ),
         // NOTES-FILTER-ALL-BUDGET: a notes-only search sorted by Created reads notes alone.
         (
             "created (notes, mid: every note)",
             every_note.as_str(),
             BrowserColumn::CardCreated,
+            false,
         ),
+        (
+            "Due (notes, deck: every card)",
+            "deck:Default",
+            BrowserColumn::Due,
+            false,
+        ),
+        (
+            "Due (notes, is:learn)",
+            "is:learn",
+            BrowserColumn::Due,
+            false,
+        ),
+        ("Due DESC (notes, every note)", "", BrowserColumn::Due, true),
     ];
-    for (name, search, column) in notes_cases {
+    for (name, search, column, reverse) in notes_cases {
         c.bench_function(
             &format!("browser first page: paged by {name} + 50 rows"),
             |b| {
                 b.iter(|| {
                     let page = col
-                        .browser_search_page(search, BrowserMode::Notes, column, false, 0, 50)
+                        .browser_search_page(search, BrowserMode::Notes, column, reverse, 0, 50)
                         .unwrap();
                     col.browser_rows(&page.ids, BrowserMode::Notes, &columns)
                         .unwrap()
@@ -211,9 +241,10 @@ fn browser_first_page(c: &mut Criterion) {
     let one = [n / 2];
     let eight: Vec<i64> = (1..=8).map(|k| k * n / 9).collect();
     let thousand: Vec<i64> = (1..=1000).map(|k| k * n / 1001).collect();
-    let index_cases: [(&str, BrowserMode, BrowserColumn, bool, &[i64]); 6] = [
+    let index_cases: [IndexCase<'_>; 8] = [
         (
             "1 id, sort field ASC",
+            "",
             BrowserMode::Cards,
             BrowserColumn::SortField,
             false,
@@ -221,6 +252,7 @@ fn browser_first_page(c: &mut Criterion) {
         ),
         (
             "1 id, due DESC",
+            "",
             BrowserMode::Cards,
             BrowserColumn::Due,
             true,
@@ -228,6 +260,7 @@ fn browser_first_page(c: &mut Criterion) {
         ),
         (
             "8 ids, deck",
+            "",
             BrowserMode::Cards,
             BrowserColumn::Deck,
             false,
@@ -235,6 +268,7 @@ fn browser_first_page(c: &mut Criterion) {
         ),
         (
             "1 id, due, notes",
+            "",
             BrowserMode::Notes,
             BrowserColumn::Due,
             false,
@@ -242,6 +276,7 @@ fn browser_first_page(c: &mut Criterion) {
         ),
         (
             "1 id, sort field, notes",
+            "",
             BrowserMode::Notes,
             BrowserColumn::SortField,
             false,
@@ -249,19 +284,81 @@ fn browser_first_page(c: &mut Criterion) {
         ),
         (
             "1000 ids (walk), sort field",
+            "",
             BrowserMode::Cards,
             BrowserColumn::SortField,
             false,
             &thousand,
         ),
+        // NOTES-DUE-SORT-EXACT: the DESC no-due tie-break and the one-pass keyed form.
+        (
+            "1 id, due DESC, notes",
+            "",
+            BrowserMode::Notes,
+            BrowserColumn::Due,
+            true,
+            &one,
+        ),
+        (
+            "1 id, due, notes, deck:",
+            "deck:Default",
+            BrowserMode::Notes,
+            BrowserColumn::Due,
+            false,
+            &one,
+        ),
     ];
-    for (name, mode, column, reverse, ids) in index_cases {
+    for (name, search, mode, column, reverse, ids) in index_cases {
         c.bench_function(&format!("browser index_of: {name} (200k)"), |b| {
             b.iter(|| {
-                col.browser_index_of("", mode, column, reverse, ids)
+                col.browser_index_of(search, mode, column, reverse, ids)
                     .unwrap()
             });
         });
+    }
+    // NOTES-DUE-SORT-EXACT r1: a selective search sorted by Due in notes mode keeps its index
+    // (the one-pass form reads the matching notes first). `cid:` matches one card; `deck:Small`
+    // holds 1 card in 1000, moved there only now so the cases above keep every card in Default.
+    let small = col.add_deck("Small").unwrap().output;
+    let moved: Vec<CardId> = (1..=n).filter(|i| i % 1000 == 500).map(CardId).collect();
+    col.set_deck(&moved, small).unwrap();
+    let cid = format!("cid:{}", n / 2);
+    let one_small = [moved[moved.len() / 2].0];
+    let selective = [
+        ("cid: one card", cid.as_str(), &one[..]),
+        ("deck: 1 card in 1000", "deck:Small", &one_small[..]),
+    ];
+    for (name, search, ids) in selective {
+        for (dir, reverse) in [("", false), (" DESC", true)] {
+            c.bench_function(
+                &format!("browser first page: paged by Due{dir} (notes, {name}) + 50 rows"),
+                |b| {
+                    b.iter(|| {
+                        let page = col
+                            .browser_search_page(
+                                search,
+                                BrowserMode::Notes,
+                                BrowserColumn::Due,
+                                reverse,
+                                0,
+                                50,
+                            )
+                            .unwrap();
+                        col.browser_rows(&page.ids, BrowserMode::Notes, &columns)
+                            .unwrap()
+                    });
+                },
+            );
+        }
+        c.bench_function(
+            &format!("browser index_of: 1 id, due, notes, {name} (200k)"),
+            |b| {
+                b.iter(|| {
+                    col.browser_index_of(search, BrowserMode::Notes, BrowserColumn::Due, false, ids)
+                        .unwrap()
+                });
+            },
+        );
     }
     col.close().unwrap();
     if std::env::var_os("JADE_BENCH_KEEP").is_none() {

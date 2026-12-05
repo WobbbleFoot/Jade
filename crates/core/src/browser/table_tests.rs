@@ -1034,8 +1034,11 @@ fn due_sort_is_one_timeline_cards() {
 /// ANALYSIS §17 (BROWSER-DUE-SORT-PARITY): notes mode sorts by the earliest one-timeline due
 /// over the note's cards that are not new, not in a filtered deck and not suspended or buried
 /// (Anki note_due_order.sql, rslib/src/search/mod.rs:430-433). A note with no such card sorts
-/// first ascending and last descending; ties fall to the note id. Jade keys a note by the
-/// cards the search matched (Anki: all its cards), the budget fallback the master approved.
+/// first ascending and last descending; ties fall to the note id. Descending, the notes with no
+/// due card are in ascending id order: Anki leaves their order to SQLite's sorter, and that is
+/// the order a port of its query gives on the bundled SQLite (checked there only, ANALYSIS
+/// §17). A note is keyed by all its cards, matched by the search or not, as Anki
+/// (NOTES-DUE-SORT-EXACT; this replaced the matched-cards fallback of BROWSER-DUE-SORT-PARITY).
 #[test]
 fn due_sort_notes_mode_nulls_and_matched_cards() {
     let (mut col, nt, today) = due_sort_collection();
@@ -1077,11 +1080,13 @@ fn due_sort_notes_mode_nulls_and_matched_cards() {
     };
     let ids = |notes: &[NoteId]| notes.iter().map(|n| n.0).collect::<Vec<_>>();
     assert_eq!(sorted(&mut col, "", false), ids(&[a, b, d, c, e]));
-    assert_eq!(sorted(&mut col, "", true), ids(&[e, c, d, b, a]));
-    // `is:new` matches only E's new card, so E has no key either (Anki would key it by its
-    // review sibling and sort it after A); the tie falls to the note id.
-    assert_eq!(sorted(&mut col, "is:new", false), ids(&[e, a]));
-    assert_eq!(sorted(&mut col, "is:new", true), ids(&[a, e]));
+    // NOTES-DUE-SORT-EXACT (golden change, was `e, c, d, b, a`): A and B have no key and come
+    // last in ascending id order.
+    assert_eq!(sorted(&mut col, "", true), ids(&[e, c, d, a, b]));
+    // `is:new` matches only E's new card, yet E is keyed by its review sibling, as in Anki,
+    // and sorts after A, which has no key (golden change, was `e, a` / `a, e`).
+    assert_eq!(sorted(&mut col, "is:new", false), ids(&[a, e]));
+    assert_eq!(sorted(&mut col, "is:new", true), ids(&[e, a]));
 }
 
 // BROWSER-DUE-HIDDEN-NEW (CCR-BROWSER-HIDDEN-1, ANALYSIS §17): Anki's `card_due_str`
