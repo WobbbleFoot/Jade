@@ -5,8 +5,10 @@
  * and hold the window on close), and the toolbar, ⌘⇧Y, the palette and the Windows ••• menu show
  * no Sync. With a flag on, the mounts and the menu item come back: the gate follows the flag.
  */
+import { invoke as coreInvoke } from "@tauri-apps/api/core";
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { toast } from "../design/primitives/Toast";
@@ -60,9 +62,26 @@ beforeAll(async () => {
   ]);
 });
 
+/** The calls this test's app made: recording opens when `renderApp` renders it. */
 let calls: string[];
+/** Calls made before that (a finished test's tree calling late), kept apart (V1-HIDE-CALLS-LEAK). */
+let stray: string[];
+let recording: boolean;
+/**
+ * This test's command calls not yet settled, by call number (event plumbing `plugin:event|*` not
+ * counted). Each test gets its own map, held by its own wrapper, so a call of an earlier test
+ * that settles late cannot change this test's count.
+ */
+let pending: Map<number, string>;
 let bus: CommandBus;
 let uninstall: () => void;
+
+/** Lets queued promise callbacks run (microtasks only, no timer). */
+async function flushMicrotasks() {
+  await act(async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  });
+}
 
 beforeEach(() => {
   flags.sync = shipped.sync;
@@ -79,21 +98,59 @@ beforeEach(() => {
   ).__TAURI_INTERNALS__;
   const invoke = internals.invoke.bind(internals);
   calls = [];
+  stray = [];
+  recording = false;
+  const mine = new Map<number, string>();
+  pending = mine;
+  let next = 0;
   internals.invoke = (cmd, ...rest) => {
-    calls.push(cmd);
-    return invoke(cmd, ...rest);
+    (recording ? calls : stray).push(cmd);
+    const result = invoke(cmd, ...rest);
+    if (!cmd.startsWith("plugin:event|")) {
+      const id = next;
+      next += 1;
+      mine.set(id, cmd);
+      const settle = () => {
+        mine.delete(id);
+      };
+      void Promise.resolve(result).then(settle, settle);
+    }
+    return result;
   };
 });
-afterEach(() => {
-  uninstall();
-  act(() => {
-    toast.dismiss();
-  });
-  clearMocks();
-});
+// Runs before the setup file's `cleanup` (after-hooks run in reverse order of registration).
+afterEach(async () => {
+  recording = false;
+  const mine = pending;
+  // Unmount while the mock IPC is still installed, then wait until every command this test's
+  // wrapper started has settled. This only narrows the leak: a call this test's tree starts later
+  // (a timer, a lazy chunk) still reaches the next test's mock IPC. Only the record is split: it
+  // goes to that test's `stray` if it comes before its `renderApp()`, and to its `calls` after.
+  try {
+    act(() => {
+      cleanup();
+    });
+    await waitFor(
+      () => {
+        if (mine.size > 0) {
+          throw new Error(`commands still pending after unmount: ${[...mine.values()].join(", ")}`);
+        }
+      },
+      { timeout: 20_000, onTimeout: (error) => error },
+    );
+    await flushMicrotasks();
+  } finally {
+    uninstall();
+    act(() => {
+      toast.dismiss();
+    });
+    clearMocks();
+  }
+}, 30_000);
 
 /** The main window as `App.tsx` renders it: default screens and default mounts. */
 function renderApp() {
+  recording = true;
   bus = createCommandBus();
   uninstall = installKeyboardShortcuts(bus, window, { platform: "win", nativeMenu: false });
   return renderThemed(
@@ -126,9 +183,7 @@ async function settled() {
     { timeout: 20_000 },
   );
   // Let the effects of that commit and any settled lazy chunk run (microtasks only, no timer).
-  await act(async () => {
-    for (let i = 0; i < 10; i += 1) await Promise.resolve();
-  });
+  await flushMicrotasks();
 }
 
 function menuActions(entries: readonly MenuEntry[]): MenuAction[] {
@@ -137,7 +192,8 @@ function menuActions(entries: readonly MenuEntry[]): MenuAction[] {
   );
 }
 
-describe("v1 ships without sync and plugins (shipped flags)", { timeout: 30_000 }, () => {
+// Above settled()'s own budgets (10 s + 20 s), so its clearer failure comes first.
+describe("v1 ships without sync and plugins (shipped flags)", { timeout: 60_000 }, () => {
   it("the shipped flags are off", () => {
     expect(shipped).toEqual({ sync: false, plugins: false });
   });
@@ -208,5 +264,38 @@ describe("the gate follows the flag", () => {
     const { windowsMenu: menuOn } = await import("./windows-menu");
     const file = menuOn().find((section) => section.menu === "file");
     expect(menuActions(file?.items ?? []).filter((action) => action === "sync")).toHaveLength(1);
+  });
+});
+
+/** A tree whose `sync_whoami` waits on `gate`: it calls after it is gone. */
+function Leaker({ gate }: { gate: Promise<void> }) {
+  useEffect(() => {
+    void gate.then(() => coreInvoke("sync_whoami")).catch(() => undefined);
+  }, [gate]);
+  return null;
+}
+
+// A call a tree that is gone makes late (a mount effect waiting on a promise or a lazy chunk) must
+// not land in the record of the app rendered after it: across tests, that made "calls no sync or
+// plugin command at launch" flaky (V1-HIDE-CALLS-LEAK). The test mounts and unmounts its own
+// leaking tree, so it runs alone (`-t`) or in any order.
+describe("the call recorder", { timeout: 60_000 }, () => {
+  it("does not record a late call of a tree unmounted before the app rendered", async () => {
+    let openGate: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    render(<Leaker gate={gate} />);
+    act(() => {
+      cleanup();
+    });
+    openGate();
+    // Let the late call reach the IPC before the app renders.
+    await flushMicrotasks();
+    renderApp();
+    await settled();
+    expect(calls.filter((cmd) => FEATURE_COMMAND.test(cmd))).toEqual([]);
+    // The late call did happen: the recorder kept it apart instead of missing it.
+    expect(stray).toContain("sync_whoami");
   });
 });
