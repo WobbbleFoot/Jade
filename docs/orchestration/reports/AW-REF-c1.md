@@ -1,6 +1,6 @@
 # Report AW-REF-c1 (P19.04c, part 1) — Study: the reviewer, Focus layout, answer buttons, card stage, bar
 **Agent:** apple-designer (helpers H1–H8) · **Branch:** agent/apple-designer/AW-REF-c1 · **Base:** main@f8139813 · **Plan:** plan 11 (`notes/apple-designer-plan-11-ref-c.md`, PLAN-OK 2026-12-05T02:01Z with the owner's answers "Add it now", "No hint line")
-**Status:** PARTIAL — code, tests and spec done; the picture slot (gallery.visual, walker, gallery.a11y, named specs), the quick gate and G7 are still to run. Sections marked *pending* are filled in after that slot.
+**Status:** DONE — ready for the master's section-by-section review. The quick gate and G7 run again at the merge (§12); the full vitest ran before H9 and H10 (those two have their own targeted red/green runs below), and CI runs the full suites on the PR.
 
 ## Summary
 - **Focus layout.** Opening Study folds the sidebar away; the toggle opens it for that visit only; nothing is saved.
@@ -21,10 +21,12 @@
 | Card stage | `9767dade`, `6d32780f`, `96ddce1e` (H6) | `study/Reviewer.tsx` (CardStage), `tokens.css`, `motion-rules.test.ts` |
 | Study bar | `16380c61`, `3a7c37ee` (H7) | `study/Reviewer.tsx`, `ReviewerActions.tsx`, `deck-path.ts`, `session.ts` |
 | e2e + bar height + paint defer | `e0564062`, `5e0683b6`, `259dfa59`, `9fb9d0ee` (H3) | `e2e/study/reviewer.spec.ts`, `study/Reviewer.tsx`, `paint.ts`, `session.ts`, `StudyScreen.tsx` |
-| Floor + walker + pictures | `b3c95878` (H8), `80cc5a8b` | `Reviewer.tsx`, `ReviewerActions.tsx`, `e2e/gallery-walker.spec.ts`, `e2e/gallery.visual.spec.ts` |
+| Floor + walker + pictures | `b3c95878` (H8), `80cc5a8b`, `9f707ccb`, `fe77cd5b` | `Reviewer.tsx`, `ReviewerActions.tsx`, `e2e/gallery-walker.spec.ts`, `e2e/gallery.visual.spec.ts`, `__screenshots__` |
+| Neutral session bar, disabled hint | `0d243482` (H9) | `Progress.tsx`, `Reviewer.tsx`, `feedback.test.tsx`, `AnswerBar.test.tsx` |
+| Undo chip names its answer | `c2dfbf08` (H10) | `Reviewer.tsx`, `strings.ts`, `study.json`, `ReviewerActions.test.tsx` |
 | Spec | `b9763a1f` | `docs/DESIGN_SYSTEM.md` §3, §5.3 |
 
-Size under `app/`: 34 files, +1976 / −172 (tests are about 1150 of the added lines). The master agreed to one PR because the parts share `Reviewer.tsx` (2026-12-05 02:4xZ).
+Size under `app/`, pictures excluded: 34 files, +2028 / −172 (about 1200 of the added lines are tests). Pictures: 26 (22 changed, 4 new). The master agreed to one PR because the parts share `Reviewer.tsx` (2026-12-05 02:4xZ).
 
 ## "Done when"
 - **Full vitest** (H8, `pnpm -C app exec vitest run` at `b3c95878`): 215/215 files, 3427/3427 tests, 0 failed, 308 s (two Rust builds running).
@@ -38,10 +40,12 @@ Size under `app/`: 34 files, +1976 / −172 (tests are about 1150 of the added l
   | 3 five fast answers, none lost | keys < 1000 ms | 299 | 343 | 277 |
   | 4 no layout shift around the undo chip | 0 | 0 | 0 | 0 |
   | 5 answer → next card, median | < 50 ms | 10.1 | 11.1 | 10.3 |
-- *Pending:* gallery.visual for `study-*` (×3 looks) and the 4 Deep Jade Study pictures, updated once and then 3 no-update runs with zero differences; every picture viewed.
-- *Pending:* gallery-walker on the 4 Study sections × 5 looks; gallery.a11y on the Study entries.
-- *Pending:* named specs card-frame-reveal, a11y/keyboard.flows, image-occlusion-review, nav/screen-change, smooth/toolbar-band.
-- **Quick gate** (at `94a3effc`): G0 PASS, G8 PASS, G1 FAIL only on the skip count (6 > baseline 5). The one new skip is `e2e/study/reviewer.spec.ts:31`, on the WebKit project only (`CHROMIUM_ONLY`: layout-shift, long-animation-frame and frame-timing entries are Chromium-only; WebKit comes with row 23, AW-MOTION; same constant and reason as `smooth/helpers.ts:324`). The Chromium project runs all 5 rules. **Approved by the master** (2026-12-05): `metrics.json` `ignored.ts` 5 → 6, recorded in the c1 merge commit. Rerun after the merge commit: *pending*.
+- **Pictures, slot 1** (Chromium, 2 workers): `gallery.visual --grep study` updated 15 changed and 4 new Deep Jade Study pictures, then 3 no-update runs, 37/37 each. `progress|frame|sidebar|toolbar|settings` with no update: only `progress` ×4 differed (the SessionBar rows), so those 4 were updated.
+- **Pictures, slot 2** (after H9 and H10): a plain update changed only `progress`, although `study-parts` should have changed (the disabled hint). So `study|progress` was rewritten with `--update-snapshots=all` and each picture compared with HEAD pixel by pixel. The differences: progress 3320 px (the session rows); study-parts 334–337 (the Space hint); study-reviewer* 264–266 (the session bar's strip); **study-reviewer-error 743 px, where the old picture was stale: no leave button, and the old path; H7's change had passed under the G6 tolerance in slot 1.** Every picture was viewed and every difference was expected. Then 3 no-update runs, 41/41 each. The master logged the tolerance as a RISK, with G6-GLOBAL-BUDGET as its fix.
+- **gallery-walker**, the 4 Study sections × 5 looks: 20/20 (12 px floor, no resting shadow, no tile in a tile, at most one filled primary). **gallery.a11y**, the Study entries × 3 looks: 60/60, axe 0.
+- **Named specs** ×1: card-frame-reveal, a11y/keyboard.flows, image-occlusion-review, nav/screen-change, smooth/toolbar-band: 51/51.
+- **reviewer.spec after H10** (the undo chip): run 1 at load 9.2: rule 4 passed (no shift); 2(b) 97.6 ms and rule 5 72.8 ms failed on timing. Rerun once at load 8.1 → 6.0, as the master's rule says: 5/5 passed (2(b) 30.5 ms, rule 5 median 20.1 / max 37.7, keys 262 ms).
+- **Quick gate** (at `94a3effc`): G0 PASS, G8 PASS, G1 FAIL only on the skip count (6 > baseline 5). The one new skip is `e2e/study/reviewer.spec.ts:31`, on the WebKit project only (`CHROMIUM_ONLY`: layout-shift, long-animation-frame and frame-timing entries are Chromium-only; WebKit comes with row 23, AW-MOTION; same constant and reason as `smooth/helpers.ts:324`). The Chromium project runs all 5 rules. **Approved by the master** (2026-12-05): `metrics.json` `ignored.ts` 5 → 6, recorded in the c1 merge commit. Rerun at the merge.
 - **G7 PASS:** total 2,422,478 B (baseline 2,263,753, +7.0 % of +10 %); startup 539,888 B (baseline 532,413, +1.4 %, +7,475 B).
 
 ## Why the next card was late (rule 2(b)), and the fix
@@ -87,4 +91,6 @@ Removed strings: `study.nextIn`, `study.ratingWithInterval`, `study.leave` (End 
 - **Disabled Show Answer:** the Space hint takes the button's own colour (`text-current`), so it follows `text-label-disabled` and stays readable.
 
 ## Pictures
-*Pending:* before/after contact sheet of Study question, answer, worst and error in light, dark and light-hc, plus Deep Jade light and dark.
+Before/after contact sheet: `reports/assets/AW-REF-c1/sheet-study.png`. It shows Study question, answer and worst case, in light and dark, `main@f8139813` against the branch. The Deep Jade, light-hc, error, done and parts pictures are in `app/e2e/__screenshots__/gallery.visual.spec.ts/`. All 26 changed or new pictures were viewed.
+
+**For the owner's gate:** in the gallery the card tile is white on the gallery's white frame, so its edge shows only in light-hc. In the app the Reviewer sets no background and sits on the page colour, so the tile shows there. Check that in the app pictures for the gate.
