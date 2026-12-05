@@ -136,3 +136,15 @@ Decisions of mine:
 - gallery.a11y study: first run 9 failed (axe `label-content-name-mismatch` on the `aria-label` version) → reverted → 33/33.
 - Full walker: 653/653.
 - vitest study + settings after the revert: 452/452.
+
+### Round 2 (master, the last round): findings → commits (H13 and me; each red, then green, then red again)
+| # | Finding | Fix | Commit |
+|---|---|---|---|
+| 1 | Enter/Space on a focused bar button went to `handleStudyKey`; Enter on "Undo Good" answered Good | `isButtonTarget` (`keys.ts`): on a button, link or `[role=button]`, Space/↩ press that control; the digits grade from anywhere. Side effect accepted: Space on a focused answer button presses it (native). §5.3 updated | `1190b326`, `2a14890c` |
+| 2 | An answer during `collectionUndo` made `undoAnswer` pop the new answer | `StudySession.whileReverting`: no answer is taken while an undo or redo is in flight. Chosen over per-entry undo, because an answer saved mid-undo would still end the redo chain while `undone` held an entry | `5d012d58` |
+| 3 | `toggleMark`: save OK, re-read throws, so `changed()` was skipped | `runCardAction(…, saved)` calls `saved()` right after each write | `beddabd1` |
+| 4 | The token was dead CSS; a TS literal drove the scroll | The card area carries `scroll-pt-(--study-answer-margin)`; `answerMargin` reads the computed `scrollPaddingTop` (8 when NaN in jsdom). Reading the custom property directly is NaN in a real browser (an unregistered `calc()` stays unresolved). The equality test went with the constant; a class test replaces it (accepted by the master) | `e4425db2` |
+| 5 | The section's `tabIndex=-1` took mouse focus | `tabindex=-1` is set only inside `focusAway` and removed on blur | `afc1d452` |
+| 6 | The walker's `checkVisibility` skipped text still fading in | The skip applies only inside inert or `aria-hidden` subtrees | `3488e103` |
+
+No existing assertion changed. **Checks after round 2:** typecheck and eslint clean; full vitest 215/215 files, 3465/3465 tests (166 s). Playwright: *pending* (slot booked).
