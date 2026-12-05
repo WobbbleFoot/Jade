@@ -25,7 +25,8 @@ describe("dev server warmup", () => {
   it("lists only files that exist", () => {
     const files = warmupFor("development") ?? [];
     expect(files.length).toBeGreaterThan(0);
-    for (const file of files) expect(existsSync(new URL(file, new URL("../../", import.meta.url)))).toBe(true);
+    for (const file of files)
+      expect(existsSync(new URL(file, new URL("../../", import.meta.url)))).toBe(true);
   });
 
   it("warms nothing under vitest", () => {
