@@ -125,6 +125,17 @@ describe("Today screen", () => {
     );
   });
 
+  it("marks each deck tile, and nothing else, for the below-the-fold reveal (§2.5 Scroll)", async () => {
+    setup();
+    const list = await tiles();
+    const deckTiles = [...list.querySelectorAll("[data-deck-tile]")];
+    expect(deckTiles.length).toBeGreaterThan(0);
+    // The tile itself, not the list: the list is the entrance's third step and keeps its rise.
+    expect(deckTiles.every((t) => t.hasAttribute("data-reveal"))).toBe(true);
+    expect(document.querySelectorAll("[data-reveal]")).toHaveLength(deckTiles.length);
+    expect(document.querySelectorAll("[data-reveal][data-enter]")).toHaveLength(0);
+  });
+
   it("never gives an element already on screen an entrance mark when the data lands", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {

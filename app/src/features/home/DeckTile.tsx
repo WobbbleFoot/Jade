@@ -34,6 +34,8 @@ export function DeckTile({ deck, onOpen, onStudy }: DeckTileProps) {
         as="article"
         aria-label={deck.name}
         data-deck-tile=""
+        // Fades and rises as it first scrolls into view (§2.5 Scroll; CSS in theme.css).
+        data-reveal=""
         className="lift flex min-w-0 flex-1 flex-col gap-3"
       >
         <h3 className="min-w-0 text-tile-title text-label">
