@@ -172,6 +172,9 @@ fn chrome<'a, R: Runtime, M: Manager<R>>(
         ));
     #[cfg(target_os = "windows")]
     let builder = builder.transparent(true);
+    // Before the page paints, the window shows this instead of white (WINDOW-BACKGROUND).
+    #[cfg(not(target_os = "windows"))]
+    let builder = builder.background_color(WINDOW_BACKGROUND);
     // Not in tests: they build windows on MockRuntime, whose macOS window handle is a dangling
     // `&()`, and Tauri applies effects through that handle (SIGSEGV, SYNC-CLOSE-BG-b-mac).
     #[cfg(not(test))]
@@ -193,6 +196,13 @@ fn platform_effects() -> Option<tauri::utils::config::WindowEffectsConfig> {
         None
     }
 }
+
+/// The native window colour before the page's first paint, on Linux and macOS: the default dark
+/// `--bg-window` (black, owner 2026-12-05), the same as main's `backgroundColor` in
+/// `tauri.conf.json` and `tauri.macos.conf.json` (tested). The page then paints its own theme
+/// colour at once (`public/appearance-boot.js`). Windows keeps its transparent Mica window.
+#[cfg(any(not(target_os = "windows"), test))]
+const WINDOW_BACKGROUND: tauri::window::Color = tauri::window::Color(0, 0, 0, 255);
 
 /// Traffic-light inset under the overlay title bar (matches `tauri.macos.conf.json`).
 #[cfg(any(target_os = "macos", test))]
@@ -275,6 +285,42 @@ mod tests {
         assert_eq!(mac["windowEffects"]["effects"][0], "sidebar");
         let win = &conf("tauri.windows.conf.json")["app"]["windows"][0];
         assert_eq!(win["windowEffects"]["effects"][0], "mica");
+    }
+
+    /// WINDOW-BACKGROUND: the colour a window shows before the page paints is the main window's
+    /// `backgroundColor` on Linux and macOS (the default dark `--bg-window`, black, owner
+    /// 2026-12-05; `app/src/design/window-background.test.ts` pins it to tokens.css). Windows keeps
+    /// its transparent Mica window and sets none.
+    #[test]
+    fn window_background_matches_the_main_window_configs() {
+        for file in ["tauri.conf.json", "tauri.macos.conf.json"] {
+            let color: tauri::window::Color =
+                serde_json::from_value(conf(file)["app"]["windows"][0]["backgroundColor"].clone())
+                    .unwrap_or_else(|e| panic!("{file}: {e}"));
+            assert_eq!(color, WINDOW_BACKGROUND, "{file}");
+        }
+        let win = &conf("tauri.windows.conf.json")["app"]["windows"][0];
+        assert!(win.get("backgroundColor").is_none());
+        assert_eq!(win["transparent"], true);
+    }
+
+    /// `chrome()` gives every product window the same colour, except on Windows (Mica).
+    #[test]
+    fn chrome_sets_the_window_background_off_windows() {
+        let src = include_str!("windows.rs");
+        let body = src
+            .split("fn chrome<")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .expect("chrome");
+        let call = body
+            .find(".background_color(WINDOW_BACKGROUND)")
+            .expect("background_color call");
+        assert!(
+            body[..call].contains("#[cfg(not(target_os = \"windows\"))]"),
+            "{body}"
+        );
+        assert_eq!(body.matches(".background_color(").count(), 1, "{body}");
     }
 
     /// Least privilege: every window has exactly one capability file, and secondary windows get
