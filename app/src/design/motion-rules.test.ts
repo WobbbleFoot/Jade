@@ -38,16 +38,6 @@ const KNOWN: readonly { file: string; rule: string; until: string }[] = [
     until:
       "AW-READ (Insights): the card-map cell's hover is redone there, without scaling its glyph",
   },
-  {
-    file: "features/study/Reviewer.tsx",
-    rule: "inline transitionDuration",
-    until: "AW-REF-c: the card's exit motion is replaced by a 100 ms content fade",
-  },
-  {
-    file: "features/study/Reviewer.tsx",
-    rule: "inline transitionTimingFunction",
-    until: "AW-REF-c: the card's exit motion is replaced by a 100 ms content fade",
-  },
 ];
 
 function files(dir: string): string[] {

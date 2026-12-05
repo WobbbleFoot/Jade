@@ -5,9 +5,12 @@
  * with interval labels). Keys: Space/↩ reveal then Good, 1–4 answer; keys pressed inside the
  * card frame are forwarded by the frame (protocol `key`).
  *
- * Motion: the answered card exits up with opacity (180 ms), the next enters from 12 px below
- * (the smooth spring); Again uses the same motion. Reduce Motion turns both into a crossfade.
- * CSS transitions on opacity and transform only.
+ * Motion (§2.5, studied all day): the answered card goes at once and the next fades in over the
+ * card duration (100 ms), with no movement; Again uses the same motion, and Reduce Motion changes
+ * nothing (it is already only a fade). A CSS transition on opacity only.
+ *
+ * The card surface is a flat Tile anchored at its top edge: near the middle of a tall window, at
+ * the top of a short one, growing downward, so showing the answer never moves the question.
  */
 import {
   type CSSProperties,
@@ -27,6 +30,7 @@ import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Kbd } from "../../design/primitives/Kbd";
 import { Skeleton } from "../../design/primitives/Skeleton";
+import { Tile } from "../../design/primitives/Tile";
 import { useOptionalAppearance } from "../../design/theme";
 import type {
   CardId,
@@ -83,42 +87,17 @@ const BLANK_CARD: RenderedCard = {
   latexMissing: false,
 };
 
-/** Exit: 180 ms (DESIGN_SYSTEM §5.3). */
-const EXIT_MS = 180;
-const ENTER_OFFSET = 12;
-const SLOT_TRANSITION = "transition-[opacity,transform]";
-
-const offset = (y: number): string => (y === 0 ? "none" : `translateY(${String(y)}px)`);
+/** The next card fades in over the card duration (§2.5: within 120 ms, no movement). */
+const SLOT_FADE_IN = "transition-opacity duration-(--motion-dur-card) ease-fade";
 
 /**
- * Where a slot sits and how it gets there. The active card springs in (the spring tokens become
- * the crossfade under Reduce Motion); the answered one leaves in 180 ms; the prefetched one jumps
- * below, unseen, with no transition.
+ * How a slot shows. The active card fades in; the answered one and the prefetched one are hidden
+ * at once, with no transition. Nothing moves, so Reduce Motion needs no other path.
  */
-function slotMotion(role: SlotRole, reduced: boolean): { className: string; style: CSSProperties } {
-  if (role === "active") {
-    return {
-      className: cx(SLOT_TRANSITION, "spring-smooth"),
-      style: { opacity: 1, transform: "none" },
-    };
-  }
-  if (role === "next") {
-    return {
-      className: "transition-none",
-      style: { opacity: 0, transform: offset(reduced ? 0 : ENTER_OFFSET) },
-    };
-  }
-  return reduced
-    ? { className: cx(SLOT_TRANSITION, "crossfade"), style: { opacity: 0, transform: "none" } }
-    : {
-        className: SLOT_TRANSITION,
-        style: {
-          opacity: 0,
-          transform: offset(-ENTER_OFFSET),
-          transitionDuration: `${String(EXIT_MS)}ms`,
-          transitionTimingFunction: "var(--motion-ease-out)",
-        },
-      };
+function slotMotion(role: SlotRole): { className: string; style: CSSProperties } {
+  return role === "active"
+    ? { className: SLOT_FADE_IN, style: { opacity: 1 } }
+    : { className: "transition-none", style: { opacity: 0 } };
 }
 
 type SlotRole = "active" | "next" | "outgoing";
@@ -261,7 +240,6 @@ export function AnswerBar({
 
 function CardStage({
   snap,
-  reduced,
   scheme,
   platform,
   fontScale,
@@ -273,7 +251,6 @@ function CardStage({
   frameRef: RefObject<CardFrameHandle | null>;
   tts: TtsEngine;
   snap: StudySnapshot;
-  reduced: boolean;
   scheme: "light" | "dark";
   platform: CardPlatform;
   fontScale: number;
@@ -296,7 +273,7 @@ function CardStage({
     activeCard !== undefined && activeDrawn !== null && sameRenderedCard(activeDrawn, activeCard);
 
   return (
-    <div className="rounded-xl bg-content p-6 shadow-raised">
+    <Tile padding="md">
       {/* The height is set, never animated: motion is transform and opacity only (§2.5). */}
       <div className="relative" style={showing ? { height } : undefined}>
         {!showing && (
@@ -309,7 +286,7 @@ function CardStage({
           const card = snap.slots[slot];
           const side =
             role === "next" || (role === "active" && !showAnswer) ? "question" : "answer";
-          const motion = slotMotion(role, reduced);
+          const motion = slotMotion(role);
           return (
             <div
               key={slot}
@@ -356,7 +333,7 @@ function CardStage({
           );
         })}
       </div>
-    </div>
+    </Tile>
   );
 }
 
@@ -663,15 +640,20 @@ export function Reviewer({
             // Scrollable regions must be keyboard-focusable (WCAG 2.1.1, axe scrollable-region-focusable).
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
-            className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+            className="@container-size min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
           >
+            {/* The tile's top edge is anchored: half the card area's height less 240 (60 × the
+                4-pt unit), never under 32. Near the middle of a tall window, at the top of a short
+                one; the card grows downward, so revealing the answer never moves the question. */}
             <div
               data-card-width={cardWidth}
-              className={cx("mx-auto w-full px-6 py-8", CARD_WIDTHS[cardWidth])}
+              className={cx(
+                "mx-auto w-full px-6 pt-[max(calc(var(--spacing)*8),calc(50cqh-var(--spacing)*60))] pb-8",
+                CARD_WIDTHS[cardWidth],
+              )}
             >
               <CardStage
                 snap={snap}
-                reduced={reduced}
                 scheme={scheme}
                 platform={platform}
                 fontScale={fontScale}
