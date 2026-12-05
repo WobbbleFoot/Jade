@@ -5,10 +5,20 @@
 import { ProgressRing } from "../../design/primitives/Progress";
 import { STRINGS } from "./strings";
 
-export function TodayRing({ done, max }: { done: number; max: number }) {
+/** `sweepFrom` (the old share, 0–1) sweeps the ring to its value; Today passes none. */
+export function TodayRing({
+  done,
+  max,
+  sweepFrom,
+}: {
+  done: number;
+  max: number;
+  sweepFrom?: number | undefined;
+}) {
   return (
     <ProgressRing
       size="xl"
+      sweepFrom={sweepFrom}
       label={STRINGS.progress.label}
       value={done}
       max={max}

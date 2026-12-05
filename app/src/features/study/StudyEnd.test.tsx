@@ -81,6 +81,8 @@ async function mountEnd(
 const headline = () => screen.queryByRole("heading", { level: 2, name: /done\.$|caught up/ });
 const primaries = () => document.querySelectorAll('[data-variant="primary"]');
 const facts = () => screen.queryByRole("list", { name: "This session" });
+/** ProgressRing's sweep layer: the turning halves, or Reduce Motion's crossfade layers. */
+const sweepLayer = () => document.querySelector("[data-ring-arc], [data-ring-layer]");
 
 afterEach(() => {
   clearMocks();
@@ -261,17 +263,14 @@ describe("StudyEnd data", () => {
         wrap: (n) => <QueryClientProvider client={client}>{n}</QueryClientProvider>,
       },
     );
-    const ring = document.querySelector("[data-sweep-from]");
-    expect(ring).not.toBeNull();
-    const from = Number(ring?.getAttribute("data-sweep-from"));
-    expect(from).toBeGreaterThan(0);
-    expect(from).toBeLessThan(1);
+    expect(screen.getByRole("progressbar", { name: "Today’s progress" })).toBeInTheDocument();
+    expect(sweepLayer()).not.toBeNull();
   });
 
   it("without Today's last value the ring shows the new value with no sweep", async () => {
     await mountEnd("default");
     expect(screen.getByRole("progressbar", { name: "Today’s progress" })).toBeInTheDocument();
-    expect(document.querySelector("[data-sweep-from]")).toBeNull();
+    expect(sweepLayer()).toBeNull();
   });
 });
 
@@ -294,7 +293,7 @@ describe("Keep going", () => {
     expect(t.dispatch).not.toHaveBeenCalled();
   });
 
-  it("Back to Today and Custom Study go through the command bus", async () => {
+  it("Back to Today goes through the command bus", async () => {
     const t = await mountEnd("default");
     fireEvent.click(screen.getByRole("button", { name: "Back to Today" }));
     expect(t.dispatch).toHaveBeenCalledWith("goToday", "program");
@@ -327,7 +326,7 @@ const data = (over: Partial<EndData> = {}): EndData => ({
 });
 
 function renderEnd(d: EndData | null, more: { onWaitOver?: () => void } = {}) {
-  const actions = { onKeepGoing: vi.fn(), onBackToday: vi.fn(), onCustomStudy: vi.fn() };
+  const actions = { onKeepGoing: vi.fn(), onBackToday: vi.fn() };
   const utils = renderThemed(<StudyEnd data={d} {...actions} {...more} />);
   return { ...actions, ...utils };
 }
@@ -337,19 +336,15 @@ describe("StudyEnd", () => {
     vi.useRealTimers();
   });
 
-  it("with nothing left anywhere, Back to Today is the pill and Custom Study a link", () => {
+  it("with nothing left anywhere, Back to Today is the only action", () => {
     const t = renderEnd(data({ due: 0 }));
-    expect(screen.getByRole("button", { name: "Back to Today" })).toHaveAttribute(
-      "data-variant",
-      "primary",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Custom Study…" }));
-    expect(t.onCustomStudy).toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Custom Study…" })).toHaveAttribute(
-      "data-variant",
-      "plain",
-    );
-    expect(primaries()).toHaveLength(1);
+    const back = screen.getByRole("button", { name: "Back to Today" });
+    expect(back).toHaveAttribute("data-variant", "primary");
+    fireEvent.click(back);
+    expect(t.onBackToday).toHaveBeenCalled();
+    // No Custom Study link until the frame can open it from Study (c3, with the toolbar).
+    expect(screen.queryByRole("button", { name: /Custom Study/ })).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
   });
 
   it("one card left reads in the singular", () => {

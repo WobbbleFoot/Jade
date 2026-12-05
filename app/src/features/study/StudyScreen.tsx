@@ -179,7 +179,6 @@ export function StudyScreen({
             load={loadEndData}
             onKeepGoing={keepGoing}
             onBackToday={() => bus.dispatch("goToday", "program")}
-            onCustomStudy={() => bus.dispatch("customStudy", "program")}
           />
         }
       />

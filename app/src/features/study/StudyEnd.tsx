@@ -28,7 +28,6 @@ const COLUMN =
 export interface StudyEndActions {
   onKeepGoing: () => void;
   onBackToday: () => void;
-  onCustomStudy: () => void;
 }
 
 export interface StudyEndProps extends StudyEndActions {
@@ -76,13 +75,7 @@ function Fact({ value, label, timer }: { value: string; label: string; timer?: b
   );
 }
 
-export function StudyEnd({
-  data,
-  onKeepGoing,
-  onBackToday,
-  onCustomStudy,
-  onWaitOver,
-}: StudyEndProps) {
+export function StudyEnd({ data, onKeepGoing, onBackToday, onWaitOver }: StudyEndProps) {
   const headingId = useId();
   const wait = data?.congrats ? completionView(data.congrats).learningWait : null;
   const left = useCountdown(wait?.secs ?? 0, onWaitOver);
@@ -132,12 +125,7 @@ export function StudyEnd({
   return (
     <div data-screen-scroller="" className="min-h-0 flex-1 overflow-y-auto">
       <section aria-labelledby={headingId} className={COLUMN}>
-        {ring && (
-          // TODO(H15 merge): pass `sweepFrom={ringFrom}` to the ring once ProgressRing takes it.
-          <div data-sweep-from={ringFrom ?? undefined}>
-            <TodayRing done={ring.done} max={ring.max} />
-          </div>
-        )}
+        {ring && <TodayRing done={ring.done} max={ring.max} sweepFrom={ringFrom ?? undefined} />}
         <div className="flex flex-col items-center gap-2">
           <h2 id={headingId} className="text-display text-balance text-label">
             {summary ? S.headline(summary.cards) : STUDY_STRINGS.done.title}
@@ -174,12 +162,7 @@ export function StudyEnd({
               {backToday(false)}
             </>
           ) : (
-            <>
-              {backToday(true)}
-              <Button variant="plain" onClick={onCustomStudy}>
-                {S.customStudy}
-              </Button>
-            </>
+            backToday(true)
           )}
         </div>
       </section>

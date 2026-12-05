@@ -81,7 +81,6 @@ export const STUDY_STRINGS = {
     dayLabel: t("study.summary.next.dayLabel"),
     keepGoing: (count: number) => t("study.summary.keepGoing", { count }),
     backToday: t("study.summary.backToday"),
-    customStudy: t("study.summary.customStudy"),
     loading: t("study.summary.loading"),
   },
   error: {
