@@ -145,9 +145,57 @@ function addIoDeck(store: MockStore): void {
   store.currentDeckId = IO_DECK;
 }
 
+/** Six more N5 words for `?studyQueue=long` (the fixture's Japanese deck has six cards). */
+const LONG_QUEUE: [string, string][] = [
+  ["火 (ひ)", "fire"],
+  ["木 (き)", "tree"],
+  ["月 (つき)", "moon"],
+  ["花 (はな)", "flower"],
+  ["雨 (あめ)", "rain"],
+  ["空 (そら)", "sky"],
+];
+
+/**
+ * `?studyQueue=long` (STUDY-MOCK-QUEUE-11): adds six new Basic cards to Japanese::Vocab N5,
+ * due after its own new cards, so a session can answer ten cards or more. The deck's first six
+ * cards keep their ids and order.
+ */
+function addLongQueue(store: MockStore): void {
+  const basic = store.notetypes.find((n) => n.name === "Basic");
+  const template = store.cards.find((c) => c.deckId === 1002 && c.queue === "new");
+  if (!basic || !template) return;
+  const lastDue = Math.max(
+    ...store.cards.filter((c) => c.deckId === 1002 && c.queue === "new").map((c) => c.due),
+  );
+  LONG_QUEUE.forEach(([front, back], k) => {
+    const noteId = 1_790_000_500_000 + k * 1000;
+    store.notes.push({
+      id: noteId,
+      guid: `longQueue${String(k)}`,
+      notetypeId: basic.id,
+      mtime: NOW_SECS,
+      usn: -1,
+      tags: ["lang::ja", "jlpt::n5"],
+      fields: [front, back],
+      sortField: front,
+      checksum: null,
+    });
+    store.cards.push({
+      ...structuredClone(template),
+      id: noteId + 1,
+      noteId,
+      mtime: NOW_SECS,
+      due: lastDue + 1 + k,
+      flags: 0,
+    });
+  });
+}
+
 export const studyScenario: Scenario = (store) => {
-  const io = "location" in globalThis && globalThis.location.search.includes("io=1");
+  const search = "location" in globalThis ? globalThis.location.search : "";
+  const io = search.includes("io=1");
   if (io) addIoDeck(store);
+  if (new URLSearchParams(search).get("studyQueue") === "long") addLongQueue(store);
   const base = baseHandlers(store);
   /** Cards answered Again this session, with the second they are due again, sorted by due. */
   let learning: { id: number; due: number }[] = [];

@@ -144,3 +144,51 @@ describe("study mock answerable rule (CCR-STUDY-ANSWERABLE)", () => {
     }
   });
 });
+
+// STUDY-MOCK-QUEUE-11: `?studyQueue=long` adds six N5 cards after the Japanese deck's own, so an
+// e2e run can answer ten cards without the queue running dry. Without the flag nothing changes.
+describe("study mock long queue (?studyQueue=long)", () => {
+  const japanese = async (search: string) => {
+    window.history.replaceState(null, "", `/${search}`);
+    const { handlers, store } = buildMockHandlers("typical");
+    store.currentDeckId = 1002;
+    const { cards } = await handlers.studyQueuedCards({
+      scope: "currentDeck",
+      fetchLimit: 100,
+      intradayLearningOnly: false,
+    });
+    return { handlers, ids: cards.map((c) => c.card.id) };
+  };
+  /** The Japanese::Vocab N5 queue of the typical dataset (reviews, then new cards by due). */
+  const today = [
+    1_790_000_001_001, 1_790_000_002_001, 1_790_000_004_001, 1_790_000_005_001, 1_790_000_000_001,
+    1_790_000_003_001,
+  ];
+
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("leaves the Japanese queue as it is without the flag", async () => {
+    expect((await japanese("")).ids).toEqual(today);
+  });
+
+  it("adds at least five cards after the first six, which keep their ids and order", async () => {
+    const { ids } = await japanese("?studyQueue=long");
+    expect(ids.length).toBeGreaterThanOrEqual(11);
+    expect(ids.slice(0, 6)).toEqual(today);
+  });
+
+  it("renders a non-empty question for every added card", async () => {
+    const { handlers, ids } = await japanese("?studyQueue=long");
+    const added = ids.slice(6);
+    expect(added.length).toBeGreaterThan(0);
+    for (const cardId of added) {
+      const rendered = await handlers.renderCard({
+        cardId,
+        options: { browser: false, partial: false },
+      });
+      expect(rendered.questionHtml.trim()).not.toBe("");
+    }
+  });
+});
