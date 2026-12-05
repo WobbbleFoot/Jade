@@ -67,10 +67,11 @@ export interface ScreenContext {
    */
   onStudy: (deckId?: number | null) => void;
   /**
-   * Study reports the deck it is studying (core's current deck), or null (the whole collection,
-   * none known, or Study gone). The frame's custom study from Study uses only this.
+   * Study reports its read of the deck it is studying (core's current deck), resolving to null for
+   * the whole collection, none known, or Study gone. The frame's custom study from Study uses only
+   * this, and waits for the read (AW-REF-c3 r2).
    */
-  onStudyDeck?: ((deckId: number | null) => void) | undefined;
+  onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
   /** Open Statistics for a deck (Insights "Detailed charts"). */
   onOpenStats: (deckId: number) => void;
   /** Open the Card Info sheet on a card (Insights "Full card info"). */
@@ -95,15 +96,15 @@ export type ScreenRegistry = Partial<Record<ScreenId, ScreenComponent>>;
 
 /** The props each feature module accepts (only what the frame passes). */
 interface FeatureProps {
-  today: { onOpenDeck?: (id: number) => void; onStudy?: () => void };
+  today: { onOpenDeck?: (id: number) => void; onStudy?: (deckId?: number | null) => void };
   decks: {
     onOpenDeck?: (id: number) => void;
-    onStudy?: () => void;
+    onStudy?: (deckId?: number | null) => void;
     onOpenStats?: (id: number) => void;
   };
   deck: {
     deckId: number;
-    onStudy?: () => void;
+    onStudy?: (deckId?: number | null) => void;
     onBack?: () => void;
     backTo?: "today" | "decks" | "back";
     onOpenStats?: (id: number) => void;
@@ -114,7 +115,7 @@ interface FeatureProps {
     deckName: string;
     onExit?: () => void;
     onBrowse?: (search: string) => void;
-    onStudyDeck?: ((deckId: number | null) => void) | undefined;
+    onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
   };
   stats: {
     onBrowse?: (search: string) => void;

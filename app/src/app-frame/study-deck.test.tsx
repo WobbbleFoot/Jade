@@ -6,7 +6,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "../design/primitives/Toast";
 import { renderThemed } from "../design/testing";
 import { type AppSettings, AppSettingsContext } from "../features/settings/AppSettings";
@@ -40,25 +40,41 @@ const SETTINGS: AppSettings = {
 };
 
 let todayStudy: ScreenContext["onStudy"] = () => undefined;
+/** Each Study mount is a new session. */
+let sessions = 0;
+/** Study's read of core's current deck (StudyScreen's `curDeck` read). */
+let studyRead: () => Promise<number | null> = () => Promise.resolve(core.current);
+/** The frame's read of core's current deck after a custom study is built. */
+let frameRead: () => unknown = () => core.current;
 
-/** Like StudyScreen: reports the deck core studies while it shows, and none once it goes. */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+/** Like StudyScreen: reports its read of the deck it studies, and none once it goes. */
 function FakeStudy({ param, onExit, onStudyDeck }: ScreenContext) {
+  const [session] = useState(() => (sessions += 1));
   useEffect(() => {
-    onStudyDeck?.(core.current);
+    onStudyDeck?.(studyRead());
     return () => {
-      onStudyDeck?.(null);
+      onStudyDeck?.(Promise.resolve(null));
     };
   }, [onStudyDeck]);
   return (
     <>
       <h1>{`study ${param ?? ""}`}</h1>
+      <p>{`session ${String(session)}`}</p>
       <button type="button" onClick={onExit}>
         End Session
       </button>
       <button
         type="button"
         onClick={() => {
-          onStudyDeck?.(null);
+          onStudyDeck?.(Promise.resolve(null));
         }}
       >
         Keep going
@@ -104,7 +120,7 @@ function launch(initialRoute?: Route) {
       return { id, name: NAMES[id] ?? "" };
     }
     if (cmd === "config_get_json")
-      return (args as { key: string }).key === "curDeck" ? core.current : null;
+      return (args as { key: string }).key === "curDeck" ? frameRead() : null;
     return null;
   });
   bus = createCommandBus();
@@ -128,6 +144,9 @@ function launch(initialRoute?: Route) {
 
 beforeEach(() => {
   core.current = null;
+  sessions = 0;
+  studyRead = () => Promise.resolve(core.current);
+  frameRead = () => core.current;
 });
 
 afterEach(() => {
@@ -238,5 +257,78 @@ describe("custom study from Study opens for the deck Study studies", () => {
     await waitFor(() => {
       expect(screen.queryByRole("heading", { name: /^study/ })).toBeNull();
     });
+  });
+});
+
+describe("custom study from Study, round 2 (AW-REF-c3 r2)", () => {
+  const session = () => screen.getByText(/^session \d+$/).textContent;
+
+  it("a second custom study built inside the same-named Study starts a fresh session", async () => {
+    const user = userEvent.setup();
+    await studyFrench();
+    customStudy();
+    await user.click(await screen.findByRole("button", { name: "Build" }));
+    await heading("study Custom Study Session");
+    const first = session();
+    await user.click(screen.getByRole("button", { name: "Build" }));
+    await waitFor(() => {
+      expect(session()).not.toBe(first);
+    });
+    expect(screen.getAllByText(/^session \d+$/)).toHaveLength(1);
+    await heading("study Custom Study Session");
+    await user.click(screen.getByRole("button", { name: "End Session" }));
+    await heading("today screen");
+  });
+
+  it("leaving Study before the frame's deck read lands leaves the new screen's entry alone", async () => {
+    const user = userEvent.setup();
+    await studyFrench();
+    customStudy();
+    const read = deferred<number | null>();
+    frameRead = () => read.promise;
+    await user.click(await screen.findByRole("button", { name: "Build" }));
+    act(() => {
+      bus.dispatch("goToday", "menu");
+    });
+    await heading("today screen");
+    await act(async () => {
+      read.resolve(7);
+      await read.promise;
+    });
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    });
+    expect(screen.getByRole("heading", { name: "today screen" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^study/ })).toBeNull();
+    act(() => {
+      bus.dispatch("goBack", "menu");
+    });
+    await heading("study French");
+  });
+
+  it("a failed deck read after building opens Study with a deck heading, not Study All's", async () => {
+    core.current = 1;
+    launch({ screen: "deck", param: "1" });
+    await heading("deck 1");
+    customStudy();
+    frameRead = () => {
+      throw new Error("backend down");
+    };
+    await userEvent.click(await screen.findByRole("button", { name: "Build" }));
+    await heading("study Spanish");
+  });
+
+  it("custom study asked before Study's deck read lands opens that deck once it does", async () => {
+    const read = deferred<number | null>();
+    studyRead = () => read.promise;
+    await studyFrench();
+    customStudy();
+    expect(screen.queryByText("Open a deck to use Custom Study.")).toBeNull();
+    await act(async () => {
+      read.resolve(2);
+      await read.promise;
+    });
+    expect(await screen.findByText("fake custom study 2")).toBeInTheDocument();
+    expect(screen.queryByText("Open a deck to use Custom Study.")).toBeNull();
   });
 });

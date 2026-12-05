@@ -86,7 +86,7 @@ async function mountEnd(
   };
   const bus = createCommandBus();
   const dispatch = vi.spyOn(bus, "dispatch");
-  const onStudyDeck = vi.fn<(deckId: number | null) => void>();
+  const onStudyDeck = vi.fn<(deck: Promise<number | null>) => void>();
   const { unmount } = renderThemed(
     <CommandBusContext.Provider value={bus}>
       {wrap(<StudyScreen deckName="Spanish" api={api} onStudyDeck={onStudyDeck} />)}
@@ -685,29 +685,36 @@ describe("StudyEnd", () => {
   });
 });
 
-describe("Study tells the frame which deck it studies (c3 r1)", () => {
+describe("Study tells the frame which deck it studies (c3 r1; a read since r2)", () => {
+  type Reports = Awaited<ReturnType<typeof mountEnd>>["onStudyDeck"];
+  /** What the last read Study handed the frame resolves to. */
+  const lastReported = (spy: Reports) => spy.mock.lastCall?.[0];
+  /** What every read it handed the frame resolves to. */
+  const allReported = (spy: Reports) => Promise.all(spy.mock.calls.map(([read]) => read));
+
   it("a deck session reports core's current deck", async () => {
     const t = await mountEnd("default");
     // The typical mock's current deck (`curDeck`).
-    expect(t.onStudyDeck).toHaveBeenLastCalledWith(1);
+    expect(await lastReported(t.onStudyDeck)).toBe(1);
   });
 
   it("a collection session reports none", async () => {
     requestStudyScope("collection");
     const t = await mountEnd("default");
-    expect(t.onStudyDeck).not.toHaveBeenCalledWith(1);
+    expect(t.onStudyDeck).toHaveBeenCalled();
+    expect(new Set(await allReported(t.onStudyDeck))).toEqual(new Set([null]));
   });
 
   it("Keep going (the whole collection) clears it", async () => {
     const t = await mountEnd("default");
     fireEvent.click(screen.getByRole("button", { name: /Keep going/ }));
     await settled();
-    expect(t.onStudyDeck).toHaveBeenLastCalledWith(null);
+    expect(await lastReported(t.onStudyDeck)).toBeNull();
   });
 
   it("leaving Study clears it", async () => {
     const t = await mountEnd("default");
     t.unmount();
-    expect(t.onStudyDeck).toHaveBeenLastCalledWith(null);
+    expect(await lastReported(t.onStudyDeck)).toBeNull();
   });
 });
