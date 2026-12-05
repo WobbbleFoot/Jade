@@ -79,8 +79,22 @@ fn renames_and_options_are_not_a_schema_change() {
     b.fields[0].name = "Question".into();
     b.templates[0].name = "Forward".into();
     b.config.css = ".card{}".into();
-    b.config.sort_field_idx = 1;
     assert!(!schema(&a, &b));
+}
+
+// Anki marks the schema modified when only the sort field moves (schemachange.rs:76-79); this
+// case used to sit in the test above as "not a schema change" (SORTFIELD-SCHEMA-PARITY).
+#[test]
+fn sort_field_change_is_a_schema_change() {
+    let a = basic();
+    let mut b = a.clone();
+    b.config.sort_field_idx = 1;
+    assert!(schema(&a, &b));
+
+    // Out of range clamps to 0 on save, the field it already was.
+    let mut clamped = a.clone();
+    clamped.config.sort_field_idx = 9;
+    assert!(!schema(&a, &clamped));
 }
 
 // logic.test.ts "isSchemaChange › is true for added, removed and reordered fields".
@@ -244,22 +258,30 @@ fn bad_ords_and_kind_changes_are_invalid_input() {
 }
 
 /// The preview and save share `ord_changes`: for each edit, `schema_change` predicts whether
-/// `update_notetype` bumps `col.scm`.
+/// `update_notetype` bumps `col.scm`. Both are checked against the expected answer, so a case
+/// where preview and save agree on the wrong value still fails (SORTFIELD-SCHEMA-PARITY).
 #[test]
 fn preview_matches_what_save_does_to_the_schema() {
     type Edit = fn(&mut Notetype);
-    let edits: [(&str, Edit); 7] = [
-        ("rename field", |n| n.fields[0].name = "Question".into()),
-        ("css", |n| n.config.css = ".card{color:red}".into()),
-        ("sort field", |n| n.config.sort_field_idx = 1),
-        ("add field", |n| n.fields.push(field(None, "Extra"))),
-        ("swap fields", |n| n.fields.swap(0, 1)),
-        ("swap templates", |n| n.templates.swap(0, 1)),
-        ("remove template", |n| {
+    let edits: [(&str, bool, Edit); 8] = [
+        ("rename field", false, |n| {
+            n.fields[0].name = "Question".into();
+        }),
+        ("css", false, |n| n.config.css = ".card{color:red}".into()),
+        // Anki: schemachange.rs:76-79.
+        ("sort field", true, |n| n.config.sort_field_idx = 1),
+        // Clamped to 0 on save: the sort field didn't move.
+        ("sort field out of range", false, |n| {
+            n.config.sort_field_idx = 9;
+        }),
+        ("add field", true, |n| n.fields.push(field(None, "Extra"))),
+        ("swap fields", true, |n| n.fields.swap(0, 1)),
+        ("swap templates", true, |n| n.templates.swap(0, 1)),
+        ("remove template", true, |n| {
             n.templates.remove(1);
         }),
     ];
-    for (label, edit) in edits {
+    for (label, expected, edit) in edits {
         let clock = FixedClock::at_secs(1_710_000_000);
         let mut col = Collection::new_in_memory(clock.clone()).unwrap();
         let mut stock = nt(&["Front", "Back"], &["Card 1", "Card 2"]);
@@ -280,6 +302,7 @@ fn preview_matches_what_save_does_to_the_schema() {
         let predicted = schema(&original, &draft);
         col.update_notetype(draft).unwrap();
         let bumped = col.schema_modified().unwrap() > scm;
-        assert_eq!(predicted, bumped, "{label}");
+        assert_eq!(predicted, expected, "preview: {label}");
+        assert_eq!(bumped, expected, "save: {label}");
     }
 }

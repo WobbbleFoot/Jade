@@ -66,7 +66,7 @@ Implications for the clone:
 - **Scheduling state lives on cards; content lives on notes.** Editing a note changes every sibling card's content but none of their scheduling.
 - Cards from the same note are **siblings**.
 
-**Note type** (historically "model"). Defines: ordered field list, ≥1 card templates (front HTML, back HTML), shared CSS, kind (`normal` or `cloze`), sort field index, LaTeX header/footer. Changing a note type's fields or templates is a **schema change** (see §23).
+**Note type** (historically "model"). Defines: ordered field list, ≥1 card templates (front HTML, back HTML), shared CSS, kind (`normal` or `cloze`), sort field index, LaTeX header/footer. Changing a note type's fields or templates, or only its sort field, is a **schema change** (see §23).
 
 **Deck.** A named container of *cards* (not notes — siblings may sit in different decks). Hierarchy uses `::` in names (`Japanese::Vocab::N5`). Two kinds:
 - **Normal deck** — linked to one **deck options preset** (shared config).
@@ -539,7 +539,7 @@ The three numbers shown on the deck list and study screen are **New (blue)**, **
 ### 11.3 Note type config
 `kind (normal|cloze), sort_field_idx, css, latex_pre, latex_post, latex_svg, reqs` (legacy card requirements), `original_stock_kind, original_id`.
 
-**Saving a note type (P01.06, from Anki `prepare_for_update`).** Names trimmed + NFC; field names cleaned like Anki `fix_name`; duplicate field/template names get `+` (unicase); ≥1 field and ≥1 template; cloze keeps only its first template; sort field follows its field on reorder; ords renumbered 0..n; only changed templates get new mtime/usn.
+**Saving a note type (P01.06, from Anki `prepare_for_update`).** Names trimmed + NFC; field names cleaned like Anki `fix_name`; duplicate field/template names get `+` (unicase); ≥1 field and ≥1 template; cloze keeps only its first template; sort field follows its field on reorder (an out-of-range one clamps to 0); adding, removing or reordering fields or templates, or changing only the sort field, marks the schema modified (`notetype/schemachange.rs:76-79,102,136`); ords renumbered 0..n; only changed templates get new mtime/usn.
 
 ### 11.4 Stock note types to ship
 Basic; Basic (and reversed card); Basic (optional reversed card) — the reverse template wraps in `{{#Add Reverse}}`; Basic (type in the answer) — `{{type:Back}}`; Cloze — fields `Text`, `Back Extra`; Image Occlusion — fields Occlusions, Image, Header, Back Extra, Comments.
@@ -828,7 +828,7 @@ All stats are computed from `revlog` + `cards`. Card Info shows one card's full 
 
 ## 23. Anki's sync (context only)
 
-Anki sync is client-server with **USN-based incremental sync**: each sync, the server's USN increments; locally changed rows carry `usn = −1` and are stamped with the new server USN when sent. A **schema change** (`col.scm` modified — e.g. editing a note type's fields) forces a **one-way full sync** (upload or download). Media syncs separately. Third-party access to AnkiWeb is prohibited by its terms, so **the clone ships its own sync server** (see `SYNC_PROTOCOL.md`), reusing the same *concepts* (usn, mtime, graves, schema-change → full sync).
+Anki sync is client-server with **USN-based incremental sync**: each sync, the server's USN increments; locally changed rows carry `usn = −1` and are stamped with the new server USN when sent. A **schema change** (`col.scm` modified — e.g. editing a note type's fields or templates, or changing only its sort field, `notetype/schemachange.rs:76-79`) forces a **one-way full sync** (upload or download). Media syncs separately. Third-party access to AnkiWeb is prohibited by its terms, so **the clone ships its own sync server** (see `SYNC_PROTOCOL.md`), reusing the same *concepts* (usn, mtime, graves, schema-change → full sync).
 
 ---
 

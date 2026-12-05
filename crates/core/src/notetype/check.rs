@@ -38,8 +38,8 @@ pub enum NameProblem {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NotetypeDraftCheck {
-    /// Saving would add, remove or reorder fields or (normal note types) templates, which
-    /// forces a full sync.
+    /// Saving would add, remove or reorder fields or (normal note types) templates, or change
+    /// only the sort field, which forces a full sync.
     pub schema_change: bool,
     pub fields: Vec<Option<NameProblem>>,
     pub templates: Vec<Option<NameProblem>>,
@@ -105,12 +105,15 @@ pub(super) struct OrdChanges {
     pub fields_changed: bool,
     /// Templates added, removed or moved (normal note types only: cloze ords are cloze numbers).
     pub templates_changed: bool,
+    /// Fields unchanged, but the sort field is a different one after save clamps it (Anki
+    /// `schemachange.rs:76-79`). `false` when fields changed: that is a schema change anyway.
+    pub sort_field_changed: bool,
 }
 
 impl OrdChanges {
-    /// Save bumps `col.scm` (ANALYSIS §23).
+    /// Save bumps `col.scm` (ANALYSIS §11.3, §23).
     pub fn schema_change(&self) -> bool {
-        self.fields_changed || self.templates_changed
+        self.fields_changed || self.templates_changed || self.sort_field_changed
     }
 }
 
@@ -133,11 +136,20 @@ pub(super) fn ord_changes(original: &Notetype, draft: &Notetype) -> Result<OrdCh
     let fields_changed = ords_changed(&field_map, original.fields.len());
     let templates_changed =
         !original.is_cloze() && ords_changed(&template_map, original.templates.len());
+    // With the field map the identity, storage's `reposition_sort_field` keeps an in-range index
+    // and clamps anything else to 0.
+    let sort_field_changed = !fields_changed && {
+        let idx = draft.config.sort_field_idx;
+        let in_range = usize::try_from(idx).is_ok_and(|i| i < draft.fields.len());
+        let saved = if in_range { idx } else { 0 };
+        saved != original.config.sort_field_idx
+    };
     Ok(OrdChanges {
         field_map,
         template_map,
         fields_changed,
         templates_changed,
+        sort_field_changed,
     })
 }
 

@@ -325,6 +325,48 @@ fn update_is_undoable() {
     assert_eq!(ords(&col, nid), [0, 1]);
 }
 
+/// With the field ords unchanged, a different `sort_field_idx` alone still marks the schema
+/// modified (Anki `rslib/src/notetype/schemachange.rs:76-79`; SORTFIELD-SCHEMA-PARITY), and
+/// every note's sfld follows the new sort field.
+#[test]
+fn changing_only_the_sort_field_bumps_schema_and_rewrites_sfld() {
+    let (mut col, clock) = col_with_clock();
+    let ntid = basic_reversed(&mut col);
+    let nid = add(&mut col, ntid, &["front", "back"]);
+    let scm = col.schema_modified().unwrap();
+    clock.advance_secs(10);
+
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    nt.config.sort_field_idx = 1;
+    col.update_notetype(nt).unwrap();
+
+    assert!(col.schema_modified().unwrap() > scm);
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.sort_field.as_deref(), Some("back"));
+}
+
+/// An out-of-range sort field is clamped to 0 on save (Anki `reposition_sort_idx`), so on a type
+/// whose sort field is already 0 nothing moved and the schema is untouched.
+#[test]
+fn an_out_of_range_sort_field_that_clamps_to_the_same_field_is_not_a_schema_change() {
+    let (mut col, clock) = col_with_clock();
+    let ntid = basic_reversed(&mut col);
+    let nid = add(&mut col, ntid, &["front", "back"]);
+    let scm = col.schema_modified().unwrap();
+    clock.advance_secs(10);
+
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    assert_eq!(nt.config.sort_field_idx, 0);
+    nt.config.sort_field_idx = 9;
+    col.update_notetype(nt).unwrap();
+
+    assert_eq!(col.schema_modified().unwrap(), scm);
+    let nt = col.get_notetype(ntid).unwrap().unwrap();
+    assert_eq!(nt.config.sort_field_idx, 0);
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.sort_field.as_deref(), Some("front"));
+}
+
 #[test]
 fn bad_ords_are_rejected() {
     let mut col = col();

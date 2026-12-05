@@ -1621,8 +1621,8 @@ export type NotetypeConfig = {
  */
 export type NotetypeDraftCheck = {
 	/**
-	 *  Saving would add, remove or reorder fields or (normal note types) templates, which
-	 *  forces a full sync.
+	 *  Saving would add, remove or reorder fields or (normal note types) templates, or change
+	 *  only the sort field, which forces a full sync.
 	 */
 	schemaChange: boolean,
 	fields: (NameProblem | null)[],

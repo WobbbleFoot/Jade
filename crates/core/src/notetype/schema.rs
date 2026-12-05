@@ -170,12 +170,15 @@ impl Collection {
     pub(super) fn update_notetype_schema(&mut self, notetype: &Notetype) -> Result<()> {
         let original = self.require_nt(notetype.id)?;
         // Shared with the manager's draft check, so its full-sync warning matches what this does.
+        let changes = ord_changes(&original, notetype)?;
+        let schema_change = changes.schema_change();
         let OrdChanges {
             field_map,
             template_map,
             fields_changed,
             templates_changed,
-        } = ord_changes(&original, notetype)?;
+            ..
+        } = changes;
 
         // Anki's `prepare_for_update` order: normalise names/ords, rewrite the templates for
         // renamed/removed fields, check, and only then make the name unique and write. An Err
@@ -197,7 +200,7 @@ impl Collection {
             .flatten()
             != usize::try_from(original.config.sort_field_idx).ok();
         let note_ids = self.note_ids_of_notetype(notetype.id)?;
-        if fields_changed || templates_changed {
+        if schema_change {
             self.set_schema_modified()?;
         }
         for &nid in &note_ids {
