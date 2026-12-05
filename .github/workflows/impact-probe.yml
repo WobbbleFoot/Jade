@@ -98,7 +98,7 @@ jobs:
           export PW_PORT=$(python3 -I -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])")
           PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/picked.json" pnpm -C app exec playwright test \
             "${list[@]}" --max-failures=5 --reporter=json >/dev/null || true
-          python3 -I -c 'import json,sys;s=json.load(open(sys.argv[1]))["stats"];print(f"picked tests: {s[\"expected\"]} passed, {s[\"unexpected\"]} failed, {s[\"skipped\"]} not run (max 5 failures)")' "$RUNNER_TEMP/picked.json"
+          python3 -I -c 'import json,sys;s=json.load(open(sys.argv[1]))["stats"];e,u,k=s["expected"],s["unexpected"],s["skipped"];print(f"picked tests: {e} passed, {u} failed, {k} not run (max 5 failures)")' "$RUNNER_TEMP/picked.json"
       # One verdict per probe for shadow-status.sh (TEST-OPT option B): caught when a picked test
       # ran and failed, no unpicked test failed, and the pick was not ALL (ALL is marked trivial).
       - name: Probe result
