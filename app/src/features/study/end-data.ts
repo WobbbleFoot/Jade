@@ -56,9 +56,8 @@ export async function loadEnd(
 ): Promise<EndData> {
   const key = todayKey(api);
   const before = client?.getQueryData<TodayData>(key);
-  const [summary, streak, congrats, today] = await Promise.all([
+  const [summary, congrats, today] = await Promise.all([
     mark.then((since) => (since === null ? null : data(() => api.studySessionSummary(since)))),
-    data(() => api.statsStudyStreak()).then((s) => s?.days ?? null),
     data(() => api.studyCongratsInfo(null)),
     loadToday(api).catch(() => null),
   ]);
@@ -68,7 +67,8 @@ export async function loadEnd(
   const from = before ? todayRing(before) : null;
   return {
     summary,
-    streak,
+    // Read with Today's data (best effort there): absent when that read failed.
+    streak: today ? today.streak : null,
     congrats,
     ring,
     ringFrom: ring && from ? from.done / from.max : null,

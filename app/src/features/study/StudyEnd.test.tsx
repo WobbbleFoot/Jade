@@ -237,6 +237,18 @@ describe("StudyEnd data", () => {
     expect(headline()).toHaveTextContent("6 cards done.");
   });
 
+  it("reads the streak once, with Today's data (r1 #6)", async () => {
+    const streak = vi.fn(studySummaryHandlers("default").statsStudyStreak);
+    await mountEnd("default", { statsStudyStreak: streak });
+    expect(screen.getByText("That makes a 12-day streak.")).toBeInTheDocument();
+    expect(streak).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed deck tree leaves the streak absent too (r1 #6)", async () => {
+    await mountEnd("default", { studyDeckTree: fail });
+    expect(screen.queryByText(/streak/)).toBeNull();
+  });
+
   it("failed stats leave the ring absent, the actions stay", async () => {
     await mountEnd("default", { statsGraphs: fail });
     expect(screen.queryByRole("progressbar", { name: "Today’s progress" })).toBeNull();
