@@ -124,6 +124,12 @@ async function transitionEnded(page: Page) {
  */
 async function openJapaneseTwice(page: Page) {
   const tile = japaneseTile(page);
+  // The deck page's code, loaded first and awaited as a state: on a busy dev server (parallel
+  // workers) its first transform can outlast the 5 s poll in `hoverAndDwell`. The hover's own
+  // request then comes from the server's cache and its poll ends at once.
+  await page.evaluate(async (path) => {
+    await import(/* @vite-ignore */ path);
+  }, MODULES.deck);
   await hoverAndDwell(page, tile.name, MODULES.deck);
   await tile.name.click();
   await expect(page.locator("h1#deck-title")).toBeVisible();

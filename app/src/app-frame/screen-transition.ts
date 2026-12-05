@@ -109,6 +109,22 @@ function title(el: Element): void {
 }
 
 /**
+ * The name shows whole inside its screen's scroller, which sits below the toolbar and beside the
+ * sidebar: a name partly scrolled out of it would glide in full over them (1 px for rounding).
+ */
+function shownWhole(el: Element): boolean {
+  const port = el.closest("[data-screen-scroller]")?.getBoundingClientRect();
+  if (port === undefined) return false;
+  const name = el.getBoundingClientRect();
+  return (
+    name.top >= port.top - 1 &&
+    name.bottom <= port.bottom + 1 &&
+    name.left >= port.left - 1 &&
+    name.right <= port.right + 1
+  );
+}
+
+/**
  * Runs `open` (a navigation to the deck page) with `from`, the deck name the user activated, as
  * the start of the shared title. Only a change that starts inside `open` sees it.
  */
@@ -249,6 +265,7 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     from !== null &&
     from.isConnected &&
     prepared &&
+    shownWhole(from) &&
     level >= 3 &&
     !root.classList.contains("reduce-motion");
   if (glide) title(from);
@@ -276,10 +293,13 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
       () => SCREEN_HOLD_MS - (performance.now() - began),
       SNAPSHOT_WAIT_MS,
     );
-    // The old name is in the old snapshot; the deck page's title, if it is in, is its pair.
-    untitle();
-    const to = glide && latest() ? document.getElementById("deck-title") : null;
-    if (to) title(to);
+    // The old name is in the old snapshot; the deck page's title, if it is in, is its pair. A newer
+    // change has already cleared this one's marks and may have set its own: leave them.
+    if (glide && latest()) {
+      untitle();
+      const to = document.getElementById("deck-title");
+      if (to) title(to);
+    }
     // The swap is in and painting resumes: the transition's frames are timed from here.
     if (latest()) stopTiming = change.measure?.();
     // `after` waits for the new screen within the whole hold, outside the callback.
