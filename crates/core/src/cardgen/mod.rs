@@ -5,9 +5,10 @@
 //! A port of Anki's rslib/src/notetype/cardgen.rs:
 //! - Normal note types: template *i* needs a card when its parsed question template
 //!   [`renders_with_fields`](crate::template::ParsedTemplate::renders_with_fields) the note's
-//!   non-empty fields. Only real fields count: `{{FrontSide}}`, special fields (`{{Tags}}`, …)
-//!   and the renderer's `c<ord>` pseudo-field are empty, and literal text alone never makes a
-//!   card. A template that doesn't parse makes no card.
+//!   non-empty fields plus the special fields (`{{Deck}}`, `{{Card}}`, …; `{{Tags}}` only on a
+//!   tagged note; a real field of the same name wins). `{{FrontSide}}` and the renderer's
+//!   `c<ord>` pseudo-field are empty, and literal text alone never makes a card. A template
+//!   that doesn't parse makes no card.
 //! - Cloze note types: one card per cloze number found in the fields the first template uses
 //!   with the `cloze` filter; `ord = n − 1`.
 //! - [`Collection::generate_cards_for_note`] only adds missing ords; it never removes cards.
@@ -24,7 +25,7 @@ use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, DeckId, NoteId, NotetypeId};
 use crate::notes::Note;
-use crate::notetype::Notetype;
+use crate::notetype::{Notetype, SPECIAL_FIELDS};
 use crate::template::{ParsedTemplate, field_is_empty};
 
 #[cfg(test)]
@@ -133,15 +134,27 @@ impl<'a> CardGenContext<'a> {
     }
 }
 
-/// Names of the note's fields that are not empty (Anki's `Note::nonempty_fields`). Only real
-/// fields: special fields and the `c<ord>` pseudo-field are never included.
+/// The keys card generation treats as non-empty, as Anki's `new_cards_required_normal`
+/// (rslib/src/notetype/cardgen.rs:120-139): the note's non-empty real fields, plus every
+/// [`SPECIAL_FIELDS`] name not shadowed by a real field (case-sensitive), except `FrontSide`
+/// (never) and `Tags` (only when the note has tags). The `c<ord>` pseudo-field never counts.
 fn nonempty_fields<'a>(notetype: &'a Notetype, note: &Note) -> HashSet<&'a str> {
-    note.fields
+    let mut nonempty: HashSet<&'a str> = note
+        .fields
         .iter()
         .zip(&notetype.fields)
         .filter(|(text, _)| !field_is_empty(text))
         .map(|(_, field)| field.name.as_str())
-        .collect()
+        .collect();
+    for special in SPECIAL_FIELDS {
+        if special != "FrontSide"
+            && (special != "Tags" || !note.tags.is_empty())
+            && !notetype.fields.iter().any(|field| field.name == special)
+        {
+            nonempty.insert(special);
+        }
+    }
+    nonempty
 }
 
 /// The part of an existing card that card generation reads (Anki's `AlreadyGeneratedCardInfo`).

@@ -224,7 +224,7 @@ impl ParsedTemplate {
     /// Anki's `renders_with_fields`: true if some replacement of a field in `nonempty` would be
     /// reached when rendering (card generation, ANALYSIS §11.5). Literal text never counts;
     /// conditionals and negated conditionals are evaluated against `nonempty`, so keys missing
-    /// from it (special fields, `FrontSide`, `c1`) are empty.
+    /// from it (`FrontSide`, `c1`) are empty. Card generation puts the special fields in it.
     pub(crate) fn renders_with_fields(&self, nonempty: &HashSet<&str>) -> bool {
         !template_is_empty(nonempty, &self.0)
     }

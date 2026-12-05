@@ -192,8 +192,10 @@ fn front_side_and_literal_text_count_as_empty() {
     assert_eq!(ords(&nt, &note(&["q", "a"])), [2]);
 }
 
-/// Special fields are not note fields, so `{{#Tags}}` is false during card generation even
-/// on a tagged note; `{{^Tags}}` is true.
+/// `{{Tags}}` counts as non-empty exactly when the note has tags (Anki 26.09.4
+/// rslib/src/notetype/cardgen.rs:120-139 adds `Tags` to the non-empty set only when
+/// `!note.tags.is_empty()`). CARDGEN-SPECIAL-FIELDS corrected this expectation from `[1]`,
+/// which treated special fields as always empty, to Anki's result.
 #[test]
 fn tags_conditional_uses_note_fields_only() {
     let nt = notetype(
@@ -207,7 +209,71 @@ fn tags_conditional_uses_note_fields_only() {
     );
     let mut tagged = note(&["q", "a"]);
     tagged.tags = vec!["tag".into()];
-    assert_eq!(ords(&nt, &tagged), [1]);
+    assert_eq!(ords(&nt, &tagged), [0, 2]);
+    assert_eq!(ords(&nt, &note(&["q", "a"])), [1]);
+}
+
+/// Anki's cardgen.rs:120-139: every special field except `FrontSide` (and `Tags` on an
+/// untagged note) counts as non-empty, so a template that shows only `{{Deck}}`, `{{Card}}`,
+/// … makes a card even when every real field is empty. Filters count by key.
+#[test]
+fn special_fields_count_as_nonempty() {
+    let fronts = [
+        "{{Card}}",
+        "{{CardFlag}}",
+        "{{Deck}}",
+        "{{Subdeck}}",
+        "{{Type}}",
+        "{{CardID}}",
+        "{{text:Deck}}",
+        "{{FrontSide}}",
+        "{{Tags}}",
+    ];
+    let nt = notetype(NotetypeKind::Normal, &["Front"], &fronts);
+    assert_eq!(ords(&nt, &note(&[""])), [0, 1, 2, 3, 4, 5, 6]);
+}
+
+/// Conditionals on special fields use the same set: `{{#Deck}}` is true and `{{^Deck}}` is
+/// skipped (Anki's template.rs:324-358 with `check_negated`).
+#[test]
+fn special_field_conditionals() {
+    let nt = notetype(
+        NotetypeKind::Normal,
+        &["Front"],
+        &[
+            "{{#Deck}}{{Front}}{{/Deck}}",
+            "{{^Deck}}{{Front}}{{/Deck}}",
+            "{{#FrontSide}}{{Front}}{{/FrontSide}}",
+            "{{^FrontSide}}{{Front}}{{/FrontSide}}",
+            "{{#Deck}}literal{{/Deck}}",
+        ],
+    );
+    assert_eq!(ords(&nt, &note(&["q"])), [0, 3]);
+}
+
+/// A real field named `Deck` shadows the special field (case-sensitive, Anki's
+/// cardgen.rs:126-133): when it is empty, `{{Deck}}` is empty; a field named `deck` doesn't
+/// shadow it.
+#[test]
+fn empty_real_field_named_deck_wins() {
+    let nt = notetype(NotetypeKind::Normal, &["Front", "Deck"], &["{{Deck}}"]);
+    assert_eq!(ords(&nt, &note(&["q", ""])), Vec::<u16>::new());
+    assert_eq!(ords(&nt, &note(&["q", "x"])), [0]);
+    let lower = notetype(NotetypeKind::Normal, &["Front", "deck"], &["{{Deck}}"]);
+    assert_eq!(ords(&lower, &note(&["q", ""])), [0]);
+}
+
+/// Cloze note types read cloze numbers only; special fields never make a cloze card.
+#[test]
+fn cloze_ignores_special_fields() {
+    let nt = notetype(
+        NotetypeKind::Cloze,
+        &["Text", "Back Extra"],
+        &["{{cloze:Text}}{{Deck}}{{Card}}"],
+    );
+    let mut tagged = note(&["no clozes", ""]);
+    tagged.tags = vec!["tag".into()];
+    assert_eq!(ords(&nt, &tagged), Vec::<u16>::new());
 }
 
 /// A real field named like a special field wins (ANALYSIS §12).
@@ -414,6 +480,28 @@ fn note_without_any_card_gets_card_zero() {
     let (note, added) = add_note(&mut col, &basic, &["", "a"], DeckId::DEFAULT);
     assert_eq!(added, 1);
     assert_eq!(cards(&col, note.id), [(0, DeckId::DEFAULT, 2)]);
+}
+
+/// A `{{Deck}}`-only template makes a card for a note whose real fields leave the other
+/// template empty, and Empty Cards keeps it (Anki's emptycards.rs:26-36 uses the same
+/// `new_cards_required`). Before CARDGEN-SPECIAL-FIELDS Jade made card 0 instead and Empty
+/// Cards offered to delete the `{{Deck}}` card with its note.
+#[test]
+fn deck_only_template_card_is_generated_and_kept_by_empty_cards() {
+    let mut col = col();
+    let nt = add_notetype(
+        &mut col,
+        notetype(
+            NotetypeKind::Normal,
+            &["Front", "Back"],
+            &["{{Back}}", "{{Deck}}"],
+        ),
+    );
+    let (note, added) = add_note(&mut col, &nt, &["q", ""], DeckId::DEFAULT);
+    assert_eq!(added, 1);
+    let ords: Vec<_> = cards(&col, note.id).iter().map(|c| c.0).collect();
+    assert_eq!(ords, [1]);
+    assert!(col.empty_cards_report_inner().unwrap().is_empty());
 }
 
 #[test]
