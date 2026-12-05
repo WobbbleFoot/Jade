@@ -6,6 +6,7 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
 import { composite, contrastRatio, relativeLuminance, type Rgba } from "./color";
+import { ease } from "./motion";
 import { deltaOk, toOklch } from "./oklab";
 import { ACCENT_COLORS, TEXT_SIZE_FACTORS } from "./theme/preferences";
 import { BUILT_IN_THEME_IDS, THEMEABLE_TOKENS, TINT_STRENGTH_TOKEN } from "./theme/themes";
@@ -857,4 +858,12 @@ describe("tokens.css built-in themes (P14.03)", () => {
       }
     },
   );
+});
+
+describe("motion easing tokens (AW-REF-c2 r1 #7)", () => {
+  it("ease.linear is the constant-speed curve, the same in CSS and as data", () => {
+    const props = computeCustomProperties(rules, { classes: [] });
+    expect(ease.linear).toEqual([0, 0, 1, 1]);
+    expect(props.get("--motion-ease-linear")).toBe(`cubic-bezier(${ease.linear.join(", ")})`);
+  });
 });

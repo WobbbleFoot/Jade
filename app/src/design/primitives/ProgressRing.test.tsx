@@ -128,7 +128,7 @@ describe("ProgressRing sweep", () => {
     expect(ms(left, "--ring-delay")).toBeCloseTo(ms(right, "--ring-dur"), 5);
     // The last leg lands on ease-out; the first keeps a constant speed into the seam.
     expect(left?.style.getPropertyValue("--ring-ease")).toBe("var(--motion-ease-out)");
-    expect(right?.style.getPropertyValue("--ring-ease")).toBe("linear");
+    expect(right?.style.getPropertyValue("--ring-ease")).toBe("var(--motion-ease-linear)");
   });
 
   it("crossing 50 % downwards: the left half unwinds first, then the right half", async () => {

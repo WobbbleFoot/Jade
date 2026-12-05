@@ -63,6 +63,7 @@ import { type ActionHandler, DECLINED } from "../../platform";
 import { deckPath, deckPathLead, fullDeckPath } from "./deck-path";
 import { DEFAULT_COLLAPSE_SECS, formatAnswerIntervalLong } from "./format";
 import {
+  focusIsLost,
   isButtonTarget,
   isEditableTarget,
   type StudyKey,
@@ -742,6 +743,17 @@ export function Reviewer({
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [session]);
+
+  // After the end screen (Keep going, or a learning card come due), the first card shown takes
+  // focus back to the card area when the end screen's button that held it is gone (WCAG 2.4.3).
+  const afterEnd = useRef(false);
+  useEffect(() => {
+    if (snap.phase === "done") afterEnd.current = true;
+    else if (snap.phase === "question" && afterEnd.current) {
+      afterEnd.current = false;
+      if (focusIsLost()) scroller.current?.focus({ preventScroll: true });
+    }
+  }, [snap.phase]);
 
   // Performance: the next card is on screen once React committed it.
   useLayoutEffect(() => {

@@ -1,7 +1,7 @@
 // The end of a session (AW-REF-c2 part A, DESIGN_SYSTEM §5.3): every number comes from the core.
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { renderThemed } from "../../design/testing";
@@ -20,6 +20,8 @@ import {
 import { createQueryClient } from "../../ipc/queries";
 import { createCommandBus } from "../../platform";
 import { todayKey } from "../home/warm";
+import { AppSettingsContext } from "../settings/AppSettings";
+import { DEFAULT_UI_PREFS } from "../settings/model";
 import { requestStudyScope, type StudyScope } from "./scope";
 import type { EndData } from "./end-data";
 import { StudyEnd } from "./StudyEnd";
@@ -42,7 +44,13 @@ async function mountEnd(
   {
     cards = 0,
     wrap = (n: ReactNode) => n,
-  }: { cards?: number; wrap?: (n: ReactNode) => ReactNode } = {},
+    later = 0,
+  }: {
+    cards?: number;
+    wrap?: (n: ReactNode) => ReactNode;
+    /** Cards only a collection read finds (Keep going's; other decks' cards). */
+    later?: number;
+  } = {},
 ) {
   const { handlers } = buildMockHandlers("typical");
   const spies = {
@@ -56,7 +64,8 @@ async function mountEnd(
     studySessionSummary: spies.summary,
     ...overrides,
   });
-  const f = fakeApi(cards);
+  const f = fakeApi(cards + later);
+  const kept = later > 0 ? f.queue.splice(cards) : [];
   const scopes: (StudyScope | undefined)[] = [];
   const limits: number[] = [];
   const api = {
@@ -64,6 +73,8 @@ async function mountEnd(
     queuedCards: (limit: number, scope?: StudyScope) => {
       scopes.push(scope);
       limits.push(limit);
+      // Other decks' cards: a collection read takes them in.
+      if (scope === "collection") f.queue.push(...kept.splice(0));
       return f.api.queuedCards(limit, scope);
     },
   };
@@ -237,6 +248,18 @@ describe("StudyEnd data", () => {
     expect(headline()).toHaveTextContent("6 cards done.");
   });
 
+  it("reads the streak once, with Today's data (r1 #6)", async () => {
+    const streak = vi.fn(studySummaryHandlers("default").statsStudyStreak);
+    await mountEnd("default", { statsStudyStreak: streak });
+    expect(screen.getByText("That makes a 12-day streak.")).toBeInTheDocument();
+    expect(streak).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed deck tree leaves the streak absent too (r1 #6)", async () => {
+    await mountEnd("default", { studyDeckTree: fail });
+    expect(screen.queryByText(/streak/)).toBeNull();
+  });
+
   it("failed stats leave the ring absent, the actions stay", async () => {
     await mountEnd("default", { statsGraphs: fail });
     expect(screen.queryByRole("progressbar", { name: "Today’s progress" })).toBeNull();
@@ -274,6 +297,59 @@ describe("StudyEnd data", () => {
   });
 });
 
+/** Core's congrats answer with learning cards waiting `secs` (0: core's clamp, the card is due). */
+const waiting = (secs: number) => () => ({
+  ...congrats({ learnRemaining: 2, secsUntilNextLearn: secs }),
+});
+
+describe("the next card's wait (r1 #2, #4)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a deck session counts down from the session deck's congrats info", async () => {
+    const info = vi.fn(waiting(125));
+    await mountEnd("default", { studyCongratsInfo: info });
+    // `null` is core's current deck: the deck a current-deck session studies (session.rs `session_deck`).
+    expect(info).toHaveBeenCalledWith({ deckId: null });
+    expect(screen.getByRole("timer")).toHaveTextContent("3 min");
+  });
+
+  it("a collection session shows the next day, no countdown (core has no collection-wide wait)", async () => {
+    requestStudyScope("collection");
+    await mountEnd("default", { studyCongratsInfo: waiting(125) });
+    expect(screen.queryByRole("timer")).toBeNull();
+    expect(screen.getByText("Tomorrow")).toBeInTheDocument();
+  });
+
+  it("after Keep going the wait follows the collection scope too", async () => {
+    await mountEnd("default", { studyCongratsInfo: waiting(125) });
+    expect(screen.getByRole("timer")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Keep going/ }));
+    await settled();
+    expect(screen.queryByRole("timer")).toBeNull();
+    expect(screen.getByText("Tomorrow")).toBeInTheDocument();
+  });
+
+  it('core\'s clamped 0 shows no wait tile, never a stuck "0 s"', async () => {
+    await mountEnd("default", { studyCongratsInfo: waiting(0) });
+    expect(screen.queryByRole("timer")).toBeNull();
+    expect(screen.queryByText("0 s")).toBeNull();
+    expect(screen.getByText("Tomorrow")).toBeInTheDocument();
+  });
+
+  it("when the wait reaches 0 the session restarts in its own scope", async () => {
+    vi.useFakeTimers();
+    const t = await mountEnd("default", { studyCongratsInfo: waiting(5) });
+    expect(t.scopes).toEqual(["currentDeck"]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    await settled();
+    expect(t.scopes).toEqual(["currentDeck", "currentDeck"]);
+  });
+});
+
 describe("Keep going", () => {
   it("restarts in place with Study All's scope and limit, keeping the mark", async () => {
     const t = await mountEnd("default");
@@ -293,10 +369,109 @@ describe("Keep going", () => {
     expect(t.dispatch).not.toHaveBeenCalled();
   });
 
+  it("a collection session offers no Keep going: it would study the same set (r1 #5)", async () => {
+    requestStudyScope("collection");
+    await mountEnd("default");
+    expect(screen.queryByRole("button", { name: /Keep going/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Back to Today" })).toHaveAttribute(
+      "data-variant",
+      "primary",
+    );
+  });
+
+  it("after Keep going, the next end screen offers no Keep going (r1 #5)", async () => {
+    await mountEnd("default");
+    fireEvent.click(screen.getByRole("button", { name: /Keep going/ }));
+    await settled();
+    expect(headline()).toHaveTextContent("6 cards done.");
+    expect(screen.queryByRole("button", { name: /Keep going/ })).toBeNull();
+  });
+
+  it("keeps the time-limit timer: the limit still falls when it would have (r1 #9)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-01-01T10:00:00Z"));
+      const settings = {
+        ui: DEFAULT_UI_PREFS,
+        prefs: { timeLimitMins: 2 } as never,
+        lastDeckId: null,
+        insightsEnabled: false,
+        loaded: true,
+      };
+      await mountEnd(
+        "default",
+        {},
+        {
+          cards: 1,
+          later: 3,
+          wrap: (n) => <AppSettingsContext value={settings}>{n}</AppSettingsContext>,
+        },
+      );
+      const answer = async () => {
+        fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+        fireEvent.click(screen.getByRole("button", { name: /^Good\b/ }));
+        await settled();
+      };
+      vi.setSystemTime(new Date("2026-01-01T10:00:30Z"));
+      await answer();
+      vi.setSystemTime(new Date("2026-01-01T10:01:00Z"));
+      fireEvent.click(screen.getByRole("button", { name: /Keep going/ }));
+      await settled();
+      // 1 min into the 2 min limit: no pause yet.
+      expect(screen.queryByRole("dialog")).toBeNull();
+      // 2 min 10 s after Study opened (1 min 10 s after Keep going): the limit falls now.
+      vi.setSystemTime(new Date("2026-01-01T10:02:10Z"));
+      await answer();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Back to Today goes through the command bus", async () => {
     const t = await mountEnd("default");
     fireEvent.click(screen.getByRole("button", { name: "Back to Today" }));
     expect(t.dispatch).toHaveBeenCalledWith("goToday", "program");
+  });
+});
+
+describe("focus at the end (r1 #1, WCAG 2.4.3)", () => {
+  /** Answers the shown card by clicking (a click does not move focus in jsdom's fireEvent). */
+  const answerByClick = async () => {
+    fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Good\b/ }));
+    await settled();
+  };
+
+  it("when the card area leaves, the primary action takes focus once the data is in", async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    await mountEnd("default", {}, { cards: 1 });
+    screen.getByRole("region", { name: "Card area" }).focus();
+    await answerByClick();
+    const keep = screen.getByRole("button", { name: /Keep going/ });
+    expect(keep).toHaveFocus();
+    expect(focus.mock.contexts.at(-1)).toBe(keep);
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    focus.mockRestore();
+  });
+
+  it("focus still inside the reviewer stays where it is", async () => {
+    await mountEnd("default", {}, { cards: 1 });
+    const menu = screen.getByRole("button", { name: "More actions" });
+    menu.focus();
+    await answerByClick();
+    expect(headline()).toHaveTextContent("6 cards done.");
+    expect(menu).toHaveFocus();
+  });
+
+  it("after Keep going, the card area takes focus once the first card shows", async () => {
+    await mountEnd("default", {}, { later: 2 });
+    const keep = screen.getByRole("button", { name: /Keep going/ });
+    expect(keep).toHaveFocus();
+    fireEvent.click(keep);
+    await settled();
+    expect(screen.getByRole("button", { name: /Show Answer/ })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Card area" })).toHaveFocus();
   });
 });
 
@@ -321,6 +496,7 @@ const data = (over: Partial<EndData> = {}): EndData => ({
   congrats: congrats(),
   ring: { done: 7, max: 20 },
   ringFrom: null,
+  nextLearnSecs: null,
   due: 0,
   ...over,
 });
@@ -355,9 +531,7 @@ describe("StudyEnd", () => {
   it("counts down to the next learning card, live", () => {
     vi.useFakeTimers();
     const onWaitOver = vi.fn();
-    renderEnd(data({ congrats: congrats({ learnRemaining: 2, secsUntilNextLearn: 125 }) }), {
-      onWaitOver,
-    });
+    renderEnd(data({ nextLearnSecs: 125 }), { onWaitOver });
     const timer = screen.getByRole("timer");
     expect(timer).toHaveTextContent("3 min");
     expect(screen.getByText("Until the next card")).toBeInTheDocument();
@@ -370,6 +544,30 @@ describe("StudyEnd", () => {
       vi.advanceTimersByTime(59_000);
     });
     expect(onWaitOver).toHaveBeenCalledTimes(1);
+  });
+
+  it("a new wait counts down from its own value and fires once (r1 #3)", () => {
+    vi.useFakeTimers();
+    const onWaitOver = vi.fn();
+    const actions = { onKeepGoing: vi.fn(), onBackToday: vi.fn(), onWaitOver };
+    // Plain `render`: its `rerender` keeps the same tree (renderThemed's would remount it).
+    const { rerender } = render(<StudyEnd data={data({ nextLearnSecs: 10 })} {...actions} />);
+    act(() => {
+      vi.advanceTimersByTime(40_000);
+    });
+    expect(onWaitOver).toHaveBeenCalledTimes(1);
+    rerender(<StudyEnd data={data({ nextLearnSecs: 30 })} {...actions} />);
+    expect(screen.getByRole("timer")).toHaveTextContent("30 s");
+    expect(onWaitOver).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.advanceTimersByTime(29_000);
+    });
+    expect(screen.getByRole("timer")).toHaveTextContent("1 s");
+    expect(onWaitOver).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(onWaitOver).toHaveBeenCalledTimes(2);
   });
 
   it("shows nothing for 150 ms while loading, then a skeleton in the screen's shape", () => {

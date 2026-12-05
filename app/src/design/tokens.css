@@ -171,6 +171,8 @@
   --motion-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   /* Fades and colour changes (§2.5). */
   --motion-ease-fade: cubic-bezier(0.4, 0, 0.6, 1);
+  /* Constant speed, for a leg that hands over mid-motion (the ring sweep's first half). */
+  --motion-ease-linear: cubic-bezier(0, 0, 1, 1);
   --motion-dur-micro: 120ms;
   --motion-dur-short: 200ms;
   --motion-dur-medium: 300ms;

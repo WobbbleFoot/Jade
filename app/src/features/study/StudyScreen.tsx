@@ -144,8 +144,8 @@ export function StudyScreen({
   const bus = useCommandBus();
   const queryClient = useContext(QueryClientContext);
   const loadEndData = useCallback(
-    () => loadEnd(endApi, mark.current, queryClient),
-    [endApi, queryClient],
+    () => loadEnd(endApi, mark.current, queryClient, scope),
+    [endApi, queryClient, scope],
   );
   // Keep going (§5.3): what Study All studies, in place. The same session restarts over the whole
   // collection, so the customizer, the mark and the reviewer (its time-limit timer) all stay.
@@ -179,6 +179,9 @@ export function StudyScreen({
             load={loadEndData}
             onKeepGoing={keepGoing}
             onBackToday={() => bus.dispatch("goToday", "program")}
+            // The learning card is due: study it, in the session's own scope.
+            onWaitOver={() => void session.start()}
+            canKeepGoing={scope !== "collection"}
           />
         }
       />
