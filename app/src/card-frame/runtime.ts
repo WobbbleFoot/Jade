@@ -88,6 +88,11 @@ function imageSettled(img: HTMLImageElement): Promise<void> {
 
 /** Reveal fade (CARDFRAME-REVEAL): opacity only, the same under Reduce Motion. */
 const REVEAL_MS = 120;
+/**
+ * STUDY-REVEAL-JITTER: the longest the fade waits at opacity 0 for the host to grow the frame to
+ * the answer's height, so an answer is never stuck hidden.
+ */
+const REVEAL_HOLD_MS = 300;
 /** Unknown hyphenated element: wraps a bare text run during the fade; no class, id or style. */
 const REVEAL_WRAPPER = "jade-reveal";
 
@@ -168,7 +173,12 @@ export function createFrameRuntime({
     return current?.avTags[Number(idx)];
   }
 
-  /** Fades in what `#answer` introduces. Created in the render task, so no frame shows it unfaded. */
+  /**
+   * Fades in what `#answer` introduces. Created in the render task, so no frame shows it unfaded.
+   * STUDY-REVEAL-JITTER: the frame draws the answer before the host has grown it to the answer's
+   * height; until the frame's own viewport fits the content (its `resize`), the fade waits at its
+   * start (opacity 0), so no frame shows the answer cut off. Same under Reduce Motion (§5.3).
+   */
   function startReveal(): void {
     const marker = doc.getElementById("answer");
     if (!marker || !qa.contains(marker) || typeof marker.animate !== "function") return;
@@ -182,8 +192,11 @@ export function createFrameRuntime({
         el.appendChild(node);
         wrappers.push(el);
       } else el = node as Element;
+      // One keyframe at offset 0: from opacity 0 to the element's own. Without `offset` a lone
+      // keyframe sits at offset 1 (Web Animations "compute missing keyframe offsets"): a fade OUT
+      // from 1 to 0, then a snap back to 1 (STUDY-REVEAL-JITTER, seen in WebKit and Chromium).
       animations.push(
-        el.animate([{ opacity: 0 }], {
+        el.animate([{ opacity: 0, offset: 0 }], {
           duration: REVEAL_MS,
           easing: "ease-out",
           fill: "backwards",
@@ -191,11 +204,29 @@ export function createFrameRuntime({
       );
     }
     if (animations.length === 0) return;
+    const win = doc.defaultView;
+    let holdTimer = 0;
+    const play = () => {
+      win?.removeEventListener("resize", onResize);
+      win?.clearTimeout(holdTimer);
+      for (const a of animations) a.play();
+    };
+    const fits = () => doc.body.scrollHeight <= (win?.innerHeight ?? Infinity);
+    function onResize() {
+      if (fits()) play();
+    }
+    if (win && !fits()) {
+      for (const a of animations) a.pause();
+      win.addEventListener("resize", onResize);
+      holdTimer = win.setTimeout(play, REVEAL_HOLD_MS);
+    }
     let done = false;
     const end = () => {
       if (done) return;
       done = true;
       endFade = null;
+      win?.removeEventListener("resize", onResize);
+      win?.clearTimeout(holdTimer);
       for (const a of animations) {
         a.onfinish = null;
         a.oncancel = null;

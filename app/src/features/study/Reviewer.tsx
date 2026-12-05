@@ -422,6 +422,7 @@ function CardStage({
   onAnswerTop: (top: number) => void;
 }) {
   const [heights, setHeights] = useState<[number, number, number]>([0, 0, 0]);
+  const hostRef = useRef<HTMLDivElement>(null);
   // The card each slot's frame last reported drawn (fonts, images and size included).
   const [drawn, setDrawn] = useState<
     [RenderedCard | null, RenderedCard | null, RenderedCard | null]
@@ -438,7 +439,12 @@ function CardStage({
   return (
     <Tile padding="md">
       {/* The height is set, never animated: motion is transform and opacity only (§2.5). */}
-      <div data-card-host="" className="relative" style={showing ? { height } : undefined}>
+      <div
+        ref={hostRef}
+        data-card-host=""
+        className="relative"
+        style={showing ? { height } : undefined}
+      >
         {!showing && (
           <div aria-busy="true" className="flex flex-col gap-3 py-2">
             <Skeleton shape="text" lines={3} />
@@ -482,6 +488,10 @@ function CardStage({
                   });
                 }}
                 onHeight={(h, answerTop) => {
+                  // STUDY-REVEAL-JITTER: the tile grows with the frame, in this task; React's
+                  // commit writes the same height.
+                  if (role === "active" && showing && hostRef.current)
+                    hostRef.current.style.height = `${String(h)}px`;
                   setHeights((prev) => {
                     if (prev[slot] === h) return prev;
                     const copy: [number, number, number] = [...prev];
