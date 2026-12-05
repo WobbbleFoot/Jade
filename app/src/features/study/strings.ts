@@ -16,6 +16,12 @@ export const STUDY_STRINGS = {
       review: t("study.counts.kinds.review"),
     },
     current: t("study.counts.current"),
+    /** Each count's tooltip ("4 new"). */
+    tips: {
+      new: (count: number) => t("study.counts.tips.new", { count }),
+      learning: (count: number) => t("study.counts.tips.learning", { count }),
+      review: (count: number) => t("study.counts.tips.review", { count }),
+    },
   },
   card: t("study.card"),
   /** The scrollable area around the card (focusable for keyboard scrolling). */
@@ -23,7 +29,13 @@ export const STUDY_STRINGS = {
   showAnswer: t("study.showAnswer"),
   /** Reviewer title when "Study All" covers the whole collection. */
   allDecks: t("study.allDecks"),
-  keys: { space: t("study.keys.space") },
+  keys: { space: t("study.keys.space"), undo: t("study.keys.undo") },
+  /** Joins a deck path's parts in the bar: "Spanish › Vocabulary" (never the raw "::"). */
+  deckPathSeparator: t("study.deckPathSeparator"),
+  /** The session bar's accessible name. */
+  sessionProgress: t("study.sessionProgress"),
+  /** The undo chip offered for 5 s after each answer. */
+  undoChip: t("study.undoChip"),
   answerBar: t("study.answerBar"),
   ratings: {
     again: t("study.ratings.again"),

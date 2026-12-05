@@ -1,5 +1,5 @@
 // Reviewer II (P11.05): actions via shortcuts, the ••• menu and frame keys; undo toast; timer.
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { connectKeyPort } from "../../card-frame/test-key-port";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
@@ -11,7 +11,7 @@ import type { ReviewerActionsApi } from "./actions";
 import { Reviewer } from "./Reviewer";
 import { CardTimer } from "./ReviewerActions";
 import { StudySession } from "./session";
-import { fakeApi } from "./test-fixtures";
+import { fakeApi, fakeCard } from "./test-fixtures";
 
 const out = <T,>(output: T, op: OpOutput<T>["op"] = "bury") =>
   Promise.resolve({
@@ -180,6 +180,152 @@ describe("Reviewer actions", () => {
       f2.bus.dispatch("suspendCard", "keyboard");
     });
     expect((await screen.findAllByText(/didn’t work/)).length).toBeGreaterThan(0);
+  });
+});
+
+describe("the undo chip (§5.3 Undo)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    // Testing Library drains on the fake clock only when it sees Jest's timers (FLAKE-UNDER-LOAD).
+    vi.stubGlobal("jest", { advanceTimersByTime: (ms: number) => vi.advanceTimersByTime(ms) });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** Moves the fake clock on, letting promises and React settle. */
+  const wait = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const slot = () => document.querySelector<HTMLElement>("[data-undo-chip]");
+  const chip = () => screen.queryByRole("button", { name: "Undo" });
+  const answer = async (session: StudySession) => {
+    act(() => {
+      session.reveal();
+      session.answer("good");
+    });
+    await wait(0);
+  };
+  const expectGone = () => {
+    expect(chip()).toBeNull();
+    expect(slot()).toHaveAttribute("aria-hidden", "true");
+    expect(slot()).toHaveAttribute("inert");
+    expect(slot()).toHaveClass("opacity-0");
+  };
+
+  it("is hidden, inert and unclickable before the first answer; its slot is always there", async () => {
+    const t = await mount();
+    await wait(0);
+    expectGone();
+    const hidden = slot()?.querySelector("button");
+    if (!hidden) throw new Error("the chip keeps its slot");
+    fireEvent.click(hidden);
+    await wait(0);
+    expect(t.calls).toEqual([]);
+  });
+
+  it("offers itself after an answer and runs the same undo as Z", async () => {
+    const t = await mount();
+    await answer(t.session);
+    const offered = chip();
+    if (!offered) throw new Error("no undo chip");
+    expect(slot()).not.toHaveAttribute("aria-hidden");
+    expect(slot()).not.toHaveAttribute("inert");
+    expect(offered).toHaveTextContent("Z");
+    fireEvent.click(offered);
+    await wait(0);
+    await wait(0);
+    expect(t.calls).toEqual(["undo"]);
+  });
+
+  it("goes after 5 s and can no longer be clicked", async () => {
+    const t = await mount();
+    await answer(t.session);
+    await wait(4999);
+    expect(chip()).not.toBeNull();
+    await wait(1);
+    expectGone();
+    const hidden = slot()?.querySelector("button");
+    if (!hidden) throw new Error("the chip keeps its slot");
+    fireEvent.click(hidden);
+    await wait(0);
+    expect(t.calls).toEqual([]);
+  });
+
+  it("hands focus to the card area when it goes while focused", async () => {
+    const t = await mount();
+    await answer(t.session);
+    const offered = chip();
+    if (!offered) throw new Error("no undo chip");
+    offered.focus();
+    const area = screen.getByRole("region", { name: "Card area" });
+    const focus = vi.spyOn(area, "focus");
+    await wait(5000);
+    expectGone();
+    expect(area).toHaveFocus();
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(t.calls).toEqual([]);
+  });
+
+  it("an Undo of an answer is no longer counted by the session bar; Redo counts it again", async () => {
+    const t = await mount();
+    // The fake collection: undo puts the last answered card back at the head, redo takes it out.
+    let undone: (typeof t.queue)[number] | undefined;
+    t.api.collectionUndo = () => {
+      t.calls.push("undo");
+      undone = fakeCard(t.answers.at(-1)?.cardId ?? 0);
+      t.queue.unshift(undone);
+      return out(null, "answerCard");
+    };
+    t.api.collectionRedo = () => {
+      t.calls.push("redo");
+      if (undone) t.queue.splice(t.queue.indexOf(undone), 1);
+      return out(null, "answerCard");
+    };
+    const bar = () => screen.getByRole("progressbar", { name: "Session progress" });
+    await answer(t.session);
+    await answer(t.session);
+    expect(bar()).toHaveAttribute("aria-valuenow", "67");
+    act(() => {
+      t.bus.dispatch("undo", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    expect(t.calls).toEqual(["undo"]);
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
+    act(() => {
+      t.bus.dispatch("redo", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    expect(bar()).toHaveAttribute("aria-valuenow", "67");
+  });
+
+  it("an Undo of something else leaves the answers counted", async () => {
+    const t = await mount();
+    await answer(t.session);
+    const bar = () => screen.getByRole("progressbar", { name: "Session progress" });
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
+    act(() => {
+      t.bus.dispatch("undo", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    expect(t.calls).toEqual(["undo"]);
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
+  });
+
+  it("restarts its 5 s on each new answer", async () => {
+    const t = await mount();
+    await answer(t.session);
+    await wait(4000);
+    await answer(t.session);
+    await wait(4000);
+    expect(chip()).not.toBeNull();
+    await wait(1000);
+    expectGone();
   });
 });
 
