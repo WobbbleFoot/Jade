@@ -34,6 +34,8 @@ export interface StudyEndProps extends StudyEndActions {
   data: EndData | null;
   /** The countdown to the next learning card reached 0: the card is due. */
   onWaitOver?: () => void;
+  /** Keep going may be offered (not after a collection session: it would study the same set). */
+  canKeepGoing?: boolean;
 }
 
 /** Seconds left on core's wait, ticking each second; calls `onOver` once at 0. */
@@ -80,7 +82,13 @@ function Fact({ value, label, timer }: { value: string; label: string; timer?: b
   );
 }
 
-export function StudyEnd({ data, onKeepGoing, onBackToday, onWaitOver }: StudyEndProps) {
+export function StudyEnd({
+  data,
+  onKeepGoing,
+  onBackToday,
+  onWaitOver,
+  canKeepGoing = true,
+}: StudyEndProps) {
   const headingId = useId();
   const wait = data?.nextLearnSecs ?? null;
   const left = useCountdown(wait ?? 0, onWaitOver);
@@ -126,7 +134,7 @@ export function StudyEnd({ data, onKeepGoing, onBackToday, onWaitOver }: StudyEn
     );
   }
 
-  const keepGoing = due !== null && due > 0;
+  const keepGoing = canKeepGoing && due !== null && due > 0;
   return (
     <div data-screen-scroller="" className="min-h-0 flex-1 overflow-y-auto">
       <section aria-labelledby={headingId} className={COLUMN}>
@@ -178,7 +186,11 @@ export function StudyEnd({ data, onKeepGoing, onBackToday, onWaitOver }: StudyEn
 export function StudyEndLoader({
   load,
   ...actions
-}: StudyEndActions & { load: () => Promise<EndData>; onWaitOver: () => void }) {
+}: StudyEndActions & {
+  load: () => Promise<EndData>;
+  onWaitOver: () => void;
+  canKeepGoing: boolean;
+}) {
   const [data, setData] = useState<EndData | null>(null);
   useEffect(() => {
     let live = true;

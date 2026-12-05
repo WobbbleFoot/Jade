@@ -181,6 +181,7 @@ export function StudyScreen({
             onBackToday={() => bus.dispatch("goToday", "program")}
             // The learning card is due: study it, in the session's own scope.
             onWaitOver={() => void session.start()}
+            canKeepGoing={scope !== "collection"}
           />
         }
       />

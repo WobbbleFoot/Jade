@@ -356,6 +356,24 @@ describe("Keep going", () => {
     expect(t.dispatch).not.toHaveBeenCalled();
   });
 
+  it("a collection session offers no Keep going: it would study the same set (r1 #5)", async () => {
+    requestStudyScope("collection");
+    await mountEnd("default");
+    expect(screen.queryByRole("button", { name: /Keep going/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Back to Today" })).toHaveAttribute(
+      "data-variant",
+      "primary",
+    );
+  });
+
+  it("after Keep going, the next end screen offers no Keep going (r1 #5)", async () => {
+    await mountEnd("default");
+    fireEvent.click(screen.getByRole("button", { name: /Keep going/ }));
+    await settled();
+    expect(headline()).toHaveTextContent("6 cards done.");
+    expect(screen.queryByRole("button", { name: /Keep going/ })).toBeNull();
+  });
+
   it("Back to Today goes through the command bus", async () => {
     const t = await mountEnd("default");
     fireEvent.click(screen.getByRole("button", { name: "Back to Today" }));
