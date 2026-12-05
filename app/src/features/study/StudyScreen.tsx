@@ -154,6 +154,16 @@ export function StudyScreen({
     showScope("collection");
     void session.start();
   };
+  // A learning card is due: study it, in the session's own scope. Once per card shown, so a
+  // restart that finds no card (core's count and the queue disagree) ends on the end screen.
+  const dueRestartAt = useRef(-1);
+  const studyDueCard = () => {
+    const seq = session.getSnapshot().shownSeq;
+    if (dueRestartAt.current === seq) return false;
+    dueRestartAt.current = seq;
+    void session.start();
+    return true;
+  };
   // Settings › Study, as saved in the collection (this session or an earlier one).
   const { ui, prefs } = useAppSettings();
   return (
@@ -179,8 +189,7 @@ export function StudyScreen({
             load={loadEndData}
             onKeepGoing={keepGoing}
             onBackToday={() => bus.dispatch("goToday", "program")}
-            // The learning card is due: study it, in the session's own scope.
-            onWaitOver={() => void session.start()}
+            onWaitOver={studyDueCard}
             canKeepGoing={scope !== "collection"}
           />
         }

@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton } from "../../design/primitives/Skeleton";
+import { TILE_SURFACE } from "../../design/primitives/Tile";
 import { remaining, waitOf } from "../deck/model";
 import { TodayRing } from "../home/TodayRing";
 import type { EndData } from "./end-data";
@@ -16,11 +17,10 @@ import { STUDY_STRINGS } from "./strings";
 const S = STUDY_STRINGS.summary;
 
 /**
- * A fact tile: the tile surface (`TILE`'s fill and its contrast hairline) at the tall radius
+ * A fact tile: the tile surface (`TILE_SURFACE`, the fill and its contrast hairline) at the tall radius
  * (§2.4 `--r-tall`), too tall to be a pill.
  */
-const FACT =
-  "flex min-w-36 flex-col items-center gap-0.5 rounded-tall bg-content px-5 py-4 contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-separator";
+const FACT = `flex min-w-36 flex-col items-center gap-0.5 rounded-tall px-5 py-4 ${TILE_SURFACE}`;
 
 const COLUMN =
   "mx-auto flex min-h-full w-full max-w-180 flex-col items-center justify-center gap-6 px-6 py-12 text-center";
@@ -33,8 +33,11 @@ export interface StudyEndActions {
 export interface StudyEndProps extends StudyEndActions {
   /** Null while it loads. */
   data: EndData | null;
-  /** The countdown to the next learning card reached 0: the card is due. */
-  onWaitOver?: () => void;
+  /**
+   * A learning card is due (the countdown reached 0, or core said it is due now): study it.
+   * Answers false when it will not restart (it just did, and found no card).
+   */
+  onWaitOver?: () => boolean;
   /** Keep going may be offered (not after a collection session: it would study the same set). */
   canKeepGoing?: boolean;
 }
@@ -92,18 +95,29 @@ export function StudyEnd({
 }: StudyEndProps) {
   const headingId = useId();
   const root = useRef<HTMLDivElement>(null);
-  const loaded = data !== null;
+  // A learning card due now: the session restarts at once, and the end screen keeps its loading
+  // shape meanwhile (no flash). If it will not restart, the end screen shows, with no wait.
+  const dueNow = data?.nextLearnSecs === 0;
+  const [refused, setRefused] = useState(false);
+  const waitOver = useRef(onWaitOver);
+  useEffect(() => {
+    waitOver.current = onWaitOver;
+  });
+  useEffect(() => {
+    if (dueNow && waitOver.current?.() !== true) setRefused(true);
+  }, [dueNow]);
+  const shown = data !== null && (!dueNow || refused);
   // The card area that held focus is gone: the end screen's one action takes it (WCAG 2.4.3).
   useEffect(() => {
-    if (loaded && focusIsLost())
+    if (shown && focusIsLost())
       root.current
         ?.querySelector<HTMLElement>("[data-screen-action]")
         ?.focus({ preventScroll: true });
-  }, [loaded]);
-  const wait = data?.nextLearnSecs ?? null;
+  }, [shown]);
+  const wait = dueNow ? null : (data?.nextLearnSecs ?? null);
   const left = useCountdown(wait ?? 0, onWaitOver);
 
-  if (data === null) {
+  if (!shown) {
     // The screen's shape, shown after 150 ms (each Skeleton waits on its own).
     return (
       <div className={COLUMN} role="status" aria-busy="true" aria-label={S.loading}>
@@ -200,7 +214,7 @@ export function StudyEndLoader({
   ...actions
 }: StudyEndActions & {
   load: () => Promise<EndData>;
-  onWaitOver: () => void;
+  onWaitOver: () => boolean;
   canKeepGoing: boolean;
 }) {
   const [data, setData] = useState<EndData | null>(null);

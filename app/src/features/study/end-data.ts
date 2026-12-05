@@ -30,8 +30,8 @@ export interface EndData {
   /** Where the ring was on Today's last visit (0..1), when the query client still has it. */
   ringFrom: number | null;
   /**
-   * Seconds until the session deck's next learning card, when core says one is waiting (over 0:
-   * core clamps a due card to 0). Core has it per deck only, so a collection session has none.
+   * Seconds until the session deck's next learning card, when core says one is waiting; 0 when it
+   * is already due (core clamps it). Core has it per deck only, so a collection session has none.
    */
   nextLearnSecs: number | null;
   /** Cards still due today across the collection (Keep going's count). */
@@ -77,7 +77,7 @@ export async function loadEnd(
     summary,
     nextLearnSecs:
       scope === "currentDeck" && congrats && congrats.learnRemaining > 0
-        ? congrats.secsUntilNextLearn || null
+        ? congrats.secsUntilNextLearn
         : null,
     // Read with Today's data (best effort there): absent when that read failed.
     streak: today ? today.streak : null,
