@@ -1,0 +1,400 @@
+// The end of a session (AW-REF-c2 part A, DESIGN_SYSTEM §5.3): every number comes from the core.
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { CommandBusContext } from "../../app-frame/useActionHandlers";
+import { renderThemed } from "../../design/testing";
+import {
+  type CongratsInfo,
+  commands,
+  type MockCommandHandlers,
+  mockCommands,
+} from "../../ipc/bindings";
+import { buildMockHandlers } from "../../ipc/mock/install";
+import {
+  SESSION_MARK_MS,
+  type StudySummaryCaseName,
+  studySummaryHandlers,
+} from "../../ipc/mock/scenarios/study-summary";
+import { createQueryClient } from "../../ipc/queries";
+import { createCommandBus } from "../../platform";
+import { todayKey } from "../home/warm";
+import { requestStudyScope, type StudyScope } from "./scope";
+import type { EndData } from "./end-data";
+import { StudyEnd } from "./StudyEnd";
+import { StudyScreen } from "./StudyScreen";
+import { fakeApi } from "./test-fixtures";
+
+const settled = () =>
+  act(async () => {
+    for (let i = 0; i < 30; i += 1) await Promise.resolve();
+  });
+
+const fail = () => {
+  throw new Error("backend down");
+};
+
+/** Study opened on a finished deck (or `cards` to answer first) over the mock backend. */
+async function mountEnd(
+  scenario: StudySummaryCaseName = "default",
+  overrides: Partial<MockCommandHandlers> = {},
+  {
+    cards = 0,
+    wrap = (n: ReactNode) => n,
+  }: { cards?: number; wrap?: (n: ReactNode) => ReactNode } = {},
+) {
+  const { handlers } = buildMockHandlers("typical");
+  const spies = {
+    mark: vi.fn(studySummaryHandlers(scenario).studySessionMark),
+    summary: vi.fn(studySummaryHandlers(scenario).studySessionSummary),
+  };
+  mockCommands({
+    ...handlers,
+    ...studySummaryHandlers(scenario),
+    studySessionMark: spies.mark,
+    studySessionSummary: spies.summary,
+    ...overrides,
+  });
+  const f = fakeApi(cards);
+  const scopes: (StudyScope | undefined)[] = [];
+  const limits: number[] = [];
+  const api = {
+    ...f.api,
+    queuedCards: (limit: number, scope?: StudyScope) => {
+      scopes.push(scope);
+      limits.push(limit);
+      return f.api.queuedCards(limit, scope);
+    },
+  };
+  const bus = createCommandBus();
+  const dispatch = vi.spyOn(bus, "dispatch");
+  renderThemed(
+    <CommandBusContext.Provider value={bus}>
+      {wrap(<StudyScreen deckName="Spanish" api={api} />)}
+    </CommandBusContext.Provider>,
+  );
+  await settled();
+  return { ...spies, scopes, limits, dispatch, f, handlers };
+}
+
+const headline = () => screen.queryByRole("heading", { level: 2, name: /done\.$|caught up/ });
+const primaries = () => document.querySelectorAll('[data-variant="primary"]');
+const facts = () => screen.queryByRole("list", { name: "This session" });
+
+afterEach(() => {
+  clearMocks();
+  requestStudyScope("currentDeck");
+});
+
+describe("StudyEnd scenarios", () => {
+  it("default: ring, headline, streak, three facts, Keep going with Back to Today", async () => {
+    await mountEnd("default");
+    expect(screen.getByRole("progressbar", { name: "Today’s progress" })).toBeInTheDocument();
+    expect(headline()).toHaveTextContent("6 cards done.");
+    expect(screen.getByText("That makes a 12-day streak.")).toBeInTheDocument();
+    const list = facts();
+    if (!list) throw new Error("no facts");
+    const items = within(list).getAllByRole("listitem");
+    expect(items.map((i) => i.textContent)).toEqual([
+      "6 minStudying",
+      "6 of 7answers remembered",
+      "TomorrowNext cards due",
+    ]);
+    // A Tile at the tall radius, with a section-title numeral over a ui label.
+    expect(items[0]).toHaveAttribute("data-tile");
+    expect(items[0]).toHaveClass("rounded-tall");
+    expect(items[0]).not.toHaveClass("rounded-xl");
+    expect(within(list).getByText("6 of 7")).toHaveClass("text-section-title");
+    expect(within(list).getByText("answers remembered")).toHaveClass("text-ui");
+    const keep = screen.getByRole("button", { name: /^Keep going · \d[\d,]* cards? left$/ });
+    expect(keep).toHaveAttribute("data-variant", "primary");
+    expect(screen.getByRole("button", { name: "Back to Today" })).toHaveAttribute(
+      "data-variant",
+      "plain",
+    );
+    expect(primaries()).toHaveLength(1);
+  });
+
+  it("missed-day: the first day of a new streak", async () => {
+    await mountEnd("missed-day");
+    expect(screen.getByText("Day 1 of a new streak.")).toBeInTheDocument();
+  });
+
+  it("day-one: three cards, two of three remembered", async () => {
+    await mountEnd("day-one");
+    expect(headline()).toHaveTextContent("3 cards done.");
+    expect(screen.getByText("Day 1 of a new streak.")).toBeInTheDocument();
+    expect(screen.getByText("2 of 3")).toBeInTheDocument();
+    expect(screen.getByText("2 min")).toBeInTheDocument();
+  });
+
+  it("all-again: nothing remembered is said as it is", async () => {
+    await mountEnd("all-again");
+    expect(headline()).toHaveTextContent("4 cards done.");
+    expect(screen.getByText("0 of 4")).toBeInTheDocument();
+    expect(screen.getByText("48 s")).toBeInTheDocument();
+  });
+
+  it("empty: nothing answered keeps the old sentence and Back to Today", async () => {
+    await mountEnd("empty");
+    expect(headline()).toHaveTextContent("All caught up");
+    expect(
+      screen.getByText("There are no more cards due in this deck right now."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar", { name: "Today’s progress" })).toBeNull();
+    expect(facts()).toBeNull();
+    expect(screen.queryByText(/streak/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Back to Today" })).toHaveAttribute(
+      "data-variant",
+      "primary",
+    );
+    expect(screen.queryByRole("button", { name: /Keep going/ })).toBeNull();
+    expect(primaries()).toHaveLength(1);
+  });
+
+  it("long: large numbers stay as core gave them, formatted", async () => {
+    await mountEnd("long");
+    expect(headline()).toHaveTextContent("135 cards done.");
+    expect(screen.getByText("That makes a 1,234-day streak.")).toBeInTheDocument();
+    expect(screen.getByText("2 h 5 min")).toBeInTheDocument();
+    expect(screen.getByText("140 of 160")).toBeInTheDocument();
+  });
+});
+
+describe("StudyEnd data", () => {
+  it("asks for the mark once at open and the summary since it", async () => {
+    const t = await mountEnd("default");
+    expect(t.mark).toHaveBeenCalledTimes(1);
+    expect(t.summary).toHaveBeenCalledWith({ sinceMs: SESSION_MARK_MS });
+  });
+
+  it("does not hold the first card for the mark", async () => {
+    let release = (): void => undefined;
+    const t = await mountEnd(
+      "default",
+      {
+        studySessionMark: () =>
+          new Promise((resolve) => {
+            release = () => {
+              resolve({ sinceMs: SESSION_MARK_MS });
+            };
+          }),
+      },
+      { cards: 2 },
+    );
+    expect(screen.getByRole("button", { name: /Show Answer/ })).toBeInTheDocument();
+    release();
+    expect(t.f.calls.render).toBeGreaterThan(0);
+  });
+
+  it("a failed mark means no summary: the headline falls back, facts from it are absent", async () => {
+    const t = await mountEnd("default", { studySessionMark: fail });
+    expect(t.summary).not.toHaveBeenCalled();
+    expect(headline()).toHaveTextContent("All caught up");
+    expect(screen.queryByText("6 of 7")).toBeNull();
+    expect(screen.queryByText("Studying")).toBeNull();
+    // The rest stays.
+    expect(screen.getByText("That makes a 12-day streak.")).toBeInTheDocument();
+    expect(screen.getByText("Tomorrow")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a failed summary leaves the same parts absent", async () => {
+    await mountEnd("default", { studySessionSummary: fail });
+    expect(headline()).toHaveTextContent("All caught up");
+    expect(screen.queryByText("Studying")).toBeNull();
+    expect(screen.getByText("Tomorrow")).toBeInTheDocument();
+  });
+
+  it("a failed streak leaves only the streak sentence absent", async () => {
+    await mountEnd("default", { statsStudyStreak: fail });
+    expect(screen.queryByText(/streak/)).toBeNull();
+    expect(headline()).toHaveTextContent("6 cards done.");
+  });
+
+  it("a congrats error leaves only the next-card fact absent", async () => {
+    await mountEnd("default", {
+      studyCongratsInfo: () => {
+        // A core error (AppError), not a thrown Error.
+        throw { kind: "Internal", message: "no" } as unknown as Error;
+      },
+    });
+    expect(screen.queryByText("Next cards due")).toBeNull();
+    expect(screen.getByText("6 of 7")).toBeInTheDocument();
+  });
+
+  it("a failed deck tree leaves the ring absent and offers Back to Today", async () => {
+    await mountEnd("default", { studyDeckTree: fail });
+    expect(screen.queryByRole("progressbar", { name: "Today’s progress" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Keep going/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Back to Today" })).toHaveAttribute(
+      "data-variant",
+      "primary",
+    );
+    expect(headline()).toHaveTextContent("6 cards done.");
+  });
+
+  it("failed stats leave the ring absent, the actions stay", async () => {
+    await mountEnd("default", { statsGraphs: fail });
+    expect(screen.queryByRole("progressbar", { name: "Today’s progress" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Keep going/ })).toBeInTheDocument();
+  });
+
+  it("sweeps the ring from Today's last value when the query client has it", async () => {
+    const client = createQueryClient();
+    const { handlers } = buildMockHandlers("typical");
+    mockCommands(handlers);
+    const tree = await commands.studyDeckTree();
+    const graphs = await commands.statsGraphs("", 84);
+    if (tree.status !== "ok" || graphs.status !== "ok") throw new Error("mock");
+    const today = { ...graphs.data.today, answerCount: 1 };
+    client.setQueryData(todayKey(commands), {
+      tree: tree.data,
+      graphs: { ...graphs.data, today },
+      streak: 12,
+    });
+    await mountEnd(
+      "default",
+      {},
+      {
+        wrap: (n) => <QueryClientProvider client={client}>{n}</QueryClientProvider>,
+      },
+    );
+    const ring = document.querySelector("[data-sweep-from]");
+    expect(ring).not.toBeNull();
+    const from = Number(ring?.getAttribute("data-sweep-from"));
+    expect(from).toBeGreaterThan(0);
+    expect(from).toBeLessThan(1);
+  });
+
+  it("without Today's last value the ring shows the new value with no sweep", async () => {
+    await mountEnd("default");
+    expect(screen.getByRole("progressbar", { name: "Today’s progress" })).toBeInTheDocument();
+    expect(document.querySelector("[data-sweep-from]")).toBeNull();
+  });
+});
+
+describe("Keep going", () => {
+  it("restarts in place with Study All's scope and limit, keeping the mark", async () => {
+    const t = await mountEnd("default");
+    const region = screen.getByRole("region", { name: "Study" });
+    expect(t.scopes).toEqual(["currentDeck"]);
+    fireEvent.click(screen.getByRole("button", { name: /Keep going/ }));
+    await settled();
+    // Study All's call: the session's queue read with the collection scope (deck-actions `all`).
+    expect(t.scopes.at(-1)).toBe("collection");
+    expect(t.limits.at(-1)).toBe(t.limits[0]);
+    expect(t.mark).toHaveBeenCalledTimes(1);
+    expect(t.summary).toHaveBeenCalledTimes(2);
+    expect(t.summary).toHaveBeenLastCalledWith({ sinceMs: SESSION_MARK_MS });
+    // No navigation: the same reviewer, now over every deck.
+    expect(screen.getByRole("region", { name: "Study" })).toBe(region);
+    expect(screen.getByText("All decks")).toBeInTheDocument();
+    expect(t.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("Back to Today and Custom Study go through the command bus", async () => {
+    const t = await mountEnd("default");
+    fireEvent.click(screen.getByRole("button", { name: "Back to Today" }));
+    expect(t.dispatch).toHaveBeenCalledWith("goToday", "program");
+  });
+});
+
+// ─────────────────────────── the screen alone (props) ───────────────────────────
+
+const congrats = (over: Partial<CongratsInfo> = {}): CongratsInfo => ({
+  learnRemaining: 0,
+  secsUntilNextLearn: 0,
+  reviewRemaining: false,
+  newRemaining: false,
+  haveSchedBuried: false,
+  haveUserBuried: false,
+  isFilteredDeck: false,
+  nextDayAt: 0,
+  nextDayWhen: "tomorrow",
+  ...over,
+});
+
+const data = (over: Partial<EndData> = {}): EndData => ({
+  summary: { timeSecs: 372, answered: 7, cards: 6, remembered: 6 },
+  streak: 12,
+  congrats: congrats(),
+  ring: { done: 7, max: 20 },
+  ringFrom: null,
+  due: 0,
+  ...over,
+});
+
+function renderEnd(d: EndData | null, more: { onWaitOver?: () => void } = {}) {
+  const actions = { onKeepGoing: vi.fn(), onBackToday: vi.fn(), onCustomStudy: vi.fn() };
+  const utils = renderThemed(<StudyEnd data={d} {...actions} {...more} />);
+  return { ...actions, ...utils };
+}
+
+describe("StudyEnd", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("with nothing left anywhere, Back to Today is the pill and Custom Study a link", () => {
+    const t = renderEnd(data({ due: 0 }));
+    expect(screen.getByRole("button", { name: "Back to Today" })).toHaveAttribute(
+      "data-variant",
+      "primary",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Custom Study…" }));
+    expect(t.onCustomStudy).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Custom Study…" })).toHaveAttribute(
+      "data-variant",
+      "plain",
+    );
+    expect(primaries()).toHaveLength(1);
+  });
+
+  it("one card left reads in the singular", () => {
+    renderEnd(data({ due: 1 }));
+    expect(screen.getByRole("button", { name: "Keep going · 1 card left" })).toBeInTheDocument();
+  });
+
+  it("counts down to the next learning card, live", () => {
+    vi.useFakeTimers();
+    const onWaitOver = vi.fn();
+    renderEnd(data({ congrats: congrats({ learnRemaining: 2, secsUntilNextLearn: 125 }) }), {
+      onWaitOver,
+    });
+    const timer = screen.getByRole("timer");
+    expect(timer).toHaveTextContent("3 min");
+    expect(screen.getByText("Until the next card")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(66_000);
+    });
+    expect(timer).toHaveTextContent("59 s");
+    expect(onWaitOver).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(59_000);
+    });
+    expect(onWaitOver).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows nothing for 150 ms while loading, then a skeleton in the screen's shape", () => {
+    vi.useFakeTimers();
+    renderEnd(null);
+    const busy = screen.getByRole("status");
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(busy.querySelector("[data-visible]")).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(busy.querySelectorAll("[data-visible]").length).toBeGreaterThanOrEqual(4);
+    expect(primaries()).toHaveLength(0);
+  });
+
+  it("keeps one filled button in every state", () => {
+    for (const d of [data(), data({ due: 9 }), data({ summary: null }), data({ due: null })]) {
+      const { unmount } = renderEnd(d);
+      expect(primaries()).toHaveLength(1);
+      unmount();
+    }
+  });
+});

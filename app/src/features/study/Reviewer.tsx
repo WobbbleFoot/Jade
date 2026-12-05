@@ -16,6 +16,7 @@
 import { ChevronLeft } from "lucide-react";
 import {
   type CSSProperties,
+  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
@@ -560,6 +561,8 @@ export interface ReviewerProps {
   sheetOpen?: boolean;
   /** Wall clock in ms (tests). */
   now?: () => number;
+  /** The end of the session, shown when the queue is done (`StudyEnd`). */
+  end?: ReactNode;
 }
 
 export type CardWidth = "narrow" | "default" | "wide";
@@ -589,6 +592,7 @@ export function Reviewer({
   cardWidth = "default",
   sheetOpen = false,
   now = Date.now,
+  end,
 }: ReviewerProps) {
   const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const appearance = useOptionalAppearance();
@@ -852,18 +856,20 @@ export function Reviewer({
       </header>
 
       {snap.phase === "done" ? (
-        <EmptyState
-          title={STUDY_STRINGS.done.title}
-          description={STUDY_STRINGS.done.description}
-          action={
-            onExit && (
-              <Button variant="primary" onClick={onExit} data-screen-action="">
-                {STUDY_STRINGS.done.back}
-              </Button>
-            )
-          }
-          className="flex-1"
-        />
+        (end ?? (
+          <EmptyState
+            title={STUDY_STRINGS.done.title}
+            description={STUDY_STRINGS.done.description}
+            action={
+              onExit && (
+                <Button variant="primary" onClick={onExit} data-screen-action="">
+                  {STUDY_STRINGS.done.back}
+                </Button>
+              )
+            }
+            className="flex-1"
+          />
+        ))
       ) : snap.phase === "error" ? (
         <EmptyState
           title={STUDY_STRINGS.error.title}
