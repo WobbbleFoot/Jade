@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { motionState, onMotionState, resetLadder } from "../../design/frame-probe";
 import {
   SPRINGS,
   type SpringName,
@@ -16,6 +17,41 @@ const NAMES = Object.keys(SPRINGS) as SpringName[];
  * Motion lab (P10.07): tune a spring and watch it. Copy the numbers into `SPRINGS` (motion.ts)
  * once they feel right. Honours Reduce Motion (the ball crossfades instead of travelling).
  */
+/**
+ * The frame-time probe (§2.5, AW-MOTION-b b3): the last screen change's frame times in this window
+ * and the device's ladder level (3 full, 2 no shared title, 1 fade only, 0 instant), with a reset.
+ */
+function FrameProbePanel() {
+  const { last, level } = useSyncExternalStore(onMotionState, motionState);
+  const ms = (n: number | undefined) => (n === undefined ? "—" : `${String(Math.round(n))} ms`);
+  const rows: [string, string][] = [
+    ["Worst", ms(last?.worst)],
+    ["Median", ms(last?.median)],
+    ["Frames", last ? String(last.frames) : "—"],
+    ["Level", String(level)],
+  ];
+  return (
+    <section aria-label="Frame-time probe" className="flex flex-col gap-2">
+      <span className="text-ui text-label-2">
+        {last ? `${last.from} → ${last.to}` : "No screen change timed yet"}
+      </span>
+      <dl className="grid grid-cols-4 gap-3">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex flex-col">
+            <dt className="text-fine text-label-2">{label}</dt>
+            <dd className="text-ui tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div>
+        <Button variant="secondary" size="sm" onClick={resetLadder}>
+          Reset ladder
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 export function MotionLab() {
   const reduced = useReducedMotion();
   const [preset, setPreset] = useState<SpringName>("smooth");
@@ -103,6 +139,7 @@ export function MotionLab() {
         <br />
         {`transition-timing-function: ${css.easing}; duration: ${String(css.durationMs)}ms`}
       </code>
+      <FrameProbePanel />
     </div>
   );
 }
