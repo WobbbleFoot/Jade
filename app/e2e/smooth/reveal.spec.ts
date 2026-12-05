@@ -72,10 +72,16 @@ async function scrollTileIn(tile: Locator, fraction: number) {
   }, fraction);
 }
 
+/**
+ * The tile's opacity, and whether its transform moves it at all. At the end of its range the
+ * reveal holds the identity transform (Chromium reports `matrix(1, 0, 0, 1, 0, 0)`, not `none`):
+ * that is the static look.
+ */
 const look = (tile: Locator) =>
   tile.evaluate((el) => {
     const s = getComputedStyle(el);
-    return { opacity: Number(s.opacity), transform: s.transform };
+    const still = s.transform === "none" || new DOMMatrixReadOnly(s.transform).isIdentity;
+    return { opacity: Number(s.opacity), still };
   });
 
 const revealOn = (tile: Locator) =>
@@ -99,7 +105,7 @@ test.describe("Today: the below-the-fold reveal (§2.5 Scroll)", () => {
     // Waiting below the fold: transparent, a rise below its place, on the reveal's timeline.
     expect(await revealOn(tile)).toHaveLength(1);
     expect(await look(tile)).toMatchObject({ opacity: 0 });
-    expect((await look(tile)).transform).not.toBe("none");
+    expect((await look(tile)).still).toBe(false);
     await resetShifts(page);
 
     // A tenth of it in: part way (scroll-linked, not a timed play).
@@ -110,7 +116,7 @@ test.describe("Today: the below-the-fold reveal (§2.5 Scroll)", () => {
 
     // All of it in: the static look.
     await scrollTileIn(tile, 1);
-    await expect.poll(() => look(tile)).toEqual({ opacity: 1, transform: "none" });
+    await expect.poll(() => look(tile)).toEqual({ opacity: 1, still: true });
 
     const { sum, entries } = await readShifts(page, { includeInput: true });
     expect(sum, JSON.stringify(entries)).toBe(0);
@@ -136,7 +142,9 @@ test.describe("Today: the below-the-fold reveal (§2.5 Scroll)", () => {
           const prev = seen[key] ?? { min: 1, moved: false };
           seen[key] = {
             min: Math.min(prev.min, Number(s.opacity)),
-            moved: prev.moved || s.transform !== "none",
+            moved:
+              prev.moved ||
+              (s.transform !== "none" && !new DOMMatrixReadOnly(s.transform).isIdentity),
           };
         }
         requestAnimationFrame(tick);
@@ -163,10 +171,10 @@ test.describe("Today: the below-the-fold reveal (§2.5 Scroll)", () => {
     await expect(page.locator("html")).toHaveClass(/\breduce-motion\b/);
     const tile = await firstBelowFold(page);
     expect(await revealOn(tile)).toEqual([]);
-    expect(await look(tile)).toEqual({ opacity: 1, transform: "none" });
+    expect(await look(tile)).toEqual({ opacity: 1, still: true });
     await scrollTileIn(tile, 0.1);
-    expect(await look(tile)).toEqual({ opacity: 1, transform: "none" });
+    expect(await look(tile)).toEqual({ opacity: 1, still: true });
     await scrollTileIn(tile, 1);
-    expect(await look(tile)).toEqual({ opacity: 1, transform: "none" });
+    expect(await look(tile)).toEqual({ opacity: 1, still: true });
   });
 });
