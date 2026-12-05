@@ -21,6 +21,10 @@ import { BUILT_IN_THEME_IDS } from "./theme/themes";
 import { APPEARANCE_STORAGE_KEY, LEGACY_APPEARANCE_STORAGE_KEY } from "./theme/storage";
 import { computeCustomProperties, evaluateColor, parseRules, substitute } from "./token-cascade";
 
+/** The motion ladder's key (design/frame-probe.ts LADDER_KEY; that module needs a DOM). */
+const LADDER_KEY = "jade.motion-ladder.v1";
+const LINUX_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const bootSource = read("../../public/appearance-boot.js");
 const indexHtml = read("../../index.html");
@@ -48,6 +52,10 @@ interface BootInput {
   storageThrows?: boolean;
   /** `window.matchMedia` is missing. */
   noMatchMedia?: boolean;
+  /** Raw value under the motion ladder's key (`{ level, opaque }`; null: absent). */
+  ladder?: string | null;
+  /** `navigator.userAgent` (default: a Linux webview's). */
+  userAgent?: string;
 }
 
 interface BootResult {
@@ -63,7 +71,9 @@ function boot(input: BootInput = {}): BootResult {
   const items = new Map<string, string>();
   if (input.stored != null) items.set(APPEARANCE_STORAGE_KEY, input.stored);
   if (input.legacy != null) items.set(LEGACY_APPEARANCE_STORAGE_KEY, input.legacy);
+  if (input.ladder != null) items.set(LADDER_KEY, input.ladder);
   const fakeWindow = {
+    navigator: { userAgent: input.userAgent ?? LINUX_UA },
     get localStorage() {
       if (input.storageThrows === true) throw new Error("SecurityError");
       return { getItem: (key: string) => items.get(key) ?? null };
@@ -306,5 +316,34 @@ describe("Tauri configs: native window colour", () => {
     const main = conf("tauri.windows.conf.json").app.windows[0];
     expect(main?.["transparent"]).toBe(true);
     expect(main?.["backgroundColor"]).toBeUndefined();
+  });
+});
+
+describe("appearance-boot.js: the Linux blur switch from the first paint (§2.4, §2.5)", () => {
+  const opaque = (input: BootInput) => boot(input).classes.includes("materials-opaque");
+
+  it("makes materials opaque on a Linux device whose ladder turned blur off", () => {
+    expect(opaque({ ladder: '{"level":1,"opaque":true}' })).toBe(true);
+  });
+
+  it("leaves blur on when the ladder kept it, or holds nothing", () => {
+    expect(opaque({ ladder: '{"level":1,"opaque":false}' })).toBe(false);
+    expect(opaque({})).toBe(false);
+  });
+
+  it("only on Linux", () => {
+    for (const userAgent of [
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/605.1.15",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/131.0",
+    ]) {
+      expect(opaque({ ladder: '{"level":0,"opaque":true}', userAgent }), userAgent).toBe(false);
+    }
+  });
+
+  it("tolerates garbage and blocked storage", () => {
+    for (const ladder of ["{", "null", "[]", '"opaque"', '{"opaque":"yes"}', '{"opaque":1}']) {
+      expect(opaque({ ladder }), ladder).toBe(false);
+    }
+    expect(opaque({ ladder: '{"opaque":true}', storageThrows: true })).toBe(false);
   });
 });
