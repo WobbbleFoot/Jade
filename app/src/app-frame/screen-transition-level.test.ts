@@ -133,6 +133,24 @@ describe("changeScreen's frame timing", () => {
     expect(measure).not.toHaveBeenCalled();
   });
 
+  it("times nothing under Reduce Motion: its 150 ms crossfade is not for the ladder to remove", async () => {
+    const runs = installFakeApi();
+    root.classList.add("reduce-motion");
+    try {
+      const measure = vi.fn(() => vi.fn());
+      const commit = vi.fn();
+      void changeScreen({ direction: "forward", commit, measure });
+      await settle();
+      await runs[0]?.updated;
+      runs[0]?.end();
+      await settle();
+      expect(commit).toHaveBeenCalledTimes(1);
+      expect(measure).not.toHaveBeenCalled();
+    } finally {
+      root.classList.remove("reduce-motion");
+    }
+  });
+
   it("a probe that isn't there yet (still loading) times nothing and changes nothing", async () => {
     const runs = installFakeApi();
     const commit = vi.fn();

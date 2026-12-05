@@ -411,11 +411,14 @@ export function AppFrame({
     }
     pending.current = next;
     setWaitingFor(target);
+    // The probe as this change starts: the first change after launch loads it and stays untimed,
+    // even if it is in by the time the transition's update runs (§2.5).
+    const probe = motion;
     void changeScreen({
       direction,
       kind: screenKind(target.screen),
       level: motionLevel,
-      measure: () => motion?.probeScreen(onShow.screen, target.screen),
+      measure: () => probe?.probeScreen(onShow.screen, target.screen),
       // Test registries bring their own components; only the app's screens have code to fetch.
       prepare: screens === undefined ? () => preloadScreen(target.screen) : undefined,
       // The screen that will show (Today for an Insights visit while it is off): it reports ready.

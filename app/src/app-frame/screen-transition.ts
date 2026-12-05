@@ -28,6 +28,7 @@
  * (no direction or kind marks, so nothing rises or settles: the crossfade alone); 0 the plain swap.
  * An animated change is timed (`measure`) from its swap until the transition ends: the wait with
  * painting paused before it is the designed data wait (A-NAV-DATA-WAIT), not a dropped frame.
+ * Under Reduce Motion nothing is timed.
  *
  * Shared title (§2.5 "Shared element"): a navigation started inside `withSharedTitle` marks the
  * activated deck name `data-shared-title` (theme.css names it `deck-title`) for the old snapshot,
@@ -280,8 +281,9 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     untitle();
     const to = glide && latest() ? document.getElementById("deck-title") : null;
     if (to) title(to);
-    // The swap is in and painting resumes: the transition's frames are timed from here.
-    if (latest()) stopTiming = change.measure?.();
+    // The swap is in and painting resumes: the transition's frames are timed from here. Not under
+    // Reduce Motion: its crossfade is the promised minimum, never the ladder's to remove.
+    if (latest() && !root.classList.contains("reduce-motion")) stopTiming = change.measure?.();
     // `after` waits for the new screen within the whole hold, outside the callback.
     const done = () => {
       if (latest()) settle(entry);
