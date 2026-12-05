@@ -125,14 +125,29 @@ describe("Today screen", () => {
     );
   });
 
-  it("marks each deck tile, and nothing else, for the below-the-fold reveal (§2.5 Scroll)", async () => {
+  it("marks only the deck tiles wholly below the fold when drawn for the reveal (§2.5 Scroll)", async () => {
+    // The screen's scroller ends at 500 px; tile n is drawn from n × 300 px, 250 px tall: the
+    // first in view, the second cut by the fold, the third wholly below it.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const n = [...document.querySelectorAll("[data-deck-tile]")].indexOf(this);
+      const [top, height] = this.hasAttribute("data-screen-scroller")
+        ? [0, 500]
+        : n >= 0
+          ? [n * 300, 250]
+          : [0, 0];
+      return DOMRect.fromRect({ x: 0, y: top, width: 600, height });
+    });
     setup();
     const list = await tiles();
     const deckTiles = [...list.querySelectorAll("[data-deck-tile]")];
-    expect(deckTiles.length).toBeGreaterThan(0);
+    expect(deckTiles.length).toBeGreaterThanOrEqual(3);
     // The tile itself, not the list: the list is the entrance's third step and keeps its rise.
-    expect(deckTiles.every((t) => t.hasAttribute("data-reveal"))).toBe(true);
-    expect(document.querySelectorAll("[data-reveal]")).toHaveLength(deckTiles.length);
+    expect(deckTiles.map((t) => t.hasAttribute("data-reveal"))).toEqual(
+      deckTiles.map((_, n) => n >= 2),
+    );
+    expect(document.querySelectorAll("[data-reveal]")).toHaveLength(deckTiles.length - 2);
     expect(document.querySelectorAll("[data-reveal][data-enter]")).toHaveLength(0);
   });
 
