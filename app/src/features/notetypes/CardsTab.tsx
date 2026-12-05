@@ -20,13 +20,13 @@ import {
   freshFrontField,
   lintTemplate,
   moveItem,
-  nameProblem,
   newTemplate,
   sampleNote,
   SPECIAL_FIELDS,
   uniqueName,
 } from "./logic";
 import { lintMessage, STRINGS } from "./strings";
+import type { CheckName } from "./useDraftCheck";
 
 const TemplateCodeEditor = lazy(() => import("./TemplateCodeEditor"));
 const S = STRINGS.cards;
@@ -37,11 +37,13 @@ export function CardsTab({
   saved,
   draft,
   onChange,
+  checkName,
 }: {
   api: NotetypesApi;
   saved: Notetype;
   draft: Notetype;
   onChange: (next: Notetype) => void;
+  checkName: CheckName;
 }) {
   const [selected, setSelected] = useState(0);
   const [part, setPart] = useState<Part>("front");
@@ -110,13 +112,7 @@ export function CardsTab({
           }}
           canRemove={!cloze && draft.templates.length > 1}
           canReorder={!cloze}
-          validate={(name, idx) =>
-            nameProblem(
-              name,
-              names.filter((_, i) => i !== idx),
-              "template",
-            )
-          }
+          validate={(name, idx) => checkName("templates", idx, name)}
           renameLabel={S.rename}
           moveUpLabel={S.moveUp}
           moveDownLabel={S.moveDown}

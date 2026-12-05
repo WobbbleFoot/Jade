@@ -2,10 +2,10 @@
  * Reorderable, renamable list used for fields and card types: drag to reorder (pointer), move
  * up/down buttons (keyboard and assistive tech), inline rename with validation, delete.
  */
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { IconButton } from "../../design/primitives/IconButton";
 import { TextField } from "../../design/primitives/TextField";
-import type { NameProblem } from "./logic";
+import type { NameProblem } from "../../ipc/bindings";
 import { STRINGS } from "./strings";
 
 const DRAG_TYPE = "application/x-jade-notetype-item";
@@ -21,7 +21,8 @@ export interface ItemListProps {
   /** Disables delete (last item, cloze template…). */
   canRemove: boolean;
   canReorder: boolean;
-  validate: (name: string, idx: number) => NameProblem;
+  /** Core's answer for `name` as item `idx` (`null` = fine). */
+  validate: (name: string, idx: number) => Promise<NameProblem | null>;
   renameLabel: string;
   moveUpLabel: (name: string) => string;
   moveDownLabel: (name: string) => string;
@@ -125,7 +126,10 @@ export function ItemList(props: ItemListProps) {
   );
 }
 
-/** Inline name editor: commits valid names on change, shows the problem otherwise. */
+/**
+ * Inline name editor: asks core about each change, commits a clean name when the answer comes
+ * back, and shows a problem while the field still has focus. Only the newest answer counts.
+ */
 function Row({
   name,
   active,
@@ -136,18 +140,27 @@ function Row({
 }: {
   name: string;
   active: boolean;
-  problem: (name: string) => NameProblem;
+  problem: (name: string) => Promise<NameProblem | null>;
   label: string;
   onFocus: () => void;
   onCommit: (name: string) => void;
 }) {
   const [text, setText] = useState(name);
   const [prev, setPrev] = useState(name);
+  const [issue, setIssue] = useState<NameProblem | null>(null);
+  /** Bumped by every change: an answer for older text is dropped. */
+  const reqSeq = useRef(0);
+  const focused = useRef(false);
+  /** The newest `onCommit`: an answer that lands later must edit the current draft. */
+  const commit = useRef(onCommit);
+  useEffect(() => {
+    commit.current = onCommit;
+  });
   if (prev !== name) {
     setPrev(name);
     setText(name);
+    setIssue(null);
   }
-  const issue = text === name ? null : problem(text);
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <TextField
@@ -156,13 +169,32 @@ function Row({
         size="sm"
         invalid={issue !== null}
         spellCheck={false}
-        onFocus={onFocus}
+        onFocus={() => {
+          focused.current = true;
+          onFocus();
+        }}
         onValueChange={(v) => {
           setText(v);
-          if (problem(v) === null) onCommit(v.trim());
+          const mine = ++reqSeq.current;
+          if (v.trim() === name) {
+            setIssue(null);
+            return;
+          }
+          void problem(v).then((p) => {
+            if (reqSeq.current !== mine) return;
+            if (p === null) {
+              setIssue(null);
+              commit.current(v.trim());
+            } else if (focused.current) {
+              setIssue(p);
+            }
+          });
         }}
         onBlur={() => {
+          // A check still in flight is kept: a clean answer still commits what was typed.
+          focused.current = false;
           setText(name);
+          setIssue(null);
         }}
         className={active ? "font-semibold" : ""}
       />

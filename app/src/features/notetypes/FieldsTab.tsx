@@ -8,17 +8,20 @@ import { TextField } from "../../design/primitives/TextField";
 import { Toggle } from "../../design/primitives/Toggle";
 import type { NoteFieldConfig, Notetype } from "../../ipc/bindings";
 import { ItemList } from "./ItemList";
-import { nameProblem, newField, removeField, reorderFields, uniqueName } from "./logic";
+import { newField, removeField, reorderFields, uniqueName } from "./logic";
 import { STRINGS } from "./strings";
+import type { CheckName } from "./useDraftCheck";
 
 const S = STRINGS.fields;
 
 export function FieldsTab({
   draft,
   onChange,
+  checkName,
 }: {
   draft: Notetype;
   onChange: (next: Notetype) => void;
+  checkName: CheckName;
 }) {
   const [selected, setSelected] = useState(0);
   const sel = Math.min(selected, draft.fields.length - 1);
@@ -61,13 +64,7 @@ export function FieldsTab({
           }}
           canRemove={draft.fields.length > 1}
           canReorder
-          validate={(name, idx) =>
-            nameProblem(
-              name,
-              names.filter((_, i) => i !== idx),
-              "field",
-            )
-          }
+          validate={(name, idx) => checkName("fields", idx, name)}
           renameLabel={S.rename}
           moveUpLabel={S.moveUp}
           moveDownLabel={S.moveDown}

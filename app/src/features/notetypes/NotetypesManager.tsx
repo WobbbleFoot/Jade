@@ -28,10 +28,11 @@ import { ErrorView, Loading } from "./shared";
 import { defaultApi, type NotetypesApi } from "./api";
 import { CardsTab } from "./CardsTab";
 import { FieldsTab } from "./FieldsTab";
-import { isDirty, isSchemaChange } from "./logic";
+import { isDirty } from "./logic";
 import { OptionsTab } from "./OptionsTab";
 import { saveErrorMessage } from "./saveError";
 import { STOCK_NAMES, STRINGS } from "./strings";
+import { type CheckName, checkName, useDraftCheck } from "./useDraftCheck";
 
 /** Panels fill their container whatever they hold (P12.07b review). */
 const PANEL = "@container flex min-h-0 w-full min-w-0 flex-1 flex-col";
@@ -480,7 +481,10 @@ function Editor({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const dirty = isDirty(saved, draft);
-  const schema = isSchemaChange(saved, draft);
+  // Core decides what forces a full sync (SCHEMA-CHECK-CORE); the badge shows its newest answer.
+  const check = useDraftCheck(api, saved, draft);
+  const schema = check.result?.schemaChange ?? false;
+  const nameCheck: CheckName = (list, idx, name) => checkName(api, saved, draft, list, idx, name);
   // A full sync is only worth naming in a build that ships sync (A-V1-HIDE-SCOPE).
   const sync = featureEnabled("sync");
   /** Bumped by every save and every edit: a refusal that lands after an edit is stale. */
@@ -520,7 +524,16 @@ function Editor({
     }
   };
   const save = async () => {
-    if (!schema) {
+    // Ask core about exactly this draft: the badge's answer may be for an older one. A failed
+    // check counts as a schema change, so the user still confirms and core's save explains any
+    // refusal (master, SCHEMA-CHECK-CORE part b).
+    const mine = saveSeq.current;
+    setSaving(true);
+    const fresh = await check.checkNow(draft);
+    setSaving(false);
+    // An edit made while core was answering makes this Save stale; the user saves again.
+    if (saveSeq.current !== mine) return;
+    if (fresh !== null && !fresh.schemaChange) {
       await commit();
       return;
     }
@@ -576,10 +589,10 @@ function Editor({
         />
       )}
       <TabPanel value="fields" className={PANEL}>
-        <FieldsTab draft={draft} onChange={change} />
+        <FieldsTab draft={draft} onChange={change} checkName={nameCheck} />
       </TabPanel>
       <TabPanel value="cards" className={PANEL}>
-        <CardsTab api={api} saved={saved} draft={draft} onChange={change} />
+        <CardsTab api={api} saved={saved} draft={draft} onChange={change} checkName={nameCheck} />
       </TabPanel>
       <TabPanel value="options" className={PANEL}>
         <OptionsTab draft={draft} onChange={change} />

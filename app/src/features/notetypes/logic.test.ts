@@ -4,10 +4,8 @@ import {
   fieldCompletions,
   freshFrontField,
   isDirty,
-  isSchemaChange,
   lintTemplate,
   moveItem,
-  nameProblem,
   newField,
   newTemplate,
   removeField,
@@ -47,25 +45,16 @@ describe("moveItem", () => {
   });
 });
 
-// ANALYSIS §23: field/template add, remove or reorder bumps the schema (full sync).
-describe("isSchemaChange", () => {
-  it("is false for renames and options", () => {
+// The full-sync flag and the name rules moved to core (SCHEMA-CHECK-CORE): their cases live in
+// `crates/core/src/notetype/check_tests.rs`. `isDirty` stays here.
+describe("isDirty", () => {
+  it("is true for renames and options", () => {
     const a = nt(["Front", "Back"]);
     const b = structuredClone(a);
     b.fields = b.fields.map((f, i) => (i === 0 ? { ...f, name: "Question" } : f));
     b.config.css = ".card{}";
-    expect(isSchemaChange(a, b)).toBe(false);
     expect(isDirty(a, b)).toBe(true);
-  });
-  it("is true for added, removed and reordered fields", () => {
-    const a = nt(["Front", "Back"]);
-    expect(isSchemaChange(a, { ...a, fields: [...a.fields, newField("Extra")] })).toBe(true);
-    expect(isSchemaChange(a, removeField(a, 1))).toBe(true);
-    expect(isSchemaChange(a, reorderFields(a, 0, 1))).toBe(true);
-  });
-  it("is true for template changes", () => {
-    const a = nt(["Front", "Back"], ["Card 1", "Card 2"]);
-    expect(isSchemaChange(a, { ...a, templates: moveItem(a.templates, 0, 1) })).toBe(true);
+    expect(isDirty(a, structuredClone(a))).toBe(false);
   });
 });
 
@@ -82,16 +71,7 @@ describe("field edits keep the sort field", () => {
   });
 });
 
-describe("nameProblem / uniqueName", () => {
-  it("flags empty, duplicate, reserved and bad characters", () => {
-    expect(nameProblem(" ", [], "field")).toBe("empty");
-    expect(nameProblem("front", ["Front"], "field")).toBe("duplicate");
-    expect(nameProblem("Tags", [], "field")).toBe("reserved");
-    expect(nameProblem("a:b", [], "field")).toBe("characters");
-    expect(nameProblem("#x", [], "field")).toBe("characters");
-    expect(nameProblem("Tags", [], "template")).toBeNull();
-    expect(nameProblem("Back Extra", ["Text"], "field")).toBeNull();
-  });
+describe("uniqueName", () => {
   it("numbers duplicates", () => {
     expect(uniqueName("Field", [])).toBe("Field");
     expect(uniqueName("Field", ["field", "Field 2"])).toBe("Field 3");

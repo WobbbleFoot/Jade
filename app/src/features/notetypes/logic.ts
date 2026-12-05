@@ -1,6 +1,7 @@
 /**
- * Pure helpers for the note types manager (P11.13, DESIGN_SYSTEM §5.7). Core owns validation and
- * rendering; these only shape the draft the user edits and flag obvious mistakes early.
+ * Pure helpers for the note types manager (P11.13, DESIGN_SYSTEM §5.7). Core owns validation,
+ * name checks and rendering; these only shape the draft the user edits and flag obvious template
+ * mistakes early.
  */
 import type { CardTemplate, Note, NoteField, Notetype } from "../../ipc/bindings";
 
@@ -13,63 +14,13 @@ export function moveItem<T>(items: readonly T[], from: number, to: number): T[] 
   return next;
 }
 
-/**
- * True when saving `edited` over `original` changes the schema (fields or templates added,
- * removed or reordered), which forces a full sync (ANALYSIS §23). Renames and options don't.
- * New items have `ord: null`; existing ones keep their saved ordinal.
- */
-export function isSchemaChange(original: Notetype, edited: Notetype): boolean {
-  const ords = (xs: readonly { ord: number | null }[]) => xs.map((x) => x.ord);
-  const same = (a: readonly (number | null)[], b: readonly (number | null)[]) =>
-    a.length === b.length && a.every((v, i) => v === b[i]);
-  return (
-    !same(ords(original.fields), ords(edited.fields)) ||
-    !same(ords(original.templates), ords(edited.templates))
-  );
-}
-
 /** True when the draft differs from the saved note type. */
 export function isDirty(original: Notetype, edited: Notetype): boolean {
   return JSON.stringify(original) !== JSON.stringify(edited);
 }
 
-/** Names the user may not use for a field (they're template keywords). */
-const RESERVED = new Set([
-  "FrontSide",
-  "Tags",
-  "Deck",
-  "Subdeck",
-  "Card",
-  "CardFlag",
-  "Type",
-  "CardID",
-]);
-/** Characters a field name can't contain (they break `{{…}}` parsing). */
-const FORBIDDEN = /[:{}"]/;
-
-export type NameProblem = "empty" | "duplicate" | "reserved" | "characters" | null;
-
-/** Validates a field or template name against the others (case-insensitive duplicates). */
-export function nameProblem(
-  name: string,
-  others: readonly string[],
-  kind: "field" | "template",
-): NameProblem {
-  const trimmed = name.trim();
-  if (!trimmed) return "empty";
-  if (
-    kind === "field" &&
-    (FORBIDDEN.test(trimmed) ||
-      trimmed.startsWith("#") ||
-      trimmed.startsWith("/") ||
-      trimmed.startsWith("^"))
-  )
-    return "characters";
-  if (kind === "field" && RESERVED.has(trimmed)) return "reserved";
-  const lower = trimmed.toLowerCase();
-  if (others.some((o) => o.trim().toLowerCase() === lower)) return "duplicate";
-  return null;
-}
+// Name problems and the full-sync flag come from core (`notetypesCheckDraft`, SCHEMA-CHECK-CORE);
+// see `useDraftCheck.ts`.
 
 /** First of `base`, `base 2`, `base 3`… not in `taken`. */
 export function uniqueName(base: string, taken: readonly string[]): string {

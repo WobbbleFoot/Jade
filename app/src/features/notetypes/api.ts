@@ -9,6 +9,7 @@ export type NotetypesApi = Pick<
   | "notetypesAdd"
   | "notetypesUpdate"
   | "notetypesCardRemovals"
+  | "notetypesCheckDraft"
   | "notetypesClone"
   | "notetypesRemove"
   | "renderNotePreview"

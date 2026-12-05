@@ -633,3 +633,216 @@ describe("calls that throw or come back late (NOTETYPE-SAVE-ERROR-UI r1)", () =>
     expect(screen.queryByText("Couldn’t save the note type")).not.toBeInTheDocument();
   });
 });
+
+// SCHEMA-CHECK-CORE part b: names and the full-sync flag come from core's `notetypesCheckDraft`.
+describe("checks from core (SCHEMA-CHECK-CORE)", () => {
+  type Check = typeof commands.notetypesCheckDraft;
+  /** `notetypesCheckDraft` on the mock, with calls the test can hold and release in any order. */
+  function heldChecks() {
+    const pending: (() => void)[] = [];
+    let holding = false;
+    const fn = vi.fn<Check>((o, d) => {
+      if (!holding) return commands.notetypesCheckDraft(o, d);
+      return new Promise((resolve, reject) => {
+        pending.push(() => {
+          commands.notetypesCheckDraft(o, d).then(resolve, reject);
+        });
+      });
+    });
+    return {
+      fn,
+      hold: () => {
+        holding = true;
+      },
+      /** Releases every held call in order and stops holding. */
+      release: () => {
+        holding = false;
+        for (const go of pending.splice(0)) go();
+      },
+      /** Releases every held call, newest first, and stops holding. */
+      releaseNewestFirst: () => {
+        holding = false;
+        for (const go of pending.splice(0).reverse()) go();
+      },
+      /** Resolves once every call made so far has settled. */
+      settled: () => Promise.allSettled(fn.mock.results.map((r) => r.value as Promise<unknown>)),
+    };
+  }
+  /** Replaces a name field's text in one change (a paste over the selection). */
+  const replaceText = async (field: HTMLElement, text: string) => {
+    await userEvent.tripleClick(field);
+    await userEvent.paste(text);
+  };
+  /** Core's answer with the full-sync flag overridden. */
+  const flagged =
+    (schema: () => boolean): Check =>
+    async (o, d) => {
+      const r = await commands.notetypesCheckDraft(o, d);
+      return r.status === "ok" ? { status: "ok", data: { ...r.data, schemaChange: schema() } } : r;
+    };
+
+  it("shows core's reserved-name problem and keeps the old name", async () => {
+    const update = vi.fn(commands.notetypesUpdate);
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
+    await userEvent.type(await screen.findByRole("textbox", { name: "Field name: Front" }), "2");
+    const back = screen.getByRole("textbox", { name: "Field name: Back" });
+    await replaceText(back, "Tags");
+    expect(await screen.findByText("That name is reserved for templates.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    expect(savedArg(update).fields.map((f) => f.name)).toEqual(["Front2", "Back"]);
+  });
+
+  it("commits a valid rename only once core has answered", async () => {
+    const check = heldChecks();
+    const update = vi.fn(commands.notetypesUpdate);
+    renderThemed(
+      <NotetypesManager
+        api={withApi({ notetypesUpdate: update, notetypesCheckDraft: check.fn })}
+      />,
+    );
+    const field = await screen.findByRole("textbox", { name: "Field name: Front" });
+    check.hold();
+    await replaceText(field, "Question");
+    await waitFor(() => {
+      expect(check.fn).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          fields: [
+            expect.objectContaining({ name: "Question" }),
+            expect.objectContaining({ name: "Back" }),
+          ],
+        }),
+      );
+    });
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    check.release();
+    expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    expect(savedArg(update).fields.map((f) => f.name)).toEqual(["Question", "Back"]);
+  });
+
+  it("ignores an answer that comes back after a newer one", async () => {
+    const check = heldChecks();
+    const update = vi.fn(commands.notetypesUpdate);
+    renderThemed(
+      <NotetypesManager
+        api={withApi({ notetypesUpdate: update, notetypesCheckDraft: check.fn })}
+      />,
+    );
+    await userEvent.type(await screen.findByRole("textbox", { name: "Field name: Front" }), "2");
+    expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
+    const back = screen.getByRole("textbox", { name: "Field name: Back" });
+    check.hold();
+    await replaceText(back, "Tag");
+    await userEvent.type(back, "s");
+    // "Tags" is answered first, then the older "Tag": the older answer must not commit.
+    check.releaseNewestFirst();
+    expect(await screen.findByText("That name is reserved for templates.")).toBeInTheDocument();
+    await check.settled();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    expect(savedArg(update).fields.map((f) => f.name)).toEqual(["Front2", "Back"]);
+  });
+
+  it("asks core again on Save: a rename core calls a schema change gets the confirm", async () => {
+    shipSync();
+    let schema = false;
+    const update = vi.fn(commands.notetypesUpdate);
+    const check = vi.fn(flagged(() => schema));
+    renderThemed(
+      <NotetypesManager api={withApi({ notetypesUpdate: update, notetypesCheckDraft: check })} />,
+    );
+    await userEvent.type(await screen.findByRole("textbox", { name: "Field name: Front" }), "2");
+    expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
+    schema = true;
+    const before = check.mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alertdialog");
+    expect(within(alert).getByText(/requires a full sync/)).toBeInTheDocument();
+    expect(check.mock.calls.length).toBeGreaterThan(before);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("saves a reorder without the confirm when core says it isn't a schema change", async () => {
+    shipSync();
+    const update = vi.fn(commands.notetypesUpdate);
+    const check = vi.fn(flagged(() => false));
+    renderThemed(
+      <NotetypesManager api={withApi({ notetypesUpdate: update, notetypesCheckDraft: check })} />,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Move Back up" }));
+    await waitFor(() => {
+      expect(check.mock.calls.length).toBeGreaterThan(1);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(savedArg(update).fields.map((f) => f.name)).toEqual(["Back", "Front"]);
+  });
+
+  it.each([
+    ["throws", () => thrown()],
+    [
+      "is refused",
+      () =>
+        Promise.resolve({
+          status: "error" as const,
+          error: { kind: "InvalidInput" as const, message: "kind changed" },
+        }),
+    ],
+  ])(
+    "when the check %s, names still commit and Save confirms, then core's refusal shows",
+    async (_label, failing) => {
+      const update = vi.fn(() =>
+        Promise.resolve({
+          status: "error" as const,
+          error: { kind: "InvalidInput" as const, message: "RAW-ENGLISH kind" },
+        }),
+      );
+      renderThemed(
+        <NotetypesManager
+          api={withApi({ notetypesUpdate: update, notetypesCheckDraft: failing })}
+        />,
+      );
+      await userEvent.type(await screen.findByRole("textbox", { name: "Field name: Front" }), "2");
+      expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      const alert = await screen.findByRole("alertdialog", { name: "Save changes?" });
+      expect(update).not.toHaveBeenCalled();
+      await userEvent.click(within(alert).getByRole("button", { name: "Save" }));
+      const row = (await screen.findByText("Couldn’t save the note type")).closest<HTMLElement>(
+        "[role=alert]",
+      );
+      expect(row?.textContent).toContain(errorSentence("InvalidInput"));
+      expect(savedArg(update).fields.map((f) => f.name)).toEqual(["Front2", "Back"]);
+      expect(document.body.innerHTML).not.toContain("RAW-ENGLISH");
+    },
+  );
+
+  it("doesn't show a problem that comes back after the field lost focus", async () => {
+    const check = heldChecks();
+    renderThemed(<NotetypesManager api={withApi({ notetypesCheckDraft: check.fn })} />);
+    const back = await screen.findByRole("textbox", { name: "Field name: Back" });
+    check.hold();
+    await replaceText(back, "front");
+    await userEvent.tab();
+    check.release();
+    await check.settled();
+    await waitFor(() => {
+      expect(back).toHaveValue("Back");
+    });
+    expect(screen.queryByText("That name is already used.")).not.toBeInTheDocument();
+  });
+});
