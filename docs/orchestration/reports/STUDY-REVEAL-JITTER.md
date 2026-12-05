@@ -1,6 +1,6 @@
 # STUDY-REVEAL-JITTER — report (Apple Designer)
 
-**Status:** PARTIAL — built, gates green; slot run and the owner's `just dev` check pending.
+**Status:** PARTIAL — built, gates and slot run green; the owner's `just dev` check pending.
 **Branch:** `agent/apple-designer/STUDY-REVEAL-JITTER` from origin/main `9be53901`. Helper H1 (Opus) on `STUDY-REVEAL-JITTER-h1` (`ae7f656c` spec, `8042715e` fix), merged as `f0550f4c`; §5.3 doc commit mine.
 **Owner report (verbatim, 2026-12-05):** "after the user clicks space, the answer appears jittery for about a quarter of a second before it settles down and looks correct" / "Jitter is still there on the app after just dev on /home/wobbblefoot/Projects/jade-latest."
 
@@ -36,7 +36,12 @@
 ## Checks
 - vitest `src/card-frame src/features/study`: 32 files, 552/552. typecheck clean; eslint/prettier clean on changed files (H1).
 - Quick gate PASS G0 G1 G8. G7 PASS: total 2,441,395 B (+538 B; headroom 546,759 B), startup 542,739 B (unchanged; headroom 42,915 B).
-- Slot run: _pending_ (reviewer.spec rules 1–5, reveal.spec both projects, keyboard.flows, study walker, a11y study, Study pictures `=all` per-picture diff, hold duration).
+- Slot run (2026-12-05, started at load 3.2; other work pushed it to 7–11 at times):
+  - `e2e/study` (reviewer rules 1–5, reveal.spec chromium + webkit), `card-frame-reveal.spec`, `a11y/keyboard.flows`: 36/37 on the rerun; the one red is reviewer rule 3's "time to press the keys < 1000 ms" under parallel workers. Proven load, not this change: interleaved base (main sources) vs fix, 4 workers at load 7–8: base 4/4 red (1098–1432 ms), fix 4/4 red (1238–1507 ms); `--workers=1` at load ~4: base 6/6 green, fix 6/6 green.
+  - **A real interaction found and fixed:** `card-frame-reveal.spec` (the wait helper must see a fade held at 60 ms) went red 1 of 10: the runtime now plays a reveal it held for the height, which resumed the spec's paused fade. The spec's patched animation now ignores `play()`, so it stays held as intended. Old spec 1/10 red, new 10/10 green (`--repeat-each=10`). **Changed test, before → after:** the init script pauses at 60 ms → pauses at 60 ms and sets `animation.play = () => {}`.
+  - Study walker + a11y study (`gallery-walker`, `gallery.a11y`, `-g study`): 135/135.
+  - Study pictures `PW_VISUAL=1 --update-snapshots=all -g study`: 54/54, every file byte-identical (git shows no change). No picture moved.
+  - **Hold duration** (throwaway rAF probe, `?studyQueue=long`, 8 reveals, one worker): Chromium never shows a held frame; WebKit held 1 frame in 1 of 8 reveals (21 ms), 0 in the other 7. Well under the 50 ms owner rule.
 - Owner `just dev` check: _pending_.
 
 ## Follow-ups
