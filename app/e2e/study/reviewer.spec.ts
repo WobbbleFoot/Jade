@@ -194,7 +194,7 @@ test("rule 2: nothing moves during the next card, and it fades in within ~150 ms
   );
 });
 
-test("rule 3: ten fast answers (or the whole queue) lose none", async ({ page }) => {
+test("rule 3: five fast answers (the mock queue has six cards) lose none", async ({ page }) => {
   await openStudy(page);
   const total = await remaining(page);
   // One card is left unanswered so the reviewer (bar, counts, slots) is still there to read.

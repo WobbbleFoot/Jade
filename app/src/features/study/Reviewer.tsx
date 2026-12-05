@@ -257,16 +257,45 @@ export function AnswerBar({
   twoButton = false,
   showIntervals = true,
 }: AnswerBarProps) {
-  if (phase === "answer" && intervals) {
-    return (
+  // Both states share one grid cell, so the bar is as tall as the taller one in either phase, at
+  // any text size: the card area, and the card anchored in it, never moves on reveal or on the
+  // next card (§5.3). The state not in use is invisible, inert and hidden from assistive tech; it
+  // switches at once, nothing animates.
+  const answering = phase === "answer" && intervals !== null;
+  const hidden = (yes: boolean) =>
+    yes ? ({ inert: true, "aria-hidden": true } as const) : ({} as const);
+  return (
+    <div data-answer-bar="" className="grid w-full">
       <div
+        {...hidden(answering)}
+        className={cx("col-start-1 row-start-1 flex items-center", answering && "invisible")}
+      >
+        <Button
+          variant="primary"
+          size="lg"
+          fullWidth
+          disabled={phase !== "question"}
+          onClick={onReveal}
+          data-show-answer=""
+        >
+          {STUDY_STRINGS.showAnswer}
+          <kbd className="rounded-xs px-1 font-sans text-subheadline font-normal text-accent-fg ring-1 ring-current ring-inset">
+            {STUDY_STRINGS.keys.space}
+          </kbd>
+        </Button>
+      </div>
+      <div
+        {...hidden(!answering)}
         role="group"
         aria-label={STUDY_STRINGS.answerBar}
-        className="flex w-full justify-center gap-2"
+        className={cx(
+          "col-start-1 row-start-1 flex w-full justify-center gap-2",
+          !answering && "invisible",
+        )}
       >
         {(twoButton ? TWO_BUTTON_RATINGS : RATINGS).map((rating) => {
           const i = RATINGS.indexOf(rating);
-          const secs = intervals[i] ?? 0;
+          const secs = intervals?.[i] ?? null;
           const name = STUDY_STRINGS.ratings[rating];
           const filled = rating === "good";
           const key = String(i + 1);
@@ -315,28 +344,15 @@ export function AnswerBar({
                   data-line="2"
                   className={cx("text-ui tabular-nums", !filled && "text-label-2")}
                 >
-                  {formatAnswerIntervalLong(secs, collapseSecs)}
+                  {/* No intervals yet (loading): an empty line of the same height keeps the room. */}
+                  {secs === null ? "\u00a0" : formatAnswerIntervalLong(secs, collapseSecs)}
                 </span>
               )}
             </button>
           );
         })}
       </div>
-    );
-  }
-  return (
-    <Button
-      variant="primary"
-      size="lg"
-      fullWidth
-      disabled={phase !== "question"}
-      onClick={onReveal}
-    >
-      {STUDY_STRINGS.showAnswer}
-      <kbd className="rounded-xs px-1 font-sans text-subheadline font-normal text-accent-fg ring-1 ring-current ring-inset">
-        {STUDY_STRINGS.keys.space}
-      </kbd>
-    </Button>
+    </div>
   );
 }
 
