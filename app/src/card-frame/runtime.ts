@@ -211,11 +211,13 @@ export function createFrameRuntime({
     if (animations.length === 0) return;
     const win = doc.defaultView;
     let holdTimer = 0;
+    let ceilingTimer = 0;
     let drawnHeight = Infinity;
     const play = () => {
       releaseFade = null;
       win?.removeEventListener("resize", onResize);
       win?.clearTimeout(holdTimer);
+      win?.clearTimeout(ceilingTimer);
       // Card JS may have finished or cancelled one: replaying it would count it twice.
       for (const a of animations) if (a.playState === "paused") a.play();
     };
@@ -225,6 +227,9 @@ export function createFrameRuntime({
       if (fits()) play();
     }
     for (const a of animations) a.pause();
+    // A render that never sends `drawn` (no width when it settles) must not hide the answer for
+    // good: the longest settle plus the longest hold, counted from the reveal.
+    if (win) ceilingTimer = win.setTimeout(play, SETTLE_MS + REVEAL_HOLD_MS);
     releaseFade = (height: number) => {
       releaseFade = null;
       drawnHeight = height;
@@ -243,6 +248,7 @@ export function createFrameRuntime({
       releaseFade = null;
       win?.removeEventListener("resize", onResize);
       win?.clearTimeout(holdTimer);
+      win?.clearTimeout(ceilingTimer);
       for (const a of animations) {
         a.onfinish = null;
         a.oncancel = null;
