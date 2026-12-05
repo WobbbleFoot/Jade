@@ -39,6 +39,12 @@ export interface StudyEndProps extends StudyEndActions {
 /** Seconds left on core's wait, ticking each second; calls `onOver` once at 0. */
 function useCountdown(secs: number, onOver: (() => void) | undefined): number {
   const [elapsed, setElapsed] = useState(0);
+  // A new wait starts from its own value: the old one's elapsed time would end it at once.
+  const [counting, setCounting] = useState(secs);
+  if (counting !== secs) {
+    setCounting(secs);
+    setElapsed(0);
+  }
   const over = useRef(onOver);
   useEffect(() => {
     over.current = onOver;

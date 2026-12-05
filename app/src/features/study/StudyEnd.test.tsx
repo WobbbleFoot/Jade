@@ -1,7 +1,7 @@
 // The end of a session (AW-REF-c2 part A, DESIGN_SYSTEM §5.3): every number comes from the core.
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { renderThemed } from "../../design/testing";
@@ -432,6 +432,30 @@ describe("StudyEnd", () => {
       vi.advanceTimersByTime(59_000);
     });
     expect(onWaitOver).toHaveBeenCalledTimes(1);
+  });
+
+  it("a new wait counts down from its own value and fires once (r1 #3)", () => {
+    vi.useFakeTimers();
+    const onWaitOver = vi.fn();
+    const actions = { onKeepGoing: vi.fn(), onBackToday: vi.fn(), onWaitOver };
+    // Plain `render`: its `rerender` keeps the same tree (renderThemed's would remount it).
+    const { rerender } = render(<StudyEnd data={data({ nextLearnSecs: 10 })} {...actions} />);
+    act(() => {
+      vi.advanceTimersByTime(40_000);
+    });
+    expect(onWaitOver).toHaveBeenCalledTimes(1);
+    rerender(<StudyEnd data={data({ nextLearnSecs: 30 })} {...actions} />);
+    expect(screen.getByRole("timer")).toHaveTextContent("30 s");
+    expect(onWaitOver).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.advanceTimersByTime(29_000);
+    });
+    expect(screen.getByRole("timer")).toHaveTextContent("1 s");
+    expect(onWaitOver).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(onWaitOver).toHaveBeenCalledTimes(2);
   });
 
   it("shows nothing for 150 ms while loading, then a skeleton in the screen's shape", () => {
