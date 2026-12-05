@@ -9,14 +9,8 @@ import {
   waitUntilSettled,
 } from "./gallery-helpers";
 
-/**
- * G6-FRAME-SENSITIVITY: the app frame pictures get a pixel budget of their own. The shared budget
- * (0.002 of 1280×800 = 2048 px) let a whole sidebar row come or go: adding a row cost 443–686 px,
- * removing Statistics 197–277 px, removing the Settings row 172–426 px. With nothing changed the
- * frame shots differed by 0 px in 100 of 100 runs, idle and under load. 64 px sits well under the
- * smallest row; Playwright applies the smaller of this and the config ratio.
- */
-const FRAME = { maxDiffPixels: 64 } as const;
+// The pixel budget (64 px per shot) is set once in playwright.config.ts (G6-GLOBAL-BUDGET); the
+// frame's own 64 px (G6-FRAME-SENSITIVITY) became the default for every shot.
 
 /**
  * Screenshot diffs of every gallery entry in light, dark and increased contrast (P10.07, gate G6).
@@ -31,7 +25,6 @@ for (const theme of THEMES) {
         await waitForCardFrames(page);
         await expect(page).toHaveScreenshot(`${section}-${theme}.png`, {
           fullPage: true,
-          ...(section === "frame" ? FRAME : {}),
         });
       });
     }
@@ -88,7 +81,6 @@ test.describe("reduced motion", { tag: "@visual" }, () => {
       await expect(page.locator("html")).toHaveClass(/reduce-motion/);
       await expect(page).toHaveScreenshot(`${section}-reduced-motion.png`, {
         fullPage: true,
-        ...(section === "frame" ? FRAME : {}),
       });
     });
   }
@@ -131,8 +123,22 @@ test.describe("the screenshot gate itself", { tag: "@visual" }, () => {
     await expect(page).toHaveScreenshot("frame-light.png", {
       fullPage: true,
       timeout: 3000,
-      ...FRAME,
     });
+  });
+
+  // G6-GLOBAL-BUDGET: a visible colour fix on a key hint (312–318 px) once passed under the shared
+  // 2048 px budget. Turning the disabled Show Answer hint white again must fail the comparison.
+  test("fails when a key hint changes colour", async ({ page }) => {
+    test.fail();
+    await openSection(page, "study-parts", { theme: "light" });
+    // Every disabled Show Answer hint (the answer rows hold hidden ones too; only the Loading row's
+    // is drawn). The count is asserted, so a selector that finds nothing can't fake the failure.
+    const hints = page.locator("[data-show-answer]:disabled kbd");
+    await expect(hints).not.toHaveCount(0);
+    await hints.evaluateAll((all) => {
+      for (const kbd of all) (kbd as HTMLElement).style.color = "white";
+    });
+    await expect(page).toHaveScreenshot("study-parts-light.png", { fullPage: true, timeout: 3000 });
   });
 });
 
