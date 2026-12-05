@@ -4,6 +4,8 @@ Written 2026-11-30T09:07Z (`date -u`) by the Apple Designer session `redesign-at
 
 ## 0. Successor start here (written 2026-12-05T02:29Z, reviewed 03:11Z at the owner's request; refresh after every merge)
 
+**Role check first (CRITICAL, owner 2026-12-05): run ListAgents and confirm your session name and ref are the designer's ([935380] tonight). If another live session holds the role, stop and ask the master; do not take over.**
+
 Everything from §1 down is the 2026-11-30 record: history, not status. This section and the state box below it are the status.
 
 **Who you are:** the Apple Designer (`claude --agent apple-designer`), worktree `/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer`. Equal lead with the master; you merge your own AW steps by ORCHESTRATION §12 (MERGE-LOCK from the master, `git switch --detach origin/main`, `git merge --no-ff --no-commit <branch>`, `git restore --source=origin/main --staged --worktree -- docs/orchestration`, quick gate, commit with the trailer, `git push origin HEAD:main`, MERGED <sha>, watch main's CI with `gh run watch`, MERGE-UNLOCK). Log every event in `notes/apple-designer-log.md` with `date -u`; carry the log between branches (copy the file, it is not on main).
