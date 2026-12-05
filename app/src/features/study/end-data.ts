@@ -8,6 +8,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { CongratsInfo, commands, SessionSummary } from "../../ipc/bindings";
 import { dueCount, type TodayData, todayRing } from "../home/model";
 import { loadToday, todayKey } from "../home/warm";
+import type { StudyScope } from "./scope";
 
 export type StudyEndApi = Pick<
   typeof commands,
@@ -28,6 +29,11 @@ export interface EndData {
   ring: { done: number; max: number } | null;
   /** Where the ring was on Today's last visit (0..1), when the query client still has it. */
   ringFrom: number | null;
+  /**
+   * Seconds until the session deck's next learning card, when core says one is waiting (over 0:
+   * core clamps a due card to 0). Core has it per deck only, so a collection session has none.
+   */
+  nextLearnSecs: number | null;
   /** Cards still due today across the collection (Keep going's count). */
   due: number | null;
 }
@@ -53,11 +59,13 @@ export async function loadEnd(
   api: StudyEndApi,
   mark: Promise<number | null>,
   client: QueryClient | undefined,
+  scope: StudyScope,
 ): Promise<EndData> {
   const key = todayKey(api);
   const before = client?.getQueryData<TodayData>(key);
   const [summary, congrats, today] = await Promise.all([
     mark.then((since) => (since === null ? null : data(() => api.studySessionSummary(since)))),
+    // `null` is core's current deck, the deck a current-deck session studies (`session_deck`).
     data(() => api.studyCongratsInfo(null)),
     loadToday(api).catch(() => null),
   ]);
@@ -67,6 +75,10 @@ export async function loadEnd(
   const from = before ? todayRing(before) : null;
   return {
     summary,
+    nextLearnSecs:
+      scope === "currentDeck" && congrats && congrats.learnRemaining > 0
+        ? congrats.secsUntilNextLearn || null
+        : null,
     // Read with Today's data (best effort there): absent when that read failed.
     streak: today ? today.streak : null,
     congrats,

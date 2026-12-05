@@ -286,6 +286,57 @@ describe("StudyEnd data", () => {
   });
 });
 
+/** Core's congrats answer with learning cards waiting `secs` (0: core's clamp, the card is due). */
+const waiting = (secs: number) => () => ({ ...congrats({ learnRemaining: 2, secsUntilNextLearn: secs }) });
+
+describe("the next card's wait (r1 #2, #4)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a deck session counts down from the session deck's congrats info", async () => {
+    const info = vi.fn(waiting(125));
+    await mountEnd("default", { studyCongratsInfo: info });
+    // `null` is core's current deck: the deck a current-deck session studies (session.rs `session_deck`).
+    expect(info).toHaveBeenCalledWith({ deckId: null });
+    expect(screen.getByRole("timer")).toHaveTextContent("3 min");
+  });
+
+  it("a collection session shows the next day, no countdown (core has no collection-wide wait)", async () => {
+    requestStudyScope("collection");
+    await mountEnd("default", { studyCongratsInfo: waiting(125) });
+    expect(screen.queryByRole("timer")).toBeNull();
+    expect(screen.getByText("Tomorrow")).toBeInTheDocument();
+  });
+
+  it("after Keep going the wait follows the collection scope too", async () => {
+    await mountEnd("default", { studyCongratsInfo: waiting(125) });
+    expect(screen.getByRole("timer")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Keep going/ }));
+    await settled();
+    expect(screen.queryByRole("timer")).toBeNull();
+    expect(screen.getByText("Tomorrow")).toBeInTheDocument();
+  });
+
+  it("core's clamped 0 shows no wait tile, never a stuck \"0 s\"", async () => {
+    await mountEnd("default", { studyCongratsInfo: waiting(0) });
+    expect(screen.queryByRole("timer")).toBeNull();
+    expect(screen.queryByText("0 s")).toBeNull();
+    expect(screen.getByText("Tomorrow")).toBeInTheDocument();
+  });
+
+  it("when the wait reaches 0 the session restarts in its own scope", async () => {
+    vi.useFakeTimers();
+    const t = await mountEnd("default", { studyCongratsInfo: waiting(5) });
+    expect(t.scopes).toEqual(["currentDeck"]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    await settled();
+    expect(t.scopes).toEqual(["currentDeck", "currentDeck"]);
+  });
+});
+
 describe("Keep going", () => {
   it("restarts in place with Study All's scope and limit, keeping the mark", async () => {
     const t = await mountEnd("default");
@@ -333,6 +384,7 @@ const data = (over: Partial<EndData> = {}): EndData => ({
   congrats: congrats(),
   ring: { done: 7, max: 20 },
   ringFrom: null,
+  nextLearnSecs: null,
   due: 0,
   ...over,
 });
@@ -367,9 +419,7 @@ describe("StudyEnd", () => {
   it("counts down to the next learning card, live", () => {
     vi.useFakeTimers();
     const onWaitOver = vi.fn();
-    renderEnd(data({ congrats: congrats({ learnRemaining: 2, secsUntilNextLearn: 125 }) }), {
-      onWaitOver,
-    });
+    renderEnd(data({ nextLearnSecs: 125 }), { onWaitOver });
     const timer = screen.getByRole("timer");
     expect(timer).toHaveTextContent("3 min");
     expect(screen.getByText("Until the next card")).toBeInTheDocument();

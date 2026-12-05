@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton } from "../../design/primitives/Skeleton";
-import { completionView, remaining, waitOf } from "../deck/model";
+import { remaining, waitOf } from "../deck/model";
 import { TodayRing } from "../home/TodayRing";
 import type { EndData } from "./end-data";
 import { STUDY_STRINGS } from "./strings";
@@ -32,7 +32,7 @@ export interface StudyEndActions {
 export interface StudyEndProps extends StudyEndActions {
   /** Null while it loads. */
   data: EndData | null;
-  /** The countdown to the next learning card reached 0: read again. */
+  /** The countdown to the next learning card reached 0: the card is due. */
   onWaitOver?: () => void;
 }
 
@@ -76,8 +76,8 @@ function Fact({ value, label, timer }: { value: string; label: string; timer?: b
 
 export function StudyEnd({ data, onKeepGoing, onBackToday, onWaitOver }: StudyEndProps) {
   const headingId = useId();
-  const wait = data?.congrats ? completionView(data.congrats).learningWait : null;
-  const left = useCountdown(wait?.secs ?? 0, onWaitOver);
+  const wait = data?.nextLearnSecs ?? null;
+  const left = useCountdown(wait ?? 0, onWaitOver);
 
   if (data === null) {
     // The screen's shape, shown after 150 ms (each Skeleton waits on its own).
@@ -133,7 +133,7 @@ export function StudyEnd({ data, onKeepGoing, onBackToday, onWaitOver }: StudyEn
             <p className="text-lead text-balance text-label-2">{S.streak(streak)}</p>
           )}
         </div>
-        {(summary ?? congrats) !== null && (
+        {(summary !== null || congrats !== null || wait !== null) && (
           <ul aria-label={S.facts} className="flex flex-wrap justify-center gap-3">
             {summary && (
               <>
@@ -144,12 +144,11 @@ export function StudyEnd({ data, onKeepGoing, onBackToday, onWaitOver }: StudyEn
                 />
               </>
             )}
-            {congrats &&
-              (wait ? (
-                <Fact value={S.wait(waitOf(left))} label={S.waitLabel} timer />
-              ) : (
-                <Fact value={S.day(congrats.nextDayWhen)} label={S.dayLabel} />
-              ))}
+            {wait !== null ? (
+              <Fact value={S.wait(waitOf(left))} label={S.waitLabel} timer />
+            ) : (
+              congrats && <Fact value={S.day(congrats.nextDayWhen)} label={S.dayLabel} />
+            )}
           </ul>
         )}
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
@@ -169,13 +168,12 @@ export function StudyEnd({ data, onKeepGoing, onBackToday, onWaitOver }: StudyEn
   );
 }
 
-/** Loads the end data once shown (and again when the next learning card comes due). */
+/** Loads the end data once shown. */
 export function StudyEndLoader({
   load,
   ...actions
-}: StudyEndActions & { load: () => Promise<EndData> }) {
+}: StudyEndActions & { load: () => Promise<EndData>; onWaitOver: () => void }) {
   const [data, setData] = useState<EndData | null>(null);
-  const [reads, setReads] = useState(0);
   useEffect(() => {
     let live = true;
     void load().then((d) => {
@@ -184,14 +182,6 @@ export function StudyEndLoader({
     return () => {
       live = false;
     };
-  }, [load, reads]);
-  return (
-    <StudyEnd
-      data={data}
-      {...actions}
-      onWaitOver={() => {
-        setReads((n) => n + 1);
-      }}
-    />
-  );
+  }, [load]);
+  return <StudyEnd data={data} {...actions} />;
 }

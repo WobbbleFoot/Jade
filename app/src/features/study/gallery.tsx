@@ -146,6 +146,7 @@ function endData(name: StudySummaryCaseName, due: number): EndData {
     },
     ring: { done: summary.answered, max: summary.answered + due },
     ringFrom: null,
+    nextLearnSecs: null,
     due,
   };
 }
