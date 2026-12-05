@@ -82,3 +82,23 @@ Contact sheet: `reports/assets/AW-REF-c2/sheet-end.png`. It shows the session en
 1. The ring reads "7 studied" (answers today) next to "6 cards done." (distinct cards). Both are right, but side by side they could puzzle someone; I'd ask, not change now.
 2. In the gallery the fact tiles and the card are white on the gallery's white frame. In the app they sit on the page colour, so check them there.
 3. The one-row Study bar variant (c3).
+
+## Review round 1 (master, CHANGES_REQUESTED) → fixes (H14; each red, then green, then red again)
+| # | Finding | Fix | Commit |
+|---|---|---|---|
+| 1 | Focus fell to `body` at the end and after Keep going (2.4.3) | `focusIsLost()`. StudyEnd focuses its primary action once the data is in and the old focus is gone. Reviewer returns focus to the card area on the first `question` after `done`. Focus still inside the reviewer is left where it is | `e8a6599c` |
+| 2 | Core clamps the wait to 0, so the tile sat at "0 s" | The wait tile shows only for a deck session with `learnRemaining > 0` and `secsUntilNextLearn > 0`; otherwise the next day. At 0 the session restarts in its own scope | `ce12236c` |
+| 3 | A new wait kept the old `elapsed` | `elapsed` resets whenever `secs` changes | `0410f233` |
+| 4 | Congrats read for the current deck under collection scope | `loadEnd` takes the scope. Core has no collection-wide wait (`congrats_info(Option<DeckId>)`, counts.rs:272), so a collection session shows the next day with no countdown. A deck session passes `null` (= the session's current deck, `session.rs:216–220`) | `ce12236c` |
+| 5 | Keep going could loop after a collection session | `canKeepGoing` is false when the scope is already the collection. Finding: the root tree's due count is **not** guaranteed to equal the collection queue (the gather buries siblings and uses the default preset's order), so "N cards left" can overstate; with this fix it can't loop | `309591e8` |
+| 6 | The streak was read twice | `today.streak` only; absent when Today's read fails | `7dc9b9cd` |
+| 7 | Raw `"linear"` easing | `--motion-ease-linear` / `ease.linear` token, with a test | `c74e6c1f` |
+| 8 | §5.3 promised the tick and the link, and lacked the cold start | §5.3 corrected: no sweep after a cold start; the tick → AW-CLEAN; Custom study link → c3; the countdown and focus rules | `34d801d4` |
+| 9 | "Keeps the time-limit timer" was untested | Fake-`Date` test: a 2-min limit still fires at 2:10 after Keep going at 1:00. Mutation (remount by key) fails it | `1c7f08cc` |
+| 10 | `FACT = TILE.replace(...)` | Its own class constant. `studyTime()` stays: it only presents core's seconds in units (s, min, h) and computes nothing | `cedcb4e4` |
+
+**Retargets in round 1:**
+- `ProgressRing.test.tsx` "crossing 50 % upwards…": the first leg's easing goes from `"linear"` to `"var(--motion-ease-linear)"`. Same check, through the token.
+- `StudyEnd.test.tsx` "counts down … live": the input goes from a congrats object to `nextLearnSecs: 125`. The assertions are unchanged. The step from congrats to the wait moved into `loadEnd`, and three new StudyScreen-level tests cover it against core's answer, so it is not weaker.
+
+**Checks after round 1:** full vitest 218/218 files, 3579/3579 tests. Non-test delta +111 / −48.
