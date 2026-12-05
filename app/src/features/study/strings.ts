@@ -4,6 +4,20 @@
  */
 import { currentLocale } from "../../i18n";
 import { t } from "../../i18n/ns/study";
+import type { NextDayWhen } from "../../ipc/bindings";
+import type { Wait } from "../deck/model";
+
+/** Time spent studying, as the deck page words a time: "48 s", "6 min", "2 h 5 min". */
+function studyTime(secs: number): string {
+  if (secs < 60) return t("study.summary.time.seconds", { n: Math.round(secs) });
+  const total = Math.round(secs / 60);
+  if (total < 60) return t("study.summary.time.minutes", { n: total });
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return m === 0
+    ? t("study.summary.time.hours", { h })
+    : t("study.summary.time.hoursMinutes", { h, m });
+}
 
 export const STUDY_STRINGS = {
   region: t("study.region"),
@@ -50,6 +64,24 @@ export const STUDY_STRINGS = {
     title: t("study.done.title"),
     description: t("study.done.description"),
     back: t("study.done.back"),
+  },
+  /** The end of a session (§5.3). Every number is core's; these only word it. */
+  summary: {
+    headline: (cards: number) => t("study.summary.headline", { cards }),
+    streak: (days: number) => t("study.summary.streak", { days }),
+    facts: t("study.summary.facts"),
+    time: studyTime,
+    timeLabel: t("study.summary.time.label"),
+    remembered: (remembered: number, answered: number) =>
+      t("study.summary.remembered.value", { remembered, answered }),
+    rememberedLabel: (answered: number) => t("study.summary.remembered.label", { answered }),
+    wait: (w: Wait) => t("study.summary.next.wait", { unit: w.unit, value: w.value }),
+    waitLabel: t("study.summary.next.waitLabel"),
+    day: (when: NextDayWhen) => t("study.summary.next.day", { when }),
+    dayLabel: t("study.summary.next.dayLabel"),
+    keepGoing: (count: number) => t("study.summary.keepGoing", { count }),
+    backToday: t("study.summary.backToday"),
+    loading: t("study.summary.loading"),
   },
   error: {
     title: t("study.error.title"),

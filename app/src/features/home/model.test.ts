@@ -15,6 +15,7 @@ import {
   renamedFullName,
   summarize,
   timeOfDay,
+  todayRing,
 } from "./model";
 import { STRINGS } from "./strings";
 
@@ -83,6 +84,15 @@ describe("home model", () => {
     expect(dailyProgress({ answerCount: 30 } as never, s)).toEqual({ done: 30, max: 40 });
     // Nothing due and nothing studied: an empty ring, never "0 of 1".
     expect(dailyProgress(null, summarize(node(0, "")))).toEqual({ done: 0, max: 1 });
+  });
+
+  it("gives Today's ring from its data, or none when the stats are unknown", () => {
+    const tree = node(0, "", [node(1, "A", [], [0, 0, 0])]);
+    const t = { ...tree, newCount: 4, learnCount: 1, reviewCount: 5 };
+    expect(
+      todayRing({ tree: t, graphs: { today: { answerCount: 30 } } as never, streak: 0 }),
+    ).toEqual({ done: 30, max: 40 });
+    expect(todayRing({ tree: t, graphs: null, streak: 3 })).toBeNull();
   });
 
   it("sums review kinds for the heatmap", () => {

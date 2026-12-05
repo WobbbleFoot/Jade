@@ -3,11 +3,17 @@
  * `dev-gallery/registry.ts` (+ ids in `section-ids.ts`). Uses an in-memory demo queue with
  * realistic cards so screenshots are deterministic; the app uses the IPC api.
  */
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { CardState, QueuedCard, RenderedCard } from "../../ipc/bindings";
+import {
+  STUDY_SUMMARY_CASES,
+  type StudySummaryCaseName,
+} from "../../ipc/mock/scenarios/study-summary";
 import type { GallerySection } from "../dev-gallery/layout";
 import { Variant } from "../dev-gallery/layout";
+import type { EndData } from "./end-data";
 import { AnswerBar, Reviewer, StudyCounts } from "./Reviewer";
+import { StudyEnd } from "./StudyEnd";
 import { type StudyApi, StudySession } from "./session";
 import { fakeCard } from "./test-fixtures";
 
@@ -99,10 +105,12 @@ function DemoReviewer({
   api,
   deckName,
   reveal = false,
+  end,
 }: {
   api: StudyApi;
   deckName: string;
   reveal?: boolean;
+  end?: ReactNode;
 }) {
   const [session] = useState(() => new StudySession(api));
   useEffect(() => {
@@ -112,12 +120,56 @@ function DemoReviewer({
   }, [session, reveal]);
   return (
     <div className="h-180 w-full overflow-hidden rounded-lg border border-separator">
-      <Reviewer session={session} deckName={deckName} onExit={() => undefined} />
+      <Reviewer session={session} deckName={deckName} onExit={() => undefined} end={end} />
     </div>
   );
 }
 
 const noop = () => undefined;
+
+/** The end data of a `?studySummary=` case, with cards left elsewhere (`due`) or not. */
+function endData(name: StudySummaryCaseName, due: number): EndData {
+  const { streakDays, summary } = STUDY_SUMMARY_CASES[name];
+  return {
+    summary,
+    streak: streakDays,
+    congrats: {
+      learnRemaining: 0,
+      secsUntilNextLearn: 0,
+      reviewRemaining: false,
+      newRemaining: false,
+      haveSchedBuried: false,
+      haveUserBuried: false,
+      isFilteredDeck: false,
+      nextDayAt: 0,
+      nextDayWhen: "tomorrow",
+    },
+    ring: { done: summary.answered, max: summary.answered + due },
+    ringFrom: null,
+    nextLearnSecs: null,
+    due,
+  };
+}
+
+const demoEnd = (name: StudySummaryCaseName, due: number) => (
+  <StudyEnd data={endData(name, due)} onKeepGoing={noop} onBackToday={noop} />
+);
+
+function DemoEnd({ name, due }: { name: StudySummaryCaseName; due: number }) {
+  return (
+    <div className="flex h-180 w-full flex-col overflow-hidden rounded-lg border border-separator">
+      {demoEnd(name, due)}
+    </div>
+  );
+}
+
+const END_CASES: readonly [string, string, StudySummaryCaseName, number][] = [
+  ["study-end", "Study end", "default", 8],
+  ["study-end-day-one", "Study end (day one)", "day-one", 0],
+  ["study-end-all-again", "Study end (all Again)", "all-again", 3],
+  ["study-end-empty", "Study end (nothing answered)", "empty", 0],
+  ["study-end-long", "Study end (long session)", "long", 1234],
+];
 
 export const STUDY_GALLERY_SECTIONS: GallerySection[] = [
   {
@@ -152,11 +204,18 @@ export const STUDY_GALLERY_SECTIONS: GallerySection[] = [
   },
   {
     id: "study-reviewer-done",
-    title: "Reviewer (all caught up)",
+    title: "Reviewer (session end)",
     group: "Frame",
     covers: [],
     isolated: true,
-    render: () => <DemoReviewer api={demoStudyApi(0)} deckName="Spanish::Vocabulary" />,
+    // What the app shows when the queue is done: the reviewer's bar over the end screen.
+    render: () => (
+      <DemoReviewer
+        api={demoStudyApi(0)}
+        deckName="Spanish::Vocabulary"
+        end={demoEnd("default", 8)}
+      />
+    ),
   },
   {
     id: "study-reviewer-error",
@@ -202,4 +261,13 @@ export const STUDY_GALLERY_SECTIONS: GallerySection[] = [
       </div>
     ),
   },
+  ...END_CASES.map(([id, title, name, due]): GallerySection => ({
+    id,
+    title,
+    group: "Frame",
+    // The fact tiles are tiles: never inside the section's own tile (§3).
+    onPage: true,
+    covers: id === "study-end" ? ["StudyEnd"] : [],
+    render: () => <DemoEnd name={name} due={due} />,
+  })),
 ];

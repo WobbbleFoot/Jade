@@ -175,6 +175,13 @@ describe("Today screen", () => {
     expect(ringCentre()).toHaveTextContent(/^25\s*studied$/);
   });
 
+  it("Today's ring jumps: it never sweeps (AW-REF-c2)", async () => {
+    setup({ api: { ...commands, statsGraphs: answeredToday(25) } });
+    await tiles();
+    const ring = screen.getByRole("progressbar", { name: "Today’s progress" });
+    expect(ring.querySelector("[data-ring-arc], [data-ring-layer]")).toBeNull();
+  });
+
   it("shows a tile for each top-level deck with cards due, with spoken counts and Study", async () => {
     setup();
     const list = await tiles();

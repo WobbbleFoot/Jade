@@ -16,6 +16,7 @@
 import { ChevronLeft } from "lucide-react";
 import {
   type CSSProperties,
+  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
@@ -62,6 +63,7 @@ import { type ActionHandler, DECLINED } from "../../platform";
 import { deckPath, deckPathLead, fullDeckPath } from "./deck-path";
 import { DEFAULT_COLLAPSE_SECS, formatAnswerIntervalLong } from "./format";
 import {
+  focusIsLost,
   isButtonTarget,
   isEditableTarget,
   type StudyKey,
@@ -560,6 +562,8 @@ export interface ReviewerProps {
   sheetOpen?: boolean;
   /** Wall clock in ms (tests). */
   now?: () => number;
+  /** The end of the session, shown when the queue is done (`StudyEnd`). */
+  end?: ReactNode;
 }
 
 export type CardWidth = "narrow" | "default" | "wide";
@@ -589,6 +593,7 @@ export function Reviewer({
   cardWidth = "default",
   sheetOpen = false,
   now = Date.now,
+  end,
 }: ReviewerProps) {
   const snap = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const appearance = useOptionalAppearance();
@@ -739,6 +744,17 @@ export function Reviewer({
     };
   }, [session]);
 
+  // After the end screen (Keep going, or a learning card come due), the first card shown takes
+  // focus back to the card area when the end screen's button that held it is gone (WCAG 2.4.3).
+  const afterEnd = useRef(false);
+  useEffect(() => {
+    if (snap.phase === "done") afterEnd.current = true;
+    else if (snap.phase === "question" && afterEnd.current) {
+      afterEnd.current = false;
+      if (focusIsLost()) scroller.current?.focus({ preventScroll: true });
+    }
+  }, [snap.phase]);
+
   // Performance: the next card is on screen once React committed it.
   useLayoutEffect(() => {
     markNextShown();
@@ -852,18 +868,20 @@ export function Reviewer({
       </header>
 
       {snap.phase === "done" ? (
-        <EmptyState
-          title={STUDY_STRINGS.done.title}
-          description={STUDY_STRINGS.done.description}
-          action={
-            onExit && (
-              <Button variant="primary" onClick={onExit} data-screen-action="">
-                {STUDY_STRINGS.done.back}
-              </Button>
-            )
-          }
-          className="flex-1"
-        />
+        (end ?? (
+          <EmptyState
+            title={STUDY_STRINGS.done.title}
+            description={STUDY_STRINGS.done.description}
+            action={
+              onExit && (
+                <Button variant="primary" onClick={onExit} data-screen-action="">
+                  {STUDY_STRINGS.done.back}
+                </Button>
+              )
+            }
+            className="flex-1"
+          />
+        ))
       ) : snap.phase === "error" ? (
         <EmptyState
           title={STUDY_STRINGS.error.title}

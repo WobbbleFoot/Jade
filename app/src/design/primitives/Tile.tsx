@@ -20,8 +20,11 @@ export type TilePadding = "none" | "md" | "lg";
  * The surface. Under increased contrast a tile gains a hairline (§2.3, §7): flatness never costs
  * a boundary someone needs.
  */
-export const TILE =
-  "rounded-xl bg-content contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-separator";
+export const TILE_SURFACE =
+  "bg-content contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-separator";
+
+/** A tile: the surface at the tile radius (`--r-xl`). */
+export const TILE = `rounded-xl ${TILE_SURFACE}`;
 
 export const TILE_PADDING: Readonly<Record<TilePadding, string>> = {
   none: "",

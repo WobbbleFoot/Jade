@@ -2,7 +2,13 @@
  * Pure helpers for the Today screen (P11.01). No scheduling here: every count comes from the
  * backend's `study_deck_tree` (P05.05); this module only reshapes it for display.
  */
-import type { DeckId, DeckTreeNodeWithCounts, ReviewDay, TodayStats } from "../../ipc/bindings";
+import type {
+  DeckId,
+  DeckTreeNodeWithCounts,
+  GraphsData,
+  ReviewDay,
+  TodayStats,
+} from "../../ipc/bindings";
 import type { TreeMove } from "../../design/primitives/Sidebar";
 
 export type TimeOfDay = "morning" | "afternoon" | "evening";
@@ -138,6 +144,20 @@ export function dailyProgress(
   const done = today?.answerCount ?? 0;
   const remaining = summary.newCount + summary.learnCount + summary.reviewCount;
   return { done, max: Math.max(1, done + remaining) };
+}
+
+/** What Today reads and keeps (SCREEN-DATA-WARM): `loadToday` in `warm.ts`. */
+export interface TodayData {
+  tree: DeckTreeNodeWithCounts;
+  /** Null when the stats could not be read. */
+  graphs: GraphsData | null;
+  /** Consecutive study days; 0 hides the line (core's contract). */
+  streak: number;
+}
+
+/** Today's ring from its data; none when the stats are unknown (Today then shows no ring). */
+export function todayRing(data: TodayData): { done: number; max: number } | null {
+  return data.graphs ? dailyProgress(data.graphs.today, summarize(data.tree)) : null;
 }
 
 /** Review history → heatmap cells (total answers per day offset). */
