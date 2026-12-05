@@ -83,7 +83,8 @@ Removed strings: `study.nextIn`, `study.ratingWithInterval`, `study.leave` (End 
 ## Decisions & assumptions
 - Accessible names are the visible words (WCAG 2.5.3); the master accepted it.
 - Fix (ii) (ease-out) is not adopted.
-- Open, decided from the pictures: whether the SessionBar's green Good cap reads on the accent fill; if not, the fill becomes neutral (`bg-label-2`). *Pending.*
+- **SessionBar fill is neutral (`bg-label-2`)**, decided from the pictures: on the Glaukos accent fill the green Good cap was the weakest of the four caps, in light and dark, and Good is the most common answer. Contrast (H9, from the tokens): fill against track ≥ 5.74:1 everywhere (WCAG 1.4.11). Caps against the fill differ mostly by hue (dark: Good 1.04, Hard 1.06 by luminance; OKLab ΔE×100 18–43, where about 2 is just noticeable). Accepted: the cap is a secondary cue (the button press and the undo chip confirm the answer too), and the hue gap is wider than on the accent fill.
+- **Disabled Show Answer:** the Space hint takes the button's own colour (`text-current`), so it follows `text-label-disabled` and stays readable.
 
 ## Pictures
 *Pending:* before/after contact sheet of Study question, answer, worst and error in light, dark and light-hc, plus Deep Jade light and dark.
