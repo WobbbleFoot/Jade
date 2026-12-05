@@ -735,6 +735,18 @@ export function Reviewer({
       scroller.current ??
       root.current?.querySelector<HTMLElement>("[data-screen-action]") ??
       root.current;
+    if (target && target === root.current) {
+      // The reviewer is focusable only while it holds this focus: a permanent tabIndex would let
+      // a click on empty bar space focus it (and draw its ring).
+      target.setAttribute("tabindex", "-1");
+      target.addEventListener(
+        "blur",
+        () => {
+          target.removeAttribute("tabindex");
+        },
+        { once: true },
+      );
+    }
     target?.focus({ preventScroll: true });
   }, []);
   const undoLive = useFreshAnswer(snap.lastRating === null ? null : String(snap.answerSeq));
@@ -743,8 +755,6 @@ export function Reviewer({
     <section
       ref={root}
       aria-label={STUDY_STRINGS.region}
-      // Focus lands here only from code: the undo chip's last fallback (UndoChip `focusAway`).
-      tabIndex={-1}
       data-fullscreen={fullScreen.full || undefined}
       onPointerMove={fullScreen.onPointerMove}
       // No fill of its own: the window paints the page colour and the tint behind it (§2.1).

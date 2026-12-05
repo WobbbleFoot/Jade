@@ -486,6 +486,17 @@ describe("the reviewer bar (§5.3 Bar)", () => {
     expect(t.answers.map((a) => a.rating)).toEqual(["hard", "easy"]);
   });
 
+  // AW-REF-c1 r2: the reviewer takes focus only from code (the undo chip's last fallback); a click
+  // on empty bar space must not focus it (and draw its focus ring).
+  it("a click on empty bar space does not focus the reviewer", async () => {
+    await mount();
+    const region = screen.getByRole("region", { name: "Study" });
+    const header = region.querySelector("header");
+    if (!header) throw new Error("no bar");
+    await userEvent.setup().click(header);
+    expect(region).not.toHaveFocus();
+  });
+
   it("hides the session bar until the counts are known", () => {
     const session = new StudySession(fakeApi(2).api);
     renderThemed(<Reviewer session={session} deckName="Spanish" />);

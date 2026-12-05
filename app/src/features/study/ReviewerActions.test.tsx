@@ -329,6 +329,21 @@ describe("the undo chip (§5.3 Undo)", () => {
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
+  // AW-REF-c1 r2: focusable only for that hand-off; a later click must not focus it again.
+  it("the reviewer is focusable only while it holds that focus", async () => {
+    const t = await mount();
+    await finish(t.session);
+    const region = screen.getByRole("region", { name: "Study" });
+    expect(region).not.toHaveAttribute("tabindex");
+    await focusChipAndExpire();
+    expect(region).toHaveFocus();
+    expect(region).toHaveAttribute("tabindex", "-1");
+    act(() => {
+      region.blur();
+    });
+    expect(region).not.toHaveAttribute("tabindex");
+  });
+
   it("hands focus to the error screen's Try again when it goes while focused there", async () => {
     const t = await mount();
     // The answer is saved; the queue refresh after it fails: the error screen, the chip still live.
