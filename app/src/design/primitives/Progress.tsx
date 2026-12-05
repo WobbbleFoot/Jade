@@ -8,9 +8,13 @@
  *
  * The bar fills with a transform (scale-x), so updates spring smoothly; the indeterminate bar
  * slides a segment, and both indeterminate forms pulse (opacity only) under Reduce Motion.
- * The ring's value arc is `--success-text` on a `--fill-3` track and does not animate.
- * shortcut: the ring jumps to a new value; the old-to-new sweep (two half rings turned by
- * transform, sequenced across 50 %) is authored with the end screen in AW-REF-c.
+ * The ring's value arc is `--success-text` on a `--fill-3` track. By default it shows its value
+ * at once; with `sweepFrom` (the old share, 0–1) it sweeps from there to the value on mount:
+ *
+ *   <ProgressRing label={t("today.progress")} value={7} max={10} sweepFrom={0.2} size="xl" />
+ *
+ * The sweep turns two half rings by transform under fixed clips, sequenced across 50 %, in
+ * `dur.moment`; under Reduce Motion the old ring crossfades into the new one (see RingSweep).
  *
  * The session bar (Study) is one 6 px bar for a session of any length:
  *
@@ -20,9 +24,9 @@
  * the last answer and lands there in `dur.land` (160 ms) on ease-out. Under Reduce Motion it jumps.
  */
 import { Progress as BaseProgress } from "@base-ui/react/progress";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Rating } from "../../ipc/bindings";
-import { useReducedMotion } from "../motion";
+import { ease, useReducedMotion } from "../motion";
 import { cx } from "./cx";
 
 export type ProgressSize = "sm" | "md" | "lg";
@@ -96,6 +100,11 @@ export interface ProgressRingProps extends ProgressCommonProps {
    * the value text instead. Meant for `xl`.
    */
   children?: ReactNode;
+  /**
+   * The old share (0–1). When set, the ring sweeps from it to `value` on mount (≤ 400 ms, by
+   * transform; a 150 ms crossfade under Reduce Motion). The value text is the new value at once.
+   */
+  sweepFrom?: number | undefined;
 }
 
 export type ProgressRingSize = ProgressSize | "xl";
@@ -125,10 +134,17 @@ export function ProgressRing({
   size = "md",
   className,
   children,
+  sweepFrom,
 }: ProgressRingProps) {
   const indeterminate = value === null;
   const filled = indeterminate ? 30 : fraction(value, max) * 100;
   const stroke = RING_STROKE[size];
+  const sweepStart =
+    sweepFrom === undefined || indeterminate
+      ? null
+      : Number.isFinite(sweepFrom)
+        ? Math.min(1, Math.max(0, sweepFrom))
+        : filled / 100;
   return (
     <BaseProgress.Root
       value={value}
@@ -156,7 +172,7 @@ export function ProgressRing({
           // control border so it stays visible (3:1 for a graphic, §7).
           className="stroke-fill-3 contrast-more:stroke-control-border"
         />
-        {filled > 0 && (
+        {filled > 0 && sweepStart === null && (
           <circle
             cx={RING.center}
             cy={RING.center}
@@ -171,6 +187,7 @@ export function ProgressRing({
           />
         )}
       </svg>
+      {sweepStart !== null && <RingSweep from={sweepStart} to={filled / 100} stroke={stroke} />}
       {children !== undefined && (
         <span
           aria-hidden="true"
@@ -181,6 +198,200 @@ export function ProgressRing({
         </span>
       )}
     </BaseProgress.Root>
+  );
+}
+
+/** Clock angles (degrees from 12 o'clock) of each half: the right half carries 0–50 %, the left 50–100 %. */
+function halfAngles(share: number): Record<RingSide, number> {
+  return { right: Math.min(share, 0.5) * 360, left: Math.max(0, share - 0.5) * 360 };
+}
+
+type RingSide = "right" | "left";
+
+/** One half's turn, as shares of `dur.moment`. */
+interface RingLeg {
+  duration: number;
+  delay: number;
+  ease: "linear" | "var(--motion-ease-out)";
+}
+
+/** Initial speed of `ease.out` relative to its average (the slope of its curve at 0). */
+const EASE_OUT_START_SLOPE = ease.out[1] / ease.out[0];
+const share = (n: number) => Math.round(n * 10000) / 10000;
+
+/**
+ * How each half turns from `from` to `to`. One moving half takes the whole moment on ease-out.
+ * When the sweep crosses 50 %, the half nearer the old value turns first at a constant speed and
+ * the other follows on ease-out; the moment is split by angle, weighted by ease-out's starting
+ * slope so the arc's end keeps its speed across the seam.
+ */
+function sweepLegs(from: number, to: number): Record<RingSide, RingLeg> {
+  const a = halfAngles(from);
+  const b = halfAngles(to);
+  const [first, second]: [RingSide, RingSide] = to >= from ? ["right", "left"] : ["left", "right"];
+  const firstTurn = Math.abs(b[first] - a[first]);
+  const secondTurn = Math.abs(b[second] - a[second]);
+  const still: RingLeg = { duration: 0, delay: 0, ease: "var(--motion-ease-out)" };
+  const whole: RingLeg = { duration: 1, delay: 0, ease: "var(--motion-ease-out)" };
+  if (firstTurn === 0 && secondTurn === 0) return { right: still, left: still };
+  if (secondTurn === 0) return { [first]: whole, [second]: still } as Record<RingSide, RingLeg>;
+  if (firstTurn === 0) return { [first]: still, [second]: whole } as Record<RingSide, RingLeg>;
+  const split = share(firstTurn / (firstTurn + EASE_OUT_START_SLOPE * secondTurn));
+  return {
+    [first]: { duration: split, delay: 0, ease: "linear" },
+    [second]: { duration: share(1 - split), delay: split, ease: "var(--motion-ease-out)" },
+  } as Record<RingSide, RingLeg>;
+}
+
+const moment = (n: number) => `calc(var(--motion-dur-moment) * ${String(n)})`;
+
+/** A turning part: transform only, its timing from the leg's custom properties. */
+const RING_TURN =
+  "absolute inset-0 transition-[transform] duration-(--ring-dur) delay-(--ring-delay) ease-(--ring-ease)";
+
+function turnStyle(degrees: number, leg: RingLeg): CSSProperties {
+  return {
+    transform: `rotate(${String(degrees)}deg)`,
+    "--ring-dur": moment(leg.duration),
+    "--ring-delay": moment(leg.delay),
+    "--ring-ease": leg.ease,
+  } as CSSProperties;
+}
+
+/**
+ * Each half's clip is fixed; what turns is a semicircle inside it. The right clip's semicircle
+ * starts in the (hidden) left half and turns clockwise into view, drawing 0–50 %; the left
+ * clip's starts in the right half and draws 50–100 %. The half arcs end flat (a round end would
+ * peek past the other clip), so the round ends are two dots: one fixed at 12 o'clock and one
+ * that rides both turns (nested), always at the arc's leading end.
+ */
+const HALF_PATH: Readonly<Record<RingSide, string>> = {
+  right: "M12 2 A10 10 0 0 0 12 22",
+  left: "M12 2 A10 10 0 0 1 12 22",
+};
+const HALF_CLIP: Readonly<Record<RingSide, string>> = {
+  right: "inset(0 0 0 50%)",
+  left: "inset(0 50% 0 0)",
+};
+const RING_LAYER = "absolute inset-0 size-full";
+
+function RingSweep({ from, to, stroke }: { from: number; to: number; stroke: number }) {
+  const reduced = useReducedMotion();
+  const [run, setRun] = useState(false);
+  const host = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    // Next frame (at most one frame of start delay): resolve the old angles, then change them,
+    // so the change is a transition, not a jump.
+    const frame = requestAnimationFrame(() => {
+      host.current?.getBoundingClientRect();
+      setRun(true);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  if (reduced) {
+    // Reduce Motion: nothing turns; the old ring fades out as the new one fades in.
+    return (
+      <span ref={host} aria-hidden="true" className="absolute inset-0">
+        {(["old", "new"] as const).map((layer) => {
+          const shown = layer === "new" ? run : !run;
+          const filled = (layer === "old" ? from : to) * 100;
+          return (
+            <svg
+              key={layer}
+              data-ring-layer={layer}
+              viewBox="0 0 24 24"
+              fill="none"
+              className={cx(
+                RING_LAYER,
+                "-rotate-90 transition-[opacity] duration-(--motion-dur-crossfade) ease-(--motion-ease-fade)",
+              )}
+              style={{ opacity: shown ? 1 : 0 }}
+            >
+              {filled > 0 && (
+                <circle
+                  cx={RING.center}
+                  cy={RING.center}
+                  r={RING.radius}
+                  strokeWidth={stroke}
+                  strokeLinecap="round"
+                  pathLength={100}
+                  strokeDasharray={`${String(filled)} 100`}
+                  className="stroke-success-text"
+                />
+              )}
+            </svg>
+          );
+        })}
+      </span>
+    );
+  }
+
+  const now = run ? to : from;
+  const angles = halfAngles(now);
+  const legs = sweepLegs(from, to);
+  // An empty ring draws nothing (not even its round ends): the arc appears as a sweep from 0
+  // starts, and a sweep down to 0 hides it once the moment has passed.
+  const hideAtEnd = run && to === 0 && from > 0;
+  const dot = (
+    <circle
+      cx={RING.center}
+      cy={RING.center - RING.radius}
+      r={stroke / 2}
+      className="fill-success-text"
+    />
+  );
+  return (
+    <span
+      ref={host}
+      aria-hidden="true"
+      data-ring-arc=""
+      className={cx(
+        "absolute inset-0",
+        hideAtEnd && "transition-[opacity] duration-(--ring-fade) delay-(--ring-fade-delay)",
+      )}
+      style={{
+        opacity: now > 0 ? 1 : 0,
+        ...(hideAtEnd && { "--ring-fade": "0s", "--ring-fade-delay": moment(1) }),
+      }}
+    >
+      {(["right", "left"] as const).map((side) => (
+        <span key={side} className="absolute inset-0" style={{ clipPath: HALF_CLIP[side] }}>
+          <span
+            data-ring-half={side}
+            data-ring-moving=""
+            className={RING_TURN}
+            style={turnStyle(angles[side], legs[side])}
+          >
+            <svg viewBox="0 0 24 24" fill="none" className="size-full">
+              <path d={HALF_PATH[side]} strokeWidth={stroke} className="stroke-success-text" />
+            </svg>
+          </span>
+        </span>
+      ))}
+      <svg viewBox="0 0 24 24" className={RING_LAYER}>
+        {dot}
+      </svg>
+      <span
+        data-ring-cap="right"
+        data-ring-moving=""
+        className={RING_TURN}
+        style={turnStyle(angles.right, legs.right)}
+      >
+        <span
+          data-ring-cap="left"
+          data-ring-moving=""
+          className={RING_TURN}
+          style={turnStyle(angles.left, legs.left)}
+        >
+          <svg viewBox="0 0 24 24" className="size-full">
+            {dot}
+          </svg>
+        </span>
+      </span>
+    </span>
   );
 }
 
