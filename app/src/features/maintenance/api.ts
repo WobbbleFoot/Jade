@@ -61,6 +61,11 @@ export interface JobRun {
   cancelled: boolean;
 }
 
+/** The result of a job that stopped before its command was sent: the cancelled state. */
+export function interrupted<T>(message: string): Result<T> {
+  return { status: "error", error: { kind: "Interrupted", message } };
+}
+
 /**
  * Gets `run` its id from the core, then starts the job with it. A run that was cancelled or
  * replaced (`isCurrent` false) while the id was on its way never sends its command and comes back
@@ -73,9 +78,7 @@ export async function withJobId<T>(
   start: (jobId: number) => Promise<Result<T>>,
 ): Promise<Result<T>> {
   const issued = await newJobId(api);
-  if (run.cancelled || !isCurrent()) {
-    return { status: "error", error: { kind: "Interrupted", message: "cancelled before start" } };
-  }
+  if (run.cancelled || !isCurrent()) return interrupted("cancelled before start");
   if (issued.status === "error") return issued;
   run.id = issued.data;
   return start(issued.data);

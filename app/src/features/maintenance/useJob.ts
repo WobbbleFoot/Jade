@@ -5,12 +5,13 @@
  * Per run it asks the core for the job id, registers a progress listener for that id *before*
  * the command starts (so no early progress is lost), runs the command, and stops the listener
  * when the run settles. Only the newest run writes state: a superseded run, or one that settles
- * after the component unmounted, resolves `null` and changes nothing. A Cancel before the id
- * arrives never starts the command; an `Interrupted` error is the cancelled state.
+ * after the component unmounted, resolves `null` and changes nothing. A Cancel (or a newer run)
+ * before the command is sent never starts it; an `Interrupted` error is the cancelled state. A
+ * failed `jobs_cancel` is logged and leaves the job running with Cancel usable again.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type AppError, type commands, events, type Progress } from "../../ipc/bindings";
-import { type JobRun, type Result, withJobId } from "./api";
+import { interrupted, type JobRun, type Result, withJobId } from "./api";
 
 export type { Result };
 
@@ -72,6 +73,11 @@ export function useJob<T = unknown>(api: Pick<typeof commands, "jobsNewId" | "jo
             } catch {
               // No event bridge (tests, gallery): the bar stays indeterminate.
             }
+            // A Cancel or a newer run while the listener registered: never send the command
+            // (JOB-HOOK-GUARDS). Unmount alone does not stop it (the result is just dropped).
+            if (token.cancelled || current.current !== token) {
+              return interrupted<R>("cancelled before start");
+            }
             return fn(id);
           },
         );
@@ -100,8 +106,22 @@ export function useJob<T = unknown>(api: Pick<typeof commands, "jobsNewId" | "jo
     const token = current.current;
     if (token === null) return;
     setJob((j) => (j.state === "running" ? { ...j, cancelling: true } : j));
-    if (token.id === null) token.cancelled = true;
-    else await api.jobsCancel(token.id);
+    // Always flagged, so a run whose command is not sent yet never sends it (JOB-HOOK-GUARDS).
+    token.cancelled = true;
+    if (token.id === null) return;
+    let failed: unknown = null;
+    try {
+      const r = await api.jobsCancel(token.id);
+      if (r.status === "error") failed = r.error;
+    } catch (e) {
+      failed = e;
+    }
+    if (failed === null) return;
+    // The job keeps running; Cancel can be pressed again. Keep a trace for debugging.
+    console.warn("jobs_cancel failed", failed);
+    setJob((j) =>
+      j.state === "running" && current.current === token ? { ...j, cancelling: false } : j,
+    );
   }, [api]);
 
   const reset = useCallback(() => {

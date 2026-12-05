@@ -635,3 +635,169 @@ describe("cancel or supersede while the id is on its way (JOBID-UI-r1)", () => {
     expect(result.current.job).toEqual({ state: "cancelled" });
   });
 });
+
+/** A progress bridge whose `listen` calls the test settles one at a time, by call number. */
+function heldListenByCall() {
+  const releases: (() => void)[] = [];
+  const listen = vi.spyOn(events.progress, "listen").mockImplementation(
+    (() =>
+      new Promise((resolve) => {
+        releases.push(() => {
+          resolve(() => undefined);
+        });
+      })) as never,
+  );
+  const release = (call: number) => {
+    releases[call]?.();
+  };
+  return { listen, release };
+}
+
+describe("job hook guards (JOB-HOOK-GUARDS)", () => {
+  it("reveals bug: a Cancel while the progress listener registers never starts the command (G1)", async () => {
+    const held = heldListenByCall();
+    const jobsCancel = vi.fn(() => ok(null));
+    const command = vi.fn(() => ok("never"));
+    const { result } = renderHook(() => useJob<string>({ jobsNewId: issuer(ISSUED), jobsCancel }));
+    let started: Promise<unknown> = Promise.resolve();
+    act(() => {
+      started = result.current.run(command);
+    });
+    await waitFor(() => {
+      expect(held.listen).toHaveBeenCalledTimes(1);
+    });
+    await act(() => result.current.cancel());
+    await act(async () => {
+      held.release(0);
+      await started;
+    });
+    expect(command).not.toHaveBeenCalled();
+    expect(result.current.job).toEqual({ state: "cancelled" });
+  });
+
+  it("reveals bug: a run superseded while its listener registers never starts its command (G2)", async () => {
+    const held = heldListenByCall();
+    const older = vi.fn(() => ok("older"));
+    const newer = vi.fn(() => ok("newer"));
+    // One api for every render, so the two runs share one id queue.
+    const api = { jobsNewId: issuer(ISSUED, ISSUED + 1), jobsCancel: vi.fn(() => ok(null)) };
+    const { result } = renderHook(() => useJob<string>(api));
+    let a: Promise<unknown> = Promise.resolve();
+    let b: Promise<unknown> = Promise.resolve();
+    act(() => {
+      a = result.current.run(older);
+    });
+    await waitFor(() => {
+      expect(held.listen).toHaveBeenCalledTimes(1);
+    });
+    act(() => {
+      b = result.current.run(newer);
+    });
+    await waitFor(() => {
+      expect(held.listen).toHaveBeenCalledTimes(2);
+    });
+    await act(async () => {
+      held.release(0);
+      expect(await a).toBeNull();
+    });
+    expect(older).not.toHaveBeenCalled();
+    expect(result.current.job).toMatchObject({ state: "running" });
+    await act(async () => {
+      held.release(1);
+      expect(await b).toBe("newer");
+    });
+    expect(newer).toHaveBeenCalledWith(ISSUED + 1);
+    expect(result.current.job).toEqual({ state: "ok", data: "newer" });
+  });
+
+  it("reveals bug: a rejected jobs_cancel is caught, and Cancel works again (G3)", async () => {
+    captureProgress();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const jobsCancel = vi
+      .fn<(id: number) => Promise<{ status: "ok"; data: null }>>()
+      .mockImplementationOnce(() => Promise.reject(new Error("bridge gone")))
+      .mockImplementation(() => ok(null));
+    let finish: () => void = () => undefined;
+    const command = vi.fn<(id: number) => Promise<{ status: "ok"; data: string }>>(
+      () =>
+        new Promise((resolve) => {
+          finish = () => {
+            resolve({ status: "ok", data: "done" });
+          };
+        }),
+    );
+    const { result } = renderHook(() => useJob<string>({ jobsNewId: issuer(ISSUED), jobsCancel }));
+    let started: Promise<unknown> = Promise.resolve();
+    act(() => {
+      started = result.current.run(command);
+    });
+    await waitFor(() => {
+      expect(command).toHaveBeenCalledWith(ISSUED);
+    });
+    await act(() => result.current.cancel());
+    expect(warn).toHaveBeenCalled();
+    expect(result.current.job).toEqual({ state: "running", progress: null, cancelling: false });
+    await act(() => result.current.cancel());
+    expect(jobsCancel.mock.calls).toEqual([[ISSUED], [ISSUED]]);
+    expect(result.current.job).toMatchObject({ state: "running", cancelling: true });
+    await act(async () => {
+      finish();
+      await started;
+    });
+    expect(result.current.job).toEqual({ state: "ok", data: "done" });
+  });
+
+  it("reveals bug: an error result from jobs_cancel clears the cancelling flag (G4)", async () => {
+    captureProgress();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const jobsCancel = vi.fn(() => Promise.resolve({ status: "error" as const, error: DB_ERR }));
+    let finish: () => void = () => undefined;
+    const command = vi.fn<(id: number) => Promise<{ status: "ok"; data: string }>>(
+      () =>
+        new Promise((resolve) => {
+          finish = () => {
+            resolve({ status: "ok", data: "done" });
+          };
+        }),
+    );
+    const { result } = renderHook(() => useJob<string>({ jobsNewId: issuer(ISSUED), jobsCancel }));
+    let started: Promise<unknown> = Promise.resolve();
+    act(() => {
+      started = result.current.run(command);
+    });
+    await waitFor(() => {
+      expect(command).toHaveBeenCalledWith(ISSUED);
+    });
+    await act(() => result.current.cancel());
+    expect(jobsCancel).toHaveBeenCalledWith(ISSUED);
+    expect(result.current.job).toEqual({ state: "running", progress: null, cancelling: false });
+    await act(async () => {
+      finish();
+      await started;
+    });
+    expect(result.current.job).toEqual({ state: "ok", data: "done" });
+  });
+
+  it("reveals bug: a rejected Cancel while the listener registers still stops the command (G5)", async () => {
+    const held = heldListenByCall();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const jobsCancel = vi.fn(() => Promise.reject(new Error("bridge gone")));
+    const command = vi.fn(() => ok("never"));
+    const { result } = renderHook(() => useJob<string>({ jobsNewId: issuer(ISSUED), jobsCancel }));
+    let started: Promise<unknown> = Promise.resolve();
+    act(() => {
+      started = result.current.run(command);
+    });
+    await waitFor(() => {
+      expect(held.listen).toHaveBeenCalledTimes(1);
+    });
+    await act(() => result.current.cancel());
+    expect(jobsCancel).toHaveBeenCalledWith(ISSUED);
+    await act(async () => {
+      held.release(0);
+      await started;
+    });
+    expect(command).not.toHaveBeenCalled();
+    expect(result.current.job).toEqual({ state: "cancelled" });
+  });
+});
