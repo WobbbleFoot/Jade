@@ -299,7 +299,7 @@
 @custom-variant contrast-more (&:where(.contrast-more, .contrast-more *));
 @custom-variant motion-reduce (&:where(.reduce-motion, .reduce-motion *));
 @custom-variant motion-safe (&:where(:root:not(.reduce-motion), :root:not(.reduce-motion) *));
-@custom-variant reduce-transparency (&:where(.reduce-transparency, .reduce-transparency *));
+@custom-variant reduce-transparency (&:where(.reduce-transparency, .reduce-transparency *, .materials-opaque, .materials-opaque *));
 @custom-variant platform-mac (&:where(.platform-mac, .platform-mac *));
 @custom-variant platform-win (&:where(.platform-win, .platform-win *));
 @custom-variant platform-linux (&:where(.platform-linux, .platform-linux *));
