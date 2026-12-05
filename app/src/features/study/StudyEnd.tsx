@@ -28,6 +28,8 @@ const COLUMN =
 export interface StudyEndActions {
   onKeepGoing: () => void;
   onBackToday: () => void;
+  /** Custom study for the session's deck; absent on a collection session (no deck to apply it to). */
+  onCustomStudy?: (() => void) | undefined;
 }
 
 export interface StudyEndProps extends StudyEndActions {
@@ -92,6 +94,7 @@ export function StudyEnd({
   onBackToday,
   onWaitOver,
   canKeepGoing = true,
+  onCustomStudy,
 }: StudyEndProps) {
   const headingId = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -200,7 +203,14 @@ export function StudyEnd({
               {backToday(false)}
             </>
           ) : (
-            backToday(true)
+            <>
+              {backToday(true)}
+              {onCustomStudy && (
+                <Button variant="plain" size="md" onClick={onCustomStudy}>
+                  {S.customStudy}
+                </Button>
+              )}
+            </>
           )}
         </div>
       </section>
