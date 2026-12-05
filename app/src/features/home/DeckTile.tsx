@@ -7,6 +7,8 @@
  * Counts come from core (`study_deck_tree`); this only lays them out.
  */
 import { ChevronRight, Filter } from "lucide-react";
+import { useRef } from "react";
+import { withSharedTitle } from "../../app-frame/screen-transition";
 import { Button } from "../../design/primitives/Button";
 import { Tile } from "../../design/primitives/Tile";
 import { Tooltip } from "../../design/primitives/Tooltip";
@@ -28,6 +30,8 @@ const KINDS = [
 
 export function DeckTile({ deck, onOpen, onStudy }: DeckTileProps) {
   const subdecks = STRINGS.decks.subdecks(subdeckNames(deck));
+  // The name glides into the deck page's title (§2.5 "Shared element").
+  const name = useRef<HTMLSpanElement>(null);
   return (
     <li className="flex min-w-0">
       <Tile
@@ -42,7 +46,9 @@ export function DeckTile({ deck, onOpen, onStudy }: DeckTileProps) {
               type="button"
               data-screen-intent="deck"
               onClick={() => {
-                onOpen(deck.deckId);
+                withSharedTitle(name.current, () => {
+                  onOpen(deck.deckId);
+                });
               }}
               className="flex w-full min-w-0 items-start gap-2 rounded-sm text-start"
             >
@@ -52,7 +58,9 @@ export function DeckTile({ deck, onOpen, onStudy }: DeckTileProps) {
                   className="mt-1 size-5 shrink-0 text-label-2"
                 />
               )}
-              <span className="line-clamp-2 min-w-0 flex-1 break-words">{deck.name}</span>
+              <span ref={name} className="line-clamp-2 min-w-0 flex-1 break-words">
+                {deck.name}
+              </span>
               <ChevronRight
                 aria-hidden="true"
                 className="mt-1 size-5 shrink-0 text-label-3 rtl:-scale-x-100"

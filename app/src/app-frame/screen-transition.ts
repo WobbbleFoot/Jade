@@ -23,6 +23,12 @@
  *
  * Without the API, or at motion level 0, it is a plain swap: commit at once, then `after` once the
  * new screen is ready (within the hold), since the commit is not flushed synchronously there.
+ *
+ * Shared title (§2.5 "Shared element"): a navigation started inside `withSharedTitle` marks the
+ * activated deck name `data-shared-title` (theme.css names it `deck-title`) for the old snapshot,
+ * and the new screen's `#deck-title` for the new one: one pair at most, cleared when the change
+ * ends or is skipped, and when the next change starts. None below level 3, under Reduce Motion,
+ * or when the new screen's code missed the hold.
  */
 
 import { flushSync } from "react-dom";
@@ -76,6 +82,33 @@ interface Running {
 }
 let running: Running | null = null;
 let generation = 0;
+
+/** The deck name being activated, while its navigation starts (`withSharedTitle`). */
+let titleFrom: Element | null = null;
+/** The elements marked for the shared title: one pair at most. */
+let titled: Element[] = [];
+const TITLE = "data-shared-title";
+function untitle(): void {
+  for (const el of titled) el.removeAttribute(TITLE);
+  titled = [];
+}
+function title(el: Element): void {
+  el.setAttribute(TITLE, "");
+  titled.push(el);
+}
+
+/**
+ * Runs `open` (a navigation to the deck page) with `from`, the deck name the user activated, as
+ * the start of the shared title. Only a change that starts inside `open` sees it.
+ */
+export function withSharedTitle(from: Element | null | undefined, open: () => void): void {
+  titleFrom = from ?? null;
+  try {
+    open();
+  } finally {
+    titleFrom = null;
+  }
+}
 
 /** A committed change's `after`, owed to its screen while that screen is on show. */
 interface Owed {
@@ -170,10 +203,13 @@ async function swap(
 export async function changeScreen(change: ScreenChange): Promise<void> {
   const start = startApi();
   const level = change.level?.() ?? 3;
+  const from = titleFrom;
+  titleFrom = null;
   const mine = ++generation;
   const latest = () => mine === generation;
   if (start === null || level <= 0) {
     running?.transition?.skipTransition();
+    untitle();
     // An instant swap has no entrance: marks left from an earlier change must not rise it.
     document.documentElement.removeAttribute("data-nav");
     document.documentElement.removeAttribute("data-screen-kind");
@@ -184,11 +220,27 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     return;
   }
   const began = performance.now();
-  if (change.prepare) await within(change.prepare(), SCREEN_HOLD_MS);
+  let prepared = change.prepare === undefined;
+  if (change.prepare)
+    await within(
+      change.prepare().then(() => {
+        prepared = true;
+      }),
+      SCREEN_HOLD_MS,
+    );
   // A newer navigation started while this one waited: it wins.
   if (!latest()) return;
-  // A new change ends the running transition, committed or not.
+  // A new change ends the running transition, committed or not, and its pair (before this old snapshot).
   running?.transition?.skipTransition();
+  untitle();
+  const root = document.documentElement;
+  const glide =
+    from !== null &&
+    from.isConnected &&
+    prepared &&
+    level >= 3 &&
+    !root.classList.contains("reduce-motion");
+  if (glide) title(from);
   const run: Running = { transition: null, committed: false };
   const transition = start(async () => {
     // Skipped before its update ran (a newer navigation in the same frame): it changes nothing.
@@ -196,7 +248,6 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     // The marks change only now, after the old snapshot: set before `start`, a forward change to
     // a title screen would restart the OLD screen's `data-enter` rises from opacity 0 and capture
     // it blank. The pseudo-elements' animations are resolved after this callback, so they see them.
-    const root = document.documentElement;
     root.setAttribute("data-nav", change.direction);
     if (change.kind) root.setAttribute("data-screen-kind", change.kind);
     else root.removeAttribute("data-screen-kind");
@@ -211,6 +262,10 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
       () => SCREEN_HOLD_MS - (performance.now() - began),
       SNAPSHOT_WAIT_MS,
     );
+    // The old name is in the old snapshot; the deck page's title, if it is in, is its pair.
+    untitle();
+    const to = glide && latest() ? document.getElementById("deck-title") : null;
+    if (to) title(to);
     // `after` waits for the new screen within the whole hold, outside the callback.
     const done = () => {
       if (latest()) settle(entry);
@@ -230,6 +285,8 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
   void transition.finished
     .catch(() => undefined)
     .then(() => {
-      if (running === run) running = null;
+      if (running !== run) return;
+      running = null;
+      untitle();
     });
 }
