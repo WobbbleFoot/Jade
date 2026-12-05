@@ -132,8 +132,12 @@ function measure(page: Page): Promise<Measures> {
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const el = n.parentElement;
       const text = n.textContent?.trim() ?? "";
-      if (!el || text === "" || el.closest("iframe, [aria-hidden='true'], .sr-only")) continue;
-      if (!visible(el)) continue;
+      // aria-hidden text is still seen (an answer button's lines, a key hint): the floor is about
+      // what the eye meets, so only sr-only text and card frames are skipped. checkVisibility
+      // also drops text under a faded-out or hidden ancestor (a gone undo chip).
+      if (!el || text === "" || el.closest("iframe, .sr-only")) continue;
+      if (!visible(el) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+        continue;
       const size = Number.parseFloat(getComputedStyle(el).fontSize);
       if (size < minFont) {
         minFont = size;
