@@ -3116,3 +3116,4 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - 2026-12-05T21:24Z  Restyle r1: helper A 3f3556ca (ring-null heading, comment, skeleton) + helper B 85d3ba5e (Button tinted variant, Show Answer via primitive) reviewed + merged; §3 table + nits mine. vitest 127 files 1981/1981; quick PASS; G7 2,442,409 / 542,953. Asking a short slot for controls/Button + study pictures.
 - 2026-12-05T21:29Z  SLOT r1 pictures (load 3.47): =all over button|controls|study rewrote only button-light/dark/light-hc (tinted row, viewed); no Study picture moved; no-update 63/63. Slot done.
 - 2026-12-05T21:29Z  MASTER REVIEW restyle r2: APPROVE at 1774ca49. MERGE-LOCK waits for the owner's OK (jade-latest at 36d08d82 carries). Holding.
+- 2026-12-05T21:36Z  MERGE-LOCK STUDY-CARD-RESTYLE at 1774ca49; owner verbatim (via master): "Looks good, merge".
