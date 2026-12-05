@@ -642,13 +642,13 @@ export function Reviewer({
             tabIndex={0}
             className="@container-size min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
           >
-            {/* The tile's top edge is anchored: half the card area's height less 240 (60 × the
-                4-pt unit), never under 32. Near the middle of a tall window, at the top of a short
+            {/* The tile's top edge is anchored: half the card area's height less
+                --study-card-anchor (240), never under 32. Near the middle of a tall window, at the top of a short
                 one; the card grows downward, so revealing the answer never moves the question. */}
             <div
               data-card-width={cardWidth}
               className={cx(
-                "mx-auto w-full px-6 pt-[max(calc(var(--spacing)*8),calc(50cqh-var(--spacing)*60))] pb-8",
+                "mx-auto w-full px-6 pt-[max(calc(var(--spacing)*8),calc(50cqh-var(--study-card-anchor)))] pb-8",
                 CARD_WIDTHS[cardWidth],
               )}
             >

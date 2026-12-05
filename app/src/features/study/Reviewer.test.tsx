@@ -210,7 +210,7 @@ describe("Reviewer", () => {
     const stage = activeFrame()?.closest("[data-tile]")?.parentElement;
     expect(stage?.parentElement).toBe(area);
     expect(stage?.className.split(/\s+/)).toContain(
-      "pt-[max(calc(var(--spacing)*8),calc(50cqh-var(--spacing)*60))]",
+      "pt-[max(calc(var(--spacing)*8),calc(50cqh-var(--study-card-anchor)))]",
     );
     expect(stage?.className).not.toMatch(/\bpy-/);
     expect(stage?.className.split(/\s+/)).toContain("pb-8");
