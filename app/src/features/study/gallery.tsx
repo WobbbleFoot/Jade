@@ -3,7 +3,7 @@
  * `dev-gallery/registry.ts` (+ ids in `section-ids.ts`). Uses an in-memory demo queue with
  * realistic cards so screenshots are deterministic; the app uses the IPC api.
  */
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { CardState, QueuedCard, RenderedCard } from "../../ipc/bindings";
 import {
   STUDY_SUMMARY_CASES,
@@ -105,10 +105,12 @@ function DemoReviewer({
   api,
   deckName,
   reveal = false,
+  end,
 }: {
   api: StudyApi;
   deckName: string;
   reveal?: boolean;
+  end?: ReactNode;
 }) {
   const [session] = useState(() => new StudySession(api));
   useEffect(() => {
@@ -118,17 +120,17 @@ function DemoReviewer({
   }, [session, reveal]);
   return (
     <div className="h-180 w-full overflow-hidden rounded-lg border border-separator">
-      <Reviewer session={session} deckName={deckName} onExit={() => undefined} />
+      <Reviewer session={session} deckName={deckName} onExit={() => undefined} end={end} />
     </div>
   );
 }
 
 const noop = () => undefined;
 
-/** The end screen over a `?studySummary=` case, with cards left elsewhere (`due`) or not. */
-function DemoEnd({ name, due }: { name: StudySummaryCaseName; due: number }) {
+/** The end data of a `?studySummary=` case, with cards left elsewhere (`due`) or not. */
+function endData(name: StudySummaryCaseName, due: number): EndData {
   const { streakDays, summary } = STUDY_SUMMARY_CASES[name];
-  const data: EndData = {
+  return {
     summary,
     streak: streakDays,
     congrats: {
@@ -146,9 +148,16 @@ function DemoEnd({ name, due }: { name: StudySummaryCaseName; due: number }) {
     ringFrom: null,
     due,
   };
+}
+
+const demoEnd = (name: StudySummaryCaseName, due: number) => (
+  <StudyEnd data={endData(name, due)} onKeepGoing={noop} onBackToday={noop} />
+);
+
+function DemoEnd({ name, due }: { name: StudySummaryCaseName; due: number }) {
   return (
     <div className="flex h-180 w-full flex-col overflow-hidden rounded-lg border border-separator">
-      <StudyEnd data={data} onKeepGoing={noop} onBackToday={noop} onCustomStudy={noop} />
+      {demoEnd(name, due)}
     </div>
   );
 }
@@ -194,11 +203,18 @@ export const STUDY_GALLERY_SECTIONS: GallerySection[] = [
   },
   {
     id: "study-reviewer-done",
-    title: "Reviewer (all caught up)",
+    title: "Reviewer (session end)",
     group: "Frame",
     covers: [],
     isolated: true,
-    render: () => <DemoReviewer api={demoStudyApi(0)} deckName="Spanish::Vocabulary" />,
+    // What the app shows when the queue is done: the reviewer's bar over the end screen.
+    render: () => (
+      <DemoReviewer
+        api={demoStudyApi(0)}
+        deckName="Spanish::Vocabulary"
+        end={demoEnd("default", 8)}
+      />
+    ),
   },
   {
     id: "study-reviewer-error",
