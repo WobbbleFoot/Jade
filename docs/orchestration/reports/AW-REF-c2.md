@@ -103,3 +103,9 @@ Contact sheet: `reports/assets/AW-REF-c2/sheet-end.png`. It shows the session en
 - `StudyEnd.test.tsx` "counts down … live": the input goes from a congrats object to `nextLearnSecs: 125`. The assertions are unchanged. The step from congrats to the wait moved into `loadEnd`, and three new StudyScreen-level tests cover it against core's answer, so it is not weaker.
 
 **Checks after round 1:** full vitest 218/218 files, 3579/3579 tests. Non-test delta +111 / −48.
+
+### Round 1b (the master's re-check: one regression from #2, plus a nit)
+- **A learning card already due** (`cef056f5`): `nextLearnSecs` keeps core's 0. For a deck session with `learnRemaining > 0`, a 0 restarts the session at once in its own scope. StudyEnd keeps its loading shape meanwhile, so the end screen never flashes. A guard (added by H14) restarts at most once per card shown: if core's count says due but the queue has no card, the end screen shows "Tomorrow" instead of looping. Mutation: without the guard the test loops until it times out.
+  - **Retarget:** "core's clamped 0 shows no wait tile, never a stuck '0 s'" became two tests. "… restarts the session at once" checks the reads `["currentDeck"]` → `["currentDeck","currentDeck"]` and that the card shows. "… a restart that finds no card is not repeated" keeps all of the old assertions: no timer, no "0 s", "Tomorrow". A third test checks that "no learning card left" gives the next day and no restart. Not weaker: every old assertion still runs.
+- **`TILE_SURFACE`** (`2cd09b70`): exported from `Tile.tsx`. `TILE` and `FACT` are both built from it, so the rendered classes are identical, and a test pins this.
+- **Checks:** full vitest 218/218 files, 3582/3582 tests. Non-test delta +44 / −18.
