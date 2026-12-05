@@ -352,6 +352,18 @@ export function AppFrame({
     },
     [scrollMemory],
   );
+  /** A same-route move to another entry is waiting for its render to settle (scroll, focus). */
+  const settleEntry = useRef(false);
+  useEffect(() => {
+    if (!settleEntry.current) return;
+    settleEntry.current = false;
+    const page = mainRef.current;
+    if (!page) return;
+    // As a screen change's `after`: the entry's own scroll (a new one at the top), then focus.
+    scrollMemory.restore(entryKey(navNow.current), page);
+    stopFollow.current?.();
+    stopFollow.current = followHeading(page);
+  }, [nav, scrollMemory]);
   const move = (
     update: (state: NavigationState) => NavigationState,
     direction: ScreenDirection,
@@ -368,10 +380,17 @@ export function AppFrame({
     // code); the cancel runs the `after` the screen on show may still be owed (`changeScreen`),
     // so it comes first, while `navNow` is still the entry on show.
     if (sameRoute(target, onShow)) {
+      // A screen that mounts anew on the same route (a replaced Study entry: Study is keyed on its
+      // entry) settles like a screen change once rendered. One that stays (the screen on show
+      // chosen again, even as a new entry while a change waits) changes nothing, as before.
+      const newEntry = screenKey(next, target) !== screenKey(navNow.current, onShow);
       if (pending.current !== null) cancelScreenChange();
+      if (newEntry && rendered.current === routeKey(onShow))
+        scrollMemory.save(entryKey(navNow.current), mainRef.current);
       // A navigation before React renders this state starts from it.
       navNow.current = next;
       pending.current = null;
+      settleEntry.current = newEntry;
       setWaitingFor(null);
       setNav(next);
       return;
@@ -427,16 +446,17 @@ export function AppFrame({
   const study = (deckId?: number | null, replaceKey: number | null = null) => {
     const viewed = route.screen === "deck" && route.param ? Number(route.param) : null;
     const id = deckId !== undefined ? deckId : (viewed ?? settings.lastDeckId);
-    const open = (param?: string) => {
-      if (replaceKey === null) go("study", param);
-      else if (entryKey(pending.current ?? navNow.current) === replaceKey)
-        move((state) => replace(state, { screen: "study", param }), "forward");
-    };
-    if (id === null) open();
+    if (id === null) openStudy(undefined, replaceKey);
     else
       void deckName(id).then((name) => {
-        open(name);
+        openStudy(name, replaceKey);
       });
+  };
+  /** Opens Study on `param`; with `replaceKey`, in place of that entry while it is on show. */
+  const openStudy = (param: string | undefined, replaceKey: number | null) => {
+    if (replaceKey === null) go("study", param);
+    else if (entryKey(pending.current ?? navNow.current) === replaceKey)
+      move((state) => replace(state, { screen: "study", param }), "forward");
   };
   // The window's width as it is now, not as of the last change event: an action in the ~50 ms
   // after a resize across the fold must not save a peek as the wide window's choice.
@@ -544,7 +564,8 @@ export function AppFrame({
             // Study changed (left, Keep going) while its read was pending: that read is not asked.
             if (studyDeckRead.current !== read) return;
             if (deck === null) needsDeck();
-            else setOverlay("customStudy");
+            // An overlay opened while the read was pending (Card Info) stays.
+            else setOverlay((open) => open ?? "customStudy");
           });
         }
       },
@@ -775,8 +796,7 @@ export function AppFrame({
         className="flex min-h-0 flex-1 flex-col overflow-auto"
       >
         <Screen
-          // Study is keyed on its entry too: a replaced Study entry is a new session.
-          key={route.screen === "study" ? `${routeKey(route)}#${entryKey(nav)}` : routeKey(route)}
+          key={screenKey(nav, route)}
           screen={route.screen}
           param={route.param}
           registry={screenRegistry}
@@ -857,9 +877,12 @@ export function AppFrame({
             // replaces the Study entry, so End Session does not land in the old one.
             onStudy={() => {
               const studyEntry = studying ? entryKey(pending.current ?? navNow.current) : null;
-              // An unreadable deck is not Study All (null): fall back to the usual heading.
+              const studyParam = route.param;
+              // An unreadable deck is never Study All (null): inside Study it keeps Study's own
+              // heading; elsewhere it falls back to the usual one.
               void readCurrentDeck().then((id) => {
-                study(id ?? undefined, studyEntry);
+                if (id === null && studyEntry !== null) openStudy(studyParam, studyEntry);
+                else study(id ?? undefined, studyEntry);
               });
             }}
             onBrowse={(search) => {
@@ -920,6 +943,14 @@ function MenuEntries({
       })}
     </>
   );
+}
+
+/**
+ * The key `<main>`'s screen mounts under: its route; Study's also its entry, so a replaced Study
+ * entry is a new session.
+ */
+function screenKey(state: NavigationState, route: Route): string {
+  return route.screen === "study" ? `${routeKey(route)}#${entryKey(state)}` : routeKey(route);
 }
 
 /** The full "A::B" name of a deck, or "" when it is unreadable. */
