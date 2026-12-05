@@ -45,8 +45,14 @@ for (const theme of THEMES) {
  */
 test.describe("gallery Deep Jade", { tag: "@visual" }, () => {
   for (const theme of ["light", "dark"] as const) {
-    // AW-REF-c1: Study, question and answer.
-    for (const section of ["today", "decks", "study-reviewer", "study-reviewer-answer"]) {
+    // AW-REF-c1: Study, question and answer. AW-REF-c2: the end of a session.
+    for (const section of [
+      "today",
+      "decks",
+      "study-reviewer",
+      "study-reviewer-answer",
+      "study-end",
+    ]) {
       test(`${section} (deep-jade ${theme})`, async ({ page }) => {
         const query = new URLSearchParams({ theme, section, palette: "deep-jade" });
         await page.clock.setFixedTime(GALLERY_NOW);
