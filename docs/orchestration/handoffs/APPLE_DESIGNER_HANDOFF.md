@@ -8,81 +8,21 @@ Earlier versions of this file (2026-11-30 → 2026-12-05) are in git history on 
 
 ---
 
-## 0. NEXT STEPS, in order
+## 0. NEXT STEPS, in order (refreshed 2026-12-05 ~21:45Z by session [935380])
 
-> **NOTE FROM THE MASTER (2026-12-05, after the owner's Study card decisions):** Before the jitter/chart steps, read QUEUE STUDY-CARD-RESTYLE + LOG DECISION: card near the top, old subtle frame, ~900 px max, answer pills + interval on top / coloured dot / key number below, Show Answer tinted (teal text + outline, dark fill), Settings › Study › 'Focus mode while studying' ON by default (OFF shows sidebar + toolbar). Order: owner re-checks the jitter on main → STUDY-CARD-RESTYLE (fix the jitter first or inside it if it still reproduces) → COMING-UP-CLARITY.
-> (These are the owner's decisions as recorded by the master in LOG and QUEUE on main; read the exact owner wording there before designing. Several reverse things built on 2026-12-05: the card's top anchor (`--study-card-anchor`), the flat Tile (no frame), the two-line answer buttons (name on top), the filled Show Answer, and Focus layout always on. List each changed test as before → after: D4 / changed-flow rule.)
+**Done since the 17:00Z rewrite (all merged, main CI green, MERGE-UNLOCK sent):**
+- STUDY-REVEAL-JITTER `97537466`: the frame and tile grow in the message task; the reveal fade starts at opacity 0 (`offset: 0`; the old lone keyframe faded OUT) and waits for the settled answer (owner: "Wait, then show"); `e2e/study/reveal.spec.ts` runs in chromium + webkit. Report `reports/STUDY-REVEAL-JITTER.md`.
+- DECK-COUNT-TOPLEVEL `44b4d11a`: the Decks lead and Today's link count top-level decks (owner: "Top-level only"). Report `reports/DECK-COUNT-TOPLEVEL.md`.
+- COMING-UP-CLARITY: DROPPED (owner: "Coming up chart makes sense").
+- STUDY-CARD-RESTYLE + AW-GATE-ANSWERS `152bb0d5`: card 32 px under the Study bar in a hairline frame (bg-content kept: stock `.card` paints it), four alike three-line answer pills, Show Answer = Button `tinted` variant, Settings › Study › Reviewing › "Focus mode while studying" (UiPrefs.studyFocus, default on; owner: "Keep the thin strip"), end screen with only the ring's "N studied" (today's total) and plain "Keep going". Plan 16, report `reports/STUDY-CARD-RESTYLE.md`.
+- AW-GATE P19.05: PASSED (owner: text size + flat tiles "Both right"; glide "Yes, build it"; "Keep button, drop number"; "7 studied looks better").
 
-> **READ FIRST, from the master (2026-12-05 ~17:05Z):** the owner's `just dev` run happened in the main checkout on branch `record`, whose app code dates from **2026-11-30 (`3be3e771`): no AW work at all**, and no sidebar Settings. So the jitter report, the Coming-up report and "Light mode and dark mode is perfect now" **may all describe the OLD app.** The master moved `/home/wobbblefoot/Projects/jade-latest` to origin/main `9be53901`, and the owner will rerun there.
-> **Steps 1 and 2: re-check on current main first** (the owner, in `/home/wobbblefoot/Projects/jade-latest`, on `9be53901` or later). **Build only if the problem is still there.** Both briefs below stay as written in case they are. Treat the gate's "light/dark approved" (§3) the same way: confirm it on current main.
+**Now:** AW-MOTION-b (plan 13, PLAN-OK; refresh sent: glide starts from a Today tile name or a Decks row name; reveal on Today tiles + deck page tiles). Branch `agent/apple-designer/AW-MOTION-b` from `152bb0d5`. Helpers M1 (b1 shared deck-title, worktree `../apple-designer-c1-frame`, branch `AW-MOTION-b-M1`) and M2 (b2 `view()` reveal, `../apple-designer-c1-bar`, `AW-MOTION-b-M2`) were dispatched ~21:40Z, told: no Playwright until my slot. Then M3 (b3 probe + ladder + dev line + lab panel + blur switch; b4 CPU throttle), then b5 (me: §2.5, pictures/GIF, report), master review, owner check, §12.
+**Then:** AW-NAV-RACES (plan 15) → AW-MOTION-c (real window on the T480) → AW-READ / AW-WORK / AW-REST (plan 4 order) → AW-CLEAN.
 
-### Step 1 (top priority): STUDY-REVEAL-JITTER, CONFIRMED on main `9be53901`
-**The owner, verbatim (via the master, 2026-12-05):** "Jitter is still there on the app after just dev on /home/wobbblefoot/Projects/jade-latest." So the jitter is real on current code. **Do it first**, or inside STUDY-CARD-RESTYLE if the evidence points at the same code. The "re-check first" caveat above no longer applies to this step; it still applies to step 2 and to the gate's light/dark approval.
-**The owner, verbatim (via the master, 2026-12-05):** "Light mode and dark mode is perfect now. I ran just dev and found one big issue. … after the user clicks space, the answer appears jittery for about a quarter of a second before it settles down and looks correct … Before all this tho, I will manually clear every lead agent's context window so make every agent update their handoff in great detail to carry over the work."
+**Machine rules now:** ≤ 2 helpers running scoped vitest at once; Playwright only in a master slot (ask; start at load < 4; log uptime; send "slot done"). The helper session's FINAL-UX-PASS slot and Rust builds share the machine.
 
-It's a QUEUE item on record (the master's), assigned to the designer.
-
-**Symptom:** `just dev` on the owner's T480 (WebKitGTK 2.54.2, Wayland, Intel UHD 620). In Study, press Space: the answer appears, jitters for about 250 ms, then settles. The final frame is correct.
-
-**The spec it breaks:**
-- DESIGN_SYSTEM §5.3, "Reveal: the answer section fades in within 120 ms and does not move …" and "the question stays where it is".
-- §2.5: motion is transform and opacity only.
-
-**Why our tests missed it:**
-- `app/e2e/study/reviewer.spec.ts` rules 1 and 2 pass in **Chromium headless** against the mock. They sample the host's and frame's top, not every element inside the card.
-- The real app runs **WebKitGTK** with real fonts and real IPC timing.
-- The reviewer spec skips WebKit (`CHROMIUM_ONLY`: the layout-shift and long-animation-frame entries are Chromium-only).
-
-**Code paths to read first:**
-- `app/src/card-frame/runtime.ts`:
-  - The reveal fade (CARDFRAME-REVEAL): `REVEAL_MS = 120` (around line 89). `startReveal()` (around line 172) **wraps the text runs from `#answer` down in a custom inline element `jade-reveal`**, animates their opacity, then **unwraps them** when the animation ends (teardown around line 118).
-  - `measure()` (around line 135) reports `doc.body.scrollHeight` and `answerTop`. The messages are `drawn`, then `resize` each time the height changes (around lines 148–163).
-- `app/src/card-frame/CardFrame.tsx`: `setHeight(msg.height)` on `drawn` and `resize` (around lines 239–246). The iframe's style is `{ height }` (around line 314). `onHeight` goes to the host.
-- `app/src/features/study/Reviewer.tsx`:
-  - `CardStage` (around line 404): slots active, next and outgoing. `onHeight`, and `onAnswerTop` only when the active slot's side is "answer" (around lines 484–492).
-  - `onAnswerTop` (around lines 716–733) scrolls to `#answer` with `behavior: "smooth"` unless Reduce Motion is on.
-  - The answer bar is two states stacked in one grid cell (one height).
-- `app/src/features/study/paint.ts`: the queue refresh waits for the next card's paint.
-
-**Suspects, ranked by how well each fits about 250 ms and then correct:**
-1. **The `jade-reveal` wrap and unwrap.** Wrapping text nodes in an inline custom element and then unwrapping them can change line breaking, kerning and ligatures, so the text reflows at the end of the 120 ms fade. WebKitGTK may shape text differently from Chromium.
-2. **A smooth scroll to `#answer`.** `scrollTo({behavior: "smooth"})` takes about 250 ms in WebKit. If `answerTop` is computed before the final height, the card moves, then corrects. This fits "a quarter second" exactly. Check when the scroll condition fires (it fires when `#answer` is below about 60 % of the view).
-3. **The iframe height changing in steps.** After the answer renders, `resize` messages arrive as fonts, images or MathJax settle. Each one sets the height again, so the tile grows in steps. Top-anchored, it shouldn't move the question, but everything below it moves.
-4. **A font or layout pass after iframe load.** WebKitGTK doesn't apply Inter's optical sizing automatically (R31, still open: about 4–9 % width difference at large sizes). The card frame's own font loading may reflow late.
-5. **The answer-bar swap.** The height was fixed by H3; check whether it repaints or shifts in WebKitGTK.
-
-**Procedure (the master's conditions):**
-1. **Reproduce in the real WebView first,** before any fix.
-   - `just dev` on the T480. Tell the master first, and run `tools/disk-guard.sh ensure 20` before the Rust build.
-   - Capture: a screen recording, or a temporary rAF logger in the card frame that logs `getBoundingClientRect()` of the question, `#answer` and the first answer line, plus `scrollTop`, for every frame for 500 ms after Space. Also log the timestamped `resize` messages and whether `onAnswerTop` scrolled.
-   - Also try Playwright's `webkit` project (D8) as a closer stand-in.
-2. **Diagnose with evidence:** which element moves, by how many px, at which ms, and from which code path. Put the numbers in the report.
-3. **Red spec:** every text box inside the card moves at most 0.5 px during the reveal, and nothing scrolls without a `#answer` reason, sampled every frame for 400 ms. It must fail on today's code in an engine that shows the jitter. If only WebKit shows it, the new rule runs in WebKit.
-4. **The fix:** transform and opacity only, and Reduce Motion respected (the reveal stays the same opacity fade under Reduce Motion, §5.3). Card HTML and note-type CSS are never changed (parity, ADR-0006). Likely shapes, by cause:
-   - fade block containers, or one overlay, without restructuring text runs;
-   - set the height once, at its final value (`document.fonts.ready` inside the frame before `drawn`);
-   - an instant scroll, or a scroll only after the final `resize`.
-5. **The owner confirms in `just dev` before the merge,** then the §12 merge.
-- Plan first: a short plan to the master (hypotheses, repro, spec, fix candidates, both G7 headrooms) before coding. Helpers code; you diagnose and design.
-
-### Step 2 (if it's still present on current main): COMING-UP-CLARITY
-**The owner, verbatim (via the master, 2026-12-05):** "The coming up screen makes no sense until the user hovers their mouse over it. Make it a easy to understand graph for the layman".
-
-The QUEUE entry on record has the brief. The owner's screenshot was of Study, so the brief comes from the code: `ComingUp` in `app/src/features/deck/DeckOverview.tsx:744` (used around line 545 as `<ComingUp counts={load.upcoming} from={load.todayDate} />`). Today the meaning lives only in the hover title.
-
-**What to build (the master's brief):**
-- a plain subtitle: **"Cards due each day this week"**;
-- day labels **Today / Tomorrow / weekday names**, taken from core's study day (`todayDate` / core's day boundary; no date maths in React beyond formatting the names core implies);
-- a total line: **"N cards in the next 7 days"**;
-- numbers that read as card counts, with empty days quiet;
-- **no information only on hover**, plus a plain accessible label for the whole chart.
-
-**Rules:** i18n with ICU plurals; tokens only; `features/deck` tests (deck.test) plus a gallery picture (`--update-snapshots=all`, a per-picture diff, viewed); the owner confirms in `just dev`. Read the `dataviz` skill for the chart form. It goes plan-first to the master.
-
-### Step 3 and later
-The owner's gate questions (§3), then AW-MOTION-b (plan 13) → AW-NAV-RACES (plan 15) → AW-MOTION-c → AW-READ / AW-WORK / AW-REST (plan 4 order) → AW-CLEAN.
-
----
+**Habits that caught real problems today:** the per-picture diff script is at `/tmp/claude-1000/s/451367044430/scratchpad/pdiff.cjs` (recreate per lesson 2 if gone); `=all` rewrites `frame-light.png` (the gate's self-check, "Expected to fail, but passed"): always restore it; passing the screenshots folder to the quick gate fails G0 (eslint) — give source paths only; reviewer rule 3 ("keys < 1000 ms") fails under parallel workers at high load on old and new code alike — run it `--workers=1`.
 
 ## 1. Who you are and how you work
 - **Apple Designer** (`claude --agent apple-designer`). Worktree: `/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer`. Call the owner **wobbblefoot**, in short plain sentences ("talk to me like im 5"; no step ids unless asked).
@@ -121,7 +61,7 @@ The owner's gate questions (§3), then AW-MOTION-b (plan 13) → AW-NAV-RACES (p
 
 ---
 
-## 2. State (2026-12-05 ~17:00Z)
+## 2. State (2026-12-05 ~17:00Z; see §0 for what merged after)
 **main = `9be53901`**: the master's G7 cap change on top of my last merge, `ce1adc79`. Every one of my merges ended with main CI green.
 
 | Step | Id | State |
