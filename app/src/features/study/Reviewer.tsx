@@ -33,7 +33,7 @@ import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { IconButton } from "../../design/primitives/IconButton";
 import { Kbd } from "../../design/primitives/Kbd";
-import { SessionBar } from "../../design/primitives/Progress";
+import { RATING_FILL, SessionBar } from "../../design/primitives/Progress";
 import { Skeleton } from "../../design/primitives/Skeleton";
 import { Tile } from "../../design/primitives/Tile";
 import { Tooltip } from "../../design/primitives/Tooltip";
@@ -67,13 +67,6 @@ import type { SlotIndex, StudySession, StudySnapshot } from "./session";
 import { STUDY_STRINGS } from "./strings";
 
 const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
-
-const RATING_DOT: Readonly<Record<Rating, string>> = {
-  again: "bg-again",
-  hard: "bg-hard",
-  good: "bg-good",
-  easy: "bg-easy",
-};
 
 const COUNT_TEXT: Readonly<Record<QueueEntryKind, string>> = {
   new: "text-count-new",
@@ -357,7 +350,7 @@ export function AnswerBar({
                   <span
                     aria-hidden="true"
                     data-rating-dot=""
-                    className={cx("size-2 shrink-0 rounded-full", RATING_DOT[rating])}
+                    className={cx("size-2 shrink-0 rounded-full", RATING_FILL[rating])}
                   />
                 )}
                 {name}
@@ -753,7 +746,7 @@ export function Reviewer({
         )}
       >
         {onExit && (
-          <IconButton label={STUDY_STRINGS.modes.end} onClick={onExit}>
+          <IconButton label={STUDY_STRINGS.leave} onClick={onExit}>
             <ChevronLeft className="rtl:-scale-x-100" />
           </IconButton>
         )}

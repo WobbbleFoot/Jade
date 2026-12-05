@@ -56,6 +56,8 @@ export const STUDY_STRINGS = {
     retry: t("study.error.retry"),
   },
   end: t("study.end"),
+  /** The bar's leave button (its own key, so it can change apart from the time-limit sheet's). */
+  leave: t("study.leave"),
   /** P11.05: the ••• menu, action toasts and the timer. */
   menu: {
     label: t("study.menu.label"),

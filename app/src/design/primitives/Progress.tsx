@@ -194,18 +194,19 @@ export interface SessionBarProps {
   className?: string | undefined;
 }
 
-export const SESSION_TRACK = "relative h-1.5 w-full overflow-hidden rounded-full bg-fill-3";
+const SESSION_TRACK = "relative h-1.5 w-full overflow-hidden rounded-full bg-fill-3";
 /**
  * Full length, shifted back towards the inline start by the share still to do (`--session-gap`).
  * Only `translate` moves; it lands in `dur.land` on ease-out (§2.5, §3 "Session bar").
  */
-export const SESSION_FILL =
+const SESSION_FILL =
   "absolute inset-0 rounded-full bg-label-2 -translate-x-(--session-gap) rtl:translate-x-(--session-gap)";
-export const SESSION_FILL_MOTION = "transition-[translate] duration-(--motion-dur-land) ease-out";
+const SESSION_FILL_MOTION = "transition-[translate] duration-(--motion-dur-land) ease-out";
 /** The leading end: a 6 px segment at the fill's end, carried by the fill's transform. */
-export const SESSION_CAP = "absolute inset-y-0 end-0 w-1.5 rounded-full";
+const SESSION_CAP = "absolute inset-y-0 end-0 w-1.5 rounded-full";
 
-const SESSION_CAP_COLOUR: Readonly<Record<Rating, string>> = {
+/** Each answer's colour as a fill: the session bar's end, the answer buttons' dots. */
+export const RATING_FILL: Readonly<Record<Rating, string>> = {
   again: "bg-again",
   hard: "bg-hard",
   good: "bg-good",
@@ -234,7 +235,7 @@ export function SessionBar({ value, last, label, className }: SessionBarProps) {
             <span
               aria-hidden="true"
               data-session-cap=""
-              className={cx(SESSION_CAP, SESSION_CAP_COLOUR[last])}
+              className={cx(SESSION_CAP, RATING_FILL[last])}
             />
           )}
         </span>
