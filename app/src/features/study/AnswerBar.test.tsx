@@ -120,3 +120,71 @@ describe("AnswerBar", () => {
     expect(buttons[2]).toHaveAccessibleName("Good");
   });
 });
+
+// §5.3: the bar keeps one height in both phases (at any text size), so the card area, and the
+// card anchored in it, never moves on reveal or on the next card. Both states share one grid cell;
+// the one not in use is invisible, inert and hidden from assistive tech.
+describe("AnswerBar keeps one height in both phases", () => {
+  function render(props: Partial<AnswerBarProps>) {
+    const { container } = renderThemed(
+      <AnswerBar
+        phase="question"
+        intervals={INTERVALS}
+        onReveal={vi.fn()}
+        onAnswer={vi.fn()}
+        {...props}
+      />,
+    );
+    const cell = container.querySelector("[data-answer-bar]");
+    if (!cell) throw new Error("no answer bar cell");
+    const states = Array.from(cell.children) as HTMLElement[];
+    const reveal = states.find((s) => s.querySelector("[data-show-answer]"));
+    const answers = states.find((s) => s.querySelector("[data-rating-dot]"));
+    if (!reveal || !answers) throw new Error("both states must be rendered");
+    return { cell, states, reveal, answers };
+  }
+  const isHidden = (el: HTMLElement) =>
+    el.classList.contains("invisible") &&
+    el.hasAttribute("inert") &&
+    el.getAttribute("aria-hidden") === "true";
+  const isShown = (el: HTMLElement) =>
+    !el.classList.contains("invisible") &&
+    !el.hasAttribute("inert") &&
+    !el.hasAttribute("aria-hidden");
+
+  it("stacks both rows in one grid cell", () => {
+    const { cell, states } = render({});
+    expect(cell).toHaveClass("grid");
+    expect(states).toHaveLength(2);
+    for (const s of states) expect(s).toHaveClass("col-start-1", "row-start-1");
+  });
+
+  it("question: Show Answer is shown, the answer row is there but hidden", () => {
+    const { reveal, answers } = render({ phase: "question" });
+    expect(isShown(reveal)).toBe(true);
+    expect(isHidden(answers)).toBe(true);
+    // Its intervals are known already: the hidden row is the real one, at its real height.
+    expect(within(answers).getByText("in 4 days")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Show Answer/ })).toBeEnabled();
+    expect(screen.queryByRole("group", { name: "Answer" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Good/ })).toBeNull();
+  });
+
+  it("answer: the answer row is shown, Show Answer is there but hidden", () => {
+    const { reveal, answers } = render({ phase: "answer" });
+    expect(isShown(answers)).toBe(true);
+    expect(isHidden(reveal)).toBe(true);
+    expect(screen.queryByRole("button", { name: /Show Answer/ })).toBeNull();
+    expect(screen.getByRole("group", { name: "Answer" })).toBeInTheDocument();
+  });
+
+  it("loading: Show Answer is shown disabled, the hidden row keeps an empty second line", () => {
+    const { reveal, answers } = render({ phase: "loading", intervals: null });
+    expect(isShown(reveal)).toBe(true);
+    expect(isHidden(answers)).toBe(true);
+    expect(screen.getByRole("button", { name: /Show Answer/ })).toBeDisabled();
+    const lines = answers.querySelectorAll('[data-line="2"]');
+    expect(lines).toHaveLength(4);
+    for (const line of lines) expect(line).toHaveClass("text-ui");
+  });
+});
