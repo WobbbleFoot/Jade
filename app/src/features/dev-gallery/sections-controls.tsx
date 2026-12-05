@@ -355,6 +355,12 @@ export const CONTROL_SECTIONS: GallerySection[] = [
             <span className="text-fine text-label-2">of 14</span>
           </ProgressRing>
         </Variant>
+        <Variant label="ring xl sweeping 20 % → 70 %">
+          <ProgressRing label="Sweeping" value={7} max={10} sweepFrom={0.2} size="xl">
+            <span className="text-tile-title tabular-nums">7</span>
+            <span className="text-fine text-label-2">of 10</span>
+          </ProgressRing>
+        </Variant>
         <Variant label="skeleton: block, text (3 lines), circle">
           <Skeleton delayMs={0} className="h-12 w-32" />
           <Column>
