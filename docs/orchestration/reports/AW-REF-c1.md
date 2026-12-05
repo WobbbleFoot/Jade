@@ -115,7 +115,7 @@ Decisions of mine:
 | 2 | The chip key `${history.length}:${lastRating}` repeated after an Undo | `answerSeq` in the snapshot: counts up on every answer, never down | `1209b9ee` |
 | 3 | The chip's focus fell to the page on the done or error screen (2.4.3) | Fallback order: card area → the screen's primary button (`data-screen-action`) → the reviewer section (`tabIndex=-1`); always `preventScroll` | `1209b9ee` |
 | 4 | Slim toolbar silently dropped | Restored in §5.3 and moved to **AW-REF-c2** (my call, accepted) | `5ecccac2` |
-| 5 | The answer name was assembled, so a translator couldn't reorder it | One ICU key `study.answerName` "{rating}, {interval}" as the button's `aria-label`; the visible lines stay visible to the walker. `study.nameSeparator` removed | `7618e1b0`, `dca81dc3` |
+| 5 | The answer name was assembled, so a translator couldn't reorder it | One ICU key `study.answerName` "{rating}, {interval}" in one sr-only span; the visible lines are `aria-hidden`; no `aria-label`. (An `aria-label` version, `dca81dc3`, failed axe `label-content-name-mismatch` on 9 Study entries because the visible key digit is not in the label: reverted in `8aed73fa`.) The walker now measures visible `aria-hidden` text, so the floor still covers these lines. `study.nameSeparator` removed | `7618e1b0`, `8aed73fa`, `7ef7a2a8` |
 | 6 | Keyboard couldn't reach the path and count tooltips (2.1.1, 1.4.13) | The h2 path and each count are focusable triggers: focus opens, Escape closes. The Space/1–4 key guard is tested | `23a1654f` |
 | 7 | `undone` was cleared before the save; other ops didn't clear it | `StudySession.changed()` after a saved answer, a card action, or a successful edit save from the E sheet | `8f1cd407`, `94bfc72c` |
 | 8 | Paint wait when the answer left the session loading | No wait when no card is shown | `7babd545` |
@@ -125,11 +125,14 @@ Decisions of mine:
 | 12 | Report: what c2 takes; next-launch positive check | The section above; `633a3121` | `633a3121` |
 | tidy | Leave-button key, duplicate colour map, unused exports | `study.leave`; `RATING_FILL` shared; `SESSION_*` private | `d77306fb` |
 
-**Retargets in round 1** (approved by the master):
-- `AnswerBar.test.tsx` › "names each button by its visible words…" (c1's own): "no answer button has an `aria-label`" → "each `aria-label` equals line 1 (without its key hint) + ", " + line 2". The exact names are unchanged.
-- `Reviewer.test.tsx` › "answer buttons show interval labels and answer on click" (P11.04 r1, `5648321b`, on `main`): the same change. It is at least as strict (label = visible words exactly); the names and the click check are unchanged.
-- `ReviewerActions.test.tsx` `mount()` also returns `studyApi` (no assertion changed).
+**Retargets in round 1:** none to an existing assertion. After the revert, the AnswerBar and P11.04 tests keep "no `aria-label`" (the two retargets listed earlier were undone with `dca81dc3`). `ReviewerActions.test.tsx` `mount()` also returns `studyApi`; no assertion changed. **The walker changed** (`gallery-walker.spec.ts`): it no longer skips `aria-hidden` text, only sr-only text and card frames, and it drops text under a faded or hidden ancestor (`checkVisibility`). That makes it stricter: full walker 653/653.
 
 **Deferred, named:** the slim Study toolbar → AW-REF-c2. CARDINFO-EDIT-REDO → AW-READ's Card info step: an edit saved from Card Info's own Edit sheet doesn't end the redo list, a display miscount on Redo only. STUDY-MOCK-QUEUE-11 → ui-study. Kbd variant, the card-host ref, and the Progress → Rating import → AW-CLEAN.
 
-**Checks after round 1:** typecheck and eslint clean; **full vitest 215/215 files, 3451/3451 tests** (176 s). Playwright: *pending*, in the next slot.
+**Checks after round 1:** typecheck and eslint clean; **full vitest 215/215 files, 3451/3451 tests** (176 s). Playwright (slot, Chromium, load 2.7–7):
+- reviewer.spec: 5/5 (2(b) 34 ms; fade 99.9; rule 5 median 10.2, max 11.5; keys 266 ms).
+- keyboard.flows + card-frame-reveal: 28/28, then rerun on the final code together with reviewer.spec: 33/33.
+- gallery.visual study|progress with `--update-snapshots=all`: 41 rewritten, **0 changed** (round 1 is names, focus and session logic only).
+- gallery.a11y study: first run 9 failed (axe `label-content-name-mismatch` on the `aria-label` version) → reverted → 33/33.
+- Full walker: 653/653.
+- vitest study + settings after the revert: 452/452.
