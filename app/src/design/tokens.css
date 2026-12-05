@@ -259,8 +259,8 @@
 
   /* Materials (§2.4). */
   --material-blur: saturate(180%) blur(20px);
-  /* The in-app bars' blur (toolbar, answer bar; `material-bar`). The shared one unless a theme
-     sets its own (Deep Jade). */
+  /* The in-app bars' blur (toolbar, answer bar; `material-bar`). Every theme shares it
+     (THEME-DEEP-JADE-BOOST); Reduce Transparency sets it to none. */
   --material-bar-blur: var(--material-blur);
   --material-bar-bg: color-mix(in srgb, var(--bg-content) 72%, transparent);
   --material-popover-bg: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
@@ -842,15 +842,6 @@
   --system-glaukos-text: #47dcd4;
   --system-glaukos-fill: #00bdb8;
   --system-glaukos-on-fill: #01140d;
-}
-
-/* Deep Jade's bar material, both schemes (designer's look review, 2026-12-04): the shared
-   saturate(180%) turned the glow under the unscrolled toolbar into a green strip on the sage
-   page. 110 % keeps the bar's edge within one level per channel of the page (tokens.test.ts).
-   Bars only (toolbar, answer bar); popovers, menus and toasts keep --material-blur. Reduce
-   Transparency's `none` still wins: it comes later in this file at the same specificity. */
-[data-theme="deep-jade"] {
-  --material-bar-blur: saturate(110%) blur(20px);
 }
 
 /* ─────────────────────────── Increased contrast ────────────────────────── */
