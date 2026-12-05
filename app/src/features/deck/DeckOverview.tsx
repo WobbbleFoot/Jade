@@ -13,6 +13,7 @@ import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
 import { Tile } from "../../design/primitives/Tile";
+import { revealBelowFold } from "../../design/reveal";
 import { toast } from "../../design/primitives/toast-store";
 import type {
   AppError,
@@ -542,9 +543,9 @@ export function DeckOverview({
       <div className={COLUMN}>
         {hero}
         {load.state === "ok" && !emptyDeck && load.upcoming && (
-          // The below-the-fold reveal (§2.5 Scroll) on a wrapper: the tile is the entrance's
-          // second step, and one element runs only one of the two animations.
-          <div data-reveal="">
+          // The below-the-fold reveal (§2.5 Scroll), when drawn below the fold, on a wrapper:
+          // the tile is the entrance's second step, and one element runs only one animation.
+          <div ref={revealBelowFold}>
             <ComingUp counts={load.upcoming} from={load.todayDate} />
           </div>
         )}

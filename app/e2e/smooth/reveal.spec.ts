@@ -2,8 +2,9 @@
 /**
  * The below-the-fold reveal (AW-MOTION-b b2, DESIGN_SYSTEM §2.5 "Scroll"), in the mock app: a
  * deck tile that starts below the fold on Today fades in and rises as it scrolls into view, on a
- * view timeline, with no layout shift; a tile in view at load never rises a second time; under
- * Reduce Motion nothing moves. Chromium only (layout-shift entries; WebKit comes with row 23).
+ * view timeline, with no layout shift; a tile in view at load never rises a second time, and one
+ * cut by the fold at load is not revealed at all (never half-faded at rest); under Reduce Motion
+ * nothing moves. Chromium only (layout-shift entries; WebKit comes with row 23).
  * Every wait is for a state (E2E-NO-TIMEOUTS).
  */
 import { type Locator, type Page, expect, test } from "@playwright/test";
@@ -158,10 +159,31 @@ test.describe("Today: the below-the-fold reveal (§2.5 Scroll)", () => {
     expect(Object.keys(inView).length, "a deck tile is in view at load").toBeGreaterThan(0);
     for (const [name, value] of Object.entries(inView)) {
       expect(value, name).toEqual({ min: 1, moved: false });
-      // The reveal does run on them: they sit past the end of its range, so they look static.
+      // Only a tile wholly below the fold when drawn takes the reveal (`revealBelowFold`).
       const tile = page.getByRole("article", { name, exact: true });
-      expect(await revealOn(tile), name).toHaveLength(1);
+      expect(await revealOn(tile), name).toEqual([]);
     }
+  });
+
+  test("a tile cut by the fold at load is opaque and still, with no reveal, until and after a scroll", async ({
+    page,
+  }) => {
+    await openToday(page, { size: SHORT });
+    const index = await page.evaluate(() => {
+      const scroller = document.querySelector("main [data-screen-scroller]");
+      if (!scroller) throw new Error("no screen scroller");
+      const fold = scroller.getBoundingClientRect().bottom;
+      return [...document.querySelectorAll("main [data-deck-tile]")].findIndex((t) => {
+        const r = t.getBoundingClientRect();
+        return r.top < fold && r.bottom > fold;
+      });
+    });
+    expect(index, "a deck tile is cut by the fold at load").toBeGreaterThanOrEqual(0);
+    const tile = tiles(page).nth(index);
+    expect(await revealOn(tile)).toEqual([]);
+    expect(await look(tile)).toEqual({ opacity: 1, still: true });
+    await scrollTileIn(tile, 1);
+    expect(await look(tile)).toEqual({ opacity: 1, still: true });
   });
 
   test("under Reduce Motion a tile below the fold is opaque and still throughout", async ({
