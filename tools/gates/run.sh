@@ -16,6 +16,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$LEVEL" in quick|merge|checkpoint) ;; *) echo "bad --level $LEVEL" >&2; exit 2 ;; esac
+# DISK-GUARD-2 (R55): stop before a build fills /home. JADE_DISK_MIN_GB=0 turns it off; CI skips it
+# (its runners are small and thrown away). Self-test: tools/gates/tests/disk_min.sh.
+if [ -z "${CI:-}" ] && [ "${JADE_DISK_MIN_GB:-15}" -gt 0 ]; then
+  bash tools/disk-guard.sh ensure "${JADE_DISK_MIN_GB:-15}" || exit 1
+fi
 
 # --paths reaches the gates as repo-relative paths, one space apart, because they match ^app/,
 # ^crates/ and so on: "./app/src/x.tsx" or an absolute path used to skip G0's app lint and G1's

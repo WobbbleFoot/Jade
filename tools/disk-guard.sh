@@ -4,6 +4,8 @@
 #   tools/disk-guard.sh status        free GB on /home and /tmp, the 10 biggest target dirs
 #   tools/disk-guard.sh ensure <GB>   exit 1 when /home has less than <GB> free
 #   tools/disk-guard.sh reclaim       delete idle build output (below) and keep a 4 G ballast file
+#   tools/disk-guard.sh watch [GB]    df only (cheap, for a 2-min timer): under GB (default 10)
+#                                     free, run reclaim, and warn on the desktop if still under
 #
 # reclaim deletes only build output:
 #   a. target/ of .claude/worktrees/agent-a* worktrees idle for 60 min (no file change outside
@@ -87,6 +89,12 @@ reclaim() {
   fi
 }
 
+notify() { # desktop warning; DG_NOTIFY_LOG (tests) collects it instead
+  if [ -n "${DG_NOTIFY_LOG:-}" ]; then echo "$*" >>"$DG_NOTIFY_LOG"
+  elif command -v notify-send >/dev/null; then notify-send -u critical "Disk almost full" "$*" || true
+  fi
+}
+
 case ${1:-} in
   status)
     echo "free: $(free_gb) G on $fs, $(free_gb /tmp) G on /tmp"
@@ -97,5 +105,12 @@ case ${1:-} in
     f=$(free_gb)
     [ "$f" -ge "$2" ] || { echo "disk-guard: only $f G free on $fs, need $2 G; run tools/disk-guard.sh reclaim" >&2; exit 1; } ;;
   reclaim) reclaim ;;
-  *) echo "usage: tools/disk-guard.sh status | ensure <GB> | reclaim" >&2; exit 2 ;;
+  watch)
+    min=${2:-10}
+    [[ "$min" =~ ^[0-9]+$ ]] || { echo "usage: disk-guard.sh watch [GB]" >&2; exit 2; }
+    [ "$(free_gb)" -lt "$min" ] || exit 0
+    reclaim
+    f=$(free_gb)
+    if [ "$f" -lt "$min" ]; then notify "Only $f G free on $fs after disk-guard reclaim. Run tools/disk-guard.sh status."; fi ;;
+  *) echo "usage: tools/disk-guard.sh status | ensure <GB> | reclaim | watch [GB]" >&2; exit 2 ;;
 esac

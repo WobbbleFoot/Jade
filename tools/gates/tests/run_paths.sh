@@ -19,6 +19,8 @@ done
 : >"$REPO/app/src/a.tsx"
 git -C "$REPO" init -q
 
+# The free-disk check (DISK-GUARD-2) is not what this test checks; tests/disk_min.sh covers it.
+export JADE_DISK_MIN_GB=0
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # paths_seen <args...>: the GATE_PATHS G0 received.
 paths_seen() { (cd "$REPO" && bash tools/gates/run.sh --level quick --only G0 "$@") | sed -n 's/^G0 PASS paths=\[\(.*\)\].*/\1/p'; }

@@ -12,6 +12,11 @@
 # Playwright and the full suites run on main in CI (`just check` still runs everything).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+# DISK-GUARD-2 (R55): stop before a build fills /home. JADE_DISK_MIN_GB=0 turns it off; CI skips it
+# (its runners are small and thrown away). Self-test: tools/gates/tests/disk_min.sh.
+if [ -z "${CI:-}" ] && [ "${JADE_DISK_MIN_GB:-15}" -gt 0 ]; then
+  bash tools/disk-guard.sh ensure "${JADE_DISK_MIN_GB:-15}" || exit 1
+fi
 
 base=$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main)
 # -z and quotePath=false: non-ASCII names come out as real paths (same as tools/ci/changed-paths.sh).

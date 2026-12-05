@@ -11,6 +11,15 @@ LOGDIR="${GATE_LOGDIR:-$ROOT/target/gates}"
 mkdir -p "$LOGDIR"
 RUN_ID="${GATE_RUN_ID:-}"   # one id per run.sh invocation (CI-SPEED: later gates reuse G1's results)
 GATES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # this file's directory (helpers next to it)
+# run.sh sets GATE_ID; a gate script run on its own takes it from its file name (g08-* → G8,
+# gnn-* → GN), so pass/skip/fail don't stop at "GATE_ID: unbound variable" (DISK-GUARD-2).
+if [ -z "${GATE_ID:-}" ]; then
+  case "$(basename "$0")" in
+    g0[0-9]-*) GATE_ID="G$(basename "$0" | cut -c3)" ;;
+    gnn-*) GATE_ID=GN ;;
+    *) GATE_ID=gate ;;
+  esac
+fi
 
 # Where nextest writes its JUnit report (GATE-JUNIT-TARGETDIR): <store dir>/default/junit.xml.
 # The store dir is .config/nextest.toml's [store] dir, relative to the workspace root ($ROOT). It

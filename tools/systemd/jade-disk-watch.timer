@@ -1,0 +1,11 @@
+# DISK-GUARD-2 (R55): run jade-disk-watch.service every 2 minutes. See the service file to install.
+[Unit]
+Description=Check free space on /home every 2 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

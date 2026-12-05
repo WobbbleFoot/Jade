@@ -13,6 +13,8 @@ unset GATES_SCANS
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE" && git rev-parse --show-toplevel)"
+# The free-disk check (DISK-GUARD-2) is not what this test checks; tests/disk_min.sh covers it.
+export JADE_DISK_MIN_GB=0
 SCRATCH="$(mktemp -d)"
 trap 'rm -rf "$SCRATCH"' EXIT
 BIN="$SCRATCH/bin"; mkdir -p "$BIN" "$SCRATCH/target/nextest/default"

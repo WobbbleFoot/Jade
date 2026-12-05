@@ -1,0 +1,14 @@
+# DISK-GUARD-2 (R55): a cheap df check every 2 minutes. Under 10 G free on /home it runs
+# disk-guard reclaim at once (instead of waiting for jade-disk-guard.timer's 10 minutes) and
+# warns on the desktop if /home is still under 10 G. Not installed by default. To install:
+#   cp tools/systemd/jade-disk-watch.{service,timer} ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now jade-disk-watch.timer
+# Same path assumption as jade-disk-guard.service (main checkout at ~/Projects/project-hercules).
+[Unit]
+Description=Jade disk watch: reclaim build output at once when /home runs low
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/bin/bash %h/Projects/project-hercules/tools/disk-guard.sh watch 10

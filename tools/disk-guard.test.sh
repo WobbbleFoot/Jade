@@ -65,6 +65,23 @@ DG_FREE_GB=50 bash "$SCRIPT" reclaim >/dev/null; kept "$T/ballast"
 out=$(DG_FREE_GB=3 bash "$SCRIPT" reclaim); gone "$T/ballast"
 grep -q "deleting ballast" <<<"$out" || fail "ballast deletion not printed"
 
+# watch: with room it only reads df; under the floor it reclaims, and warns if still under.
+mk "$W/agent-awatch/src"; mk "$W/agent-awatch/target/debug"
+find "$W/agent-awatch" -exec touch -h -d '3 hours ago' {} +
+export DG_NOTIFY_LOG="$T/notify.log"
+out=$(DG_FREE_GB=50 bash "$SCRIPT" watch)
+[ -z "$out" ] || fail "watch with room printed: $out"
+kept "$W/agent-awatch/target/debug/f"; gone "$T/notify.log"
+out=$(DG_FREE_GB=8 bash "$SCRIPT" watch)
+gone "$W/agent-awatch/target"
+grep -q "Only 8 G free" "$T/notify.log" || fail "watch under 10 G: no warning"
+rm -f "$T/notify.log"; mk "$W/agent-awatch/target/debug"; find "$W/agent-awatch" -exec touch -h -d '3 hours ago' {} +
+DG_FREE_GB=8 bash "$SCRIPT" watch 5 >/dev/null
+kept "$W/agent-awatch/target/debug/f"; gone "$T/notify.log"
+set +e; bash "$SCRIPT" watch lots 2>/dev/null; rc=$?; set -e
+[ "$rc" -eq 2 ] || fail "watch lots: exit $rc, wanted 2"
+unset DG_NOTIFY_LOG
+
 # ensure: real df for 99999 G fails with 1; enough space passes; bad input is a usage error.
 set +e
 (unset DG_FREE_GB; bash "$SCRIPT" ensure 99999 2>/dev/null); rc=$?
