@@ -38,5 +38,29 @@ PY
   pass "a11y: $(printf '%s\n' "$out" | tail -1) tests passed in G1's run (visual is master-local)"
 fi
 if [ "${GATES_SKIP_VISUAL:-0}" = 1 ]; then grep='@a11y'; else grep='@visual|@a11y'; fi
-PW_VISUAL=1 run_logged g6-ui pnpm -C app exec playwright test $(pw_workers) --grep "$grep" || fail "screenshot/axe/reduced-motion checks"
-pass "visual + a11y"
+# Opt-in, master-local (TEST-OPT L1.4): GATES_VISUAL=affected runs the @visual/@a11y tests only
+# among the Playwright tests the change can affect, from the trusted impact selection in
+# tools/impact/ (it refuses unless shadow-status says READY). Unset, empty or "full" is the full
+# run below; CI's GATES_SKIP_VISUAL=1 ignores GATES_VISUAL. Fails closed: a refusal, an error, an
+# ALL pick or an empty pick runs the full set, with one line saying why.
+pick=() note=""
+if [ "${GATES_SKIP_VISUAL:-0}" != 1 ]; then
+  case "${GATES_VISUAL:-full}" in full | affected) ;; *) fail "GATES_VISUAL must be full or affected" ;; esac
+fi
+if [ "${GATES_SKIP_VISUAL:-0}" != 1 ] && [ "${GATES_VISUAL:-full}" = affected ]; then
+  picked="$LOGDIR/g6-affected.txt" rc=0 why=""
+  rm -f "$picked"
+  tools/impact/e2e-affected.sh --dry-run --list-out "$picked" >"$LOGDIR/g6-affected.log" 2>&1 || rc=$?
+  if [ "$rc" -eq 3 ]; then why="selection not trusted"
+  elif [ "$rc" -ne 0 ]; then why="selection failed, exit $rc"
+  elif [ ! -s "$picked" ]; then why="nothing picked"
+  elif [ "$(head -n 1 "$picked")" = ALL ]; then why="every test affected"
+  else
+    pick=(--test-list "$picked")
+    note=" (affected: $(grep -c . "$picked") picked tests)"
+  fi
+  if [ -n "$why" ]; then echo "$GATE_ID visual: full run ($why)"; fi
+fi
+# shellcheck disable=SC2046 # pw_workers is empty or one flag
+PW_VISUAL=1 run_logged g6-ui pnpm -C app exec playwright test "${pick[@]}" $(pw_workers) --grep "$grep" || fail "screenshot/axe/reduced-motion checks"
+pass "visual + a11y$note"
