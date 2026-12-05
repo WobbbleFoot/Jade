@@ -46,3 +46,13 @@
 
 ## Follow-ups
 - None new. The rAF sampler stays out of the merge (throwaway, scratchpad).
+
+## Review round 1 (master: CHANGES_REQUESTED → H1, merged `6b0b5a7a`; H1 `3aaad107` tests, `4ad1b8fc` fix)
+- **1+2, hold until the settled size:** every reveal pauses at opacity 0; `reportSize` releases it when `drawn` goes out, with the drawn height; it plays once `innerHeight + 1 ≥ drawn height` (then and on each frame `resize`); the 300 ms fallback starts at `drawn`. Owner decision, verbatim choice: "Wait, then show (Recommended)" (§5.3 updated, `273f1b08`). Unit red 3 → green → revert-red. New e2e case "an answer image that loads late" (media routed with an 800 ms delay): on the old code the answer faded in at ~85–110 ms, then the card grew 122 → 297 px ~700 ms later (74 frames, both engines; WebKit also 1 clipped frame) → red on the new "no growth after visible" check; green now, the answer shows at 849–906 ms, once, at full size.
+- **3, late resize from the leaving frame:** the direct host write reads refs set in a layout effect; a second layout effect re-asserts the committed height after every commit. Unit red (`expected '500px' to be '89px'`) → green → revert-red. Either half alone passes the test (two defences); only removing both turns it red.
+- **Nits:** `play()` resumes only paused animations; webkit `testMatch` `study[\\/]reveal`; config comment and `console.warn` name the reveal spec; `innerHeight` stubbed with `vi.spyOn` + `restoreAllMocks`; `CardFrame` `applyHeight` sets DOM and state together.
+- **RM case:** passes on old and new (guards behaviour): 0 clipped, the fade still runs.
+- **5, CI WebKit:** CI sets `CI`, so `WEBKIT` is true, and `.github/actions/linux-setup/action.yml:105` installs `chromium webkit`.
+- Final H1 run `reveal.spec` + `card-frame-reveal` `--workers=1`: 9/9; question 0.00 px. Space → visible: slow commit 109–121 / 83–163 ms; no slowdown 61–87 / 65–123 ms; late image 849–877 / 866–906 ms; RM 108–123 / 131–166 ms (Chromium / WebKit).
+- **Tests changed, before → after:** runtime.test fake animation `playState` widened + `plays` counter; hold tests stub `innerHeight` via `vi.spyOn` (was `Object.defineProperty` + restore); reveal.spec `revealRounds(page, slow)` → `revealRounds(page, { slow, reduceMotion, slowImage })` + growth-after-visible check. No assertion loosened.
+- Checks on `6b0b5a7a`: vitest card-frame + study 32 files 556/556; typecheck clean; quick PASS G0 G1 G8; G7 PASS total 2,441,797 B (+940 B vs main; headroom 546,357 B), startup 542,739 B (unchanged; headroom 42,915 B).
