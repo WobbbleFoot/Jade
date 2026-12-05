@@ -223,13 +223,13 @@ describe("Reviewer", () => {
     });
   });
 
-  it("the card is a subtle frame: no fill, a hairline at the tile radius, no shadow (STUDY-CARD-RESTYLE)", async () => {
+  it("the card is a subtle frame: the content colour, a hairline at the tile radius, no shadow (STUDY-CARD-RESTYLE)", async () => {
     await mount();
     const tile = activeFrame()?.closest("[data-tile]");
     expect(tile).toBeInstanceOf(HTMLElement);
     const classes = tile?.className.split(/\s+/) ?? [];
-    // The page colour shows through: no background utility at all.
-    expect(tile?.className).not.toMatch(/(^|\s)bg-/);
+    // The content colour, the one the stock note types paint `.card` with inside the frame.
+    expect(classes).toContain("bg-content");
     expect(classes).toEqual(
       expect.arrayContaining([
         "rounded-xl",

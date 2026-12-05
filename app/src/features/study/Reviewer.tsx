@@ -400,13 +400,15 @@ export function AnswerBar({
 // ───────────────────────────────── Card stage ─────────────────────────────────
 
 /**
- * The card's frame (owner, STUDY-CARD-RESTYLE: "Old frame, subtle"): a tile with no fill, so the
- * page colour shows through, and one 1 px separator hairline at the tile radius; under increased
- * contrast the hairline takes the control border. Flat: no shadow, and no inset ring on top of
- * the border (Tile's surface would add both a fill and a second contrast hairline).
+ * The card's frame (owner, STUDY-CARD-RESTYLE: "Old frame, subtle"): the content colour, as the
+ * old card had, and one 1 px separator hairline at the tile radius; under increased contrast the
+ * hairline takes the control border. The fill stays because the stock note types paint `.card`
+ * in that same colour inside the frame (notetype/stock.rs): without it the card would show as a
+ * block inside a page-coloured gap. Flat: no shadow, and no inset ring on top of the border
+ * (Tile's surface would add a second contrast hairline).
  */
 const CARD_FRAME = cx(
-  "rounded-xl border border-separator contrast-more:border-control-border",
+  "rounded-xl border border-separator bg-content contrast-more:border-control-border",
   TILE_PADDING.md,
 );
 
