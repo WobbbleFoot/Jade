@@ -89,10 +89,15 @@ const BLANK_CARD: RenderedCard = {
 
 /**
  * Where a revealed #answer lands below the card area's top, in CSS px: the
- * `--study-answer-margin` token (tokens.css), which the scroll needs as a number. jsdom has no
- * stylesheet to read it from at run time, so Reviewer.test.tsx keeps the two equal.
+ * `--study-answer-margin` token (tokens.css), read at run time. The token is a `calc()`, and a
+ * custom property's computed value keeps it unevaluated ("calc(4px * 2)"), so the card area takes
+ * it as its `scroll-padding-top`, which the browser resolves to px. Without a stylesheet (jsdom)
+ * that is empty: the token's value today, 8.
  */
-export const ANSWER_MARGIN = 8;
+function answerMargin(area: HTMLElement): number {
+  const px = parseFloat(getComputedStyle(area).scrollPaddingTop);
+  return Number.isNaN(px) ? 8 : px;
+}
 
 /** The next card fades in over the card duration (§2.5: within 120 ms, no movement). */
 const SLOT_FADE_IN = "transition-opacity duration-(--motion-dur-card) ease-fade";
@@ -693,7 +698,7 @@ export function Reviewer({
     const answerInView = hostTop + answerAt.top;
     if (answerInView <= el.clientHeight * 0.6) return;
     scrolledFor.current = snap.shownSeq;
-    const target = el.scrollTop + answerInView - ANSWER_MARGIN;
+    const target = el.scrollTop + answerInView - answerMargin(el);
     if (typeof el.scrollTo === "function")
       el.scrollTo({ top: target, behavior: reduced ? "auto" : "smooth" });
     else el.scrollTop = target;
@@ -854,7 +859,8 @@ export function Reviewer({
             // Scrollable regions must be keyboard-focusable (WCAG 2.1.1, axe scrollable-region-focusable).
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
-            className="@container-size min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+            // scroll-padding-top carries --study-answer-margin for the #answer scroll (answerMargin).
+            className="@container-size min-h-0 flex-1 scroll-pt-(--study-answer-margin) overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
           >
             {/* The tile's top edge is anchored: half the card area's height less
                 --study-card-anchor (240), never under 32. Near the middle of a tall window, at the top of a short

@@ -1,14 +1,10 @@
 // Reviewer UI (P11.04, DESIGN_SYSTEM §5.3).
-/// <reference types="node" />
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { connectKeyPort, forgeWindowKey } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import { ANSWER_TO_NEXT_MEASURE, answerToNextDurations, percentile } from "./perf";
-import { ANSWER_MARGIN, Reviewer } from "./Reviewer";
+import { Reviewer } from "./Reviewer";
 import { StudySession } from "./session";
 import { fakeApi } from "./test-fixtures";
 
@@ -282,20 +278,16 @@ describe("Reviewer", () => {
     expect(heightWhenScrolled).toEqual(["2000px"]);
   });
 
-  it("scrolls #answer to the --study-answer-margin token: ANSWER_MARGIN equals it", () => {
-    const css = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), "../../design/tokens.css"),
-      "utf8",
-    );
-    const unit = /--space-unit:\s*(\d+)px;/.exec(css)?.[1];
-    const steps = /--study-answer-margin:\s*calc\(var\(--space-unit\) \* (\d+)\);/.exec(css)?.[1];
-    expect(ANSWER_MARGIN).toBe(Number(unit) * Number(steps));
+  it("the card area resolves the --study-answer-margin token as its scroll padding", async () => {
+    await mount();
+    const area = screen.getByRole("region", { name: "Card area" });
+    expect(area.className.split(/\s+/)).toContain("scroll-pt-(--study-answer-margin)");
   });
 
   describe("scroll to #answer in the card area's coordinates (AW-REF-c1)", () => {
     // The card area is 800 tall and starts at 100; the card's host (inside the tile's padding)
     // starts 400 below the card area's top, where the anchor padding put it.
-    async function reveal(answerTop: number) {
+    async function reveal(answerTop: number, prepare?: (area: HTMLElement) => void) {
       await mount();
       const frame = activeFrame();
       const win = frame?.contentWindow;
@@ -332,6 +324,7 @@ describe("Reviewer", () => {
       fromFrame({ v: 1, type: "ready" });
       fromFrame({ v: 1, type: "drawn", seq: lastSeq(), height: 300, answerTop: null });
       scrolls.length = 0;
+      prepare?.(area);
       fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
       fromFrame({ v: 1, type: "drawn", seq: lastSeq(), height: 2000, answerTop });
       return scrolls;
@@ -340,6 +333,15 @@ describe("Reviewer", () => {
     it("scrolls when #answer is below 60 % of the view, and lands it 8 below the top", async () => {
       // #answer at 400 + 300 = 700 in the view (> 480): scroll by 700 − 8.
       expect(await reveal(300)).toEqual([692]);
+    });
+
+    // AW-REF-c1 r2: the margin is the --study-answer-margin token as the browser resolves it on
+    // the card area (its scroll-padding-top), read when the scroll is computed; 8 without CSS.
+    it("lands #answer the card area's resolved --study-answer-margin below the top", async () => {
+      const scrolls = await reveal(300, (area) => {
+        area.style.setProperty("scroll-padding-top", "20px");
+      });
+      expect(scrolls).toEqual([680]);
     });
 
     it("does not scroll when #answer is already in the upper 60 % of the view", async () => {
