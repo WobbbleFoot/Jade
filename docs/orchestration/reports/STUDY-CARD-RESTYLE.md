@@ -51,4 +51,4 @@
 4. **Skeleton (helper A):** no `h-10` headline bar; the test pins 6 parts in order (ring, streak line, 3 facts, pill) (was: at least 4).
 5–7. **Spec (me, `a736ffbd` + §3 table):** answer-bar diagram redrawn; rule 11 and the §9 checklist name the Study card hairline as the exception; "every visible word except the key hint"; §3 Button table lists `tinted`.
 - Checks on the merged head: vitest study + settings + app-frame + i18n + design + dev-gallery 127 files 1981/1981; typecheck; quick PASS G0 G1 G8; G7 total 2,442,409 B, startup 542,953 B (+149 B vs main: the variant's classes; headroom 42,701 B).
-- Pictures: Show Answer's classes are unchanged from R2 (no Study picture should move); the Button gallery picture gains a tinted row → short slot.
+- Pictures (slot, load 3.47): `=all` over `button|controls|study` rewrote only button-light/dark/light-hc (the tinted row, viewed); no Study picture moved; no-update 63/63.
