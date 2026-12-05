@@ -391,6 +391,30 @@ describe("Sidebar screen intent", () => {
   });
 });
 
+describe("Sidebar row label", () => {
+  /** Every node of the fixture, by id. */
+  const labels = new Map<string, string>();
+  const walk = (nodes: readonly TreeNode[]) => {
+    for (const n of nodes) {
+      labels.set(n.id, n.label);
+      walk(n.children ?? []);
+    }
+  };
+  walk(NODES);
+
+  it("marks each row's name, and only it, with data-tree-label (the shared title's start, §2.5)", () => {
+    renderThemed(<Example defaultExpanded={["decks", "lang"]} />);
+    const rows = screen.getAllByRole("treeitem");
+    expect(rows).toHaveLength(labels.size);
+    for (const row of rows) {
+      const marked = row.querySelectorAll("[data-tree-label]");
+      expect(marked, row.dataset["treeId"]).toHaveLength(1);
+      // The name alone: no icon, chevron or badge inside it.
+      expect(marked[0]?.textContent).toBe(labels.get(row.dataset["treeId"] ?? ""));
+    }
+  });
+});
+
 describe("SidebarButton (SIDEBAR-SETTINGS, DESIGN_SYSTEM §3)", () => {
   function Pinned(props: { current?: boolean; onClick?: () => void }) {
     return (

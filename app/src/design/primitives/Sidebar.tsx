@@ -492,7 +492,7 @@ export function Sidebar({
           onKeyDown={onKeyDown}
           className={SIDEBAR_SECTION}
         >
-          <span className="min-w-0 flex-1 truncate">
+          <span data-tree-label="" className="min-w-0 flex-1 truncate">
             <bdi>{node.label}</bdi>
           </span>
           {row.hasChildren && chevron}
@@ -534,7 +534,8 @@ export function Sidebar({
             }}
           />
         ) : (
-          <span className="min-w-0 flex-1 truncate">
+          // `data-tree-label`: the row's name alone (the Decks list's shared title starts here, §2.5).
+          <span data-tree-label="" className="min-w-0 flex-1 truncate">
             <bdi>{node.label}</bdi>
           </span>
         )}

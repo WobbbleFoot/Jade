@@ -75,6 +75,12 @@ describe("Decks page", () => {
     );
   });
 
+  it("reveals nothing below the fold: one tile of rows, which rises with the entrance (§2.5 Scroll)", async () => {
+    setup();
+    await tree();
+    expect(document.querySelectorAll("[data-reveal]")).toHaveLength(0);
+  });
+
   it("never gives an element already on screen an entrance mark when the data lands", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {

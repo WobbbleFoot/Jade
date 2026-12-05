@@ -190,6 +190,18 @@ function defaultStorage(): FrameStorage | null {
 /** How many history entries keep their scroll position (the navigation stack's own cap). */
 const SCROLL_ENTRIES = MAX_HISTORY;
 
+/** The frame-time probe and the degrade ladder (§2.5), once loaded: lazily, at the first screen change. */
+let motion: typeof import("../design/frame-probe") | undefined;
+/** The device's motion level; full (3), and the change untimed, until the probe has loaded. */
+function motionLevel(): number {
+  if (!motion)
+    import("../design/frame-probe").then(
+      (m) => (motion = m),
+      () => undefined,
+    );
+  return motion?.ladder.level ?? 3;
+}
+
 /** The screen a route shows: a route to Insights while it is switched off shows Today. */
 function shownRoute(route: Route, insightsEnabled: boolean): Route {
   return route.screen === "insights" && !insightsEnabled ? { screen: "today" } : route;
@@ -399,9 +411,14 @@ export function AppFrame({
     }
     pending.current = next;
     setWaitingFor(target);
+    // The probe as this change starts: the first change after launch loads it and stays untimed,
+    // even if it is in by the time the transition's update runs (§2.5).
+    const probe = motion;
     void changeScreen({
       direction,
       kind: screenKind(target.screen),
+      level: motionLevel,
+      measure: () => probe?.probeScreen(onShow.screen, target.screen),
       // Test registries bring their own components; only the app's screens have code to fetch.
       prepare: screens === undefined ? () => preloadScreen(target.screen) : undefined,
       // The screen that will show (Today for an Insights visit while it is off): it reports ready.

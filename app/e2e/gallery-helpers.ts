@@ -181,7 +181,9 @@ const QUIET_FRAMES = 3;
  *
  * Only animations with a FINITE iteration count count (`iterations !== Infinity`): spinners, the
  * skeleton pulse and indeterminate progress run forever, and waiting for them would never end on a
- * `*-loading` section.
+ * `*-loading` section. Only animations on the document's clock count: a scroll-driven one (the
+ * below-the-fold reveal, §2.5 Scroll) stays "running" while its tile waits below the fold, and it
+ * moves only when the page scrolls.
  */
 export async function waitUntilSettled(page: Page, quietFrames = QUIET_FRAMES) {
   await page.evaluate("document.fonts.ready.then(() => true)");
@@ -204,7 +206,9 @@ export async function waitUntilSettled(page: Page, quietFrames = QUIET_FRAMES) {
             .getAnimations()
             .some(
               (a) =>
-                a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity,
+                a.playState === "running" &&
+                a.timeline instanceof DocumentTimeline &&
+                a.effect?.getComputedTiming().iterations !== Infinity,
             );
           quiet = dirty || moving ? 0 : quiet + 1;
           dirty = false;

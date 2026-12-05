@@ -13,6 +13,7 @@ import { CountPill } from "../../design/primitives/Badge";
 import { Button } from "../../design/primitives/Button";
 import { IconButton } from "../../design/primitives/IconButton";
 import { Menu, MenuItem, MenuSeparator } from "../../design/primitives/Menu";
+import { withSharedTitle } from "../../app-frame/screen-transition";
 import { Sidebar, type TreeMove, type TreeNode } from "../../design/primitives/Sidebar";
 import type { DeckId, DeckTreeNodeWithCounts } from "../../ipc/bindings";
 import { DEFAULT_DECK_ID, type DeckIndexEntry, expandedIds, indexDecks } from "./model";
@@ -189,6 +190,7 @@ export function DeckList({ root, ...props }: DeckListProps) {
   );
   const index = useMemo(() => indexDecks(root), [root]);
   const [renamingId, setRenamingId] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
   // Optimistic: the disclosure answers at once; the backend remembers it (decks_set_collapsed).
   const [expanded, setExpanded] = useState<readonly string[]>(() => expandedIds(index));
 
@@ -271,7 +273,7 @@ export function DeckList({ root, ...props }: DeckListProps) {
   };
 
   return (
-    <div onKeyDownCapture={onKeyDownCapture} className="flex min-w-0 flex-col">
+    <div ref={list} onKeyDownCapture={onKeyDownCapture} className="flex min-w-0 flex-col">
       <Sidebar
         size="list"
         label={STRINGS.decks.treeLabel}
@@ -279,7 +281,11 @@ export function DeckList({ root, ...props }: DeckListProps) {
         selectionFollowsFocus={false}
         selectedId={null}
         onSelect={(id) => {
-          actions.onOpen(Number(id));
+          // The row's name glides into the deck page's title (§2.5 "Shared element").
+          const name = list.current?.querySelector(`[data-tree-id="${id}"] [data-tree-label]`);
+          withSharedTitle(name, () => {
+            actions.onOpen(Number(id));
+          });
         }}
         expanded={expanded}
         onExpandedChange={(next) => {

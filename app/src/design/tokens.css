@@ -8,6 +8,7 @@
  *   .contrast-more                    increased contrast (OS `prefers-contrast: more` or toggle)
  *   .reduce-motion                    reduce motion (OS or toggle)
  *   .reduce-transparency              opaque materials (OS or toggle)
+ *   .materials-opaque                 opaque materials (slow blur on Linux, frame-probe.ts)
  *   .platform-mac | -win | -linux     platform adaptation (§6)
  *   [data-accent]                     glaukos (default) | blue | purple | pink | red | orange |
  *                                     yellow | green | graphite
@@ -980,13 +981,16 @@
 }
 
 /* ─────────────────────────────── Materials ─────────────────────────────── */
-/* Linux has no compositor blur: opaque sidebar (§2.4). Reduced transparency: everything opaque. */
+/* Linux has no compositor blur: opaque sidebar (§2.4). Reduced transparency: everything opaque.
+   `.materials-opaque` is the same, set by the frame-time probe when blur proved slow on a Linux
+   device (design/frame-probe.ts). */
 
 .platform-linux {
   --bg-sidebar: var(--bg-sidebar-opaque);
 }
 
-.reduce-transparency {
+.reduce-transparency,
+.materials-opaque {
   --bg-sidebar: var(--bg-sidebar-opaque);
   --material-bar-bg: var(--bg-content);
   --material-popover-bg: var(--bg-elevated);

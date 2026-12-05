@@ -122,6 +122,42 @@ describe("Deck overview", () => {
     );
   });
 
+  /** The scroller ends at 500 px; Coming up's wrapper is drawn from `top`, 300 px tall. */
+  const stubFold = (top: number) =>
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const wrapsComingUp =
+        this.firstElementChild?.getAttribute("aria-labelledby") === "deck-coming-up";
+      const [y, height] = this.hasAttribute("data-screen-scroller")
+        ? [0, 500]
+        : wrapsComingUp
+          ? [top, 300]
+          : [0, 0];
+      return DOMRect.fromRect({ x: 0, y, width: 600, height });
+    });
+
+  it("reveals the tile after the hero when it is drawn below the fold, around its entrance step (§2.5 Scroll)", async () => {
+    stubFold(560);
+    setup(dueDeck().id);
+    const comingUp = await screen.findByRole("region", { name: "Coming up" });
+    const marked = [...document.querySelectorAll("[data-reveal]")];
+    expect(marked).toHaveLength(1);
+    // A wrapper, not the tile: the tile is the entrance's second step, and one element can run
+    // only one of the two animations (the shorthand of the stronger rule wins).
+    expect(marked[0]).toContainElement(comingUp);
+    expect(marked[0]).not.toBe(comingUp);
+    expect(marked[0]).not.toContainElement(screen.getByRole("heading", { level: 1 }));
+    expect(document.querySelectorAll("[data-reveal][data-enter]")).toHaveLength(0);
+  });
+
+  it("does not reveal the tile after the hero when it is drawn cut by the fold: never half-faded at rest", async () => {
+    stubFold(400);
+    setup(dueDeck().id);
+    await screen.findByRole("region", { name: "Coming up" });
+    expect(document.querySelectorAll("[data-reveal]")).toHaveLength(0);
+  });
+
   it("never gives an element already on screen an entrance mark when the data lands", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {

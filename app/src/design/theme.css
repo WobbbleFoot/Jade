@@ -299,7 +299,7 @@
 @custom-variant contrast-more (&:where(.contrast-more, .contrast-more *));
 @custom-variant motion-reduce (&:where(.reduce-motion, .reduce-motion *));
 @custom-variant motion-safe (&:where(:root:not(.reduce-motion), :root:not(.reduce-motion) *));
-@custom-variant reduce-transparency (&:where(.reduce-transparency, .reduce-transparency *));
+@custom-variant reduce-transparency (&:where(.reduce-transparency, .reduce-transparency *, .materials-opaque, .materials-opaque *));
 @custom-variant platform-mac (&:where(.platform-mac, .platform-mac *));
 @custom-variant platform-win (&:where(.platform-win, .platform-win *));
 @custom-variant platform-linux (&:where(.platform-linux, .platform-linux *));
@@ -571,6 +571,31 @@
   animation: none;
 }
 
+/* Shared title (§2.5 "Shared element"): the deck name the user activated glides into the deck
+   page's h1. `changeScreen` marks one pair (never under Reduce Motion or below ladder level 3).
+   The browser's group animation moves and scales the snapshots (pseudo-elements; no live
+   element animates). Each snapshot keeps the text's proportions: it takes the group's height
+   from the inline start, so a wide row label scales by its line, in either direction. A name
+   left without its pair fades out with the old screen. */
+[data-shared-title] {
+  view-transition-name: deck-title;
+}
+
+::view-transition-group(deck-title) {
+  animation-duration: var(--motion-dur-medium);
+  animation-timing-function: var(--spring-smooth-easing);
+}
+
+::view-transition-old(deck-title),
+::view-transition-new(deck-title) {
+  inline-size: auto;
+  block-size: 100%;
+}
+
+::view-transition-old(deck-title):only-child {
+  animation: screen-fade-out var(--motion-dur-micro) var(--motion-ease-fade) both;
+}
+
 @keyframes screen-fade-out {
   to {
     opacity: 0;
@@ -601,5 +626,40 @@
   from {
     opacity: 0;
     translate: 0 var(--motion-rise);
+  }
+}
+
+/* ─────────────────────────── Below-the-fold reveal ─────────────────────────── */
+/* DESIGN_SYSTEM §2.5 "Scroll" (AW-MOTION-b b2). A tile marked `data-reveal` (Today's deck tiles;
+   on the deck page, the tile after the hero) fades in and rises --motion-rise as it enters the
+   screen's scroller from below, on a view timeline: no observer, and it runs off the main
+   thread. Transform and opacity only; `transform`, not `translate`, so a deck tile's hover lift
+   (.lift, on `translate`) is never overridden. It is done by `entry 40%`: the tile is opaque by
+   the time 40% of it shows, so text is never read through a half-faded tile. The mark is set
+   only on a tile drawn wholly below the fold (`revealBelowFold`, design/reveal.ts): a tile in
+   view or cut by the fold at first render shows its static look and never rests half-faded, and
+   the entrance (data-enter, on the list or a wrapper, never on the same element) stays the only
+   rise there. No marked
+   element carries data-enter: one element runs one `animation`, and the stronger rule would drop
+   the other. Only inside a screen ([data-screen-main]), as the entrance is: the gallery keeps the
+   static look. Without view timelines, and under Reduce Motion, the static look is all there
+   is. Reduce Motion is the app's `.reduce-motion` class alone, as everywhere: it follows the
+   system unless the user sets it On or Off, and a media query here would override an Off. */
+@supports (animation-timeline: view()) {
+  [data-screen-main] [data-reveal] {
+    animation: tile-reveal var(--motion-ease-out) both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 40%;
+  }
+
+  .reduce-motion [data-screen-main] [data-reveal] {
+    animation: none;
+  }
+
+  @keyframes tile-reveal {
+    from {
+      opacity: 0;
+      transform: translateY(var(--motion-rise));
+    }
   }
 }

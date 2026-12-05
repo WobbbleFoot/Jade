@@ -7,6 +7,9 @@
  *    the :root light one. ThemeProvider's applyAppearance is idempotent and takes over from here.
  *  - <html>'s background becomes `var(--bg-window, <hex>)`: the hex until the stylesheet loads,
  *    the token after it.
+ *  - On Linux, `materials-opaque` when the frame-time probe turned blur off on this device
+ *    (design/frame-probe.ts, `jade.motion-ladder.v1`), so materials are opaque from the first
+ *    paint rather than from the first screen change, when the probe loads.
  *
  * Kept a separate file on purpose: Tauri's release build gives every <style> a nonce (and every
  * inline <script> a hash), and a nonce in style-src turns 'unsafe-inline' off, which would block
@@ -51,6 +54,16 @@
     }
   }
 
+  function opaque() {
+    try {
+      if (/Mac|iPhone|iPad|Win/i.test(window.navigator.userAgent)) return false;
+      const value = JSON.parse(window.localStorage.getItem("jade.motion-ladder.v1"));
+      return value !== null && typeof value === "object" && value.opaque === true;
+    } catch {
+      return false;
+    }
+  }
+
   const p = stored();
   const dark =
     p.colorScheme === "dark" ||
@@ -66,6 +79,7 @@
   root.classList.toggle("theme-dark", dark);
   root.classList.toggle("theme-light", !dark);
   root.classList.toggle("contrast-more", more);
+  root.classList.toggle("materials-opaque", opaque());
   root.dataset.theme = id;
   root.style.backgroundColor = "var(--bg-window, " + colour + ")";
 })();
