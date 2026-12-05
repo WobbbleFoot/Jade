@@ -700,70 +700,21 @@ describe("tokens.css page and tile (§2.1)", () => {
     );
   });
 
-  // Designer's look review of THEMES-JADE-AMBER (2026-12-04): the bar material's saturate(180%)
-  // turned the glow under the unscrolled toolbar into a green strip on the sage page. Deep Jade
-  // keeps the blur but saturates the backdrop far less, so the bar's edge at y = 48 steps by at
-  // most one level per channel; every other theme keeps the shared 180 %.
-  // Only the bars (toolbar, answer bar) take it: popovers, menus and toasts float over
-  // content, not the tint, and keep 180 % (review round 1).
+  // THEME-DEEP-JADE-BOOST (owner, 2026-12-04): Deep Jade's bars once saturated at 110 % to hide a
+  // green strip under the unscrolled toolbar. Since TOOLBAR-MATERIAL-UNSCROLLED the toolbar draws
+  // no material at rest in any theme, so every theme now shares one bar material.
   const SHARED_BLUR = "saturate(180%) blur(20px)";
-  const OTHER_THEMES = BUILT_IN_THEME_IDS.filter((id) => id !== "deep-jade");
   const blurOf = (classes: string[], theme: string, token = "--material-bar-blur") =>
     substitute(
       `var(${token})`,
       computeCustomProperties(rules, { classes, attrs: { "data-theme": theme } }),
     );
 
-  it.each(["theme-light", "theme-dark"])(
-    "Deep Jade %s: the bar material barely saturates the page under it",
-    (s) => {
-      const match = /^saturate\((\d+)%\) blur\(20px\)$/.exec(blurOf([s], "deep-jade"));
-      expect(match, "Deep Jade sets its own bar saturation").not.toBeNull();
-      const pct = Number(match?.[1]);
-      expect(pct).toBeGreaterThanOrEqual(110);
-      expect(pct).toBeLessThanOrEqual(120);
-      // The CSS saturate() matrix (Filter Effects 1 §9.4), applied to 8-bit pixels the way the
-      // compositor sees them: the bare page and the page at each tint colour's full strength.
-      const k = pct / 100;
-      const saturate = ({ r, g, b }: Rgba): number[] => [
-        (0.213 + 0.787 * k) * r + (0.715 - 0.715 * k) * g + (0.072 - 0.072 * k) * b,
-        (0.213 - 0.213 * k) * r + (0.715 + 0.285 * k) * g + (0.072 - 0.072 * k) * b,
-        (0.213 - 0.213 * k) * r + (0.715 - 0.715 * k) * g + (0.072 + 0.928 * k) * b,
-      ];
-      const { color } = themeFor([s], "glaukos", "deep-jade");
-      const page = color("--bg-window");
-      const strength = tintOpacity([s], "deep-jade");
-      const points = [
-        page,
-        ...["--tint-glaukos", "--tint-olive", "--tint-gold"].map((t) =>
-          composite({ ...color(t), a: strength }, page),
-        ),
-      ];
-      for (const p of points) {
-        const px = [p.r, p.g, p.b].map((v) => Math.round(v));
-        const [r = 0, g = 0, b = 0] = px;
-        const out = saturate({ r, g, b, a: 1 }).map((v) => Math.round(v));
-        out.forEach((v, i) => {
-          expect(
-            Math.abs(v - (px[i] ?? 0)),
-            `${s} band step at rgb(${px.join(",")})`,
-          ).toBeLessThanOrEqual(1);
-        });
-      }
-    },
-  );
-
-  it("only Deep Jade's bars change; Reduce Transparency still turns every material off", () => {
+  it("every theme shares the bar material; Reduce Transparency still turns every material off", () => {
     for (const s of ["theme-light", "theme-dark"]) {
-      for (const theme of OTHER_THEMES) {
+      for (const theme of BUILT_IN_THEME_IDS) {
         expect(blurOf([s], theme), `${theme} ${s} bar`).toBe(SHARED_BLUR);
         expect(blurOf([s], theme, "--material-blur"), `${theme} ${s} popover`).toBe(SHARED_BLUR);
-      }
-      // Deep Jade's popovers, menus and toasts keep the shared material.
-      expect(blurOf([s], "deep-jade", "--material-blur"), `deep-jade ${s} popover`).toBe(
-        SHARED_BLUR,
-      );
-      for (const theme of ["default", "deep-jade"]) {
         for (const token of ["--material-bar-blur", "--material-blur"]) {
           expect(blurOf([s, "reduce-transparency"], theme, token), `${theme} ${s} ${token}`).toBe(
             "none",

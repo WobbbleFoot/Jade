@@ -426,7 +426,7 @@
 }
 
 /* The in-app bars' blur (toolbar, answer bar; pair with bg-material-bar). It is the shared one
-   unless a theme sets --material-bar-blur (Deep Jade saturates less, §2.4). */
+   (--material-bar-blur, §2.4). */
 @utility material-bar {
   -webkit-backdrop-filter: var(--material-bar-blur);
   backdrop-filter: var(--material-bar-blur);
