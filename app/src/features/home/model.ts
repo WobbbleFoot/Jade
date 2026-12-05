@@ -94,7 +94,7 @@ export interface TodayTiles {
   moreDue: number;
   /** Top-level decks with nothing due today. */
   nothingDue: number;
-  /** Every deck, subdecks included: the number the Decks page leads with. */
+  /** Every deck, subdecks included. (The Decks page leads with top-level decks only: DECK-COUNT-TOPLEVEL.) */
   total: number;
 }
 
