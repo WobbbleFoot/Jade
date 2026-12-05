@@ -2,6 +2,26 @@
 
 Written 2026-11-30T09:07Z (`date -u`) by the Apple Designer session `redesign-athena-ux-plan` (id `4439f725`), at wobbblefoot's request, verbatim: "can you write a detailed handoff for the next apple designer agent?"
 
+> **Current state, 2026-12-05T02:01Z (refreshed in AW-REF-c1; everything below this box is the 2026-11-30 record and is history, not status).**
+>
+> | Step | Id | State |
+> |---|---|---|
+> | AW-SPEC | P19.01 | merged `6e5b6440` |
+> | AW-TOKENS | P19.02 | merged `b9a74e91` |
+> | AW-EXPLORE | P19.11 | merged `04e674c6` |
+> | AW-PRIM a–f | P19.03 | merged `146324dc` |
+> | AW-REF-a (Today, Decks) | P19.04a | merged `34e6ed3d`, fix `5cdf81ec` |
+> | AW-REF-b (deck page) | P19.04b | merged `d0662820` |
+> | AW-REF-c (Study, end screen) | P19.04c | **in progress**: plan 11 (`notes/apple-designer-plan-11-ref-c.md`), two merges c1 (reviewer + Focus layout) and c2 (end screen) |
+> | AW-GATE (owner) | P19.05 | right after AW-REF-c (owner, 2026-12-04: "Review earlier"); no longer waits for P19.06 |
+> | AW-MOTION | P19.06 | part a merged `22afc49a` (+ NAV-JITTER `616d3ff4`); b and c after the gate (plan 10) |
+> | AW-READ, AW-WORK, AW-REST | P19.07–09 | after the gate; pieces on main: AW-SETTINGS `d8b7d84c`, SIDEBAR-SETTINGS `b8827e76`, TOOLBAR-MATERIAL-UNSCROLLED `ad573312` |
+> | AW-CLEAN | P19.10 | last |
+>
+> **Order:** AW-REF-c → gate P19.05 → G6-GLOBAL-BUDGET and AW-MOTION-b/c → AW-READ / AW-WORK / AW-REST → AW-CLEAN.
+> Also merged since 12-03 (own steps): G6-FRAME-SENSITIVITY `ab7dd18d`, THEME-DEEP-JADE-BOOST `eb0cd0aa`, SCREEN-HOLD-OWED-TEST `4a3a99f9`, TOOLBAR-MATERIAL-UNSCROLLED `ad573312`, FLAKE-UNDER-LOAD `c0554331`, SIDEBAR-SETTINGS `b8827e76`; V1-HIDE-b via BATCH-79 `1051061c`.
+> The full record is `notes/apple-designer-log.md` (append-only). Run `tools/disk-guard.sh ensure 20` before Rust builds.
+
 > **State 2026-11-30T10:33Z:** the owner confirmed the mix, verbatim: "Leave them. Also keep whisper and owl color. remove the config bar at the bottom of the app. after the changes, D is perfect and good to go to be implemented into the main app with You and master working together". The bar is gone from D (`?bar=1` brings it back for the checks). The master's review round 1 is answered (the Today cap is marked "proposed" in the spec; invented names in the test data). Waiting for its APPROVE, then the docs-only merge. The build plan still needs the owner's approval in plan mode.
 >
 > **State 2026-11-30T10:22Z:** the mix page `reports/assets/AW-EXPLORE/d.html` is built and checked, the picks are made (glow "whisper"; buttons the grey-green "Glaukos"), `docs/DESIGN_SYSTEM.md` is amended and `reports/AW-EXPLORE.md` is DONE. **Next: the master's review, the docs-only merge (§7), then plan mode for the re-plan of P19.03–P19.10, best in a fresh session** (it needs the token files, the primitives, the frame and the three reference screens read in full). `notes/apple-designer.md` has the picks, the facts the measuring gave, and what AW-REF must keep.
