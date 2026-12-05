@@ -18,3 +18,12 @@
 ## Gates
 - Quick PASS G0 G1 G8. G7 PASS: total 2,442,135 B (+2 B), startup 542,804 B (unchanged).
 - Pictures (slot, 19:51Z, load 4.0): `gallery.visual -g "decks|frame"` `=all`. 8 rewritten, each differing only in the lead line's box (x 89–419, y 188–208; 2,432–3,204 px YIQ): decks light/dark/light-hc, deep-jade light/dark, decks-worst light/dark/light-hc. Viewed `decks-light`: "7 decks, 14 cards due today." → "4 decks, 14 cards due today." over 4 top-level rows (Biology, Default, Japanese, Spanish). `frame-light` (456 px, the gate's self-check: "Expected to fail, but passed" after the rewrite) and `frame-reduced-motion` (0 px) restored. Two no-update runs: 23/23 each.
+
+## Review round 1 (master: CHANGES_REQUESTED; fixed by me, `d1fd9e59`)
+1. **Today's link:** `TodayTiles.total` (whole tree) → `topLevel` (`root.children.length`); `TodayScreen` passes it to `decks.all`. One top-level deck with a subdeck now says "Your deck" on Today and "1 deck" on Decks. The now unused `deckCount` and its unit test are removed.
+2. **Decks test:** exact "N decks, " (no `s?`); new case "1 deck, " for one top-level deck with two subdecks.
+3. **model.test comment** fixed with the rename.
+- **New tests:** home.test "says "Your deck" for one top-level deck, even with subdecks"; decks.test "says "1 deck" …". All three new/changed DECK-COUNT tests red against main's sources, green here.
+- **Changed, before → after:** model.test `todayTiles` `total: 6` → `topLevel: 4`, `total: 12` → `topLevel: 12`; "counts every deck under the root, at every level" removed with `deckCount`.
+- **Pictures:** none expected to move: the gallery's Today trees have 200 top-level decks (worst), the mock's 4 (typical), 2, or one Default with no subdecks (empty), so `decks.all` gives the same word as before in each.
+- vitest `src/features/home` 4 files 98/98; eslint, prettier, typecheck clean; quick PASS G0 G1 G8; G7 PASS total 2,442,096 B (−39 B vs the first version), startup 542,804 B.
