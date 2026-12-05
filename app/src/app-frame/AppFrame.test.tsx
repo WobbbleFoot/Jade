@@ -5,6 +5,7 @@ import { toast } from "../design/primitives/Toast";
 import { APP_NAME } from "../config/brand";
 import { renderThemed } from "../design/testing";
 import type { Platform } from "../design/theme";
+import { requestStudyScope, resetStudyScope } from "../features/study/scope";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame, type FrameStorage, SIDEBAR_COLLAPSED_KEY } from "./AppFrame";
 import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
@@ -650,6 +651,43 @@ describe("AppFrame wired screens and sheets (FRAME-WIRE-3)", () => {
       bus.dispatch("customStudy", "menu");
     });
     expect(await screen.findByText("fake custom study 42")).toBeInTheDocument();
+  });
+
+  describe("custom study from Study (AW-REF-c3)", () => {
+    afterEach(() => {
+      resetStudyScope();
+    });
+    const studyFrom = async (initialRoute?: Route) => {
+      renderFrame(memoryStorage(), registry, overlays, initialRoute);
+      act(() => {
+        bus.dispatch("studyNow", "menu");
+      });
+      await screen.findByRole("main", { name: "Study" });
+      act(() => {
+        bus.dispatch("customStudy", "menu");
+      });
+    };
+
+    it("opens for the deck being studied", async () => {
+      mockIPC((cmd) => (cmd === "decks_get" ? { id: 42, name: "Spanish" } : null));
+      await studyFrom({ screen: "deck", param: "42" });
+      expect(await screen.findByText("fake custom study 42")).toBeInTheDocument();
+    });
+
+    it("says to open a deck when no deck is known", async () => {
+      mockIPC(() => null);
+      await studyFrom();
+      expect(await screen.findAllByText("Open a deck to use Custom Study.")).not.toHaveLength(0);
+      expect(screen.queryByText(/fake custom study/)).not.toBeInTheDocument();
+    });
+
+    it("says to open a deck while studying the whole collection", async () => {
+      mockIPC((cmd) => (cmd === "decks_get" ? { id: 42, name: "Spanish" } : null));
+      requestStudyScope("collection");
+      await studyFrom({ screen: "deck", param: "42" });
+      expect(await screen.findAllByText("Open a deck to use Custom Study.")).not.toHaveLength(0);
+      expect(screen.queryByText(/fake custom study/)).not.toBeInTheDocument();
+    });
   });
 
   it("leaves the actions unhandled when the modules are missing", () => {

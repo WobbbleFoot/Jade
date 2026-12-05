@@ -85,6 +85,7 @@ import { createScrollMemory } from "./scroll-memory";
 import { useScrolledUnder } from "./useScrolledUnder";
 import { deckSearch } from "../features/deck/model";
 import { useAppSettings } from "../features/settings/AppSettings";
+import { peekStudyScope } from "../features/study/scope";
 import { markStartup } from "./startup-marks";
 import { STRINGS } from "./strings";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
@@ -296,6 +297,10 @@ export function AppFrame({
     setStudyPeek(false);
   }
   const wideCollapsed = studying ? !studyPeek : savedCollapsed;
+  // The deck the last Study opened on (null: none known, or the whole collection).
+  const [studyDeck, setStudyDeck] = useState<number | null>(null);
+  const routeDeck = route.screen === "deck" && route.param ? Number(route.param) : undefined;
+  const customStudyDeck = routeDeck ?? (studying ? (studyDeck ?? undefined) : undefined);
   const collapsed = narrow ? !narrowOpen : wideCollapsed;
   // Where the sidebar shows is the stylesheet's call at the `fold` breakpoint (SIDEBAR-FOLD): the
   // wide choice above it, the peek below it. `narrow` arrives one change event after the first
@@ -410,6 +415,9 @@ export function AppFrame({
   const study = () => {
     const viewed = route.screen === "deck" && route.param ? Number(route.param) : null;
     const id = viewed ?? settings.lastDeckId;
+    // Custom study from Study applies to this deck; "Study All" (read before the screen resets
+    // the scope) has none.
+    setStudyDeck(peekStudyScope() === "collection" ? null : id);
     if (id === null) go("study");
     else
       void deckName(id).then((name) => {
@@ -506,10 +514,10 @@ export function AppFrame({
         setOverlay("newFilteredDeck");
       },
     }),
-    // Custom study applies to the open deck; elsewhere it says to open one.
+    // Custom study applies to the open deck or the one being studied; elsewhere it says to open one.
     ...(overlayRegistry.customStudy && {
       customStudy: () => {
-        if (route.screen === "deck") setOverlay("customStudy");
+        if (customStudyDeck !== undefined) setOverlay("customStudy");
         else toast.show({ id: "custom-study-needs-deck", title: STRINGS.toast.openDeckFirst });
       },
     }),
@@ -810,7 +818,7 @@ export function AppFrame({
         <Suspense fallback={null}>
           <Overlay
             open
-            deckId={route.screen === "deck" && route.param ? Number(route.param) : undefined}
+            deckId={overlay === "customStudy" ? customStudyDeck : routeDeck}
             cardId={cardInfoId}
             onOpenDeck={(id) => {
               go("deck", String(id));
