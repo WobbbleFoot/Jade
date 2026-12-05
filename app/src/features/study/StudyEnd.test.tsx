@@ -489,6 +489,24 @@ describe("Custom Study at the end (AW-REF-c3)", () => {
     expect(t.dispatch).toHaveBeenCalledWith("customStudy", "program");
   });
 
+  it("'All caught up' on a deck session offers it too, through the bus", async () => {
+    const t = await mountEnd("empty");
+    expect(headline()).toHaveTextContent("All caught up");
+    const link = customStudy();
+    expect(link).toHaveAttribute("data-variant", "plain");
+    expect(primaries()).toHaveLength(1);
+    if (!link) throw new Error("no Custom Study link");
+    fireEvent.click(link);
+    expect(t.dispatch).toHaveBeenCalledWith("customStudy", "program");
+  });
+
+  it("'All caught up' on a collection session has no link", async () => {
+    requestStudyScope("collection");
+    await mountEnd("empty");
+    expect(headline()).toHaveTextContent("All caught up");
+    expect(customStudy()).toBeNull();
+  });
+
   it("is absent while Keep going is offered", async () => {
     await mountEnd("default");
     expect(screen.getByRole("button", { name: /Keep going/ })).toBeInTheDocument();

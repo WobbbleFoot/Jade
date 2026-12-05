@@ -148,6 +148,11 @@ export function StudyEnd({
       {S.backToday}
     </Button>
   );
+  const customStudy = onCustomStudy && (
+    <Button variant="plain" size="md" onClick={onCustomStudy}>
+      {S.customStudy}
+    </Button>
+  );
 
   if (summary?.answered === 0) {
     // Nothing answered (a deck with nothing due): the old sentence and the way back.
@@ -157,6 +162,7 @@ export function StudyEnd({
           title={STUDY_STRINGS.done.title}
           description={STUDY_STRINGS.done.description}
           action={backToday(true)}
+          secondaryAction={customStudy}
           className="flex-1"
         />
       </div>
@@ -205,11 +211,7 @@ export function StudyEnd({
           ) : (
             <>
               {backToday(true)}
-              {onCustomStudy && (
-                <Button variant="plain" size="md" onClick={onCustomStudy}>
-                  {S.customStudy}
-                </Button>
-              )}
+              {customStudy}
             </>
           )}
         </div>
