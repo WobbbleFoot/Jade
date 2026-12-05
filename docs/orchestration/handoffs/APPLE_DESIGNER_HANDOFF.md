@@ -4,7 +4,7 @@
 
 Written 2026-11-30T09:07Z (`date -u`) by the Apple Designer session `redesign-athena-ux-plan` (id `4439f725`), at wobbblefoot's request, verbatim: "can you write a detailed handoff for the next apple designer agent?"
 
-## 0. Successor start here (written 2026-12-05T02:29Z, reviewed 03:11Z at the owner's request; refresh after every merge)
+## 0. Successor start here (written 2026-12-05T02:29Z, refreshed ~08:45Z after c1 and c2 merged; refresh after every merge)
 
 **Role check first (CRITICAL, owner 2026-12-05): run ListAgents and confirm your session name and ref are the designer's ([935380] tonight). If another live session holds the role, stop and ask the master; do not take over.**
 
@@ -19,27 +19,57 @@ Everything from §1 down is the 2026-11-30 record: history, not status. This sec
 - Compaction: two auto-compacts allowed; before a third, write this handoff, send it to the master, stop.
 - Machine: T480, 15 GB. At most 2 helpers running vitest at once; Playwright only in a slot the master grants ("slot start"/"slot done" to the master); `tools/disk-guard.sh ensure 20` before Rust builds; no Playwright while the master runs G6.
 
-**Work order:** AW-REF-c1 → AW-REF-c2 (each under MERGE-LOCK) → owner's gate P19.05 (morning; keep the Study pictures ready) → AW-MOTION-b → AW-MOTION-c → G6-GLOBAL-BUDGET → AW-READ / AW-WORK / AW-REST (plan 4 order) → AW-CLEAN. Every step is plan-first to the master.
+**Work order (refreshed 2026-12-05 ~08:45Z, session [935380]):** AW-REF-c3 (in review) → owner's gate P19.05 → AW-MOTION-b → AW-MOTION-c → G6-GLOBAL-BUDGET → AW-READ / AW-WORK / AW-REST (plan 4 order) → AW-CLEAN. Every step is plan-first to the master. **Every plan and report gives G7 headroom** (master, 2026-12-05: total was +7.76 % of +10 % after c3's build; stop and tell the master before crossing +10 %).
 
-**AW-REF-c (plan 11, `notes/apple-designer-plan-11-ref-c.md`, PLAN-OK with owner answers: Focus layout "Add it now"; "No hint line").**
-- Branch `agent/apple-designer/AW-REF-c1`, head `ac8db644` (+ log commits). In it, each diff reviewed by me:
-  - `b1ad73db` Focus layout (Study folds the sidebar; toggle opens it for the visit; nothing saved) + `study-focus.test.tsx`.
-  - H1 `03207b07` `formatAnswerIntervalLong` ("in under 10 min", "in 4 days"; ICU plurals).
-  - H2 `6f72d83a` `SessionBar` primitive (Progress.tsx; fill = accent, cap = last answer's data colour, translate only, 160 ms). **Open:** judge in the picture whether a green Good cap stands out on the Glaukos accent fill; if not, make the fill neutral (`bg-label-2`).
-  - H4 `e2d0f9d5` AppFrame.test retarget (opens the sidebar before checking no row is current).
-  - H6 `6300f22f` + `e2efc31c` card stage: `<Tile padding="md">`, top anchor `max(32, 50cqh − --study-card-anchor)` (new token 240), next card = 100 ms opacity fade, no movement; scroll to `#answer` measured from `[data-card-host]` (retarget 1800 → 1792); motion-rules KNOWN entries for Reviewer removed.
-  - H5 `2df9f72f` two-line answer buttons (Good filled accent, others fill-3, `rounded-tall`, key hint aria-hidden), names = visible words "Good, in 4 days" (WCAG 2.5.3; my decision; master accepted). 12 retargets listed in H5's report (10 vitest, e2e `card-frame-reveal.spec.ts:30`, `a11y/keyboard.flows.spec.ts:91`, `docs/A11Y_WALKTHROUGH.md:97`); `study.nextIn`, `ratingWithInterval` deleted.
-  - H7 `ac8db644` Study bar: leave IconButton (End Session), deck path "Spanish › Vocabulary" (`deck-path.ts`; full path sr-only + tooltip), SessionBar (answered/(answered+remaining), `lastRating` in the snapshot, reset in `restart()`), 5 s undo chip (always in its slot, fades, inert after; focus moves to the card area), undo/redo of an answer pops/pushes history (`undoAnswer`/`redoAnswer`, from the core's op `answerCard`), count tooltips. Retarget: Reviewer.test deck heading.
-  - Combined: 119 files / 1698 vitest green (study, app-frame, design, settings, i18n), tsc clean. Full vitest suite NOT yet run on the branch.
-- **H3, merged into c1 as `01ef27c5`:**
-  - `e0564062` the spec `app/e2e/study/reviewer.spec.ts` (imports `@playwright/test`, not `impact`, on purpose: timing probes). Rules: 1 question stays put (0.5 px), 2 nothing moves + (a) fade ≤ 120 ms + 1 frame and (b) answer mark → first visible frame ≤ 50 ms + 1 frame, 3 five fast answers lose none (the mock has 6 cards), 4 layout shift 0 around the undo chip, 5 answer → next < 50 ms (median 12–20 ms).
-  - `5e0683b6` app fix found by the spec: the answer bar keeps one height (Show Answer and the answer row stacked in one grid cell, the unused one invisible + inert + aria-hidden). Before it, the question moved 9.5 px on every reveal (the 50cqh anchor followed the footer's height). MORNING2 line sent.
-  - `259dfa59` rule 2 split into (a) and (b). Rules 1, 3, 4, 5 pass ×3; (a) passes; **(b) fails ~1 in 3 (61–79 ms vs 66.7)**: the commit lands at ~11 ms, then 1–2 frames drop right after the swap and the `ease-fade` curve shows ~0 opacity in the first frame.
-  - `9fb9d0ee` fix (i): the queue refresh after an answer waits for the next card's paint (`features/study/paint.ts`); reveal/answer end the wait. Cause (trace): three React commits in the keydown task under mock IPC. Fix (ii) ease-out NOT adopted. Quiet ×3: 15/15, 2(b) 30–34 ms.
-- **State 2026-12-05 ~05:00Z (session [935380]): AW-REF-c1 is DONE and with the master for section review** (head `aefa63c2`; report `reports/AW-REF-c1.md`, sheet `reports/assets/AW-REF-c1/sheet-study.png`). Also in c1 after H3: H8 `b3c95878` (Study text to the floor, Study in the walker), H9 `0d243482` (SessionBar fill neutral `bg-label-2`; disabled Show Answer hint `text-current`), H10 `c2dfbf08` (undo chip names its answer, "Undo Good", four labels in one cell; MORNING2 line in). Spec: §3 answer button / session bar / undo chip and §5.3 updated.
-- **Next for c1:** the master's APPROVE → MERGE-LOCK → §12 merge. **In the merge commit, after restoring `docs/orchestration` from origin/main, set `metrics.json` `ignored.ts` 5 → 6** (approved: `reviewer.spec.ts:31` skips WebKit only, CHROMIUM_ONLY) and name it in the body. Then quick gate + G7 again, push, watch main's CI, MERGED, MERGE-UNLOCK; refresh this §0.
-- **Finding for G6-GLOBAL-BUDGET:** the G6 tolerance hid real changes (a stale error picture missing a 743 px button; a visible hint-colour fix). Use `--update-snapshots=all` + a per-picture pixel diff (`playwright-core/lib/utilsBundle.js` PNG by absolute path) whenever a change should move a picture. The master logged it as a RISK.
-- **AW-REF-c2 (end screen):** not started; plan 11 §c2 is the brief (mark at Study open, summary/streak/congrats from core, ring sweep old→new ≤ 400 ms, "6 cards done.", streak sentence, three fact tiles, Keep going · N cards left in place with collection scope keeping the mark, one test per mock scenario `ipc/mock/scenarios/study-summary.ts`).
+**Done today (merged by me, main CI green on each):**
+- **AW-REF-c1 (P19.04c part 1), `110632bf`.** Reviewer, Focus layout (sidebar fold), two-line answer buttons (names from one sr-only i18n template), flat card Tile anchored at its top, a one-height answer bar, the queue refresh waiting for the next card's paint, Study bar (leave, deck path, neutral SessionBar, "Undo Good" chip), the walker measuring visible aria-hidden text. Three review rounds. Report: `reports/AW-REF-c1.md` (branch AW-REF-c1).
+- **AW-REF-c2 (P19.04c part 2), `6cc87fb5`.** StudyEnd (ring sweep from Today's cached value, "6 cards done.", streak, three fact tiles, Keep going or Back to Today, focus hand-off, a due learning card restarting at once with a once-per-card guard), ProgressRing `sweepFrom`, `--motion-ease-linear`, rule 3 at ten answers (`?studyQueue=long`). Report: `reports/AW-REF-c2.md` (branch AW-REF-c2).
+
+**In progress: AW-REF-c3 (P19.04c part 3)**, branch `agent/apple-designer/AW-REF-c3` from main `6cc87fb5`.
+- What it holds:
+  - the quiet Study toolbar (only the sidebar toggle, the Windows menu and sync; 48 px unchanged; title sr-only);
+  - screen-change.spec leaving Study by End Session;
+  - customStudy opening from Study;
+  - the Custom Study… link on the end screen and on All caught up (deck sessions only).
+- Slot results (`7387e8a4`): all specs green; **c3 moves no picture** (5 noise rewrites restored and re-checked).
+- **Master review round 1: CHANGES_REQUESTED**, all in customStudy-from-Study:
+  - `study()` uses a stale `lastDeckId`;
+  - `studyDeck` is set only by `study()`;
+  - building from inside Study pushes a second Study entry;
+  - the scope after Keep going is wrong.
+  - Plus a nit: add a Forward-shortcut test.
+- **Plan (approved): StudyScreen is the one source of truth** for the studied deck (context or callback to the frame; null on collection scope; cleared on unmount); replace the Study entry instead of pushing.
+- Helper **H16** is on it in worktree `../apple-designer-c1-head`, branch `AW-REF-c3-r1` (based at `7387e8a4`).
+- **Next:**
+  1. review H16's diff and merge it into c3;
+  2. full vitest;
+  3. a short slot (nav/screen-change, keyboard.flows);
+  4. the round-1 report in `reports/AW-REF-c3.md` (not written yet; the c2 report's last section has the c3 plan delta);
+  5. MERGE-LOCK and the §12 merge (no PR);
+  6. then the gate.
+
+**The owner's gate (P19.05), right after c3.** Show the contact sheets (`reports/assets/AW-REF-c1/sheet-study.png`, `reports/assets/AW-REF-c2/sheet-end.png`) and `just dev` on the T480 (Today → deck → Study → answers → end → Keep going → Back). Questions:
+1. the one-row Study bar or the quiet toolbar;
+2. "7 studied" (the ring, answers) beside "6 cards done." (distinct cards);
+3. "Keep going · N cards left" can overstate (the tree count vs the queue): keep it, "about N", or a CCR for the exact size;
+4. black dark mode, text size, pills, flat tiles;
+5. the white-on-white tiles in the gallery are a gallery-frame artifact; check them in the app.
+
+**Follow-ups named (not built):**
+- the frame-in-Study gallery entry (the quiet toolbar has no picture);
+- the streak number tick (AW-CLEAN);
+- the section's tabindex dropped on window blur;
+- `answer()` returning a boolean while `whileReverting`;
+- a test for the margin fallback;
+- the walker and overlays animating out;
+- toggleMark with no Undo after a failed re-read;
+- the ReviewerActions.test fake-timer leak;
+- CARDINFO-EDIT-REDO (AW-READ);
+- the Kbd variant, the card-host ref, Progress → Rating (AW-CLEAN).
+
+**Habits that saved time today:**
+- `--update-snapshots=all` plus a per-picture diff (`/tmp/.../pxdiff.cjs`, which reads PNGs via `playwright-core/lib/utilsBundle.js` by absolute path). If an unexpected rewrite appears, restore the baseline and run with no update twice before believing it.
+- Helper worktrees are reused: `apple-designer-c1-e2e`, `apple-designer-c1-head`, `apple-designer-c1-bar`, each with `git switch -c <new branch> <c-head>`.
 
 **Merged on main since 12-03 (own):** SIDEBAR-SETTINGS `b8827e76`, FLAKE-UNDER-LOAD `c0554331`, TOOLBAR-MATERIAL-UNSCROLLED `ad573312`, SCREEN-HOLD-OWED-TEST `4a3a99f9`, G6-FRAME-SENSITIVITY `ab7dd18d`, THEME-DEEP-JADE-BOOST `eb0cd0aa` (owner chose 180 %); V1-HIDE-b via BATCH-79 `1051061c`.
 
