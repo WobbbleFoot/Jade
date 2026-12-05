@@ -738,3 +738,30 @@ describe("StudySession does not wait for the paint once the user acts again", ()
     expect(f.answers).toHaveLength(2);
   });
 });
+
+// AW-REF-c1 r1: with no card shown there is no paint to wait for; waiting would leave the session
+// on its loading state (no done screen) until a paint that may never come.
+describe("StudySession does not wait for a paint when no card is shown", () => {
+  it("after the last card is answered, the queue refresh runs at once and the session is done", async () => {
+    const f = fakeApi(2);
+    const session = new StudySession(f.api, {
+      now: () => 1_000_000,
+      afterNextPaint: () => new Promise<void>(() => undefined),
+    });
+    await session.start();
+    await settle();
+    session.reveal();
+    session.answer("good"); // card 2 was prefetched: shown at once
+    await settle();
+    session.reveal(); // ends the wait for card 2's paint
+    await settle();
+    expect(session.getSnapshot().current?.queued.card.id).toBe(2);
+    const queueReads = f.calls.queuedCards;
+    session.reveal();
+    session.answer("good"); // the last card: nothing prefetched, the session shows loading
+    expect(session.getSnapshot().phase).toBe("loading");
+    await settle();
+    expect(f.calls.queuedCards).toBe(queueReads + 1);
+    expect(session.getSnapshot().phase).toBe("done");
+  });
+});

@@ -369,7 +369,9 @@ export class StudySession {
         if (gen === this.generation) this.pendingAnswers -= 1;
         // A later answer is already queued: it will refresh with fresher data.
         if (this.pendingAnswers > 0 || gen !== this.generation) return;
-        const paint = this.afterNextPaint;
+        // With no card shown (the answer left the session loading) there is no paint to wait
+        // for: refresh at once, or the session would sit on its loading state.
+        const paint = this.snapshot.phase === "loading" ? undefined : this.afterNextPaint;
         if (paint) {
           // A reveal or an answer during the wait ends it: a fast answer then finds its next card
           // prefetched instead of a loading state that would drop its keys.
