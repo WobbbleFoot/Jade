@@ -442,6 +442,7 @@ describe("AppFrame screens (FRAME-WIRE-1)", () => {
   };
 
   it("mounts the feature screen for each route and routes studyNow to Study", async () => {
+    const user = userEvent.setup();
     renderFrame(memoryStorage(), registry);
     expect(screen.getByText("fake today")).toBeInTheDocument();
     act(() => {
@@ -449,6 +450,8 @@ describe("AppFrame screens (FRAME-WIRE-1)", () => {
     });
     expect(await screen.findByText("fake study")).toBeInTheDocument();
     expect(title()).toHaveTextContent("Study");
+    // Study folds the sidebar away (§5.3 Focus layout); open it to see that no row is current.
+    await user.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
     expect(screen.getByRole("treeitem", { name: "Today" })).toHaveAttribute(
       "aria-selected",
       "false",
