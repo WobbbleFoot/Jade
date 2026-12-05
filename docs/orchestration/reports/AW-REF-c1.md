@@ -1,0 +1,88 @@
+# Report AW-REF-c1 (P19.04c, part 1) — Study: the reviewer, Focus layout, answer buttons, card stage, bar
+**Agent:** apple-designer (helpers H1–H8) · **Branch:** agent/apple-designer/AW-REF-c1 · **Base:** main@f8139813 · **Plan:** plan 11 (`notes/apple-designer-plan-11-ref-c.md`, PLAN-OK 2026-12-05T02:01Z with the owner's answers "Add it now", "No hint line")
+**Status:** PARTIAL — code, tests and spec done; the picture slot (gallery.visual, walker, gallery.a11y, named specs), the quick gate and G7 are still to run. Sections marked *pending* are filled in after that slot.
+
+## Summary
+- **Focus layout.** Opening Study folds the sidebar away; the toggle opens it for that visit only; nothing is saved.
+- **Answer buttons.** Two lines (name with key hint, then the interval in words: "in under 10 min", "in 4 days"). Good is the filled accent pill; the others are `fill-3` with their data-colour dot; radius `--r-tall`. No gloss (owner). The accessible name is the visible words, "Good, in 4 days" (WCAG 2.5.3); key hints are `aria-hidden`.
+- **Card stage.** The card is a flat `<Tile padding="md">` anchored at its top edge (`max(32 px, 50cqh − --study-card-anchor)`, new token, 240 px). The next card is a 100 ms opacity fade with no movement. Scrolling to `#answer` is measured from the card host.
+- **Answer bar keeps one height.** Show Answer and the answer row share one grid cell; the unused one is invisible, inert and `aria-hidden`. Before this, the question moved 9.5 px on every reveal, found by the new e2e spec.
+- **Study bar.** End Session button; the deck path "Spanish › Vocabulary" (whole path sr-only and in a tooltip); the `SessionBar` primitive (6 px, a fill moved by transform, its end in the last answer's colour, 160 ms); a 5 s undo chip in a reserved slot (fades, inert after; focus moves to the card area); timer; counts with tooltips; More actions. Undo/redo of an answer pops/pushes the session history.
+- **Next card comes first.** The queue refresh after an answer (counts, prefetch) waits until the next card has painted (`features/study/paint.ts`, two animation frames and a task, 100 ms fallback), or until the user reveals or answers again.
+- **12 px floor in Study.** The Show Answer key hint is `fine`; the card timer is `ui`. The Study sections join the gallery walker.
+
+## Section map (for a section-by-section review)
+| Section | Commits | Main files |
+|---|---|---|
+| Frame: Focus layout | `b1ad73db`, `cc35fba7` (retarget) | `app-frame/AppFrame.tsx`, `study-focus.test.tsx` |
+| Formatter | `14c2dad8` (H1) | `study/format.ts` |
+| SessionBar primitive | `135fc875` (H2) | `design/primitives/Progress.tsx`, `feedback.test.tsx` |
+| Answer buttons | `798caefa`, `8c89a3de` (H5) | `study/Reviewer.tsx` (AnswerBar), `AnswerBar.test.tsx`, `strings.ts`, `i18n/locales/en/study.json` |
+| Card stage | `9767dade`, `6d32780f`, `96ddce1e` (H6) | `study/Reviewer.tsx` (CardStage), `tokens.css`, `motion-rules.test.ts` |
+| Study bar | `16380c61`, `3a7c37ee` (H7) | `study/Reviewer.tsx`, `ReviewerActions.tsx`, `deck-path.ts`, `session.ts` |
+| e2e + bar height + paint defer | `e0564062`, `5e0683b6`, `259dfa59`, `9fb9d0ee` (H3) | `e2e/study/reviewer.spec.ts`, `study/Reviewer.tsx`, `paint.ts`, `session.ts`, `StudyScreen.tsx` |
+| Floor + walker + pictures | `b3c95878` (H8), `80cc5a8b` | `Reviewer.tsx`, `ReviewerActions.tsx`, `e2e/gallery-walker.spec.ts`, `e2e/gallery.visual.spec.ts` |
+| Spec | `b9763a1f` | `docs/DESIGN_SYSTEM.md` §3, §5.3 |
+
+Size under `app/`: 34 files, +1976 / −172 (tests are about 1150 of the added lines). The master agreed to one PR because the parts share `Reviewer.tsx` (2026-12-05 02:4xZ).
+
+## "Done when"
+- **Full vitest** (H8, `pnpm -C app exec vitest run` at `b3c95878`): 215/215 files, 3427/3427 tests, 0 failed, 308 s (two Rust builds running).
+- **`just check-fast`** (H8, after all source edits): OK, 109 affected files, 1871/1871 tests.
+- **`e2e/study/reviewer.spec.ts` ×3 in a quiet slot** (Chromium, 1 worker, at `101092d0`, load 4.81 → 2.49): 15/15 passed.
+  | Rule | Limit | Run 1 | Run 2 | Run 3 |
+  |---|---|---|---|---|
+  | 1 question stays put on reveal | 0.5 px | 0 | 0 | 0 |
+  | 2(a) the fade | ≤ 136.7 ms | 66.7 | 83.3 | 83.3 |
+  | 2(b) answer → first visible frame | ≤ 66.7 ms | 33.7 | 30.4 | 31.3 |
+  | 3 five fast answers, none lost | keys < 1000 ms | 299 | 343 | 277 |
+  | 4 no layout shift around the undo chip | 0 | 0 | 0 | 0 |
+  | 5 answer → next card, median | < 50 ms | 10.1 | 11.1 | 10.3 |
+- *Pending:* gallery.visual for `study-*` (×3 looks) and the 4 Deep Jade Study pictures, updated once and then 3 no-update runs with zero differences; every picture viewed.
+- *Pending:* gallery-walker on the 4 Study sections × 5 looks; gallery.a11y on the Study entries.
+- *Pending:* named specs card-frame-reveal, a11y/keyboard.flows, image-occlusion-review, nav/screen-change, smooth/toolbar-band.
+- *Pending:* quick gate and G7.
+
+## Why the next card was late (rule 2(b)), and the fix
+H3 traced one answer in Chromium (DevTools timeline and long-animation-frame entries):
+1. The keydown task ran 43 ms and held three React commits: the swap to the next card (ending in a 5.4 ms forced layout from `scrollTop = 0`), then the post-answer chain (`api.answer` → `queuedCards` → reconcile and prefetch). The mock IPC resolves as microtasks, so all of it ran inside the keydown task, and the first frame could only start at 42.6 ms.
+2. Headless software compositing then dropped frames during the fade (`Display::DrawAndSwap` 33–43 ms; the fading slot holds an iframe, so it gets its own render surface). This is an environment cost.
+
+**Fix (i), kept:** the session writes the answer at once and does the queue refresh after the next card has painted. `reveal()` and `answer()` end the wait early; without that, rule 3 lost answers in H3's runs. Pooled numbers under load 7–22: base 7/20 within 66.7 ms (median 73.2), fix (i) 15/24 (median 54.7). On a quiet machine: 3/3 (above).
+**Fix (ii), not kept:** an `ease-out` curve for this fade. It did nothing alone, and helped only together with (i) for reasons H3 could not explain. It would also be a design change.
+The rule was not loosened.
+
+## Tests changed to the new spec (D4 and changed flows; the H5 set was approved by the master, the rest are for its review)
+| File › test | Before | After | Why |
+|---|---|---|---|
+| `e2e/a11y/keyboard.flows.spec.ts:91` | `name: /^Good\b.*next in/` | `name: /^Good\s*,\s*in /` | Names are the visible words |
+| `e2e/card-frame-reveal.spec.ts:30` | `name: /^Good\b.*next in/` | `name: /^Good\s*,\s*in /` | same |
+| `Reviewer.test.tsx` › deck heading | `getByText("Spanish::Verbs")` | heading level 2, name "Spanish › Verbs" | Deck path in the bar |
+| `Reviewer.test.tsx` › Good button | `/^Good, next in 8d\b/` | `"Good, in 8 days"` | Names are the visible words |
+| `Reviewer.test.tsx` › four names | `/^Again, next in <1m\b/` … `/^Easy, next in 12d\b/` | `"Again, in under 1 min"` … `"Easy, in 12 days"` | same |
+| `Reviewer.test.tsx` › scroll to #answer | `toBe(1800)` | `toBe(1792)` | Measured from the card host, 8 px margin |
+| `StudyScreen.test.tsx` (2) | `/^Good, next in/` | `/^Good, in /` | Names are the visible words |
+| `study-settings.test.tsx` (3) | `/next in/`; `/Again/` | `/^Again, in /`; `/, in /`; `"Again"` (exact) | same; stricter |
+| `settings/next-launch.test.tsx` | `not … /next in/` | `not … /, in /` | same |
+| `AppFrame.test.tsx` › routes studyNow to Study | checked the sidebar row directly | opens the sidebar with Toggle Sidebar first | Focus layout folds it |
+| `motion-rules.test.ts` | two KNOWN entries for Reviewer.tsx (inline transition duration and timing) | removed | Their step (AW-REF-c) has landed: the fade uses tokens |
+| `AnswerBar.test.tsx` › question state | `name: /Show Answer/` | `name: "Show Answer"` | Space hint is aria-hidden; stricter |
+| `docs/A11Y_WALKTHROUGH.md:97` | "Good, 3 days" | "Good, in 3 days" | same as the names |
+
+Removed strings: `study.nextIn`, `study.ratingWithInterval`, `study.leave` (End Session reuses `study.modes.end`); added `study.nameSeparator` and the bar's keys.
+
+## Tests added
+- `e2e/study/reviewer.spec.ts`: rules 1–5 above.
+- `AnswerBar.test.tsx`: two lines, words, Good filled, names, two-button mode, no intervals; one height in both phases.
+- `study-focus.test.tsx`: Study folds the sidebar; the toggle opens it for the visit; nothing saved.
+- `feedback.test.tsx`: SessionBar.
+- `session.test.ts`: lastRating, undo/redo of an answer, the paint wait (3 tests); `paint.test.ts` (2).
+- `deck-path.test.ts`, `format.test.ts` (long formatter).
+
+## Decisions & assumptions
+- Accessible names are the visible words (WCAG 2.5.3); the master accepted it.
+- Fix (ii) (ease-out) is not adopted.
+- Open, decided from the pictures: whether the SessionBar's green Good cap reads on the accent fill; if not, the fill becomes neutral (`bg-label-2`). *Pending.*
+
+## Pictures
+*Pending:* before/after contact sheet of Study question, answer, worst and error in light, dark and light-hc, plus Deep Jade light and dark.
