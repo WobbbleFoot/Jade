@@ -77,6 +77,8 @@ describe("Reviewer", () => {
     fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
     const bar = screen.getByRole("group", { name: "Answer" });
     const buttons = within(bar).getAllByRole("button");
+    // No aria-label: the visible text forms the name (axe label-content-name-mismatch).
+    expect(buttons.every((b) => !b.hasAttribute("aria-label"))).toBe(true);
     const names = [
       "Again, in under 1 min",
       "Hard, in 4 days",
@@ -85,12 +87,6 @@ describe("Reviewer", () => {
     ];
     buttons.forEach((b, i) => {
       expect(b).toHaveAccessibleName(names[i]);
-      // The aria-label is the visible words (label in name, WCAG 2.5.3): rating, then interval.
-      const line = (n: number) => b.querySelector(`[data-line="${String(n)}"]`)?.textContent;
-      expect(b).toHaveAttribute(
-        "aria-label",
-        `${String(line(1)?.replace(/\d$/, ""))}, ${String(line(2))}`,
-      );
     });
     fireEvent.click(within(bar).getByRole("button", { name: /^Hard/ }));
     await flush();

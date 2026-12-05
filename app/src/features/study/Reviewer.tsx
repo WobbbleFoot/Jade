@@ -326,9 +326,6 @@ export function AnswerBar({
             <button
               key={rating}
               type="button"
-              // The name is the visible words, "Good, in 4 days" (WCAG 2.5.3), from one template a
-              // translation can reorder; the key hint is visual only (the key is in the menu).
-              aria-label={interval === null ? name : STUDY_STRINGS.answerName(name, interval)}
               onClick={() => {
                 onAnswer(rating);
               }}
@@ -339,7 +336,17 @@ export function AnswerBar({
                   : "bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-control-border contrast-more:ring-inset",
               )}
             >
-              <span data-line="1" className="flex items-center gap-1.5 text-reading font-semibold">
+              {/* The name is the visible words, "Good, in 4 days" (WCAG 2.5.3), from one template a
+                  translation can reorder; the lines below are its picture, and the key hint is
+                  visual only (the key is in the menu). */}
+              <span className="sr-only">
+                {interval === null ? name : STUDY_STRINGS.answerName(name, interval)}
+              </span>
+              <span
+                aria-hidden="true"
+                data-line="1"
+                className="flex items-center gap-1.5 text-reading font-semibold"
+              >
                 {!filled && (
                   <span
                     aria-hidden="true"
@@ -363,6 +370,7 @@ export function AnswerBar({
               </span>
               {showIntervals && (
                 <span
+                  aria-hidden="true"
                   data-line="2"
                   className={cx("text-ui tabular-nums", !filled && "text-label-2")}
                 >
