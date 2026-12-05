@@ -191,10 +191,22 @@ fn duplicate_ords_keep_the_oldest_card() {
 #[test]
 fn cards_with_missing_template_are_removed() {
     let (mut col, _, _) = setup();
+    let orphan = int(&col, "SELECT id FROM cards WHERE ord = 1");
     exec(&col, "UPDATE cards SET ord = 7 WHERE ord = 1");
     let out = check(&mut col);
     assert_eq!(problem(&out, keys::CARDS_WITH_MISSING_TEMPLATE), 1);
-    assert_eq!(int(&col, "SELECT count() FROM cards"), 1);
+    assert_eq!(int(&col, "SELECT count() FROM cards WHERE ord = 7"), 0);
+    assert_eq!(
+        int(
+            &col,
+            &format!("SELECT count() FROM cards WHERE id = {orphan}")
+        ),
+        0
+    );
+    // DBCHECK-MISSING-CARDS: then, as Anki (dbcheck.rs:298-308), the note's missing card 2
+    // (its Back is filled) is generated again as a new card: card 1 plus the new card 2.
+    assert_eq!(int(&col, "SELECT count() FROM cards"), 2);
+    assert_eq!(int(&col, "SELECT count() FROM cards WHERE ord = 1"), 1);
 }
 
 #[test]
@@ -536,3 +548,6 @@ fn check_database_marks_the_sched_index_noskipscan() {
 
 // DBCHECK-PARITY tests (home-deck cards, nextPos, differential test): tests/parity.rs.
 mod parity;
+
+// DBCHECK-MISSING-CARDS tests (every note's missing cards are generated): tests/missing_cards.rs.
+mod missing_cards;

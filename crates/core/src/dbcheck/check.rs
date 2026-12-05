@@ -5,7 +5,7 @@
 //! `PRAGMA integrity_check` runs before the transaction, `VACUUM`/`ANALYZE` after it.
 //!
 //! Order matters: config → presets → decks → note type ords → notes with a missing note type
-//! → field counts → cards → notes without cards → `nextPos` → tags. Each phase can rely on
+//! → field counts → cards → missing cards (every note, as Anki) → `nextPos` → tags. Each phase can rely on
 //! the ones before it (e.g. cards are checked against repaired note types and decks).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -14,12 +14,13 @@ use rusqlite::types::Value;
 use serde_json::json;
 
 use super::CheckDatabaseOutput;
+use crate::cardgen::CardGenContext;
 use crate::cards::{CardData, CardQueue, CardType};
 use crate::collection::Collection;
 use crate::config::{BackupLimits, BoolKey, ConfigKey};
 use crate::deckconfig::{DeckConfig, DeckConfigInner};
 use crate::decks::{Deck, DeckCommon, DeckKind, NativeDeckName, NormalDeck};
-use crate::error::Result;
+use crate::error::{AppError, AppErrorKind, Result};
 use crate::ids::{CardId, DeckConfigId, DeckId, NoteId, NotetypeId, Usn};
 use crate::notes::split_tags;
 use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype, NotetypeKind};
@@ -36,6 +37,15 @@ const MAX_REVIEW_DAY: i64 = 100_000;
 const MAX_CLOZE_ORD: i64 = 499;
 /// Name given to decks and note types recreated for orphaned rows.
 const RECOVERED_NAME: &str = "Recovered";
+/// The rows a note type is read from, and its notes' cards, re-read as plain values by
+/// `skip_if_decode_error` (`?1` = note type id).
+const NOTETYPE_ROWS: &[&str] = &[
+    "SELECT * FROM notetypes WHERE id = ?1",
+    "SELECT * FROM fields WHERE ntid = ?1",
+    "SELECT * FROM templates WHERE ntid = ?1",
+];
+const NOTETYPE_CARD_ROWS: &[&str] =
+    &["SELECT * FROM cards WHERE nid IN (SELECT id FROM notes WHERE mid = ?1)"];
 /// Progress is reported (and cancellation checked) every this many rows.
 const PROGRESS_EVERY: usize = 500;
 
@@ -74,6 +84,9 @@ pub(crate) mod keys {
     pub(crate) const DUPLICATE_ORDS: &str = "dbcheck.duplicateOrds";
     pub(crate) const CARDS_WITH_MISSING_TEMPLATE: &str = "dbcheck.cardsWithMissingTemplate";
     pub(crate) const NOTES_WITHOUT_CARDS: &str = "dbcheck.notesWithoutCards";
+    /// Note types whose rows (or cards) can't be decoded: left as they are, their notes get no
+    /// missing cards. Jade-only (Anki stops the whole check on such an error).
+    pub(crate) const NOTETYPES_SKIPPED: &str = "dbcheck.notetypesSkipped";
     pub(crate) const TAGS_ADDED: &str = "dbcheck.tagsAdded";
     pub(crate) const TAGS_REMOVED: &str = "dbcheck.tagsRemoved";
 }
@@ -240,10 +253,17 @@ impl Collection {
         job.check_cancelled()?;
         let out = self.transact_reporting(Op::CheckDatabase, |col| {
             let mut tally = Tally::default();
-            col.repair_all(job, &mut tally)?;
-            let changed = !tally.0.is_empty();
+            let generated = col.repair_all(job, &mut tally)?;
+            // Generated cards are not in the tally (Anki reports none), but they change cards,
+            // the queues and the browser all the same. Any reported repair may have touched
+            // cards or notes (deletions, duplicate ords, field counts, recreated decks).
+            let repaired = !tally.0.is_empty();
+            let rows = repaired || generated > 0;
             let changes = OpChanges {
-                study_queues: changed,
+                cards: rows,
+                notes: repaired,
+                study_queues: rows,
+                browser_table: rows,
                 ..OpChanges::none()
             };
             Ok((tally.0, changes))
@@ -258,7 +278,8 @@ impl Collection {
         }))
     }
 
-    fn repair_all(&mut self, job: &JobContext, tally: &mut Tally) -> Result<()> {
+    /// Runs every repair; returns the number of cards generated (silent, as in Anki).
+    fn repair_all(&mut self, job: &JobContext, tally: &mut Tally) -> Result<u32> {
         job.report("dbcheck.progress.config", 0, None);
         self.check_config(tally)?;
         job.check_cancelled()?;
@@ -273,13 +294,13 @@ impl Collection {
         self.check_field_counts(job, tally)?;
         job.report("dbcheck.progress.cards", 0, None);
         self.check_cards(job, tally)?;
-        self.check_notes_without_cards(job, tally)?;
+        let generated = self.check_missing_cards(job, tally)?;
         // Anki's `update_next_new_position` runs after all card and note repairs.
         self.check_next_position()?;
         job.check_cancelled()?;
         job.report("dbcheck.progress.tags", 0, None);
         self.check_tags(tally)?;
-        Ok(())
+        Ok(generated)
     }
 
     // ---- config -------------------------------------------------------------------------
@@ -842,24 +863,109 @@ impl Collection {
         Ok(())
     }
 
-    /// Notes left without cards get their cards regenerated (at least card 0) in the Default
-    /// deck, unless a template override says otherwise.
-    fn check_notes_without_cards(&mut self, job: &JobContext, tally: &mut Tally) -> Result<()> {
-        let ids = self
-            .raw_ids("SELECT id FROM notes WHERE id NOT IN (SELECT nid FROM cards) ORDER BY id")?;
-        let mut fixed = 0;
-        for (i, id) in ids.into_iter().enumerate() {
-            if i % PROGRESS_EVERY == 0 {
-                job.check_cancelled()?;
-            }
-            let Some(note) = self.storage.get_note(NoteId(id))? else {
+    /// Generates every note's missing cards, as Anki's `check_notetypes` does for each note
+    /// (`update_note_inner_generating_cards`, rslib/src/dbcheck.rs:242-308, ->
+    /// `generate_cards_for_existing_note`, rslib/src/notetype/cardgen.rs:243-250). Deck per
+    /// card: template override -> the deck all the note's cards share -> the note type's
+    /// `_nt_<ntid>_lastDeck` (rslib/src/config/notetype.rs:61-64) -> Default; a missing or
+    /// filtered deck means Default. Silent, like Anki, except the Jade-only
+    /// `dbcheck.notesWithoutCards` line for notes that had no card at all. Returns the number of
+    /// cards added.
+    fn check_missing_cards(&mut self, job: &JobContext, tally: &mut Tally) -> Result<u32> {
+        let mut added = 0u32;
+        let mut without_cards = 0u32;
+        let mut seen = 0usize;
+        let mut skipped = 0u32;
+        for ntid in self.raw_ids("SELECT id FROM notetypes ORDER BY id")? {
+            let ntid = NotetypeId(ntid);
+            let note_ids = self.raw_note_ids_of_notetype(ntid)?;
+            if note_ids.is_empty() {
                 continue;
+            }
+            // A note type that can't be decoded is skipped (and reported), as
+            // `check_notetype_ords` and `template_counts` skip it: one bad row must not roll
+            // back every other repair. A real database error still stops the check.
+            let notetype = match self.get_notetype(ntid) {
+                Ok(Some(notetype)) => notetype,
+                Ok(None) => continue,
+                Err(err) => {
+                    self.skip_if_decode_error(err, ntid, NOTETYPE_ROWS)?;
+                    skipped += 1;
+                    continue;
+                }
             };
-            if self.generate_cards_for_note(&note, DeckId::DEFAULT)? > 0 {
-                fixed += 1;
+            let last_deck = self
+                .get_config_json(&format!("_nt_{}_lastDeck", ntid.0))?
+                .and_then(|value| value.as_i64())
+                .map_or(DeckId::DEFAULT, DeckId);
+            let ctx = CardGenContext::new(&notetype);
+            let templates = notetype.templates.len();
+            // A card row that doesn't decode skips the note type the same way.
+            let existing = match self.existing_cards_for_notetype(ntid) {
+                Ok(existing) => existing,
+                Err(err) => {
+                    self.skip_if_decode_error(err, ntid, NOTETYPE_CARD_ROWS)?;
+                    skipped += 1;
+                    continue;
+                }
+            };
+            let mut existing = existing.into_iter().peekable();
+            for nid in note_ids {
+                if seen.is_multiple_of(PROGRESS_EVERY) {
+                    job.check_cancelled()?;
+                }
+                seen += 1;
+                // Both lists are in note id order; notes without cards are not in `existing`.
+                while existing.next_if(|(id, _)| id.0 < nid.0).is_some() {}
+                let cards = existing
+                    .next_if(|(id, _)| *id == nid)
+                    .map(|(_, cards)| cards)
+                    .unwrap_or_default();
+                // As Anki's `generate_cards_for_notetype`: after `check_cards` a normal note
+                // has one card per ord, so as many cards as templates means none is missing.
+                // Not with no templates: a note without cards still gets card 0.
+                if !notetype.is_cloze() && templates > 0 && cards.len() == templates {
+                    continue;
+                }
+                let Some(note) = self.storage.get_note(nid)? else {
+                    continue;
+                };
+                let n = self.generate_cards_for_note_with(&ctx, &note, &cards, last_deck)?;
+                if n > 0 && cards.is_empty() {
+                    without_cards += 1;
+                }
+                added = added.saturating_add(n);
             }
         }
-        tally.add(keys::NOTES_WITHOUT_CARDS, fixed);
+        tally.add(keys::NOTES_WITHOUT_CARDS, without_cards);
+        tally.add(keys::NOTETYPES_SKIPPED, skipped);
+        Ok(added)
+    }
+
+    /// `Ok(())` when `err` is a decode error (the stored values don't make a valid note type or
+    /// card), so the caller may skip the note type; otherwise the error to stop the check with.
+    /// Every storage error is an `AppErrorKind::Db` with SQLite's or the decoder's text, so the
+    /// two are told apart by reading the same rows again as plain SQLite values (no decoding):
+    /// if that read fails too, its error (I/O, corruption, ...) is returned.
+    pub(super) fn skip_if_decode_error(
+        &self,
+        err: AppError,
+        ntid: NotetypeId,
+        probes: &[&str],
+    ) -> Result<()> {
+        if err.kind != AppErrorKind::Db {
+            return Err(err);
+        }
+        for sql in probes {
+            let mut stmt = self.storage.db().prepare(sql)?;
+            let columns = stmt.column_count();
+            let mut rows = stmt.query([ntid.0])?;
+            while let Some(row) = rows.next()? {
+                for i in 0..columns {
+                    row.get::<_, Value>(i)?;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -891,6 +997,17 @@ impl Collection {
     }
 
     // ---- raw helpers ----------------------------------------------------------------------
+
+    fn raw_note_ids_of_notetype(&self, ntid: NotetypeId) -> Result<Vec<NoteId>> {
+        let mut stmt = self
+            .storage
+            .db()
+            .prepare("SELECT id FROM notes WHERE mid = ?1 ORDER BY id")?;
+        let ids = stmt
+            .query_map([ntid.0], |row| Ok(NoteId(row.get::<_, i64>(0)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ids)
+    }
 
     fn raw_ids(&self, sql: &str) -> Result<Vec<i64>> {
         let mut stmt = self.storage.db().prepare(sql)?;
