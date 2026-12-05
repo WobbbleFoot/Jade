@@ -8,10 +8,14 @@ describe("typed cells (A-P06.03)", () => {
     [{ kind: "text", value: "hello" }, "hello"],
     [{ kind: "number", value: 1234 }, "1,234"],
     [{ kind: "date", value: "2026-01-02" }, "2026-01-02"],
-    [{ kind: "new", value: { position: 12 } }, "New #12"],
+    [{ kind: "new", value: { position: 12, hidden: false } }, "New #12"],
+    // Anki's card_due_str wraps every kind in parentheses when the card is suspended or buried
+    // (anki-ref rslib/src/browser_table.rs:517-518), so the filtered text gets a second pair.
+    [{ kind: "new", value: { position: 12, hidden: true } }, "(New #12)"],
     [{ kind: "notStudied" }, "(new)"],
     [{ kind: "learning" }, "(learning)"],
-    [{ kind: "filtered" }, "(filtered)"],
+    [{ kind: "filtered", value: { hidden: false } }, "(filtered)"],
+    [{ kind: "filtered", value: { hidden: true } }, "((filtered))"],
     [{ kind: "due", value: { date: "2026-01-02", hidden: false } }, "2026-01-02"],
     [{ kind: "due", value: { date: "2026-01-02", hidden: true } }, "(2026-01-02)"],
     [{ kind: "interval", value: { days: 1 } }, "1 day"],
@@ -30,6 +34,8 @@ describe("typed cells (A-P06.03)", () => {
   it("dims markers and hidden due dates only", () => {
     expect(formatCell({ kind: "notStudied" }).tone).toBe("dim");
     expect(formatCell({ kind: "due", value: { date: "d", hidden: true } }).tone).toBe("dim");
+    expect(formatCell({ kind: "new", value: { position: 1, hidden: true } }).tone).toBe("dim");
+    expect(formatCell({ kind: "filtered", value: { hidden: true } }).tone).toBe("dim");
     expect(formatCell({ kind: "text", value: "x" }).tone).toBe("normal");
   });
 });

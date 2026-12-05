@@ -722,7 +722,7 @@ export type CardType = "new" | "learn" | "review" | "relearn";
 
 /**
  *  A typed cell value (A-P06.03): the UI formats and styles it through i18n. Serialised as
- *  `{ kind, value }`, e.g. `{ "kind": "new", "value": { "position": 12 } }`.
+ *  `{ kind, value }`, e.g. `{ "kind": "new", "value": { "position": 12, "hidden": false } }`.
  */
 export type CellValue = 
 /**  Nothing to show. */
@@ -736,16 +736,26 @@ export type CellValue =
 { kind: "number"; value: number } | 
 /**  A local calendar date `YYYY-MM-DD` (created, modified). */
 { kind: "date"; value: string } | 
-/**  Due column of a new card: its new-queue position. */
+/**
+ *  Due column of a new card: its new-queue position. `hidden` when suspended or buried
+ *  (Anki `is_undue_queue`; shown in parentheses, "(New #12)", CCR-BROWSER-HIDDEN-1).
+ */
 { kind: "new"; value: {
 	position: number,
+	hidden: boolean,
 } } | 
 /**  Interval / ease columns of a card that was never studied. */
 { kind: "notStudied" } | 
 /**  In intraday learning (due and interval columns). */
 { kind: "learning" } | 
-/**  Due column of a card in a filtered deck. */
-{ kind: "filtered" } | 
+/**
+ *  Due column of a card in a filtered deck. `hidden` when suspended or buried (Anki
+ *  `is_undue_queue`; Anki wraps its "(filtered)" text again: "((filtered))",
+ *  CCR-BROWSER-HIDDEN-1).
+ */
+{ kind: "filtered"; value: {
+	hidden: boolean,
+} } | 
 /**  A due date (`YYYY-MM-DD`); `hidden` when suspended or buried (Anki: in parentheses). */
 { kind: "due"; value: {
 	date: string,

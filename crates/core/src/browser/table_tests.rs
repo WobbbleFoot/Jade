@@ -252,7 +252,7 @@ fn card_cells() {
 
     let b = f.cells(f.b, &[C::Due, C::Interval, C::Ease, C::Position, C::Flag]);
     assert!(
-        matches!(b[0], CellValue::New { position } if position > 0),
+        matches!(b[0], CellValue::New { position, hidden: false } if position > 0),
         "{:?}",
         b[0]
     );
@@ -287,7 +287,7 @@ fn card_cells() {
     });
     assert_eq!(
         f.cells(f.a, &[C::Due, C::Deck]),
-        [CellValue::Filtered, t("Filt (Default)")]
+        [CellValue::Filtered { hidden: false }, t("Filt (Default)")]
     );
 }
 
@@ -346,8 +346,26 @@ fn cells_serialise_as_kind_and_value() {
         .unwrap()
     };
     assert_eq!(
-        json(CellValue::New { position: 12 })["value"],
-        serde_json::json!({"kind": "new", "value": {"position": 12}})
+        json(CellValue::New {
+            position: 12,
+            hidden: false
+        })["value"],
+        serde_json::json!({"kind": "new", "value": {"position": 12, "hidden": false}})
+    );
+    assert_eq!(
+        json(CellValue::New {
+            position: 12,
+            hidden: true
+        })["value"],
+        serde_json::json!({"kind": "new", "value": {"position": 12, "hidden": true}})
+    );
+    assert_eq!(
+        json(CellValue::Filtered { hidden: true })["value"],
+        serde_json::json!({"kind": "filtered", "value": {"hidden": true}})
+    );
+    assert_eq!(
+        json(CellValue::Filtered { hidden: false })["value"],
+        serde_json::json!({"kind": "filtered", "value": {"hidden": false}})
     );
     assert_eq!(
         json(CellValue::Interval { days: 3 })["value"],
@@ -1064,4 +1082,179 @@ fn due_sort_notes_mode_nulls_and_matched_cards() {
     // review sibling and sort it after A); the tie falls to the note id.
     assert_eq!(sorted(&mut col, "is:new", false), ids(&[e, a]));
     assert_eq!(sorted(&mut col, "is:new", true), ids(&[a, e]));
+}
+
+// BROWSER-DUE-HIDDEN-NEW (CCR-BROWSER-HIDDEN-1, ANALYSIS §17): Anki's `card_due_str`
+// (anki-ref rslib/src/browser_table.rs:507-522) wraps the text of every kind in parentheses when
+// `is_undue_queue` (queue < 0: suspended, sched-buried, user-buried), new and filtered included:
+// "(New #n)" and "((filtered))". The cell carries that as `hidden`.
+
+/// The Due cell of fixture card b (a new card) after setting its queue, with its position.
+fn new_card_due_with_queue(queue: CardQueue) -> (CellValue, i32) {
+    let mut f = Fixture::new();
+    edit(&mut f.col, f.b, |card| card.queue = queue);
+    let position = f.col.get_card(f.b).unwrap().unwrap().due;
+    (f.cells(f.b, &[BrowserColumn::Due]).remove(0), position)
+}
+
+#[test]
+fn browser_due_of_a_suspended_new_card_is_hidden() {
+    let (cell, position) = new_card_due_with_queue(CardQueue::Suspended);
+    assert_eq!(
+        cell,
+        CellValue::New {
+            position,
+            hidden: true
+        }
+    );
+}
+
+#[test]
+fn browser_due_of_a_sched_buried_new_card_is_hidden() {
+    let (cell, position) = new_card_due_with_queue(CardQueue::SchedBuried);
+    assert_eq!(
+        cell,
+        CellValue::New {
+            position,
+            hidden: true
+        }
+    );
+}
+
+#[test]
+fn browser_due_of_a_user_buried_new_card_is_hidden() {
+    let (cell, position) = new_card_due_with_queue(CardQueue::UserBuried);
+    assert_eq!(
+        cell,
+        CellValue::New {
+            position,
+            hidden: true
+        }
+    );
+}
+
+#[test]
+fn browser_due_of_a_queued_new_card_is_not_hidden() {
+    let (cell, position) = new_card_due_with_queue(CardQueue::New);
+    assert_eq!(
+        cell,
+        CellValue::New {
+            position,
+            hidden: false
+        }
+    );
+}
+
+/// `is_new_type_or_queue`: a review-type card left in the new queue shows "New #n", unwrapped.
+#[test]
+fn browser_due_of_a_review_type_card_in_the_new_queue_is_new_and_not_hidden() {
+    let mut f = Fixture::new();
+    edit(&mut f.col, f.a, |card| {
+        card.queue = CardQueue::New;
+        card.due = 7;
+    });
+    assert_eq!(
+        f.cells(f.a, &[BrowserColumn::Due]),
+        [CellValue::New {
+            position: 7,
+            hidden: false
+        }]
+    );
+}
+
+/// Moves card `id` into a new filtered deck, then applies `change`.
+fn into_filtered(f: &mut Fixture, id: CardId, change: impl FnOnce(&mut Card)) {
+    let filtered = f.col.add_deck("Filt").unwrap().output;
+    let today = f.today;
+    edit(&mut f.col, id, |card| {
+        card.original_deck_id = card.deck_id;
+        card.original_due = today + 3;
+        card.deck_id = filtered;
+        change(card);
+    });
+}
+
+#[test]
+fn browser_due_of_a_suspended_filtered_card_is_hidden() {
+    let mut f = Fixture::new();
+    let a = f.a;
+    into_filtered(&mut f, a, |card| card.queue = CardQueue::Suspended);
+    assert_eq!(
+        f.cells(a, &[BrowserColumn::Due]),
+        [CellValue::Filtered { hidden: true }]
+    );
+}
+
+#[test]
+fn browser_due_of_a_user_buried_filtered_card_is_hidden() {
+    let mut f = Fixture::new();
+    let a = f.a;
+    into_filtered(&mut f, a, |card| card.queue = CardQueue::UserBuried);
+    assert_eq!(
+        f.cells(a, &[BrowserColumn::Due]),
+        [CellValue::Filtered { hidden: true }]
+    );
+}
+
+#[test]
+fn browser_due_of_a_queued_filtered_card_is_not_hidden() {
+    let mut f = Fixture::new();
+    let a = f.a;
+    into_filtered(&mut f, a, |_| {});
+    assert_eq!(
+        f.cells(a, &[BrowserColumn::Due]),
+        [CellValue::Filtered { hidden: false }]
+    );
+}
+
+/// The filtered check comes before the new check (browser_table.rs:509-512).
+#[test]
+fn browser_due_of_a_suspended_new_card_in_a_filtered_deck_is_hidden_filtered() {
+    let mut f = Fixture::new();
+    let b = f.b;
+    into_filtered(&mut f, b, |card| card.queue = CardQueue::Suspended);
+    assert_eq!(
+        f.cells(b, &[BrowserColumn::Due]),
+        [CellValue::Filtered { hidden: true }]
+    );
+}
+
+/// Owner (2026-12-05): an intraday learning card keeps Jade's Learning marker; queue 1 is never
+/// undue, so nothing is hidden.
+#[test]
+fn browser_due_of_a_learn_queue_card_stays_learning() {
+    let mut f = Fixture::new();
+    edit(&mut f.col, f.b, |card| {
+        card.ctype = CardType::Learn;
+        card.queue = CardQueue::Learn;
+        card.due = i32::try_from(NOW + 60).unwrap();
+    });
+    assert_eq!(f.cells(f.b, &[BrowserColumn::Due]), [CellValue::Learning]);
+}
+
+/// Notes mode (Anki `note_due_str`, browser_table.rs:557-565) skips new, filtered and undue
+/// cards and never wraps: a note with only a suspended new card and a buried filtered card is
+/// empty.
+#[test]
+fn browser_notes_due_ignores_hidden_new_and_filtered_cards() {
+    let mut f = Fixture::new();
+    edit(&mut f.col, f.b, |card| card.queue = CardQueue::Suspended);
+    let filtered = f.col.add_deck("Filt").unwrap().output;
+    let mut buried = f.col.get_card(f.b).unwrap().unwrap();
+    buried.id = CardId(0);
+    buried.template_idx = 1;
+    buried.ctype = CardType::Review;
+    buried.queue = CardQueue::UserBuried;
+    buried.due = f.today + 2;
+    buried.original_deck_id = buried.deck_id;
+    buried.original_due = f.today + 2;
+    buried.deck_id = filtered;
+    f.col
+        .transact(Op::AddNote, |col| col.add_card(&mut buried))
+        .unwrap();
+    let rows = f
+        .col
+        .browser_rows(&[f.notes[1].0], BrowserMode::Notes, &[BrowserColumn::Due])
+        .unwrap();
+    assert_eq!(rows[0].cells[0].value, CellValue::Empty);
 }

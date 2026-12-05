@@ -181,13 +181,19 @@ impl PageContext {
     }
 
     /// Cards-mode Due cell (Anki `card_due_str`, browser_table.rs:507-522), except that an
-    /// intraday learning card keeps Jade's Learning marker (owner question, ANALYSIS §17).
+    /// intraday learning card keeps Jade's Learning marker (owner, 2026-12-05). Every kind
+    /// carries `hidden` when suspended or buried: Anki wraps the text of each in parentheses
+    /// (`:517-518`), so "(New #n)" and "((filtered))" (BROWSER-DUE-HIDDEN-NEW).
     fn due_value(&self, col: &Collection, card: &Card) -> CellValue {
+        let hidden = Self::is_undue(card);
         if card.original_deck_id.0 != 0 {
-            return CellValue::Filtered;
+            return CellValue::Filtered { hidden };
         }
         if Self::is_new(card) {
-            return CellValue::New { position: card.due };
+            return CellValue::New {
+                position: card.due,
+                hidden,
+            };
         }
         if card.queue == CardQueue::Learn {
             return CellValue::Learning;
@@ -195,7 +201,7 @@ impl PageContext {
         self.due_time(card)
             .map_or(CellValue::Empty, |stamp| CellValue::Due {
                 date: local_date(col, stamp),
-                hidden: Self::is_undue(card),
+                hidden,
             })
     }
 

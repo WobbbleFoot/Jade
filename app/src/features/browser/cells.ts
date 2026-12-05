@@ -11,6 +11,8 @@ export interface CellDisplay {
 const n = (v: number) => v.toLocaleString("en");
 const normal = (text: string): CellDisplay => ({ text, tone: "normal" });
 const dim = (text: string): CellDisplay => ({ text, tone: "dim" });
+/** Suspended or buried: the Due text goes in parentheses (parity, ANALYSIS §17). */
+const wrapHidden = (text: string, hidden: boolean) => (hidden ? `(${text})` : text);
 
 export function formatCell(value: CellValue | undefined): CellDisplay {
   if (!value) return normal("");
@@ -24,13 +26,14 @@ export function formatCell(value: CellValue | undefined): CellDisplay {
     case "date":
       return normal(value.value);
     case "new":
-      return dim(CELL_STRINGS.new(value.value.position));
+      return dim(wrapHidden(CELL_STRINGS.new(value.value.position), value.value.hidden));
     case "notStudied":
       return dim(CELL_STRINGS.notStudied);
     case "learning":
       return dim(CELL_STRINGS.learning);
     case "filtered":
-      return dim(CELL_STRINGS.filtered);
+      // "(filtered)" is wrapped again, so a hidden one reads "((filtered))" (parity).
+      return dim(wrapHidden(CELL_STRINGS.filtered, value.value.hidden));
     case "due":
       return value.value.hidden ? dim(`(${value.value.date})`) : normal(value.value.date);
     case "interval":

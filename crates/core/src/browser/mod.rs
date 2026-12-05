@@ -79,7 +79,7 @@ pub enum RowState {
 }
 
 /// A typed cell value (A-P06.03): the UI formats and styles it through i18n. Serialised as
-/// `{ kind, value }`, e.g. `{ "kind": "new", "value": { "position": 12 } }`.
+/// `{ kind, value }`, e.g. `{ "kind": "new", "value": { "position": 12, "hidden": false } }`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
@@ -93,14 +93,17 @@ pub enum CellValue {
     Number(u32),
     /// A local calendar date `YYYY-MM-DD` (created, modified).
     Date(String),
-    /// Due column of a new card: its new-queue position.
-    New { position: i32 },
+    /// Due column of a new card: its new-queue position. `hidden` when suspended or buried
+    /// (Anki `is_undue_queue`; shown in parentheses, "(New #12)", CCR-BROWSER-HIDDEN-1).
+    New { position: i32, hidden: bool },
     /// Interval / ease columns of a card that was never studied.
     NotStudied,
     /// In intraday learning (due and interval columns).
     Learning,
-    /// Due column of a card in a filtered deck.
-    Filtered,
+    /// Due column of a card in a filtered deck. `hidden` when suspended or buried (Anki
+    /// `is_undue_queue`; Anki wraps its "(filtered)" text again: "((filtered))",
+    /// CCR-BROWSER-HIDDEN-1).
+    Filtered { hidden: bool },
     /// A due date (`YYYY-MM-DD`); `hidden` when suspended or buried (Anki: in parentheses).
     Due { date: String, hidden: bool },
     /// An interval in days (notes mode: the average, rounded).
