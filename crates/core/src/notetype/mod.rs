@@ -248,8 +248,21 @@ impl Collection {
     /// If the stored sort field moved while the incoming field ords are unchanged, the schema is
     /// marked modified and every note of the type gets its `sfld`/`csum` refilled (Anki
     /// `update_notes_for_changed_fields`, rslib/src/notetype/schemachange.rs:76-94); the notes'
-    /// mtime/usn are kept. Changed field or template ords are NOT remapped here: notes and cards
-    /// keep their old layout (queued: APKG-UPDATE-REORDER; the user op `update_notetype` remaps).
+    /// mtime/usn are kept.
+    ///
+    /// If any template front (`q_format`) changed or the template count changed, the missing
+    /// cards are generated (Anki `update_cards_for_changed_templates` -> `should_generate_cards`,
+    /// schemachange.rs:155-167, then `generate_cards_for_notetype`, cardgen.rs:269-290): every
+    /// note of the type that has cards, in note id order, except a normal note with as many
+    /// cards as templates. No deck is passed (Anki passes `None`, not the "last deck added to"),
+    /// so a card goes to its template's deck, else the deck the note's cards share, else Default.
+    /// Nothing is removed. Which existing new card's position a new sibling shares does not yet
+    /// follow Anki in every case (row order and the `odue` rule): CARDGEN-POSITION-PARITY.
+    ///
+    /// Callers pass an equal-schema note type (same fields and templates at the same positions),
+    /// as the `.apkg` import does (Anki `equal_schema`, apkg/import/notes.rs:594-607). Changed
+    /// field or template ords are NOT remapped here: notes and cards keep their old layout (the
+    /// user op `update_notetype` remaps; a merge-mode import is queued as MERGE-NOTETYPES).
     pub fn update_notetype_inner(&mut self, notetype: &Notetype) -> Result<()> {
         let original = self.storage.get_notetype(notetype.id)?.ok_or_else(|| {
             crate::error::AppError::not_found(format!("note type {} not found", notetype.id))
@@ -258,6 +271,14 @@ impl Collection {
         let mut prepared = notetype.clone();
         crate::storage::normalize_notetype_for_save(&mut prepared, Some(&original), now)?;
         let sort_moved = prepared.config.sort_field_idx != original.config.sort_field_idx;
+        // Anki `should_generate_cards` / `template_fronts_are_identical` (schemachange.rs:162-183).
+        let fronts_changed = !prepared
+            .templates
+            .iter()
+            .map(|t| &t.config.q_format)
+            .eq(original.templates.iter().map(|t| &t.config.q_format));
+        // What the card generation below reads; the write only changes the name and stamps.
+        let for_cardgen = fronts_changed.then(|| prepared.clone());
         self.put_normalized_notetype(prepared, &original, now)?;
         // Anki `update_notes_for_changed_fields` (rslib/src/notetype/schemachange.rs:76-94): with
         // the field ords unchanged, a moved sort field marks the schema modified and refills every
@@ -271,6 +292,20 @@ impl Collection {
                 if let Some(mut note) = self.storage.get_note(nid)? {
                     crate::storage::fill_sort_field_and_checksum(&mut note, &stored);
                     self.storage.put_note(&note)?;
+                }
+            }
+        }
+        if let Some(held) = for_cardgen {
+            // Anki `generate_cards_for_notetype` (cardgen.rs:269-290): templates parsed once, the
+            // cards of the whole note type read in one query (notes without cards aren't in it),
+            // one note read per note that may lack a card.
+            let ctx = crate::cardgen::CardGenContext::new(&held);
+            for (nid, existing) in self.existing_cards_for_notetype(held.id)? {
+                if !held.is_cloze() && existing.len() == held.templates.len() {
+                    continue;
+                }
+                if let Some(note) = self.storage.get_note(nid)? {
+                    self.generate_cards_for_note_with(&ctx, &note, &existing, DeckId::DEFAULT)?;
                 }
             }
         }

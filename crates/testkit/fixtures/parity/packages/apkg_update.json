@@ -1,0 +1,179 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/gen_apkg_update.py",
+ "kind": "apkg_update",
+ "scenarios": [
+  {
+   "name": "front",
+   "output": {
+    "cards": [
+     {
+      "copiedFromPackage": false,
+      "deck": "Default",
+      "ivl": 0,
+      "ord": 0,
+      "queue": 0,
+      "template": "Card 1",
+      "type": 0
+     },
+     {
+      "copiedFromPackage": false,
+      "deck": "Default",
+      "ivl": 0,
+      "ord": 1,
+      "queue": 0,
+      "template": "Card 2",
+      "type": 0
+     }
+    ],
+    "fieldNames": [
+     "Front",
+     "Back",
+     "Add Reverse"
+    ],
+    "noteFields": [
+     "front",
+     "back",
+     ""
+    ],
+    "schemaMarked": false,
+    "sfld": "front",
+    "sortField": 0,
+    "templateFronts": [
+     "{{Front}}",
+     "{{Back}}"
+    ],
+    "templateNames": [
+     "Card 1",
+     "Card 2"
+    ]
+   },
+   "packages": [
+    "apkg_update_v1.apkg",
+    "apkg_update_front.apkg"
+   ]
+  },
+  {
+   "name": "css",
+   "output": {
+    "cards": [
+     {
+      "copiedFromPackage": false,
+      "deck": "Default",
+      "ivl": 0,
+      "ord": 0,
+      "queue": 0,
+      "template": "Card 1",
+      "type": 0
+     }
+    ],
+    "fieldNames": [
+     "Front",
+     "Back",
+     "Add Reverse"
+    ],
+    "noteFields": [
+     "front",
+     "back",
+     ""
+    ],
+    "schemaMarked": false,
+    "sfld": "front",
+    "sortField": 0,
+    "templateFronts": [
+     "{{Front}}",
+     "{{#Add Reverse}}{{Back}}{{/Add Reverse}}"
+    ],
+    "templateNames": [
+     "Card 1",
+     "Card 2"
+    ]
+   },
+   "packages": [
+    "apkg_update_v1.apkg",
+    "apkg_update_css.apkg"
+   ]
+  },
+  {
+   "name": "legacyPermuted",
+   "output": {
+    "cards": [
+     {
+      "copiedFromPackage": false,
+      "deck": "Default",
+      "ivl": 0,
+      "ord": 0,
+      "queue": 0,
+      "template": "Card 2",
+      "type": 0
+     }
+    ],
+    "fieldNames": [
+     "Add Reverse",
+     "Back",
+     "Front"
+    ],
+    "noteFields": [
+     "front",
+     "back",
+     ""
+    ],
+    "schemaMarked": false,
+    "sfld": "front",
+    "sortField": 0,
+    "templateFronts": [
+     "{{#Add Reverse}}{{Back}}{{/Add Reverse}}",
+     "{{Front}}"
+    ],
+    "templateNames": [
+     "Card 2",
+     "Card 1"
+    ]
+   },
+   "packages": [
+    "apkg_update_legacy_permuted.apkg"
+   ]
+  },
+  {
+   "name": "legacySortf",
+   "output": {
+    "cards": [
+     {
+      "copiedFromPackage": false,
+      "deck": "Default",
+      "ivl": 0,
+      "ord": 0,
+      "queue": 0,
+      "template": "Card 1",
+      "type": 0
+     }
+    ],
+    "fieldNames": [
+     "Front",
+     "Back",
+     "Add Reverse"
+    ],
+    "noteFields": [
+     "front",
+     "back",
+     ""
+    ],
+    "schemaMarked": true,
+    "sfld": "back",
+    "sortField": 1,
+    "templateFronts": [
+     "{{Front}}",
+     "{{#Add Reverse}}{{Back}}{{/Add Reverse}}"
+    ],
+    "templateNames": [
+     "Card 1",
+     "Card 2"
+    ]
+   },
+   "packages": [
+    "apkg_update_v1.apkg",
+    "apkg_update_legacy_sortf.apkg"
+   ]
+  }
+ ]
+}

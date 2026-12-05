@@ -227,11 +227,14 @@ fn notetype(o: Map<String, Value>) -> Result<Notetype> {
             .map(|a| a.iter().filter_map(|v| v.as_object().cloned()).collect())
             .unwrap_or_default()
     };
-    let mut fields: Vec<NoteField> = list("flds")
+    // Anki's schema-11 upgrade keeps the array order and renumbers the ords 0..n; the JSON `ord`
+    // is ignored (rslib/src/storage/notetype/mod.rs:344-370 writes `update_notetype_fields`,
+    // :161-173, by array index). Notes' fields and cards' ords follow the array index.
+    let fields: Vec<NoteField> = list("flds")
         .iter()
         .enumerate()
         .map(|(i, f)| NoteField {
-            ord: Some(get_u32(f, "ord").unwrap_or(i as u32)),
+            ord: Some(i as u32),
             name: get_str(f, "name"),
             config: NoteFieldConfig {
                 sticky: get_bool(f, "sticky").unwrap_or(false),
@@ -247,12 +250,11 @@ fn notetype(o: Map<String, Value>) -> Result<Notetype> {
             },
         })
         .collect();
-    fields.sort_by_key(|f| f.ord);
-    let mut templates: Vec<CardTemplate> = list("tmpls")
+    let templates: Vec<CardTemplate> = list("tmpls")
         .iter()
         .enumerate()
         .map(|(i, t)| CardTemplate {
-            ord: Some(get_u32(t, "ord").unwrap_or(i as u32)),
+            ord: Some(i as u32),
             name: get_str(t, "name"),
             // Schema 11 templates carry no mtime/usn of their own.
             mtime: TimestampSecs(0),
@@ -268,7 +270,6 @@ fn notetype(o: Map<String, Value>) -> Result<Notetype> {
             },
         })
         .collect();
-    templates.sort_by_key(|t| t.ord);
     Ok(Notetype {
         id: NotetypeId(id),
         name: get_str(&o, "name"),

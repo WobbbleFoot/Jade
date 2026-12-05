@@ -16,6 +16,8 @@ mod mtime_tests;
 mod other_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod update_tests;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
