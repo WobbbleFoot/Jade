@@ -296,7 +296,7 @@ export function CardTimer({ seq, now = () => Date.now() }: { seq: number; now?: 
   const secs = Math.max(0, Math.floor((now() - start) / 1000));
   const text = `${String(Math.floor(secs / 60))}:${String(secs % 60).padStart(2, "0")}`;
   return (
-    <span role="timer" className="text-subheadline text-label-2 tabular-nums">
+    <span role="timer" className="text-ui text-label-2 tabular-nums">
       <span className="sr-only">{`${STUDY_STRINGS.timer.label} `}</span>
       {text}
     </span>

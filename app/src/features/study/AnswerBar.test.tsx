@@ -165,7 +165,8 @@ describe("AnswerBar keeps one height in both phases", () => {
     expect(isHidden(answers)).toBe(true);
     // Its intervals are known already: the hidden row is the real one, at its real height.
     expect(within(answers).getByText("in 4 days")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Show Answer/ })).toBeEnabled();
+    // The Space hint is aria-hidden (DS §3): the name is the visible words alone.
+    expect(screen.getByRole("button", { name: "Show Answer" })).toBeEnabled();
     expect(screen.queryByRole("group", { name: "Answer" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Good/ })).toBeNull();
   });
