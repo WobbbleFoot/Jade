@@ -571,6 +571,31 @@
   animation: none;
 }
 
+/* Shared title (§2.5 "Shared element"): the deck name the user activated glides into the deck
+   page's h1. `changeScreen` marks one pair (never under Reduce Motion or below ladder level 3).
+   The browser's group animation moves and scales the snapshots (pseudo-elements; no live
+   element animates). Each snapshot keeps the text's proportions: it takes the group's height
+   from the inline start, so a wide row label scales by its line, in either direction. A name
+   left without its pair fades out with the old screen. */
+[data-shared-title] {
+  view-transition-name: deck-title;
+}
+
+::view-transition-group(deck-title) {
+  animation-duration: var(--motion-dur-medium);
+  animation-timing-function: var(--spring-smooth-easing);
+}
+
+::view-transition-old(deck-title),
+::view-transition-new(deck-title) {
+  inline-size: auto;
+  block-size: 100%;
+}
+
+::view-transition-old(deck-title):only-child {
+  animation: screen-fade-out var(--motion-dur-micro) var(--motion-ease-fade) both;
+}
+
 @keyframes screen-fade-out {
   to {
     opacity: 0;
