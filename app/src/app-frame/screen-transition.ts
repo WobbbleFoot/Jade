@@ -24,6 +24,11 @@
  * Without the API, or at motion level 0, it is a plain swap: commit at once, then `after` once the
  * new screen is ready (within the hold), since the commit is not flushed synchronously there.
  *
+ * Ladder levels (§2.5, `design/frame-probe.ts`): 3 full; 2 without the shared title; 1 fade only
+ * (no direction or kind marks, so nothing rises or settles: the crossfade alone); 0 the plain swap.
+ * An animated change is timed (`measure`) from its swap until the transition ends: the wait with
+ * painting paused before it is the designed data wait (A-NAV-DATA-WAIT), not a dropped frame.
+ *
  * Shared title (§2.5 "Shared element"): a navigation started inside `withSharedTitle` marks the
  * activated deck name `data-shared-title` (theme.css names it `deck-title`) for the old snapshot,
  * and the new screen's `#deck-title` for the new one: one pair at most, cleared when the change
@@ -67,6 +72,12 @@ export interface ScreenChange {
   after?: (() => void) | undefined;
   /** The device's motion level (0 = instant swap). Default 3. */
   level?: (() => number) | undefined;
+  /**
+   * Starts timing the frames once the swap is in (an animated change only); the returned stop
+   * runs when the transition ends, with `ran` false when a newer navigation came first. Returns
+   * nothing while there is no probe.
+   */
+  measure?: (() => ((ran: boolean) => void) | undefined) | undefined;
 }
 
 interface ViewTransitionLike {
@@ -242,14 +253,17 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     !root.classList.contains("reduce-motion");
   if (glide) title(from);
   const run: Running = { transition: null, committed: false };
+  let stopTiming: ((ran: boolean) => void) | undefined;
   const transition = start(async () => {
     // Skipped before its update ran (a newer navigation in the same frame): it changes nothing.
     if (!latest()) return;
     // The marks change only now, after the old snapshot: set before `start`, a forward change to
     // a title screen would restart the OLD screen's `data-enter` rises from opacity 0 and capture
     // it blank. The pseudo-elements' animations are resolved after this callback, so they see them.
-    root.setAttribute("data-nav", change.direction);
-    if (change.kind) root.setAttribute("data-screen-kind", change.kind);
+    // Fade only (level 1): no marks, so nothing rises or settles.
+    if (level > 1) root.setAttribute("data-nav", change.direction);
+    else root.removeAttribute("data-nav");
+    if (change.kind && level > 1) root.setAttribute("data-screen-kind", change.kind);
     else root.removeAttribute("data-screen-kind");
     // The new snapshot is taken when this callback settles: the swap must be in the DOM first.
     // Painting is paused until then, so the wait for data here is short (`SNAPSHOT_WAIT_MS`).
@@ -266,6 +280,8 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     untitle();
     const to = glide && latest() ? document.getElementById("deck-title") : null;
     if (to) title(to);
+    // The swap is in and painting resumes: the transition's frames are timed from here.
+    if (latest()) stopTiming = change.measure?.();
     // `after` waits for the new screen within the whole hold, outside the callback.
     const done = () => {
       if (latest()) settle(entry);
@@ -285,6 +301,7 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
   void transition.finished
     .catch(() => undefined)
     .then(() => {
+      stopTiming?.(latest());
       if (running !== run) return;
       running = null;
       untitle();
