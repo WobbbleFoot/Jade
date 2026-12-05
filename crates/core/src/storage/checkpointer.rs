@@ -667,6 +667,9 @@ struct State {
     passes_started: u32,
     #[cfg(test)]
     pass_log: Vec<PassRecord>,
+    /// Tests: replaces [`PAUSE_WAIT`] for the pauses that begin after it is set.
+    #[cfg(test)]
+    pause_wait: Option<Duration>,
 }
 
 /// Trace (tests and benches only): one finished pass.
@@ -714,6 +717,24 @@ impl Shared {
 
     fn is_paused(&self) -> bool {
         self.lock().pauses > 0
+    }
+
+    /// Tests: pauses that begin from now on wait up to `wait` (instead of [`PAUSE_WAIT`]) for an
+    /// interrupted pass to end.
+    #[cfg(test)]
+    pub(crate) fn set_pause_wait(&self, wait: Duration) {
+        self.lock().pause_wait = Some(wait);
+    }
+
+    /// How long a [`Pause`] waits for an interrupted pass: [`PAUSE_WAIT`], or the tests' override.
+    #[cfg(not(test))]
+    fn pause_wait(&self) -> Duration {
+        PAUSE_WAIT
+    }
+
+    #[cfg(test)]
+    fn pause_wait(&self) -> Duration {
+        self.lock().pause_wait.unwrap_or(PAUSE_WAIT)
     }
 
     /// Registers the pass or probe that is about to run its statement, so a pause or a stop can
@@ -944,7 +965,7 @@ impl Pause {
     fn new(shared: &Arc<Shared>) -> Self {
         #[cfg(test)]
         let began = Instant::now();
-        let deadline = Instant::now() + PAUSE_WAIT;
+        let deadline = Instant::now() + shared.pause_wait();
         let mut state = shared.lock();
         state.pauses += 1;
         #[cfg(test)]

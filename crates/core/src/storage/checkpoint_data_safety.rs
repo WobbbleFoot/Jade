@@ -551,6 +551,18 @@ fn idle_checkpointer(path: &Path) -> Checkpointer {
 // and waits for the pass to end, so the backup that follows finds the checkpoint lock free. The
 // "pass" is an endless query: only an interrupt ends it (a safety deadline stops it otherwise,
 // and the test then fails).
+//
+// No wall clock (FLAKE-PAUSE-CLOCK): the test used to require the pause to return within 1.8 s,
+// which a loaded machine can miss. Each property is now checked structurally instead, from the
+// pause's own report:
+// - "the pause interrupted the pass": `interrupts >= 1` and the endless statement ended in an
+//   error, while the 20 s watchdog did not fire (`gave_up` stays false). Without the pause's
+//   interrupt only the watchdog could end the statement.
+// - "the pause waited for the pass to end": `!deadline_hit`, i.e. the pause returned with no
+//   work registered. The pause's wait is raised to 30 s here (above the watchdog's 20 s), so on
+//   a slow machine the pause still waits for the pass rather than timing out at the production
+//   2 s; a pause that returned before the pass ended would report `deadline_hit`.
+// - `pass_was_running` proves the pause met a pass in flight, so the test is not vacuous.
 #[test]
 fn pause_interrupts_an_in_flight_pass_and_waits_for_it_to_end() {
     let dir = TempDir::new("pause-interrupt");
@@ -558,6 +570,9 @@ fn pause_interrupts_an_in_flight_pass_and_waits_for_it_to_end() {
     let _off = NoCheckpointer::new();
     let col = open(&path);
     let checkpointer = idle_checkpointer(&path);
+    checkpointer
+        .shared()
+        .set_pause_wait(Duration::from_secs(30));
     let (started_tx, started_rx) = std::sync::mpsc::channel();
     let gave_up = AtomicBool::new(false);
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
@@ -595,20 +610,31 @@ fn pause_interrupts_an_in_flight_pass_and_waits_for_it_to_end() {
             outcome.is_err()
         });
         started_rx.recv().unwrap();
-        let started = Instant::now();
         let pause = checkpointer.pause();
+        let report = pause.report();
         assert!(
-            started.elapsed() < Duration::from_millis(1_800),
-            "the pause did not interrupt the pass"
+            report.pass_was_running,
+            "the pause did not meet the pass: {report:?}"
+        );
+        assert!(
+            report.interrupts >= 1,
+            "the pause did not interrupt the pass: {report:?}"
+        );
+        assert!(
+            !report.deadline_hit,
+            "the pause returned before the pass ended: {report:?}"
         );
         assert!(checkpointer.is_paused());
         assert!(
             pass.join().unwrap(),
-            "the pause did not interrupt the endless statement"
+            "the pause did not interrupt the endless statement: {report:?}"
         );
         drop(pause);
     });
-    assert!(!gave_up.load(Ordering::SeqCst));
+    assert!(
+        !gave_up.load(Ordering::SeqCst),
+        "the watchdog, not the pause, ended the statement"
+    );
     assert!(!checkpointer.is_paused());
     col.close().unwrap();
 }
