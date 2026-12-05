@@ -203,15 +203,39 @@ thread_local! {
     static FORCED_ONE_PASS: std::cell::Cell<Option<OnePassForm>> = const { std::cell::Cell::new(None) };
 }
 
-/// Tests: make every one-pass search on this thread take `form` (`None` = choose by count),
-/// so both forms are tested on every path (query, page, keyed).
+/// Tests: while the returned guard lives, every one-pass search on this thread takes `form`
+/// (`None` = choose by count), so both forms are tested on every path (query, page, keyed).
+/// Dropping the guard, also on a panic, puts back the form it replaced (NOTES-DUE-PROBE).
 #[cfg(test)]
-pub(crate) fn force_one_pass_form(form: Option<OnePassForm>) {
-    FORCED_ONE_PASS.with(|forced| forced.set(form));
+pub(crate) fn force_one_pass_form(form: Option<OnePassForm>) -> ForcedOnePass {
+    ForcedOnePass {
+        previous: FORCED_ONE_PASS.with(|forced| forced.replace(form)),
+        _same_thread: std::marker::PhantomData,
+    }
+}
+
+/// The scope of a [`force_one_pass_form`]. Guards must drop in the reverse order of their
+/// creation (as scoped `let` bindings do), since each puts back the form it replaced. It is
+/// `!Send`: the form lives in a thread-local, so the guard must drop on its own thread.
+#[cfg(test)]
+#[must_use = "the form is forced only while the guard lives"]
+pub(crate) struct ForcedOnePass {
+    previous: Option<OnePassForm>,
+    _same_thread: std::marker::PhantomData<*const ()>,
+}
+
+#[cfg(test)]
+impl Drop for ForcedOnePass {
+    fn drop(&mut self) {
+        FORCED_ONE_PASS.with(|forced| forced.set(self.previous));
+    }
 }
 
 /// The one-pass form for this search, `None` when it is not one-pass ([`due_one_pass`]).
-/// Counts the matching cards up to the dense threshold. The count stops at the threshold, so
+/// Counts the matching cards up to the dense threshold. It counts only the matched cards, not
+/// every card of their notes that the `IN` form reads: on multi-card notes `IN` can read more
+/// (`card:1` on 2-card notes reads them all), but an exact count of those cost more than the
+/// form it picks saved (NOTES-DUE-PROBE bench: 81 ms to save 42 ms at 200k cards). The count stops at the threshold, so
 /// a dense search reads only part of the table; a sparse one with an index (`cid:`) reads its
 /// few rows. The collection caches no card count, so it is read here with
 /// `SELECT COUNT(*) FROM cards`, which walks the table's smallest index.
@@ -348,7 +372,9 @@ pub(crate) const FLIP_KEY: usize = 0;
 /// the ranking side of `search_positions` (BROWSER-INDEX-OF). Written once (one timing
 /// snapshot, one name-rank read); [`KeyedQuery::sql`] gives the whole search or a few ids of it.
 pub(crate) struct KeyedQuery {
-    /// `SELECT … FROM … WHERE (<search>)`, before the id filter and `GROUP BY`.
+    /// `SELECT … FROM … WHERE <filter>`, before the id filter and `GROUP BY`. The filter is
+    /// `(<search>)` for a plain search, the matching notes (`c.nid IN (SELECT …)`) for the `IN`
+    /// one-pass form, or `1` for the `HAVING` form, which matches in `having`.
     head: String,
     mode: SearchMode,
     /// The Notes `GROUP BY` key ([`SqlWriter::notes_group_key`]).

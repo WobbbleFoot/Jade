@@ -15,6 +15,8 @@ use jade_core::time::FixedClock;
 
 const NOW: i64 = 1_710_084_600;
 const DEFAULT_N: i64 = 200_000;
+/// The notes with `id % 100` equal to this carry the tag `sparse` (NOTES-DUE-PROBE r1).
+const SPARSE_TAG_REM: i64 = 7;
 
 /// One `browser_index_of` bench case: (name, search, mode, column, reverse, ids).
 type IndexCase<'a> = (
@@ -61,7 +63,7 @@ fn browser_first_page(c: &mut Criterion) {
         let mut note = db
             .prepare(
                 "INSERT INTO notes (id, guid, mid, mod, usn, tags, flds, sfld, csum, flags, data) \
-                 VALUES (?1, ?1, ?2, 0, 0, '', ?3, ?4, 0, 0, '')",
+                 VALUES (?1, ?1, ?2, 0, 0, ?5, ?3, ?4, 0, 0, '')",
             )
             .unwrap();
         let mut card = db
@@ -90,11 +92,18 @@ fn browser_first_page(c: &mut Criterion) {
             } else {
                 "back"
             };
+            // NOTES-DUE-PROBE r1: one note in a hundred has the tag of the sparse `tag:` case.
+            let tags = if i % 100 == SPARSE_TAG_REM {
+                " sparse "
+            } else {
+                ""
+            };
             note.execute(rusqlite::params![
                 i,
                 ntid.0,
                 format!("{front}\x1f{back}"),
-                front
+                front,
+                tags
             ])
             .unwrap();
             let [ctype, queue, due] = state(i);
@@ -324,9 +333,17 @@ fn browser_first_page(c: &mut Criterion) {
     col.set_deck(&moved, small).unwrap();
     let cid = format!("cid:{}", n / 2);
     let one_small = [moved[moved.len() / 2].0];
+    // NOTES-DUE-PROBE r1: a sparse search with no index, 1 note in 100 by tag; the card term
+    // (`-is:suspended`, every card) makes it one-pass. A tagged note for index_of.
+    let one_tagged = [n / 200 * 100 + SPARSE_TAG_REM];
     let selective = [
         ("cid: one card", cid.as_str(), &one[..]),
         ("deck: 1 card in 1000", "deck:Small", &one_small[..]),
+        (
+            "tag: 1 note in 100",
+            "tag:sparse -is:suspended",
+            &one_tagged[..],
+        ),
     ];
     for (name, search, ids) in selective {
         for (dir, reverse) in [("", false), (" DESC", true)] {
@@ -368,9 +385,170 @@ fn browser_first_page(c: &mut Criterion) {
     }
 }
 
+/// NOTES-DUE-PROBE: `n` cards on `n / 2` notes of two cards each (templates "Card 1" and
+/// "Card 2", the same due mix as above), every card in Default. `card:Card 1` matches half the
+/// cards, but the `IN` form would read every card of their notes, all of them: the probe must
+/// take the `HAVING` form. `deck:Default` (every card) is the control.
+fn browser_two_card_notes(c: &mut Criterion) {
+    // At least 2 notes, so the index_of note below exists for a tiny `JADE_BENCH_N`.
+    let n: i64 = std::env::var("JADE_BENCH_N")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(DEFAULT_N)
+        .max(4);
+    let path = std::env::temp_dir().join(format!("jade-bench-two-card-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
+    let templates = [("Card 1", "{{Front}}"), ("Card 2", "{{Back}}")]
+        .map(|(name, q_format)| {
+            let mut template = CardTemplate {
+                name: name.into(),
+                ..CardTemplate::default()
+            };
+            template.config.q_format = q_format.into();
+            template.config.a_format = "{{FrontSide}}<hr id=answer>{{Back}}".into();
+            template
+        })
+        .to_vec();
+    let nt = Notetype {
+        name: "Two cards".into(),
+        fields: ["Front", "Back"]
+            .map(|name| NoteField {
+                name: name.into(),
+                ..NoteField::default()
+            })
+            .to_vec(),
+        templates,
+        ..Notetype::default()
+    };
+    let ntid = col.add_notetype(nt).unwrap().output;
+    col.close().unwrap();
+
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("BEGIN").unwrap();
+    {
+        let mut note = db
+            .prepare(
+                "INSERT INTO notes (id, guid, mid, mod, usn, tags, flds, sfld, csum, flags, data) \
+                 VALUES (?1, ?1, ?2, 0, 0, '', ?3, ?4, 0, 0, '')",
+            )
+            .unwrap();
+        let mut card = db
+            .prepare(
+                "INSERT INTO cards (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, \
+                 reps, lapses, left, odue, odid, flags, data) \
+                 VALUES (?1, ?2, 1, ?3, 0, 0, ?4, ?5, ?6, 0, 0, 0, 0, 0, 0, 0, 0, '')",
+            )
+            .unwrap();
+        // The same mix as `browser_first_page`, by card id.
+        let state = |i: i64| -> [i64; 3] {
+            if i % 50 == 0 {
+                [1, 1, NOW + (i * 37) % 7_200]
+            } else if i % 4 == 0 {
+                [0, 0, i]
+            } else {
+                [2, 2, (i * 7919) % 400]
+            }
+        };
+        for nid in 1..=n / 2 {
+            let front = format!("word{}", (nid * 7919) % n);
+            note.execute(rusqlite::params![
+                nid,
+                ntid.0,
+                format!("{front}\x1fback"),
+                front
+            ])
+            .unwrap();
+            for ord in 0..2 {
+                let cid = 2 * nid - 1 + ord;
+                let [ctype, queue, due] = state(cid);
+                card.execute([cid, nid, ord, ctype, queue, due]).unwrap();
+            }
+        }
+    }
+    db.execute_batch("COMMIT").unwrap();
+    // The probe's case, checked once before timing: `card:Card 1` (ord 0) matches under 3/5 of
+    // the cards, but its notes hold every card, so the probe must pick `HAVING`. The bench
+    // cannot see the SQL core builds (no public accessor); `one_pass_form_counts_sibling_cards`
+    // pins the `HAVING` form for this search string.
+    let (all, matched): (i64, i64) = db
+        .query_row("SELECT COUNT(*), SUM(ord = 0) FROM cards", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .unwrap();
+    let read: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM cards WHERE nid IN (SELECT nid FROM cards WHERE ord = 0)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(
+        matched * 5 < all * 3 && read == all,
+        "two-card fixture: {matched} matched, {read} read of {all}"
+    );
+    drop(db);
+
+    let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
+    let columns = [
+        BrowserColumn::SortField,
+        BrowserColumn::Question,
+        BrowserColumn::Due,
+        BrowserColumn::Deck,
+    ];
+    let one = [(n / 4).max(1)];
+    for (name, search) in [
+        ("card:Card 1, half the cards", "\"card:Card 1\""),
+        ("deck: every card", "deck:Default"),
+    ] {
+        for (dir, reverse) in [("", false), (" DESC", true)] {
+            c.bench_function(
+                &format!("two-card notes: paged by Due{dir} (notes, {name}) + 50 rows"),
+                |b| {
+                    b.iter(|| {
+                        let page = col
+                            .browser_search_page(
+                                search,
+                                BrowserMode::Notes,
+                                BrowserColumn::Due,
+                                reverse,
+                                0,
+                                50,
+                            )
+                            .unwrap();
+                        col.browser_rows(&page.ids, BrowserMode::Notes, &columns)
+                            .unwrap()
+                    });
+                },
+            );
+        }
+        c.bench_function(
+            &format!("two-card notes: index_of 1 id, due, notes, {name} ({n} cards)"),
+            |b| {
+                b.iter(|| {
+                    col.browser_index_of(
+                        search,
+                        BrowserMode::Notes,
+                        BrowserColumn::Due,
+                        false,
+                        &one,
+                    )
+                    .unwrap()
+                });
+            },
+        );
+    }
+    col.close().unwrap();
+    if std::env::var_os("JADE_BENCH_KEEP").is_none() {
+        let _ = std::fs::remove_file(&path);
+    } else {
+        eprintln!("kept {}", path.display());
+    }
+}
+
 criterion_group! {
     name = benches;
     config = Criterion::default().sample_size(10);
-    targets = browser_first_page
+    targets = browser_first_page, browser_two_card_notes
 }
 criterion_main!(benches);

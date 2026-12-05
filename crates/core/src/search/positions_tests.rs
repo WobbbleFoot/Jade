@@ -647,7 +647,7 @@ fn index_of_notes_due_desc_no_due_block() {
         .into_iter()
         .flat_map(|s| forms.map(|form| (s, form)))
     {
-        force_one_pass_form(form);
+        let _forced = force_one_pass_form(form);
         let matched = col
             .browser_search(
                 search,
@@ -684,7 +684,6 @@ fn index_of_notes_due_desc_no_due_block() {
             }
         }
     }
-    force_one_pass_form(None);
 }
 
 /// NOTES-DUE-SORT-EXACT r1: a note id of `i64::MIN` with no due card, notes by Due descending.

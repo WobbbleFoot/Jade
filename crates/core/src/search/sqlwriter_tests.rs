@@ -1253,7 +1253,7 @@ fn notes_group_key_choice() {
         .collect();
     // NOTES-DUE-SORT-EXACT r2: both one-pass forms, forced.
     for form in [OnePassForm::MatchingNotes, OnePassForm::Having] {
-        force_one_pass_form(Some(form));
+        let _forced = force_one_pass_form(Some(form));
         for (search, key) in &cases {
             let search = search.as_str();
             let nodes = super::parser::parse(search).unwrap();
@@ -1293,7 +1293,6 @@ fn notes_group_key_choice() {
             }
         }
     }
-    force_one_pass_form(None);
 }
 
 /// Every row of `sql`, each column as a SQLite value.
@@ -1572,7 +1571,7 @@ fn one_pass_matches_join_rows() {
         }
         for search in &searches {
             let nodes = super::parser::parse(search).unwrap();
-            force_one_pass_form(None);
+            let _by_count = force_one_pass_form(None);
             let (join_sql, join_args) =
                 build_query_with(&f.col, &nodes, SearchMode::Notes, &SearchOrder::None, false)
                     .unwrap();
@@ -1582,7 +1581,7 @@ fn one_pass_matches_join_rows() {
                 .into_iter()
                 .flat_map(|r| forms.map(|form| (r, form)))
             {
-                force_one_pass_form(form);
+                let _forced = force_one_pass_form(form);
                 let case = format!("{search:?} reverse={reverse} stats={with_stats} {form:?}");
                 let order = SearchOrder::Column {
                     column: BrowserColumn::Due,
@@ -1638,7 +1637,6 @@ fn one_pass_matches_join_rows() {
             }
         }
     }
-    force_one_pass_form(None);
     // Not vacuous: many searches match notes, and many take each one-pass form.
     assert!(compared >= 100, "{compared}");
     assert!(one_pass >= 2 * 2 * 18, "{one_pass}");
@@ -1937,7 +1935,7 @@ fn notes_due_matches_anki_port() {
             .into_iter()
             .flat_map(|r| forms.map(|form| (r, form)))
         {
-            force_one_pass_form(form);
+            let _forced = force_one_pass_form(form);
             let case = format!("{search:?} reverse={reverse} {form:?}");
             let want = anki_note_due_order(&col, search, reverse);
             let order = SearchOrder::Column {
@@ -1958,7 +1956,6 @@ fn notes_due_matches_anki_port() {
             compared += usize::from(want.len() > 3);
         }
     }
-    force_one_pass_form(None);
     // Not vacuous: every search matches several notes, in each direction and form.
     assert_eq!(compared, DUE_PORT_SEARCHES.len() * 2 * forms.len());
 }
@@ -1986,7 +1983,7 @@ fn one_pass_choice() {
         OnePassForm, SearchMode, build_keyed_query, build_query, force_one_pass_form,
     };
     let f = fixture();
-    force_one_pass_form(Some(OnePassForm::MatchingNotes));
+    let forced = force_one_pass_form(Some(OnePassForm::MatchingNotes));
     let key = "MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN \
                (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due \
                ELSE (c.due - 0) * 86400 + 1710084600 END) END)";
@@ -2076,7 +2073,8 @@ fn one_pass_choice() {
     assert!(keyed.terms[1].flip_desc_when_null);
 
     // The `HAVING` form (r2, the round-0 SQL): every card grouped, the search in `HAVING`.
-    force_one_pass_form(Some(OnePassForm::Having));
+    drop(forced);
+    let _forced = force_one_pass_form(Some(OnePassForm::Having));
     for (reverse, tail) in [(false, &asc), (true, &desc)] {
         let want = format!(
             "SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id GROUP BY c.nid \
@@ -2110,7 +2108,6 @@ fn one_pass_choice() {
              HAVING MAX(({deck}) IS TRUE)"
         )
     );
-    force_one_pass_form(None);
 }
 
 /// NOTES-DUE-SORT-EXACT r2: the dense threshold is 3/5 of the cards, rounded up, and 0 only
@@ -2125,4 +2122,163 @@ fn one_pass_dense_threshold() {
     assert_eq!(dense_threshold(6), 4);
     assert_eq!(dense_threshold(200_000), 120_000);
     assert_eq!(dense_threshold(i64::MAX), i64::MAX / DENSE_DEN);
+}
+
+/// A collection of notes with `shape[i]` cards each (one notetype with enough templates, one
+/// deck, new cards): the card ids of each note, in order. NOTES-DUE-PROBE.
+fn cards_per_note(shape: &[u16]) -> (Collection, Vec<Vec<i64>>) {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    crate::scheduler::fsrs::retrievability::register_sql_functions(col.storage.db()).unwrap();
+    col.remove_all_notetypes_for_test().unwrap();
+    let most = shape.iter().copied().max().unwrap_or(1);
+    let names: Vec<String> = (1..=most).map(|i| format!("Card {i}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let ntid = notetype(&mut col, "Many", &["Front", "Back"], &names);
+    let deck = col.add_deck("Probe").unwrap().output;
+    let mut next_id = NOW * 1000;
+    let mut ids = Vec::new();
+    for (i, &count) in shape.iter().enumerate() {
+        let front = format!("note {i}");
+        let cards = (0..count)
+            .map(|ord| {
+                next_id += 1;
+                Card {
+                    id: CardId(next_id),
+                    deck_id: deck,
+                    template_idx: ord,
+                    ..Card::default()
+                }
+            })
+            .collect();
+        ids.push(note(&mut col, ntid, &[&front, "back"], &["probe"], cards).1);
+    }
+    (col, ids)
+}
+
+/// Whether the notes-mode Due search of `search` takes the `HAVING` form, checked to agree
+/// between the full query and the keyed (`index_of`) form, which must both be one-pass. The
+/// search returns the same notes as the plain join.
+fn takes_having(col: &Collection, search: &str) -> bool {
+    use super::sqlwriter::{SearchMode, build_keyed_query, build_query};
+    let having = " HAVING MAX((";
+    let matching = " WHERE c.nid IN (SELECT c.nid FROM ";
+    let nodes = super::parser::parse(search).unwrap();
+    let order = SearchOrder::Column {
+        column: BrowserColumn::Due,
+        reverse: false,
+    };
+    let (sql, _) = build_query(col, &nodes, SearchMode::Notes, &order).unwrap();
+    let is_having = sql.contains(having);
+    assert_ne!(is_having, sql.contains(matching), "{search:?}: {sql}");
+    let keyed = build_keyed_query(col, &nodes, SearchMode::Notes, BrowserColumn::Due).unwrap();
+    let keyed_sql = keyed.sql(None);
+    assert_eq!(
+        keyed_sql.contains(having),
+        is_having,
+        "{search:?} keyed: {keyed_sql}"
+    );
+    assert_eq!(
+        keyed_sql.contains(matching),
+        !is_having,
+        "{search:?} keyed: {keyed_sql}"
+    );
+    let mut got = col.search_ids(search, SearchMode::Notes, &order).unwrap();
+    let mut want = col
+        .search_ids(search, SearchMode::Notes, &SearchOrder::None)
+        .unwrap();
+    got.sort_unstable();
+    want.sort_unstable();
+    assert_eq!(got, want, "{search:?}");
+    assert!(!got.is_empty(), "{search:?}");
+    is_having
+}
+
+/// `cid:` of the given card ids.
+fn cid_search(ids: &[i64]) -> String {
+    let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
+    format!("cid:{}", ids.join(","))
+}
+
+/// NOTES-DUE-PROBE r2: the probe counts the matched cards only, not every card of their notes
+/// that the `IN` form reads. `card:1` on 2-card notes matches half the cards, under the 3/5
+/// threshold, so it takes `IN` (which then reads every card), in the full query and the keyed
+/// form, with the join's rows. This pins today's choice: an exact count of the cards `IN`
+/// reads was measured to cost more than the `HAVING` form saves (81 ms to save 42 ms at 200k
+/// cards), so `HAVING` for sibling cards is not promised. CARD-NAME-ORD-REWRITE and
+/// NOTES-TOTAL-REUSE take the cost of this case.
+#[test]
+fn one_pass_form_counts_matched_cards_only() {
+    let (col, _) = cards_per_note(&[2; 10]);
+    for search in ["card:1", "card:2", "\"card:Card 1\""] {
+        assert!(!takes_having(&col, search), "{search}");
+    }
+}
+
+/// NOTES-DUE-PROBE r2: the boundary of the choice on 10 cards (threshold 6): three 2-card notes
+/// and four 1-card notes. Only the matched count decides: 6 matched take `HAVING`, 5 take
+/// `IN`, and 3 matched take `IN` whether their notes hold 6 cards or 5.
+#[test]
+fn one_pass_threshold_boundary() {
+    use super::sqlwriter::dense_threshold;
+    let (col, ids) = cards_per_note(&[2, 2, 2, 1, 1, 1, 1]);
+    assert_eq!(dense_threshold(10), 6);
+    let single = |i: usize| ids[i][0];
+    // (case, cards matched, takes HAVING); every case is checked, so a failure names them all.
+    let cases = [
+        // 3 matched; their 3 notes hold 6 cards.
+        (
+            "3 matched, 6 read",
+            vec![ids[0][0], ids[1][0], ids[2][1]],
+            false,
+        ),
+        // 3 matched; their notes hold 5 cards.
+        (
+            "3 matched, 5 read",
+            vec![ids[0][0], ids[1][1], single(3)],
+            false,
+        ),
+        // 6 matched (the threshold).
+        (
+            "6 matched",
+            vec![
+                ids[0][0],
+                ids[0][1],
+                single(3),
+                single(4),
+                single(5),
+                single(6),
+            ],
+            true,
+        ),
+        // 5 matched.
+        (
+            "5 matched",
+            vec![ids[0][0], ids[0][1], single(3), single(4), single(5)],
+            false,
+        ),
+    ];
+    let wrong: Vec<&str> = cases
+        .iter()
+        .filter(|(_, cards, having)| takes_having(&col, &cid_search(cards)) != *having)
+        .map(|(case, _, _)| *case)
+        .collect();
+    assert_eq!(wrong, Vec::<&str>::new(), "cases with the wrong form");
+}
+
+/// NOTES-DUE-PROBE: a forced one-pass form ends with its scope, even when a test panics while
+/// it is forced, so a failed assertion cannot leak the form into the next search on the thread.
+#[test]
+fn forced_form_resets_after_panic() {
+    use super::sqlwriter::{OnePassForm, force_one_pass_form};
+    let (col, ids) = cards_per_note(&[1; 5]);
+    // One card of five: the count picks `IN`.
+    let sparse = cid_search(&[ids[0][0]]);
+    assert!(!takes_having(&col, &sparse));
+    let forced = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _forced = force_one_pass_form(Some(OnePassForm::Having));
+        assert!(takes_having(&col, &sparse));
+        panic!("a failed assertion while the form is forced");
+    }));
+    assert!(forced.is_err());
+    assert!(!takes_having(&col, &sparse), "the forced form leaked");
 }
