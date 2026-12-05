@@ -150,7 +150,8 @@ pub(crate) struct ExistingCardInfo {
     pub(crate) ord: u16,
     /// `odid` while in a filtered deck, else `did`.
     pub(crate) home_deck_id: DeckId,
-    /// The new-queue position if the card is new (its `odue` while in a filtered deck).
+    /// The new-queue position if the card is new: `max(odue, 0)` when `odue != 0`, else
+    /// `max(due, 0)`.
     pub(crate) position_if_new: Option<u32>,
 }
 
@@ -166,11 +167,11 @@ impl ExistingCardInfo {
         )
     }
 
-    /// The one home-deck and position-if-new rule, for a loaded card and for a raw row: in a
-    /// filtered deck (`odid != 0`) the home deck is `odid` and the position `odue`; otherwise
-    /// `did` and `due`. Only a new card has a position, and only a non-negative one.
-    /// Not yet Anki's rule (it picks by `odue != 0` and clamps at 0, `existing_cards.sql`):
-    /// queued as CARDGEN-POSITION-PARITY.
+    /// The one home-deck and position-if-new rule, for a loaded card and for a raw row, as
+    /// Anki's rslib/src/storage/notetype/existing_cards.sql: the home deck is `odid` when it is
+    /// set, else `did` (:5-11). Only a new card has a position: its `odue` when that is non-zero,
+    /// else its `due`, either clamped at 0 (:13-25). The position picks by `odue`, not `odid`,
+    /// so a filtered card with `odue` 0 gives its `due`.
     fn from_parts(
         ord: u16,
         ctype: CardType,
@@ -179,15 +180,14 @@ impl ExistingCardInfo {
         due: i32,
         odue: i32,
     ) -> Self {
-        let filtered = odid.0 != 0;
-        let position_if_new = if ctype == CardType::New {
-            u32::try_from(if filtered { odue } else { due }).ok()
-        } else {
-            None
-        };
+        let position_if_new = (ctype == CardType::New).then(|| {
+            let position = if odue != 0 { odue } else { due };
+            // Clamped at 0 first, so the conversion cannot fail.
+            u32::try_from(position.max(0)).unwrap_or(0)
+        });
         Self {
             ord,
-            home_deck_id: if filtered { odid } else { did },
+            home_deck_id: if odid.0 != 0 { odid } else { did },
             position_if_new,
         }
     }
@@ -204,7 +204,9 @@ struct ExistingCards {
 }
 
 impl ExistingCards {
-    /// `cards` in `(ord, id)` order: the first new one gives the shared position.
+    /// `cards` in card id order, as Anki reads them (existing_cards.sql has no ORDER BY; the
+    /// lookup by note walks ix_cards_nid, whose equal keys go by rowid): the first new one gives
+    /// the shared position (rslib/src/notetype/cardgen.rs:204-226).
     fn from_info(cards: &[ExistingCardInfo]) -> Self {
         let mut ords = HashSet::new();
         let mut decks = HashSet::new();
@@ -258,16 +260,15 @@ impl Collection {
             AppError::not_found(format!("note type {} not found", note.notetype_id))
         })?;
         let ctx = CardGenContext::new(&notetype);
-        let existing: Vec<ExistingCardInfo> = self
-            .get_cards_of_note(note.id)?
-            .iter()
-            .map(ExistingCardInfo::of)
-            .collect();
+        // `get_cards_of_note` gives `(ord, id)` order; card generation reads card id order.
+        let mut cards = self.get_cards_of_note(note.id)?;
+        cards.sort_by_key(|card| card.id);
+        let existing: Vec<ExistingCardInfo> = cards.iter().map(ExistingCardInfo::of).collect();
         self.generate_cards_for_note_with(&ctx, note, &existing, deck_id)
     }
 
     /// [`Collection::generate_cards_for_note`] with the note type's context built once and the
-    /// note's cards already read (`existing`, in `(ord, id)` order), for a loop over many notes
+    /// note's cards already read (`existing`, in card id order), for a loop over many notes
     /// (Anki `generate_cards_for_notetype`, rslib/src/notetype/cardgen.rs:269-290).
     pub(crate) fn generate_cards_for_note_with(
         &mut self,
@@ -317,18 +318,17 @@ impl Collection {
     }
 
     /// The cards of every note of `notetype_id` that has cards, grouped by note in note id order,
-    /// each group in `(ord, id)` order, the order `get_cards_of_note` gives the per-note path:
-    /// one query for the whole note type, like Anki's `existing_cards_for_notetype`
-    /// (rslib/src/storage/notetype/mod.rs:291-302). Notes without cards are not listed. Anki's
-    /// rows within a note come in card id order, not `(ord, id)` (the first new card's position
-    /// can differ): queued as CARDGEN-POSITION-PARITY.
+    /// each group in card id order, the order the per-note path sorts to: one query for the whole
+    /// note type, like Anki's `existing_cards_for_notetype`
+    /// (rslib/src/storage/notetype/mod.rs:291-302), whose rows within a note come in card id
+    /// order. Notes without cards are not listed.
     pub(crate) fn existing_cards_for_notetype(
         &self,
         notetype_id: NotetypeId,
     ) -> Result<Vec<(NoteId, Vec<ExistingCardInfo>)>> {
         let mut stmt = self.storage.db().prepare_cached(
             "SELECT c.nid, c.ord, c.did, c.odid, c.type, c.due, c.odue FROM cards c \
-             WHERE c.nid IN (SELECT id FROM notes WHERE mid = ?1) ORDER BY c.nid, c.ord, c.id",
+             WHERE c.nid IN (SELECT id FROM notes WHERE mid = ?1) ORDER BY c.nid, c.id",
         )?;
         let rows = stmt
             .query_map([notetype_id.0], |row| {

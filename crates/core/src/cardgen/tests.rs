@@ -469,3 +469,161 @@ fn unsaved_note_or_missing_notetype_is_an_error() {
         .unwrap_err();
     assert_eq!(err.kind, crate::error::AppErrorKind::NotFound);
 }
+
+// Shared new position: Anki's row order and odue rule (CARDGEN-POSITION-PARITY)
+//----------------------------------------
+
+/// Fields A, B, C with one template per field: a note with A and B gets cards 0 and 1.
+fn three_templates() -> Notetype {
+    notetype(
+        NotetypeKind::Normal,
+        &["A", "B", "C"],
+        &["{{A}}", "{{B}}", "{{C}}"],
+    )
+}
+
+/// Sets columns of the note's card `ord` directly (states Anki can reach: repositioned cards,
+/// imported card ids, cards moved to a filtered deck).
+fn set_card(col: &Collection, nid: NoteId, ord: u16, assignments: &str) {
+    col.storage
+        .db()
+        .execute(
+            &format!("UPDATE cards SET {assignments} WHERE nid = ?1 AND ord = ?2"),
+            rusqlite::params![nid.0, ord],
+        )
+        .unwrap();
+}
+
+/// A note of `three_templates` whose card 1 has a lower id than card 0, card 1 at new position
+/// 7 and card 0 at 3. Anki reads a note's cards in card id order (existing_cards.sql has no
+/// ORDER BY; the lookup walks ix_cards_nid, whose equal keys go by rowid), so its first new
+/// card is card 1.
+fn note_with_ids_out_of_ord_order(col: &mut Collection, nt: &Notetype) -> Note {
+    let (note, added) = add_note(col, nt, &["a", "b", ""], DeckId::DEFAULT);
+    assert_eq!(added, 2);
+    set_card(col, note.id, 1, "id = 1, due = 7");
+    set_card(col, note.id, 0, "due = 3");
+    note
+}
+
+#[test]
+fn reveals_bug_sibling_takes_position_of_lowest_card_id_not_lowest_ord() {
+    let mut col = col();
+    let nt = add_notetype(&mut col, three_templates());
+    let mut note = note_with_ids_out_of_ord_order(&mut col, &nt);
+    let next = next_pos(&col);
+    note.fields[2] = "c".into();
+    assert_eq!(regenerate(&mut col, &note, DeckId::DEFAULT), 1);
+    assert_eq!(
+        cards(&col, note.id),
+        [
+            (0, DeckId::DEFAULT, 3),
+            (1, DeckId::DEFAULT, 7),
+            (2, DeckId::DEFAULT, 7)
+        ]
+    );
+    assert_eq!(next_pos(&col), next);
+}
+
+#[test]
+fn reveals_bug_notetype_query_lists_cards_in_card_id_order() {
+    let mut col = col();
+    let nt = add_notetype(&mut col, three_templates());
+    let note = note_with_ids_out_of_ord_order(&mut col, &nt);
+    let grouped = col.existing_cards_for_notetype(nt.id).unwrap();
+    assert_eq!(grouped.len(), 1);
+    assert_eq!(grouped[0].0, note.id);
+    let ords: Vec<u16> = grouped[0].1.iter().map(|c| c.ord).collect();
+    assert_eq!(ords, [1, 0]);
+}
+
+#[test]
+fn reveals_bug_template_change_sibling_takes_position_of_lowest_card_id() {
+    let mut col = col();
+    let nt = add_notetype(&mut col, three_templates());
+    let note = note_with_ids_out_of_ord_order(&mut col, &nt);
+    let next = next_pos(&col);
+    // Card 3's front now also renders with A, so the note needs it.
+    let mut edited = col.get_notetype(nt.id).unwrap().unwrap();
+    edited.templates[2].config.q_format = "{{A}}{{C}}".into();
+    col.transact(Op::UpdateNotetype, |col| col.update_notetype_inner(&edited))
+        .unwrap();
+    assert_eq!(
+        cards(&col, note.id),
+        [
+            (0, DeckId::DEFAULT, 3),
+            (1, DeckId::DEFAULT, 7),
+            (2, DeckId::DEFAULT, 7)
+        ]
+    );
+    assert_eq!(next_pos(&col), next);
+}
+
+/// existing_cards.sql:16-22: a new card's position is `max(0, due)`, so a negative due still
+/// gives a shared position (0) and `nextPos` is not consumed.
+#[test]
+fn reveals_bug_negative_due_new_card_shares_position_zero() {
+    let mut col = col();
+    let nt = add_notetype(&mut col, optional_reversed());
+    let (mut note, _) = add_note(&mut col, &nt, &["q", "a", ""], DeckId::DEFAULT);
+    set_card(&col, note.id, 0, "due = -5");
+    let next = next_pos(&col);
+    note.fields[2] = "y".into();
+    assert_eq!(regenerate(&mut col, &note, DeckId::DEFAULT), 1);
+    assert_eq!(
+        cards(&col, note.id),
+        [(0, DeckId::DEFAULT, -5), (1, DeckId::DEFAULT, 0)]
+    );
+    assert_eq!(next_pos(&col), next);
+}
+
+/// existing_cards.sql:17-20 picks by `odue`, not `odid`: a card in a filtered deck whose `odue`
+/// is 0 gives its `due`. Its home deck is still `odid` (:5-11).
+#[test]
+fn reveals_bug_filtered_card_with_zero_odue_gives_its_due() {
+    let mut col = col();
+    let nt = add_notetype(&mut col, optional_reversed());
+    let home = add_deck(&mut col, "Home");
+    let filtered = make_filtered(&mut col, "Filtered");
+    let (mut note, _) = add_note(&mut col, &nt, &["q", "a", ""], home);
+    set_card(
+        &col,
+        note.id,
+        0,
+        &format!(
+            "did = {}, odid = {}, due = 12, odue = 0",
+            filtered.0, home.0
+        ),
+    );
+    let next = next_pos(&col);
+    note.fields[2] = "y".into();
+    assert_eq!(regenerate(&mut col, &note, DeckId::DEFAULT), 1);
+    assert_eq!(cards(&col, note.id), [(0, filtered, 12), (1, home, 12)]);
+    assert_eq!(next_pos(&col), next);
+}
+
+/// `from_parts` against existing_cards.sql:5-25, row by row.
+#[test]
+fn from_parts_follows_existing_cards_sql() {
+    let (none, one, two) = (DeckId(0), DeckId(1), DeckId(2));
+    // (type, did, odid, due, odue) -> (home deck, position if new)
+    let rows = [
+        ((CardType::New, one, none, 5, 0), (one, Some(5))),
+        ((CardType::New, one, none, -3, 0), (one, Some(0))),
+        ((CardType::New, one, none, 2, 6), (one, Some(6))),
+        ((CardType::New, two, one, 12, 0), (one, Some(12))),
+        ((CardType::New, two, one, -100_000, 9), (one, Some(9))),
+        ((CardType::New, two, one, 4, -4), (one, Some(0))),
+        ((CardType::Review, two, one, 4, 9), (one, None)),
+        ((CardType::Learn, one, none, 4, 0), (one, None)),
+        ((CardType::Relearn, one, none, 4, 0), (one, None)),
+    ];
+    for ((ctype, did, odid, due, odue), (home, position)) in rows {
+        let info = ExistingCardInfo::from_parts(3, ctype, did, odid, due, odue);
+        assert_eq!(
+            (info.ord, info.home_deck_id, info.position_if_new),
+            (3, home, position),
+            "{ctype:?} did {did:?} odid {odid:?} due {due} odue {odue}"
+        );
+    }
+}

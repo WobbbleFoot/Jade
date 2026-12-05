@@ -256,8 +256,8 @@ impl Collection {
     /// note of the type that has cards, in note id order, except a normal note with as many
     /// cards as templates. No deck is passed (Anki passes `None`, not the "last deck added to"),
     /// so a card goes to its template's deck, else the deck the note's cards share, else Default.
-    /// Nothing is removed. Which existing new card's position a new sibling shares does not yet
-    /// follow Anki in every case (row order and the `odue` rule): CARDGEN-POSITION-PARITY.
+    /// Nothing is removed. A new sibling shares the position of the note's first new card in card
+    /// id order, with Anki's `odue`/`due` rule (rslib/src/storage/notetype/existing_cards.sql).
     ///
     /// Callers pass an equal-schema note type (same fields and templates at the same positions),
     /// as the `.apkg` import does (Anki `equal_schema`, apkg/import/notes.rs:594-607). Changed
