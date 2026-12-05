@@ -74,6 +74,11 @@ export interface StudySnapshot {
    * so an Undo or a refused answer leaves no colour behind.
    */
   lastRating: Rating | null;
+  /**
+   * Answers the user gave in this session, counted up on every one and never down (not on Undo, a
+   * failed answer or a restart): the undo chip's key for "a fresh answer", which never repeats.
+   */
+  answerSeq: number;
   error: string | null;
 }
 
@@ -141,6 +146,7 @@ export class StudySession {
     shownSeq: 0,
     history: [],
     lastRating: null,
+    answerSeq: 0,
     error: null,
   };
   private readonly listeners = new Set<() => void>();
@@ -338,10 +344,11 @@ export class StudySession {
       ...this.snapshot.counts,
       [queued.kind]: Math.max(0, this.snapshot.counts[queued.kind] - 1),
     };
+    const given = { history, counts, lastRating: rating, answerSeq: this.snapshot.answerSeq + 1 };
     if (this.snapshot.next) {
-      this.advanceTo(this.snapshot.next, { history, counts, lastRating: rating });
+      this.advanceTo(this.snapshot.next, given);
     } else {
-      this.set({ phase: "loading", current: null, history, counts, lastRating: rating });
+      this.set({ phase: "loading", current: null, ...given });
     }
 
     const gen = this.generation;

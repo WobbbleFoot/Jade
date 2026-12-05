@@ -295,6 +295,51 @@ describe("the undo chip (§5.3 Undo)", () => {
     expect(t.calls).toEqual([]);
   });
 
+  // AW-REF-c1 r1 (WCAG 2.4.3): the done and error screens have no card area to take focus.
+  const finish = async (session: StudySession) => {
+    for (let i = 0; i < 3; i += 1) await answer(session);
+    await wait(0);
+    expect(screen.getByText("Undo Good")).toBeInTheDocument();
+  };
+  const focusChipAndExpire = async () => {
+    const offered = chip();
+    if (!offered) throw new Error("no undo chip");
+    offered.focus();
+    await wait(5000);
+    expectGone();
+  };
+
+  it("hands focus to the done screen's button when it goes while focused there", async () => {
+    const t = await mount({ onExit: vi.fn() });
+    await finish(t.session);
+    expect(t.session.getSnapshot().phase).toBe("done");
+    await focusChipAndExpire();
+    expect(screen.getByRole("button", { name: "Back to Decks" })).toHaveFocus();
+  });
+
+  it("hands focus to the reviewer when the done screen has no button", async () => {
+    const t = await mount();
+    await finish(t.session);
+    expect(t.session.getSnapshot().phase).toBe("done");
+    const region = screen.getByRole("region", { name: "Study" });
+    const focus = vi.spyOn(region, "focus");
+    await focusChipAndExpire();
+    expect(region).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it("hands focus to the error screen's Try again when it goes while focused there", async () => {
+    const t = await mount();
+    // The answer is saved; the queue refresh after it fails: the error screen, the chip still live.
+    t.studyApi.fail.queue = true;
+    await answer(t.session);
+    await wait(0);
+    expect(t.session.getSnapshot().phase).toBe("error");
+    await focusChipAndExpire();
+    expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
+  });
+
   it("an Undo of an answer is no longer counted by the session bar; Redo counts it again", async () => {
     const t = await mount();
     // The fake collection: undo puts the last answered card back at the head, redo takes it out.
@@ -341,6 +386,28 @@ describe("the undo chip (§5.3 Undo)", () => {
     await wait(0);
     expect(t.calls).toEqual(["undo"]);
     expect(bar()).toHaveAttribute("aria-valuenow", "33");
+  });
+
+  // AW-REF-c1 r1: the same rating at the same history length after an Undo is a new answer.
+  it("offers itself again for a new answer after an expired chip and an Undo", async () => {
+    const t = await mount();
+    t.api.collectionUndo = () => {
+      t.calls.push("undo");
+      t.queue.unshift(fakeCard(t.answers.at(-1)?.cardId ?? 0));
+      return out(null, "answerCard");
+    };
+    await answer(t.session);
+    await wait(5000);
+    expectGone();
+    act(() => {
+      t.bus.dispatch("undo", "keyboard");
+    });
+    await wait(0);
+    await wait(0);
+    expect(t.calls).toEqual(["undo"]);
+    await answer(t.session);
+    expect(chip()).not.toBeNull();
+    expect(slot()).not.toHaveAttribute("inert");
   });
 
   // AW-REF-c1 r1 (data safety): its Undo would revert an earlier, saved change instead.

@@ -147,6 +147,27 @@ describe("StudySession", () => {
     expect(t.snap().history.map((c) => c.card.id)).toEqual([1, 2]);
   });
 
+  // AW-REF-c1 r1: the undo chip's key; it must never repeat, whatever happens to the answer.
+  it("counts every answer given in answerSeq, never down: not on Undo, a failure or a restart", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    expect(t.snap().answerSeq).toBe(0);
+    t.session.reveal();
+    t.session.answer("good");
+    expect(t.snap().answerSeq).toBe(1);
+    await settle();
+    t.session.undoAnswer();
+    await t.session.start();
+    await settle();
+    expect(t.snap().answerSeq).toBe(1);
+    t.api.fail.answer = true;
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().answerSeq).toBe(2);
+  });
+
   it("another change (bury, flag, edit) ends the redo chain", async () => {
     const t = setup(4);
     await t.session.start();
