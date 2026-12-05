@@ -87,15 +87,10 @@ describe("AnswerBar", () => {
     }
   });
 
-  it("keeps the accessible names", () => {
+  it("names each button by its visible words, without the key hint", () => {
     const { buttons } = bar();
     expect(buttons.every((b) => !b.hasAttribute("aria-label"))).toBe(true);
-    [
-      /^Again, next in <1m\b/,
-      /^Hard, next in <10m\b/,
-      /^Good, next in 4d\b/,
-      /^Easy, next in 10d\b/,
-    ]
+    ["Again, in under 1 min", "Hard, in under 10 min", "Good, in 4 days", "Easy, in 10 days"]
       .map((name, i) => [buttons[i], name] as const)
       .forEach(([button, name]) => {
         expect(button).toHaveAccessibleName(name);
@@ -111,8 +106,8 @@ describe("AnswerBar", () => {
   it("two-button mode: Again and Good, keys 1 and 3", () => {
     const { buttons, at } = bar({ twoButton: true });
     expect(buttons).toHaveLength(2);
-    expect(buttons[0]).toHaveAccessibleName(/^Again, next in <1m\b/);
-    expect(buttons[1]).toHaveAccessibleName(/^Good, next in 4d\b/);
+    expect(buttons[0]).toHaveAccessibleName("Again, in under 1 min");
+    expect(buttons[1]).toHaveAccessibleName("Good, in 4 days");
     expect(within(at(1)).getByText("3")).toBeInTheDocument();
   });
 
@@ -120,8 +115,8 @@ describe("AnswerBar", () => {
     const { buttons } = bar({ showIntervals: false });
     for (const button of buttons) {
       expect(button.querySelector('[data-line="2"]')).toBeNull();
-      expect(button).not.toHaveAccessibleName(/next in/);
+      expect(button).not.toHaveAccessibleName(/, in /);
     }
-    expect(buttons[2]).toHaveAccessibleName(/^Good\b/);
+    expect(buttons[2]).toHaveAccessibleName("Good");
   });
 });

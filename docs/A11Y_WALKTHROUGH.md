@@ -94,7 +94,7 @@ Steps
 3. [ ] Focus is on "Show Answer" (button). Space or Enter reveals the answer, and the **answer is
    spoken automatically** (live region), or at worst reachable with one Tab or arrow press.
 4. [ ] Four grade buttons: "Again", "Hard", "Good", "Easy", each with the next interval when
-   known ("Good, 3 days"). The keys 1 to 4 also grade; after grading the next card's front is
+   known ("Good, in 3 days"). The keys 1 to 4 also grade; after grading the next card's front is
    spoken.
 5. [ ] "Undo" is reachable and says what it will undo.
 6. [ ] When the queue is empty a "Congratulations" message is spoken without the user searching

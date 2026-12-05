@@ -31,11 +31,8 @@ export const STUDY_STRINGS = {
     good: t("study.ratings.good"),
     easy: t("study.ratings.easy"),
   },
-  /** Accessible name of an answer button: "Good, next in 1d". */
-  /** Spoken between the rating and its interval on answer buttons. */
-  nextIn: t("study.nextIn"),
-  ratingWithInterval: (rating: string, interval: string) =>
-    t("study.ratingWithInterval", { rating, interval }),
+  /** Spoken between an answer button's name and its interval: "Good, in 4 days". */
+  nameSeparator: t("study.nameSeparator"),
   loading: t("study.loading"),
   done: {
     title: t("study.done.title"),

@@ -27,7 +27,7 @@ test("the card-frame animation wait sees a fade held half-way inside the frame",
   await openSection(page, "study-reviewer");
   await page.getByRole("button", { name: "Show Answer" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: /^Good\b.*next in/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Good\s*,\s*in / })).toBeVisible();
 
   // The poll's input: above 0 while the fade is held, so a passing wait is not a vacuous one.
   await expect.poll(() => cardFrameAnimationCount(page)).toBeGreaterThan(0);

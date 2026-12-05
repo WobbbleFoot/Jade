@@ -49,7 +49,7 @@ import {
 } from "./ReviewerModes";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { type ActionHandler, DECLINED } from "../../platform";
-import { DEFAULT_COLLAPSE_SECS, formatAnswerInterval, formatAnswerIntervalLong } from "./format";
+import { DEFAULT_COLLAPSE_SECS, formatAnswerIntervalLong } from "./format";
 import { isEditableTarget, type StudyKey, studyKeyAction } from "./keys";
 import { markNextShown } from "./perf";
 import type { SlotIndex, StudySession, StudySnapshot } from "./session";
@@ -219,8 +219,8 @@ export function AnswerBar({
                   : "bg-fill-3 text-label contrast-more:ring-1 contrast-more:ring-control-border contrast-more:ring-inset",
               )}
             >
-              {/* Line 1 carries the accessible name ("Good, next in 4d 3"): the short interval is
-                  spoken from an sr-only span; line 2 draws it in words and is not read twice. */}
+              {/* The name is the visible words, "Good, in 4 days" (WCAG 2.5.3): an sr-only comma
+                  joins the two lines; the key hint is visual only (the key is in the menu). */}
               <span data-line="1" className="flex items-center gap-1.5 text-reading font-semibold">
                 {!filled && (
                   <span
@@ -230,23 +230,24 @@ export function AnswerBar({
                   />
                 )}
                 {name}
-                {showIntervals && (
-                  <span className="sr-only">
-                    {STUDY_STRINGS.nextIn} {formatAnswerInterval(secs, collapseSecs)}
-                  </span>
-                )}{" "}
+                {showIntervals && <span className="sr-only">{STUDY_STRINGS.nameSeparator}</span>}
                 {filled ? (
-                  <kbd className="ms-auto rounded-xs px-1 font-sans text-fine font-normal text-accent-fg ring-1 ring-current ring-inset">
+                  <kbd
+                    aria-hidden="true"
+                    className="ms-auto rounded-xs px-1 font-sans text-fine font-normal text-accent-fg ring-1 ring-current ring-inset"
+                  >
                     {key}
                   </kbd>
                 ) : (
-                  <Kbd keys={[key]} variant="subtle" className="ms-auto font-normal" />
+                  <span aria-hidden="true" className="ms-auto inline-flex">
+                    <Kbd keys={[key]} variant="subtle" className="font-normal" />
+                  </span>
                 )}
               </span>
+              {showIntervals && " "}
               {showIntervals && (
                 <span
                   data-line="2"
-                  aria-hidden="true"
                   className={cx("text-ui tabular-nums", !filled && "text-label-2")}
                 >
                   {formatAnswerIntervalLong(secs, collapseSecs)}

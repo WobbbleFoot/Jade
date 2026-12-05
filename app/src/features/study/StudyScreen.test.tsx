@@ -191,7 +191,7 @@ describe("StudyScreen actions", () => {
     });
     expect(screen.getByRole("button", { name: /Show Answer/ })).toBeInTheDocument();
     await t.user.keyboard(" ");
-    expect(screen.getByRole("button", { name: /^Good, next in/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Good, in / })).toBeInTheDocument();
     await t.user.keyboard("1");
     await settled();
     expect(t.answers.map((a) => a.rating)).toEqual(["again"]);
@@ -377,7 +377,7 @@ describe("StudyScreen Card Info Edit", { timeout: 30_000 }, () => {
     await t.user.keyboard("1");
     await settled();
     expect(t.answers).toEqual([]);
-    expect(screen.queryByRole("button", { name: /^Good, next in/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Good, in / })).not.toBeInTheDocument();
     t.off();
   });
 
