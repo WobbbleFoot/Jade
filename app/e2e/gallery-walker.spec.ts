@@ -133,10 +133,15 @@ function measure(page: Page): Promise<Measures> {
       const el = n.parentElement;
       const text = n.textContent?.trim() ?? "";
       // aria-hidden text is still seen (an answer button's lines, a key hint): the floor is about
-      // what the eye meets, so only sr-only text and card frames are skipped. checkVisibility
-      // also drops text under a faded-out or hidden ancestor (a gone undo chip).
+      // what the eye meets, so only sr-only text and card frames are skipped. Inside an inert or
+      // aria-hidden subtree, text under a faded-out or hidden ancestor (a gone undo chip) is not
+      // seen; elsewhere text still fading in is measured.
       if (!el || text === "" || el.closest("iframe, .sr-only")) continue;
-      if (!visible(el) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+      if (!visible(el)) continue;
+      if (
+        el.closest("[inert], [aria-hidden='true']") &&
+        !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+      )
         continue;
       const size = Number.parseFloat(getComputedStyle(el).fontSize);
       if (size < minFont) {
