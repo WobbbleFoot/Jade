@@ -120,6 +120,11 @@ export const FEATURE_GALLERIES = [
       "study-reviewer-done",
       "study-reviewer-error",
       "study-parts",
+      "study-end",
+      "study-end-day-one",
+      "study-end-all-again",
+      "study-end-empty",
+      "study-end-long",
     ],
   },
   {

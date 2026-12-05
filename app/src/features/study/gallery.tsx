@@ -5,9 +5,15 @@
  */
 import { useEffect, useState } from "react";
 import type { CardState, QueuedCard, RenderedCard } from "../../ipc/bindings";
+import {
+  STUDY_SUMMARY_CASES,
+  type StudySummaryCaseName,
+} from "../../ipc/mock/scenarios/study-summary";
 import type { GallerySection } from "../dev-gallery/layout";
 import { Variant } from "../dev-gallery/layout";
+import type { EndData } from "./end-data";
 import { AnswerBar, Reviewer, StudyCounts } from "./Reviewer";
+import { StudyEnd } from "./StudyEnd";
 import { type StudyApi, StudySession } from "./session";
 import { fakeCard } from "./test-fixtures";
 
@@ -119,6 +125,42 @@ function DemoReviewer({
 
 const noop = () => undefined;
 
+/** The end screen over a `?studySummary=` case, with cards left elsewhere (`due`) or not. */
+function DemoEnd({ name, due }: { name: StudySummaryCaseName; due: number }) {
+  const { streakDays, summary } = STUDY_SUMMARY_CASES[name];
+  const data: EndData = {
+    summary,
+    streak: streakDays,
+    congrats: {
+      learnRemaining: 0,
+      secsUntilNextLearn: 0,
+      reviewRemaining: false,
+      newRemaining: false,
+      haveSchedBuried: false,
+      haveUserBuried: false,
+      isFilteredDeck: false,
+      nextDayAt: 0,
+      nextDayWhen: "tomorrow",
+    },
+    ring: { done: summary.answered, max: summary.answered + due },
+    ringFrom: null,
+    due,
+  };
+  return (
+    <div className="flex h-180 w-full flex-col overflow-hidden rounded-lg border border-separator">
+      <StudyEnd data={data} onKeepGoing={noop} onBackToday={noop} onCustomStudy={noop} />
+    </div>
+  );
+}
+
+const END_CASES: readonly [string, string, StudySummaryCaseName, number][] = [
+  ["study-end", "Study end", "default", 8],
+  ["study-end-day-one", "Study end (day one)", "day-one", 0],
+  ["study-end-all-again", "Study end (all Again)", "all-again", 3],
+  ["study-end-empty", "Study end (nothing answered)", "empty", 0],
+  ["study-end-long", "Study end (long session)", "long", 1234],
+];
+
 export const STUDY_GALLERY_SECTIONS: GallerySection[] = [
   {
     id: "study-reviewer",
@@ -202,4 +244,13 @@ export const STUDY_GALLERY_SECTIONS: GallerySection[] = [
       </div>
     ),
   },
+  ...END_CASES.map(([id, title, name, due]): GallerySection => ({
+    id,
+    title,
+    group: "Frame",
+    // The fact tiles are tiles: never inside the section's own tile (§3).
+    onPage: true,
+    covers: id === "study-end" ? ["StudyEnd"] : [],
+    render: () => <DemoEnd name={name} due={due} />,
+  })),
 ];
