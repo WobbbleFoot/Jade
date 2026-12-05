@@ -78,7 +78,7 @@ Delegation: "Think deeply and answer all questions for the owner, leave no open 
 
 **D3. Roll-ups.** Parent deck values are computed over the whole subtree (section 2). The tree shows every non-filtered deck. The Default deck (id 1) is hidden when its subtree has zero cards, using the same rule as the deck list (VERIFY-8).
 
-**D4. Retention KPI.** "True retention" uses Review answers only, exactly like Anki and the existing P06.05 code, computed by a NEW windowed deck-scoped query (the existing `true_retention` cannot do per-deck or previous-period values). Label it "True retention" with the tooltip: "Share of review answers that were not Again. Learning steps are excluded."
+**D4. Retention KPI.** "True retention" counts the rows Anki's true retention counts (a rated, non-cram answer that is a Review or whose previous interval was at least a day: rslib/src/stats/graphs/retention.rs:55-61; `TRUE_RETENTION_ROWS`, STATS-TRUE-RETENTION-PARITY), exactly like Anki and the existing P06.05 code, computed by a NEW windowed deck-scoped query (the existing `true_retention` cannot do per-deck or previous-period values). Label it "True retention" with the tooltip: "Share of review answers that were not Again. Learning steps are excluded."
 
 **D5. Tally and map colours use all counted answers.** The per-card right/wrong tally and the Card Map colours count every counted answer (types 0 to 3, including learning steps and cram), because the owner's wording is "how many times you got this question right/wrong". The tooltip on the tally says: "Counts every answer, including learning steps."
 
@@ -112,7 +112,7 @@ Delegation: "Think deeply and answer all questions for the owner, leave no open 
 
 All metrics are computed per deck over its subtree (section 2) and over the Period windows unless stated. A value that cannot be computed is `null` (Rust `None`) and the UI shows an em dash with no tooltip claiming a value. Percent values are shown rounded half-up to a whole number. Durations are shown as "1 h 24 min", "24 min", "45 s", or "< 1 min" for under 60 seconds of total time (see VERIFY-2 for the formatter).
 
-**M1. True retention.** passes / (passes + fails) over Review answers in the window; pass = ease > 1, fail = ease = 1. `current`, `previous`, `delta_pp = current - previous` in percentage points (null if either is null). `reviews_current` and `reviews_previous` are the denominators. When `reviews_current < 20` the UI dims the value and the tooltip says "Based on N reviews." Status text: "Above target" if current >= target, "Below target" if lower, nothing if null. Delta colour: positive token when delta_pp >= +0.5, negative token when <= -0.5, otherwise neutral.
+**M1. True retention.** passes / (passes + fails) over the true-retention rows (D4) in the window; pass = ease > 1, fail = ease = 1. `current`, `previous`, `delta_pp = current - previous` in percentage points (null if either is null). `reviews_current` and `reviews_previous` are the denominators. When `reviews_current < 20` the UI dims the value and the tooltip says "Based on N reviews." Status text: "Above target" if current >= target, "Below target" if lower, nothing if null. Delta colour: positive token when delta_pp >= +0.5, negative token when <= -0.5, otherwise neutral.
 
 **M2. Target retention.** Per D9.
 
