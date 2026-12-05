@@ -118,8 +118,10 @@ function DemoReviewer({
       if (reveal) session.reveal();
     });
   }, [session, reveal]);
+  // The page colour behind the Reviewer, as in the app (the frame root is `bg-window`), so the card
+  // Tile shows against it instead of the gallery section's white tile.
   return (
-    <div className="h-180 w-full overflow-hidden rounded-lg border border-separator">
+    <div className="h-180 w-full overflow-hidden rounded-lg border border-separator bg-window">
       <Reviewer session={session} deckName={deckName} onExit={() => undefined} end={end} />
     </div>
   );
