@@ -18,8 +18,12 @@ import { CHROMIUM_ONLY, note, openSmooth, readShifts, resetShifts } from "../smo
 
 /** The performance measure `src/features/study/perf.ts` adds for each answer. */
 const ANSWER_TO_NEXT = "jade:study:answer-to-next";
-/** The next card's fade (`--motion-dur-card`, 100 ms) plus a frame or two of sampling slack. */
-const FADE_IN_MAX_MS = 150;
+/** The mark `src/features/study/perf.ts` sets when an answer is accepted (the key press). */
+const ANSWER_MARK = "jade:study:answer";
+/** §2.5 "Budget by frequency": the next card is a fade of at most 120 ms. */
+const FADE_BUDGET_MS = 120;
+/** One frame at 60 Hz: the sampler sees the page only on frames, so a time it reads is late by up to one. */
+const FRAME_MS = 1000 / 60;
 /** §5.3: answer → next card. */
 const NEXT_CARD_BUDGET_MS = 50;
 
@@ -123,7 +127,7 @@ interface SlotSample {
 }
 type SamplerWindow = Window & { __slotSamples?: SlotSample[]; __slotSampling?: boolean };
 
-test("rule 2: nothing moves during the next card, and it fades in within ~150 ms", async ({
+test("rule 2: nothing moves during the next card; it starts within 50 ms and fades within 120 ms", async ({
   page,
 }) => {
   await openStudy(page);
@@ -168,17 +172,31 @@ test("rule 2: nothing moves during the next card, and it fades in within ~150 ms
     w.__slotSampling = false;
     return w.__slotSamples ?? [];
   });
+  const answeredAt = await page.evaluate(
+    (name) => performance.getEntriesByName(name).at(-1)?.startTime ?? null,
+    ANSWER_MARK,
+  );
   const after = samples.filter((s) => s.t >= pressedAt);
+  // The answered card goes at once (the new active slot shows at opacity 0), then the next fades in.
   const firstFaded = after.findIndex((s) => s.opacity < 1);
   const faded = after[firstFaded];
-  const opaqueAgain = after.slice(firstFaded + 1).find((s) => s.opacity === 1);
-  const fadeMs = faded && opaqueAgain ? opaqueAgain.t - faded.t : null;
+  const rest = firstFaded < 0 ? [] : after.slice(firstFaded);
+  const visible = rest.find((s) => s.opacity > 0);
+  const opaque = visible && rest.find((s) => s.t >= visible.t && s.opacity === 1);
+  // (a) The fade itself: first frame above 0 → first frame at 1.
+  const fadeMs = visible && opaque ? opaque.t - visible.t : null;
+  // (b) The start: the answer (its perf mark, at the key press) → first frame above 0.
+  const startMs = visible && answeredAt !== null ? visible.t - answeredAt : null;
   const hosts = [...new Set(samples.map((s) => s.host))];
+  const round = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10);
   note("next card", {
     frames: after.length,
     transforms: [...new Set(samples.map((s) => s.transform))],
     opacities: after.map((s) => Math.round(s.opacity * 100) / 100),
-    fadeMs,
+    // Each frame's time from the answer mark, to see where (a) and (b) spend theirs.
+    frameMs: after.map((s) => round(answeredAt === null ? null : s.t - answeredAt)),
+    fadeMs: round(fadeMs),
+    startMs: round(startMs),
     hostTops: hosts,
   });
 
@@ -187,11 +205,17 @@ test("rule 2: nothing moves during the next card, and it fades in within ~150 ms
     "the active slot's transform during the change",
   ).toEqual([]);
   expect(hosts, "the card host's top during the change").toHaveLength(1);
-  expect(faded, "a frame where the next card is still fading in").toBeDefined();
-  expect(opaqueAgain, "the next card reaches full opacity").toBeDefined();
-  expect(fadeMs ?? Infinity, "fade-in time (first frame below 1 → first frame at 1)").toBeLessThan(
-    FADE_IN_MAX_MS,
-  );
+  expect(answeredAt, "the answer mark of this press").not.toBeNull();
+  expect(answeredAt ?? 0, "the answer mark is this press's").toBeGreaterThanOrEqual(pressedAt);
+  expect(faded, "a frame where the next card is not yet fully shown").toBeDefined();
+  expect(visible, "a frame where the next card shows").toBeDefined();
+  expect(opaque, "the next card reaches full opacity").toBeDefined();
+  expect
+    .soft(fadeMs ?? Infinity, "(a) fade: first frame above 0 → first frame at 1 (ms)")
+    .toBeLessThanOrEqual(FADE_BUDGET_MS + FRAME_MS);
+  expect
+    .soft(startMs ?? Infinity, "(b) start: answer mark → first frame above 0 (ms)")
+    .toBeLessThanOrEqual(NEXT_CARD_BUDGET_MS + FRAME_MS);
 });
 
 test("rule 3: five fast answers (the mock queue has six cards) lose none", async ({ page }) => {
