@@ -1,10 +1,14 @@
 // Reviewer UI (P11.04, DESIGN_SYSTEM §5.3).
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { connectKeyPort, forgeWindowKey } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import { ANSWER_TO_NEXT_MEASURE, answerToNextDurations, percentile } from "./perf";
-import { Reviewer } from "./Reviewer";
+import { ANSWER_MARGIN, Reviewer } from "./Reviewer";
 import { StudySession } from "./session";
 import { fakeApi } from "./test-fixtures";
 
@@ -276,6 +280,16 @@ describe("Reviewer", () => {
     // jsdom lays nothing out: the stage sits at the card area's top, so #answer lands 8 above.
     expect(top).toBe(1792);
     expect(heightWhenScrolled).toEqual(["2000px"]);
+  });
+
+  it("scrolls #answer to the --study-answer-margin token: ANSWER_MARGIN equals it", () => {
+    const css = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "../../design/tokens.css"),
+      "utf8",
+    );
+    const unit = /--space-unit:\s*(\d+)px;/.exec(css)?.[1];
+    const steps = /--study-answer-margin:\s*calc\(var\(--space-unit\) \* (\d+)\);/.exec(css)?.[1];
+    expect(ANSWER_MARGIN).toBe(Number(unit) * Number(steps));
   });
 
   describe("scroll to #answer in the card area's coordinates (AW-REF-c1)", () => {

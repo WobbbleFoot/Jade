@@ -357,6 +357,8 @@ describe("tokens.css structure", () => {
     expect(props.get("--space-unit")).toBe("4px");
     // AW-REF-c1 (§5.3): the study card's top edge sits 240 (60 units) above the card area's middle.
     expect(props.get("--study-card-anchor")).toBe("calc(var(--space-unit) * 60)");
+    // A revealed #answer lands 8 (2 units) below the card area's top (Reviewer's ANSWER_MARGIN).
+    expect(props.get("--study-answer-margin")).toBe("calc(var(--space-unit) * 2)");
     // D4 (A-APPLE-WEB): sm was 6px, xl was 20px; tall is new (controls too tall to be a pill).
     expect(["xs", "sm", "md", "lg", "tall", "xl"].map((r) => props.get(`--r-${r}`))).toEqual([
       "4px",

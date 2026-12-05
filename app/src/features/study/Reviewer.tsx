@@ -94,8 +94,12 @@ const BLANK_CARD: RenderedCard = {
   latexMissing: false,
 };
 
-/** Where a revealed #answer lands: 8 (2 × the 4-pt unit) below the card area's top. */
-const ANSWER_MARGIN = 8;
+/**
+ * Where a revealed #answer lands below the card area's top, in CSS px: the
+ * `--study-answer-margin` token (tokens.css), which the scroll needs as a number. jsdom has no
+ * stylesheet to read it from at run time, so Reviewer.test.tsx keeps the two equal.
+ */
+export const ANSWER_MARGIN = 8;
 
 /** The next card fades in over the card duration (§2.5: within 120 ms, no movement). */
 const SLOT_FADE_IN = "transition-opacity duration-(--motion-dur-card) ease-fade";
