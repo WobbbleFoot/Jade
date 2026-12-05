@@ -5,9 +5,11 @@
 //! text are numbers the parser already validated and ids this module looked up itself, so a
 //! search value can never change the shape of the query.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use regex::Regex;
+use rusqlite::OptionalExtension as _;
 
 use super::SearchOrder;
 use super::parser::{
@@ -229,6 +231,49 @@ impl Drop for ForcedOnePass {
     fn drop(&mut self) {
         FORCED_ONE_PASS.with(|forced| forced.set(self.previous));
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static FORCED_TEMPLATE_PAIRS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Tests: while the returned guard lives, `card:<name>` on this thread always takes Anki's
+/// `(n.mid, c.ord)` pair form (`false` when no template matches), never the `c.ord` rewrite
+/// (CARD-NAME-ORD-REWRITE), so a differential test can compare the two. Dropping the guard puts back the previous setting.
+#[cfg(test)]
+pub(crate) fn force_template_pairs() -> ForcedTemplatePairs {
+    ForcedTemplatePairs {
+        previous: FORCED_TEMPLATE_PAIRS.with(|forced| forced.replace(true)),
+        _same_thread: std::marker::PhantomData,
+    }
+}
+
+/// The scope of a [`force_template_pairs`]; `!Send`, like [`ForcedOnePass`].
+#[cfg(test)]
+#[must_use = "the pair form is forced only while the guard lives"]
+pub(crate) struct ForcedTemplatePairs {
+    previous: bool,
+    _same_thread: std::marker::PhantomData<*const ()>,
+}
+
+#[cfg(test)]
+impl Drop for ForcedTemplatePairs {
+    fn drop(&mut self) {
+        FORCED_TEMPLATE_PAIRS.with(|forced| forced.set(self.previous));
+    }
+}
+
+/// Whether a [`force_template_pairs`] guard is live on this thread.
+#[cfg(test)]
+fn template_pairs_forced() -> bool {
+    FORCED_TEMPLATE_PAIRS.with(std::cell::Cell::get)
+}
+
+/// Outside tests, the pair form is never forced.
+#[cfg(not(test))]
+fn template_pairs_forced() -> bool {
+    false
 }
 
 /// The one-pass form for this search, `None` when it is not one-pass ([`due_one_pass`]).
@@ -480,7 +525,8 @@ struct SqlWriter<'a> {
     timing: SchedTimingToday,
     sql: String,
     args: Vec<String>,
-    /// Some term reads a notes column ([`term_side`]).
+    /// Some term reads a notes column: [`term_side`], narrowed by the SQL a term actually
+    /// wrote (`card:<name>` may read cards only, [`SqlWriter::write_template`]).
     notes_referenced: bool,
     /// Some term reads a cards column, or is `true` ([`term_side`]).
     cards_referenced: bool,
@@ -512,7 +558,8 @@ impl<'a> SqlWriter<'a> {
     /// `ix_cards_nid` instead of scanning every wide notes row (200k notes: count 60 → 27 ms,
     /// Due page 104 → 70 ms). A note-side term keeps `n.id`: with it SQLite can drive from a
     /// notes index, and `c.nid` would add a temp B-tree (`note:Basic` over every note:
-    /// 108 → 160 ms).
+    /// 108 → 160 ms). `card:<name>` reads notes only in Anki's pair form; its `c.ord` rewrite
+    /// keeps `c.nid` (CARD-NAME-ORD-REWRITE, [`Self::write_template`]).
     fn notes_group_key(&self) -> &'static str {
         if self.notes_referenced {
             "n.id"
@@ -566,13 +613,9 @@ impl<'a> SqlWriter<'a> {
     }
 
     fn write_search(&mut self, node: &SearchNode) -> Result<()> {
-        let side = term_side(node);
-        self.notes_referenced |= side != TermSide::Cards;
-        self.cards_referenced |= side != TermSide::Notes;
-        // `deck:*` writes `true`, like the whole collection.
-        let whole = matches!(node, SearchNode::WholeCollection)
-            || matches!(node, SearchNode::Deck(deck) if is_every_deck(deck));
-        self.cards_filtered |= side != TermSide::Notes && !whole;
+        // `card:<name>` may read cards only ([`Self::write_template`]); `term_side` is its
+        // upper bound.
+        let mut side = term_side(node);
         match node {
             SearchNode::WholeCollection => self.sql.push_str("true"),
             SearchNode::UnqualifiedText(text) => self.write_unqualified(text),
@@ -601,7 +644,7 @@ impl<'a> SqlWriter<'a> {
             SearchNode::Rated { days, ease } => {
                 self.write_rated(Operator::Greater, -i64::from(*days), *ease);
             }
-            SearchNode::CardTemplate(kind) => self.write_template(kind)?,
+            SearchNode::CardTemplate(kind) => side = self.write_template(kind)?,
             SearchNode::Deck(deck) => self.write_deck(deck)?,
             SearchNode::DeckIdsWithoutChildren(ids) => {
                 write!(
@@ -652,6 +695,12 @@ impl<'a> SqlWriter<'a> {
             }
             SearchNode::Preset(name) => self.write_preset(name)?,
         }
+        self.notes_referenced |= side != TermSide::Cards;
+        self.cards_referenced |= side != TermSide::Notes;
+        // `deck:*` writes `true`, like the whole collection.
+        let whole = matches!(node, SearchNode::WholeCollection)
+            || matches!(node, SearchNode::Deck(deck) if is_every_deck(deck));
+        self.cards_filtered |= side != TermSide::Notes && !whole;
         Ok(())
     }
 
@@ -817,34 +866,111 @@ impl<'a> SqlWriter<'a> {
         .ok();
     }
 
-    fn write_template(&mut self, kind: &TemplateKind) -> Result<()> {
-        match kind {
+    /// `card:<n>` is `c.ord = n`. `card:<name>` is Anki's `(n.mid, c.ord) IN (the templates
+    /// whose name matches)` (anki-ref `rslib/src/search/sqlwriter.rs:553-573`), written as one
+    /// `(n.mid = … AND c.ord = …)` pair per matching template. CARD-NAME-ORD-REWRITE: when every
+    /// notetype the notes use has template rows and gives the same matching ords, the pairs
+    /// reduce to `c.ord = o` / `c.ord IN (…)` on cards alone, with the same rows (`notes.mid`
+    /// and `cards.ord` are `NOT NULL`, and the join drops cards without a note). Reading no
+    /// notes column lets a notes-mode search group by `c.nid` and its one-pass subquery skip
+    /// the notes join. Returns the table the SQL reads, which narrows [`term_side`]'s `Both`.
+    /// The name is NFC-normalised first, as Anki's `norm(name)` (anki-ref
+    /// `rslib/src/search/sqlwriter.rs:163-166`), then matched case-insensitively in Rust with
+    /// [`unicase_glob_regex`], as Anki's `name = ?` (`templates.name` is `COLLATE unicase`,
+    /// anki-ref `rslib/src/storage/upgrades/schema15_upgrade.sql:12`) and its `(?i)` regexp.
+    /// Only integers reach the SQL, never the name.
+    fn write_template(&mut self, kind: &TemplateKind) -> Result<TermSide> {
+        let name = match kind {
             TemplateKind::Ordinal(ord) => {
                 write!(self.sql, "c.ord = {ord}").ok();
+                return Ok(TermSide::Cards);
             }
-            TemplateKind::Name(name) => {
-                let re = unicase_glob_regex(name);
-                let mut clauses = Vec::new();
-                let mut stmt =
-                    self.col.storage.db().prepare_cached(
-                        "SELECT ntid, ord, name FROM templates ORDER BY ntid, ord",
-                    )?;
-                let mut rows = stmt.query([])?;
-                while let Some(row) = rows.next()? {
-                    let (ntid, ord, name): (i64, i64, String) =
-                        (row.get(0)?, row.get(1)?, row.get(2)?);
-                    if re.is_match(&name) {
-                        clauses.push(format!("(n.mid = {ntid} AND c.ord = {ord})"));
-                    }
-                }
-                if clauses.is_empty() {
-                    self.sql.push_str("false");
-                } else {
-                    self.sql.push_str(&clauses.join(" OR "));
+            TemplateKind::Name(name) => name,
+        };
+        let re = unicase_glob_regex(&crate::text::normalize_to_nfc(name));
+        // Every notetype with a template row, with its matching ords (maybe none), by id.
+        let mut matched: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
+        {
+            let mut stmt = self
+                .col
+                .storage
+                .db()
+                .prepare_cached("SELECT ntid, ord, name FROM templates ORDER BY ntid, ord")?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                let (ntid, ord, name): (i64, i64, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+                let ords = matched.entry(ntid).or_default();
+                if re.is_match(&name) {
+                    ords.push(ord);
                 }
             }
         }
-        Ok(())
+        let uniform = if template_pairs_forced() {
+            None
+        } else if matched.values().all(Vec::is_empty) {
+            // No template matches: `false` either way.
+            Some(&[][..])
+        } else {
+            self.uniform_ords(&matched)?
+        };
+        if let Some(ords) = uniform {
+            match ords {
+                [] => self.sql.push_str("false"),
+                [ord] => {
+                    write!(self.sql, "c.ord = {ord}").ok();
+                }
+                [first, rest @ ..] => {
+                    write!(self.sql, "c.ord IN ({first}").ok();
+                    for ord in rest {
+                        write!(self.sql, ",{ord}").ok();
+                    }
+                    self.sql.push(')');
+                }
+            }
+            return Ok(TermSide::Cards);
+        }
+        let mut any = false;
+        for (ntid, ord) in matched
+            .iter()
+            .flat_map(|(ntid, ords)| ords.iter().map(move |ord| (ntid, ord)))
+        {
+            if any {
+                self.sql.push_str(" OR ");
+            }
+            any = true;
+            write!(self.sql, "(n.mid = {ntid} AND c.ord = {ord})").ok();
+        }
+        if !any {
+            self.sql.push_str("false");
+        }
+        Ok(TermSide::Both)
+    }
+
+    /// The matching ords shared by every notetype the notes use, `None` when two differ or a
+    /// note's notetype has no row (its cards never match the pair form). Walks the distinct
+    /// `notes.mid` through `idx_notes_mid`, one seek per notetype in use, and stops at the
+    /// first that differs. `matched` holds every notetype with a template row; a `mid` missing
+    /// from it has no template, so the pair form never matches its cards and the rewrite must
+    /// not either.
+    fn uniform_ords<'m>(&self, matched: &'m BTreeMap<i64, Vec<i64>>) -> Result<Option<&'m [i64]>> {
+        let db = self.col.storage.db();
+        let mut first = db.prepare_cached("SELECT mid FROM notes ORDER BY mid LIMIT 1")?;
+        let mut next =
+            db.prepare_cached("SELECT mid FROM notes WHERE mid > ?1 ORDER BY mid LIMIT 1")?;
+        let mut mid: Option<i64> = first.query_row([], |row| row.get(0)).optional()?;
+        let mut shared: Option<&[i64]> = None;
+        while let Some(m) = mid {
+            let Some(ords) = matched.get(&m) else {
+                return Ok(None);
+            };
+            match shared {
+                Some(s) if s != ords.as_slice() => return Ok(None),
+                _ => shared = Some(ords),
+            }
+            mid = next.query_row([m], |row| row.get(0)).optional()?;
+        }
+        // No notes: nothing matches either way.
+        Ok(Some(shared.unwrap_or(&[])))
     }
 
     fn write_deck(&mut self, deck: &str) -> Result<()> {
@@ -1102,9 +1228,11 @@ pub(super) enum TermSide {
     Both,
 }
 
-/// The table `node`'s SQL reads: a notes column picks the notes-mode group key
+/// The table `node`'s SQL may read: a notes column picks the notes-mode group key
 /// ([`SqlWriter::notes_group_key`]), notes only allows the notes-driven form
-/// ([`build_query_with`]). Exhaustive on purpose: a new search term must decide.
+/// ([`build_query_with`]). An upper bound: `card:<name>` is `Both` here, but
+/// [`SqlWriter::write_template`] narrows it to `Cards` when it writes the `c.ord` rewrite.
+/// Exhaustive on purpose: a new search term must decide.
 pub(super) fn term_side(node: &SearchNode) -> TermSide {
     match node {
         SearchNode::UnqualifiedText(_)
@@ -1119,7 +1247,7 @@ pub(super) fn term_side(node: &SearchNode) -> TermSide {
         | SearchNode::NoCombining(_)
         | SearchNode::WordBoundary(_)
         | SearchNode::StripClozes(_) => TermSide::Notes,
-        // `(n.mid = … AND c.ord = …)`.
+        // `(n.mid = … AND c.ord = …)`, or `c.ord …` alone (CARD-NAME-ORD-REWRITE).
         SearchNode::CardTemplate(TemplateKind::Name(_)) => TermSide::Both,
         // `true` (and `deck:*`) count as cards, so the empty search keeps the `c.nid` path.
         SearchNode::WholeCollection

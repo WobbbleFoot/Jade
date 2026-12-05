@@ -1643,8 +1643,9 @@ fn one_pass_matches_join_rows() {
     assert!(one_pass_having >= 2 * 2 * 18, "{one_pass_having}");
 }
 
-/// Which table each term kind reads (`term_side`), and which searches take the notes-driven
-/// form: notes mode, notes-only terms, ordered by None, Created or Filtered.
+/// Which table each term kind may read (`term_side`, an upper bound: `write_template` may
+/// narrow `card:<name>` to cards, CARD-NAME-ORD-REWRITE), and which searches take the
+/// notes-driven form: notes mode, notes-only terms, ordered by None, Created or Filtered.
 #[test]
 fn term_side_choice() {
     use super::parser::{Node, SearchNode};
@@ -2204,8 +2205,9 @@ fn cid_search(ids: &[i64]) -> String {
 /// threshold, so it takes `IN` (which then reads every card), in the full query and the keyed
 /// form, with the join's rows. This pins today's choice: an exact count of the cards `IN`
 /// reads was measured to cost more than the `HAVING` form saves (81 ms to save 42 ms at 200k
-/// cards), so `HAVING` for sibling cards is not promised. CARD-NAME-ORD-REWRITE and
-/// NOTES-TOTAL-REUSE take the cost of this case.
+/// cards), so `HAVING` for sibling cards is not promised. NOTES-TOTAL-REUSE takes the cost of
+/// this case; CARD-NAME-ORD-REWRITE writes `"card:Card 1"` here as `c.ord = 0` (one notetype),
+/// so its `IN` subquery reads cards without joining notes.
 #[test]
 fn one_pass_form_counts_matched_cards_only() {
     let (col, _) = cards_per_note(&[2; 10]);
@@ -2281,4 +2283,510 @@ fn forced_form_resets_after_panic() {
     }));
     assert!(forced.is_err());
     assert!(!takes_having(&col, &sparse), "the forced form leaked");
+}
+
+/// The notes of [`ord_fixture`]: what each collection adds to the uniform base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OrdVariant {
+    /// Every note uses "Many"; "Spare" (other ords for the same names) has no notes.
+    Uniform,
+    /// Plus a "Spare" note: `card:Card 1` is ord 0 on some notes and ord 1 on others.
+    SpareNotes,
+    /// Plus a note whose notetype row is missing: the pair form never matches its cards.
+    MissingNotetype,
+    /// Plus a "Twin" note: a second notetype in use with the same template names at the same
+    /// ords, so the rewrite still applies.
+    AgreeingNotes,
+    /// Plus a note whose notetype has a row but no template rows: the pair form never matches
+    /// its cards.
+    TemplatelessNotetype,
+}
+
+/// The variants where every notetype in use agrees, so `card:<name>` takes the rewrite.
+const ORD_UNIFORM: [OrdVariant; 2] = [OrdVariant::Uniform, OrdVariant::AgreeingNotes];
+
+/// Every [`OrdVariant`].
+const ORD_VARIANTS: [OrdVariant; 5] = [
+    OrdVariant::Uniform,
+    OrdVariant::SpareNotes,
+    OrdVariant::MissingNotetype,
+    OrdVariant::AgreeingNotes,
+    OrdVariant::TemplatelessNotetype,
+];
+
+/// The SQL-injection template name of [`ord_fixture`]'s "Many" (ord 3).
+const EVIL_TEMPLATE: &str = "x' OR 1=1 --";
+
+/// CARD-NAME-ORD-REWRITE: "Many" (templates "Card 1", "Card 2", "Card 3" and
+/// [`EVIL_TEMPLATE`], ords 0..=3) holds every note; "Spare" has the templates "Card 2" and
+/// "Card 1" (ords swapped). Notes of 3, 2 and 1 cards, a note with no cards, a card at ord 5
+/// (no template), new, learning, review, suspended, buried and filtered cards in two decks.
+/// Returns the collection and every note and card id (the targets of `search_positions`).
+fn ord_fixture(variant: OrdVariant) -> (Collection, Vec<i64>, Vec<i64>) {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    crate::scheduler::fsrs::retrievability::register_sql_functions(col.storage.db()).unwrap();
+    col.remove_all_notetypes_for_test().unwrap();
+    let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
+    let many = notetype(
+        &mut col,
+        "Many",
+        &["Front", "Back"],
+        &["Card 1", "Card 2", "Card 3", EVIL_TEMPLATE],
+    );
+    let spare = notetype(&mut col, "Spare", &["Front", "Back"], &["Card 2", "Card 1"]);
+    let main = col.add_deck("Main").unwrap().output;
+    let cram = col.add_deck("Cram").unwrap().output;
+    let mut next_id = NOW * 1000;
+    let mut card = |ord: u16, state: usize| {
+        next_id += 1;
+        let base = Card {
+            id: CardId(next_id),
+            deck_id: main,
+            template_idx: ord,
+            due: i32::try_from(next_id % 97).unwrap(),
+            ..Card::default()
+        };
+        match state % 6 {
+            0 => base,
+            1 => Card {
+                ctype: CardType::Learn,
+                queue: CardQueue::Learn,
+                due: i32::try_from(NOW + 60 * i64::from(ord)).unwrap(),
+                ..base
+            },
+            2 => Card {
+                ctype: CardType::Review,
+                queue: CardQueue::Review,
+                due: today - i32::from(ord),
+                interval: 5 + u32::from(ord),
+                ease_factor: 2500,
+                reps: 3,
+                ..base
+            },
+            3 => Card {
+                ctype: CardType::Review,
+                queue: CardQueue::Suspended,
+                due: today + 3,
+                interval: 9,
+                ease_factor: 2300,
+                reps: 7,
+                lapses: 2,
+                ..base
+            },
+            4 => Card {
+                queue: CardQueue::SchedBuried,
+                ..base
+            },
+            _ => Card {
+                ctype: CardType::Review,
+                queue: CardQueue::Review,
+                due: today + 1,
+                interval: 4,
+                ease_factor: 2500,
+                original_deck_id: main,
+                original_due: today + 1,
+                deck_id: cram,
+                ..base
+            },
+        }
+    };
+    let shapes: [&[u16]; 9] = [
+        &[0, 1, 2],
+        &[0, 1],
+        &[1, 2],
+        &[0],
+        &[2],
+        &[],
+        &[0, 5],
+        &[1, 3],
+        &[0, 1, 2, 3],
+    ];
+    let mut nids = Vec::new();
+    let mut cids = Vec::new();
+    let mut state = 0;
+    for (i, ords) in shapes.iter().enumerate() {
+        let cards = ords
+            .iter()
+            .map(|&ord| {
+                state += 1;
+                card(ord, state)
+            })
+            .collect();
+        let front = format!("note {i}");
+        let (nid, ids) = note(&mut col, many, &[&front, "back"], &["probe"], cards);
+        nids.push(nid);
+        cids.extend(ids);
+    }
+    match variant {
+        OrdVariant::Uniform => {}
+        OrdVariant::SpareNotes => {
+            let cards = vec![card(0, 2), card(1, 0)];
+            let (nid, ids) = note(&mut col, spare, &["spare", "back"], &["probe"], cards);
+            nids.push(nid);
+            cids.extend(ids);
+        }
+        OrdVariant::MissingNotetype => {
+            let cards = vec![card(0, 0), card(1, 2)];
+            let (nid, ids) = note(&mut col, many, &["lost", "back"], &["probe"], cards);
+            nids.push(nid);
+            cids.extend(ids);
+            // A notetype id with no row (no templates either), as a broken import leaves it.
+            col.storage
+                .db()
+                .execute("UPDATE notes SET mid = 4242 WHERE id = ?1", [nid])
+                .unwrap();
+        }
+        OrdVariant::AgreeingNotes => {
+            let twin = notetype(
+                &mut col,
+                "Twin",
+                &["Front", "Back"],
+                &["Card 1", "Card 2", "Card 3", EVIL_TEMPLATE],
+            );
+            let cards = vec![card(0, 3), card(2, 1)];
+            let (nid, ids) = note(&mut col, twin, &["twin", "back"], &["probe"], cards);
+            nids.push(nid);
+            cids.extend(ids);
+        }
+        OrdVariant::TemplatelessNotetype => {
+            let bare = notetype(&mut col, "Bare", &["Front", "Back"], &["Card 1"]);
+            let cards = vec![card(0, 2), card(1, 0)];
+            let (nid, ids) = note(&mut col, bare, &["bare", "back"], &["probe"], cards);
+            nids.push(nid);
+            cids.extend(ids);
+            // The notetype row stays and its templates go, as a broken import can leave it.
+            col.storage
+                .db()
+                .execute("DELETE FROM templates WHERE ntid = ?1", [bare.0])
+                .unwrap();
+        }
+    }
+    (col, nids, cids)
+}
+
+/// `sql` holds `card:<name>`'s pair form, `(n.mid = … AND c.ord = …)`. Matched on the
+/// `AND c.ord =` that only that form writes: `front:` also writes `(n.mid = … AND (n.flds …`.
+fn is_pair_form(sql: &str) -> bool {
+    sql.contains(" AND c.ord = ")
+}
+
+/// The cards-mode SQL and args of `search` in `col`.
+fn cards_sql(col: &Collection, search: &str) -> (String, Vec<String>) {
+    use super::sqlwriter::{SearchMode, build_query};
+    let nodes = super::parser::parse(search).unwrap();
+    build_query(col, &nodes, SearchMode::Cards, &SearchOrder::None).unwrap()
+}
+
+/// CARD-NAME-ORD-REWRITE (R1): when every note's notetype gives `card:<name>` the same ords,
+/// the term is written on cards alone (`c.ord = o` / `c.ord IN (…)`), so a notes-mode search
+/// groups by `c.nid` and its one-pass subquery reads cards without joining notes. A notetype
+/// with no notes ("Spare") does not count; a second notetype in use that agrees ("Twin") keeps
+/// the rewrite. The name is never in the SQL nor in the args.
+#[test]
+fn card_name_writes_ords_when_uniform() {
+    for variant in ORD_UNIFORM {
+        card_name_writes_ords_in(variant);
+    }
+}
+
+/// [`card_name_writes_ords_when_uniform`] on one [`OrdVariant`].
+fn card_name_writes_ords_in(variant: OrdVariant) {
+    use super::sqlwriter::{SearchMode, build_keyed_query, build_query, force_one_pass_form};
+    let (col, _, _) = ord_fixture(variant);
+    let cases = [
+        ("\"card:Card 1\"", "(c.ord = 0)"),
+        ("\"card:card 2\"", "(c.ord = 1)"),
+        ("card:Card*", "(c.ord IN (0,1,2))"),
+        ("card:*", "(c.ord IN (0,1,2,3))"),
+        (r#"card:"x' OR 1=1 --""#, "(c.ord = 3)"),
+        ("card:nothing", "(false)"),
+    ];
+    for (search, want) in cases {
+        let (sql, args) = cards_sql(&col, search);
+        let (_, body) = sql.split_once(" WHERE ").unwrap();
+        assert_eq!(body, want, "{variant:?} {search:?}: {sql}");
+        assert!(args.is_empty(), "{variant:?} {search:?}: {args:?}");
+        assert!(
+            !sql.contains("OR 1=1") && !sql.contains("Card"),
+            "{variant:?} {search:?}: {sql}"
+        );
+    }
+    let _matching = force_one_pass_form(Some(super::sqlwriter::OnePassForm::MatchingNotes));
+    let order = SearchOrder::Column {
+        column: BrowserColumn::Due,
+        reverse: false,
+    };
+    let nodes = super::parser::parse("\"card:Card 1\"").unwrap();
+    let (sql, _) = build_query(&col, &nodes, SearchMode::Notes, &order).unwrap();
+    let head = sql.split_once(" ORDER BY ").map_or("", |(head, _)| head);
+    assert!(head.ends_with(" GROUP BY c.nid"), "{variant:?}: {sql}");
+    assert!(
+        sql.contains(" WHERE c.nid IN (SELECT c.nid FROM cards c WHERE ((c.ord = 0)))"),
+        "{variant:?}: {sql}"
+    );
+    let keyed = build_keyed_query(&col, &nodes, SearchMode::Notes, BrowserColumn::Due).unwrap();
+    assert!(
+        keyed.sql(None).ends_with(" GROUP BY c.nid"),
+        "{}",
+        keyed.sql(None)
+    );
+}
+
+/// CARD-NAME-ORD-REWRITE (R2): Anki's pair form (`n.mid = … AND c.ord = …`) stays whenever the
+/// ords differ by notetype: a notetype in use that matches other ords ("Spare" notes, the
+/// main fixture's "Vocab" for `card:Card 1`), a note whose notetype row is missing, a note
+/// whose notetype has a row but no templates, and while
+/// [`force_template_pairs`](super::sqlwriter::force_template_pairs) holds, which also keeps a
+/// name that matches no template on the pair form's side (`false` reading both tables).
+#[test]
+fn card_name_keeps_pairs() {
+    let pairs = |col: &Collection, search: &str| {
+        let (sql, args) = cards_sql(col, search);
+        assert!(args.is_empty(), "{search:?}: {args:?}");
+        is_pair_form(&sql)
+    };
+    for variant in [
+        OrdVariant::SpareNotes,
+        OrdVariant::MissingNotetype,
+        OrdVariant::TemplatelessNotetype,
+    ] {
+        let (col, _, _) = ord_fixture(variant);
+        for search in ["\"card:Card 1\"", "card:Card*", "\"card:Card 2\""] {
+            assert!(pairs(&col, search), "{variant:?} {search:?}");
+        }
+    }
+    let f = fixture();
+    assert!(pairs(&f.col, "\"card:Card 1\""));
+    assert!(pairs(&f.col, "card:Recognition"));
+    let (col, _, _) = ord_fixture(OrdVariant::Uniform);
+    let notes_group_key = |col: &Collection, search: &str| {
+        use super::sqlwriter::{SearchMode, build_query};
+        let nodes = super::parser::parse(search).unwrap();
+        let order = SearchOrder::Column {
+            column: BrowserColumn::SortField,
+            reverse: false,
+        };
+        let (sql, _) = build_query(col, &nodes, SearchMode::Notes, &order).unwrap();
+        let head = sql.split_once(" ORDER BY ").map_or("", |(head, _)| head);
+        head.rsplit_once(" GROUP BY ")
+            .map_or("", |(_, key)| key)
+            .to_string()
+    };
+    assert_eq!(notes_group_key(&col, "card:nothing"), "c.nid");
+    {
+        let _pairs = super::sqlwriter::force_template_pairs();
+        assert!(pairs(&col, "\"card:Card 1\""));
+        // Forced, a name matching nothing is the pair form's `false`, which may read notes.
+        let (sql, _) = cards_sql(&col, "card:nothing");
+        assert_eq!(sql.split_once(" WHERE ").unwrap().1, "(false)");
+        assert_eq!(notes_group_key(&col, "card:nothing"), "n.id");
+    }
+    assert!(
+        !pairs(&col, "\"card:Card 1\""),
+        "the forced pair form leaked"
+    );
+}
+
+/// The searches of [`card_name_ords_match_pairs`]: name terms alone, negated, in an OR, with
+/// card-side and note-side terms, a glob, every template, and none.
+const ORD_SEARCHES: [&str; 12] = [
+    "\"card:Card 1\"",
+    "\"card:card 2\"",
+    "\"card:Card 3\"",
+    "card:Card*",
+    "card:*",
+    "card:nothing",
+    "-\"card:Card 1\"",
+    "\"card:Card 1\" OR is:suspended",
+    "\"card:Card 2\" is:review",
+    "\"card:Card 1\" deck:Cram",
+    "(\"card:Card 1\" OR \"card:Card 3\") tag:probe",
+    "\"card:Card 2\" front:note*",
+];
+
+/// CARD-NAME-ORD-REWRITE (R3): the `c.ord` rewrite returns the same rows, in the same order,
+/// as Anki's pair form (forced), for each [`OrdVariant`], both modes, no order and every
+/// sortable column in both directions, each one-pass form (by count and forced), with and
+/// without `sqlite_stat1`; so do the paged (`search_ids_page`) and keyed (`search_positions`,
+/// both paths) forms. Not vacuous: the rewrite is taken on many matching cases.
+#[test]
+fn card_name_ords_match_pairs() {
+    use super::positions::PositionPath;
+    use super::sqlwriter::{
+        OnePassForm, SearchMode, build_query, force_one_pass_form, force_template_pairs,
+    };
+    use BrowserColumn as C;
+    // Every sortable column (all but Question and Answer).
+    let columns = [
+        C::SortField,
+        C::Deck,
+        C::Due,
+        C::Interval,
+        C::Ease,
+        C::Stability,
+        C::Retrievability,
+        C::Reps,
+        C::Lapses,
+        C::CardCreated,
+        C::CardModified,
+        C::NoteModified,
+        C::Notetype,
+        C::Template,
+        C::Tags,
+        C::Position,
+        C::Flag,
+        C::OriginalPosition,
+        C::CardCount,
+    ];
+    let mut orders = vec![SearchOrder::None];
+    for column in columns {
+        for reverse in [false, true] {
+            orders.push(SearchOrder::Column { column, reverse });
+        }
+    }
+    let forms = [
+        None,
+        Some(OnePassForm::Having),
+        Some(OnePassForm::MatchingNotes),
+    ];
+    let mut rewritten = 0;
+    let mut compared = 0;
+    for variant in ORD_VARIANTS {
+        let (col, nids, cids) = ord_fixture(variant);
+        for with_stats in [false, true] {
+            if with_stats {
+                assert!(col.storage.refresh_planner_stats(true).unwrap());
+            }
+            for search in ORD_SEARCHES {
+                let nodes = super::parser::parse(search).unwrap();
+                for mode in [SearchMode::Cards, SearchMode::Notes] {
+                    let targets = if mode == SearchMode::Cards {
+                        &cids
+                    } else {
+                        &nids
+                    };
+                    for order in &orders {
+                        // The forced one-pass forms change only a notes-mode Due search.
+                        let notes_due = mode == SearchMode::Notes
+                            && matches!(
+                                order,
+                                SearchOrder::Column {
+                                    column: BrowserColumn::Due,
+                                    ..
+                                }
+                            );
+                        let order_forms = if notes_due { &forms[..] } else { &forms[..1] };
+                        for &form in order_forms {
+                            let _forced = force_one_pass_form(form);
+                            let case = format!(
+                                "{variant:?} {search:?} {mode:?} {order:?} {form:?} stats={with_stats}"
+                            );
+                            let run = |col: &Collection| {
+                                let (sql, args) = build_query(col, &nodes, mode, order).unwrap();
+                                let mut stmt = col.storage.db().prepare(&sql).unwrap();
+                                let mut ids: Vec<i64> = stmt
+                                    .query_map(rusqlite::params_from_iter(args.iter()), |row| {
+                                        row.get(0)
+                                    })
+                                    .unwrap()
+                                    .collect::<Result<_, _>>()
+                                    .unwrap();
+                                if *order == SearchOrder::None {
+                                    ids.sort_unstable();
+                                }
+                                let page = col.search_ids_page(search, mode, order, 1, 3).unwrap();
+                                let positions = match order {
+                                    SearchOrder::Column { column, reverse } => {
+                                        [PositionPath::Rank, PositionPath::Walk]
+                                            .map(|path| {
+                                                col.search_positions(
+                                                    search,
+                                                    mode,
+                                                    *column,
+                                                    *reverse,
+                                                    targets,
+                                                    Some(path),
+                                                )
+                                                .unwrap()
+                                            })
+                                            .to_vec()
+                                    }
+                                    _ => Vec::new(),
+                                };
+                                (sql, ids, page, positions)
+                            };
+                            let (pair_sql, want, want_page, want_positions) = {
+                                let _pairs = force_template_pairs();
+                                run(&col)
+                            };
+                            let (sql, got, page, positions) = run(&col);
+                            assert_eq!(got, want, "{case}: {sql} vs {pair_sql}");
+                            if *order != SearchOrder::None {
+                                assert_eq!(page, want_page, "{case} page");
+                            } else {
+                                assert_eq!(page.1, want_page.1, "{case} page count");
+                            }
+                            assert_eq!(positions, want_positions, "{case} positions");
+                            let rewrites = !is_pair_form(&sql);
+                            if ORD_UNIFORM.contains(&variant) {
+                                assert!(rewrites, "{case}: {sql}");
+                            } else if search != "card:nothing" {
+                                assert!(!rewrites, "{case}: {sql}");
+                            }
+                            rewritten += usize::from(rewrites && !want.is_empty());
+                            compared += usize::from(!want.is_empty());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Not vacuous: in each of the two agreeing variants, about 10 matching searches x
+    // (39 + 43) cases x 2 stats.
+    assert!(rewritten >= 2000, "{rewritten}");
+    assert!(compared >= 3 * rewritten / 2, "{compared}");
+}
+
+/// CARD-NAME-ORD-REWRITE round 1: the name is NFC-normalised before matching, as Anki's
+/// `norm(name)` (anki-ref `rslib/src/search/sqlwriter.rs:163-166`): `card:Réponse` typed
+/// decomposed (`e` + U+0301) finds the template stored composed (U+00E9), on the rewrite and
+/// on the forced pair form, in any case.
+#[test]
+fn card_name_is_nfc_normalised() {
+    use super::sqlwriter::force_template_pairs;
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    col.remove_all_notetypes_for_test().unwrap();
+    let ntid = notetype(
+        &mut col,
+        "Lang",
+        &["Front", "Back"],
+        &["Question", "R\u{e9}ponse"],
+    );
+    let deck = col.add_deck("Lang").unwrap().output;
+    let cards = (0..2)
+        .map(|ord| Card {
+            id: CardId(NOW * 1000 + i64::from(ord)),
+            deck_id: deck,
+            template_idx: ord,
+            ..Card::default()
+        })
+        .collect();
+    let (_, ids) = note(&mut col, ntid, &["front", "back"], &["lang"], cards);
+    for search in [
+        "card:Re\u{301}ponse",
+        "card:R\u{e9}ponse",
+        "card:RE\u{301}PONSE",
+    ] {
+        for forced in [false, true] {
+            let _pairs = forced.then(force_template_pairs);
+            let got = col
+                .search_ids(
+                    search,
+                    super::sqlwriter::SearchMode::Cards,
+                    &SearchOrder::None,
+                )
+                .unwrap();
+            assert_eq!(got, vec![ids[1]], "{search:?} forced={forced}");
+        }
+    }
 }

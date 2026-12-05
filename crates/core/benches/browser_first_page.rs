@@ -387,9 +387,25 @@ fn browser_first_page(c: &mut Criterion) {
 
 /// NOTES-DUE-PROBE: `n` cards on `n / 2` notes of two cards each (templates "Card 1" and
 /// "Card 2", the same due mix as above), every card in Default. `card:Card 1` matches half the
-/// cards, but the `IN` form would read every card of their notes, all of them: the probe must
-/// take the `HAVING` form. `deck:Default` (every card) is the control.
+/// cards, under the 3/5 threshold, so the probe takes the `IN` form, which then reads every
+/// card of their notes (`one_pass_form_counts_matched_cards_only`). Every note has the same
+/// notetype, so CARD-NAME-ORD-REWRITE writes it as `c.ord = 0` on cards alone (no notes join,
+/// `GROUP BY c.nid`). `deck:Default` (every card) is the control.
 fn browser_two_card_notes(c: &mut Criterion) {
+    two_card_notes(c, false);
+}
+
+/// CARD-NAME-ORD-REWRITE baseline: the same collection plus one note of a second notetype in
+/// use, "Swapped" ("Card 2" at ord 0, "Card 1" at ord 1). The notetypes in use no longer agree
+/// on `card:Card 1`'s ord, so it keeps Anki's `(n.mid, c.ord)` pair form (notes joined,
+/// `GROUP BY n.id`): the cost the rewrite saves.
+fn browser_two_card_notes_pairs(c: &mut Criterion) {
+    two_card_notes(c, true);
+}
+
+/// [`browser_two_card_notes`], plus the "Swapped" note when `swapped`
+/// ([`browser_two_card_notes_pairs`], which times `card:Card 1` only).
+fn two_card_notes(c: &mut Criterion, swapped: bool) {
     // At least 2 notes, so the index_of note below exists for a tiny `JADE_BENCH_N`.
     let n: i64 = std::env::var("JADE_BENCH_N")
         .ok()
@@ -421,7 +437,13 @@ fn browser_two_card_notes(c: &mut Criterion) {
         templates,
         ..Notetype::default()
     };
+    let swapped_ntid = Notetype {
+        name: "Swapped".into(),
+        templates: nt.templates.iter().rev().cloned().collect(),
+        ..nt.clone()
+    };
     let ntid = col.add_notetype(nt).unwrap().output;
+    let swapped_ntid = col.add_notetype(swapped_ntid).unwrap().output;
     col.close().unwrap();
 
     let db = rusqlite::Connection::open(&path).unwrap();
@@ -465,12 +487,28 @@ fn browser_two_card_notes(c: &mut Criterion) {
                 card.execute([cid, nid, ord, ctype, queue, due]).unwrap();
             }
         }
+        if swapped {
+            // One note of the second notetype, its two cards new, after every other id.
+            let nid = n / 2 + 1;
+            note.execute(rusqlite::params![
+                nid,
+                swapped_ntid.0,
+                "swapped\x1fback",
+                "swapped"
+            ])
+            .unwrap();
+            for ord in 0..2 {
+                card.execute([2 * nid - 1 + ord, nid, ord, 0, 0, 2 * nid + ord])
+                    .unwrap();
+            }
+        }
     }
     db.execute_batch("COMMIT").unwrap();
     // The probe's case, checked once before timing: `card:Card 1` (ord 0) matches under 3/5 of
-    // the cards, but its notes hold every card, so the probe must pick `HAVING`. The bench
-    // cannot see the SQL core builds (no public accessor); `one_pass_form_counts_sibling_cards`
-    // pins the `HAVING` form for this search string.
+    // the cards, but its notes hold every card. The probe counts matched cards only, so it picks
+    // `IN`. The bench cannot see the SQL core builds (no public accessor);
+    // `one_pass_form_counts_matched_cards_only` pins the `IN` form and
+    // `card_name_writes_ords_when_uniform` the `c.ord` rewrite.
     let (all, matched): (i64, i64) = db
         .query_row("SELECT COUNT(*), SUM(ord = 0) FROM cards", [], |row| {
             Ok((row.get(0)?, row.get(1)?))
@@ -497,10 +535,18 @@ fn browser_two_card_notes(c: &mut Criterion) {
         BrowserColumn::Deck,
     ];
     let one = [(n / 4).max(1)];
-    for (name, search) in [
-        ("card:Card 1, half the cards", "\"card:Card 1\""),
-        ("deck: every card", "deck:Default"),
-    ] {
+    let cases: &[(&str, &str)] = if swapped {
+        &[(
+            "card:Card 1, half the cards, 2 notetypes in use (pairs)",
+            "\"card:Card 1\"",
+        )]
+    } else {
+        &[
+            ("card:Card 1, half the cards", "\"card:Card 1\""),
+            ("deck: every card", "deck:Default"),
+        ]
+    };
+    for &(name, search) in cases {
         for (dir, reverse) in [("", false), (" DESC", true)] {
             c.bench_function(
                 &format!("two-card notes: paged by Due{dir} (notes, {name}) + 50 rows"),
@@ -549,6 +595,6 @@ fn browser_two_card_notes(c: &mut Criterion) {
 criterion_group! {
     name = benches;
     config = Criterion::default().sample_size(10);
-    targets = browser_first_page, browser_two_card_notes
+    targets = browser_first_page, browser_two_card_notes, browser_two_card_notes_pairs
 }
 criterion_main!(benches);
