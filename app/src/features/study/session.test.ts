@@ -529,3 +529,77 @@ describe("StudySession", () => {
     expect(t.snap().current?.queued.card.id).toBe(1);
   });
 });
+
+// §5.3 / §2.5: the next card's first frame must not wait for the queue refresh. The answer is
+// written at once; reading the queue (counts, prefetch: more React commits and a card-frame load)
+// waits until the next card has painted.
+describe("StudySession waits for the next card's paint before refreshing the queue", () => {
+  it("writes the answer at once, reads the queue only after the paint", async () => {
+    const f = fakeApi(4);
+    let painted: () => void = () => undefined;
+    const paints: Promise<void>[] = [];
+    const session = new StudySession(f.api, {
+      now: () => 1_000_000,
+      afterNextPaint: () => {
+        const p = new Promise<void>((resolve) => {
+          painted = resolve;
+        });
+        paints.push(p);
+        return p;
+      },
+    });
+    await session.start();
+    await settle();
+    const queueReads = f.calls.queuedCards;
+    const renders = f.calls.render;
+    session.reveal();
+    session.answer("good");
+    await settle();
+    expect(session.getSnapshot().current?.queued.card.id).toBe(2);
+    expect(f.answers).toHaveLength(1);
+    expect(paints).toHaveLength(1);
+    expect(f.calls.queuedCards, "queue read before the paint").toBe(queueReads);
+    expect(f.calls.render, "prefetch rendered before the paint").toBe(renders);
+    painted();
+    await settle();
+    expect(f.calls.queuedCards).toBe(queueReads + 1);
+    expect(session.getSnapshot().next?.queued.card.id).toBe(3);
+  });
+
+  it("without the option nothing waits (tests, the gallery)", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    const queueReads = t.calls.queuedCards;
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.calls.queuedCards).toBe(queueReads + 1);
+  });
+});
+
+describe("StudySession does not wait for the paint once the user acts again", () => {
+  it("a reveal before the paint refreshes the queue at once, so a fast answer has its next card", async () => {
+    const f = fakeApi(4);
+    const session = new StudySession(f.api, {
+      now: () => 1_000_000,
+      // A paint that never comes: only the user's next key can end the wait.
+      afterNextPaint: () => new Promise<void>(() => undefined),
+    });
+    await session.start();
+    await settle();
+    session.reveal();
+    session.answer("good");
+    await settle();
+    const queueReads = f.calls.queuedCards;
+    session.reveal();
+    await settle();
+    expect(f.calls.queuedCards).toBe(queueReads + 1);
+    expect(session.getSnapshot().next?.queued.card.id).toBe(3);
+    session.answer("good");
+    await settle();
+    expect(session.getSnapshot().phase).toBe("question");
+    expect(session.getSnapshot().current?.queued.card.id).toBe(3);
+    expect(f.answers).toHaveLength(2);
+  });
+});

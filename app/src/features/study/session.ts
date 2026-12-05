@@ -98,6 +98,13 @@ export interface StudySessionOptions {
    * before the queue is read; the study screen re-reads the script there.
    */
   onStart?: () => void;
+  /**
+   * Resolves once the next card has painted (the study screen: `afterNextPaint`). The queue
+   * refresh after an answer (counts, prefetch: more React commits and a card-frame load) waits
+   * for it, so the next card's first frame and its fade are not held up (§2.5, §5.3). The answer
+   * itself is written at once. Without it nothing waits (tests, the gallery).
+   */
+  afterNextPaint?: () => Promise<void>;
 }
 
 /** A-P11.04: grading keys from the card frame need the answer shown this long. */
@@ -160,6 +167,9 @@ export class StudySession {
    */
   private readonly customizing = new Map<CardId, { original: string; run: number }>();
   private readonly onStart: StudySessionOptions["onStart"];
+  private readonly afterNextPaint: StudySessionOptions["afterNextPaint"];
+  /** Ends the wait for the next card's paint early: the user acted again (reveal, answer). */
+  private hurryPaint: (() => void) | null = null;
   /**
    * The not-at-top backstop restarts once per refusal streak: a second refusal before any answer
    * succeeds shows the error. A successful answer or the user's `start()` re-arms it.
@@ -180,6 +190,7 @@ export class StudySession {
     this.onLeech = options.onLeech;
     this.customizer = options.customizer;
     this.onStart = options.onStart;
+    this.afterNextPaint = options.afterNextPaint;
   }
 
   // ───────────────────────────── store interface ─────────────────────────────
@@ -283,6 +294,7 @@ export class StudySession {
   }
 
   reveal(): void {
+    this.hurryPaint?.();
     if (this.snapshot.phase === "question") {
       this.revealedAt = this.now();
       this.set({ phase: "answer" });
@@ -304,6 +316,7 @@ export class StudySession {
   answer(rating: Rating): void {
     const { phase, current } = this.snapshot;
     if (phase !== "answer" || !current) return;
+    this.hurryPaint?.();
     const { queued } = current;
     this.revealedAt = null;
     const { newState, customData } = chosenAnswer(queued.states, this.customFor(queued), rating);
@@ -346,6 +359,17 @@ export class StudySession {
         if (gen === this.generation) this.pendingAnswers -= 1;
         // A later answer is already queued: it will refresh with fresher data.
         if (this.pendingAnswers > 0 || gen !== this.generation) return;
+        const paint = this.afterNextPaint;
+        if (paint) {
+          // A reveal or an answer during the wait ends it: a fast answer then finds its next card
+          // prefetched instead of a loading state that would drop its keys.
+          await new Promise<void>((resolve) => {
+            this.hurryPaint = resolve;
+            void paint().then(resolve);
+          });
+          this.hurryPaint = null;
+          if (this.pendingAnswers > 0 || gen !== this.generation) return;
+        }
         const queue = await this.api.queuedCards(this.fetchLimit);
         if (gen !== this.generation || this.pendingAnswers > 0) return;
         await this.reconcile(queue, gen);

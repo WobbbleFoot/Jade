@@ -15,6 +15,7 @@ import { useConfigChanged } from "./custom-scheduling/live";
 import type { ScriptSandbox } from "./custom-scheduling/runner";
 import { Reviewer } from "./Reviewer";
 import { peekStudyScope, resetStudyScope } from "./scope";
+import { afterNextPaint } from "./paint";
 import { type StudyApi, StudySession } from "./session";
 import { STUDY_STRINGS } from "./strings";
 
@@ -59,9 +60,10 @@ export function StudyScreen({
         }
       : null;
     let starts = 0;
-    const session: StudySession = new StudySession(
-      scoped,
-      c
+    const session: StudySession = new StudySession(scoped, {
+      // The queue refresh after an answer waits for the next card's first frames (§2.5, §5.3).
+      afterNextPaint: () => afterNextPaint(),
+      ...(c
         ? {
             customizer: (q) => c.customize(q),
             // Undo/Redo and retry restart the session; Undo of a script save made in this window
@@ -75,8 +77,8 @@ export function StudyScreen({
               if (starts > 1) void c.refresh();
             },
           }
-        : {},
-    );
+        : {}),
+    });
     return { customizer: c, scope, session, reread };
   });
   useConfigChanged(reread);
