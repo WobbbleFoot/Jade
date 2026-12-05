@@ -658,7 +658,7 @@ describe("AppFrame wired screens and sheets (FRAME-WIRE-3)", () => {
     let reported: number | null = null;
     function ReportingStudy({ onStudyDeck }: ScreenContext) {
       useEffect(() => {
-        onStudyDeck?.(reported);
+        onStudyDeck?.(Promise.resolve(reported));
       }, [onStudyDeck]);
       return <Fake name="study" />;
     }

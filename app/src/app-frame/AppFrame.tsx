@@ -84,6 +84,7 @@ import {
 import { installPreloadIntent } from "./preload-intent";
 import { createScrollMemory } from "./scroll-memory";
 import { useScrolledUnder } from "./useScrolledUnder";
+import { readCurrentDeck } from "./current-deck";
 import { deckSearch } from "../features/deck/model";
 import { useAppSettings } from "../features/settings/AppSettings";
 import { markStartup } from "./startup-marks";
@@ -300,6 +301,14 @@ export function AppFrame({
   // The deck Study reports it is studying (`onStudyDeck`; null: the whole collection, none known,
   // or Study gone). Custom study from Study uses only this.
   const [studyDeck, setStudyDeck] = useState<number | null>(null);
+  /** Study's latest read of its deck: custom study waits for it, so an early shortcut can't toast. */
+  const studyDeckRead = useRef<Promise<number | null>>(Promise.resolve(null));
+  const reportStudyDeck = useCallback((read: Promise<number | null>) => {
+    studyDeckRead.current = read;
+    void read.then((deck) => {
+      if (studyDeckRead.current === read) setStudyDeck(deck);
+    });
+  }, []);
   const routeDeck = route.screen === "deck" && route.param ? Number(route.param) : undefined;
   const customStudyDeck = routeDeck ?? (studying ? (studyDeck ?? undefined) : undefined);
   const collapsed = narrow ? !narrowOpen : wideCollapsed;
@@ -413,13 +422,15 @@ export function AppFrame({
   };
   // Study opens on the deck the screen asked for (null: Study All), else the deck being looked at,
   // else the collection's current deck; its full name is the Reviewer's heading. A name that
-  // cannot be read leaves the heading out. `replaceEntry`: Study replaces the entry on show.
-  const study = (deckId?: number | null, replaceEntry = false) => {
+  // cannot be read leaves the heading out. `replaceKey`: replace that Study entry, and only while
+  // it is still the one on show (the user may have left it while the deck was read).
+  const study = (deckId?: number | null, replaceKey: number | null = null) => {
     const viewed = route.screen === "deck" && route.param ? Number(route.param) : null;
     const id = deckId !== undefined ? deckId : (viewed ?? settings.lastDeckId);
     const open = (param?: string) => {
-      if (replaceEntry) move((state) => replace(state, { screen: "study", param }), "forward");
-      else go("study", param);
+      if (replaceKey === null) go("study", param);
+      else if (entryKey(pending.current ?? navNow.current) === replaceKey)
+        move((state) => replace(state, { screen: "study", param }), "forward");
     };
     if (id === null) open();
     else
@@ -522,8 +533,20 @@ export function AppFrame({
     // Custom study applies to the open deck or the one being studied; elsewhere it says to open one.
     ...(overlayRegistry.customStudy && {
       customStudy: () => {
-        if (customStudyDeck !== undefined) setOverlay("customStudy");
-        else toast.show({ id: "custom-study-needs-deck", title: STRINGS.toast.openDeckFirst });
+        const needsDeck = () => {
+          toast.show({ id: "custom-study-needs-deck", title: STRINGS.toast.openDeckFirst });
+        };
+        if (routeDeck !== undefined) setOverlay("customStudy");
+        else if (!studying) needsDeck();
+        else {
+          const read = studyDeckRead.current;
+          void read.then((deck) => {
+            // Study changed (left, Keep going) while its read was pending: that read is not asked.
+            if (studyDeckRead.current !== read) return;
+            if (deck === null) needsDeck();
+            else setOverlay("customStudy");
+          });
+        }
       },
     }),
     ...(overlayRegistry.cardInfo && {
@@ -752,7 +775,8 @@ export function AppFrame({
         className="flex min-h-0 flex-1 flex-col overflow-auto"
       >
         <Screen
-          key={routeKey(route)}
+          // Study is keyed on its entry too: a replaced Study entry is a new session.
+          key={route.screen === "study" ? `${routeKey(route)}#${entryKey(nav)}` : routeKey(route)}
           screen={route.screen}
           param={route.param}
           registry={screenRegistry}
@@ -767,7 +791,7 @@ export function AppFrame({
             go("deck", String(deckId));
           }}
           onStudy={study}
-          onStudyDeck={setStudyDeck}
+          onStudyDeck={reportStudyDeck}
           onOpenStats={(deckId) => {
             // The deck is handed to Statistics in the route, as its search. Only its name is read;
             // nothing is written, so no undo entry and "Study" still starts where it did. An
@@ -832,9 +856,10 @@ export function AppFrame({
             // Custom study built a deck and made it current: study it. From inside Study this
             // replaces the Study entry, so End Session does not land in the old one.
             onStudy={() => {
-              const inStudy = studying;
-              void currentDeck().then((id) => {
-                study(id, inStudy);
+              const studyEntry = studying ? entryKey(pending.current ?? navNow.current) : null;
+              // An unreadable deck is not Study All (null): fall back to the usual heading.
+              void readCurrentDeck().then((id) => {
+                study(id ?? undefined, studyEntry);
               });
             }}
             onBrowse={(search) => {
@@ -895,16 +920,6 @@ function MenuEntries({
       })}
     </>
   );
-}
-
-/** Core's current deck (`curDeck`, read fresh), or null when it is unreadable. */
-async function currentDeck(): Promise<number | null> {
-  try {
-    const result = await commands.configGetJson("curDeck");
-    return result.status === "ok" && typeof result.data === "number" ? result.data : null;
-  } catch {
-    return null;
-  }
 }
 
 /** The full "A::B" name of a deck, or "" when it is unreadable. */
