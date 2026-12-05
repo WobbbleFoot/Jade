@@ -45,11 +45,14 @@ async function mountEnd(
     cards = 0,
     wrap = (n: ReactNode) => n,
     later = 0,
+    due = 0,
   }: {
     cards?: number;
     wrap?: (n: ReactNode) => ReactNode;
     /** Cards only a collection read finds (Keep going's; other decks' cards). */
     later?: number;
+    /** Learning cards that come due after the first read (any later read finds them). */
+    due?: number;
   } = {},
 ) {
   const { handlers } = buildMockHandlers("typical");
@@ -64,8 +67,9 @@ async function mountEnd(
     studySessionSummary: spies.summary,
     ...overrides,
   });
-  const f = fakeApi(cards + later);
-  const kept = later > 0 ? f.queue.splice(cards) : [];
+  const f = fakeApi(cards + later + due);
+  const learning = f.queue.splice(cards + later);
+  const kept = f.queue.splice(cards);
   const scopes: (StudyScope | undefined)[] = [];
   const limits: number[] = [];
   const api = {
@@ -75,6 +79,7 @@ async function mountEnd(
       limits.push(limit);
       // Other decks' cards: a collection read takes them in.
       if (scope === "collection") f.queue.push(...kept.splice(0));
+      if (scopes.length > 1) f.queue.push(...learning.splice(0));
       return f.api.queuedCards(limit, scope);
     },
   };
@@ -331,10 +336,27 @@ describe("the next card's wait (r1 #2, #4)", () => {
     expect(screen.getByText("Tomorrow")).toBeInTheDocument();
   });
 
-  it('core\'s clamped 0 shows no wait tile, never a stuck "0 s"', async () => {
-    await mountEnd("default", { studyCongratsInfo: waiting(0) });
+  it("core's clamped 0 (a learning card due now) restarts the session at once (r1b #1)", async () => {
+    const t = await mountEnd("default", { studyCongratsInfo: waiting(0) }, { due: 1 });
+    expect(t.scopes).toEqual(["currentDeck", "currentDeck"]);
+    expect(screen.getByRole("button", { name: /Show Answer/ })).toBeInTheDocument();
+    expect(screen.queryByRole("timer")).toBeNull();
+  });
+
+  it("a due-now restart that finds no card is not repeated: the end screen shows (r1b #1)", async () => {
+    const t = await mountEnd("default", { studyCongratsInfo: waiting(0) });
+    expect(t.scopes).toEqual(["currentDeck", "currentDeck"]);
+    expect(headline()).toHaveTextContent("6 cards done.");
     expect(screen.queryByRole("timer")).toBeNull();
     expect(screen.queryByText("0 s")).toBeNull();
+    expect(screen.getByText("Tomorrow")).toBeInTheDocument();
+  });
+
+  it("no learning card left: the next day, no restart (r1b #1)", async () => {
+    const t = await mountEnd("default", {
+      studyCongratsInfo: () => congrats({ learnRemaining: 0, secsUntilNextLearn: 0 }),
+    });
+    expect(t.scopes).toEqual(["currentDeck"]);
     expect(screen.getByText("Tomorrow")).toBeInTheDocument();
   });
 
@@ -501,7 +523,7 @@ const data = (over: Partial<EndData> = {}): EndData => ({
   ...over,
 });
 
-function renderEnd(d: EndData | null, more: { onWaitOver?: () => void } = {}) {
+function renderEnd(d: EndData | null, more: { onWaitOver?: () => boolean } = {}) {
   const actions = { onKeepGoing: vi.fn(), onBackToday: vi.fn() };
   const utils = renderThemed(<StudyEnd data={d} {...actions} {...more} />);
   return { ...actions, ...utils };

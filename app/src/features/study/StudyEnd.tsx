@@ -33,8 +33,11 @@ export interface StudyEndActions {
 export interface StudyEndProps extends StudyEndActions {
   /** Null while it loads. */
   data: EndData | null;
-  /** The countdown to the next learning card reached 0: the card is due. */
-  onWaitOver?: () => void;
+  /**
+   * A learning card is due (the countdown reached 0, or core said it is due now): study it.
+   * Answers false when it will not restart (it just did, and found no card).
+   */
+  onWaitOver?: () => boolean;
   /** Keep going may be offered (not after a collection session: it would study the same set). */
   canKeepGoing?: boolean;
 }
@@ -92,18 +95,29 @@ export function StudyEnd({
 }: StudyEndProps) {
   const headingId = useId();
   const root = useRef<HTMLDivElement>(null);
-  const loaded = data !== null;
+  // A learning card due now: the session restarts at once, and the end screen keeps its loading
+  // shape meanwhile (no flash). If it will not restart, the end screen shows, with no wait.
+  const dueNow = data?.nextLearnSecs === 0;
+  const [refused, setRefused] = useState(false);
+  const waitOver = useRef(onWaitOver);
+  useEffect(() => {
+    waitOver.current = onWaitOver;
+  });
+  useEffect(() => {
+    if (dueNow && waitOver.current?.() !== true) setRefused(true);
+  }, [dueNow]);
+  const shown = data !== null && (!dueNow || refused);
   // The card area that held focus is gone: the end screen's one action takes it (WCAG 2.4.3).
   useEffect(() => {
-    if (loaded && focusIsLost())
+    if (shown && focusIsLost())
       root.current
         ?.querySelector<HTMLElement>("[data-screen-action]")
         ?.focus({ preventScroll: true });
-  }, [loaded]);
-  const wait = data?.nextLearnSecs ?? null;
+  }, [shown]);
+  const wait = dueNow ? null : (data?.nextLearnSecs ?? null);
   const left = useCountdown(wait ?? 0, onWaitOver);
 
-  if (data === null) {
+  if (!shown) {
     // The screen's shape, shown after 150 ms (each Skeleton waits on its own).
     return (
       <div className={COLUMN} role="status" aria-busy="true" aria-label={S.loading}>
@@ -200,7 +214,7 @@ export function StudyEndLoader({
   ...actions
 }: StudyEndActions & {
   load: () => Promise<EndData>;
-  onWaitOver: () => void;
+  onWaitOver: () => boolean;
   canKeepGoing: boolean;
 }) {
   const [data, setData] = useState<EndData | null>(null);
