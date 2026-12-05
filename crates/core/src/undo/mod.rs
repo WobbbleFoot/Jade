@@ -183,9 +183,6 @@ impl Collection {
         });
         let rows = self.storage.stop_recording();
         self.state.undo.marks = None;
-        if rows.iter().any(|r| r.table == Table::Revlog) {
-            self.invalidate_estimate_cache();
-        }
         match result.and_then(|ok| self.storage.commit_trx().map(|()| ok)) {
             Ok((output, changes)) => Ok((output, changes, rows)),
             Err(err) => {
@@ -228,9 +225,6 @@ impl Collection {
     /// the transaction rolls back and both stacks are cleared (the history no longer matches
     /// the data).
     fn replay(&mut self, entry: &UndoEntry, undo: bool) -> Result<OpChanges> {
-        if entry.rows.iter().any(|r| r.table == Table::Revlog) {
-            self.invalidate_estimate_cache();
-        }
         self.storage.begin_trx()?;
         let result = (|| {
             if undo {
