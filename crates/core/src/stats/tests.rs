@@ -279,8 +279,9 @@ fn days_limit_the_period() {
     assert_eq!(g.hours.iter().map(|h| h.total).sum::<u32>(), 4);
     assert_eq!(g.buttons.mature, [0, 0, 1, 0]);
     assert_eq!(g.added, [day(-5, 3), day(-1, 1), day(0, 1)]);
-    // True retention keeps its own periods.
-    assert_eq!(g.true_retention.all_time.mature, cell(2, 0));
+    // True retention reads only the range's revlog, from a day before it, as Anki does
+    // (rslib/src/stats/graphs/mod.rs:43-57): the 400-day-old mature pass drops out of all time.
+    assert_eq!(g.true_retention.all_time.mature, cell(1, 0));
 
     let g = f.col.graphs("deck:Default", 2).unwrap();
     assert_eq!(g.added, [day(-1, 1), day(0, 1)]);
@@ -336,6 +337,142 @@ fn true_retention_counts_rows_as_anki_does() {
 #[test]
 fn true_retention_rows_keep_the_answers_bound() {
     assert!(graphs::TRUE_RETENTION_ROWS.starts_with(&format!("{} AND ", graphs::ANSWERS)));
+}
+
+/// Anki's Today counts a mature answer by `lastIvl` alone, whatever the row kind
+/// (rslib/src/stats/graphs/today.rs:29-35).
+#[test]
+fn today_mature_counts_any_kind_like_anki() {
+    let mut f = Fixture::new();
+    let a = f.a;
+    rev(&f.col, f.today_start + 100, a, 3, 30, 1000, 2); // relearn, lastIvl 30: mature pass
+    rev(&f.col, f.today_start + 200, a, 1, 25, 1000, 3); // filtered, lastIvl 25: mature fail
+    rev(&f.col, f.today_start + 300, a, 3, 30, 1000, 0); // learn, lastIvl 30: mature pass
+    let t = f.col.graphs("deck:Default", 0).unwrap().today;
+    // The fixture's one mature review pass, plus the three rows above.
+    assert_eq!((t.mature_count, t.mature_correct), (4, 3));
+}
+
+/// Anki's Hourly Breakdown skips filtered rows (rslib/src/stats/graphs/hours.rs:32-40).
+#[test]
+fn hours_skip_filtered_rows_like_anki() {
+    let mut f = Fixture::new();
+    let a = f.a;
+    // Three hours into the study day: 7 o'clock with rollover 4.
+    rev(&f.col, f.today_start + 3 * 3600 + 10, a, 3, 30, 1000, 3);
+    let g = f.col.graphs("deck:Default", 0).unwrap();
+    assert_eq!((g.hours[7].total, g.hours[7].correct), (0, 0));
+    assert_eq!(g.hours.iter().map(|h| h.total).sum::<u32>(), 6);
+}
+
+/// Anki's Answer Buttons put filtered rows in Learning, whatever `lastIvl`
+/// (rslib/src/stats/graphs/buttons.rs:72-76).
+#[test]
+fn buttons_put_filtered_rows_in_learning_like_anki() {
+    let mut f = Fixture::new();
+    let a = f.a;
+    rev(&f.col, f.today_start + 100, a, 3, 30, 1000, 3); // filtered, Good, lastIvl 30
+    rev(&f.col, f.today_start + 200, a, 1, 5, 1000, 3); // filtered, Again, lastIvl 5
+    let b = f.col.graphs("deck:Default", 0).unwrap().buttons;
+    assert_eq!(
+        b,
+        ButtonCounts {
+            learning: [1, 1, 2, 0],
+            young: [1, 0, 0, 1],
+            mature: [0, 0, 2, 0],
+        }
+    );
+}
+
+/// With a range, Anki loads the revlog from a day before it (`next_day_at − (days + 1)` days,
+/// rslib/src/stats/graphs/mod.rs:43-57, storage/revlog/mod.rs:122-133, 175-180), and true
+/// retention sees only those rows (retention.rs:16-45).
+#[test]
+fn true_retention_window_starts_a_day_before_the_range() {
+    let mut f = Fixture::new();
+    let b = f.b;
+    let start = f.next_day_at - 8 * DAY; // 7-day range: the window opens 8 days back
+    rev(&f.col, start, b, 3, 30, 1000, 1); // first second of the window: counted
+    rev(&f.col, start - 1, b, 3, 30, 1000, 1); // one second before it: not counted
+    let t = f.col.graphs("deck:Default", 7).unwrap().true_retention;
+    // Today's mature pass plus the boundary row; the 400-day-old row is out too.
+    assert_eq!(t.all_time.mature, cell(2, 0));
+    assert_eq!(t.year.mature, cell(2, 0));
+    // Day −7 is outside the week (Anki's week is the last 7 days).
+    assert_eq!(t.week.mature, cell(1, 0));
+    // All time without a range sees every row.
+    let all = f.col.graphs("deck:Default", 0).unwrap().true_retention;
+    assert_eq!(all.all_time.mature, cell(4, 0));
+}
+
+/// Anki's true-retention periods end at the next day start (retention.rs:17-45, 63-64), so a
+/// row dated after today (a clock skew or a synced future row) counts nowhere. Today's own
+/// stats stay open-ended, as in Anki (today.rs:12-16).
+#[test]
+fn true_retention_ignores_rows_after_today_like_anki() {
+    let mut f = Fixture::new();
+    let before = f.col.graphs("deck:Default", 0).unwrap();
+    let b = f.b;
+    rev(&f.col, f.next_day_at, b, 3, 30, 1000, 1); // first second of tomorrow
+    rev(&f.col, f.next_day_at + 5 * DAY, b, 1, 30, 1000, 1); // five days ahead
+    let after = f.col.graphs("deck:Default", 0).unwrap();
+    assert_eq!(after.true_retention, before.true_retention);
+    assert_eq!(
+        after.today.answer_count,
+        before.today.answer_count + 2,
+        "Today stays open-ended"
+    );
+}
+
+/// A foreign or damaged file can hold NULL in `lastIvl` (our schema and Anki's say NOT NULL,
+/// so the test rebuilds `revlog` without the constraint to model that file). The row reads as
+/// young (`COALESCE(lastIvl, 0)`, as the insights tree does) and must not fail the graphs.
+#[test]
+fn a_null_last_interval_row_does_not_fail_graphs() {
+    let mut f = Fixture::new();
+    f.col
+        .storage
+        .db()
+        .execute_batch(
+            "ALTER TABLE revlog RENAME TO revlog_strict; \
+             CREATE TABLE revlog (id integer PRIMARY KEY, cid integer NOT NULL, \
+               usn integer NOT NULL, ease integer NOT NULL, ivl integer NOT NULL, \
+               lastIvl integer, factor integer NOT NULL, time integer NOT NULL, \
+               type integer NOT NULL); \
+             INSERT INTO revlog SELECT * FROM revlog_strict; \
+             DROP TABLE revlog_strict; \
+             CREATE INDEX ix_revlog_usn ON revlog (usn); \
+             CREATE INDEX ix_revlog_cid ON revlog (cid);",
+        )
+        .unwrap();
+    let before = f.col.graphs("deck:Default", 0).unwrap();
+    exec(
+        &f.col,
+        "INSERT INTO revlog (id, cid, usn, ease, ivl, lastIvl, factor, time, type) \
+         VALUES (?1, ?2, 0, 3, 1, NULL, 2500, 1000, 1)",
+        rusqlite::params![(f.today_start + 500) * 1000, f.b.0],
+    );
+    let g = f.col.graphs("deck:Default", 0).unwrap();
+    let today = |g: &GraphsData| g.reviews.iter().find(|d| d.day == 0).unwrap().young;
+    assert_eq!(today(&g), today(&before) + 1);
+    assert_eq!(
+        g.true_retention.today.young,
+        cell(
+            before.true_retention.today.young.passed + 1,
+            before.true_retention.today.young.failed
+        )
+    );
+    // Today skips it in the mature totals (TOTAL ignores NULL); Buttons put it in Young.
+    assert_eq!(
+        (g.today.mature_count, g.today.mature_correct),
+        (before.today.mature_count, before.today.mature_correct)
+    );
+    assert_eq!(g.today.answer_count, before.today.answer_count + 1);
+    let mut young = before.buttons.young;
+    young[2] += 1;
+    assert_eq!(g.buttons.young, young);
+    assert_eq!(g.buttons.mature, before.buttons.mature);
+    assert_eq!(g.buttons.learning, before.buttons.learning);
 }
 
 #[test]

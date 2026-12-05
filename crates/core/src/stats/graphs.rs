@@ -6,9 +6,14 @@
 //!   rollover through `next_day_at`: `day = floor((secs − next_day_at) / 86400) + 1`.
 //! - Answers are rows with `ease` 1–4 and kind learn / review / relearn / filtered; manual and
 //!   rescheduled rows are left out.
-//! - Young/mature reviews split on the interval *before* the answer (`lastIvl` < 21 days).
+//! - Young/mature reviews split on the interval *before* the answer (`lastIvl` < 21 days; a
+//!   NULL `lastIvl` from a damaged file reads as 0, young).
 //! - `days` limits the revlog-based series and the future-due / added ranges (0 = all time);
-//!   Today and True Retention use their own fixed periods.
+//!   Today uses its own fixed period.
+//! - Revlog parity (ANALYSIS §22 "RULE (Stats graphs, revlog)"): Today's mature split counts
+//!   every answer kind; Hours skip filtered rows; Answer Buttons put filtered rows in Learning;
+//!   True Retention reads the revlog from a day before the range (`next_day_at − (days + 1)`
+//!   days, all of it when `days` is 0) up to the next day start.
 
 use std::collections::BTreeMap;
 
@@ -176,7 +181,7 @@ impl Collection {
             hours: self.hours(&scope, nda, since_ms, prefs.rollover)?,
             buttons: self.buttons(&scope, since_ms)?,
             added: self.added(&scope, nda, days)?,
-            true_retention: self.true_retention(&scope, nda)?,
+            true_retention: self.true_retention(&scope, nda, days)?,
             fsrs,
             rollover_hour: prefs.rollover,
             today_date: self.study_day_date(&timing),
@@ -190,8 +195,8 @@ impl Collection {
     fn today_stats(&self, scope: &Scope, nda: i64) -> Result<TodayStats> {
         let sql = format!(
             "SELECT COUNT(*), TOTAL(r.time), TOTAL(r.ease > 1), \
-               TOTAL(r.type = 1 AND r.lastIvl >= {MATURE_DAYS} AND r.ease > 1), \
-               TOTAL(r.type = 1 AND r.lastIvl >= {MATURE_DAYS}), \
+               TOTAL(r.lastIvl >= {MATURE_DAYS} AND r.ease > 1), \
+               TOTAL(r.lastIvl >= {MATURE_DAYS}), \
                TOTAL(r.type = 0), TOTAL(r.type = 1), TOTAL(r.type = 2), TOTAL(r.type = 3) \
              FROM revlog r WHERE {ANSWERS} AND r.id >= ?2 AND {}",
             scope.revlog_filter()
@@ -219,7 +224,8 @@ impl Collection {
     fn review_days(&self, scope: &Scope, nda: i64, since_ms: i64) -> Result<Vec<ReviewDay>> {
         let day = revlog_day_sql(nda);
         let sql = format!(
-            "SELECT {day} AS day, r.type, r.lastIvl >= {MATURE_DAYS}, COUNT(*), TOTAL(r.time) \
+            "SELECT {day} AS day, r.type, COALESCE(r.lastIvl, 0) >= {MATURE_DAYS}, COUNT(*), \
+               TOTAL(r.time) \
              FROM revlog r WHERE {ANSWERS} AND r.id >= ?2 AND {} GROUP BY 1, 2, 3 ORDER BY 1",
             scope.revlog_filter()
         );
@@ -251,10 +257,11 @@ impl Collection {
 
     fn hours(&self, scope: &Scope, nda: i64, since_ms: i64, rollover: u8) -> Result<Vec<HourStat>> {
         // Hours since the start of the study day, then shifted to the local clock hour.
+        // Filtered rows are skipped, as in Anki (rslib/src/stats/graphs/hours.rs:32-40).
         let sql = format!(
             "SELECT ((r.id / 1000 - {nda} + {shift}) % {DAY_SECS}) / 3600, COUNT(*), \
                TOTAL(r.ease > 1) \
-             FROM revlog r WHERE {ANSWERS} AND r.id >= ?2 AND {} GROUP BY 1",
+             FROM revlog r WHERE {ANSWERS} AND r.type != 3 AND r.id >= ?2 AND {} GROUP BY 1",
             scope.revlog_filter(),
             shift = DAY_SHIFT * DAY_SECS
         );
@@ -282,7 +289,9 @@ impl Collection {
 
     fn buttons(&self, scope: &Scope, since_ms: i64) -> Result<ButtonCounts> {
         let sql = format!(
-            "SELECT CASE WHEN r.type IN (0, 2) THEN 0 \
+            // Learn, relearn and filtered rows are Learning, as in Anki
+            // (rslib/src/stats/graphs/buttons.rs:72-76).
+            "SELECT CASE WHEN r.type IN (0, 2, 3) THEN 0 \
                     WHEN r.lastIvl >= {MATURE_DAYS} THEN 2 ELSE 1 END, r.ease, COUNT(*) \
              FROM revlog r WHERE {ANSWERS} AND r.id >= ?2 AND {} GROUP BY 1, 2",
             scope.revlog_filter()
@@ -305,16 +314,28 @@ impl Collection {
         Ok(out)
     }
 
-    fn true_retention(&self, scope: &Scope, nda: i64) -> Result<TrueRetentionTable> {
+    /// True retention over the revlog Anki loads for the graphs: from a day before the range
+    /// (`next_day_at − (days + 1)` days; all rows when `days` is 0) up to the next day start
+    /// (rslib/src/stats/graphs/mod.rs:43-57, retention.rs:16-45, 63-64). So with a range,
+    /// "all time" and the longer periods cover only that window, as in Anki.
+    fn true_retention(&self, scope: &Scope, nda: i64, days: u32) -> Result<TrueRetentionTable> {
         let day = revlog_day_sql(nda);
         let sql = format!(
-            "SELECT {day}, r.lastIvl >= {MATURE_DAYS}, TOTAL(r.ease > 1), TOTAL(r.ease = 1) \
-             FROM revlog r WHERE {TRUE_RETENTION_ROWS} AND {} GROUP BY 1, 2",
+            "SELECT {day}, COALESCE(r.lastIvl, 0) >= {MATURE_DAYS}, TOTAL(r.ease > 1), \
+               TOTAL(r.ease = 1) \
+             FROM revlog r WHERE {TRUE_RETENTION_ROWS} AND r.id >= ?2 AND r.id < ?3 AND {} \
+             GROUP BY 1, 2",
             scope.revlog_filter()
         );
+        let start_ms = if days == 0 {
+            0
+        } else {
+            (nda - (i64::from(days) + 1) * DAY_SECS) * 1000
+        };
+        let end_ms = nda * 1000;
         let mut table = TrueRetentionTable::default();
         let mut stmt = self.storage.db().prepare_cached(&sql)?;
-        let mut rows = stmt.query(rusqlite::params![scope.param()])?;
+        let mut rows = stmt.query(rusqlite::params![scope.param(), start_ms, end_ms])?;
         while let Some(row) = rows.next()? {
             let d: i64 = row.get(0)?;
             let mature: bool = row.get(1)?;
