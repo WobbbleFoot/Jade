@@ -3140,3 +3140,4 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - 2026-12-05T23:47Z  SLOT motion-b r1: affected specs ×3 24/24 each (loads 3.98/3.72/2.31); no-update pictures 115/115. Slot done.
 - 2026-12-05T23:55Z  MERGE-LOCK AW-MOTION-b at 723d333e; owner verbatim (via master): "Looks good, merge". Onto origin/main 903e9494; ignored.ts 6 → 10 in the merge commit.
 - 2026-12-05T23:57Z  MERGED AW-MOTION-b efa929d7 (parents 903e9494 [CI green] + c7ef7a60); ignored.ts 6 → 10; quick PASS G0 G1 G8; G7 2,447,392 / 544,865. Watching main CI. Next: STUDY-CARD-FILL A.
+- 2026-12-05T23:58Z  STUDY-CARD-FILL A: branch from origin/main efa929d7, notes carried; helper F1 dispatched (c1-frame, STUDY-CARD-FILL-F1): CARD_FRAME no padding + overflow-hidden + hairline + bg-content fallback, frame body margin 20 px, measure incl. margin, tests + e2e pixel check.
