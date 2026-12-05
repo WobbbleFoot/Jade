@@ -6,6 +6,7 @@
  *   - intervals below the learn-ahead limit ("collapse time") get a `<` prefix (`<1m`, `<10m`);
  *   - 0 seconds means the card leaves the queue ("End", e.g. filtered-deck preview).
  * Unit suffixes are i18n strings (STUDY_STRINGS.units).
+ * `formatAnswerIntervalLong` spells the same value out in words ("in 1 day", "in under 10 min").
  */
 import { STUDY_STRINGS } from "./strings";
 
@@ -29,12 +30,31 @@ function naturalUnit(secs: number): [Unit, number] {
   return ["years", YEAR];
 }
 
-export function formatAnswerInterval(secs: number, collapseSecs = DEFAULT_COLLAPSE_SECS): string {
-  if (secs <= 0) return STUDY_STRINGS.end;
+/** The natural unit and its rounded amount: seconds and days whole, other units one decimal. */
+function roundedInterval(secs: number): [Unit, number] {
   const [unit, size] = naturalUnit(secs);
   const raw = secs / size;
   const amount =
     unit === "seconds" || unit === "days" ? Math.round(raw) : Math.round(raw * 10) / 10;
+  return [unit, amount];
+}
+
+export function formatAnswerInterval(secs: number, collapseSecs = DEFAULT_COLLAPSE_SECS): string {
+  if (secs <= 0) return STUDY_STRINGS.end;
+  const [unit, amount] = roundedInterval(secs);
   const label = STUDY_STRINGS.units[unit](amount);
   return secs < collapseSecs ? `<${label}` : label;
+}
+
+/** The same interval in plain words: "in 1 hour", "in 4 days", "in under 10 min" (or End). */
+export function formatAnswerIntervalLong(
+  secs: number,
+  collapseSecs = DEFAULT_COLLAPSE_SECS,
+): string {
+  if (secs <= 0) return STUDY_STRINGS.end;
+  const [unit, amount] = roundedInterval(secs);
+  const label = STUDY_STRINGS.unitsLong[unit](amount);
+  return secs < collapseSecs
+    ? STUDY_STRINGS.interval.inUnder(label)
+    : STUDY_STRINGS.interval.in(label);
 }
