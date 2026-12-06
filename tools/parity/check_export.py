@@ -3,7 +3,7 @@
 Usage:
   JADE_EXPORT_DIR=$PWD/target/p0804 cargo nextest run -p jade-core exports_for_the_anki_cross_check
   python3 -I tools/parity/check_export.py target/p0804 crates/testkit/fixtures/parity/packages.json \
-      [--deck-fixture crates/testkit/fixtures/parity/export_deck.json]
+      [--deck-fixture crates/testkit/fixtures/parity/packages/export_deck.json]
 
 For each `jade-*.apkg` in the directory, imports it into a fresh Anki collection and compares
 notes (guid, fields, tags, note type), cards (deck, type, queue, due, ivl, factor, reps, lapses,

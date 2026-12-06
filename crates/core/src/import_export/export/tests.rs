@@ -468,7 +468,7 @@ fn deck_export_takes_whole_notes_with_all_their_cards() {
 fn deck_export_matches_real_anki_fixture() {
     use serde_json::{Value, json};
     let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../testkit/fixtures/parity/export_deck.json");
+        .join("../testkit/fixtures/parity/packages/export_deck.json");
     let fixture: Value = serde_json::from_slice(&std::fs::read(fixture_path).unwrap()).unwrap();
     let anki = &fixture["anki"]["sched"];
     let dir = TestDir::new();
