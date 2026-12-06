@@ -451,6 +451,8 @@ export function AppFrame({
         // A navigation before React renders this state starts from it.
         navNow.current = next;
         pending.current = null;
+        // A same-route entry not yet rendered is gone: this change's `after` settles the screen.
+        settleEntry.current = false;
         // One render: the sidebar's selection and the screen arrive together.
         setWaitingFor(null);
         setNav(next);

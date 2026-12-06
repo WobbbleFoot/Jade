@@ -14,8 +14,15 @@ import { type AppSettings, AppSettingsContext } from "../features/settings/AppSe
 import { DEFAULT_UI_PREFS } from "../features/settings/model";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame, overlayName } from "./AppFrame";
+import { followHeading } from "./follow-heading";
 import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
 import { CommandBusContext } from "./useActionHandlers";
+
+// The real focus follow, counted: a settle runs it once per screen shown.
+vi.mock("./follow-heading", async (actual) => {
+  const real = await actual<typeof import("./follow-heading")>();
+  return { ...real, followHeading: vi.fn(real.followHeading) };
+});
 
 const NAMES: Record<number, string> = { 1: "Spanish", 2: "French", 7: "Custom Study Session" };
 /** Core's current deck: what building a custom study sets. */
@@ -309,6 +316,34 @@ describe("AW-NAV-RACES 4: custom study asked with a sheet open", () => {
 });
 
 describe("AW-NAV-RACES 5: two same-route moves before one render", () => {
+  it("reveals bug: a replaced Study then a change away before one render settles the new screen once", async () => {
+    const user = userEvent.setup();
+    installHeldApi();
+    await studySpanish();
+    dispatch("customStudy");
+    await user.click(await screen.findByRole("button", { name: "Build" }));
+    await settle();
+    await flush();
+    await heading("study Custom Study Session");
+    vi.mocked(followHeading).mockClear();
+    // The same-route rebuild (a new entry), then Today, whose change commits before React renders
+    // the rebuild: the commit's render is the change's, and only its own `after` settles it.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Build" }));
+      for (let i = 0; i < 30; i += 1) await Promise.resolve();
+      bus.dispatch("goToday", "menu");
+      for (let i = 0; i < 30; i += 1) await Promise.resolve();
+      while (queued.length > 0) {
+        const batch = queued;
+        queued = [];
+        for (const update of batch) await update();
+      }
+    });
+    await heading("today screen");
+    await settle();
+    expect(vi.mocked(followHeading)).toHaveBeenCalledTimes(1);
+  });
+
   it("reveals bug: a replaced Study then a no-op move still settles the new entry (focus to its heading)", async () => {
     const user = userEvent.setup();
     await studySpanish();
