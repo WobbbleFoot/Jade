@@ -218,3 +218,26 @@ APKG-DECK-UPDATE-PARITY: re-importing a shared deck overwrites the user's existi
 - **READ-SOURCE-TIMING (master, owner away):** imports now use the package's own day (its crt, creationOffset and rollover; Anki-made packages always count with rollover 4, as Anki). Remaining gap: a v1 package with no scheduled cards keeps v1 whole-day timing in Anki; Jade treats it as upgraded v2 (affects only deck today-limits of all-new v1 packages). Accepted; a v1 timing mode would be a follow-up.
 - **APKG-DECK-UPDATE-PARITY-b:** when an imported deck's name is taken by a deck of the other kind (normal vs filtered), it is now named '<name> <import time in seconds>' (e.g. 'Spanish 1765012345') and its subdecks move with it, as in Anki 26.09.4, instead of '<name>+' (which, with subdecks or under a filtered deck, made the whole import fail).
 - **APKG-NOSCHED-DECK-SET:** without scheduling, decks holding no package card are not imported (nor the package's Default deck; its cards go to your own Default deck, whatever the current deck), as in Anki 26.09.4. With scheduling, empty package decks are not imported either (APKG-SCHED-EMPTY-DECKS).
+- **EXPORT-DECK-ODID (owner decision):** a Jade deck export also includes notes whose cards currently sit in a filtered deck whose home is the exported deck; Anki's Export dialog selects by current deck only (`c.did`), so it leaves those notes out. Options: keep Jade's superset (recommended: never leaves a user's notes out of their own deck's export), or match Anki (did only).
+- **EXPORT-NO-SCHED-RESET (owner decision, helper 2026-12-06):**
+  - **EXPORT-NO-SCHED-RESET: should a Jade export WITHOUT scheduling strip what Anki's exporter strips? (helper, 2026-12-06; owner decision before anyone builds it)**
+    When Anki 26.09.4 exports without scheduling (rslib/src/import_export/gather.rs:48, :93-141, :170-182, :261-272, :312-331;
+    scheduler/new.rs:32-63) it also: removes the `marked` and `leech` tags from notes; clears card flags; keeps the new-card
+    order (a card that was new keeps its own position; others get the next positions from the collection's
+    counter — `reset_cards` → `schedule_as_new(position, true, true)`, gather.rs:170-182, scheduler/new.rs:42-63); resets every deck's study counts, collapsed state,
+    limits and "extend" values; clears the presets' FSRS parameters; leaves out the Default deck; and keeps cards that sit in a
+    filtered deck in that deck, converted to a normal one. Jade's export without scheduling resets the cards and relinks
+    presets, but does none of the rest, and sends filtered cards back to their home deck. Two Jade tests pin today's
+    behaviour on purpose (`without_scheduling_…` and `scopes_select_notes` in crates/core/src/import_export/export/tests.rs),
+    including "filtered cards go home".
+    When does it matter? Real Anki redoes most of these resets itself when the receiver imports WITHOUT learning progress, so
+    the difference shows when the receiver imports WITH progress, or imports into Jade: then the receiver gets the sharer's
+    leech/marked tags, flags, today's study counts, deck limits and FSRS parameters, the sharer's Default deck description and
+    limits, and new cards in note-creation order instead of the sharer's order (verified with real Anki in EXPORT-DECK-SIBLING-CARDS:
+    for the same export Anki gives new cards 2, 4, 5, 1, where Jade gives 1..n by note order).
+    - **Option A — match Anki (recommended for sharing):** a "without scheduling" export carries no personal study data, as
+      Anki's does. The two tests change to Anki's behaviour (cited), and filtered cards stay in their (now normal) filtered deck.
+    - **Option B — match Anki except the filtered-deck rule:** as A, but filtered cards still go home (Jade's current choice,
+      which keeps a shared deck's cards in their real decks).
+    - **Option C — keep Jade's export as it is** (documented difference).
+    Helper's recommendation: A, or B if you prefer cards in their home decks; both are reversible.
