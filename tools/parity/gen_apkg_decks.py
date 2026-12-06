@@ -37,6 +37,23 @@ Each records D (and F when imported with scheduling) after the import: descripti
 preset name, limits, today-limits, mtime ("now" if at or after the import's start) and usn,
 plus all deck and preset names. Without scheduling the package's F arrives as a normal deck and
 clashes with our filtered F (" <unique suffix>", APKG-DECK-UPDATE-PARITY-b).
+
+Kind clashes (APKG-DECK-UPDATE-PARITY-b, `clashScenarios`, packages `apkg_decks_<k>_{ours,theirs}.apkg`):
+a fresh target imports the scenario's "ours" package (our decks), then its "theirs" package. A
+package deck whose name is taken by a deck of the other kind is renamed "<name> <suffix>" (suffix =
+`TimestampSecs::now()` once per import, decks.rs:28, :63-73, :119-124, :170-173) and its subdecks
+follow (`renamed_parents`, :75-88); a deck whose first existing ancestor is filtered goes under a new
+normal "<ancestor> <suffix>" (:148-166). Every package deck holds one note (front "<k> <deck>"); a
+parent listed in `drop` is deleted from the source before export, so the package lacks it. The
+suffix is recorded as "<unique suffix>" after checking that every new deck carries the same one and
+that it lies within the import's wall-clock seconds. Recorded: all deck names (filtered ones marked
+" [filtered]"), and for each package note the deck its card is in (and its original deck).
+- k1 normal F + F::c over our filtered F;   k2 filtered N over our normal N + N::c;
+- k3 F::c only (F dropped) under our filtered F;   k4 A::B::C only under our filtered A;
+- k5 two clashes (F, G + children) in one import;   k6 control, no clash;
+- k7 k1 while our normal "F <t>" exists for every second t of the next PAD_SECS (Anki then adds
+  "F <suffix>+" but the child goes under our existing "F <suffix>"; the other pads are not recorded);
+- k8 the cases of Anki's own unit test (decks.rs:204-239, suffix "★" there).
 """
 
 import datetime
@@ -211,6 +228,106 @@ def scenario(tmp: str, pkgs: dict, name: str, package: str, existing: bool, targ
     }
 
 
+PAD_SECS = 120
+
+# (name, ours, theirs): each side is {"decks": normal decks with one note each, "filtered":
+# [(name, search)], "drop": parents deleted before export}.
+CLASH_SCENARIOS = [
+    ("k1", {"decks": ["T"], "filtered": [("F", "deck:T")]}, {"decks": ["F", "F::c"]}),
+    ("k2", {"decks": ["N", "N::c"]}, {"decks": ["S"], "filtered": [("N", "deck:S")]}),
+    ("k3", {"decks": ["T"], "filtered": [("F", "deck:T")]}, {"decks": ["F::c"], "drop": ["F"]}),
+    ("k4", {"decks": ["T"], "filtered": [("A", "deck:T")]}, {"decks": ["A::B::C"], "drop": ["A::B", "A"]}),
+    ("k5", {"decks": ["T1", "T2"], "filtered": [("F", "deck:T1"), ("G", "deck:T2")]},
+     {"decks": ["F", "F::c", "G", "G::c"]}),
+    ("k6", {"decks": ["N"]}, {"decks": ["M", "M::c", "N::x"]}),
+    ("k7", {"decks": ["T"], "filtered": [("F", "deck:T")], "pad": "F"}, {"decks": ["F", "F::c"]}),
+    ("k8", {"decks": ["T", "PARENT"], "filtered": [("filtered", "deck:T")]},
+     {"decks": ["unknown parent::child", "filtered::child", "parent::child", "NEW PARENT::child", "new parent"],
+      "drop": ["unknown parent", "filtered", "parent", "NEW PARENT"]}),
+]
+
+
+def write_side(tmp: str, pkg: str, tag: str, side: dict) -> None:
+    src = Collection(os.path.join(tmp, f"{tag}.anki2"))
+    basic = src.models.by_name("Basic")
+    for name in side["decks"]:
+        if name == "new parent":
+            continue  # added after "NEW PARENT" is dropped (unicase clash)
+        note = src.new_note(basic)
+        note["Front"], note["Back"] = f"{tag} {name}", "back"
+        src.add_note(note, src.decks.id(name))
+    for name, search in side.get("filtered", []):
+        fid = src.decks.new_filtered(name)
+        filtered = src.decks.get(fid)
+        filtered["terms"] = [[search, 100, 0]]
+        filtered["resched"] = True
+        src.decks.save(filtered)
+        src.sched.rebuild_filtered_deck(fid)
+        assert src.db.scalar("select count() from cards where did = ?", fid) >= 1
+    for name in side.get("drop", []):
+        src.db.execute("delete from decks where name = ?", name.replace("::", "\x1f"))
+    src.close()
+    src.reopen()
+    if "new parent" in side["decks"]:
+        note = src.new_note(basic)
+        note["Front"], note["Back"] = f"{tag} new parent", "back"
+        src.add_note(note, src.decks.id("new parent"))
+    src.export_anki_package(
+        out_path=pkg,
+        options=ExportAnkiPackageOptions(with_scheduling=True, with_deck_configs=True, with_media=True, legacy=False),
+        limit=ExportLimit(),
+    )
+    src.close()
+
+
+def deck_names(col: Collection) -> set:
+    return {d.name + (" [filtered]" if col.decks.is_filtered(d.id) else "") for d in col.decks.all_names_and_ids()}
+
+
+def clash_scenario(tmp: str, packages: str, name: str, ours: dict, theirs: dict) -> dict:
+    pkgs = {side: os.path.abspath(os.path.join(packages, f"apkg_decks_{name}_{side}.apkg")) for side in ("ours", "theirs")}
+    write_side(tmp, pkgs["ours"], f"{name}-ours", ours)
+    write_side(tmp, pkgs["theirs"], name, theirs)
+    col = Collection(os.path.join(tmp, f"{name}-target.anki2"))
+    col.import_anki_package(ImportAnkiPackageRequest(package_path=pkgs["ours"], options=import_options({})))
+    start = int(time.time())
+    pads = set()
+    if "pad" in ours:
+        for t in range(start, start + PAD_SECS):
+            pads.add(f"{ours['pad']} {t}")
+            col.decks.id(f"{ours['pad']} {t}")
+        start = int(time.time())
+    before = deck_names(col)
+    col.import_anki_package(ImportAnkiPackageRequest(package_path=pkgs["theirs"], options=import_options({})))
+    end = int(time.time())
+    after = deck_names(col)
+    suffixes = {int(m) for d in after - before for m in re.findall(r" (\d{10})(?=$|::|\+| \[)", d)}
+    assert len(suffixes) <= 1, suffixes
+    suffix = suffixes.pop() if suffixes else None
+    if suffix is not None:
+        assert start <= suffix <= end, (start, suffix, end)
+
+    def show(deck: str) -> str:
+        return deck if suffix is None else deck.replace(f" {suffix}", " <unique suffix>")
+
+    kept_pad = f"{ours.get('pad')} {suffix}"
+    names = sorted(show(d) for d in after if d not in pads or d == kept_pad)
+    cards = {}
+    for front, did, odid in col.db.execute(
+        "select n.flds, c.did, c.odid from cards c join notes n on n.id = c.nid"
+    ):
+        front = front.split("\x1f")[0]
+        if not front.startswith(f"{name} "):
+            continue
+        cards[front] = {"deck": show(col.decks.name(did)), "originalDeck": show(col.decks.name(odid)) if odid else None}
+    col.close()
+    return {
+        "name": name,
+        "input": {"ours": ours, "theirs": theirs, "padSecs": PAD_SECS if "pad" in ours else 0},
+        "output": {"deckNames": names, "cards": cards, "clash": suffix is not None},
+    }
+
+
 def main(fixtures_dir: str) -> None:
     packages = os.path.join(fixtures_dir, "packages")
     os.makedirs(packages, exist_ok=True)
@@ -219,12 +336,14 @@ def main(fixtures_dir: str) -> None:
         write_package(tmp, pkgs["full"], blank=False)
         write_package(tmp, pkgs["blank"], blank=True)
         scenarios = [scenario(tmp, pkgs, *s) for s in SCENARIOS]
+        clashes = [clash_scenario(tmp, packages, *s) for s in CLASH_SCENARIOS]
     doc = {
         "kind": "apkg_decks",
         "ankiVersion": anki_version,
         "generator": "tools/parity/gen_apkg_decks.py",
         "sourceToday": SOURCE_TODAY,
         "scenarios": scenarios,
+        "clashScenarios": clashes,
     }
     with open(os.path.join(packages, "apkg_decks.json"), "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1, sort_keys=True)

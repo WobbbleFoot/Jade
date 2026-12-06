@@ -1,5 +1,393 @@
 {
  "ankiVersion": "26.09.4",
+ "clashScenarios": [
+  {
+   "input": {
+    "ours": {
+     "decks": [
+      "T"
+     ],
+     "filtered": [
+      [
+       "F",
+       "deck:T"
+      ]
+     ]
+    },
+    "padSecs": 0,
+    "theirs": {
+     "decks": [
+      "F",
+      "F::c"
+     ]
+    }
+   },
+   "name": "k1",
+   "output": {
+    "cards": {
+     "k1 F": {
+      "deck": "F <unique suffix>",
+      "originalDeck": null
+     },
+     "k1 F::c": {
+      "deck": "F <unique suffix>::c",
+      "originalDeck": null
+     }
+    },
+    "clash": true,
+    "deckNames": [
+     "Default",
+     "F <unique suffix>",
+     "F <unique suffix>::c",
+     "F [filtered]",
+     "T"
+    ]
+   }
+  },
+  {
+   "input": {
+    "ours": {
+     "decks": [
+      "N",
+      "N::c"
+     ]
+    },
+    "padSecs": 0,
+    "theirs": {
+     "decks": [
+      "S"
+     ],
+     "filtered": [
+      [
+       "N",
+       "deck:S"
+      ]
+     ]
+    }
+   },
+   "name": "k2",
+   "output": {
+    "cards": {
+     "k2 S": {
+      "deck": "N <unique suffix>",
+      "originalDeck": "S"
+     }
+    },
+    "clash": true,
+    "deckNames": [
+     "Default",
+     "N",
+     "N <unique suffix> [filtered]",
+     "N::c",
+     "S"
+    ]
+   }
+  },
+  {
+   "input": {
+    "ours": {
+     "decks": [
+      "T"
+     ],
+     "filtered": [
+      [
+       "F",
+       "deck:T"
+      ]
+     ]
+    },
+    "padSecs": 0,
+    "theirs": {
+     "decks": [
+      "F::c"
+     ],
+     "drop": [
+      "F"
+     ]
+    }
+   },
+   "name": "k3",
+   "output": {
+    "cards": {
+     "k3 F::c": {
+      "deck": "F <unique suffix>::c",
+      "originalDeck": null
+     }
+    },
+    "clash": true,
+    "deckNames": [
+     "Default",
+     "F <unique suffix>",
+     "F <unique suffix>::c",
+     "F [filtered]",
+     "T"
+    ]
+   }
+  },
+  {
+   "input": {
+    "ours": {
+     "decks": [
+      "T"
+     ],
+     "filtered": [
+      [
+       "A",
+       "deck:T"
+      ]
+     ]
+    },
+    "padSecs": 0,
+    "theirs": {
+     "decks": [
+      "A::B::C"
+     ],
+     "drop": [
+      "A::B",
+      "A"
+     ]
+    }
+   },
+   "name": "k4",
+   "output": {
+    "cards": {
+     "k4 A::B::C": {
+      "deck": "A <unique suffix>::B::C",
+      "originalDeck": null
+     }
+    },
+    "clash": true,
+    "deckNames": [
+     "A <unique suffix>",
+     "A <unique suffix>::B",
+     "A <unique suffix>::B::C",
+     "A [filtered]",
+     "Default",
+     "T"
+    ]
+   }
+  },
+  {
+   "input": {
+    "ours": {
+     "decks": [
+      "T1",
+      "T2"
+     ],
+     "filtered": [
+      [
+       "F",
+       "deck:T1"
+      ],
+      [
+       "G",
+       "deck:T2"
+      ]
+     ]
+    },
+    "padSecs": 0,
+    "theirs": {
+     "decks": [
+      "F",
+      "F::c",
+      "G",
+      "G::c"
+     ]
+    }
+   },
+   "name": "k5",
+   "output": {
+    "cards": {
+     "k5 F": {
+      "deck": "F <unique suffix>",
+      "originalDeck": null
+     },
+     "k5 F::c": {
+      "deck": "F <unique suffix>::c",
+      "originalDeck": null
+     },
+     "k5 G": {
+      "deck": "G <unique suffix>",
+      "originalDeck": null
+     },
+     "k5 G::c": {
+      "deck": "G <unique suffix>::c",
+      "originalDeck": null
+     }
+    },
+    "clash": true,
+    "deckNames": [
+     "Default",
+     "F <unique suffix>",
+     "F <unique suffix>::c",
+     "F [filtered]",
+     "G <unique suffix>",
+     "G <unique suffix>::c",
+     "G [filtered]",
+     "T1",
+     "T2"
+    ]
+   }
+  },
+  {
+   "input": {
+    "ours": {
+     "decks": [
+      "N"
+     ]
+    },
+    "padSecs": 0,
+    "theirs": {
+     "decks": [
+      "M",
+      "M::c",
+      "N::x"
+     ]
+    }
+   },
+   "name": "k6",
+   "output": {
+    "cards": {
+     "k6 M": {
+      "deck": "M",
+      "originalDeck": null
+     },
+     "k6 M::c": {
+      "deck": "M::c",
+      "originalDeck": null
+     },
+     "k6 N::x": {
+      "deck": "N::x",
+      "originalDeck": null
+     }
+    },
+    "clash": false,
+    "deckNames": [
+     "Default",
+     "M",
+     "M::c",
+     "N",
+     "N::x"
+    ]
+   }
+  },
+  {
+   "input": {
+    "ours": {
+     "decks": [
+      "T"
+     ],
+     "filtered": [
+      [
+       "F",
+       "deck:T"
+      ]
+     ],
+     "pad": "F"
+    },
+    "padSecs": 120,
+    "theirs": {
+     "decks": [
+      "F",
+      "F::c"
+     ]
+    }
+   },
+   "name": "k7",
+   "output": {
+    "cards": {
+     "k7 F": {
+      "deck": "F <unique suffix>+",
+      "originalDeck": null
+     },
+     "k7 F::c": {
+      "deck": "F <unique suffix>::c",
+      "originalDeck": null
+     }
+    },
+    "clash": true,
+    "deckNames": [
+     "Default",
+     "F <unique suffix>",
+     "F <unique suffix>+",
+     "F <unique suffix>::c",
+     "F [filtered]",
+     "T"
+    ]
+   }
+  },
+  {
+   "input": {
+    "ours": {
+     "decks": [
+      "T",
+      "PARENT"
+     ],
+     "filtered": [
+      [
+       "filtered",
+       "deck:T"
+      ]
+     ]
+    },
+    "padSecs": 0,
+    "theirs": {
+     "decks": [
+      "unknown parent::child",
+      "filtered::child",
+      "parent::child",
+      "NEW PARENT::child",
+      "new parent"
+     ],
+     "drop": [
+      "unknown parent",
+      "filtered",
+      "parent",
+      "NEW PARENT"
+     ]
+    }
+   },
+   "name": "k8",
+   "output": {
+    "cards": {
+     "k8 NEW PARENT::child": {
+      "deck": "new parent::child",
+      "originalDeck": null
+     },
+     "k8 filtered::child": {
+      "deck": "filtered <unique suffix>::child",
+      "originalDeck": null
+     },
+     "k8 new parent": {
+      "deck": "new parent",
+      "originalDeck": null
+     },
+     "k8 parent::child": {
+      "deck": "PARENT::child",
+      "originalDeck": null
+     },
+     "k8 unknown parent::child": {
+      "deck": "unknown parent::child",
+      "originalDeck": null
+     }
+    },
+    "clash": true,
+    "deckNames": [
+     "Default",
+     "PARENT",
+     "PARENT::child",
+     "T",
+     "filtered <unique suffix>",
+     "filtered <unique suffix>::child",
+     "filtered [filtered]",
+     "new parent",
+     "new parent::child",
+     "unknown parent",
+     "unknown parent::child"
+    ]
+   }
+  }
+ ],
  "generator": "tools/parity/gen_apkg_decks.py",
  "kind": "apkg_decks",
  "scenarios": [
