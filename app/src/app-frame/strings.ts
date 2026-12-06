@@ -74,6 +74,7 @@ export const STRINGS = {
     close: t("frame.toast.close"),
     openDeckFirst: t("frame.toast.openDeckFirst"),
     unavailable: (title: string) => t("frame.toast.unavailable", { title }),
+    closeFirst: (sheet: string, title: string) => t("frame.toast.closeFirst", { sheet, title }),
   },
   window: {
     placeholder: t("frame.window.placeholder"),

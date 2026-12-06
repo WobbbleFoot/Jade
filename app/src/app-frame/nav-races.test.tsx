@@ -13,7 +13,7 @@ import { renderThemed } from "../design/testing";
 import { type AppSettings, AppSettingsContext } from "../features/settings/AppSettings";
 import { DEFAULT_UI_PREFS } from "../features/settings/model";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
-import { AppFrame } from "./AppFrame";
+import { AppFrame, overlayName } from "./AppFrame";
 import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
 import { CommandBusContext } from "./useActionHandlers";
 
@@ -269,7 +269,7 @@ describe("AW-NAV-RACES 3: the deck is read after a build inside Study, its name 
 });
 
 describe("AW-NAV-RACES 4: custom study asked with a sheet open", () => {
-  const notAvailable = "Custom Study… isn't available yet.";
+  const notAvailable = "Close Import to open Custom Study.";
 
   it("reveals bug: asked with Import already open, Import stays and a toast says so", async () => {
     await studySpanish();
@@ -280,6 +280,14 @@ describe("AW-NAV-RACES 4: custom study asked with a sheet open", () => {
     expect(await screen.findAllByText(notAvailable)).not.toHaveLength(0);
     expect(screen.getByText("fake import")).toBeInTheDocument();
     expect(screen.queryByText(/fake custom study/)).toBeNull();
+  });
+
+  it("names every sheet by its action's title, without the trailing ellipsis", () => {
+    expect(
+      (["import", "export", "cardInfo", "newFilteredDeck", "customStudy"] as const).map(
+        overlayName,
+      ),
+    ).toEqual(["Import", "Export", "Card Info", "New Filtered Deck", "Custom Study"]);
   });
 
   it("Card Info opened while the read is pending stays, with no toast (a guard)", async () => {
