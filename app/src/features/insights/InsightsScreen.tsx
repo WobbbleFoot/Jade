@@ -11,6 +11,7 @@ import { ChevronLeft } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
+import { Tile } from "../../design/primitives/Tile";
 import type { MapTheme } from "../../design/insights/tile-logic";
 import type { CardId, InsightsNode, InsightsPeriod } from "../../ipc/bindings";
 import { CardDetail } from "./CardDetail";
@@ -52,6 +53,13 @@ const PERIODS = [
 
 const NOOP = () => undefined;
 
+/**
+ * The page column (§2.3, as `COLUMN` in home/layout.ts) without the screen scroller: the tree
+ * virtualises against its own scroller and the deck and card views own theirs, so the screen
+ * itself doesn't scroll. The title sits at the top of the column, the tree tile under it.
+ */
+const PAGE = "mx-auto flex w-full max-w-page flex-col px-8";
+
 export function InsightsScreen({
   headingLevel = 1,
   onOpenBrowser = NOOP,
@@ -79,6 +87,12 @@ export function InsightsScreen({
   }));
   // Keyed by period, so the Deck screen's Period change and Back share the Dashboard's data.
   const { load, reload } = useInsightsTree(period);
+
+  // The entrance (§2.5) runs once, when the screen is inserted: after a visit to a deck, the
+  // title and tile Back re-inserts carry no mark, so they don't rise again (NAV-JITTER).
+  const [visited, setVisited] = useState(false);
+  if (!visited && view.kind !== "dashboard") setVisited(true);
+  const enter = (step: "1" | "2" | "3") => (visited ? undefined : step);
 
   const deckId = view.kind === "dashboard" ? null : view.deckId;
   const inCard = view.kind === "card";
@@ -113,40 +127,56 @@ export function InsightsScreen({
     );
 
   return (
-    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col bg-content">
-      <header className="flex items-center gap-3 border-b border-separator px-4 py-3">
+    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
+      <header
+        className={`${PAGE} flex-row flex-wrap items-end justify-between gap-x-6 gap-y-3 pt-8 pb-6`}
+      >
         {back}
         {view.kind === "dashboard" ? (
-          <Heading className="min-w-0 flex-1 truncate text-title-2">{STRINGS.title}</Heading>
+          <Heading data-enter={enter("1")} className="min-w-0 flex-1 text-screen-title text-label">
+            {STRINGS.title}
+          </Heading>
         ) : (
           <span className="flex-1" />
         )}
         {view.kind !== "card" && (
-          <SegmentedControl
-            aria-label={STRINGS.period.label}
-            options={PERIODS}
-            value={period}
-            onValueChange={(next) => {
-              setRestoreFocus(null);
-              setPeriod(next);
-            }}
-          />
+          <div data-enter={enter("2")}>
+            <SegmentedControl
+              aria-label={STRINGS.period.label}
+              options={PERIODS}
+              value={period}
+              onValueChange={(next) => {
+                setRestoreFocus(null);
+                setPeriod(next);
+              }}
+            />
+          </div>
         )}
       </header>
       <div className="relative flex min-h-0 flex-1 flex-col">
         {view.kind === "dashboard" && (
-          <Dashboard
-            load={load}
-            period={period}
-            onRetry={reload}
-            expanded={expanded}
-            onExpandedChange={setExpanded}
-            onOpenDeck={(node: InsightsNode) => {
-              setView({ kind: "deck", deckId: node.deckId });
-            }}
-            scroll={scroll}
-            restoreFocusDeckId={restoreFocus}
-          />
+          // The tile is the same element in every state (loading, tree, empty, error), so it
+          // carries its mark from the first render and data landing never replays the rise.
+          <div className={`${PAGE} min-h-0 flex-1 pb-8`}>
+            <Tile
+              padding="none"
+              data-enter={enter("3")}
+              className="flex min-h-0 shrink flex-col overflow-clip px-3 py-2"
+            >
+              <Dashboard
+                load={load}
+                period={period}
+                onRetry={reload}
+                expanded={expanded}
+                onExpandedChange={setExpanded}
+                onOpenDeck={(node: InsightsNode) => {
+                  setView({ kind: "deck", deckId: node.deckId });
+                }}
+                scroll={scroll}
+                restoreFocusDeckId={restoreFocus}
+              />
+            </Tile>
+          </div>
         )}
         {view.kind !== "dashboard" && (
           // Hidden, not unmounted, while a card is open: same size, so nothing re-lays out, and

@@ -32,16 +32,24 @@ import { isEmptyTree, visibleRows } from "./model";
 import { STRINGS } from "./strings";
 import type { TreeLoad } from "./useInsightsTree";
 
-/** Row height before the first row has been measured (`h-14` = 3.5 rem at 16 px). */
+/** Row height before the first row has been measured (`h-16` = 4 rem at the 14 px root). */
 const ROW_HEIGHT_FALLBACK = 56;
 const PAGE_FALLBACK = 10;
 const SKELETON_ROWS = 8;
 
+/**
+ * A row (§2.2, §2.3): the deck name in `reading` (the button carries it), the figures in `ui`
+ * like the Stats tables (§5.8), so the column widths below hold them. Rows are apart by a hairline
+ * inset to the text edge; the first row has none (`SEPARATED` marks the others).
+ */
 const ROW =
-  "relative flex h-14 items-center gap-3 border-b border-separator px-3 text-body text-label hover:bg-fill-1";
+  "relative flex h-16 items-center gap-3 rounded-sm px-3 text-ui text-label hover:bg-fill-1";
+const HAIRLINE =
+  "before:pointer-events-none before:absolute before:inset-x-3 before:h-(--hairline) before:bg-separator";
+const SEPARATED = `${HAIRLINE} before:top-0`;
 // outline-none is deliberate: the focus ring is drawn on the stretched ::after (the whole row).
 const OPEN_BUTTON =
-  "min-w-0 truncate text-start outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-focus-ring";
+  "min-w-0 truncate text-start text-reading outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-focus-ring";
 const NAME_CELL = "flex min-w-24 flex-1 items-center gap-1";
 
 export interface DashboardProps {
@@ -63,7 +71,7 @@ export function Dashboard(props: DashboardProps) {
     return (
       <div role="status" aria-busy="true" aria-label={STRINGS.loading} className="flex flex-col">
         {Array.from({ length: SKELETON_ROWS }, (_, i) => (
-          <div key={i} className={ROW}>
+          <div key={i} className={cx(ROW, i > 0 && SEPARATED)}>
             <Skeleton className="h-4 w-1/3" />
             <Skeleton className="ms-auto h-4 w-24" />
           </div>
@@ -234,13 +242,17 @@ function DashboardTree({
       onScroll={(e) => {
         scroll.set(e.currentTarget.scrollTop);
       }}
-      className="@container relative min-h-0 flex-1 overflow-auto"
+      className="@container relative min-h-0 shrink overflow-auto"
     >
       <div
         ref={measureHeader}
         role="row"
         aria-rowindex={1}
-        className="sticky top-0 z-10 flex h-12 items-center gap-3 border-b border-separator bg-content px-3 text-footnote font-medium text-label-2"
+        className={cx(
+          "sticky top-0 z-10 flex h-12 items-center gap-3 bg-content px-3 text-ui font-semibold text-label-2",
+          HAIRLINE,
+          "before:bottom-0",
+        )}
       >
         <div role="columnheader" className={NAME_CELL}>
           {STRINGS.col.deck}
@@ -281,7 +293,7 @@ function DashboardTree({
                 aria-level={node.depth + 1}
                 aria-expanded={row.hasChildren ? row.expanded : undefined}
                 data-row-index={index}
-                className={cx(ROW, "group/row")}
+                className={cx(ROW, index > 0 && SEPARATED, "group/row")}
               >
                 <div
                   role="gridcell"
