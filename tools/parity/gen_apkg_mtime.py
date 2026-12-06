@@ -16,13 +16,22 @@ imports the package again with the same mode. The fixture records the log counts
 card count and the `OpChanges` flags Anki returned.
 
 The output is deterministic: the source collection's ids and times are fixed by SQL before the
-export, so two runs write byte-identical files.
+export, so two runs write the same JSON (the .apkg zips carry the run's file dates).
+
+APKG-NOTETYPE-ALWAYS-MTIME adds `notetypeScenarios`: the same note's type in three packages
+(`packages/apkg_nt_mtime_v0|v1|v2.apkg`, note type mtime T0 < T1 < T2, each with its own front
+template), all before the run's clock. A fresh collection imports v1 with `update_notetypes`
+IfNewer / Always / Never (and Always with `merge_notetypes`), then the note type's and its
+templates' usn are set to 7, and v0, v1 or v2 is imported with the same options. Each import
+records the stored note type mtime + usn, the templates' mtime + usn + front, and the
+`notetype` flag. A stored time at or after the import's start is written as "now".
 """
 
 import json
 import os
 import sys
 import tempfile
+import time
 
 from anki.buildinfo import version as anki_version
 from anki.collection import Collection, ExportAnkiPackageOptions, ImportAnkiPackageRequest
@@ -34,6 +43,9 @@ SOURCE_CRT = 1_795_597_200
 TARGET_USN = 7
 MODES = {"IfNewer": 0, "Always": 1, "Never": 2}
 TARGETS = {"older": -100, "equal": 0, "newer": 100}
+NT_ID = 1_790_000_000_000
+NT_MTIMES = {"v0": SOURCE_MOD - 2000, "v1": SOURCE_MOD - 1000, "v2": SOURCE_MOD}
+NT_MODES = [("IfNewer", False), ("Always", False), ("Never", False), ("Always", True)]
 FLAGS = [
     "card", "note", "deck", "tag", "notetype", "config", "deck_config", "mtime",
     "browser_table", "browser_sidebar", "note_text", "study_queues",
@@ -120,6 +132,83 @@ def twice(tmp: str, pkg: str, mode: str) -> dict:
     return {"name": f"twice/{mode}", "input": {"mode": mode, "twice": True}, "output": out}
 
 
+def write_notetype_sources(tmp: str, packages: str) -> dict:
+    """One Basic note in a note type with a fixed id; exported three times, each with its own
+    front template and note type + template mtime (NT_MTIMES). Returns version -> path."""
+    src = Collection(os.path.join(tmp, "nt-src.anki2"))
+    note = src.new_note(src.models.by_name("Basic"))
+    note["Front"], note["Back"] = "front", "back"
+    src.add_note(note, 1)
+    db = src.db
+    old = note.note_type()["id"]
+    db.execute("update notes set id = 1001, guid = ?, mod = ?, usn = -1, mid = ?", GUID, SOURCE_MOD, NT_ID)
+    db.execute("update cards set id = 100100, nid = 1001, mod = ?, usn = -1", SOURCE_MOD)
+    db.execute("update notetypes set id = ? where id = ?", NT_ID, old)
+    db.execute("update fields set ntid = ? where ntid = ?", NT_ID, old)
+    db.execute("update templates set ntid = ? where ntid = ?", NT_ID, old)
+    db.execute("update col set crt = ?, mod = ?, scm = ?", SOURCE_CRT, SOURCE_MOD * 1000, SOURCE_MOD * 1000)
+    paths = {}
+    for version, mtime in NT_MTIMES.items():
+        src.models._clear_cache()
+        nt = src.models.get(NT_ID)
+        nt["tmpls"][0]["qfmt"] = "{{Front}} " + version
+        src.models.save(nt)
+        db.execute("update notetypes set mtime_secs = ?, usn = -1 where id = ?", mtime, NT_ID)
+        db.execute("update templates set mtime_secs = ?, usn = -1 where ntid = ?", mtime, NT_ID)
+        path = os.path.abspath(os.path.join(packages, f"apkg_nt_mtime_{version}.apkg"))
+        src.export_anki_package(
+            out_path=path,
+            options=ExportAnkiPackageOptions(with_scheduling=True, with_deck_configs=True, with_media=True, legacy=False),
+            limit=ExportLimit(),
+        )
+        paths[version] = path
+    src.close()
+    return paths
+
+
+def notetype_state(col: Collection, start: int) -> dict:
+    def when(t: int):
+        return "now" if t >= start else t
+
+    col.models._clear_cache()
+    mtime, usn = col.db.first("select mtime_secs, usn from notetypes where id = ?", NT_ID)
+    tmpls = col.db.all("select ord, mtime_secs, usn from templates where ntid = ? order by ord", NT_ID)
+    fronts = [t["qfmt"] for t in col.models.get(NT_ID)["tmpls"]]
+    return {
+        "mtime": when(mtime),
+        "usn": usn,
+        "templates": [{"mtime": when(m), "usn": u, "front": fronts[o]} for o, m, u in tmpls],
+        "notetypes": col.db.scalar("select count() from notetypes"),
+    }
+
+
+def notetype_import(col: Collection, pkg: str, mode: str, merge: bool) -> dict:
+    options = ImportAnkiPackageOptions(update_notetypes=MODES[mode], merge_notetypes=merge)
+    start = int(time.time())
+    resp = col.import_anki_package(ImportAnkiPackageRequest(package_path=pkg, options=options))
+    return {"notetype": notetype_state(col, start), "changedNotetype": resp.changes.notetype}
+
+
+def notetype_scenarios(tmp: str, pkgs: dict) -> list:
+    out = []
+    for mode, merge in NT_MODES:
+        for second in ("v1", "v2", "v0"):
+            name = f"{mode}{'+merge' if merge else ''}/v1-then-{second}"
+            col = fresh_collection(os.path.join(tmp, "nt-" + name.replace("/", "-").replace("+", "-") + ".anki2"))
+            first = notetype_import(col, pkgs["v1"], mode, merge)
+            col.db.execute("update notetypes set usn = ? where id = ?", TARGET_USN, NT_ID)
+            col.db.execute("update templates set usn = ? where ntid = ?", TARGET_USN, NT_ID)
+            again = notetype_import(col, pkgs[second], mode, merge)
+            col.close()
+            out.append({
+                "name": name,
+                "input": {"mode": mode, "merge": merge, "first": "v1", "second": second, "targetUsn": TARGET_USN},
+                "first": first,
+                "second": again,
+            })
+    return out
+
+
 def main(fixtures_dir: str) -> None:
     packages = os.path.join(fixtures_dir, "packages")
     os.makedirs(packages, exist_ok=True)
@@ -135,12 +224,16 @@ def main(fixtures_dir: str) -> None:
         scenarios.append(scenario(tmp, pkg, "IfNewer/tags-only/target-older", "IfNewer", TARGETS["older"], False, True))
         scenarios.append(twice(tmp, pkg, "IfNewer"))
         scenarios.append(twice(tmp, pkg, "Always"))
+        nt_scenarios = notetype_scenarios(tmp, write_notetype_sources(tmp, packages))
     doc = {
         "kind": "apkg_mtime",
         "ankiVersion": anki_version,
         "generator": "tools/parity/gen_apkg_mtime.py",
         "sourceMtime": SOURCE_MOD,
         "scenarios": scenarios,
+        "notetypeId": NT_ID,
+        "notetypeMtimes": NT_MTIMES,
+        "notetypeScenarios": nt_scenarios,
     }
     with open(os.path.join(fixtures_dir, "apkg_mtime.json"), "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1, sort_keys=True)
