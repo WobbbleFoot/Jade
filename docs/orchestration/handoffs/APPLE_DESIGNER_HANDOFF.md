@@ -8,44 +8,21 @@ The full event record is `docs/orchestration/notes/apple-designer-log.md` (appen
 
 ---
 
-## 0. NEXT STEPS, in order
+## 0. NEXT STEPS, in order (updated 2026-12-06 ~03:00Z, same session [935380])
 
-### Step A: AW-NAV-RACES — APPROVED, waits for the owner's look, then MERGE-LOCK
-- **Branch:** `agent/apple-designer/AW-NAV-RACES` (this worktree). Code head `a221e39a`. Later commits are docs only (log, plans, report); the branch tip is the commit that carries this handoff.
-- **What it is:** five navigation race fixes in `app/src/app-frame/AppFrame.tsx` (plan 15), plus the master's review round 1 (4 items), plus the owner's toast text.
-  - Helpers: N1 `4dfde740`, N2 `47f1d0f6` (the closeFirst toast and the #5 leftover), N3 `4bb9aaf3` (round 1 and the retargeted `screen-change-cancel` setup `ca07251d`).
-- **Owner's choice (2026-12-06 01:37Z, verbatim):** "Say what to do (Recommended)". The toast reads "Close Import to open Custom Study." (key `frame.toast.closeFirst`).
-- **Status:**
-  - The master approved the code (round 2).
-  - e2e slot: `e2e/nav/*` + `keyboard.flows` 47/47 ×3 (loads 1.90/4.85/2.40).
-  - vitest `src/app-frame` 46 files 362/362; typecheck clean; quick gate PASS G0 G1 G8.
-  - G7: total 2,449,679, startup 546,025 (+686 vs `e391fb3d`).
-  - Report: `docs/orchestration/reports/AW-NAV-RACES.md` (complete; status line says PARTIAL until the merge).
-- **The owner's check in jade-latest (morning):** start studying a deck → open Import → press Custom Study. The toast reads "Close Import to open Custom Study."
-- **Then:** the master's MERGE-LOCK → §12 merge (§1 below) onto origin/main (moved: `f2b959fe` at 05:53Z; nothing of it touches app-frame as far as I know, so check the merge for conflicts) → MERGED, watch main's run to `completed`, MERGE-UNLOCK, log. Update the report's status line.
-- Named limit (accepted by the master): a press that changes nothing (Forward with nothing ahead) also drops a pending Study Now.
+AW-NAV-RACES is **merged** (`e542d377`, main CI green, lock released). Three steps are built, gated and slotted, and wait **only for the owner's look in jade-latest**. Then the master's MERGE-LOCK and my §12 merge, one at a time. The owner is away for the night: decisions go to the master, but UI looks wait for him.
 
-### Step B: AW-READ (P19.07) — PLAN-OK with conditions; build after Step A merges
-- **Plan 18:** `docs/orchestration/notes/apple-designer-plan-18-aw-read.md`. It holds the split, the shared rules for helpers, per-part files and gaps, and the master's 7 conditions at the end.
-- **07a (Stats + Insights):**
-  - helpers a1 Stats, a2 Insights shell + dashboard (first), a3 Insights deck screen, a4 card map, a5 card detail;
-  - a6 is mine: chart leftovers and the walker's `SCREEN_SECTIONS`;
-  - conditions: compare Stats at 980 px against the STATS-UI-POLISH baselines and fix any wrap or clip in 07a; take in STATS-RETENTION-NOWRAP if it touches the same row.
-- **07b (Card info, Custom study, Onboarding, CARDINFO-EDIT-REDO):**
-  - helpers b1 Card info, b2 CARDINFO-EDIT-REDO (after b1), b3 the Custom study TagPicker, b4 Onboarding with the slides in the gallery;
-  - conditions: picture Card info in both hosts (sheet + its own window) and cover both in the e2e; diff the 15 `filtered-*` pictures and list each one.
-- **Owner answer (verbatim):** "Keep all three (Recommended)". On the onboarding slides, Next stays the one filled pill; Skip and Back go plain.
-- **Each sub-step** gets its own branch from origin/main (`AW-READ-a`, `AW-READ-b`), a slot, a report, the master's review, the owner's look in jade-latest before MERGE-LOCK, and a §12 merge.
+| Step | Branch (worktree) | Tip | Report | Owner checks |
+|---|---|---|---|---|
+| STUDY-CARD-THEME (frame half, plan 19, one-step grant for `app/src/card-frame/`) | `agent/apple-designer/STUDY-CARD-THEME` (`../apple-designer-c1-head` was used; branch only) | 2a449e70 | `reports/STUDY-CARD-THEME.md` | study a built-in deck in light and dark, and switch the theme mid-card (colours follow; audio keeps playing) |
+| AW-READ-a (Stats + Insights) | `agent/apple-designer/AW-READ-a` | 82cb40d2 | `reports/AW-READ-a.md` + `assets/AW-READ-a/` | Stats and Insights; **my call: Insights keeps the full width** (the 980 px cap hid Time total and Active days); §5.8a line |
+| AW-READ-b (Card Info, Custom study + filtered decks, Onboarding, CARDINFO-EDIT-REDO) | `agent/apple-designer/AW-READ-b` (this worktree) | 48a43395+ | `reports/AW-READ-b.md` + `assets/AW-READ-b/` | the sheets and onboarding; `TILE_ON_SHEET` (§3 Tile line); "Clear tag filter" i18n key |
 
-### Step C: STUDY-CARD-THEME frame half — unblocked, plan first
-- Core merged on main `799541f3` (BATCH-144). Nothing is stored: `core/template/card.rs` swaps a byte-equal V1 (or V1+IO) stock CSS for the themed `STOCK_CSS` at render. The themed CSS sets `--card-fg/bg/muted/hairline/accent: var(--jade-card-X, <old literal>)` in `.card` and `.nightMode`. Edited CSS and imported decks keep their own colours.
-- **The frame half:** set `--jade-card-fg`, `-bg`, `-muted`, `-hairline`, `-accent` on the card iframe's **documentElement** from the current theme. Inheritance then reaches whichever element carries `.card`, so there's no ordering with CARD-QA-CLASS. Follow theme changes live.
-- **Path check first:** the iframe document is built in `app/src/card-frame/` (e.g. `runtime.ts`), which is outside my D10 paths. The plan asks the master for a one-step grant. Small; can run alongside AW-READ-a. Owner: low priority ("Follow the theme (Recommended)").
-
-### Watch: CARD-QA-CLASS (ui-study's step, held for the owner's look)
-- `.card` comes off `#qa` (`app/src/card-frame/runtime.ts:287-288`), so the stock text inset goes from 48 top / 40 sides to **24 / 20** (the same as the reference reviewer).
-- ui-study gets the one-line DESIGN_SYSTEM §5.3 grant (24/20) in its own commit. Its slot runs `card-fill.spec`: the sides land exactly on its 20 px floor.
-- If the owner finds 20 px tight, the fix is **mine**: a frame-side minimum, not the note's CSS.
+**Merge notes:**
+- Each branch was cut from an older origin/main. Merge onto the current main and check for conflicts.
+- a and b both append to `SCREEN_SECTIONS` in `app/e2e/gallery-walker.spec.ts`, so the second merge gets a trivial conflict: keep both lists.
+- Main's `insights-card-*` baselines are stale since BATCH-153 (CARD-QA-CLASS). AW-READ-a rewrites them.
+- The visual suite never runs in CI (PW_VISUAL; ci.yml:318 GATES_SKIP_VISUAL). The master logs it as a known gap.
 
 ### Later (the owner's table, 2026-12-06)
 | Step | What | Waits on |
