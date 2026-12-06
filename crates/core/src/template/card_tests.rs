@@ -441,6 +441,52 @@ fn diff_snapshots() {
     }
 }
 
+/// TYPEANS-NC-ALIGN: `nc` is Anki's `DiffNonCombining` (rslib typeanswer.rs:198-223): NFKD on
+/// both sides, typed marks dropped, expected marks kept on the previous character. Every case
+/// is checked and all mismatches are reported together.
+#[test]
+fn nc_matches_anki_non_combining() {
+    let cases: &[(&str, &str, bool, bool, Vec<DiffToken>)] = &[
+        // a: compatibility ligature.
+        ("ﬁle", "file", true, false, vec![g("ﬁle")]),
+        // b: full-width and half-width forms.
+        ("ＡＢ", "AB", true, false, vec![g("ＡＢ")]),
+        ("ﾊ", "ハ", true, false, vec![g("ﾊ")]),
+        ("ハ", "ﾊ", true, false, vec![g("ハ")]),
+        // c: a leading orphan mark in the expected text is ignored (and not displayed in a diff).
+        ("\u{301}abc", "abc", true, false, vec![g("\u{301}abc")]),
+        (
+            "\u{301}abc",
+            "abd",
+            true,
+            false,
+            vec![g("ab"), b("d"), m("c")],
+        ),
+        // d: an orphan mark in the typed text is ignored.
+        ("abc", "\u{301}abc", true, false, vec![g("abc")]),
+        // e: typed marks are not displayed.
+        ("ab", "abé", true, false, vec![g("ab"), b("e")]),
+        ("ab", "abÉ", true, true, vec![g("ab"), b("E")]),
+        // Pins: Anki's own cases (typeanswer.rs:422-439) and no replacement map (Ł, ø).
+        ("שִׁנּוּן", "שנון", true, false, vec![g("שִׁנּוּן")]),
+        ("חוֹף", "חופ", true, false, vec![g("חוֹ"), b("פ"), m("ף")]),
+        ("ば", "は", true, false, vec![g("ば")]),
+        ("Việt Nam", "Viet Nam", true, false, vec![g("Việt Nam")]),
+        ("Łódź", "Lodz", true, false, vec![b("L"), m("Ł"), g("ódź")]),
+        ("ø", "o", true, false, vec![b("o"), m("ø")]),
+    ];
+    let failures: Vec<String> = cases
+        .iter()
+        .filter_map(|(expected, provided, nc, ci, want)| {
+            let got = cmp(expected, provided, *nc, *ci);
+            (&got != want).then(|| {
+                format!("{expected:?} vs {provided:?} ci={ci}: got {got:?}, want {want:?}")
+            })
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 #[test]
 fn sequence_matcher_matches_python_difflib() {
     // Expected values from CPython 3 `difflib.SequenceMatcher(None, a, b).get_opcodes()`.

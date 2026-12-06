@@ -14,8 +14,11 @@
 //! expected line is `Good` + `Missed`. An exact match is one `Good`; an empty answer is one
 //! `Missed` holding the whole expected text.
 //!
-//! `nc` compares base characters only: combining marks are ignored on both sides, but the
-//! expected text keeps its marks for display. `ci` compares lower-cased characters.
+//! `nc` is Anki's `DiffNonCombining`: both sides are NFKD-decomposed (so ligatures and
+//! full/half-width forms match their plain forms) and compared on base characters only. Typed
+//! marks are dropped (also from display); expected marks stay on their base character for
+//! display, and a leading orphan expected mark is dropped. There is no replacement map: `ł`
+//! and `ø` stay distinct from `l` and `o`. `ci` compares lower-cased characters.
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -47,7 +50,7 @@ pub(super) fn compare(
         };
     }
     let exp = units(&expected, options);
-    let typed = units(&provided, options);
+    let typed = typed_units(&provided, options);
     let exp_keys: Vec<char> = exp.iter().map(|u| u.0).collect();
     let typed_keys: Vec<char> = typed.iter().map(|u| u.0).collect();
     if exp_keys == typed_keys {
@@ -79,28 +82,49 @@ fn prepare_expected(expected: &str) -> String {
     normalize_to_nfc(stripped.trim()).into_owned()
 }
 
-/// Comparison units: (key, display text). With `nc` a unit is a base character plus its
-/// combining marks and the key is the base; otherwise every character is a unit.
-fn units(text: &str, options: TypeAnswerOptions) -> Vec<(char, String)> {
-    let key = |c: char| {
-        if options.case_insensitive {
-            let mut lower = c.to_lowercase();
-            match (lower.next(), lower.next()) {
-                (Some(l), None) => l,
-                _ => c,
-            }
-        } else {
-            c
+/// Comparison key of a character: lower-cased (when it lower-cases to one character) with `ci`.
+fn key(c: char, options: TypeAnswerOptions) -> char {
+    if options.case_insensitive {
+        let mut lower = c.to_lowercase();
+        match (lower.next(), lower.next()) {
+            (Some(l), None) => l,
+            _ => c,
         }
-    };
+    } else {
+        c
+    }
+}
+
+/// Typed units: with `nc` the NFKD text without combining marks, one unit per character
+/// (Anki `DiffNonCombining::new`, typeanswer.rs:200); otherwise every character is a unit.
+fn typed_units(text: &str, options: TypeAnswerOptions) -> Vec<(char, String)> {
     if !options.ignore_combining {
-        return text.chars().map(|c| (key(c), c.to_string())).collect();
+        return units(text, options);
+    }
+    text.nfkd()
+        .filter(|&c| !is_combining_mark(c))
+        .map(|c| (key(c, options), c.to_string()))
+        .collect()
+}
+
+/// Expected units: (key, display text). With `nc` a unit is an NFKD base character plus its
+/// combining marks and the key is the base; a leading orphan mark is dropped (Anki
+/// `DiffNonCombining::new`, typeanswer.rs:201-213). Otherwise every character is a unit.
+fn units(text: &str, options: TypeAnswerOptions) -> Vec<(char, String)> {
+    if !options.ignore_combining {
+        return text
+            .chars()
+            .map(|c| (key(c, options), c.to_string()))
+            .collect();
     }
     let mut groups: Vec<(char, String)> = Vec::new();
-    for c in text.nfd() {
-        match groups.last_mut() {
-            Some(last) if is_combining_mark(c) => last.1.push(c),
-            _ => groups.push((key(c), c.to_string())),
+    for c in text.nfkd() {
+        if is_combining_mark(c) {
+            if let Some(last) = groups.last_mut() {
+                last.1.push(c);
+            }
+        } else {
+            groups.push((key(c, options), c.to_string()));
         }
     }
     groups
