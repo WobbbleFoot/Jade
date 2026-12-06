@@ -266,3 +266,35 @@ describe("AW-NAV-RACES 3: the deck is read after a build inside Study, its name 
     expect(screen.getByRole("heading", { level: 1, name: "study Spanish" })).toBeInTheDocument();
   });
 });
+
+describe("AW-NAV-RACES 4: custom study asked with a sheet open", () => {
+  const notAvailable = "Custom Study… isn't available yet.";
+
+  it("reveals bug: asked with Import already open, Import stays and a toast says so", async () => {
+    await studySpanish();
+    dispatch("import");
+    expect(await screen.findByText("fake import")).toBeInTheDocument();
+    dispatch("customStudy");
+    await settle();
+    expect(await screen.findAllByText(notAvailable)).not.toHaveLength(0);
+    expect(screen.getByText("fake import")).toBeInTheDocument();
+    expect(screen.queryByText(/fake custom study/)).toBeNull();
+  });
+
+  it("Card Info opened while the read is pending stays, with no toast (a guard)", async () => {
+    const read = deferred<number | null>();
+    studyRead = () => read.promise;
+    await studySpanish();
+    dispatch("customStudy");
+    dispatch("openCardInfo");
+    expect(await screen.findByText("fake card info")).toBeInTheDocument();
+    await act(async () => {
+      read.resolve(1);
+      await read.promise;
+    });
+    await settle();
+    expect(screen.getByText("fake card info")).toBeInTheDocument();
+    expect(screen.queryByText(/fake custom study/)).toBeNull();
+    expect(screen.queryByText(notAvailable)).toBeNull();
+  });
+});
