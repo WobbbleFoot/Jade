@@ -129,8 +129,10 @@ const OVERLAY_ACTIONS: Readonly<Record<OverlayId, MenuAction>> = {
   customStudy: "customStudy",
 };
 
-/** A sheet's name in a sentence: its action's title without the menu's trailing "…". */
-export const overlayName = (id: OverlayId) => actionTitle(OVERLAY_ACTIONS[id]).replace(/…$/u, "");
+/** A menu title in a sentence: without the trailing "…" (or "...") that says a sheet opens. */
+export const sentenceName = (title: string) => title.replace(/\s*(…|\.\.\.)$/u, "");
+/** A sheet's name in a sentence: its action's title, as `sentenceName` gives it. */
+export const overlayName = (id: OverlayId) => sentenceName(actionTitle(OVERLAY_ACTIONS[id]));
 
 /** Search synonyms for the screens (never shown). */
 const SCREEN_KEYWORDS: Partial<Record<ScreenId, readonly string[]>> = {

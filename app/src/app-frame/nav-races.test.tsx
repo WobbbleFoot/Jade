@@ -13,7 +13,7 @@ import { renderThemed } from "../design/testing";
 import { type AppSettings, AppSettingsContext } from "../features/settings/AppSettings";
 import { DEFAULT_UI_PREFS } from "../features/settings/model";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
-import { AppFrame, overlayName } from "./AppFrame";
+import { AppFrame, overlayName, sentenceName } from "./AppFrame";
 import { followHeading } from "./follow-heading";
 import type { Route } from "./navigation";
 import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
@@ -315,6 +315,15 @@ describe("AW-NAV-RACES 4: custom study asked with a sheet open", () => {
         overlayName,
       ),
     ).toEqual(["Import", "Export", "Card Info", "New Filtered Deck", "Custom Study"]);
+  });
+
+  it("reveals bug: a title's trailing ellipsis goes in any spelling, and the space before it", () => {
+    expect(["Import…", "Import...", "Import …", "Card Info"].map(sentenceName)).toEqual([
+      "Import",
+      "Import",
+      "Import",
+      "Card Info",
+    ]);
   });
 
   it("Card Info opened while the read is pending stays, with no toast (a guard)", async () => {
