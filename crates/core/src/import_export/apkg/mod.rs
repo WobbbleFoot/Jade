@@ -45,7 +45,7 @@ use super::package::PackageReader;
 use super::{ImportAnkiPackageOptions, ImportFixKind, ImportLog, LogNote, UpdateCondition};
 use crate::cards::{Card, CardData, CardQueue, CardType};
 use crate::collection::Collection;
-use crate::decks::{DayLimit, Deck, DeckKind, NativeDeckName, NormalDeck};
+use crate::decks::{DayLimit, Deck, DeckCommon, DeckKind, NativeDeckName, NormalDeck};
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckConfigId, DeckId, NoteId, NotetypeId, Usn};
 use crate::notetype::{ChangeNotetypeRequest, Notetype, SaveMtime, SchemaSave};
@@ -665,7 +665,9 @@ impl<'a> Merger<'a> {
             let mut incoming = foreign.clone();
             if let DeckKind::Normal(n) = &mut incoming.kind {
                 if !self.options.with_scheduling {
-                    // Anki `reset_decks` (import_export/gather.rs:123-130).
+                    // Anki `reset_decks` (import_export/gather.rs:119-130); the study info only
+                    // reaches a deck the import adds (update_deck keeps ours).
+                    incoming.common = DeckCommon::default();
                     n.extend_new = 0;
                     n.extend_review = 0;
                     (n.review_limit, n.new_limit) = (None, None);

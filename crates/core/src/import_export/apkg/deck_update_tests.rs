@@ -24,16 +24,21 @@ fn package(name: &str) -> std::path::PathBuf {
     fixture(&format!("apkg_decks_{name}.apkg"))
 }
 
-/// The packages' `col.crt` (local noon at generation, `source_today` days before that day).
-fn package_crt() -> i64 {
-    let mut reader = PackageReader::open(&package("full")).unwrap();
+/// A package's `col.crt` (local noon at generation, `source_today` days before that day).
+fn package_crt(name: &str) -> i64 {
+    let mut reader = PackageReader::open(&package(name)).unwrap();
     ImportSet::read_package(&mut reader).unwrap().crt.0
 }
 
 /// A collection without stock note types whose today is `today`, at the instant the package
 /// source's today is `source_today` (the generator's two clocks, both at day + 1 h).
 fn target(dir: &TestDir, source_today: i64, today: i64) -> Collection {
-    let crt = package_crt();
+    target_for("full", dir, source_today, today)
+}
+
+/// [`target`], with the clocks of package `name`.
+fn target_for(name: &str, dir: &TestDir, source_today: i64, today: i64) -> Collection {
+    let crt = package_crt(name);
     let now = crt + source_today * DAY + 3600;
     let mut col = CollectionBuilder::new(dir.file("col.anki2"))
         .clock(Arc::new(FixedClock::at_secs(now)))
@@ -273,4 +278,100 @@ fn undoing_the_import_restores_the_updated_deck_row() {
     assert_ne!(row(&col), before, "the import updated D and F");
     col.undo().unwrap();
     assert_eq!(row(&col), before);
+}
+
+/// APKG-NOSCHED-DECK-COMMON: without scheduling, the package decks' study info (collapsed flags,
+/// today's counts, `other`) is cleared before import (Anki `reset_decks`,
+/// `import_export/gather.rs:113-121`); it reaches only the decks the import adds, ours keep
+/// theirs (`update_deck`, decks.rs:126-138). With scheduling it is copied as-is.
+const COMMON_KNOWN_GAPS: &[(&str, &str)] = &[
+    // Anki clears `common.other` too; ours stores the package's `other` blob for an added deck
+    // whatever the options (import_decks, `set_other_blob`). Candidate gap, outside this step.
+    ("c1/added-without-scheduling", "P.other"),
+];
+
+fn common_state(col: &Collection, name: &str) -> serde_json::Value {
+    let Some(deck) = col.get_deck_by_name(name).unwrap() else {
+        return serde_json::Value::Null;
+    };
+    let c = &deck.common;
+    let other = col
+        .other_blob(OtherKind::Deck, deck.id.0)
+        .unwrap()
+        .map_or(serde_json::Value::Null, |b| {
+            serde_json::from_slice(&b).unwrap()
+        });
+    serde_json::json!({
+        "studyCollapsed": c.study_collapsed, "browserCollapsed": c.browser_collapsed,
+        "lastDayStudied": c.last_day_studied, "newStudied": c.new_studied,
+        "reviewStudied": c.review_studied, "learningStudied": c.learning_studied,
+        "millisecondsStudied": c.milliseconds_studied, "other": other,
+    })
+}
+
+#[test]
+fn apkg_deck_study_info_matches_real_anki() {
+    let doc = decks_fixture();
+    let mut failures = Vec::new();
+    for scenario in doc["commonScenarios"].as_array().unwrap() {
+        let name = scenario["name"].as_str().unwrap();
+        let input = &scenario["input"];
+        let dir = TestDir::new();
+        let mut col = target_for(
+            "common",
+            &dir,
+            input["sourceToday"].as_i64().unwrap(),
+            input["targetToday"].as_i64().unwrap(),
+        );
+        if let Some(theirs) = input["before"]["P"].as_object() {
+            let id = col.get_or_create_normal_deck("P").unwrap();
+            let mut deck = col.get_deck(id).unwrap().unwrap();
+            let num = |k: &str| i32::try_from(theirs[k].as_i64().unwrap()).unwrap();
+            deck.common.study_collapsed = theirs["studyCollapsed"].as_bool().unwrap();
+            deck.common.browser_collapsed = theirs["browserCollapsed"].as_bool().unwrap();
+            deck.common.last_day_studied = u32::try_from(num("lastDayStudied")).unwrap();
+            deck.common.new_studied = num("newStudied");
+            deck.common.review_studied = num("reviewStudied");
+            deck.common.learning_studied = num("learningStudied");
+            deck.common.milliseconds_studied = num("millisecondsStudied");
+            col.update_deck(deck).unwrap();
+            assert_eq!(common_state(&col, "P"), input["before"]["P"]);
+        }
+        let options = ImportAnkiPackageOptions {
+            with_scheduling: input["withScheduling"].as_bool().unwrap(),
+            ..ImportAnkiPackageOptions::default()
+        };
+        col.import_apkg(&package("common"), options, &JobContext::none())
+            .unwrap();
+        let mut ours = serde_json::json!({});
+        let mut anki = serde_json::json!({});
+        for deck in ["P", "P::c"] {
+            ours[deck] = common_state(&col, deck);
+            anki[deck] = scenario["output"][deck].clone();
+            for &(gap_scenario, field) in COMMON_KNOWN_GAPS {
+                if gap_scenario == name && field == format!("{deck}.other") {
+                    ours[deck]["other"] = serde_json::Value::Null;
+                    anki[deck]["other"] = serde_json::Value::Null;
+                }
+            }
+        }
+        let mut decks: Vec<String> = col
+            .get_all_decks()
+            .unwrap()
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
+        decks.sort();
+        ours["deckNames"] = decks.into();
+        anki["deckNames"] = scenario["output"]["deckNames"].clone();
+        if ours != anki {
+            failures.push(format!("{name}:\n  ours {ours}\n  anki {anki}"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} scenario(s) differ from Anki 26.09.4:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }
