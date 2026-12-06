@@ -56,8 +56,7 @@ const LINK =
   "rounded-xs text-accent-text underline-offset-2 hover:underline focus-visible:underline";
 const TERM = "text-ui text-label-2";
 const VALUE = "text-reading text-label [overflow-wrap:anywhere]";
-const DIMMED =
-  "aria-disabled:bg-fill-3 aria-disabled:text-label-disabled aria-disabled:shadow-none";
+const DIMMED = "aria-disabled:bg-fill-3 aria-disabled:text-label-disabled";
 /** One stat row inside the statistics tile; inset hairlines between rows (§2.3), no boxes. */
 const ROW = "py-3";
 
