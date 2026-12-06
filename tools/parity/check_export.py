@@ -3,7 +3,8 @@
 Usage:
   JADE_EXPORT_DIR=$PWD/target/p0804 cargo nextest run -p jade-core exports_for_the_anki_cross_check
   python3 -I tools/parity/check_export.py target/p0804 crates/testkit/fixtures/parity/packages.json \
-      [--deck-fixture crates/testkit/fixtures/parity/packages/export_deck.json]
+      [--deck-fixture crates/testkit/fixtures/parity/packages/export_deck.json] \
+      [--media-fixture crates/testkit/fixtures/parity/packages/export_media.json]
 
 For each `jade-*.apkg` in the directory, imports it into a fresh Anki collection and compares
 notes (guid, fields, tags, note type), cards (deck, type, queue, due, ivl, factor, reps, lapses,
@@ -17,12 +18,25 @@ imported into fresh Anki collections: notes, cards, the deck list and the revlog
 rows by card). Expected differences: EXPORT-DECK-ODID (see ODID_ONLY_GUIDS); without scheduling,
 card dues are a known gap (EXPORT-NO-SCHED-RESET) and are listed, not failed.
 `--deck-fixture PATH` writes Anki's side there (replayed by the Rust test without Python).
+
+Media (EXPORT-MEDIA-GATHER-PARITY): with `media-source.apkg` in the directory, real Anki imports
+that source, gets every file of `media-source-files/` in its media folder, and makes its OWN
+whole-collection export with media. Its package media and `jade-media.apkg`'s are compared
+(name + sha1), and so are the media folders of fresh Anki collections that imported each.
+Expected difference: EXPORT-MEDIA-SUPERSET (see MEDIA_SUPERSET).
+`--media-fixture PATH` writes Anki's side there (replayed by the Rust test without Python).
 """
 
+import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
+import zipfile
+from compression import zstd
+
+from anki.import_export_pb2 import MediaEntries
 
 from anki.collection import (
     Collection,
@@ -353,17 +367,125 @@ def check_deck_scope(directory, fixture_out):
     return failed
 
 
+# EXPECTED difference (EXPORT-MEDIA-SUPERSET): Jade also scans note-type templates and CSS for
+# every media reference, so a file only a template names without a leading underscore
+# (`<img src="logo.png">`) travels with Jade's export. Anki gathers note-type files by the
+# underscore patterns only (rslib/src/notetype/mod.rs:675-686, text.rs:170-207). Its importer
+# keeps such a file only when a field uses it (import/media.rs:143-145, notes.rs:493-507), so
+# only the package lists differ, never the imported media folders.
+MEDIA_SUPERSET = {"logo.png"}
+
+
+def package_media(path):
+    """{name: sha1} of a Latest package's media (zstd protobuf map, zstd entries)."""
+    with zipfile.ZipFile(path) as z:
+        entries = MediaEntries.FromString(zstd.decompress(z.read("media"))).entries
+        return {
+            e.name: hashlib.sha1(zstd.decompress(z.read(str(i)))).hexdigest()
+            for i, e in enumerate(entries)
+        }
+
+
+def folder_media(col):
+    d = col.media.dir()
+    return {
+        n: hashlib.sha1(open(os.path.join(d, n), "rb").read()).hexdigest()
+        for n in os.listdir(d)
+        if os.path.isfile(os.path.join(d, n))
+    }
+
+
+def as_rows(media):
+    return [{"name": n, "sha1": media[n]} for n in sorted(media)]
+
+
+def media_diff(label, jade, anki, expected_extra=frozenset()):
+    problems, known = [], []
+    for name in sorted(set(anki) | set(jade)):
+        if name in expected_extra and name in jade and name not in anki:
+            known.append(f"expected (EXPORT-MEDIA-SUPERSET): {label} Jade has {name}")
+        elif name not in jade:
+            problems.append(f"{label}: Anki has, Jade lacks {name}")
+        elif name not in anki:
+            problems.append(f"{label}: Jade has, Anki lacks {name}")
+        elif jade[name] != anki[name]:
+            problems.append(f"{label}: {name} sha1 {jade[name]} != Anki {anki[name]}")
+    return problems, known
+
+
+def check_media(directory, fixture_out):
+    col = import_into_fresh(os.path.join(directory, "media-source.apkg"), True)
+    files = os.path.join(directory, "media-source-files")
+    for name in os.listdir(files):
+        shutil.copyfile(os.path.join(files, name), os.path.join(col.media.dir(), name))
+    problems = []
+    # The LaTeX image names Anki computes must be files of the source (else the check is void).
+    for nid in col.find_notes(""):
+        n = col.get_note(nid)
+        svg = bool(n.note_type().get("latexsvg", False))
+        for field in n.fields:
+            out = col._backend.extract_latex(text=field, svg=svg, expand_clozes=False)
+            for latex in out.latex:
+                if latex.filename not in os.listdir(files):
+                    problems.append(f"source lacks Anki's LaTeX image {latex.filename}")
+    out = os.path.join(tempfile.mkdtemp(), "anki-media.apkg")
+    col.export_anki_package(
+        out_path=out,
+        options=ExportAnkiPackageOptions(
+            with_scheduling=True, with_deck_configs=True, with_media=True, legacy=False
+        ),
+        limit=None,
+    )
+    col.close()
+    jade_path = os.path.join(directory, "jade-media.apkg")
+    anki_pkg, jade_pkg = package_media(out), package_media(jade_path)
+    print("Anki's own export media: " + ", ".join(sorted(anki_pkg)))
+    p, known = media_diff("package", jade_pkg, anki_pkg, MEDIA_SUPERSET)
+    problems += p
+    imported = {}
+    for side, path in (("anki", out), ("jade", jade_path)):
+        c = import_into_fresh(path, True)
+        imported[side] = folder_media(c)
+        c.close()
+    p, k = media_diff("imported", imported["jade"], imported["anki"])
+    problems += p
+    known += k
+    print(f"jade-media.apkg: {'OK' if not problems else 'FAIL'}")
+    for line in problems + known:
+        print("  " + line)
+    if fixture_out:
+        with open(fixture_out, "w") as f:
+            json.dump(
+                {
+                    "anki": {"package": as_rows(anki_pkg), "imported": as_rows(imported["anki"])},
+                    "expected_extra": sorted(MEDIA_SUPERSET),
+                },
+                f,
+                indent=1,
+                sort_keys=True,
+            )
+            f.write("\n")
+    return bool(problems)
+
+
 def main():
     args = sys.argv[1:]
     fixture_out = None
+    media_fixture_out = None
     if "--deck-fixture" in args:
         i = args.index("--deck-fixture")
         fixture_out = args[i + 1]
+        del args[i : i + 2]
+    if "--media-fixture" in args:
+        i = args.index("--media-fixture")
+        media_fixture_out = args[i + 1]
         del args[i : i + 2]
     directory, expected_path = args[0], args[1]
     failed = False
     if os.path.exists(os.path.join(directory, "deck-source.apkg")):
         failed |= check_deck_scope(directory, fixture_out)
+    if os.path.exists(os.path.join(directory, "media-source.apkg")):
+        failed |= check_media(directory, media_fixture_out)
     scratch = os.path.join(directory, "scratch-expected.json")
     if os.path.exists(scratch):
         with open(scratch) as f:
@@ -386,7 +508,7 @@ def main():
         expected = json.load(f)["scenarios"][0]["output"]
     for name in sorted(os.listdir(directory)):
         if not (name.startswith("jade-") and name.endswith(".apkg")) or name.startswith(
-            ("jade-scratch-", "jade-deck-")
+            ("jade-scratch-", "jade-deck-", "jade-media")
         ):
             continue
         problems = check(os.path.join(directory, name), expected)

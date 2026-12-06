@@ -378,6 +378,109 @@ fn exports_for_the_anki_cross_check() {
             std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
         }
     }
+    // EXPORT-MEDIA-GATHER-PARITY: `media-source.apkg` holds the notes and note types; the
+    // script puts `media-source-files/` (every file, as the source's media folder) next to
+    // them in Anki before Anki's own export. `jade-media.apkg` is Jade's export with media.
+    let dir = TestDir::new();
+    let mut src = media_source(&dir);
+    for name in ["media-source.apkg", "jade-media.apkg"] {
+        let out = dir.file(name);
+        src.export_apkg(
+            &out,
+            options(ExportScope::WholeCollection, false),
+            &JobContext::none(),
+        )
+        .unwrap();
+        if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
+            std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
+        }
+    }
+    if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
+        let files = PathBuf::from(keep).join("media-source-files");
+        std::fs::create_dir_all(&files).unwrap();
+        for (name, data) in media_source_files() {
+            std::fs::write(files.join(name), data).unwrap();
+        }
+    }
+}
+
+/// EXPORT-MEDIA-GATHER-PARITY: "Media Plain" (LaTeX as PNG) whose CSS and templates reference
+/// underscore files every way the reference's note-type scan knows (rslib text.rs:170-207), a
+/// template-only `logo.png` and a missing `_m.js`; "Media Svg" (LaTeX as SVG). One note of each
+/// with `[latex]x^2[/latex]` and `[$]y[/$]`, plus a field image on the first.
+const MEDIA_PLAIN_CSS: &str = ".card { color: black; }\n@import \"_c.css\";\n\
+    @font-face { font-family: f; src: url(_f.woff); }\n.bg { background: url(\"_g.png\"); }";
+const MEDIA_PLAIN_FRONT: &str = "{{Front}}<script src=\"_x.js\"></script>\
+    <script>var y = \"_y.js\";</script><object data=_z.json></object>[sound:_s.mp3]\
+    <img src=\"logo.png\"><script src=\"_m.js\"></script>";
+
+fn media_latex_names() -> Vec<String> {
+    let mut names = Vec::new();
+    for svg in [false, true] {
+        for field in MEDIA_FIELDS {
+            names.extend(
+                crate::latex::extract_latex(field, svg)
+                    .1
+                    .into_iter()
+                    .map(|l| l.fname),
+            );
+        }
+    }
+    names
+}
+
+const MEDIA_FIELDS: [&str; 2] = ["[latex]x^2[/latex]", "[$]y[/$] <img src=\"field.png\">"];
+
+/// Every file of the media source's folder, with its bytes (all but the missing `_m.js`).
+fn media_source_files() -> Vec<(String, Vec<u8>)> {
+    let mut names: Vec<String> = [
+        "_c.css",
+        "_f.woff",
+        "_g.png",
+        "_x.js",
+        "_y.js",
+        "_z.json",
+        "_s.mp3",
+        "logo.png",
+        "field.png",
+    ]
+    .map(String::from)
+    .to_vec();
+    names.extend(media_latex_names());
+    names
+        .into_iter()
+        .map(|n| {
+            let data = format!("{n} data").into_bytes();
+            (n, data)
+        })
+        .collect()
+}
+
+fn media_source(dir: &TestDir) -> Collection {
+    let mut col = new_col(dir, "media.anki2");
+    let basic = col.get_notetype_by_name("Basic").unwrap().unwrap();
+    for (name, svg, guid) in [
+        ("Media Plain", false, "guidmed1"),
+        ("Media Svg", true, "guidmed2"),
+    ] {
+        let mut nt = basic.clone();
+        nt.id = NotetypeId(0);
+        nt.name = name.into();
+        nt.config.latex_svg = svg;
+        if !svg {
+            nt.config.css = MEDIA_PLAIN_CSS.into();
+            nt.templates[0].config.q_format = MEDIA_PLAIN_FRONT.into();
+        }
+        let id = col.add_notetype(nt).unwrap().output;
+        let mut note = col.new_note(id).unwrap();
+        note.guid = guid.into();
+        note.fields = MEDIA_FIELDS.map(String::from).to_vec();
+        col.add_note(&mut note, DeckId(1)).unwrap();
+    }
+    for (name, data) in media_source_files() {
+        assert_eq!(col.add_media_file(&name, &data).unwrap(), name);
+    }
+    col
 }
 
 /// The fixture plus a "Basic (and reversed card)" note (GUID `guidsib1`) with card 1 in "Lang"
