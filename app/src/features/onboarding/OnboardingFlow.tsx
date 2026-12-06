@@ -175,7 +175,6 @@ export function OnboardingFlow({
             onFocus={() => {
               setActive(0);
             }}
-            aria-label={STRINGS.choose.import}
             aria-describedby="onboarding-choice-import-hint"
             disabled={busy}
             onClick={() => {
@@ -185,7 +184,8 @@ export function OnboardingFlow({
             }}
           >
             <FileUp aria-hidden className="mt-0.5 size-5 shrink-0 text-accent-text" />
-            <span className="flex flex-col">
+            <span className="sr-only">{STRINGS.choose.import}</span>
+            <span aria-hidden className="flex flex-col">
               <span className="text-reading font-semibold text-label">{STRINGS.choose.import}</span>
               <span id="onboarding-choice-import-hint" className="text-ui text-label-2">
                 {STRINGS.choose.importHint}
@@ -204,7 +204,6 @@ export function OnboardingFlow({
             onFocus={() => {
               setActive(1);
             }}
-            aria-label={STRINGS.choose.sample}
             aria-describedby="onboarding-choice-sample-hint"
             disabled={busy}
             onClick={() => {
@@ -216,7 +215,8 @@ export function OnboardingFlow({
             ) : (
               <Sparkles aria-hidden className="mt-0.5 size-5 shrink-0 text-accent-text" />
             )}
-            <span className="flex flex-col">
+            <span className="sr-only">{STRINGS.choose.sample}</span>
+            <span aria-hidden className="flex flex-col">
               <span className="text-reading font-semibold text-label">{STRINGS.choose.sample}</span>
               <span id="onboarding-choice-sample-hint" className="text-ui text-label-2">
                 {STRINGS.choose.sampleHint}
@@ -235,7 +235,6 @@ export function OnboardingFlow({
             onFocus={() => {
               setActive(2);
             }}
-            aria-label={STRINGS.choose.empty}
             aria-describedby="onboarding-choice-empty-hint"
             disabled={busy}
             onClick={() => {
@@ -243,7 +242,8 @@ export function OnboardingFlow({
             }}
           >
             <BookOpen aria-hidden className="mt-0.5 size-5 shrink-0 text-accent-text" />
-            <span className="flex flex-col">
+            <span className="sr-only">{STRINGS.choose.empty}</span>
+            <span aria-hidden className="flex flex-col">
               <span className="text-reading font-semibold text-label">{STRINGS.choose.empty}</span>
               <span id="onboarding-choice-empty-hint" className="text-ui text-label-2">
                 {STRINGS.choose.emptyHint}

@@ -137,6 +137,9 @@ describe("Onboarding", () => {
     expect(within(group).getAllByRole("button")).toHaveLength(3);
     expect(buttons.map((b) => b.tabIndex)).toEqual([0, -1, -1]);
     expect(buttons[0]).toHaveAccessibleDescription(/\.apkg/);
+    // The name comes from the content (one sr-only name, the visible lines aria-hidden), so the
+    // visible text never disagrees with it (axe label-content-name-mismatch).
+    for (const b of buttons) expect(b).not.toHaveAttribute("aria-label");
     buttons[0]?.focus();
     await user.keyboard("{ArrowDown}");
     expect(buttons[1]).toHaveFocus();
