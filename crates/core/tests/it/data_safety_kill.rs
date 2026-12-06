@@ -82,17 +82,27 @@ fn data_safety_kill_worker() {
         "answer" => {
             println!("READY");
             let mut n = 0;
+            let mut prev: Option<i64> = None;
             loop {
                 let queued = col.get_queued_cards(1, false).unwrap();
                 let Some(q) = queued.cards.first() else {
                     break;
                 };
+                // Strictly increasing answer times (FLAKE-KILL-LASTREVIEW). Two answers in the
+                // same millisecond share a revlog id, so the second is bumped (Anki
+                // `storage/revlog/add.sql`: `max(id) + 1`); when that crosses a second boundary,
+                // its revlog id and `last_review_time` disagree and Check Database repairs the
+                // card from the revlog (Anki `scheduler/fsrs/memory_state.rs:490`). That is
+                // parity (pinned in `revlog_id_collision_parity.rs`), not damage from the kill.
+                let now = col.now_millis().0;
+                let at = prev.map_or(now, |p| now.max(p + 1));
+                prev = Some(at);
                 let answer = CardAnswer {
                     card_id: q.card.id,
                     current_state: q.states.current,
                     new_state: q.states.good,
                     rating: Rating::Good,
-                    answered_at: col.now_millis(),
+                    answered_at: jade_core::time::TimestampMillis(at),
                     milliseconds_taken: 1000,
                     custom_data: None,
                 };

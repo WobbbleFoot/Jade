@@ -3,3 +3,4 @@
 mod data_safety_fuzz;
 mod data_safety_kill;
 mod heavy;
+mod revlog_id_collision_parity;
