@@ -269,7 +269,7 @@ function TagPicker({
             onValueChange={setQ}
             placeholder={S.tagFilter}
             aria-label={`${label}: ${S.tagFilter}`}
-            clearLabel="Clear"
+            clearLabel={S.tagFilterClear}
           />
           {visible.length === 0 ? (
             <p className="text-ui text-label-2">{S.noTagMatch}</p>

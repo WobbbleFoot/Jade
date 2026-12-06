@@ -295,6 +295,17 @@ describe("CustomStudyDialog", () => {
       }
     });
 
+    it("names the tag filter's clear button from the strings module, not a literal", async () => {
+      const clear: unknown = STRINGS.custom.tagFilterClear;
+      expect(clear).toEqual(expect.any(String));
+      const { user, dialog } = await openCram();
+      const include = within(dialog).getByRole("group", { name: STRINGS.custom.include });
+      await user.type(within(include).getByRole("textbox"), "v");
+      expect(
+        within(include).getByRole("button", { name: STRINGS.custom.tagFilterClear }),
+      ).toBeInTheDocument();
+    });
+
     it("titles the sheet in section-title", async () => {
       const { dialog } = await openCram();
       expect(within(dialog).getByText(STRINGS.custom.title)).toHaveClass("text-section-title");
