@@ -1,8 +1,10 @@
 /**
- * Trouble spots (P18.05b1, plan §8.3): three titled lists. Each item is a link that hands the
- * item's own `search` string (built by core) to `onOpenBrowser`; nothing here builds a query.
+ * Trouble spots (P18.05b1, plan §8.3): one tile holding three titled lists. Each item is a link
+ * that hands the item's own `search` string (built by core) to `onOpenBrowser`; nothing here
+ * builds a query.
  */
 import { Skeleton } from "../../design/primitives/Skeleton";
+import { Tile } from "../../design/primitives/Tile";
 import type { TroubleItem, TroubleSpots } from "../../ipc/bindings";
 import { LoadError } from "./LoadError";
 import { percent } from "./model";
@@ -40,16 +42,16 @@ function TroubleList({
   const Heading = `h${String(headingLevel)}` as "h3" | "h4";
   return (
     <section className="flex min-w-0 flex-col gap-2">
-      <Heading className="text-subheadline font-medium text-label-2">{title}</Heading>
+      <Heading className="text-ui font-semibold text-label-2">{title}</Heading>
       {items.length === 0 ? (
-        <p className="text-body text-label-2">{STRINGS.trouble.nothing}</p>
+        <p className="text-reading text-label-2">{STRINGS.trouble.nothing}</p>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col gap-3">
           {items.map((item, i) => (
             <li key={`${item.search}:${String(i)}`} className="flex min-w-0 flex-col">
               <a
                 href="#browser"
-                className={`${LINK_CLASS} min-w-0 text-body [overflow-wrap:anywhere]`}
+                className={`${LINK_CLASS} min-w-0 text-reading [overflow-wrap:anywhere]`}
                 onClick={(e) => {
                   e.preventDefault();
                   onOpenBrowser(item.search);
@@ -58,7 +60,7 @@ function TroubleList({
                 {item.label}
               </a>
               {detail(item) !== "" && (
-                <span className="text-footnote text-label-2 tabular-nums">{detail(item)}</span>
+                <span className="text-ui text-label-2 tabular-nums">{detail(item)}</span>
               )}
             </li>
           ))}
@@ -72,8 +74,9 @@ export function TroublePanel({ load, onRetry, onOpenBrowser, headingLevel }: Tro
   const Heading = `h${String(headingLevel)}` as "h2" | "h3" | "h4";
   const inner = Math.min(headingLevel + 1, 4) as 3 | 4;
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-separator bg-grouped-row p-4">
-      <Heading className="text-headline">{STRINGS.trouble.title}</Heading>
+    // One tile (§3): grouping inside comes from spacing, never a box.
+    <Tile as="section" className="flex flex-col gap-4">
+      <Heading className="text-tile-title text-label">{STRINGS.trouble.title}</Heading>
       {load.state === "loading" && (
         <div
           role="status"
@@ -111,6 +114,6 @@ export function TroublePanel({ load, onRetry, onOpenBrowser, headingLevel }: Tro
           />
         </div>
       )}
-    </section>
+    </Tile>
   );
 }
