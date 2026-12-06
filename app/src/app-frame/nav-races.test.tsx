@@ -289,6 +289,19 @@ describe("AW-NAV-RACES 4: custom study asked with a sheet open", () => {
     expect(screen.queryByText(/fake custom study/)).toBeNull();
   });
 
+  it("reveals bug: Import opened in the same frame as the press stays, and a toast says so", async () => {
+    await studySpanish();
+    // Both before React renders (or runs its effects): the press sees Import open.
+    act(() => {
+      bus.dispatch("import", "menu");
+      bus.dispatch("customStudy", "menu");
+    });
+    await settle();
+    expect(await screen.findAllByText(notAvailable)).not.toHaveLength(0);
+    expect(screen.getByText("fake import")).toBeInTheDocument();
+    expect(screen.queryByText(/fake custom study/)).toBeNull();
+  });
+
   it("names every sheet by its action's title, without the trailing ellipsis", () => {
     expect(
       (["import", "export", "cardInfo", "newFilteredDeck", "customStudy"] as const).map(

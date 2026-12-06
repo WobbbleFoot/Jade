@@ -239,7 +239,16 @@ export function AppFrame({
   const frameMounts = mounts ?? (screens || tauri === false ? {} : DEFAULT_MOUNTS);
   const screenRegistry = screens ?? DEFAULT_SCREENS;
   const overlayRegistry = overlays ?? (screens ? {} : DEFAULT_OVERLAYS);
-  const [overlay, setOverlay] = useState<OverlayId | null>(null);
+  const [overlay, setOverlayState] = useState<OverlayId | null>(null);
+  /**
+   * The sheet on show as of the last `setOverlay`, before React renders it: an action handler is
+   * swapped in a passive effect, so its `overlay` can be a frame old (custom study's press).
+   */
+  const overlayNow = useRef(overlay);
+  const setOverlay = (next: OverlayId | null) => {
+    overlayNow.current = next;
+    setOverlayState(next);
+  };
   /** The card the Card Info sheet was opened on (from Insights), if any. */
   const [cardInfoId, setCardInfoId] = useState<number | undefined>(undefined);
   const bus = useCommandBus();
@@ -356,12 +365,9 @@ export function AppFrame({
    * still on the screen before both.
    */
   const rendered = useRef(routeKey(route));
-  /** The sheet on show, as last rendered (custom study compares it with the one at its press). */
-  const overlayNow = useRef(overlay);
   useLayoutEffect(() => {
     navNow.current = nav;
     rendered.current = routeKey(route);
-    overlayNow.current = overlay;
   });
   /** The last screen change's wait for its heading (`followHeading`), if any. */
   const stopFollow = useRef<(() => void) | null>(null);
@@ -607,14 +613,14 @@ export function AppFrame({
         else if (!studying) needsDeck();
         else {
           const read = studyDeckRead.current;
-          const atPress = overlay;
+          const atPress = overlayNow.current;
           void read.then((deck) => {
             // Study changed (left, Keep going) while its read was pending: that read is not asked.
             if (studyDeckRead.current !== read) return;
             const open = overlayNow.current;
             if (deck === null) needsDeck();
             // A sheet opened while the read was pending (Card Info) stays.
-            else if (open === null) setOverlay((now) => now ?? "customStudy");
+            else if (open === null) setOverlay("customStudy");
             // One already open at the press (Import) stays too, but custom study says it didn't open.
             else if (open === atPress && open !== "customStudy")
               toast.show({
