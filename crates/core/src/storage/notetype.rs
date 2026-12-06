@@ -66,6 +66,18 @@ impl SqliteStorage {
             .is_some())
     }
 
+    /// The first note type in table order, as Anki's `get_all_notetype_names()[0]`
+    /// (rslib/src/storage/notetype/get_notetype_names.sql has no ORDER BY, so SQLite scans the
+    /// rowid table). `id` is our INTEGER PRIMARY KEY (the rowid), so that order is id order;
+    /// it is written out so it doesn't depend on the query plan.
+    pub(crate) fn first_notetype_id(&self) -> Result<Option<NotetypeId>> {
+        let mut stmt = self
+            .db()
+            .prepare_cached("SELECT id FROM notetypes ORDER BY id LIMIT 1")?;
+        let mut rows = stmt.query_map([], |row| row.get::<_, i64>(0))?;
+        Ok(rows.next().transpose()?.map(NotetypeId))
+    }
+
     /// Every note type with its note count, ordered by name (unicase) then id.
     pub(crate) fn get_notetype_names_with_use(&self) -> Result<Vec<NotetypeNameIdUse>> {
         let mut stmt = self.db().prepare_cached(

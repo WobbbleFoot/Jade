@@ -547,3 +547,125 @@ fn clone_and_remove_notetype() {
     assert!(col.get_notetype(ntid).unwrap().is_some());
     assert_eq!(ords(&col, nid), [0, 1]);
 }
+
+// NOTETYPE-LAST-STOCK: after a removal Anki re-adds stock Basic when no note type is left and
+// always resets the current note type to the first in table order
+// (rslib/src/notetype/mod.rs:806-812, storage/notetype/get_notetype_names.sql).
+
+/// A collection without the stock note types, then the named types added in this order (so in
+/// ascending id order).
+fn col_with_only(names: &[&str]) -> (Collection, Vec<NotetypeId>) {
+    let mut col = col();
+    col.remove_all_notetypes_for_test().unwrap();
+    let ids = names
+        .iter()
+        .map(|name| {
+            let nt = Notetype {
+                name: (*name).into(),
+                fields: vec![field("Front"), field("Back")],
+                templates: vec![template("Card 1", "{{Front}}")],
+                ..Notetype::default()
+            };
+            col.add_notetype(nt).unwrap().output
+        })
+        .collect::<Vec<_>>();
+    (col, ids)
+}
+
+fn set_current(col: &Collection, id: NotetypeId) {
+    col.storage
+        .set_config_text("curModel", &id.0.to_string(), Usn(0), TimestampSecs(0))
+        .unwrap();
+}
+
+/// Name, field names, template (name, front, back), CSS.
+type Shape = (String, Vec<String>, Vec<(String, String, String)>, String);
+
+/// What makes a type "stock Basic".
+fn shape(nt: &Notetype) -> Shape {
+    (
+        nt.name.clone(),
+        nt.fields.iter().map(|f| f.name.clone()).collect(),
+        nt.templates
+            .iter()
+            .map(|t| {
+                (
+                    t.name.clone(),
+                    t.config.q_format.clone(),
+                    t.config.a_format.clone(),
+                )
+            })
+            .collect(),
+        nt.config.css.clone(),
+    )
+}
+
+fn all_ids(col: &Collection) -> Vec<NotetypeId> {
+    let mut ids: Vec<_> = col
+        .get_notetype_names()
+        .unwrap()
+        .into_iter()
+        .map(|n| n.id)
+        .collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn removing_the_last_notetype_adds_stock_basic_and_makes_it_current() {
+    let (mut col, ids) = col_with_only(&["Only"]);
+    let only = ids[0];
+    set_current(&col, only);
+    let out = col.remove_notetype(only).unwrap();
+
+    let left = all_ids(&col);
+    assert_eq!(left.len(), 1, "one note type left: {left:?}");
+    let stock = col.get_notetype(left[0]).unwrap().unwrap();
+    let expected = col.stock_notetype(StockNotetypeKind::Basic).unwrap();
+    assert_eq!(shape(&stock), shape(&expected));
+    assert_eq!(col.current_notetype_id().unwrap(), Some(stock.id));
+    assert!(out.changes.notetypes, "changes: {:?}", out.changes);
+    assert!(out.changes.config, "changes: {:?}", out.changes);
+}
+
+#[test]
+fn undo_of_removing_the_last_notetype_restores_it_and_drops_stock_basic() {
+    let (mut col, ids) = col_with_only(&["Only"]);
+    let only = ids[0];
+    let nid = add(&mut col, only, &["f", "b"]);
+    set_current(&col, only);
+    let aux = format!("_nt_{}_lastDeck", only.0);
+    col.storage
+        .set_config_text(&aux, "1", Usn(0), TimestampSecs(0))
+        .unwrap();
+    col.remove_notetype(only).unwrap();
+    assert_ne!(all_ids(&col), vec![only]);
+
+    col.undo().unwrap();
+    assert_eq!(all_ids(&col), vec![only]);
+    assert_eq!(fields(&col, nid), ["f", "b"]);
+    assert_eq!(ords(&col, nid), [0]);
+    assert_eq!(col.current_notetype_id().unwrap(), Some(only));
+    assert_eq!(
+        col.storage.get_config_text(&aux).unwrap().as_deref(),
+        Some("1")
+    );
+}
+
+#[test]
+fn removing_a_non_current_notetype_resets_current_to_the_first_by_id() {
+    let (mut col, ids) = col_with_only(&["Zeta", "Alpha", "Mid"]);
+    assert!(ids[0] < ids[1] && ids[1] < ids[2]);
+    set_current(&col, ids[2]);
+    col.remove_notetype(ids[1]).unwrap();
+    assert_eq!(col.current_notetype_id().unwrap(), Some(ids[0]));
+}
+
+#[test]
+fn removing_the_current_notetype_picks_the_first_by_id_not_by_name() {
+    let (mut col, ids) = col_with_only(&["Zeta", "Alpha", "Mid"]);
+    set_current(&col, ids[2]);
+    col.remove_notetype(ids[2]).unwrap();
+    // By name it would be "Alpha" (ids[1]); the reference's table order gives "Zeta".
+    assert_eq!(col.current_notetype_id().unwrap(), Some(ids[0]));
+}

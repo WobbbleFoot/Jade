@@ -172,9 +172,9 @@ fn gapped_check_database_replay_matches_anki() {
         .build()
         .unwrap();
     // As the fixture was recorded: no stock note types, so the package's keeps its name.
-    for nt in col.get_notetype_names().unwrap() {
-        col.remove_notetype(nt.id).unwrap();
-    }
+    // Not `remove_notetype`: removing the last one re-adds stock Basic, as Anki
+    // (rslib/src/notetype/mod.rs:806-812, NOTETYPE-LAST-STOCK).
+    col.remove_all_notetypes_for_test().unwrap();
     let options = crate::import_export::ImportAnkiPackageOptions {
         with_scheduling: true,
         update_notetypes: crate::import_export::UpdateCondition::Always,

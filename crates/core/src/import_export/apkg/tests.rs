@@ -55,9 +55,9 @@ pub(super) fn col_in(dir: &TestDir, shift_days: i64) -> Collection {
 /// recorded (`generate.py`): otherwise Anki renames the package's "Basic" to "Basic+".
 pub(super) fn col_without_stock(dir: &TestDir, shift_days: i64) -> Collection {
     let mut col = col_in(dir, shift_days);
-    for nt in col.get_notetype_names().unwrap() {
-        col.remove_notetype(nt.id).unwrap();
-    }
+    // Not `remove_notetype`: removing the last one re-adds stock Basic, as Anki
+    // (rslib/src/notetype/mod.rs:806-812, NOTETYPE-LAST-STOCK).
+    col.remove_all_notetypes_for_test().unwrap();
     col
 }
 

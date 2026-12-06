@@ -361,13 +361,17 @@ impl Collection {
         self.storage.remove_notetype(id)?;
         self.clear_aux_config_for_notetype(id)?;
         self.set_schema_modified()?;
-        if self.current_notetype_id()? == Some(id) {
-            let next = self.get_notetype_names()?.first().map(|nt| nt.id);
-            if let Some(next) = next {
-                self.set_config(crate::config::ConfigKey::CurrentNotetypeId, &next)?;
+        // As Anki (rslib/src/notetype/mod.rs:806-812): none left -> stock Basic (template
+        // checks skipped, as `skip_checks = true`); current is always reset to the first.
+        let current = match self.storage.first_notetype_id()? {
+            Some(first) => first,
+            None => {
+                let mut basic = super::stock::stock_notetype(super::StockNotetypeKind::Basic);
+                self.add_notetype_inner(&mut basic)?;
+                basic.id
             }
-        }
-        Ok(())
+        };
+        self.set_config(crate::config::ConfigKey::CurrentNotetypeId, &current)
     }
 
     /// Changes the note type of `request.note_ids`. `mode` picks the user op's rules or an

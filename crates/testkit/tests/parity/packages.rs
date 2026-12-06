@@ -68,12 +68,19 @@ pub(super) fn fresh_at(dir: &Scratch, clock: Arc<FixedClock>) -> Collection {
         .clock(clock)
         .build()
         .unwrap();
-    // The expectations were recorded against an Anki target without stock note types (see
-    // `generate.py`); with them Anki, and we, rename the package's "Basic" to "Basic+".
+    // The expectations were recorded as `generate.py` set the Anki target up: every stock note
+    // type removed but the last, which is renamed (removing the last re-adds stock Basic,
+    // rslib/src/notetype/mod.rs:806-812); otherwise the package's "Basic" becomes "Basic+".
+    // Unused note types aren't compared.
     let mut col = col;
-    for nt in col.get_notetype_names().unwrap() {
+    let names = col.get_notetype_names().unwrap();
+    let (last, rest) = names.split_last().unwrap();
+    for nt in rest {
         col.remove_notetype(nt.id).unwrap();
     }
+    let mut last = col.get_notetype(last.id).unwrap().unwrap();
+    last.name = "Placeholder (unused)".into();
+    col.update_notetype(last).unwrap();
     // The builder aligns crt to its own day start (a few hours off the source's); the import
     // rebases whole days, so a difference under one day is the same crt for dues.
     let crt = col.creation_stamp().unwrap().0;
