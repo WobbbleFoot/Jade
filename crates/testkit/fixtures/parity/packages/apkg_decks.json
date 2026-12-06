@@ -627,6 +627,205 @@
    }
   }
  ],
+ "deckSetScenarios": [
+  {
+   "input": {
+    "before": {
+     "Default": {
+      "description": "our default",
+      "extendNew": 0,
+      "extendRev": 0,
+      "filtered": false,
+      "markdown": false,
+      "newLimit": null,
+      "newLimitToday": null,
+      "preset": "Default",
+      "presetId": 1,
+      "reviewLimit": null,
+      "reviewLimitToday": null
+     },
+     "cardCount": 0
+    },
+    "currentDeck": null,
+    "package": "deck_set",
+    "packageCardCount": 3,
+    "sourceToday": 1000,
+    "targetToday": 1100,
+    "withScheduling": false
+   },
+   "name": "s1/deck-set-without-scheduling",
+   "output": {
+    "Default": {
+     "description": "our default",
+     "extendNew": 0,
+     "extendRev": 0,
+     "filtered": false,
+     "markdown": false,
+     "newLimit": null,
+     "newLimitToday": null,
+     "preset": "Default",
+     "presetId": 1,
+     "reviewLimit": null,
+     "reviewLimitToday": null
+    },
+    "cardCount": 3,
+    "cards": {
+     "set D": {
+      "deck": "D",
+      "deckId1": false,
+      "originalDeck": null
+     },
+     "set Default": {
+      "deck": "Default",
+      "deckId1": true,
+      "originalDeck": null
+     },
+     "set H": {
+      "deck": "Fd",
+      "deckId1": false,
+      "originalDeck": null
+     }
+    },
+    "deckNames": [
+     "D",
+     "Default",
+     "Fd"
+    ]
+   }
+  },
+  {
+   "input": {
+    "before": {
+     "Default": {
+      "description": "our default",
+      "extendNew": 0,
+      "extendRev": 0,
+      "filtered": false,
+      "markdown": false,
+      "newLimit": null,
+      "newLimitToday": null,
+      "preset": "Default",
+      "presetId": 1,
+      "reviewLimit": null,
+      "reviewLimitToday": null
+     },
+     "cardCount": 0
+    },
+    "currentDeck": null,
+    "package": "deck_set",
+    "packageCardCount": 3,
+    "sourceToday": 1000,
+    "targetToday": 1100,
+    "withScheduling": true
+   },
+   "name": "s2/deck-set-with-scheduling",
+   "output": {
+    "Default": {
+     "description": "their default",
+     "extendNew": 0,
+     "extendRev": 0,
+     "filtered": false,
+     "markdown": false,
+     "newLimit": 9,
+     "newLimitToday": null,
+     "preset": "Default",
+     "presetId": 1,
+     "reviewLimit": 90,
+     "reviewLimitToday": null
+    },
+    "cardCount": 3,
+    "cards": {
+     "set D": {
+      "deck": "D",
+      "deckId1": false,
+      "originalDeck": null
+     },
+     "set Default": {
+      "deck": "Default",
+      "deckId1": true,
+      "originalDeck": null
+     },
+     "set H": {
+      "deck": "Fd",
+      "deckId1": false,
+      "originalDeck": "H"
+     }
+    },
+    "deckNames": [
+     "D",
+     "Default",
+     "Fd [filtered]",
+     "H"
+    ]
+   }
+  },
+  {
+   "input": {
+    "before": {
+     "Default": {
+      "description": "our default",
+      "extendNew": 0,
+      "extendRev": 0,
+      "filtered": false,
+      "markdown": false,
+      "newLimit": null,
+      "newLimitToday": null,
+      "preset": "Default",
+      "presetId": 1,
+      "reviewLimit": null,
+      "reviewLimitToday": null
+     },
+     "cardCount": 0
+    },
+    "currentDeck": "Ours",
+    "package": "deck_set",
+    "packageCardCount": 3,
+    "sourceToday": 1000,
+    "targetToday": 1100,
+    "withScheduling": false
+   },
+   "name": "s3/deck-set-without-scheduling-other-current-deck",
+   "output": {
+    "Default": {
+     "description": "our default",
+     "extendNew": 0,
+     "extendRev": 0,
+     "filtered": false,
+     "markdown": false,
+     "newLimit": null,
+     "newLimitToday": null,
+     "preset": "Default",
+     "presetId": 1,
+     "reviewLimit": null,
+     "reviewLimitToday": null
+    },
+    "cardCount": 3,
+    "cards": {
+     "set D": {
+      "deck": "D",
+      "deckId1": false,
+      "originalDeck": null
+     },
+     "set Default": {
+      "deck": "Default",
+      "deckId1": true,
+      "originalDeck": null
+     },
+     "set H": {
+      "deck": "Fd",
+      "deckId1": false,
+      "originalDeck": null
+     }
+    },
+    "deckNames": [
+     "D",
+     "Default",
+     "Fd",
+     "Ours"
+    ]
+   }
+  }
+ ],
  "generator": "tools/parity/gen_apkg_decks.py",
  "kind": "apkg_decks",
  "scenarios": [

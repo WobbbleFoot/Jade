@@ -71,6 +71,22 @@ deck, before the match on its kind) and turns Fd into `NormalDeck { config_id: 1
 (gather.rs:113-136). These scenarios add `input.package` and `input.decks`, and record Fd's kind,
 preset and description in `output.FdDeck`.
 - c4 fresh target, without scheduling;   c5 fresh target, with scheduling (Fd stays filtered).
+
+Deck set (APKG-NOSCHED-DECK-SET, `deckSetScenarios`, package `apkg_decks_deck_set.apkg`): the source
+has Default (id 1, description "their default", new limit 9, review limit 90) holding a card, D
+(a card), H (no card of its own) and the filtered Fd holding H's card. Anki's exporter runs the
+same `gather_decks` (with scheduling), so it never writes an empty deck; the empty D::sub and E
+(copies of D's row, as an older or third-party exporter writes them) are added to the exported
+`collection.anki21b` afterwards (zstd, stdlib `compression.zstd`). Anki reads the package with `gather_decks(with_original = with_scheduling, skip_default =
+!with_scheduling)` (gather.rs:48, :261-273): the decks of the package's cards (+ their original
+decks with scheduling) and their parents, deck id 1 dropped without scheduling; a card whose deck
+is not imported keeps its deck id (`remap_deck_ids`, apkg/import/cards.rs:157-163). The target is
+fresh, its Default has the description "our default". Recorded: all deck names (filtered ones
+marked " [filtered]"), each package card's deck and original deck, our Default's settings, and
+the card count after the import next to the package's.
+- s1 without scheduling;   s2 with scheduling;
+- s3 s1 with the target's current deck set to its own deck "Ours" (the Default card's landing
+  does not follow the current deck).
 """
 
 import datetime
@@ -78,8 +94,11 @@ import json
 import os
 import re
 import sys
+import sqlite3
 import tempfile
 import time
+import zipfile
+from compression import zstd
 
 from anki.buildinfo import version as anki_version
 from anki.collection import Collection, ExportAnkiPackageOptions, ImportAnkiPackageRequest
@@ -494,6 +513,116 @@ def common_scenario(tmp: str, pkg: str, name: str, existing: bool, with_scheduli
     }
 
 
+# APKG-NOSCHED-DECK-SET: (name, with scheduling, target's current deck or None).
+DECK_SET_SCENARIOS = [
+    ("s1/deck-set-without-scheduling", False, None),
+    ("s2/deck-set-with-scheduling", True, None),
+    ("s3/deck-set-without-scheduling-other-current-deck", False, "Ours"),
+]
+DECK_SET_CARDS = ["Default", "D", "H"]
+DECK_SET_EMPTY = ["D::sub", "E"]
+
+
+def write_deck_set_package(tmp: str, pkg: str) -> int:
+    src = Collection(os.path.join(tmp, "src-deck-set.anki2"))
+    src = set_today(src, SOURCE_TODAY)
+    basic = src.models.by_name("Basic")
+    for name in DECK_SET_CARDS:
+        note = src.new_note(basic)
+        note["Front"], note["Back"] = f"set {name}", "back"
+        src.add_note(note, 1 if name == "Default" else src.decks.id(name))
+    default = src.decks.get(1)
+    default.update({"desc": "their default", "newLimit": 9, "reviewLimit": 90})
+    src.decks.save(default)
+    fid = src.decks.new_filtered("Fd")
+    filtered = src.decks.get(fid)
+    filtered["terms"] = [["deck:H", 100, 0]]
+    filtered["resched"] = True
+    src.decks.save(filtered)
+    src.sched.rebuild_filtered_deck(fid)
+    assert src.db.scalar("select count() from cards where did = ?", fid) == 1
+    src.close()
+    src.reopen()
+    assert src.db.scalar("select count() from cards where did = 1") == 1
+    assert src.db.scalar("select count() from cards where did = ?", src.decks.id_for_name("H")) == 0
+    count = src.card_count()
+    src.export_anki_package(
+        out_path=pkg,
+        options=ExportAnkiPackageOptions(with_scheduling=True, with_deck_configs=True, with_media=True, legacy=False),
+        limit=ExportLimit(),
+    )
+    src.close()
+    add_empty_decks(tmp, pkg, DECK_SET_EMPTY)
+    return count
+
+
+def add_empty_decks(tmp: str, pkg: str, names: list) -> None:
+    """Adds normal decks without cards (copies of D's row) to an exported package's collection."""
+    with zipfile.ZipFile(pkg) as z:
+        entries = [(info, z.read(info.filename)) for info in z.infolist()]
+    db_path = os.path.join(tmp, "deck-set-package.anki21b.db")
+    with open(db_path, "wb") as f:
+        f.write(zstd.decompress({i.filename: d for i, d in entries}["collection.anki21b"]))
+    db = sqlite3.connect(db_path)
+    db.create_collation("unicase", lambda a, b: (a.lower() > b.lower()) - (a.lower() < b.lower()))
+    row = db.execute("select id, mtime_secs, usn, common, kind from decks where name = 'D'").fetchone()
+    for offset, name in enumerate(names, start=1):
+        db.execute(
+            "insert into decks (id, name, mtime_secs, usn, common, kind) values (?, ?, ?, ?, ?, ?)",
+            (row[0] + 100 + offset, name.replace("::", "\x1f"), *row[1:]),
+        )
+    db.commit()
+    got = sorted(n.replace("\x1f", "::") for (n,) in db.execute("select name from decks"))
+    db.close()
+    assert got == sorted(["Default", "D", "H", "Fd", *names]), got
+    with open(db_path, "rb") as f:
+        data = zstd.compress(f.read())
+    with zipfile.ZipFile(pkg, "w") as z:
+        for info, blob in entries:
+            z.writestr(info, data if info.filename == "collection.anki21b" else blob)
+
+
+def deck_set_scenario(tmp: str, pkg: str, package_cards: int, name: str, with_scheduling: bool, current) -> dict:
+    target_today = SOURCE_TODAY + 100
+    col = fresh_collection(os.path.join(tmp, name.replace("/", "-") + ".anki2"))
+    col = set_today(col, target_today)
+    ours = col.decks.get(1)
+    ours.update({"desc": "our default", "md": False})
+    col.decks.save(ours)
+    if current is not None:
+        col.decks.select(col.decks.id(current))
+    col.close()
+    col.reopen()
+    if current is not None:
+        assert col.decks.get_current_id() == col.decks.id_for_name(current)
+    before = {"Default": kind_state(col, "Default"), "cardCount": col.card_count()}
+    col.import_anki_package(ImportAnkiPackageRequest(
+        package_path=pkg, options=import_options({"with_scheduling": with_scheduling})))
+    cards = {}
+    for front, did, odid in col.db.execute(
+        "select n.flds, c.did, c.odid from cards c join notes n on n.id = c.nid"
+    ):
+        front = front.split("\x1f")[0]
+        cards[front] = {
+            "deck": col.decks.name_if_exists(did), "deckId1": did == 1,
+            "originalDeck": col.decks.name_if_exists(odid) if odid else None,
+        }
+    after = {
+        "deckNames": sorted(deck_names(col)), "cards": cards, "Default": kind_state(col, "Default"),
+        "cardCount": col.card_count(),
+    }
+    col.close()
+    return {
+        "name": name,
+        "input": {
+            "package": "deck_set", "withScheduling": with_scheduling, "currentDeck": current,
+            "sourceToday": SOURCE_TODAY, "targetToday": target_today, "packageCardCount": package_cards,
+            "before": before,
+        },
+        "output": after,
+    }
+
+
 def main(fixtures_dir: str) -> None:
     packages = os.path.join(fixtures_dir, "packages")
     os.makedirs(packages, exist_ok=True)
@@ -509,6 +638,9 @@ def main(fixtures_dir: str) -> None:
         filtered_pkg = os.path.abspath(os.path.join(packages, "apkg_decks_common_filtered.apkg"))
         write_filtered_common_package(tmp, filtered_pkg)
         commons += [filtered_common_scenario(tmp, filtered_pkg, *s) for s in FILTERED_COMMON_SCENARIOS]
+        set_pkg = os.path.abspath(os.path.join(packages, "apkg_decks_deck_set.apkg"))
+        set_cards = write_deck_set_package(tmp, set_pkg)
+        deck_sets = [deck_set_scenario(tmp, set_pkg, set_cards, *s) for s in DECK_SET_SCENARIOS]
     doc = {
         "kind": "apkg_decks",
         "ankiVersion": anki_version,
@@ -517,6 +649,7 @@ def main(fixtures_dir: str) -> None:
         "scenarios": scenarios,
         "clashScenarios": clashes,
         "commonScenarios": commons,
+        "deckSetScenarios": deck_sets,
     }
     with open(os.path.join(packages, "apkg_decks.json"), "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1, sort_keys=True)
