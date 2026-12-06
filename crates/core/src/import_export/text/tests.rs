@@ -437,6 +437,225 @@ fn non_utf8_is_import_failed() {
     assert_eq!(err.kind, crate::error::AppErrorKind::ImportFailed);
 }
 
+// --- updated notes get their new cards in the row's deck (TEXT-IMPORT-UPDATE-DECK) ---
+// Anki `update_with_note` (rslib/src/import_export/text/import.rs:401-428): changed or identical,
+// each matched note gets `add_cards(.., ctx.deck_id, ..)` → `generate_missing_cards` (:445-457)
+// with `CardGenContext::new(nt, Some(row deck), usn)`; override and shared deck still win
+// (rslib/src/notetype/cardgen.rs:150, :300).
+
+/// Decks A, B, C, D, O; a note type "Three" (optional reversed + a 3rd card on field "Third");
+/// one note `front` with cards 1 in A and 2 in B (no shared deck), its "Third" set to `third`;
+/// the type's last deck is C and the current deck D. Returns (note id, guid).
+fn three_split(col: &mut Collection, front: &str, third: &str) -> (NoteId, String) {
+    for name in ["A", "B", "C", "D", "O"] {
+        col.get_or_create_normal_deck(name).unwrap();
+    }
+    let ntid = match col.get_notetype_by_name("Three").unwrap() {
+        Some(nt) => nt.id,
+        None => {
+            let mut nt = col
+                .stock_notetype(crate::notetype::StockNotetypeKind::BasicOptionalReversed)
+                .unwrap();
+            nt.name = "Three".into();
+            let mut f = nt.fields[0].clone();
+            f.name = "Third".into();
+            nt.fields.push(f);
+            let mut t = nt.templates[0].clone();
+            t.name = "Card 3".into();
+            t.config.q_format = "{{Third}}".into();
+            nt.templates.push(t);
+            col.add_notetype(nt).unwrap().output
+        }
+    };
+    let deck = |col: &Collection, name: &str| col.get_deck_by_name(name).unwrap().unwrap().id;
+    let mut note = col.new_note(ntid).unwrap();
+    note.fields = s(&[front, "back", "y", third]);
+    let nid = col.add_note(&mut note, deck(col, "A")).unwrap().output;
+    let card2 = card_of(col, nid, 1).unwrap();
+    col.set_deck(&[card2.id], deck(col, "B")).unwrap();
+    let mut other = col.new_note(ntid).unwrap();
+    other.fields = s(&["other", "x", "", ""]);
+    col.add_note(&mut other, deck(col, "C")).unwrap();
+    col.set_current_deck(deck(col, "D")).unwrap();
+    (nid, note.guid)
+}
+
+fn card_of(col: &Collection, nid: NoteId, ord: u16) -> Option<crate::cards::Card> {
+    col.get_cards_of_note(nid)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.template_idx == ord)
+}
+
+fn deck_name_of(col: &Collection, did: DeckId) -> String {
+    col.get_deck(did).unwrap().unwrap().name
+}
+
+const THREE_HEAD: &str = "#separator:tab\n#html:true\n#notetype:Three\n#deck:R\n";
+
+#[test]
+fn guid_match_update_puts_new_cards_in_the_row_deck() {
+    let mut col = col();
+    let (nid, guid) = three_split(&mut col, "q", "");
+    let log = import(
+        &mut col,
+        &format!("{THREE_HEAD}#guid column:1\n{guid}\tq\tback\ty\tz\n"),
+        |_| {},
+    );
+    assert_eq!(log.updated.len(), 1);
+    let card3 = card_of(&col, nid, 2).expect("card 3 generated");
+    assert_eq!(deck_name_of(&col, card3.deck_id), "R");
+}
+
+#[test]
+fn first_field_match_update_puts_new_cards_in_the_row_deck() {
+    let mut col = col();
+    let (nid, _) = three_split(&mut col, "q", "");
+    let log = import(&mut col, &format!("{THREE_HEAD}q\tback\ty\tz\n"), |_| {});
+    assert_eq!(log.first_field_match.len(), 1);
+    let card3 = card_of(&col, nid, 2).expect("card 3 generated");
+    assert_eq!(deck_name_of(&col, card3.deck_id), "R");
+}
+
+#[test]
+fn identical_row_generates_missing_cards_without_touching_the_note() {
+    // Anki: identical → `DuplicateUpdateResult::Identical` (logged `duplicate`, :486-499), no
+    // `update_note_undoable`; `generate_cards_for_existing_note` only adds cards
+    // (rslib/src/notetype/cardgen.rs:243-312).
+    let mut col = col();
+    let (nid, guid) = three_split(&mut col, "q", "z");
+    let card3 = card_of(&col, nid, 2).unwrap();
+    let db = col.storage.db();
+    db.execute("DELETE FROM cards WHERE id = ?1", [card3.id.0])
+        .unwrap();
+    db.execute("UPDATE notes SET mod = 123, usn = 7 WHERE id = ?1", [nid.0])
+        .unwrap();
+    let row = |col: &Collection| -> String {
+        col.storage
+            .db()
+            .query_row(
+                "SELECT id, guid, mid, mod, usn, tags, flds, sfld, csum, flags, data FROM notes \
+                 WHERE id = ?1",
+                [nid.0],
+                |r| {
+                    Ok(format!(
+                        "{:?}",
+                        (
+                            r.get::<_, i64>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, i64>(2)?,
+                            r.get::<_, i64>(3)?,
+                            r.get::<_, i64>(4)?,
+                            r.get::<_, String>(5)?,
+                            r.get::<_, String>(6)?,
+                            r.get::<_, rusqlite::types::Value>(7)?,
+                            r.get::<_, i64>(8)?,
+                            r.get::<_, i64>(9)?,
+                            r.get::<_, String>(10)?,
+                        )
+                    ))
+                },
+            )
+            .unwrap()
+    };
+    let before = row(&col);
+    for content in [
+        format!("{THREE_HEAD}#guid column:1\n{guid}\tq\tback\ty\tz\n"),
+        format!("{THREE_HEAD}q\tback\ty\tz\n"),
+    ] {
+        let log = import(&mut col, &content, |_| {});
+        assert_eq!(log.duplicate.len(), 1, "identical row logs `duplicate`");
+        assert!(log.updated.is_empty() && log.first_field_match.is_empty());
+        let card3 = card_of(&col, nid, 2).expect("missing card generated");
+        assert_eq!(deck_name_of(&col, card3.deck_id), "R");
+        assert_eq!(row(&col), before, "the note row is not written");
+        col.storage
+            .db()
+            .execute("DELETE FROM cards WHERE id = ?1", [card3.id.0])
+            .unwrap();
+    }
+}
+
+#[test]
+fn update_deck_guards_shared_deck_override_and_other_modes() {
+    // Shared deck: all cards in A → the new card joins them, not R.
+    let mut col = col();
+    let (nid, guid) = three_split(&mut col, "q", "");
+    let a = col.get_deck_by_name("A").unwrap().unwrap().id;
+    let card2 = card_of(&col, nid, 1).unwrap();
+    col.set_deck(&[card2.id], a).unwrap();
+    import(
+        &mut col,
+        &format!("{THREE_HEAD}#guid column:1\n{guid}\tq\tback\ty\tz\n"),
+        |_| {},
+    );
+    assert_eq!(card_of(&col, nid, 2).unwrap().deck_id, a);
+
+    // Template override wins over the row's deck.
+    let mut col = self::col();
+    let (nid, _) = three_split(&mut col, "q", "");
+    let o = col.get_deck_by_name("O").unwrap().unwrap().id;
+    let mut nt = col.get_notetype_by_name("Three").unwrap().unwrap();
+    nt.templates[2].config.target_deck_id = Some(o);
+    col.update_notetype(nt).unwrap();
+    import(&mut col, &format!("{THREE_HEAD}q\tback\ty\tz\n"), |_| {});
+    assert_eq!(card_of(&col, nid, 2).unwrap().deck_id, o);
+
+    // Preserve: the note and its cards stay as they are.
+    let mut col = self::col();
+    let (nid, _) = three_split(&mut col, "q", "");
+    let log = import(&mut col, &format!("{THREE_HEAD}q\tback\ty\tz\n"), |m| {
+        m.dupe_resolution = CsvDupeResolution::Preserve;
+    });
+    assert_eq!(log.first_field_match.len(), 1);
+    assert!(card_of(&col, nid, 2).is_none());
+    assert_eq!(col.get_note(nid).unwrap().unwrap().fields[3], "");
+
+    // Duplicate: a new note in R; the matched note gets nothing.
+    let log = import(&mut col, &format!("{THREE_HEAD}q\tback\ty\tz\n"), |m| {
+        m.dupe_resolution = CsvDupeResolution::Duplicate;
+    });
+    assert_eq!(log.first_field_match.len(), 1);
+    assert!(card_of(&col, nid, 2).is_none());
+    let new_id = log.first_field_match[0].id;
+    assert_ne!(new_id, nid);
+    assert_eq!(
+        deck_name_of(&col, card_of(&col, new_id, 2).unwrap().deck_id),
+        "R"
+    );
+}
+
+#[test]
+fn undoing_the_import_removes_generated_cards() {
+    let mut col = col();
+    let (nid, guid) = three_split(&mut col, "q", "z");
+    let card3 = card_of(&col, nid, 2).unwrap();
+    col.storage
+        .db()
+        .execute("DELETE FROM cards WHERE id = ?1", [card3.id.0])
+        .unwrap();
+    // An identical row (missing card only), then a changed row (field + card).
+    let f = file(&format!(
+        "{THREE_HEAD}#guid column:1\n{guid}\tq\tback\ty\tz\n"
+    ));
+    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    col.import_csv(&f.0, meta, &JobContext::none()).unwrap();
+    assert!(card_of(&col, nid, 2).is_some());
+    col.undo().unwrap();
+    assert!(card_of(&col, nid, 2).is_none());
+
+    let (nid2, guid2) = three_split(&mut col, "q2", "");
+    let f = file(&format!(
+        "{THREE_HEAD}#guid column:1\n{guid2}\tq2\tback\ty\tz\n"
+    ));
+    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    col.import_csv(&f.0, meta, &JobContext::none()).unwrap();
+    assert!(card_of(&col, nid2, 2).is_some());
+    col.undo().unwrap();
+    assert!(card_of(&col, nid2, 2).is_none());
+    assert_eq!(col.get_note(nid2).unwrap().unwrap().fields[3], "");
+}
+
 // --- export ---
 
 fn add_basic(col: &mut Collection, front: &str, back: &str, tags: &[&str]) -> NoteId {

@@ -637,7 +637,7 @@ impl CsvImporter<'_> {
                     self.log.conflicting.push(logged);
                 }
                 CsvDupeResolution::Update => {
-                    let changed = self.update(col, existing, fields, tags)?;
+                    let changed = self.update(col, existing, fields, tags, deck_id)?;
                     let target = if changed {
                         &mut self.log.updated
                     } else {
@@ -663,7 +663,7 @@ impl CsvImporter<'_> {
             match self.meta.dupe_resolution {
                 CsvDupeResolution::Update => {
                     let logged = log_note(existing.id, &existing.fields);
-                    if self.update(col, existing, fields, tags)? {
+                    if self.update(col, existing, fields, tags, deck_id)? {
                         self.log.first_field_match.push(logged);
                     } else {
                         self.log.duplicate.push(logged);
@@ -713,13 +713,15 @@ impl CsvImporter<'_> {
     }
 
     /// Replaces the fields; tags become the row's tags when the file has a tags column, else
-    /// the existing tags plus the global ones. Returns whether anything changed.
+    /// the existing tags plus the global ones. Missing cards go to the row's deck even when
+    /// nothing changed (Anki `update_with_note`, `:401-428`). Returns whether the note changed.
     fn update(
         &mut self,
         col: &mut Collection,
         mut note: Note,
         fields: Vec<String>,
         tags: Vec<String>,
+        deck_id: DeckId,
     ) -> Result<bool> {
         note.fields = fields;
         if self.meta.tags_column.is_some() {
@@ -735,6 +737,11 @@ impl CsvImporter<'_> {
                 }
             }
         }
-        Ok(!col.update_note(&mut note)?.changes.is_empty())
+        // Nested op: joins the import's transaction and undo entry, as `add`.
+        Ok(col
+            .transact(Op::UpdateNote, |col| {
+                col.update_note_with_cards(&mut note, deck_id)
+            })?
+            .output)
     }
 }

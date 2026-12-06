@@ -411,6 +411,35 @@ impl Collection {
     }
 
     pub(crate) fn update_note_inner(&mut self, note: &mut Note) -> Result<()> {
+        if !self.write_note_update(note)? {
+            return Ok(());
+        }
+        // Anki `update_note_inner` (rslib/src/notes/mod.rs:441-442): a new card with no deck
+        // override or shared sibling deck goes to the note type's last deck, else Default.
+        let deck_id = self
+            .last_deck_added_to_for_notetype(note.notetype_id)?
+            .unwrap_or(DeckId::DEFAULT);
+        self.generate_cards_for_note(note, deck_id)?;
+        Ok(())
+    }
+
+    /// Anki's text import update (rslib/src/import_export/text/import.rs:401-428): writes the
+    /// note only if it changed, then ALWAYS generates its missing cards into `deck_id` (the
+    /// row's deck); an unchanged note is not written. Returns whether it changed. Call in
+    /// `transact`.
+    pub(crate) fn update_note_with_cards(
+        &mut self,
+        note: &mut Note,
+        deck_id: DeckId,
+    ) -> Result<bool> {
+        let changed = self.write_note_update(note)?;
+        self.generate_cards_for_note(note, deck_id)?;
+        Ok(changed)
+    }
+
+    /// Saves an edited note when its fields or tags changed (no card generation); unchanged →
+    /// `note` becomes the stored row and nothing is written. Returns whether it was written.
+    fn write_note_update(&mut self, note: &mut Note) -> Result<bool> {
         let existing = self
             .get_note(note.id)?
             .ok_or_else(|| AppError::not_found(format!("note {} not found", note.id)))?;
@@ -423,7 +452,7 @@ impl Collection {
         if existing.fields == note.fields && existing.tags == note.tags {
             // Nothing to save: report the stored row back, write nothing.
             *note = existing;
-            return Ok(());
+            return Ok(false);
         }
         note.guid.clone_from(&existing.guid);
         note.mtime = self.now_secs();
@@ -431,13 +460,7 @@ impl Collection {
         let notetype = self.require_notetype(note.notetype_id)?;
         crate::storage::fill_sort_field_and_checksum(note, &notetype);
         self.update_note_only(note)?;
-        // Anki `update_note_inner` (rslib/src/notes/mod.rs:441-442): a new card with no deck
-        // override or shared sibling deck goes to the note type's last deck, else Default.
-        let deck_id = self
-            .last_deck_added_to_for_notetype(note.notetype_id)?
-            .unwrap_or(DeckId::DEFAULT);
-        self.generate_cards_for_note(note, deck_id)?;
-        Ok(())
+        Ok(true)
     }
 
     /// Another note of the same type with the same stripped first field (csum, then exact).
