@@ -430,10 +430,6 @@ impl Collection {
 /// Notes between two progress reports and cancel checks in an import's card generation.
 const CARD_GENERATION_TICK: usize = 256;
 
-/// The progress label of an import's card generation (a key the UI knows: app/src/features/
-/// import/strings.ts `PROGRESS`).
-const IMPORTING_CARDS: &str = "progress.importingCards";
-
 /// Before note `i` of `total` in an import's card generation: every [`CARD_GENERATION_TICK`]
 /// notes, the first included (so a short loop still sees a cancel), reports progress and then
 /// returns `Interrupted` if the job was cancelled; the import's one transaction rolls back.
@@ -442,7 +438,11 @@ const IMPORTING_CARDS: &str = "progress.importingCards";
 pub(crate) fn card_generation_tick(job: &JobContext, i: usize, total: usize) -> Result<()> {
     if i.is_multiple_of(CARD_GENERATION_TICK) {
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-        job.report(IMPORTING_CARDS, count(i), Some(count(total)));
+        job.report(
+            crate::import_export::progress_label::IMPORTING_CARDS,
+            count(i),
+            Some(count(total)),
+        );
         job.check_cancelled()?;
     }
     Ok(())

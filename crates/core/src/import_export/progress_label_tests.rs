@@ -125,3 +125,25 @@ fn every_import_and_export_progress_label_is_a_key_the_import_sheet_knows() {
         );
     }
 }
+
+/// PROGRESS-CONST-HOME: every label constant in `progress_label`, including the card
+/// generation's `IMPORTING_CARDS` (reported only when an import generates cards, so the run
+/// above may not see it), is a key the import sheet knows.
+#[test]
+fn every_progress_label_constant_is_a_key_the_import_sheet_knows() {
+    use super::progress_label::{
+        EXPORTING_MEDIA, EXPORTING_NOTES, IMPORTING_CARDS, IMPORTING_MEDIA, IMPORTING_NOTES,
+    };
+    for label in [
+        IMPORTING_NOTES,
+        IMPORTING_CARDS,
+        IMPORTING_MEDIA,
+        EXPORTING_NOTES,
+        EXPORTING_MEDIA,
+    ] {
+        assert!(
+            UI_PROGRESS_KEYS.contains(&label),
+            "{label} is not a key the import sheet knows"
+        );
+    }
+}

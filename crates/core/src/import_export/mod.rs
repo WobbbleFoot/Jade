@@ -34,10 +34,11 @@ mod text;
 
 /// The progress labels imports and exports report (IMPORT-PROGRESS-LABELS). Each is a key of
 /// the import sheet's `PROGRESS` map (app/src/features/import/strings.ts); a label it doesn't
-/// know shows a generic sentence. The note type card generation reports
-/// `"progress.importingCards"` (`notetype::IMPORTING_CARDS`).
+/// know shows a generic sentence. `IMPORTING_CARDS` is reported by an import's card generation
+/// (`notetype::card_generation_tick`).
 pub(crate) mod progress_label {
     pub(crate) const IMPORTING_NOTES: &str = "progress.importingNotes";
+    pub(crate) const IMPORTING_CARDS: &str = "progress.importingCards";
     pub(crate) const IMPORTING_MEDIA: &str = "progress.importingMedia";
     pub(crate) const EXPORTING_NOTES: &str = "progress.exportingNotes";
     pub(crate) const EXPORTING_MEDIA: &str = "progress.exportingMedia";
