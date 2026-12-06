@@ -28,6 +28,9 @@ const PROBLEMS: Readonly<Record<string, (n: number) => string>> = {
   "dbcheck.cardsWithMissingTemplate": (n) =>
     t("maintenance.PROBLEMS.dbcheck.cardsWithMissingTemplate", { n }),
   "dbcheck.notesWithoutCards": (n) => t("maintenance.PROBLEMS.dbcheck.notesWithoutCards", { n }),
+  "dbcheck.notetypesSkipped": (n) => t("maintenance.PROBLEMS.dbcheck.notetypesSkipped", { n }),
+  "dbcheck.revlogPropertiesFixed": (n) =>
+    t("maintenance.PROBLEMS.dbcheck.revlogPropertiesFixed", { n }),
   "dbcheck.tagsAdded": (n) => t("maintenance.PROBLEMS.dbcheck.tagsAdded", { n }),
   "dbcheck.tagsRemoved": (n) => t("maintenance.PROBLEMS.dbcheck.tagsRemoved", { n }),
 };
@@ -40,6 +43,7 @@ const PHASES: Readonly<Record<string, string>> = {
   "dbcheck.progress.notetypes": t("maintenance.PHASES.dbcheck.progress.notetypes"),
   "dbcheck.progress.notes": t("maintenance.PHASES.dbcheck.progress.notes"),
   "dbcheck.progress.cards": t("maintenance.PHASES.dbcheck.progress.cards"),
+  "dbcheck.progress.history": t("maintenance.PHASES.dbcheck.progress.history"),
   "dbcheck.progress.tags": t("maintenance.PHASES.dbcheck.progress.tags"),
   "media.check.files": t("maintenance.PHASES.media.check.files"),
   "media.check.notes": t("maintenance.PHASES.media.check.notes"),

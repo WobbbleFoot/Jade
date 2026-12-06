@@ -1,6 +1,7 @@
 {
   "maintenance.PHASES.dbcheck.progress.cards": "Checking cards…",
   "maintenance.PHASES.dbcheck.progress.config": "Checking settings…",
+  "maintenance.PHASES.dbcheck.progress.history": "Checking review history…",
   "maintenance.PHASES.dbcheck.progress.integrity": "Checking file integrity…",
   "maintenance.PHASES.dbcheck.progress.notes": "Checking notes…",
   "maintenance.PHASES.dbcheck.progress.notetypes": "Checking note types…",
@@ -24,7 +25,9 @@
   "maintenance.PROBLEMS.dbcheck.missingNotetypes": "Deleted {n} {n, plural, one {note} other {notes}} whose note type was missing.",
   "maintenance.PROBLEMS.dbcheck.notesWithoutCards": "Regenerated cards for {n} {n, plural, one {note} other {notes}} that had none.",
   "maintenance.PROBLEMS.dbcheck.notetypeOrdsFixed": "Fixed field or template order in {n} note {n, plural, one {type} other {types}}.",
+  "maintenance.PROBLEMS.dbcheck.notetypesSkipped": "Skipped {n} {n, plural, one {note type} other {note types}} that couldn’t be read; {n, plural, one {its notes were} other {their notes were}} left as they are.",
   "maintenance.PROBLEMS.dbcheck.presetsFixed": "Fixed {n} invalid options {n, plural, one {preset} other {presets}}.",
+  "maintenance.PROBLEMS.dbcheck.revlogPropertiesFixed": "Fixed {n} review history {n, plural, one {entry} other {entries}} with invalid properties.",
   "maintenance.PROBLEMS.dbcheck.tagsAdded": "Added {n} missing {n, plural, one {tag} other {tags}} to the tag list.",
   "maintenance.PROBLEMS.dbcheck.tagsRemoved": "Removed {n} unused {n, plural, one {tag} other {tags}}.",
   "maintenance.checkDatabase.again": "Check Again",

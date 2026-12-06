@@ -551,3 +551,6 @@ mod parity;
 
 // DBCHECK-MISSING-CARDS tests (every note's missing cards are generated): tests/missing_cards.rs.
 mod missing_cards;
+
+// DBCHECK-REVLOG-FIXPROPS tests (revlog properties are repaired as in Anki): tests/revlog.rs.
+mod revlog;

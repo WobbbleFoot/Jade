@@ -93,11 +93,27 @@ describe("i18n keys from core", () => {
     expect(problemMessage("dbcheck.lastReviewTimeFixed", 2)).not.toBe(
       problemMessage("dbcheck.someFutureKey", 2),
     );
+    // Revlog rows repaired as in Anki's fix_props.sql (DBCHECK-REVLOG-FIXPROPS).
+    expect(problemMessage("dbcheck.revlogPropertiesFixed", 2)).toBe(
+      "Fixed 2 review history entries with invalid properties.",
+    );
+    expect(problemMessage("dbcheck.revlogPropertiesFixed", 1)).toBe(
+      "Fixed 1 review history entry with invalid properties.",
+    );
+    // Note types Check Database could not read and left alone (DBCHECK-MISSING-CARDS).
+    expect(problemMessage("dbcheck.notetypesSkipped", 2)).toBe(
+      "Skipped 2 note types that couldn’t be read; their notes were left as they are.",
+    );
+    expect(problemMessage("dbcheck.notetypesSkipped", 1)).toBe(
+      "Skipped 1 note type that couldn’t be read; its notes were left as they are.",
+    );
     // Never emitted any more: it must not have a sentence of its own.
     expect(problemMessage("dbcheck.nextPositionFixed", 2)).toBe(
       problemMessage("dbcheck.someFutureKey", 2),
     );
     expect(phaseMessage("dbcheck.progress.cards")).toBe("Checking cards…");
+    // Anki's History phase, before the revlog repair (DBCHECK-REVLOG-FIXPROPS).
+    expect(phaseMessage("dbcheck.progress.history")).toBe("Checking review history…");
     expect(phaseMessage("nope")).not.toContain("nope");
   });
 });

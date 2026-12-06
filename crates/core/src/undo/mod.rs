@@ -370,3 +370,16 @@ fn collapse_only(row: &RowChange) -> bool {
 mod study_queues_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+impl Collection {
+    /// The recorded row images of the newest undo entry (tests only).
+    pub(crate) fn last_undo_rows(&self) -> Vec<RowChange> {
+        self.state
+            .undo
+            .undo
+            .back()
+            .map(|entry| entry.rows.clone())
+            .unwrap_or_default()
+    }
+}

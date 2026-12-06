@@ -5,8 +5,9 @@
 //! `PRAGMA integrity_check` runs before the transaction, `VACUUM`/`ANALYZE` after it.
 //!
 //! Order matters: config → presets → decks → note type ords → notes with a missing note type
-//! → field counts → cards → missing cards (every note, as Anki) → `nextPos` → tags. Each phase can rely on
-//! the ones before it (e.g. cards are checked against repaired note types and decks).
+//! → field counts → cards → missing cards (every note, as Anki) → revlog properties → `nextPos`
+//! → tags. Each phase can rely on the ones before it (e.g. cards are checked against repaired
+//! note types and decks).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -87,6 +88,8 @@ pub(crate) mod keys {
     /// Note types whose rows (or cards) can't be decoded: left as they are, their notes get no
     /// missing cards. Jade-only (Anki stops the whole check on such an error).
     pub(crate) const NOTETYPES_SKIPPED: &str = "dbcheck.notetypesSkipped";
+    /// Anki's `revlog_properties_invalid` (dbcheck.rs:94-95).
+    pub(crate) const REVLOG_PROPERTIES_FIXED: &str = "dbcheck.revlogPropertiesFixed";
     pub(crate) const TAGS_ADDED: &str = "dbcheck.tagsAdded";
     pub(crate) const TAGS_REMOVED: &str = "dbcheck.tagsRemoved";
 }
@@ -257,12 +260,20 @@ impl Collection {
             // Generated cards are not in the tally (Anki reports none), but they change cards,
             // the queues and the browser all the same. Any reported repair may have touched
             // cards or notes (deletions, duplicate ords, field counts, recreated decks).
-            let repaired = !tally.0.is_empty();
+            // A revlog-only fix changes answers (cards, queues), not notes or browser rows.
+            let revlog = tally
+                .0
+                .iter()
+                .any(|(k, _)| k == keys::REVLOG_PROPERTIES_FIXED);
+            let repaired = tally
+                .0
+                .iter()
+                .any(|(k, _)| k != keys::REVLOG_PROPERTIES_FIXED);
             let rows = repaired || generated > 0;
             let changes = OpChanges {
-                cards: rows,
+                cards: rows || revlog,
                 notes: repaired,
-                study_queues: rows,
+                study_queues: rows || revlog,
                 browser_table: rows,
                 ..OpChanges::none()
             };
@@ -295,6 +306,11 @@ impl Collection {
         job.report("dbcheck.progress.cards", 0, None);
         self.check_cards(job, tally)?;
         let generated = self.check_missing_cards(job, tally)?;
+        // Anki's `check_revlog` runs after the note types and cards, before `nextPos`, in its
+        // own History phase (dbcheck.rs:148-151).
+        job.check_cancelled()?;
+        job.report("dbcheck.progress.history", 0, None);
+        self.check_revlog(job, tally)?;
         // Anki's `update_next_new_position` runs after all card and note repairs.
         self.check_next_position()?;
         job.check_cancelled()?;
@@ -940,6 +956,49 @@ impl Collection {
         tally.add(keys::NOTES_WITHOUT_CARDS, without_cards);
         tally.add(keys::NOTETYPES_SKIPPED, skipped);
         Ok(added)
+    }
+
+    /// Anki's `check_revlog` (dbcheck.rs:421-428) running `storage/revlog/fix_props.sql`:
+    /// `ivl`/`lastIvl` rounded and clamped to i32, `time` to `0..=i32::MAX`, and a learning
+    /// (type 0) row with `time = 0 AND ease = 0` becomes Rescheduled (5). The WHERE and the new
+    /// values are Anki's own expressions, evaluated by SQLite (every CASE reads the old values,
+    /// so a `time` of 0.3 keeps type 0). One query reads each changed row whole, in
+    /// `Table::Revlog` column order, and it is written back through `put_row` for undo. `usn` is
+    /// left alone, as in Anki (revlog has no `mod`); a fix marks the schema modified.
+    fn check_revlog(&mut self, job: &JobContext, tally: &mut Tally) -> Result<()> {
+        const IVL: &str = "min(max(round(ivl), -2147483648), 2147483647)";
+        const LAST_IVL: &str = "min(max(round(lastIvl), -2147483648), 2147483647)";
+        const TIME: &str = "min(max(round(time), 0), 2147483647)";
+        const KIND: &str = "(CASE WHEN type = 0 AND time = 0 AND ease = 0 THEN 5 ELSE type END)";
+        // `round()` returns a REAL, which the integer column stores as an INTEGER: the CASTs
+        // make the undo after-image what is stored. `type` is either 5 or the stored value.
+        let sql = format!(
+            "SELECT id, cid, usn, ease, CAST({IVL} AS INTEGER), CAST({LAST_IVL} AS INTEGER), \
+             factor, CAST({TIME} AS INTEGER), {KIND} FROM revlog \
+             WHERE ivl != {IVL} OR lastIvl != {LAST_IVL} OR time != {TIME} OR type != {KIND} \
+             ORDER BY id"
+        );
+        let width = Table::Revlog.columns().len();
+        let mut stmt = self.storage.db().prepare(&sql)?;
+        let rows = stmt
+            .query_map([], |row| {
+                (0..width)
+                    .map(|i| row.get::<_, Value>(i))
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        for (i, row) in rows.iter().enumerate() {
+            if i % PROGRESS_EVERY == 0 {
+                job.check_cancelled()?;
+            }
+            self.storage.put_row(Table::Revlog, row)?;
+        }
+        if !rows.is_empty() {
+            self.set_schema_modified()?;
+            tally.add(keys::REVLOG_PROPERTIES_FIXED, count(rows.len()));
+        }
+        Ok(())
     }
 
     /// `Ok(())` when `err` is a decode error (the stored values don't make a valid note type or
