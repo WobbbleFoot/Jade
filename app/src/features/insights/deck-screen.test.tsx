@@ -24,6 +24,7 @@ import { fail } from "../../ipc/mock/base";
 import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
 import { DeckScreen } from "./DeckScreen";
 import { InsightsScreen } from "./InsightsScreen";
+import { STRINGS } from "./strings";
 
 const NO_CHANGES: OpChanges = {
   cards: false,
@@ -392,5 +393,85 @@ describe("Insights read hooks", () => {
       expect(calls.deck).toHaveLength(2);
       expect(calls.trouble).toHaveLength(2);
     });
+  });
+});
+
+// The new look (DESIGN_SYSTEM §2.2, §2.3, §3, §5.8a; AW-READ-a3).
+const OLD_TYPE =
+  /(?:^|\s)(?:text-(?:footnote|subheadline|callout|headline|body|title-[123]|large-title|numeral-xl)|shadow-raised|border-separator)(?:\s|$)/;
+
+/** Elements of the deck view, the Card Map's own section left out (another step restyles it). */
+function deckViewElements(root: HTMLElement): Element[] {
+  const map = screen.queryByRole("heading", { name: STRINGS.map.title })?.closest("section");
+  return [root, ...root.querySelectorAll("*")].filter((el) => !map?.contains(el));
+}
+
+describe("Insights Deck screen: new look", () => {
+  it("sets the leaf title as the screen title in the label colour", async () => {
+    install();
+    renderDeck();
+    const h1 = await screen.findByRole("heading", { level: 1, name: "Spanish" });
+    expect(h1).toHaveClass("text-screen-title", "text-label");
+  });
+
+  it("lines the content up with the shell inset, tiles 12 px apart", async () => {
+    install();
+    renderDeck();
+    const h1 = await screen.findByRole("heading", { level: 1, name: "Spanish" });
+    const column = h1.closest("header")?.parentElement;
+    expect(column).toHaveClass("px-8", "gap-3");
+    expect(column).not.toHaveClass("p-4");
+  });
+
+  it("KPI tiles are tiles: data-tile, the tile radius, no shadow", async () => {
+    install();
+    renderDeck();
+    await screen.findByRole("group", { name: "How often you remember" });
+    const tiles = screen.getAllByRole("group").filter((g) => g.hasAttribute("data-tile"));
+    expect(tiles).toHaveLength(6);
+    for (const t of tiles) {
+      expect(t).toHaveClass("rounded-xl");
+      expect(t.className).not.toMatch(/shadow/);
+    }
+  });
+
+  it("loading: the skeleton tiles are tiles with the real tiles' radius and padding", () => {
+    mockCommands({
+      statsInsightsDeck: () => new Promise(() => undefined),
+      statsTroubleSpots: () => new Promise(() => undefined),
+    });
+    renderDeck();
+    const status = screen.getByRole("status", { name: "Loading this deck…" });
+    const tiles = status.querySelectorAll("[data-tile]");
+    expect(tiles).toHaveLength(6);
+    for (const t of tiles) expect(t).toHaveClass("rounded-xl", "p-6");
+  });
+
+  it("Trouble spots is one tile, not an outlined box", async () => {
+    install();
+    renderDeck();
+    const heading = await screen.findByRole("heading", { name: STRINGS.trouble.title });
+    const panel = heading.closest("section");
+    expect(panel).toHaveAttribute("data-tile");
+    expect(panel?.className).not.toMatch(/(?:^|\s)border(?:-|\s|$)/);
+  });
+
+  it("no tile sits inside another tile", async () => {
+    install();
+    const { container } = renderDeck();
+    await screen.findByRole("link", { name: "ser vs estar" });
+    for (const t of container.querySelectorAll("[data-tile]")) {
+      expect(t.parentElement?.closest("[data-tile]") ?? null).toBeNull();
+    }
+  });
+
+  it("uses no old type token, raised shadow or outline in the deck view", async () => {
+    install();
+    const { container } = renderDeck();
+    await screen.findByRole("link", { name: "ser vs estar" });
+    const old = deckViewElements(container)
+      .map((el) => el.getAttribute("class") ?? "")
+      .filter((c) => OLD_TYPE.test(c));
+    expect(old).toEqual([]);
   });
 });
