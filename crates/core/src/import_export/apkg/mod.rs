@@ -663,11 +663,15 @@ impl<'a> Merger<'a> {
             self.maybe_reparent(&mut name);
             let want_filtered = foreign.is_filtered() && self.options.with_scheduling;
             let mut incoming = foreign.clone();
+            if !self.options.with_scheduling {
+                // Anki `reset_decks` (import_export/gather.rs:113-136) clears every package deck's
+                // study info, a filtered one's too; it only reaches a deck the import adds
+                // (update_deck keeps ours).
+                incoming.common = DeckCommon::default();
+            }
             if let DeckKind::Normal(n) = &mut incoming.kind {
                 if !self.options.with_scheduling {
-                    // Anki `reset_decks` (import_export/gather.rs:119-130); the study info only
-                    // reaches a deck the import adds (update_deck keeps ours).
-                    incoming.common = DeckCommon::default();
+                    // gather.rs:119-130.
                     n.extend_new = 0;
                     n.extend_review = 0;
                     (n.review_limit, n.new_limit) = (None, None);
@@ -685,7 +689,12 @@ impl<'a> Merger<'a> {
             }
             self.ensure_valid_first_existing_parent(col, &mut name)?;
             let id = self.add_deck(col, &incoming, name, want_filtered)?;
-            let blob = self.set.others.get(OtherKind::Deck, foreign.id.0);
+            // Without scheduling the add-on data is part of the cleared study info (`common.other`).
+            let blob = if self.options.with_scheduling {
+                self.set.others.get(OtherKind::Deck, foreign.id.0)
+            } else {
+                None
+            };
             col.set_other_blob(OtherKind::Deck, id.0, blob)?;
             self.decks.insert(foreign.id, id);
         }

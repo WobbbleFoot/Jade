@@ -209,6 +209,12 @@ fn apkg_deck_updates_match_real_anki() {
         decks.sort();
         ours["deckNames"] = decks.into();
         anki["deckNames"] = want["deckNames"].clone();
+        for &(gap_scenario, key) in COMMON_KNOWN_GAPS {
+            if gap_scenario == name {
+                ours[key] = serde_json::Value::Null;
+                anki[key] = serde_json::Value::Null;
+            }
+        }
         if ours != anki {
             failures.push(format!("{name}:\n  ours {ours}\n  anki {anki}"));
         }
@@ -284,10 +290,15 @@ fn undoing_the_import_restores_the_updated_deck_row() {
 /// today's counts, `other`) is cleared before import (Anki `reset_decks`,
 /// `import_export/gather.rs:113-121`); it reaches only the decks the import adds, ours keep
 /// theirs (`update_deck`, decks.rs:126-138). With scheduling it is copied as-is.
+/// APKG-NOSCHED-DECK-OTHER-FILTERED: the reset covers every package deck, a filtered one too,
+/// which then arrives as `NormalDeck { config_id: 1, ..Default }` (gather.rs:113-136, c4/c5).
 const COMMON_KNOWN_GAPS: &[(&str, &str)] = &[
-    // Anki clears `common.other` too; ours stores the package's `other` blob for an added deck
-    // whatever the options (import_decks, `set_other_blob`). Candidate gap, outside this step.
-    ("c1/added-without-scheduling", "P.other"),
+    // Without scheduling Anki reads only the decks holding the package's cards, plus their
+    // parents (`gather_decks(with_original = with_scheduling, ..)`, gather.rs:261-273), so H (only
+    // the original deck of Fd's card) is not added; ours adds every package deck. Candidate gap,
+    // outside this step.
+    ("c4/filtered-added-without-scheduling", "H"),
+    ("c4/filtered-added-without-scheduling", "deckNames"),
 ];
 
 fn common_state(col: &Collection, name: &str) -> serde_json::Value {
@@ -309,6 +320,21 @@ fn common_state(col: &Collection, name: &str) -> serde_json::Value {
     })
 }
 
+/// The fixture's `FdDeck`: [`deck_state`] without mtime/usn, plus the preset id and the legacy
+/// extend amounts of a normal deck.
+fn kind_state(col: &Collection, name: &str) -> serde_json::Value {
+    let mut out = deck_state(col, name, 0);
+    let map = out.as_object_mut().unwrap();
+    map.remove("mtime");
+    map.remove("usn");
+    if let DeckKind::Normal(n) = &deck_named(col, name).kind {
+        map.insert("presetId".into(), n.config_id.0.into());
+        map.insert("extendNew".into(), n.extend_new.into());
+        map.insert("extendRev".into(), n.extend_review.into());
+    }
+    out
+}
+
 #[test]
 fn apkg_deck_study_info_matches_real_anki() {
     let doc = decks_fixture();
@@ -316,9 +342,14 @@ fn apkg_deck_study_info_matches_real_anki() {
     for scenario in doc["commonScenarios"].as_array().unwrap() {
         let name = scenario["name"].as_str().unwrap();
         let input = &scenario["input"];
+        let pkg = input["package"].as_str().unwrap_or("common");
+        let deck_list: Vec<&str> = input["decks"].as_array().map_or_else(
+            || vec!["P", "P::c"],
+            |d| d.iter().map(|n| n.as_str().unwrap()).collect(),
+        );
         let dir = TestDir::new();
         let mut col = target_for(
-            "common",
+            pkg,
             &dir,
             input["sourceToday"].as_i64().unwrap(),
             input["targetToday"].as_i64().unwrap(),
@@ -341,19 +372,17 @@ fn apkg_deck_study_info_matches_real_anki() {
             with_scheduling: input["withScheduling"].as_bool().unwrap(),
             ..ImportAnkiPackageOptions::default()
         };
-        col.import_apkg(&package("common"), options, &JobContext::none())
+        col.import_apkg(&package(pkg), options, &JobContext::none())
             .unwrap();
         let mut ours = serde_json::json!({});
         let mut anki = serde_json::json!({});
-        for deck in ["P", "P::c"] {
+        for &deck in &deck_list {
             ours[deck] = common_state(&col, deck);
             anki[deck] = scenario["output"][deck].clone();
-            for &(gap_scenario, field) in COMMON_KNOWN_GAPS {
-                if gap_scenario == name && field == format!("{deck}.other") {
-                    ours[deck]["other"] = serde_json::Value::Null;
-                    anki[deck]["other"] = serde_json::Value::Null;
-                }
-            }
+        }
+        if !scenario["output"]["FdDeck"].is_null() {
+            ours["FdDeck"] = kind_state(&col, "Fd");
+            anki["FdDeck"] = scenario["output"]["FdDeck"].clone();
         }
         let mut decks: Vec<String> = col
             .get_all_decks()
@@ -364,6 +393,12 @@ fn apkg_deck_study_info_matches_real_anki() {
         decks.sort();
         ours["deckNames"] = decks.into();
         anki["deckNames"] = scenario["output"]["deckNames"].clone();
+        for &(gap_scenario, key) in COMMON_KNOWN_GAPS {
+            if gap_scenario == name {
+                ours[key] = serde_json::Value::Null;
+                anki[key] = serde_json::Value::Null;
+            }
+        }
         if ours != anki {
             failures.push(format!("{name}:\n  ours {ours}\n  anki {anki}"));
         }
