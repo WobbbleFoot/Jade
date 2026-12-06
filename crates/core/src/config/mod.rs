@@ -98,6 +98,9 @@ pub enum BoolKey {
     PasteImagesAsPng,
     /// `pasteStripsFormatting`. Default false.
     PasteStripsFormatting,
+    /// `ignoreAccentsInSearch`: unqualified, `sc:` and `w:` searches ignore accents
+    /// (ANALYSIS §16). Default false.
+    IgnoreAccentsInSearch,
 }
 
 impl BoolKey {
@@ -117,6 +120,7 @@ impl BoolKey {
             Self::InterruptAudioWhenAnswering => "interruptAudioWhenAnswering",
             Self::PasteImagesAsPng => "pasteImagesAsPng",
             Self::PasteStripsFormatting => "pasteStripsFormatting",
+            Self::IgnoreAccentsInSearch => "ignoreAccentsInSearch",
         }
     }
 }
@@ -432,7 +436,8 @@ impl BoolKey {
             | Self::BrowserNotesMode
             | Self::HideAudioPlayButtons
             | Self::PasteImagesAsPng
-            | Self::PasteStripsFormatting => false,
+            | Self::PasteStripsFormatting
+            | Self::IgnoreAccentsInSearch => false,
         }
     }
 }

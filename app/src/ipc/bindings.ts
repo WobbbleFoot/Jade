@@ -505,7 +505,12 @@ export type BoolKey =
 /**  `pasteImagesAsPng`. Default false. */
 "pasteImagesAsPng" | 
 /**  `pasteStripsFormatting`. Default false. */
-"pasteStripsFormatting";
+"pasteStripsFormatting" | 
+/**
+ *  `ignoreAccentsInSearch`: unqualified, `sc:` and `w:` searches ignore accents
+ *  (ANALYSIS §16). Default false.
+ */
+"ignoreAccentsInSearch";
 
 export type BrowserCell = {
 	value: CellValue,

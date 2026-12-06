@@ -3,7 +3,8 @@
 //!
 //! - `regexp(pattern, text)`: `regex` crate match; compiled patterns are cached per statement.
 //! - `regexp_tags(pattern, tags)`: `regexp` applied to each tag on its own (`tag:re:`).
-//! - `strip_combining(text)`: removes Unicode combining marks (`nc:` searches).
+//! - `strip_combining(text)`: [`without_combining`] (`nc:`; unqualified, `sc:` and `w:` with
+//!   `ignoreAccentsInSearch` on).
 //! - `field_at_index(flds, ord)`: the `ord`-th `\x1f`-separated field ('' when out of range).
 //! - `strip_clozes(text)`: cloze markup replaced by its text (`sc:` searches).
 //! - `fnvhash(int, …)`: FNV-1a over the integer arguments (study-queue random orders).
@@ -14,8 +15,8 @@ use std::sync::Arc;
 use regex::Regex;
 use rusqlite::Connection;
 use rusqlite::functions::{Context, FunctionFlags};
-use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfkd_quick};
 
 /// Registers all search functions on `db`.
 pub(crate) fn register_search_functions(db: &Connection) -> rusqlite::Result<()> {
@@ -88,15 +89,61 @@ fn regexp_tags(ctx: &Context<'_>) -> rusqlite::Result<bool> {
 
 type BoxError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
-/// `text` without combining marks (NFD, marks dropped, NFC). Anki `without_combining`.
+/// `text` in NFKD with combining marks dropped and a few letters that have no decomposition
+/// spelled out (`Ł` → `L`, `ß` → `s`, `Æ` → `AE`; [`extra_replacement`]). Not recomposed.
+/// Anki `without_combining` (anki-ref `rslib/src/text.rs:405-450`): used by `nc:` and, with
+/// `ignoreAccentsInSearch` on, by unqualified, `sc:` and `w:` searches, on both the term and
+/// the note text. ASCII text is returned as it is (Anki's quick check gives the same result).
 pub(crate) fn without_combining(text: &str) -> Cow<'_, str> {
-    if text.is_ascii() {
+    if text.is_ascii()
+        || (matches!(is_nfkd_quick(text.chars()), IsNormalized::Yes)
+            && !text
+                .chars()
+                .any(|c| is_combining_mark(c) || extra_replacement(c).is_some()))
+    {
         return Cow::Borrowed(text);
     }
-    Cow::Owned(
-        text.nfd()
-            .filter(|c| !is_combining_mark(*c))
-            .nfc()
-            .collect(),
-    )
+    let mut out = String::with_capacity(text.len());
+    for c in text.nfkd().filter(|c| !is_combining_mark(*c)) {
+        match extra_replacement(c) {
+            Some(repl) => out.push_str(repl),
+            None => out.push(c),
+        }
+    }
+    Cow::Owned(out)
+}
+
+/// Anki's `EXTRA_NO_COMBINING_REPLACEMENTS`, entry for entry and nothing more (anki-ref
+/// `rslib/src/text.rs:405-433`).
+fn extra_replacement(c: char) -> Option<&'static str> {
+    Some(match c {
+        '\u{20ac}' => "E", // €
+        '\u{c6}' => "AE",  // Æ
+        '\u{d0}' => "D",   // Ð
+        '\u{d8}' => "O",   // Ø
+        '\u{de}' => "TH",  // Þ
+        '\u{df}' => "s",   // ß
+        '\u{e6}' => "ae",  // æ
+        '\u{f0}' => "d",   // ð
+        '\u{f8}' => "o",   // ø
+        '\u{fe}' => "th",  // þ
+        '\u{110}' => "D",  // Đ
+        '\u{111}' => "d",  // đ
+        '\u{126}' => "H",  // Ħ
+        '\u{127}' => "h",  // ħ
+        '\u{131}' => "i",  // ı
+        '\u{138}' => "k",  // ĸ
+        '\u{141}' => "L",  // Ł
+        '\u{142}' => "l",  // ł
+        '\u{14a}' => "N",  // Ŋ
+        '\u{14b}' => "n",  // ŋ
+        '\u{152}' => "OE", // Œ
+        '\u{153}' => "oe", // œ
+        '\u{166}' => "T",  // Ŧ
+        '\u{167}' => "t",  // ŧ
+        '\u{18f}' => "E",  // Ə
+        '\u{1dd}' => "e",  // ǝ
+        '\u{251}' => "a",  // ɑ
+        _ => return None,
+    })
 }

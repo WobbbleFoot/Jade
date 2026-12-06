@@ -6,6 +6,8 @@
 
 mod builder;
 #[cfg(test)]
+mod ignore_accents_tests;
+#[cfg(test)]
 mod nfc_tests;
 pub(crate) mod parser;
 pub(crate) mod positions;

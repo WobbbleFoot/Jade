@@ -38,7 +38,7 @@ fn usn_and_mtime(col: &Collection, key: &str) -> (i64, i64) {
         .unwrap()
 }
 
-const ALL_BOOL_KEYS: [BoolKey; 13] = [
+const ALL_BOOL_KEYS: [BoolKey; 14] = [
     BoolKey::Fsrs,
     BoolKey::Sched2021,
     BoolKey::AddToCurrentDeck,
@@ -52,6 +52,7 @@ const ALL_BOOL_KEYS: [BoolKey; 13] = [
     BoolKey::InterruptAudioWhenAnswering,
     BoolKey::PasteImagesAsPng,
     BoolKey::PasteStripsFormatting,
+    BoolKey::IgnoreAccentsInSearch,
 ];
 
 #[test]

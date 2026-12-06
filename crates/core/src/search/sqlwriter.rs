@@ -533,12 +533,17 @@ struct SqlWriter<'a> {
     /// Some term reads a cards column and is not the whole collection, so it may match only
     /// some of a note's cards ([`due_one_pass`]).
     cards_filtered: bool,
+    /// `ignoreAccentsInSearch` (read once per query): unqualified text, `sc:` and `w:` compare
+    /// with combining marks stripped from both sides (anki-ref `rslib/src/search/sqlwriter.rs:
+    /// 133-140, 152-156, 949-955`).
+    ignore_accents: bool,
 }
 
 impl<'a> SqlWriter<'a> {
     fn new(col: &'a Collection) -> Result<Self> {
         Ok(Self {
             col,
+            ignore_accents: col.get_bool(crate::config::BoolKey::IgnoreAccentsInSearch)?,
             timing: col.timing_today()?,
             sql: String::new(),
             args: Vec::new(),
@@ -690,11 +695,23 @@ impl<'a> SqlWriter<'a> {
                 self.sql.push_str(&m);
             }
             SearchNode::WordBoundary(word) => {
-                let p = self.arg(format!(r"(?i)\b{}\b", glob_to_re(&nfc(word))));
-                write!(self.sql, "regexp({p}, n.flds)").ok();
+                let word = nfc(word);
+                let (word, flds) = if self.ignore_accents {
+                    (without_combining(&word), "strip_combining(n.flds)")
+                } else {
+                    (word, "n.flds")
+                };
+                let p = self.arg(format!(r"(?i)\b{}\b", glob_to_re(&word)));
+                write!(self.sql, "regexp({p}, {flds})").ok();
             }
             SearchNode::StripClozes(text) => {
-                let m = self.text_match("strip_clozes(n.flds)", &nfc(text), true);
+                let text = nfc(text);
+                let m = if self.ignore_accents {
+                    let text = without_combining(&text);
+                    self.text_match("strip_combining(strip_clozes(n.flds))", &text, true)
+                } else {
+                    self.text_match("strip_clozes(n.flds)", &text, true)
+                };
                 self.sql.push_str(&m);
             }
             SearchNode::CustomData(key) => {
@@ -733,18 +750,29 @@ impl<'a> SqlWriter<'a> {
         }
     }
 
-    /// Anki: `n.sfld LIKE ?` or `n.flds LIKE ?`, with the text wrapped in `%`.
+    /// Anki: `n.sfld LIKE ?` or `n.flds LIKE ?`, with the text wrapped in `%`. With
+    /// `ignoreAccentsInSearch` on, the term and both columns lose their combining marks first.
     fn write_unqualified(&mut self, text: &str) {
+        let (text, sfld, flds) = if self.ignore_accents {
+            (
+                without_combining(text),
+                // SQLite's text form of a numeric sort field, as Anki's `cast(n.sfld as text)`.
+                "strip_combining(cast(n.sfld as text))",
+                "strip_combining(n.flds)",
+            )
+        } else {
+            (std::borrow::Cow::Borrowed(text), "n.sfld", "n.flds")
+        };
         if text.is_ascii() {
-            let p = self.arg(format!("%{}%", glob_to_like(text)));
+            let p = self.arg(format!("%{}%", glob_to_like(&text)));
             write!(
                 self.sql,
-                "n.sfld LIKE {p} ESCAPE '\\' OR n.flds LIKE {p} ESCAPE '\\'"
+                "{sfld} LIKE {p} ESCAPE '\\' OR {flds} LIKE {p} ESCAPE '\\'"
             )
             .ok();
         } else {
-            let p = self.arg(format!("(?is){}", glob_to_re(text)));
-            write!(self.sql, "regexp({p}, n.flds)").ok();
+            let p = self.arg(format!("(?is){}", glob_to_re(&text)));
+            write!(self.sql, "regexp({p}, {flds})").ok();
         }
     }
 
