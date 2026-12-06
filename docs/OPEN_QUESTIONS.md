@@ -213,3 +213,4 @@ Jade ships `en` only (P15.05: "English first, structure ready for more"). **Owne
       "empty first field" in the import result. Safer against accidental blank notes; differs from Anki for these files.
     Helper's recommendation: B (reversible, protects against blank notes, and the result sheet already shows the skipped
     rows); A if exact parity on import outcomes matters more.
+- **APKG-NOTETYPE-UPDATE-NAME:** when a shared-deck update rewrites a note type (non-merge, per the update rule), the note type takes the package's name, made unique with '+', as Anki 26.09.4 does — so a later deck version can undo a user's local rename of that note type. When the '+' is added, the note type's mtime becomes the import time, as in Anki.
