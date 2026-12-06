@@ -650,7 +650,7 @@ impl<'a> Merger<'a> {
     /// follow; a deck under a filtered ancestor goes under a new normal "<ancestor> <suffix>"
     /// (decks.rs:75-88, :119-124, :148-166).
     fn import_decks(&mut self, col: &mut Collection) -> Result<()> {
-        let mut decks: Vec<&Deck> = self.set.decks.iter().collect();
+        let mut decks = self.decks_to_import();
         // Parents before children.
         decks.sort_by_key(|d| d.name.matches("::").count());
         for foreign in decks {
@@ -699,6 +699,38 @@ impl<'a> Merger<'a> {
             self.decks.insert(foreign.id, id);
         }
         Ok(())
+    }
+
+    /// Without scheduling Anki reads only the package decks holding its cards and their
+    /// parents, never its Default (id 1) (`gather_decks(with_original = with_scheduling,
+    /// skip_default = !with_scheduling)`, import_export/gather.rs:48, :261-300); a parent missing
+    /// from the package ends the walk up.
+    fn decks_to_import(&self) -> Vec<&'a Deck> {
+        let set = self.set;
+        if self.options.with_scheduling {
+            return set.decks.iter().collect();
+        }
+        let by_name: HashMap<unicase::UniCase<&str>, DeckId> = set
+            .decks
+            .iter()
+            .map(|d| (unicase::UniCase::new(d.name.as_str()), d.id))
+            .collect();
+        let card_decks: HashSet<DeckId> = set.cards.iter().map(|c| c.deck_id).collect();
+        let mut keep = HashSet::new();
+        for deck in set.decks.iter().filter(|d| card_decks.contains(&d.id)) {
+            keep.insert(deck.id);
+            let mut name = deck.name.as_str();
+            while let Some((parent, _)) = name.rsplit_once("::") {
+                match by_name.get(&unicase::UniCase::new(parent)) {
+                    Some(&id) if keep.insert(id) => name = parent,
+                    _ => break,
+                }
+            }
+        }
+        set.decks
+            .iter()
+            .filter(|d| d.id != DeckId::DEFAULT && keep.contains(&d.id))
+            .collect()
     }
 
     /// Anki `maybe_reparent` (decks.rs:75-88): the first renamed parent prefixing the name.
@@ -831,6 +863,9 @@ impl<'a> Merger<'a> {
     fn mapped_deck(&self, col: &Collection, foreign: DeckId) -> Result<DeckId> {
         match self.decks.get(&foreign) {
             Some(&id) => Ok(id),
+            // Anki keeps an unmapped deck id (`remap_deck_ids`, apkg/import/cards.rs:157-163):
+            // the package's Default, not imported without scheduling, is our Default.
+            None if foreign == DeckId::DEFAULT => Ok(DeckId::DEFAULT),
             None => col.current_deck_id(),
         }
     }

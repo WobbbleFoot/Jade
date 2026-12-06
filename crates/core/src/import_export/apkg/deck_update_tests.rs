@@ -292,14 +292,8 @@ fn undoing_the_import_restores_the_updated_deck_row() {
 /// theirs (`update_deck`, decks.rs:126-138). With scheduling it is copied as-is.
 /// APKG-NOSCHED-DECK-OTHER-FILTERED: the reset covers every package deck, a filtered one too,
 /// which then arrives as `NormalDeck { config_id: 1, ..Default }` (gather.rs:113-136, c4/c5).
-const COMMON_KNOWN_GAPS: &[(&str, &str)] = &[
-    // Without scheduling Anki reads only the decks holding the package's cards, plus their
-    // parents (`gather_decks(with_original = with_scheduling, ..)`, gather.rs:261-273), so H (only
-    // the original deck of Fd's card) is not added; ours adds every package deck. Candidate gap,
-    // outside this step.
-    ("c4/filtered-added-without-scheduling", "H"),
-    ("c4/filtered-added-without-scheduling", "deckNames"),
-];
+/// APKG-NOSCHED-DECK-SET: c4's H (only the original deck of Fd's card) is not added.
+const COMMON_KNOWN_GAPS: &[(&str, &str)] = &[];
 
 fn common_state(col: &Collection, name: &str) -> serde_json::Value {
     let Some(deck) = col.get_deck_by_name(name).unwrap() else {
@@ -394,6 +388,107 @@ fn apkg_deck_study_info_matches_real_anki() {
         ours["deckNames"] = decks.into();
         anki["deckNames"] = scenario["output"]["deckNames"].clone();
         for &(gap_scenario, key) in COMMON_KNOWN_GAPS {
+            if gap_scenario == name {
+                ours[key] = serde_json::Value::Null;
+                anki[key] = serde_json::Value::Null;
+            }
+        }
+        if ours != anki {
+            failures.push(format!("{name}:\n  ours {ours}\n  anki {anki}"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} scenario(s) differ from Anki 26.09.4:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// APKG-NOSCHED-DECK-SET: Anki reads a package with `gather_decks(with_original =
+/// with_scheduling, skip_default = !with_scheduling)` (`import_export/gather.rs:48`, `:261-273`):
+/// the decks of its cards (+ their original decks with scheduling) and their parents, the
+/// package's Default (id 1) dropped without scheduling. A card whose deck was not imported keeps
+/// its deck id (`remap_deck_ids`, apkg/import/cards.rs:157-163), so the package's Default cards
+/// land in ours whatever the current deck (s3). Master's condition: no card is ever dropped.
+const DECK_SET_KNOWN_GAPS: &[(&str, &str)] = &[
+    // With scheduling Anki also reads only the decks of the package's cards, their original
+    // decks and their parents (gather.rs:261-273), so the empty D::sub and E are not added; ours
+    // adds every package deck. Candidate gap, outside this step.
+    ("s2/deck-set-with-scheduling", "deckNames"),
+];
+
+#[test]
+fn apkg_deck_set_matches_real_anki() {
+    let doc = decks_fixture();
+    let mut failures = Vec::new();
+    for scenario in doc["deckSetScenarios"].as_array().unwrap() {
+        let name = scenario["name"].as_str().unwrap();
+        let input = &scenario["input"];
+        let dir = TestDir::new();
+        let mut col = target_for(
+            "deck_set",
+            &dir,
+            input["sourceToday"].as_i64().unwrap(),
+            input["targetToday"].as_i64().unwrap(),
+        );
+        let mut default = col.get_deck(DeckId(1)).unwrap().unwrap();
+        if let DeckKind::Normal(n) = &mut default.kind {
+            n.description = "our default".into();
+            n.markdown_description = false;
+        }
+        col.update_deck(default).unwrap();
+        if let Some(current) = input["currentDeck"].as_str() {
+            let id = col.add_deck(current).unwrap().output;
+            col.set_current_deck(id).unwrap();
+        }
+        assert_eq!(kind_state(&col, "Default"), input["before"]["Default"]);
+        let options = ImportAnkiPackageOptions {
+            with_scheduling: input["withScheduling"].as_bool().unwrap(),
+            ..ImportAnkiPackageOptions::default()
+        };
+        col.import_apkg(&package("deck_set"), options, &JobContext::none())
+            .unwrap();
+        let deck_name = |id: i64| col.get_deck(DeckId(id)).unwrap().map(|d| d.name);
+        let mut cards = serde_json::json!({});
+        let rows: Vec<(String, i64, i64)> = col
+            .storage
+            .db()
+            .prepare("SELECT n.flds, c.did, c.odid FROM cards c JOIN notes n ON n.id = c.nid")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        for (fields, did, odid) in &rows {
+            let front = fields.split('\x1f').next().unwrap();
+            cards[front] = serde_json::json!({
+                "deck": deck_name(*did), "deckId1": *did == 1,
+                "originalDeck": if *odid == 0 { None } else { deck_name(*odid) },
+            });
+        }
+        let mut decks: Vec<String> = col
+            .get_all_decks()
+            .unwrap()
+            .into_iter()
+            .map(|d| {
+                let mark = if d.is_filtered() { " [filtered]" } else { "" };
+                format!("{}{mark}", d.name)
+            })
+            .collect();
+        decks.sort();
+        // Master's condition (data safety): every package card is imported.
+        assert_eq!(
+            rows.len() as u64,
+            input["packageCardCount"].as_u64().unwrap(),
+            "{name}: card count after the import"
+        );
+        let mut ours = serde_json::json!({
+            "deckNames": decks, "cards": cards, "Default": kind_state(&col, "Default"),
+            "cardCount": rows.len(),
+        });
+        let mut anki = scenario["output"].clone();
+        for &(gap_scenario, key) in DECK_SET_KNOWN_GAPS {
             if gap_scenario == name {
                 ours[key] = serde_json::Value::Null;
                 anki[key] = serde_json::Value::Null;
