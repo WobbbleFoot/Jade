@@ -411,12 +411,9 @@ fn apkg_deck_study_info_matches_real_anki() {
 /// package's Default (id 1) dropped without scheduling. A card whose deck was not imported keeps
 /// its deck id (`remap_deck_ids`, apkg/import/cards.rs:157-163), so the package's Default cards
 /// land in ours whatever the current deck (s3). Master's condition: no card is ever dropped.
-const DECK_SET_KNOWN_GAPS: &[(&str, &str)] = &[
-    // With scheduling Anki also reads only the decks of the package's cards, their original
-    // decks and their parents (gather.rs:261-273), so the empty D::sub and E are not added; ours
-    // adds every package deck. Candidate gap, outside this step.
-    ("s2/deck-set-with-scheduling", "deckNames"),
-];
+// Empty since APKG-SCHED-EMPTY-DECKS: with scheduling, too, only the decks of the package's
+// cards, their original decks and their parents are imported (gather.rs:261-273).
+const DECK_SET_KNOWN_GAPS: &[(&str, &str)] = &[];
 
 #[test]
 fn apkg_deck_set_matches_real_anki() {

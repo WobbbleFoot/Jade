@@ -701,21 +701,28 @@ impl<'a> Merger<'a> {
         Ok(())
     }
 
-    /// Without scheduling Anki reads only the package decks holding its cards and their
-    /// parents, never its Default (id 1) (`gather_decks(with_original = with_scheduling,
-    /// skip_default = !with_scheduling)`, import_export/gather.rs:48, :261-300); a parent missing
-    /// from the package ends the walk up.
+    /// Anki reads only the package decks holding its cards (with scheduling also each card's
+    /// original deck) and their parents, and without scheduling never its Default (id 1)
+    /// (`gather_decks(with_original = with_scheduling, skip_default = !with_scheduling)`,
+    /// import_export/gather.rs:48, :261-300): an empty package deck is never imported. A parent
+    /// missing from the package ends the walk up.
     fn decks_to_import(&self) -> Vec<&'a Deck> {
         let set = self.set;
-        if self.options.with_scheduling {
-            return set.decks.iter().collect();
-        }
+        let with_scheduling = self.options.with_scheduling;
         let by_name: HashMap<unicase::UniCase<&str>, DeckId> = set
             .decks
             .iter()
             .map(|d| (unicase::UniCase::new(d.name.as_str()), d.id))
             .collect();
-        let card_decks: HashSet<DeckId> = set.cards.iter().map(|c| c.deck_id).collect();
+        let mut card_decks: HashSet<DeckId> = set.cards.iter().map(|c| c.deck_id).collect();
+        if with_scheduling {
+            card_decks.extend(
+                set.cards
+                    .iter()
+                    .map(|c| c.original_deck_id)
+                    .filter(|d| d.0 != 0),
+            );
+        }
         let mut keep = HashSet::new();
         for deck in set.decks.iter().filter(|d| card_decks.contains(&d.id)) {
             keep.insert(deck.id);
@@ -729,7 +736,7 @@ impl<'a> Merger<'a> {
         }
         set.decks
             .iter()
-            .filter(|d| d.id != DeckId::DEFAULT && keep.contains(&d.id))
+            .filter(|d| (with_scheduling || d.id != DeckId::DEFAULT) && keep.contains(&d.id))
             .collect()
     }
 
