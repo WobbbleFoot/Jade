@@ -31,7 +31,7 @@
 - This is the only visible change in the step, and it shows only in that race.
 
 ## Tests before → after
-- `src/app-frame` vitest: 328 (main) → 356 (N1) → 358 (N2), 46 files, all green on the step head `47f1d0f6` (N1 added `nav-races.test.tsx`; existing nav tests `screen-change-cancel`, `study-deck`, `AppFrame` unchanged and green).
+- `src/app-frame` vitest: 350 on main (derived: N1 changed no existing test file and added the 6 in `nav-races.test.tsx`) → 356 (N1) → 358 (N2), 46 files, all green on the step head `47f1d0f6` (N1 added `nav-races.test.tsx`; existing nav tests `screen-change-cancel`, `study-deck`, `AppFrame` unchanged and green).
 
 ## Checks
 - Typecheck, eslint, prettier: clean on the step head (`pnpm typecheck` both tsconfigs; N2 ran eslint `--max-warnings 0` and prettier on its files).
