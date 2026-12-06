@@ -109,7 +109,8 @@ pub(super) fn render(
     let card = RenderedCard {
         question_html,
         answer_html,
-        css: notetype.config.css.clone(),
+        // STUDY-CARD-THEME: a shipped stock CSS renders as today's themed one (never stored).
+        css: crate::notetype::stock_css::css_for_render(&notetype.config.css),
         question_av_tags,
         answer_av_tags,
         notetype_kind: notetype.config.kind,

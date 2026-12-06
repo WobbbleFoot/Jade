@@ -1,0 +1,60 @@
+.card {
+  --card-fg: #1d1d1f;
+  --card-bg: #ffffff;
+  --card-muted: #6e6e73;
+  --card-hairline: rgba(0, 0, 0, 0.12);
+  --card-accent: #007aff;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", "Segoe UI Variable", system-ui, sans-serif;
+  font-size: 22px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--card-fg);
+  background-color: var(--card-bg);
+  max-width: 42em;
+  margin: 0 auto;
+  padding: 24px 20px;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
+
+.nightMode, .night_mode {
+  --card-fg: #f5f5f7;
+  --card-bg: #1c1c1e;
+  --card-muted: #98989d;
+  --card-hairline: rgba(255, 255, 255, 0.16);
+  --card-accent: #0a84ff;
+}
+
+.cloze {
+  font-weight: 600;
+  color: var(--card-accent);
+}
+
+hr#answer {
+  border: 0;
+  height: 1px;
+  margin: 24px auto;
+  background-color: var(--card-hairline);
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+code, pre, kbd, #typeans {
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.extra {
+  margin-top: 16px;
+  color: var(--card-muted);
+}
+
+@media (prefers-contrast: more) {
+  .card {
+    --card-muted: var(--card-fg);
+    --card-hairline: currentColor;
+  }
+}

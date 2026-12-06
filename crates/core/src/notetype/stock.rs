@@ -23,14 +23,16 @@ pub(crate) const ALL_STOCK_KINDS: [StockNotetypeKind; 6] = [
 const LATEX_PRE: &str = "\\documentclass[12pt]{article}\n\\special{papersize=3in,5in}\n\\usepackage[utf8]{inputenc}\n\\usepackage{amssymb,amsmath}\n\\pagestyle{empty}\n\\setlength{\\parindent}{0in}\n\\begin{document}\n";
 const LATEX_POST: &str = "\\end{document}";
 
-/// Default card CSS shared by every stock note type. Colours mirror the app tokens
-/// (`--label`, `--bg-content`, `--accent`) but are literal: the frame has no access to tokens.css.
+/// Default card CSS shared by every stock note type. The five colours come from `--jade-card-*`,
+/// which the card frame sets from the app theme (STUDY-CARD-THEME); the fallbacks are the old
+/// literals (`stock_css_v1.css`), so the card looks unchanged where they are unset (Anki,
+/// exports). A change here needs the old bytes frozen and matched in `stock_css.rs`.
 pub(crate) const STOCK_CSS: &str = r#".card {
-  --card-fg: #1d1d1f;
-  --card-bg: #ffffff;
-  --card-muted: #6e6e73;
-  --card-hairline: rgba(0, 0, 0, 0.12);
-  --card-accent: #007aff;
+  --card-fg: var(--jade-card-fg, #1d1d1f);
+  --card-bg: var(--jade-card-bg, #ffffff);
+  --card-muted: var(--jade-card-muted, #6e6e73);
+  --card-hairline: var(--jade-card-hairline, rgba(0, 0, 0, 0.12));
+  --card-accent: var(--jade-card-accent, #007aff);
   font-family: -apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", "Segoe UI Variable", system-ui, sans-serif;
   font-size: 22px;
   line-height: 1.5;
@@ -45,11 +47,11 @@ pub(crate) const STOCK_CSS: &str = r#".card {
 }
 
 .nightMode, .night_mode {
-  --card-fg: #f5f5f7;
-  --card-bg: #1c1c1e;
-  --card-muted: #98989d;
-  --card-hairline: rgba(255, 255, 255, 0.16);
-  --card-accent: #0a84ff;
+  --card-fg: var(--jade-card-fg, #f5f5f7);
+  --card-bg: var(--jade-card-bg, #1c1c1e);
+  --card-muted: var(--jade-card-muted, #98989d);
+  --card-hairline: var(--jade-card-hairline, rgba(255, 255, 255, 0.16));
+  --card-accent: var(--jade-card-accent, #0a84ff);
 }
 
 .cloze {
@@ -88,7 +90,7 @@ code, pre, kbd, #typeans {
 "#;
 
 /// Image Occlusion additions: the frame's occlusion runtime lays its canvas over the image.
-const IO_CSS: &str = r#"
+pub(crate) const IO_CSS: &str = r#"
 #image-occlusion-container {
   position: relative;
   display: inline-block;

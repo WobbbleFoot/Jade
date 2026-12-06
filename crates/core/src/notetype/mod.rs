@@ -164,6 +164,9 @@ mod schema;
 #[cfg(test)]
 mod schema_tests;
 mod stock;
+pub(crate) mod stock_css;
+#[cfg(test)]
+mod stock_css_tests;
 #[cfg(test)]
 mod stock_tests;
 mod validate;
