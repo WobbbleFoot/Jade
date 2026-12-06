@@ -26,6 +26,14 @@ export const TILE_SURFACE =
 /** A tile: the surface at the tile radius (`--r-xl`). */
 export const TILE = `rounded-xl ${TILE_SURFACE}`;
 
+/**
+ * A tile on a sheet or dialog (§3 Tile): the sheet's surface (`--bg-elevated`) is the tile colour in
+ * light, so a tile there takes the quiet fill (`--fill-3`) to stay visible in light and dark. Same
+ * radius, same contrast hairline, still `data-tile`.
+ */
+export const TILE_ON_SHEET =
+  "rounded-xl bg-fill-3 contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-separator";
+
 export const TILE_PADDING: Readonly<Record<TilePadding, string>> = {
   none: "",
   md: "p-6",
