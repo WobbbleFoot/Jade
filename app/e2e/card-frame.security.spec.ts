@@ -86,8 +86,10 @@ test("card scripts cannot reach the parent window or IPC @security", async ({ pa
   // Sanity: the parent really does expose the (mock) IPC bridge the card is kept away from.
   expect(parentHasIpc).toBe("object");
 
-  // Night mode classes land on .card inside the frame.
-  await expect(page.frameLocator("#card-under-test").locator("#qa")).toHaveClass(
+  // Night mode classes land on .card inside the frame: <body>, as the reference reviewer (anki-ref
+  // ts/reviewer/index.ts:238-241); #qa is a bare div (qt/aqt/reviewer.py:338; CARD-QA-CLASS).
+  await expect(page.frameLocator("#card-under-test").locator("body")).toHaveClass(
     "card card1 linux nightMode night_mode",
   );
+  await expect(page.frameLocator("#card-under-test").locator("#qa")).toHaveClass("");
 });

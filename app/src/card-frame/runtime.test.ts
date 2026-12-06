@@ -85,9 +85,42 @@ describe("frame runtime", () => {
     const { posted, render, qa } = setup();
     render({ theme: "dark" });
     expect(qa()?.innerHTML).toBe("<p>Front</p>");
-    expect(qa()?.className).toBe("card card2 mac nightMode night_mode");
+    expect(document.body.className).toBe("card card2 mac nightMode night_mode");
     expect(document.getElementById("jade-notetype-css")?.textContent).toBe(base.css);
     expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 1, answerTop: null });
+  });
+
+  // CARD-QA-CLASS: as the reference reviewer, `.card` is on <body> only and #qa is a bare
+  // `<div id="qa" dir="auto">` (anki-ref qt/aqt/reviewer.py:338, :393-397; ts/reviewer/index.ts:238-241),
+  // so a note's `.card` padding and max-width apply once, not twice.
+  it("puts .card on body only and leaves #qa a bare dir=auto div (CARD-QA-CLASS)", () => {
+    const { render, qa } = setup();
+    render({ theme: "dark" });
+    expect(qa()?.className).toBe("");
+    expect(qa()?.getAttribute("dir")).toBe("auto");
+    expect(document.body.className).toBe("card card2 mac nightMode night_mode");
+    expect(Array.from(document.querySelectorAll(".card"))).toEqual([document.body]);
+    render({ theme: "light", ord: 0, seq: 2 });
+    expect(qa()?.className).toBe("");
+    expect(document.body.className).toBe("card card1 mac");
+  });
+
+  it("applies a note's .card padding once, on body (CARD-QA-CLASS)", () => {
+    const { render, qa } = setup();
+    render({ css: ".card { padding: 24px 20px; max-width: 42em; }" });
+    expect(getComputedStyle(document.body).paddingTop).toBe("24px");
+    const el = qa();
+    if (!el) throw new Error("no #qa");
+    expect(getComputedStyle(el).paddingTop).not.toBe("24px");
+    expect(getComputedStyle(el).maxWidth).not.toBe("42em");
+  });
+
+  it("toggles night-mode on <html> with the theme, as the reference webview (CARD-QA-CLASS)", () => {
+    const { render } = setup();
+    render({ theme: "dark" });
+    expect(document.documentElement.classList.contains("night-mode")).toBe(true);
+    render({ theme: "light", seq: 2 });
+    expect(document.documentElement.classList.contains("night-mode")).toBe(false);
   });
 
   it("sets the colour scheme so the frame stays transparent in dark mode (P11.04)", () => {

@@ -1,6 +1,6 @@
 /**
  * Card frame runtime (P11.03): runs inside `<iframe sandbox="allow-scripts">` only (ADR-0006).
- * Renders `RenderPayload`s into `<div id="qa" class="card cardN …">` (ANALYSIS §14), runs card
+ * Renders `RenderPayload`s into `<body class="card cardN …"><div id="qa" dir="auto">` (ANALYSIS §14), runs card
  * scripts, wires replay buttons and the audio playlist, hosts the type-in answer, forwards link
  * clicks, tells the host when a render is drawn and reports its height. DOM-only and dependency-injected so it is testable in jsdom.
  */
@@ -136,6 +136,7 @@ export function createFrameRuntime({
   doc.head.prepend(base);
   const qa = doc.createElement("div");
   qa.id = "qa";
+  qa.dir = "auto"; // the reference reviewer (tools/parity, qt/aqt/reviewer.py:338)
   doc.body.appendChild(qa);
 
   /** The content size, or null while the frame has no width (hidden, collapsed, dragged shut). */
@@ -284,8 +285,11 @@ export function createFrameRuntime({
     awaiting = null;
     base.href = p.mediaBase;
     style.textContent = p.css;
-    qa.className = classesFor(p);
+    // `.card` goes on <body> only, as the reference reviewer (tools/parity, ts/reviewer/index.ts:238-241;
+    // qt/aqt/reviewer.py:393-397): on #qa as well, a note's padding and max-width applied twice
+    // (CARD-QA-CLASS). `night-mode` on <html> as qt/aqt/webview.py:738-752, :1005-1006.
     doc.body.className = classesFor(p);
+    doc.documentElement.classList.toggle("night-mode", p.theme === "dark");
     // Match the app's scheme: Chromium/WebKit paint an iframe opaque (white) when its colour
     // scheme differs from the embedder's, and system colours (CanvasText) follow it.
     doc.documentElement.style.colorScheme = p.theme;

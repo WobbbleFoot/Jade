@@ -28,20 +28,25 @@ const MIN_INSET_PX = 20;
 
 type Rgb = number[];
 
-/** Appends `.card { background: … }` to every note type's CSS the card frame renders. */
-async function cardBackground(page: Page, background: string) {
-  await page.addInitScript((bg) => {
+/** Appends `css` to every note type's CSS the card frame renders. */
+async function appendCardCss(page: Page, css: string) {
+  await page.addInitScript((extra) => {
     if (!location.pathname.endsWith("/card-frame/frame.html")) return;
     addEventListener(
       "message",
       (e) => {
         const d = e.data as { type?: unknown; payload?: { css?: unknown } } | null;
         if (d?.type !== "render" || !d.payload || typeof d.payload.css !== "string") return;
-        d.payload.css += `\n.card { background: ${bg}; }`;
+        d.payload.css += `\n${extra}`;
       },
       true,
     );
-  }, background);
+  }, css);
+}
+
+/** Appends `.card { background: … }` to every note type's CSS the card frame renders. */
+async function cardBackground(page: Page, background: string) {
+  await appendCardCss(page, `.card { background: ${background}; }`);
 }
 
 async function openStudy(page: Page) {
@@ -189,4 +194,39 @@ test("a note with a transparent .card shows the tile's content colour (the fallb
   expect(distance(atMidLeft, g.tileRgb), `mid-left ${atMidLeft.join(",")}`).toBeLessThanOrEqual(
     LEVELS,
   );
+});
+
+/** The stock note types' box (crates/core/src/notetype/stock.rs STOCK_CSS): margin and padding. */
+const STOCK_BOX = ".card { margin: 0 auto; padding: 24px 20px; }";
+
+test("a note's .card padding applies once: the content sits exactly 24 px down and 20 px in (CARD-QA-CLASS)", async ({
+  page,
+}) => {
+  // `.card` is on the frame's body only, as the reference reviewer (anki-ref qt/aqt/reviewer.py:338,
+  // ts/reviewer/index.ts:238-241). On #qa as well, the padding applied twice (48 px top, 40 px sides).
+  await appendCardCss(page, STOCK_BOX);
+  await openStudy(page);
+  const g = await tileGeometry(page);
+  const frameHandle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
+  const frame = await frameHandle.contentFrame();
+  if (!frame) throw new Error("no active card frame");
+  const content = await frame.evaluate(() => {
+    const qa = document.getElementById("qa");
+    if (!qa) return null;
+    const r = qa.getBoundingClientRect();
+    const cs = getComputedStyle(qa);
+    const px = (v: string) => Number.parseFloat(v) || 0;
+    return {
+      left: r.left + px(cs.borderLeftWidth) + px(cs.paddingLeft),
+      top: r.top + px(cs.borderTopWidth) + px(cs.paddingTop),
+    };
+  });
+  expect(content, "the card has #qa").not.toBeNull();
+  const inset = {
+    left: g.frame.left + (content?.left ?? 0) - (g.left + g.border),
+    top: g.frame.top + (content?.top ?? 0) - (g.top + g.border),
+  };
+  note("card-fill-stock-box", { tile: g, inset });
+  expect(inset.left, "content inset from the left edge").toBeCloseTo(20, 0);
+  expect(inset.top, "content inset from the top edge").toBeCloseTo(24, 0);
 });
