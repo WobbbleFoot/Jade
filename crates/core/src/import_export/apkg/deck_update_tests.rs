@@ -194,22 +194,16 @@ fn apkg_deck_updates_match_real_anki() {
         if want.get("F").is_some() {
             anki["F"] = want["F"].clone();
         }
-        // A kind clash (" <unique suffix>") is APKG-DECK-UPDATE-PARITY-b; other names must match.
-        let names = want["deckNames"].as_array().unwrap();
-        if !names
-            .iter()
-            .any(|n| n.as_str().unwrap().contains("<unique suffix>"))
-        {
-            let mut decks: Vec<String> = col
-                .get_all_decks()
-                .unwrap()
-                .into_iter()
-                .map(|d| d.name)
-                .collect();
-            decks.sort();
-            ours["deckNames"] = decks.into();
-            anki["deckNames"] = want["deckNames"].clone();
-        }
+        // A kind clash adds " <the import's second>" (APKG-DECK-UPDATE-PARITY-b): our clock's.
+        let mut decks: Vec<String> = col
+            .get_all_decks()
+            .unwrap()
+            .into_iter()
+            .map(|d| d.name.replace(&format!(" {start}"), " <unique suffix>"))
+            .collect();
+        decks.sort();
+        ours["deckNames"] = decks.into();
+        anki["deckNames"] = want["deckNames"].clone();
         if ours != anki {
             failures.push(format!("{name}:\n  ours {ours}\n  anki {anki}"));
         }

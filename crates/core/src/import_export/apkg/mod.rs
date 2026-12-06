@@ -15,6 +15,8 @@ mod card_ord_tests;
 #[cfg(test)]
 mod cloze_templates_tests;
 #[cfg(test)]
+mod deck_clash_tests;
+#[cfg(test)]
 mod deck_update_tests;
 #[cfg(test)]
 mod field_id_kept_tests;
@@ -271,6 +273,10 @@ struct Merger<'a> {
     /// Our note types merged into another one, removed at the end if no note uses them (Anki
     /// `merged_notetypes`, notes.rs:38, `delete_merged_unused_notetypes` :509-517).
     merged_notetypes: std::collections::BTreeSet<NotetypeId>,
+    /// Anki `unique_suffix` (decks.rs:28): the import's time in whole seconds, from our clock.
+    deck_suffix: String,
+    /// Anki `renamed_parents` (decks.rs:15): native "old\x1f" → "new\x1f" prefixes.
+    renamed_parents: Vec<(String, String)>,
     log: ImportLog,
 }
 
@@ -317,6 +323,8 @@ impl<'a> Merger<'a> {
             remapped_fields: HashMap::new(),
             remapped_templates: HashMap::new(),
             merged_notetypes: std::collections::BTreeSet::new(),
+            deck_suffix: col.now_secs().0.to_string(),
+            renamed_parents: Vec::new(),
             log: ImportLog::default(),
             fixes: set.fixes.clone(),
         })
@@ -637,19 +645,22 @@ impl<'a> Merger<'a> {
 
     /// Decks map by (normalised) name: one of ours of the same kind is updated, a missing one is
     /// created with the foreign settings; today-limits are corrected first (Anki
-    /// apkg/import/decks.rs:55-73). Filtered decks stay filtered only when scheduling is imported.
+    /// apkg/import/decks.rs:52-73). Filtered decks stay filtered only when scheduling is imported.
+    /// A name taken by a deck of the other kind becomes "<name> <suffix>" and its subdecks
+    /// follow; a deck under a filtered ancestor goes under a new normal "<ancestor> <suffix>"
+    /// (decks.rs:75-88, :119-124, :148-166).
     fn import_decks(&mut self, col: &mut Collection) -> Result<()> {
         let mut decks: Vec<&Deck> = self.set.decks.iter().collect();
         // Parents before children.
         decks.sort_by_key(|d| d.name.matches("::").count());
         for foreign in decks {
-            let name = NativeDeckName::from_human_name(&foreign.name)
+            let mut name = NativeDeckName::from_human_name(&foreign.name)
                 .or_else(|_| NativeDeckName::from_human_name("Imported"))?;
-            let human = name.human_name();
             // A-Q20: `A::::B` becomes `A::B` (empty parts dropped, parts trimmed).
-            if human != foreign.name {
+            if name.human_name() != foreign.name {
                 self.fix(ImportFixKind::DeckNameNormalized);
             }
+            self.maybe_reparent(&mut name);
             let want_filtered = foreign.is_filtered() && self.options.with_scheduling;
             let mut incoming = foreign.clone();
             if let DeckKind::Normal(n) = &mut incoming.kind {
@@ -662,17 +673,61 @@ impl<'a> Merger<'a> {
                 }
                 self.correct_day_limits(n);
             }
-            if let Some(existing) = col.get_deck_by_name(&human)?
-                && existing.is_filtered() == want_filtered
-            {
-                self.decks.insert(foreign.id, existing.id);
-                self.update_deck(col, existing, &incoming)?;
-                continue;
+            if let Some(existing) = col.get_deck_by_name(&name.human_name())? {
+                if existing.is_filtered() == want_filtered {
+                    self.decks.insert(foreign.id, existing.id);
+                    self.update_deck(col, existing, &incoming)?;
+                    continue;
+                }
+                self.uniquify(&mut name);
             }
-            let id = self.add_deck(col, &incoming, &human, want_filtered)?;
+            self.ensure_valid_first_existing_parent(col, &mut name)?;
+            let id = self.add_deck(col, &incoming, name, want_filtered)?;
             let blob = self.set.others.get(OtherKind::Deck, foreign.id.0);
             col.set_other_blob(OtherKind::Deck, id.0, blob)?;
             self.decks.insert(foreign.id, id);
+        }
+        Ok(())
+    }
+
+    /// Anki `maybe_reparent` (decks.rs:75-88): the first renamed parent prefixing the name.
+    fn maybe_reparent(&self, name: &mut NativeDeckName) {
+        if let Some(new) = self.renamed_parents.iter().find_map(|(old, new)| {
+            name.0
+                .starts_with(old.as_str())
+                .then(|| name.0.replacen(old.as_str(), new, 1))
+        }) {
+            name.0 = new;
+        }
+    }
+
+    /// Anki `uniquify_name` (decks.rs:119-124, :170-173): "<name> <suffix>", children follow.
+    fn uniquify(&mut self, name: &mut NativeDeckName) {
+        let old = format!("{}\x1f", name.0);
+        name.0 = format!("{} {}", name.0, self.deck_suffix);
+        self.renamed_parents.push((old, format!("{}\x1f", name.0)));
+    }
+
+    /// Anki `ensure_valid_first_existing_parent` (decks.rs:148-166): when the closest existing
+    /// ancestor is filtered, a normal "<ancestor> <suffix>" is added and the name moves under it.
+    fn ensure_valid_first_existing_parent(
+        &mut self,
+        col: &mut Collection,
+        name: &mut NativeDeckName,
+    ) -> Result<()> {
+        let mut ancestor = name.parent();
+        while let Some(candidate) = ancestor {
+            if let Some(id) = col.storage.get_deck_id(&candidate)? {
+                if let Some((mut stored, deck)) = col.storage.get_deck(id)?
+                    && deck.is_filtered()
+                {
+                    self.uniquify(&mut stored);
+                    col.add_normal_deck_inner(stored)?;
+                    self.maybe_reparent(name);
+                }
+                return Ok(());
+            }
+            ancestor = candidate.parent();
         }
         Ok(())
     }
@@ -727,35 +782,18 @@ impl<'a> Merger<'a> {
         Ok(())
     }
 
+    /// Anki `add_deck_inner` (decks/addupdate.rs:46-52): a taken name gets `+`, parents are
+    /// matched (their stored case) or created; the deck then takes the package's settings.
     fn add_deck(
         &self,
         col: &mut Collection,
         foreign: &Deck,
-        human: &str,
+        name: NativeDeckName,
         filtered: bool,
     ) -> Result<DeckId> {
-        // A same-named deck of the other kind: find a free name like Anki (`+` suffix).
-        let mut name = human.to_owned();
-        while col.get_deck_by_name(&name)?.is_some() {
-            name.push('+');
-        }
-        let native = NativeDeckName::from_human_name(&name)?;
-        if let Some(parent) = native.parent() {
-            col.get_or_create_normal_deck(&parent.human_name())?;
-        }
-        let id = if filtered {
-            let Collection {
-                state,
-                storage,
-                clock,
-                ..
-            } = col;
-            let id: DeckId = state
-                .ids
-                .next(clock.as_ref(), |candidate| storage.deck_exists(candidate))?;
-            id
-        } else {
-            col.get_or_create_normal_deck(&name)?
+        let id = col.add_normal_deck_inner(name)?;
+        let Some((native, created)) = col.storage.get_deck(id)? else {
+            return Err(AppError::not_found(format!("deck {id} not found")));
         };
         let mut deck = foreign.clone();
         deck.id = id;
@@ -773,10 +811,7 @@ impl<'a> Merger<'a> {
                     .unwrap_or(DeckConfigId(1));
                 DeckKind::Normal(normal)
             }
-            (DeckKind::Filtered(_), false) => match col.get_deck(id)? {
-                Some(created) => created.kind,
-                None => return Err(AppError::not_found(format!("deck {id} not found"))),
-            },
+            (DeckKind::Filtered(_), false) => created.kind,
         };
         col.storage.put_deck(&native, &deck)?;
         Ok(id)
