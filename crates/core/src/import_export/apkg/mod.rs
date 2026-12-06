@@ -17,6 +17,8 @@ mod field_id_kept_tests;
 #[cfg(test)]
 mod field_id_tests;
 #[cfg(test)]
+mod kind_flip_tests;
+#[cfg(test)]
 mod merge_tests;
 #[cfg(test)]
 mod mtime_tests;
@@ -137,6 +139,13 @@ fn should_update_note(
 /// Anki `equal_schema` (rslib/src/import_export/package/apkg/import/notes.rs:594-607): as many
 /// fields and templates, matching pairwise by position. Two note types with the same id are
 /// interchangeable only then (otherwise notes would land in the wrong fields).
+///
+/// The kind (cloze or normal) is deliberately not compared, as in Anki (its `equal_schema`
+/// ignores `config.kind`): without merging, a package type with our id and matching ids is
+/// updated in place even when its kind differs (`update_or_duplicate_notetype`,
+/// notes.rs:159-181; pinned by `kind_flip_tests.rs`). The user's own save refuses a kind change
+/// (`notetype/check.rs:222` `ord_changes`); the import doesn't. With merging on, a kind
+/// difference is refused before the import (`check_merge_kinds`).
 fn equal_schema(a: &Notetype, b: &Notetype) -> bool {
     a.fields.len() == b.fields.len()
         && a.templates.len() == b.templates.len()
