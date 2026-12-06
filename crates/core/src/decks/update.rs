@@ -309,13 +309,10 @@ impl Collection {
                     }
                 }
             }
-            // Per-deck config (`_deck_<id>_…`, e.g. last note type), like Anki.
-            for key in self
-                .storage
-                .config_keys_with_prefix(&format!("_deck_{}_", deck.id))?
-            {
-                config_changed |= self.storage.remove_config_key(&key)?;
-            }
+            // Per-deck config (`_deck_<id>_…`, e.g. last note type) and, unless this is Default's
+            // reset, the add-on blob, like Anki (rslib/src/decks/remove.rs:35).
+            config_changed |=
+                self.clear_aux_config_for_deck(deck.id, deck.id != DeckId::DEFAULT)?;
             if deck.id == DeckId::DEFAULT {
                 let reset = NativeDeckName(DEFAULT_DECK_NAME.into());
                 let reset = self.unique_deck_name(reset, Some(deck.id))?;

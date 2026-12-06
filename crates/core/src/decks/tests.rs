@@ -742,6 +742,70 @@ fn remove_resets_current_deck_and_per_deck_config() {
     );
 }
 
+/// DECK-DELETE-AUX: the config text of each key in `keys` (None if absent).
+fn config_texts(col: &Collection, keys: &[String]) -> Vec<Option<String>> {
+    keys.iter()
+        .map(|k| col.storage.get_config_text(k).unwrap())
+        .collect()
+}
+
+fn put_config_raw(col: &Collection, key: &str) {
+    col.storage
+        .set_config_text(key, "\"v\"", Usn(0), crate::time::TimestampSecs(0))
+        .unwrap();
+}
+
+#[test]
+fn remove_clears_aux_config_of_every_removed_deck() {
+    // DECK-DELETE-AUX: Anki's `remove_single_deck` runs `clear_aux_config_for_deck` for each
+    // removed deck, children and filtered ones included (rslib/src/decks/remove.rs:27-50, :35).
+    let mut col = col();
+    let a = add(&mut col, "A");
+    let child = add(&mut col, "A::Child");
+    let cram = add(&mut col, "A::Cram");
+    make_filtered(&col, cram);
+    let other = add(&mut col, "Other");
+    let keys = |id: DeckId| {
+        vec![
+            format!("_deck_{}_lastNotetype", id.0),
+            format!("athena.interop.other.deck.{}", id.0),
+        ]
+    };
+    let own: Vec<String> = [a, child, cram].into_iter().flat_map(keys).collect();
+    for key in own.iter().chain(&keys(other)) {
+        put_config_raw(&col, key);
+    }
+    let out = col.remove_decks(&[a], RemoveDeckCards::Delete).unwrap();
+    assert!(out.changes.config);
+    assert_eq!(config_texts(&col, &own), vec![None; own.len()]);
+    assert_eq!(
+        config_texts(&col, &keys(other)),
+        vec![Some("\"v\"".to_owned()); 2]
+    );
+}
+
+#[test]
+fn removing_default_clears_its_aux_keys_but_keeps_its_addon_blob() {
+    // DECK-DELETE-AUX: Default is reset, not deleted. Anki clears its `_deck_1_` keys
+    // (remove.rs:35) but keeps the add-on data, which lives in the deck row it clones
+    // (remove.rs:39; decks.proto:70 `bytes other = 255`).
+    let mut col = col();
+    let cleared = "_deck_1_lastNotetype".to_owned();
+    let kept = vec![
+        "_deck_1_".to_owned(),
+        "athena.interop.other.deck.1".to_owned(),
+    ];
+    for key in kept.iter().chain([&cleared]) {
+        put_config_raw(&col, key);
+    }
+    let out = col
+        .remove_decks(&[DeckId::DEFAULT], RemoveDeckCards::Delete)
+        .unwrap();
+    assert!(out.changes.config);
+    assert_eq!(col.storage.get_config_text(&cleared).unwrap(), None);
+    assert_eq!(config_texts(&col, &kept), vec![Some("\"v\"".to_owned()); 2]);
+}
+
 #[test]
 fn remove_empties_filtered_decks_holding_cards() {
     // ANALYSIS §18 (P12.01): removing a filtered deck first returns its cards home.

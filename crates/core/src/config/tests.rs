@@ -545,3 +545,68 @@ fn undo_restores_a_removed_notetypes_aux_config_and_redo_clears_it() {
     assert_eq!(config_values(&col, &own), vec![None; own.len()]);
     assert_eq!(config_values(&col, &kept), before[own.len()..].to_vec());
 }
+
+// DECK-DELETE-AUX: removing a deck clears its `_deck_<id>_` config keys (strict prefix) and its
+// add-on blob, as Anki's `remove_single_deck` -> `clear_aux_config_for_deck`
+// (rslib/src/decks/remove.rs:35, config/deck.rs:24-26 and :43-45, storage/config/mod.rs:59-67).
+
+/// A collection with a deck "A", its aux keys and add-on blob (`own`), plus keys that must
+/// survive (`kept`): another id starting with the same digits, the exact prefix, another deck.
+fn col_with_deck_aux() -> (Collection, DeckId, Vec<String>, Vec<String>) {
+    let mut col = col();
+    let id = col.add_deck("A").unwrap().output;
+    let own = vec![
+        format!("_deck_{}_lastNotetype", id.0),
+        format!("_deck_{}_customKey", id.0),
+        format!("athena.interop.other.deck.{}", id.0),
+    ];
+    let kept = vec![
+        // `_deck_<id>1_` never matches `_deck_<id>_`.
+        format!("_deck_{}1_lastNotetype", id.0),
+        // The exact prefix key stays (Anki's strict lower bound).
+        format!("_deck_{}_", id.0),
+        "_deck_1_lastNotetype".to_owned(),
+        "athena.interop.other.deck.1".to_owned(),
+    ];
+    for (i, key) in own.iter().chain(&kept).enumerate() {
+        put_raw(&col, key, &format!("\"value{i}\""));
+    }
+    (col, id, own, kept)
+}
+
+#[test]
+fn removing_a_deck_clears_only_its_strict_prefix_keys() {
+    let (mut col, id, own, kept) = col_with_deck_aux();
+    let kept_before = config_values(&col, &kept);
+    col.remove_decks(&[id], crate::decks::RemoveDeckCards::Delete)
+        .unwrap();
+    assert_eq!(config_values(&col, &own[..2]), vec![None; 2]);
+    assert_eq!(config_values(&col, &kept), kept_before);
+}
+
+#[test]
+fn removing_a_deck_drops_its_addon_blob_and_reports_config() {
+    let mut col = col();
+    let id = col.add_deck("A").unwrap().output;
+    let blob = format!("athena.interop.other.deck.{}", id.0);
+    put_raw(&col, &blob, "\"616464\"");
+    let out = col
+        .remove_decks(&[id], crate::decks::RemoveDeckCards::Delete)
+        .unwrap();
+    assert_eq!(col.storage.get_config_text(&blob).unwrap(), None);
+    assert!(out.changes.config);
+}
+
+#[test]
+fn undo_restores_a_removed_decks_aux_config_and_redo_clears_it() {
+    let (mut col, id, own, kept) = col_with_deck_aux();
+    let all: Vec<String> = own.iter().chain(&kept).cloned().collect();
+    let before = config_values(&col, &all);
+    col.remove_decks(&[id], crate::decks::RemoveDeckCards::Delete)
+        .unwrap();
+    col.undo().unwrap();
+    assert_eq!(config_values(&col, &all), before);
+    col.redo().unwrap();
+    assert_eq!(config_values(&col, &own), vec![None; own.len()]);
+    assert_eq!(config_values(&col, &kept), before[own.len()..].to_vec());
+}

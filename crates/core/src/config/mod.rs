@@ -398,6 +398,34 @@ impl Collection {
         self.storage.remove_config_key(&other).map(|_| ())
     }
 
+    /// Removes a deleted deck's aux config: the `_deck_<id>_*` keys, as Anki's
+    /// `clear_aux_config_for_deck` (rslib/src/config/deck.rs:24-26 and :43-45, strict bounds per
+    /// storage/config/mod.rs:59-67, so the exact key `_deck_<id>_` stays), and, when the deck row
+    /// itself goes (`row_removed`), its add-on blob, which Anki keeps in the deck row. The Default
+    /// deck is reset rather than removed and Anki keeps its row's add-on data (decks/remove.rs:39),
+    /// so its blob stays. Returns true if anything was removed. Call inside `transact`; each
+    /// delete is undoable.
+    pub(crate) fn clear_aux_config_for_deck(
+        &mut self,
+        id: DeckId,
+        row_removed: bool,
+    ) -> Result<bool> {
+        let prefix = format!("_deck_{}_", id.0);
+        let mut removed = false;
+        for key in self.storage.config_keys_with_prefix(&prefix)? {
+            if key != prefix {
+                removed |= self.storage.remove_config_key(&key)?;
+            }
+        }
+        if row_removed {
+            // `import_export/other_store.rs` `key(OtherKind::Deck, id)`; its module is private to
+            // `import_export`, so the key is spelt here (other_store's tests pin the two together).
+            let other = format!("athena.interop.other.deck.{}", id.0);
+            removed |= self.storage.remove_config_key(&other)?;
+        }
+        Ok(removed)
+    }
+
     /// Writes `json` under `key` as a local change (`usn = -1`, `mtime_secs` = now).
     fn write_config_text(&mut self, key: &str, json: &str) -> Result<()> {
         let mtime = self.now_secs();

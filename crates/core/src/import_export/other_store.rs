@@ -80,4 +80,22 @@ mod tests {
         assert_eq!(from_hex("abc"), None);
         assert_eq!(from_hex("zz"), None);
     }
+
+    /// DECK-DELETE-AUX: `config::clear_aux_config_for_deck` spells the deck blob key itself;
+    /// this pins it to `key(OtherKind::Deck, id)`: removing a deck drops a blob stored here.
+    #[test]
+    fn removing_a_deck_drops_the_blob_stored_under_its_key() {
+        use crate::decks::RemoveDeckCards;
+        use crate::time::FixedClock;
+        let mut col = Collection::new_in_memory(FixedClock::at_secs(1_700_000_000)).unwrap();
+        let id = col.add_deck("A").unwrap().output;
+        assert_eq!(
+            key(OtherKind::Deck, id.0),
+            format!("athena.interop.other.deck.{}", id.0)
+        );
+        col.set_other_blob(OtherKind::Deck, id.0, Some(b"addon"))
+            .unwrap();
+        col.remove_decks(&[id], RemoveDeckCards::Delete).unwrap();
+        assert_eq!(col.other_blob(OtherKind::Deck, id.0).unwrap(), None);
+    }
 }
