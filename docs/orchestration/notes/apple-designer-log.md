@@ -3156,3 +3156,4 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - 2026-12-06T01:18Z  APPROVE + MERGE-LOCK FLAKE-REVIEWER-TIMING (no owner check: test-only). Onto origin/main 488a36e7.
 - 2026-12-06T01:20Z  MERGED FLAKE-REVIEWER-TIMING e391fb3d (parents 488a36e7 [CI green] + eabbe82e); quick PASS; G7 unchanged. Watching main CI. Next: AW-NAV-RACES plan refresh.
 - 2026-12-06T01:20Z  AW-NAV-RACES: plan 15 refresh sent (paths still exist; on top of motion-b + focused; G7 headroom total 539,161 / startup 40,315). Branch from origin/main e391fb3d; helper N1 in c1-frame.
+- 2026-12-06T01:20Z  Helper N1 dispatched (AW-NAV-RACES-N1, c1-frame): five race fixes per plan 15. Master: no objection; scoped vitest only until the e2e slot (load ~18).
