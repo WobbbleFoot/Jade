@@ -1,0 +1,729 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/gen_apkg_decks.py",
+ "kind": "apkg_decks",
+ "scenarios": [
+  {
+   "input": {
+    "before": {
+     "D": {
+      "description": "ours",
+      "filtered": false,
+      "markdown": false,
+      "mtime": 1795500000,
+      "newLimit": 20,
+      "newLimitToday": {
+       "limit": 3,
+       "today": 1100
+      },
+      "preset": "A",
+      "reviewLimit": 200,
+      "reviewLimitToday": {
+       "limit": 4,
+       "today": 1100
+      },
+      "usn": 7
+     },
+     "F": {
+      "filtered": true,
+      "mtime": 1795500000,
+      "resched": false,
+      "terms": [
+       [
+        "ours",
+        10,
+        0
+       ]
+      ],
+      "usn": 7
+     }
+    },
+    "existing": true,
+    "options": {},
+    "package": "full",
+    "sourceToday": 1000,
+    "targetMtime": 1795500000,
+    "targetToday": 1100,
+    "targetUsn": 7
+   },
+   "name": "d1/full-over-ours",
+   "output": {
+    "D": {
+     "description": "theirs",
+     "filtered": false,
+     "markdown": true,
+     "mtime": "now",
+     "newLimit": 5,
+     "newLimitToday": {
+      "limit": 7,
+      "today": 1100
+     },
+     "preset": "B",
+     "reviewLimit": 50,
+     "reviewLimitToday": {
+      "limit": 9,
+      "today": 995
+     },
+     "usn": -1
+    },
+    "F": {
+     "filtered": true,
+     "mtime": "now",
+     "resched": true,
+     "terms": [
+      [
+       "deck:D front:*2",
+       100,
+       0
+      ]
+     ],
+     "usn": -1
+    },
+    "deckNames": [
+     "D",
+     "Default",
+     "F"
+    ],
+    "presetNames": [
+     "A",
+     "B",
+     "Default"
+    ]
+   }
+  },
+  {
+   "input": {
+    "before": {
+     "D": {
+      "description": "ours",
+      "filtered": false,
+      "markdown": false,
+      "mtime": 1795500000,
+      "newLimit": 20,
+      "newLimitToday": {
+       "limit": 3,
+       "today": 1100
+      },
+      "preset": "A",
+      "reviewLimit": 200,
+      "reviewLimitToday": {
+       "limit": 4,
+       "today": 1100
+      },
+      "usn": 7
+     },
+     "F": {
+      "filtered": true,
+      "mtime": 1795500000,
+      "resched": false,
+      "terms": [
+       [
+        "ours",
+        10,
+        0
+       ]
+      ],
+      "usn": 7
+     }
+    },
+    "existing": true,
+    "options": {},
+    "package": "blank",
+    "sourceToday": 1000,
+    "targetMtime": 1795500000,
+    "targetToday": 1100,
+    "targetUsn": 7
+   },
+   "name": "d2d3/blank-over-ours",
+   "output": {
+    "D": {
+     "description": "ours",
+     "filtered": false,
+     "markdown": false,
+     "mtime": 1795500000,
+     "newLimit": 20,
+     "newLimitToday": {
+      "limit": 3,
+      "today": 1100
+     },
+     "preset": "A",
+     "reviewLimit": 200,
+     "reviewLimitToday": {
+      "limit": 4,
+      "today": 1100
+     },
+     "usn": 7
+    },
+    "F": {
+     "filtered": true,
+     "mtime": "now",
+     "resched": true,
+     "terms": [
+      [
+       "deck:D front:*2",
+       100,
+       0
+      ]
+     ],
+     "usn": -1
+    },
+    "deckNames": [
+     "D",
+     "Default",
+     "F"
+    ],
+    "presetNames": [
+     "A",
+     "B",
+     "Default"
+    ]
+   }
+  },
+  {
+   "input": {
+    "before": {
+     "D": {
+      "description": "ours",
+      "filtered": false,
+      "markdown": false,
+      "mtime": 1795500000,
+      "newLimit": 20,
+      "newLimitToday": {
+       "limit": 3,
+       "today": 900
+      },
+      "preset": "A",
+      "reviewLimit": 200,
+      "reviewLimitToday": {
+       "limit": 4,
+       "today": 900
+      },
+      "usn": 7
+     },
+     "F": {
+      "filtered": true,
+      "mtime": 1795500000,
+      "resched": false,
+      "terms": [
+       [
+        "ours",
+        10,
+        0
+       ]
+      ],
+      "usn": 7
+     }
+    },
+    "existing": true,
+    "options": {},
+    "package": "full",
+    "sourceToday": 1000,
+    "targetMtime": 1795500000,
+    "targetToday": 900,
+    "targetUsn": 7
+   },
+   "name": "d4/younger-target",
+   "output": {
+    "D": {
+     "description": "theirs",
+     "filtered": false,
+     "markdown": true,
+     "mtime": "now",
+     "newLimit": 5,
+     "newLimitToday": {
+      "limit": 7,
+      "today": 900
+     },
+     "preset": "B",
+     "reviewLimit": 50,
+     "reviewLimitToday": {
+      "limit": 9,
+      "today": 899
+     },
+     "usn": -1
+    },
+    "F": {
+     "filtered": true,
+     "mtime": "now",
+     "resched": true,
+     "terms": [
+      [
+       "deck:D front:*2",
+       100,
+       0
+      ]
+     ],
+     "usn": -1
+    },
+    "deckNames": [
+     "D",
+     "Default",
+     "F"
+    ],
+    "presetNames": [
+     "A",
+     "B",
+     "Default"
+    ]
+   }
+  },
+  {
+   "input": {
+    "before": {
+     "D": {
+      "description": "ours",
+      "filtered": false,
+      "markdown": false,
+      "mtime": 1795500000,
+      "newLimit": 20,
+      "newLimitToday": {
+       "limit": 3,
+       "today": 0
+      },
+      "preset": "A",
+      "reviewLimit": 200,
+      "reviewLimitToday": {
+       "limit": 4,
+       "today": 0
+      },
+      "usn": 7
+     },
+     "F": {
+      "filtered": true,
+      "mtime": 1795500000,
+      "resched": false,
+      "terms": [
+       [
+        "ours",
+        10,
+        0
+       ]
+      ],
+      "usn": 7
+     }
+    },
+    "existing": true,
+    "options": {},
+    "package": "full",
+    "sourceToday": 1000,
+    "targetMtime": 1795500000,
+    "targetToday": 0,
+    "targetUsn": 7
+   },
+   "name": "d5/target-day-0",
+   "output": {
+    "D": {
+     "description": "theirs",
+     "filtered": false,
+     "markdown": true,
+     "mtime": "now",
+     "newLimit": 5,
+     "newLimitToday": {
+      "limit": 7,
+      "today": 0
+     },
+     "preset": "B",
+     "reviewLimit": 50,
+     "reviewLimitToday": {
+      "limit": 4,
+      "today": 0
+     },
+     "usn": -1
+    },
+    "F": {
+     "filtered": true,
+     "mtime": "now",
+     "resched": true,
+     "terms": [
+      [
+       "deck:D front:*2",
+       100,
+       0
+      ]
+     ],
+     "usn": -1
+    },
+    "deckNames": [
+     "D",
+     "Default",
+     "F"
+    ],
+    "presetNames": [
+     "A",
+     "B",
+     "Default"
+    ]
+   }
+  },
+  {
+   "input": {
+    "before": null,
+    "existing": false,
+    "options": {},
+    "package": "full",
+    "sourceToday": 1000,
+    "targetMtime": 1795500000,
+    "targetToday": 1100,
+    "targetUsn": 7
+   },
+   "name": "d4n/added-deck",
+   "output": {
+    "D": {
+     "description": "theirs",
+     "filtered": false,
+     "markdown": true,
+     "mtime": "now",
+     "newLimit": 5,
+     "newLimitToday": {
+      "limit": 7,
+      "today": 1100
+     },
+     "preset": "B",
+     "reviewLimit": 50,
+     "reviewLimitToday": {
+      "limit": 9,
+      "today": 995
+     },
+     "usn": -1
+    },
+    "F": {
+     "filtered": true,
+     "mtime": "now",
+     "resched": true,
+     "terms": [
+      [
+       "deck:D front:*2",
+       100,
+       0
+      ]
+     ],
+     "usn": -1
+    },
+    "deckNames": [
+     "D",
+     "Default",
+     "F"
+    ],
+    "presetNames": [
+     "B",
+     "Default"
+    ]
+   }
+  },
+  {
+   "input": {
+    "before": null,
+    "existing": false,
+    "options": {},
+    "package": "full",
+    "sourceToday": 1000,
+    "targetMtime": 1795500000,
+    "targetToday": 900,
+    "targetUsn": 7
+   },
+   "name": "d4n/added-deck-younger-target",
+   "output": {
+    "D": {
+     "description": "theirs",
+     "filtered": false,
+     "markdown": true,
+     "mtime": "now",
+     "newLimit": 5,
+     "newLimitToday": {
+      "limit": 7,
+      "today": 900
+     },
+     "preset": "B",
+     "reviewLimit": 50,
+     "reviewLimitToday": {
+      "limit": 9,
+      "today": 899
+     },
+     "usn": -1
+    },
+    "F": {
+     "filtered": true,
+     "mtime": "now",
+     "resched": true,
+     "terms": [
+      [
+       "deck:D front:*2",
+       100,
+       0
+      ]
+     ],
+     "usn": -1
+    },
+    "deckNames": [
+     "D",
+     "Default",
+     "F"
+    ],
+    "presetNames": [
+     "B",
+     "Default"
+    ]
+   }
+  },
+  {
+   "input": {
+    "before": {
+     "D": {
+      "description": "ours",
+      "filtered": false,
+      "markdown": false,
+      "mtime": 1795500000,
+      "newLimit": 20,
+      "newLimitToday": {
+       "limit": 3,
+       "today": 1100
+      },
+      "preset": "A",
+      "reviewLimit": 200,
+      "reviewLimitToday": {
+       "limit": 4,
+       "today": 1100
+      },
+      "usn": 7
+     },
+     "F": {
+      "filtered": true,
+      "mtime": 1795500000,
+      "resched": false,
+      "terms": [
+       [
+        "ours",
+        10,
+        0
+       ]
+      ],
+      "usn": 7
+     }
+    },
+    "existing": true,
+    "options": {
+     "update_notes": "Never",
+     "update_notetypes": "Never"
+    },
+    "package": "full",
+    "sourceToday": 1000,
+    "targetMtime": 1795500000,
+    "targetToday": 1100,
+    "targetUsn": 7
+   },
+   "name": "d7/never",
+   "output": {
+    "D": {
+     "description": "theirs",
+     "filtered": false,
+     "markdown": true,
+     "mtime": "now",
+     "newLimit": 5,
+     "newLimitToday": {
+      "limit": 7,
+      "today": 1100
+     },
+     "preset": "B",
+     "reviewLimit": 50,
+     "reviewLimitToday": {
+      "limit": 9,
+      "today": 995
+     },
+     "usn": -1
+    },
+    "F": {
+     "filtered": true,
+     "mtime": "now",
+     "resched": true,
+     "terms": [
+      [
+       "deck:D front:*2",
+       100,
+       0
+      ]
+     ],
+     "usn": -1
+    },
+    "deckNames": [
+     "D",
+     "Default",
+     "F"
+    ],
+    "presetNames": [
+     "A",
+     "B",
+     "Default"
+    ]
+   }
+  },
+  {
+   "input": {
+    "before": {
+     "D": {
+      "description": "ours",
+      "filtered": false,
+      "markdown": false,
+      "mtime": 1795500000,
+      "newLimit": 20,
+      "newLimitToday": {
+       "limit": 3,
+       "today": 1100
+      },
+      "preset": "A",
+      "reviewLimit": 200,
+      "reviewLimitToday": {
+       "limit": 4,
+       "today": 1100
+      },
+      "usn": 7
+     },
+     "F": {
+      "filtered": true,
+      "mtime": 1795500000,
+      "resched": false,
+      "terms": [
+       [
+        "ours",
+        10,
+        0
+       ]
+      ],
+      "usn": 7
+     }
+    },
+    "existing": true,
+    "options": {
+     "with_scheduling": false
+    },
+    "package": "full",
+    "sourceToday": 1000,
+    "targetMtime": 1795500000,
+    "targetToday": 1100,
+    "targetUsn": 7
+   },
+   "name": "d8/without-scheduling",
+   "output": {
+    "D": {
+     "description": "theirs",
+     "filtered": false,
+     "markdown": true,
+     "mtime": "now",
+     "newLimit": 20,
+     "newLimitToday": {
+      "limit": 3,
+      "today": 1100
+     },
+     "preset": "B",
+     "reviewLimit": 200,
+     "reviewLimitToday": {
+      "limit": 4,
+      "today": 1100
+     },
+     "usn": -1
+    },
+    "deckNames": [
+     "D",
+     "Default",
+     "F",
+     "F <unique suffix>"
+    ],
+    "presetNames": [
+     "A",
+     "B",
+     "Default"
+    ]
+   }
+  },
+  {
+   "input": {
+    "before": {
+     "D": {
+      "description": "ours",
+      "filtered": false,
+      "markdown": false,
+      "mtime": 1795500000,
+      "newLimit": 20,
+      "newLimitToday": {
+       "limit": 3,
+       "today": 1100
+      },
+      "preset": "A",
+      "reviewLimit": 200,
+      "reviewLimitToday": {
+       "limit": 4,
+       "today": 1100
+      },
+      "usn": 7
+     },
+     "F": {
+      "filtered": true,
+      "mtime": 1795500000,
+      "resched": false,
+      "terms": [
+       [
+        "ours",
+        10,
+        0
+       ]
+      ],
+      "usn": 7
+     }
+    },
+    "existing": true,
+    "options": {
+     "with_deck_configs": false
+    },
+    "package": "full",
+    "sourceToday": 1000,
+    "targetMtime": 1795500000,
+    "targetToday": 1100,
+    "targetUsn": 7
+   },
+   "name": "d8/without-deck-configs",
+   "output": {
+    "D": {
+     "description": "theirs",
+     "filtered": false,
+     "markdown": true,
+     "mtime": "now",
+     "newLimit": 5,
+     "newLimitToday": {
+      "limit": 7,
+      "today": 1100
+     },
+     "preset": "A",
+     "reviewLimit": 50,
+     "reviewLimitToday": {
+      "limit": 9,
+      "today": 995
+     },
+     "usn": -1
+    },
+    "F": {
+     "filtered": true,
+     "mtime": "now",
+     "resched": true,
+     "terms": [
+      [
+       "deck:D front:*2",
+       100,
+       0
+      ]
+     ],
+     "usn": -1
+    },
+    "deckNames": [
+     "D",
+     "Default",
+     "F"
+    ],
+    "presetNames": [
+     "A",
+     "B",
+     "Default"
+    ]
+   }
+  }
+ ],
+ "sourceToday": 1000
+}
