@@ -6,6 +6,7 @@ import type { CardStats, RevlogEntry } from "../../ipc/bindings";
 import { commands } from "../../ipc/bindings";
 import type { GallerySection } from "../dev-gallery/layout";
 import { CardInfo, type CardInfoApi } from "./CardInfo";
+import { CardInfoSheet } from "./CardInfoSheet";
 
 /** A review card from the typical dataset (see `ipc/mock/fixtures.ts`). */
 const REVIEW_CARD = 1_790_000_001_001;
@@ -118,5 +119,22 @@ export const CARD_INFO_SECTIONS: GallerySection[] = [
     group: "Frame",
     covers: [],
     render: () => frame(<CardInfo cardId={1} api={failingApi} />),
+  },
+  // The other host (AW-READ-b1): Card Info in a sheet over the current screen, where the sheet's
+  // own title is its one heading. Isolated: an open modal would cover the whole gallery page.
+  {
+    id: "card-info-sheet",
+    title: "Card Info — sheet",
+    group: "Overlays",
+    covers: [],
+    isolated: true,
+    render: () => (
+      <CardInfoSheet
+        open
+        onOpenChange={() => undefined}
+        cardId={REVIEW_CARD}
+        onBrowse={galleryBrowse}
+      />
+    ),
   },
 ];

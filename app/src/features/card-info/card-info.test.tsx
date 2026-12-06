@@ -8,6 +8,7 @@ import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
 import { CardInfo, type CardInfoApi } from "./CardInfo";
 import { CardInfoSheet } from "./CardInfoSheet";
+import { CARD_INFO_SECTIONS } from "./gallery";
 
 /** Fixture cards: note i → card 1_790_000_000_000 + i*1000 + 1; every third one is new. */
 const REVIEW_CARD = 1_790_000_001_001;
@@ -301,5 +302,15 @@ describe("Card Info in the new look", () => {
     const bones = status.querySelectorAll(".animate-pulse");
     expect(bones.length).toBeGreaterThan(0);
     for (const b of bones) expect(b).toHaveClass("rounded-xl");
+  });
+
+  it("the gallery pictures the sheet host: an open sheet over a loaded card", async () => {
+    const section = CARD_INFO_SECTIONS.find((s) => s.id === "card-info-sheet");
+    expect(section?.isolated).toBe(true);
+    renderThemed(<>{section?.render()}</>);
+    const dialog = await screen.findByRole("dialog", { name: "Card Info" });
+    await within(dialog).findByRole("table", { name: "Review history" });
+    expect(within(dialog).getAllByRole("heading", { name: "Card Info" })).toHaveLength(1);
+    expect(dialog.querySelectorAll("[data-tile]").length).toBeGreaterThanOrEqual(4);
   });
 });
