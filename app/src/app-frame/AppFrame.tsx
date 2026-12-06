@@ -485,10 +485,13 @@ export function AppFrame({
     if (screen === "insights" && !insightsEnabled) return;
     const to = { screen, param };
     // The entry on show chosen again while a change waits: that change and its entry go (`move`
-    // cancels it), and the history and the screen stay as they are (Study isn't mounted anew).
+    // cancels it), and the history and the screen stay as they are (Study isn't mounted anew). The
+    // screen on show, as `move` sees it: an Insights entry while Insights is off is Today.
     move(
       (state) =>
-        sameRoute(currentRoute(navNow.current), to) ? navNow.current : navigate(state, to),
+        sameRoute(shownRoute(currentRoute(navNow.current), insightsEnabled), to)
+          ? navNow.current
+          : navigate(state, to),
       "forward",
     );
   };

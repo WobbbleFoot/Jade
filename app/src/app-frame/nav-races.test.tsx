@@ -15,6 +15,7 @@ import { DEFAULT_UI_PREFS } from "../features/settings/model";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame, overlayName } from "./AppFrame";
 import { followHeading } from "./follow-heading";
+import type { Route } from "./navigation";
 import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
 import { CommandBusContext } from "./useActionHandlers";
 
@@ -137,7 +138,7 @@ const settle = () =>
 let bus: CommandBus;
 let uninstall: () => void = () => undefined;
 
-function launch() {
+function launch(options: { initialRoute?: Route; insightsEnabled?: boolean } = {}) {
   mockIPC(async (cmd, args) => {
     if (cmd === "decks_get") {
       const id = (args as { id: number }).id;
@@ -160,6 +161,8 @@ function launch() {
           storage={null}
           screens={SCREENS}
           overlays={OVERLAYS}
+          initialRoute={options.initialRoute}
+          insightsEnabled={options.insightsEnabled}
         />
       </CommandBusContext>
     </AppSettingsContext>,
@@ -414,5 +417,28 @@ describe("AW-NAV-RACES review: a late Study Now gives way to a newer move", () =
     dispatch("goBack");
     await flush();
     await heading("today screen");
+  });
+});
+
+describe("AW-NAV-RACES review: the screen on show is the one chosen again", () => {
+  it("reveals bug: with Insights off (Today on show), Decks waiting, Today again pushes no entry", async () => {
+    installHeldApi();
+    launch({ initialRoute: { screen: "insights" }, insightsEnabled: false });
+    await heading("today screen");
+    dispatch("goDecks");
+    dispatch("goToday");
+    await flush();
+    await settle();
+    expect(screen.getByRole("heading", { level: 1, name: "today screen" })).toBeInTheDocument();
+    // The history is as it was: one entry, nothing to go Back or Forward to.
+    dispatch("goBack");
+    await flush();
+    await settle();
+    expect(screen.queryByRole("heading", { name: "decks screen" })).toBeNull();
+    dispatch("goForward");
+    await flush();
+    await settle();
+    expect(screen.queryByRole("heading", { name: "decks screen" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
   });
 });
