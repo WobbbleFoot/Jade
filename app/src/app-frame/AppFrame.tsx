@@ -120,6 +120,18 @@ const SCREEN_ACTIONS: Partial<Record<ScreenId, MenuAction>> = {
   decks: "goDecks",
 };
 
+/** The action that opens each sheet: its title names the sheet. */
+const OVERLAY_ACTIONS: Readonly<Record<OverlayId, MenuAction>> = {
+  import: "import",
+  export: "export",
+  cardInfo: "openCardInfo",
+  newFilteredDeck: "newFilteredDeck",
+  customStudy: "customStudy",
+};
+
+/** A sheet's name in a sentence: its action's title without the menu's trailing "…". */
+export const overlayName = (id: OverlayId) => actionTitle(OVERLAY_ACTIONS[id]).replace(/…$/u, "");
+
 /** Search synonyms for the screens (never shown). */
 const SCREEN_KEYWORDS: Partial<Record<ScreenId, readonly string[]>> = {
   today: ["home", "study", "due"],
@@ -439,6 +451,8 @@ export function AppFrame({
         // A navigation before React renders this state starts from it.
         navNow.current = next;
         pending.current = null;
+        // A same-route entry not yet rendered is gone: this change's `after` settles the screen.
+        settleEntry.current = false;
         // One render: the sidebar's selection and the screen arrive together.
         setWaitingFor(null);
         setNav(next);
@@ -605,7 +619,7 @@ export function AppFrame({
             else if (open === atPress && open !== "customStudy")
               toast.show({
                 id: "unavailable-customStudy",
-                title: STRINGS.toast.unavailable(actionTitle("customStudy")),
+                title: STRINGS.toast.closeFirst(overlayName(open), overlayName("customStudy")),
               });
           });
         }
