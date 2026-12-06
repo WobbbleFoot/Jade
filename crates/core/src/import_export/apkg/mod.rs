@@ -380,9 +380,11 @@ impl<'a> Merger<'a> {
                     let update =
                         should_update(self.options.update_notetypes, ours.mtime, incoming.mtime);
                     if update {
+                        // The package's name, made unique on save, as Anki (`update_notetype`
+                        // -> `ensure_notetype_name_unique`, notes.rs:213-227,
+                        // notetype/mod.rs:721-738): a later deck version can undo a local rename.
                         let mut updated = incoming.clone();
                         updated.id = ours.id;
-                        updated.name.clone_from(&ours.name);
                         col.update_notetype_inner_with(&updated, job, SaveMtime::Package)?;
                     }
                     (ours.id, update)

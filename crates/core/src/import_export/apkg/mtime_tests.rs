@@ -373,3 +373,63 @@ fn always_lowers_the_mtime_but_a_merge_stamps_now() {
     assert_eq!(nt.templates[0].config.q_format, "{{Front}} v2");
     assert_eq!((nt.mtime, nt.usn), (col.now_secs(), Usn::PENDING));
 }
+
+// --- APKG-NOTETYPE-UPDATE-NAME: the stored name after an update (`notetypeNameScenarios`) ------
+
+/// The fixture's n1-n6: v1 imported, our type renamed "Mine" (mtime kept, usn 7), for n4 another
+/// type given the package's name, then v1 or v2 imported again. An update stores the package's
+/// name, made unique with "+" (which stamps the type now), as Anki 26.09.4
+/// (`update_notetype` -> `ensure_notetype_name_unique`, notetype/mod.rs:721-738).
+#[test]
+fn apkg_notetype_name_matches_real_anki() {
+    let doc = mtime_fixture();
+    let mut failures = Vec::new();
+    for scenario in doc["notetypeNameScenarios"].as_array().unwrap() {
+        let name = scenario["name"].as_str().unwrap();
+        let input = &scenario["input"];
+        let mode = mode_of(input["mode"].as_str().unwrap());
+        let merge = input["merge"] == true;
+        let dir = TestDir::new();
+        let mut col = col_without_stock(&dir, 0);
+        import_nt(&mut col, "v1", mode, merge);
+        let package_name = input["packageName"].as_str().unwrap();
+        assert_eq!(
+            col.storage.get_notetype(NT).unwrap().unwrap().name,
+            package_name
+        );
+        sql(
+            &col,
+            "UPDATE notetypes SET name = 'Mine' WHERE id = ?1",
+            [NT.0],
+        );
+        mark_nt_synced(&col);
+        if input["nameTaken"] == true {
+            let mut other = col.storage.get_notetype(NT).unwrap().unwrap();
+            other.id = NotetypeId(0);
+            other.name = package_name.to_owned();
+            col.add_notetype(other).unwrap();
+        }
+        let out = import_nt(&mut col, input["second"].as_str().unwrap(), mode, merge);
+        let nt = col.storage.get_notetype(NT).unwrap().unwrap();
+        let mtime = if nt.mtime >= col.now_secs() {
+            serde_json::json!("now")
+        } else {
+            serde_json::json!(nt.mtime.0)
+        };
+        let ours = serde_json::json!({
+            "name": nt.name, "mtime": mtime, "usn": nt.usn.0, "changedNotetype": out.changes.notetypes,
+        });
+        let mut anki = scenario["output"].clone();
+        // Anki's target keeps a placeholder type; the other names are checked through `name`.
+        anki.as_object_mut().unwrap().remove("names");
+        if ours != anki {
+            failures.push(format!("{name}:\n  ours {ours}\n  anki {anki}"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} note type name scenario(s) differ from Anki 26.09.4:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}

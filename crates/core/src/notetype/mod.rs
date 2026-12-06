@@ -241,7 +241,9 @@ enum TemplateChecks {
 /// package's note type and template mtimes (usn still -1), as Anki's `add_notetype` and
 /// `update_notetype(.., modified = false)` (apkg/import/notes.rs:204-227) store them untouched,
 /// and write even when the content is unchanged (real Anki: `apkg_mtime.json`
-/// `notetypeScenarios`). Every other save stamps `Now`.
+/// `notetypeScenarios`), except that a name made unique with `+` stamps the note type now, as
+/// Anki's `ensure_notetype_name_unique` (`notetypeNameScenarios` n4). Every other save stamps
+/// `Now`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SaveMtime {
     Now,
@@ -324,11 +326,14 @@ impl Collection {
                 prepared.id
             )));
         }
-        self.unique_notetype_name(&mut prepared)?;
+        let renamed = self.unique_notetype_name(&mut prepared)?;
         prepared.mtime = now;
         prepared.usn = Usn::PENDING;
         if mtime == SaveMtime::Package {
             keep_package_mtimes(&mut prepared, notetype);
+            if renamed {
+                prepared.mtime = now;
+            }
         }
         self.storage.put_notetype(&prepared)?;
         *notetype = prepared;
@@ -445,10 +450,13 @@ impl Collection {
         now: TimestampSecs,
         package: Option<&Notetype>,
     ) -> Result<()> {
-        self.unique_notetype_name(&mut prepared)?;
+        let renamed = self.unique_notetype_name(&mut prepared)?;
         if let Some(package) = package {
             prepared.usn = Usn::PENDING;
             keep_package_mtimes(&mut prepared, package);
+            if renamed {
+                prepared.mtime = now;
+            }
             return self.storage.put_notetype(&prepared);
         }
         if crate::storage::same_content(&prepared, original) {
@@ -459,12 +467,18 @@ impl Collection {
         self.storage.put_notetype(&prepared)
     }
 
-    /// Anki's `ensure_notetype_name_unique`: append `+` while another note type has the name.
-    fn unique_notetype_name(&self, notetype: &mut Notetype) -> Result<()> {
+    /// Anki's `ensure_notetype_name_unique` (notetype/mod.rs:721-738): append `+` while another
+    /// note type has the name. Returns whether it did: Anki then marks the type modified
+    /// (mtime = now, `set_modified`), which a package save must not override.
+    fn unique_notetype_name(&self, notetype: &mut Notetype) -> Result<bool> {
+        let mut renamed = false;
         loop {
             match self.storage.get_notetype_id(&notetype.name)? {
-                Some(id) if id != notetype.id => notetype.name.push('+'),
-                _ => return Ok(()),
+                Some(id) if id != notetype.id => {
+                    notetype.name.push('+');
+                    renamed = true;
+                }
+                _ => return Ok(renamed),
             }
         }
     }
