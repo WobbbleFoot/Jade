@@ -156,6 +156,41 @@ describe("Import", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("larger than 64 KB");
   });
 
+  it("lists rows skipped for a missing deck under Skipped (IMPORT-MISSING-DECK-LABEL)", async () => {
+    // The mock's result, with a log of only missing-deck rows.
+    const importApkg: TransferApi["importApkg"] = async (...args) => {
+      const r = await commands.importApkg(...args);
+      if (r.status === "error") return r;
+      const output = {
+        new: [],
+        updated: [],
+        duplicate: [],
+        conflicting: [],
+        firstFieldMatch: [],
+        missingNotetype: [],
+        missingDeck: [
+          { id: 1, preview: "row in deck 12345" },
+          { id: 2, preview: "row in deck 67890" },
+        ],
+        emptyFirstField: [],
+        foundNotes: 2,
+        fixedValues: 0,
+        droppedOther: 0,
+        backupPath: null,
+      };
+      return { ...r, data: { ...r.data, output } };
+    };
+    renderThemed(
+      <ImportFlow initialPath="/x/a.apkg" api={withApi({ importApkg })} files={fakeFiles()} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Skipped/ }));
+    const list = await screen.findByRole("list", { name: "Skipped" });
+    expect(within(list).getByText("row in deck 12345")).toBeInTheDocument();
+    expect(within(list).getByText("row in deck 67890")).toBeInTheDocument();
+    expect(screen.getByText(/note type or deck is missing/)).toBeInTheDocument();
+  });
+
   it("names the object when an id is out of range (A-Q6)", async () => {
     renderThemed(<ImportFlow initialPath="/x/bigid.apkg" files={fakeFiles()} />);
     await userEvent.click(screen.getByRole("button", { name: "Import" }));

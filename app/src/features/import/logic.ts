@@ -92,7 +92,10 @@ export interface ImportSummary {
   updated: number;
   /** Already present (identical, or same first field). */
   duplicates: number;
-  /** Not imported: older than the existing copy, missing note type or empty first field. */
+  /**
+   * Not imported: older than the existing copy, missing note type, missing deck or empty first
+   * field.
+   */
   skipped: number;
 }
 

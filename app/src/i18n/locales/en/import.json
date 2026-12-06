@@ -102,7 +102,7 @@
   "import.import.fixedValues": "{n, number} invalid {n, plural, one {value was} other {values were}} corrected while reading the file.",
   "import.import.groupHint.added": "New notes in your collection.",
   "import.import.groupHint.duplicates": "Skipped because they already exist; left as they were.",
-  "import.import.groupHint.skipped": "Skipped because the file’s copy is older than yours, its note type is missing or its first field is empty.",
+  "import.import.groupHint.skipped": "Skipped because the file’s copy is older than yours, its note type or deck is missing, or its first field is empty.",
   "import.import.groupHint.updated": "Existing notes changed to match the file.",
   "import.import.groups.added": "Added",
   "import.import.groups.duplicates": "Duplicates",

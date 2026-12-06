@@ -26,7 +26,12 @@ function notesOf(log: ImportLog, g: Group): LogNote[] {
     case "duplicates":
       return [...log.duplicate, ...log.firstFieldMatch];
     case "skipped":
-      return [...log.conflicting, ...log.missingNotetype, ...log.emptyFirstField];
+      return [
+        ...log.conflicting,
+        ...log.missingNotetype,
+        ...log.missingDeck,
+        ...log.emptyFirstField,
+      ];
   }
 }
 

@@ -37,9 +37,14 @@ export type AddApi = Pick<
 
 export const defaultApi: AddApi = commands;
 
-/** Config keys: the reference collection's current deck / note type, and our per-type deck memory. */
+/** Config keys: the reference collection's current deck / note type. */
 export const CUR_DECK_KEY = "curDeck";
 export const CUR_NOTETYPE_KEY = "curModel";
+/** Per note type: the deck its notes were last added to (core writes it on every add). */
+export const lastDeckKey = (notetypeId: NotetypeId) => `_nt_${notetypeId}_lastDeck`;
+/** Per deck: the note type last added to it (core writes it on every add). */
+export const lastNotetypeKey = (deckId: DeckId) => `_deck_${deckId}_lastNotetype`;
+/** Jade's older per-type deck map; read as a fallback for types core has no key for, never written. */
 export const LAST_DECKS_KEY = "athenaAddDecks";
 /** Per note type: which fields are pinned and their values, kept across restarts (A-Q25). */
 export const STICKY_KEY = "athenaAddSticky";
@@ -64,7 +69,9 @@ interface Base {
   tags: string[];
   addToCurrent: boolean;
   curDeck: DeckId | null;
+  /** The note type the window opens with (with add-to-current on, the deck's last one). */
   curNotetype: NotetypeId | null;
+  /** The older `athenaAddDecks` map (read-only fallback). */
   lastDecks: Record<string, number>;
   stickyMemory: Record<string, StickyMemory>;
 }
@@ -109,28 +116,52 @@ async function loadBase(api: AddApi): Promise<Result<Base>> {
   ]);
   if (nts.status === "error") return nts;
   if (decks.status === "error") return decks;
-  return {
-    status: "ok",
-    data: {
-      notetypes: nts.data,
-      decks: decks.data.filter((d) => "normal" in d.kind),
-      tags: tags.status === "ok" ? tags.data.map((t) => t.name) : [],
-      addToCurrent: prefs.status === "ok" ? prefs.data.addToCurrentDeck : true,
-      curDeck: cur.status === "ok" ? num(cur.data) : null,
-      curNotetype: curNt.status === "ok" ? num(curNt.data) : null,
-      lastDecks: last.status === "ok" ? record(last.data) : {},
-      stickyMemory: stickyCfg.status === "ok" ? stickyRecord(stickyCfg.data) : {},
-    },
+  const data: Base = {
+    notetypes: nts.data,
+    decks: decks.data.filter((d) => "normal" in d.kind),
+    tags: tags.status === "ok" ? tags.data.map((t) => t.name) : [],
+    addToCurrent: prefs.status === "ok" ? prefs.data.addToCurrentDeck : true,
+    curDeck: cur.status === "ok" ? num(cur.data) : null,
+    curNotetype: curNt.status === "ok" ? num(curNt.data) : null,
+    lastDecks: last.status === "ok" ? record(last.data) : {},
+    stickyMemory: stickyCfg.status === "ok" ? stickyRecord(stickyCfg.data) : {},
   };
+  // With add-to-current on, the note type is the one last added to the opening deck, else the
+  // current one (reference: rslib/src/adding.rs defaults_for_adding, default_notetype_for_deck).
+  const deck = data.addToCurrent ? pickDeck(data, data.curNotetype ?? 0) : null;
+  if (deck !== null) {
+    const r = await api.configGetJson(lastNotetypeKey(deck));
+    const ntid = r.status === "ok" ? num(r.data) : null;
+    if (ntid !== null && data.notetypes.some((n) => n.id === ntid)) data.curNotetype = ntid;
+  }
+  return { status: "ok", data };
 }
 
-/** The deck a new note goes to (reference behaviour of `addToCur`). */
-export function pickDeck(base: Base, notetypeId: NotetypeId): DeckId | null {
+/** A note type's remembered deck if it still exists as a normal deck: core's key, else the older map. */
+export function rememberedDeck(
+  base: Base,
+  notetypeId: NotetypeId,
+  lastDeck: number | null = null,
+): DeckId | null {
   const exists = (id: number | null | undefined): id is number =>
     id !== null && id !== undefined && base.decks.some((d) => d.id === id);
-  const remembered = base.lastDecks[String(notetypeId)];
-  if (!base.addToCurrent && exists(remembered)) return remembered;
-  if (exists(base.curDeck)) return base.curDeck;
+  if (exists(lastDeck)) return lastDeck;
+  const legacy = base.lastDecks[String(notetypeId)];
+  return exists(legacy) ? legacy : null;
+}
+
+/**
+ * The deck a new note goes to (reference behaviour of `addToCur`). `lastDeck` is the type's
+ * `_nt_<id>_lastDeck` value when known.
+ */
+export function pickDeck(
+  base: Base,
+  notetypeId: NotetypeId,
+  lastDeck: number | null = null,
+): DeckId | null {
+  const remembered = base.addToCurrent ? null : rememberedDeck(base, notetypeId, lastDeck);
+  if (remembered !== null) return remembered;
+  if (base.curDeck !== null && base.decks.some((d) => d.id === base.curDeck)) return base.curDeck;
   return base.decks[0]?.id ?? null;
 }
 
@@ -145,6 +176,26 @@ export function plainLabel(html: string, max = 60): string {
     .replace(/\s+/g, " ")
     .trim();
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/**
+ * The deck for a note of `notetypeId`. The same type keeps its deck; on a note type change the
+ * deck stays unless add-to-current is off and the new type remembers one (reference:
+ * ts/routes/editor/NoteEditor.svelte onNotetypeChange); the first note uses `pickDeck`.
+ */
+function deckFor(
+  base: Base,
+  notetypeId: NotetypeId,
+  keep: Draft | undefined,
+  lastCfg: Result<Value | null> | null,
+): DeckId | null {
+  const lastDeck = lastCfg?.status === "ok" ? num(lastCfg.data) : null;
+  if (keep?.notetype.id === notetypeId) return keep.deckId;
+  if (keep) {
+    const remembered = base.addToCurrent ? null : rememberedDeck(base, notetypeId, lastDeck);
+    return remembered ?? keep.deckId;
+  }
+  return pickDeck(base, notetypeId, lastDeck);
 }
 
 export interface Draft {
@@ -163,14 +214,19 @@ export function useAddNote(api: AddApi) {
   const [adding, setAdding] = useState(false);
   const checkSeq = useRef(0);
   const checkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Decks remembered during this session (on top of the loaded config). */
-  const lastDecksAdded = useRef<Record<string, number>>({});
   const stickyMemory = useRef<Record<string, StickyMemory>>({});
 
   /** Starts a blank note of `notetypeId`, keeping sticky field values from `keep`. */
   const start = async (notetypeId: NotetypeId, keep?: Draft) => {
     if (base.state !== "ok") return;
-    const [nt, note] = await Promise.all([api.notetypesGet(notetypeId), api.notesNew(notetypeId)]);
+    const same = keep?.notetype.id === notetypeId ? keep : undefined;
+    // Only a fresh note type with add-to-current off needs its remembered deck.
+    const wantsLastDeck = !same && !base.data.addToCurrent;
+    const [nt, note, lastCfg] = await Promise.all([
+      api.notetypesGet(notetypeId),
+      api.notesNew(notetypeId),
+      wantsLastDeck ? api.configGetJson(lastDeckKey(notetypeId)) : Promise.resolve(null),
+    ]);
     if (nt.status === "error" || note.status === "error" || !nt.data) {
       setDraftError(
         nt.status === "error"
@@ -181,7 +237,6 @@ export function useAddNote(api: AddApi) {
       );
       return;
     }
-    const same = keep?.notetype.id === notetypeId ? keep : undefined;
     const n = nt.data.fields.length;
     const key = String(notetypeId);
     const saved = stickyMemory.current[key] ?? base.data.stickyMemory[key];
@@ -202,12 +257,7 @@ export function useAddNote(api: AddApi) {
     const next: Draft = {
       notetype: nt.data,
       note: { ...note.data, fields, tags },
-      deckId: same
-        ? same.deckId
-        : pickDeck(
-            { ...base.data, lastDecks: { ...base.data.lastDecks, ...lastDecksAdded.current } },
-            notetypeId,
-          ),
+      deckId: deckFor(base.data, notetypeId, keep, lastCfg),
       sticky,
     };
     setDraftError(null);
@@ -267,16 +317,7 @@ export function useAddNote(api: AddApi) {
     setHistory((h) =>
       [{ id, label: plainLabel(draft.note.fields[0] ?? "") }, ...h].slice(0, HISTORY_LIMIT),
     );
-    // Remember the deck for this note type (used when "add to current deck" is off).
-    if (base.state === "ok") {
-      const lastDecks = {
-        ...base.data.lastDecks,
-        ...lastDecksAdded.current,
-        [String(draft.notetype.id)]: draft.deckId,
-      };
-      lastDecksAdded.current = lastDecks;
-      void api.configSetJson(LAST_DECKS_KEY, lastDecks);
-    }
+    // Core's notes_add records the type's last deck and the deck's last note type.
     remember(draft);
     await start(draft.notetype.id, draft);
     return { status: "ok", data: id };
