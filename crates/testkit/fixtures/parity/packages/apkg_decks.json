@@ -519,6 +519,112 @@
      "P::c"
     ]
    }
+  },
+  {
+   "input": {
+    "before": {
+     "Fd": null,
+     "H": null
+    },
+    "decks": [
+     "H",
+     "Fd"
+    ],
+    "existing": false,
+    "package": "common_filtered",
+    "sourceToday": 1000,
+    "targetToday": 1100,
+    "withScheduling": false
+   },
+   "name": "c4/filtered-added-without-scheduling",
+   "output": {
+    "Fd": {
+     "browserCollapsed": false,
+     "lastDayStudied": 0,
+     "learningStudied": 0,
+     "millisecondsStudied": 0,
+     "newStudied": 0,
+     "other": null,
+     "reviewStudied": 0,
+     "studyCollapsed": false
+    },
+    "FdDeck": {
+     "description": "",
+     "extendNew": 0,
+     "extendRev": 0,
+     "filtered": false,
+     "markdown": false,
+     "newLimit": null,
+     "newLimitToday": null,
+     "preset": "Default",
+     "presetId": 1,
+     "reviewLimit": null,
+     "reviewLimitToday": null
+    },
+    "H": null,
+    "deckNames": [
+     "Default",
+     "Fd"
+    ]
+   }
+  },
+  {
+   "input": {
+    "before": {
+     "Fd": null,
+     "H": null
+    },
+    "decks": [
+     "H",
+     "Fd"
+    ],
+    "existing": false,
+    "package": "common_filtered",
+    "sourceToday": 1000,
+    "targetToday": 1100,
+    "withScheduling": true
+   },
+   "name": "c5/filtered-added-with-scheduling",
+   "output": {
+    "Fd": {
+     "browserCollapsed": false,
+     "lastDayStudied": 1000,
+     "learningStudied": 1,
+     "millisecondsStudied": 4000,
+     "newStudied": 2,
+     "other": {
+      "probeKey": 1
+     },
+     "reviewStudied": 3,
+     "studyCollapsed": true
+    },
+    "FdDeck": {
+     "filtered": true,
+     "resched": true,
+     "terms": [
+      [
+       "deck:H",
+       100,
+       0
+      ]
+     ]
+    },
+    "H": {
+     "browserCollapsed": true,
+     "lastDayStudied": 0,
+     "learningStudied": 0,
+     "millisecondsStudied": 0,
+     "newStudied": 0,
+     "other": null,
+     "reviewStudied": 0,
+     "studyCollapsed": true
+    },
+    "deckNames": [
+     "Default",
+     "Fd",
+     "H"
+    ]
+   }
   }
  ],
  "generator": "tools/parity/gen_apkg_decks.py",

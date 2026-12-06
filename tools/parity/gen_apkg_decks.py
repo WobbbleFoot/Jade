@@ -64,6 +64,13 @@ the import ADDS (`update_deck` keeps ours, decks.rs:126-138). Recorded per deck:
 fields, the "other" JSON (or null), and all deck names.
 - c1 fresh target, without scheduling;   c2 fresh target, with scheduling;
 - c3 the target already has P with its own common (and no P::c), without scheduling.
+Filtered (APKG-NOSCHED-DECK-OTHER-FILTERED, package `apkg_decks_common_filtered.apkg`): the source
+has a normal deck H with one note whose card sits in the FILTERED deck Fd (searches deck:H), Fd's
+common set as P's above, with "probeKey". Without scheduling Anki clears Fd's common (for every
+deck, before the match on its kind) and turns Fd into `NormalDeck { config_id: 1, ..Default }`
+(gather.rs:113-136). These scenarios add `input.package` and `input.decks`, and record Fd's kind,
+preset and description in `output.FdDeck`.
+- c4 fresh target, without scheduling;   c5 fresh target, with scheduling (Fd stays filtered).
 """
 
 import datetime
@@ -347,6 +354,12 @@ COMMON_SCENARIOS = [
     ("c2/added-with-scheduling", False, True),
     ("c3/ours-without-scheduling", True, False),
 ]
+# APKG-NOSCHED-DECK-OTHER-FILTERED: (name, with scheduling) over the filtered package.
+FILTERED_COMMON = ("Fd", True, False, 2, 3, 1, 4000)
+FILTERED_COMMON_SCENARIOS = [
+    ("c4/filtered-added-without-scheduling", False),
+    ("c5/filtered-added-with-scheduling", True),
+]
 
 
 def set_common(col: Collection, entry: tuple, today: int, extra: dict) -> None:
@@ -376,6 +389,71 @@ def write_common_package(tmp: str, pkg: str) -> None:
         limit=ExportLimit(),
     )
     src.close()
+
+
+def write_filtered_common_package(tmp: str, pkg: str) -> None:
+    src = Collection(os.path.join(tmp, "src-common-filtered.anki2"))
+    src = set_today(src, SOURCE_TODAY)
+    basic = src.models.by_name("Basic")
+    note = src.new_note(basic)
+    note["Front"], note["Back"] = "common H", "back"
+    src.add_note(note, src.decks.id("H"))
+    fid = src.decks.new_filtered("Fd")
+    filtered = src.decks.get(fid)
+    filtered["terms"] = [["deck:H", 100, 0]]
+    filtered["resched"] = True
+    src.decks.save(filtered)
+    src.sched.rebuild_filtered_deck(fid)
+    assert src.db.scalar("select count() from cards where did = ?", fid) == 1
+    set_common(src, FILTERED_COMMON, SOURCE_TODAY, {"probeKey": 1})
+    src.close()
+    src.reopen()
+    assert src.decks.get(fid)["dyn"]
+    src.export_anki_package(
+        out_path=pkg,
+        options=ExportAnkiPackageOptions(with_scheduling=True, with_deck_configs=True, with_media=True, legacy=False),
+        limit=ExportLimit(),
+    )
+    src.close()
+
+
+def kind_state(col: Collection, name: str) -> dict:
+    did = col.decks.id_for_name(name)
+    if did is None:
+        return None
+    deck = col.decks.get(did)
+    if deck["dyn"]:
+        return {"filtered": True, "terms": deck["terms"], "resched": deck["resched"]}
+    return {
+        "filtered": False, "description": deck["desc"], "markdown": bool(deck.get("md", False)),
+        "preset": col.decks.get_config(deck["conf"])["name"], "presetId": deck["conf"],
+        "newLimit": deck["newLimit"], "reviewLimit": deck["reviewLimit"],
+        "newLimitToday": day_limit(deck["newLimitToday"]),
+        "reviewLimitToday": day_limit(deck["reviewLimitToday"]),
+        "extendNew": deck["extendNew"], "extendRev": deck["extendRev"],
+    }
+
+
+def filtered_common_scenario(tmp: str, pkg: str, name: str, with_scheduling: bool) -> dict:
+    target_today = SOURCE_TODAY + 100
+    col = fresh_collection(os.path.join(tmp, name.replace("/", "-") + ".anki2"))
+    col = set_today(col, target_today)
+    decks = ["H", "Fd"]
+    col.import_anki_package(ImportAnkiPackageRequest(
+        package_path=pkg, options=import_options({"with_scheduling": with_scheduling})))
+    after = {d: common_state(col, d) for d in decks}
+    after["FdDeck"] = kind_state(col, "Fd")
+    after["deckNames"] = sorted(d.name for d in col.decks.all_names_and_ids())
+    col.close()
+    return {
+        "name": name,
+        "input": {
+            "package": "common_filtered", "decks": decks, "existing": False,
+            "withScheduling": with_scheduling, "sourceToday": SOURCE_TODAY, "targetToday": target_today,
+            "before": {d: None for d in decks},
+        },
+        "output": after,
+    }
 
 
 def common_state(col: Collection, name: str) -> dict:
@@ -428,6 +506,9 @@ def main(fixtures_dir: str) -> None:
         common_pkg = os.path.abspath(os.path.join(packages, "apkg_decks_common.apkg"))
         write_common_package(tmp, common_pkg)
         commons = [common_scenario(tmp, common_pkg, *s) for s in COMMON_SCENARIOS]
+        filtered_pkg = os.path.abspath(os.path.join(packages, "apkg_decks_common_filtered.apkg"))
+        write_filtered_common_package(tmp, filtered_pkg)
+        commons += [filtered_common_scenario(tmp, filtered_pkg, *s) for s in FILTERED_COMMON_SCENARIOS]
     doc = {
         "kind": "apkg_decks",
         "ankiVersion": anki_version,
