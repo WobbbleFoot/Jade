@@ -10,7 +10,7 @@ import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { Dialog } from "../../design/primitives/Dialog";
 import { Spinner } from "../../design/primitives/Spinner";
-import { TILE, TILE_PADDING } from "../../design/primitives/Tile";
+import { TILE_ON_SHEET, TILE_PADDING } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import { defaultApi, ONBOARDING_DONE_KEY, type OnboardingApi } from "./api";
 import { createSampleDecks } from "./sample";
@@ -33,10 +33,12 @@ const SLIDES = STRINGS.slides;
 const LAST = SLIDES.length; // index of the choice step
 
 /**
- * A start choice is a tile you press (§3, §5.10): flat at rest, the `press` wash on hover and
- * press, the focus ring on the tile's own radius.
+ * A start choice is a tile you press (§3, §5.10): on the dialog it takes the quiet fill
+ * (TILE_ON_SHEET), flat at rest. `press` lays its --fill-2 wash over that fill on hover (half)
+ * and press (full), so both read as a darker step of the same grey; the focus ring follows the
+ * tile's radius.
  */
-const CHOICE = `${TILE} ${TILE_PADDING.md} press flex w-full items-start gap-4 text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:text-label-disabled`;
+const CHOICE = `${TILE_ON_SHEET} ${TILE_PADDING.md} press flex w-full items-start gap-4 text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:text-label-disabled`;
 
 export function OnboardingFlow({
   open,

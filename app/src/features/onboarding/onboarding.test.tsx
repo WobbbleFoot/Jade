@@ -241,7 +241,7 @@ describe("Onboarding look (AW-READ-b4)", () => {
     }
   });
 
-  it("the start choices are tiles that are buttons, with no shadow", async () => {
+  it("the start choices are on-sheet tiles that are buttons, with no shadow", async () => {
     const { user } = setup();
     await toChoice(user);
     for (const name of ["Import a deck", "Try the sample deck", "Start empty"]) {
@@ -249,6 +249,9 @@ describe("Onboarding look (AW-READ-b4)", () => {
       expect(choice.tagName).toBe("BUTTON");
       expect(choice).toHaveAttribute("data-tile");
       expect(choice.className).not.toMatch(/(^|\s)shadow-/);
+      // On a dialog a tile takes the quiet fill (TILE_ON_SHEET, §3): the dialog is the tile colour.
+      expect(choice.className).toMatch(/(^|\s)bg-fill-3(\s|$)/);
+      expect(choice.className).not.toMatch(/(^|\s)bg-content(\s|$)/);
     }
   });
 
