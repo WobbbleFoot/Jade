@@ -673,6 +673,8 @@ Pseudo-field: rendering adds `c<ord>` = "1" for the card being rendered (all not
 
 The Browser's search bar, filtered decks, and FSRS's preset search all use this one engine.
 
+**RULE (NFC, `rslib/src/search/sqlwriter.rs:118-184`).** Each term's text is NFC-normalised before it is matched, so `cafe` + U+0301 finds the stored `café`. Always (`norm()`): the field name, `card:` name, `deck:`, `note:` and `tag:` (incl. `tag:re:`). When "normalise note text" is on (`norm_note()`): unqualified text, the field value, `dupe:`, `re:`, `nc:`, `sc:` and `w:`. Not normalised: `preset:`, id lists, `prop:`, `has-cd:`. Only the search is normalised: a name stored decomposed behind the save path's back (raw SQL) is found by neither spelling. **Jade note (SEARCH-NFC-DECK-NOTE):** Jade has no "normalise note text" setting and always saves NFC, so `norm_note()` is always on (Anki's default, `rslib/src/config/bool.rs:71`); a collection imported with the setting off can hold decomposed field text that a decomposed search no longer finds. Tests: `search/nfc_tests.rs`.
+
 ---
 
 ## 17. The Browser

@@ -612,15 +612,23 @@ impl<'a> SqlWriter<'a> {
         self.timing.next_day_at.0
     }
 
+    /// One term. Its text is NFC-normalised first, as Anki (anki-ref
+    /// `rslib/src/search/sqlwriter.rs:118-184`): `norm()` on the field name, `card:`, `deck:`,
+    /// `note:` and `tag:` (incl. `re:`); `norm_note()` on unqualified text, the field value,
+    /// `dupe:`, `re:`, `nc:`, `sc:` and `w:`. Anki's `norm_note()` is off when
+    /// `NormalizeNoteText` is off; Jade has no such setting and always saves NFC, so it is
+    /// always on (Anki's default, `config/bool.rs:71`). Not normalised, as Anki: `preset:`,
+    /// id lists, `prop:`, `has-cd:`. Stored text stays as it is: only the search is normalised.
     fn write_search(&mut self, node: &SearchNode) -> Result<()> {
+        use crate::text::normalize_to_nfc as nfc;
         // `card:<name>` may read cards only ([`Self::write_template`]); `term_side` is its
         // upper bound.
         let mut side = term_side(node);
         match node {
             SearchNode::WholeCollection => self.sql.push_str("true"),
-            SearchNode::UnqualifiedText(text) => self.write_unqualified(text),
+            SearchNode::UnqualifiedText(text) => self.write_unqualified(&nfc(text)),
             SearchNode::SingleField { field, text, mode } => {
-                self.write_single_field(field, text, *mode)?;
+                self.write_single_field(&nfc(field), &nfc(text), *mode)?;
             }
             SearchNode::AddedInDays(days) => {
                 // Relative cutoffs (`next_day_at − n days`), not absolute study days, so these
@@ -645,7 +653,7 @@ impl<'a> SqlWriter<'a> {
                 self.write_rated(Operator::Greater, -i64::from(*days), *ease);
             }
             SearchNode::CardTemplate(kind) => side = self.write_template(kind)?,
-            SearchNode::Deck(deck) => self.write_deck(deck)?,
+            SearchNode::Deck(deck) => self.write_deck(&nfc(deck))?,
             SearchNode::DeckIdsWithoutChildren(ids) => {
                 write!(
                     self.sql,
@@ -656,10 +664,10 @@ impl<'a> SqlWriter<'a> {
             SearchNode::NotetypeId(id) => {
                 write!(self.sql, "n.mid = {id}").ok();
             }
-            SearchNode::Notetype(name) => self.write_notetype(name)?,
-            SearchNode::Tag { tag, is_re } => self.write_tag(tag, *is_re)?,
+            SearchNode::Notetype(name) => self.write_notetype(&nfc(name))?,
+            SearchNode::Tag { tag, is_re } => self.write_tag(&nfc(tag), *is_re)?,
             SearchNode::Duplicates { notetype_id, text } => {
-                self.write_dupe(*notetype_id, text)?;
+                self.write_dupe(*notetype_id, &nfc(text))?;
             }
             SearchNode::State(state) => self.write_state(*state)?,
             SearchNode::Flag(flag) => {
@@ -673,20 +681,20 @@ impl<'a> SqlWriter<'a> {
             }
             SearchNode::Property { operator, kind } => self.write_prop(*operator, kind)?,
             SearchNode::Regex(re) => {
-                let p = self.arg(user_regex(re)?);
+                let p = self.arg(user_regex(&nfc(re))?);
                 write!(self.sql, "regexp({p}, n.flds)").ok();
             }
             SearchNode::NoCombining(text) => {
-                let glob = without_combining(text).into_owned();
+                let glob = without_combining(&nfc(text)).into_owned();
                 let m = self.text_match("strip_combining(n.flds)", &glob, true);
                 self.sql.push_str(&m);
             }
             SearchNode::WordBoundary(word) => {
-                let p = self.arg(format!(r"(?i)\b{}\b", glob_to_re(word)));
+                let p = self.arg(format!(r"(?i)\b{}\b", glob_to_re(&nfc(word))));
                 write!(self.sql, "regexp({p}, n.flds)").ok();
             }
             SearchNode::StripClozes(text) => {
-                let m = self.text_match("strip_clozes(n.flds)", text, true);
+                let m = self.text_match("strip_clozes(n.flds)", &nfc(text), true);
                 self.sql.push_str(&m);
             }
             SearchNode::CustomData(key) => {

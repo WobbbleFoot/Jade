@@ -5,6 +5,8 @@
 //! (`SearchNode`) is the owner's to design; other agents pass search strings.
 
 mod builder;
+#[cfg(test)]
+mod nfc_tests;
 pub(crate) mod parser;
 pub(crate) mod positions;
 #[cfg(test)]
