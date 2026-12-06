@@ -110,8 +110,14 @@ const emptyApi: StatsApi = {
   },
 };
 
+/**
+ * The box paints the page colour, as the app window does (§2.1): the screen has no fill of its
+ * own, and its tiles only read on the page.
+ */
 const frame = (node: React.ReactNode) => (
-  <div className="flex w-full overflow-hidden rounded-lg border border-separator">{node}</div>
+  <div className="flex w-full overflow-hidden rounded-lg border border-separator bg-window">
+    {node}
+  </div>
 );
 
 export const STATS_SECTIONS: GallerySection[] = [
