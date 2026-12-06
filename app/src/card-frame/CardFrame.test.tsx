@@ -520,7 +520,7 @@ describe("app colours (STUDY-CARD-THEME)", () => {
 describe("a look-only re-render keeps the card's audio (STUDY-CARD-THEME)", () => {
   const renders = (sent: { mock: { calls: unknown[][] } }) =>
     sent.mock.calls
-      .map((c) => c[0] as { type: string; payload?: { autoplay: boolean } })
+      .map((c) => c[0] as { type: string; payload?: { autoplay: boolean; lookOnly?: boolean } })
       .filter((m) => m.type === "render");
 
   it("dark → light on the same card sends autoplay false and leaves speech alone", () => {
@@ -533,6 +533,8 @@ describe("a look-only re-render keeps the card's audio (STUDY-CARD-THEME)", () =
     rerender(<CardFrame card={card} side="question" theme="light" platform="mac" tts={tts} />);
     expect(renders(sent)).toHaveLength(2);
     expect(renders(sent).at(-1)?.payload?.autoplay).toBe(false);
+    expect(renders(sent).at(-1)?.payload?.lookOnly).toBe(true);
+    expect(renders(sent)[0]?.payload?.lookOnly).toBeUndefined();
     expect(stop).not.toHaveBeenCalled();
   });
 
@@ -546,6 +548,7 @@ describe("a look-only re-render keeps the card's audio (STUDY-CARD-THEME)", () =
     const next = { ...card, questionHtml: "<div>Next</div>" };
     rerender(<CardFrame card={next} side="question" theme="light" platform="mac" tts={tts} />);
     expect(renders(sent).at(-1)?.payload?.autoplay).toBe(true);
+    expect(renders(sent).at(-1)?.payload?.lookOnly).toBeUndefined();
     expect(stop).toHaveBeenCalled();
     rerender(<CardFrame card={next} side="answer" theme="light" platform="mac" tts={tts} />);
     expect(renders(sent).at(-1)?.payload?.autoplay).toBe(true);

@@ -48,6 +48,11 @@ export interface RenderPayload {
   seq: number;
   /** The app's colours (STUDY-CARD-THEME); absent = the note type CSS's own fallbacks apply. */
   colors?: CardColors;
+  /**
+   * Same card and side, new look only (STUDY-CARD-THEME): the frame keeps its audio playing and
+   * does not autoplay again.
+   */
+  lookOnly?: boolean;
 }
 
 export type HostToFrame =
@@ -224,10 +229,12 @@ export function parseHostMessage(data: unknown): HostToFrame | null {
   switch (data.type) {
     case "render": {
       if (!isRenderPayload(data.payload)) return null;
-      // A bad colour drops the colours, never the render (STUDY-CARD-THEME).
-      const { colors, ...payload } = data.payload;
+      // A bad colour or lookOnly is dropped, never the render (STUDY-CARD-THEME).
+      const { colors, lookOnly, ...rest } = data.payload;
       const safe = sanitizeCardColors(colors);
-      return { v: 1, type: "render", payload: safe ? { ...payload, colors: safe } : payload };
+      const payload: RenderPayload = safe ? { ...rest, colors: safe } : rest;
+      if (typeof lookOnly === "boolean") payload.lookOnly = lookOnly;
+      return { v: 1, type: "render", payload };
     }
     case "audio:replay":
     case "audio:stop":

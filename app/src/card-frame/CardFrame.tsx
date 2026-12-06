@@ -396,6 +396,7 @@ export function CardFrame({
     // Read here, after ThemeProvider's layout effect has put the new theme on <html>.
     const colors = appCardColors();
     if (colors) payload.colors = colors;
+    if (lookOnly) payload.lookOnly = true;
     iframe.current?.contentWindow?.postMessage({ v: 1, type: "render", payload }, "*");
   }, [booted, rendering]);
 

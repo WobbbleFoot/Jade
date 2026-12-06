@@ -172,7 +172,7 @@ export function createFrameRuntime({
       lastHeight = size.height;
       post({ v: 1, type: "drawn", seq: p.seq, ...size });
       releaseFade?.(size.height);
-      if (p.autoplay && p.avTags.length > 0) queue.play(p.avTags);
+      if (p.autoplay && !p.lookOnly && p.avTags.length > 0) queue.play(p.avTags);
       return;
     }
     if (size.height === lastHeight) return;
@@ -280,7 +280,8 @@ export function createFrameRuntime({
   }
 
   function render(p: RenderPayload): void {
-    queue.stop();
+    // STUDY-CARD-THEME: a look-only render keeps the playlist (sound and the TTS handshake).
+    if (!p.lookOnly) queue.stop();
     endFade?.();
     const reveal = current?.side === "question" && p.side === "answer";
     current = p;

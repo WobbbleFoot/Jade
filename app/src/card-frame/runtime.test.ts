@@ -215,6 +215,38 @@ describe("frame runtime", () => {
     ]);
   });
 
+  describe("look-only render (STUDY-CARD-THEME): a theme change mid-card", () => {
+    const avTags = [
+      { kind: "sound", filename: "a.mp3" },
+      { kind: "tts", text: "hola", lang: "es_ES", voices: [], speed: null },
+      { kind: "sound", filename: "b.mp3" },
+    ] as RenderPayload["avTags"];
+
+    it("keeps a playing queue and the TTS handshake, and does not autoplay again", () => {
+      const { render, rt, audio, posted } = setup();
+      render({ autoplay: true, avTags });
+      expect(audio.played).toEqual(["a.mp3"]);
+      render({ seq: 2, theme: "dark", autoplay: true, lookOnly: true, avTags });
+      expect(audio.played).toEqual(["a.mp3"]);
+      expect(document.body.className).toContain("nightMode");
+      expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 2 });
+      audio.finish();
+      expect(posted.at(-1)).toMatchObject({ type: "audio:tts", index: 1 });
+      render({ seq: 3, theme: "light", lookOnly: true, avTags });
+      rt.receive({ v: 1, type: "audio:ttsDone" });
+      expect(audio.played).toEqual(["a.mp3", "b.mp3"]);
+    });
+
+    it("a normal render still stops the queue", () => {
+      const { render, audio, posted } = setup();
+      render({ autoplay: true, avTags });
+      render({ seq: 2, theme: "dark", avTags });
+      audio.finish();
+      expect(audio.played).toEqual(["a.mp3"]);
+      expect(posted.some((m) => m.type === "audio:tts")).toBe(false);
+    });
+  });
+
   it("forwards safe link clicks to the host and blocks navigation", () => {
     const { render, posted } = setup();
     render({ html: '<a href="https://example.org/x">x</a><a href="javascript:void 0">y</a>' });

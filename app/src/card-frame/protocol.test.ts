@@ -133,6 +133,20 @@ describe("render colours (STUDY-CARD-THEME)", () => {
   });
 });
 
+describe("lookOnly (STUDY-CARD-THEME)", () => {
+  it("keeps a real boolean", () => {
+    expect(
+      parseHostMessage({ v: 1, type: "render", payload: { ...payload, lookOnly: true } }),
+    ).toEqual({ v: 1, type: "render", payload: { ...payload, lookOnly: true } });
+  });
+
+  it.each([["yes"], [1], [null], [{}]])("drops %j but keeps the render", (lookOnly) => {
+    const msg = parseHostMessage({ v: 1, type: "render", payload: { ...payload, lookOnly } });
+    expect(msg).toEqual({ v: 1, type: "render", payload });
+    expect(msg?.type === "render" && "lookOnly" in msg.payload).toBe(false);
+  });
+});
+
 describe("parseFrameMessage", () => {
   it("accepts ready, resize, typeAnswer and audio messages", () => {
     expect(parseFrameMessage({ v: 1, type: "ready" })).toEqual({ v: 1, type: "ready" });
