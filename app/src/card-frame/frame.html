@@ -12,6 +12,9 @@
         background: transparent;
       }
       body {
+        /* The reference reviewer's inset (tools/parity, reviewer.scss): the note's .card colour on body still paints the
+           whole canvas, so the card fills the tile edge to edge (STUDY-CARD-FILL). */
+        margin: 20px;
         /* contain child margins so body.scrollHeight is the content height */
         display: flow-root;
         /* Default text follows the scheme the runtime sets; note type CSS can override. */

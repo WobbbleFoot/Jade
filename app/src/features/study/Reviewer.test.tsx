@@ -223,25 +223,36 @@ describe("Reviewer", () => {
     });
   });
 
-  it("the card is a subtle frame: the content colour, a hairline at the tile radius, no shadow (STUDY-CARD-RESTYLE)", async () => {
+  it("the card fills a subtle frame edge to edge: no padding, clipped to the tile radius, a hairline, no shadow (STUDY-CARD-FILL)", async () => {
     await mount();
     const tile = activeFrame()?.closest("[data-tile]");
     expect(tile).toBeInstanceOf(HTMLElement);
     const classes = tile?.className.split(/\s+/) ?? [];
-    // The content colour, the one the stock note types paint `.card` with inside the frame.
+    // The content colour shows only under a note whose `.card` is transparent (the fallback).
     expect(classes).toContain("bg-content");
     expect(classes).toEqual(
       expect.arrayContaining([
         "rounded-xl",
-        "p-6",
+        "overflow-hidden",
         "border",
         "border-separator",
         "contrast-more:border-control-border",
       ]),
     );
+    // The card's own colour reaches the hairline: the inset comes from inside the card (body
+    // margin 20 px, as in Anki), never from tile padding.
+    expect(tile?.className).not.toMatch(/(^|\s)p[xytrbl]?-/);
     expect(tile?.className).not.toMatch(/shadow/);
     // One hairline, also under increased contrast: no inset ring doubling the border.
     expect(tile?.className).not.toMatch(/\bring-/);
+  });
+
+  it("the placeholder keeps its own inset inside the unpadded frame (STUDY-CARD-FILL)", async () => {
+    await mount();
+    const busy = document.querySelector('[aria-busy="true"]');
+    expect(busy).toBeInstanceOf(HTMLElement);
+    const classes = busy?.className.split(/\s+/) ?? [];
+    expect(classes).toEqual(expect.arrayContaining(["px-6", "py-8"]));
   });
 
   it("sits a fixed 32 px under the Study bar, top-anchored, so the reveal never moves the question (STUDY-CARD-RESTYLE)", async () => {
