@@ -907,11 +907,15 @@ export function AppFrame({
             onStudy={() => {
               const studyEntry = studying ? entryKey(navNow.current) : null;
               const studyParam = route.param;
-              // An unreadable deck is never Study All (null): inside Study it keeps Study's own
-              // heading; elsewhere it falls back to the usual one.
+              // An unreadable deck is never Study All (null): inside Study it, or its unreadable
+              // name, keeps Study's own heading; elsewhere it falls back to the usual one.
               void readCurrentDeck().then((id) => {
-                if (id === null && studyEntry !== null) openStudy(studyParam, studyEntry);
-                else study(id ?? undefined, studyEntry);
+                if (studyEntry === null) study(id ?? undefined);
+                else if (id === null) openStudy(studyParam, studyEntry);
+                else
+                  void deckName(id).then((name) => {
+                    openStudy(name === "" ? studyParam : name, studyEntry);
+                  });
               });
             }}
             onBrowse={(search) => {

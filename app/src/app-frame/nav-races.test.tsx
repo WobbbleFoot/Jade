@@ -4,7 +4,7 @@
  * update the test runs when it chooses, `flush`); a read the frame waits on (the deck's name, core's
  * current deck, Study's deck) can land while it waits, or after the user has moved on.
  */
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { useEffect, useState } from "react";
 import { toast } from "../design/primitives/Toast";
@@ -250,5 +250,19 @@ describe("AW-NAV-RACES 2: Build while a change away from Study waits", () => {
     dispatch("goBack");
     await flush();
     await heading("today screen");
+  });
+});
+
+describe("AW-NAV-RACES 3: the deck is read after a build inside Study, its name isn't", () => {
+  it("reveals bug: Study keeps its heading", async () => {
+    await studySpanish();
+    const first = session();
+    dispatch("customStudy");
+    unreadable.add(7);
+    fireEvent.click(await screen.findByRole("button", { name: "Build" }));
+    await waitFor(() => {
+      expect(session()).not.toBe(first);
+    });
+    expect(screen.getByRole("heading", { level: 1, name: "study Spanish" })).toBeInTheDocument();
   });
 });
