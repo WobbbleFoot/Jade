@@ -186,6 +186,7 @@ export const FEATURE_GALLERIES = [
       "card-info-empty",
       "card-info-loading",
       "card-info-error",
+      "card-info-sheet",
     ],
   },
   {
