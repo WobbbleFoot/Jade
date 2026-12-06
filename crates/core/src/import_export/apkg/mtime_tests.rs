@@ -242,23 +242,14 @@ fn mark_nt_synced(col: &Collection) {
 }
 
 /// Anki's answer without the note type count (Anki's target keeps a placeholder type).
-fn anki_nt(out: &serde_json::Value, merge: bool) -> serde_json::Value {
+fn anki_nt(out: &serde_json::Value) -> serde_json::Value {
     let mut nt = out["notetype"].clone();
     nt.as_object_mut().unwrap().remove("notetypes");
-    if merge {
-        // Known deviation, not this step: a merge saves the templates through the schema remap,
-        // which stamps a changed template now (Anki keeps the package's template mtime).
-        nt.as_object_mut().unwrap().remove("templates");
-    }
     serde_json::json!({"notetype": nt, "changed": out["changedNotetype"]})
 }
 
-fn ours_nt(col: &Collection, out: &OpOutput<ImportLog>, merge: bool) -> serde_json::Value {
-    let mut nt = nt_state(col);
-    if merge {
-        nt.as_object_mut().unwrap().remove("templates");
-    }
-    serde_json::json!({"notetype": nt, "changed": out.changes.notetypes})
+fn ours_nt(col: &Collection, out: &OpOutput<ImportLog>) -> serde_json::Value {
+    serde_json::json!({"notetype": nt_state(col), "changed": out.changes.notetypes})
 }
 
 #[test]
@@ -273,36 +264,15 @@ fn apkg_notetype_mtime_matches_real_anki() {
         let dir = TestDir::new();
         let mut col = col_without_stock(&dir, 0);
         let first = import_nt(&mut col, "v1", mode, merge);
-        let (ours, anki) = (
-            ours_nt(&col, &first, merge),
-            anki_nt(&scenario["first"], merge),
-        );
+        let (ours, anki) = (ours_nt(&col, &first), anki_nt(&scenario["first"]));
         if ours != anki {
             failures.push(format!("{name} (first):\n  ours {ours}\n  anki {anki}"));
         }
         mark_nt_synced(&col);
         let second = import_nt(&mut col, input["second"].as_str().unwrap(), mode, merge);
-        let (ours, anki) = (
-            ours_nt(&col, &second, merge),
-            anki_nt(&scenario["second"], merge),
-        );
-        // Known deviation, not this step: Anki's merge always rewrites the merged type
-        // (`update_notetype(.., true)`, notes.rs:253, mtime = now), even when nothing changed;
-        // ours skips an unchanged save (`put_normalized_notetype`). Pinned so a change shows.
-        // IfNewer/Never merge (APKG-MERGE-NOTETYPE-REWRITE fixture): the same cause.
-        const SKIPPED: [&str; 6] = [
-            "Always+merge/v1-then-v1",
-            "IfNewer+merge/v1-then-v1",
-            "IfNewer+merge/v1-then-v0",
-            "Never+merge/v1-then-v1",
-            "Never+merge/v1-then-v2",
-            "Never+merge/v1-then-v0",
-        ];
-        if SKIPPED.contains(&name) {
-            assert_eq!(ours["changed"], false, "{name}");
-            assert_eq!(ours["notetype"]["usn"], 7, "{name}");
-            continue;
-        }
+        // Merge mode (APKG-MERGE-NOTETYPE-REWRITE): Anki rewrites the merged type in every
+        // update mode, unchanged or not (`update_notetype(.., true)`, notes.rs:244-252).
+        let (ours, anki) = (ours_nt(&col, &second), anki_nt(&scenario["second"]));
         if ours != anki {
             failures.push(format!("{name}:\n  ours {ours}\n  anki {anki}"));
         }
@@ -381,6 +351,23 @@ fn always_lowers_the_mtime_but_a_merge_stamps_now() {
     let nt = col.storage.get_notetype(NT).unwrap().unwrap();
     assert_eq!(nt.templates[0].config.q_format, "{{Front}} v2");
     assert_eq!((nt.mtime, nt.usn), (col.now_secs(), Usn::PENDING));
+}
+
+/// GUARD (APKG-MERGE-NOTETYPE-REWRITE): only the merge import always rewrites. The user's own
+/// save of an unchanged note type writes nothing: usn and mtime untouched, no `notetypes` change.
+#[test]
+fn the_users_save_of_an_unchanged_note_type_writes_nothing() {
+    let dir = TestDir::new();
+    let mut col = col_without_stock(&dir, 0);
+    import_nt(&mut col, "v1", UpdateCondition::IfNewer, false);
+    mark_nt_synced(&col);
+    let before = col.storage.get_notetype(NT).unwrap().unwrap();
+    let out = col.update_notetype(before.clone()).unwrap();
+    assert!(!out.changes.notetypes);
+    let after = col.storage.get_notetype(NT).unwrap().unwrap();
+    assert_eq!(after, before);
+    assert_eq!((after.mtime.0, after.usn.0), (1_795_599_000, 7));
+    assert_eq!(after.templates[0].usn.0, 7);
 }
 
 // --- APKG-NOTETYPE-UPDATE-NAME: the stored name after an update (`notetypeNameScenarios`) ------

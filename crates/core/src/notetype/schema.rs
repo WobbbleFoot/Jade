@@ -275,7 +275,13 @@ impl Collection {
             .eq(original.templates.iter().map(|t| &t.config.q_format));
         let for_cardgen = (mode == SchemaSave::Import && fronts_changed).then(|| stored.clone());
         let sort_field_idx = stored.config.sort_field_idx;
-        self.put_normalized_notetype(stored, &original, now, None)?;
+        // The user op skips an unchanged type; the merge import always rewrites it
+        // (`SaveMtime::Merged`, APKG-MERGE-NOTETYPE-REWRITE).
+        let mtime = match mode {
+            SchemaSave::UserOp => super::SaveMtime::Now,
+            SchemaSave::Import => super::SaveMtime::Merged,
+        };
+        self.put_normalized_notetype(stored, &original, now, mtime, notetype)?;
 
         let sort_changed = field_map
             .get(usize::try_from(sort_field_idx).unwrap_or(usize::MAX))

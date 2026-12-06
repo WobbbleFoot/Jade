@@ -242,12 +242,17 @@ enum TemplateChecks {
 /// `update_notetype(.., modified = false)` (apkg/import/notes.rs:204-227) store them untouched,
 /// and write even when the content is unchanged (real Anki: `apkg_mtime.json`
 /// `notetypeScenarios`), except that a name made unique with `+` stamps the note type now, as
-/// Anki's `ensure_notetype_name_unique` (`notetypeNameScenarios` n4). Every other save stamps
-/// `Now`.
+/// Anki's `ensure_notetype_name_unique` (`notetypeNameScenarios` n4). `Merged`: the `.apkg`
+/// merge import's save (`SchemaSave::Import`) always writes, even unchanged, with the note type
+/// stamped now (usn -1) and the templates' mtime and usn as given, unstamped, as Anki's
+/// `update_or_merge_notetype` -> `update_notetype(.., modified = true)` in every update mode
+/// (apkg/import/notes.rs:228-253; real Anki: `notetypeScenarios` `*+merge`). Every other save
+/// stamps `Now` and skips an unchanged note type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SaveMtime {
     Now,
     Package,
+    Merged,
 }
 
 /// [`SaveMtime::Package`]: `prepared` takes `package`'s mtimes (templates by position, which
@@ -257,6 +262,15 @@ fn keep_package_mtimes(prepared: &mut Notetype, package: &Notetype) {
     for (template, theirs) in prepared.templates.iter_mut().zip(&package.templates) {
         template.mtime = theirs.mtime;
         template.usn = Usn::PENDING;
+    }
+}
+
+/// [`SaveMtime::Merged`]: `prepared`'s templates take `given`'s mtime and usn (by position, which
+/// normalising keeps), undoing the stamp normalising gives a changed template.
+fn keep_given_templates(prepared: &mut Notetype, given: &Notetype) {
+    for (template, theirs) in prepared.templates.iter_mut().zip(&given.templates) {
+        template.mtime = theirs.mtime;
+        template.usn = theirs.usn;
     }
 }
 
@@ -391,8 +405,7 @@ impl Collection {
             .eq(original.templates.iter().map(|t| &t.config.q_format));
         // What the card generation below reads; the write only changes the name and stamps.
         let for_cardgen = fronts_changed.then(|| prepared.clone());
-        let package = (mtime == SaveMtime::Package).then_some(notetype);
-        self.put_normalized_notetype(prepared, &original, now, package)?;
+        self.put_normalized_notetype(prepared, &original, now, mtime, notetype)?;
         // Anki `update_notes_for_changed_fields` (rslib/src/notetype/schemachange.rs:76-94): with
         // the field ords unchanged, a moved sort field marks the schema modified and refills every
         // note's sfld/csum. Changed ords are not remapped here (APKG-UPDATE-REORDER).
@@ -441,23 +454,33 @@ impl Collection {
 
     /// The end of [`Collection::update_notetype_inner`]: `prepared` is already normalised
     /// against `original` (and checked, for the user op); makes its name unique and writes it
-    /// unless nothing changed; with `package` ([`SaveMtime::Package`]) it always writes, with
-    /// the package's mtimes.
+    /// unless nothing changed (`SaveMtime::Now`). `Package` and `Merged` always write, taking
+    /// mtimes from `given` (the caller's struct before normalising) as [`SaveMtime`] says.
     fn put_normalized_notetype(
         &mut self,
         mut prepared: Notetype,
         original: &Notetype,
         now: TimestampSecs,
-        package: Option<&Notetype>,
+        mtime: SaveMtime,
+        given: &Notetype,
     ) -> Result<()> {
         let renamed = self.unique_notetype_name(&mut prepared)?;
-        if let Some(package) = package {
-            prepared.usn = Usn::PENDING;
-            keep_package_mtimes(&mut prepared, package);
-            if renamed {
-                prepared.mtime = now;
+        match mtime {
+            SaveMtime::Package => {
+                prepared.usn = Usn::PENDING;
+                keep_package_mtimes(&mut prepared, given);
+                if renamed {
+                    prepared.mtime = now;
+                }
+                return self.storage.put_notetype(&prepared);
             }
-            return self.storage.put_notetype(&prepared);
+            SaveMtime::Merged => {
+                keep_given_templates(&mut prepared, given);
+                prepared.mtime = now;
+                prepared.usn = Usn::PENDING;
+                return self.storage.put_notetype(&prepared);
+            }
+            SaveMtime::Now => {}
         }
         if crate::storage::same_content(&prepared, original) {
             return Ok(());
