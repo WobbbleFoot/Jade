@@ -516,3 +516,38 @@ describe("app colours (STUDY-CARD-THEME)", () => {
     expect("colors" in msg.payload).toBe(false);
   });
 });
+
+describe("a look-only re-render keeps the card's audio (STUDY-CARD-THEME)", () => {
+  const renders = (sent: { mock: { calls: unknown[][] } }) =>
+    sent.mock.calls
+      .map((c) => c[0] as { type: string; payload?: { autoplay: boolean } })
+      .filter((m) => m.type === "render");
+
+  it("dark → light on the same card sends autoplay false and leaves speech alone", () => {
+    const stop = vi.fn<TtsEngine["stop"]>();
+    const tts: TtsEngine = { speak: vi.fn<TtsEngine["speak"]>(), stop };
+    const { sent, fromFrame, rerender } = mount({ theme: "dark", tts });
+    fromFrame({ v: 1, type: "ready" });
+    expect(renders(sent).at(-1)?.payload?.autoplay).toBe(true);
+    stop.mockClear();
+    rerender(<CardFrame card={card} side="question" theme="light" platform="mac" tts={tts} />);
+    expect(renders(sent)).toHaveLength(2);
+    expect(renders(sent).at(-1)?.payload?.autoplay).toBe(false);
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("a new card after a look change autoplays and stops the old speech", () => {
+    const stop = vi.fn<TtsEngine["stop"]>();
+    const tts: TtsEngine = { speak: vi.fn<TtsEngine["speak"]>(), stop };
+    const { sent, fromFrame, rerender } = mount({ theme: "dark", tts });
+    fromFrame({ v: 1, type: "ready" });
+    rerender(<CardFrame card={card} side="question" theme="light" platform="mac" tts={tts} />);
+    stop.mockClear();
+    const next = { ...card, questionHtml: "<div>Next</div>" };
+    rerender(<CardFrame card={next} side="question" theme="light" platform="mac" tts={tts} />);
+    expect(renders(sent).at(-1)?.payload?.autoplay).toBe(true);
+    expect(stop).toHaveBeenCalled();
+    rerender(<CardFrame card={next} side="answer" theme="light" platform="mac" tts={tts} />);
+    expect(renders(sent).at(-1)?.payload?.autoplay).toBe(true);
+  });
+});

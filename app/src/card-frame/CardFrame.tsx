@@ -237,6 +237,8 @@ export function CardFrame({
   if (rendering.inputs.some((v, i) => !Object.is(v, inputs[i])))
     setRendering({ seq: rendering.seq + 1, inputs });
   const seqRef = useRef(rendering.seq);
+  // What the frame was last sent apart from its look (card, side, platform, zoom, autoplay, media).
+  const lastSent = useRef<readonly unknown[] | null>(null);
   const keyPort = useRef<MessagePort | null>(null);
   // F4 hardening: the frame sends `ready` exactly once per load. A second one means card JS
   // reloaded or navigated the frame, so it is treated as compromised: blanked, ignored, and the
@@ -369,15 +371,25 @@ export function CardFrame({
   }, []);
 
   useEffect(() => {
-    if (!booted) return;
-    // A new card or side silences the previous one's speech.
-    handlers.current.engine?.stop();
+    if (!booted) {
+      // A new frame document has played nothing yet.
+      lastSent.current = null;
+      return;
+    }
     const [c, s, t, p, f, a, m] = rendering.inputs;
+    // STUDY-CARD-THEME: a change of look only (theme, accent, contrast, user theme) redraws the
+    // same card: its speech keeps going and its audio does not play again.
+    const content = [c, s, p, f, a, m] as const;
+    const prev = lastSent.current;
+    const lookOnly = prev !== null && content.every((v, i) => Object.is(v, prev[i]));
+    lastSent.current = content;
+    // A new card or side silences the previous one's speech.
+    if (!lookOnly) handlers.current.engine?.stop();
     const payload = buildRenderPayload(c, s, {
       theme: t,
       platform: p,
       fontScale: f,
-      autoplay: a,
+      autoplay: a && !lookOnly,
       mediaBase: m,
       seq: rendering.seq,
     });
