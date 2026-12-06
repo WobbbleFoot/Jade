@@ -388,6 +388,139 @@
    }
   }
  ],
+ "commonScenarios": [
+  {
+   "input": {
+    "before": {
+     "P": null,
+     "P::c": null
+    },
+    "existing": false,
+    "sourceToday": 1000,
+    "targetToday": 1100,
+    "withScheduling": false
+   },
+   "name": "c1/added-without-scheduling",
+   "output": {
+    "P": {
+     "browserCollapsed": false,
+     "lastDayStudied": 0,
+     "learningStudied": 0,
+     "millisecondsStudied": 0,
+     "newStudied": 0,
+     "other": null,
+     "reviewStudied": 0,
+     "studyCollapsed": false
+    },
+    "P::c": {
+     "browserCollapsed": false,
+     "lastDayStudied": 0,
+     "learningStudied": 0,
+     "millisecondsStudied": 0,
+     "newStudied": 0,
+     "other": null,
+     "reviewStudied": 0,
+     "studyCollapsed": false
+    },
+    "deckNames": [
+     "Default",
+     "P",
+     "P::c"
+    ]
+   }
+  },
+  {
+   "input": {
+    "before": {
+     "P": null,
+     "P::c": null
+    },
+    "existing": false,
+    "sourceToday": 1000,
+    "targetToday": 1100,
+    "withScheduling": true
+   },
+   "name": "c2/added-with-scheduling",
+   "output": {
+    "P": {
+     "browserCollapsed": true,
+     "lastDayStudied": 1000,
+     "learningStudied": 2,
+     "millisecondsStudied": 6000,
+     "newStudied": 3,
+     "other": {
+      "probeKey": 1
+     },
+     "reviewStudied": 4,
+     "studyCollapsed": true
+    },
+    "P::c": {
+     "browserCollapsed": false,
+     "lastDayStudied": 1000,
+     "learningStudied": 1,
+     "millisecondsStudied": 7000,
+     "newStudied": 5,
+     "other": null,
+     "reviewStudied": 6,
+     "studyCollapsed": true
+    },
+    "deckNames": [
+     "Default",
+     "P",
+     "P::c"
+    ]
+   }
+  },
+  {
+   "input": {
+    "before": {
+     "P": {
+      "browserCollapsed": true,
+      "lastDayStudied": 1100,
+      "learningStudied": 0,
+      "millisecondsStudied": 500,
+      "newStudied": 1,
+      "other": null,
+      "reviewStudied": 2,
+      "studyCollapsed": false
+     },
+     "P::c": null
+    },
+    "existing": true,
+    "sourceToday": 1000,
+    "targetToday": 1100,
+    "withScheduling": false
+   },
+   "name": "c3/ours-without-scheduling",
+   "output": {
+    "P": {
+     "browserCollapsed": true,
+     "lastDayStudied": 1100,
+     "learningStudied": 0,
+     "millisecondsStudied": 500,
+     "newStudied": 1,
+     "other": null,
+     "reviewStudied": 2,
+     "studyCollapsed": false
+    },
+    "P::c": {
+     "browserCollapsed": false,
+     "lastDayStudied": 0,
+     "learningStudied": 0,
+     "millisecondsStudied": 0,
+     "newStudied": 0,
+     "other": null,
+     "reviewStudied": 0,
+     "studyCollapsed": false
+    },
+    "deckNames": [
+     "Default",
+     "P",
+     "P::c"
+    ]
+   }
+  }
+ ],
  "generator": "tools/parity/gen_apkg_decks.py",
  "kind": "apkg_decks",
  "scenarios": [

@@ -54,6 +54,16 @@ that it lies within the import's wall-clock seconds. Recorded: all deck names (f
 - k7 k1 while our normal "F <t>" exists for every second t of the next PAD_SECS (Anki then adds
   "F <suffix>+" but the child goes under our existing "F <suffix>"; the other pads are not recorded);
 - k8 the cases of Anki's own unit test (decks.rs:204-239, suffix "★" there).
+
+Study info (APKG-NOSCHED-DECK-COMMON, `commonScenarios`, package `apkg_decks_common.apkg`): the
+source (today S) has decks P and P::c, one note each, with their common set: both collapsed
+flags, last_day_studied = S, new/review/learning studied > 0, milliseconds studied > 0, and an
+unknown legacy key "probeKey" on P (kept by Anki in `common.other`). Without scheduling Anki
+clears the package decks' common (`reset_decks`, gather.rs:113-121), which only reaches decks
+the import ADDS (`update_deck` keeps ours, decks.rs:126-138). Recorded per deck: the common
+fields, the "other" JSON (or null), and all deck names.
+- c1 fresh target, without scheduling;   c2 fresh target, with scheduling;
+- c3 the target already has P with its own common (and no P::c), without scheduling.
 """
 
 import datetime
@@ -328,6 +338,84 @@ def clash_scenario(tmp: str, packages: str, name: str, ours: dict, theirs: dict)
     }
 
 
+# Study info (APKG-NOSCHED-DECK-COMMON): (deck, collapsed, browser collapsed, new, review, learning, ms).
+THEIR_COMMON = [("P", True, True, 3, 4, 2, 6000), ("P::c", True, False, 5, 6, 1, 7000)]
+OUR_COMMON = ("P", False, True, 1, 2, 0, 500)
+# (name, our P exists, with scheduling)
+COMMON_SCENARIOS = [
+    ("c1/added-without-scheduling", False, False),
+    ("c2/added-with-scheduling", False, True),
+    ("c3/ours-without-scheduling", True, False),
+]
+
+
+def set_common(col: Collection, entry: tuple, today: int, extra: dict) -> None:
+    name, collapsed, browser, new, rev, lrn, ms = entry
+    deck = col.decks.get(col.decks.id(name))
+    deck.update({
+        "collapsed": collapsed, "browserCollapsed": browser, "newToday": [today, new],
+        "revToday": [today, rev], "lrnToday": [today, lrn], "timeToday": [today, ms], **extra,
+    })
+    col.decks.save(deck)
+
+
+def write_common_package(tmp: str, pkg: str) -> None:
+    src = Collection(os.path.join(tmp, "src-common.anki2"))
+    src = set_today(src, SOURCE_TODAY)
+    basic = src.models.by_name("Basic")
+    for entry in THEIR_COMMON:
+        note = src.new_note(basic)
+        note["Front"], note["Back"] = f"common {entry[0]}", "back"
+        src.add_note(note, src.decks.id(entry[0]))
+        set_common(src, entry, SOURCE_TODAY, {"probeKey": 1} if entry[0] == "P" else {})
+    src.close()
+    src.reopen()
+    src.export_anki_package(
+        out_path=pkg,
+        options=ExportAnkiPackageOptions(with_scheduling=True, with_deck_configs=True, with_media=True, legacy=False),
+        limit=ExportLimit(),
+    )
+    src.close()
+
+
+def common_state(col: Collection, name: str) -> dict:
+    did = col.decks.id_for_name(name)
+    if did is None:
+        return None
+    common = col._backend.get_deck(did).common
+    return {
+        "studyCollapsed": common.study_collapsed, "browserCollapsed": common.browser_collapsed,
+        "lastDayStudied": common.last_day_studied, "newStudied": common.new_studied,
+        "reviewStudied": common.review_studied, "learningStudied": common.learning_studied,
+        "millisecondsStudied": common.milliseconds_studied,
+        "other": json.loads(common.other) if common.other else None,
+    }
+
+
+def common_scenario(tmp: str, pkg: str, name: str, existing: bool, with_scheduling: bool) -> dict:
+    target_today = SOURCE_TODAY + 100
+    col = fresh_collection(os.path.join(tmp, name.replace("/", "-") + ".anki2"))
+    col = set_today(col, target_today)
+    if existing:
+        set_common(col, OUR_COMMON, target_today, {})
+        col.close()
+        col.reopen()
+    before = {d: common_state(col, d) for d in ("P", "P::c")}
+    col.import_anki_package(ImportAnkiPackageRequest(
+        package_path=pkg, options=import_options({"with_scheduling": with_scheduling})))
+    after = {d: common_state(col, d) for d in ("P", "P::c")}
+    after["deckNames"] = sorted(d.name for d in col.decks.all_names_and_ids())
+    col.close()
+    return {
+        "name": name,
+        "input": {
+            "existing": existing, "withScheduling": with_scheduling, "sourceToday": SOURCE_TODAY,
+            "targetToday": target_today, "before": before,
+        },
+        "output": after,
+    }
+
+
 def main(fixtures_dir: str) -> None:
     packages = os.path.join(fixtures_dir, "packages")
     os.makedirs(packages, exist_ok=True)
@@ -337,6 +425,9 @@ def main(fixtures_dir: str) -> None:
         write_package(tmp, pkgs["blank"], blank=True)
         scenarios = [scenario(tmp, pkgs, *s) for s in SCENARIOS]
         clashes = [clash_scenario(tmp, packages, *s) for s in CLASH_SCENARIOS]
+        common_pkg = os.path.abspath(os.path.join(packages, "apkg_decks_common.apkg"))
+        write_common_package(tmp, common_pkg)
+        commons = [common_scenario(tmp, common_pkg, *s) for s in COMMON_SCENARIOS]
     doc = {
         "kind": "apkg_decks",
         "ankiVersion": anki_version,
@@ -344,6 +435,7 @@ def main(fixtures_dir: str) -> None:
         "sourceToday": SOURCE_TODAY,
         "scenarios": scenarios,
         "clashScenarios": clashes,
+        "commonScenarios": commons,
     }
     with open(os.path.join(packages, "apkg_decks.json"), "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1, sort_keys=True)
