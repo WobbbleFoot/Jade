@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { Tile, TILE, TILE_PADDING, TILE_SURFACE } from "./Tile";
+import { Tile, TILE, TILE_ON_SHEET, TILE_PADDING, TILE_SURFACE } from "./Tile";
 
 describe("Tile (DESIGN_SYSTEM §3)", () => {
   it("is a flat surface on the page: tile colour, the tile radius, no border and no shadow", () => {
@@ -14,6 +14,16 @@ describe("Tile (DESIGN_SYSTEM §3)", () => {
     expect(TILE).toBe(`rounded-xl ${TILE_SURFACE}`);
     expect(TILE_SURFACE.split(" ")).toContain("bg-content");
     expect(TILE_SURFACE).not.toMatch(/\brounded-/);
+  });
+
+  it("on a sheet or dialog takes the quiet fill, same radius, flat, hairline only under contrast", () => {
+    const parts = TILE_ON_SHEET.split(" ");
+    expect(parts).toContain("rounded-xl");
+    expect(parts).toContain("bg-fill-3");
+    expect(parts).not.toContain("bg-content");
+    expect(TILE_ON_SHEET).not.toMatch(/\bshadow-/);
+    for (const c of parts.filter((c) => /ring|border|outline/.test(c)))
+      expect(c.startsWith("contrast-more:")).toBe(true);
   });
 
   it("gains a hairline only under increased contrast (§2.3, §7)", () => {
