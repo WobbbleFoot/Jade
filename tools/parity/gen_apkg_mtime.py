@@ -21,10 +21,14 @@ export, so two runs write the same JSON (the .apkg zips carry the run's file dat
 APKG-NOTETYPE-ALWAYS-MTIME adds `notetypeScenarios`: the same note's type in three packages
 (`packages/apkg_nt_mtime_v0|v1|v2.apkg`, note type mtime T0 < T1 < T2, each with its own front
 template), all before the run's clock. A fresh collection imports v1 with `update_notetypes`
-IfNewer / Always / Never (and Always with `merge_notetypes`), then the note type's and its
-templates' usn are set to 7, and v0, v1 or v2 is imported with the same options. Each import
-records the stored note type mtime + usn, the templates' mtime + usn + front, and the
-`notetype` flag. A stored time at or after the import's start is written as "now".
+IfNewer / Always / Never (and, APKG-MERGE-NOTETYPE-REWRITE, each of the three with
+`merge_notetypes`), then the note type's and its templates' usn are set to 7, and v0, v1 or v2
+is imported with the same options. Each import records the stored note type mtime + usn, the
+templates' mtime + usn + front, and the `notetype` flag. A stored time at or after the import's
+start is written as "now". In merge mode Anki rewrites the merged type on every import, whatever
+the update mode (`update_or_merge_notetype` -> `update_notetype(.., true)`,
+apkg/import/notes.rs:228-253): note type mtime now, usn -1; the templates keep the saved
+struct's mtimes and usns (the package's when its version is taken, else ours).
 
 APKG-NOTETYPE-UPDATE-NAME adds `notetypeNameScenarios` (n1-n6): after v1 is imported, our note
 type is renamed to "Mine" by SQL (mtime T1 kept, usn 7), and for n4 the collection's other note
@@ -51,7 +55,9 @@ MODES = {"IfNewer": 0, "Always": 1, "Never": 2}
 TARGETS = {"older": -100, "equal": 0, "newer": 100}
 NT_ID = 1_790_000_000_000
 NT_MTIMES = {"v0": SOURCE_MOD - 2000, "v1": SOURCE_MOD - 1000, "v2": SOURCE_MOD}
-NT_MODES = [("IfNewer", False), ("Always", False), ("Never", False), ("Always", True)]
+NT_MODES = [
+    ("IfNewer", False), ("Always", False), ("Never", False), ("Always", True), ("IfNewer", True), ("Never", True),
+]
 FLAGS = [
     "card", "note", "deck", "tag", "notetype", "config", "deck_config", "mtime",
     "browser_table", "browser_sidebar", "note_text", "study_queues",
@@ -204,6 +210,11 @@ def notetype_scenarios(tmp: str, pkgs: dict) -> list:
             first = notetype_import(col, pkgs["v1"], mode, merge)
             col.db.execute("update notetypes set usn = ? where id = ?", TARGET_USN, NT_ID)
             col.db.execute("update templates set usn = ? where ntid = ?", TARGET_USN, NT_ID)
+            # Reopened: the backend's note type cache (which `_clear_cache()` doesn't reach) would
+            # still hold usn -1, and a merge saves the type it reads from there.
+            path = col.path
+            col.close()
+            col = Collection(path)
             again = notetype_import(col, pkgs[second], mode, merge)
             col.close()
             out.append({

@@ -628,6 +628,246 @@
      "usn": -1
     }
    }
+  },
+  {
+   "first": {
+    "changedNotetype": true,
+    "notetype": {
+     "mtime": 1795599000,
+     "notetypes": 2,
+     "templates": [
+      {
+       "front": "{{Front}} v1",
+       "mtime": 1795599000,
+       "usn": -1
+      }
+     ],
+     "usn": -1
+    }
+   },
+   "input": {
+    "first": "v1",
+    "merge": true,
+    "mode": "IfNewer",
+    "second": "v1",
+    "targetUsn": 7
+   },
+   "name": "IfNewer+merge/v1-then-v1",
+   "second": {
+    "changedNotetype": true,
+    "notetype": {
+     "mtime": "now",
+     "notetypes": 2,
+     "templates": [
+      {
+       "front": "{{Front}} v1",
+       "mtime": 1795599000,
+       "usn": 7
+      }
+     ],
+     "usn": -1
+    }
+   }
+  },
+  {
+   "first": {
+    "changedNotetype": true,
+    "notetype": {
+     "mtime": 1795599000,
+     "notetypes": 2,
+     "templates": [
+      {
+       "front": "{{Front}} v1",
+       "mtime": 1795599000,
+       "usn": -1
+      }
+     ],
+     "usn": -1
+    }
+   },
+   "input": {
+    "first": "v1",
+    "merge": true,
+    "mode": "IfNewer",
+    "second": "v2",
+    "targetUsn": 7
+   },
+   "name": "IfNewer+merge/v1-then-v2",
+   "second": {
+    "changedNotetype": true,
+    "notetype": {
+     "mtime": "now",
+     "notetypes": 2,
+     "templates": [
+      {
+       "front": "{{Front}} v2",
+       "mtime": 1795600000,
+       "usn": -1
+      }
+     ],
+     "usn": -1
+    }
+   }
+  },
+  {
+   "first": {
+    "changedNotetype": true,
+    "notetype": {
+     "mtime": 1795599000,
+     "notetypes": 2,
+     "templates": [
+      {
+       "front": "{{Front}} v1",
+       "mtime": 1795599000,
+       "usn": -1
+      }
+     ],
+     "usn": -1
+    }
+   },
+   "input": {
+    "first": "v1",
+    "merge": true,
+    "mode": "IfNewer",
+    "second": "v0",
+    "targetUsn": 7
+   },
+   "name": "IfNewer+merge/v1-then-v0",
+   "second": {
+    "changedNotetype": true,
+    "notetype": {
+     "mtime": "now",
+     "notetypes": 2,
+     "templates": [
+      {
+       "front": "{{Front}} v1",
+       "mtime": 1795599000,
+       "usn": 7
+      }
+     ],
+     "usn": -1
+    }
+   }
+  },
+  {
+   "first": {
+    "changedNotetype": true,
+    "notetype": {
+     "mtime": 1795599000,
+     "notetypes": 2,
+     "templates": [
+      {
+       "front": "{{Front}} v1",
+       "mtime": 1795599000,
+       "usn": -1
+      }
+     ],
+     "usn": -1
+    }
+   },
+   "input": {
+    "first": "v1",
+    "merge": true,
+    "mode": "Never",
+    "second": "v1",
+    "targetUsn": 7
+   },
+   "name": "Never+merge/v1-then-v1",
+   "second": {
+    "changedNotetype": true,
+    "notetype": {
+     "mtime": "now",
+     "notetypes": 2,
+     "templates": [
+      {
+       "front": "{{Front}} v1",
+       "mtime": 1795599000,
+       "usn": 7
+      }
+     ],
+     "usn": -1
+    }
+   }
+  },
+  {
+   "first": {
+    "changedNotetype": true,
+    "notetype": {
+     "mtime": 1795599000,
+     "notetypes": 2,
+     "templates": [
+      {
+       "front": "{{Front}} v1",
+       "mtime": 1795599000,
+       "usn": -1
+      }
+     ],
+     "usn": -1
+    }
+   },
+   "input": {
+    "first": "v1",
+    "merge": true,
+    "mode": "Never",
+    "second": "v2",
+    "targetUsn": 7
+   },
+   "name": "Never+merge/v1-then-v2",
+   "second": {
+    "changedNotetype": true,
+    "notetype": {
+     "mtime": "now",
+     "notetypes": 2,
+     "templates": [
+      {
+       "front": "{{Front}} v1",
+       "mtime": 1795599000,
+       "usn": 7
+      }
+     ],
+     "usn": -1
+    }
+   }
+  },
+  {
+   "first": {
+    "changedNotetype": true,
+    "notetype": {
+     "mtime": 1795599000,
+     "notetypes": 2,
+     "templates": [
+      {
+       "front": "{{Front}} v1",
+       "mtime": 1795599000,
+       "usn": -1
+      }
+     ],
+     "usn": -1
+    }
+   },
+   "input": {
+    "first": "v1",
+    "merge": true,
+    "mode": "Never",
+    "second": "v0",
+    "targetUsn": 7
+   },
+   "name": "Never+merge/v1-then-v0",
+   "second": {
+    "changedNotetype": true,
+    "notetype": {
+     "mtime": "now",
+     "notetypes": 2,
+     "templates": [
+      {
+       "front": "{{Front}} v1",
+       "mtime": 1795599000,
+       "usn": 7
+      }
+     ],
+     "usn": -1
+    }
+   }
   }
  ],
  "scenarios": [
