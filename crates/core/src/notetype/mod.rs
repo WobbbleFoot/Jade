@@ -9,6 +9,7 @@ use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::{DeckId, NoteId, NotetypeId, Usn};
 use crate::ops::{Op, OpOutput};
+use crate::progress::JobContext;
 use crate::time::TimestampSecs;
 
 /// Anki's field/template `config.id` (proto `NoteFieldConfig.id` tag 9, `CardTemplateConfig.id`
@@ -325,6 +326,16 @@ impl Collection {
     /// user op `update_notetype` remaps, and so does a merge-mode import, through
     /// `update_notetype_schema(.., SchemaSave::Import)`).
     pub fn update_notetype_inner(&mut self, notetype: &Notetype) -> Result<()> {
+        self.update_notetype_inner_with(notetype, &JobContext::none())
+    }
+
+    /// [`Collection::update_notetype_inner`] whose card generation reports to and can be
+    /// cancelled through `job` (the `.apkg` import's, APKG-UPDATE-CANCEL).
+    pub(crate) fn update_notetype_inner_with(
+        &mut self,
+        notetype: &Notetype,
+        job: &JobContext,
+    ) -> Result<()> {
         let original = self.storage.get_notetype(notetype.id)?.ok_or_else(|| {
             crate::error::AppError::not_found(format!("note type {} not found", notetype.id))
         })?;
@@ -357,7 +368,7 @@ impl Collection {
             }
         }
         if let Some(held) = for_cardgen {
-            self.generate_cards_for_notetype_import(&held)?;
+            self.generate_cards_for_notetype_import(&held, job)?;
         }
         Ok(())
     }
@@ -366,9 +377,17 @@ impl Collection {
     /// parsed once, the cards of the whole note type read in one query (notes without cards
     /// aren't in it), one note read per note that may lack a card, and no deck passed (a card
     /// goes to its template's deck, else the deck the note's cards share, else Default).
-    pub(crate) fn generate_cards_for_notetype_import(&mut self, held: &Notetype) -> Result<()> {
+    /// Reports to `job` and stops when it is cancelled ([`card_generation_tick`]).
+    pub(crate) fn generate_cards_for_notetype_import(
+        &mut self,
+        held: &Notetype,
+        job: &JobContext,
+    ) -> Result<()> {
         let ctx = crate::cardgen::CardGenContext::new(held);
-        for (nid, existing) in self.existing_cards_for_notetype(held.id)? {
+        let notes = self.existing_cards_for_notetype(held.id)?;
+        let total = notes.len();
+        for (i, (nid, existing)) in notes.into_iter().enumerate() {
+            card_generation_tick(job, i, total)?;
             if !held.is_cloze() && existing.len() == held.templates.len() {
                 continue;
             }
@@ -406,6 +425,27 @@ impl Collection {
             }
         }
     }
+}
+
+/// Notes between two progress reports and cancel checks in an import's card generation.
+const CARD_GENERATION_TICK: usize = 256;
+
+/// The progress label of an import's card generation (a key the UI knows: app/src/features/
+/// import/strings.ts `PROGRESS`).
+const IMPORTING_CARDS: &str = "progress.importingCards";
+
+/// Before note `i` of `total` in an import's card generation: every [`CARD_GENERATION_TICK`]
+/// notes, the first included (so a short loop still sees a cancel), reports progress and then
+/// returns `Interrupted` if the job was cancelled; the import's one transaction rolls back.
+/// Anki checks progress and cancel per note (`ThrottlingProgressHandler` incrementor,
+/// rslib/src/import_export/package/apkg/import/notes.rs:344-346).
+pub(crate) fn card_generation_tick(job: &JobContext, i: usize, total: usize) -> Result<()> {
+    if i.is_multiple_of(CARD_GENERATION_TICK) {
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        job.report(IMPORTING_CARDS, count(i), Some(count(total)));
+        job.check_cancelled()?;
+    }
+    Ok(())
 }
 
 /// Anki `ords_changed` (rslib/src/notetype/schemachange.rs:18-24): the incoming field ords are
@@ -494,7 +534,7 @@ impl Collection {
             let mut notetype = notetype;
             let original = col.storage.get_notetype(notetype.id)?;
             assign_config_ids(&mut notetype, original.as_ref());
-            col.update_notetype_schema(&notetype, schema::SchemaSave::UserOp)
+            col.update_notetype_schema(&notetype, schema::SchemaSave::UserOp, &JobContext::none())
         })
     }
 
@@ -522,7 +562,7 @@ impl Collection {
     /// Changes the note type of notes with field/template mapping.
     pub fn change_notetype(&mut self, request: ChangeNotetypeRequest) -> Result<OpOutput<()>> {
         self.transact(Op::ChangeNotetype, |col| {
-            col.change_notetype_inner(&request, SchemaSave::UserOp)
+            col.change_notetype_inner(&request, SchemaSave::UserOp, &JobContext::none())
         })
     }
 }

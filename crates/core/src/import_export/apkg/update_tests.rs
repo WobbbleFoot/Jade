@@ -3,7 +3,7 @@
 //! `crates/testkit/fixtures/parity/packages/apkg_update.json`); the generator's header explains
 //! each package and scenario.
 
-use super::tests::{col_without_stock, fixture};
+use super::tests::{add_notes, cancel_on_card_generation, col_without_stock, fixture};
 use super::*;
 use crate::import_export::package::test_writer::TestDir;
 
@@ -36,13 +36,16 @@ fn scenario(name: &str) -> (Vec<String>, serde_json::Value) {
 /// The generator's options: with scheduling, note types always updated (an added note type gets
 /// the wall-clock mtime, so IfNewer would never update it).
 fn import(col: &mut Collection, package: &str) {
+    import_with(col, package, &JobContext::none()).unwrap();
+}
+
+fn import_with(col: &mut Collection, package: &str, job: &JobContext) -> Result<()> {
     let options = ImportAnkiPackageOptions {
         with_scheduling: true,
         update_notetypes: UpdateCondition::Always,
         ..ImportAnkiPackageOptions::default()
     };
-    col.import_apkg(&fixture(package), options, &JobContext::none())
-        .unwrap();
+    col.import_apkg(&fixture(package), options, job).map(|_| ())
 }
 
 fn scm(col: &Collection) -> i64 {
@@ -299,4 +302,36 @@ fn changed_front_generates_for_many_notes() {
     assert!(new_in_filtered > 0, "the filtered case was exercised");
     // The fixture's own note (guid `updguid`) is handled in the same pass.
     assert_eq!(state(&col)["cards"].as_array().unwrap().len(), 2);
+}
+
+/// APKG-UPDATE-CANCEL: Cancel during the card generation after a no-merge note type update (a
+/// changed front) stops it (Anki checks per note, apkg/import/notes.rs:344-346); the import's
+/// one transaction rolls back, so the type keeps its old front and no card is added. With more
+/// than 256 notes, a loop that went on after the cancel would report again at note 256.
+#[test]
+fn cancel_during_card_generation_after_an_update_changes_nothing() {
+    let dir = TestDir::new();
+    let mut col = col_without_stock(&dir, 0);
+    import(&mut col, "apkg_update_v1.apkg");
+    let ntid = col.storage.get_notetype_id(NOTETYPE).unwrap().unwrap();
+    add_notes(&mut col, ntid, 300);
+    let before = state(&col);
+    let cards_before = card_count(&col);
+    let (job, seen) = cancel_on_card_generation();
+    let err = import_with(&mut col, "apkg_update_front.apkg", &job).unwrap_err();
+    assert_eq!(err.kind, crate::error::AppErrorKind::Interrupted);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [0],
+        "the loop stops at the first check"
+    );
+    assert_eq!(state(&col), before);
+    assert_eq!(card_count(&col), cards_before);
+}
+
+fn card_count(col: &Collection) -> i64 {
+    col.storage
+        .db()
+        .query_row("SELECT count() FROM cards", [], |r| r.get(0))
+        .unwrap()
 }

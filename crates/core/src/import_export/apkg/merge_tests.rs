@@ -3,7 +3,7 @@
 //! `crates/testkit/fixtures/parity/packages/apkg_merge.json`); the generator's header explains
 //! each package and scenario.
 
-use super::tests::{col_without_stock, fixture};
+use super::tests::{add_notes, cancel_on_card_generation, col_without_stock, fixture};
 use super::*;
 use crate::import_export::package::test_writer::TestDir;
 use crate::notes::Note;
@@ -610,4 +610,37 @@ fn folding_keeps_moved_cards_and_undo_restores_the_copy() {
     col.undo().unwrap();
     assert_eq!(state(&col), before);
     assert_eq!(cards(&col), before_cards);
+}
+
+/// APKG-UPDATE-CANCEL: Cancel during the card generation after a merge (the template moved
+/// first changes the fronts) stops it; the import's one transaction rolls back, so the note
+/// types, notes and cards are as before and the schema stays unmarked. With more than 256 notes,
+/// a loop that went on after the cancel would report again at note 256.
+#[test]
+fn cancel_during_card_generation_after_a_merge_changes_nothing() {
+    let dir = TestDir::new();
+    let mut col = col_without_stock(&dir, 0);
+    import_merge(&mut col, "apkg_merge_v1.apkg", true);
+    add_notes(&mut col, NotetypeId(SOURCE_ID), 300);
+    col.storage
+        .db()
+        .execute("UPDATE col SET scm = ?1", [SENTINEL])
+        .unwrap();
+    let before = state(&col);
+    let (job, seen) = cancel_on_card_generation();
+    let err = col
+        .import_apkg(
+            &fixture("apkg_merge_template_first.apkg"),
+            merge_options(UpdateCondition::Always),
+            &job,
+        )
+        .unwrap_err();
+    assert_eq!(err.kind, crate::error::AppErrorKind::Interrupted);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [0],
+        "the loop stops at the first check"
+    );
+    assert_eq!(state(&col), before);
+    assert_eq!(scm(&col), SENTINEL);
 }

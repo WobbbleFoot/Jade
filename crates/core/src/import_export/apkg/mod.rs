@@ -293,7 +293,7 @@ impl<'a> Merger<'a> {
     }
 
     fn run(mut self, col: &mut Collection, job: &JobContext) -> Result<ImportLog> {
-        self.import_notetypes(col)?;
+        self.import_notetypes(col, job)?;
         job.check_cancelled()?;
         if self.options.with_deck_configs {
             self.import_presets(col)?;
@@ -317,7 +317,7 @@ impl<'a> Merger<'a> {
     /// notetype`, notes.rs:183-192) is reused and updated per option; with none, a copy under
     /// a new id. Our note types are read once, before this import adds any (Anki's
     /// `target_notetypes`).
-    fn import_notetypes(&mut self, col: &mut Collection) -> Result<()> {
+    fn import_notetypes(&mut self, col: &mut Collection, job: &JobContext) -> Result<()> {
         // Only note types that notes use, like Anki's exporter/importer.
         let used: HashSet<NotetypeId> = self.set.notes.iter().map(|n| n.notetype_id).collect();
         let mut ours_before = Vec::new();
@@ -351,7 +351,7 @@ impl<'a> Merger<'a> {
                     .filter(|nt| nt.id != foreign.id && nt.config.original_id == Some(foreign.id))
                     .map(|nt| nt.id)
                     .collect();
-                let written = self.update_or_merge(col, incoming, ours.clone(), siblings)?;
+                let written = self.update_or_merge(col, incoming, ours.clone(), siblings, job)?;
                 if written {
                     // A-P08.04: the package's add-on data replaces ours with the note type.
                     let blob = self.set.others.get(OtherKind::Notetype, foreign.id.0);
@@ -368,7 +368,7 @@ impl<'a> Merger<'a> {
                         let mut updated = incoming.clone();
                         updated.id = ours.id;
                         updated.name.clone_from(&ours.name);
-                        col.update_notetype_inner(&updated)?;
+                        col.update_notetype_inner_with(&updated, job)?;
                     }
                     (ours.id, update)
                 }
@@ -416,6 +416,7 @@ impl<'a> Merger<'a> {
         mut incoming: Notetype,
         mut existing: Notetype,
         sibling_ids: Vec<NotetypeId>,
+        job: &JobContext,
     ) -> Result<bool> {
         // As saved now: a sibling the package also holds may have been merged earlier in this
         // loop. (Deviation: Anki reads them from its snapshot taken before the import,
@@ -446,11 +447,11 @@ impl<'a> Merger<'a> {
             existing
         };
         // Same id on both sides (only same-id note types merge here).
-        col.update_notetype_schema(&write, SchemaSave::Import)?;
+        col.update_notetype_schema(&write, SchemaSave::Import, job)?;
         for mut sibling in siblings {
             sibling.merge(&write);
             let note_ids = col.note_ids_of_notetype(sibling.id)?;
-            self.move_notes(col, &sibling, note_ids, write.id)?;
+            self.move_notes(col, &sibling, note_ids, write.id, job)?;
         }
         Ok(update)
     }
@@ -464,6 +465,7 @@ impl<'a> Merger<'a> {
         from: &Notetype,
         note_ids: Vec<NoteId>,
         to: NotetypeId,
+        job: &JobContext,
     ) -> Result<()> {
         let request = ChangeNotetypeRequest {
             note_ids,
@@ -472,7 +474,7 @@ impl<'a> Merger<'a> {
             new_fields: from.fields.iter().map(|f| f.ord).collect(),
             new_templates: Some(from.templates.iter().map(|t| t.ord).collect()),
         };
-        col.change_notetype_inner(&request, SchemaSave::Import)?;
+        col.change_notetype_inner(&request, SchemaSave::Import, job)?;
         self.merged_notetypes.insert(from.id);
         Ok(())
     }
@@ -531,6 +533,7 @@ impl<'a> Merger<'a> {
         &mut self,
         col: &mut Collection,
         existing_guids: &HashMap<String, GuidMeta>,
+        job: &JobContext,
     ) -> Result<()> {
         // (our type, package type's foreign id) -> our notes, in a fixed order; each note once.
         let mut conflicts: std::collections::BTreeMap<(NotetypeId, NotetypeId), Vec<NoteId>> =
@@ -563,8 +566,8 @@ impl<'a> Merger<'a> {
             // original (:381-384), so the incoming type's own notes aren't remapped when the
             // merge adds a field, and real Anki then fails the import (InvalidInput;
             // gen_apkg_merge.py). Saved against itself, its notes follow its new layout.
-            col.update_notetype_schema(&incoming, SchemaSave::Import)?;
-            self.move_notes(col, &existing, note_ids, target)?;
+            col.update_notetype_schema(&incoming, SchemaSave::Import, job)?;
+            self.move_notes(col, &existing, note_ids, target, job)?;
         }
         Ok(())
     }
@@ -692,7 +695,7 @@ impl<'a> Merger<'a> {
         let mut position = 0i32;
         let existing_guids = col.note_guid_map()?;
         if self.options.merge_notetypes {
-            self.resolve_notetype_conflicts(col, &existing_guids)?;
+            self.resolve_notetype_conflicts(col, &existing_guids, job)?;
         }
         for (i, foreign) in self.set.notes.iter().enumerate() {
             job.check_cancelled()?;

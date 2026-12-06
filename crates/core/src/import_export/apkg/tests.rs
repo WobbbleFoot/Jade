@@ -20,6 +20,32 @@ pub(super) fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// APKG-UPDATE-CANCEL: a job that cancels itself on the first "progress.importingCards" report
+/// (the card generation after a note type update), as the user pressing Cancel then, and the
+/// `current` of every such report it saw (one, `[0]`, when the loop stops there).
+pub(super) fn cancel_on_card_generation() -> (JobContext, Arc<std::sync::Mutex<Vec<u32>>>) {
+    let token = crate::progress::CancellationToken::new();
+    let cancel = token.clone();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = Arc::clone(&seen);
+    let job = JobContext::new(token, move |p| {
+        if p.label == "progress.importingCards" {
+            sink.lock().unwrap().push(p.current);
+            cancel.cancel();
+        }
+    });
+    (job, seen)
+}
+
+/// Adds `count` notes of `ntid` (first field filled, so each has its first card).
+pub(super) fn add_notes(col: &mut Collection, ntid: NotetypeId, count: usize) {
+    for i in 0..count {
+        let mut note = col.new_note(ntid).unwrap();
+        note.fields[0] = format!("extra {i}");
+        col.add_note(&mut note, DeckId::DEFAULT).unwrap();
+    }
+}
+
 /// A file-backed collection (media needs a folder) whose `crt` is `FIXTURE_CRT - shift days`.
 pub(super) fn col_in(dir: &TestDir, shift_days: i64) -> Collection {
     col_at(dir, shift_days, FIXTURE_CRT + 6 * 3600)

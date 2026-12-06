@@ -20,6 +20,7 @@ use crate::collection::Collection;
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckId, NoteId, NotetypeId, Usn};
 use crate::notes::Note;
+use crate::progress::JobContext;
 use crate::template::ParsedTemplate;
 use crate::time::TimestampSecs;
 
@@ -220,11 +221,13 @@ impl Collection {
     /// generation, or an import's (MERGE-NOTETYPES): Anki's importer saves with the checks
     /// skipped (`prepare_for_update(.., true)`, apkg/import/notes.rs:213-227) and generates
     /// missing cards only when a front changed, with no deck (`update_cards_for_changed_
-    /// templates`, schemachange.rs:155-183).
+    /// templates`, schemachange.rs:155-183). The import's card generation reports to `job` and
+    /// stops when it is cancelled (the user op passes [`JobContext::none`]).
     pub(crate) fn update_notetype_schema(
         &mut self,
         notetype: &Notetype,
         mode: SchemaSave,
+        job: &JobContext,
     ) -> Result<()> {
         let original = self.require_nt(notetype.id)?;
         // Anki's `prepare_for_update` order: normalise names/ords, rewrite the templates for
@@ -318,7 +321,7 @@ impl Collection {
             }
             SchemaSave::Import => {
                 if let Some(held) = for_cardgen {
-                    self.generate_cards_for_notetype_import(&held)?;
+                    self.generate_cards_for_notetype_import(&held, job)?;
                 }
             }
         }
@@ -362,10 +365,14 @@ impl Collection {
     /// - new cards: the user op's go to the current deck; the import's to the note type's
     ///   "last deck added to", else Default (`get_last_deck_added_to_for_notetype`, :265);
     /// - the schema is marked modified in both, as Anki (:222).
+    ///
+    /// The per-note loop (it generates cards) reports to `job` and stops when it is cancelled
+    /// (the user op passes [`JobContext::none`]).
     pub(crate) fn change_notetype_inner(
         &mut self,
         request: &ChangeNotetypeRequest,
         mode: SchemaSave,
+        job: &JobContext,
     ) -> Result<()> {
         let old = self.require_nt(request.old_notetype_id)?;
         let new = self.require_nt(request.new_notetype_id)?;
@@ -425,7 +432,8 @@ impl Collection {
                 .and_then(|value| value.as_i64())
                 .map_or(DeckId::DEFAULT, DeckId),
         };
-        for &nid in &request.note_ids {
+        for (i, &nid) in request.note_ids.iter().enumerate() {
+            super::card_generation_tick(job, i, request.note_ids.len())?;
             let mut note = self.require_note(nid)?;
             if note.notetype_id != old.id {
                 return Err(AppError::invalid_input(format!(
