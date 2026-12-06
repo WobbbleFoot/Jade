@@ -1,0 +1,77 @@
+{
+ "anki": {
+  "entries": [
+   {
+    "compress_type": 0,
+    "name": "meta"
+   },
+   {
+    "compress_type": 0,
+    "name": "collection.anki21b"
+   },
+   {
+    "compress_type": 0,
+    "name": "collection.anki2"
+   },
+   {
+    "compress_type": 0,
+    "name": "media"
+   }
+  ],
+  "imported": {
+   "cards": [
+    {
+     "deck": "Default",
+     "due": 1,
+     "flags": 0,
+     "guid": "guidmed1",
+     "ivl": 0,
+     "lapses": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Default",
+     "due": 2,
+     "flags": 0,
+     "guid": "guidmed2",
+     "ivl": 0,
+     "lapses": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    }
+   ],
+   "decks": [
+    {
+     "filtered": false,
+     "name": "Default"
+    }
+   ],
+   "notes": [
+    {
+     "fields": [
+      "[latex]x^2[/latex]",
+      "[$]y[/$] <img src=\"field.png\">"
+     ],
+     "guid": "guidmed1",
+     "tags": []
+    },
+    {
+     "fields": [
+      "[latex]x^2[/latex]",
+      "[$]y[/$] <img src=\"field.png\">"
+     ],
+     "guid": "guidmed2",
+     "tags": []
+    }
+   ],
+   "revlog": []
+  },
+  "imported_media": [],
+  "media": []
+ }
+}

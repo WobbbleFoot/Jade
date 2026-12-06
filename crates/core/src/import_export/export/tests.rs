@@ -358,9 +358,10 @@ fn exports_for_the_anki_cross_check() {
             std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
         }
     }
-    // EXPORT-DUMMY-NOTE: a `.colpkg` too, for the script's dummy `collection.anki2` check.
+    // EXPORT-DUMMY-NOTE: a `.colpkg` too, for the script's dummy `collection.anki2` check;
+    // EXPORT-REAL-ANKI-COVERAGE: with media, for the script's colpkg contents check.
     let out = dir.file("jade-whole.colpkg");
-    src.export_colpkg(&out, false, false, &JobContext::none())
+    src.export_colpkg(&out, true, false, &JobContext::none())
         .unwrap();
     if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
         std::fs::copy(&out, PathBuf::from(keep).join("jade-whole.colpkg")).unwrap();
@@ -385,19 +386,34 @@ fn exports_for_the_anki_cross_check() {
             std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
         }
     }
-    // EXPORT-MEDIA-GATHER-PARITY: `media-source.apkg` holds the notes and note types; the
-    // script puts `media-source-files/` (every file, as the source's media folder) next to
-    // them in Anki before Anki's own export. `jade-media.apkg` is Jade's export with media.
-    let dir = TestDir::new();
-    let mut src = media_source(&dir);
-    for name in ["media-source.apkg", "jade-media.apkg"] {
+    // EXPORT-REAL-ANKI-COVERAGE: notes-scope exports of NOTES_SCOPE_GUIDS from the same source.
+    let notes = notes_scope_ids(&src);
+    for (name, with_scheduling) in [
+        ("jade-notes-sched.apkg", true),
+        ("jade-notes-nosched.apkg", false),
+    ] {
         let out = dir.file(name);
         src.export_apkg(
             &out,
-            options(ExportScope::WholeCollection, false),
+            notes_scope_options(notes.clone(), with_scheduling),
             &JobContext::none(),
         )
         .unwrap();
+        if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
+            std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
+        }
+    }
+    // EXPORT-MEDIA-GATHER-PARITY: `media-source.apkg` holds the notes and note types; the
+    // script puts `media-source-files/` (every file, as the source's media folder) next to
+    // them in Anki before Anki's own export. `jade-media.apkg` is Jade's export with media,
+    // `jade-nomedia.apkg` the same without (EXPORT-REAL-ANKI-COVERAGE).
+    let dir = TestDir::new();
+    let mut src = media_source(&dir);
+    for name in ["media-source.apkg", "jade-media.apkg", "jade-nomedia.apkg"] {
+        let out = dir.file(name);
+        let mut opts = options(ExportScope::WholeCollection, false);
+        opts.with_media = name != "jade-nomedia.apkg";
+        src.export_apkg(&out, opts, &JobContext::none()).unwrap();
         if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
             std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
         }
@@ -524,6 +540,24 @@ fn deck_source(dir: &TestDir) -> Collection {
     .unwrap();
     assert_eq!(col.get_revlog_for_card(sibling).unwrap().len(), 1);
     col
+}
+
+/// EXPORT-REAL-ANKI-COVERAGE: the notes of the notes-scope export: the note with the reviewed
+/// sibling outside "Lang", a reviewed note, and the note whose cards sit in the filtered "Cram".
+const NOTES_SCOPE_GUIDS: [&str; 3] = ["guidsib1", "guid0001", "guid0003"];
+
+fn notes_scope_ids(col: &Collection) -> Vec<NoteId> {
+    NOTES_SCOPE_GUIDS
+        .iter()
+        .map(|g| col.note_id_by_guid(g).unwrap().unwrap())
+        .collect()
+}
+
+fn notes_scope_options(notes: Vec<NoteId>, with_scheduling: bool) -> ExportAnkiPackageOptions {
+    let mut opts = options(ExportScope::Notes(notes), false);
+    opts.with_scheduling = with_scheduling;
+    opts.with_deck_configs = with_scheduling;
+    opts
 }
 
 fn read_back(path: &std::path::Path) -> crate::import_export::foreign::ImportSet {
@@ -904,4 +938,320 @@ fn dummy_collection_matches_real_anki_fixture() {
         };
         assert_eq!(dummy_facts(&path, &dir), fixture["anki"][kind], "{name}");
     }
+}
+
+/// A fixture of `crates/testkit/fixtures/parity/packages/` (written by `tools/parity/check_export.py`).
+fn parity_fixture(name: &str) -> serde_json::Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../testkit/fixtures/parity/packages")
+        .join(name);
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+/// What `describe()` in `tools/parity/check_export.py` records of a collection: notes, cards,
+/// decks and revlog rows by card, each list sorted (the script compares them as sets).
+fn describe(col: &Collection) -> serde_json::Value {
+    use serde_json::{Value, json};
+    let db = col.storage.db();
+    let note_ids: Vec<i64> = db
+        .prepare("SELECT id FROM notes")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let (mut notes, mut cards) = (Vec::new(), Vec::new());
+    let mut guid_ord = HashMap::new();
+    for id in note_ids {
+        let n = col.get_note(NoteId(id)).unwrap().unwrap();
+        for c in col.get_cards_of_note(n.id).unwrap() {
+            guid_ord.insert(c.id, (n.guid.clone(), c.template_idx));
+            cards.push(json!({
+                "guid": n.guid, "ord": c.template_idx,
+                "deck": col.get_deck(c.deck_id).unwrap().unwrap().name,
+                "type": c.ctype as i64, "queue": c.queue as i64, "due": c.due,
+                "ivl": c.interval, "reps": c.reps, "lapses": c.lapses, "flags": c.flags,
+            }));
+        }
+        let mut tags = n.tags.clone();
+        tags.sort();
+        notes.push(json!({"guid": n.guid, "fields": n.fields, "tags": tags}));
+    }
+    let decks: Vec<Value> = col
+        .get_all_decks()
+        .unwrap()
+        .into_iter()
+        .map(|d| json!({"name": d.name, "filtered": d.is_filtered()}))
+        .collect();
+    let revlog: Vec<Value> = db
+        .prepare("SELECT cid, ease, ivl FROM revlog ORDER BY id")
+        .unwrap()
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .map(|(cid, ease, ivl)| {
+            let (guid, ord) = guid_ord[&CardId(cid)].clone();
+            json!({"guid": guid, "ord": ord, "ease": ease, "ivl": ivl})
+        })
+        .collect();
+    let sorted = |mut v: Vec<Value>| {
+        v.sort_by_key(|x| x.to_string());
+        Value::from(v)
+    };
+    json!({"notes": sorted(notes), "cards": sorted(cards), "decks": sorted(decks),
+           "revlog": sorted(revlog)})
+}
+
+/// `describe` of a fresh collection that imported `package`.
+fn import_and_describe(
+    dir: &TestDir,
+    package: &std::path::Path,
+    with_scheduling: bool,
+) -> serde_json::Value {
+    let mut dst = new_col(dir, "dst.anki2");
+    let opts = ImportAnkiPackageOptions {
+        with_scheduling,
+        with_deck_configs: with_scheduling,
+        ..ImportAnkiPackageOptions::default()
+    };
+    dst.import_apkg(package, opts, &JobContext::none()).unwrap();
+    describe(&dst)
+}
+
+/// The fixture side of a `describe`, each list sorted like [`describe`].
+fn sorted_describe(v: &serde_json::Value) -> serde_json::Value {
+    let mut out = serde_json::Map::new();
+    for key in ["notes", "cards", "decks", "revlog"] {
+        let mut items = v[key].as_array().unwrap().clone();
+        items.sort_by_key(|x| x.to_string());
+        out.insert(key.into(), items.into());
+    }
+    out.into()
+}
+
+fn zip_method(method: CompressionMethod) -> i64 {
+    match method {
+        CompressionMethod::Stored => 0,
+        CompressionMethod::Deflated => 8,
+        _ => -1,
+    }
+}
+
+/// EXPORT-REAL-ANKI-COVERAGE: Jade's export WITHOUT media of the media source against real
+/// Anki's own (`export_nomedia.json`, `tools/parity/check_export.py --nomedia-fixture`): the zip
+/// entries and their methods in order, an empty media map, and what a fresh collection that
+/// imports it holds (notes, cards, decks, revlog, no media files).
+#[test]
+fn nomedia_export_matches_real_anki_fixture() {
+    use serde_json::{Value, json};
+    let fixture = parity_fixture("export_nomedia.json");
+    let anki = &fixture["anki"];
+    let dir = TestDir::new();
+    let mut src = media_source(&dir);
+    let out = dir.file("nomedia.apkg");
+    let mut opts = options(ExportScope::WholeCollection, false);
+    opts.with_media = false;
+    src.export_apkg(&out, opts, &JobContext::none()).unwrap();
+
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+    let entries: Vec<Value> = (0..zip.len())
+        .map(|i| {
+            let e = zip.by_index(i).unwrap();
+            json!({"name": e.name().unwrap(), "compress_type": zip_method(e.compression())})
+        })
+        .collect();
+    assert_eq!(Value::from(entries), anki["entries"]);
+    let mut reader = crate::import_export::package::PackageReader::open(&out).unwrap();
+    let media: Vec<String> = reader
+        .media_entries()
+        .unwrap()
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    assert_eq!(json!(media), anki["media"]);
+
+    assert_eq!(
+        import_and_describe(&dir, &out, true),
+        sorted_describe(&anki["imported"])
+    );
+    let files: Vec<String> = std::fs::read_dir(dir.path().join("dst.media"))
+        .map(|rd| {
+            rd.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(json!(files), anki["imported_media"]);
+}
+
+/// EXPORT-REAL-ANKI-COVERAGE: the notes-scope export (NOTES_SCOPE_GUIDS), with and without
+/// scheduling, imported here, against real Anki's own NoteIdsLimit export of the same notes
+/// imported into Anki (`export_notes.json`). Without scheduling two known gaps of
+/// EXPORT-NO-SCHED-RESET apply (docs/OPEN_QUESTIONS.md): card dues (Anki keeps a new card's
+/// position, gather.rs:170-182) are not compared, and a card in the filtered "Cram" stays there
+/// in Anki, which turns "Cram" into a normal deck (gather.rs:132-137, :170-182), where Jade sends
+/// it home to "Lang".
+#[test]
+fn notes_export_matches_real_anki_fixture() {
+    use serde_json::Value;
+    let fixture = parity_fixture("export_notes.json");
+    assert_eq!(fixture["guids"], serde_json::json!(NOTES_SCOPE_GUIDS));
+    for (mode, with_scheduling) in [("sched", true), ("nosched", false)] {
+        let dir = TestDir::new();
+        let mut src = deck_source(&dir);
+        let notes = notes_scope_ids(&src);
+        let out = dir.file("notes.apkg");
+        src.export_apkg(
+            &out,
+            notes_scope_options(notes, with_scheduling),
+            &JobContext::none(),
+        )
+        .unwrap();
+        let mut jade = import_and_describe(&dir, &out, with_scheduling);
+        let mut anki = fixture["anki"][mode].clone();
+        if !with_scheduling {
+            let drop_due = |v: &mut Value| {
+                for c in v["cards"].as_array_mut().unwrap() {
+                    c.as_object_mut().unwrap().remove("due");
+                }
+            };
+            drop_due(&mut jade);
+            drop_due(&mut anki);
+            for c in anki["cards"].as_array_mut().unwrap() {
+                if c["deck"] == "Cram" {
+                    c["deck"] = "Lang".into();
+                }
+            }
+            let decks = anki["decks"].as_array_mut().unwrap();
+            let before = decks.len();
+            decks.retain(|d| d["name"] != "Cram" || d["filtered"] == true);
+            assert_eq!(before - decks.len(), 1, "{mode}: Anki's normal Cram");
+        }
+        assert_eq!(jade, sorted_describe(&anki), "{mode}");
+    }
+}
+
+/// The raw rows `tools/parity/check_export.py` reads of a collection (its RAW_QUERIES, same
+/// SQL). Field and template configs only for note types notes use: a fresh collection's stock
+/// note types get random field/template ids each run.
+const COLPKG_RAW_QUERIES: [(&str, &str); 12] = [
+    ("col", "select crt, ver, usn, ls from col"),
+    (
+        "notes",
+        "select id, guid, mid, mod, usn, tags, flds, cast(sfld as text), csum, flags, data \
+         from notes order by id",
+    ),
+    (
+        "cards",
+        "select id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, reps, lapses, left, \
+         odue, odid, flags, data from cards order by id",
+    ),
+    (
+        "revlog",
+        "select id, cid, usn, ease, ivl, lastIvl, factor, time, type from revlog order by id",
+    ),
+    (
+        "decks",
+        "select id, name, mtime_secs, usn, hex(common), hex(kind) from decks order by id",
+    ),
+    (
+        "deck_config",
+        "select id, name, mtime_secs, usn, hex(config) from deck_config order by id",
+    ),
+    (
+        "notetypes",
+        "select id, name, mtime_secs, usn, hex(config) from notetypes order by id",
+    ),
+    (
+        "fields",
+        "select ntid, ord, name, case when ntid in (select mid from notes) then hex(config) end \
+         from fields order by ntid, ord",
+    ),
+    (
+        "templates",
+        "select ntid, ord, name, mtime_secs, usn, case when ntid in (select mid from notes) then \
+         hex(config) end from templates order by ntid, ord",
+    ),
+    (
+        "tags",
+        "select tag, usn, collapsed, hex(config) from tags order by tag collate binary",
+    ),
+    (
+        "config",
+        "select key, usn, mtime_secs, cast(val as text) from config order by key collate binary",
+    ),
+    (
+        "graves",
+        "select oid, type, usn from graves order by oid, type",
+    ),
+];
+
+/// The raw rows of a `.colpkg`'s `collection.anki21b`, read straight from the package.
+fn colpkg_raw(package: &std::path::Path, dir: &TestDir) -> serde_json::Value {
+    use rusqlite::types::ValueRef;
+    use serde_json::{Value, json};
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(package).unwrap()).unwrap();
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut zip.by_name("collection.anki21b").unwrap(), &mut bytes)
+        .unwrap();
+    let path = dir.file("colpkg-raw.anki2");
+    std::fs::write(&path, zstd::decode_all(bytes.as_slice()).unwrap()).unwrap();
+    let db = Connection::open(&path).unwrap();
+    db.create_collation("unicase", |a: &str, b: &str| {
+        a.to_lowercase().cmp(&b.to_lowercase())
+    })
+    .unwrap();
+    let mut out = serde_json::Map::new();
+    for (table, sql) in COLPKG_RAW_QUERIES {
+        let mut stmt = db.prepare(sql).unwrap();
+        let width = stmt.column_count();
+        let rows: Vec<Value> = stmt
+            .query_map([], |r| {
+                Ok((0..width)
+                    .map(|i| match r.get_ref(i).unwrap() {
+                        ValueRef::Null => Value::Null,
+                        ValueRef::Integer(n) => json!(n),
+                        ValueRef::Real(f) => json!(f),
+                        ValueRef::Text(t) => json!(String::from_utf8_lossy(t)),
+                        ValueRef::Blob(_) => panic!("{table}: blob column"),
+                    })
+                    .collect::<Vec<_>>())
+            })
+            .unwrap()
+            .map(|r| Value::from(r.unwrap()))
+            .collect();
+        out.insert(table.into(), rows.into());
+    }
+    out.into()
+}
+
+/// EXPORT-REAL-ANKI-COVERAGE: Jade's `.colpkg` (with media) holds exactly what real Anki held
+/// after importing it through its backend (`import_collection_package`, the call aqt makes;
+/// `export_colpkg.json`, `tools/parity/check_export.py --colpkg-fixture`): every row of notes,
+/// cards, the full revlog, decks incl. the filtered one, deck configs, note types with their
+/// fields and templates, tags, collection config and graves, and the media files. (Anki's
+/// import stamps col.mod/scm, colpkg/import.rs:63-69, so those two are left out.)
+#[test]
+fn colpkg_matches_real_anki_fixture() {
+    let fixture = parity_fixture("export_colpkg.json");
+    let anki = &fixture["anki"];
+    let dir = TestDir::new();
+    let mut src = source(&dir);
+    let out = dir.file("whole.colpkg");
+    src.export_colpkg(&out, true, false, &JobContext::none())
+        .unwrap();
+    let raw = colpkg_raw(&out, &dir);
+    for (table, _) in COLPKG_RAW_QUERIES {
+        assert_eq!(raw[table], anki["raw"][table], "{table}");
+    }
+    let media: Vec<serde_json::Value> = package_media(&out)
+        .into_iter()
+        .map(|(name, sha1)| serde_json::json!({"name": name, "sha1": sha1}))
+        .collect();
+    assert_eq!(serde_json::Value::from(media), anki["media"]);
 }

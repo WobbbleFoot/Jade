@@ -5,7 +5,10 @@ Usage:
   python3 -I tools/parity/check_export.py target/p0804 crates/testkit/fixtures/parity/packages.json \
       [--deck-fixture crates/testkit/fixtures/parity/packages/export_deck.json] \
       [--media-fixture crates/testkit/fixtures/parity/packages/export_media.json] \
-      [--dummy-fixture crates/testkit/fixtures/parity/packages/export_dummy.json]
+      [--dummy-fixture crates/testkit/fixtures/parity/packages/export_dummy.json] \
+      [--nomedia-fixture crates/testkit/fixtures/parity/packages/export_nomedia.json] \
+      [--colpkg-fixture crates/testkit/fixtures/parity/packages/export_colpkg.json] \
+      [--notes-fixture crates/testkit/fixtures/parity/packages/export_notes.json]
 
 For each `jade-*.apkg` in the directory, imports it into a fresh Anki collection and compares
 notes (guid, fields, tags, note type), cards (deck, type, queue, due, ivl, factor, reps, lapses,
@@ -33,15 +36,30 @@ colpkg/export.rs:173-205): the same facts (zip method, page size, journal mode, 
 cards), and real Anki opening it sees one note on "Basic" whose first field is its own
 tr.exporting_colpkg_too_new(), with a new card in "Default".
 `--dummy-fixture PATH` writes Anki's side there (replayed by the Rust test without Python).
+
+EXPORT-REAL-ANKI-COVERAGE (each `--<case>-fixture PATH` writes Anki's side for a Rust replay):
+- No media: `jade-nomedia.apkg` (the media source, with_media off) against real Anki's own whole
+  export with with_media off: zip entries and methods, the media map, and what a fresh Anki that
+  imports each holds (notes, cards, decks, revlog, media folder).
+- .colpkg contents: real Anki imports `jade-whole.colpkg` through its backend's
+  import_collection_package (what aqt calls), is compared with packages.json (notes, cards,
+  note types, decks incl. the filtered one, presets, revlog, media) and must hold every raw row
+  the package holds (RAW_QUERIES: revlog in full, deck configs, note types, tags, config,
+  graves...). Round trip: Anki's own .colpkg of that collection, imported again, must show the same.
+- Notes scope: `jade-notes-{sched,nosched}.apkg` (NOTES_SCOPE_GUIDS of the deck source) against
+  real Anki's own NoteIdsLimit export of the same notes, compared like deck scope. Without
+  scheduling, dues and the filtered-deck placement are EXPORT-NO-SCHED-RESET (listed, not failed).
 """
 
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
 import sqlite3
 import sys
 import tempfile
+import types
 import zipfile
 from compression import zstd
 
@@ -53,7 +71,9 @@ from anki.collection import (
     ExportAnkiPackageOptions,
     ImportAnkiPackageOptions,
     ImportAnkiPackageRequest,
+    NoteIdsLimit,
 )
+from anki.media import media_paths_from_col_path
 
 
 # col.crt of the fixture packages; the source collection's "today" is day 0.
@@ -84,6 +104,14 @@ def check(path, expected):
     problems = []
     if len(out.log.new) != len(expected["notes"]):
         problems.append(f"new notes {len(out.log.new)} != {len(expected['notes'])}")
+    problems += compare_with_source(col, expected)
+    col.close()
+    return problems
+
+
+def compare_with_source(col, expected):
+    """Notes, cards, revlog count and media of an open collection against packages.json."""
+    problems = []
     notes = {}
     for nid in col.find_notes(""):
         n = col.get_note(nid)
@@ -134,7 +162,6 @@ def check(path, expected):
     media = sorted(os.listdir(col.media.dir()))
     if media != sorted(expected["media"]):
         problems.append(f"media {media} != {expected['media']}")
-    col.close()
     return problems
 
 
@@ -317,15 +344,43 @@ def without_due(items):
     return [{k: v for k, v in c.items() if k != "due"} for c in items]
 
 
-def diff(jade, anki, compare_due=True):
+# KNOWN GAP (EXPORT-NO-SCHED-RESET, filtered-deck part): without scheduling Anki leaves a card
+# that sits in a filtered deck in that deck (reset_cards keeps did, gather.rs:170-182) and turns
+# the deck into a normal one (reset_decks, gather.rs:132-137); Jade sends the card to its home
+# deck. In the source that is "Cram" (home "Lang"). Listed, not failed, until that is decided.
+NOSCHED_FILTERED_HOME = {"Cram": "Lang"}
+
+
+def nosched_filtered_home(jade, anki, known):
+    """Anki's side with converted filtered decks mapped to the cards' home decks (listed)."""
+    cards = []
+    for c in anki["cards"]:
+        home = NOSCHED_FILTERED_HOME.get(c["deck"])
+        if home is not None:
+            known.append(f"known gap (EXPORT-NO-SCHED-RESET): card {c['guid']}/{c['ord']} Anki deck {c['deck']} (normal), Jade {home}")
+            c = dict(c, deck=home)
+        cards.append(c)
+    decks = []
+    for d in anki["decks"]:
+        if d["name"] in NOSCHED_FILTERED_HOME and not d["filtered"] and not any(
+            x["name"] == d["name"] for x in jade["decks"]
+        ):
+            known.append(f"known gap (EXPORT-NO-SCHED-RESET): Anki has the former filtered deck {d['name']} as a normal deck")
+            continue
+        decks.append(d)
+    return dict(anki, cards=cards, decks=decks)
+
+
+def diff(jade, anki, compare_due=True, extra_of=expected_extra):
     """Problems, and notes on known differences (expected or a known gap)."""
     problems, known = [], []
     jade = dict(jade)
-    extra = {k: [x for x in jade[k] if expected_extra(k, x)] for k in ("notes", "cards", "decks", "revlog")}
+    extra = {k: [x for x in jade[k] if extra_of(k, x)] for k in ("notes", "cards", "decks", "revlog")}
     for key, items in extra.items():
         known += [f"expected (EXPORT-DECK-ODID): {key} Jade has {json.dumps(x, sort_keys=True)}" for x in items]
-        jade[key] = [x for x in jade[key] if not expected_extra(key, x)]
+        jade[key] = [x for x in jade[key] if not extra_of(key, x)]
     if not compare_due:
+        anki = nosched_filtered_home(jade, anki, known)
         # KNOWN GAP (EXPORT-NO-SCHED-RESET): without scheduling Anki keeps a new card's position
         # and numbers the others from the next position (gather.rs:170-182,
         # scheduler/new.rs:42-63); Jade numbers every card by its note's index. Dues are listed,
@@ -477,6 +532,241 @@ def check_media(directory, fixture_out):
     return bool(problems)
 
 
+def package_layout(path):
+    """Zip entries (name, method) in order, and the media map's names."""
+    with zipfile.ZipFile(path) as z:
+        entries = [{"name": i.filename, "compress_type": i.compress_type} for i in z.infolist()]
+        media = [e.name for e in MediaEntries.FromString(zstd.decompress(z.read("media"))).entries]
+    return entries, media
+
+
+def check_nomedia(directory, fixture_out):
+    """EXPORT-REAL-ANKI-COVERAGE: an export without media, against Anki's own of the same source."""
+    col = import_into_fresh(os.path.join(directory, "media-source.apkg"), True)
+    files = os.path.join(directory, "media-source-files")
+    for name in os.listdir(files):
+        shutil.copyfile(os.path.join(files, name), os.path.join(col.media.dir(), name))
+    out = os.path.join(tempfile.mkdtemp(), "anki-nomedia.apkg")
+    col.export_anki_package(
+        out_path=out,
+        options=ExportAnkiPackageOptions(
+            with_scheduling=True, with_deck_configs=True, with_media=False, legacy=False
+        ),
+        limit=None,
+    )
+    col.close()
+    sides = {}
+    for side, path in (("anki", out), ("jade", os.path.join(directory, "jade-nomedia.apkg"))):
+        entries, media = package_layout(path)
+        c = import_into_fresh(path, True)
+        sides[side] = {
+            "entries": entries,
+            "media": media,
+            "imported": describe(c),
+            "imported_media": as_rows(folder_media(c)),
+        }
+        c.close()
+    print("Anki's own export without media: " + json.dumps(sides["anki"]["entries"]))
+    problems = []
+    for key in ("entries", "media", "imported_media"):
+        if sides["jade"][key] != sides["anki"][key]:
+            problems.append(f"{key}: Jade {sides['jade'][key]} != Anki {sides['anki'][key]}")
+    p, known = diff(sides["jade"]["imported"], sides["anki"]["imported"])
+    problems += p
+    print(f"jade-nomedia.apkg: {'OK' if not problems else 'FAIL'}")
+    for line in problems + known:
+        print("  " + line)
+    if fixture_out:
+        with open(fixture_out, "w") as f:
+            json.dump({"anki": sides["anki"]}, f, indent=1, sort_keys=True)
+            f.write("\n")
+    return bool(problems)
+
+
+# EXPORT-REAL-ANKI-COVERAGE: the notes of the notes-scope export (NOTES_SCOPE_GUIDS in the Rust
+# test): the note with the reviewed sibling outside "Lang", a reviewed note, and the note whose
+# cards sit in the filtered "Cram".
+NOTES_SCOPE_GUIDS = ["guidsib1", "guid0001", "guid0003"]
+
+
+def check_notes_scope(directory, fixture_out):
+    """Real Anki's own NoteIdsLimit export of the same notes (matched by guid), both modes."""
+    sides = {}
+    failed = False
+    for mode, with_scheduling in (("sched", True), ("nosched", False)):
+        col = import_into_fresh(os.path.join(directory, "deck-source.apkg"), True)
+        nids = [col.db.scalar("select id from notes where guid = ?", g) for g in NOTES_SCOPE_GUIDS]
+        out = os.path.join(tempfile.mkdtemp(), f"anki-notes-{mode}.apkg")
+        col.export_anki_package(
+            out_path=out,
+            options=ExportAnkiPackageOptions(
+                with_scheduling=with_scheduling,
+                with_deck_configs=with_scheduling,
+                with_media=True,
+                legacy=False,
+            ),
+            limit=NoteIdsLimit(nids),
+        )
+        col.close()
+        col = import_into_fresh(out, with_scheduling)
+        anki = describe(col)
+        col.close()
+        sides[mode] = anki
+        name = f"jade-notes-{mode}.apkg"
+        col = import_into_fresh(os.path.join(directory, name), with_scheduling)
+        jade = describe(col)
+        col.close()
+        problems, known = diff(jade, anki, compare_due=with_scheduling, extra_of=lambda k, x: False)
+        print(f"{name}: {'OK' if not problems else 'FAIL'}")
+        for p in problems + known:
+            print("  " + p)
+        failed |= bool(problems)
+    if fixture_out:
+        with open(fixture_out, "w") as f:
+            json.dump({"guids": NOTES_SCOPE_GUIDS, "anki": sides}, f, indent=1, sort_keys=True)
+            f.write("\n")
+    return failed
+
+
+# The raw rows of a collection, by table (same SQL as the Rust test's colpkg_raw). Field and
+# template configs are kept only for note types that notes use: a fresh Jade collection's stock
+# note types get random field/template ids each run.
+RAW_QUERIES = {
+    # Not mod/scm: Anki's .colpkg import stamps both (colpkg/import.rs:63-69).
+    "col": "select crt, ver, usn, ls from col",
+    "notes": "select id, guid, mid, mod, usn, tags, flds, cast(sfld as text), csum, flags, data from notes order by id",
+    "cards": "select id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, reps, lapses, left, odue, odid, flags, data from cards order by id",
+    "revlog": "select id, cid, usn, ease, ivl, lastIvl, factor, time, type from revlog order by id",
+    "decks": "select id, name, mtime_secs, usn, hex(common), hex(kind) from decks order by id",
+    "deck_config": "select id, name, mtime_secs, usn, hex(config) from deck_config order by id",
+    "notetypes": "select id, name, mtime_secs, usn, hex(config) from notetypes order by id",
+    "fields": "select ntid, ord, name, case when ntid in (select mid from notes) then hex(config) end from fields order by ntid, ord",
+    "templates": "select ntid, ord, name, mtime_secs, usn, case when ntid in (select mid from notes) then hex(config) end from templates order by ntid, ord",
+    "tags": "select tag, usn, collapsed, hex(config) from tags order by tag collate binary",
+    "config": "select key, usn, mtime_secs, cast(val as text) from config order by key collate binary",
+    "graves": "select oid, type, usn from graves order by oid, type",
+}
+
+
+def raw_rows(query):
+    return {k: [list(r) for r in query(sql)] for k, sql in RAW_QUERIES.items()}
+
+
+def package_raw(path):
+    """The raw rows of a .colpkg's collection.anki21b, read with sqlite3 (no Anki)."""
+    tmp = os.path.join(tempfile.mkdtemp(), "col.anki21b")
+    with zipfile.ZipFile(path) as z:
+        with open(tmp, "wb") as f:
+            f.write(zstd.decompress(z.read("collection.anki21b")))
+    db = sqlite3.connect(tmp)
+    db.create_collation("unicase", lambda a, b: (a.lower() > b.lower()) - (a.lower() < b.lower()))
+    rows = raw_rows(lambda sql: db.execute(sql).fetchall())
+    db.close()
+    return rows
+
+
+def import_colpkg(path):
+    """Real Anki's .colpkg import: the backend replaces a closed collection with the package
+    (backend import_collection_package, as aqt/import_export/importing.py:174-189 calls it;
+    rslib backend/import_export.rs:24-37 -> colpkg/import.rs)."""
+    col_path = os.path.join(tempfile.mkdtemp(), "collection.anki2")
+    col = Collection(col_path)
+    backend = col._backend
+    col.close()
+    media_folder, media_db = media_paths_from_col_path(col_path)
+    backend.import_collection_package(
+        col_path=col_path, backup_path=path, media_folder=media_folder, media_db=media_db
+    )
+    return Collection(col_path, backend=backend)
+
+
+def load_generate():
+    """tools/parity/generate.py, for package_expected (how packages.json was recorded)."""
+    had = "ANKI_TEST_MODE" in os.environ
+    spec = importlib.util.spec_from_file_location(
+        "generate", os.path.join(os.path.dirname(os.path.abspath(__file__)), "generate.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    if not had:
+        os.environ.pop("ANKI_TEST_MODE", None)
+    return module
+
+
+def colpkg_view(col, generate, raw):
+    """What Anki shows of an imported .colpkg: packages.json's facts (package_expected) but the
+    cards (their dues are written relative to the wall-clock today there), the raw rows (read
+    first: Anki's scheduler writes lastUnburied/localOffset/rollover when first used), the media
+    folder and how Anki reads the scheduler settings.
+
+    The cross-check source is a fresh Jade collection with its stock note types, so the package's
+    clashing ones were imported there as "<name>+"; that is the source, not the .colpkg, so the
+    names are compared without the "+" (as check() compares note types by prefix)."""
+    view = generate.package_expected(types.SimpleNamespace(col=col))
+    del view["cards"]
+    source_names = {nt["name"] for nt in view["notetypes"]}
+
+    def unclash(name):
+        return name[:-1] if name.endswith("+") and name[:-1] not in source_names else name
+
+    for n in view["notes"]:
+        n["notetype"] = unclash(n["notetype"])
+    for nt in view["notetypes"]:
+        nt["name"] = unclash(nt["name"])
+    view["notetypes"].sort(key=lambda n: n["name"])
+    view["raw"] = raw
+    view["media_files"] = as_rows(folder_media(col))
+    view["sched"] = {"schedVer": col.sched_ver(), "v3": col.v3_scheduler(), "tags": col.tags.all()}
+    return view
+
+
+def check_colpkg(directory, expected, fixture_out):
+    """EXPORT-REAL-ANKI-COVERAGE: the contents of `jade-whole.colpkg` as real Anki imports it,
+    and Anki's own .colpkg of that collection imported again (round trip)."""
+    generate = load_generate()
+    path = os.path.join(directory, "jade-whole.colpkg")
+    col = import_colpkg(path)
+    raw = raw_rows(col.db.all)
+    again_path = os.path.join(tempfile.mkdtemp(), "anki-again.colpkg")
+    col.export_collection_package(again_path, include_media=True, legacy=False)
+    col.reopen()
+    problems = compare_with_source(col, expected)
+    first = colpkg_view(col, generate, raw)
+    col.close()
+    col = import_colpkg(again_path)
+    raw = raw_rows(col.db.all)
+    problems += [f"round trip: {p}" for p in compare_with_source(col, expected)]
+    second = colpkg_view(col, generate, raw)
+    col.close()
+    for key in ("notes", "notetypes", "decks", "presets", "revlog", "media"):
+        if first[key] != expected[key]:
+            problems.append(f"{key}: Anki {json.dumps(first[key])[:300]} != source {json.dumps(expected[key])[:300]}")
+    if first["sched"]["schedVer"] != 2 or not first["sched"]["v3"]:
+        problems.append(f"Anki reads the scheduler as {first['sched']}")
+    package = package_raw(path)
+    for key in RAW_QUERIES:
+        if first["raw"][key] != package[key]:
+            problems.append(f"raw {key}: Anki holds {json.dumps(first['raw'][key])[:300]} != package {json.dumps(package[key])[:300]}")
+    for key in first:
+        if first[key] != second[key]:
+            problems.append(f"round trip {key}: {json.dumps(second[key])[:300]} != first import {json.dumps(first[key])[:300]}")
+    print(f"Anki reads jade-whole.colpkg: {json.dumps(first['sched'])}, media {first['media_files']}")
+    print(f"jade-whole.colpkg contents: {'OK' if not problems else 'FAIL'}")
+    for p in problems:
+        print("  " + p)
+    if fixture_out:
+        with open(fixture_out, "w") as f:
+            json.dump(
+                {"anki": {"raw": first["raw"], "media": first["media_files"], "sched": first["sched"]}},
+                f,
+                ensure_ascii=False,
+                indent=1,
+                sort_keys=True,
+            )
+            f.write("\n")
+    return bool(problems)
+
+
 def dummy_facts(package):
     """Facts of a package's `collection.anki2`, read raw (same as the Rust test's dummy_facts)."""
     tmp = os.path.join(tempfile.mkdtemp(), "dummy.anki2")
@@ -588,29 +878,34 @@ def check_dummy(directory, fixture_out):
     return failed
 
 
+def take_option(args, flag):
+    """Removes `flag PATH` from args; returns PATH or None."""
+    if flag not in args:
+        return None
+    i = args.index(flag)
+    value = args[i + 1]
+    del args[i : i + 2]
+    return value
+
+
 def main():
     args = sys.argv[1:]
-    fixture_out = None
-    media_fixture_out = None
-    if "--deck-fixture" in args:
-        i = args.index("--deck-fixture")
-        fixture_out = args[i + 1]
-        del args[i : i + 2]
-    if "--media-fixture" in args:
-        i = args.index("--media-fixture")
-        media_fixture_out = args[i + 1]
-        del args[i : i + 2]
-    dummy_fixture_out = None
-    if "--dummy-fixture" in args:
-        i = args.index("--dummy-fixture")
-        dummy_fixture_out = args[i + 1]
-        del args[i : i + 2]
+    fixture_out = take_option(args, "--deck-fixture")
+    media_fixture_out = take_option(args, "--media-fixture")
+    dummy_fixture_out = take_option(args, "--dummy-fixture")
+    nomedia_fixture_out = take_option(args, "--nomedia-fixture")
+    colpkg_fixture_out = take_option(args, "--colpkg-fixture")
+    notes_fixture_out = take_option(args, "--notes-fixture")
     directory, expected_path = args[0], args[1]
     failed = check_dummy(directory, dummy_fixture_out)
     if os.path.exists(os.path.join(directory, "deck-source.apkg")):
         failed |= check_deck_scope(directory, fixture_out)
+        if os.path.exists(os.path.join(directory, "jade-notes-sched.apkg")):
+            failed |= check_notes_scope(directory, notes_fixture_out)
     if os.path.exists(os.path.join(directory, "media-source.apkg")):
         failed |= check_media(directory, media_fixture_out)
+        if os.path.exists(os.path.join(directory, "jade-nomedia.apkg")):
+            failed |= check_nomedia(directory, nomedia_fixture_out)
     scratch = os.path.join(directory, "scratch-expected.json")
     if os.path.exists(scratch):
         with open(scratch) as f:
@@ -631,9 +926,11 @@ def main():
         sys.exit(1 if failed else 0)
     with open(expected_path) as f:
         expected = json.load(f)["scenarios"][0]["output"]
+    if os.path.exists(os.path.join(directory, "jade-whole.colpkg")):
+        failed |= check_colpkg(directory, expected, colpkg_fixture_out)
     for name in sorted(os.listdir(directory)):
         if not (name.startswith("jade-") and name.endswith(".apkg")) or name.startswith(
-            ("jade-scratch-", "jade-deck-", "jade-media")
+            ("jade-scratch-", "jade-deck-", "jade-media", "jade-nomedia", "jade-notes-")
         ):
             continue
         problems = check(os.path.join(directory, name), expected)

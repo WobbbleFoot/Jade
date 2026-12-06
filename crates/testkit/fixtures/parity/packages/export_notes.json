@@ -1,0 +1,270 @@
+{
+ "anki": {
+  "nosched": {
+   "cards": [
+    {
+     "deck": "Lang",
+     "due": 1,
+     "flags": 0,
+     "guid": "guid0001",
+     "ivl": 0,
+     "lapses": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Cram",
+     "due": 3,
+     "flags": 0,
+     "guid": "guid0003",
+     "ivl": 0,
+     "lapses": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Cram",
+     "due": 3,
+     "flags": 0,
+     "guid": "guid0003",
+     "ivl": 0,
+     "lapses": 0,
+     "ord": 1,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Lang",
+     "due": 1,
+     "flags": 0,
+     "guid": "guidsib1",
+     "ivl": 0,
+     "lapses": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Other",
+     "due": 1,
+     "flags": 0,
+     "guid": "guidsib1",
+     "ivl": 0,
+     "lapses": 0,
+     "ord": 1,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    }
+   ],
+   "decks": [
+    {
+     "filtered": false,
+     "name": "Cram"
+    },
+    {
+     "filtered": false,
+     "name": "Default"
+    },
+    {
+     "filtered": false,
+     "name": "Lang"
+    },
+    {
+     "filtered": false,
+     "name": "Other"
+    }
+   ],
+   "notes": [
+    {
+     "fields": [
+      "hello",
+      "world"
+     ],
+     "guid": "guid0001",
+     "tags": [
+      "Lang::en",
+      "greeting"
+     ]
+    },
+    {
+     "fields": [
+      "{{c1::Paris}} is the capital of {{c2::France}}",
+      "geo"
+     ],
+     "guid": "guid0003",
+     "tags": []
+    },
+    {
+     "fields": [
+      "sibling front",
+      "sibling back"
+     ],
+     "guid": "guidsib1",
+     "tags": []
+    }
+   ],
+   "revlog": []
+  },
+  "sched": {
+   "cards": [
+    {
+     "deck": "Lang",
+     "due": 10,
+     "flags": 0,
+     "guid": "guid0001",
+     "ivl": 10,
+     "lapses": 0,
+     "ord": 0,
+     "queue": 2,
+     "reps": 4,
+     "type": 2
+    },
+    {
+     "deck": "Cram",
+     "due": -100000,
+     "flags": 0,
+     "guid": "guid0003",
+     "ivl": 0,
+     "lapses": 0,
+     "ord": 0,
+     "queue": 2,
+     "reps": 1,
+     "type": 1
+    },
+    {
+     "deck": "Cram",
+     "due": -99999,
+     "flags": 0,
+     "guid": "guid0003",
+     "ivl": 0,
+     "lapses": 0,
+     "ord": 1,
+     "queue": 2,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Lang",
+     "due": 1,
+     "flags": 0,
+     "guid": "guidsib1",
+     "ivl": 0,
+     "lapses": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "deck": "Other",
+     "due": 1795619483,
+     "flags": 0,
+     "guid": "guidsib1",
+     "ivl": 0,
+     "lapses": 0,
+     "ord": 1,
+     "queue": 1,
+     "reps": 1,
+     "type": 1
+    }
+   ],
+   "decks": [
+    {
+     "filtered": true,
+     "name": "Cram"
+    },
+    {
+     "filtered": false,
+     "name": "Default"
+    },
+    {
+     "filtered": false,
+     "name": "Lang"
+    },
+    {
+     "filtered": false,
+     "name": "Other"
+    }
+   ],
+   "notes": [
+    {
+     "fields": [
+      "hello",
+      "world"
+     ],
+     "guid": "guid0001",
+     "tags": [
+      "Lang::en",
+      "greeting"
+     ]
+    },
+    {
+     "fields": [
+      "{{c1::Paris}} is the capital of {{c2::France}}",
+      "geo"
+     ],
+     "guid": "guid0003",
+     "tags": []
+    },
+    {
+     "fields": [
+      "sibling front",
+      "sibling back"
+     ],
+     "guid": "guidsib1",
+     "tags": []
+    }
+   ],
+   "revlog": [
+    {
+     "ease": 3,
+     "guid": "guid0001",
+     "ivl": -600,
+     "ord": 0
+    },
+    {
+     "ease": 3,
+     "guid": "guid0001",
+     "ivl": 1,
+     "ord": 0
+    },
+    {
+     "ease": 3,
+     "guid": "guid0001",
+     "ivl": 3,
+     "ord": 0
+    },
+    {
+     "ease": 3,
+     "guid": "guidsib1",
+     "ivl": -600,
+     "ord": 1
+    },
+    {
+     "ease": 4,
+     "guid": "guid0001",
+     "ivl": 10,
+     "ord": 0
+    },
+    {
+     "ease": 1,
+     "guid": "guid0003",
+     "ivl": -60,
+     "ord": 0
+    }
+   ]
+  }
+ },
+ "guids": [
+  "guidsib1",
+  "guid0001",
+  "guid0003"
+ ]
+}
