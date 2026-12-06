@@ -193,3 +193,4 @@ Jade ships `en` only (P15.05: "English first, structure ready for more"). **Owne
    stored, so the user can't add, change or drop them (Anki's card layout can't reach them either). Imports are not
    affected: a merge import saves the package's templates as Anki does (notes.rs:244-252). Reversible
 - **SEARCH-EXCLUDED-FIELDS-a:** when every note type has all its fields excluded, Anki builds invalid SQL `()`; Jade matches nothing (`false`). A plain `flds LIKE` prefilter guards Anki's positional patterns (same rows; 103 → 75 ms on the 200k bench). Accepted by the master.
+- **SEARCH-EXCLUDED-FIELDS-b:** when every note type has all its fields excluded, Anki builds invalid SQL `regexp_fields(?, flds, )` for `re:`/`w:`; Jade matches nothing (`false`). Types with no exclusion are grouped in one `n.mid IN (…)` instead of Anki's one clause per type (same rows).

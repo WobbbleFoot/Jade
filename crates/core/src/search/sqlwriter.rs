@@ -653,7 +653,7 @@ struct SqlWriter<'a> {
     /// with combining marks stripped from both sides (anki-ref `rslib/src/search/sqlwriter.rs:
     /// 133-140, 152-156, 949-955`).
     ignore_accents: bool,
-    /// [`load_excluded_fields`], read on the first unqualified, `nc:` or `sc:` term.
+    /// [`load_excluded_fields`], read on the first unqualified, `nc:`, `sc:`, `re:` or `w:` term.
     excluded_fields: Option<Option<Rc<ExcludedFields>>>,
 }
 
@@ -820,8 +820,8 @@ impl<'a> SqlWriter<'a> {
             }
             SearchNode::Property { operator, kind } => self.write_prop(*operator, kind)?,
             SearchNode::Regex(re) => {
-                let p = self.arg(user_regex(&nfc(re))?);
-                write!(self.sql, "regexp({p}, n.flds)").ok();
+                let pattern = user_regex(&nfc(re))?;
+                self.write_flds_regex(pattern, "n.flds")?;
             }
             SearchNode::NoCombining(text) => {
                 let flags = TextFlags {
@@ -837,8 +837,7 @@ impl<'a> SqlWriter<'a> {
                 } else {
                     (word, "n.flds")
                 };
-                let p = self.arg(format!(r"(?i)\b{}\b", glob_to_re(&word)));
-                write!(self.sql, "regexp({p}, {flds})").ok();
+                self.write_flds_regex(format!(r"(?i)\b{}\b", glob_to_re(&word)), flds)?;
             }
             SearchNode::StripClozes(text) => self.write_strip_clozes(&nfc(text))?,
             SearchNode::CustomData(key) => {
@@ -853,6 +852,46 @@ impl<'a> SqlWriter<'a> {
         let whole = matches!(node, SearchNode::WholeCollection)
             || matches!(node, SearchNode::Deck(deck) if is_every_deck(deck));
         self.cards_filtered |= side != TermSide::Notes && !whole;
+        Ok(())
+    }
+
+    /// `re:` and `w:`: `pattern` against the note's fields (Anki `write_regex`, anki-ref
+    /// `rslib/src/search/sqlwriter.rs:910-946`; no sort-field term). With a field excluded from
+    /// search anywhere: unaffected types match the whole `flds` in one `n.mid IN (…)`, a partly
+    /// excluded type matches its included fields one by one through `regexp_fields`, a fully
+    /// excluded type is left out. With no type left Anki writes `regexp_fields(…, )`, invalid
+    /// SQL; Jade writes `false`.
+    fn write_flds_regex(&mut self, pattern: String, flds: &str) -> Result<()> {
+        let Some(ex) = self.excluded_fields()? else {
+            let p = self.arg(pattern);
+            write!(self.sql, "regexp({p}, {flds})").ok();
+            return Ok(());
+        };
+        if ex.unaffected.is_empty() && ex.partial.is_empty() {
+            // Before binding: an unused parameter would fail to bind.
+            self.sql.push_str("false");
+            return Ok(());
+        }
+        let p = self.arg(pattern);
+        let mut clauses = Vec::with_capacity(ex.partial.len() + 1);
+        if !ex.unaffected.is_empty() {
+            let ids = join_ids(&ex.unaffected);
+            clauses.push(format!("(n.mid IN ({ids}) AND regexp({p}, {flds}))"));
+        }
+        for t in &ex.partial {
+            let ords: Vec<String> = t
+                .ranges
+                .iter()
+                .flat_map(Clone::clone)
+                .map(|o| o.to_string())
+                .collect();
+            clauses.push(format!(
+                "(n.mid = {} AND regexp_fields({p}, {flds}, {}))",
+                t.ntid,
+                ords.join(", ")
+            ));
+        }
+        write!(self.sql, "({})", clauses.join(" OR ")).ok();
         Ok(())
     }
 

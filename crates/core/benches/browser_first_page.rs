@@ -401,6 +401,25 @@ fn browser_first_page(c: &mut Criterion) {
         "browser first page: paged unqualified, Back excluded (200k) + 50 rows",
         |b| b.iter(|| unqualified_page(&mut col)),
     );
+    // SEARCH-EXCLUDED-FIELDS-b: `re:` with Back excluded (`regexp_fields` over Front only).
+    let regex_page = |col: &mut Collection| {
+        let page = col
+            .browser_search_page(
+                "re:explanation",
+                BrowserMode::Cards,
+                BrowserColumn::SortField,
+                false,
+                0,
+                50,
+            )
+            .unwrap();
+        col.browser_rows(&page.ids, BrowserMode::Cards, &columns)
+            .unwrap()
+    };
+    c.bench_function(
+        "browser first page: paged re:, Back excluded (200k) + 50 rows",
+        |b| b.iter(|| regex_page(&mut col)),
+    );
     col.close().unwrap();
     if std::env::var_os("JADE_BENCH_KEEP").is_none() {
         let _ = std::fs::remove_file(&path);

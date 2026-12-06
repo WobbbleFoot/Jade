@@ -3,6 +3,8 @@
 //!
 //! - `regexp(pattern, text)`: `regex` crate match; compiled patterns are cached per statement.
 //! - `regexp_tags(pattern, tags)`: `regexp` applied to each tag on its own (`tag:re:`).
+//! - `regexp_fields(pattern, flds, ord…)`: `regexp` applied to each listed field on its own
+//!   (every field when none is listed; `re:`/`w:` with excluded fields).
 //! - `strip_combining(text)`: [`without_combining`] (`nc:`; unqualified, `sc:` and `w:` with
 //!   `ignoreAccentsInSearch` on).
 //! - `field_at_index(flds, ord)`: the `ord`-th `\x1f`-separated field ('' when out of range).
@@ -25,6 +27,7 @@ pub(crate) fn register_search_functions(db: &Connection) -> rusqlite::Result<()>
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
     db.create_scalar_function("regexp", 2, flags, |ctx| regexp(ctx))?;
     db.create_scalar_function("regexp_tags", 2, flags, |ctx| regexp_tags(ctx))?;
+    db.create_scalar_function("regexp_fields", -1, flags, |ctx| regexp_fields(ctx))?;
     db.create_scalar_function("strip_combining", 1, flags, |ctx| {
         Ok(text_arg(ctx, 0)?.map(|t| without_combining(&t).into_owned()))
     })?;
@@ -105,6 +108,28 @@ fn regexp_tags(ctx: &Context<'_>) -> rusqlite::Result<bool> {
         Ok(Regex::new(vr.as_str()?)?)
     })?;
     Ok(text_arg(ctx, 1)?.is_some_and(|tags| tags.split_whitespace().any(|t| re.is_match(t))))
+}
+
+/// `regexp_fields(pattern, flds, ord…)`: true if one of the listed `\x1f`-separated fields
+/// matches on its own, or any field when no ord is listed (Anki `regexp_fields`, anki-ref
+/// `rslib/src/storage/sqlite.rs:184-206`). `NULL` flds never match.
+fn regexp_fields(ctx: &Context<'_>) -> rusqlite::Result<bool> {
+    if ctx.len() < 2 {
+        return Err(rusqlite::Error::InvalidParameterCount(ctx.len(), 2));
+    }
+    let re: Arc<Regex> = ctx.get_or_create_aux(0, |vr| -> Result<Regex, BoxError> {
+        Ok(Regex::new(vr.as_str()?)?)
+    })?;
+    let Some(flds) = text_arg(ctx, 1)? else {
+        return Ok(false);
+    };
+    let ords = (2..ctx.len())
+        .map(|i| ctx.get::<i64>(i))
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(flds.split('\x1f').enumerate().any(|(idx, field)| {
+        (ords.is_empty() || ords.iter().any(|&o| usize::try_from(o) == Ok(idx)))
+            && re.is_match(field)
+    }))
 }
 
 type BoxError = Box<dyn std::error::Error + Send + Sync + 'static>;

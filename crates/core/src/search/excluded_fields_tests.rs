@@ -399,3 +399,198 @@ fn field_range_sql_function() {
     assert_eq!(get("SELECT field_range('a\x1fb\x1fc', 3, 4)"), "");
     assert_eq!(get("SELECT field_range('a\x1fb', -1, 1)"), "");
 }
+
+// SEARCH-EXCLUDED-FIELDS-b: `re:` and `w:` skip excluded fields, as Anki's `write_regex`
+// (anki-ref `rslib/src/search/sqlwriter.rs:910-946`, `regexp_fields` in
+// `rslib/src/storage/sqlite.rs:184-206`). No sort-field term.
+
+/// `re:` and `w:` don't match text that sits only in an excluded field, do match it in an
+/// included field of the same type, and a type with no exclusion beside it still matches.
+#[test]
+fn re_and_w_skip_excluded_fields() {
+    let mut col = collection();
+    let ex = notetype(
+        &mut col,
+        "Ex",
+        &[("A", false), ("B", true), ("C", false)],
+        0,
+        NORMAL,
+    );
+    let plain = notetype(
+        &mut col,
+        "Plain",
+        &[("Front", false), ("Back", false)],
+        0,
+        NORMAL,
+    );
+    let n_ex = note(&mut col, ex, &["alpha", "beta", "gamma"]);
+    let n_plain = note(&mut col, plain, &["x", "beta"]);
+    assert_eq!(notes(&mut col, "re:beta"), vec![n_plain]);
+    assert_eq!(notes(&mut col, "w:beta"), vec![n_plain]);
+    assert_eq!(notes(&mut col, "-re:beta"), vec![n_ex]);
+    assert_eq!(notes(&mut col, "re:^gam+a$"), vec![n_ex]);
+    assert_eq!(notes(&mut col, "w:alpha"), vec![n_ex]);
+    assert_eq!(notes(&mut col, "w:GAMMA"), vec![n_ex]);
+    assert_eq!(notes(&mut col, "re:x"), vec![n_plain]);
+    // An excluded field between two included ones is not bridged either.
+    assert_eq!(notes(&mut col, "re:alpha.*gamma"), Vec::<i64>::new());
+}
+
+/// `w:` with ignore-accents on still skips excluded fields.
+#[test]
+fn w_with_ignore_accents_skips_excluded_fields() {
+    let mut col = collection();
+    let ex = notetype(
+        &mut col,
+        "Ex",
+        &[("Front", false), ("Back", true)],
+        0,
+        NORMAL,
+    );
+    let n = note(&mut col, ex, &["na\u{ef}ve", "caf\u{e9}"]);
+    col.set_bool(BoolKey::IgnoreAccentsInSearch, true).unwrap();
+    assert_eq!(notes(&mut col, "w:cafe"), Vec::<i64>::new());
+    assert_eq!(notes(&mut col, "w:naive"), vec![n]);
+}
+
+/// A type with every field excluded never matches `re:`/`w:`; the others still do.
+#[test]
+fn re_and_w_leave_out_fully_excluded_type() {
+    let mut col = collection();
+    let all = notetype(
+        &mut col,
+        "All",
+        &[("Front", true), ("Back", true)],
+        0,
+        NORMAL,
+    );
+    let plain = notetype(
+        &mut col,
+        "Plain",
+        &[("Front", false), ("Back", false)],
+        0,
+        NORMAL,
+    );
+    let n_all = note(&mut col, all, &["beta", "beta"]);
+    let n_plain = note(&mut col, plain, &["beta", "x"]);
+    assert_eq!(notes(&mut col, "re:beta"), vec![n_plain]);
+    assert_eq!(notes(&mut col, "w:beta"), vec![n_plain]);
+    assert_eq!(notes(&mut col, "-w:beta"), vec![n_all]);
+}
+
+/// Every type fully excluded: `re:`/`w:` are `false` (Anki writes `regexp_fields(…, )`,
+/// invalid SQL), and the search runs without an SQL error.
+#[test]
+fn re_and_w_every_type_fully_excluded_match_nothing() {
+    let mut col = collection();
+    let all = notetype(
+        &mut col,
+        "All",
+        &[("Front", true), ("Back", true)],
+        0,
+        NORMAL,
+    );
+    let n = note(&mut col, all, &["beta", "beta"]);
+    assert_eq!(notes(&mut col, "re:beta"), Vec::<i64>::new());
+    assert_eq!(notes(&mut col, "w:beta"), Vec::<i64>::new());
+    assert_eq!(notes(&mut col, "-re:beta"), vec![n]);
+    assert_eq!(notes(&mut col, "w:beta OR is:new"), vec![n]);
+    for search in ["re:beta", "w:beta"] {
+        let (q, args) = sql(&col, search);
+        assert!(q.ends_with("WHERE (false)"), "{q}");
+        assert!(args.is_empty(), "{args:?}");
+    }
+}
+
+/// (h) In a type with no excluded field, `re:` still reads the whole `flds`, so a pattern
+/// spanning two fields matches (as today and Anki), even when another type has exclusions.
+#[test]
+fn re_spans_fields_in_fully_included_type() {
+    let mut col = collection();
+    notetype(
+        &mut col,
+        "Ex",
+        &[("Front", false), ("Back", true)],
+        0,
+        NORMAL,
+    );
+    let plain = notetype(
+        &mut col,
+        "Plain",
+        &[("Front", false), ("Back", false)],
+        0,
+        NORMAL,
+    );
+    let n = note(&mut col, plain, &["alpha", "beta"]);
+    assert_eq!(notes(&mut col, "re:alpha.beta"), vec![n]);
+}
+
+/// With nothing excluded the `re:`/`w:` SQL is the base's, byte for byte.
+#[test]
+fn re_and_w_no_exclusions_sql_is_unchanged() {
+    let mut col = collection();
+    notetype(
+        &mut col,
+        "Plain",
+        &[("Front", false), ("Back", false)],
+        0,
+        NORMAL,
+    );
+    let base = "SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE ";
+    let (q, args) = sql(&col, "re:a.c");
+    assert_eq!(q, format!("{base}(regexp(?1, n.flds))"));
+    assert_eq!(args, vec!["(?i)a.c".to_string()]);
+    let (q, args) = sql(&col, "w:abc");
+    assert_eq!(q, format!("{base}(regexp(?1, n.flds))"));
+    assert_eq!(args, vec![r"(?i)\babc\b".to_string()]);
+    col.set_bool(BoolKey::IgnoreAccentsInSearch, true).unwrap();
+    let (q, _) = sql(&col, "w:abc");
+    assert_eq!(q, format!("{base}(regexp(?1, strip_combining(n.flds)))"));
+}
+
+/// The excluded `re:` form: unaffected types in one `IN` over the whole `flds`, a partial type
+/// through `regexp_fields` with its included ords, the fully excluded type absent.
+#[test]
+fn re_excluded_sql_shape() {
+    let mut col = collection();
+    let plain = notetype(
+        &mut col,
+        "Plain",
+        &[("Front", false), ("Back", false)],
+        0,
+        NORMAL,
+    );
+    let ex = notetype(
+        &mut col,
+        "Ex",
+        &[("A", false), ("B", true), ("C", false)],
+        0,
+        NORMAL,
+    );
+    let all = notetype(&mut col, "All", &[("Front", true)], 0, NORMAL);
+    let (q, args) = sql(&col, "re:x");
+    assert_eq!(args, vec!["(?i)x".to_string()]);
+    let expected = format!(
+        "((n.mid IN ({plain}) AND regexp(?1, n.flds)) \
+         OR (n.mid = {ex} AND regexp_fields(?1, n.flds, 0, 2)))",
+        plain = plain.0,
+        ex = ex.0,
+    );
+    assert!(q.contains(&expected), "{q}\n{expected}");
+    assert!(!q.contains(&all.0.to_string()), "{q}");
+}
+
+/// `regexp_fields(pattern, flds, ord…)`: true if a listed field matches (every field when none
+/// is listed), each field on its own.
+#[test]
+fn regexp_fields_sql_function() {
+    let col = collection();
+    let get = |sql: &str| -> bool { col.storage.db().query_row(sql, [], |r| r.get(0)).unwrap() };
+    assert!(get("SELECT regexp_fields('b', 'a\x1fb\x1fc', 1)"));
+    assert!(!get("SELECT regexp_fields('b', 'a\x1fb\x1fc', 0, 2)"));
+    assert!(get("SELECT regexp_fields('^c$', 'a\x1fb\x1fc', 0, 2)"));
+    assert!(!get("SELECT regexp_fields('a.b', 'a\x1fb\x1fc', 0, 1)"));
+    assert!(get("SELECT regexp_fields('c', 'a\x1fb\x1fc')"));
+    assert!(!get("SELECT regexp_fields('a', 'a\x1fb', 5)"));
+    assert!(!get("SELECT regexp_fields('a', NULL, 0)"));
+}
