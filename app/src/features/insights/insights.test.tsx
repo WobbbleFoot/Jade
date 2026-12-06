@@ -371,9 +371,14 @@ describe("Insights in the new look (AW-READ-a2, DESIGN_SYSTEM §2.2, §2.3, §2.
     const header = title.closest("header");
     expect(header).not.toHaveClass("border-b");
     expect(rootOf()).not.toHaveClass("bg-content");
-    // The page column: the title and the tree each sit in it, at most --width-page wide.
-    expect(header?.closest(".max-w-page")).not.toBeNull();
-    expect(screen.getByRole("treegrid").closest(".max-w-page")).not.toBeNull();
+    // A data table keeps its columns (§5.8a): the full width, no page cap on the title or the
+    // tile's column, both inset alike so they line up.
+    const tileColumn = screen.getByRole("treegrid").closest("[data-tile]")?.parentElement;
+    for (const el of [header, tileColumn]) {
+      expect(el).toHaveClass("px-8");
+      expect(el).not.toHaveClass("max-w-page");
+      expect(el).not.toHaveClass("mx-auto");
+    }
   });
 
   it("puts the tree in one tile, with reading rows and ui column headers", async () => {

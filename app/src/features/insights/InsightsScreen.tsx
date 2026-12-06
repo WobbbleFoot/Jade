@@ -54,11 +54,12 @@ const PERIODS = [
 const NOOP = () => undefined;
 
 /**
- * The page column (§2.3, as `COLUMN` in home/layout.ts) without the screen scroller: the tree
- * virtualises against its own scroller and the deck and card views own theirs, so the screen
- * itself doesn't scroll. The title sits at the top of the column, the tree tile under it.
+ * The page inset (§2.3 `px-8`) without the page cap: the Dashboard is a data table, and a table
+ * keeps its columns (§5.8a), so it takes the full width; the 980 px cap is for tile grids and
+ * prose. The title and the tile's column share the inset, so they line up. No screen scroller:
+ * the tree virtualises against its own scroller and the deck and card views own theirs.
  */
-const PAGE = "mx-auto flex w-full max-w-page flex-col px-8";
+const PAGE = "flex w-full flex-col px-8";
 
 export function InsightsScreen({
   headingLevel = 1,
