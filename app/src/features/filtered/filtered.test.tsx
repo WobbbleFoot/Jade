@@ -10,6 +10,7 @@ import { installMockIpc } from "../../ipc/mock/install";
 import type { FilteredApi } from "./api";
 import { CustomStudyDialog } from "./CustomStudyDialog";
 import { FilteredDeckSheet } from "./FilteredDeckSheet";
+import { STRINGS } from "./strings";
 
 configure({ asyncUtilTimeout: 5000 });
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
@@ -104,6 +105,84 @@ describe("FilteredDeckSheet", () => {
   });
 });
 
+describe("FilteredDeckSheet structure (DESIGN_SYSTEM §3 grouped form, §5.11)", () => {
+  const OLD_TYPE =
+    /(^|\s)(text-(footnote|subheadline|callout|headline|body|title-[123]|large-title|numeral-xl)|shadow-raised)(\s|$)/;
+  const oldTokens = (root: Element) =>
+    [root, ...root.querySelectorAll("*")]
+      .map((el) => el.getAttribute("class") ?? "")
+      .filter((c) => OLD_TYPE.test(c));
+  /** Both optional groups open: the second search and the preview delays. */
+  const openAll = async () => {
+    const user = userEvent.setup();
+    const api: FilteredApi = { ...commands, searchCards: () => ok([1, 2, 3]) };
+    renderThemed(<FilteredDeckSheet open onOpenChange={() => undefined} deckId={0} api={api} />);
+    const dialog = await screen.findByRole("dialog", { name: STRINGS.sheet.createTitle });
+    await user.click(within(dialog).getByRole("switch", { name: STRINGS.sheet.second }));
+    await user.click(
+      within(dialog).getByRole("switch", { name: new RegExp(STRINGS.sheet.reschedule) }),
+    );
+    return { user, dialog };
+  };
+
+  it("sets the second search as a group on the sheet, not an outlined box", async () => {
+    const { dialog } = await openAll();
+    const group = within(dialog).getByRole("group", { name: STRINGS.sheet.secondTitle });
+    expect(group).not.toHaveClass("border");
+    expect(group).not.toHaveClass("border-separator");
+  });
+
+  it("sets the preview delays as grouped rows with hairlines, not an outlined box", async () => {
+    const { dialog } = await openAll();
+    const group = within(dialog).getByRole("group", { name: STRINGS.sheet.previewDelays });
+    expect(group).not.toHaveClass("border");
+    expect(group).not.toHaveClass("border-separator");
+    const row = within(group)
+      .getByRole("textbox", { name: STRINGS.sheet.again })
+      .closest("[class*='min-h-(--row-list)']");
+    expect(row?.parentElement?.className).toMatch(/before:bg-separator/);
+  });
+
+  it("sets the preview delays on the sheet itself: no tile surface, heading flush", async () => {
+    const { dialog } = await openAll();
+    const group = within(dialog).getByRole("group", { name: STRINGS.sheet.previewDelays });
+    // Only the steppers' own field shells (outlined inputs) may be bg-content; no tile surface.
+    const surfaces = [group, ...group.querySelectorAll("*")].filter(
+      (el) => el.classList.contains("bg-content") && !el.classList.contains("ring-control-border"),
+    );
+    expect(surfaces).toEqual([]);
+    const heading = within(group).getByText(STRINGS.sheet.previewDelays);
+    expect(heading).toHaveClass("text-ui", "text-label-2");
+    expect(heading).not.toHaveClass("px-6");
+  });
+
+  it("renders no old type token, counting matches included", async () => {
+    const { user, dialog } = await openAll();
+    const search = within(dialog).getAllByRole("textbox", {
+      name: new RegExp(`^${STRINGS.sheet.search}`),
+    })[0];
+    if (search) await user.type(search, "is:due");
+    expect(await within(dialog).findAllByText(STRINGS.sheet.matches(3))).not.toHaveLength(0);
+    expect(oldTokens(dialog)).toEqual([]);
+  });
+
+  it("sets the sheet's choices in reading", async () => {
+    const { dialog } = await openAll();
+    expect(within(dialog).getByText(STRINGS.sheet.second)).toHaveClass("text-reading");
+    expect(within(dialog).getByText(STRINGS.sheet.reschedule)).toHaveClass("text-reading");
+  });
+
+  it("titles the sheet in section-title", async () => {
+    const { dialog } = await openAll();
+    expect(within(dialog).getByText(STRINGS.sheet.createTitle)).toHaveClass("text-section-title");
+  });
+
+  it("has exactly one filled primary pill", async () => {
+    const { dialog } = await openAll();
+    expect(dialog.querySelectorAll('[data-variant="primary"]')).toHaveLength(1);
+  });
+});
+
 describe("CustomStudyDialog", () => {
   const setup = (api: Partial<FilteredApi> = {}) => {
     const requests: CustomStudyRequest[] = [];
@@ -178,5 +257,84 @@ describe("CustomStudyDialog", () => {
       expect(within(dialog).getByRole("button", { name: "OK" })).toBeEnabled();
     });
     expect(onApplied).not.toHaveBeenCalled();
+  });
+  describe("structure (DESIGN_SYSTEM §3 grouped form, §5.11)", () => {
+    const OLD_TYPE =
+      /(^|\s)(text-(footnote|subheadline|callout|headline|body|title-[123]|large-title|numeral-xl)|shadow-raised)(\s|$)/;
+    const oldTokens = (root: Element) =>
+      [root, ...root.querySelectorAll("*")]
+        .map((el) => el.getAttribute("class") ?? "")
+        .filter((c) => OLD_TYPE.test(c));
+    const openCram = async (api: Partial<FilteredApi> = {}) => {
+      const { user } = setup(api);
+      const dialog = await screen.findByRole("dialog", { name: STRINGS.custom.title });
+      await user.click(
+        await within(dialog).findByRole("radio", { name: STRINGS.custom.kinds.cram }),
+      );
+      return { user, dialog };
+    };
+
+    it("sets the tag picker as a grouped list with hairlines, not an outlined box", async () => {
+      const { dialog } = await openCram();
+      const include = within(dialog).getByRole("group", { name: STRINGS.custom.include });
+      expect(include).not.toHaveClass("border");
+      expect(include).not.toHaveClass("border-separator");
+      const row = within(include).getByRole("checkbox", { name: "verbs" }).closest("label");
+      expect(row?.parentElement).toHaveClass("divide-y", "divide-separator");
+    });
+
+    it("sets the tag list as a tile on a sheet (fill-3), not the page tile surface", async () => {
+      const { dialog } = await openCram();
+      const include = within(dialog).getByRole("group", { name: STRINGS.custom.include });
+      const list = within(include).getByRole("checkbox", { name: "verbs" }).closest("[data-tile]");
+      expect(list).toHaveClass("bg-fill-3");
+      expect(list).not.toHaveClass("bg-content");
+    });
+
+    it("renders no old type token, with tags, with no match and with no tags", async () => {
+      const { user, dialog } = await openCram();
+      expect(oldTokens(dialog)).toEqual([]);
+      const include = within(dialog).getByRole("group", { name: STRINGS.custom.include });
+      await user.type(within(include).getByRole("textbox"), "zzz");
+      expect(within(include).getByText(STRINGS.custom.noTagMatch)).toBeInTheDocument();
+      expect(oldTokens(dialog)).toEqual([]);
+    });
+
+    it("renders no old type token when the collection has no tags", async () => {
+      const { dialog } = await openCram({
+        schedulerCustomStudyDefaults: () =>
+          ok({ extendNew: 5, extendReview: 0, availableNew: 12, availableReview: 40, tags: [] }),
+      });
+      expect(within(dialog).getAllByText(STRINGS.custom.noTags)).toHaveLength(2);
+      expect(oldTokens(dialog)).toEqual([]);
+    });
+
+    it("sets the study choices in reading", async () => {
+      const { dialog } = await openCram();
+      for (const label of Object.values(STRINGS.custom.kinds)) {
+        expect(within(dialog).getByText(label)).toHaveClass("text-reading");
+      }
+    });
+
+    it("names the tag filter's clear button from the strings module, not a literal", async () => {
+      const clear: unknown = STRINGS.custom.tagFilterClear;
+      expect(clear).toEqual(expect.any(String));
+      const { user, dialog } = await openCram();
+      const include = within(dialog).getByRole("group", { name: STRINGS.custom.include });
+      await user.type(within(include).getByRole("textbox"), "v");
+      expect(
+        within(include).getByRole("button", { name: STRINGS.custom.tagFilterClear }),
+      ).toBeInTheDocument();
+    });
+
+    it("titles the sheet in section-title", async () => {
+      const { dialog } = await openCram();
+      expect(within(dialog).getByText(STRINGS.custom.title)).toHaveClass("text-section-title");
+    });
+
+    it("has exactly one filled primary pill", async () => {
+      const { dialog } = await openCram();
+      expect(dialog.querySelectorAll('[data-variant="primary"]')).toHaveLength(1);
+    });
   });
 });

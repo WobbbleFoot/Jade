@@ -103,6 +103,7 @@ export const STRINGS = {
     include: t("filtered.custom.include"),
     exclude: t("filtered.custom.exclude"),
     tagFilter: t("filtered.custom.tagFilter"),
+    tagFilterClear: t("filtered.custom.tagFilterClear"),
     noTags: t("filtered.custom.noTags"),
     noTagMatch: t("filtered.custom.noTagMatch"),
     decrement: t("filtered.custom.decrement"),
