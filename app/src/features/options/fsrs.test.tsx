@@ -357,6 +357,19 @@ describe("FSRS job ids come from the core (JOBID-UI)", { timeout: 20_000 }, () =
     const api = withApi({ jobsNewId: refused(), schedulerFsrsComputeParams: compute });
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
     await user.click(await screen.findByRole("button", { name: "Tune to my reviews" }));
+    // Two alerts: the optimisation's own failure, and the workload chart's, which asks for its id
+    // only after a 250 ms debounce. Wait for each one by its text: under load the debounced one
+    // came after the default second and the count below saw only one (FLAKE-VITEST-LOAD).
+    expect(
+      await screen.findByText("That didn’t finish. Your options are unchanged."),
+    ).toBeVisible();
+    expect(
+      await screen.findByText(
+        "The workload preview isn’t available right now.",
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeVisible();
     await waitFor(() => {
       expect(screen.getAllByRole("alert").length).toBeGreaterThan(1);
     });

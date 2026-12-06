@@ -35,9 +35,16 @@ function renderAdd(props: Parameters<typeof AddWindow>[0] = {}) {
   );
 }
 
+/** How long the first load (note types, decks, the note's fields) may take under the parallel gate run. */
+const FIRST_LOAD_MS = 10_000;
+/** How long the self-focus after mount may take: one animation frame, which load can stretch. */
+const SLOW_FRAME_MS = 5_000;
+/** How long an add may take to start the next note (notetypes_get + notes_new, then a re-render). */
+const NEXT_NOTE_MS = 10_000;
+
 /** A field's editable box; the first load can be slow under the parallel gate run. */
 function findField(name: string) {
-  return screen.findByRole("textbox", { name }, { timeout: 10_000 });
+  return screen.findByRole("textbox", { name }, { timeout: FIRST_LOAD_MS });
 }
 
 /**
@@ -52,6 +59,22 @@ async function typeInto(name: string, text: string) {
     editor.chain().focus().selectAll().insertContent(text).run();
     await Promise.resolve();
   });
+  // TipTap moves DOM focus one animation frame later; a shortcut pressed before then is lost.
+  await focusLanded(box);
+}
+
+/**
+ * Waits until the browser focus is in `box`. Field editors focus themselves one animation frame
+ * after mount or a `focus()` command (TipTap's delayed focus), and a key pressed before that goes
+ * to <body>, outside the window's ⌘↩/⌘P handler (FLAKE-VITEST-LOAD).
+ */
+async function focusLanded(box: HTMLElement) {
+  await waitFor(
+    () => {
+      expect(box).toHaveFocus();
+    },
+    { timeout: SLOW_FRAME_MS },
+  );
 }
 
 describe("helpers", () => {
@@ -114,8 +137,12 @@ describe("Add window", { timeout: 30_000 }, () => {
         expect.any(Number),
       );
     });
-    // Toast with Edit opens the new note.
-    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    // Toast with Edit opens the new note. The toast shows only once the add has started the next
+    // note (two more IPC round trips and a re-render of every field), which under a loaded gate run
+    // can take longer than the default second.
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit" }, { timeout: NEXT_NOTE_MS }),
+    );
     expect(onEdit).toHaveBeenCalledWith(expect.any(Number));
     // Sticky Back kept, Front cleared.
     await waitFor(() => {
@@ -181,9 +208,7 @@ describe("Add window", { timeout: 30_000 }, () => {
     const front = await findField("Front");
     // The editor focuses itself on mount, which closes any popup opened before it lands. Opening
     // the list first made this flaky on slow runners (the popup closed straight after the click).
-    await waitFor(() => {
-      expect(front).toHaveFocus();
-    });
+    await focusLanded(front);
     await userEvent.click(screen.getByRole("combobox", { name: "Note type" }));
     await userEvent.click(await screen.findByRole("option", { name: "Cloze" }));
     await typeInto("Text", "no cloze here");
@@ -279,7 +304,10 @@ describe("preview of blank fields (CARDSTAB-PREVIEW-FILL)", { timeout: 30_000 },
   it("asks core to fill blank fields, so a blank Front shows (Front), not a blank card", async () => {
     const render = vi.fn(commands.renderNotePreview);
     renderAdd({ api: withApi({ renderNotePreview: render }) });
-    await findField("Front");
+    const front = await findField("Front");
+    // Without this the ⌘P below could reach <body> and the preview never opened (failed in CI at
+    // 1091 ms; a longer find timeout does not help, the key press is lost).
+    await focusLanded(front);
     await userEvent.keyboard("{Control>}p{/Control}");
     const panel = await screen.findByRole("complementary", { name: "Preview" });
     expect(await within(panel).findByTitle("Preview of Card 1")).toBeInTheDocument();
