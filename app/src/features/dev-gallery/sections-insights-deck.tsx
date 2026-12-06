@@ -71,7 +71,7 @@ export function SeededQueries({ seeds, children }: { seeds: Seed[]; children: Re
 function Box({ children, tall = false }: { children: ReactNode; tall?: boolean }) {
   return (
     <div
-      className={`flex ${tall ? "h-[60rem]" : "h-[32rem]"} w-full max-w-6xl overflow-hidden rounded-lg border border-separator bg-content`}
+      className={`flex ${tall ? "h-[64rem]" : "h-[32rem]"} w-full max-w-6xl overflow-hidden rounded-lg border border-separator bg-window`}
     >
       {children}
     </div>

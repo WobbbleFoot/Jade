@@ -61,7 +61,7 @@ function Demo({
   rows?: React.ComponentProps<typeof CardDetail>["cardStatRows"];
 }): ReactNode {
   return (
-    <div className="flex h-[40rem] w-full max-w-3xl overflow-hidden rounded-lg border border-separator bg-content">
+    <div className="flex h-[40rem] w-full max-w-3xl overflow-hidden rounded-lg border border-separator bg-window">
       <SeededQueries seeds={seeds}>
         <CardDetail
           cardId={id}

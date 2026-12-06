@@ -21,7 +21,7 @@ const FAILING: Seed = {
 
 function Box({ seed, children }: { seed: Seed; children?: ReactNode }) {
   return (
-    <div className="flex h-96 w-full max-w-6xl overflow-hidden rounded-lg border border-separator bg-content">
+    <div className="flex h-96 w-full max-w-6xl overflow-hidden rounded-lg border border-separator bg-window">
       <SeededQueries seeds={[seed]}>
         {children ?? <InsightsScreen headingLevel={4} />}
       </SeededQueries>
