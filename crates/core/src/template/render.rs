@@ -174,12 +174,10 @@ impl<'a> Renderer<'a> {
     }
 }
 
-/// Anki's `flag_name`: `flag1`…`flag7`, else empty.
+/// Anki's `flag_name`: `flag<n>` for the card's raw flag byte, so an unflagged card gives
+/// `flag0` (rslib/src/notetype/render.rs:182-195, `format!("flag{n}")`).
 fn flag_name(flag: u8) -> Cow<'static, str> {
-    match flag {
-        1..=7 => Cow::Owned(format!("flag{flag}")),
-        _ => Cow::Borrowed(""),
-    }
+    Cow::Owned(format!("flag{flag}"))
 }
 
 /// Only whitespace and bare `<br>`/`<div>` tags (Anki's `field_is_empty`).

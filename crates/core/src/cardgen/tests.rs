@@ -340,12 +340,15 @@ fn cloze_makes_one_card_per_number() {
     assert_eq!(ords(&cloze(), &note(&["{{c0::x}}", ""])), Vec::<u16>::new());
 }
 
-/// Only fields read through `{{cloze:…}}` on the front contribute cloze numbers.
+/// Every field contributes cloze numbers, not only those the front reads with `cloze:`: Anki's
+/// `new_cards_required_cloze` calls `cloze_number_in_fields(note.fields())`
+/// (rslib/src/notetype/cardgen.rs:160-181, cloze.rs:482-488). Parity correction
+/// (CARDGEN-PARITY-2): this was `cloze_numbers_come_from_cloze_fields_only` expecting `[1]`.
 #[test]
-fn cloze_numbers_come_from_cloze_fields_only() {
+fn cloze_numbers_come_from_all_fields() {
     assert_eq!(
-        ords(&cloze(), &note(&["{{c2::a}}", "{{c7::ignored}}"])),
-        [1]
+        ords(&cloze(), &note(&["{{c2::a}}", "{{c7::not on the front}}"])),
+        [1, 6]
     );
     let nt = notetype(
         NotetypeKind::Cloze,
@@ -353,10 +356,38 @@ fn cloze_numbers_come_from_cloze_fields_only() {
         &["{{cloze:Text}}{{text:cloze:Extra}}"],
     );
     assert_eq!(ords(&nt, &note(&["{{c2::a}}", "{{c7::b}}"])), [1, 6]);
+    // A field the template never mentions counts too.
+    let nt = notetype(
+        NotetypeKind::Cloze,
+        &["Text", "Unused"],
+        &["{{cloze:Text}}"],
+    );
+    assert_eq!(ords(&nt, &note(&["no clozes", "{{c3::x}}"])), [2]);
 }
 
+/// Anki caps the card ord at 499 (`cloze_ord.saturating_sub(1).min(499)`, cardgen.rs:170).
+/// Anki would add one card per number above 500, all at ord 499 (Check Database later deletes
+/// the duplicates); Jade de-duplicates and never writes a duplicate ord (master,
+/// CARDGEN-PARITY-2 answer 1; recorded in ANALYSIS §11.5).
 #[test]
-fn cloze_cards_use_the_template_override() {
+fn cloze_ord_is_capped_at_499_without_duplicates() {
+    let text = "{{c499::a}} {{c500::b}} {{c501::c}} {{c9000::d}}";
+    assert_eq!(ords(&cloze(), &note(&[text, ""])), [498, 499]);
+
+    let mut col = col();
+    let nt = add_notetype(&mut col, cloze());
+    let (note, added) = add_note(&mut col, &nt, &[text, ""], DeckId::DEFAULT);
+    assert_eq!(added, 2);
+    let ords: Vec<_> = cards(&col, note.id).iter().map(|c| c.0).collect();
+    assert_eq!(ords, [498, 499]);
+    assert_eq!(regenerate(&mut col, &note, DeckId::DEFAULT), 0);
+}
+
+/// Cloze cards never take the template's deck override: Anki's cloze path sets
+/// `did: extracted.deck_id` (cardgen.rs:172-178). Parity correction (CARDGEN-PARITY-2): this was
+/// `cloze_cards_use_the_template_override` expecting `Some(DeckId(9))`.
+#[test]
+fn cloze_cards_ignore_the_template_override() {
     let mut nt = cloze();
     nt.templates[0].config.target_deck_id = Some(DeckId(9));
     let required = col()
@@ -366,9 +397,94 @@ fn cloze_cards_use_the_template_override() {
         required,
         [CardToGenerate {
             ord: 1,
-            target_deck_id: Some(DeckId(9))
+            target_deck_id: None
         }]
     );
+}
+
+#[test]
+fn cloze_cards_go_to_the_requested_deck_despite_an_override() {
+    let mut col = col();
+    let chosen = add_deck(&mut col, "Chosen");
+    let override_deck = add_deck(&mut col, "Override");
+    let mut nt = cloze();
+    nt.templates[0].config.target_deck_id = Some(override_deck);
+    let nt = add_notetype(&mut col, nt);
+    let (note, added) = add_note(&mut col, &nt, &["{{c1::a}} {{c2::b}}", ""], chosen);
+    assert_eq!(added, 2);
+    assert_eq!(cards(&col, note.id), [(0, chosen, 1), (1, chosen, 1)]);
+}
+
+/// The forced card 0 (`ensure_not_empty`) ignores the template deck override: Anki gives it
+/// `did: extracted.deck_id` (cardgen.rs:107-114), which is `None` for a note without cards.
+#[test]
+fn forced_card_zero_ignores_the_template_override() {
+    let mut col = col();
+    let chosen = add_deck(&mut col, "Chosen");
+    let override_deck = add_deck(&mut col, "Override");
+    let mut nt = basic();
+    nt.templates[0].config.target_deck_id = Some(override_deck);
+    let nt = add_notetype(&mut col, nt);
+    let (note, added) = add_note(&mut col, &nt, &["", "a"], chosen);
+    assert_eq!(added, 1);
+    assert_eq!(cards(&col, note.id), [(0, chosen, 1)]);
+    // A front that renders still takes the override.
+    let (note, _) = add_note(&mut col, &nt, &["q", ""], chosen);
+    assert_eq!(cards(&col, note.id), [(0, override_deck, 2)]);
+}
+
+/// One `nextPos` per note, taken lazily, and each card applies its own deck's preset insert
+/// order to it (Anki `due_for_deck`, cardgen.rs:315-342; `add_generated_cards` :299-313).
+#[test]
+fn insert_order_follows_each_cards_deck_preset() {
+    let mut col = col();
+    let random_preset = col
+        .add_deck_config(
+            "Random",
+            Some(crate::deckconfig::DeckConfigInner {
+                new_card_insert_order: NewCardInsertOrder::Random,
+                ..Default::default()
+            }),
+        )
+        .unwrap()
+        .output;
+    let random_deck = add_deck(&mut col, "Random");
+    let mut deck = col.get_deck(random_deck).unwrap().unwrap();
+    match &mut deck.kind {
+        DeckKind::Normal(normal) => normal.config_id = random_preset,
+        DeckKind::Filtered(_) => panic!("filtered"),
+    }
+    col.update_deck(deck).unwrap();
+    col.transact(Op::UpdateConfig, |col| {
+        col.set_config(ConfigKey::NextNewCardPosition, &5u32)
+    })
+    .unwrap();
+    let random = i32::try_from(random_position(5)).unwrap();
+    assert_ne!(random, 5);
+
+    // Card 1 goes to the Random deck: only it is randomised.
+    let mut nt = reversed();
+    nt.templates[1].config.target_deck_id = Some(random_deck);
+    let nt = add_notetype(&mut col, nt);
+    let (note, _) = add_note(&mut col, &nt, &["q", "a"], DeckId::DEFAULT);
+    assert_eq!(
+        cards(&col, note.id),
+        [(0, DeckId::DEFAULT, 5), (1, random_deck, random)]
+    );
+    assert_eq!(next_pos(&col), Some(6));
+
+    // Card 0 goes to the Random deck: card 1 still gets the plain position.
+    let random = i32::try_from(random_position(6)).unwrap();
+    let mut nt = reversed();
+    nt.name = "Random first".into();
+    nt.templates[0].config.target_deck_id = Some(random_deck);
+    let nt = add_notetype(&mut col, nt);
+    let (note, _) = add_note(&mut col, &nt, &["q", "a"], DeckId::DEFAULT);
+    assert_eq!(
+        cards(&col, note.id),
+        [(0, random_deck, random), (1, DeckId::DEFAULT, 6)]
+    );
+    assert_eq!(next_pos(&col), Some(7));
 }
 
 // generate_cards_for_note

@@ -9,11 +9,13 @@
 //!   tagged note; a real field of the same name wins). `{{FrontSide}}` and the renderer's
 //!   `c<ord>` pseudo-field are empty, and literal text alone never makes a card. A template
 //!   that doesn't parse makes no card.
-//! - Cloze note types: one card per cloze number found in the fields the first template uses
-//!   with the `cloze` filter; `ord = n − 1`.
+//! - Cloze note types: one card per cloze number found in any of the note's fields;
+//!   `ord = min(n − 1, 499)`, de-duplicated (Anki would repeat ord 499; a Jade difference).
+//!   Cloze cards and the forced card 0 never take a template deck override.
 //! - [`Collection::generate_cards_for_note`] only adds missing ords; it never removes cards.
 
-use std::collections::{BTreeSet, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -34,11 +36,15 @@ mod tests;
 /// A card that should exist for a note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CardToGenerate {
-    /// 0-based template index (cloze: number − 1).
+    /// 0-based template index (cloze: number − 1, at most [`MAX_CLOZE_ORD`]).
     pub ord: u16,
-    /// Template deck override, if any.
+    /// Template deck override, if any (always `None` for cloze cards, as in Anki).
     pub target_deck_id: Option<DeckId>,
 }
+
+/// The highest card ord a cloze number makes (Anki's `.min(499)`,
+/// rslib/src/notetype/cardgen.rs:170).
+const MAX_CLOZE_ORD: u16 = 499;
 
 /// One template's pre-parsed question and deck override.
 struct SingleCardGenContext {
@@ -51,8 +57,10 @@ struct SingleCardGenContext {
 pub(crate) struct CardGenContext<'a> {
     notetype: &'a Notetype,
     cards: Vec<SingleCardGenContext>,
-    /// Cloze note types: indexes of the fields read with the `cloze` filter.
-    cloze_fields: HashSet<usize>,
+    /// Requested deck → (deck the card goes to, its preset inserts new cards randomly), read
+    /// once per context (Anki's `CardGenCache.deck_configs`, rslib/src/notetype/cardgen.rs:
+    /// 315-342). Decks don't change while cards are generated inside one transaction.
+    decks: RefCell<HashMap<DeckId, (DeckId, bool)>>,
 }
 
 impl<'a> CardGenContext<'a> {
@@ -65,25 +73,10 @@ impl<'a> CardGenContext<'a> {
                 target_deck_id: template.config.target_deck_id.filter(|id| id.0 != 0),
             })
             .collect();
-        let cloze_fields = if notetype.is_cloze() {
-            cards
-                .first()
-                .and_then(|card| card.template.as_ref())
-                .map(|template| {
-                    template
-                        .cloze_field_names()
-                        .into_iter()
-                        .filter_map(|name| notetype.fields.iter().position(|f| f.name == name))
-                        .collect()
-                })
-                .unwrap_or_default()
-        } else {
-            HashSet::new()
-        };
         Self {
             notetype,
             cards,
-            cloze_fields,
+            decks: RefCell::default(),
         }
     }
 
@@ -115,20 +108,23 @@ impl<'a> CardGenContext<'a> {
             .collect()
     }
 
+    /// Anki's `new_cards_required_cloze` (rslib/src/notetype/cardgen.rs:160-181): the cloze
+    /// numbers of **every** field (`cloze_number_in_fields(note.fields())`, cloze.rs:482-488),
+    /// `ord = min(n − 1, 499)`, and no template deck override (`did: extracted.deck_id`).
+    /// Numbers above 500 all map to ord 499; Anki would then add one card per number (Check
+    /// Database deletes the duplicates later), Jade adds one (master, CARDGEN-PARITY-2).
     fn cards_required_cloze(&self, note: &Note) -> Vec<CardToGenerate> {
-        let mut numbers = BTreeSet::new();
-        for (idx, text) in note.fields.iter().enumerate() {
-            if self.cloze_fields.contains(&idx) {
-                numbers.extend(crate::cloze::cloze_ordinals(text));
-            }
-        }
-        let target_deck_id = self.cards.first().and_then(|card| card.target_deck_id);
-        numbers
-            .into_iter()
-            .map(|number| CardToGenerate {
-                // `cloze_ordinals` never yields 0.
-                ord: number.saturating_sub(1),
-                target_deck_id,
+        let ords: BTreeSet<u16> = note
+            .fields
+            .iter()
+            .flat_map(|text| crate::cloze::cloze_ordinals(text))
+            // `cloze_ordinals` never yields 0.
+            .map(|number| number.saturating_sub(1).min(MAX_CLOZE_ORD))
+            .collect();
+        ords.into_iter()
+            .map(|ord| CardToGenerate {
+                ord,
+                target_deck_id: None,
             })
             .collect()
     }
@@ -255,14 +251,16 @@ impl Collection {
         Ok(CardGenContext::new(notetype).cards_required(note))
     }
 
-    /// Creates missing cards for a saved note into `deck_id` (overrides win; filtered → Default);
+    /// Creates missing cards for a saved note into `deck_id` (normal-template overrides win;
+    /// filtered → Default);
     /// new-card due from `nextPos` or random per preset. Returns cards added. Call in `transact`.
     ///
-    /// Deck per card: template override → the deck all existing cards share → `deck_id`; a deck
-    /// that is missing or filtered falls back to Default. New siblings take the position of an
-    /// existing new card; otherwise one position is taken from `nextPos` for the whole call
-    /// (randomised when the preset's insert order is Random). As in Anki, a note with no cards
-    /// that would get none gets card 0 so it is never left without cards.
+    /// Deck per card: template override (normal note types only) → the deck all existing cards
+    /// share → `deck_id`; a deck that is missing or filtered falls back to Default. New siblings
+    /// take the position of an existing new card; otherwise one position is taken from `nextPos`
+    /// for the whole call and each card randomises it when its own deck's preset inserts new
+    /// cards randomly. As in Anki, a note with no cards that would get none gets card 0 (in the
+    /// shared or requested deck, never the override) so it is never left without cards.
     pub fn generate_cards_for_note(&mut self, note: &Note, deck_id: DeckId) -> Result<u32> {
         if note.id.0 == 0 {
             return Err(AppError::invalid_input(
@@ -293,12 +291,17 @@ impl Collection {
         let existing = ExistingCards::from_info(existing);
         let mut required = ctx.cards_required(note);
         if required.is_empty() && existing.ords.is_empty() {
+            // Anki's `ensure_not_empty` card goes to `extracted.deck_id`, never the template's
+            // override (rslib/src/notetype/cardgen.rs:107-114).
             required.push(CardToGenerate {
                 ord: 0,
-                target_deck_id: ctx.cards.first().and_then(|card| card.target_deck_id),
+                target_deck_id: None,
             });
         }
-        let mut shared_due = existing.due;
+        // One `nextPos` per note, taken when the first card needs it; each card then applies
+        // its own deck's preset insert order (Anki `due_for_deck`, cardgen.rs:315-342). An
+        // existing new sibling's position wins (`add_generated_cards`, :299-313).
+        let mut next_position = None;
         let mut added = 0;
         for wanted in required {
             if existing.ords.contains(&wanted.ord) {
@@ -308,13 +311,23 @@ impl Collection {
                 .target_deck_id
                 .or(existing.deck_id)
                 .unwrap_or(deck_id);
-            let (did, config_id) = self.deck_for_adding(requested)?;
-            let due = match shared_due {
+            let (did, random) = self.cached_deck_for_adding(ctx, requested)?;
+            let due = match existing.due {
                 Some(due) => due,
                 None => {
-                    let due = self.due_for_new_card(config_id)?;
-                    shared_due = Some(due);
-                    due
+                    let position = match next_position {
+                        Some(position) => position,
+                        None => {
+                            let position = self.next_new_card_position()?;
+                            next_position = Some(position);
+                            position
+                        }
+                    };
+                    if random {
+                        random_position(position)
+                    } else {
+                        position
+                    }
                 }
             };
             let mut card = Card {
@@ -393,17 +406,29 @@ impl Collection {
         Ok((DeckId::DEFAULT, config_id))
     }
 
-    /// Takes the next `nextPos` and randomises it if the preset inserts new cards randomly.
-    fn due_for_new_card(&mut self, config_id: DeckConfigId) -> Result<u32> {
+    /// [`Self::deck_for_adding`] and whether that deck's preset inserts new cards randomly,
+    /// read once per `ctx` for each requested deck.
+    fn cached_deck_for_adding(
+        &self,
+        ctx: &CardGenContext<'_>,
+        requested: DeckId,
+    ) -> Result<(DeckId, bool)> {
+        if let Some(&hit) = ctx.decks.borrow().get(&requested) {
+            return Ok(hit);
+        }
+        let (did, config_id) = self.deck_for_adding(requested)?;
+        let entry = (did, self.inserts_new_cards_randomly(config_id)?);
+        ctx.decks.borrow_mut().insert(requested, entry);
+        Ok(entry)
+    }
+
+    /// Whether the preset (Default if it is missing) inserts new cards in random order.
+    fn inserts_new_cards_randomly(&self, config_id: DeckConfigId) -> Result<bool> {
         let config = match self.get_deck_config(config_id)? {
             Some(config) => Some(config),
             None => self.get_deck_config(DeckConfigId::DEFAULT)?,
         };
-        let order = config.map(|config| config.inner.new_card_insert_order);
-        let position = self.next_new_card_position()?;
-        Ok(match order {
-            Some(NewCardInsertOrder::Random) => random_position(position),
-            _ => position,
-        })
+        Ok(config
+            .is_some_and(|config| config.inner.new_card_insert_order == NewCardInsertOrder::Random))
     }
 }

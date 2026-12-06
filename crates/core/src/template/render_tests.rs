@@ -238,13 +238,15 @@ fn special_fields() {
     );
     assert_eq!(render("{{#Tags}}tagged{{/Tags}}", &c), "tagged");
 
-    // Unflagged and out-of-range flags render empty; a top-level deck is its own subdeck.
+    // Every flag byte renders as `flag<n>`, unflagged included (Anki's `flag_name` is
+    // `format!("flag{n}")`, rslib/src/notetype/render.rs:182-195). Parity correction
+    // (CARDGEN-PARITY-2): unflagged expected "[]". A top-level deck is its own subdeck.
     c.card_flag = 0;
     c.deck_name = "Default".to_owned();
     c.tags = String::new();
-    assert_eq!(render("[{{CardFlag}}]{{Subdeck}}", &c), "[]Default");
+    assert_eq!(render("[{{CardFlag}}]{{Subdeck}}", &c), "[flag0]Default");
     c.card_flag = 8;
-    assert_eq!(render("[{{CardFlag}}]", &c), "[]");
+    assert_eq!(render("[{{CardFlag}}]", &c), "[flag8]");
     assert_eq!(render("{{^Tags}}untagged{{/Tags}}", &c), "untagged");
 
     // A real field wins.
