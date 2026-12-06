@@ -43,3 +43,18 @@ Pending the master's slot (e2e/nav/* incl. deck-title, throttle, screen-change-c
 
 ## Follow-ups (named, not built)
 - (moved: the #5 leftover is fixed in this step at the master's request, see N2.)
+
+## Review round 1 (master, CHANGES_REQUESTED, 4 items) — helper N3, merged as `4bb9aaf3`
+| # | Item | Fix (sha) | Red → green → revert-red |
+|---|---|---|---|
+| 1 | Custom study read the sheet open at the press from the render closure; handlers swap in a passive effect, so Import opened in the same frame was missed (no sheet, no toast). | `8a984c5b`: one `setOverlay` wrapper sets `overlayNow` and the state together (every caller goes through it); `atPress = overlayNow.current`. | Import open + Custom Study in one `act`: red `Unable to find … Close Import to open Custom Study.` → green → same red with the fix reverted. Card Info guard still green. |
+| 2 | `study()`'s `go` after the deck-name read cancelled a newer waiting move (via fix 1). | `5d160bc7`: a `moves` counter; a Study Now without `replaceKey` drops itself when a move started since the press. | Study Now (name read held) → Decks waiting → read lands: red `Unable to find role="heading" and name "decks screen"` → green → same red. |
+| 3 | `go` compared the raw entry; `move` compares the shown route (Insights off shows Today) → race 1's stray entry came back. | `042e5158`: `go` compares `shownRoute(currentRoute(navNow.current), insightsEnabled)`. | Insights entry, Insights off, Decks waiting, Today: red at `nav-races.test.tsx:437` (Back reached the stray Decks entry) → green → same red. |
+| 4 | `overlayName` stripped only "…". | `79869a2c`: `sentenceName(title)` strips `/\s*(…\|\.\.\.)$/u`. | red `'Import...'` kept → green → same red. |
+
+- **Retarget (fix 3, my decision):** `screen-change-cancel.test.tsx` "with Insights off, Forward then Back during the hold returns to the entry it left" built its history by choosing Today while the Insights entry showed Today. Under fix 3 that is a no-op (same rule as fix 1, handoff lesson 3), so the setup changed (`ca07251d`):
+  - before: start on Insights with Insights off → Today → Decks → Back;
+  - after: start on Insights with Insights on → Today → Insights switched off (a test wrapper holds the setting) → Decks → Back.
+  - Same history (Insights shown as Today, Today, Decks), and every assertion is unchanged. It's still load-bearing: with the pre-`b0569752` early check put back, it goes red at `:339` (Back enabled).
+- **Known limit (named):** fix 2 counts every `move`, including a no-op such as Forward with nothing ahead, so such a press also drops a pending Study Now. That's acceptable: it's a press after Study Now.
+- **Checks on `4bb9aaf3`:** `src/app-frame` 46 files 358 → 362; typecheck clean; eslint/prettier clean (N3); quick PASS G0 G1 G8; G7 PASS total 2,449,679 B (+686 vs main; headroom 538,475), startup 546,025 B (+686; headroom 39,629).
