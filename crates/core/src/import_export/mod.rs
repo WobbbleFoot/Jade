@@ -28,7 +28,20 @@ mod foreign;
 mod media_name_parity_tests;
 mod other_store;
 pub(crate) mod package;
+#[cfg(test)]
+mod progress_label_tests;
 mod text;
+
+/// The progress labels imports and exports report (IMPORT-PROGRESS-LABELS). Each is a key of
+/// the import sheet's `PROGRESS` map (app/src/features/import/strings.ts); a label it doesn't
+/// know shows a generic sentence. The note type card generation reports
+/// `"progress.importingCards"` (`notetype::IMPORTING_CARDS`).
+pub(crate) mod progress_label {
+    pub(crate) const IMPORTING_NOTES: &str = "progress.importingNotes";
+    pub(crate) const IMPORTING_MEDIA: &str = "progress.importingMedia";
+    pub(crate) const EXPORTING_NOTES: &str = "progress.exportingNotes";
+    pub(crate) const EXPORTING_MEDIA: &str = "progress.exportingMedia";
+}
 
 /// `.apkg` package versions (ANALYSIS §20.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

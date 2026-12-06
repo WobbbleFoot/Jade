@@ -117,7 +117,7 @@ fn data_safety_kill_worker() {
         "import-abort" => {
             let at: u32 = std::env::var(ABORT_ENV).unwrap().parse().unwrap();
             let job = JobContext::new(CancellationToken::new(), move |p| {
-                if p.label == "importing.notes" && p.current == at {
+                if p.label == "progress.importingNotes" && p.current == at {
                     println!("ABORTING");
                     std::process::abort();
                 }

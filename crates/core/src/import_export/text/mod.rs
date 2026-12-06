@@ -311,7 +311,7 @@ impl Collection {
             for (i, record) in records.iter().enumerate() {
                 job.check_cancelled()?;
                 job.report(
-                    "importing.notes",
+                    crate::import_export::progress_label::IMPORTING_NOTES,
                     u32::try_from(i).unwrap_or(u32::MAX),
                     Some(total),
                 );
@@ -365,7 +365,7 @@ impl Collection {
         for (i, note) in notes.iter().enumerate() {
             job.check_cancelled()?;
             job.report(
-                "exporting.notes",
+                crate::import_export::progress_label::EXPORTING_NOTES,
                 u32::try_from(i).unwrap_or(u32::MAX),
                 Some(total),
             );

@@ -380,7 +380,7 @@ fn restore_media(
     for (i, (entry, target)) in targets.iter().enumerate() {
         job.check_cancelled()?;
         job.report(
-            "importing.media",
+            crate::import_export::progress_label::IMPORTING_MEDIA,
             u32::try_from(i).unwrap_or(u32::MAX),
             Some(total),
         );

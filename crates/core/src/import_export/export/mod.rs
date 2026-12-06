@@ -287,7 +287,7 @@ impl Collection {
                 legacy_zip_filename: None,
             });
             job.report(
-                "exporting.media",
+                crate::import_export::progress_label::EXPORTING_MEDIA,
                 u32::try_from(i).unwrap_or(u32::MAX),
                 Some(u32::try_from(names.len()).unwrap_or(u32::MAX)),
             );
