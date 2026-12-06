@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { DialogClose, Sheet } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
-import { FormField, FormSection } from "../../design/primitives/Field";
+import { FormField } from "../../design/primitives/Field";
 import { Select } from "../../design/primitives/Select";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
 import { Stepper } from "../../design/primitives/Stepper";
@@ -29,6 +29,9 @@ import {
 import { errorSentence } from "../../i18n/errors";
 import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { ORDER_LABELS, STRINGS } from "./strings";
+
+const DELAY_ROWS =
+  "-mx-3 flex flex-col [&>*+*]:relative [&>*+*]:before:absolute [&>*+*]:before:inset-x-3 [&>*+*]:before:top-0 [&>*+*]:before:h-(--hairline) [&>*+*]:before:bg-separator";
 
 export interface FilteredDeckSheetProps {
   open: boolean;
@@ -246,12 +249,17 @@ function SheetBody({
           />
         </FormField>
         {!config.reschedule && (
-          // Grouped form (§3): the three rows in a tile, inset hairlines between them.
-          <FormSection header={STRINGS.sheet.previewDelays}>
-            {delay(STRINGS.sheet.again, "previewAgainSecs")}
-            {delay(STRINGS.sheet.hard, "previewHardSecs")}
-            {delay(STRINGS.sheet.good, "previewGoodSecs")}
-          </FormSection>
+          <fieldset className="flex flex-col">
+            <legend className="pb-2 text-ui text-label-2">{STRINGS.sheet.previewDelays}</legend>
+            {/* Grouped rows on the sheet (§3): the rows' 12 px padding is pulled out so their text
+                sits flush with the other labels; the hairlines between them run from that text
+                edge (inset), not edge to edge. */}
+            <div className={DELAY_ROWS}>
+              {delay(STRINGS.sheet.again, "previewAgainSecs")}
+              {delay(STRINGS.sheet.hard, "previewHardSecs")}
+              {delay(STRINGS.sheet.good, "previewGoodSecs")}
+            </div>
+          </fieldset>
         )}
       </div>
     );

@@ -15,7 +15,7 @@ import { Select } from "../../design/primitives/Select";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
 import { Stepper } from "../../design/primitives/Stepper";
 import { TextField } from "../../design/primitives/TextField";
-import { TILE } from "../../design/primitives/Tile";
+import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import type { AppError, CramKind, CustomStudyDefaults, DeckId } from "../../ipc/bindings";
 import { defaultApi, type FilteredApi } from "./api";
@@ -274,11 +274,11 @@ function TagPicker({
           {visible.length === 0 ? (
             <p className="text-ui text-label-2">{S.noTagMatch}</p>
           ) : (
-            // A grouped list (§3): a tile with hairlines between rows, inset 12 px from its edges.
+            // A grouped list (§3): a tile on the sheet with hairlines between rows, inset 12 px from its edges.
             <div
               data-tile=""
               className={cx(
-                TILE,
+                TILE_ON_SHEET,
                 "flex max-h-[calc(var(--row-list)*3.5)] flex-col divide-y divide-separator overflow-y-auto px-3",
               )}
             >

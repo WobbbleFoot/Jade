@@ -139,8 +139,21 @@ describe("FilteredDeckSheet structure (DESIGN_SYSTEM §3 grouped form, §5.11)",
     expect(group).not.toHaveClass("border-separator");
     const row = within(group)
       .getByRole("textbox", { name: STRINGS.sheet.again })
-      .closest("[data-tile] > *");
-    expect(row?.parentElement).toHaveClass("divide-y", "divide-separator");
+      .closest("[class*='min-h-(--row-list)']");
+    expect(row?.parentElement?.className).toMatch(/before:bg-separator/);
+  });
+
+  it("sets the preview delays on the sheet itself: no tile surface, heading flush", async () => {
+    const { dialog } = await openAll();
+    const group = within(dialog).getByRole("group", { name: STRINGS.sheet.previewDelays });
+    // Only the steppers' own field shells (outlined inputs) may be bg-content; no tile surface.
+    const surfaces = [group, ...group.querySelectorAll("*")].filter(
+      (el) => el.classList.contains("bg-content") && !el.classList.contains("ring-control-border"),
+    );
+    expect(surfaces).toEqual([]);
+    const heading = within(group).getByText(STRINGS.sheet.previewDelays);
+    expect(heading).toHaveClass("text-ui", "text-label-2");
+    expect(heading).not.toHaveClass("px-6");
   });
 
   it("renders no old type token, counting matches included", async () => {
@@ -268,6 +281,14 @@ describe("CustomStudyDialog", () => {
       expect(include).not.toHaveClass("border-separator");
       const row = within(include).getByRole("checkbox", { name: "verbs" }).closest("label");
       expect(row?.parentElement).toHaveClass("divide-y", "divide-separator");
+    });
+
+    it("sets the tag list as a tile on a sheet (fill-3), not the page tile surface", async () => {
+      const { dialog } = await openCram();
+      const include = within(dialog).getByRole("group", { name: STRINGS.custom.include });
+      const list = within(include).getByRole("checkbox", { name: "verbs" }).closest("[data-tile]");
+      expect(list).toHaveClass("bg-fill-3");
+      expect(list).not.toHaveClass("bg-content");
     });
 
     it("renders no old type token, with tags, with no match and with no tags", async () => {
