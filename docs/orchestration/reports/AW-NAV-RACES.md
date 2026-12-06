@@ -1,8 +1,8 @@
 # AW-NAV-RACES — report (Apple Designer)
 
-**Status:** PARTIAL — built; gates, slot and the master's review pending.
+**Status:** PARTIAL — built, gates pass; the slot and the master's review pending.
 **Branch:** `agent/apple-designer/AW-NAV-RACES` from origin/main `e391fb3d`. Plan 15 (PLAN-OK; refresh accepted 2026-12-06 01:20Z).
-**Who:** helper N1 (fixes 1–5: `ad0ef893`, `c33a21e6`, `249d920f`, `e5054ff6`, `c653152e`, merged as `4dfde740`); helper N2 (the fix-4 message, the owner's choice: _N2_SHA_); the revert-red re-proof, review, gates and report are mine.
+**Who:** helper N1 (fixes 1–5: `ad0ef893`, `c33a21e6`, `249d920f`, `e5054ff6`, `c653152e`, merged as `4dfde740`); helper N2 (the fix-4 message, the owner's choice: `02195fc2` the closeFirst toast, `1b2e4f5a` the #5 leftover, merged as `47f1d0f6`); the revert-red re-proof, review, gates and report are mine.
 **Why:** the master's review of AW-REF-c3-EDGES named five narrow race paths in the frame's navigation. None loses data.
 
 ## The five fixes (`app/src/app-frame/AppFrame.tsx`; tests in the new `nav-races.test.tsx`)
@@ -22,24 +22,24 @@
   - Revert #4 → test 4 red.
   - Revert #5 → test 5 red: focus `BODY`, expected `H1`.
   - Each run: 1 failed | 5 passed (2 | 4 for the #2+#3 pair).
-- N2 (the new message): _N2_RED_GREEN_.
+- N2 (the new message): toast `02195fc2`: red `Unable to find an element with the text: Close Import to open Custom Study.` (1 failed, 5 passed) → green 7/7 (+ a unit test that `overlayName` names all five sheets) → revert-red with only the call site reverted, same error. #5 leftover `1b2e4f5a`: new test (a same-route rebuild, then Today, whose change commits before React renders the rebuild; `followHeading` spied, real behaviour kept) red `expected "vi.fn()" to be called 1 times, but got 2 times` → green 8/8 → revert-red, same error.
 
 ## The fix-4 message (owner's choice, 2026-12-06 01:37Z)
 - Asked in my session; the owner's answer, verbatim: "Say what to do (Recommended)".
 - Old (N1, reused string): "Custom Study… isn't available yet." It read as if the feature were missing.
-- New: "Close Import to open Custom Study." New key `frame.toast.closeFirst` "Close {sheet} to open {title}."; the names come from the existing action titles with the trailing "…" dropped (no new name literals). _N2_NAMES_
+- New: "Close Import to open Custom Study." New key `frame.toast.closeFirst` "Close {sheet} to open {title}."; the names come from the existing action titles with the trailing "…" dropped (no new name literals). `overlayName(id)` maps each sheet to the action that opens it: import → "Import", export → "Export", cardInfo → `openCardInfo` "Card Info", newFilteredDeck → "New Filtered Deck", customStudy → "Custom Study". The toast id stays `unavailable-customStudy`; the `unavailable` string stays for its other callers.
 - This is the only visible change in the step, and it shows only in that race.
 
 ## Tests before → after
-- `src/app-frame` vitest: _BEFORE_ → _AFTER_ (N1 added `nav-races.test.tsx`; existing nav tests `screen-change-cancel`, `study-deck`, `AppFrame` unchanged and green).
+- `src/app-frame` vitest: 328 (main) → 356 (N1) → 358 (N2), 46 files, all green on the step head `47f1d0f6` (N1 added `nav-races.test.tsx`; existing nav tests `screen-change-cancel`, `study-deck`, `AppFrame` unchanged and green).
 
 ## Checks
-- Typecheck, eslint, prettier: _CHECKS_.
-- Quick gate: _QUICK_.
-- G7: _G7_ (caps total 2,988,154 B, startup 585,654 B; main `e391fb3d` 2,448,993 / 545,339).
+- Typecheck, eslint, prettier: clean on the step head (`pnpm typecheck` both tsconfigs; N2 ran eslint `--max-warnings 0` and prettier on its files).
+- Quick gate: PASS G0 G1 (vitest 3809) G8 (paths `app/src/app-frame`, `app/src/i18n/locales/en/frame.json`).
+- G7: PASS: total 2,449,547 B (+554 vs main; headroom 538,607 B), startup 545,893 B (+554; headroom 39,761 B); benches skipped (load 23) (caps total 2,988,154 B, startup 585,654 B; main `e391fb3d` 2,448,993 / 545,339).
 
 ## Slot (e2e)
-_SLOT_
+Pending the master's slot (e2e/nav/* incl. deck-title, throttle, screen-change-cancel + keyboard.flows, ×1–3 at load < 4).
 
 ## Follow-ups (named, not built)
 - (moved: the #5 leftover is fixed in this step at the master's request, see N2.)
