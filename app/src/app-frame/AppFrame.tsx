@@ -389,6 +389,8 @@ export function AppFrame({
   );
   /** A same-route move to another entry is waiting for its render to settle (scroll, focus). */
   const settleEntry = useRef(false);
+  /** Moves started so far: a navigation that waits on a read gives way to one pressed after it. */
+  const moves = useRef(0);
   useEffect(() => {
     if (!settleEntry.current) return;
     settleEntry.current = false;
@@ -403,6 +405,7 @@ export function AppFrame({
     update: (state: NavigationState) => NavigationState,
     direction: ScreenDirection,
   ) => {
+    moves.current += 1;
     const shown = (state: NavigationState) => shownRoute(currentRoute(state), insightsEnabled);
     const onShow = shown(navNow.current);
     // A change still waiting to commit (in the hold, or its transition not yet swapped) gives way:
@@ -492,13 +495,16 @@ export function AppFrame({
   // Study opens on the deck the screen asked for (null: Study All), else the deck being looked at,
   // else the collection's current deck; its full name is the Reviewer's heading. A name that
   // cannot be read leaves the heading out. `replaceKey`: replace that Study entry, and only while
-  // it is still the one on show (the user may have left it while the deck was read).
+  // it is still the one on show (the user may have left it while the deck was read). Without it,
+  // a move started while the deck was read wins: Study doesn't open over it (or cancel it).
   const study = (deckId?: number | null, replaceKey: number | null = null) => {
     const viewed = route.screen === "deck" && route.param ? Number(route.param) : null;
     const id = deckId !== undefined ? deckId : (viewed ?? settings.lastDeckId);
+    const atPress = moves.current;
     if (id === null) openStudy(undefined, replaceKey);
     else
       void deckName(id).then((name) => {
+        if (replaceKey === null && moves.current !== atPress) return;
         openStudy(name, replaceKey);
       });
   };

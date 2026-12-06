@@ -29,6 +29,8 @@ const NAMES: Record<number, string> = { 1: "Spanish", 2: "French", 7: "Custom St
 const core = { current: null as number | null };
 /** Decks whose name can't be read (`decks_get` fails). */
 const unreadable = new Set<number>();
+/** While set, every deck-name read (`decks_get`) waits for it. */
+let namesHeld: Promise<void> | null = null;
 
 /** Study All and the Today screen's Study button open the settings' last deck: Spanish. */
 const SETTINGS: AppSettings = { ui: DEFAULT_UI_PREFS, prefs: null, lastDeckId: 1, loaded: true };
@@ -136,9 +138,10 @@ let bus: CommandBus;
 let uninstall: () => void = () => undefined;
 
 function launch() {
-  mockIPC((cmd, args) => {
+  mockIPC(async (cmd, args) => {
     if (cmd === "decks_get") {
       const id = (args as { id: number }).id;
+      if (namesHeld) await namesHeld;
       if (unreadable.has(id)) throw new Error("backend down");
       return { id, name: NAMES[id] ?? "" };
     }
@@ -168,6 +171,7 @@ beforeEach(() => {
   core.current = 1;
   sessions = 0;
   unreadable.clear();
+  namesHeld = null;
   queued = [];
   studyRead = () => Promise.resolve(core.current);
 });
@@ -380,5 +384,35 @@ describe("AW-NAV-RACES 5: two same-route moves before one render", () => {
       expect(document.activeElement?.tagName).toBe("H1");
     });
     expect(document.activeElement?.closest("main")).not.toBeNull();
+  });
+});
+
+describe("AW-NAV-RACES review: a late Study Now gives way to a newer move", () => {
+  it("reveals bug: Study Now whose deck read lands after Decks was pressed leaves Decks going", async () => {
+    installHeldApi();
+    await studySpanish();
+    const names = deferred<undefined>();
+    namesHeld = names.promise;
+    // Study Now (its deck name read held), then Decks (waiting to commit), then the read lands.
+    dispatch("studyNow");
+    dispatch("goDecks");
+    await act(async () => {
+      names.resolve(undefined);
+      await names.promise;
+    });
+    await settle();
+    await flush();
+    await heading("decks screen");
+    // No Study entry after Decks: Back goes to Study, then Today.
+    dispatch("goForward");
+    await flush();
+    await settle();
+    expect(screen.getByRole("heading", { level: 1, name: "decks screen" })).toBeInTheDocument();
+    dispatch("goBack");
+    await flush();
+    await heading("study Spanish");
+    dispatch("goBack");
+    await flush();
+    await heading("today screen");
   });
 });
