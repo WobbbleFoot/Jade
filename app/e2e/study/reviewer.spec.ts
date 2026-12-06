@@ -50,6 +50,9 @@ const FADE_FRAMES = Math.ceil(FADE_BUDGET_MS / FRAME_MS) + 1;
  * - `slow-keys`: rule 3 waits 200 ms before each key press.
  */
 const MUTATE = process.env.REVIEWER_MUTATE ?? "";
+// The proof hooks weaken nothing in CI: a stray REVIEWER_MUTATE there stops the run.
+if (MUTATE !== "" && process.env.CI)
+  throw new Error("REVIEWER_MUTATE is a local proof hook; it must not be set in CI");
 
 test.beforeEach(({ browserName }) => {
   test.skip(browserName !== "chromium", CHROMIUM_ONLY);
