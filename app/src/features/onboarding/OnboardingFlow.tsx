@@ -10,6 +10,7 @@ import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { Dialog } from "../../design/primitives/Dialog";
 import { Spinner } from "../../design/primitives/Spinner";
+import { TILE, TILE_PADDING } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import { defaultApi, ONBOARDING_DONE_KEY, type OnboardingApi } from "./api";
 import { createSampleDecks } from "./sample";
@@ -24,22 +25,28 @@ export interface OnboardingFlowProps {
   api?: OnboardingApi;
   /** After the sample decks exist. Default: go to Today. */
   onSampleCreated?: ((deckId: number) => void) | undefined;
+  /** The step to open on (0-based; 3 is the start choices). For the gallery. Default 0. */
+  initialStep?: number | undefined;
 }
 
 const SLIDES = STRINGS.slides;
 const LAST = SLIDES.length; // index of the choice step
 
-const CHOICE =
-  "flex w-full items-start gap-3 rounded-md bg-content p-3 text-start shadow-raised focus-visible:outline-2 focus-visible:outline-accent disabled:text-label-disabled";
+/**
+ * A start choice is a tile you press (§3, §5.10): flat at rest, the `press` wash on hover and
+ * press, the focus ring on the tile's own radius.
+ */
+const CHOICE = `${TILE} ${TILE_PADDING.md} press flex w-full items-start gap-4 text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:text-label-disabled`;
 
 export function OnboardingFlow({
   open,
   onClose,
   api = defaultApi,
   onSampleCreated,
+  initialStep = 0,
 }: OnboardingFlowProps) {
   const bus = useCommandBus();
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(initialStep);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -71,6 +78,8 @@ export function OnboardingFlow({
   const title = slide ? slide.title : STRINGS.choose.title;
   const description = slide ? slide.body : STRINGS.choose.body;
 
+  // Skip sits on the leading edge, so Back appearing on slide 2 never moves it; Next is last and
+  // the one filled pill (owner: "Keep all three").
   const footer = onChoose ? (
     <Button
       variant="plain"
@@ -85,6 +94,7 @@ export function OnboardingFlow({
     <>
       <Button
         variant="plain"
+        className="me-auto"
         onClick={() => {
           setStep(LAST);
         }}
@@ -93,6 +103,7 @@ export function OnboardingFlow({
       </Button>
       {step > 0 && (
         <Button
+          variant="plain"
           onClick={() => {
             setStep(step - 1);
           }}
@@ -133,13 +144,13 @@ export function OnboardingFlow({
       onOpenChange={(next) => {
         if (!next && !busy) void finish("dismissed");
       }}
-      title={title}
-      description={description}
+      title={<span className="block text-display">{title}</span>}
+      description={<span className="block text-lead">{description}</span>}
       size="lg"
       dismissible={false}
       footer={footer}
     >
-      <p className="text-footnote text-label-2">{STRINGS.progress(step + 1, LAST + 1)}</p>
+      <p className="text-ui text-label-2">{STRINGS.progress(step + 1, LAST + 1)}</p>
       {onChoose && (
         <div
           role="group"
@@ -152,6 +163,7 @@ export function OnboardingFlow({
           </span>
           <button
             type="button"
+            data-tile=""
             className={CHOICE}
             ref={(el) => {
               choices.current[0] = el;
@@ -172,14 +184,15 @@ export function OnboardingFlow({
           >
             <FileUp aria-hidden className="mt-0.5 size-5 shrink-0 text-accent-text" />
             <span className="flex flex-col">
-              <span className="text-headline text-label">{STRINGS.choose.import}</span>
-              <span id="onboarding-choice-import-hint" className="text-subheadline text-label-2">
+              <span className="text-reading font-semibold text-label">{STRINGS.choose.import}</span>
+              <span id="onboarding-choice-import-hint" className="text-ui text-label-2">
                 {STRINGS.choose.importHint}
               </span>
             </span>
           </button>
           <button
             type="button"
+            data-tile=""
             className={CHOICE}
             ref={(el) => {
               choices.current[1] = el;
@@ -202,14 +215,15 @@ export function OnboardingFlow({
               <Sparkles aria-hidden className="mt-0.5 size-5 shrink-0 text-accent-text" />
             )}
             <span className="flex flex-col">
-              <span className="text-headline text-label">{STRINGS.choose.sample}</span>
-              <span id="onboarding-choice-sample-hint" className="text-subheadline text-label-2">
+              <span className="text-reading font-semibold text-label">{STRINGS.choose.sample}</span>
+              <span id="onboarding-choice-sample-hint" className="text-ui text-label-2">
                 {STRINGS.choose.sampleHint}
               </span>
             </span>
           </button>
           <button
             type="button"
+            data-tile=""
             className={CHOICE}
             ref={(el) => {
               choices.current[2] = el;
@@ -228,14 +242,14 @@ export function OnboardingFlow({
           >
             <BookOpen aria-hidden className="mt-0.5 size-5 shrink-0 text-accent-text" />
             <span className="flex flex-col">
-              <span className="text-headline text-label">{STRINGS.choose.empty}</span>
-              <span id="onboarding-choice-empty-hint" className="text-subheadline text-label-2">
+              <span className="text-reading font-semibold text-label">{STRINGS.choose.empty}</span>
+              <span id="onboarding-choice-empty-hint" className="text-ui text-label-2">
                 {STRINGS.choose.emptyHint}
               </span>
             </span>
           </button>
           {failed && (
-            <p role="alert" className="text-subheadline text-danger-text">
+            <p role="alert" className="text-ui text-danger-text">
               {STRINGS.error.title}. {STRINGS.error.retry}.
             </p>
           )}
