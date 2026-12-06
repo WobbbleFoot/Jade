@@ -39,7 +39,15 @@
 - G7: PASS: total 2,449,547 B (+554 vs main; headroom 538,607 B), startup 545,893 B (+554; headroom 39,761 B); benches skipped (load 23) (caps total 2,988,154 B, startup 585,654 B; main `e391fb3d` 2,448,993 / 545,339).
 
 ## Slot (e2e)
-Pending the master's slot (e2e/nav/* incl. deck-title, throttle, screen-change-cancel + keyboard.flows, ×1–3 at load < 4).
+Master's slot, 2026-12-06 02:23–02:32Z, on `a221e39a` code (head `73eb2b67`), Chromium, `--workers=1`: `e2e/nav/*` (deck-title, screen-change, screen-error, sidebar-settings, throttle, v1-hide) + `e2e/a11y/keyboard.flows`.
+| Run | Load at start | Result | Time |
+|---|---|---|---|
+| 1 | 1.90 | 47/47 | 2.7 min |
+| 2 | 4.85 | 47/47 | 2.7 min |
+| 3 | 2.40 | 47/47 | 2.7 min |
+- The `Failed to fetch dynamically imported module … StatsScreen.tsx` console lines come from `screen-error.spec`, which makes a screen's code fail to load on purpose. They aren't failures.
+- The working tree was clean after each run (no baseline changes). No picture spec was run: the new toast only shows in the race.
+- Not shown in a picture: the toast appears only when Import is already open at the press, and no gallery entry covers that. The owner checks it in jade-latest before MERGE-LOCK.
 
 ## Follow-ups (named, not built)
 - (moved: the #5 leftover is fixed in this step at the master's request, see N2.)
