@@ -408,22 +408,29 @@ impl Collection {
                     .into_iter()
                     .map(|d| d.0)
                     .collect();
-                let mut stmt = db.prepare("SELECT id, did, odid FROM cards ORDER BY id")?;
-                let rows = stmt.query_map([], |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, i64>(1)?,
-                        r.get::<_, i64>(2)?,
-                    ))
-                })?;
-                let mut out = Vec::new();
-                for row in rows {
-                    let (id, did, odid) = row?;
-                    if decks.contains(&did) || decks.contains(&odid) {
-                        out.push(id);
-                    }
-                }
-                out
+                // Whole notes, like Anki's deck export (gather.rs:35-70,
+                // search_cards_of_notes_into_table.sql): every note with a card in the tree
+                // (current or home deck), then all of its cards, wherever they sit.
+                let mut stmt = db.prepare("SELECT id, nid, did, odid FROM cards ORDER BY id")?;
+                let rows = stmt
+                    .query_map([], |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            r.get::<_, i64>(1)?,
+                            r.get::<_, i64>(2)?,
+                            r.get::<_, i64>(3)?,
+                        ))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let notes: HashSet<i64> = rows
+                    .iter()
+                    .filter(|(_, _, did, odid)| decks.contains(did) || decks.contains(odid))
+                    .map(|(_, nid, _, _)| *nid)
+                    .collect();
+                rows.into_iter()
+                    .filter(|(_, nid, _, _)| notes.contains(nid))
+                    .map(|(id, _, _, _)| id)
+                    .collect()
             }
             ExportScope::Notes(note_ids) => {
                 let mut out = Vec::new();

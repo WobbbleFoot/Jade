@@ -415,3 +415,144 @@ fn deck_source(dir: &TestDir) -> Collection {
     assert_eq!(col.get_revlog_for_card(sibling).unwrap().len(), 1);
     col
 }
+
+fn read_back(path: &std::path::Path) -> crate::import_export::foreign::ImportSet {
+    let mut reader = crate::import_export::package::PackageReader::open(path).unwrap();
+    crate::import_export::foreign::ImportSet::read_package(&mut reader).unwrap()
+}
+
+/// EXPORT-DECK-SIBLING-CARDS: a deck export takes whole notes, with all their cards wherever
+/// they sit, those cards' decks and their review history, like Anki (gather.rs:35-70,
+/// storage/card/search_cards_of_notes_into_table.sql). Read back with the package reader.
+#[test]
+fn deck_export_takes_whole_notes_with_all_their_cards() {
+    let dir = TestDir::new();
+    let mut src = deck_source(&dir);
+    let lang = src.get_deck_by_name("Lang").unwrap().unwrap().id;
+    let other = src.get_deck_by_name("Other").unwrap().unwrap().id;
+    let nid = src.note_id_by_guid("guidsib1").unwrap().unwrap();
+    let sibling = src.get_cards_of_note(nid).unwrap()[1].id;
+    for with_scheduling in [true, false] {
+        let out = dir.file(&format!("lang-{with_scheduling}.apkg"));
+        let mut opts = options(ExportScope::Deck(lang), false);
+        opts.with_scheduling = with_scheduling;
+        src.export_apkg(&out, opts, &JobContext::none()).unwrap();
+        let set = read_back(&out);
+        let card = set.cards.iter().find(|c| c.id == sibling);
+        assert_eq!(card.map(|c| c.deck_id), Some(other), "sibling card");
+        assert!(set.decks.iter().any(|d| d.id == other), "deck Other");
+        // Card count: exactly the cards of the selected notes.
+        let mut want: Vec<CardId> = Vec::new();
+        for note in &set.notes {
+            want.extend(src.get_cards_of_note(note.id).unwrap().iter().map(|c| c.id));
+        }
+        want.sort();
+        let mut got: Vec<CardId> = set.cards.iter().map(|c| c.id).collect();
+        got.sort();
+        assert_eq!(got, want);
+        assert_eq!(got.len(), 9);
+        let sibling_revlog = set.revlog.iter().filter(|r| r.card_id == sibling).count();
+        assert_eq!(
+            sibling_revlog,
+            usize::from(with_scheduling),
+            "sibling revlog"
+        );
+    }
+}
+
+/// The with-scheduling deck export, imported here, against real Anki's own deck export of the
+/// same source imported into Anki (`export_deck.json`, `tools/parity/check_export.py`). Expected
+/// difference EXPORT-DECK-ODID: Jade also takes `guid0003` (cards in filtered "Cram", home "Lang");
+/// Anki's Export dialog selects by current deck only (service.rs:118, sqlwriter.rs:540-551).
+#[test]
+fn deck_export_matches_real_anki_fixture() {
+    use serde_json::{Value, json};
+    let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../testkit/fixtures/parity/export_deck.json");
+    let fixture: Value = serde_json::from_slice(&std::fs::read(fixture_path).unwrap()).unwrap();
+    let anki = &fixture["anki"]["sched"];
+    let dir = TestDir::new();
+    let mut src = deck_source(&dir);
+    let lang = src.get_deck_by_name("Lang").unwrap().unwrap().id;
+    let out = dir.file("lang.apkg");
+    src.export_apkg(
+        &out,
+        options(ExportScope::Deck(lang), false),
+        &JobContext::none(),
+    )
+    .unwrap();
+    let mut dst = new_col(&dir, "dst.anki2");
+    dst.import_apkg(
+        &out,
+        ImportAnkiPackageOptions::default(),
+        &JobContext::none(),
+    )
+    .unwrap();
+    let odid_only = |guid: &str| guid == "guid0003";
+    let sorted = |mut v: Vec<Value>| {
+        v.sort_by_key(|x| x.to_string());
+        v
+    };
+    let mut notes = Vec::new();
+    let mut cards = Vec::new();
+    let mut guid_ord = HashMap::new();
+    let note_ids: Vec<i64> = dst
+        .storage
+        .db()
+        .prepare("SELECT id FROM notes")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    for id in note_ids {
+        let n = dst.get_note(NoteId(id)).unwrap().unwrap();
+        for c in dst.get_cards_of_note(n.id).unwrap() {
+            guid_ord.insert(c.id, (n.guid.clone(), c.template_idx));
+            if !odid_only(&n.guid) {
+                cards.push(json!({
+                    "guid": n.guid, "ord": c.template_idx,
+                    "deck": dst.get_deck(c.deck_id).unwrap().unwrap().name,
+                    "type": c.ctype as i64, "queue": c.queue as i64, "due": c.due,
+                    "ivl": c.interval, "reps": c.reps, "lapses": c.lapses, "flags": c.flags,
+                }));
+            }
+        }
+        if !odid_only(&n.guid) {
+            let mut tags = n.tags.clone();
+            tags.sort();
+            notes.push(json!({"guid": n.guid, "fields": n.fields, "tags": tags}));
+        }
+    }
+    let decks: Vec<Value> = dst
+        .get_all_decks()
+        .unwrap()
+        .into_iter()
+        .filter(|d| d.name != "Cram")
+        .map(|d| json!({"name": d.name, "filtered": d.is_filtered()}))
+        .collect();
+    let revlog: Vec<Value> = dst
+        .storage
+        .db()
+        .prepare("SELECT cid, ease, ivl FROM revlog ORDER BY id")
+        .unwrap()
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .filter_map(|(cid, ease, ivl)| {
+            let (guid, ord) = guid_ord[&CardId(cid)].clone();
+            (!odid_only(&guid)).then(|| json!({"guid": guid, "ord": ord, "ease": ease, "ivl": ivl}))
+        })
+        .collect();
+    let want = |key: &str| sorted(anki[key].as_array().unwrap().clone());
+    assert_eq!(sorted(notes), want("notes"));
+    assert_eq!(sorted(cards), want("cards"));
+    assert_eq!(sorted(decks), want("decks"));
+    assert_eq!(sorted(revlog), want("revlog"));
+}
