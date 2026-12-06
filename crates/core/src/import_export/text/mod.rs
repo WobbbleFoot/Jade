@@ -565,7 +565,9 @@ impl CsvImporter<'_> {
         Ok(id)
     }
 
-    fn fields_for(&self, notetype: &Notetype, record: &[String]) -> Vec<String> {
+    /// One entry per field: `None` when the field has no mapped column or the row ends before
+    /// it, else the cell ("" included), as Anki's `gather_note_fields` (csv/import.rs:172-186).
+    fn fields_for(&self, notetype: &Notetype, record: &[String]) -> Vec<Option<String>> {
         let mapping: Vec<Option<u32>> = if self.meta.notetype_column.is_some()
             || self.meta.field_columns.is_empty()
             || Some(notetype.id) != self.meta.notetype_id
@@ -577,18 +579,19 @@ impl CsvImporter<'_> {
         } else {
             self.meta.field_columns.clone()
         };
-        let mut fields: Vec<String> = mapping
+        let mut fields: Vec<Option<String>> = mapping
             .iter()
             .map(|&column| {
-                let raw = cell(record, column).unwrap_or("");
-                if self.meta.is_html {
-                    raw.to_owned()
-                } else {
-                    escape_plain(raw)
-                }
+                cell(record, column).map(|raw| {
+                    if self.meta.is_html {
+                        raw.to_owned()
+                    } else {
+                        escape_plain(raw)
+                    }
+                })
             })
             .collect();
-        fields.resize(notetype.fields.len(), String::new());
+        fields.resize(notetype.fields.len(), None);
         fields
     }
 
@@ -609,7 +612,12 @@ impl CsvImporter<'_> {
             self.log.missing_notetype.push(log_note(NoteId(0), &fields));
             return Ok(());
         };
-        let fields = self.fields_for(&notetype, record);
+        let cells = self.fields_for(&notetype, record);
+        // A new note (and the checks and logs) take "" for a field the row doesn't fill.
+        let fields: Vec<String> = cells
+            .iter()
+            .map(|c| c.clone().unwrap_or_default())
+            .collect();
         let first =
             crate::text::normalize_field(fields.first().map_or("", String::as_str)).into_owned();
         let stripped = crate::text::strip_html_preserving_media_filenames(&first).into_owned();
@@ -649,7 +657,7 @@ impl CsvImporter<'_> {
                     self.log.conflicting.push(logged);
                 }
                 CsvDupeResolution::Update => {
-                    let changed = self.update(col, existing, fields, tags, deck_id)?;
+                    let changed = self.update(col, existing, cells, tags, deck_id)?;
                     let target = if changed {
                         &mut self.log.updated
                     } else {
@@ -675,7 +683,7 @@ impl CsvImporter<'_> {
             match self.meta.dupe_resolution {
                 CsvDupeResolution::Update => {
                     let logged = log_note(existing.id, &existing.fields);
-                    if self.update(col, existing, fields, tags, deck_id)? {
+                    if self.update(col, existing, cells, tags, deck_id)? {
                         self.log.first_field_match.push(logged);
                     } else {
                         self.log.duplicate.push(logged);
@@ -724,18 +732,24 @@ impl CsvImporter<'_> {
         Ok(id)
     }
 
-    /// Replaces the fields; tags become the row's tags when the file has a tags column, else
-    /// the existing tags plus the global ones. Missing cards go to the row's deck even when
-    /// nothing changed (Anki `update_with_note`, `:401-428`). Returns whether the note changed.
+    /// Overwrites only the fields the row fills (`Some`), keeping the others, as Anki's
+    /// `ForeignNote::into_native` (text/import.rs:587-594). Tags become the row's tags when the
+    /// file has a tags column, else the existing tags plus the global ones. Missing cards go to
+    /// the row's deck even when nothing changed (Anki `update_with_note`, `:401-428`). Returns
+    /// whether the note changed.
     fn update(
         &mut self,
         col: &mut Collection,
         mut note: Note,
-        fields: Vec<String>,
+        cells: Vec<Option<String>>,
         tags: Vec<String>,
         deck_id: DeckId,
     ) -> Result<bool> {
-        note.fields = fields;
+        for (field, cell) in note.fields.iter_mut().zip(cells) {
+            if let Some(value) = cell {
+                *field = value;
+            }
+        }
         if self.meta.tags_column.is_some() {
             note.tags = tags;
         } else {

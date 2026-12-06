@@ -1024,3 +1024,118 @@ fn filtered_deck_id_in_a_row_is_missing_and_its_name_makes_a_new_normal_deck() {
     assert_eq!(card.deck_id, plus.id);
     assert!(col.get_deck(f).unwrap().unwrap().is_filtered());
 }
+
+// --- CSV-UPDATE-KEEP-UNMAPPED: an update overwrites only the cells the row has ---
+// Anki: `gather_note_fields` (csv/import.rs:172-186) gives None for an unmapped field or a
+// cell past the row's end; `ForeignNote::into_native` (text/import.rs:587-594) overwrites only
+// `Some`, onto a clone of the existing note (`update_with_note`, :401-428).
+
+fn three_fields(col: &Collection, nid: NoteId) -> Vec<String> {
+    col.get_note(nid).unwrap().unwrap().fields
+}
+
+#[test]
+fn update_keeps_a_field_with_no_mapped_column() {
+    let mut col = col();
+    let (nid, _) = three_split(&mut col, "q", "z");
+    let log = import(&mut col, &format!("{THREE_HEAD}q\tB2\tY2\tZ2\n"), |m| {
+        m.field_columns = vec![Some(1), Some(2), None, Some(4)];
+    });
+    assert_eq!(log.first_field_match.len(), 1);
+    assert_eq!(three_fields(&col, nid), s(&["q", "B2", "y", "Z2"]));
+}
+
+#[test]
+fn update_keeps_the_fields_past_a_short_row() {
+    let mut col = col();
+    let (nid, _) = three_split(&mut col, "q", "z");
+    // The first row is full width, so all four fields are mapped; the second row is short.
+    let log = import(
+        &mut col,
+        &format!("{THREE_HEAD}other\tx\t\t\nq\tB2\n"),
+        |_| {},
+    );
+    assert_eq!(log.duplicate.len(), 1);
+    assert_eq!(log.first_field_match.len(), 1);
+    assert_eq!(three_fields(&col, nid), s(&["q", "B2", "y", "z"]));
+}
+
+#[test]
+fn update_clears_a_mapped_cell_that_is_empty() {
+    let mut col = col();
+    let (nid, _) = three_split(&mut col, "q", "z");
+    let log = import(&mut col, &format!("{THREE_HEAD}q\tB2\t\tZ2\n"), |_| {});
+    assert_eq!(log.first_field_match.len(), 1);
+    assert_eq!(three_fields(&col, nid), s(&["q", "B2", "", "Z2"]));
+}
+
+#[test]
+fn a_new_note_gets_empty_unmapped_and_missing_fields() {
+    let mut col = col();
+    three_split(&mut col, "q", "z");
+    let log = import(
+        &mut col,
+        &format!("{THREE_HEAD}other\tx\t\t\nn1\tb1\ty1\tz1\nn2\tb2\n"),
+        |m| m.field_columns = vec![Some(1), Some(2), None, Some(4)],
+    );
+    assert_eq!(log.new.len(), 2);
+    assert_eq!(
+        three_fields(&col, log.new[0].id),
+        s(&["n1", "b1", "", "z1"])
+    );
+    assert_eq!(three_fields(&col, log.new[1].id), s(&["n2", "b2", "", ""]));
+}
+
+#[test]
+fn preserve_and_duplicate_ignore_the_overlay() {
+    let mut col = col();
+    let (nid, _) = three_split(&mut col, "q", "z");
+    let row = format!("{THREE_HEAD}q\tB2\tY2\tZ2\n");
+    let unmapped = vec![Some(1), Some(2), None, Some(4)];
+    let log = import(&mut col, &row, |m| {
+        m.field_columns = unmapped.clone();
+        m.dupe_resolution = CsvDupeResolution::Preserve;
+    });
+    assert_eq!(log.first_field_match.len(), 1);
+    assert_eq!(three_fields(&col, nid), s(&["q", "back", "y", "z"]));
+    let log = import(&mut col, &row, |m| {
+        m.field_columns = unmapped;
+        m.dupe_resolution = CsvDupeResolution::Duplicate;
+    });
+    assert_eq!(log.first_field_match.len(), 1);
+    let added = log.first_field_match[0].id;
+    assert_ne!(added, nid);
+    assert_eq!(three_fields(&col, added), s(&["q", "B2", "", "Z2"]));
+    assert_eq!(three_fields(&col, nid), s(&["q", "back", "y", "z"]));
+}
+
+#[test]
+fn first_field_only_mapping_matches_and_keeps_the_rest() {
+    let mut col = col();
+    let (nid, _) = three_split(&mut col, "q", "z");
+    let before = all_notes(&col);
+    let log = import(&mut col, &format!("{THREE_HEAD}q\tB2\tY2\tZ2\n"), |m| {
+        m.field_columns = vec![Some(1), None, None, None];
+    });
+    assert!(log.new.is_empty());
+    assert_eq!(previews(&log.duplicate), vec!["q".to_owned()]);
+    assert_eq!(three_fields(&col, nid), s(&["q", "back", "y", "z"]));
+    assert_eq!(all_notes(&col), before);
+}
+
+#[test]
+fn export_then_update_import_changes_nothing() {
+    let mut col = col();
+    three_split(&mut col, "q", "z");
+    add_basic(&mut col, "b1", "a1", &["t"]);
+    add_basic(&mut col, "b2", "", &[]);
+    let before = all_notes(&col);
+    let (n, out) = export(&mut col, options(true, true));
+    assert_eq!(n, 4);
+    let log = import(&mut col, &out, |m| {
+        m.dupe_resolution = CsvDupeResolution::Update;
+    });
+    assert_eq!(log.duplicate.len(), 4);
+    assert!(log.updated.is_empty() && log.new.is_empty());
+    assert_eq!(all_notes(&col), before);
+}
