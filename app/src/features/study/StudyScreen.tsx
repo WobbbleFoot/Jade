@@ -235,6 +235,7 @@ export function StudyScreen({
             cardId={info.cardId}
             {...(onBrowse ? { onBrowse } : {})}
             onNoteSaved={() => void session.refreshCurrent()}
+            editApi={editApi}
             onOpenChange={(next) => {
               if (!next) setInfo({ cardId: info.cardId, open: false });
             }}
