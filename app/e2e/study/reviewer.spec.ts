@@ -33,6 +33,23 @@ const FADE_BUDGET_MS = 120;
 const FRAME_MS = 1000 / 60;
 /** §5.3: answer → next card. */
 const NEXT_CARD_BUDGET_MS = 50;
+/**
+ * Rules 2 and 3 count frames and in-page key gaps, not wall-clock ms (FLAKE-REVIEWER-TIMING): a
+ * busy runner stretches the time between frames and between Playwright's key presses, but not
+ * the number of frames the app needs or the page's own key timestamps.
+ *
+ * Rule 2 (b): the next card shows on one of the first 3 animation frames from the answer mark
+ * (3 frames at 60 Hz = the 50 ms of §5.3).
+ */
+const START_FRAMES = Math.round(NEXT_CARD_BUDGET_MS / FRAME_MS);
+/** Rule 2 (a): first visible → first opaque within the 120 ms fade in frames, plus the sampler's one. */
+const FADE_FRAMES = Math.ceil(FADE_BUDGET_MS / FRAME_MS) + 1;
+/**
+ * Proof hooks, OFF unless set (FLAKE-REVIEWER-TIMING red runs; the app is never changed):
+ * - `slow-start`: rule 2 holds the next card at opacity 0 for 6 frames after the answer key.
+ * - `slow-keys`: rule 3 waits 200 ms before each key press.
+ */
+const MUTATE = process.env.REVIEWER_MUTATE ?? "";
 
 test.beforeEach(({ browserName }) => {
   test.skip(browserName !== "chromium", CHROMIUM_ONLY);
@@ -134,11 +151,34 @@ interface SlotSample {
 }
 type SamplerWindow = Window & { __slotSamples?: SlotSample[]; __slotSampling?: boolean };
 
-test("rule 2: nothing moves during the next card; it starts within 50 ms and fades within 120 ms", async ({
+test("rule 2: nothing moves during the next card; it starts within 3 frames and fades within 120 ms", async ({
   page,
 }) => {
   await openStudy(page);
   await reveal(page);
+
+  if (MUTATE === "slow-start") {
+    // PROOF HOOK (REVIEWER_MUTATE=slow-start, off by default): from the answer key on, holds the
+    // active slot at opacity 0 for 6 frames, then lets the app's own fade run. (b) must go red.
+    await page.evaluate(() => {
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== "3") return;
+        window.removeEventListener("keydown", onKey, true);
+        const hold = document.createElement("style");
+        hold.textContent =
+          '[data-slot-role="active"] { opacity: 0 !important; transition: none !important; }';
+        document.head.append(hold);
+        let frames = 6;
+        const tick = () => {
+          frames -= 1;
+          if (frames > 0) requestAnimationFrame(tick);
+          else hold.remove();
+        };
+        requestAnimationFrame(tick);
+      };
+      window.addEventListener("keydown", onKey, true);
+    });
+  }
 
   // Samples the active slot (whichever slot holds the role that frame) on every animation frame.
   await page.evaluate(() => {
@@ -190,9 +230,16 @@ test("rule 2: nothing moves during the next card; it starts within 50 ms and fad
   const rest = firstFaded < 0 ? [] : after.slice(firstFaded);
   const visible = rest.find((s) => s.opacity > 0);
   const opaque = visible && rest.find((s) => s.t >= visible.t && s.opacity === 1);
-  // (a) The fade itself: first frame above 0 → first frame at 1.
+  // (a) The fade itself: first frame above 0 → first frame at 1, in frames (and ms, for the note).
+  const fadeFrames = visible && opaque ? rest.indexOf(opaque) - rest.indexOf(visible) : null;
   const fadeMs = visible && opaque ? opaque.t - visible.t : null;
-  // (b) The start: the answer (its perf mark, at the key press) → first frame above 0.
+  // (b) The start: the answer (its perf mark, at the key press) → first frame above 0. In frames:
+  // how many frames from the mark on came before it (a frame's rAF time can precede a mark set
+  // within that frame, so a frame stamped before the mark counts as none).
+  const startFrames =
+    visible && answeredAt !== null
+      ? samples.filter((s) => s.t >= answeredAt && s.t < visible.t).length
+      : null;
   const startMs = visible && answeredAt !== null ? visible.t - answeredAt : null;
   const hosts = [...new Set(samples.map((s) => s.host))];
   const round = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10);
@@ -202,7 +249,9 @@ test("rule 2: nothing moves during the next card; it starts within 50 ms and fad
     opacities: after.map((s) => Math.round(s.opacity * 100) / 100),
     // Each frame's time from the answer mark, to see where (a) and (b) spend theirs.
     frameMs: after.map((s) => round(answeredAt === null ? null : s.t - answeredAt)),
+    fadeFrames,
     fadeMs: round(fadeMs),
+    startFrames,
     startMs: round(startMs),
     hostTops: hosts,
   });
@@ -218,14 +267,39 @@ test("rule 2: nothing moves during the next card; it starts within 50 ms and fad
   expect(visible, "a frame where the next card shows").toBeDefined();
   expect(opaque, "the next card reaches full opacity").toBeDefined();
   expect
-    .soft(fadeMs ?? Infinity, "(a) fade: first frame above 0 → first frame at 1 (ms)")
-    .toBeLessThanOrEqual(FADE_BUDGET_MS + FRAME_MS);
+    .soft(fadeFrames ?? Infinity, "(a) fade: first frame above 0 → first frame at 1 (frames)")
+    .toBeLessThanOrEqual(FADE_FRAMES);
   expect
-    .soft(startMs ?? Infinity, "(b) start: answer mark → first frame above 0 (ms)")
-    .toBeLessThanOrEqual(NEXT_CARD_BUDGET_MS + FRAME_MS);
+    .soft(
+      startFrames ?? Infinity,
+      "(b) start: frames from the answer mark before the first frame above 0",
+    )
+    .toBeLessThan(START_FRAMES);
 });
 
+interface KeyPress {
+  key: string;
+  /** The event's own time stamp (when the input was made, in the page's clock). */
+  t: number;
+}
+type KeyWindow = Window & { __keyPresses?: KeyPress[] };
+
+/** Init script: records Space and "3" key downs on the top window, before any app handler. */
+function installKeyRecorder() {
+  if (window.top !== window) return;
+  const presses: KeyPress[] = [];
+  (window as KeyWindow).__keyPresses = presses;
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === " " || e.key === "3") presses.push({ key: e.key, t: e.timeStamp });
+    },
+    { capture: true },
+  );
+}
+
 test("rule 3: ten fast answers (the long mock queue) lose none", async ({ page }) => {
+  await page.addInitScript(installKeyRecorder);
   // `?studyQueue=long` (STUDY-MOCK-QUEUE-11): a 12-card queue, so ten answers fit (plan 12 part E).
   await openStudy(page, { query: { studyQueue: "long" } });
   const total = await remaining(page);
@@ -233,12 +307,19 @@ test("rule 3: ten fast answers (the long mock queue) lose none", async ({ page }
   // One card is left unanswered so the reviewer (bar, counts, slots) is still there to read.
   expect(total, "cards in the long mock queue").toBeGreaterThan(answers);
 
+  await page.evaluate(() => {
+    (window as KeyWindow).__keyPresses?.splice(0);
+  });
   const start = await page.evaluate(() => performance.now());
   for (let i = 0; i < answers; i++) {
+    // PROOF HOOK (REVIEWER_MUTATE=slow-keys, off by default): a slow sender. The key-gap check must go red.
+    if (MUTATE === "slow-keys") await page.waitForTimeout(200);
     await page.keyboard.press("Space");
+    if (MUTATE === "slow-keys") await page.waitForTimeout(200);
     await page.keyboard.press("3");
   }
   const end = await page.evaluate(() => performance.now());
+  const presses = await page.evaluate(() => (window as KeyWindow).__keyPresses ?? []);
   await waitUntilSettled(page);
   await expect(showAnswer(page)).toBeEnabled();
   await waitForCardFrames(page);
@@ -250,17 +331,35 @@ test("rule 3: ten fast answers (the long mock queue) lose none", async ({ page }
   const opacities = await page
     .locator("[data-slot-role]")
     .evaluateAll((els) => els.map((e) => Number(getComputedStyle(e).opacity)));
+  // The gaps between consecutive presses, by the page's own event times.
+  const gaps = presses.slice(1).map((p, i) => p.t - (presses[i]?.t ?? p.t));
+  const sortedGaps = [...gaps].sort((a, b) => a - b);
+  const medianGap = sortedGaps[Math.floor((sortedGaps.length - 1) / 2)] ?? Infinity;
+  const pageKeysMs = (presses.at(-1)?.t ?? 0) - (presses[0]?.t ?? 0);
   note("fast answers", {
     total,
     answers,
+    // Wall clock, with Playwright's round trips: reported, not asserted.
     keysMs: Math.round(end - start),
+    pageKeysMs: Math.round(pageKeysMs),
+    gapsMs: gaps.map((g) => Math.round(g)),
+    medianGapMs: Math.round(medianGap * 10) / 10,
     left,
     valueNow,
     measures,
     opacities,
   });
 
-  expect(end - start, "time to press the keys").toBeLessThan(1000);
+  // First: the recorder saw every press (a key the page never saw would make the gaps vacuous).
+  expect(
+    presses.map((p) => p.key),
+    "key presses the page saw, in order",
+  ).toEqual(Array.from({ length: answers }, () => [" ", "3"]).flat());
+  // Fast: each press lands while the previous card is still arriving (within the fade budget).
+  expect(
+    medianGap,
+    "median gap between consecutive key presses (ms, page clock)",
+  ).toBeLessThanOrEqual(FADE_BUDGET_MS);
   expect(left, "remaining count after the answers").toBe(total - answers);
   expect(Number(valueNow), "session bar aria-valuenow").toBe(Math.round((answers / total) * 100));
   expect(measures, "answer → next card measures (one per answer)").toBe(answers);
