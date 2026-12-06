@@ -556,7 +556,7 @@ impl Collection {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows
             .into_iter()
-            .filter(|d| days == 0 || i64::from(d.day) > -i64::from(days))
+            .filter(|d| days == 0 || i64::from(d.day) >= added_first_day(days))
             .collect())
     }
 }
@@ -578,6 +578,19 @@ fn reviews_first_day(days: u32) -> i64 {
     match days {
         90 => -89,
         365 => -364,
+        d => -i64::from(d),
+    }
+}
+
+/// The first day Anki's Added graph shows for a range (ts/routes/graphs/added.ts:49-65, `xMin`):
+/// month −31, three months −90, year −365; another range starts at `−days`. The graph bins
+/// over `[xMin, 1]` (:66-75), so a card added on `xMin` shows; rslib sends every card's day
+/// (rslib/src/stats/graphs/added.rs:9-20), and the range is applied here.
+fn added_first_day(days: u32) -> i64 {
+    match days {
+        30 => -31,
+        90 => -90,
+        365 => -365,
         d => -i64::from(d),
     }
 }

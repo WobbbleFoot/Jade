@@ -944,3 +944,66 @@ fn hours_use_the_local_clock_hour_at_a_half_hour_offset() {
     assert_eq!((g.hours[10].total, g.hours[10].correct), (1, 1));
     assert_eq!(g.hours.iter().map(|h| h.total).sum::<u32>(), 1);
 }
+
+/// STATS-ADDED-SPAN: a new card in Default added a minute into day `day` (Anki's added day is
+/// `ceil((secs − next_day_at) / 86400)`, rslib/src/stats/graphs/added.rs:9-20, so it is `day`).
+fn added_card(f: &Fixture, day: i64, n: i64) {
+    let id = (f.today_start + day * DAY + 60) * 1000 + 100 + n;
+    card(&f.col, id, 1, 0, 0, 7, 0, 0, "");
+}
+
+/// Days of the Added graph for a `days` range, with cards added on days −32, −31, −30, −91,
+/// −90, −366 and −365 besides the fixture's (−5, −1 and 0).
+fn added_days_in_range(days: u32) -> Vec<i32> {
+    let mut f = Fixture::new();
+    for (n, d) in [-32, -31, -30, -91, -90, -366, -365]
+        .into_iter()
+        .enumerate()
+    {
+        added_card(&f, d, n as i64);
+    }
+    let g = f.col.graphs("deck:Default", days).unwrap();
+    g.added.iter().map(|d| d.day).collect()
+}
+
+/// Anki's Added graph starts at day −31 for a month (ts/routes/graphs/added.ts:53-54) and bins
+/// over `[xMin, 1]` (:66-75), so a card added on day −31 shows and one on day −32 doesn't.
+#[test]
+fn added_month_starts_at_day_minus_31_like_anki() {
+    assert_eq!(added_days_in_range(30), [-31, -30, -5, -1, 0]);
+}
+
+/// Three months start at day −90 (added.ts:56-57).
+#[test]
+fn added_three_months_start_at_day_minus_90_like_anki() {
+    assert_eq!(added_days_in_range(90), [-90, -32, -31, -30, -5, -1, 0]);
+}
+
+/// A year starts at day −365 (added.ts:59-60).
+#[test]
+fn added_year_starts_at_day_minus_365_like_anki() {
+    assert_eq!(
+        added_days_in_range(365),
+        [-365, -91, -90, -32, -31, -30, -5, -1, 0]
+    );
+}
+
+/// Today is day 0: a card added a second before the next day start is day 0, and a card
+/// added a minute into today too (guard).
+#[test]
+fn added_today_is_day_zero() {
+    let mut f = Fixture::new();
+    card(&f.col, (f.next_day_at - 1) * 1000, 1, 0, 0, 7, 0, 0, "");
+    let g = f.col.graphs("deck:Default", 30).unwrap();
+    assert_eq!(g.added.last(), Some(&day(0, 2)));
+}
+
+/// All time keeps every day from the oldest card on: no −29 (or other) floor, as Anki's
+/// `xMin = min(keys)` (added.ts:62-63).
+#[test]
+fn added_all_time_starts_at_the_oldest_card() {
+    let mut f = Fixture::new();
+    added_card(&f, -1000, 0);
+    let g = f.col.graphs("deck:Default", 0).unwrap();
+    assert_eq!(g.added, [day(-1000, 1), day(-5, 3), day(-1, 1), day(0, 1)]);
+}
