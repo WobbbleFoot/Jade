@@ -287,7 +287,23 @@ fn with_an_earlier_copy_a_merge_import_folds_it_in() {
     let mut col = col_without_stock(&dir, 0);
     import_merge(&mut col, "apkg_merge_v1.apkg", false);
     import_merge(&mut col, "apkg_merge_added.apkg", false);
+    // NOTETYPE-DELETE-AUX: the folded copy's aux config and add-on blob go with it.
+    let names = col.get_notetype_names().unwrap();
+    let copy = names.iter().find(|n| n.id.0 != SOURCE_ID).unwrap().id;
+    let aux = format!("_nt_{}_lastDeck", copy.0);
+    col.storage
+        .set_config_text(&aux, "1", Usn(0), crate::time::TimestampSecs(0))
+        .unwrap();
+    col.set_other_blob(OtherKind::Notetype, copy.0, Some(b"addon"))
+        .unwrap();
     let log = import_merge(&mut col, "apkg_merge_added_v3.apkg", true);
+    assert_eq!(
+        (
+            col.storage.get_config_text(&aux).unwrap(),
+            col.other_blob(OtherKind::Notetype, copy.0).unwrap()
+        ),
+        (None, None)
+    );
     let mut updated: Vec<String> = log.updated.iter().map(|n| guid_of(&col, n.id)).collect();
     updated.sort();
     assert_eq!(updated, ["mguid1", "mguid2"]);

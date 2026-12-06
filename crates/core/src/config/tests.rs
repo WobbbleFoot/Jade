@@ -487,3 +487,61 @@ fn config_survives_reopen() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// NOTETYPE-DELETE-AUX: removing a note type clears its `_nt_<id>_` config keys and its add-on
+// blob, as Anki's `remove_notetype_inner` -> `clear_aux_config_for_notetype`
+// (rslib/src/notetype/mod.rs:786-814, config/notetype.rs:57-59, storage/config/mod.rs:59-67).
+
+/// A collection with an added Basic note type, its aux keys and add-on blob (`own`), plus keys
+/// that must survive (`kept`): another id starting with the same digits and the exact prefix.
+fn col_with_notetype_aux() -> (Collection, NotetypeId, Vec<String>, Vec<String>) {
+    let mut col = col();
+    let nt = col
+        .stock_notetype(crate::notetype::StockNotetypeKind::Basic)
+        .unwrap();
+    let id = col.add_notetype(nt).unwrap().output;
+    let own = vec![
+        format!("_nt_{}_lastDeck", id.0),
+        format!("_nt_{}_customKey", id.0),
+        format!("athena.interop.other.notetype.{}", id.0),
+    ];
+    let kept = vec![
+        // `_nt_<id>1_` never matches `_nt_<id>_`.
+        format!("_nt_{}1_lastDeck", id.0),
+        // The exact prefix key stays (Anki's strict lower bound).
+        format!("_nt_{}_", id.0),
+    ];
+    for (i, key) in own.iter().chain(&kept).enumerate() {
+        put_raw(&col, key, &format!("\"value{i}\""));
+    }
+    (col, id, own, kept)
+}
+
+fn config_values(col: &Collection, keys: &[String]) -> Vec<Option<String>> {
+    keys.iter()
+        .map(|k| col.storage.get_config_text(k).unwrap())
+        .collect()
+}
+
+#[test]
+fn removing_a_notetype_clears_its_aux_config_and_blob() {
+    let (mut col, id, own, kept) = col_with_notetype_aux();
+    let kept_before = config_values(&col, &kept);
+    let out = col.remove_notetype(id).unwrap();
+    assert_eq!(config_values(&col, &own), vec![None; own.len()]);
+    assert_eq!(config_values(&col, &kept), kept_before);
+    assert!(out.changes.config);
+}
+
+#[test]
+fn undo_restores_a_removed_notetypes_aux_config_and_redo_clears_it() {
+    let (mut col, id, own, kept) = col_with_notetype_aux();
+    let all: Vec<String> = own.iter().chain(&kept).cloned().collect();
+    let before = config_values(&col, &all);
+    col.remove_notetype(id).unwrap();
+    col.undo().unwrap();
+    assert_eq!(config_values(&col, &all), before);
+    col.redo().unwrap();
+    assert_eq!(config_values(&col, &own), vec![None; own.len()]);
+    assert_eq!(config_values(&col, &kept), before[own.len()..].to_vec());
+}

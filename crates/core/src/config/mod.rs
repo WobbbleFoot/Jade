@@ -381,6 +381,23 @@ impl Collection {
         })
     }
 
+    /// Removes a deleted note type's aux config: the `_nt_<id>_*` keys, as Anki's
+    /// `clear_aux_config_for_notetype` (rslib/src/config/notetype.rs:57-59, strict bounds per
+    /// storage/config/mod.rs:59-67, so the exact key `_nt_<id>_` stays), and its add-on blob,
+    /// which Anki keeps in the note type row. Call inside `transact`; each delete is undoable.
+    pub(crate) fn clear_aux_config_for_notetype(&mut self, id: NotetypeId) -> Result<()> {
+        let prefix = format!("_nt_{}_", id.0);
+        for key in self.storage.config_keys_with_prefix(&prefix)? {
+            if key != prefix {
+                self.storage.remove_config_key(&key)?;
+            }
+        }
+        // `import_export/other_store.rs` `key(OtherKind::Notetype, id)`; its module is private
+        // to `import_export`, so the key is spelt here (merge_tests pins the two together).
+        let other = format!("athena.interop.other.notetype.{}", id.0);
+        self.storage.remove_config_key(&other).map(|_| ())
+    }
+
     /// Writes `json` under `key` as a local change (`usn = -1`, `mtime_secs` = now).
     fn write_config_text(&mut self, key: &str, json: &str) -> Result<()> {
         let mtime = self.now_secs();

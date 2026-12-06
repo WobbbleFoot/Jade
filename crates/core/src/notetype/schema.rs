@@ -346,6 +346,7 @@ impl Collection {
             self.storage.remove_note_with_cards(nid, Usn::PENDING)?;
         }
         self.storage.remove_notetype(id)?;
+        self.clear_aux_config_for_notetype(id)?;
         self.set_schema_modified()?;
         if self.current_notetype_id()? == Some(id) {
             let next = self.get_notetype_names()?.first().map(|nt| nt.id);
