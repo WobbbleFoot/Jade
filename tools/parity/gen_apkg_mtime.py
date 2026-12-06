@@ -25,6 +25,12 @@ IfNewer / Always / Never (and Always with `merge_notetypes`), then the note type
 templates' usn are set to 7, and v0, v1 or v2 is imported with the same options. Each import
 records the stored note type mtime + usn, the templates' mtime + usn + front, and the
 `notetype` flag. A stored time at or after the import's start is written as "now".
+
+APKG-NOTETYPE-UPDATE-NAME adds `notetypeNameScenarios` (n1-n6): after v1 is imported, our note
+type is renamed to "Mine" by SQL (mtime T1 kept, usn 7), and for n4 the collection's other note
+type takes the package's name ("Basic"); then v1 or v2 is imported again. Each records the stored
+name, mtime, usn and all note type names after the second import, to show whether an update keeps
+our name or takes the package's (made unique with "+", `ensure_notetype_name_unique`).
 """
 
 import json
@@ -209,6 +215,52 @@ def notetype_scenarios(tmp: str, pkgs: dict) -> list:
     return out
 
 
+# (name, mode, merge, second package, another note type already holds the package's name)
+NAME_SCENARIOS = [
+    ("n1/IfNewer/v2", "IfNewer", False, "v2", False),
+    ("n2/Always/v2", "Always", False, "v2", False),
+    ("n3/Never/v2", "Never", False, "v2", False),
+    ("n4/IfNewer/v2/name-taken", "IfNewer", False, "v2", True),
+    ("n5/IfNewer/v1", "IfNewer", False, "v1", False),
+    ("n6/Always+merge/v2", "Always", True, "v2", False),
+]
+
+
+def notetype_name_scenarios(tmp: str, pkgs: dict) -> list:
+    out = []
+    for name, mode, merge, second, taken in NAME_SCENARIOS:
+        col = fresh_collection(os.path.join(tmp, "ntname-" + name.replace("/", "-").replace("+", "-") + ".anki2"))
+        options = ImportAnkiPackageOptions(update_notetypes=MODES[mode], merge_notetypes=merge)
+        col.import_anki_package(ImportAnkiPackageRequest(package_path=pkgs["v1"], options=options))
+        package_name = col.db.scalar("select name from notetypes where id = ?", NT_ID)
+        col.db.execute("update notetypes set name = 'Mine', usn = ? where id = ?", TARGET_USN, NT_ID)
+        col.db.execute("update templates set usn = ? where ntid = ?", TARGET_USN, NT_ID)
+        if taken:
+            col.db.execute("update notetypes set name = ? where id != ?", package_name, NT_ID)
+        col.models._clear_cache()
+        start = int(time.time())
+        resp = col.import_anki_package(ImportAnkiPackageRequest(package_path=pkgs[second], options=options))
+        col.models._clear_cache()
+        stored, mtime, usn = col.db.first("select name, mtime_secs, usn from notetypes where id = ?", NT_ID)
+        names = sorted(col.db.list("select name from notetypes"))
+        col.close()
+        out.append({
+            "name": name,
+            "input": {
+                "mode": mode, "merge": merge, "first": "v1", "second": second, "localName": "Mine",
+                "packageName": package_name, "nameTaken": taken, "targetUsn": TARGET_USN,
+            },
+            "output": {
+                "name": stored,
+                "mtime": "now" if mtime >= start else mtime,
+                "usn": usn,
+                "names": names,
+                "changedNotetype": resp.changes.notetype,
+            },
+        })
+    return out
+
+
 def main(fixtures_dir: str) -> None:
     packages = os.path.join(fixtures_dir, "packages")
     os.makedirs(packages, exist_ok=True)
@@ -224,7 +276,9 @@ def main(fixtures_dir: str) -> None:
         scenarios.append(scenario(tmp, pkg, "IfNewer/tags-only/target-older", "IfNewer", TARGETS["older"], False, True))
         scenarios.append(twice(tmp, pkg, "IfNewer"))
         scenarios.append(twice(tmp, pkg, "Always"))
-        nt_scenarios = notetype_scenarios(tmp, write_notetype_sources(tmp, packages))
+        nt_pkgs = write_notetype_sources(tmp, packages)
+        nt_scenarios = notetype_scenarios(tmp, nt_pkgs)
+        name_scenarios = notetype_name_scenarios(tmp, nt_pkgs)
     doc = {
         "kind": "apkg_mtime",
         "ankiVersion": anki_version,
@@ -234,6 +288,7 @@ def main(fixtures_dir: str) -> None:
         "notetypeId": NT_ID,
         "notetypeMtimes": NT_MTIMES,
         "notetypeScenarios": nt_scenarios,
+        "notetypeNameScenarios": name_scenarios,
     }
     with open(os.path.join(fixtures_dir, "apkg_mtime.json"), "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1, sort_keys=True)

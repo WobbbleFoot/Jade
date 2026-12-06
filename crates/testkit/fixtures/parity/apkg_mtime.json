@@ -8,6 +8,146 @@
   "v1": 1795599000,
   "v2": 1795600000
  },
+ "notetypeNameScenarios": [
+  {
+   "input": {
+    "first": "v1",
+    "localName": "Mine",
+    "merge": false,
+    "mode": "IfNewer",
+    "nameTaken": false,
+    "packageName": "Basic",
+    "second": "v2",
+    "targetUsn": 7
+   },
+   "name": "n1/IfNewer/v2",
+   "output": {
+    "changedNotetype": true,
+    "mtime": 1795600000,
+    "name": "Basic",
+    "names": [
+     "Basic",
+     "Placeholder (unused)"
+    ],
+    "usn": -1
+   }
+  },
+  {
+   "input": {
+    "first": "v1",
+    "localName": "Mine",
+    "merge": false,
+    "mode": "Always",
+    "nameTaken": false,
+    "packageName": "Basic",
+    "second": "v2",
+    "targetUsn": 7
+   },
+   "name": "n2/Always/v2",
+   "output": {
+    "changedNotetype": true,
+    "mtime": 1795600000,
+    "name": "Basic",
+    "names": [
+     "Basic",
+     "Placeholder (unused)"
+    ],
+    "usn": -1
+   }
+  },
+  {
+   "input": {
+    "first": "v1",
+    "localName": "Mine",
+    "merge": false,
+    "mode": "Never",
+    "nameTaken": false,
+    "packageName": "Basic",
+    "second": "v2",
+    "targetUsn": 7
+   },
+   "name": "n3/Never/v2",
+   "output": {
+    "changedNotetype": false,
+    "mtime": 1795599000,
+    "name": "Mine",
+    "names": [
+     "Mine",
+     "Placeholder (unused)"
+    ],
+    "usn": 7
+   }
+  },
+  {
+   "input": {
+    "first": "v1",
+    "localName": "Mine",
+    "merge": false,
+    "mode": "IfNewer",
+    "nameTaken": true,
+    "packageName": "Basic",
+    "second": "v2",
+    "targetUsn": 7
+   },
+   "name": "n4/IfNewer/v2/name-taken",
+   "output": {
+    "changedNotetype": true,
+    "mtime": "now",
+    "name": "Basic+",
+    "names": [
+     "Basic",
+     "Basic+"
+    ],
+    "usn": -1
+   }
+  },
+  {
+   "input": {
+    "first": "v1",
+    "localName": "Mine",
+    "merge": false,
+    "mode": "IfNewer",
+    "nameTaken": false,
+    "packageName": "Basic",
+    "second": "v1",
+    "targetUsn": 7
+   },
+   "name": "n5/IfNewer/v1",
+   "output": {
+    "changedNotetype": false,
+    "mtime": 1795599000,
+    "name": "Mine",
+    "names": [
+     "Mine",
+     "Placeholder (unused)"
+    ],
+    "usn": 7
+   }
+  },
+  {
+   "input": {
+    "first": "v1",
+    "localName": "Mine",
+    "merge": true,
+    "mode": "Always",
+    "nameTaken": false,
+    "packageName": "Basic",
+    "second": "v2",
+    "targetUsn": 7
+   },
+   "name": "n6/Always+merge/v2",
+   "output": {
+    "changedNotetype": true,
+    "mtime": "now",
+    "name": "Basic",
+    "names": [
+     "Basic",
+     "Placeholder (unused)"
+    ],
+    "usn": -1
+   }
+  }
+ ],
  "notetypeScenarios": [
   {
    "first": {
