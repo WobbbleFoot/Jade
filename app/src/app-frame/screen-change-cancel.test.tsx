@@ -15,7 +15,7 @@
  * hold ends only when `wait` moves the clock; `findBy…`/`waitFor` poll on the real `setInterval`.
  */ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { use } from "react";
+import { use, useEffect, useState } from "react";
 import { renderThemed } from "../design/testing";
 import type { MenuAction } from "../ipc/bindings";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
@@ -64,6 +64,11 @@ const registry: ScreenRegistry = {
       <p>Browse screen</p>
     </div>
   ),
+  insights: () => (
+    <div data-screen-scroller="">
+      <h1>Insights screen</h1>
+    </div>
+  ),
 };
 Object.assign(app.screens, registry);
 
@@ -108,16 +113,38 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-screen-kind");
 });
 
+/** Switches Insights on or off in the frame on show (the setting changed while it runs). */
+let setInsights: (enabled: boolean) => void = () => undefined;
+
+function Frame({
+  initialRoute,
+  insightsEnabled,
+}: {
+  initialRoute?: Route | undefined;
+  insightsEnabled: boolean;
+}) {
+  const [enabled, setEnabled] = useState(insightsEnabled);
+  useEffect(() => {
+    setInsights = setEnabled;
+  }, []);
+  return (
+    <AppFrame
+      platform="linux"
+      tauri={false}
+      storage={null}
+      overlays={{}}
+      initialRoute={initialRoute}
+      insightsEnabled={enabled}
+    />
+  );
+}
+
 function renderFrame(options: { initialRoute?: Route; insightsEnabled?: boolean } = {}) {
   const bus: CommandBus = createCommandBus();
   uninstall = installKeyboardShortcuts(bus, window, { platform: "linux", nativeMenu: false });
   const view = renderThemed(
     <CommandBusContext value={bus}>
-      <AppFrame
-        platform="linux"
-        tauri={false}
-        storage={null}
-        overlays={{}}
+      <Frame
         initialRoute={options.initialRoute}
         insightsEnabled={options.insightsEnabled ?? false}
       />
@@ -285,10 +312,19 @@ describe("a change cancelled after an earlier one has committed (with the View T
   });
 
   it("reveals bug: with Insights off, Forward then Back during the hold returns to the entry it left", async () => {
-    // History: Insights (shown as Today), Today, Decks. On show: the Today entry.
-    const { bus } = renderFrame({ initialRoute: { screen: "insights" }, insightsEnabled: false });
+    // History: Insights (shown as Today), Today, Decks. On show: the Today entry. Today chosen
+    // while Insights shows as Today pushes nothing (AW-NAV-RACES), so the Today entry is pushed
+    // while Insights is on, and Insights is switched off once Today is on show.
+    const { bus } = renderFrame({ initialRoute: { screen: "insights" }, insightsEnabled: true });
+    await screen.findByRole("heading", { level: 1, name: "Insights screen" });
+    await act(async () => {
+      bus.dispatch("goToday", "menu");
+      await Promise.resolve();
+    });
     await todayOnShow();
-    await press(bus, "goToday");
+    act(() => {
+      setInsights(false);
+    });
     await press(bus, "goDecks");
     await wait(SCREEN_HOLD_MS + 20);
     await press(bus, "goBack");

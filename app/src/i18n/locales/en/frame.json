@@ -46,6 +46,7 @@
   "frame.sidebar.label": "Sidebar",
   "frame.sidebar.resize": "Resize sidebar",
   "frame.toast.close": "Dismiss",
+  "frame.toast.closeFirst": "Close {sheet} to open {title}.",
   "frame.toast.openDeckFirst": "Open a deck to use Custom Study.",
   "frame.toast.region": "Notifications",
   "frame.toast.unavailable": "{title} isn't available yet.",
