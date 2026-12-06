@@ -463,13 +463,15 @@ fn fix_field_count(note: &mut Note, wanted: usize) {
     }
 }
 
-/// Anki `field_cloze_check`: missing clozes first, then a cloze in the wrong place.
+/// Anki `field_cloze_check`: missing clozes first, then a cloze in the wrong place. The cloze
+/// fields are those of the first template only (Anki `Notetype::cloze_fields`,
+/// rslib/src/notetype/mod.rs:660-672), the one cloze cards render with.
 fn field_cloze_check(notetype: &Notetype, note: &Note) -> NoteFieldsState {
     let is_cloze = notetype.is_cloze();
     let mut cloze_fields = HashSet::new();
     if is_cloze {
         let mut names = HashSet::new();
-        for template in &notetype.templates {
+        for template in notetype.templates.iter().take(1) {
             if let Ok(parsed) = ParsedTemplate::from_text(&template.config.q_format) {
                 names.extend(parsed.cloze_field_names().into_iter().map(str::to_owned));
             }

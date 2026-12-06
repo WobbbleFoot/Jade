@@ -150,7 +150,12 @@ pub(super) fn check_templates(notetype: &Notetype) -> Result<(), AppError> {
 fn check(notetype: &Notetype) -> Result<(), Refusal> {
     fronts_unique(notetype)?;
     let mut first = None;
-    for (ordinal, template) in notetype.templates.iter().enumerate() {
+    for (ordinal, template) in notetype
+        .templates
+        .iter()
+        .enumerate()
+        .take(checked(notetype))
+    {
         let sides = ParsedTemplate::from_text(&template.config.q_format)
             .and_then(|q| ParsedTemplate::from_text(&template.config.a_format).map(|a| (q, a)))
             .map_err(|e| Refusal::at(ordinal)(Problem::TemplateParse(e)))?;
@@ -168,10 +173,22 @@ fn check(notetype: &Notetype) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// How many of `notetype`'s card types the checks read: a cloze type's first only. Its others
+/// are stored but never render and the user can't edit them (`prepared_for_save` keeps them as
+/// stored), so they mustn't block a save. Anki's `check_templates` (rslib/src/notetype/mod.rs:
+/// 519-527) reads them all; its card layout can't reach them either (CLOZE-TEMPLATE-TRUNCATE).
+pub(super) fn checked(notetype: &Notetype) -> usize {
+    if notetype.is_cloze() {
+        notetype.templates.len().min(1)
+    } else {
+        notetype.templates.len()
+    }
+}
+
 /// Anki's `ensure_template_fronts_unique`: the first card type whose front repeats an earlier
-/// one, naming the most recent earlier twin.
+/// one, naming the most recent earlier twin (within the [`checked`] card types).
 fn fronts_unique(notetype: &Notetype) -> Result<(), Refusal> {
-    for index in 0..notetype.templates.len() {
+    for index in 0..checked(notetype) {
         if let Some(earlier) = same_front(notetype, index)
             .take_while(|i| *i < index)
             .last()

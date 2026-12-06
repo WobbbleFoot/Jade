@@ -20,7 +20,7 @@ use crate::time::TimestampSecs;
 
 use super::Notetype;
 use super::lint::{CardTypeIssues, lint_templates};
-use super::schema::{Repair, prepared_for_save};
+use super::schema::{Repair, prepared_for_save, with_stored_cloze_extras};
 
 /// Why the note types manager refuses a field or template name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -72,8 +72,8 @@ pub fn check_notetype_draft(original: &Notetype, draft: &Notetype) -> Result<Not
 /// The template lint of the copy save would check (LINT-SAVE-NORMALIZE): field names normalised
 /// and references to renamed/removed fields renamed/pruned, as save does before its check. Save's
 /// repair (adding the first field to a side left without one) is not applied, so the lint still
-/// reports that gap in the user's text. Index-aligned with `draft.templates`: the cloze card types
-/// save drops get no issues.
+/// reports that gap in the user's text. Index-aligned with `draft.templates`: a cloze type's card
+/// types past the first get no issues (save keeps them as stored, unchecked).
 ///
 /// - Fast path, most keystrokes (template text): no field renamed or removed and every name is
 ///   one save keeps, so the draft is the copy save checks.
@@ -92,6 +92,8 @@ fn lint_as_saved(
         return lint_templates(draft);
     }
     let (lintable, field_map) = with_lintable_names(original, draft, field_map);
+    // As the user op saves it.
+    let lintable = with_stored_cloze_extras(original, lintable);
     match prepared_for_save(original, lintable, &field_map, TimestampSecs(0), Repair::No) {
         Ok(prepared) => {
             let mut issues = lint_templates(&prepared);

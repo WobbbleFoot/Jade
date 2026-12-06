@@ -322,7 +322,8 @@ fn json_with_defaults<T: Default + Serialize + DeserializeOwned>(
 /// Validates and normalizes `notetype` for saving, given the stored `original` (if updating):
 /// - names: NFC, non-empty (note type/template names lose `"`, untrimmed); field names lose `:{}"` and leading `#/^` (Anki
 ///   `NoteField::fix_name`); duplicate field/template names (unicase) get `+` appended;
-/// - at least one field and one template; cloze note types keep only their first template;
+/// - at least one field and one template; a cloze note type keeps every template (only the first
+///   renders, Anki rslib/src/notetype/render.rs:62);
 /// - the sort field follows its field when fields move (Anki `reposition_sort_idx`); an index
 ///   that matches no field's ord is clamped to the last field;
 /// - field/template ords are renumbered `0..n` (incoming `ord` = the item's previous position);
@@ -354,10 +355,6 @@ pub(crate) fn normalize_notetype_for_save(
             notetype.name
         )));
     }
-    if notetype.is_cloze() {
-        notetype.templates.truncate(1);
-    }
-
     for field in &mut notetype.fields {
         if field.name.is_empty() {
             return Err(AppError::invalid_input("Field name is empty"));

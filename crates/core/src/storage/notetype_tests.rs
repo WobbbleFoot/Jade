@@ -336,14 +336,17 @@ fn invalid_notetypes_are_rejected_and_nothing_is_written() {
     assert_eq!(err.kind, AppErrorKind::NotFound);
 }
 
+/// Anki keeps every template of a cloze note type on save (`prepare_for_update`,
+/// rslib/src/notetype/mod.rs:478-516, drops none); only the first renders
+/// (rslib/src/notetype/render.rs:62). CLOZE-TEMPLATE-TRUNCATE.
 #[test]
-fn cloze_notetypes_keep_only_their_first_template() {
+fn cloze_notetypes_keep_every_template() {
     let mut col = col();
     let mut nt = basic("Cloze");
     nt.config.kind = NotetypeKind::Cloze;
     let added = add(&mut col, nt);
     assert!(added.is_cloze());
-    assert_eq!(names(&added.templates, |t| &t.name), ["Card 1"]);
+    assert_eq!(names(&added.templates, |t| &t.name), ["Card 1", "Card 2"]);
 }
 
 #[test]

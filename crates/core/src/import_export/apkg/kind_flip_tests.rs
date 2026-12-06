@@ -4,8 +4,8 @@
 //! (rslib/src/import_export/package/apkg/import/notes.rs:159-181) only asks `equal_schema`
 //! (:594-607), which never compares `config.kind`. Only the merge path refuses
 //! (`NotetypeKindMergeConflict`, :231-233). The packages are `apkg_merge_v1.apkg` changed in
-//! memory, so every id matches, cut to its first template: a cloze type keeps one template
-//! (`normalize_notetype_for_save`), so only a one-template normal type can share its schema.
+//! memory, so every id matches, cut to its first template (test (g) keeps two: a cloze type keeps
+//! its stored templates, CLOZE-TEMPLATE-TRUNCATE).
 
 use super::tests::{col_without_stock, fixture};
 use super::*;
@@ -50,6 +50,18 @@ fn package(
     kind: NotetypeKind,
     front: Option<&str>,
     mtime: TimestampSecs,
+    note: (&str, i64, [&str; 2]),
+    ords: &[u16],
+) -> ImportSet {
+    package_with(1, kind, front, mtime, note, ords)
+}
+
+/// [`package`] with v1's first `templates` templates.
+fn package_with(
+    templates: usize,
+    kind: NotetypeKind,
+    front: Option<&str>,
+    mtime: TimestampSecs,
     (guid, nid, fields): (&str, i64, [&str; 2]),
     ords: &[u16],
 ) -> ImportSet {
@@ -57,8 +69,9 @@ fn package(
     assert_eq!(set.notetypes.len(), 1, "fixture shape");
     let nt = &mut set.notetypes[0];
     assert_eq!(nt.id, SOURCE_ID, "fixture shape");
+    assert!(nt.templates.len() >= templates, "fixture shape");
     nt.config.kind = kind;
-    nt.templates.truncate(1);
+    nt.templates.truncate(templates);
     if let Some(front) = front {
         nt.templates[0].config.q_format = front.into();
     }
@@ -353,4 +366,45 @@ fn check_database_after_a_kind_flip_keeps_every_note() {
         assert_eq!(notes(&col), imported, "{kind:?}");
         assert_eq!(ours(&col).config.kind, kind);
     }
+}
+
+/// (g) A two-template normal type flipped to cloze keeps both templates (Anki keeps every stored
+/// template: `prepare_for_update`, rslib/src/notetype/mod.rs:478-516, drops none), so the
+/// package and our type keep sharing their schema.
+#[test]
+fn normal_to_cloze_keeps_every_template() {
+    let dir = TestDir::new();
+    let mut col = col_without_stock(&dir, 0);
+    let set = package_with(
+        2,
+        NotetypeKind::Normal,
+        None,
+        TimestampSecs(1_795_800_000),
+        ("mguid1", 4001, ["front", "back"]),
+        &[0, 1],
+    );
+    import_set(&mut col, &set, UpdateCondition::Always).unwrap();
+    let names: Vec<_> = ours(&col)
+        .templates
+        .iter()
+        .map(|t| t.name.clone())
+        .collect();
+    assert_eq!(names.len(), 2, "fixture shape");
+    let before = notes(&col);
+    let set = package_with(
+        2,
+        NotetypeKind::Cloze,
+        Some("{{cloze:Front}}"),
+        TimestampSecs(ours(&col).mtime.0 + 100),
+        (NEW_GUID, NEW_NID, ["{{c1::x}}", "y"]),
+        &[0],
+    );
+    import_set(&mut col, &set, UpdateCondition::Always).unwrap();
+    assert_flipped(&col, NotetypeKind::Cloze, &before);
+    let after: Vec<_> = ours(&col)
+        .templates
+        .iter()
+        .map(|t| t.name.clone())
+        .collect();
+    assert_eq!(after, names, "both templates kept");
 }

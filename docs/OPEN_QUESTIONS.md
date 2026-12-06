@@ -183,3 +183,12 @@ Jade ships `en` only (P15.05: "English first, structure ready for more"). **Owne
 
 ## Decisions the master took on 2026-12-06 (master [43ffba], owner away), for the owner to review
 - **SEARCH-SC-CLOZE-ONLY:** with no cloze note type in the collection, Anki 26.09.4 writes an empty `()` clause for `sc:` (anki-ref rslib/src/search/sqlwriter.rs:243-252), which is invalid SQL, so the search fails. Jade writes `false`, so `sc:` finds nothing and `-sc:x` finds everything. Accepted by the master.
+1. **CLOZE-TEMPLATE-TRUNCATE: a cloze type's checks read only its first template (helper, 2026-12-06).** Anki's
+   check_templates (rslib notetype/mod.rs:519-527) checks every stored template, so in Anki a cloze type carrying an
+   extra template with a repeated or invalid front can never be saved again, although that template never renders
+   (render.rs:62) and no editor reaches it. Jade's save and draft lint check only a cloze type's first template, so
+   such a type stays editable. Reversible (validate.rs checked()).
+2. **CLOZE-TEMPLATE-TRUNCATE: the user's save keeps a cloze type's extra templates as stored (helper, 2026-12-06).**
+   When the user saves a cloze note type, Jade takes only the first template from the editor and keeps the others as
+   stored, so the user can't add, change or drop them (Anki's card layout can't reach them either). Imports are not
+   affected: a merge import saves the package's templates as Anki does (notes.rs:244-252). Reversible

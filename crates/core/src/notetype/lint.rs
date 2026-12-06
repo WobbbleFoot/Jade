@@ -55,13 +55,10 @@ pub enum TemplateIssue {
 }
 
 /// Issues for every card type of `notetype`, index-aligned with `notetype.templates`. A cloze
-/// note type's card types past the first get none: save drops them.
+/// note type's card types past the first get none: save keeps them as stored, unchecked
+/// ([`super::validate::checked`]).
 pub(super) fn lint_templates(notetype: &Notetype) -> Vec<CardTypeIssues> {
-    let checked = if notetype.is_cloze() {
-        1
-    } else {
-        notetype.templates.len()
-    };
+    let checked = super::validate::checked(notetype);
     notetype
         .templates
         .iter()
@@ -88,7 +85,7 @@ pub(super) fn lint_templates(notetype: &Notetype) -> Vec<CardTypeIssues> {
                 }
             }
             // Save names the most recent earlier twin; the first twin has only later ones. A
-            // cloze note type's dropped card types aren't twins.
+            // cloze note type's unchecked card types aren't twins.
             let twin = same_front(notetype, index)
                 .take_while(|i| *i < index)
                 .last()

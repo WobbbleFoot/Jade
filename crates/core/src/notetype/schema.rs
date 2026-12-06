@@ -152,6 +152,21 @@ pub(super) fn prepared_for_save(
     Ok(stored)
 }
 
+/// The user op's draft with a cloze type's templates past the first as stored: only the first
+/// renders (Anki rslib/src/notetype/render.rs:62) and Anki's card layout edits no other, so the
+/// user can neither add, change nor drop one (CLOZE-TEMPLATE-TRUNCATE). Not for the merge
+/// import: Anki saves the package's type with all its templates there
+/// (`update_or_merge_notetype`, rslib/src/import_export/package/apkg/import/notes.rs:244-252).
+pub(super) fn with_stored_cloze_extras(original: &Notetype, mut draft: Notetype) -> Notetype {
+    if original.is_cloze() && draft.is_cloze() {
+        draft.templates.truncate(1);
+        draft
+            .templates
+            .extend(original.templates.iter().skip(1).cloned());
+    }
+    draft
+}
+
 /// Whether the template rewrite adds the first field to a side a removed field left without a
 /// field or cloze. Save does; the draft lint doesn't, so it can report the gap.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -236,13 +251,11 @@ impl Collection {
         // warning and template lint match what this does.
         let changes = ord_changes(&original, notetype)?;
         let now = self.now_secs();
-        let stored = prepared_for_save(
-            &original,
-            notetype.clone(),
-            &changes.field_map,
-            now,
-            Repair::Yes,
-        )?;
+        let draft = match mode {
+            SchemaSave::UserOp => with_stored_cloze_extras(&original, notetype.clone()),
+            SchemaSave::Import => notetype.clone(),
+        };
+        let stored = prepared_for_save(&original, draft, &changes.field_map, now, Repair::Yes)?;
         let schema_change = changes.schema_change();
         let OrdChanges {
             field_map,

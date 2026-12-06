@@ -13,6 +13,8 @@ mod answers_tests;
 #[cfg(test)]
 mod card_ord_tests;
 #[cfg(test)]
+mod cloze_templates_tests;
+#[cfg(test)]
 mod field_id_kept_tests;
 #[cfg(test)]
 mod field_id_tests;
