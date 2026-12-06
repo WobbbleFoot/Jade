@@ -225,7 +225,8 @@ impl Collection {
         write_collection(collection_file.path(), set, legacy)?;
         let collection = std::fs::read(collection_file.path())?;
         let (dummy_file, _) = TempFile::create_in(dir, ".export-dummy")?;
-        write_dummy(dummy_file.path(), set.crt)?;
+        let basic = self.stock_notetype(crate::notetype::StockNotetypeKind::Basic)?;
+        write_dummy(dummy_file.path(), set, basic)?;
         let dummy = std::fs::read(dummy_file.path())?;
 
         // Write next to the target, then rename, so a failed export leaves nothing half-done.
@@ -253,7 +254,7 @@ impl Collection {
                 stored,
             )?;
         }
-        zip_entry(&mut zip, "collection.anki2", &dummy, deflated)?;
+        zip_entry(&mut zip, "collection.anki2", &dummy, stored)?;
         self.write_media(&mut zip, &set.media, legacy, job)?;
         zip.finish().map_err(zip_err)?;
         std::fs::rename(zip_file.path(), out_path)?;
@@ -641,15 +642,64 @@ fn open_new_db(path: &Path) -> Result<Connection> {
     Ok(db)
 }
 
-/// An empty schema 11 collection for clients that only know `collection.anki2`.
-fn write_dummy(path: &Path, crt: i64) -> Result<()> {
-    let db = open_new_db(path)?;
-    db.execute_batch(SCHEMA_11).map_err(sqlite_err)?;
-    db.execute(
-        "INSERT INTO col VALUES (1, ?1, 0, 0, 11, 0, 0, 0, '{}', '{}', '{}', '{}', '{}')",
-        [crt],
-    )
-    .map_err(sqlite_err)?;
+/// The note of the dummy `collection.anki2`: factual compatibility text copied from the
+/// reference (`tr.exporting_colpkg_too_new`, rslib import_export/package/colpkg/export.rs:201).
+/// Only an old Anki that opens the package's legacy collection shows it; Jade's UI never
+/// displays it, so it is not routed through i18n.
+pub(crate) const DUMMY_NOTE_TEXT: &str =
+    "Please update to the latest Anki version, then import the .colpkg/.apkg file again.";
+
+/// The schema 11 collection for clients that only know `collection.anki2`, like the reference
+/// (colpkg/export.rs:173-205): one note on Basic asking to update, its new card in Default,
+/// page size 512. Ids come from `crt` (no clock read); Anki's are time-based too.
+fn write_dummy(path: &Path, set: &ExportSet, mut basic: Notetype) -> Result<()> {
+    let id = set.crt.max(1).saturating_mul(1000);
+    basic.id = NotetypeId(id);
+    let mut note = Note {
+        id: NoteId(id),
+        guid: crate::notes::new_guid(),
+        notetype_id: basic.id,
+        fields: vec![DUMMY_NOTE_TEXT.to_owned(), String::new()],
+        ..Note::default()
+    };
+    crate::storage::fill_sort_field_and_checksum(&mut note, &basic);
+    let card = Card {
+        id: CardId(id),
+        note_id: note.id,
+        deck_id: DeckId(1),
+        due: 1,
+        ..Card::default()
+    };
+    let dummy = ExportSet {
+        crt: set.crt,
+        others: OtherBlobs::default(),
+        extras: None,
+        config: set.config.clone(),
+        notetypes: vec![basic],
+        decks: vec![Deck {
+            id: DeckId(1),
+            name: "Default".to_owned(),
+            mtime: crate::time::TimestampSecs(0),
+            usn: crate::ids::Usn(0),
+            common: crate::decks::DeckCommon::default(),
+            kind: DeckKind::Normal(crate::decks::NormalDeck::default()),
+        }],
+        presets: vec![DeckConfig {
+            id: DeckConfigId(1),
+            name: "Default".to_owned(),
+            mtime: crate::time::TimestampSecs(0),
+            usn: crate::ids::Usn(0),
+            inner: crate::deckconfig::DeckConfigInner::default(),
+        }],
+        notes: vec![note],
+        cards: vec![card],
+        revlog: Vec::new(),
+        media: Vec::new(),
+    };
+    write_collection(path, &dummy, true)?;
+    let db = Connection::open(path).map_err(sqlite_err)?;
+    db.execute_batch("PRAGMA page_size = 512; VACUUM;")
+        .map_err(sqlite_err)?;
     Ok(())
 }
 
