@@ -717,6 +717,11 @@ export type CardTemplateConfig = {
 	targetDeckId: DeckId | null,
 	browserFontName: string,
 	browserFontSize: number,
+	/**
+	 *  Anki's template id: matches a renamed template across imports; a decimal string over IPC
+	 *  (CCR-FIELD-ID).
+	 */
+	id?: string | null,
 };
 
 /**  `cards.type` (exact integer values). */
@@ -1583,6 +1588,11 @@ export type NoteFieldConfig = {
 	preventDeletion: boolean,
 	/**  Image occlusion field role. */
 	tag: number | null,
+	/**
+	 *  Anki's field id: matches a renamed field across imports; a decimal string over IPC
+	 *  (CCR-FIELD-ID).
+	 */
+	id?: string | null,
 };
 
 /**  Result of checking a note before adding/saving (editor warnings). */

@@ -119,3 +119,18 @@ describe("sampleNote", () => {
     expect(sampleNote(a).fields[0]).toBe("{{c1::Text}}");
   });
 });
+
+describe("new fields and card types carry no id (CCR-FIELD-ID: the core assigns it)", () => {
+  it("a new field drops the id of the field it copies its look from", () => {
+    const sibling = { ...newField("Front"), ord: 0 };
+    sibling.config.id = "9007199254740993";
+    const added = newField("Extra", sibling);
+    expect(added.config.id).toBeNull();
+    expect(added.ord).toBeNull();
+    expect(sibling.config.id).toBe("9007199254740993");
+  });
+
+  it("a new card type has no id", () => {
+    expect(newTemplate("Card 2", "Front").config.id).toBeNull();
+  });
+});

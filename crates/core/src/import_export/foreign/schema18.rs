@@ -64,6 +64,7 @@ fn read_notetypes(db: &Connection, others: &mut OtherBlobs) -> Result<Vec<Notety
                     exclude_from_search: c.exclude_from_search,
                     prevent_deletion: c.prevent_deletion,
                     tag: c.tag,
+                    id: c.id,
                 },
             });
         }
@@ -93,6 +94,7 @@ fn read_notetypes(db: &Connection, others: &mut OtherBlobs) -> Result<Vec<Notety
                     target_deck_id: (c.target_deck_id > 0).then_some(DeckId(c.target_deck_id)),
                     browser_font_name: c.browser_font_name,
                     browser_font_size: c.browser_font_size,
+                    id: c.id,
                 },
             });
         }

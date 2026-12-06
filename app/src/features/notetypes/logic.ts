@@ -43,8 +43,15 @@ export function newField(name: string, template?: NoteField): NoteField {
     excludeFromSearch: false,
     preventDeletion: false,
     tag: null,
+    id: null,
   };
-  return { ord: null, name, config: { ...base, sticky: false, description: "", tag: null } };
+  // A new field never carries an id: the core gives it one (CCR-FIELD-ID), so a copied sibling's
+  // id is dropped here.
+  return {
+    ord: null,
+    name,
+    config: { ...base, sticky: false, description: "", tag: null, id: null },
+  };
 }
 
 export function newTemplate(name: string, firstField: string): CardTemplate {
@@ -61,6 +68,7 @@ export function newTemplate(name: string, firstField: string): CardTemplate {
       targetDeckId: null,
       browserFontName: "",
       browserFontSize: 0,
+      id: null,
     },
   };
 }

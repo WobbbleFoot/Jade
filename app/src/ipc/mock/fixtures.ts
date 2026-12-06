@@ -154,6 +154,7 @@ function notetype(
         excludeFromSearch: false,
         preventDeletion: false,
         tag: null,
+        id: null,
       },
     })),
     templates: templates.map(([tname, q, a], ord) => ({
@@ -169,6 +170,7 @@ function notetype(
         targetDeckId: null,
         browserFontName: "",
         browserFontSize: 0,
+        id: null,
       },
     })),
   };

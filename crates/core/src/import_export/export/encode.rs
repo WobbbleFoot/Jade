@@ -66,7 +66,7 @@ pub(super) fn field_config(field: &NoteField) -> Vec<u8> {
         plain_text: c.plain_text,
         collapsed: c.collapsed,
         exclude_from_search: c.exclude_from_search,
-        id: None,
+        id: c.id,
         tag: c.tag,
         prevent_deletion: c.prevent_deletion,
     }
@@ -83,7 +83,7 @@ pub(super) fn template_config(template: &CardTemplate) -> Vec<u8> {
         target_deck_id: c.target_deck_id.map_or(0, |d| d.0),
         browser_font_name: c.browser_font_name.clone(),
         browser_font_size: c.browser_font_size,
-        id: None,
+        id: c.id,
     }
     .encode_to_vec()
 }
@@ -223,7 +223,7 @@ pub(super) fn notetype_json(nt: &Notetype, other: Option<&[u8]>) -> Value {
                 "name": f.name, "ord": i, "sticky": c.sticky, "rtl": c.rtl,
                 "font": c.font_name, "size": c.font_size, "description": c.description,
                 "plainText": c.plain_text, "collapsed": c.collapsed,
-                "excludeFromSearch": c.exclude_from_search, "id": Value::Null,
+                "excludeFromSearch": c.exclude_from_search, "id": c.id,
                 "tag": c.tag, "preventDeletion": c.prevent_deletion, "media": [],
             })
         })
@@ -238,7 +238,7 @@ pub(super) fn notetype_json(nt: &Notetype, other: Option<&[u8]>) -> Value {
                 "name": t.name, "ord": i, "qfmt": c.q_format, "afmt": c.a_format,
                 "bqfmt": c.q_format_browser, "bafmt": c.a_format_browser,
                 "did": c.target_deck_id.map(|d| d.0), "bfont": c.browser_font_name,
-                "bsize": c.browser_font_size, "id": Value::Null,
+                "bsize": c.browser_font_size, "id": c.id,
             })
         })
         .collect();

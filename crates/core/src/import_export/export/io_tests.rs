@@ -133,7 +133,11 @@ fn round_trip(legacy: bool, occlude_inactive: bool) {
         std::fs::copy(&out, std::path::Path::new(&d).join(name)).unwrap();
     }
 
+    // No stock note types in the target: src and dst share the test clock, so their stock ids
+    // used to collide and the import reused dst's own Image Occlusion. With Anki's random field
+    // ids (APKG-FIELD-ID-MATCH) that type no longer matches, so the package's type is compared.
     let mut dst = col(&dir, "dst.anki2");
+    dst.remove_all_notetypes_for_test().unwrap();
     dst.import_apkg(
         &out,
         ImportAnkiPackageOptions::default(),
@@ -246,4 +250,69 @@ fn real_anki_io_package_imports() {
         .get_image_occlusion_note(NoteId(find(&third)))
         .unwrap();
     assert_eq!(got3, got);
+}
+
+/// Round 1: the realistic case, a target that has its own stock note types (a different clock,
+/// so no id collides). The package's Image Occlusion doesn't match the target's (its random
+/// field ids differ, as between two real collections), so the import copies it as
+/// "Image Occlusion+" and the note keeps its occlusions there; the target's own type is
+/// untouched.
+#[test]
+fn io_note_imports_as_a_plus_copy_next_to_the_targets_own_stock_type() {
+    for legacy in [false, true] {
+        let dir = TestDir::new();
+        let mut src = col(&dir, "src.anki2");
+        let name = src.add_media_file("heart.png", IMAGE_BYTES).unwrap();
+        let want = sample(name, true);
+        let id = src
+            .add_image_occlusion_note(want.clone(), DeckId(1))
+            .unwrap()
+            .output;
+        let out = dir.file("io.apkg");
+        let opts = ExportAnkiPackageOptions {
+            scope: ExportScope::WholeCollection,
+            with_scheduling: true,
+            with_deck_configs: true,
+            with_media: true,
+            legacy,
+        };
+        src.export_apkg(&out, opts, &JobContext::none()).unwrap();
+
+        let mut dst = CollectionBuilder::new(dir.file("dst.anki2"))
+            .clock(Arc::new(FixedClock::at_secs(1_810_000_000)))
+            .build()
+            .unwrap();
+        let own_io = |c: &Collection| {
+            c.get_notetype_names()
+                .unwrap()
+                .into_iter()
+                .map(|e| c.get_notetype(e.id).unwrap().unwrap())
+                .find(|nt| nt.name == "Image Occlusion")
+                .unwrap()
+        };
+        let before = own_io(&dst);
+        dst.import_apkg(
+            &out,
+            ImportAnkiPackageOptions::default(),
+            &JobContext::none(),
+        )
+        .unwrap();
+        let guid = src.get_note(id).unwrap().unwrap().guid;
+        let nid: i64 = dst
+            .storage
+            .db()
+            .query_row("SELECT id FROM notes WHERE guid = ?1", [&guid], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let (name, css, fields, templates) = notetype_shape(&dst, NoteId(nid));
+        let (_, src_css, src_fields, src_templates) = notetype_shape(&src, id);
+        assert_eq!(name, "Image Occlusion+", "legacy {legacy}");
+        assert_eq!(
+            (css, fields, templates),
+            (src_css, src_fields, src_templates)
+        );
+        assert_eq!(dst.get_image_occlusion_note(NoteId(nid)).unwrap(), want);
+        assert_eq!(own_io(&dst), before, "legacy {legacy}");
+    }
 }

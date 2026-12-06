@@ -1,0 +1,225 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/gen_apkg_field_id.py",
+ "kind": "apkg_field_id",
+ "scenarios": [
+  {
+   "name": "renameField",
+   "output": {
+    "noteFields": [
+     "front",
+     "back"
+    ],
+    "noteOnSource": true,
+    "notetypes": [
+     {
+      "fieldIds": [
+       2958806896481361518,
+       6681831837314028144
+      ],
+      "fieldNames": [
+       "Front",
+       "Answer"
+      ],
+      "isSource": true,
+      "notes": 1,
+      "originalId": 1795700000001,
+      "templateIds": [
+       -7963871747113922972
+      ],
+      "templateNames": [
+       "Card 1"
+      ]
+     }
+    ]
+   },
+   "packages": [
+    "apkg_field_id_v1.apkg",
+    "apkg_field_id_rename_field.apkg"
+   ]
+  },
+  {
+   "name": "renameFieldLegacy",
+   "output": {
+    "noteFields": [
+     "front",
+     "back"
+    ],
+    "noteOnSource": true,
+    "notetypes": [
+     {
+      "fieldIds": [
+       2958806896481361518,
+       6681831837314028144
+      ],
+      "fieldNames": [
+       "Front",
+       "Answer"
+      ],
+      "isSource": true,
+      "notes": 1,
+      "originalId": 1795700000001,
+      "templateIds": [
+       -7963871747113922972
+      ],
+      "templateNames": [
+       "Card 1"
+      ]
+     }
+    ]
+   },
+   "packages": [
+    "apkg_field_id_v1.apkg",
+    "apkg_field_id_rename_field_legacy.apkg"
+   ]
+  },
+  {
+   "name": "renameTemplate",
+   "output": {
+    "noteFields": [
+     "front",
+     "back"
+    ],
+    "noteOnSource": true,
+    "notetypes": [
+     {
+      "fieldIds": [
+       2958806896481361518,
+       6681831837314028144
+      ],
+      "fieldNames": [
+       "Front",
+       "Back"
+      ],
+      "isSource": true,
+      "notes": 1,
+      "originalId": 1795700000001,
+      "templateIds": [
+       -7963871747113922972
+      ],
+      "templateNames": [
+       "Recto"
+      ]
+     }
+    ]
+   },
+   "packages": [
+    "apkg_field_id_v1.apkg",
+    "apkg_field_id_rename_template.apkg"
+   ]
+  },
+  {
+   "name": "addedOnce",
+   "output": {
+    "noteFields": [
+     "front",
+     "back"
+    ],
+    "noteOnSource": true,
+    "notetypes": [
+     {
+      "fieldIds": [
+       2958806896481361518,
+       6681831837314028144
+      ],
+      "fieldNames": [
+       "Front",
+       "Back"
+      ],
+      "isSource": true,
+      "notes": 1,
+      "originalId": 1795700000001,
+      "templateIds": [
+       -7963871747113922972
+      ],
+      "templateNames": [
+       "Card 1"
+      ]
+     },
+     {
+      "fieldIds": [
+       2958806896481361518,
+       6681831837314028144,
+       632105262695002283
+      ],
+      "fieldNames": [
+       "Front",
+       "Back",
+       "Extra"
+      ],
+      "isSource": false,
+      "notes": 0,
+      "originalId": 1795700000001,
+      "templateIds": [
+       -7963871747113922972
+      ],
+      "templateNames": [
+       "Card 1"
+      ]
+     }
+    ]
+   },
+   "packages": [
+    "apkg_field_id_v1.apkg",
+    "apkg_field_id_added.apkg"
+   ]
+  },
+  {
+   "name": "addedTwice",
+   "output": {
+    "noteFields": [
+     "front",
+     "back"
+    ],
+    "noteOnSource": true,
+    "notetypes": [
+     {
+      "fieldIds": [
+       2958806896481361518,
+       6681831837314028144
+      ],
+      "fieldNames": [
+       "Front",
+       "Back"
+      ],
+      "isSource": true,
+      "notes": 1,
+      "originalId": 1795700000001,
+      "templateIds": [
+       -7963871747113922972
+      ],
+      "templateNames": [
+       "Card 1"
+      ]
+     },
+     {
+      "fieldIds": [
+       2958806896481361518,
+       6681831837314028144,
+       632105262695002283
+      ],
+      "fieldNames": [
+       "Front",
+       "Back",
+       "Extra"
+      ],
+      "isSource": false,
+      "notes": 0,
+      "originalId": 1795700000001,
+      "templateIds": [
+       -7963871747113922972
+      ],
+      "templateNames": [
+       "Card 1"
+      ]
+     }
+    ]
+   },
+   "packages": [
+    "apkg_field_id_v1.apkg",
+    "apkg_field_id_added.apkg",
+    "apkg_field_id_added.apkg"
+   ]
+  }
+ ]
+}

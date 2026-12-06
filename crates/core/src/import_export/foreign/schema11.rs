@@ -219,7 +219,7 @@ fn id_of(o: &Map<String, Value>, what: &str) -> Result<i64> {
     get_i64(o, "id").ok_or_else(|| corrupt(format!("a {what} in col has no id")))
 }
 
-fn notetype(o: Map<String, Value>) -> Result<Notetype> {
+pub(super) fn notetype(o: Map<String, Value>) -> Result<Notetype> {
     let id = id_of(&o, "notetype")?;
     let list = |key: &str| -> Vec<Map<String, Value>> {
         o.get(key)
@@ -247,6 +247,9 @@ fn notetype(o: Map<String, Value>) -> Result<Notetype> {
                 exclude_from_search: get_bool(f, "excludeFromSearch").unwrap_or(false),
                 prevent_deletion: get_bool(f, "preventDeletion").unwrap_or(false),
                 tag: get_u32(f, "tag"),
+                // Anki `NoteFieldSchema11.id` (rslib/src/notetype/schema11.rs:256-258): an exact
+                // i64 number, anything else `None` (`default_on_invalid`).
+                id: f.get("id").and_then(Value::as_i64),
             },
         })
         .collect();
@@ -267,6 +270,9 @@ fn notetype(o: Map<String, Value>) -> Result<Notetype> {
                 target_deck_id: get_i64(t, "did").filter(|d| *d > 0).map(DeckId),
                 browser_font_name: get_str(t, "bfont"),
                 browser_font_size: get_u32(t, "bsize").unwrap_or(0),
+                // Anki `CardTemplateSchema11.id` (rslib/src/notetype/schema11.rs:368-370), as
+                // the field id above.
+                id: t.get("id").and_then(Value::as_i64),
             },
         })
         .collect();

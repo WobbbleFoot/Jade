@@ -157,7 +157,11 @@ fn round_trip(legacy: bool) {
             PackageVersion::Latest
         }
     );
+    // No stock note types in the target, so the comparisons below see the imported note types,
+    // not dst's own stock ones (same names; their ids used to collide through the shared test
+    // clock, and since APKG-FIELD-ID-MATCH their random field ids differ).
     let mut dst = new_col(&dir, "dst.anki2");
+    dst.remove_all_notetypes_for_test().unwrap();
     let log = dst
         .import_apkg(
             &out,
@@ -172,12 +176,19 @@ fn round_trip(legacy: bool) {
         std::fs::read(dir.path().join("dst.media/fixture.png")).unwrap(),
         std::fs::read(dir.path().join("src.media/fixture.png")).unwrap()
     );
-    // Note types, fields, templates and presets survive exactly.
-    let src_nts = src.get_notetype_names().unwrap();
-    for named in src_nts {
+    // Note types, fields, templates and presets survive exactly: every imported note type (the
+    // ones the notes use; dst has no others) against its source, same id and name.
+    let dst_nts = dst.get_notetype_names().unwrap();
+    assert!(!dst_nts.is_empty());
+    for named in dst_nts {
+        let b = dst.get_notetype(named.id).unwrap().unwrap();
         let a = src.get_notetype(named.id).unwrap().unwrap();
-        let b = dst.get_notetype_by_name(&a.name).unwrap().unwrap();
-        assert_eq!(a.config, b.config, "{}", a.name);
+        assert_eq!(a.name, b.name);
+        // Anki records the package's id as `original_id` on import (apkg/import/notes.rs:140).
+        assert_eq!(b.config.original_id, Some(a.id), "{}", a.name);
+        let mut b_config = b.config.clone();
+        b_config.original_id = a.config.original_id;
+        assert_eq!(a.config, b_config, "{}", a.name);
         assert_eq!(a.fields, b.fields, "{}", a.name);
         let strip = |nt: &Notetype| -> Vec<_> {
             nt.templates

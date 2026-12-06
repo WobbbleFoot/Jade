@@ -554,3 +554,22 @@ mod missing_cards;
 
 // DBCHECK-REVLOG-FIXPROPS tests (revlog properties are repaired as in Anki): tests/revlog.rs.
 mod revlog;
+
+/// CCR-FIELD-ID: the recovered note type's fields and templates get ids, as Anki's
+/// `recover_notetype` builds them with `add_field` / `add_template` (rslib/src/dbcheck.rs:395-415).
+#[test]
+fn a_recovered_notetype_has_field_and_template_ids() {
+    let (mut col, nt, _) = setup();
+    exec(
+        &col,
+        &format!(
+            "DELETE FROM notetypes WHERE id = {0}; DELETE FROM fields WHERE ntid = {0}; \
+             DELETE FROM templates WHERE ntid = {0};",
+            nt.0
+        ),
+    );
+    check(&mut col);
+    let recovered = col.get_notetype(nt).unwrap().unwrap();
+    assert!(recovered.fields.iter().all(|f| f.config.id.is_some()));
+    assert!(recovered.templates.iter().all(|t| t.config.id.is_some()));
+}

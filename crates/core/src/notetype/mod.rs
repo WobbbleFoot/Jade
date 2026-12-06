@@ -11,6 +11,47 @@ use crate::ids::{DeckId, NoteId, NotetypeId, Usn};
 use crate::ops::{Op, OpOutput};
 use crate::time::TimestampSecs;
 
+/// Anki's field/template `config.id` (proto `NoteFieldConfig.id` tag 9, `CardTemplateConfig.id`
+/// tag 8): a random full-range `i64` (rslib/src/notetype/fields.rs:41, templates.rs:96). Our IPC
+/// casts bigints to JS numbers, which would round an id above 2^53 and break matching after one
+/// round trip through the editor, so it travels (and is stored) as a decimal string. Reading
+/// accepts a number too. `None` is not written, so rows saved before the id existed re-save
+/// byte-identical.
+pub(crate) mod config_id {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(id: &Option<i64>, s: S) -> Result<S::Ok, S::Error> {
+        match id {
+            Some(id) => s.serialize_str(&id.to_string()),
+            None => s.serialize_none(),
+        }
+    }
+
+    /// Anything that isn't an exact `i64` (an integer number, or a string holding one) reads as
+    /// `None` rather than failing the whole note type: "", 1.5, a number past `i64::MAX`, a bool.
+    /// Anki's `default_on_invalid` does the same for this field (rslib/src/notetype/
+    /// schema11.rs:257, rslib/src/serde.rs:14-21).
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+        let value = serde_json::Value::deserialize(d)?;
+        Ok(exact_i64(&value))
+    }
+
+    /// The JSON value as an exact `i64`: an integer number, or a string of one; else `None`.
+    pub(crate) fn exact_i64(value: &serde_json::Value) -> Option<i64> {
+        match value {
+            serde_json::Value::Number(n) => n.as_i64(),
+            serde_json::Value::String(s) => s.parse().ok(),
+            _ => None,
+        }
+    }
+
+    /// A new field or template gets a random id, as Anki's `NoteField::new` /
+    /// `CardTemplate::new` (fields.rs:41, templates.rs:96).
+    pub(crate) fn random() -> Option<i64> {
+        Some(rand::random())
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +91,11 @@ pub struct NoteFieldConfig {
     pub prevent_deletion: bool,
     /// Image occlusion field role.
     pub tag: Option<u32>,
+    /// Anki's field id: matches a renamed field across imports; a decimal string over IPC
+    /// (CCR-FIELD-ID).
+    #[serde(default, with = "config_id", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "specta", specta(type = Option<String>))]
+    pub id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -75,6 +121,11 @@ pub struct CardTemplateConfig {
     pub target_deck_id: Option<DeckId>,
     pub browser_font_name: String,
     pub browser_font_size: u32,
+    /// Anki's template id: matches a renamed template across imports; a decimal string over IPC
+    /// (CCR-FIELD-ID).
+    #[serde(default, with = "config_id", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "specta", specta(type = Option<String>))]
+    pub id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -157,6 +208,8 @@ pub struct ChangeNotetypeRequest {
 mod check;
 #[cfg(test)]
 mod check_tests;
+#[cfg(test)]
+mod config_id_tests;
 mod lint;
 #[cfg(test)]
 mod lint_tests;
@@ -356,6 +409,28 @@ fn ords_changed(fields: &[NoteField], previous_len: usize) -> bool {
             .any(|(i, f)| f.ord.and_then(|o| usize::try_from(o).ok()) != Some(i))
 }
 
+/// Field and template ids come from core only (CCR-FIELD-ID): for a user op, a field or template
+/// that already exists (its `ord` names one in `original`) keeps the stored id, whatever the
+/// client sent; a new one (`ord` `None`, or no `original`) gets a random id, as Anki's
+/// `NoteField::new` / `CardTemplate::new` (rslib/src/notetype/fields.rs:41, templates.rs:96).
+/// Not used by import, which keeps the package's ids.
+fn assign_config_ids(notetype: &mut Notetype, original: Option<&Notetype>) {
+    for field in &mut notetype.fields {
+        let stored = field
+            .ord
+            .and_then(|o| original?.fields.get(o as usize))
+            .map(|f| f.config.id);
+        field.config.id = stored.unwrap_or_else(config_id::random);
+    }
+    for template in &mut notetype.templates {
+        let stored = template
+            .ord
+            .and_then(|o| original?.templates.get(o as usize))
+            .map(|t| t.config.id);
+        template.config.id = stored.unwrap_or_else(config_id::random);
+    }
+}
+
 // Operations (templates, P02.06 / P02.08).
 impl Collection {
     /// Inserts the stock note types into a new collection.
@@ -395,6 +470,7 @@ impl Collection {
     pub fn add_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<NotetypeId>> {
         self.transact(Op::AddNotetype, |col| {
             let mut notetype = notetype;
+            assign_config_ids(&mut notetype, None);
             col.add_notetype_with(&mut notetype, TemplateChecks::Run)?;
             Ok(notetype.id)
         })
@@ -406,6 +482,9 @@ impl Collection {
     /// `config.sort_field_idx` is a position in `notetype.fields`, not an original `ord`.
     pub fn update_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<()>> {
         self.transact(Op::UpdateNotetype, |col| {
+            let mut notetype = notetype;
+            let original = col.storage.get_notetype(notetype.id)?;
+            assign_config_ids(&mut notetype, original.as_ref());
             col.update_notetype_schema(&notetype)
         })
     }

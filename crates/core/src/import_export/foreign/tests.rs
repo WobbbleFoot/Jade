@@ -640,3 +640,34 @@ fn deck_config_matches_anki_wire_format() {
     assert_eq!(inner.historical_retention, 0.9);
     assert!(inner.wait_for_audio);
 }
+
+/// APKG-FIELD-ID-MATCH round 1: a schema-11 field/template `id` is read exactly, as Anki's
+/// `default_on_invalid` (rslib/src/notetype/schema11.rs:256-258, :368-370): an i64 number is
+/// kept; a string, a float, a bool or a number past `i64::MAX` is `None` (not rounded, not
+/// parsed, not saturated).
+#[test]
+fn schema11_field_and_template_ids_are_read_exactly() {
+    let model = |id: Value| {
+        let o = json!({
+            "id": 5, "name": "N", "type": 0, "mod": 1, "usn": 0, "sortf": 0,
+            "flds": [{"name": "F", "ord": 0, "id": id.clone()}],
+            "tmpls": [{"name": "T", "ord": 0, "qfmt": "{{F}}", "afmt": "", "id": id}],
+        });
+        let Value::Object(o) = o else { unreachable!() };
+        let nt = super::schema11::notetype(o).unwrap();
+        (nt.fields[0].config.id, nt.templates[0].config.id)
+    };
+    let big = 9_007_199_254_740_993_i64;
+    assert_eq!(model(json!(big)), (Some(big), Some(big)));
+    assert_eq!(model(json!(-7)), (Some(-7), Some(-7)));
+    for bad in [
+        json!("123"),
+        json!(1.5),
+        json!(2.0),
+        json!(true),
+        json!(9_223_372_036_854_775_808_u64),
+        json!(null),
+    ] {
+        assert_eq!(model(bad.clone()), (None, None), "{bad}");
+    }
+}

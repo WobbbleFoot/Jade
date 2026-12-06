@@ -133,6 +133,9 @@ const IO_ANSWER_EXTRA: &str = r#"
 {{#Back Extra}}<div class="extra">{{Back Extra}}</div>{{/Back Extra}}
 "#;
 
+/// Anki's stock types get their fields and templates through `add_field` / `add_template`
+/// (rslib/src/notetype/stock.rs:109-184), i.e. `NoteField::new` / `CardTemplate::new`, which give
+/// each a random id (fields.rs:41, templates.rs:96).
 fn field(name: &str) -> NoteField {
     NoteField {
         ord: None,
@@ -140,6 +143,7 @@ fn field(name: &str) -> NoteField {
         config: NoteFieldConfig {
             font_name: "Arial".into(),
             font_size: 20,
+            id: super::config_id::random(),
             ..NoteFieldConfig::default()
         },
     }
@@ -151,6 +155,7 @@ fn template(name: &str, q: &str, a: &str) -> CardTemplate {
         config: CardTemplateConfig {
             q_format: q.into(),
             a_format: a.into(),
+            id: super::config_id::random(),
             ..CardTemplateConfig::default()
         },
         ..CardTemplate::default()

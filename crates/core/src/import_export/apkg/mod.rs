@@ -13,6 +13,10 @@ mod answers_tests;
 #[cfg(test)]
 mod card_ord_tests;
 #[cfg(test)]
+mod field_id_kept_tests;
+#[cfg(test)]
+mod field_id_tests;
+#[cfg(test)]
 mod mtime_tests;
 #[cfg(test)]
 mod other_tests;
@@ -124,13 +128,29 @@ fn should_update_note(
     }
 }
 
-/// Field and template names: two note types with the same id are interchangeable only if
-/// these match (otherwise notes would land in the wrong fields).
-fn schema_of(nt: &Notetype) -> (Vec<&str>, Vec<&str>) {
-    (
-        nt.fields.iter().map(|f| f.name.as_str()).collect(),
-        nt.templates.iter().map(|t| t.name.as_str()).collect(),
-    )
+/// Anki `equal_schema` (rslib/src/import_export/package/apkg/import/notes.rs:594-607): as many
+/// fields and templates, matching pairwise by position. Two note types with the same id are
+/// interchangeable only then (otherwise notes would land in the wrong fields).
+fn equal_schema(a: &Notetype, b: &Notetype) -> bool {
+    a.fields.len() == b.fields.len()
+        && a.templates.len() == b.templates.len()
+        && a.fields
+            .iter()
+            .zip(&b.fields)
+            .all(|(x, y)| is_match(x.config.id, y.config.id, &x.name, &y.name))
+        && a.templates
+            .iter()
+            .zip(&b.templates)
+            .all(|(x, y)| is_match(x.config.id, y.config.id, &x.name, &y.name))
+}
+
+/// Anki `NoteField::is_match` / `CardTemplate::is_match` (rslib/src/notetype/merge.rs:88-107):
+/// both ids set → the ids decide; otherwise the names.
+fn is_match(id: Option<i64>, other_id: Option<i64>, name: &str, other_name: &str) -> bool {
+    match (id, other_id) {
+        (Some(id), Some(other_id)) => id == other_id,
+        _ => name == other_name,
+    }
 }
 
 /// Anki stores FSRS memory state rounded: stability to 4 decimals, difficulty to 3.
@@ -226,30 +246,65 @@ impl<'a> Merger<'a> {
         Ok(self.log)
     }
 
-    /// Same id and schema → reuse (updated per option); otherwise a copy under a new id.
+    /// Anki `import_notetypes` without merging (rslib/src/import_export/package/apkg/import/
+    /// notes.rs:138-180): every incoming note type records its own id as `original_id`. Same id
+    /// and an equal schema → reuse (updated per option). A different schema → the copy an
+    /// earlier import made (`original_id` = this id, equal schema; `get_previously_duplicated_
+    /// notetype`, notes.rs:183-192) is reused and updated per option; with none, a copy under
+    /// a new id. Our note types are read once, before this import adds any (Anki's
+    /// `target_notetypes`).
     fn import_notetypes(&mut self, col: &mut Collection) -> Result<()> {
         // Only note types that notes use, like Anki's exporter/importer.
         let used: HashSet<NotetypeId> = self.set.notes.iter().map(|n| n.notetype_id).collect();
+        let mut ours_before = Vec::new();
+        for entry in col.get_notetype_names()? {
+            if let Some(nt) = col.storage.get_notetype(entry.id)? {
+                ours_before.push(nt);
+            }
+        }
+        // Id order, as Anki's `get_all_notetypes`, so the earlier-copy search finds the same one.
+        ours_before.sort_by_key(|nt: &Notetype| nt.id.0);
         for foreign in self.set.notetypes.iter().filter(|nt| used.contains(&nt.id)) {
-            let existing = col.get_notetype(foreign.id)?;
-            let (target, written) = match existing {
-                Some(ours) if schema_of(&ours) == schema_of(foreign) => {
-                    let update = is_newer(self.options.update_notetypes, foreign.mtime, ours.mtime);
+            let mut incoming = foreign.clone();
+            incoming.config.original_id = Some(foreign.id);
+            let same_id = ours_before.iter().find(|nt| nt.id == foreign.id);
+            let reuse = match same_id {
+                Some(ours) if equal_schema(ours, &incoming) => Some(ours),
+                Some(_) => ours_before.iter().find(|nt| {
+                    nt.id != foreign.id
+                        && nt.config.original_id == Some(foreign.id)
+                        && equal_schema(nt, &incoming)
+                }),
+                None => None,
+            };
+            let (target, written) = match (reuse, same_id) {
+                (Some(ours), _) => {
+                    let update =
+                        is_newer(self.options.update_notetypes, incoming.mtime, ours.mtime);
                     if update {
-                        let mut updated = foreign.clone();
+                        let mut updated = incoming.clone();
+                        updated.id = ours.id;
                         updated.name.clone_from(&ours.name);
                         col.update_notetype_inner(&updated)?;
                     }
                     (ours.id, update)
                 }
-                Some(_) => {
-                    let mut copy = foreign.clone();
+                (None, Some(_)) => {
+                    let mut copy = incoming.clone();
                     copy.id = NotetypeId(0);
                     col.add_notetype_inner(&mut copy)?;
                     (copy.id, true)
                 }
-                None => {
-                    let mut copy = foreign.clone();
+                (None, None) => {
+                    let mut copy = incoming.clone();
+                    // A copy made earlier in this import may have taken this id (copies take the
+                    // next id from the clock, as Anki's `add_notetype_with_remapped_id`,
+                    // notes.rs:324-331). Anki's add then goes through
+                    // `add_or_update_notetype_with_existing_id` (notetype/undo.rs:46-54) and
+                    // overwrites that copy; we add under a fresh id instead, so neither is lost.
+                    if col.storage.notetype_exists(copy.id.0)? {
+                        copy.id = NotetypeId(0);
+                    }
                     col.add_notetype_inner(&mut copy)?;
                     (copy.id, true)
                 }

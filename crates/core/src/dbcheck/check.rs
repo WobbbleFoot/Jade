@@ -1186,6 +1186,12 @@ fn recovery_notetype(id: NotetypeId, fields: usize, templates: usize) -> Notetyp
         fields: (1..=fields.max(1))
             .map(|i| NoteField {
                 name: i.to_string(),
+                // Anki's `recover_notetype` adds through `add_field` / `add_template`, which give
+                // random ids (rslib/src/dbcheck.rs:395-415; CCR-FIELD-ID).
+                config: crate::notetype::NoteFieldConfig {
+                    id: crate::notetype::config_id::random(),
+                    ..Default::default()
+                },
                 ..NoteField::default()
             })
             .collect(),
@@ -1195,6 +1201,7 @@ fn recovery_notetype(id: NotetypeId, fields: usize, templates: usize) -> Notetyp
                 config: CardTemplateConfig {
                     q_format: "{{1}}".to_owned(),
                     a_format: "{{FrontSide}}".to_owned(),
+                    id: crate::notetype::config_id::random(),
                     ..CardTemplateConfig::default()
                 },
                 ..CardTemplate::default()
