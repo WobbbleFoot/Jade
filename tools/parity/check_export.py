@@ -2,12 +2,20 @@
 
 Usage:
   JADE_EXPORT_DIR=$PWD/target/p0804 cargo nextest run -p jade-core exports_for_the_anki_cross_check
-  python3 -I tools/parity/check_export.py target/p0804 crates/testkit/fixtures/parity/packages.json
+  python3 -I tools/parity/check_export.py target/p0804 crates/testkit/fixtures/parity/packages.json \
+      [--deck-fixture crates/testkit/fixtures/parity/export_deck.json]
 
 For each `jade-*.apkg` in the directory, imports it into a fresh Anki collection and compares
 notes (guid, fields, tags, note type), cards (deck, type, queue, due, ivl, factor, reps, lapses,
 flags) and revlog count with packages.json (what Anki reported for the source collection; its today is day 0).
 Exits non-zero on any mismatch.
+
+Deck scope (EXPORT-DECK-SIBLING-CARDS): with `deck-source.apkg` in the directory, real Anki imports
+that source, makes its OWN deck export of "Lang" (DeckIdLimit, as its Export dialog does; with and
+without scheduling), and each `jade-deck-{sched,nosched}.apkg` is compared with it after both are
+imported into fresh Anki collections: notes, cards, the deck list and the revlog (count and
+rows by card).
+`--deck-fixture PATH` writes Anki's side there (replayed by the Rust test without Python).
 """
 
 import json
@@ -15,7 +23,13 @@ import os
 import sys
 import tempfile
 
-from anki.collection import Collection, ImportAnkiPackageOptions, ImportAnkiPackageRequest
+from anki.collection import (
+    Collection,
+    DeckIdLimit,
+    ExportAnkiPackageOptions,
+    ImportAnkiPackageOptions,
+    ImportAnkiPackageRequest,
+)
 
 
 # col.crt of the fixture packages; the source collection's "today" is day 0.
@@ -191,9 +205,124 @@ def check_scratch(path, exp):
     return problems
 
 
-def main():
-    directory, expected_path = sys.argv[1], sys.argv[2]
+def fresh_collection():
+    tmp = tempfile.mkdtemp()
+    path = os.path.join(tmp, "c.anki2")
+    col = Collection(path)
+    col.db.execute("update col set crt = ?", SOURCE_CRT)
+    col.close()
+    return Collection(path)
+
+
+def import_into_fresh(package, with_scheduling):
+    col = fresh_collection()
+    col.import_anki_package(
+        ImportAnkiPackageRequest(
+            package_path=package,
+            options=ImportAnkiPackageOptions(
+                with_scheduling=with_scheduling, with_deck_configs=with_scheduling
+            ),
+        )
+    )
+    return col
+
+
+def anki_deck_export(source, deck, with_scheduling, out):
+    """Real Anki's own export of `deck` (with children) from the source collection."""
+    col = import_into_fresh(source, True)
+    did = col.decks.id_for_name(deck)
+    col.export_anki_package(
+        out_path=out,
+        options=ExportAnkiPackageOptions(
+            with_scheduling=with_scheduling,
+            with_deck_configs=with_scheduling,
+            with_media=True,
+            legacy=False,
+        ),
+        limit=DeckIdLimit(did),
+    )
+    col.close()
+
+
+def describe(col):
+    notes = []
+    for nid in col.find_notes(""):
+        n = col.get_note(nid)
+        notes.append({"guid": n.guid, "fields": list(n.fields), "tags": sorted(n.tags)})
+    cards = []
+    for cid in col.find_cards(""):
+        c = col.get_card(cid)
+        cards.append({
+            "guid": c.note().guid, "ord": c.ord, "deck": col.decks.name(c.did),
+            "type": int(c.type), "queue": int(c.queue), "due": c.due, "ivl": c.ivl,
+            "reps": c.reps, "lapses": c.lapses, "flags": c.flags,
+        })
+    decks = [
+        {"name": d.name, "filtered": bool(col.decks.is_filtered(d.id))}
+        for d in col.decks.all_names_and_ids()
+    ]
+    revlog = []
+    for cid, ease, ivl in col.db.all("select cid, ease, ivl from revlog order by id"):
+        c = col.get_card(cid)
+        revlog.append({"guid": c.note().guid, "ord": c.ord, "ease": ease, "ivl": ivl})
+    return {
+        "notes": sorted(notes, key=lambda n: n["guid"]),
+        "cards": sorted(cards, key=lambda c: (c["guid"], c["ord"])),
+        "decks": sorted(decks, key=lambda d: d["name"]),
+        "revlog": revlog,
+    }
+
+
+def diff(jade, anki):
+    problems = []
+    for key in ("notes", "cards", "decks", "revlog"):
+        got = {json.dumps(x, sort_keys=True) for x in jade[key]}
+        want = {json.dumps(x, sort_keys=True) for x in anki[key]}
+        problems += [f"{key}: Anki has, Jade lacks {x}" for x in sorted(want - got)]
+        problems += [f"{key}: Jade has, Anki lacks {x}" for x in sorted(got - want)]
+    if len(jade["revlog"]) != len(anki["revlog"]):
+        problems.append(f"revlog count {len(jade['revlog'])} != Anki {len(anki['revlog'])}")
+    return problems
+
+
+def check_deck_scope(directory, fixture_out):
+    source = os.path.join(directory, "deck-source.apkg")
+    sides = {}
     failed = False
+    for mode, with_scheduling in (("sched", True), ("nosched", False)):
+        out = os.path.join(tempfile.mkdtemp(), f"anki-deck-{mode}.apkg")
+        anki_deck_export(source, "Lang", with_scheduling, out)
+        col = import_into_fresh(out, with_scheduling)
+        anki = describe(col)
+        col.close()
+        sides[mode] = anki
+        name = f"jade-deck-{mode}.apkg"
+        col = import_into_fresh(os.path.join(directory, name), with_scheduling)
+        jade = describe(col)
+        col.close()
+        problems = diff(jade, anki)
+        print(f"{name}: {'OK' if not problems else 'FAIL'}")
+        for p in problems:
+            print("  " + p)
+        failed |= bool(problems)
+    if fixture_out:
+        with open(fixture_out, "w") as f:
+            json.dump({"deck": "Lang", "anki": sides}, f, indent=1, sort_keys=True)
+            f.write("\n")
+    return failed
+
+
+def main():
+    args = sys.argv[1:]
+    fixture_out = None
+    if "--deck-fixture" in args:
+        i = args.index("--deck-fixture")
+        fixture_out = args[i + 1]
+        del args[i : i + 2]
+    directory, expected_path = args[0], args[1]
+    failed = False
+    if os.path.exists(os.path.join(directory, "deck-source.apkg")):
+        failed |= check_deck_scope(directory, fixture_out)
     scratch = os.path.join(directory, "scratch-expected.json")
     if os.path.exists(scratch):
         with open(scratch) as f:
@@ -215,7 +344,9 @@ def main():
     with open(expected_path) as f:
         expected = json.load(f)["scenarios"][0]["output"]
     for name in sorted(os.listdir(directory)):
-        if not (name.startswith("jade-") and name.endswith(".apkg")) or name.startswith("jade-scratch-"):
+        if not (name.startswith("jade-") and name.endswith(".apkg")) or name.startswith(
+            ("jade-scratch-", "jade-deck-")
+        ):
             continue
         problems = check(os.path.join(directory, name), expected)
         print(f"{name}: {'OK' if not problems else 'FAIL'}")

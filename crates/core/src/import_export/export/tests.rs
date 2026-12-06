@@ -358,4 +358,60 @@ fn exports_for_the_anki_cross_check() {
             std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
         }
     }
+    // EXPORT-DECK-SIBLING-CARDS: deck-scope exports of "Lang" from a source where a note has a
+    // reviewed sibling card outside the tree. `deck-source.apkg` is that source, whole, so the
+    // script can make real Anki's own deck export of it.
+    let dir = TestDir::new();
+    let mut src = deck_source(&dir);
+    let lang = src.get_deck_by_name("Lang").unwrap().unwrap().id;
+    for (name, scope, with_scheduling) in [
+        ("deck-source.apkg", ExportScope::WholeCollection, true),
+        ("jade-deck-sched.apkg", ExportScope::Deck(lang), true),
+        ("jade-deck-nosched.apkg", ExportScope::Deck(lang), false),
+    ] {
+        let out = dir.file(name);
+        let mut opts = options(scope, false);
+        opts.with_scheduling = with_scheduling;
+        opts.with_deck_configs = with_scheduling;
+        src.export_apkg(&out, opts, &JobContext::none()).unwrap();
+        if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
+            std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
+        }
+    }
+}
+
+/// The fixture plus a "Basic (and reversed card)" note (GUID `guidsib1`) with card 1 in "Lang"
+/// and card 2 in "Other" (outside "Lang"), answered Good once (one revlog row). The fixture's
+/// `guid0003` sits in the filtered "Cram" with home "Lang".
+fn deck_source(dir: &TestDir) -> Collection {
+    use crate::scheduler::answering::CardAnswer;
+    let mut col = source(dir);
+    let lang = col.get_deck_by_name("Lang").unwrap().unwrap().id;
+    let other = col.add_deck("Other").unwrap().output;
+    let nt = col
+        .get_notetype_by_name("Basic (and reversed card)")
+        .unwrap()
+        .unwrap()
+        .id;
+    let mut note = col.new_note(nt).unwrap();
+    note.guid = "guidsib1".into();
+    note.fields = vec!["sibling front".into(), "sibling back".into()];
+    col.add_note(&mut note, lang).unwrap();
+    let cards = col.get_cards_of_note(note.id).unwrap();
+    assert_eq!(cards.len(), 2);
+    let sibling = cards[1].id;
+    col.set_deck(&[sibling], other).unwrap();
+    let s = col.get_scheduling_states(sibling).unwrap();
+    col.answer_card(&CardAnswer {
+        card_id: sibling,
+        current_state: s.current,
+        new_state: s.good,
+        rating: crate::scheduler::states::Rating::Good,
+        answered_at: col.now_millis(),
+        milliseconds_taken: 3_000,
+        custom_data: None,
+    })
+    .unwrap();
+    assert_eq!(col.get_revlog_for_card(sibling).unwrap().len(), 1);
+    col
 }
