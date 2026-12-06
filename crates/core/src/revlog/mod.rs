@@ -69,31 +69,25 @@ fn interval_to_secs(ivl: i32) -> i64 {
 impl Collection {
     /// Appends a revlog row (id assigned if 0). Call inside `transact`.
     ///
-    /// Id 0 takes the next id from the collection's `IdGenerator` (answer time in ms, checked
-    /// against the table). An explicit id that is already taken is bumped by 1 ms until free
-    /// (Anki `add_revlog_entry(.., ensure_unique: true)`), so an answer is never lost. The row
-    /// is stamped `usn = -1`; `entry` is updated with the stored id and usn.
+    /// Id 0 takes the clock's ms (Anki `RevlogId::new()`). A taken id becomes `max(id)+1` over
+    /// the whole table, as Anki 26.09.4 does for new entries (rslib/src/storage/revlog/add.sql
+    /// with `uniquify`, revlog/undo.rs:30-35), so an answer is never lost. Parity consequence:
+    /// with a future-dated row present (e.g. from another device's clock), a colliding entry is
+    /// recorded at max+1, i.e. after that future time, as in Anki. The row is stamped
+    /// `usn = -1`; `entry` is updated with the stored id and usn.
     pub fn add_revlog_entry(&mut self, entry: &mut RevlogEntry) -> Result<RevlogId> {
         let mut prepared = entry.clone();
-        let Collection {
-            state,
-            storage,
-            clock,
-            ..
-        } = self;
         if prepared.id.0 == 0 {
-            prepared.id = state
-                .ids
-                .next(clock.as_ref(), |candidate| storage.revlog_exists(candidate))?;
-        } else {
-            while storage.revlog_exists(prepared.id.0)? {
-                prepared.id.0 = prepared.id.0.checked_add(1).ok_or_else(|| {
-                    AppError::conflict(format!("revlog id {} is taken", prepared.id))
-                })?;
-            }
+            prepared.id = RevlogId(self.clock.now_millis().0);
+        }
+        if self.storage.revlog_exists(prepared.id.0)? {
+            let max = self.storage.revlog_max_id()?.unwrap_or(prepared.id.0);
+            prepared.id.0 = max
+                .checked_add(1)
+                .ok_or_else(|| AppError::conflict(format!("revlog id {} is taken", prepared.id)))?;
         }
         prepared.usn = Usn::PENDING;
-        storage.put_revlog(&prepared)?;
+        self.storage.put_revlog(&prepared)?;
         *entry = prepared;
         Ok(entry.id)
     }

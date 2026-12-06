@@ -253,7 +253,7 @@ Per-deck overrides exist on top of the preset: `review_limit`, `new_limit` (this
 
 ## 4. Identity, time and "days"
 
-**RULE — ids.** Note, card and revlog ids are millisecond timestamps. When adding many objects quickly, bump by +1 ms until unique. Deck, preset and note type ids are also ms timestamps.
+**RULE — ids.** Note, card and revlog ids are millisecond timestamps. Note and card ids bump by +1 ms until unique. A NEW revlog entry whose id is taken gets `max(id)+1` over the revlog table (rslib/src/storage/revlog/add.sql; revlog/undo.rs:30-35); undo, import and sync skip a taken revlog id (INSERT OR IGNORE). Deck, preset and note type ids are also ms timestamps.
 
 **RULE — study days.** Anki does not use calendar days. A study day starts at the **rollover hour** (default 04:00 local). The collection stores `crt` (creation time). [scheduler/timing.rs]:
 

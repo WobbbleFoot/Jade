@@ -2,11 +2,16 @@
 //! row round trips, id assignment and graves on card/note deletion (ANALYSIS §2).
 
 use super::*;
-use crate::cards::Card;
+use crate::cards::{Card, CardQueue, CardType};
 use crate::error::AppErrorKind;
 use crate::ids::{DeckId, NoteId};
+use crate::notes::Note;
+use crate::notetype::{CardTemplate, NoteField, Notetype};
+use crate::ops::Op;
+use crate::scheduler::answering::CardAnswer;
+use crate::scheduler::states::Rating;
 use crate::storage::{revlog_kind_from_i64, revlog_kind_to_i64};
-use crate::time::FixedClock;
+use crate::time::{FixedClock, TimestampMillis};
 
 // 2024-03-10T15:30:00Z
 const NOW: i64 = 1_710_084_600;
@@ -225,6 +230,130 @@ fn revlog_ids_are_answer_millis_and_unique() {
         .map(|e| e.id.0)
         .collect();
     assert_eq!(history, [1_000, NOW * 1000 + 4], "oldest first");
+}
+
+// ---- a taken id becomes max(id)+1 (REVLOG-ID-BUMP-MAX) ----
+// anki-ref rslib/src/storage/revlog/add.sql: `CASE WHEN ?1 AND ?2 IN (SELECT id FROM revlog)
+// THEN (SELECT max(id) + 1 FROM revlog) ELSE ?2 END`, uniquify = true for new entries only
+// (rslib/src/revlog/undo.rs:30-35).
+
+/// Rows at `ids` straight through storage (e.g. imported, or dated ahead by another device).
+fn put_rows(col: &Collection, ids: &[i64]) {
+    for &id in ids {
+        let mut row = entry(99, RevlogReviewKind::Review);
+        row.id = RevlogId(id);
+        col.storage.put_revlog(&row).unwrap();
+    }
+}
+
+#[test]
+fn taken_explicit_id_becomes_max_plus_one() {
+    let mut col = col();
+    put_rows(&col, &[1_000, 5_000]);
+    let mut e = entry(1, RevlogReviewKind::Review);
+    e.id = RevlogId(1_000);
+    in_trx(&mut col, |col| col.add_revlog_entry(&mut e));
+    assert_eq!(
+        e.id.0, 5_001,
+        "add.sql: taken → max(id)+1, not the next free id"
+    );
+    assert_eq!(int(&col, "SELECT count() FROM revlog"), 3);
+    assert_eq!(
+        int(&col, "SELECT cid FROM revlog WHERE id = 1000"),
+        99,
+        "kept"
+    );
+}
+
+#[test]
+fn id_zero_takes_the_clock_and_on_collision_max_plus_one() {
+    let clock = FixedClock::at_secs(1);
+    let mut col = Collection::new_in_memory(clock.clone()).unwrap();
+    clock.set(TimestampMillis(1_000));
+    put_rows(&col, &[1_000, 5_000]);
+    let mut e = entry(1, RevlogReviewKind::Manual);
+    in_trx(&mut col, |col| col.add_revlog_entry(&mut e));
+    assert_eq!(e.id.0, 5_001, "now (1000) is taken → max(id)+1");
+}
+
+#[test]
+fn free_id_is_kept_even_below_a_higher_row() {
+    let mut col = col();
+    put_rows(&col, &[1_000, 5_000]);
+    let mut explicit = entry(1, RevlogReviewKind::Review);
+    explicit.id = RevlogId(2_000);
+    in_trx(&mut col, |col| col.add_revlog_entry(&mut explicit));
+    assert_eq!(explicit.id.0, 2_000, "Anki jumps only on a collision");
+
+    let clock = FixedClock::at_secs(1);
+    let mut col = Collection::new_in_memory(clock.clone()).unwrap();
+    clock.set(TimestampMillis(3_000));
+    put_rows(&col, &[1_000, 5_000]);
+    let mut auto = entry(1, RevlogReviewKind::Manual);
+    in_trx(&mut col, |col| col.add_revlog_entry(&mut auto));
+    assert_eq!(auto.id.0, 3_000, "id 0 → the clock's ms when free");
+}
+
+#[test]
+fn answer_whose_time_is_taken_is_logged_at_max_plus_one() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = Collection::new_in_memory(clock.clone()).unwrap();
+    let mut nt = Notetype {
+        name: "Basic".into(),
+        fields: vec![NoteField {
+            name: "F".into(),
+            ..NoteField::default()
+        }],
+        templates: vec![CardTemplate {
+            name: "C".into(),
+            ..CardTemplate::default()
+        }],
+        ..Notetype::default()
+    };
+    col.transact(Op::AddNotetype, |col| col.add_notetype_inner(&mut nt))
+        .unwrap();
+    let mut note = Note {
+        notetype_id: nt.id,
+        fields: vec!["x".into()],
+        ..Note::default()
+    };
+    let mut card = Card {
+        deck_id: DeckId(1),
+        ctype: CardType::New,
+        queue: CardQueue::New,
+        due: 1,
+        ..Card::default()
+    };
+    col.transact(Op::AddNote, |col| {
+        col.add_note_only(&mut note)?;
+        card.note_id = note.id;
+        col.add_card(&mut card)
+    })
+    .unwrap();
+
+    let at = NOW * 1000;
+    // A row at the answer's ms and a later one (another device's clock ran ahead).
+    let future = at + 86_400_000;
+    put_rows(&col, &[at, future]);
+
+    let states = col.get_scheduling_states(card.id).unwrap();
+    col.answer_card(&CardAnswer {
+        card_id: card.id,
+        current_state: states.current,
+        new_state: states.good,
+        rating: Rating::Good,
+        answered_at: TimestampMillis(at),
+        milliseconds_taken: 1_000,
+        custom_data: None,
+    })
+    .unwrap();
+    let logged = col.get_revlog_for_card(card.id).unwrap();
+    assert_eq!(logged.len(), 1);
+    assert_eq!(
+        logged[0].id.0,
+        future + 1,
+        "answering takes max(id)+1 like Anki"
+    );
 }
 
 #[test]

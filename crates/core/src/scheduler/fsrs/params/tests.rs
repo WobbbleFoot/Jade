@@ -74,7 +74,9 @@ fn synthetic_history(col: &mut Collection, cards: &[CardId], seed: u64) -> usize
     let start = NOW - 600 * DAY;
     let mut written = 0;
     col.transact(Op::SkipUndo, |col| {
-        for &cid in cards {
+        // The card index is the ms part, so ids never collide (a taken id would jump to
+        // max(id)+1, anki-ref rslib/src/storage/revlog/add.sql, and leave the history).
+        for (n, &cid) in cards.iter().enumerate() {
             let mut day = 0i64;
             let first: u8 = if rng.random_bool(0.2) { 1 } else { 3 };
             let mut state = truth.next_states(None, 0.9, 0)?;
@@ -118,7 +120,7 @@ fn synthetic_history(col: &mut Collection, cards: &[CardId], seed: u64) -> usize
             }
             for (i, (day, rating, kind)) in entries.into_iter().enumerate() {
                 let mut entry = RevlogEntry {
-                    id: RevlogId((start + day * DAY + i as i64) * 1000),
+                    id: RevlogId((start + day * DAY + i as i64) * 1000 + n as i64),
                     card_id: cid,
                     button_chosen: rating,
                     interval: 1,

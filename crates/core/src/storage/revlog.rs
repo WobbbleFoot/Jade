@@ -24,6 +24,13 @@ impl SqliteStorage {
             .is_some())
     }
 
+    /// The largest revlog id, `None` on an empty table (Anki add.sql `SELECT max(id)`).
+    pub(crate) fn revlog_max_id(&self) -> Result<Option<i64>> {
+        Ok(self
+            .db()
+            .query_row("SELECT max(id) FROM revlog", [], |row| row.get(0))?)
+    }
+
     /// Writes `entry` exactly as given (insert, or overwrite a row with the same id).
     pub(crate) fn put_revlog(&self, entry: &RevlogEntry) -> Result<()> {
         self.put_row(Table::Revlog, &revlog_to_row(entry))?;
