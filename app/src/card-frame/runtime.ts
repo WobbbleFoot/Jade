@@ -142,7 +142,7 @@ export function createFrameRuntime({
   function measure(): { height: number; answerTop: number | null } | null {
     // At zero width every word wraps: the height would be nonsense and stretch the host's stage.
     if ((doc.defaultView?.innerWidth ?? 1) < 1) return null;
-    // The body's margins (20 px in frame.html, as in Anki) are part of the frame's height. Not
+    // The body's margins (20 px in frame.html, as in the reference reviewer) are part of the frame's height. Not
     // `documentElement.scrollHeight`: that never drops below the viewport, so a card could not shrink.
     const margins = doc.defaultView?.getComputedStyle(doc.body);
     const px = (v: string | undefined) => Number.parseFloat(v ?? "") || 0;

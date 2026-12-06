@@ -390,7 +390,7 @@ export function AnswerBar({
  * The card's frame (owner, STUDY-CARD-RESTYLE: "Old frame, subtle"; STUDY-CARD-FILL: "Card fills
  * the frame"): one 1 px separator hairline at the tile radius, the control border under increased
  * contrast. No padding: the note's `.card` colour fills the frame edge to edge, clipped to the
- * radius, and the inset comes from inside the card (the frame's body margin, 20 px as in Anki).
+ * radius, and the inset comes from inside the card (the frame's body margin, 20 px as in the reference reviewer).
  * The content colour shows only under a note whose `.card` is transparent. Flat: no shadow, and no
  * inset ring on top of the border (Tile's surface would add a second contrast hairline).
  */
