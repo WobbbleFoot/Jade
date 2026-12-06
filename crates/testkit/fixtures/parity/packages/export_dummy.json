@@ -1,0 +1,82 @@
+{
+ "anki": {
+  "colpkg": {
+   "cards": [
+    {
+     "deck": "Default",
+     "did": 1,
+     "due": 1,
+     "ord": 0,
+     "queue": 0,
+     "type": 0
+    }
+   ],
+   "compress_type": 0,
+   "journal_mode": "delete",
+   "notes": [
+    {
+     "fields": [
+      "Please update to the latest Anki version, then import the .colpkg/.apkg file again.",
+      ""
+     ],
+     "notetype": "Basic",
+     "tags": ""
+    }
+   ],
+   "page_size": 512,
+   "ver": 11
+  },
+  "latest": {
+   "cards": [
+    {
+     "deck": "Default",
+     "did": 1,
+     "due": 1,
+     "ord": 0,
+     "queue": 0,
+     "type": 0
+    }
+   ],
+   "compress_type": 0,
+   "journal_mode": "delete",
+   "notes": [
+    {
+     "fields": [
+      "Please update to the latest Anki version, then import the .colpkg/.apkg file again.",
+      ""
+     ],
+     "notetype": "Basic",
+     "tags": ""
+    }
+   ],
+   "page_size": 512,
+   "ver": 11
+  },
+  "legacy": {
+   "cards": [
+    {
+     "deck": "Default",
+     "did": 1,
+     "due": 1,
+     "ord": 0,
+     "queue": 0,
+     "type": 0
+    }
+   ],
+   "compress_type": 0,
+   "journal_mode": "delete",
+   "notes": [
+    {
+     "fields": [
+      "Please update to the latest Anki version, then import the .colpkg/.apkg file again.",
+      ""
+     ],
+     "notetype": "Basic",
+     "tags": ""
+    }
+   ],
+   "page_size": 512,
+   "ver": 11
+  }
+ }
+}

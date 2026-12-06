@@ -4,7 +4,8 @@ Usage:
   JADE_EXPORT_DIR=$PWD/target/p0804 cargo nextest run -p jade-core exports_for_the_anki_cross_check
   python3 -I tools/parity/check_export.py target/p0804 crates/testkit/fixtures/parity/packages.json \
       [--deck-fixture crates/testkit/fixtures/parity/packages/export_deck.json] \
-      [--media-fixture crates/testkit/fixtures/parity/packages/export_media.json]
+      [--media-fixture crates/testkit/fixtures/parity/packages/export_media.json] \
+      [--dummy-fixture crates/testkit/fixtures/parity/packages/export_dummy.json]
 
 For each `jade-*.apkg` in the directory, imports it into a fresh Anki collection and compares
 notes (guid, fields, tags, note type), cards (deck, type, queue, due, ivl, factor, reps, lapses,
@@ -25,12 +26,20 @@ whole-collection export with media. Its package media and `jade-media.apkg`'s ar
 (name + sha1), and so are the media folders of fresh Anki collections that imported each.
 Expected difference: EXPORT-MEDIA-SUPERSET (see MEDIA_SUPERSET).
 `--media-fixture PATH` writes Anki's side there (replayed by the Rust test without Python).
+
+Dummy (EXPORT-DUMMY-NOTE): every `jade*.apkg` / `jade*.colpkg` holds `collection.anki2` like
+real Anki's own exports (latest and legacy .apkg, .colpkg of a fresh collection; rslib
+colpkg/export.rs:173-205): the same facts (zip method, page size, journal mode, ver, notes,
+cards), and real Anki opening it sees one note on "Basic" whose first field is its own
+tr.exporting_colpkg_too_new(), with a new card in "Default".
+`--dummy-fixture PATH` writes Anki's side there (replayed by the Rust test without Python).
 """
 
 import hashlib
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import zipfile
@@ -468,6 +477,117 @@ def check_media(directory, fixture_out):
     return bool(problems)
 
 
+def dummy_facts(package):
+    """Facts of a package's `collection.anki2`, read raw (same as the Rust test's dummy_facts)."""
+    tmp = os.path.join(tempfile.mkdtemp(), "dummy.anki2")
+    with zipfile.ZipFile(package) as z:
+        info = z.getinfo("collection.anki2")
+        with open(tmp, "wb") as f:
+            f.write(z.read(info))
+    db = sqlite3.connect(tmp)
+    ver, models, decks = db.execute("select ver, models, decks from col").fetchone()
+    models, decks = json.loads(models), json.loads(decks)
+    notes = [
+        {"notetype": models[str(mid)]["name"], "fields": flds.split("\x1f"), "tags": tags}
+        for mid, flds, tags in db.execute("select mid, flds, tags from notes order by id")
+    ]
+    cards = [
+        {"deck": decks[str(did)]["name"], "did": did, "ord": ord_, "type": type_,
+         "queue": queue, "due": due}
+        for did, ord_, type_, queue, due in db.execute(
+            "select did, ord, type, queue, due from cards order by id")
+    ]
+    facts = {
+        "compress_type": info.compress_type,
+        "page_size": db.execute("pragma page_size").fetchone()[0],
+        "journal_mode": db.execute("pragma journal_mode").fetchone()[0],
+        "ver": ver,
+        "notes": notes,
+        "cards": cards,
+    }
+    db.close()
+    return facts, tmp
+
+
+def anki_dummies():
+    """Real Anki's own dummies: latest and legacy .apkg and .colpkg of a fresh collection."""
+    out = {}
+    for kind in ("latest", "legacy", "colpkg"):
+        col = fresh_collection()
+        path = os.path.join(tempfile.mkdtemp(), f"anki-{kind}.pkg")
+        if kind == "colpkg":
+            col.export_collection_package(out_path=path, include_media=False, legacy=False)
+        else:
+            col.export_anki_package(
+                out_path=path,
+                options=ExportAnkiPackageOptions(
+                    with_scheduling=True, with_deck_configs=True, with_media=False,
+                    legacy=kind == "legacy",
+                ),
+                limit=None,
+            )
+        col.close()
+        out[kind] = dummy_facts(path)[0]
+    return out
+
+
+def open_dummy_in_anki(db_path):
+    """What real Anki shows when it opens the dummy as a collection."""
+    col = Collection(db_path)
+    problems = []
+    nids = col.find_notes("")
+    if len(nids) != 1:
+        problems.append(f"Anki sees {len(nids)} notes, not 1")
+    else:
+        n = col.get_note(nids[0])
+        if n.fields[0] != col.tr.exporting_colpkg_too_new():
+            problems.append(f"Anki's note field 0 is {n.fields[0]!r}")
+        if n.note_type()["name"] != "Basic":
+            problems.append(f"Anki's note type is {n.note_type()['name']!r}")
+        cards = n.cards()
+        if len(cards) != 1:
+            problems.append(f"Anki sees {len(cards)} cards")
+        else:
+            c = cards[0]
+            if col.decks.name(c.did) != "Default" or c.type != 0 or c.queue != 0:
+                problems.append(f"Anki's card: deck {col.decks.name(c.did)} type {c.type} queue {c.queue}")
+    col.close()
+    return problems
+
+
+def check_dummy(directory, fixture_out):
+    anki = anki_dummies()
+    failed = False
+    for kind, facts in anki.items():
+        print(f"Anki's own {kind} dummy: {json.dumps(facts, sort_keys=True)}")
+    if not (anki["latest"] == anki["legacy"] == anki["colpkg"]):
+        print("Anki's dummies differ between package kinds")
+        failed = True
+    names = [
+        n for n in sorted(os.listdir(directory))
+        if n.startswith("jade") and n.endswith((".apkg", ".colpkg"))
+    ]
+    for name in names:
+        kind = "colpkg" if name.endswith(".colpkg") else "legacy" if "legacy" in name else "latest"
+        facts, db_path = dummy_facts(os.path.join(directory, name))
+        problems = []
+        if facts != anki[kind]:
+            problems.append(f"facts {json.dumps(facts, sort_keys=True)} != Anki {kind}")
+        problems += open_dummy_in_anki(db_path)
+        print(f"{name} dummy: {'OK' if not problems else 'FAIL'}")
+        for p in problems:
+            print("  " + p)
+        failed |= bool(problems)
+    if not any(n.endswith(".colpkg") for n in names):
+        print("dummy: no jade .colpkg in the directory")
+        failed = True
+    if fixture_out:
+        with open(fixture_out, "w") as f:
+            json.dump({"anki": anki}, f, indent=1, sort_keys=True)
+            f.write("\n")
+    return failed
+
+
 def main():
     args = sys.argv[1:]
     fixture_out = None
@@ -480,8 +600,13 @@ def main():
         i = args.index("--media-fixture")
         media_fixture_out = args[i + 1]
         del args[i : i + 2]
+    dummy_fixture_out = None
+    if "--dummy-fixture" in args:
+        i = args.index("--dummy-fixture")
+        dummy_fixture_out = args[i + 1]
+        del args[i : i + 2]
     directory, expected_path = args[0], args[1]
-    failed = False
+    failed = check_dummy(directory, dummy_fixture_out)
     if os.path.exists(os.path.join(directory, "deck-source.apkg")):
         failed |= check_deck_scope(directory, fixture_out)
     if os.path.exists(os.path.join(directory, "media-source.apkg")):

@@ -358,6 +358,13 @@ fn exports_for_the_anki_cross_check() {
             std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
         }
     }
+    // EXPORT-DUMMY-NOTE: a `.colpkg` too, for the script's dummy `collection.anki2` check.
+    let out = dir.file("jade-whole.colpkg");
+    src.export_colpkg(&out, false, false, &JobContext::none())
+        .unwrap();
+    if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
+        std::fs::copy(&out, PathBuf::from(keep).join("jade-whole.colpkg")).unwrap();
+    }
     // EXPORT-DECK-SIBLING-CARDS: deck-scope exports of "Lang" from a source where a note has a
     // reviewed sibling card outside the tree. `deck-source.apkg` is that source, whole, so the
     // script can make real Anki's own deck export of it.
@@ -747,4 +754,154 @@ fn media_export_matches_real_anki_fixture() {
         assert!(jade.remove(*name).is_some(), "expected extra {name}");
     }
     assert_eq!(jade, anki);
+}
+
+/// The three package kinds Jade writes (EXPORT-DUMMY-NOTE): latest and legacy `.apkg`, `.colpkg`.
+fn dummy_packages(dir: &TestDir) -> Vec<(&'static str, PathBuf)> {
+    let mut src = source(dir);
+    let mut out = Vec::new();
+    for (legacy, name) in [(false, "latest.apkg"), (true, "legacy.apkg")] {
+        let path = dir.file(name);
+        src.export_apkg(
+            &path,
+            options(ExportScope::WholeCollection, legacy),
+            &JobContext::none(),
+        )
+        .unwrap();
+        out.push((name, path));
+    }
+    let path = dir.file("whole.colpkg");
+    src.export_colpkg(&path, false, false, &JobContext::none())
+        .unwrap();
+    out.push(("whole.colpkg", path));
+    out
+}
+
+/// The facts of a package's `collection.anki2` that `tools/parity/check_export.py` records for
+/// real Anki's own dummy (`export_dummy.json`): zip method, page size, journal mode, `col.ver`,
+/// its notes (note type name, fields, tags) and cards (deck, ord, type, queue, due).
+fn dummy_facts(package: &std::path::Path, dir: &TestDir) -> serde_json::Value {
+    use serde_json::{Value, json};
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(package).unwrap()).unwrap();
+    let mut entry = zip.by_name("collection.anki2").unwrap();
+    let method = match entry.compression() {
+        CompressionMethod::Stored => 0,
+        CompressionMethod::Deflated => 8,
+        _ => -1,
+    };
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+    let path = dir.file("dummy-facts.anki2");
+    std::fs::write(&path, bytes).unwrap();
+    let db = Connection::open(&path).unwrap();
+    let int = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    let (ver, models, decks): (i64, String, String) = db
+        .query_row("SELECT ver, models, decks FROM col", [], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .unwrap();
+    let models: Value = serde_json::from_str(&models).unwrap();
+    let decks: Value = serde_json::from_str(&decks).unwrap();
+    let notes: Vec<Value> = db
+        .prepare("SELECT mid, flds, tags FROM notes ORDER BY id")
+        .unwrap()
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .map(|(mid, flds, tags)| {
+            json!({"notetype": models[mid.to_string()]["name"], "fields": crate::notes::split_fields(&flds),
+                   "tags": tags})
+        })
+        .collect();
+    let cards: Vec<Value> = db
+        .prepare("SELECT did, ord, type, queue, due FROM cards ORDER BY id")
+        .unwrap()
+        .query_map([], |r| {
+            Ok([
+                r.get::<_, i64>(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+            ])
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .map(|[did, ord, ctype, queue, due]| {
+            json!({"deck": decks[did.to_string()]["name"], "did": did, "ord": ord,
+                   "type": ctype, "queue": queue, "due": due})
+        })
+        .collect();
+    let journal: String = db
+        .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+        .unwrap();
+    json!({
+        "compress_type": method,
+        "page_size": int("PRAGMA page_size"),
+        "journal_mode": journal,
+        "ver": ver,
+        "notes": notes,
+        "cards": cards,
+    })
+}
+
+/// EXPORT-DUMMY-NOTE: every package holds `collection.anki2` like the reference
+/// (rslib import_export/package/colpkg/export.rs:173-205, used for `.apkg` too via
+/// apkg/export.rs:55): stored, page size 512, schema 11, one note on "Basic" whose first
+/// field asks the user to update, and its one new card in the Default deck.
+#[test]
+fn dummy_collection_holds_the_update_note() {
+    let dir = TestDir::new();
+    for (name, path) in dummy_packages(&dir) {
+        let facts = dummy_facts(&path, &dir);
+        assert_eq!(facts["compress_type"], 0, "{name}: collection.anki2 stored");
+        assert_eq!(facts["page_size"], 512, "{name}");
+        assert_eq!(facts["journal_mode"], "delete", "{name}");
+        assert_eq!(facts["ver"], 11, "{name}");
+        assert_eq!(
+            facts["notes"],
+            serde_json::json!([{
+                "notetype": "Basic",
+                "fields": [
+                    "Please update to the latest Anki version, then import the .colpkg/.apkg \
+                     file again.",
+                    ""
+                ],
+                "tags": "",
+            }]),
+            "{name}"
+        );
+        assert_eq!(
+            facts["cards"],
+            serde_json::json!([{"deck": "Default", "did": 1, "ord": 0, "type": 0, "queue": 0,
+                                "due": 1}]),
+            "{name}"
+        );
+    }
+}
+
+/// Jade's dummy against real Anki's own (`export_dummy.json`, written by
+/// `tools/parity/check_export.py --dummy-fixture`), per package kind. Ids are time-based on
+/// both sides, so the comparison is structural.
+#[test]
+fn dummy_collection_matches_real_anki_fixture() {
+    let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../testkit/fixtures/parity/packages/export_dummy.json");
+    let fixture: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(fixture_path).unwrap()).unwrap();
+    let dir = TestDir::new();
+    for (name, path) in dummy_packages(&dir) {
+        let kind = match name {
+            "latest.apkg" => "latest",
+            "legacy.apkg" => "legacy",
+            _ => "colpkg",
+        };
+        assert_eq!(dummy_facts(&path, &dir), fixture["anki"][kind], "{name}");
+    }
 }
