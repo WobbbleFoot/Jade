@@ -273,6 +273,25 @@ fn graphs_all_time_for_a_search() {
     assert_eq!(g.rollover_hour, 4);
 }
 
+/// A card added exactly on a day start belongs to the day before it: Anki's added day is
+/// `ceil((card secs − next_day_start) / 86400)` (rslib/src/stats/graphs/added.rs:9-20), so the
+/// first second of today (−86400 s) is day −1, while one second later is day 0
+/// (STATS-ADDED-DAY-BOUNDARY).
+#[test]
+fn added_day_on_a_day_start_is_the_day_before_like_anki() {
+    let mut f = Fixture::new();
+    let edge = f.col.add_deck("Edge").unwrap().output;
+    let ms = |secs: i64| secs * 1000;
+    // Today's start → −1, yesterday's start → −2, the next rollover → 0, a second after
+    // today's start → 0.
+    card(&f.col, ms(f.today_start), edge.0, 0, 0, 1, 0, 0, "");
+    card(&f.col, ms(f.today_start - DAY), edge.0, 0, 0, 2, 0, 0, "");
+    card(&f.col, ms(f.next_day_at), edge.0, 0, 0, 3, 0, 0, "");
+    card(&f.col, ms(f.today_start + 1), edge.0, 0, 0, 4, 0, 0, "");
+    let g = f.col.graphs("deck:Edge", 0).unwrap();
+    assert_eq!(g.added, [day(-2, 1), day(-1, 1), day(0, 2)]);
+}
+
 #[test]
 fn days_limit_the_period() {
     let mut f = Fixture::new();

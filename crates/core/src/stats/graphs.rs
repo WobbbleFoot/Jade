@@ -538,8 +538,12 @@ impl Collection {
     }
 
     fn added(&self, scope: &Scope, nda: i64, days: u32) -> Result<Vec<DayCount>> {
+        // Anki's added day is `ceil((card secs − next_day_start) / 86400)`
+        // (rslib/src/stats/graphs/added.rs:9-20): a card on a day start belongs to the day
+        // before. SQLite's integer division truncates, so the difference is shifted positive
+        // and `DAY_SECS − 1` added before dividing (STATS-ADDED-DAY-BOUNDARY).
         let sql = format!(
-            "SELECT (c.id / 1000 - {nda} + {shift}) / {DAY_SECS} - {big} + 1, COUNT(*) \
+            "SELECT (c.id / 1000 - {nda} + {shift} + {DAY_SECS} - 1) / {DAY_SECS} - {big}, COUNT(*) \
              FROM cards c WHERE {} GROUP BY 1 ORDER BY 1",
             scope.card_filter(),
             shift = DAY_SHIFT * DAY_SECS,
