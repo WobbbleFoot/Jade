@@ -20,7 +20,8 @@ export interface Column {
   cell: (node: InsightsNode, period: InsightsPeriod) => ReactNode;
 }
 
-const SUB = "text-footnote text-label-2";
+/** A figure's second line: information, not needed to operate (§2.2: `fine`). */
+const SUB = "text-fine text-label-2";
 
 export const COLUMNS: readonly Column[] = [
   {

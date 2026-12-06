@@ -345,3 +345,114 @@ describe("Insights Dashboard states", () => {
     expect(first).toHaveAttribute("title");
   });
 });
+
+/** Type tokens retired by the new look (DESIGN_SYSTEM §2.2 "Old tokens") and the resting shadow. */
+const OLD_LOOK =
+  /(^|\s)(text-(footnote|subheadline|callout|headline|body|title-[123]|large-title|numeral-xl)|shadow-raised)(\s|$)/;
+const oldLookIn = (root: Element) =>
+  [root, ...root.querySelectorAll("*")]
+    .map((el) => el.getAttribute("class") ?? "")
+    .filter((c) => OLD_LOOK.test(c));
+
+describe("Insights in the new look (AW-READ-a2, DESIGN_SYSTEM §2.2, §2.3, §2.5, §3, §5.8a)", () => {
+  const rootOf = () => {
+    const header = screen.getByRole("heading", { level: 1, name: "Insights" }).closest("header");
+    if (!header?.parentElement) throw new Error("no screen root");
+    return header.parentElement;
+  };
+
+  it("opens with a screen title, no toolbar band and no fill of its own", async () => {
+    fakeApi();
+    renderScreen();
+    await screen.findByRole("treegrid");
+    const title = screen.getByRole("heading", { level: 1, name: "Insights" });
+    expect(title).toHaveClass("text-screen-title", "text-label");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    const header = title.closest("header");
+    expect(header).not.toHaveClass("border-b");
+    expect(rootOf()).not.toHaveClass("bg-content");
+    // A data table keeps its columns (§5.8a): the full width, no page cap on the title or the
+    // tile's column, both inset alike so they line up.
+    const tileColumn = screen.getByRole("treegrid").closest("[data-tile]")?.parentElement;
+    for (const el of [header, tileColumn]) {
+      expect(el).toHaveClass("px-8");
+      expect(el).not.toHaveClass("max-w-page");
+      expect(el).not.toHaveClass("mx-auto");
+    }
+  });
+
+  it("puts the tree in one tile, with reading rows and ui column headers", async () => {
+    fakeApi();
+    renderScreen();
+    const grid = await screen.findByRole("treegrid");
+    expect(grid).toHaveAttribute("data-screen-scroller");
+    const tile = grid.closest("[data-tile]");
+    expect(tile).not.toBeNull();
+    expect(tile?.parentElement?.closest("[data-tile]")).toBeNull();
+    expect(tile?.querySelectorAll("[data-tile]")).toHaveLength(0);
+    const [header, row] = screen.getAllByRole("row");
+    if (!row) throw new Error("no deck row");
+    expect(header).toHaveClass("text-ui", "font-semibold", "text-label-2");
+    expect(within(row).getByRole("button", { name: /^Open Insights for/ })).toHaveClass(
+      "text-reading",
+    );
+  });
+
+  it.each(["loading", "ok", "empty", "error"] as const)(
+    "uses no old type token or resting shadow (%s)",
+    async (state) => {
+      if (state === "loading")
+        mockCommands({ statsInsightsTree: () => new Promise(() => undefined) });
+      else if (state === "ok") fakeApi();
+      else if (state === "empty")
+        fakeApi((p) =>
+          tree(
+            NODES.map((n) => ({ ...n, cardCount: 0 })),
+            p,
+          ),
+        );
+      else
+        mockCommands({
+          statsInsightsTree: () => {
+            fail("Db", "boom");
+          },
+        });
+      renderScreen();
+      if (state === "ok") await screen.findByRole("treegrid");
+      if (state === "empty") await screen.findByText(/^No cards yet/);
+      if (state === "error") await screen.findByRole("alert");
+      expect(oldLookIn(rootOf())).toEqual([]);
+    },
+  );
+
+  it("marks the entrance from the first render, once, and the tile survives data landing", async () => {
+    let resolve: (t: InsightsTree) => void = () => undefined;
+    mockCommands({
+      statsInsightsTree: () =>
+        new Promise<InsightsTree>((r) => {
+          resolve = r;
+        }),
+    });
+    renderScreen();
+    const root = rootOf();
+    const marks = () =>
+      [...root.querySelectorAll("[data-enter]")].map((el) => el.getAttribute("data-enter"));
+    expect(marks()).toEqual(["1", "2", "3"]);
+    const tile = root.querySelector('[data-enter="3"]');
+    expect(tile).toHaveAttribute("data-tile");
+    await act(async () => {
+      resolve(tree(NODES));
+      await Promise.resolve();
+    });
+    await screen.findByRole("treegrid");
+    expect(root.querySelector('[data-enter="3"]')).toBe(tile);
+    expect(marks()).toEqual(["1", "2", "3"]);
+
+    // Back from a deck re-inserts the title and tile: they must not rise again.
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Open Insights for Anatomy" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("treegrid");
+    expect(marks()).toEqual([]);
+  });
+});
