@@ -8,6 +8,8 @@ import { t } from "../i18n/ns/study";
 import type { AvTag, EmptyCard, RenderedCard } from "../ipc/bindings";
 import { FRAME_STRINGS } from "./frame-strings";
 import {
+  CARD_COLOR_KEYS,
+  type CardColors,
   type CardPlatform,
   type CardSide,
   type CardTheme,
@@ -17,7 +19,9 @@ import {
   type HostToFrame,
   type RenderPayload,
   parseFrameMessage,
+  sanitizeCardColors,
 } from "./protocol";
+import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { cardFrameUrl, mediaBase as defaultMediaBase } from "../platform/protocols";
 import { createWebSpeechTts, type TtsEngine } from "./tts";
 
@@ -85,6 +89,28 @@ function emptyCardHtml(empty: EmptyCard): string {
   return (
     `<div class="empty-card" role="note" style="${EMPTY_STYLE}">` +
     `${escapeHtml(reason)}<br>${escapeHtml(t("study.emptyCard.hint"))}</div>`
+  );
+}
+
+/** The app token each card colour follows (STUDY-CARD-THEME; card on `--bg-content`, no seam). */
+const CARD_COLOR_TOKENS: Record<keyof CardColors, string> = {
+  fg: "--label",
+  bg: "--bg-content",
+  muted: "--label-2",
+  hairline: "--separator",
+  accent: "--accent-text",
+};
+
+/**
+ * The app's current colours for built-in note types, read from the root's computed style. Undefined
+ * unless all five are safe colour values (the frame checks again).
+ */
+export function appCardColors(root: Element = document.documentElement): CardColors | undefined {
+  const style = getComputedStyle(root);
+  return sanitizeCardColors(
+    Object.fromEntries(
+      CARD_COLOR_KEYS.map((k) => [k, style.getPropertyValue(CARD_COLOR_TOKENS[k]).trim()]),
+    ),
   );
 }
 
@@ -188,8 +214,25 @@ export function CardFrame({
   const [booted, setBooted] = useState(false);
   // The last render the frame acknowledged as drawn, and the card it showed.
   const [drawn, setDrawn] = useState<{ seq: number; card: RenderedCard } | null>(null);
+  // STUDY-CARD-THEME: what the app's colours depend on (scheme, theme, accent, contrast and the
+  // user theme's contents), so a change re-renders with the colours read after it is applied.
+  const appearance = useOptionalAppearance();
+  const look = appearance
+    ? `${appearance.resolved.theme} ${appearance.resolved.scheme} ${appearance.resolved.accent} ${String(appearance.resolved.increaseContrast)}`
+    : "";
+  const userTheme = appearance?.activeUserTheme ?? null;
   // Every change of what the frame must show is one numbered render; `drawn` echoes the number.
-  const inputs = [card, side, theme, platform, fontScale, autoplay, mediaBase] as const;
+  const inputs = [
+    card,
+    side,
+    theme,
+    platform,
+    fontScale,
+    autoplay,
+    mediaBase,
+    look,
+    userTheme,
+  ] as const;
   const [rendering, setRendering] = useState({ seq: 1, inputs });
   if (rendering.inputs.some((v, i) => !Object.is(v, inputs[i])))
     setRendering({ seq: rendering.seq + 1, inputs });
@@ -338,6 +381,9 @@ export function CardFrame({
       mediaBase: m,
       seq: rendering.seq,
     });
+    // Read here, after ThemeProvider's layout effect has put the new theme on <html>.
+    const colors = appCardColors();
+    if (colors) payload.colors = colors;
     iframe.current?.contentWindow?.postMessage({ v: 1, type: "render", payload }, "*");
   }, [booted, rendering]);
 

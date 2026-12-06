@@ -131,6 +131,38 @@ describe("frame runtime", () => {
     expect(document.documentElement.style.colorScheme).toBe("light");
   });
 
+  describe("app colours (STUDY-CARD-THEME)", () => {
+    const colors = {
+      fg: "rgb(29, 29, 31)",
+      bg: "#1d1d1f",
+      muted: "rgba(235, 235, 245, 0.76)",
+      hairline: "rgba(84, 84, 88, 0.55)",
+      accent: "#0a84ff",
+    };
+    const root = () => document.documentElement.style;
+    const VARS = ["fg", "bg", "muted", "hairline", "accent"] as const;
+    afterEach(() => {
+      for (const k of VARS) root().removeProperty(`--jade-card-${k}`);
+    });
+
+    it("sets the five --jade-card vars on <html> and removes them when a render has none", () => {
+      const { render } = setup();
+      render({ colors });
+      for (const k of VARS) expect(root().getPropertyValue(`--jade-card-${k}`)).toBe(colors[k]);
+      render({ seq: 2 });
+      for (const k of VARS) expect(root().getPropertyValue(`--jade-card-${k}`)).toBe("");
+    });
+
+    it("leaves the vars unset when the colours are malicious, and still renders", () => {
+      const { render, qa } = setup();
+      render({ colors });
+      expect(root().getPropertyValue("--jade-card-accent")).toBe(colors.accent);
+      render({ colors: { ...colors, accent: "url(//x)" }, seq: 2 });
+      for (const k of VARS) expect(root().getPropertyValue(`--jade-card-${k}`)).toBe("");
+      expect(qa()?.innerHTML).toBe("<p>Front</p>");
+    });
+  });
+
   it("ignores invalid messages", () => {
     const { render, rt, qa } = setup();
     render({});

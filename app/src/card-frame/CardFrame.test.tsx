@@ -8,6 +8,13 @@ import {
   toFrameAvTags,
 } from "./CardFrame";
 import type { TtsEngine } from "./tts";
+import {
+  createMemoryAppearanceStorage,
+  DEFAULT_APPEARANCE,
+  ThemeProvider,
+  useAppearance,
+} from "../design/theme";
+import { staticSystem } from "../design/testing";
 
 /** Lets one test swap a message for hostile text (a translation is data, not markup). */
 const messageOverride = vi.hoisted(() => ({ key: "", text: "" }));
@@ -414,5 +421,98 @@ describe("buildRenderPayload: empty cards (RENDER-EMPTY-FRONT-MSG, Anki template
     expect(buildRenderPayload(card, "question", opts).html).toBe(card.questionHtml);
     expect(buildRenderPayload(card, "answer", opts).html).toBe(card.answerHtml);
     expect(buildRenderPayload({ ...card, empty: null }, "answer", opts).html).toBe(card.answerHtml);
+  });
+});
+
+describe("app colours (STUDY-CARD-THEME)", () => {
+  const TOKENS = {
+    "--label": "fg",
+    "--bg-content": "bg",
+    "--label-2": "muted",
+    "--separator": "hairline",
+    "--accent-text": "accent",
+  } as const;
+  type Palette = Record<(typeof TOKENS)[keyof typeof TOKENS], string>;
+  const dark: Palette = {
+    fg: "rgba(255, 255, 255, 0.92)",
+    bg: "#1d1d1f",
+    muted: "rgba(235, 235, 245, 0.76)",
+    hairline: "rgba(84, 84, 88, 0.55)",
+    accent: "#0a84ff",
+  };
+  const light: Palette = {
+    fg: "rgba(0, 0, 0, 0.88)",
+    bg: "#ffffff",
+    muted: "rgba(60, 60, 67, 0.84)",
+    hairline: "rgba(60, 60, 67, 0.14)",
+    accent: "#0066cc",
+  };
+  /** Stands in for tokens.css + the theme classes ThemeProvider writes on <html>. */
+  const paint = (p: Palette) => {
+    for (const [token, key] of Object.entries(TOKENS))
+      document.documentElement.style.setProperty(token, ` ${p[key]} `);
+  };
+  afterEach(() => {
+    for (const token of Object.keys(TOKENS)) document.documentElement.style.removeProperty(token);
+  });
+  const lastColors = (sent: { mock: { calls: unknown[][] } }) =>
+    sent.mock.calls
+      .map((c) => c[0] as { type: string; payload?: { colors?: Palette } })
+      .filter((m) => m.type === "render")
+      .at(-1)?.payload?.colors;
+
+  it("sends the app's colours, trimmed, and new ones after a theme change (dark → light)", () => {
+    paint(dark);
+    const { sent, fromFrame, rerender } = mount({ theme: "dark" });
+    fromFrame({ v: 1, type: "ready" });
+    expect(lastColors(sent)).toEqual(dark);
+    paint(light);
+    rerender(<CardFrame card={card} side="question" theme="light" platform="mac" />);
+    expect(lastColors(sent)).toEqual(light);
+  });
+
+  it("re-renders with new colours when the accent changes under ThemeProvider", () => {
+    paint(light);
+    let setAccent: (accent: "green") => void = () => undefined;
+    function Harness() {
+      const { setPreferences } = useAppearance();
+      setAccent = (accent) => {
+        setPreferences({ accent });
+      };
+      return <CardFrame card={card} side="question" theme="light" platform="mac" />;
+    }
+    const { container } = render(
+      <ThemeProvider
+        storage={createMemoryAppearanceStorage({ ...DEFAULT_APPEARANCE })}
+        source={staticSystem()}
+        platform="linux"
+        root={null}
+      >
+        <Harness />
+      </ThemeProvider>,
+    );
+    const win = container.querySelector("iframe")?.contentWindow;
+    if (!win) throw new Error("no iframe");
+    const sent = vi.spyOn(win, "postMessage");
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", { data: { v: 1, type: "ready" }, source: win }),
+      );
+    });
+    expect(lastColors(sent)).toEqual(light);
+    const green = { ...light, accent: "#248a3d" };
+    paint(green);
+    act(() => {
+      setAccent("green");
+    });
+    expect(lastColors(sent)).toEqual(green);
+  });
+
+  it("sends no colours when one token is unusable", () => {
+    paint({ ...dark, accent: "var(--system-glaukos-text)" });
+    const { sent, fromFrame } = mount({ theme: "dark" });
+    fromFrame({ v: 1, type: "ready" });
+    const msg = sent.mock.calls.at(-1)?.[0] as { payload: object };
+    expect("colors" in msg.payload).toBe(false);
   });
 });

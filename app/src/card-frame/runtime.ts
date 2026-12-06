@@ -7,12 +7,14 @@
 import { AudioQueue, type AudioBackend } from "./audio-queue";
 import { FRAME_STRINGS } from "./frame-strings";
 import {
+  CARD_COLOR_KEYS,
   type FrameAvTag,
   type FrameToHost,
   type HostToFrame,
   type RenderPayload,
   isSafeExternalUrl,
   parseHostMessage,
+  sanitizeCardColors,
 } from "./protocol";
 
 /** Replay-button marker emitted by the renderer in place of an AV tag: `[anki:play:q:0]`. */
@@ -293,6 +295,13 @@ export function createFrameRuntime({
     // Match the app's scheme: Chromium/WebKit paint an iframe opaque (white) when its colour
     // scheme differs from the embedder's, and system colours (CanvasText) follow it.
     doc.documentElement.style.colorScheme = p.theme;
+    // STUDY-CARD-THEME: the app's colours for the built-in note types, inherited by `.card` on
+    // <body>. Validated again here; without them the note type CSS's own fallbacks apply.
+    const colors = sanitizeCardColors(p.colors);
+    for (const k of CARD_COLOR_KEYS) {
+      if (colors) doc.documentElement.style.setProperty(`--jade-card-${k}`, colors[k]);
+      else doc.documentElement.style.removeProperty(`--jade-card-${k}`);
+    }
     qa.style.setProperty("zoom", String(p.fontScale));
     const mj = mathJax?.();
     mj?.typesetClear?.([qa]);
