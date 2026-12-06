@@ -344,9 +344,12 @@ export function AppFrame({
    * still on the screen before both.
    */
   const rendered = useRef(routeKey(route));
+  /** The sheet on show, as last rendered (custom study compares it with the one at its press). */
+  const overlayNow = useRef(overlay);
   useLayoutEffect(() => {
     navNow.current = nav;
     rendered.current = routeKey(route);
+    overlayNow.current = overlay;
   });
   /** The last screen change's wait for its heading (`followHeading`), if any. */
   const stopFollow = useRef<(() => void) | null>(null);
@@ -396,7 +399,7 @@ export function AppFrame({
     if (sameRoute(target, onShow)) {
       // A screen that mounts anew on the same route (a replaced Study entry: Study is keyed on its
       // entry) settles like a screen change once rendered. One that stays (the screen on show
-      // chosen again, even as a new entry while a change waits) changes nothing, as before.
+      // chosen again: `go` keeps its entry) changes nothing, as before.
       const newEntry = screenKey(next, target) !== screenKey(navNow.current, onShow);
       if (pending.current !== null) cancelScreenChange();
       if (newEntry && rendered.current === routeKey(onShow))
@@ -404,7 +407,8 @@ export function AppFrame({
       // A navigation before React renders this state starts from it.
       navNow.current = next;
       pending.current = null;
-      settleEntry.current = newEntry;
+      // Kept until the render settles it: a later move in the same tick that stays doesn't undo it.
+      settleEntry.current ||= newEntry;
       setWaitingFor(null);
       setNav(next);
       return;
@@ -456,7 +460,14 @@ export function AppFrame({
   };
   const go = (screen: ScreenId, param?: string) => {
     if (screen === "insights" && !insightsEnabled) return;
-    move((state) => navigate(state, { screen, param }), "forward");
+    const to = { screen, param };
+    // The entry on show chosen again while a change waits: that change and its entry go (`move`
+    // cancels it), and the history and the screen stay as they are (Study isn't mounted anew).
+    move(
+      (state) =>
+        sameRoute(currentRoute(navNow.current), to) ? navNow.current : navigate(state, to),
+      "forward",
+    );
   };
   // Study opens on the deck the screen asked for (null: Study All), else the deck being looked at,
   // else the collection's current deck; its full name is the Reviewer's heading. A name that
@@ -471,10 +482,13 @@ export function AppFrame({
         openStudy(name, replaceKey);
       });
   };
-  /** Opens Study on `param`; with `replaceKey`, in place of that entry while it is on show. */
+  /**
+   * Opens Study on `param`; with `replaceKey`, in place of that entry while it is on show and no
+   * change away from it waits (the user is leaving: neither entry is touched).
+   */
   const openStudy = (param: string | undefined, replaceKey: number | null) => {
     if (replaceKey === null) go("study", param);
-    else if (entryKey(pending.current ?? navNow.current) === replaceKey)
+    else if (pending.current === null && entryKey(navNow.current) === replaceKey)
       move((state) => replace(state, { screen: "study", param }), "forward");
   };
   // The window's width as it is now, not as of the last change event: an action in the ~50 ms
@@ -579,12 +593,20 @@ export function AppFrame({
         else if (!studying) needsDeck();
         else {
           const read = studyDeckRead.current;
+          const atPress = overlay;
           void read.then((deck) => {
             // Study changed (left, Keep going) while its read was pending: that read is not asked.
             if (studyDeckRead.current !== read) return;
+            const open = overlayNow.current;
             if (deck === null) needsDeck();
-            // An overlay opened while the read was pending (Card Info) stays.
-            else setOverlay((open) => open ?? "customStudy");
+            // A sheet opened while the read was pending (Card Info) stays.
+            else if (open === null) setOverlay((now) => now ?? "customStudy");
+            // One already open at the press (Import) stays too, but custom study says it didn't open.
+            else if (open === atPress && open !== "customStudy")
+              toast.show({
+                id: "unavailable-customStudy",
+                title: STRINGS.toast.unavailable(actionTitle("customStudy")),
+              });
           });
         }
       },
@@ -895,13 +917,17 @@ export function AppFrame({
             // Custom study built a deck and made it current: study it. From inside Study this
             // replaces the Study entry, so End Session does not land in the old one.
             onStudy={() => {
-              const studyEntry = studying ? entryKey(pending.current ?? navNow.current) : null;
+              const studyEntry = studying ? entryKey(navNow.current) : null;
               const studyParam = route.param;
-              // An unreadable deck is never Study All (null): inside Study it keeps Study's own
-              // heading; elsewhere it falls back to the usual one.
+              // An unreadable deck is never Study All (null): inside Study it, or its unreadable
+              // name, keeps Study's own heading; elsewhere it falls back to the usual one.
               void readCurrentDeck().then((id) => {
-                if (id === null && studyEntry !== null) openStudy(studyParam, studyEntry);
-                else study(id ?? undefined, studyEntry);
+                if (studyEntry === null) study(id ?? undefined);
+                else if (id === null) openStudy(studyParam, studyEntry);
+                else
+                  void deckName(id).then((name) => {
+                    openStudy(name === "" ? studyParam : name, studyEntry);
+                  });
               });
             }}
             onBrowse={(search) => {
