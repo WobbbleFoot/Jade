@@ -237,6 +237,27 @@ enum TemplateChecks {
     Skip,
 }
 
+/// The mtimes a save stores. `Package`: the `.apkg` import's add and non-merge update keep the
+/// package's note type and template mtimes (usn still -1), as Anki's `add_notetype` and
+/// `update_notetype(.., modified = false)` (apkg/import/notes.rs:204-227) store them untouched,
+/// and write even when the content is unchanged (real Anki: `apkg_mtime.json`
+/// `notetypeScenarios`). Every other save stamps `Now`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SaveMtime {
+    Now,
+    Package,
+}
+
+/// [`SaveMtime::Package`]: `prepared` takes `package`'s mtimes (templates by position, which
+/// normalising keeps); usn stays the save's.
+fn keep_package_mtimes(prepared: &mut Notetype, package: &Notetype) {
+    prepared.mtime = package.mtime;
+    for (template, theirs) in prepared.templates.iter_mut().zip(&package.templates) {
+        template.mtime = theirs.mtime;
+        template.usn = Usn::PENDING;
+    }
+}
+
 // Storage (core-storage, P01.06).
 impl Collection {
     /// A note type by id.
@@ -265,12 +286,22 @@ impl Collection {
     /// was stored (id, name, ords, `mtime = now`, `usn = -1`, template stamps). A non-zero id
     /// that is already taken is a `Conflict`.
     pub fn add_notetype_inner(&mut self, notetype: &mut Notetype) -> Result<()> {
-        self.add_notetype_with(notetype, TemplateChecks::Skip)
+        self.add_notetype_with(notetype, TemplateChecks::Skip, SaveMtime::Now)
+    }
+
+    /// [`Collection::add_notetype_inner`] for the `.apkg` import: the package's mtimes are kept.
+    pub(crate) fn add_notetype_imported(&mut self, notetype: &mut Notetype) -> Result<()> {
+        self.add_notetype_with(notetype, TemplateChecks::Skip, SaveMtime::Package)
     }
 
     /// `add_notetype_inner`, with the template checks (§11.7) run where Anki's
     /// `prepare_for_update` runs them: after normalising, before the id and the unique name.
-    fn add_notetype_with(&mut self, notetype: &mut Notetype, checks: TemplateChecks) -> Result<()> {
+    fn add_notetype_with(
+        &mut self,
+        notetype: &mut Notetype,
+        checks: TemplateChecks,
+        mtime: SaveMtime,
+    ) -> Result<()> {
         let now = self.now_secs();
         let mut prepared = notetype.clone();
         crate::storage::normalize_notetype_for_save(&mut prepared, None, now)?;
@@ -296,6 +327,9 @@ impl Collection {
         self.unique_notetype_name(&mut prepared)?;
         prepared.mtime = now;
         prepared.usn = Usn::PENDING;
+        if mtime == SaveMtime::Package {
+            keep_package_mtimes(&mut prepared, notetype);
+        }
         self.storage.put_notetype(&prepared)?;
         *notetype = prepared;
         Ok(())
@@ -326,15 +360,16 @@ impl Collection {
     /// user op `update_notetype` remaps, and so does a merge-mode import, through
     /// `update_notetype_schema(.., SchemaSave::Import)`).
     pub fn update_notetype_inner(&mut self, notetype: &Notetype) -> Result<()> {
-        self.update_notetype_inner_with(notetype, &JobContext::none())
+        self.update_notetype_inner_with(notetype, &JobContext::none(), SaveMtime::Now)
     }
 
     /// [`Collection::update_notetype_inner`] whose card generation reports to and can be
-    /// cancelled through `job` (the `.apkg` import's, APKG-UPDATE-CANCEL).
+    /// cancelled through `job` (the `.apkg` import's, APKG-UPDATE-CANCEL), storing `mtime`.
     pub(crate) fn update_notetype_inner_with(
         &mut self,
         notetype: &Notetype,
         job: &JobContext,
+        mtime: SaveMtime,
     ) -> Result<()> {
         let original = self.storage.get_notetype(notetype.id)?.ok_or_else(|| {
             crate::error::AppError::not_found(format!("note type {} not found", notetype.id))
@@ -351,7 +386,8 @@ impl Collection {
             .eq(original.templates.iter().map(|t| &t.config.q_format));
         // What the card generation below reads; the write only changes the name and stamps.
         let for_cardgen = fronts_changed.then(|| prepared.clone());
-        self.put_normalized_notetype(prepared, &original, now)?;
+        let package = (mtime == SaveMtime::Package).then_some(notetype);
+        self.put_normalized_notetype(prepared, &original, now, package)?;
         // Anki `update_notes_for_changed_fields` (rslib/src/notetype/schemachange.rs:76-94): with
         // the field ords unchanged, a moved sort field marks the schema modified and refills every
         // note's sfld/csum. Changed ords are not remapped here (APKG-UPDATE-REORDER).
@@ -400,14 +436,21 @@ impl Collection {
 
     /// The end of [`Collection::update_notetype_inner`]: `prepared` is already normalised
     /// against `original` (and checked, for the user op); makes its name unique and writes it
-    /// unless nothing changed.
+    /// unless nothing changed; with `package` ([`SaveMtime::Package`]) it always writes, with
+    /// the package's mtimes.
     fn put_normalized_notetype(
         &mut self,
         mut prepared: Notetype,
         original: &Notetype,
         now: TimestampSecs,
+        package: Option<&Notetype>,
     ) -> Result<()> {
         self.unique_notetype_name(&mut prepared)?;
+        if let Some(package) = package {
+            prepared.usn = Usn::PENDING;
+            keep_package_mtimes(&mut prepared, package);
+            return self.storage.put_notetype(&prepared);
+        }
         if crate::storage::same_content(&prepared, original) {
             return Ok(());
         }
@@ -520,7 +563,7 @@ impl Collection {
         self.transact(Op::AddNotetype, |col| {
             let mut notetype = notetype;
             assign_config_ids(&mut notetype, None);
-            col.add_notetype_with(&mut notetype, TemplateChecks::Run)?;
+            col.add_notetype_with(&mut notetype, TemplateChecks::Run, SaveMtime::Now)?;
             Ok(notetype.id)
         })
     }

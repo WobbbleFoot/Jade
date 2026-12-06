@@ -632,7 +632,9 @@ fn guid_map_is_built_once_and_notes_are_never_looked_up_one_by_one() {
     assert_eq!(probe::point_lookups(), 0);
 }
 
-/// latest.apkg with the "Basic" note type's sort field index set to `sort_field_idx`.
+/// latest.apkg with the "Basic" note type's sort field index set to `sort_field_idx`, and its
+/// mtime one second later (an edited type; Anki's `Always` only rewrites a note type whose mtime
+/// differs, notes.rs:521-531, APKG-NOTETYPE-ALWAYS-MTIME).
 fn with_basic_sort_field(dir: &TestDir, sort_field_idx: u32) -> PathBuf {
     use crate::import_export::foreign::proto::NotetypeConfigProto;
     use prost::Message;
@@ -648,7 +650,7 @@ fn with_basic_sort_field(dir: &TestDir, sort_field_idx: u32) -> PathBuf {
         let mut c = NotetypeConfigProto::decode(blob.as_slice()).unwrap();
         c.sort_field_idx = sort_field_idx;
         db.execute(
-            "UPDATE notetypes SET config = ?1 WHERE id = ?2",
+            "UPDATE notetypes SET config = ?1, mtime_secs = mtime_secs + 1 WHERE id = ?2",
             rusqlite::params![c.encode_to_vec(), id],
         )
         .unwrap();

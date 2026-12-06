@@ -42,7 +42,7 @@ use crate::collection::Collection;
 use crate::decks::{Deck, DeckKind, NativeDeckName};
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckConfigId, DeckId, NoteId, NotetypeId, Usn};
-use crate::notetype::{ChangeNotetypeRequest, Notetype, SchemaSave};
+use crate::notetype::{ChangeNotetypeRequest, Notetype, SaveMtime, SchemaSave};
 use crate::ops::{Op, OpOutput};
 use crate::progress::JobContext;
 use crate::revlog::RevlogEntry;
@@ -113,6 +113,8 @@ impl Collection {
     }
 }
 
+/// The merge-mode rule (Anki `should_update_notetype`, notes.rs:196-202): `Always` writes even
+/// when the mtimes are equal.
 fn is_newer(condition: UpdateCondition, foreign: TimestampSecs, ours: TimestampSecs) -> bool {
     match condition {
         UpdateCondition::Always => true,
@@ -121,12 +123,14 @@ fn is_newer(condition: UpdateCondition, foreign: TimestampSecs, ours: TimestampS
     }
 }
 
-/// Anki's rule for a note whose guid exists (`should_update`, `notes.rs:521-531`; its use in
-/// `maybe_update_existing_note`, `:416-428`): the mtimes decide, never the content. `Always`
-/// writes whenever they differ, so an older incoming note lowers the stored mtime, and an equal
-/// mtime is a duplicate. A write takes the incoming note whole (`update_note`, `:461-482`),
-/// mtime included, and logs it as updated even when nothing in it changed.
-fn should_update_note(
+/// Anki `should_update` (`notes.rs:521-531`), for a note whose guid exists (its use in
+/// `maybe_update_existing_note`, `:416-428`) and for a same-id note type in a non-merge import
+/// (`update_or_duplicate_notetype`, `:174-178`): the mtimes decide, never the content. `Always`
+/// writes whenever they differ, so an older incoming one lowers the stored mtime, and an equal
+/// mtime is left alone. A note write takes the incoming note whole (`update_note`, `:461-482`),
+/// mtime included, and logs it as updated even when nothing in it changed; a note type write
+/// keeps the package's mtimes too (`SaveMtime::Package`).
+fn should_update(
     condition: UpdateCondition,
     existing: TimestampSecs,
     incoming: TimestampSecs,
@@ -374,19 +378,19 @@ impl<'a> Merger<'a> {
             let (target, written) = match (reuse, same_id) {
                 (Some(ours), _) => {
                     let update =
-                        is_newer(self.options.update_notetypes, incoming.mtime, ours.mtime);
+                        should_update(self.options.update_notetypes, ours.mtime, incoming.mtime);
                     if update {
                         let mut updated = incoming.clone();
                         updated.id = ours.id;
                         updated.name.clone_from(&ours.name);
-                        col.update_notetype_inner_with(&updated, job)?;
+                        col.update_notetype_inner_with(&updated, job, SaveMtime::Package)?;
                     }
                     (ours.id, update)
                 }
                 (None, Some(_)) => {
                     let mut copy = incoming.clone();
                     copy.id = NotetypeId(0);
-                    col.add_notetype_inner(&mut copy)?;
+                    col.add_notetype_imported(&mut copy)?;
                     (copy.id, true)
                 }
                 (None, None) => {
@@ -399,7 +403,7 @@ impl<'a> Merger<'a> {
                     if col.storage.notetype_exists(copy.id.0)? {
                         copy.id = NotetypeId(0);
                     }
-                    col.add_notetype_inner(&mut copy)?;
+                    col.add_notetype_imported(&mut copy)?;
                     (copy.id, true)
                 }
             };
@@ -782,7 +786,7 @@ impl<'a> Merger<'a> {
                         continue;
                     }
                     self.notes.insert(foreign.id, existing.id);
-                    if should_update_note(self.options.update_notes, existing_mtime, note.mtime) {
+                    if should_update(self.options.update_notes, existing_mtime, note.mtime) {
                         note.id = existing.id;
                         note.tags = col.register_tags(&note.tags)?;
                         note.usn = Usn::PENDING;

@@ -194,3 +194,182 @@ fn a_matching_note_with_an_out_of_range_mtime_aborts_and_writes_nothing() {
     assert_eq!(err.details.unwrap()["reason"], "idOutOfRange");
     assert_eq!(note_snapshot(&col), before);
 }
+
+// --- APKG-NOTETYPE-ALWAYS-MTIME: the note type side (`notetypeScenarios` in the fixture) ------
+
+/// The fixture's note type (`NT_ID` in `gen_apkg_mtime.py`); v0/v1/v2 carry mtimes T0 < T1 < T2,
+/// all before the test clock (`col_in`: crt + 6 h), and each its own front template.
+const NT: NotetypeId = NotetypeId(1_790_000_000_000);
+
+fn import_nt(
+    col: &mut Collection,
+    version: &str,
+    mode: UpdateCondition,
+    merge: bool,
+) -> OpOutput<ImportLog> {
+    let options = ImportAnkiPackageOptions {
+        update_notetypes: mode,
+        merge_notetypes: merge,
+        ..ImportAnkiPackageOptions::default()
+    };
+    let pkg = fixture(&format!("apkg_nt_mtime_{version}.apkg"));
+    col.import_apkg(&pkg, options, &JobContext::none()).unwrap()
+}
+
+/// The fixture's shape of the stored note type; a time equal to the clock's is "now".
+fn nt_state(col: &Collection) -> serde_json::Value {
+    let now = col.now_secs().0;
+    let when = |t: TimestampSecs| {
+        if t.0 >= now {
+            serde_json::json!("now")
+        } else {
+            serde_json::json!(t.0)
+        }
+    };
+    let nt = col.storage.get_notetype(NT).unwrap().unwrap();
+    let templates: Vec<_> = nt
+        .templates
+        .iter()
+        .map(|t| serde_json::json!({"mtime": when(t.mtime), "usn": t.usn.0, "front": t.config.q_format}))
+        .collect();
+    serde_json::json!({"mtime": when(nt.mtime), "usn": nt.usn.0, "templates": templates})
+}
+
+/// After v1 was imported: the note type's and its templates' usn set to 7, as the generator.
+fn mark_nt_synced(col: &Collection) {
+    sql(col, "UPDATE notetypes SET usn = 7 WHERE id = ?1", [NT.0]);
+    sql(col, "UPDATE templates SET usn = 7 WHERE ntid = ?1", [NT.0]);
+}
+
+/// Anki's answer without the note type count (Anki's target keeps a placeholder type).
+fn anki_nt(out: &serde_json::Value, merge: bool) -> serde_json::Value {
+    let mut nt = out["notetype"].clone();
+    nt.as_object_mut().unwrap().remove("notetypes");
+    if merge {
+        // Known deviation, not this step: a merge saves the templates through the schema remap,
+        // which stamps a changed template now (Anki keeps the package's template mtime).
+        nt.as_object_mut().unwrap().remove("templates");
+    }
+    serde_json::json!({"notetype": nt, "changed": out["changedNotetype"]})
+}
+
+fn ours_nt(col: &Collection, out: &OpOutput<ImportLog>, merge: bool) -> serde_json::Value {
+    let mut nt = nt_state(col);
+    if merge {
+        nt.as_object_mut().unwrap().remove("templates");
+    }
+    serde_json::json!({"notetype": nt, "changed": out.changes.notetypes})
+}
+
+#[test]
+fn apkg_notetype_mtime_matches_real_anki() {
+    let doc = mtime_fixture();
+    let mut failures = Vec::new();
+    for scenario in doc["notetypeScenarios"].as_array().unwrap() {
+        let name = scenario["name"].as_str().unwrap();
+        let input = &scenario["input"];
+        let mode = mode_of(input["mode"].as_str().unwrap());
+        let merge = input["merge"] == true;
+        let dir = TestDir::new();
+        let mut col = col_without_stock(&dir, 0);
+        let first = import_nt(&mut col, "v1", mode, merge);
+        let (ours, anki) = (
+            ours_nt(&col, &first, merge),
+            anki_nt(&scenario["first"], merge),
+        );
+        if ours != anki {
+            failures.push(format!("{name} (first):\n  ours {ours}\n  anki {anki}"));
+        }
+        mark_nt_synced(&col);
+        let second = import_nt(&mut col, input["second"].as_str().unwrap(), mode, merge);
+        let (ours, anki) = (
+            ours_nt(&col, &second, merge),
+            anki_nt(&scenario["second"], merge),
+        );
+        // Known deviation, not this step: Anki's merge always rewrites the merged type
+        // (`update_notetype(.., true)`, notes.rs:253, mtime = now), even when nothing changed;
+        // ours skips an unchanged save (`put_normalized_notetype`). Pinned so a change shows.
+        if name == "Always+merge/v1-then-v1" {
+            assert_eq!(ours["changed"], false, "{name}");
+            assert_eq!(ours["notetype"]["usn"], 7, "{name}");
+            continue;
+        }
+        if ours != anki {
+            failures.push(format!("{name}:\n  ours {ours}\n  anki {anki}"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} note type scenario(s) differ from Anki 26.09.4:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// (a) Anki `should_update` (notes.rs:521-531): `Always` rewrites a note type only when the
+/// mtimes differ, so re-importing an unchanged package touches nothing (no needless sync).
+#[test]
+fn an_unchanged_reimport_with_always_leaves_the_note_type_alone() {
+    let dir = TestDir::new();
+    let mut col = col_without_stock(&dir, 0);
+    import_nt(&mut col, "v1", UpdateCondition::Always, false);
+    mark_nt_synced(&col);
+    let before = col.storage.get_notetype(NT).unwrap().unwrap();
+    let out = import_nt(&mut col, "v1", UpdateCondition::Always, false);
+    assert!(!out.changes.notetypes);
+    assert_eq!(col.storage.get_notetype(NT).unwrap().unwrap(), before);
+    assert_eq!(before.usn.0, 7);
+    let log = &out.output;
+    assert_eq!((log.new.len(), log.updated.len()), (0, 0));
+}
+
+/// (b)(c) The stored mtime is the package's (T1), so a v2 made after v1 but before the moment
+/// v1 was imported is still newer under IfNewer, as in Anki.
+#[test]
+fn if_newer_compares_with_the_packages_mtime_not_the_import_time() {
+    let dir = TestDir::new();
+    let mut col = col_without_stock(&dir, 0);
+    import_nt(&mut col, "v1", UpdateCondition::IfNewer, false);
+    let nt = col.storage.get_notetype(NT).unwrap().unwrap();
+    assert_eq!(nt.mtime.0, 1_795_599_000);
+    assert_eq!(nt.templates[0].mtime.0, 1_795_599_000);
+    assert!(col.now_secs().0 > 1_795_600_000);
+    let out = import_nt(&mut col, "v2", UpdateCondition::IfNewer, false);
+    assert!(out.changes.notetypes);
+    let nt = col.storage.get_notetype(NT).unwrap().unwrap();
+    assert_eq!(nt.templates[0].config.q_format, "{{Front}} v2");
+    assert_eq!((nt.mtime.0, nt.usn), (1_795_600_000, Usn::PENDING));
+}
+
+/// (e) Never: an older or newer package leaves the note type as stored.
+#[test]
+fn never_leaves_the_note_type_alone() {
+    for version in ["v0", "v2"] {
+        let dir = TestDir::new();
+        let mut col = col_without_stock(&dir, 0);
+        import_nt(&mut col, "v1", UpdateCondition::Never, false);
+        mark_nt_synced(&col);
+        let before = col.storage.get_notetype(NT).unwrap().unwrap();
+        let out = import_nt(&mut col, version, UpdateCondition::Never, false);
+        assert!(!out.changes.notetypes, "{version}");
+        assert_eq!(col.storage.get_notetype(NT).unwrap().unwrap(), before);
+    }
+}
+
+/// (d)(f) Always: an older package is written with its own (lower) mtime; in merge mode the
+/// merged type is saved as modified, mtime = now (Anki `update_notetype(.., true)`).
+#[test]
+fn always_lowers_the_mtime_but_a_merge_stamps_now() {
+    let dir = TestDir::new();
+    let mut col = col_without_stock(&dir, 0);
+    import_nt(&mut col, "v1", UpdateCondition::Always, false);
+    import_nt(&mut col, "v0", UpdateCondition::Always, false);
+    let nt = col.storage.get_notetype(NT).unwrap().unwrap();
+    assert_eq!(nt.templates[0].config.q_format, "{{Front}} v0");
+    assert_eq!(nt.mtime.0, 1_795_598_000);
+    let out = import_nt(&mut col, "v2", UpdateCondition::Always, true);
+    assert!(out.changes.notetypes);
+    let nt = col.storage.get_notetype(NT).unwrap().unwrap();
+    assert_eq!(nt.templates[0].config.q_format, "{{Front}} v2");
+    assert_eq!((nt.mtime, nt.usn), (col.now_secs(), Usn::PENDING));
+}

@@ -275,7 +275,7 @@ impl Collection {
             .eq(original.templates.iter().map(|t| &t.config.q_format));
         let for_cardgen = (mode == SchemaSave::Import && fronts_changed).then(|| stored.clone());
         let sort_field_idx = stored.config.sort_field_idx;
-        self.put_normalized_notetype(stored, &original, now)?;
+        self.put_normalized_notetype(stored, &original, now, None)?;
 
         let sort_changed = field_map
             .get(usize::try_from(sort_field_idx).unwrap_or(usize::MAX))
@@ -351,7 +351,11 @@ impl Collection {
         let mut notetype = self.require_nt(id)?;
         notetype.id = NotetypeId(0);
         new_name.clone_into(&mut notetype.name);
-        self.add_notetype_with(&mut notetype, super::TemplateChecks::Run)?;
+        self.add_notetype_with(
+            &mut notetype,
+            super::TemplateChecks::Run,
+            super::SaveMtime::Now,
+        )?;
         Ok(notetype.id)
     }
 
