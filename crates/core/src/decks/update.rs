@@ -148,7 +148,7 @@ impl Collection {
 
     /// Anki's `update_deck_inner`: saves `deck` under `new_name` (normalised), fixing parents,
     /// keeping names unique and moving children along. Returns false if nothing changed.
-    pub(super) fn update_deck_inner(
+    pub(crate) fn update_deck_inner(
         &mut self,
         original_name: &NativeDeckName,
         original: &Deck,

@@ -15,6 +15,8 @@ mod card_ord_tests;
 #[cfg(test)]
 mod cloze_templates_tests;
 #[cfg(test)]
+mod deck_update_tests;
+#[cfg(test)]
 mod field_id_kept_tests;
 #[cfg(test)]
 mod field_id_tests;
@@ -39,7 +41,7 @@ use super::package::PackageReader;
 use super::{ImportAnkiPackageOptions, ImportFixKind, ImportLog, LogNote, UpdateCondition};
 use crate::cards::{Card, CardData, CardQueue, CardType};
 use crate::collection::Collection;
-use crate::decks::{Deck, DeckKind, NativeDeckName};
+use crate::decks::{DayLimit, Deck, DeckKind, NativeDeckName, NormalDeck};
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckConfigId, DeckId, NoteId, NotetypeId, Usn};
 use crate::notetype::{ChangeNotetypeRequest, Notetype, SaveMtime, SchemaSave};
@@ -248,6 +250,9 @@ struct Merger<'a> {
     renamed: HashMap<String, String>,
     /// Review-day shift: our `days_elapsed` minus the source's at the same instant.
     day_delta: i32,
+    /// Our study day and the source collection's at the same instant (day-limit correction).
+    today: u32,
+    source_today: u32,
     notetypes: HashMap<NotetypeId, NotetypeId>,
     presets: HashMap<DeckConfigId, DeckConfigId>,
     decks: HashMap<DeckId, DeckId>,
@@ -288,6 +293,8 @@ impl<'a> Merger<'a> {
             options,
             renamed,
             day_delta: i32::try_from(day_delta).unwrap_or(0),
+            today: ours.days_elapsed,
+            source_today: theirs.days_elapsed,
             notetypes: HashMap::new(),
             presets: HashMap::new(),
             decks: HashMap::new(),
@@ -615,8 +622,9 @@ impl<'a> Merger<'a> {
         Ok(())
     }
 
-    /// Decks map by (normalised) name; missing ones are created with the foreign settings.
-    /// Filtered decks stay filtered only when scheduling is imported.
+    /// Decks map by (normalised) name: one of ours of the same kind is updated, a missing one is
+    /// created with the foreign settings; today-limits are corrected first (Anki
+    /// apkg/import/decks.rs:55-73). Filtered decks stay filtered only when scheduling is imported.
     fn import_decks(&mut self, col: &mut Collection) -> Result<()> {
         let mut decks: Vec<&Deck> = self.set.decks.iter().collect();
         // Parents before children.
@@ -630,17 +638,79 @@ impl<'a> Merger<'a> {
                 self.fix(ImportFixKind::DeckNameNormalized);
             }
             let want_filtered = foreign.is_filtered() && self.options.with_scheduling;
+            let mut incoming = foreign.clone();
+            if let DeckKind::Normal(n) = &mut incoming.kind {
+                if !self.options.with_scheduling {
+                    // Anki `reset_decks` (import_export/gather.rs:123-130).
+                    n.extend_new = 0;
+                    n.extend_review = 0;
+                    (n.review_limit, n.new_limit) = (None, None);
+                    (n.review_limit_today, n.new_limit_today) = (None, None);
+                }
+                self.correct_day_limits(n);
+            }
             if let Some(existing) = col.get_deck_by_name(&human)?
                 && existing.is_filtered() == want_filtered
             {
                 self.decks.insert(foreign.id, existing.id);
+                self.update_deck(col, existing, &incoming)?;
                 continue;
             }
-            let id = self.add_deck(col, foreign, &human, want_filtered)?;
+            let id = self.add_deck(col, &incoming, &human, want_filtered)?;
             let blob = self.set.others.get(OtherKind::Deck, foreign.id.0);
             col.set_other_blob(OtherKind::Deck, id.0, blob)?;
             self.decks.insert(foreign.id, id);
         }
+        Ok(())
+    }
+
+    /// Anki `maybe_correct_day_limits` (apkg/import/decks.rs:88-107): a today-limit set on the
+    /// source's today moves to ours; an older one stays in our past; on our day 0 it is dropped.
+    fn correct_day_limits(&self, normal: &mut NormalDeck) {
+        let fix = |limit: Option<DayLimit>| {
+            let mut limit = limit?;
+            if limit.today == self.source_today {
+                limit.today = self.today;
+            } else if self.today > 0 {
+                limit.today = limit.today.min(self.today - 1);
+            } else {
+                return None;
+            }
+            Some(limit)
+        };
+        normal.new_limit_today = fix(normal.new_limit_today);
+        normal.review_limit_today = fix(normal.review_limit_today);
+    }
+
+    /// Anki `update_deck` (apkg/import/decks.rs:126-138), whatever the update options: a normal
+    /// deck takes the package's description (+ Markdown flag) when it has one, its preset when
+    /// not the default, and each limit it sets (`update_normal_with_other` :186-197); a
+    /// filtered deck takes the package's filtered settings whole. Saved like a deck edit
+    /// (mtime now, usn pending) unless nothing changed.
+    fn update_deck(&self, col: &mut Collection, existing: Deck, incoming: &Deck) -> Result<()> {
+        let mut deck = existing.clone();
+        match (&mut deck.kind, &incoming.kind) {
+            (DeckKind::Normal(ours), DeckKind::Normal(theirs)) => {
+                if !theirs.description.is_empty() {
+                    ours.markdown_description = theirs.markdown_description;
+                    ours.description.clone_from(&theirs.description);
+                }
+                let preset = self.presets.get(&theirs.config_id).copied();
+                if let Some(preset) = preset.filter(|&p| p != DeckConfigId::DEFAULT) {
+                    ours.config_id = preset;
+                }
+                ours.review_limit = theirs.review_limit.or(ours.review_limit);
+                ours.new_limit = theirs.new_limit.or(ours.new_limit);
+                ours.review_limit_today = theirs.review_limit_today.or(ours.review_limit_today);
+                ours.new_limit_today = theirs.new_limit_today.or(ours.new_limit_today);
+            }
+            (DeckKind::Filtered(ours), DeckKind::Filtered(theirs)) => ours.clone_from(theirs),
+            // A filtered package deck imported without scheduling is a blank normal deck in
+            // Anki (gather.rs:132-137): nothing to take.
+            _ => return Ok(()),
+        }
+        let name = NativeDeckName::from_human_name(&existing.name)?;
+        col.update_deck_inner(&name, &existing, deck, name.clone())?;
         Ok(())
     }
 
