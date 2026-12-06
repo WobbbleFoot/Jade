@@ -105,6 +105,71 @@ describe("FilteredDeckSheet", () => {
   });
 });
 
+describe("FilteredDeckSheet structure (DESIGN_SYSTEM §3 grouped form, §5.11)", () => {
+  const OLD_TYPE =
+    /(^|\s)(text-(footnote|subheadline|callout|headline|body|title-[123]|large-title|numeral-xl)|shadow-raised)(\s|$)/;
+  const oldTokens = (root: Element) =>
+    [root, ...root.querySelectorAll("*")]
+      .map((el) => el.getAttribute("class") ?? "")
+      .filter((c) => OLD_TYPE.test(c));
+  /** Both optional groups open: the second search and the preview delays. */
+  const openAll = async () => {
+    const user = userEvent.setup();
+    const api: FilteredApi = { ...commands, searchCards: () => ok([1, 2, 3]) };
+    renderThemed(<FilteredDeckSheet open onOpenChange={() => undefined} deckId={0} api={api} />);
+    const dialog = await screen.findByRole("dialog", { name: STRINGS.sheet.createTitle });
+    await user.click(within(dialog).getByRole("switch", { name: STRINGS.sheet.second }));
+    await user.click(
+      within(dialog).getByRole("switch", { name: new RegExp(STRINGS.sheet.reschedule) }),
+    );
+    return { user, dialog };
+  };
+
+  it("sets the second search as a group on the sheet, not an outlined box", async () => {
+    const { dialog } = await openAll();
+    const group = within(dialog).getByRole("group", { name: STRINGS.sheet.secondTitle });
+    expect(group).not.toHaveClass("border");
+    expect(group).not.toHaveClass("border-separator");
+  });
+
+  it("sets the preview delays as grouped rows with hairlines, not an outlined box", async () => {
+    const { dialog } = await openAll();
+    const group = within(dialog).getByRole("group", { name: STRINGS.sheet.previewDelays });
+    expect(group).not.toHaveClass("border");
+    expect(group).not.toHaveClass("border-separator");
+    const row = within(group)
+      .getByRole("textbox", { name: STRINGS.sheet.again })
+      .closest("[data-tile] > *");
+    expect(row?.parentElement).toHaveClass("divide-y", "divide-separator");
+  });
+
+  it("renders no old type token, counting matches included", async () => {
+    const { user, dialog } = await openAll();
+    const search = within(dialog).getAllByRole("textbox", {
+      name: new RegExp(`^${STRINGS.sheet.search}`),
+    })[0];
+    if (search) await user.type(search, "is:due");
+    expect(await within(dialog).findAllByText(STRINGS.sheet.matches(3))).not.toHaveLength(0);
+    expect(oldTokens(dialog)).toEqual([]);
+  });
+
+  it("sets the sheet's choices in reading", async () => {
+    const { dialog } = await openAll();
+    expect(within(dialog).getByText(STRINGS.sheet.second)).toHaveClass("text-reading");
+    expect(within(dialog).getByText(STRINGS.sheet.reschedule)).toHaveClass("text-reading");
+  });
+
+  it("titles the sheet in section-title", async () => {
+    const { dialog } = await openAll();
+    expect(within(dialog).getByText(STRINGS.sheet.createTitle)).toHaveClass("text-section-title");
+  });
+
+  it("has exactly one filled primary pill", async () => {
+    const { dialog } = await openAll();
+    expect(dialog.querySelectorAll('[data-variant="primary"]')).toHaveLength(1);
+  });
+});
+
 describe("CustomStudyDialog", () => {
   const setup = (api: Partial<FilteredApi> = {}) => {
     const requests: CustomStudyRequest[] = [];

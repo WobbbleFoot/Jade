@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { DialogClose, Sheet } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
-import { FormField } from "../../design/primitives/Field";
+import { FormField, FormSection } from "../../design/primitives/Field";
 import { Select } from "../../design/primitives/Select";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
 import { Stepper } from "../../design/primitives/Stepper";
@@ -216,16 +216,14 @@ function SheetBody({
         />
         <Toggle
           checked={second}
-          label={STRINGS.sheet.second}
+          label={<span className="text-reading">{STRINGS.sheet.second}</span>}
           onCheckedChange={(on) => {
             setConfig((c) => withSecondFilter(c, on));
           }}
         />
         {second && (
-          <fieldset className="flex flex-col gap-4 rounded-lg border border-separator p-3">
-            <legend className="px-1 text-subheadline text-label-2">
-              {STRINGS.sheet.secondTitle}
-            </legend>
+          <fieldset className="flex flex-col gap-4">
+            <legend className="pb-2 text-ui text-label-2">{STRINGS.sheet.secondTitle}</legend>
             <TermFields
               index={1}
               term={config.searchTerms[1]}
@@ -241,21 +239,19 @@ function SheetBody({
         <FormField description={STRINGS.sheet.rescheduleHint}>
           <Toggle
             checked={config.reschedule}
-            label={STRINGS.sheet.reschedule}
+            label={<span className="text-reading">{STRINGS.sheet.reschedule}</span>}
             onCheckedChange={(reschedule) => {
               setConfig((c) => ({ ...c, reschedule }));
             }}
           />
         </FormField>
         {!config.reschedule && (
-          <fieldset className="flex flex-col gap-1 rounded-lg border border-separator p-3">
-            <legend className="px-1 text-subheadline text-label-2">
-              {STRINGS.sheet.previewDelays}
-            </legend>
+          // Grouped form (§3): the three rows in a tile, inset hairlines between them.
+          <FormSection header={STRINGS.sheet.previewDelays}>
             {delay(STRINGS.sheet.again, "previewAgainSecs")}
             {delay(STRINGS.sheet.hard, "previewHardSecs")}
             {delay(STRINGS.sheet.good, "previewGoodSecs")}
-          </fieldset>
+          </FormSection>
         )}
       </div>
     );
@@ -416,7 +412,7 @@ function MatchCount({ search, limit, api }: { search: string; limit: number; api
     }
   }
   return (
-    <p role="status" aria-live="polite" className={`-mt-2 min-h-5 text-callout ${tone}`}>
+    <p role="status" aria-live="polite" className={`-mt-2 min-h-5 text-ui ${tone}`}>
       {text}
     </p>
   );
