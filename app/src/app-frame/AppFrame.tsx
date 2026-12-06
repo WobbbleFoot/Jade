@@ -129,8 +129,10 @@ const OVERLAY_ACTIONS: Readonly<Record<OverlayId, MenuAction>> = {
   customStudy: "customStudy",
 };
 
-/** A sheet's name in a sentence: its action's title without the menu's trailing "…". */
-export const overlayName = (id: OverlayId) => actionTitle(OVERLAY_ACTIONS[id]).replace(/…$/u, "");
+/** A menu title in a sentence: without the trailing "…" (or "...") that says a sheet opens. */
+export const sentenceName = (title: string) => title.replace(/\s*(…|\.\.\.)$/u, "");
+/** A sheet's name in a sentence: its action's title, as `sentenceName` gives it. */
+export const overlayName = (id: OverlayId) => sentenceName(actionTitle(OVERLAY_ACTIONS[id]));
 
 /** Search synonyms for the screens (never shown). */
 const SCREEN_KEYWORDS: Partial<Record<ScreenId, readonly string[]>> = {
@@ -239,7 +241,16 @@ export function AppFrame({
   const frameMounts = mounts ?? (screens || tauri === false ? {} : DEFAULT_MOUNTS);
   const screenRegistry = screens ?? DEFAULT_SCREENS;
   const overlayRegistry = overlays ?? (screens ? {} : DEFAULT_OVERLAYS);
-  const [overlay, setOverlay] = useState<OverlayId | null>(null);
+  const [overlay, setOverlayState] = useState<OverlayId | null>(null);
+  /**
+   * The sheet on show as of the last `setOverlay`, before React renders it: an action handler is
+   * swapped in a passive effect, so its `overlay` can be a frame old (custom study's press).
+   */
+  const overlayNow = useRef(overlay);
+  const setOverlay = (next: OverlayId | null) => {
+    overlayNow.current = next;
+    setOverlayState(next);
+  };
   /** The card the Card Info sheet was opened on (from Insights), if any. */
   const [cardInfoId, setCardInfoId] = useState<number | undefined>(undefined);
   const bus = useCommandBus();
@@ -356,12 +367,9 @@ export function AppFrame({
    * still on the screen before both.
    */
   const rendered = useRef(routeKey(route));
-  /** The sheet on show, as last rendered (custom study compares it with the one at its press). */
-  const overlayNow = useRef(overlay);
   useLayoutEffect(() => {
     navNow.current = nav;
     rendered.current = routeKey(route);
-    overlayNow.current = overlay;
   });
   /** The last screen change's wait for its heading (`followHeading`), if any. */
   const stopFollow = useRef<(() => void) | null>(null);
@@ -383,6 +391,8 @@ export function AppFrame({
   );
   /** A same-route move to another entry is waiting for its render to settle (scroll, focus). */
   const settleEntry = useRef(false);
+  /** Moves started so far: a navigation that waits on a read gives way to one pressed after it. */
+  const moves = useRef(0);
   useEffect(() => {
     if (!settleEntry.current) return;
     settleEntry.current = false;
@@ -397,6 +407,7 @@ export function AppFrame({
     update: (state: NavigationState) => NavigationState,
     direction: ScreenDirection,
   ) => {
+    moves.current += 1;
     const shown = (state: NavigationState) => shownRoute(currentRoute(state), insightsEnabled);
     const onShow = shown(navNow.current);
     // A change still waiting to commit (in the hold, or its transition not yet swapped) gives way:
@@ -476,23 +487,29 @@ export function AppFrame({
     if (screen === "insights" && !insightsEnabled) return;
     const to = { screen, param };
     // The entry on show chosen again while a change waits: that change and its entry go (`move`
-    // cancels it), and the history and the screen stay as they are (Study isn't mounted anew).
+    // cancels it), and the history and the screen stay as they are (Study isn't mounted anew). The
+    // screen on show, as `move` sees it: an Insights entry while Insights is off is Today.
     move(
       (state) =>
-        sameRoute(currentRoute(navNow.current), to) ? navNow.current : navigate(state, to),
+        sameRoute(shownRoute(currentRoute(navNow.current), insightsEnabled), to)
+          ? navNow.current
+          : navigate(state, to),
       "forward",
     );
   };
   // Study opens on the deck the screen asked for (null: Study All), else the deck being looked at,
   // else the collection's current deck; its full name is the Reviewer's heading. A name that
   // cannot be read leaves the heading out. `replaceKey`: replace that Study entry, and only while
-  // it is still the one on show (the user may have left it while the deck was read).
+  // it is still the one on show (the user may have left it while the deck was read). Without it,
+  // a move started while the deck was read wins: Study doesn't open over it (or cancel it).
   const study = (deckId?: number | null, replaceKey: number | null = null) => {
     const viewed = route.screen === "deck" && route.param ? Number(route.param) : null;
     const id = deckId !== undefined ? deckId : (viewed ?? settings.lastDeckId);
+    const atPress = moves.current;
     if (id === null) openStudy(undefined, replaceKey);
     else
       void deckName(id).then((name) => {
+        if (replaceKey === null && moves.current !== atPress) return;
         openStudy(name, replaceKey);
       });
   };
@@ -607,14 +624,14 @@ export function AppFrame({
         else if (!studying) needsDeck();
         else {
           const read = studyDeckRead.current;
-          const atPress = overlay;
+          const atPress = overlayNow.current;
           void read.then((deck) => {
             // Study changed (left, Keep going) while its read was pending: that read is not asked.
             if (studyDeckRead.current !== read) return;
             const open = overlayNow.current;
             if (deck === null) needsDeck();
             // A sheet opened while the read was pending (Card Info) stays.
-            else if (open === null) setOverlay((now) => now ?? "customStudy");
+            else if (open === null) setOverlay("customStudy");
             // One already open at the press (Import) stays too, but custom study says it didn't open.
             else if (open === atPress && open !== "customStudy")
               toast.show({

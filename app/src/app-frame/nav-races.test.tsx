@@ -13,8 +13,9 @@ import { renderThemed } from "../design/testing";
 import { type AppSettings, AppSettingsContext } from "../features/settings/AppSettings";
 import { DEFAULT_UI_PREFS } from "../features/settings/model";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
-import { AppFrame, overlayName } from "./AppFrame";
+import { AppFrame, overlayName, sentenceName } from "./AppFrame";
 import { followHeading } from "./follow-heading";
+import type { Route } from "./navigation";
 import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
 import { CommandBusContext } from "./useActionHandlers";
 
@@ -29,6 +30,8 @@ const NAMES: Record<number, string> = { 1: "Spanish", 2: "French", 7: "Custom St
 const core = { current: null as number | null };
 /** Decks whose name can't be read (`decks_get` fails). */
 const unreadable = new Set<number>();
+/** While set, every deck-name read (`decks_get`) waits for it. */
+let namesHeld: Promise<void> | null = null;
 
 /** Study All and the Today screen's Study button open the settings' last deck: Spanish. */
 const SETTINGS: AppSettings = { ui: DEFAULT_UI_PREFS, prefs: null, lastDeckId: 1, loaded: true };
@@ -135,10 +138,11 @@ const settle = () =>
 let bus: CommandBus;
 let uninstall: () => void = () => undefined;
 
-function launch() {
-  mockIPC((cmd, args) => {
+function launch(options: { initialRoute?: Route; insightsEnabled?: boolean } = {}) {
+  mockIPC(async (cmd, args) => {
     if (cmd === "decks_get") {
       const id = (args as { id: number }).id;
+      if (namesHeld) await namesHeld;
       if (unreadable.has(id)) throw new Error("backend down");
       return { id, name: NAMES[id] ?? "" };
     }
@@ -157,6 +161,8 @@ function launch() {
           storage={null}
           screens={SCREENS}
           overlays={OVERLAYS}
+          initialRoute={options.initialRoute}
+          insightsEnabled={options.insightsEnabled}
         />
       </CommandBusContext>
     </AppSettingsContext>,
@@ -168,6 +174,7 @@ beforeEach(() => {
   core.current = 1;
   sessions = 0;
   unreadable.clear();
+  namesHeld = null;
   queued = [];
   studyRead = () => Promise.resolve(core.current);
 });
@@ -289,12 +296,34 @@ describe("AW-NAV-RACES 4: custom study asked with a sheet open", () => {
     expect(screen.queryByText(/fake custom study/)).toBeNull();
   });
 
+  it("reveals bug: Import opened in the same frame as the press stays, and a toast says so", async () => {
+    await studySpanish();
+    // Both before React renders (or runs its effects): the press sees Import open.
+    act(() => {
+      bus.dispatch("import", "menu");
+      bus.dispatch("customStudy", "menu");
+    });
+    await settle();
+    expect(await screen.findAllByText(notAvailable)).not.toHaveLength(0);
+    expect(screen.getByText("fake import")).toBeInTheDocument();
+    expect(screen.queryByText(/fake custom study/)).toBeNull();
+  });
+
   it("names every sheet by its action's title, without the trailing ellipsis", () => {
     expect(
       (["import", "export", "cardInfo", "newFilteredDeck", "customStudy"] as const).map(
         overlayName,
       ),
     ).toEqual(["Import", "Export", "Card Info", "New Filtered Deck", "Custom Study"]);
+  });
+
+  it("reveals bug: a title's trailing ellipsis goes in any spelling, and the space before it", () => {
+    expect(["Import…", "Import...", "Import …", "Card Info"].map(sentenceName)).toEqual([
+      "Import",
+      "Import",
+      "Import",
+      "Card Info",
+    ]);
   });
 
   it("Card Info opened while the read is pending stays, with no toast (a guard)", async () => {
@@ -367,5 +396,58 @@ describe("AW-NAV-RACES 5: two same-route moves before one render", () => {
       expect(document.activeElement?.tagName).toBe("H1");
     });
     expect(document.activeElement?.closest("main")).not.toBeNull();
+  });
+});
+
+describe("AW-NAV-RACES review: a late Study Now gives way to a newer move", () => {
+  it("reveals bug: Study Now whose deck read lands after Decks was pressed leaves Decks going", async () => {
+    installHeldApi();
+    await studySpanish();
+    const names = deferred<undefined>();
+    namesHeld = names.promise;
+    // Study Now (its deck name read held), then Decks (waiting to commit), then the read lands.
+    dispatch("studyNow");
+    dispatch("goDecks");
+    await act(async () => {
+      names.resolve(undefined);
+      await names.promise;
+    });
+    await settle();
+    await flush();
+    await heading("decks screen");
+    // No Study entry after Decks: Back goes to Study, then Today.
+    dispatch("goForward");
+    await flush();
+    await settle();
+    expect(screen.getByRole("heading", { level: 1, name: "decks screen" })).toBeInTheDocument();
+    dispatch("goBack");
+    await flush();
+    await heading("study Spanish");
+    dispatch("goBack");
+    await flush();
+    await heading("today screen");
+  });
+});
+
+describe("AW-NAV-RACES review: the screen on show is the one chosen again", () => {
+  it("reveals bug: with Insights off (Today on show), Decks waiting, Today again pushes no entry", async () => {
+    installHeldApi();
+    launch({ initialRoute: { screen: "insights" }, insightsEnabled: false });
+    await heading("today screen");
+    dispatch("goDecks");
+    dispatch("goToday");
+    await flush();
+    await settle();
+    expect(screen.getByRole("heading", { level: 1, name: "today screen" })).toBeInTheDocument();
+    // The history is as it was: one entry, nothing to go Back or Forward to.
+    dispatch("goBack");
+    await flush();
+    await settle();
+    expect(screen.queryByRole("heading", { name: "decks screen" })).toBeNull();
+    dispatch("goForward");
+    await flush();
+    await settle();
+    expect(screen.queryByRole("heading", { name: "decks screen" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
   });
 });
