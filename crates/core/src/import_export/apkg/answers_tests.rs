@@ -19,9 +19,18 @@ pub(super) fn patched_with(
     name: &str,
     edit: impl FnOnce(&rusqlite::Connection),
 ) -> PathBuf {
+    patched_package(dir, "latest.apkg", name, edit)
+}
+
+/// The fixture package `package` (schema 18) with `edit` applied to its collection.
+pub(super) fn patched_package(
+    dir: &TestDir,
+    package: &str,
+    name: &str,
+    edit: impl FnOnce(&rusqlite::Connection),
+) -> PathBuf {
     let mut edit = Some(edit);
-    let mut zip =
-        zip::ZipArchive::new(std::fs::File::open(fixture("latest.apkg")).unwrap()).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(fixture(package)).unwrap()).unwrap();
     let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
     for i in 0..zip.len() {
         let mut file = zip.by_index(i).unwrap();

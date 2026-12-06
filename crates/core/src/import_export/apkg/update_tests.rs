@@ -212,6 +212,88 @@ fn existing_card_blocks_the_package_card_for_the_same_ord() {
     assert_eq!(state(&col), expected);
 }
 
+/// APKG-BLOCKED-CARD-REVLOG-PIN: the package's card 2 (a review card, id 200101) is blocked by
+/// the card 2 that the note type update generates for the same (note, ord) (Anki
+/// `apkg/import/cards.rs:47`, `:131`), so its review history stays behind: only imported cards
+/// bring revlog rows (`import_revlog` :110-119). The generated card goes to the template's deck,
+/// else the deck the note's cards share, else Default (`notetype/cardgen.rs:150`, `:204-224`,
+/// `deck_for_adding` :346-361: a template deck that isn't a normal deck falls back to Default).
+#[test]
+fn a_blocked_package_card_brings_no_review_history() {
+    // (template deck: none, "Tpl" or a missing id) -> deck of the generated card 2.
+    for (template_deck, want) in [(None, "Mine"), (Some("Tpl"), "Tpl"), (Some("?"), "Default")] {
+        let dir = TestDir::new();
+        let mut col = col_without_stock(&dir, 0);
+        import(&mut col, "apkg_update_v1.apkg");
+        col.storage.begin_trx().unwrap();
+        let mine = col.get_or_create_normal_deck("Mine").unwrap();
+        let tpl = col.get_or_create_normal_deck("Tpl").unwrap();
+        col.storage.commit_trx().unwrap();
+        // Card 1 moves to "Mine": the deck the note's cards share.
+        col.storage
+            .db()
+            .execute("UPDATE cards SET did = ?1", [mine.0])
+            .unwrap();
+        let target_deck = match template_deck {
+            Some("Tpl") => tpl.0,
+            Some(_) => 999_999,
+            None => 0,
+        };
+        let pkg = super::answers_tests::patched_package(
+            &dir,
+            "apkg_update_front.apkg",
+            "front-revlog",
+            |db| {
+                db.execute(
+                    "INSERT INTO revlog VALUES (1795600000123, 200101, -1, 3, 5, 1, 2500, 6000, 1)",
+                    [],
+                )
+                .unwrap();
+                let ntid: i64 = db
+                    .query_row("SELECT ntid FROM templates WHERE ord = 1", [], |r| r.get(0))
+                    .unwrap();
+                let blob: Vec<u8> = db
+                    .query_row("SELECT config FROM templates WHERE ord = 1", [], |r| {
+                        r.get(0)
+                    })
+                    .unwrap();
+                let mut config =
+                    <crate::import_export::foreign::proto::TemplateConfigProto as prost::Message>::decode(
+                        blob.as_slice(),
+                    )
+                    .unwrap();
+                config.target_deck_id = target_deck;
+                db.execute(
+                    "UPDATE templates SET config = ?1 WHERE ntid = ?2 AND ord = 1",
+                    rusqlite::params![prost::Message::encode_to_vec(&config), ntid],
+                )
+                .unwrap();
+            },
+        );
+        let options = ImportAnkiPackageOptions {
+            with_scheduling: true,
+            update_notetypes: UpdateCondition::Always,
+            ..ImportAnkiPackageOptions::default()
+        };
+        col.import_apkg(&pkg, options, &JobContext::none()).unwrap();
+        let cards = state(&col)["cards"].clone();
+        let card2 = &cards.as_array().unwrap()[1];
+        assert_eq!(card2["ord"], 1, "{template_deck:?}");
+        assert_eq!(card2["copiedFromPackage"], false, "{template_deck:?}");
+        assert_eq!(card2["type"], 0, "{template_deck:?}: generated, new");
+        assert_eq!(card2["deck"], want, "{template_deck:?}");
+        let revlog: i64 = col
+            .storage
+            .db()
+            .query_row("SELECT count() FROM revlog", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            revlog, 0,
+            "{template_deck:?}: the blocked card's history stays behind"
+        );
+    }
+}
+
 /// The batch path (one context, one grouped card query) on many notes gives each note what the
 /// per-note rule says: card 2 only where Back renders, in the home deck of the note's card 1,
 /// sharing card 1's position while card 1 is new; a note without cards stays without (Anki skips
