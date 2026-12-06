@@ -17,6 +17,8 @@ mod field_id_kept_tests;
 #[cfg(test)]
 mod field_id_tests;
 #[cfg(test)]
+mod merge_tests;
+#[cfg(test)]
 mod mtime_tests;
 #[cfg(test)]
 mod other_tests;
@@ -58,6 +60,10 @@ impl Collection {
         let mut reader = PackageReader::open(path)?;
         let set = ImportSet::read_package(&mut reader)?;
         job.check_cancelled()?;
+        if options.merge_notetypes {
+            // Before any media is copied, so a refused merge leaves no files behind.
+            check_merge_kinds(self, &set)?;
+        }
         let renamed = self.import_package_media(&mut reader, &set, job)?;
         self.transact(Op::Import, |col| {
             Merger::new(col, &set, options, renamed)?.run(col, job)
@@ -134,23 +140,30 @@ fn should_update_note(
 fn equal_schema(a: &Notetype, b: &Notetype) -> bool {
     a.fields.len() == b.fields.len()
         && a.templates.len() == b.templates.len()
-        && a.fields
-            .iter()
-            .zip(&b.fields)
-            .all(|(x, y)| is_match(x.config.id, y.config.id, &x.name, &y.name))
+        && a.fields.iter().zip(&b.fields).all(|(x, y)| x.is_match(y))
         && a.templates
             .iter()
             .zip(&b.templates)
-            .all(|(x, y)| is_match(x.config.id, y.config.id, &x.name, &y.name))
+            .all(|(x, y)| x.is_match(y))
 }
 
-/// Anki `NoteField::is_match` / `CardTemplate::is_match` (rslib/src/notetype/merge.rs:88-107):
-/// both ids set → the ids decide; otherwise the names.
-fn is_match(id: Option<i64>, other_id: Option<i64>, name: &str, other_name: &str) -> bool {
-    match (id, other_id) {
-        (Some(id), Some(other_id)) => id == other_id,
-        _ => name == other_name,
+/// Anki `ImportError::NotetypeKindMergeConflict` (apkg/import/notes.rs:233-236): with merging
+/// on, a package note type that notes use and that we have under the same id must be cloze on
+/// both sides or on neither.
+fn check_merge_kinds(col: &Collection, set: &ImportSet) -> Result<()> {
+    let used: HashSet<NotetypeId> = set.notes.iter().map(|n| n.notetype_id).collect();
+    for foreign in set.notetypes.iter().filter(|nt| used.contains(&nt.id)) {
+        if let Some(ours) = col.storage.get_notetype(foreign.id)?
+            && ours.is_cloze() != foreign.is_cloze()
+        {
+            return Err(AppError::import_failed(format!(
+                "note type {} is a cloze type on one side only and can't be merged",
+                ours.id
+            ))
+            .with_details(serde_json::json!({ "reason": "notetypeKindMergeConflict" })));
+        }
     }
+    Ok(())
 }
 
 /// Anki stores FSRS memory state rounded: stability to 4 decimals, difficulty to 3.
@@ -188,6 +201,12 @@ struct Merger<'a> {
     cards: HashMap<CardId, CardId>,
     /// Foreign note index → new-card position when scheduling is dropped.
     note_positions: HashMap<NoteId, i32>,
+    /// Merged note types (foreign id): for each field position of the merged type, the field
+    /// of the package's note it takes (Anki `remapped_fields`, apkg/import/notes.rs:30, :302-308).
+    remapped_fields: HashMap<NotetypeId, Vec<Option<u32>>>,
+    /// Merged note types (foreign id): package template ord → merged ord (Anki
+    /// `remapped_templates`, notes.rs:45, :309-321).
+    remapped_templates: HashMap<NotetypeId, HashMap<u16, u16>>,
     log: ImportLog,
 }
 
@@ -218,6 +237,8 @@ impl<'a> Merger<'a> {
             notes: HashMap::new(),
             cards: HashMap::new(),
             note_positions: HashMap::new(),
+            remapped_fields: HashMap::new(),
+            remapped_templates: HashMap::new(),
             log: ImportLog::default(),
             fixes: set.fixes.clone(),
         })
@@ -277,6 +298,25 @@ impl<'a> Merger<'a> {
                 }),
                 None => None,
             };
+            // An earlier non-merge import's copy of this type (original_id = its id) is folded
+            // in by MERGE-NOTETYPES-b; until then such a type imports as without merging, so
+            // the copy's notes are still updated.
+            let has_copy = ours_before
+                .iter()
+                .any(|nt| nt.id != foreign.id && nt.config.original_id == Some(foreign.id));
+            if self.options.merge_notetypes
+                && !has_copy
+                && let Some(ours) = same_id
+            {
+                let written = self.update_or_merge(col, incoming, ours.clone())?;
+                if written {
+                    // A-P08.04: the package's add-on data replaces ours with the note type.
+                    let blob = self.set.others.get(OtherKind::Notetype, foreign.id.0);
+                    col.set_other_blob(OtherKind::Notetype, foreign.id.0, blob)?;
+                }
+                self.notetypes.insert(foreign.id, foreign.id);
+                continue;
+            }
             let (target, written) = match (reuse, same_id) {
                 (Some(ours), _) => {
                     let update =
@@ -317,6 +357,58 @@ impl<'a> Merger<'a> {
             self.notetypes.insert(foreign.id, target);
         }
         Ok(())
+    }
+
+    /// Anki `update_or_merge_notetype` (apkg/import/notes.rs:229-254), without the sibling
+    /// folding (MERGE-NOTETYPES-b): each side gains the other's missing fields and templates
+    /// (nothing is removed), the package's notes and cards are remapped to the merged layout,
+    /// and the merged type is saved through the schema remap, so our notes and cards follow
+    /// and the schema is marked modified (a full sync, as Anki). Returns whether the package's
+    /// version was written (update per option) rather than ours merged.
+    fn update_or_merge(
+        &mut self,
+        col: &mut Collection,
+        mut incoming: Notetype,
+        mut existing: Notetype,
+    ) -> Result<bool> {
+        // The cloze/normal conflict was refused before the import began (`check_merge_kinds`).
+        incoming.merge(&existing);
+        existing.merge(&incoming);
+        self.record_remapped_ords(&incoming);
+        let update = is_newer(
+            self.options.update_notetypes,
+            incoming.mtime,
+            existing.mtime,
+        );
+        let write = if update {
+            // Ords must be ours: they remap our notes' fields and cards' template ords.
+            // The package's name, made unique on save, as Anki (`update_notetype` ->
+            // `ensure_notetype_name_unique`, notes.rs:213-227, notetype/mod.rs:753-765).
+            incoming.copy_ords(&existing);
+            incoming
+        } else {
+            existing
+        };
+        // Same id on both sides (only same-id note types merge here).
+        col.update_notetype_schema(&write, crate::notetype::SchemaSave::Import)?;
+        Ok(update)
+    }
+
+    /// Anki `record_remapped_ords` (notes.rs:302-321) for one call per note type; the chaining
+    /// of repeated calls (`combine_*_ords_maps`) comes with the sibling folding.
+    fn record_remapped_ords(&mut self, incoming: &Notetype) {
+        self.remapped_fields
+            .insert(incoming.id, incoming.fields.iter().map(|f| f.ord).collect());
+        let templates = incoming
+            .templates
+            .iter()
+            .enumerate()
+            .filter_map(|(new, t)| {
+                let old = u16::try_from(t.ord?).ok()?;
+                Some((old, u16::try_from(new).ok()?))
+            })
+            .collect();
+        self.remapped_templates.insert(incoming.id, templates);
     }
 
     /// Presets keep their id; an existing one is replaced only when the foreign copy is newer.
@@ -454,6 +546,18 @@ impl<'a> Merger<'a> {
                     *field = rewritten;
                 }
             }
+            // Anki `remap_notetype_and_fields` (notes.rs:406-413): a merged type's package note
+            // takes its fields in the merged order (`reorder_fields`, schemachange.rs:187-196).
+            if let Some(map) = self.remapped_fields.get(&foreign.notetype_id) {
+                note.fields = map
+                    .iter()
+                    .map(|ord| {
+                        ord.and_then(|o| note.fields.get(o as usize))
+                            .cloned()
+                            .unwrap_or_default()
+                    })
+                    .collect();
+            }
             let Some(&notetype_id) = self.notetypes.get(&foreign.notetype_id) else {
                 self.log
                     .missing_notetype
@@ -527,11 +631,28 @@ impl<'a> Merger<'a> {
     /// Cards of imported notes that we don't have yet (same note + template).
     fn import_cards(&mut self, col: &mut Collection, job: &JobContext) -> Result<()> {
         let mut existing: HashMap<NoteId, HashSet<u16>> = HashMap::new();
+        // Package note → package note type, for merged types' template remap.
+        let note_types: HashMap<NoteId, NotetypeId> = if self.remapped_templates.is_empty() {
+            HashMap::new()
+        } else {
+            self.set
+                .notes
+                .iter()
+                .map(|n| (n.id, n.notetype_id))
+                .collect()
+        };
         for foreign in &self.set.cards {
             job.check_cancelled()?;
             let Some(&note_id) = self.notes.get(&foreign.note_id) else {
                 continue;
             };
+            // Anki `remap_template_index` (cards.rs:166-174).
+            let template_idx = note_types
+                .get(&foreign.note_id)
+                .and_then(|ntid| self.remapped_templates.get(ntid))
+                .and_then(|map| map.get(&foreign.template_idx))
+                .copied()
+                .unwrap_or(foreign.template_idx);
             let ords = match existing.entry(note_id) {
                 std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::hash_map::Entry::Vacant(e) => e.insert(
@@ -541,11 +662,12 @@ impl<'a> Merger<'a> {
                         .collect(),
                 ),
             };
-            if !ords.insert(foreign.template_idx) {
+            if !ords.insert(template_idx) {
                 continue;
             }
             let mut card = foreign.clone();
             card.note_id = note_id;
+            card.template_idx = template_idx;
             card.deck_id = self.mapped_deck(col, foreign.deck_id)?;
             if self.options.with_scheduling {
                 self.rebase_scheduling(col, &mut card)?;

@@ -7,6 +7,7 @@ import {
   formatsFor,
   fraction,
   idOutOfRange,
+  isKindMergeConflict,
   logExtras,
   importedNoteIds,
   mapField,
@@ -163,5 +164,23 @@ describe("owner answers", () => {
     ).toBe("deck");
     expect(idOutOfRange({ kind: "ImportFailed", message: "" })).toBeNull();
     expect(idOutOfRange({ kind: "Io", message: "", details: ["x"] })).toBeNull();
+  });
+
+  it("recognises a cloze/normal merge conflict (MERGE-NOTETYPES)", () => {
+    expect(
+      isKindMergeConflict({
+        kind: "ImportFailed",
+        message: "",
+        details: { reason: "notetypeKindMergeConflict" },
+      }),
+    ).toBe(true);
+    expect(isKindMergeConflict({ kind: "ImportFailed", message: "" })).toBe(false);
+    expect(
+      isKindMergeConflict({
+        kind: "ImportFailed",
+        message: "",
+        details: { reason: "idOutOfRange" },
+      }),
+    ).toBe(false);
   });
 });

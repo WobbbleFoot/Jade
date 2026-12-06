@@ -164,6 +164,26 @@ describe("Import", () => {
     );
   });
 
+  it("explains a cloze/normal note type merge conflict (MERGE-NOTETYPES)", async () => {
+    const importApkg: TransferApi["importApkg"] = () =>
+      Promise.resolve({
+        status: "error",
+        error: {
+          kind: "ImportFailed",
+          message: "x",
+          details: { reason: "notetypeKindMergeConflict" },
+        },
+      });
+    renderThemed(
+      <ImportFlow initialPath="/x/a.apkg" api={withApi({ importApkg })} files={fakeFiles()} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveAttribute("data-error-kind", "ImportFailed");
+    expect(alert).toHaveTextContent("can’t be merged");
+    expect(alert).toHaveTextContent("Turn off “Merge note types”");
+  });
+
   it("warns before replacing the collection with a .colpkg", async () => {
     renderThemed(<ImportFlow initialPath="/x/all.colpkg" files={fakeFiles()} />);
     expect(screen.getByRole("alert")).toHaveTextContent("Replace your whole collection?");

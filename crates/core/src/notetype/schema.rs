@@ -26,6 +26,15 @@ use crate::time::TimestampSecs;
 use super::check::{OrdChanges, checked_ords, ord_changes, saved_sort_idx};
 use super::{ChangeNotetypeRequest, Notetype};
 
+/// Who saves a note type through [`Collection::update_notetype_schema`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SchemaSave {
+    /// The user's own edit: template checks run; cards for every note into the current deck.
+    UserOp,
+    /// An `.apkg` import merging note types: no checks; cards only when a front changed.
+    Import,
+}
+
 /// Old field values rearranged into the new layout (`None` → empty).
 fn remap_fields(old: &[String], map: &[Option<usize>]) -> Vec<String> {
     map.iter()
@@ -206,7 +215,17 @@ impl Collection {
         Ok(count)
     }
 
-    pub(super) fn update_notetype_schema(&mut self, notetype: &Notetype) -> Result<()> {
+    /// Saves `notetype` (incoming `ord` = the item's previous position, `None` = new), remapping
+    /// notes' fields and cards' template ords. `mode` picks the user op's checks and card
+    /// generation, or an import's (MERGE-NOTETYPES): Anki's importer saves with the checks
+    /// skipped (`prepare_for_update(.., true)`, apkg/import/notes.rs:213-227) and generates
+    /// missing cards only when a front changed, with no deck (`update_cards_for_changed_
+    /// templates`, schemachange.rs:155-183).
+    pub(crate) fn update_notetype_schema(
+        &mut self,
+        notetype: &Notetype,
+        mode: SchemaSave,
+    ) -> Result<()> {
         let original = self.require_nt(notetype.id)?;
         // Anki's `prepare_for_update` order: normalise names/ords, rewrite the templates for
         // renamed/removed fields, check, and only then make the name unique and write. An Err
@@ -229,7 +248,16 @@ impl Collection {
             templates_changed,
             ..
         } = changes;
-        super::validate::check_templates(&stored)?;
+        if mode == SchemaSave::UserOp {
+            super::validate::check_templates(&stored)?;
+        }
+        // Anki `should_generate_cards` (schemachange.rs:162-183): a front or the count changed.
+        let fronts_changed = !stored
+            .templates
+            .iter()
+            .map(|t| &t.config.q_format)
+            .eq(original.templates.iter().map(|t| &t.config.q_format));
+        let for_cardgen = (mode == SchemaSave::Import && fronts_changed).then(|| stored.clone());
         let sort_field_idx = stored.config.sort_field_idx;
         self.put_normalized_notetype(stored, &original, now)?;
 
@@ -242,7 +270,11 @@ impl Collection {
         if schema_change {
             self.set_schema_modified()?;
         }
-        for &nid in &note_ids {
+        // Anki returns early when no field, sort field or template ord changed
+        // (`update_notes_for_changed_fields`, schemachange.rs:76-94; `update_cards_for_changed_
+        // templates`, :115-153): nothing per note to rewrite then.
+        let per_note = fields_changed || sort_changed || templates_changed;
+        for &nid in note_ids.iter().filter(|_| per_note) {
             let mut note = self.require_note(nid)?;
             if fields_changed {
                 note.fields = remap_fields(&note.fields, &field_map);
@@ -276,10 +308,19 @@ impl Collection {
                 }
             }
         }
-        let deck_id = self.current_deck_id()?;
-        for nid in note_ids {
-            let note = self.require_note(nid)?;
-            self.generate_cards_for_note(&note, deck_id)?;
+        match mode {
+            SchemaSave::UserOp => {
+                let deck_id = self.current_deck_id()?;
+                for nid in note_ids {
+                    let note = self.require_note(nid)?;
+                    self.generate_cards_for_note(&note, deck_id)?;
+                }
+            }
+            SchemaSave::Import => {
+                if let Some(held) = for_cardgen {
+                    self.generate_cards_for_notetype_import(&held)?;
+                }
+            }
         }
         Ok(())
     }

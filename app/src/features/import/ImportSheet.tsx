@@ -21,7 +21,14 @@ import { useJob } from "../maintenance/useJob";
 import { defaultApi, type FileBridge, type TransferApi, tauriFiles } from "./api";
 import { CsvOptions } from "./CsvOptions";
 import { Group, SelectRow, ToggleRow } from "./controls";
-import { baseName, idOutOfRange, DEFAULT_APKG_OPTIONS, detectKind, type ImportKind } from "./logic";
+import {
+  baseName,
+  idOutOfRange,
+  isKindMergeConflict,
+  DEFAULT_APKG_OPTIONS,
+  detectKind,
+  type ImportKind,
+} from "./logic";
 import { ImportResults } from "./ImportResults";
 import { Footer, JobProgress, Problem, useLoad } from "./shared";
 import { STRINGS } from "./strings";
@@ -208,6 +215,7 @@ export function ImportFlow({
 }
 
 function errorBody(error: AppError): string {
+  if (isKindMergeConflict(error)) return S.kindMergeConflict;
   const object = idOutOfRange(error);
   if (object === null) return S.errorBody;
   return S.idOutOfRange(S.idObjects[object] ?? S.idObjectUnknown);

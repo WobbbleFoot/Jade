@@ -117,6 +117,7 @@
   "import.import.idObjects.notetype": "a note type",
   "import.import.idObjects.revlog": "a review",
   "import.import.idOutOfRange": "The file contains {what} with an id too large to import safely. Nothing was imported.",
+  "import.import.kindMergeConflict": "A note type in this file is a cloze type here but not in the file, or the other way round, so the two can’t be merged. Nothing was imported. Turn off “Merge note types” to import it without merging.",
   "import.import.kind.apkg": "Deck package",
   "import.import.kind.colpkg": "Collection package",
   "import.import.kind.csv": "Text file",

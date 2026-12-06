@@ -133,6 +133,13 @@ export function idOutOfRange(error: AppError): string | null {
   return typeof d["object"] === "string" ? d["object"] : "";
 }
 
+/** A merge that met a cloze type on one side only (the core's `notetypeKindMergeConflict`). */
+export function isKindMergeConflict(error: AppError): boolean {
+  const d = error.details;
+  if (d === null || d === undefined || typeof d !== "object" || Array.isArray(d)) return false;
+  return d["reason"] === "notetypeKindMergeConflict";
+}
+
 /** Notes worth opening in the Browser after an import (added and updated). */
 export function importedNoteIds(log: ImportLog): NoteId[] {
   return [...log.new, ...log.updated].map((n) => n.id);

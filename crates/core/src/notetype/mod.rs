@@ -213,7 +213,9 @@ mod config_id_tests;
 mod lint;
 #[cfg(test)]
 mod lint_tests;
+mod merge;
 mod schema;
+pub(crate) use schema::SchemaSave;
 #[cfg(test)]
 mod schema_tests;
 mod stock;
@@ -320,7 +322,8 @@ impl Collection {
     /// Callers pass an equal-schema note type (same fields and templates at the same positions),
     /// as the `.apkg` import does (Anki `equal_schema`, apkg/import/notes.rs:594-607). Changed
     /// field or template ords are NOT remapped here: notes and cards keep their old layout (the
-    /// user op `update_notetype` remaps; a merge-mode import is queued as MERGE-NOTETYPES).
+    /// user op `update_notetype` remaps, and so does a merge-mode import, through
+    /// `update_notetype_schema(.., SchemaSave::Import)`).
     pub fn update_notetype_inner(&mut self, notetype: &Notetype) -> Result<()> {
         let original = self.storage.get_notetype(notetype.id)?.ok_or_else(|| {
             crate::error::AppError::not_found(format!("note type {} not found", notetype.id))
@@ -354,17 +357,23 @@ impl Collection {
             }
         }
         if let Some(held) = for_cardgen {
-            // Anki `generate_cards_for_notetype` (cardgen.rs:269-290): templates parsed once, the
-            // cards of the whole note type read in one query (notes without cards aren't in it),
-            // one note read per note that may lack a card.
-            let ctx = crate::cardgen::CardGenContext::new(&held);
-            for (nid, existing) in self.existing_cards_for_notetype(held.id)? {
-                if !held.is_cloze() && existing.len() == held.templates.len() {
-                    continue;
-                }
-                if let Some(note) = self.storage.get_note(nid)? {
-                    self.generate_cards_for_note_with(&ctx, &note, &existing, DeckId::DEFAULT)?;
-                }
+            self.generate_cards_for_notetype_import(&held)?;
+        }
+        Ok(())
+    }
+
+    /// Anki `generate_cards_for_notetype` (cardgen.rs:269-290) as an import runs it: templates
+    /// parsed once, the cards of the whole note type read in one query (notes without cards
+    /// aren't in it), one note read per note that may lack a card, and no deck passed (a card
+    /// goes to its template's deck, else the deck the note's cards share, else Default).
+    pub(crate) fn generate_cards_for_notetype_import(&mut self, held: &Notetype) -> Result<()> {
+        let ctx = crate::cardgen::CardGenContext::new(held);
+        for (nid, existing) in self.existing_cards_for_notetype(held.id)? {
+            if !held.is_cloze() && existing.len() == held.templates.len() {
+                continue;
+            }
+            if let Some(note) = self.storage.get_note(nid)? {
+                self.generate_cards_for_note_with(&ctx, &note, &existing, DeckId::DEFAULT)?;
             }
         }
         Ok(())
@@ -485,7 +494,7 @@ impl Collection {
             let mut notetype = notetype;
             let original = col.storage.get_notetype(notetype.id)?;
             assign_config_ids(&mut notetype, original.as_ref());
-            col.update_notetype_schema(&notetype)
+            col.update_notetype_schema(&notetype, schema::SchemaSave::UserOp)
         })
     }
 
