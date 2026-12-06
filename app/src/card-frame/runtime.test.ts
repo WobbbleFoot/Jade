@@ -1,5 +1,6 @@
 // ANALYSIS §14 card rendering environment; ARCHITECTURE §6 steps 2–3.
 import type { AudioBackend } from "./audio-queue";
+import frameHtml from "./frame.html?raw";
 import { AudioQueue } from "./audio-queue";
 import type { FrameToHost, RenderPayload } from "./protocol";
 import { classesFor, createFrameRuntime, withReplayButtons } from "./runtime";
@@ -235,6 +236,50 @@ describe("frame runtime", () => {
     await vi.waitFor(() => {
       expect(posted.some((m) => m.type === "drawn")).toBe(true);
     });
+  });
+});
+
+/** Puts frame.html's own stylesheet into the test document (after `setup()`, which clears it). */
+function frameStyles(): HTMLStyleElement {
+  const css = /<style>([\s\S]*?)<\/style>/.exec(frameHtml)?.[1];
+  if (css === undefined) throw new Error("frame.html has no <style>");
+  const el = document.createElement("style");
+  el.textContent = css;
+  document.head.appendChild(el);
+  return el;
+}
+
+// STUDY-CARD-FILL: the tile has no padding; the inset comes from the card's body margin, 20 px as
+// in Anki (tools/parity/anki-ref/ts/reviewer/reviewer.scss:15-17), and the note's `.card` colour
+// still fills the frame edge to edge (the body's background paints the canvas).
+describe("frame page (STUDY-CARD-FILL)", () => {
+  afterEach(() => {
+    delete (document.body as unknown as Record<string, unknown>)["scrollHeight"];
+    document.head.innerHTML = "";
+  });
+
+  it("gives the body Anki's 20 px margin, the root none, and keeps both transparent", () => {
+    setup();
+    frameStyles();
+    const body = getComputedStyle(document.body);
+    expect([body.marginTop, body.marginRight, body.marginBottom, body.marginLeft]).toEqual([
+      "20px",
+      "20px",
+      "20px",
+      "20px",
+    ]);
+    const root = getComputedStyle(document.documentElement);
+    expect(root.marginTop).toBe("0px");
+    // Transparent, so the note's `.card` background on body is what paints the canvas.
+    expect(frameHtml).toMatch(/html,\s*body\s*\{[^}]*background:\s*transparent/);
+  });
+
+  it("reports the height with the body's margins: content 89 + 2 × 20 = 129", () => {
+    const { render, posted } = setup();
+    frameStyles();
+    Object.defineProperty(document.body, "scrollHeight", { configurable: true, value: 89 });
+    render({ seq: 7 });
+    expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 7, height: 129 });
   });
 });
 
@@ -674,6 +719,19 @@ describe("reveal fade (CARDFRAME-REVEAL)", () => {
       vi.advanceTimersByTime(1);
       expect(playing()).toBe(true);
       expect(anims.every((a) => a.plays === 1)).toBe(true);
+    });
+
+    it("with the frame's 20 px body margin, holds until the frame fits the content and both margins", () => {
+      const { render, posted } = setup();
+      frameStyles();
+      reveal(render);
+      expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 2, height: 129 });
+      inner(127);
+      window.dispatchEvent(new Event("resize"));
+      expect(held()).toBe(true);
+      inner(128);
+      window.dispatchEvent(new Event("resize"));
+      expect(playing()).toBe(true);
     });
 
     it("does not replay an animation that is no longer held (finished or idle)", () => {

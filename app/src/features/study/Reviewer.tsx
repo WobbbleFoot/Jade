@@ -36,7 +36,6 @@ import { IconButton } from "../../design/primitives/IconButton";
 import { Kbd } from "../../design/primitives/Kbd";
 import { RATING_FILL, SessionBar } from "../../design/primitives/Progress";
 import { Skeleton } from "../../design/primitives/Skeleton";
-import { TILE_PADDING } from "../../design/primitives/Tile";
 import { Tooltip } from "../../design/primitives/Tooltip";
 import { useOptionalAppearance } from "../../design/theme";
 import type {
@@ -388,17 +387,15 @@ export function AnswerBar({
 // ───────────────────────────────── Card stage ─────────────────────────────────
 
 /**
- * The card's frame (owner, STUDY-CARD-RESTYLE: "Old frame, subtle"): the content colour, as the
- * old card had, and one 1 px separator hairline at the tile radius; under increased contrast the
- * hairline takes the control border. The fill stays because the stock note types paint `.card`
- * in that same colour inside the frame (notetype/stock.rs): without it the card would show as a
- * block inside a page-coloured gap. Flat: no shadow, and no inset ring on top of the border
- * (Tile's surface would add a second contrast hairline).
+ * The card's frame (owner, STUDY-CARD-RESTYLE: "Old frame, subtle"; STUDY-CARD-FILL: "Card fills
+ * the frame"): one 1 px separator hairline at the tile radius, the control border under increased
+ * contrast. No padding: the note's `.card` colour fills the frame edge to edge, clipped to the
+ * radius, and the inset comes from inside the card (the frame's body margin, 20 px as in Anki).
+ * The content colour shows only under a note whose `.card` is transparent. Flat: no shadow, and no
+ * inset ring on top of the border (Tile's surface would add a second contrast hairline).
  */
-const CARD_FRAME = cx(
-  "rounded-xl border border-separator bg-content contrast-more:border-control-border",
-  TILE_PADDING.md,
-);
+const CARD_FRAME =
+  "overflow-hidden rounded-xl border border-separator bg-content contrast-more:border-control-border";
 
 function CardStage({
   snap,
@@ -462,7 +459,8 @@ function CardStage({
         style={showing ? { height } : undefined}
       >
         {!showing && (
-          <div aria-busy="true" className="flex flex-col gap-3 py-2">
+          // The frame has no padding: the placeholder keeps the tile's inset (24 px, plus 8).
+          <div aria-busy="true" className="flex flex-col gap-3 px-6 py-8">
             <Skeleton shape="text" lines={3} />
           </div>
         )}
