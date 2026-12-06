@@ -1,39 +1,45 @@
 This file: /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md. Start a fresh designer with: "you are the new apple designer, read /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md"
 
-# Apple Designer handoff (rewritten in full 2026-12-05 ~17:00Z by session [935380], before the owner clears every lead's context)
+# Apple Designer handoff (rewritten in full 2026-12-06 ~01:15Z by session [935380], before the owner clears this session)
 
-**Role check first (CRITICAL, owner 2026-12-05):** run ListAgents and confirm that you are the only live session claiming the designer role. On 2026-12-05 at 03:18Z two sessions both took over after a /clear. The owner logged it as CRITICAL, and the other session withdrew. If another live session holds the role, stop and ask the master. Do not take over.
+**Role check first (CRITICAL, owner 2026-12-05):** run ListAgents and confirm you are the only live session claiming the designer role. If another live session holds it, stop and ask the master. Don't take over.
 
-Earlier versions of this file (2026-11-30 → 2026-12-05) are in git history on the designer branches; this rewrite replaces them. The full event record is `docs/orchestration/notes/apple-designer-log.md` (append-only, about 3,200 lines; read the last 150). The standing summary is `docs/orchestration/notes/apple-designer.md`.
+The full event record is `docs/orchestration/notes/apple-designer-log.md` (append-only; read the last 120 lines). Earlier versions of this file are in git history on the designer branches.
 
 ---
 
-## 0. NEXT STEPS, in order (refreshed 2026-12-05 ~21:45Z by session [935380])
+## 0. NEXT STEPS, in order
 
-**Done since the 17:00Z rewrite (all merged, main CI green, MERGE-UNLOCK sent):**
-- STUDY-REVEAL-JITTER `97537466`: the frame and tile grow in the message task; the reveal fade starts at opacity 0 (`offset: 0`; the old lone keyframe faded OUT) and waits for the settled answer (owner: "Wait, then show"); `e2e/study/reveal.spec.ts` runs in chromium + webkit. Report `reports/STUDY-REVEAL-JITTER.md`.
-- DECK-COUNT-TOPLEVEL `44b4d11a`: the Decks lead and Today's link count top-level decks (owner: "Top-level only"). Report `reports/DECK-COUNT-TOPLEVEL.md`.
-- COMING-UP-CLARITY: DROPPED (owner: "Coming up chart makes sense").
-- STUDY-CARD-RESTYLE + AW-GATE-ANSWERS `152bb0d5`: card 32 px under the Study bar in a hairline frame (bg-content kept: stock `.card` paints it), four alike three-line answer pills, Show Answer = Button `tinted` variant, Settings › Study › Reviewing › "Focus mode while studying" (UiPrefs.studyFocus, default on; owner: "Keep the thin strip"), end screen with only the ring's "N studied" (today's total) and plain "Keep going". Plan 16, report `reports/STUDY-CARD-RESTYLE.md`.
-- AW-GATE P19.05: PASSED (owner: text size + flat tiles "Both right"; glide "Yes, build it"; "Keep button, drop number"; "7 studied looks better").
+### Step A (in flight): AW-NAV-RACES — plan 15, PLAN-OK + refresh accepted
+- **Branch:** `agent/apple-designer/AW-NAV-RACES` (my worktree, from origin/main `e391fb3d`; notes carried).
+- **Helper N1** (Opus) works in `../apple-designer-c1-frame` on `agent/apple-designer/AW-NAV-RACES-N1`. At handoff it had committed fixes 1 and 2 (`ad0ef893` "choosing the screen on show while a change waits keeps its entry", `c33a21e6` "Build while a change away from Study waits touches no entry"). **Helper ids don't survive a /clear.** First: `git -C ../apple-designer-c1-frame log --oneline agent/apple-designer/AW-NAV-RACES..HEAD` and `git -C ../apple-designer-c1-frame status --short`. If N1 is still running (new commits keep appearing, or `pgrep -fa vitest` shows it), wait; if it stopped part-way, start a fresh helper on the same branch for the remaining fixes (3: failed deckName read keeps the param; 4: Custom Study compares the overlay open at press time, toast instead of silent drop, reuse the string; 5: `settleEntry.current ||= newEntry`), each red → green → revert-red, per plan 15 (`notes/apple-designer-plan-15-nav-races.md`).
+- Then: review every diff, merge into the step branch, scoped vitest (`src/app-frame`), quick gate + G7, ask the master for a slot (e2e/nav/* incl. deck-title, throttle, screen-change-cancel + keyboard.flows, ×1–3 at load < 4), report `reports/AW-NAV-RACES.md`, master review, §12 merge. No owner check needed unless a visible behaviour changes (fix 4 shows an existing toast: mention it to the owner).
 
-**Also merged later on 2026-12-05/06 (main CI green, MERGE-UNLOCK sent):**
-- AW-MOTION-b `efa929d7`: deck-name glide (one way, only when shown whole), below-the-fold reveal (only tiles drawn wholly below the fold; class-only RM), frame probe + ladder (`design/frame-probe.ts`, lazy; first change and RM untimed; Linux `materials-opaque` also set by `app/public/appearance-boot.js`, granted for that step), throttle spec; metrics ignored.ts 6 → 10 (approved skips). Report `reports/AW-MOTION-b.md` + GIFs.
-- STUDY-CARD-FILL part A `add79ee3`: the card fills its frame (no tile padding, clipped, hairline, bg-content fallback; frame body margin 20 px as in the reference reviewer; stock text inset 48/40). Plan 17; report `reports/STUDY-CARD-FILL.md`.
-- Main went red twice on reviewer rules 2–3 (CI load); both re-runs green.
+### Step B (pending close-out): FLAKE-REVIEWER-TIMING — merged as `e391fb3d`
+- Main run **47592514806** on `e391fb3d` was still in progress at handoff. Check: `gh run view 47592514806 --json status,conclusion`. Green → send the master `MERGE-UNLOCK FLAKE-REVIEWER-TIMING`. Red on reviewer rules 2–3 again → read the report's margin note (`reports/FLAKE-REVIEWER-TIMING.md`), ask the master to re-run once, then diagnose.
 
-**Now:** FLAKE-REVIEWER-TIMING (branch `agent/apple-designer/FLAKE-REVIEWER-TIMING`): rule 2 counts frames from the answer's commit, rule 3 in-page key gaps; proof hooks `REVIEWER_MUTATE` (throw in CI). Slot proof done; waiting for the master's review → MERGE-LOCK → §12. Report `reports/FLAKE-REVIEWER-TIMING.md`.
-**Then:** AW-NAV-RACES (plan 15) → AW-MOTION-c (real window on the T480: Back to Today was 183 ms worst at 4× throttle; card changes untimed) → STUDY-CARD-THEME frame half (after templates' core half: STOCK_CSS `var(--jade-card-*, literal)`, byte-equal migration, render-payload field; low priority per the owner) → AW-READ / AW-WORK / AW-REST (plan 4) → AW-CLEAN. CARD-QA-CLASS is a separate queued parity step (not mine unless dispatched).
-**Owner decisions tonight (verbatim):** "Top-level only" (deck count); Focus "Keep the thin strip"; answer buttons "All four alike"; width "disregard the 900px. keep the current Narrow, Default, Wide standards."; card colour "Follow the theme (Recommended)"; "Card fills the frame and ensure good apple like design principles while designing the layout for card and frame."; slow media "Wait, then show (Recommended)".
+### Step C onward (the owner's table, 2026-12-06)
+| Step | What | Waits on |
+|---|---|---|
+| P19.06c AW-MOTION-c | tune motion on the owner's T480 in the real window (WebKitGTK): the probe's `[motion]` dev line in `just dev`, card changes not yet timed, Back to Today measured 183 ms worst at 4× throttle; Linux blur fallback by measurement | after AW-NAV-RACES; needs the owner at the laptop |
+| P19.07 AW-READ | the redesign for the reading screens: Stats, Insights, Onboarding, Card info, Custom study (+ CARDINFO-EDIT-REDO) | the gate is done; plan 4 order |
+| P19.08 AW-WORK | the tool screens: Browse, Add/Edit + occlusion, Note types, Deck options, Settings, Import/Export/Maintenance/Profiles | — |
+| P19.09 AW-REST | command palette, About, sync dialogs, profiles sheet, features/sync, features/plugins | — |
+| P19.10 AW-CLEAN | delete old type tokens + `shadow-raised`, the retired-utility test, the walker over every section, final baselines, the §7 follow-ups | P19.06–P19.09 |
+| then design-system's P15.04 (a11y audit), P15.06 (polish), P16.06 (README/manual); P18.09 is the master's | | P19.10 |
+| STUDY-CARD-THEME (frame half) | built-in cards follow the theme (owner: "Follow the theme (Recommended)") | templates' core half first (STOCK_CSS `var(--jade-card-*, literal)`, byte-equal migration, render-payload field via CCR); low priority per the owner |
 
-**Machine rules now:** ≤ 2 helpers running scoped vitest at once; Playwright only in a master slot (ask; start at load < 4; log uptime; send "slot done"). The helper session's FINAL-UX-PASS slot and Rust builds share the machine.
+**How to run AW-READ / AW-WORK / AW-REST (owner's new rule, §1):** one plan per step to the master (PLAN-OK), split into small helper tasks — one screen (or one sub-area of a big screen) per helper, plus separate helpers for pictures/contact sheets or a spec. Two to three helpers at a time within the machine rules; review each diff; one report per step with per-part sections. Plan 4 (`notes/apple-designer-plan-4-*.md` if present on an older branch; otherwise the order in the original brief §5.2–§5.3 and §8) gives the screen order.
 
-**Habits that caught real problems today:** the per-picture diff script is at `/tmp/claude-1000/s/451367044430/scratchpad/pdiff.cjs` (recreate per lesson 2 if gone); `=all` rewrites `frame-light.png` (the gate's self-check, "Expected to fail, but passed"): always restore it; passing the screenshots folder to the quick gate fails G0 (eslint) — give source paths only; reviewer rule 3 ("keys < 1000 ms") fails under parallel workers at high load on old and new code alike — run it `--workers=1`.
+**Machine rules now:** ≤ 2 helpers running scoped vitest at once (3 only if the master says so and load < 8); Playwright only in a master slot (ask; start at load < 4; log uptime; send "slot done" with numbers). Rust builds and other agents share the machine; the master pauses them for slots.
+
+---
 
 ## 1. Who you are and how you work
 - **Apple Designer** (`claude --agent apple-designer`). Worktree: `/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer`. Call the owner **wobbblefoot**, in short plain sentences ("talk to me like im 5"; no step ids unless asked).
 - **Equal lead with the master** (owner, 2026-11-29: "For now you both have equal power in leadership hierarchy"). The master is the session named `master` (ref [43ffba] tonight). Find it with ListAgents and reply to the `from=` address. Disagreements go to the owner. You merge your own AW steps by ORCHESTRATION §12. The master keeps LOG, BOARD, PROGRESS, ASSIGNMENTS, RISKS, metrics, MORNING2 and the answers file.
 - **Coordinate, don't code** (owner, 2026-12-04, verbatim: "I want you to give more coding work to your subagents with the appropriate skills while you act more like the co-ordinator. You will also report to master regarding this"). Helpers code. You brief them, review every diff, merge into the step branch, and own the design, pictures and reports. Tiny edits (one class, one list entry) you may make yourself; say so.
+- **More sub-agents, smaller chunks** (owner, 2026-12-06, verbatim: "since you are tasked with a lot of work (apple-designer is your section of work) please start using more subagents for smaller mini tasks to be done in chunks."). Split every step into small, independent helper tasks (one screen, one component, one spec, one doc table), run them in parallel within the machine rules, review each diff, merge into the step branch. Do the design, the review, the spec text, the pictures and the reports yourself.
 - **Skill cap** (owner): at most 7 per step for you, and 3 per helper (named in the brief).
 - **Plan first:** every step goes to the master for PLAN-OK before any code.
 - **Log everything** in the turn it happens, with `date -u`, in `notes/apple-designer-log.md`; the owner's words verbatim; commit the log at once. The log isn't on main; carry it between branches.
@@ -67,102 +73,48 @@ Earlier versions of this file (2026-11-30 → 2026-12-05) are in git history on 
 
 ---
 
-## 2. State (2026-12-05 ~17:00Z; see §0 for what merged after)
-**main = `9be53901`**: the master's G7 cap change on top of my last merge, `ce1adc79`. Every one of my merges ended with main CI green.
+## 2. State (2026-12-06 ~01:15Z)
+**main ≈ `e391fb3d`** (FLAKE-REVIEWER-TIMING) on top of the master's batches. Every merge of mine since 2026-12-05 17:00Z, all by §12 with the master's APPROVE/MERGE-LOCK:
 
-| Step | Id | State |
+| Step | Merge | Notes |
 |---|---|---|
-| AW-SPEC, AW-TOKENS, AW-EXPLORE | P19.01, P19.02, P19.11 | merged (2026-11-29/30) |
-| AW-PRIM a–f | P19.03 | merged `146324dc` |
-| AW-REF-a (Today, Decks) | P19.04a | merged `34e6ed3d` (+fix `5cdf81ec`) |
-| AW-REF-b (deck page) | P19.04b | merged `d0662820` |
-| AW-REF-c1 (Study reviewer) | P19.04c part 1 | merged `110632bf` |
-| AW-REF-c2 (end of session, ring sweep) | P19.04c part 2 | merged `6cc87fb5` |
-| AW-REF-c3 (quiet Study toolbar, Custom study from Study) | P19.04c part 3 | merged `706e1764` |
-| AW-REF-c3-EDGES | — | merged `ffed40bf` |
-| GALLERY-STUDY-PAGE | — | merged `f1cb898c` |
-| G6-GLOBAL-BUDGET | — | merged `ce1adc79` (G6 RISK closed) |
-| **STUDY-REVEAL-JITTER** | — | **next, step 1** |
-| **COMING-UP-CLARITY** | — | **next, step 2** |
-| AW-GATE (owner) | P19.05 | light/dark **approved** by the owner; Q1–6 open (§3) |
-| AW-MOTION-a | P19.06a | merged `22afc49a` (+NAV-JITTER `616d3ff4`) |
-| AW-MOTION-b | P19.06b | plan 13, PLAN-OK; after steps 1–2 and the gate |
-| AW-NAV-RACES | — | plan 15, PLAN-OK; after AW-MOTION-b |
-| AW-MOTION-c | P19.06c | after b |
-| AW-READ / AW-WORK / AW-REST | P19.07–09 | after the gate (plan 4 order); AW-SETTINGS, SIDEBAR-SETTINGS and TOOLBAR-MATERIAL-UNSCROLLED already on main |
-| AW-CLEAN | P19.10 | last |
+| STUDY-REVEAL-JITTER | `97537466` | height set in the message task; fade `offset: 0`; waits for the settled answer (owner: "Wait, then show") |
+| DECK-COUNT-TOPLEVEL | `44b4d11a` | Decks lead + Today link count top-level decks (owner: "Top-level only") |
+| COMING-UP-CLARITY | — | DROPPED (owner: "Coming up chart makes sense") |
+| STUDY-CARD-RESTYLE + AW-GATE-ANSWERS | `152bb0d5` | card near the top in a hairline frame; four alike three-line pills; Show Answer = Button `tinted`; Focus switch (default on; "Keep the thin strip"); end screen "N studied" only, plain "Keep going" |
+| AW-GATE P19.05 | — | PASSED (owner: text size + flat tiles "Both right"; glide "Yes, build it") |
+| AW-MOTION-b | `efa929d7` | glide, below-the-fold reveal, frame probe + ladder + Linux materials-opaque (incl. `app/public/appearance-boot.js`, granted for that step), throttle spec; ignored.ts 6 → 10 |
+| STUDY-CARD-FILL A | `add79ee3` | card fills its frame; frame body margin 20 px; stock inset 48/40 |
+| FLAKE-REVIEWER-TIMING | `e391fb3d` | rule 2 frames from the commit, rule 3 in-page key gaps; proof hooks `REVIEWER_MUTATE` (throw in CI); close-out pending (Step B) |
 
-**What Study now does (built 2026-12-05):**
-- Focus layout: the sidebar folds, and a quiet toolbar keeps only the sidebar toggle, the Windows menu and sync.
-- The Study bar: End Session; the deck path "Spanish › Vocabulary"; a neutral 6 px session bar whose end takes the last answer's colour; the "Undo Good" chip for 5 s; the counts with tooltips; ••• More actions.
-- The card: a flat Tile anchored at its top (`--study-card-anchor`, 240 px).
-- Two-line answer buttons: Good filled; names from the i18n template "{rating}, {interval}". The answer bar keeps one height.
-- The next card is a 100 ms fade, and the queue refresh waits for the paint.
-- The end screen:
-  - Today's ring sweeps from its last value;
-  - "6 cards done.", the streak, three fact tiles;
-  - Keep going · N left (hidden on collection scope) or Back to Today;
-  - Custom Study… on deck sessions;
-  - a due learning card restarts the session at once.
-- Keys: Space/Enter press a keyboard-focused button; 1–4 grade from anywhere; no answer during an undo.
+Reports for each: `docs/orchestration/reports/<STEP>.md` on the step branch (the master copies them to the record).
 
----
+**Owner decisions 2026-12-05/06 (verbatim; the master logged them):** "Top-level only"; "Keep the thin strip"; "All four alike"; "disregard the 900px. keep the current Narrow, Default, Wide standards."; "Follow the theme (Recommended)"; "Card fills the frame and ensure good apple like design principles while designing the layout for card and frame."; "Wait, then show (Recommended)"; "Looks good, merge" / "lgtm" on each step; and the new working rule in §1.
 
-## 3. The owner's gate (P19.05)
-- **Owner (via the master, 2026-12-05):** "Light mode and dark mode is perfect now." **Caveat:** that run was on the old `record` code (2026-11-30, before AW). Confirm light and dark on current main (`/home/wobbblefoot/Projects/jade-latest`) before treating them as approved.
-- **Still open** in `docs/orchestration/reports/AW-GATE.md` (on branch G6-GLOBAL-BUDGET; the master copies it to the record):
-  1. text size, pills, flat tiles (dark mode is answered: perfect);
-  2. a quiet toolbar or a one-row Study bar;
-  3. "7 studied" (the ring, answers) next to "6 cards done." (distinct cards);
-  4. "Keep going · N cards left" can overstate: N is the deck tree's due count, but the queue buries siblings and uses the preset's order (`gather.rs:340, 474`; `limits.rs:220`). Keep it, say "about N", or a CCR for the exact size;
-  5. the deck-name glide into the deck title (AW-MOTION-b b1): good, or decoration?
-  6. anything else clunky? Partly answered by the reveal jitter (step 1) and Coming up (step 2).
-- **Sheets:** `reports/assets/AW-GATE/sheet-light.png` and `sheet-dark.png` (before `04e674c6`, after `f1cb898c`). Detail: `reports/assets/AW-REF-c1/sheet-study.png`, `reports/assets/AW-REF-c2/sheet-end.png`.
-- **When the owner answers:** log the words verbatim; send them to the master (MORNING2 and the answers file); apply them to tokens and primitives first, then the screens.
+## 3. G7 (bundle)
+- Caps: total baseline +32 % = **2,988,154 B**; startup +10 % = **585,654 B** (owner: "Limit x 1.2; this while keeping startup as small as possible").
+- Now (main `e391fb3d`): total **2,448,993 B** (headroom 539,161 B), startup **545,339 B** (headroom **40,315 B**). Startup is the number to protect: new code lazy-loads with a literal `import("./x")`; give both headrooms in every plan and report; stop and tell the master if a helper's diff adds > 1 KB startup.
 
----
+## 4. Branches and worktrees
+- **Mine:** this worktree, now on `agent/apple-designer/AW-NAV-RACES`. Branch each step from `origin/main`, then `git checkout <previous step branch> -- docs/orchestration/notes docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md docs/orchestration/reports` and **commit that carry before merging any helper branch**.
+- **Helper worktrees (reuse; ask the master before adding new ones):** `../apple-designer-c1-frame` (N1 on AW-NAV-RACES-N1 now), `../apple-designer-c1-bar` (detached at `efa929d7` after the A/B; free), `../apple-designer-c1-head` (detached at `903e9494`; free), plus `../apple-designer-c1-e2e`, `-c1-answer`, `-c1-fmt`, `-c1-stage`, `-njf` (older, check `git status --short` before reuse). Before reuse: status empty, then `git -C <wt> switch -c <branch> <your step head>`. Two worktrees can't share a branch.
+- **Helper brief template:** one task; worktree + branch; the exact paths; DESIGN_SYSTEM sections to read; ≤ 3 skills; red → green → revert-red; checks (scoped vitest, eslint, prettier, typecheck; no Playwright unless you grant it); the trailer; report with shas, red/green evidence, tests before → after, non-test lines, G7 if relevant. Tell helpers to run vitest only when `pgrep -fa "vitest run" | grep -v pgrep | wc -l` < 2.
+- **Useful scratch tools (recreate if gone):** the per-picture diff `/tmp/claude-1000/s/451367044430/scratchpad/pdiff.cjs` (lesson 2 says how); a JSON-annotation summariser for reviewer.spec (`sum.py` there).
 
-## 4. Plans waiting (both PLAN-OK)
-- **Plan 13, AW-MOTION-b:** `docs/orchestration/notes/apple-designer-plan-13-motion-b.md`.
-  - b1, shared title (helper M1): the tile name and the deck h1 share `view-transition-name: deck-title`, set at the click, one pair at a time; skipped below level 3 and under Reduce Motion.
-  - b2, below-the-fold reveal (M2): `animation-timeline: view()` behind `@supports`; motion tokens; off under Reduce Motion.
-  - b3, frame probe and ladder (M3): levels 3 → 0. It steps down on 3 of 5 misses (34 ms worst, 17 ms median), is kept in `localStorage` as a UI preference only, and can be reset from the lab. Also a `[motion]` dev line, a lab panel and the Linux blur switch. **The probe is lazy-loaded with a literal `import("./frame-probe")`.**
-  - b4, a CPU 4× throttle spec (M3).
-  - b5, the report.
-  - **Stop rule (startup):** before startup passes +3 % (548,385 B), or when a helper's diff adds more than 1 KB to startup, stop and tell the master.
-  - AW-MOTION-a's `changeScreen` already has a `level` hook (`app-frame/screen-transition.ts`).
-- **Plan 15, AW-NAV-RACES:** `docs/orchestration/notes/apple-designer-plan-15-nav-races.md`. After b; helper H16 or a fresh one. Five race paths in `AppFrame.tsx`:
-  1. reselecting Study while a change is pending cancels the change;
-  2. Build replaces only the Study entry key captured at the click;
-  3. a failed deck-name read keeps the param;
-  4. Custom Study compares against the overlay open at press time, and shows a toast instead of dropping silently;
-  5. `settleEntry ||=`.
-- **Plan 4** (AW-READ, AW-WORK, AW-REST order) and **plan 10** (motion, on branch AW-MOTION-a) hold for anything later plans don't change. Plans 11, 12 and 14 (`notes/apple-designer-plan-1{1,2,4}-*.md`) are done.
+## 5. Plans
+- Plan 15 (AW-NAV-RACES): in flight.
+- Plan 17 (STUDY-CARD-FILL): part A merged; part B = STUDY-CARD-THEME (waits for templates).
+- Plans 13, 14, 16: done. Plan 4 (READ/WORK/REST order) and plan 10 (motion, on branch AW-MOTION-a) hold for anything later plans didn't change.
 
----
-
-## 5. G7 (bundle), as the owner set it on 2026-12-05
-- **The owner, verbatim:** "increase the app size limit by 20% of its current value to meet future requirements", then "Limit x 1.2; this while keeping startup as small as possible". Main `58470f72`.
-- **Total cap:** baseline +32 % = **2,988,154 B**. At 2,440,857 B, about **547 KB** of headroom.
-- **Startup cap:** stays **+10 % = 585,654 B**. At 542,739 B (+1.94 %), **42,915 B** of headroom.
-- **Rules:**
-  - Give both headrooms in every plan and report.
-  - New code lazy-loads, with a literal relative `import("./x")` so `e2e/lazy-modules.ts` warms it. A renamed lazy module updates `e2e/lazy-modules.spec.ts`.
-  - Startup growth is the one to justify.
-
----
-
-## 6. Branches and worktrees
-- **Your worktree** is on `agent/apple-designer/G6-GLOBAL-BUDGET` (merged). It holds the newest log, notes, plans 13–15, the gate brief and sheets, and this file. **Branch the next step from `origin/main` and carry them** (§1).
-- **Older step branches**, all merged and kept for history: AW-REF-c1, AW-REF-c2, AW-REF-c3, AW-REF-c3-EDGES-step, GALLERY-STUDY-PAGE, AW-MOTION-a (holds plan 10).
-- **Reusable helper worktrees:** `../apple-designer-c1-e2e`, `../apple-designer-c1-head`, `../apple-designer-c1-bar`, `../apple-designer-c1-answer`, `../apple-designer-c1-fmt`, `../apple-designer-c1-frame`, `../apple-designer-c1-stage`, `../apple-designer-njf`.
-  - Before reuse: `git -C <wt> status --short` (it should be empty), then `git -C <wt> switch -c <branch> <your step head>`.
-  - Ask the master before adding worktrees; disk space has been an issue.
-- **Helpers:** Opus (`model: opus`; memory says helper agents run Opus 5.5 at medium).
-  - **The brief:** the task; the worktree and branch; the paths they may touch; the DS sections to read; ≤ 3 skills; red → green → red again; checks (vitest dirs, eslint, prettier, typecheck; no full vitest and no Playwright unless you grant a slot); the trailer; a report with shas, red/green evidence, retargets before → after, and non-test lines.
-  - Helper agent ids don't survive a context clear; start fresh helpers.
-
----
+## 6. Gotchas learned tonight (add to §8's list)
+1. `--update-snapshots=all` rewrites `frame-light.png`, the gate's self-check ("Expected to fail, but passed"): always `git checkout` it back, and 0-px rewrites too.
+2. Don't pass `app/e2e/__screenshots__` to the quick gate: eslint fails G0 on an ignored path. Give source paths only.
+3. G8 (brand) flags the word "Anki" in app code comments: write "the reference reviewer" / "parity".
+4. A module read inside a later callback races its lazy import (AW-MOTION-b r1 #1): capture it when the change starts.
+5. Scroll-driven (view-timeline) animations stay "running" off-screen: the shared e2e settle helpers count only `DocumentTimeline` animations.
+6. CI timing asserts must not depend on wall clock across Playwright calls (FLAKE-REVIEWER-TIMING); prove a timing check with a red mutation and a loaded run.
+7. `gh run watch` can return before a run completes: poll `gh run view <id> --json status` until `completed`.
+8. A Write/Edit that errors changes nothing; check before committing.
 
 ## 7. Open follow-ups (named, not built)
 - **AW-CLEAN:**
@@ -185,6 +137,11 @@ Earlier versions of this file (2026-11-30 → 2026-12-05) are in git history on 
 - **D9:** the owner installs `make-interfaces-feel-better`; read all of it before any use.
 
 ---
+
+- **From AW-MOTION-b:** card changes aren't timed (AW-MOTION-c); the reveal replays when a tile leaves and re-enters; after Back with scroll restore or a resize, a marked tile can sit across the fold; each revealed tile may keep a compositor layer; the deck page's reveal is unit-tested only; the throttle spec hard-codes the ladder key and budget.
+- **From STUDY-CARD-FILL:** STUDY-CARD-THEME (part B); CARD-QA-CLASS (queued parity step: `.card` on both `body` and `#qa` doubles a note's padding vs the reference reviewer).
+- **From STUDY-CARD-RESTYLE:** gallery entries for the end screen with a failed ring and its loading skeleton; the ~24 px gap when there is no streak sentence.
+- **From FLAKE-REVIEWER-TIMING:** thin margins under heavy load (commit→visible 2 of 2; key gap 95.5 of 120 ms; rule 5 median 29.4 of 50 ms) — the next candidates if a much busier runner trips them.
 
 ## 8. Lessons from the night (don't repeat)
 1. **A vacuous `test.fail()` self-check:** a strict-mode locator throw counted as "the expected failure". Every expected-failure test first asserts its target exists (`expect(x).not.toHaveCount(0)`, then `evaluateAll`), and is proven red without `test.fail()`.
