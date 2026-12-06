@@ -142,7 +142,13 @@ export function createFrameRuntime({
   function measure(): { height: number; answerTop: number | null } | null {
     // At zero width every word wraps: the height would be nonsense and stretch the host's stage.
     if ((doc.defaultView?.innerWidth ?? 1) < 1) return null;
-    const height = Math.ceil(doc.body.scrollHeight);
+    // The body's margins (20 px in frame.html, as in Anki) are part of the frame's height. Not
+    // `documentElement.scrollHeight`: that never drops below the viewport, so a card could not shrink.
+    const margins = doc.defaultView?.getComputedStyle(doc.body);
+    const px = (v: string | undefined) => Number.parseFloat(v ?? "") || 0;
+    const height = Math.ceil(
+      doc.body.scrollHeight + px(margins?.marginTop) + px(margins?.marginBottom),
+    );
     const marker = current?.side === "answer" ? doc.getElementById("answer") : null;
     const answerTop = marker
       ? marker.getBoundingClientRect().top + (doc.defaultView?.scrollY ?? 0)
