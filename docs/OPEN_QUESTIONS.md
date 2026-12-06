@@ -197,3 +197,19 @@ Jade ships `en` only (P15.05: "English first, structure ready for more"). **Owne
 - **TYPEANS-NC-ALIGN:** on an exact match Jade shows the NFC-normalised expected text where Anki shows the stripped text un-normalised (a byte-level difference only), and under Jade's own `ci` modifier a wrong typed character keeps the case the user typed (Anki has no `ci`); left as is.
 - **NOTE-UPDATE-LASTDECK (helper, 2026-12-06).** Before this change, new cards made when saving an edited note, saving a note type or changing a note's type went to the current deck. That came from P02.07 (d1644a22) and P02.08 (f3fd3df9); it was not an owner decision (no entry in the answers file or OPEN_QUESTIONS). Jade now follows Anki 26.09.4: edited note → the note type's last deck, else Default; note type save → Default; change note type → the new type's last deck, else Default. The override and shared-deck rules still come first, so this only affects notes whose cards are split across decks, or that have no cards; users may notice such new cards landing in the type's last deck or in Default instead of the selected deck. Adding a note now also records the type's last deck, the deck's last note type and `curModel`, as Anki does; the Add screen's own map (`athenaAddDecks`) now duplicates `_nt_<id>_lastDeck` (ADD-LASTDECK-APP).
 - **TEXT-IMPORT-DECK-ID (helper, 2026-12-06):** rows naming a filtered deck "F" create one normal deck "F+" in Jade; Anki caches the created name, so each further "F" row makes another ("F++", …) — treated as a reference quirk, not copied. Reversible.
+- **CSV-FIRST-FIELD-ADD (owner decision, helper 2026-12-06):**
+  - **CSV-FIRST-FIELD-ADD: may a text (CSV/TSV) import ADD notes whose first field is empty or blank? (helper, 2026-12-06; owner decision)**
+    Anki 26.09.4 skips a row only when its first cell is present and literally empty (`first_field_is_the_empty_string`,
+    rslib/src/import_export/text/import.rs:252-254, :602-604, checked on the raw cell). A row whose first field has no
+    mapped column, or that ends before it, has no first-field checksum (:633-638), so no first-field duplicate is found and
+    the note is ADDED with an empty first field (:354-370). A first cell of only spaces or only HTML (e.g. `<br>`) is not
+    skipped either: it is matched on its stripped value and otherwise added. Nothing later refuses such a note
+    (Note::prepare_for_update, rslib/src/notes/mod.rs:194-222); only Anki's Add screen warns about an empty first field.
+    Jade today skips all of these rows (logged as "empty first field"); since CSV-FIRST-FIELD-NONE-a, a row with no first
+    field but a known guid updates that note, as Anki.
+    - **Option A — match Anki:** such rows add notes (empty or blank first field). Same results as Anki for the same file;
+      the user can end up with notes that look blank in the browser and on the Add screen's duplicate check.
+    - **Option B — keep Jade's stricter rule (documented difference):** such rows stay skipped and listed under
+      "empty first field" in the import result. Safer against accidental blank notes; differs from Anki for these files.
+    Helper's recommendation: B (reversible, protects against blank notes, and the result sheet already shows the skipped
+    rows); A if exact parity on import outcomes matters more.

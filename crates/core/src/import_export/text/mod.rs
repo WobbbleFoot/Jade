@@ -621,7 +621,18 @@ impl CsvImporter<'_> {
         let first =
             crate::text::normalize_field(fields.first().map_or("", String::as_str)).into_owned();
         let stripped = crate::text::strip_html_preserving_media_filenames(&first).into_owned();
-        if stripped.trim().is_empty() {
+        let guid = cell(record, self.meta.guid_column)
+            .map(str::trim)
+            .filter(|g| !g.is_empty())
+            .map(str::to_owned);
+        // A row with no first field (`None`) and a known guid follows that guid, as Anki (it skips
+        // only a literal "" first cell, `text/import.rs:252-254`). Jade difference (owner decision
+        // pending): any other row with a blank first field, which Anki would add, is skipped.
+        let follows_guid = cells.first().is_some_and(Option::is_none)
+            && guid
+                .as_ref()
+                .is_some_and(|g| self.existing_guids.contains_key(g));
+        if stripped.trim().is_empty() && !follows_guid {
             self.log
                 .empty_first_field
                 .push(log_note(NoteId(0), &fields));
@@ -632,10 +643,6 @@ impl CsvImporter<'_> {
             return Ok(());
         };
         let tags = self.tags_for(record);
-        let guid = cell(record, self.meta.guid_column)
-            .map(str::trim)
-            .filter(|g| !g.is_empty())
-            .map(str::to_owned);
 
         // Like Anki (`text/import.rs:318-335` find_duplicates): a row with a guid is looked up by
         // that guid ONLY. The first field is matched only when the guid is empty, so an unknown

@@ -1139,3 +1139,113 @@ fn export_then_update_import_changes_nothing() {
     assert!(log.updated.is_empty() && log.new.is_empty());
     assert_eq!(all_notes(&col), before);
 }
+
+// --- a row with no first field (CSV-FIRST-FIELD-NONE-a) ---
+// Anki skips only a present, literally empty first cell (`first_field_is_the_empty_string`,
+// rslib/src/import_export/text/import.rs:252-254, :602-604). A row whose first field is `None`
+// (unmapped, or past the row's end) and whose guid is known goes down the guid path in every
+// dupe mode (`find_duplicates` :318-335, `import_note` :354-370). Jade difference (owner decision
+// pending): a row that would ADD a note with an empty, whitespace-only or HTML-only first field is
+// still skipped as empty_first_field, where Anki adds it (`checksum` :633-638 is None for a `None`
+// field, so no dupes → add_note).
+
+/// Guid in column 1, the first field unmapped, the others in columns 3-5.
+const NO_FIRST: [Option<u32>; 4] = [None, Some(3), Some(4), Some(5)];
+
+fn import_no_first(col: &mut Collection, guid: &str, mode: CsvDupeResolution) -> ImportLog {
+    import(
+        col,
+        &format!("{THREE_HEAD}#guid column:1\n{guid}\tIGNORED\tB2\tY2\tZ2\n"),
+        |m| {
+            m.field_columns = NO_FIRST.to_vec();
+            m.dupe_resolution = mode;
+        },
+    )
+}
+
+#[test]
+fn no_first_field_known_guid_update_overlays_the_note() {
+    let mut col = col();
+    let (nid, guid) = three_split(&mut col, "q", "z");
+    let notes = all_notes(&col).len();
+    let log = import_no_first(&mut col, &guid, CsvDupeResolution::Update);
+    assert!(log.empty_first_field.is_empty());
+    assert_eq!(previews(&log.updated), vec!["q".to_owned()]);
+    assert_eq!(three_fields(&col, nid), s(&["q", "B2", "Y2", "Z2"]));
+    assert_eq!(all_notes(&col).len(), notes);
+}
+
+#[test]
+fn no_first_field_known_guid_preserve_and_duplicate_follow_the_guid() {
+    let mut col = col();
+    let (nid, guid) = three_split(&mut col, "q", "z");
+    let before = all_notes(&col);
+    let log = import_no_first(&mut col, &guid, CsvDupeResolution::Preserve);
+    assert!(log.empty_first_field.is_empty());
+    assert_eq!(previews(&log.first_field_match), vec!["q".to_owned()]);
+    assert_eq!(all_notes(&col), before);
+    let log = import_no_first(&mut col, &guid, CsvDupeResolution::Duplicate);
+    assert!(log.empty_first_field.is_empty() && log.new.is_empty());
+    assert_eq!(previews(&log.duplicate), vec!["q".to_owned()]);
+    assert_eq!(all_notes(&col), before);
+    assert_eq!(three_fields(&col, nid), s(&["q", "back", "y", "z"]));
+}
+
+#[test]
+fn jade_difference_no_first_field_without_guid_is_skipped() {
+    // Anki adds this row with an empty first field (import.rs:633-638 → no dupes → add_note).
+    let mut col = col();
+    three_split(&mut col, "q", "z");
+    let before = all_notes(&col);
+    let log = import(&mut col, &format!("{THREE_HEAD}x\tB\tY\tZ\n"), |m| {
+        m.field_columns = vec![None, Some(2), Some(3), Some(4)];
+    });
+    assert_eq!(log.empty_first_field.len(), 1);
+    assert_eq!(all_notes(&col), before);
+}
+
+#[test]
+fn jade_difference_no_first_field_unknown_guid_is_skipped() {
+    // Anki adds this row (unknown guid → no dupes, import.rs:318-335 → add_note).
+    let mut col = col();
+    three_split(&mut col, "q", "z");
+    let before = all_notes(&col);
+    let log = import_no_first(&mut col, "unknownGuid", CsvDupeResolution::Update);
+    assert_eq!(log.empty_first_field.len(), 1);
+    assert_eq!(all_notes(&col), before);
+}
+
+#[test]
+fn jade_difference_blank_first_fields_are_skipped() {
+    // Anki skips only "" (import.rs:252-254); it adds "   " and "<br>" (HTML on).
+    for first in ["   ", "<br>", ""] {
+        let mut col = col();
+        three_split(&mut col, "q", "z");
+        let before = all_notes(&col);
+        let log = import(&mut col, &format!("{THREE_HEAD}{first}\tB\tY\tZ\n"), |_| {});
+        assert_eq!(log.empty_first_field.len(), 1, "first field {first:?}");
+        assert_eq!(all_notes(&col), before, "first field {first:?}");
+    }
+}
+
+/// A present but empty first cell is skipped even when the row's guid is known: Anki skips a
+/// literal "" before any lookup (`text/import.rs:252-254`), so only a `None` first field follows
+/// the guid.
+#[test]
+fn empty_first_cell_with_a_known_guid_is_skipped_like_anki() {
+    let mut col = col();
+    let (nid, guid) = three_split(&mut col, "q", "z");
+    let before = all_notes(&col);
+    let log = import(
+        &mut col,
+        &format!("{THREE_HEAD}#guid column:1\n{guid}\t\tB2\tY2\tZ2\n"),
+        |m| {
+            m.field_columns = vec![Some(2), Some(3), Some(4), Some(5)];
+            m.dupe_resolution = CsvDupeResolution::Update;
+        },
+    );
+    assert_eq!(log.empty_first_field.len(), 1);
+    assert!(log.updated.is_empty());
+    assert_eq!(all_notes(&col), before);
+    assert_eq!(three_fields(&col, nid), s(&["q", "back", "y", "z"]));
+}
