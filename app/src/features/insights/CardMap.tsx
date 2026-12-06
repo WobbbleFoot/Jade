@@ -13,6 +13,7 @@ import { EmptyState } from "../../design/primitives/EmptyState";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Skeleton } from "../../design/primitives/Skeleton";
 import { Table, type TableColumn } from "../../design/primitives/Table";
+import { Tile } from "../../design/primitives/Tile";
 import { Toggle } from "../../design/primitives/Toggle";
 import { InsightsTile } from "../../design/insights/InsightsTile";
 import type { TileInactive, TileState } from "../../design/insights/messages";
@@ -63,7 +64,7 @@ const THEMES = [
 ] as const satisfies readonly { value: MapTheme; label: string }[];
 
 const CHIP =
-  "press inline-flex min-h-7 cursor-default items-center rounded-full border border-separator px-3 text-subheadline text-label-2 select-none aria-pressed:border-transparent aria-pressed:bg-accent aria-pressed:text-accent-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring";
+  "press inline-flex min-h-7 cursor-default items-center rounded-full bg-fill-3 px-3 text-ui text-label select-none contrast-more:ring-1 contrast-more:ring-inset contrast-more:ring-control-border aria-pressed:bg-accent aria-pressed:text-accent-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring";
 
 interface LegendEntry {
   label: string;
@@ -75,7 +76,7 @@ interface LegendEntry {
 
 function LegendItem({ entry, theme }: { entry: LegendEntry; theme: MapTheme }) {
   return (
-    <li className="flex items-center gap-1.5 text-footnote text-label-2">
+    <li className="flex items-center gap-1.5 text-ui text-label-2">
       {/* The label beside it is the name; the swatch is decoration. */}
       <span aria-hidden="true" className="flex">
         <InsightsTile
@@ -220,7 +221,7 @@ export function CardMap({
         }}
         getRowKey={(i) => map.cardIds[order[i] ?? 0] ?? i}
         onActivate={open}
-        className="h-96 rounded-lg border border-separator"
+        className="h-96"
       />
     ) : (
       <TileGrid
@@ -234,17 +235,18 @@ export function CardMap({
         theme={theme}
         onOpen={open}
         messages={M.tile}
-        className="max-h-96 border border-separator bg-grouped-row"
+        // The scroller pads 8 px for the focus ring; pull it out so the cells line up with the title.
+        className="-mx-2 max-h-96"
       />
     );
   }
 
   return (
-    <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-separator bg-grouped-row p-4">
+    <Tile as="section" className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <Heading className="text-headline">{M.title}</Heading>
+        <Heading className="text-tile-title text-label">{M.title}</Heading>
         {map !== null && order.length > 0 && (
-          <p role="status" className="text-footnote text-label-2 tabular-nums">
+          <p role="status" className="text-ui text-label-2 tabular-nums">
             {M.count(order.length, mapLength(map))}
           </p>
         )}
@@ -269,7 +271,7 @@ export function CardMap({
               ))}
             </div>
             <span className="flex items-center gap-2">
-              <span id={sortId} className="text-footnote text-label-2">
+              <span id={sortId} className="text-ui text-label-2">
                 {M.sort.label}
               </span>
               <SegmentedControl
@@ -281,7 +283,7 @@ export function CardMap({
               />
             </span>
             <span className="flex items-center gap-2">
-              <span id={themeId} className="text-footnote text-label-2">
+              <span id={themeId} className="text-ui text-label-2">
                 {M.theme.label}
               </span>
               <SegmentedControl
@@ -303,6 +305,6 @@ export function CardMap({
         </>
       )}
       {body}
-    </section>
+    </Tile>
   );
 }
