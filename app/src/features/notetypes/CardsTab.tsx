@@ -50,10 +50,14 @@ export function CardsTab({
 }) {
   const [selected, setSelected] = useState(0);
   const [part, setPart] = useState<Part>("front");
-  const sel = Math.min(selected, draft.templates.length - 1);
-  const template = draft.templates[sel];
   const cloze = draft.config.kind === "cloze";
-  const names = draft.templates.map((t) => t.name);
+  // The reference renderer draws every cloze card with the first template (tools/parity, rslib/src/notetype/render.rs:60-63);
+  // extras an imported cloze type carries are kept on save (core `with_stored_cloze_extras`)
+  // but never listed, edited or previewed.
+  const shown = cloze ? draft.templates.slice(0, 1) : draft.templates;
+  const sel = Math.min(selected, shown.length - 1);
+  const template = shown[sel];
+  const names = shown.map((t) => t.name);
   const fieldNames = draft.fields.map((f) => f.name);
   const [decks] = useAsync(() => api.decksGetAll(), true);
 
@@ -241,7 +245,7 @@ export function CardsTab({
       <Preview
         api={api}
         notetype={saved}
-        templateIdx={Math.min(sel, saved.templates.length - 1)}
+        templateIdx={cloze ? 0 : Math.min(sel, saved.templates.length - 1)}
         stale={
           JSON.stringify(saved.templates) !== JSON.stringify(draft.templates) ||
           saved.config.css !== draft.config.css

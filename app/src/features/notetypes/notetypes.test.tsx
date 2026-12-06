@@ -474,28 +474,100 @@ describe("refused saves (NOTETYPE-SAVE-ERROR-UI)", () => {
   });
 });
 
+/** The mock's Cloze note type with a second card type, as an imported cloze type can carry. */
+async function clozeWithExtra(): Promise<Notetype> {
+  const got = await commands.notetypesGet(1_700_000_000_003);
+  if (got.status !== "ok" || !got.data) throw new Error("no Cloze");
+  const cloze = got.data;
+  const first = cloze.templates[0];
+  if (!first) throw new Error("no card type");
+  const second = {
+    ...structuredClone(first),
+    ord: 1,
+    name: "Card 2",
+    config: { ...first.config, qFormat: "{{Text}}", aFormat: "{{Text}}" },
+  };
+  return { ...cloze, templates: [first, second] };
+}
+const withCloze = (nt: Notetype, over: Partial<NotetypesApi> = {}) =>
+  withApi({ notetypesGet: () => Promise.resolve({ status: "ok", data: nt }), ...over });
+const CLOZE_ID = 1_700_000_000_003;
+
 describe("cloze lint (NOTETYPE-SAVE-ERROR-UI r1)", () => {
-  it("reveals bug: flagged a missing cloze on a cloze note type's second card type", async () => {
-    const got = await commands.notetypesGet(1_700_000_000_003);
-    if (got.status !== "ok" || !got.data) throw new Error("no Cloze");
-    const cloze = got.data;
-    const first = cloze.templates[0];
-    if (!first) throw new Error("no card type");
-    const second = {
-      ...structuredClone(first),
-      ord: 1,
-      name: "Card 2",
-      config: { ...first.config, qFormat: "{{Text}}", aFormat: "{{Text}}" },
-    };
-    const api = withApi({
-      notetypesGet: () =>
-        Promise.resolve({ status: "ok", data: { ...cloze, templates: [first, second] } }),
-    });
-    renderThemed(<NotetypesManager api={api} initialId={1_700_000_000_003} />);
+  it("doesn't flag a cloze note type's extra card type (it isn't listed)", async () => {
+    renderThemed(<NotetypesManager api={withCloze(await clozeWithExtra())} initialId={CLOZE_ID} />);
     await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
-    await userEvent.click(await screen.findByRole("textbox", { name: "Card type name: Card 2" }));
-    await screen.findByRole("textbox", { name: /Front Template of Card 2/ }, { timeout: 5000 });
+    await screen.findByRole("textbox", { name: /Front Template of Cloze/ }, { timeout: 5000 });
+    expect(
+      screen.queryByRole("textbox", { name: "Card type name: Card 2" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Template problems" })).not.toBeInTheDocument();
+  });
+});
+
+// Anki renders a cloze card with the first template only (rslib/src/notetype/render.rs:60-63);
+// the extra templates an imported cloze type carries are kept on save but never shown.
+describe("cloze extras (CARDSTAB-CLOZE-EXTRAS)", () => {
+  // jsdom has no layout: the template editor asks for rects when the test types in it.
+  beforeAll(() => {
+    const empty = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] });
+    Range.prototype.getClientRects = empty;
+    Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+  });
+  /** Clicks the last listed card type: the hidden extra wherever it's still listed. */
+  const chooseLastRow = async () => {
+    const rows = screen.getAllByRole("textbox", { name: /^Card type name: / });
+    const last = rows[rows.length - 1];
+    if (last) await userEvent.click(last);
+  };
+
+  it("lists only the first card type of a cloze note type", async () => {
+    renderThemed(<NotetypesManager api={withCloze(await clozeWithExtra())} initialId={CLOZE_ID} />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
+    await screen.findByRole("textbox", { name: /Front Template of Cloze/ }, { timeout: 5000 });
+    const names = screen.getAllByRole("textbox", { name: /^Card type name: / });
+    expect(names.map((n) => n.getAttribute("aria-label"))).toEqual(["Card type name: Cloze"]);
+  });
+
+  it("edits the first card type and saves the hidden one unchanged", async () => {
+    const nt = await clozeWithExtra();
+    const update = vi.fn(commands.notetypesUpdate);
+    renderThemed(
+      <NotetypesManager api={withCloze(nt, { notetypesUpdate: update })} initialId={CLOZE_ID} />,
+    );
+    await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
+    await screen.findByRole("textbox", { name: /Front Template of Cloze/ }, { timeout: 5000 });
+    await chooseLastRow();
+    await userEvent.type(
+      await screen.findByRole("textbox", { name: /^Front Template of / }, { timeout: 5000 }),
+      "x",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    const saved = savedArg(update);
+    expect(saved.templates).toHaveLength(2);
+    expect(saved.templates[0]?.config.qFormat).not.toBe(nt.templates[0]?.config.qFormat);
+    expect(saved.templates[1]).toEqual(nt.templates[1]);
+  });
+
+  it("previews only the first card type, whatever row is chosen", async () => {
+    const render = vi.fn(commands.renderNotePreview);
+    renderThemed(
+      <NotetypesManager
+        api={withCloze(await clozeWithExtra(), { renderNotePreview: render })}
+        initialId={CLOZE_ID}
+      />,
+    );
+    await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
+    await waitFor(() => {
+      expect(render).toHaveBeenCalled();
+    });
+    // The sample preview asks for its render in the effect itself, which the click flushes.
+    await chooseLastRow();
+    expect(render.mock.calls.map(([, idx]) => idx)).not.toContain(1);
+    for (const [, idx] of render.mock.calls) expect(idx).toBe(0);
   });
 });
 
