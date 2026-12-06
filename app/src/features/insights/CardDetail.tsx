@@ -14,6 +14,7 @@ import { Button } from "../../design/primitives/Button";
 import { Disclosure } from "../../design/primitives/Disclosure";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton } from "../../design/primitives/Skeleton";
+import { Tile } from "../../design/primitives/Tile";
 import { Tooltip } from "../../design/primitives/Tooltip";
 import { useAppearance } from "../../design/theme";
 import type { CardId, CardInsights, CardStats } from "../../ipc/bindings";
@@ -53,11 +54,12 @@ const DAY = 86_400;
 const NOOP = () => undefined;
 const LINK =
   "rounded-xs text-accent-text underline-offset-2 hover:underline focus-visible:underline";
-const TERM = "text-subheadline text-label-2";
-const VALUE = "text-body text-label [overflow-wrap:anywhere]";
+const TERM = "text-ui text-label-2";
+const VALUE = "text-reading text-label [overflow-wrap:anywhere]";
 const DIMMED =
   "aria-disabled:bg-fill-3 aria-disabled:text-label-disabled aria-disabled:shadow-none";
-const SECTION = "flex flex-col gap-2 rounded-lg bg-fill-3 p-3";
+/** One stat row inside the statistics tile; inset hairlines between rows (§2.3), no boxes. */
+const ROW = "py-3";
 
 /** "3 days ago", "last month": the nearest whole unit, in the user's language. */
 function relative(ms: number, nowMs: number): string {
@@ -70,7 +72,7 @@ function relative(ms: number, nowMs: number): string {
 
 function Row({ term, children }: { term: string; children: React.ReactNode }) {
   return (
-    <dl className="flex flex-wrap items-baseline justify-between gap-x-4">
+    <dl className={`flex flex-wrap items-baseline justify-between gap-x-4 ${ROW}`}>
       <dt className={TERM}>{term}</dt>
       <dd className={VALUE}>{children}</dd>
     </dl>
@@ -83,8 +85,9 @@ function Memory({ stats, level: H }: { stats: CardStats; level: "h2" | "h3" | "h
   const lasts = m?.stability != null ? formatSpan(m.stability * DAY) : null;
   const level = m?.difficulty != null ? INFO.memory.levels[difficultyLevel(m.difficulty)] : null;
   return (
-    <section className={SECTION}>
-      <H className="text-headline text-label">{INFO.memory.label}</H>
+    // A group of rows, not a box: the tile's hairlines set it off (§2.3, §3 Tile).
+    <section className={`flex flex-col ${ROW}`}>
+      <H className="text-tile-title text-label">{INFO.memory.label}</H>
       {chance !== null && <Row term={INFO.memory.retrievability}>{chance}</Row>}
       {lasts !== null && <Row term={INFO.memory.stability}>{lasts}</Row>}
       {level !== null && <Row term={INFO.memory.difficulty}>{level}</Row>}
@@ -183,7 +186,7 @@ export function CardDetail({
       // Same shape as the loaded fragment, so the button keeps its place (and focus) between cards.
       <>
         <div role="status" aria-label={STRINGS.card.loading}>
-          <Skeleton className="h-40 w-full" />
+          <Skeleton className="h-40 w-full rounded-xl" />
         </div>
         <div>
           <Button variant="primary" aria-disabled className={DIMMED}>
@@ -244,7 +247,7 @@ export function CardDetail({
     });
     body = (
       <>
-        <div className="overflow-hidden rounded-lg border border-separator bg-content py-3">
+        <Tile padding="none" className="overflow-hidden py-3">
           <CardFrame
             card={rendered.load.data}
             side={answer ? "answer" : "question"}
@@ -257,7 +260,7 @@ export function CardDetail({
               if (!k.ctrlKey && !k.metaKey && !k.altKey && !k.shiftKey) arrow(k.key);
             }}
           />
-        </div>
+        </Tile>
         <div>
           <Button
             variant="primary"
@@ -269,8 +272,12 @@ export function CardDetail({
             {answer ? STRINGS.card.showQuestion : STRINGS.card.showAnswer}
           </Button>
         </div>
-        <div role="group" aria-label={STRINGS.card.stats} className="flex flex-col gap-3">
-          <dl className="flex flex-wrap gap-x-8 gap-y-2">
+        <Tile
+          role="group"
+          aria-label={STRINGS.card.stats}
+          className="flex flex-col divide-y divide-separator py-3"
+        >
+          <dl className={`flex flex-wrap gap-x-8 gap-y-2 ${ROW}`}>
             {(
               [
                 [STRINGS.card.right, c.right],
@@ -279,23 +286,25 @@ export function CardDetail({
             ).map(([label, n]) => (
               <div key={label}>
                 <dt className={TERM}>{label}</dt>
-                <dd className="text-title-1 text-label tabular-nums">{count.format(n)}</dd>
+                <dd className="text-display text-label tabular-nums">{count.format(n)}</dd>
               </div>
             ))}
           </dl>
           {rows}
-        </div>
+        </Tile>
       </>
     );
   }
 
   return (
     <div ref={root} data-card-detail="" className="@container min-h-0 min-w-0 flex-1 overflow-auto">
-      <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
-        <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Heading className="min-w-0 text-title-2">{STRINGS.card.title}</Heading>
+      {/* The shell's inset (px-8) and the page cap, start-aligned under its Back button. */}
+      <div className="flex w-full max-w-page flex-col gap-3 px-8 pb-8">
+        {/* The shell shows no title in the card view, so this is the screen's one title. */}
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-3">
+          <Heading className="min-w-0 text-screen-title text-label">{STRINGS.card.title}</Heading>
           {index >= 0 && (
-            <span className="text-callout text-label-2 tabular-nums">
+            <span className="text-ui text-label-2 tabular-nums">
               {STRINGS.card.position(index + 1, orderedIds.length)}
             </span>
           )}
@@ -322,7 +331,7 @@ export function CardDetail({
           ))}
           <a
             href="#card-info"
-            className={`${LINK} text-callout`}
+            className={`${LINK} text-ui`}
             onClick={(e) => {
               e.preventDefault();
               onOpenCardInfo(cardId);
