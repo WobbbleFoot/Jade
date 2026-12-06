@@ -8,6 +8,8 @@ import { t } from "../i18n/ns/study";
 import type { AvTag, EmptyCard, RenderedCard } from "../ipc/bindings";
 import { FRAME_STRINGS } from "./frame-strings";
 import {
+  CARD_COLOR_KEYS,
+  type CardColors,
   type CardPlatform,
   type CardSide,
   type CardTheme,
@@ -17,7 +19,9 @@ import {
   type HostToFrame,
   type RenderPayload,
   parseFrameMessage,
+  sanitizeCardColors,
 } from "./protocol";
+import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { cardFrameUrl, mediaBase as defaultMediaBase } from "../platform/protocols";
 import { createWebSpeechTts, type TtsEngine } from "./tts";
 
@@ -85,6 +89,28 @@ function emptyCardHtml(empty: EmptyCard): string {
   return (
     `<div class="empty-card" role="note" style="${EMPTY_STYLE}">` +
     `${escapeHtml(reason)}<br>${escapeHtml(t("study.emptyCard.hint"))}</div>`
+  );
+}
+
+/** The app token each card colour follows (STUDY-CARD-THEME; card on `--bg-content`, no seam). */
+const CARD_COLOR_TOKENS: Record<keyof CardColors, string> = {
+  fg: "--label",
+  bg: "--bg-content",
+  muted: "--label-2",
+  hairline: "--separator",
+  accent: "--accent-text",
+};
+
+/**
+ * The app's current colours for built-in note types, read from the root's computed style. Undefined
+ * unless all five are safe colour values (the frame checks again).
+ */
+export function appCardColors(root: Element = document.documentElement): CardColors | undefined {
+  const style = getComputedStyle(root);
+  return sanitizeCardColors(
+    Object.fromEntries(
+      CARD_COLOR_KEYS.map((k) => [k, style.getPropertyValue(CARD_COLOR_TOKENS[k]).trim()]),
+    ),
   );
 }
 
@@ -188,12 +214,31 @@ export function CardFrame({
   const [booted, setBooted] = useState(false);
   // The last render the frame acknowledged as drawn, and the card it showed.
   const [drawn, setDrawn] = useState<{ seq: number; card: RenderedCard } | null>(null);
+  // STUDY-CARD-THEME: what the app's colours depend on (scheme, theme, accent, contrast and the
+  // user theme's contents), so a change re-renders with the colours read after it is applied.
+  const appearance = useOptionalAppearance();
+  const look = appearance
+    ? `${appearance.resolved.theme} ${appearance.resolved.scheme} ${appearance.resolved.accent} ${String(appearance.resolved.increaseContrast)}`
+    : "";
+  const userTheme = appearance?.activeUserTheme ?? null;
   // Every change of what the frame must show is one numbered render; `drawn` echoes the number.
-  const inputs = [card, side, theme, platform, fontScale, autoplay, mediaBase] as const;
+  const inputs = [
+    card,
+    side,
+    theme,
+    platform,
+    fontScale,
+    autoplay,
+    mediaBase,
+    look,
+    userTheme,
+  ] as const;
   const [rendering, setRendering] = useState({ seq: 1, inputs });
   if (rendering.inputs.some((v, i) => !Object.is(v, inputs[i])))
     setRendering({ seq: rendering.seq + 1, inputs });
   const seqRef = useRef(rendering.seq);
+  // What the frame was last sent apart from its look (card, side, platform, zoom, autoplay, media).
+  const lastSent = useRef<readonly unknown[] | null>(null);
   const keyPort = useRef<MessagePort | null>(null);
   // F4 hardening: the frame sends `ready` exactly once per load. A second one means card JS
   // reloaded or navigated the frame, so it is treated as compromised: blanked, ignored, and the
@@ -326,18 +371,32 @@ export function CardFrame({
   }, []);
 
   useEffect(() => {
-    if (!booted) return;
-    // A new card or side silences the previous one's speech.
-    handlers.current.engine?.stop();
+    if (!booted) {
+      // A new frame document has played nothing yet.
+      lastSent.current = null;
+      return;
+    }
     const [c, s, t, p, f, a, m] = rendering.inputs;
+    // STUDY-CARD-THEME: a change of look only (theme, accent, contrast, user theme) redraws the
+    // same card: its speech keeps going and its audio does not play again.
+    const content = [c, s, p, f, a, m] as const;
+    const prev = lastSent.current;
+    const lookOnly = prev !== null && content.every((v, i) => Object.is(v, prev[i]));
+    lastSent.current = content;
+    // A new card or side silences the previous one's speech.
+    if (!lookOnly) handlers.current.engine?.stop();
     const payload = buildRenderPayload(c, s, {
       theme: t,
       platform: p,
       fontScale: f,
-      autoplay: a,
+      autoplay: a && !lookOnly,
       mediaBase: m,
       seq: rendering.seq,
     });
+    // Read here, after ThemeProvider's layout effect has put the new theme on <html>.
+    const colors = appCardColors();
+    if (colors) payload.colors = colors;
+    if (lookOnly) payload.lookOnly = true;
     iframe.current?.contentWindow?.postMessage({ v: 1, type: "render", payload }, "*");
   }, [booted, rendering]);
 

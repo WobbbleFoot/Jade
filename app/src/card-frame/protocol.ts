@@ -16,6 +16,18 @@ export type FrameAvTag =
   | { kind: "sound"; filename: string }
   | { kind: "tts"; text: string; lang: string; voices: string[]; speed: number | null };
 
+/**
+ * STUDY-CARD-THEME: the app's resolved colours, set in the frame as `--jade-card-fg|bg|muted|
+ * hairline|accent` for the built-in note types' CSS (core `notetype/stock.rs`). All or none.
+ */
+export interface CardColors {
+  fg: string;
+  bg: string;
+  muted: string;
+  hairline: string;
+  accent: string;
+}
+
 export interface RenderPayload {
   html: string;
   css: string;
@@ -34,6 +46,13 @@ export interface RenderPayload {
   mediaBase: string;
   /** Host counter for this render; the frame echoes it in `drawn` so stale acks are ignored. */
   seq: number;
+  /** The app's colours (STUDY-CARD-THEME); absent = the note type CSS's own fallbacks apply. */
+  colors?: CardColors;
+  /**
+   * Same card and side, new look only (STUDY-CARD-THEME): the frame keeps its audio playing and
+   * does not autoplay again.
+   */
+  lookOnly?: boolean;
 }
 
 export type HostToFrame =
@@ -136,6 +155,26 @@ const SIDES = ["question", "answer"] as const;
 const THEMES = ["light", "dark"] as const;
 const PLATFORMS = ["mac", "win", "linux", "ios", "android"] as const;
 
+export const CARD_COLOR_KEYS = ["fg", "bg", "muted", "hairline", "accent"] as const;
+
+/**
+ * A colour value that cannot leave its custom property: no `;`, `:`, braces or quotes, so it can't
+ * start another declaration or rule, and none of the functions that load or reference something.
+ */
+const COLOR_VALUE = /^[a-z0-9(),.%/ #+-]+$/i;
+const COLOR_DENY = /url|image|var|expr/i;
+const isColorValue = (x: unknown): x is string =>
+  isStr(x, 64) && COLOR_VALUE.test(x) && !COLOR_DENY.test(x);
+
+/** The five colours if every one is a safe colour value, else undefined (shared by host and frame). */
+export function sanitizeCardColors(x: unknown): CardColors | undefined {
+  if (!isObj(x)) return undefined;
+  const c = x as Partial<Record<(typeof CARD_COLOR_KEYS)[number], unknown>>;
+  if (!CARD_COLOR_KEYS.every((k) => isColorValue(c[k]))) return undefined;
+  const { fg, bg, muted, hairline, accent } = c as CardColors;
+  return { fg, bg, muted, hairline, accent };
+}
+
 /** Only these schemes may be handed to the app's "open link" confirmation. */
 export const LINK_SCHEMES: readonly string[] = ["http:", "https:", "mailto:"];
 
@@ -188,8 +227,15 @@ function isRenderPayload(x: unknown): x is RenderPayload {
 export function parseHostMessage(data: unknown): HostToFrame | null {
   if (!isObj(data) || data.v !== PROTOCOL_VERSION) return null;
   switch (data.type) {
-    case "render":
-      return isRenderPayload(data.payload) ? { v: 1, type: "render", payload: data.payload } : null;
+    case "render": {
+      if (!isRenderPayload(data.payload)) return null;
+      // A bad colour or lookOnly is dropped, never the render (STUDY-CARD-THEME).
+      const { colors, lookOnly, ...rest } = data.payload;
+      const safe = sanitizeCardColors(colors);
+      const payload: RenderPayload = safe ? { ...rest, colors: safe } : rest;
+      if (typeof lookOnly === "boolean") payload.lookOnly = lookOnly;
+      return { v: 1, type: "render", payload };
+    }
     case "audio:replay":
     case "audio:stop":
     case "audio:ttsDone":
