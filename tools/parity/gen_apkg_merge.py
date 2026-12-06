@@ -15,7 +15,9 @@ newer note mtimes.
   a new note `mguid2` whose Card 3 card is a review card (ivl 7).
 - `v1_cloze`: the source with the note type made a cloze type (kind conflict), with a media file.
 - `renamed`: the note type renamed "Two-way (renamed)".
-- `added_v3`: `added` again (same ids), 100 s newer (no scenario: used by merge_tests.rs).
+- `added_v3`: `added` again (same ids), 100 s newer.
+- `other`: the type under another id (OTHER_ID, named the same), `mguid1` removed and a note
+  `mguid2` (Front "zf", Back "zb") added, 50 s newer.
 
 Scenarios (fresh collection, stock note types removed; merge_notetypes on, update_notes and
 update_notetypes Always, with scheduling):
@@ -25,6 +27,17 @@ update_notetypes Always, with scheduling):
 - `localField`: v1, a field "Local" added in the target, then v1 again (merge never removes).
 - `clozeConflict`: v1, then `v1_cloze` -> the import fails (NotetypeKindMergeConflict) and
   nothing changes.
+- `localPlusAdded`: v1, a field "Local" added in the target, then `added` (MERGE-LOCAL-FIELD-TRACE).
+MERGE-NOTETYPES-b (a step written `<package>?noMerge` imports with merge_notetypes off):
+- `foldEarlierCopy`: v1 and `added` without merging (`added` is copied), then `added_v3`: the
+  copy is folded into the type (`update_or_merge_notetype` siblings, notes.rs:229-293).
+- `foldTwoCopies`: as above with `swapped` copied too (a second copy, without notes).
+- `guidOnOtherType`: v1, `other` (its note `mguid2` sits on OTHER_ID), then `swapped`, whose
+  `mguid2` is on the source type: our note moves to it (`resolve_notetype_conflicts`,
+  notes.rs:356-403, with the chained field map), and the emptied type is deleted (:509-517).
+  Not a scenario: had `other` added a field, real Anki fails that import (InvalidInput). Its
+  `update_notetype(incoming, original_existing)` (:384) compares the source type with OUR other
+  type, so the source type's own notes keep their old field count.
 """
 
 import json
@@ -41,6 +54,7 @@ NOTETYPE = "Basic (and reversed card)"
 NOTETYPE_ID = 1_795_800_000_001
 SOURCE_MOD = 1_795_800_000
 NEWER = SOURCE_MOD + 100
+OTHER_ID = 1_795_800_000_002
 ALWAYS = 1
 
 
@@ -165,6 +179,21 @@ def renamed(src: Collection) -> None:
     newer(src)
 
 
+def other(src: Collection) -> None:
+    db = src.db
+    db.execute("update notetypes set id = ? where id = ?", OTHER_ID, NOTETYPE_ID)
+    db.execute("update fields set ntid = ? where ntid = ?", OTHER_ID, NOTETYPE_ID)
+    db.execute("update templates set ntid = ? where ntid = ?", OTHER_ID, NOTETYPE_ID)
+    db.execute("update notes set mid = ?", OTHER_ID)
+    src.models._clear_cache()
+    src.remove_notes([4001])
+    note = src.new_note(src.models.get(OTHER_ID))
+    note["Front"], note["Back"] = "zf", "zb"
+    src.add_note(note, 1)
+    db.execute("update notes set guid = 'mguid2', mod = ? where id = ?", SOURCE_MOD + 50, note.id)
+    db.execute("update notetypes set mtime_secs = ? where id = ?", SOURCE_MOD + 50, OTHER_ID)
+
+
 def added_v3(tmp: str) -> Collection:
     """`added` again, from a copy of its own source (same field ids), 100 s newer."""
     path = os.path.join(tmp, "src-added3.anki2")
@@ -189,9 +218,9 @@ def fresh_collection(path: str) -> Collection:
 IF_NEWER = 0
 
 
-def run_import(col: Collection, pkg: str, update_notetypes: int = ALWAYS) -> str:
+def run_import(col: Collection, pkg: str, update_notetypes: int = ALWAYS, merge: bool = True) -> str:
     options = ImportAnkiPackageOptions(
-        with_scheduling=True, merge_notetypes=True, update_notes=ALWAYS, update_notetypes=update_notetypes
+        with_scheduling=True, merge_notetypes=merge, update_notes=ALWAYS, update_notetypes=update_notetypes
     )
     try:
         col.import_anki_package(ImportAnkiPackageRequest(package_path=pkg, options=options))
@@ -201,6 +230,8 @@ def run_import(col: Collection, pkg: str, update_notetypes: int = ALWAYS) -> str
 
 
 def state(col: Collection) -> dict:
+    # pylib caches note types; the importer changes them behind its back (MERGE-LOCAL-FIELD-TRACE).
+    col.models._clear_cache()
     notetypes = []
     for nt in sorted(col.models.all(), key=lambda m: m["id"]):
         if nt["name"] == "Placeholder (unused)":
@@ -231,6 +262,7 @@ def state(col: Collection) -> dict:
         notes.append({
             "guid": guid,
             "onSource": mid == NOTETYPE_ID,
+            "notetype": nt["name"],
             "fields": dict(zip([f["name"] for f in nt["flds"]], note.fields)),
             "cards": cards,
         })
@@ -257,6 +289,10 @@ def scenario(tmp: str, name: str, steps: list) -> dict:
 def imp(path: str, update_notetypes: int = ALWAYS):
     label = os.path.basename(path) + ("?ifNewer" if update_notetypes == IF_NEWER else "")
     return (label, lambda col: run_import(col, path, update_notetypes))
+
+
+def imp_no_merge(path: str):
+    return (os.path.basename(path) + "?noMerge", lambda col: run_import(col, path, merge=False))
 
 
 def local_field(col: Collection) -> str:
@@ -291,6 +327,7 @@ def main(fixtures_dir: str) -> None:
         export(write_source(tmp, "cloze", make_cloze), pkg("v1_cloze"))
         export(write_source(tmp, "renamed", renamed), pkg("renamed"))
         export(added_v3(tmp), pkg("added_v3"))
+        export(write_source(tmp, "other", other), pkg("other"))
         scenarios = [
             scenario(tmp, "addedField", [imp(pkg("v1")), imp(pkg("added"))]),
             scenario(tmp, "swappedFields", [imp(pkg("v1")), imp(pkg("swapped"))]),
@@ -303,6 +340,23 @@ def main(fixtures_dir: str) -> None:
                 "ifNewerOursMerged",
                 [imp(pkg("v1")), LOCAL_MTIME, imp(pkg("added"), IF_NEWER)],
             ),
+            scenario(tmp, "localPlusAdded", [imp(pkg("v1")), LOCAL_FIELD, imp(pkg("added"))]),
+            scenario(
+                tmp,
+                "foldEarlierCopy",
+                [imp_no_merge(pkg("v1")), imp_no_merge(pkg("added")), imp(pkg("added_v3"))],
+            ),
+            scenario(
+                tmp,
+                "foldTwoCopies",
+                [
+                    imp_no_merge(pkg("v1")),
+                    imp_no_merge(pkg("added")),
+                    imp_no_merge(pkg("swapped")),
+                    imp(pkg("added_v3")),
+                ],
+            ),
+            scenario(tmp, "guidOnOtherType", [imp(pkg("v1")), imp(pkg("other")), imp(pkg("swapped"))]),
         ]
     doc = {
         "kind": "apkg_merge",

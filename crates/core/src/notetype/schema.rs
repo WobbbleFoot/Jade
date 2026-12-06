@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
-use crate::ids::{CardId, NoteId, NotetypeId, Usn};
+use crate::ids::{CardId, DeckId, NoteId, NotetypeId, Usn};
 use crate::notes::Note;
 use crate::template::ParsedTemplate;
 use crate::time::TimestampSecs;
@@ -167,7 +167,7 @@ enum Side {
 }
 
 impl Collection {
-    pub(super) fn note_ids_of_notetype(&self, id: NotetypeId) -> Result<Vec<NoteId>> {
+    pub(crate) fn note_ids_of_notetype(&self, id: NotetypeId) -> Result<Vec<NoteId>> {
         let mut stmt = self
             .storage
             .db()
@@ -337,7 +337,7 @@ impl Collection {
         Ok(notetype.id)
     }
 
-    pub(super) fn remove_notetype_inner(&mut self, id: NotetypeId) -> Result<()> {
+    pub(crate) fn remove_notetype_inner(&mut self, id: NotetypeId) -> Result<()> {
         self.require_nt(id)?;
         for nid in self.note_ids_of_notetype(id)? {
             self.storage.remove_note_with_cards(nid, Usn::PENDING)?;
@@ -353,7 +353,20 @@ impl Collection {
         Ok(())
     }
 
-    pub(super) fn change_notetype_inner(&mut self, request: &ChangeNotetypeRequest) -> Result<()> {
+    /// Changes the note type of `request.note_ids`. `mode` picks the user op's rules or an
+    /// import's (MERGE-NOTETYPES-b), which folds note types with Anki's
+    /// `change_notetype_of_notes_inner` (rslib/src/notetype/notetypechange.rs:212-279):
+    /// - template map: the user op refuses one with a cloze side; the import takes Anki's
+    ///   `TemplateMap` (:46-70): a card whose ord the map names moves, one with an old ord the
+    ///   map leaves out is deleted, any other (a cloze number, an orphan) stays as it is;
+    /// - new cards: the user op's go to the current deck; the import's to the note type's
+    ///   "last deck added to", else Default (`get_last_deck_added_to_for_notetype`, :265);
+    /// - the schema is marked modified in both, as Anki (:222).
+    pub(crate) fn change_notetype_inner(
+        &mut self,
+        request: &ChangeNotetypeRequest,
+        mode: SchemaSave,
+    ) -> Result<()> {
         let old = self.require_nt(request.old_notetype_id)?;
         let new = self.require_nt(request.new_notetype_id)?;
         if request.new_fields.len() != new.fields.len() {
@@ -376,7 +389,11 @@ impl Collection {
         let template_map: Option<Vec<Option<u16>>> = match &request.new_templates {
             None => None,
             Some(map) => {
-                if old.is_cloze() || new.is_cloze() || map.len() != new.templates.len() {
+                // Anki's `TemplateMap::new` checks neither (a sibling of the other kind is folded
+                // too, ANALYSIS §20.1); the user op refuses both.
+                let user_op = mode == SchemaSave::UserOp;
+                if user_op && (old.is_cloze() || new.is_cloze() || map.len() != new.templates.len())
+                {
                     return Err(AppError::invalid_input(
                         "template mapping doesn't match the note types",
                     ));
@@ -401,7 +418,13 @@ impl Collection {
         // every ord: they are cloze numbers); the rest are deleted.
         self.set_schema_modified()?;
         let now = self.now_secs();
-        let deck_id = self.current_deck_id()?;
+        let deck_id = match mode {
+            SchemaSave::UserOp => self.current_deck_id()?,
+            SchemaSave::Import => self
+                .get_config_json(&format!("_nt_{}_lastDeck", new.id.0))?
+                .and_then(|value| value.as_i64())
+                .map_or(DeckId::DEFAULT, DeckId),
+        };
         for &nid in &request.note_ids {
             let mut note = self.require_note(nid)?;
             if note.notetype_id != old.id {
@@ -423,16 +446,25 @@ impl Collection {
             };
             for mut card in self.get_cards_of_note(nid)? {
                 let target = match &template_map {
-                    Some(map) => map
-                        .iter()
-                        .position(|o| *o == Some(card.template_idx))
-                        .and_then(|i| u16::try_from(i).ok()),
+                    Some(map) => match map.iter().position(|o| *o == Some(card.template_idx)) {
+                        Some(i) => u16::try_from(i).ok(),
+                        // Anki keeps an ord its map doesn't cover (`TemplateMap.removed` is
+                        // `0..old_template_count` minus the mapped ones).
+                        None if mode == SchemaSave::Import
+                            && usize::from(card.template_idx) >= old.templates.len() =>
+                        {
+                            Some(card.template_idx)
+                        }
+                        None => None,
+                    },
                     None => Some(card.template_idx).filter(|&o| usize::from(o) < new_len),
                 };
                 match target {
                     None => {
                         self.storage.remove_card_with_grave(card.id, Usn::PENDING)?;
                     }
+                    // Anki rewrites only the remapped cards (`rewrite_remapped_cards`, :313-334).
+                    Some(ord) if mode == SchemaSave::Import && ord == card.template_idx => {}
                     Some(ord) => {
                         card.template_idx = ord;
                         self.update_card(&card)?;

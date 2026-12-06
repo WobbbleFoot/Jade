@@ -30,6 +30,7 @@
        "Front": "front"
       },
       "guid": "mguid1",
+      "notetype": "Basic (and reversed card)",
       "onSource": true
      },
      {
@@ -55,6 +56,7 @@
        "Front": "f2"
       },
       "guid": "mguid2",
+      "notetype": "Basic (and reversed card)",
       "onSource": true
      }
     ],
@@ -111,6 +113,7 @@
        "Front": "front"
       },
       "guid": "mguid1",
+      "notetype": "Basic (and reversed card)",
       "onSource": true
      },
      {
@@ -135,6 +138,7 @@
        "Front": "f2"
       },
       "guid": "mguid2",
+      "notetype": "Basic (and reversed card)",
       "onSource": true
      }
     ],
@@ -197,6 +201,7 @@
        "Front": "front"
       },
       "guid": "mguid1",
+      "notetype": "Basic (and reversed card)",
       "onSource": true
      },
      {
@@ -228,6 +233,7 @@
        "Front": "f2"
       },
       "guid": "mguid2",
+      "notetype": "Basic (and reversed card)",
       "onSource": true
      }
     ],
@@ -285,6 +291,7 @@
        "Local": ""
       },
       "guid": "mguid1",
+      "notetype": "Basic (and reversed card)",
       "onSource": true
      }
     ],
@@ -343,6 +350,7 @@
        "Front": "front"
       },
       "guid": "mguid1",
+      "notetype": "Basic (and reversed card)",
       "onSource": true
      }
     ],
@@ -398,6 +406,7 @@
        "Front": "front"
       },
       "guid": "mguid1",
+      "notetype": "Two-way (renamed)",
       "onSource": true
      }
     ],
@@ -454,6 +463,7 @@
        "Front": "front"
       },
       "guid": "mguid1",
+      "notetype": "Basic (and reversed card)",
       "onSource": true
      },
      {
@@ -479,6 +489,7 @@
        "Front": "f2"
       },
       "guid": "mguid2",
+      "notetype": "Basic (and reversed card)",
       "onSource": true
      }
     ],
@@ -509,6 +520,352 @@
     "apkg_merge_v1.apkg",
     "local:ntMtime:1900000000",
     "apkg_merge_added.apkg?ifNewer"
+   ]
+  },
+  {
+   "name": "localPlusAdded",
+   "output": {
+    "notes": [
+     {
+      "cards": [
+       {
+        "due": 1,
+        "ivl": 0,
+        "ord": 0,
+        "revlog": 0,
+        "template": "Card 1"
+       },
+       {
+        "due": 1,
+        "ivl": 0,
+        "ord": 1,
+        "revlog": 0,
+        "template": "Card 2"
+       }
+      ],
+      "fields": {
+       "Back": "back",
+       "Extra": "extra",
+       "Front": "front",
+       "Local": ""
+      },
+      "guid": "mguid1",
+      "notetype": "Basic (and reversed card)",
+      "onSource": true
+     },
+     {
+      "cards": [
+       {
+        "due": 2,
+        "ivl": 0,
+        "ord": 0,
+        "revlog": 0,
+        "template": "Card 1"
+       },
+       {
+        "due": 2,
+        "ivl": 0,
+        "ord": 1,
+        "revlog": 0,
+        "template": "Card 2"
+       }
+      ],
+      "fields": {
+       "Back": "b2",
+       "Extra": "e2",
+       "Front": "f2",
+       "Local": ""
+      },
+      "guid": "mguid2",
+      "notetype": "Basic (and reversed card)",
+      "onSource": true
+     }
+    ],
+    "notetypes": [
+     {
+      "fieldNames": [
+       "Front",
+       "Back",
+       "Local",
+       "Extra"
+      ],
+      "isSource": true,
+      "kind": 0,
+      "name": "Basic (and reversed card)",
+      "templateNames": [
+       "Card 1",
+       "Card 2"
+      ]
+     }
+    ],
+    "results": [
+     "ok",
+     "local edit",
+     "ok"
+    ],
+    "schemaMarked": true
+   },
+   "steps": [
+    "apkg_merge_v1.apkg",
+    "local:addField:Local",
+    "apkg_merge_added.apkg"
+   ]
+  },
+  {
+   "name": "foldEarlierCopy",
+   "output": {
+    "notes": [
+     {
+      "cards": [
+       {
+        "due": 1,
+        "ivl": 0,
+        "ord": 0,
+        "revlog": 0,
+        "template": "Card 1"
+       },
+       {
+        "due": 1,
+        "ivl": 0,
+        "ord": 1,
+        "revlog": 0,
+        "template": "Card 2"
+       }
+      ],
+      "fields": {
+       "Back": "back",
+       "Extra": "extra",
+       "Front": "front"
+      },
+      "guid": "mguid1",
+      "notetype": "Basic (and reversed card)",
+      "onSource": true
+     },
+     {
+      "cards": [
+       {
+        "due": 2,
+        "ivl": 0,
+        "ord": 0,
+        "revlog": 0,
+        "template": "Card 1"
+       },
+       {
+        "due": 2,
+        "ivl": 0,
+        "ord": 1,
+        "revlog": 0,
+        "template": "Card 2"
+       }
+      ],
+      "fields": {
+       "Back": "b2",
+       "Extra": "e2",
+       "Front": "f2"
+      },
+      "guid": "mguid2",
+      "notetype": "Basic (and reversed card)",
+      "onSource": true
+     }
+    ],
+    "notetypes": [
+     {
+      "fieldNames": [
+       "Front",
+       "Back",
+       "Extra"
+      ],
+      "isSource": true,
+      "kind": 0,
+      "name": "Basic (and reversed card)",
+      "templateNames": [
+       "Card 1",
+       "Card 2"
+      ]
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "schemaMarked": true
+   },
+   "steps": [
+    "apkg_merge_v1.apkg?noMerge",
+    "apkg_merge_added.apkg?noMerge",
+    "apkg_merge_added_v3.apkg"
+   ]
+  },
+  {
+   "name": "foldTwoCopies",
+   "output": {
+    "notes": [
+     {
+      "cards": [
+       {
+        "due": 1,
+        "ivl": 0,
+        "ord": 0,
+        "revlog": 0,
+        "template": "Card 1"
+       },
+       {
+        "due": 1,
+        "ivl": 0,
+        "ord": 1,
+        "revlog": 0,
+        "template": "Card 2"
+       }
+      ],
+      "fields": {
+       "Back": "back",
+       "Extra": "extra",
+       "Front": "front"
+      },
+      "guid": "mguid1",
+      "notetype": "Basic (and reversed card)",
+      "onSource": true
+     },
+     {
+      "cards": [
+       {
+        "due": 2,
+        "ivl": 0,
+        "ord": 0,
+        "revlog": 0,
+        "template": "Card 1"
+       },
+       {
+        "due": 2,
+        "ivl": 0,
+        "ord": 1,
+        "revlog": 0,
+        "template": "Card 2"
+       }
+      ],
+      "fields": {
+       "Back": "b2",
+       "Extra": "e2",
+       "Front": "f2"
+      },
+      "guid": "mguid2",
+      "notetype": "Basic (and reversed card)",
+      "onSource": true
+     }
+    ],
+    "notetypes": [
+     {
+      "fieldNames": [
+       "Back",
+       "Front",
+       "Extra"
+      ],
+      "isSource": true,
+      "kind": 0,
+      "name": "Basic (and reversed card)",
+      "templateNames": [
+       "Card 1",
+       "Card 2"
+      ]
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "schemaMarked": true
+   },
+   "steps": [
+    "apkg_merge_v1.apkg?noMerge",
+    "apkg_merge_added.apkg?noMerge",
+    "apkg_merge_swapped.apkg?noMerge",
+    "apkg_merge_added_v3.apkg"
+   ]
+  },
+  {
+   "name": "guidOnOtherType",
+   "output": {
+    "notes": [
+     {
+      "cards": [
+       {
+        "due": 1,
+        "ivl": 0,
+        "ord": 0,
+        "revlog": 0,
+        "template": "Card 1"
+       },
+       {
+        "due": 1,
+        "ivl": 0,
+        "ord": 1,
+        "revlog": 0,
+        "template": "Card 2"
+       }
+      ],
+      "fields": {
+       "Back": "back",
+       "Front": "front"
+      },
+      "guid": "mguid1",
+      "notetype": "Basic (and reversed card)",
+      "onSource": true
+     },
+     {
+      "cards": [
+       {
+        "due": 2,
+        "ivl": 0,
+        "ord": 0,
+        "revlog": 0,
+        "template": "Card 1"
+       },
+       {
+        "due": 2,
+        "ivl": 0,
+        "ord": 1,
+        "revlog": 0,
+        "template": "Card 2"
+       }
+      ],
+      "fields": {
+       "Back": "b2",
+       "Front": "f2"
+      },
+      "guid": "mguid2",
+      "notetype": "Basic (and reversed card)",
+      "onSource": true
+     }
+    ],
+    "notetypes": [
+     {
+      "fieldNames": [
+       "Front",
+       "Back"
+      ],
+      "isSource": true,
+      "kind": 0,
+      "name": "Basic (and reversed card)",
+      "templateNames": [
+       "Card 1",
+       "Card 2"
+      ]
+     }
+    ],
+    "results": [
+     "ok",
+     "ok",
+     "ok"
+    ],
+    "schemaMarked": true
+   },
+   "steps": [
+    "apkg_merge_v1.apkg",
+    "apkg_merge_other.apkg",
+    "apkg_merge_swapped.apkg"
    ]
   }
  ]

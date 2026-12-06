@@ -522,7 +522,7 @@ impl Collection {
     /// Changes the note type of notes with field/template mapping.
     pub fn change_notetype(&mut self, request: ChangeNotetypeRequest) -> Result<OpOutput<()>> {
         self.transact(Op::ChangeNotetype, |col| {
-            col.change_notetype_inner(&request)
+            col.change_notetype_inner(&request, SchemaSave::UserOp)
         })
     }
 }
