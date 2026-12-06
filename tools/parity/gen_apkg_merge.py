@@ -304,6 +304,10 @@ def local_field(col: Collection) -> str:
 
 def local_mtime(col: Collection) -> str:
     col.db.execute("update notetypes set mtime_secs = 1900000000 where id = ?", NOTETYPE_ID)
+    # Reopened: the backend's note type cache (which `_clear_cache()` doesn't reach) still holds
+    # the old mtime, and the import reads the target's types from there (PARITY-GEN-CACHE-AUDIT).
+    col.close()
+    col.reopen()
     return "local edit"
 
 

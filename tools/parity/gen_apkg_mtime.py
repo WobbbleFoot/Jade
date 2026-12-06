@@ -248,7 +248,10 @@ def notetype_name_scenarios(tmp: str, pkgs: dict) -> list:
         col.db.execute("update templates set usn = ? where ntid = ?", TARGET_USN, NT_ID)
         if taken:
             col.db.execute("update notetypes set name = ? where id != ?", package_name, NT_ID)
-        col.models._clear_cache()
+        # Reopened, as in notetype_scenarios: the backend's note type cache would still hold the
+        # package's name and usn -1 (PARITY-GEN-CACHE-AUDIT).
+        col.close()
+        col.reopen()
         start = int(time.time())
         resp = col.import_anki_package(ImportAnkiPackageRequest(package_path=pkgs[second], options=options))
         col.models._clear_cache()
