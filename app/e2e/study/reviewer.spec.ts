@@ -38,15 +38,16 @@ const NEXT_CARD_BUDGET_MS = 50;
  * busy runner stretches the time between frames and between Playwright's key presses, but not
  * the number of frames the app needs or the page's own key timestamps.
  *
- * Rule 2 (b): the next card shows on one of the first 3 animation frames from the answer mark
- * (3 frames at 60 Hz = the 50 ms of §5.3).
+ * Rule 2 (b): the next card shows within 2 animation frames of the answer's commit (the first
+ * frame whose active slot is a different one). Counted from the commit, not the key's mark: under
+ * contention the commit itself can span frames, and rule 5 already guards answer → next in ms.
  */
-const START_FRAMES = Math.round(NEXT_CARD_BUDGET_MS / FRAME_MS);
+const COMMIT_TO_VISIBLE_FRAMES = 2;
 /** Rule 2 (a): first visible → first opaque within the 120 ms fade in frames, plus the sampler's one. */
 const FADE_FRAMES = Math.ceil(FADE_BUDGET_MS / FRAME_MS) + 1;
 /**
  * Proof hooks, OFF unless set (FLAKE-REVIEWER-TIMING red runs; the app is never changed):
- * - `slow-start`: rule 2 holds the next card at opacity 0 for 6 frames after the answer key.
+ * - `slow-start`: rule 2 holds the next card at opacity 0 for 6 frames after the answer's commit.
  * - `slow-keys`: rule 3 waits 200 ms before each key press.
  */
 const MUTATE = process.env.REVIEWER_MUTATE ?? "";
@@ -151,10 +152,17 @@ interface SlotSample {
   transform: string;
   opacity: number;
   host: number;
+  /** Which of the three slot elements is the active one (its index among `[data-slot-role]`). */
+  slot: number;
 }
-type SamplerWindow = Window & { __slotSamples?: SlotSample[]; __slotSampling?: boolean };
+type SamplerWindow = Window & {
+  __slotSamples?: SlotSample[];
+  __slotSampling?: boolean;
+  /** The active slot's index when the answer key went down (before the app handled it). */
+  __slotAtKey?: number;
+};
 
-test("rule 2: nothing moves during the next card; it starts within 3 frames and fades within 120 ms", async ({
+test("rule 2: nothing moves during the next card; it shows within 2 frames of the answer's commit and fades within 120 ms", async ({
   page,
 }) => {
   await openStudy(page);
@@ -162,19 +170,25 @@ test("rule 2: nothing moves during the next card; it starts within 3 frames and 
 
   if (MUTATE === "slow-start") {
     // PROOF HOOK (REVIEWER_MUTATE=slow-start, off by default): from the answer key on, holds the
-    // active slot at opacity 0 for 6 frames, then lets the app's own fade run. (b) must go red.
+    // active slot at opacity 0 until 6 frames after the active slot changed (the commit), then
+    // lets the app's own fade run. (b) must go red.
     await page.evaluate(() => {
+      const active = () => document.querySelector('[data-slot-role="active"]');
       const onKey = (e: KeyboardEvent) => {
         if (e.key !== "3") return;
         window.removeEventListener("keydown", onKey, true);
+        const answered = active();
         const hold = document.createElement("style");
         hold.textContent =
           '[data-slot-role="active"] { opacity: 0 !important; transition: none !important; }';
         document.head.append(hold);
         let frames = 6;
+        // A cap, so a commit that never comes cannot leave the card hidden.
+        let cap = 120;
         const tick = () => {
-          frames -= 1;
-          if (frames > 0) requestAnimationFrame(tick);
+          cap -= 1;
+          if (active() !== answered) frames -= 1;
+          if (frames > 0 && cap > 0) requestAnimationFrame(tick);
           else hold.remove();
         };
         requestAnimationFrame(tick);
@@ -189,6 +203,16 @@ test("rule 2: nothing moves during the next card; it starts within 3 frames and 
     const samples: SlotSample[] = [];
     w.__slotSamples = samples;
     w.__slotSampling = true;
+    const activeIndex = () => {
+      const slots = [...document.querySelectorAll("[data-slot-role]")];
+      return slots.findIndex((s) => s.getAttribute("data-slot-role") === "active");
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "3") return;
+      window.removeEventListener("keydown", onKey, true);
+      w.__slotAtKey = activeIndex();
+    };
+    window.addEventListener("keydown", onKey, true);
     const tick = (t: number) => {
       const slot = document.querySelector('[data-slot-role="active"]');
       const host = document.querySelector("[data-card-host]");
@@ -199,6 +223,7 @@ test("rule 2: nothing moves during the next card; it starts within 3 frames and 
           transform: style.transform,
           opacity: Number(style.opacity),
           host: host.getBoundingClientRect().top,
+          slot: activeIndex(),
         });
       }
       if (w.__slotSampling) requestAnimationFrame(tick);
@@ -217,10 +242,10 @@ test("rule 2: nothing moves during the next card; it starts within 3 frames and 
       }, pressedAt),
     )
     .toBeGreaterThanOrEqual(300);
-  const samples = await page.evaluate(() => {
+  const { samples, slotAtKey } = await page.evaluate(() => {
     const w = window as SamplerWindow;
     w.__slotSampling = false;
-    return w.__slotSamples ?? [];
+    return { samples: w.__slotSamples ?? [], slotAtKey: w.__slotAtKey ?? null };
   });
   const answeredAt = await page.evaluate(
     (name) => performance.getEntriesByName(name).at(-1)?.startTime ?? null,
@@ -236,9 +261,17 @@ test("rule 2: nothing moves during the next card; it starts within 3 frames and 
   // (a) The fade itself: first frame above 0 → first frame at 1, in frames (and ms, for the note).
   const fadeFrames = visible && opaque ? rest.indexOf(opaque) - rest.indexOf(visible) : null;
   const fadeMs = visible && opaque ? opaque.t - visible.t : null;
-  // (b) The start: the answer (its perf mark, at the key press) → first frame above 0. In frames:
-  // how many frames from the mark on came before it (a frame's rAF time can precede a mark set
-  // within that frame, so a frame stamped before the mark counts as none).
+  // (b) The start, from the answer's commit: the first frame at or after the answer mark whose
+  // active slot is not the one active at the key press → the first frame above 0, in frames.
+  const change =
+    answeredAt === null || slotAtKey === null
+      ? undefined
+      : samples.find((s) => s.t >= answeredAt && s.slot !== slotAtKey);
+  const commitToVisible =
+    change && visible ? samples.indexOf(visible) - samples.indexOf(change) : null;
+  // For the note: from the answer mark (its perf mark, at the key press) → first frame above 0.
+  // How many frames from the mark on came before it (a frame's rAF time can precede a mark set
+  // within that frame, so a frame stamped before the mark counts as none), and the ms.
   const startFrames =
     visible && answeredAt !== null
       ? samples.filter((s) => s.t >= answeredAt && s.t < visible.t).length
@@ -254,6 +287,10 @@ test("rule 2: nothing moves during the next card; it starts within 3 frames and 
     frameMs: after.map((s) => round(answeredAt === null ? null : s.t - answeredAt)),
     fadeFrames,
     fadeMs: round(fadeMs),
+    slots: after.map((s) => s.slot),
+    slotAtKey,
+    changeMs: round(change && answeredAt !== null ? change.t - answeredAt : null),
+    commitToVisible,
     startFrames,
     startMs: round(startMs),
     hostTops: hosts,
@@ -269,15 +306,17 @@ test("rule 2: nothing moves during the next card; it starts within 3 frames and 
   expect(faded, "a frame where the next card is not yet fully shown").toBeDefined();
   expect(visible, "a frame where the next card shows").toBeDefined();
   expect(opaque, "the next card reaches full opacity").toBeDefined();
+  expect(slotAtKey, "the active slot when the answer key went down").not.toBeNull();
+  expect(change, "a frame from the answer mark on where another slot is active").toBeDefined();
   expect
     .soft(fadeFrames ?? Infinity, "(a) fade: first frame above 0 → first frame at 1 (frames)")
     .toBeLessThanOrEqual(FADE_FRAMES);
   expect
     .soft(
-      startFrames ?? Infinity,
-      "(b) start: frames from the answer mark before the first frame above 0",
+      commitToVisible ?? Infinity,
+      "(b) start: frames from the answer's commit (active slot changed) to the first frame above 0",
     )
-    .toBeLessThan(START_FRAMES);
+    .toBeLessThanOrEqual(COMMIT_TO_VISIBLE_FRAMES);
 });
 
 interface KeyPress {
