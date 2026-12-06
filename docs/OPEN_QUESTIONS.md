@@ -192,3 +192,4 @@ Jade ships `en` only (P15.05: "English first, structure ready for more"). **Owne
    When the user saves a cloze note type, Jade takes only the first template from the editor and keeps the others as
    stored, so the user can't add, change or drop them (Anki's card layout can't reach them either). Imports are not
    affected: a merge import saves the package's templates as Anki does (notes.rs:244-252). Reversible
+- **SEARCH-EXCLUDED-FIELDS-a:** when every note type has all its fields excluded, Anki builds invalid SQL `()`; Jade matches nothing (`false`). A plain `flds LIKE` prefilter guards Anki's positional patterns (same rows; 103 → 75 ms on the 200k bench). Accepted by the master.

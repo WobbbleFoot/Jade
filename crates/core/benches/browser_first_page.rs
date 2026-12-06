@@ -377,6 +377,30 @@ fn browser_first_page(c: &mut Criterion) {
             },
         );
     }
+    // SEARCH-EXCLUDED-FIELDS-a: unqualified text with the Back field excluded from search (the
+    // per-type positional form, budget 150 ms). `explanation` is only in Back (1 note in 1000),
+    // so the search scans every note and the page is empty. Last: it changes the note type.
+    let unqualified_page = |col: &mut Collection| {
+        let page = col
+            .browser_search_page(
+                "explanation",
+                BrowserMode::Cards,
+                BrowserColumn::SortField,
+                false,
+                0,
+                50,
+            )
+            .unwrap();
+        col.browser_rows(&page.ids, BrowserMode::Cards, &columns)
+            .unwrap()
+    };
+    let mut basic = col.get_notetype(ntid).unwrap().unwrap();
+    basic.fields[1].config.exclude_from_search = true;
+    col.update_notetype(basic).unwrap();
+    c.bench_function(
+        "browser first page: paged unqualified, Back excluded (200k) + 50 rows",
+        |b| b.iter(|| unqualified_page(&mut col)),
+    );
     col.close().unwrap();
     if std::env::var_os("JADE_BENCH_KEEP").is_none() {
         let _ = std::fs::remove_file(&path);

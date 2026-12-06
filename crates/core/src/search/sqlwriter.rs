@@ -7,6 +7,8 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::ops::Range;
+use std::rc::Rc;
 
 use regex::Regex;
 use rusqlite::OptionalExtension as _;
@@ -56,6 +58,110 @@ struct TextFlags {
     no_combining: bool,
     /// Cloze markup replaced by its text (`sc:`).
     strip_clozes: bool,
+}
+
+/// The fields unqualified text reads when some field is excluded from search (SEARCH-EXCLUDED-
+/// FIELDS; Anki `included_fields_by_notetype`, anki-ref `rslib/src/search/sqlwriter.rs:792-822`).
+/// A type with every field excluded is in neither list.
+struct ExcludedFields {
+    /// Types with no excluded field: searched as with no exclusion, in one `n.mid IN (…)`.
+    unaffected: Vec<i64>,
+    /// Types with some fields excluded (Anki `UnqualifiedSearchContext`, :1056-1061).
+    partial: Vec<PartialType>,
+}
+
+struct PartialType {
+    ntid: i64,
+    /// The type's field count (its `fields` rows).
+    total_fields: u32,
+    /// The sort field is excluded: `sfld` is not searched.
+    sort_field_excluded: bool,
+    /// Runs of adjacent included ords.
+    ranges: Vec<Range<u32>>,
+}
+
+/// One pass over the `fields` rows. `None` when no field is excluded, so the SQL stays as it was.
+/// A config that is not valid JSON counts as not excluded (search keeps working).
+fn load_excluded_fields(col: &Collection) -> Result<Option<ExcludedFields>> {
+    let mut stmt = col.storage.db().prepare_cached(
+        "SELECT f.ntid, f.ord, \
+         CASE WHEN json_valid(f.config) \
+         THEN coalesce(json_extract(f.config, '$.excludeFromSearch'), 0) ELSE 0 END, \
+         CASE WHEN json_valid(nt.config) \
+         THEN coalesce(json_extract(nt.config, '$.sortFieldIdx'), 0) ELSE 0 END \
+         FROM fields f JOIN notetypes nt ON nt.id = f.ntid ORDER BY f.ntid, f.ord",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut types: Vec<TypeFields> = Vec::new();
+    let mut any_excluded = false;
+    while let Some(row) = rows.next()? {
+        let (ntid, ord, excluded, sort_idx): (i64, i64, i64, i64) =
+            (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
+        let ord = u32::try_from(ord)
+            .map_err(|_| AppError::db(format!("note type {ntid}: bad field ord {ord}")))?;
+        let t = match types.last_mut() {
+            Some(t) if t.ntid == ntid => t,
+            _ => {
+                types.push(TypeFields {
+                    ntid,
+                    sort_idx,
+                    total: 0,
+                    included: Vec::new(),
+                    sort_field_excluded: false,
+                });
+                let Some(t) = types.last_mut() else { continue };
+                t
+            }
+        };
+        t.total += 1;
+        if excluded != 0 {
+            any_excluded = true;
+            t.sort_field_excluded |= i64::from(ord) == t.sort_idx;
+        } else {
+            t.included.push(ord);
+        }
+    }
+    if !any_excluded {
+        return Ok(None);
+    }
+    let mut out = ExcludedFields {
+        unaffected: Vec::new(),
+        partial: Vec::new(),
+    };
+    for t in types {
+        if t.included.len() == t.total as usize {
+            out.unaffected.push(t.ntid);
+        } else if !t.included.is_empty() {
+            out.partial.push(PartialType {
+                ntid: t.ntid,
+                total_fields: t.total,
+                sort_field_excluded: t.sort_field_excluded,
+                ranges: collect_ranges(&t.included),
+            });
+        }
+    }
+    Ok(Some(out))
+}
+
+/// [`load_excluded_fields`]' per-type accumulator.
+struct TypeFields {
+    ntid: i64,
+    sort_idx: i64,
+    total: u32,
+    included: Vec<u32>,
+    sort_field_excluded: bool,
+}
+
+/// Ascending ords → runs of adjacent ords (Anki `collect_ranges(true)`, sqlwriter.rs:1023-1045).
+fn collect_ranges(ords: &[u32]) -> Vec<Range<u32>> {
+    let mut out: Vec<Range<u32>> = Vec::new();
+    for &ord in ords {
+        match out.last_mut() {
+            Some(run) if run.end == ord => run.end = ord + 1,
+            _ => out.push(ord..ord + 1),
+        }
+    }
+    out
 }
 
 /// Builds the full `SELECT` for `nodes` with its bound arguments.
@@ -547,6 +653,8 @@ struct SqlWriter<'a> {
     /// with combining marks stripped from both sides (anki-ref `rslib/src/search/sqlwriter.rs:
     /// 133-140, 152-156, 949-955`).
     ignore_accents: bool,
+    /// [`load_excluded_fields`], read on the first unqualified, `nc:` or `sc:` term.
+    excluded_fields: Option<Option<Rc<ExcludedFields>>>,
 }
 
 impl<'a> SqlWriter<'a> {
@@ -560,7 +668,17 @@ impl<'a> SqlWriter<'a> {
             notes_referenced: false,
             cards_referenced: false,
             cards_filtered: false,
+            excluded_fields: None,
         })
+    }
+
+    fn excluded_fields(&mut self) -> Result<Option<Rc<ExcludedFields>>> {
+        if let Some(loaded) = &self.excluded_fields {
+            return Ok(loaded.clone());
+        }
+        let loaded = load_excluded_fields(self.col)?.map(Rc::new);
+        self.excluded_fields = Some(loaded.clone());
+        Ok(loaded)
     }
 
     /// Every term reads notes columns only: the notes-driven form applies.
@@ -641,7 +759,13 @@ impl<'a> SqlWriter<'a> {
         let mut side = term_side(node);
         match node {
             SearchNode::WholeCollection => self.sql.push_str("true"),
-            SearchNode::UnqualifiedText(text) => self.write_unqualified(&nfc(text)),
+            SearchNode::UnqualifiedText(text) => {
+                let flags = TextFlags {
+                    no_combining: self.ignore_accents,
+                    strip_clozes: false,
+                };
+                self.write_sfld_or_flds(&nfc(text), flags)?;
+            }
             SearchNode::SingleField { field, text, mode } => {
                 self.write_single_field(&nfc(field), &nfc(text), *mode)?;
             }
@@ -704,7 +828,7 @@ impl<'a> SqlWriter<'a> {
                     no_combining: true,
                     strip_clozes: false,
                 };
-                self.write_sfld_or_flds(&nfc(text), flags);
+                self.write_sfld_or_flds(&nfc(text), flags)?;
             }
             SearchNode::WordBoundary(word) => {
                 let word = nfc(word);
@@ -732,32 +856,6 @@ impl<'a> SqlWriter<'a> {
         Ok(())
     }
 
-    /// Anki: `n.sfld LIKE ?` or `n.flds LIKE ?`, with the text wrapped in `%`. With
-    /// `ignoreAccentsInSearch` on, the term and both columns lose their combining marks first.
-    fn write_unqualified(&mut self, text: &str) {
-        let (text, sfld, flds) = if self.ignore_accents {
-            (
-                without_combining(text),
-                // SQLite's text form of a numeric sort field, as Anki's `cast(n.sfld as text)`.
-                "strip_combining(cast(n.sfld as text))",
-                "strip_combining(n.flds)",
-            )
-        } else {
-            (std::borrow::Cow::Borrowed(text), "n.sfld", "n.flds")
-        };
-        if text.is_ascii() {
-            let p = self.arg(format!("%{}%", glob_to_like(&text)));
-            write!(
-                self.sql,
-                "{sfld} LIKE {p} ESCAPE '\\' OR {flds} LIKE {p} ESCAPE '\\'"
-            )
-            .ok();
-        } else {
-            let p = self.arg(format!("(?is){}", glob_to_re(&text)));
-            write!(self.sql, "regexp({p}, {flds})").ok();
-        }
-    }
-
     /// `sc:` (anki-ref `rslib/src/search/sqlwriter.rs:152-156`): `write_unqualified` with
     /// clozes stripped, on cloze note types only (:243-252). Anki joins no ids into an empty
     /// `()`, invalid SQL; with no cloze note type Jade writes `false` (no rows).
@@ -774,20 +872,28 @@ impl<'a> SqlWriter<'a> {
             self.sql.push_str("false");
             return Ok(());
         }
-        write!(self.sql, "n.mid IN ({}) AND ", join_ids(&ids)).ok();
+        write!(self.sql, "n.mid IN ({}) AND (", join_ids(&ids)).ok();
         let flags = TextFlags {
             no_combining: self.ignore_accents,
             strip_clozes: true,
         };
-        self.write_sfld_or_flds(text, flags);
+        self.write_sfld_or_flds(text, flags)?;
+        self.sql.push(')');
         Ok(())
     }
 
     /// Anki's `write_unqualified` with `ProcessTextFlags` (anki-ref
-    /// `rslib/src/search/sqlwriter.rs:200-299`, no excluded fields): the term, wrapped in
-    /// `*…*`, against the sort field or the fields, each passed through the same text
-    /// processing. ASCII uses `LIKE`; anything else a `(?is)` regex on both columns.
-    fn write_sfld_or_flds(&mut self, text: &str, flags: TextFlags) {
+    /// `rslib/src/search/sqlwriter.rs:206-299`): unqualified text, `nc:` and `sc:`. The term,
+    /// wrapped in `*…*`, against the sort field or the fields, each passed through the same text
+    /// processing (none: the plain `n.sfld`, as Anki). ASCII uses `LIKE`; anything else a
+    /// `(?is)` regex. Written as `A OR B`: the caller parenthesises.
+    ///
+    /// With a field excluded from search anywhere ([`load_excluded_fields`]): the unaffected
+    /// types in one `n.mid IN (…)`; per partly excluded type Anki's clause (:254-290), a
+    /// positional `LIKE` per run of included fields (a regex over `field_range`), plus the sort
+    /// field unless it is excluded; fully excluded types are left out. With no type left Anki
+    /// joins nothing into `()`, invalid SQL; Jade writes `false`.
+    fn write_sfld_or_flds(&mut self, text: &str, flags: TextFlags) -> Result<()> {
         let process = |column: &str| {
             let mut expr = column.to_string();
             if flags.strip_clozes {
@@ -798,25 +904,90 @@ impl<'a> SqlWriter<'a> {
             }
             expr
         };
-        // SQLite's text form of a numeric sort field, as Anki's `cast(n.sfld as text)`.
-        let sfld = process("cast(n.sfld as text)");
+        let sfld = if flags.strip_clozes || flags.no_combining {
+            // SQLite's text form of a numeric sort field, as Anki's `cast(n.sfld as text)`.
+            process("cast(n.sfld as text)")
+        } else {
+            "n.sfld".to_string()
+        };
         let flds = process("n.flds");
         let text = if flags.no_combining {
             without_combining(text)
         } else {
             std::borrow::Cow::Borrowed(text)
         };
-        if text.is_ascii() {
-            let p = self.arg(format!("%{}%", glob_to_like(&text)));
-            write!(
-                self.sql,
-                "({sfld} LIKE {p} ESCAPE '\\' OR {flds} LIKE {p} ESCAPE '\\')"
-            )
-            .ok();
-        } else {
-            let p = self.arg(format!("(?is){}", glob_to_re(&text)));
-            write!(self.sql, "(regexp({p}, {sfld}) OR regexp({p}, {flds}))").ok();
+        let excluded = self.excluded_fields()?;
+        if let Some(ex) = &excluded
+            && ex.unaffected.is_empty()
+            && ex.partial.is_empty()
+        {
+            // Before binding: an unused parameter would fail to bind.
+            self.sql.push_str("false");
+            return Ok(());
         }
+        let ascii = text.is_ascii();
+        let p = if ascii {
+            self.arg(format!("%{}%", glob_to_like(&text)))
+        } else {
+            self.arg(format!("(?is){}", glob_to_re(&text)))
+        };
+        let matches = |column: &str| {
+            if ascii {
+                format!("{column} LIKE {p} ESCAPE '\\'")
+            } else {
+                format!("regexp({p}, {column})")
+            }
+        };
+        let both = format!("{} OR {}", matches(&sfld), matches(&flds));
+        let Some(ex) = excluded else {
+            self.sql.push_str(&both);
+            return Ok(());
+        };
+        let mut clauses = Vec::with_capacity(ex.partial.len() + 1);
+        if !ex.unaffected.is_empty() {
+            clauses.push(format!(
+                "(n.mid IN ({}) AND ({both}))",
+                join_ids(&ex.unaffected)
+            ));
+        }
+        for t in &ex.partial {
+            let mut parts: Vec<String> = t
+                .ranges
+                .iter()
+                .map(|range| {
+                    if ascii {
+                        // Anki: `%` per field outside the run, the term at the run's start.
+                        let pattern = (0..t.total_fields)
+                            .filter_map(|i| {
+                                if i == range.start {
+                                    Some(format!("' || {p} || '"))
+                                } else if range.contains(&i) {
+                                    None
+                                } else {
+                                    Some("%".to_string())
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\x1f");
+                        format!("{flds} LIKE '{pattern}' ESCAPE '\\'")
+                    } else {
+                        let run = format!("field_range(n.flds, {}, {})", range.start, range.end);
+                        matches(&process(&run))
+                    }
+                })
+                .collect();
+            if ascii {
+                // Prefilter: a positional match contains the term, so the plain `LIKE` (one
+                // scan) drops most notes before the multi-`%` patterns run. Same rows.
+                parts = vec![format!("({} AND ({}))", matches(&flds), parts.join(" OR "))];
+            }
+            if !t.sort_field_excluded {
+                parts.push(matches(&sfld));
+            }
+            clauses.push(format!("(n.mid = {} AND ({}))", t.ntid, parts.join(" OR ")));
+        }
+        write!(self.sql, "({})", clauses.join(" OR ")).ok();
+        Ok(())
     }
 
     fn write_single_field(&mut self, field: &str, text: &str, mode: FieldSearchMode) -> Result<()> {

@@ -6,6 +6,8 @@
 //! - `strip_combining(text)`: [`without_combining`] (`nc:`; unqualified, `sc:` and `w:` with
 //!   `ignoreAccentsInSearch` on).
 //! - `field_at_index(flds, ord)`: the `ord`-th `\x1f`-separated field ('' when out of range).
+//! - `field_range(flds, start, end)`: fields `start..end`, `\x1f`-joined (unqualified search
+//!   with excluded fields).
 //! - `strip_clozes(text)`: cloze markup replaced by its text (`sc:` searches).
 //! - `fnvhash(int, …)`: FNV-1a over the integer arguments (study-queue random orders).
 
@@ -38,6 +40,11 @@ pub(crate) fn register_search_functions(db: &Connection) -> rusqlite::Result<()>
             .unwrap_or_default()
             .to_string())
     })?;
+    db.create_scalar_function("field_range", 3, flags, |ctx| {
+        let flds = text_arg(ctx, 0)?.unwrap_or_default();
+        let (start, end): (i64, i64) = (ctx.get(1)?, ctx.get(2)?);
+        Ok(field_range(&flds, start, end))
+    })?;
     db.create_scalar_function("fnvhash", -1, flags, |ctx| {
         let mut args = Vec::with_capacity(ctx.len());
         for idx in 0..ctx.len() {
@@ -46,6 +53,19 @@ pub(crate) fn register_search_functions(db: &Connection) -> rusqlite::Result<()>
         Ok(fnvhash(&args))
     })?;
     Ok(())
+}
+
+/// Fields `start..end` of `flds`, joined by `\x1f` ('' when out of range): the included run a
+/// non-ASCII unqualified search reads when some fields are excluded (SEARCH-EXCLUDED-FIELDS).
+fn field_range(flds: &str, start: i64, end: i64) -> String {
+    let (Ok(start), Ok(end)) = (usize::try_from(start), usize::try_from(end)) else {
+        return String::new();
+    };
+    flds.split('\x1f')
+        .skip(start)
+        .take(end.saturating_sub(start))
+        .collect::<Vec<_>>()
+        .join("\x1f")
 }
 
 /// FNV-1a (64-bit) over the little-endian bytes of each argument, as a signed integer
