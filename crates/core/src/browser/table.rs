@@ -337,6 +337,7 @@ impl Collection {
             RenderOptions {
                 browser: true,
                 partial: false,
+                fill_empty: false,
             },
         )?;
         let answer = match rendered.answer_html.split_once("<hr id=answer>") {

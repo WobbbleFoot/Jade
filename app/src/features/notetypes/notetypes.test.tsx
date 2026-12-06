@@ -305,6 +305,40 @@ describe("note type detail", () => {
   });
 });
 
+describe("Cards tab preview of blank fields (CARDSTAB-PREVIEW-FILL)", () => {
+  it("fills blank fields for the sample and for a real note", async () => {
+    const render = vi.fn(commands.renderNotePreview);
+    // A real note whose fields are all blank: without fill it would preview as a blank card.
+    // (The base mock's search ignores `mid:`, so the search is stubbed.)
+    const browserSearch: NotetypesApi["browserSearch"] = () =>
+      Promise.resolve({ status: "ok", data: [42] });
+    const notesGet: NotetypesApi["notesGet"] = () => {
+      const sample = render.mock.calls[0]?.[0];
+      if (!sample) return Promise.resolve({ status: "ok", data: null });
+      return Promise.resolve({
+        status: "ok",
+        data: { ...sample, id: 42, fields: sample.fields.map(() => "") },
+      });
+    };
+    renderThemed(
+      <NotetypesManager api={withApi({ renderNotePreview: render, notesGet, browserSearch })} />,
+    );
+    await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
+    await waitFor(() => {
+      expect(render).toHaveBeenCalled();
+    });
+    await userEvent.click(await screen.findByRole("radio", { name: "Real note" }));
+    await waitFor(() => {
+      expect(render.mock.calls.some(([note]) => note.id !== 0)).toBe(true);
+    });
+    for (const [, , options] of render.mock.calls) expect(options.fillEmpty).toBe(true);
+    const i = render.mock.calls.findIndex(([note]) => note.id !== 0);
+    const r = (await render.mock.results[i]?.value) as
+      Awaited<ReturnType<typeof commands.renderNotePreview>> | undefined;
+    expect(r?.status === "ok" && r.data.questionHtml).toContain("(Front)");
+  });
+});
+
 describe("refused saves (NOTETYPE-SAVE-ERROR-UI)", () => {
   const editAndSave = async () => {
     const field = await screen.findByRole("textbox", { name: "Field name: Front" });

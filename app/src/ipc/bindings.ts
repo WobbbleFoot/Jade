@@ -1146,6 +1146,18 @@ export type DuplicateGroup = {
 	noteIds: NoteId[],
 };
 
+/**  Why a rendered card is empty (CCR-EMPTY-CARD). */
+export type EmptyCard = 
+/**  A normal card whose front template renders no non-empty field (not in browser mode). */
+"emptyFront" | 
+/**
+ *  A cloze card whose cloze `number` (ordinal + 1) is in none of the note's fields (Anki also
+ *  reads the special fields).
+ */
+{ missingCloze: {
+	number: number,
+} };
+
 /**  One note with cards whose question now renders empty. */
 export type EmptyCardsNote = {
 	noteId: NoteId,
@@ -1907,6 +1919,12 @@ export type RenderOptions = {
 	browser: boolean,
 	/**  Question only. */
 	partial: boolean,
+	/**
+	 *  Previews of an unsaved note only (`render_note_preview`): replace blank fields with
+	 *  `(Name)` or a sample cloze, as Anki's `render_uncommitted_card(fill_empty)` (rslib
+	 *  notetype/render.rs:73-80). Ignored when rendering a saved card. (CCR-EMPTY-CARD)
+	 */
+	fillEmpty?: boolean,
 };
 
 /**  A card rendered for the card frame (ARCHITECTURE §6). */
@@ -1924,6 +1942,12 @@ export type RenderedCard = {
 	templateName: string,
 	/**  LaTeX images missing from the media folder (P12.04). */
 	latexMissing: boolean,
+	/**
+	 *  Set when the card would show nothing (Anki's `is_empty`, rslib template.rs:617-650):
+	 *  the card frame adds a localised message on both sides. `answer_html` is then empty.
+	 *  (CCR-EMPTY-CARD)
+	 */
+	empty?: EmptyCard | null,
 };
 
 /**  "Reposition new cards" options. */

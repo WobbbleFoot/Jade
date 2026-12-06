@@ -102,6 +102,24 @@ pub struct RenderedCard {
     pub template_name: String,
     /// LaTeX images missing from the media folder (P12.04).
     pub latex_missing: bool,
+    /// Set when the card would show nothing (Anki's `is_empty`, rslib template.rs:617-650):
+    /// the card frame adds a localised message on both sides. `answer_html` is then empty.
+    /// (CCR-EMPTY-CARD)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "specta", specta(optional))]
+    pub empty: Option<EmptyCard>,
+}
+
+/// Why a rendered card is empty (CCR-EMPTY-CARD).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub enum EmptyCard {
+    /// A normal card whose front template renders no non-empty field (not in browser mode).
+    EmptyFront,
+    /// A cloze card whose cloze `number` (ordinal + 1) is in none of the note's fields (Anki also
+    /// reads the special fields).
+    MissingCloze { number: u16 },
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +130,12 @@ pub struct RenderOptions {
     pub browser: bool,
     /// Question only.
     pub partial: bool,
+    /// Previews of an unsaved note only (`render_note_preview`): replace blank fields with
+    /// `(Name)` or a sample cloze, as Anki's `render_uncommitted_card(fill_empty)` (rslib
+    /// notetype/render.rs:73-80). Ignored when rendering a saved card. (CCR-EMPTY-CARD)
+    #[serde(default)]
+    #[cfg_attr(feature = "specta", specta(optional))]
+    pub fill_empty: bool,
 }
 
 /// Type-in comparison token.
@@ -156,8 +180,7 @@ impl Collection {
         // `{{Deck}}` is the home deck, as in Anki (a filtered deck is temporary).
         let deck_name = self
             .get_deck(card.home_deck_id())?
-            .map(|d| d.name)
-            .unwrap_or_default();
+            .map_or_else(missing_deck_name, |d| d.name);
         let info = card::CardInfo {
             template_idx: card.template_idx,
             deck_name,
@@ -179,13 +202,22 @@ impl Collection {
         let notetype = self.require_notetype_for_render(note.notetype_id)?;
         let deck_name = self
             .get_deck(self.current_deck_id()?)?
-            .map(|d| d.name)
-            .unwrap_or_default();
+            .map_or_else(missing_deck_name, |d| d.name);
         let info = card::CardInfo {
             template_idx,
             deck_name,
             flags: 0,
             card_id: 0,
+        };
+        // Anki's render_uncommitted_card(fill_empty) (rslib notetype/render.rs:73-80).
+        let filled;
+        let note = if options.fill_empty {
+            let mut copy = note.clone();
+            card::fill_empty_fields(&mut copy, &notetype, template_idx);
+            filled = copy;
+            &filled
+        } else {
+            note
         };
         let (mut card, latex) = card::render(&notetype, note, info, options)?;
         card.latex_missing = self.latex_images_missing(&latex);
@@ -223,16 +255,19 @@ impl Collection {
         }
         let deck_name = self
             .get_deck(self.current_deck_id()?)?
-            .map(|d| d.name)
-            .unwrap_or_default();
+            .map_or_else(missing_deck_name, |d| d.name);
         let info = card::CardInfo {
             template_idx: template_idx as u16, // bounded above (<= u16::MAX)
             deck_name,
             flags: 0,
             card_id: 0,
         };
+        // Blank fields show "(Name)" or a sample cloze, as in Anki's card layout screen
+        // (render_uncommitted_card with fill_empty, rslib notetype/render.rs:73-80).
+        let mut note = note.clone();
+        card::fill_empty_fields(&mut note, notetype, info.template_idx);
         // Same as the other previews: flag LaTeX images that still need generating (P12.04).
-        let (mut card, latex) = card::render(notetype, note, info, options)?;
+        let (mut card, latex) = card::render(notetype, &note, info, options)?;
         card.latex_missing = self.latex_images_missing(&latex);
         Ok(card)
     }
@@ -244,4 +279,10 @@ impl Collection {
         self.get_notetype(id)?
             .ok_or_else(|| AppError::not_found(format!("note type {} not found", id.0)))
     }
+}
+
+/// `{{Deck}}` (and `{{Subdeck}}`) when the deck is missing: Anki's add_special_fields uses
+/// "(Deck)" (rslib notetype/render.rs:173-176).
+fn missing_deck_name() -> String {
+    "(Deck)".to_owned()
 }

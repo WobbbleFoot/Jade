@@ -283,7 +283,11 @@ function Preview({
     void (async () => {
       const real = source === "real" ? await findRealNote(api, notetype) : null;
       const note = real ?? sampleNote(notetype);
-      const r = await api.renderNotePreview(note, templateIdx, { browser: false, partial: false });
+      const r = await api.renderNotePreview(note, templateIdx, {
+        browser: false,
+        partial: false,
+        fillEmpty: true,
+      });
       if (run.live) setCard(r.status === "ok" ? r.data : "error");
     })();
     return () => {

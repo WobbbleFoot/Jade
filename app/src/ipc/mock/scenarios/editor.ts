@@ -26,8 +26,35 @@ export const editorScenario: Scenario = (store) => {
     },
     editorCarriersKnown: ({ carriers: pasted }) => pasted.map((c) => carriers.has(c)),
     ...fieldsCheck(store),
+    ...previewFill(store),
   };
 };
+
+/**
+ * The base preview, plus `fillEmpty` (CARDSTAB-PREVIEW-FILL): blank fields show `(Name)`, as
+ * core's `render_uncommitted_card(fill_empty)` does (rslib notetype/render.rs:73-80).
+ */
+const previewFill = (store: MockStore): ReturnType<Scenario> => ({
+  renderNotePreview: ({ note, templateIdx, options }) => {
+    const nt = store.notetypes.find((n) => n.id === note.notetypeId);
+    const field = (i: number) => {
+      const v = note.fields[i] ?? "";
+      return options.fillEmpty && plain(v) === "" ? `(${nt?.fields[i]?.name ?? ""})` : v;
+    };
+    const front = field(0);
+    return {
+      questionHtml: `<div class="front">${front}</div>`,
+      answerHtml: `<div class="front">${front}</div><hr id="answer"><div class="back">${field(1)}</div>`,
+      css: nt?.config.css ?? "",
+      questionAvTags: [],
+      answerAvTags: [],
+      notetypeKind: nt?.config.kind ?? "normal",
+      ord: templateIdx,
+      templateName: nt?.templates[templateIdx]?.name ?? "Card 1",
+      latexMissing: false,
+    };
+  },
+});
 
 const fieldsCheck = (store: MockStore): ReturnType<Scenario> => ({
   // The Add window's warnings (P11.07): empty, duplicate, cloze problems.

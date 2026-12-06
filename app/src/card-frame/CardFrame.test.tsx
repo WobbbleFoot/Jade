@@ -1,7 +1,22 @@
 import { act, render } from "@testing-library/react";
 import type { RenderedCard } from "../ipc/bindings";
-import { CARD_SANDBOX, CardFrame, cardFrameUrl, toFrameAvTags } from "./CardFrame";
+import {
+  CARD_SANDBOX,
+  CardFrame,
+  buildRenderPayload,
+  cardFrameUrl,
+  toFrameAvTags,
+} from "./CardFrame";
 import type { TtsEngine } from "./tts";
+
+/** Lets one test swap a message for hostile text (a translation is data, not markup). */
+const messageOverride = vi.hoisted(() => ({ key: "", text: "" }));
+vi.mock(import("../i18n/ns/study"), async (importActual) => {
+  const actual = await importActual();
+  const t: typeof actual.t = (key, ...rest) =>
+    key === messageOverride.key ? messageOverride.text : actual.t(key, ...rest);
+  return { ...actual, t };
+});
 
 const card: RenderedCard = {
   questionHtml: "<div>Q</div>",
@@ -340,5 +355,64 @@ describe("CardFrame", () => {
       act(() => port.onmessage?.({ data: { v: 1, type: "key", ...key } }));
       expect(onKey).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("buildRenderPayload: empty cards (RENDER-EMPTY-FRONT-MSG, Anki template.rs:623-647)", () => {
+  const opts = {
+    theme: "light" as const,
+    platform: "mac" as const,
+    fontScale: 1,
+    autoplay: false,
+    mediaBase: "/media/",
+    seq: 1,
+  };
+  afterEach(() => {
+    messageOverride.key = "";
+    messageOverride.text = "";
+  });
+
+  it("adds the empty-front message after the question and as the whole answer", () => {
+    const empty: RenderedCard = {
+      ...card,
+      questionHtml: "<div class=q></div>",
+      answerHtml: "",
+      empty: "emptyFront",
+    };
+    const q = buildRenderPayload(empty, "question", opts).html;
+    const a = buildRenderPayload(empty, "answer", opts).html;
+    expect(q.startsWith("<div class=q></div>")).toBe(true);
+    for (const html of [q, a]) {
+      expect(html).toContain("The front of this card is blank.");
+      expect(html).toContain("Edit the note, or delete blank cards with Empty Cards.");
+      expect(html).toContain('class="empty-card"');
+      expect(html).not.toContain("<a ");
+    }
+    expect(a.startsWith('<div class="empty-card"')).toBe(true);
+  });
+
+  it("names the missing cloze number", () => {
+    const html = buildRenderPayload(
+      { ...card, answerHtml: "", empty: { missingCloze: { number: 3 } } },
+      "answer",
+      opts,
+    ).html;
+    expect(html).toContain("This card has no cloze 3.");
+    expect(html).toContain("Edit the note, or delete blank cards with Empty Cards.");
+    expect(html).not.toContain("The front of this card is blank.");
+  });
+
+  it("escapes the localised text", () => {
+    messageOverride.key = "study.emptyCard.hint";
+    messageOverride.text = `<img src=x onerror="alert(1)"> & co`;
+    const html = buildRenderPayload({ ...card, empty: "emptyFront" }, "question", opts).html;
+    expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; co");
+    expect(html).not.toContain("<img");
+  });
+
+  it("adds nothing when the card is not empty", () => {
+    expect(buildRenderPayload(card, "question", opts).html).toBe(card.questionHtml);
+    expect(buildRenderPayload(card, "answer", opts).html).toBe(card.answerHtml);
+    expect(buildRenderPayload({ ...card, empty: null }, "answer", opts).html).toBe(card.answerHtml);
   });
 });

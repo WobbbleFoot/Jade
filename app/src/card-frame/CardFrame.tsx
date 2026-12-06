@@ -4,7 +4,8 @@
  * height and surfaces type-in, audio and link events. Card HTML never touches the app DOM.
  */
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
-import type { AvTag, RenderedCard } from "../ipc/bindings";
+import { t } from "../i18n/ns/study";
+import type { AvTag, EmptyCard, RenderedCard } from "../ipc/bindings";
 import { FRAME_STRINGS } from "./frame-strings";
 import {
   type CardPlatform,
@@ -51,6 +52,42 @@ export function toFrameAvTags(tags: readonly AvTag[]): FrameAvTag[] {
   );
 }
 
+/**
+ * Inline style of the empty-card block. The card frame has no app tokens and app/src allows no raw
+ * colours or px, so it is sized in em and tinted from the card's own text colour (works on light
+ * and dark cards alike).
+ */
+const EMPTY_STYLE =
+  "display:inline-block;max-width:36em;margin:1em auto;padding:.75em 1em;" +
+  "border:thin solid color-mix(in srgb,currentColor 35%,transparent);border-radius:.625em;" +
+  "background:color-mix(in srgb,currentColor 6%,transparent);" +
+  "font:.9375em/1.45 system-ui,sans-serif;text-align:left";
+
+const HTML_ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c] ?? c);
+
+/**
+ * Why the card shows nothing, appended to the question and as the whole answer, like the
+ * reference renderer (rslib template.rs:623-647). Its "More info" link is left out
+ * (A-SCOPE-NONCOMMERCIAL item 2); the hint line stands in for it.
+ */
+function emptyCardHtml(empty: EmptyCard): string {
+  const reason =
+    empty === "emptyFront"
+      ? t("study.emptyCard.front")
+      : t("study.emptyCard.cloze", { number: empty.missingCloze.number });
+  return (
+    `<div class="empty-card" role="note" style="${EMPTY_STYLE}">` +
+    `${escapeHtml(reason)}<br>${escapeHtml(t("study.emptyCard.hint"))}</div>`
+  );
+}
+
 export function buildRenderPayload(
   card: RenderedCard,
   side: CardSide,
@@ -64,7 +101,9 @@ export function buildRenderPayload(
   },
 ): RenderPayload {
   return {
-    html: side === "question" ? card.questionHtml : card.answerHtml,
+    html:
+      (side === "question" ? card.questionHtml : card.answerHtml) +
+      (card.empty ? emptyCardHtml(card.empty) : ""),
     css: card.css,
     side,
     ord: card.ord,

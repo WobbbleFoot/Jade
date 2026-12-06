@@ -272,3 +272,22 @@ describe("Add window", { timeout: 30_000 }, () => {
     }
   });
 });
+
+type Rendered = Awaited<ReturnType<typeof commands.renderNotePreview>>;
+
+describe("preview of blank fields (CARDSTAB-PREVIEW-FILL)", { timeout: 30_000 }, () => {
+  it("asks core to fill blank fields, so a blank Front shows (Front), not a blank card", async () => {
+    const render = vi.fn(commands.renderNotePreview);
+    renderAdd({ api: withApi({ renderNotePreview: render }) });
+    await findField("Front");
+    await userEvent.keyboard("{Control>}p{/Control}");
+    const panel = await screen.findByRole("complementary", { name: "Preview" });
+    expect(await within(panel).findByTitle("Preview of Card 1")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(render).toHaveBeenCalled();
+    });
+    for (const [, , options] of render.mock.calls) expect(options.fillEmpty).toBe(true);
+    const r = (await render.mock.results[0]?.value) as Rendered | undefined;
+    expect(r?.status === "ok" && r.data.questionHtml).toContain("(Front)");
+  });
+});

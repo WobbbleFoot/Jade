@@ -44,7 +44,7 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
   const ord = ords[Math.min(pick, ords.length - 1)] ?? 0;
   const key = JSON.stringify([note.fields, ord]);
   const [card] = useAsync(
-    () => api.renderNotePreview(note, ord, { browser: false, partial: false }),
+    () => api.renderNotePreview(note, ord, { browser: false, partial: false, fillEmpty: true }),
     true,
   );
   const nameFor = (o: number) =>

@@ -17,7 +17,10 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 
 use super::av::{extract_av_tags, strip_av_tags};
-use super::{RenderContext, RenderOptions, RenderedCard, render_template};
+use super::render::render_question;
+use super::{
+    ParsedTemplate, RenderContext, RenderOptions, RenderedCard, field_is_empty, render_template,
+};
 use crate::cloze::extract_cloze_for_typing;
 use crate::error::{AppError, Result};
 use crate::notes::Note;
@@ -86,11 +89,14 @@ pub(super) fn render(
         card_id: info.card_id,
     };
 
-    let question_raw = render_template(&q_format, &ctx)?;
+    let (question_raw, empty) =
+        render_question(&q_format, &ctx, notetype.is_cloze(), options.browser)?;
     let (question_html, question_av_tags) = extract_av_tags(&question_raw, 'q');
     let question_html = replace_type_placeholders(&question_html, &ctx, false);
 
-    let (answer_html, answer_av_tags) = if options.partial {
+    // An empty card has no answer side (Anki returns before rendering it); the card frame shows
+    // the localised empty-card message on both sides (CCR-EMPTY-CARD).
+    let (answer_html, answer_av_tags) = if options.partial || empty.is_some() {
         (String::new(), Vec::new())
     } else {
         ctx.answer_side = true;
@@ -117,8 +123,40 @@ pub(super) fn render(
         ord: info.template_idx,
         template_name: template.name.clone(),
         latex_missing: false,
+        empty,
     };
     Ok((card, latex))
+}
+
+/// Anki's `card-templates-sample-cloze` (English; core has no i18n).
+const SAMPLE_CLOZE: &str = "This is a {{c1::sample}} cloze deletion.";
+
+/// Anki's `fill_empty_fields` (rslib notetype/render.rs:196-209), used only by the note type
+/// preview (card layout screen): each blank field becomes `(Name)`, or the sample cloze when the
+/// front template of card `template_idx` uses it with the `cloze` filter. Nothing changes if
+/// that front template does not parse.
+pub(super) fn fill_empty_fields(note: &mut Note, notetype: &Notetype, template_idx: u16) {
+    let template_pos = if notetype.is_cloze() {
+        0
+    } else {
+        usize::from(template_idx)
+    };
+    let Some(template) = notetype.templates.get(template_pos) else {
+        return;
+    };
+    let Ok(parsed) = ParsedTemplate::from_text(&template.config.q_format) else {
+        return;
+    };
+    let cloze_fields = parsed.cloze_field_names();
+    for (value, field) in note.fields.iter_mut().zip(&notetype.fields) {
+        if field_is_empty(value) {
+            *value = if cloze_fields.contains(&field.name.as_str()) {
+                SAMPLE_CLOZE.to_owned()
+            } else {
+                format!("({})", field.name)
+            };
+        }
+    }
 }
 
 fn latex_links(html: String, svg: bool) -> (String, Vec<String>) {

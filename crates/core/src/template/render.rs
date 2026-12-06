@@ -19,14 +19,15 @@
 //! styled error block, as in Anki. Only internal failures are `Err`.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
 
 use super::filters::{FilterContext, apply_filters};
 use super::parser::is_cloze_conditional;
-use super::{ParsedNode, ParsedTemplate, RenderContext, TemplateError};
+use super::{EmptyCard, ParsedNode, ParsedTemplate, RenderContext, TemplateError};
+use crate::cloze::cloze_ordinals;
 use crate::error::{AppError, Result};
 use crate::text::regex;
 
@@ -37,6 +38,52 @@ pub(super) fn render_template(template: &str, ctx: &RenderContext) -> Result<Str
     match rendered {
         Ok(html) => Ok(html),
         Err(Failure::Template(err)) => Ok(error_html(&err, ctx.answer_side)),
+        Err(Failure::Internal(err)) => Err(err),
+    }
+}
+
+/// Renders the question side and checks whether the card is empty, as Anki's `render_card`
+/// (rslib template.rs:617-650, `cloze_is_empty` :670):
+///
+/// - a cloze card whose number (`ctx.card_ord`) is in no value of the render field map is
+///   [`EmptyCard::MissingCloze`] (browser or not);
+/// - a normal card, outside the browser, whose template reaches no non-empty field of the render
+///   field map (`renders_with_fields`; literal text never counts) is [`EmptyCard::EmptyFront`].
+///
+/// A template error renders inline and is never reported as empty (Anki returns the error).
+pub(super) fn render_question(
+    template: &str,
+    ctx: &RenderContext,
+    is_cloze: bool,
+    browser: bool,
+) -> Result<(String, Option<EmptyCard>)> {
+    let parsed = match ParsedTemplate::from_text(template) {
+        Ok(parsed) => parsed,
+        Err(err) => return Ok((error_html(&err, ctx.answer_side), None)),
+    };
+    let renderer = Renderer::new(ctx);
+    let empty = if is_cloze {
+        let mut numbers = BTreeSet::new();
+        for value in renderer.fields.values() {
+            numbers.extend(cloze_ordinals(value));
+        }
+        (!numbers.contains(&ctx.card_ord)).then_some(EmptyCard::MissingCloze {
+            number: ctx.card_ord,
+        })
+    } else if browser {
+        None
+    } else {
+        let nonempty: HashSet<&str> = renderer
+            .fields
+            .iter()
+            .filter(|(_, value)| !field_is_empty(value))
+            .map(|(name, _)| name.as_ref())
+            .collect();
+        (!parsed.renders_with_fields(&nonempty)).then_some(EmptyCard::EmptyFront)
+    };
+    match renderer.render(parsed.nodes()) {
+        Ok(html) => Ok((html, empty)),
+        Err(Failure::Template(err)) => Ok((error_html(&err, ctx.answer_side), None)),
         Err(Failure::Internal(err)) => Err(err),
     }
 }
@@ -63,7 +110,8 @@ impl From<AppError> for Failure {
 
 struct Renderer<'a> {
     ctx: &'a RenderContext,
-    /// Note fields plus the special fields they don't shadow.
+    /// Anki's render field map: note fields plus the special fields and `c<ord>` they don't
+    /// shadow. The empty-card check reads it too.
     fields: HashMap<Cow<'a, str>, Cow<'a, str>>,
     filters: FilterContext<'a>,
 }

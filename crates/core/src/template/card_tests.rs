@@ -79,6 +79,7 @@ fn sound(name: &str) -> AvTag {
 const FULL: RenderOptions = RenderOptions {
     browser: false,
     partial: false,
+    fill_empty: false,
 };
 
 // ---- AV extraction -------------------------------------------------------------------------
@@ -177,6 +178,7 @@ fn partial_browser_and_special_fields() {
             RenderOptions {
                 browser: false,
                 partial: true,
+                fill_empty: false,
             },
         )
         .unwrap();
@@ -188,6 +190,7 @@ fn partial_browser_and_special_fields() {
             RenderOptions {
                 browser: true,
                 partial: false,
+                fill_empty: false,
             },
         )
         .unwrap();
@@ -518,4 +521,446 @@ fn tts_cloze_blank_argument_parsing() {
             speed: 2.0
         }]
     );
+}
+
+// ---- empty cards (RENDER-EMPTY-FRONT-MSG; Anki rslib template.rs:617-650, render.rs:73-80) ----
+
+const BROWSER: RenderOptions = RenderOptions {
+    browser: true,
+    partial: false,
+    fill_empty: false,
+};
+
+fn render_ord(
+    col: &mut Collection,
+    cards: &[CardId],
+    ord: u16,
+    options: RenderOptions,
+) -> RenderedCard {
+    cards
+        .iter()
+        .map(|&id| col.render_card(id, options).unwrap())
+        .find(|r| r.ord == ord)
+        .unwrap()
+}
+
+/// Front/Back with card 2 = `{{Back}}` / `{{Front}}`. Both cards are generated with Back "B",
+/// then Back is set to `back`.
+fn two_card_note(col: &mut Collection, back: &str) -> Vec<CardId> {
+    let nt = add_notetype(
+        col,
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &[
+            ("{{Front}}", "{{FrontSide}}<hr id=answer>{{Back}}"),
+            ("{{Back}}", "{{Front}}[sound:a.mp3]"),
+        ],
+    );
+    let mut note = col.new_note(nt).unwrap();
+    note.fields = vec!["F".into(), "B".into()];
+    col.add_note(&mut note, DeckId::DEFAULT).unwrap();
+    note.fields[1] = back.into();
+    col.update_note(&mut note).unwrap();
+    col.get_cards_of_note(note.id)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.id)
+        .collect()
+}
+
+/// Renders front template `q` of a one-template Front/Back note type through the editor
+/// preview (which does not fill empty fields).
+fn preview_front(q: &str, fields: [&str; 2], tags: &[&str]) -> RenderedCard {
+    let mut col = col();
+    let nt = add_notetype(
+        &mut col,
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &[(q, "{{FrontSide}}|{{Back}}")],
+    );
+    let mut note = col.new_note(nt).unwrap();
+    note.fields = fields.iter().map(|&f| f.to_owned()).collect();
+    note.tags = tags.iter().map(|&t| t.to_owned()).collect();
+    col.render_note_preview(&note, 0, FULL).unwrap()
+}
+
+/// (a) A normal card whose front renders no field is empty: question as rendered, no answer.
+#[test]
+fn empty_front_normal_card() {
+    let mut col = col();
+    let cards = two_card_note(&mut col, "");
+    let r = render_ord(&mut col, &cards, 1, FULL);
+    assert_eq!(r.empty, Some(EmptyCard::EmptyFront));
+    assert_eq!(r.question_html, "");
+    assert_eq!(r.answer_html, "");
+    assert!(r.answer_av_tags.is_empty());
+}
+
+/// (b) A front with a non-empty field is not empty; the answer renders as before.
+#[test]
+fn nonempty_front_is_not_empty() {
+    let mut col = col();
+    let cards = two_card_note(&mut col, "");
+    let r = render_ord(&mut col, &cards, 0, FULL);
+    assert_eq!(r.empty, None);
+    assert_eq!(r.answer_html, "F<hr id=answer>");
+    let cards = two_card_note(&mut col, "B");
+    let r = render_ord(&mut col, &cards, 1, FULL);
+    assert_eq!(r.empty, None);
+    assert_eq!(r.answer_html, "F[anki:play:a:0]");
+    assert_eq!(r.answer_av_tags, vec![sound("a.mp3")]);
+}
+
+/// (c) Whitespace and bare br/div tags count as empty (Anki's field_is_empty); the question
+/// keeps what it rendered.
+#[test]
+fn blank_markup_field_is_empty() {
+    let mut col = col();
+    let cards = two_card_note(&mut col, "<br> <div></div>");
+    let r = render_ord(&mut col, &cards, 1, FULL);
+    assert_eq!(r.empty, Some(EmptyCard::EmptyFront));
+    assert_eq!(r.question_html, "<br> <div></div>");
+}
+
+/// (d) Literal template text never counts as content.
+#[test]
+fn literal_text_only_front_is_empty() {
+    let r = preview_front("Static {{#Back}}x{{/Back}}", ["", ""], &[]);
+    assert_eq!(r.empty, Some(EmptyCard::EmptyFront));
+    assert_eq!(r.question_html, "Static ");
+    assert_eq!(r.answer_html, "");
+}
+
+/// (e) Special fields with a value count (Anki's render field map).
+#[test]
+fn special_fields_count_as_content() {
+    for q in [
+        "{{Tags}}",
+        "{{Deck}}",
+        "{{Subdeck}}",
+        "{{Type}}",
+        "{{Card}}",
+        "{{CardFlag}}",
+        "{{CardID}}",
+    ] {
+        let r = preview_front(q, ["", ""], &["t1"]);
+        assert_eq!(r.empty, None, "{q}");
+    }
+}
+
+/// (f) `{{Tags}}` on a note without tags is an empty field.
+#[test]
+fn empty_tags_is_empty() {
+    let r = preview_front("{{Tags}}", ["", ""], &[]);
+    assert_eq!(r.empty, Some(EmptyCard::EmptyFront));
+}
+
+/// (g) Conditionals are followed: a field behind a false conditional does not count.
+#[test]
+fn conditionals_are_evaluated() {
+    let r = preview_front("{{#Back}}{{Front}}{{/Back}}", ["F", ""], &[]);
+    assert_eq!(r.empty, Some(EmptyCard::EmptyFront));
+    let r = preview_front("{{^Back}}{{Front}}{{/Back}}", ["F", ""], &[]);
+    assert_eq!(r.empty, None);
+}
+
+/// (h) The card's own `c<ord>` pseudo-field is non-empty ("1"), as in Anki's field map.
+#[test]
+fn card_ordinal_pseudo_field_counts() {
+    let r = preview_front("{{#c1}}{{Front}}{{/c1}}", ["F", ""], &[]);
+    assert_eq!(r.empty, None);
+    let r = preview_front("{{c1}}", ["", ""], &[]);
+    assert_eq!(r.empty, None);
+    let r = preview_front("{{#c2}}{{Front}}{{/c2}}", ["F", ""], &[]);
+    assert_eq!(r.empty, Some(EmptyCard::EmptyFront));
+}
+
+/// (i) Browser rendering never reports an empty front (Anki: `!browser`).
+#[test]
+fn browser_render_skips_empty_front() {
+    let mut col = col();
+    let cards = two_card_note(&mut col, "");
+    let r = render_ord(&mut col, &cards, 1, BROWSER);
+    assert_eq!(r.empty, None);
+    assert_eq!(r.answer_html, "F[anki:play:a:0]");
+}
+
+/// A cloze note (Text, Extra) generated with c1 and c2, then edited to the given fields.
+fn cloze_cards(col: &mut Collection, text_after: &str, extra_after: &str) -> Vec<CardId> {
+    let nt = add_notetype(
+        col,
+        NotetypeKind::Cloze,
+        &["Text", "Extra"],
+        &[("{{cloze:Text}}", "{{cloze:Text}}<br>{{Extra}}[sound:e.mp3]")],
+    );
+    // The fixture's browser front uses `Front`, which a cloze note type lacks.
+    let mut stored = col.get_notetype(nt).unwrap().unwrap();
+    stored.templates[0].config.q_format_browser = "B:{{cloze:Text}}".into();
+    col.update_notetype(stored).unwrap();
+    let mut note = col.new_note(nt).unwrap();
+    note.fields = vec!["{{c1::a}} {{c2::b}}".into(), String::new()];
+    col.add_note(&mut note, DeckId::DEFAULT).unwrap();
+    note.fields = vec![text_after.into(), extra_after.into()];
+    col.update_note(&mut note).unwrap();
+    col.get_cards_of_note(note.id)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.id)
+        .collect()
+}
+
+/// (j) A cloze card whose number is in no field reports MissingCloze with that number.
+#[test]
+fn missing_cloze_number() {
+    let mut col = col();
+    let cards = cloze_cards(&mut col, "{{c1::a}} b", "");
+    let r = render_ord(&mut col, &cards, 1, FULL);
+    assert_eq!(r.empty, Some(EmptyCard::MissingCloze { number: 2 }));
+    // Anki's cloze filter renders nothing for an ordinal the text lacks.
+    assert_eq!(r.question_html, "");
+    assert_eq!(r.answer_html, "");
+    assert!(r.answer_av_tags.is_empty());
+    let r = render_ord(&mut col, &cards, 0, FULL);
+    assert_eq!(r.empty, None);
+}
+
+/// (k) The cloze number may be in any field, not only the one the template uses.
+#[test]
+fn cloze_number_in_another_field_is_not_missing() {
+    let mut col = col();
+    let cards = cloze_cards(&mut col, "{{c1::a}} b", "{{c2::x}}");
+    let r = render_ord(&mut col, &cards, 1, FULL);
+    assert_eq!(r.empty, None);
+    assert!(r.answer_html.contains("[anki:play:a:0]"));
+}
+
+/// (l) The missing-cloze check also runs in browser mode (Anki checks it before `browser`).
+#[test]
+fn missing_cloze_in_browser_mode() {
+    let mut col = col();
+    let cards = cloze_cards(&mut col, "{{c1::a}} b", "");
+    let r = render_ord(&mut col, &cards, 1, BROWSER);
+    assert_eq!(r.empty, Some(EmptyCard::MissingCloze { number: 2 }));
+    assert_eq!(r.question_html, "B:");
+}
+
+/// (m) A cloze card is never "empty front", even if its front renders no field.
+#[test]
+fn cloze_card_never_empty_front() {
+    let mut col = col();
+    let nt = add_notetype(
+        &mut col,
+        NotetypeKind::Cloze,
+        &["Text", "Extra"],
+        &[("{{Extra}}", "{{cloze:Text}}")],
+    );
+    let mut note = col.new_note(nt).unwrap();
+    note.fields = vec!["{{c1::a}}".into(), String::new()];
+    let r = col.render_note_preview(&note, 0, FULL).unwrap();
+    assert_eq!(r.empty, None);
+}
+
+/// (n) A template error keeps its inline error and skips the check (Anki returns the error).
+#[test]
+fn template_error_skips_the_check() {
+    for q in ["{{#Front}}{{Back}}", "{{Nope}}"] {
+        let r = preview_front(q, ["", ""], &[]);
+        assert_eq!(r.empty, None, "{q}");
+        assert!(r.question_html.contains("template-error"), "{q}");
+        assert!(r.answer_html.contains('|'), "{q}: the answer still renders");
+    }
+}
+
+/// (o) Partial (question-only) renders report emptiness too; the wire format omits `empty`
+/// when unset (CCR-EMPTY-CARD).
+#[test]
+fn partial_render_and_wire_format() {
+    let mut col = col();
+    let cards = two_card_note(&mut col, "");
+    let partial = RenderOptions {
+        browser: false,
+        partial: true,
+        fill_empty: false,
+    };
+    let r = render_ord(&mut col, &cards, 1, partial);
+    assert_eq!(r.empty, Some(EmptyCard::EmptyFront));
+    let json = serde_json::to_value(&r).unwrap();
+    assert_eq!(json["empty"], serde_json::json!("emptyFront"));
+
+    let mut r = render_ord(&mut col, &cards, 0, FULL);
+    let json = serde_json::to_value(&r).unwrap();
+    assert!(json.get("empty").is_none());
+    let back: RenderedCard = serde_json::from_value(json).unwrap();
+    assert_eq!(back.empty, None);
+    r.empty = Some(EmptyCard::MissingCloze { number: 3 });
+    let json = serde_json::to_value(&r).unwrap();
+    assert_eq!(
+        json["empty"],
+        serde_json::json!({"missingCloze": {"number": 3}})
+    );
+}
+
+/// The note type preview fills blank fields like Anki's card layout screen (fill_empty_fields,
+/// rslib notetype/render.rs:73-80, 196-209): "(Field)", or a sample cloze for a cloze field the
+/// front uses. So a new note type's preview is not "empty".
+#[test]
+fn notetype_preview_fills_empty_fields() {
+    let mut col = col();
+    let id = add_notetype(
+        &mut col,
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &[("{{Front}}", "{{FrontSide}}|{{Back}}")],
+    );
+    let nt = col.get_notetype(id).unwrap().unwrap();
+    let mut note = col.new_note(id).unwrap();
+    note.fields = vec![String::new(), "<br>".into()];
+    let r = col.render_notetype_preview(&nt, &note, 0, FULL).unwrap();
+    assert_eq!(r.empty, None);
+    assert_eq!(r.question_html, "(Front)");
+    assert_eq!(r.answer_html, "(Front)|(Back)");
+    // Non-blank fields are kept.
+    note.fields = vec!["f".into(), String::new()];
+    let r = col.render_notetype_preview(&nt, &note, 0, FULL).unwrap();
+    assert_eq!(r.answer_html, "f|(Back)");
+    // The editor preview does not fill.
+    note.fields = vec![String::new(), String::new()];
+    let r = col.render_note_preview(&note, 0, FULL).unwrap();
+    assert_eq!(r.empty, Some(EmptyCard::EmptyFront));
+
+    let id = add_notetype(
+        &mut col,
+        NotetypeKind::Cloze,
+        &["Text", "Extra"],
+        &[("{{cloze:Text}}", "{{cloze:Text}}|{{Extra}}")],
+    );
+    let nt = col.get_notetype(id).unwrap().unwrap();
+    let mut note = col.new_note(id).unwrap();
+    note.fields = vec![String::new(), String::new()];
+    let r = col.render_notetype_preview(&nt, &note, 0, FULL).unwrap();
+    assert_eq!(r.empty, None);
+    assert!(
+        r.question_html
+            .starts_with("This is a <span class=\"cloze\""),
+        "{}",
+        r.question_html
+    );
+    assert!(
+        r.question_html.ends_with(" cloze deletion."),
+        "{}",
+        r.question_html
+    );
+    assert!(r.answer_html.ends_with("|(Extra)"), "{}", r.answer_html);
+    // The sample has no c2: card 2 is a missing cloze, as in Anki.
+    let r = col.render_notetype_preview(&nt, &note, 1, FULL).unwrap();
+    assert_eq!(r.empty, Some(EmptyCard::MissingCloze { number: 2 }));
+}
+
+/// `{{Deck}}`/`{{Subdeck}}` of a card whose deck is missing render "(Deck)", as Anki's
+/// add_special_fields (rslib notetype/render.rs:173-176), so a front of only `{{Deck}}` is not
+/// empty. Same on both previews when the current deck is missing.
+#[test]
+fn missing_deck_renders_placeholder() {
+    let mut col = col();
+    let nt = add_notetype(
+        &mut col,
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &[("{{Deck}}", "{{Front}}"), ("{{Subdeck}}", "{{Front}}")],
+    );
+    let cards = add(&mut col, nt, &["F", "B"]);
+    assert_eq!(cards.len(), 2);
+    col.storage
+        .db()
+        .execute_batch("UPDATE cards SET did = 4242")
+        .unwrap();
+    for ord in [0, 1] {
+        let r = render_ord(&mut col, &cards, ord, FULL);
+        assert_eq!(r.question_html, "(Deck)", "card {ord}");
+        assert_eq!(r.empty, None, "card {ord}");
+    }
+
+    col.set_config_json(
+        crate::config::ConfigKey::CurrentDeckId.as_str(),
+        serde_json::json!(4242),
+    )
+    .unwrap();
+    let note = {
+        let mut note = col.new_note(nt).unwrap();
+        note.fields = vec![String::new(), String::new()];
+        note
+    };
+    let r = col.render_note_preview(&note, 0, FULL).unwrap();
+    assert_eq!(r.question_html, "(Deck)");
+    assert_eq!(r.empty, None);
+    let stored = col.get_notetype(nt).unwrap().unwrap();
+    let r = col
+        .render_notetype_preview(&stored, &note, 1, FULL)
+        .unwrap();
+    assert_eq!(r.question_html, "(Deck)");
+}
+
+/// The editor/Add preview fills blank fields only when asked (`RenderOptions.fill_empty`, Anki's
+/// `render_uncommitted_card(fill_empty)`, rslib notetype/render.rs:73-80). Reviewer renders
+/// ignore it.
+#[test]
+fn note_preview_fill_empty_option() {
+    let mut col = col();
+    let nt = add_notetype(
+        &mut col,
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &[
+            ("{{Front}}", "{{FrontSide}}|{{Back}}"),
+            ("{{Back}}", "{{FrontSide}}|{{Front}}"),
+        ],
+    );
+    let fill = RenderOptions {
+        fill_empty: true,
+        ..FULL
+    };
+    let mut note = col.new_note(nt).unwrap();
+    note.fields = vec!["f".into(), String::new()];
+    let r = col.render_note_preview(&note, 1, fill).unwrap();
+    assert_eq!(r.empty, None);
+    assert_eq!(r.question_html, "(Back)");
+    assert_eq!(r.answer_html, "(Back)|f");
+    // The fill uses the front of the card being rendered (cloze fields of that front).
+    let r = col.render_note_preview(&note, 0, fill).unwrap();
+    assert_eq!(r.answer_html, "f|(Back)");
+    // Off by default: the blank front is reported.
+    let r = col.render_note_preview(&note, 1, FULL).unwrap();
+    assert_eq!(r.empty, Some(EmptyCard::EmptyFront));
+    assert_eq!(r.answer_html, "");
+
+    // Cloze: the sample cloze goes into the cloze field the front uses.
+    let id = add_notetype(
+        &mut col,
+        NotetypeKind::Cloze,
+        &["Text", "Extra"],
+        &[("{{cloze:Text}}", "{{cloze:Text}}|{{Extra}}")],
+    );
+    let mut note = col.new_note(id).unwrap();
+    note.fields = vec![String::new(), String::new()];
+    let r = col.render_note_preview(&note, 0, fill).unwrap();
+    assert_eq!(r.empty, None);
+    assert!(
+        r.question_html
+            .starts_with("This is a <span class=\"cloze\"")
+    );
+
+    // A saved card renders as stored whatever the option says.
+    let cards = two_card_note(&mut col, "");
+    let r = render_ord(&mut col, &cards, 1, fill);
+    assert_eq!(r.empty, Some(EmptyCard::EmptyFront));
+
+    // Wire format: `fillEmpty` is optional and defaults to false.
+    let opts: RenderOptions =
+        serde_json::from_value(serde_json::json!({"browser": false, "partial": false})).unwrap();
+    assert!(!opts.fill_empty);
+    let opts: RenderOptions = serde_json::from_value(
+        serde_json::json!({"browser": false, "partial": false, "fillEmpty": true}),
+    )
+    .unwrap();
+    assert!(opts.fill_empty);
 }
