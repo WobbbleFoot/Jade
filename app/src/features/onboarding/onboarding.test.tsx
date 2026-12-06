@@ -2,6 +2,7 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
+import { ONBOARDING_SECTIONS } from "./gallery";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
 import { commands, type MenuAction } from "../../ipc/bindings";
@@ -188,5 +189,98 @@ describe("Onboarding", () => {
     expect(SAMPLE_LICENCE).toBe("CC0-1.0");
     const text = JSON.stringify([CAPITALS, GUIDE]);
     expect(text.toLowerCase()).not.toContain("anki");
+  });
+});
+
+// AW-READ-b4 (DESIGN_SYSTEM §5.10, §2.2, §3): each slide is a `display` headline and one `lead`
+// sentence; Next is the one filled pill (Skip and Back are plain, owner: "Keep all three"); the
+// start choices are tiles that are buttons; the gallery draws every slide.
+const OLD_TYPE =
+  /(^|\s)(text-(large-title|title-[123]|headline|body|callout|subheadline|footnote|numeral-xl)|shadow-raised)(\s|$)/;
+const SLIDE_COUNT = 3;
+
+function oldTokensIn(root: Element): string[] {
+  return [root, ...root.querySelectorAll("*")]
+    .map((el) => el.getAttribute("class") ?? "")
+    .filter((c) => OLD_TYPE.test(c));
+}
+
+describe("Onboarding look (AW-READ-b4)", () => {
+  it("each slide has a display headline and one lead sentence", async () => {
+    const { user } = setup();
+    for (let i = 0; i < SLIDE_COUNT; i++) {
+      const dialog = await screen.findByRole("dialog", { name: /./ });
+      const heading = within(dialog).getByRole("heading");
+      const headline = within(heading).getByText(heading.textContent);
+      expect(headline.className).toMatch(/(^|\s)text-display(\s|$)/);
+      const sentence = dialog.querySelectorAll(".text-lead");
+      expect(sentence).toHaveLength(1);
+      expect(dialog).toHaveAccessibleDescription(sentence[0]?.textContent ?? "");
+      await user.click(within(dialog).getByRole("button", { name: "Next" }));
+    }
+  });
+
+  it("each slide has exactly one filled primary (Next); Skip and Back are plain", async () => {
+    const { user } = setup();
+    for (let i = 0; i < SLIDE_COUNT; i++) {
+      const dialog = await screen.findByRole("dialog", { name: /./ });
+      const primaries = dialog.querySelectorAll('button[data-variant="primary"]');
+      expect(primaries).toHaveLength(1);
+      expect(primaries[0]).toHaveAccessibleName("Next");
+      expect(within(dialog).getByRole("button", { name: "Skip" })).toHaveAttribute(
+        "data-variant",
+        "plain",
+      );
+      if (i > 0) {
+        expect(within(dialog).getByRole("button", { name: "Back" })).toHaveAttribute(
+          "data-variant",
+          "plain",
+        );
+      }
+      await user.click(within(dialog).getByRole("button", { name: "Next" }));
+    }
+  });
+
+  it("the start choices are on-sheet tiles that are buttons, with no shadow", async () => {
+    const { user } = setup();
+    await toChoice(user);
+    for (const name of ["Import a deck", "Try the sample deck", "Start empty"]) {
+      const choice = screen.getByRole("button", { name });
+      expect(choice.tagName).toBe("BUTTON");
+      expect(choice).toHaveAttribute("data-tile");
+      expect(choice.className).not.toMatch(/(^|\s)shadow-/);
+      // On a dialog a tile takes the quiet fill (TILE_ON_SHEET, §3): the dialog is the tile colour.
+      expect(choice.className).toMatch(/(^|\s)bg-fill-3(\s|$)/);
+      expect(choice.className).not.toMatch(/(^|\s)bg-content(\s|$)/);
+    }
+  });
+
+  it("uses no old type tokens on any step", async () => {
+    const { user } = setup();
+    for (let i = 0; i <= SLIDE_COUNT; i++) {
+      const dialog = await screen.findByRole("dialog", { name: /./ });
+      expect(oldTokensIn(dialog)).toEqual([]);
+      if (i < SLIDE_COUNT) await user.click(within(dialog).getByRole("button", { name: "Next" }));
+    }
+  });
+
+  it("the gallery renders each slide and the open choice step", async () => {
+    const expected: Record<string, string> = {
+      "onboarding-slide-1": "Remember more, review less",
+      "onboarding-slide-2": "Answer honestly",
+      "onboarding-slide-3": "What the numbers mean",
+      "onboarding-choices": "How would you like to start?",
+    };
+    for (const [id, name] of Object.entries(expected)) {
+      const section = ONBOARDING_SECTIONS.find((s) => s.id === id);
+      expect(section, id).toBeDefined();
+      if (!section) continue;
+      expect(section.isolated).toBe(true);
+      const { unmount } = renderThemed(<>{section.render()}</>);
+      expect(await screen.findByRole("dialog", { name })).toBeInTheDocument();
+      unmount();
+    }
+    // The opener stays: the keyboard flow (e2e/a11y/keyboard.flows.spec.ts) uses it.
+    expect(ONBOARDING_SECTIONS.map((s) => s.id)).toContain("onboarding");
   });
 });

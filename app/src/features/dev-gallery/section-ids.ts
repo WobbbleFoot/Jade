@@ -227,6 +227,12 @@ export const FEATURE_GALLERIES = [
   {
     dir: "onboarding",
     exportName: "ONBOARDING_SECTIONS",
-    ids: ["onboarding"],
+    ids: [
+      "onboarding",
+      "onboarding-slide-1",
+      "onboarding-slide-2",
+      "onboarding-slide-3",
+      "onboarding-choices",
+    ],
   },
 ] as const;
