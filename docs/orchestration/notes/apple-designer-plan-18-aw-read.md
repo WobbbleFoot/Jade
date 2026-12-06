@@ -66,3 +66,12 @@ a: ~450 non-test lines over 5 helpers; b: ~400 over 4.
 
 ## Done when
 Every part merged with red → green → revert-red where a test can show it; old tokens gone from these files (`grep` count 0 in the touched files, listed); walker green with the new `SCREEN_SECTIONS`; baselines rewritten and viewed; the step's e2e green ×1–3; quick gate + G7; the master's APPROVE; the owner's look (the contact sheet) before MERGE-LOCK.
+
+## PLAN-OK (master, 2026-12-06) with conditions
+1. Build only after AW-NAV-RACES merges.
+2. Stats at 980 px: compare against the STATS-UI-POLISH baselines; any axis label or RetentionTable wrap/clip is fixed in 07a; take STATS-RETENTION-NOWRAP ("Last month" wrapping, queued for design-system) into 07a if it touches the same row.
+3. Card info: picture both hosts (sheet and window) and cover both in the e2e.
+4. TagPicker: diff each of the 15 `filtered-*` pictures and list them in the report.
+5. G7: stop at > 1 KB startup.
+6. Each sub-step gets the owner's look in jade-latest before MERGE-LOCK.
+7. Slots on request; load and the 2-Rust-build rule apply.
