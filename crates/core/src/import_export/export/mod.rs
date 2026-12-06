@@ -517,7 +517,10 @@ impl Collection {
         Ok(out)
     }
 
-    /// Files referenced by the notes or the note types' templates/CSS that exist locally.
+    /// Files the export carries, those that exist locally: what the notes' fields reference
+    /// plus their LaTeX images (rslib import_export/gather.rs:211-225), the note types'
+    /// underscore files (rslib notetype/mod.rs:675-686) and, as a superset
+    /// (EXPORT-MEDIA-SUPERSET), every other file their templates/CSS reference.
     fn export_media_names(
         &self,
         with_media: bool,
@@ -528,19 +531,33 @@ impl Collection {
             return Ok(Vec::new());
         }
         let mut names = BTreeSet::new();
-        let mut scan = |html: &str| {
+        let scan = |names: &mut BTreeSet<String>, html: &str| {
             for media in crate::text::extract_media_refs(html) {
                 names.insert(media.fname);
             }
         };
+        let svg: HashMap<NotetypeId, bool> = notetypes
+            .iter()
+            .map(|nt| (nt.id, nt.config.latex_svg))
+            .collect();
         for note in notes {
-            note.fields.iter().for_each(|f| scan(f));
+            let svg = svg.get(&note.notetype_id).copied().unwrap_or_default();
+            for field in &note.fields {
+                scan(&mut names, field);
+                let latex = crate::latex::extract_latex(field, svg).1;
+                names.extend(latex.into_iter().map(|l| l.fname));
+            }
         }
         for nt in notetypes {
-            scan(&nt.config.css);
+            scan(&mut names, &nt.config.css);
+            let css = crate::text::extract_underscored_css_imports(&nt.config.css);
+            names.extend(css.into_iter().map(String::from));
             for t in &nt.templates {
-                scan(&t.config.q_format);
-                scan(&t.config.a_format);
+                for side in [&t.config.q_format, &t.config.a_format] {
+                    scan(&mut names, side);
+                    let refs = crate::text::extract_underscored_references(side);
+                    names.extend(refs.into_iter().map(String::from));
+                }
             }
         }
         let mut out = Vec::new();

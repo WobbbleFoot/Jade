@@ -659,3 +659,92 @@ fn deck_export_matches_real_anki_fixture() {
     assert_eq!(sorted(decks), want("decks"));
     assert_eq!(sorted(revlog), want("revlog"));
 }
+
+/// The media of a package: name -> SHA-1 (hex) of its bytes.
+fn package_media(path: &std::path::Path) -> BTreeMap<String, String> {
+    use sha1::{Digest, Sha1};
+    let mut reader = crate::import_export::package::PackageReader::open(path).unwrap();
+    let mut out = BTreeMap::new();
+    for entry in reader.media_entries().unwrap() {
+        let data = reader.read_media(&entry).unwrap().unwrap();
+        out.insert(entry.name, format!("{:x}", Sha1::digest(&data)));
+    }
+    out
+}
+
+fn media_export(dir: &TestDir) -> BTreeMap<String, String> {
+    let mut src = media_source(dir);
+    let out = dir.file("media.apkg");
+    src.export_apkg(
+        &out,
+        options(ExportScope::WholeCollection, false),
+        &JobContext::none(),
+    )
+    .unwrap();
+    package_media(&out)
+}
+
+/// EXPORT-MEDIA-GATHER-PARITY: an export carries the fields' LaTeX images (PNG or SVG by note
+/// type; rslib gather.rs:211-225) and the note types' underscore files (CSS imports and url(),
+/// template strings, src/data values and sound tags; notetype/mod.rs:675-686), only those
+/// present; the template-only `logo.png` stays (EXPORT-MEDIA-SUPERSET).
+#[test]
+fn media_export_carries_latex_images_and_underscore_files() {
+    let dir = TestDir::new();
+    let media = media_export(&dir);
+    let mut want: Vec<String> = [
+        "_c.css",
+        "_f.woff",
+        "_g.png",
+        "_s.mp3",
+        "_x.js",
+        "_y.js",
+        "_z.json",
+        "field.png",
+        "logo.png",
+    ]
+    .map(String::from)
+    .to_vec();
+    let latex = media_latex_names();
+    assert_eq!(latex.len(), 4);
+    assert_eq!(latex.iter().filter(|n| n.ends_with(".svg")).count(), 2);
+    want.extend(latex);
+    want.sort();
+    assert_eq!(media.keys().cloned().collect::<Vec<_>>(), want);
+    assert!(!media.contains_key("_m.js"), "missing file stays out");
+}
+
+/// Jade's package media against real Anki's own export of the same source
+/// (`export_media.json`, `tools/parity/check_export.py`), name + SHA-1; the expected extra is
+/// EXPORT-MEDIA-SUPERSET.
+#[test]
+fn media_export_matches_real_anki_fixture() {
+    use serde_json::Value;
+    let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../testkit/fixtures/parity/packages/export_media.json");
+    let fixture: Value = serde_json::from_slice(&std::fs::read(fixture_path).unwrap()).unwrap();
+    let extra: Vec<&str> = fixture["expected_extra"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(extra, ["logo.png"]);
+    let anki: BTreeMap<String, String> = fixture["anki"]["package"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["name"].as_str().unwrap().to_owned(),
+                r["sha1"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let dir = TestDir::new();
+    let mut jade = media_export(&dir);
+    for name in &extra {
+        assert!(jade.remove(*name).is_some(), "expected extra {name}");
+    }
+    assert_eq!(jade, anki);
+}

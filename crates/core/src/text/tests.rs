@@ -502,3 +502,75 @@ fn rewrite_media_refs_checks_a_bounded_number_of_name_occurrences_per_reference(
     let _budget = scan_budget::limit(12 * field.len());
     assert!(rewrite_media_refs(&field, &renamed) == Some(expected));
 }
+
+/// EXPORT-MEDIA-GATHER-PARITY: rslib text.rs:635-671 (`extracting`) plus each alternative alone
+/// and the non-matches.
+#[test]
+fn underscored_css_imports_match_the_reference() {
+    assert_eq!(
+        extract_underscored_css_imports(concat!(
+            "@IMPORT '_foo.css'\n",
+            "@import \"_bar.css\"\n",
+            "@import '_baz.css'\n",
+            "@import 'nope.css'\n",
+            "url(_foo.css)\n",
+            "URL(\"_bar.css\")\n",
+            "@import url('_baz.css')\n",
+            "url('nope.css')\n",
+            "url(_foo.woff2) format('woff2')",
+        )),
+        vec![
+            "_foo.css",
+            "_bar.css",
+            "_baz.css",
+            "_foo.css",
+            "_bar.css",
+            "_baz.css",
+            "_foo.woff2"
+        ]
+    );
+    for (css, want) in [
+        ("@import \"_a.css\";", vec!["_a.css"]),
+        ("x { y: '_b.css' }", vec!["_b.css"]),
+        ("url(\"_c.png\")", vec!["_c.png"]),
+        ("url('_d.png')", vec!["_d.png"]),
+        ("url(  _e.woff  )", vec!["_e.woff"]),
+        ("@import \"a.css\"; url(ab); url(\"xy.png\") x_y", vec![]),
+        ("@import \"_a.js\";", vec![]),
+        // Reference quirk, kept: the alternation binds `(_.+?)\s*\)` without `url(`, so any
+        // "_…)" matches. A name that is no file is skipped by the export.
+        ("url(a_b)", vec!["_b"]),
+        ("url(\"x_y.png\")", vec!["_y.png\""]),
+    ] {
+        assert_eq!(extract_underscored_css_imports(css), want, "{css}");
+    }
+}
+
+#[test]
+fn underscored_references_match_the_reference() {
+    assert_eq!(
+        extract_underscored_references(concat!(
+            "<img src=\"_foo.jpg\">",
+            "<object data=\"_bar\">",
+            "\"_baz.js\"",
+            "\"nope.js\"",
+            "<img src=_foo.jpg>",
+            "<object data=_bar>",
+            "'_baz.js'",
+        )),
+        vec!["_foo.jpg", "_bar", "_baz.js", "_foo.jpg", "_bar", "_baz.js"]
+    );
+    for (tmpl, want) in [
+        ("[sound:_a.mp3]", vec!["_a.mp3"]),
+        ("var b = \"_b.js\";", vec!["_b.js"]),
+        ("var c = '_c.js';", vec!["_c.js"]),
+        ("<script src=_d.js></script>", vec!["_d.js"]),
+        ("<object data=_e.json>", vec!["_e.json"]),
+        (
+            "x_y \"a_b\" 'a_b' src=a_b data=x_y [sound:a_b.mp3] mysrc=_z",
+            vec![],
+        ),
+    ] {
+        assert_eq!(extract_underscored_references(tmpl), want, "{tmpl}");
+    }
+}

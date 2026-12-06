@@ -148,6 +148,64 @@ static TYPE_TAG: LazyLock<Regex> = LazyLock::new(|| regex(r"\[\[type:[^]]+\]\]")
 
 static SOUND_TAG: LazyLock<Regex> = LazyLock::new(|| regex(r"\[sound:([^]]+)\]"));
 
+/// Files a note type's CSS includes with a leading underscore (rslib text.rs:170-189, verbatim:
+/// the single-quoted `.css` alternative does not need `@import`).
+static UNDERSCORED_CSS_IMPORTS: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r#"(?xi)
+            (?:@import\s+           # import statement with a bare
+                "(_[^"]*.css)"      # double quoted
+                |                   # or
+                '(_[^']*.css)'      # single quoted css filename
+            )
+            |                       # or
+            (?:url\(\s*             # a url function with a
+                "(_[^"]+)"          # double quoted
+                |                   # or
+                '(_[^']+)'          # single quoted
+                |                   # or
+                (_.+?)              # unquoted filename
+            \s*\))
+    "#,
+    )
+});
+
+/// Strings, sound tags and `src`/`data` values with a leading underscore in a card template
+/// (rslib text.rs:191-207, verbatim).
+static UNDERSCORED_REFERENCES: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r#"(?x)
+                \[sound:(_[^]]+)\]  # a filename in a sound tag
+            |                       # or
+                "(_[^"]+)"          # a double quoted
+            |                       # or
+                '(_[^']+)'          # single quoted string
+            |                       # or
+                \b(?:src|data)      # a 'src' or 'data' attribute
+                =                   # followed by
+                (_[^ >]+)           # an unquoted value
+    "#,
+    )
+});
+
+/// Underscore files a note type's CSS references, in order (rslib text.rs:340-345).
+pub(crate) fn extract_underscored_css_imports(css: &str) -> Vec<&str> {
+    first_groups(&UNDERSCORED_CSS_IMPORTS, css)
+}
+
+/// Underscore files a card template references, in order (rslib text.rs:347-352).
+pub(crate) fn extract_underscored_references(template: &str) -> Vec<&str> {
+    first_groups(&UNDERSCORED_REFERENCES, template)
+}
+
+/// The first participating group of each match (each alternative above has exactly one).
+fn first_groups<'a>(re: &Regex, text: &'a str) -> Vec<&'a str> {
+    re.captures_iter(text)
+        .filter_map(|caps| caps.iter().skip(1).flatten().next())
+        .map(|m| m.as_str())
+        .collect()
+}
+
 /// Applies `f` to `cow`, keeping the original (and its borrow) when `f` changes nothing.
 fn map_cow<'a>(cow: Cow<'a, str>, f: impl FnOnce(&str) -> Cow<'_, str>) -> Cow<'a, str> {
     let changed = match f(&cow) {
