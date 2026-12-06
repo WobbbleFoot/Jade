@@ -407,7 +407,8 @@ export function AppFrame({
       // A navigation before React renders this state starts from it.
       navNow.current = next;
       pending.current = null;
-      settleEntry.current = newEntry;
+      // Kept until the render settles it: a later move in the same tick that stays doesn't undo it.
+      settleEntry.current ||= newEntry;
       setWaitingFor(null);
       setNav(next);
       return;

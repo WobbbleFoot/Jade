@@ -5,6 +5,7 @@
  * current deck, Study's deck) can land while it waits, or after the user has moved on.
  */
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { useEffect, useState } from "react";
 import { toast } from "../design/primitives/Toast";
@@ -296,5 +297,32 @@ describe("AW-NAV-RACES 4: custom study asked with a sheet open", () => {
     expect(screen.getByText("fake card info")).toBeInTheDocument();
     expect(screen.queryByText(/fake custom study/)).toBeNull();
     expect(screen.queryByText(notAvailable)).toBeNull();
+  });
+});
+
+describe("AW-NAV-RACES 5: two same-route moves before one render", () => {
+  it("reveals bug: a replaced Study then a no-op move still settles the new entry (focus to its heading)", async () => {
+    const user = userEvent.setup();
+    await studySpanish();
+    dispatch("customStudy");
+    await user.click(await screen.findByRole("button", { name: "Build" }));
+    await heading("study Custom Study Session");
+    const first = session();
+    // Focus in the old session, which the rebuild takes away.
+    screen.getByRole("button", { name: "In the card" }).focus();
+    // The same-route rebuild (a new entry), then Forward with nothing ahead (the same entry),
+    // before React renders either.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Build" }));
+      for (let i = 0; i < 30; i += 1) await Promise.resolve();
+      bus.dispatch("goForward", "menu");
+    });
+    await waitFor(() => {
+      expect(session()).not.toBe(first);
+    });
+    await waitFor(() => {
+      expect(document.activeElement?.tagName).toBe("H1");
+    });
+    expect(document.activeElement?.closest("main")).not.toBeNull();
   });
 });
