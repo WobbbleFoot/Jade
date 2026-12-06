@@ -44,6 +44,7 @@ export function sampleLog(store: MockStore): ImportLog {
     conflicting: notes.slice(-1),
     firstFieldMatch: [],
     missingNotetype: [],
+    missingDeck: [],
     emptyFirstField: [],
     foundNotes: notes.length,
     backupPath: null,

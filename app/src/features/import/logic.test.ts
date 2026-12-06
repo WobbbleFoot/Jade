@@ -89,6 +89,7 @@ describe("import log", () => {
     firstFieldMatch: [note(5)],
     conflicting: [note(6)],
     missingNotetype: [note(7)],
+    missingDeck: [],
     emptyFirstField: [note(8)],
     foundNotes: 8,
     fixedValues: 0,
@@ -98,6 +99,10 @@ describe("import log", () => {
 
   it("summarizes into added/updated/duplicates/skipped", () => {
     expect(summarize(log)).toEqual({ added: 2, updated: 1, duplicates: 2, skipped: 3 });
+  });
+
+  it("counts rows with a missing deck as skipped", () => {
+    expect(summarize({ ...log, missingDeck: [note(9), note(10)] }).skipped).toBe(5);
   });
 
   it("browses added and updated notes", () => {
@@ -141,6 +146,7 @@ describe("owner answers", () => {
       conflicting: [],
       firstFieldMatch: [],
       missingNotetype: [],
+      missingDeck: [],
       emptyFirstField: [],
       foundNotes: 0,
       fixedValues: 0,

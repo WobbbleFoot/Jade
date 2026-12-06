@@ -49,7 +49,7 @@ impl Collection {
     }
 
     /// Adds a normal deck called `name` (parents created, `+` appended on a clash).
-    pub(super) fn add_normal_deck_inner(&mut self, name: NativeDeckName) -> Result<DeckId> {
+    pub(crate) fn add_normal_deck_inner(&mut self, name: NativeDeckName) -> Result<DeckId> {
         let name = self.match_or_create_parents(name)?;
         let name = self.unique_deck_name(name, None)?;
         self.insert_new_deck(&name, new_normal_deck())

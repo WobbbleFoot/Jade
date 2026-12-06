@@ -108,6 +108,9 @@ pub struct ImportLog {
     pub conflicting: Vec<LogNote>,
     pub first_field_match: Vec<LogNote>,
     pub missing_notetype: Vec<LogNote>,
+    /// Text rows naming a deck id that isn't a normal deck: skipped, like Anki's
+    /// `missing_deck` (`rslib/src/import_export/text/import.rs:257-267`).
+    pub missing_deck: Vec<LogNote>,
     pub empty_first_field: Vec<LogNote>,
     pub found_notes: u32,
     /// Values normalised while reading, so nothing changes silently (A-P08.02, CCR-17):

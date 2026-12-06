@@ -30,6 +30,7 @@ const hugeLog: ImportLog = {
   conflicting: many(12, "Older"),
   firstFieldMatch: [],
   missingNotetype: many(3, "Missing type"),
+  missingDeck: [],
   emptyFirstField: [{ id: 99, preview: "" }],
   foundNotes: 19_556,
   fixedValues: 0,

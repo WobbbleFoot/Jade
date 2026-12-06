@@ -102,7 +102,11 @@ export function summarize(log: ImportLog): ImportSummary {
     added: log.new.length,
     updated: log.updated.length,
     duplicates: log.duplicate.length + log.firstFieldMatch.length,
-    skipped: log.conflicting.length + log.missingNotetype.length + log.emptyFirstField.length,
+    skipped:
+      log.conflicting.length +
+      log.missingNotetype.length +
+      log.missingDeck.length +
+      log.emptyFirstField.length,
   };
 }
 

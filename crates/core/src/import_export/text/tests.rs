@@ -910,3 +910,117 @@ fn csv_guid_matches_real_anki() {
         failures.join("\n")
     );
 }
+
+// --- a row's deck: id first, normal decks only, unknown id skipped (TEXT-IMPORT-DECK-ID) ---
+// Anki 26.09.4 `rslib/src/import_export/text/`: a cell is `NameOrId::parse` (csv/metadata.rs:599-607),
+// looked up among NORMAL decks only (import.rs:149-160 `get_all_normal_deck_names`): an id first,
+// then a deck named that number (:174-184). A name not found is created (:276-290); an id not found
+// skips the row into `missing_deck` (:257-267). The `#deck:` header creates even a number (:161-167).
+
+const DECK_COL: &str = "#separator:tab\n#deck column:1\n";
+
+fn deck_named(col: &Collection, name: &str) -> DeckId {
+    col.get_deck_by_name(name).unwrap().unwrap().id
+}
+
+fn note_deck(col: &Collection) -> DeckId {
+    let notes = all_notes(col);
+    assert_eq!(notes.len(), 1);
+    col.get_cards_of_note(notes[0].id).unwrap()[0].deck_id
+}
+
+#[test]
+fn unknown_deck_id_in_a_row_is_skipped_and_logged() {
+    let mut col = col();
+    let decks_before = col.get_all_decks().unwrap().len();
+    let log = import(&mut col, &format!("{DECK_COL}12345\tq\ta\n"), |_| {});
+    assert!(log.new.is_empty());
+    assert_eq!(previews(&log.missing_deck), vec!["q".to_owned()]);
+    assert!(all_notes(&col).is_empty());
+    assert!(col.get_deck_by_name("12345").unwrap().is_none());
+    assert_eq!(col.get_all_decks().unwrap().len(), decks_before);
+}
+
+#[test]
+fn row_deck_id_finds_the_normal_deck() {
+    let mut col = col();
+    let a = col.get_or_create_normal_deck("A").unwrap();
+    let log = import(&mut col, &format!("{DECK_COL}{}\tq\ta\n", a.0), |_| {});
+    assert_eq!(log.new.len(), 1);
+    assert_eq!(note_deck(&col), a);
+}
+
+#[test]
+fn row_number_without_such_id_finds_the_deck_with_that_name() {
+    let mut col = col();
+    let named = col.get_or_create_normal_deck("777").unwrap();
+    assert!(col.get_deck(DeckId(777)).unwrap().is_none());
+    let log = import(&mut col, &format!("{DECK_COL}777\tq\ta\n"), |_| {});
+    assert_eq!(log.new.len(), 1);
+    assert!(log.missing_deck.is_empty());
+    assert_eq!(note_deck(&col), named);
+}
+
+#[test]
+fn row_deck_id_wins_over_a_deck_named_that_number() {
+    let mut col = col();
+    let a = col.get_or_create_normal_deck("A").unwrap();
+    let b = col.get_or_create_normal_deck(&a.0.to_string()).unwrap();
+    assert_ne!(a, b);
+    let log = import(&mut col, &format!("{DECK_COL}{}\tq\ta\n", a.0), |_| {});
+    assert_eq!(log.new.len(), 1);
+    assert_eq!(note_deck(&col), a);
+}
+
+#[test]
+fn header_deck_number_unknown_is_created_by_name() {
+    let mut col = col();
+    let log = import(&mut col, "#separator:tab\n#deck:12345\nq\ta\n", |_| {});
+    assert_eq!(log.new.len(), 1);
+    assert!(log.missing_deck.is_empty());
+    assert_eq!(note_deck(&col), deck_named(&col, "12345"));
+}
+
+/// A filtered deck named "F" holding the one existing note's card.
+fn with_filtered_deck(col: &mut Collection) -> DeckId {
+    use crate::decks::{FilteredDeck, FilteredSearchOrder, FilteredSearchTerm};
+    use crate::scheduler::filtered::FilteredDeckForUpdate;
+    add_basic(col, "existing", "x", &[]);
+    col.add_or_update_filtered_deck(FilteredDeckForUpdate {
+        id: DeckId(0),
+        name: "F".into(),
+        config: FilteredDeck {
+            reschedule: true,
+            search_terms: vec![FilteredSearchTerm {
+                search: "deck:Default".into(),
+                limit: 100,
+                order: FilteredSearchOrder::Due,
+            }],
+            preview_again_secs: 60,
+            preview_hard_secs: 600,
+            preview_good_secs: 0,
+        },
+    })
+    .unwrap()
+    .output
+}
+
+#[test]
+fn filtered_deck_id_in_a_row_is_missing_and_its_name_makes_a_new_normal_deck() {
+    let mut col = col();
+    let f = with_filtered_deck(&mut col);
+    // Its id: not among the normal decks → skipped (import.rs:149-160, :174-184).
+    let log = import(&mut col, &format!("{DECK_COL}{}\tq\ta\n", f.0), |_| {});
+    assert!(log.new.is_empty());
+    assert_eq!(previews(&log.missing_deck), vec!["q".to_owned()]);
+    assert_eq!(all_notes(&col).len(), 1);
+    // Its name: not a normal deck name → a normal deck is added, made unique as "F+"
+    // (import.rs:281-284 `add_deck_inner` → decks/addupdate.rs:39-48 → decks/name.rs:153-165).
+    let log = import(&mut col, &format!("{DECK_COL}F\tq2\ta\n"), |_| {});
+    assert_eq!(log.new.len(), 1);
+    let plus = col.get_deck_by_name("F+").unwrap().unwrap();
+    assert!(!plus.is_filtered());
+    let card = col.get_cards_of_note(log.new[0].id).unwrap()[0].clone();
+    assert_eq!(card.deck_id, plus.id);
+    assert!(col.get_deck(f).unwrap().unwrap().is_filtered());
+}

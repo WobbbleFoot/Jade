@@ -20,6 +20,7 @@ use super::{
     LogNote,
 };
 use crate::collection::Collection;
+use crate::decks::Deck;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckId, NoteId, NotetypeId};
 use crate::notes::{FIELD_SEPARATOR, Note};
@@ -178,16 +179,19 @@ impl Collection {
         }
     }
 
+    /// Anki's `DeckIdsByNameOrId::get` (`rslib/src/import_export/text/import.rs:174-184`): normal
+    /// decks only (`:149-160`); a number is an id first, then a deck named that number.
     fn deck_id_by_name_or_id(&self, value: &str) -> Result<Option<DeckId>> {
-        if let Some(deck) = self.get_deck_by_name(value)? {
-            return Ok(Some(deck.id));
-        }
+        let normal = |deck: Option<Deck>| deck.filter(|d| !d.is_filtered()).map(|d| d.id);
         match value.parse::<i64>() {
             Ok(id) => {
                 in_range(|| format!("deck {value:?} in the CSV"), "id", id)?;
-                Ok(self.get_deck(DeckId(id))?.map(|d| d.id))
+                match normal(self.get_deck(DeckId(id))?) {
+                    Some(found) => Ok(Some(found)),
+                    None => Ok(normal(self.get_deck_by_name(&id.to_string())?)),
+                }
             }
-            Err(_) => Ok(None),
+            Err(_) => Ok(normal(self.get_deck_by_name(value)?)),
         }
     }
 
@@ -506,7 +510,7 @@ struct CsvImporter<'a> {
     /// Notes added by this import; duplicates only match notes that existed before.
     added: HashSet<NoteId>,
     notetypes: HashMap<String, Option<Notetype>>,
-    decks: HashMap<String, DeckId>,
+    decks: HashMap<String, Option<DeckId>>,
     /// Deck names cleaned up on creation (A-Q20, reported per A-P08.02).
     renamed_decks: u32,
     log: ImportLog,
@@ -529,27 +533,32 @@ impl CsvImporter<'_> {
         }
     }
 
-    fn deck_for(&mut self, col: &mut Collection, record: &[String]) -> Result<DeckId> {
-        let name = match cell(record, self.meta.deck_column).map(str::trim) {
-            Some(value) if !value.is_empty() => value.to_owned(),
+    /// The row's deck, like Anki's `get_or_create_deck_id` (`text/import.rs:276-290`): an unknown
+    /// name is created; an unknown id (a row cell only) is `None`, so the row is skipped.
+    fn deck_for(&mut self, col: &mut Collection, record: &[String]) -> Result<Option<DeckId>> {
+        let (name, from_row) = match cell(record, self.meta.deck_column).map(str::trim) {
+            Some(value) if !value.is_empty() => (value.to_owned(), true),
             _ => match (self.meta.deck_id, &self.meta.deck_name) {
-                (Some(id), _) => return Ok(id),
-                (None, Some(name)) if !name.is_empty() => name.clone(),
-                _ => return col.current_deck_id(),
+                (Some(id), _) => return Ok(Some(id)),
+                (None, Some(name)) if !name.is_empty() => (name.clone(), false),
+                _ => return col.current_deck_id().map(Some),
             },
         };
         if let Some(&id) = self.decks.get(&name) {
             return Ok(id);
         }
         let id = match col.deck_id_by_name_or_id(&name)? {
-            Some(id) => id,
+            Some(id) => Some(id),
+            // The `#deck:` header creates even a number (`:161-167`); a row id doesn't.
+            None if from_row && name.parse::<i64>().is_ok() => None,
             None => {
-                // A-Q20: `A::::B` is created as `A::B`; report the cleanup.
-                let created = col.get_or_create_normal_deck(&name)?;
-                if crate::decks::NativeDeckName::from_human_name(&name)?.human_name() != name {
+                // A-Q20: `A::::B` is created as `A::B`; report the cleanup. A filtered deck's
+                // name gets a new normal deck made unique with `+`, as Anki's `add_deck_inner`.
+                let native = crate::decks::NativeDeckName::from_human_name(&name)?;
+                if native.human_name() != name {
                     self.renamed_decks = self.renamed_decks.saturating_add(1);
                 }
-                created
+                Some(col.add_normal_deck_inner(native)?)
             }
         };
         self.decks.insert(name, id);
@@ -610,7 +619,10 @@ impl CsvImporter<'_> {
                 .push(log_note(NoteId(0), &fields));
             return Ok(());
         }
-        let deck_id = self.deck_for(col, record)?;
+        let Some(deck_id) = self.deck_for(col, record)? else {
+            self.log.missing_deck.push(log_note(NoteId(0), &fields));
+            return Ok(());
+        };
         let tags = self.tags_for(record);
         let guid = cell(record, self.meta.guid_column)
             .map(str::trim)

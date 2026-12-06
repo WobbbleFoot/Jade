@@ -1354,6 +1354,11 @@ export type ImportLog = {
 	conflicting: LogNote[],
 	firstFieldMatch: LogNote[],
 	missingNotetype: LogNote[],
+	/**
+	 *  Text rows naming a deck id that isn't a normal deck: skipped, like Anki's
+	 *  `missing_deck` (`rslib/src/import_export/text/import.rs:257-267`).
+	 */
+	missingDeck: LogNote[],
 	emptyFirstField: LogNote[],
 	foundNotes: number,
 	/**
