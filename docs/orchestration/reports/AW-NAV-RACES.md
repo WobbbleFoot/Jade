@@ -42,4 +42,4 @@
 _SLOT_
 
 ## Follow-ups (named, not built)
-- **#5 leftover (harmless):** with `||=`, a `settleEntry` set true whose render never comes (a screen change commits first) stays until the next nav render. That render then re-runs the same scroll restore and heading follow that the change's `after` runs. A one-line `settleEntry.current = false` in `changeScreen`'s commit would close it. I'll build it if the master wants it in this step.
+- (moved: the #5 leftover is fixed in this step at the master's request, see N2.)
