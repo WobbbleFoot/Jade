@@ -396,7 +396,7 @@ export function AppFrame({
     if (sameRoute(target, onShow)) {
       // A screen that mounts anew on the same route (a replaced Study entry: Study is keyed on its
       // entry) settles like a screen change once rendered. One that stays (the screen on show
-      // chosen again, even as a new entry while a change waits) changes nothing, as before.
+      // chosen again: `go` keeps its entry) changes nothing, as before.
       const newEntry = screenKey(next, target) !== screenKey(navNow.current, onShow);
       if (pending.current !== null) cancelScreenChange();
       if (newEntry && rendered.current === routeKey(onShow))
@@ -456,7 +456,14 @@ export function AppFrame({
   };
   const go = (screen: ScreenId, param?: string) => {
     if (screen === "insights" && !insightsEnabled) return;
-    move((state) => navigate(state, { screen, param }), "forward");
+    const to = { screen, param };
+    // The entry on show chosen again while a change waits: that change and its entry go (`move`
+    // cancels it), and the history and the screen stay as they are (Study isn't mounted anew).
+    move(
+      (state) =>
+        sameRoute(currentRoute(navNow.current), to) ? navNow.current : navigate(state, to),
+      "forward",
+    );
   };
   // Study opens on the deck the screen asked for (null: Study All), else the deck being looked at,
   // else the collection's current deck; its full name is the Reviewer's heading. A name that
