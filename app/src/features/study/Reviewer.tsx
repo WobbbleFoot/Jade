@@ -746,7 +746,7 @@ export function Reviewer({
     setAnswerAt({ seq: snap.shownSeq, top });
   };
   // `answerAt.top` is measured in the card frame; the frame's host sits below the anchor padding
-  // and the tile's padding, so read where it is in the view now and measure from the card area.
+  // and the tile's hairline, so read where it is in the view now and measure from the card area.
   useEffect(() => {
     const el = scroller.current;
     if (!el || answerAt?.seq !== snap.shownSeq) return;
