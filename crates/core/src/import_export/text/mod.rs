@@ -702,8 +702,12 @@ impl CsvImporter<'_> {
             tags,
             ..Note::default()
         };
-        // Nested op: joins the import's transaction and undo entry.
-        let id = col.add_note(&mut note, deck_id)?.output;
+        // Nested op: joins the import's transaction and undo entry. Like Anki's text import, it
+        // doesn't record the note type's last deck or the current note type.
+        col.transact(Op::AddNote, |col| {
+            col.add_note_with_cards(&mut note, deck_id)
+        })?;
+        let id = note.id;
         self.added.insert(id);
         Ok(id)
     }

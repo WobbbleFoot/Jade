@@ -669,3 +669,104 @@ fn removing_the_current_notetype_picks_the_first_by_id_not_by_name() {
     // By name it would be "Alpha" (ids[1]); the reference's table order gives "Zeta".
     assert_eq!(col.current_notetype_id().unwrap(), Some(ids[0]));
 }
+
+// NOTE-UPDATE-LASTDECK: the user ops' new cards. Saving a note type passes no target deck, so they
+// go to Default (Anki rslib/src/notetype/schemachange.rs:158-161 -> notetype/cardgen.rs:269-290,
+// `None` at :286); changing the note type uses the new type's last deck, else Default
+// (notetypechange.rs:265-266). Neither uses the current deck.
+
+fn deck(col: &mut Collection, name: &str) -> DeckId {
+    col.add_deck(name).unwrap().output
+}
+
+fn card_deck(col: &Collection, nid: NoteId, ord: u16) -> DeckId {
+    col.get_cards_of_note(nid)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.template_idx == ord)
+        .unwrap()
+        .deck_id
+}
+
+#[test]
+fn saving_a_notetype_puts_generated_cards_in_default_not_the_current_deck() {
+    let mut col = col();
+    let ntid = basic_reversed(&mut col);
+    // Back is empty, so the note has card 1 only (in Default).
+    let nid = add(&mut col, ntid, &["f", ""]);
+    let a = deck(&mut col, "A");
+    let current = deck(&mut col, "Current");
+    col.set_current_deck(current).unwrap();
+    let last = deck(&mut col, "Last");
+    col.set_config_json(
+        &format!("_nt_{}_lastDeck", ntid.0),
+        serde_json::json!(last.0),
+    )
+    .unwrap();
+    // Card 3 joins card 1 in Default (their shared deck); moved to A, the two share no deck, so
+    // card 4 has no shared deck to follow.
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    nt.templates.push(template("Card 3", "{{Front}}!"));
+    col.update_notetype(nt).unwrap();
+    assert_eq!(ords(&col, nid), [0, 2]);
+    let card3 = col
+        .get_cards_of_note(nid)
+        .unwrap()
+        .into_iter()
+        .find(|c| c.template_idx == 2)
+        .unwrap()
+        .id;
+    col.set_deck(&[card3], a).unwrap();
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    nt.templates.push(template("Card 4", "{{Front}}?"));
+    col.update_notetype(nt).unwrap();
+    assert_eq!(ords(&col, nid), [0, 2, 3]);
+    assert_eq!(card_deck(&col, nid, 3), DeckId::DEFAULT);
+}
+
+fn change_to_basic_reversed(col: &mut Collection) -> (NotetypeId, NotetypeId, NoteId) {
+    let from = basic_reversed(col);
+    let to = basic_reversed(col);
+    // The change maps no old card to a new one, so both are deleted and card generation gives
+    // the note new ones, with no sibling deck to follow.
+    let nid = add(col, from, &["f", "b"]);
+    let current = deck(col, "Current");
+    col.set_current_deck(current).unwrap();
+    (from, to, nid)
+}
+
+fn change(col: &mut Collection, from: NotetypeId, to: NotetypeId, nid: NoteId) {
+    col.change_notetype(ChangeNotetypeRequest {
+        note_ids: vec![nid],
+        old_notetype_id: from,
+        new_notetype_id: to,
+        new_fields: vec![Some(0), Some(1)],
+        new_templates: Some(vec![None, None]),
+    })
+    .unwrap();
+}
+
+#[test]
+fn changing_the_notetype_puts_new_cards_in_the_new_types_last_deck() {
+    let mut col = col();
+    let (from, to, nid) = change_to_basic_reversed(&mut col);
+    let last = deck(&mut col, "Last");
+    col.set_config_json(&format!("_nt_{}_lastDeck", to.0), serde_json::json!(last.0))
+        .unwrap();
+    change(&mut col, from, to, nid);
+    assert_eq!(ords(&col, nid), [0, 1]);
+    assert_eq!(card_deck(&col, nid, 0), last);
+    assert_eq!(card_deck(&col, nid, 1), last);
+}
+
+#[test]
+fn changing_the_notetype_without_a_last_deck_puts_new_cards_in_default() {
+    let mut col = col();
+    let (from, to, nid) = change_to_basic_reversed(&mut col);
+    col.remove_config(&format!("_nt_{}_lastDeck", to.0))
+        .unwrap();
+    change(&mut col, from, to, nid);
+    assert_eq!(ords(&col, nid), [0, 1]);
+    assert_eq!(card_deck(&col, nid, 0), DeckId::DEFAULT);
+    assert_eq!(card_deck(&col, nid, 1), DeckId::DEFAULT);
+}

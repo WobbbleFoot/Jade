@@ -911,9 +911,8 @@ impl Collection {
                 }
             };
             let last_deck = self
-                .get_config_json(&format!("_nt_{}_lastDeck", ntid.0))?
-                .and_then(|value| value.as_i64())
-                .map_or(DeckId::DEFAULT, DeckId);
+                .last_deck_added_to_for_notetype(ntid)?
+                .unwrap_or(DeckId::DEFAULT);
             let ctx = CardGenContext::new(&notetype);
             let templates = notetype.templates.len();
             // A card row that doesn't decode skips the note type the same way.

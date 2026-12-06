@@ -381,6 +381,31 @@ impl Collection {
         })
     }
 
+    /// The deck the note type's notes were last added to (`_nt_<id>_lastDeck`), as Anki's
+    /// `get_last_deck_added_to_for_notetype` (rslib/src/config/notetype.rs:61-64). Card
+    /// generation falls back on Default when it is unset or not a normal deck.
+    pub(crate) fn last_deck_added_to_for_notetype(&self, id: NotetypeId) -> Result<Option<DeckId>> {
+        Ok(self
+            .get_config_json(&format!("_nt_{}_lastDeck", id.0))?
+            .and_then(|value| value.as_i64())
+            .map(DeckId))
+    }
+
+    /// Records an add of a note of type `ntid` to `did`, as Anki's `add_note_inner`
+    /// (rslib/src/notes/mod.rs:389-391): the note type's last deck, the deck's last note type
+    /// (`_deck_<did>_lastNotetype`, config/deck.rs:33-40) and the current note type. Each key is
+    /// written only if it changes (Anki `set_config_undoable`). Call inside `transact`.
+    pub(crate) fn record_note_added(&mut self, ntid: NotetypeId, did: DeckId) -> Result<()> {
+        let ntid_json = serde_json::json!(ntid.0);
+        self.put_config_json_if_changed(
+            &format!("_nt_{}_lastDeck", ntid.0),
+            &serde_json::json!(did.0),
+        )?;
+        self.put_config_json_if_changed(&format!("_deck_{}_lastNotetype", did.0), &ntid_json)?;
+        self.put_config_json_if_changed(ConfigKey::CurrentNotetypeId.as_str(), &ntid_json)?;
+        Ok(())
+    }
+
     /// Removes a deleted note type's aux config: the `_nt_<id>_*` keys, as Anki's
     /// `clear_aux_config_for_notetype` (rslib/src/config/notetype.rs:57-59, strict bounds per
     /// storage/config/mod.rs:59-67, so the exact key `_nt_<id>_` stays), and its add-on blob,

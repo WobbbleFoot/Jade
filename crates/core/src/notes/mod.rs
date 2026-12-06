@@ -393,12 +393,21 @@ impl Collection {
     }
 
     pub(crate) fn add_note_inner(&mut self, note: &mut Note, deck_id: DeckId) -> Result<NoteId> {
+        self.add_note_with_cards(note, deck_id)?;
+        self.record_note_added(note.notetype_id, deck_id)?;
+        Ok(note.id)
+    }
+
+    /// [`Collection::add_note_inner`] without recording the add in the config: Anki's text
+    /// import adds its notes so (rslib/src/import_export/text/import.rs:372-379). Call inside
+    /// `transact`.
+    pub(crate) fn add_note_with_cards(&mut self, note: &mut Note, deck_id: DeckId) -> Result<()> {
         self.prepare_note_for_save(note)?;
         note.mtime = self.now_secs();
         note.usn = Usn::PENDING;
         self.add_note_only(note)?;
         self.generate_cards_for_note(note, deck_id)?;
-        Ok(note.id)
+        Ok(())
     }
 
     pub(crate) fn update_note_inner(&mut self, note: &mut Note) -> Result<()> {
@@ -422,7 +431,11 @@ impl Collection {
         let notetype = self.require_notetype(note.notetype_id)?;
         crate::storage::fill_sort_field_and_checksum(note, &notetype);
         self.update_note_only(note)?;
-        let deck_id = self.current_deck_id()?;
+        // Anki `update_note_inner` (rslib/src/notes/mod.rs:441-442): a new card with no deck
+        // override or shared sibling deck goes to the note type's last deck, else Default.
+        let deck_id = self
+            .last_deck_added_to_for_notetype(note.notetype_id)?
+            .unwrap_or(DeckId::DEFAULT);
         self.generate_cards_for_note(note, deck_id)?;
         Ok(())
     }

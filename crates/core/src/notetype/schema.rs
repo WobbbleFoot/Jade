@@ -326,7 +326,9 @@ impl Collection {
         }
         match mode {
             SchemaSave::UserOp => {
-                let deck_id = self.current_deck_id()?;
+                // Anki passes no target deck here (rslib/src/notetype/cardgen.rs:286, from
+                // schemachange.rs:158-161): no override or shared deck means Default.
+                let deck_id = DeckId::DEFAULT;
                 for nid in note_ids {
                     let note = self.require_note(nid)?;
                     self.generate_cards_for_note(&note, deck_id)?;
@@ -380,8 +382,8 @@ impl Collection {
     /// - template map: the user op refuses one with a cloze side; the import takes Anki's
     ///   `TemplateMap` (:46-70): a card whose ord the map names moves, one with an old ord the
     ///   map leaves out is deleted, any other (a cloze number, an orphan) stays as it is;
-    /// - new cards: the user op's go to the current deck; the import's to the note type's
-    ///   "last deck added to", else Default (`get_last_deck_added_to_for_notetype`, :265);
+    /// - new cards: in both, to the new note type's "last deck added to", else Default
+    ///   (`get_last_deck_added_to_for_notetype`, :265);
     /// - the schema is marked modified in both, as Anki (:222).
     ///
     /// The per-note loop (it generates cards) reports to `job` and stops when it is cancelled
@@ -443,13 +445,9 @@ impl Collection {
         // every ord: they are cloze numbers); the rest are deleted.
         self.set_schema_modified()?;
         let now = self.now_secs();
-        let deck_id = match mode {
-            SchemaSave::UserOp => self.current_deck_id()?,
-            SchemaSave::Import => self
-                .get_config_json(&format!("_nt_{}_lastDeck", new.id.0))?
-                .and_then(|value| value.as_i64())
-                .map_or(DeckId::DEFAULT, DeckId),
-        };
+        let deck_id = self
+            .last_deck_added_to_for_notetype(new.id)?
+            .unwrap_or(DeckId::DEFAULT);
         for (i, &nid) in request.note_ids.iter().enumerate() {
             super::card_generation_tick(job, i, request.note_ids.len())?;
             let mut note = self.require_note(nid)?;
