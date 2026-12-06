@@ -48,6 +48,16 @@ const QUEUE_DAY_LEARN: i8 = 3;
 const QUEUE_PREVIEW: i8 = 4;
 const DAY_SECS: i64 = 86_400;
 
+/// Text processing applied to both the sort field and the fields before matching (Anki's
+/// `ProcessTextFlags`, anki-ref `rslib/src/search/sqlwriter.rs:219-225`).
+#[derive(Debug, Clone, Copy, Default)]
+struct TextFlags {
+    /// Combining marks removed from the term and the columns (`nc:`, ignore accents).
+    no_combining: bool,
+    /// Cloze markup replaced by its text (`sc:`).
+    strip_clozes: bool,
+}
+
 /// Builds the full `SELECT` for `nodes` with its bound arguments.
 pub(crate) fn build_query(
     col: &Collection,
@@ -690,9 +700,11 @@ impl<'a> SqlWriter<'a> {
                 write!(self.sql, "regexp({p}, n.flds)").ok();
             }
             SearchNode::NoCombining(text) => {
-                let glob = without_combining(&nfc(text)).into_owned();
-                let m = self.text_match("strip_combining(n.flds)", &glob, true);
-                self.sql.push_str(&m);
+                let flags = TextFlags {
+                    no_combining: true,
+                    strip_clozes: false,
+                };
+                self.write_sfld_or_flds(&nfc(text), flags);
             }
             SearchNode::WordBoundary(word) => {
                 let word = nfc(word);
@@ -704,16 +716,7 @@ impl<'a> SqlWriter<'a> {
                 let p = self.arg(format!(r"(?i)\b{}\b", glob_to_re(&word)));
                 write!(self.sql, "regexp({p}, {flds})").ok();
             }
-            SearchNode::StripClozes(text) => {
-                let text = nfc(text);
-                let m = if self.ignore_accents {
-                    let text = without_combining(&text);
-                    self.text_match("strip_combining(strip_clozes(n.flds))", &text, true)
-                } else {
-                    self.text_match("strip_clozes(n.flds)", &text, true)
-                };
-                self.sql.push_str(&m);
-            }
+            SearchNode::StripClozes(text) => self.write_strip_clozes(&nfc(text))?,
             SearchNode::CustomData(key) => {
                 let k = self.arg(json_key_path(key));
                 write!(self.sql, "{} IS NOT NULL", custom_data_expr(&k)).ok();
@@ -727,27 +730,6 @@ impl<'a> SqlWriter<'a> {
             || matches!(node, SearchNode::Deck(deck) if is_every_deck(deck));
         self.cards_filtered |= side != TermSide::Notes && !whole;
         Ok(())
-    }
-
-    /// `expr` matched against the glob `text` (case-insensitive). `contains` wraps it in `*…*`.
-    /// ASCII uses `LIKE` (fast, ASCII case folding); anything else uses a `(?i)` regex so
-    /// non-ASCII letters fold too.
-    fn text_match(&mut self, expr: &str, text: &str, contains: bool) -> String {
-        if text.is_ascii() {
-            let like = glob_to_like(text);
-            let like = if contains { format!("%{like}%") } else { like };
-            let p = self.arg(like);
-            format!("{expr} LIKE {p} ESCAPE '\\'")
-        } else {
-            let re = glob_to_re(text);
-            let re = if contains {
-                format!("(?is){re}")
-            } else {
-                format!("(?is)^{re}$")
-            };
-            let p = self.arg(re);
-            format!("regexp({p}, {expr})")
-        }
     }
 
     /// Anki: `n.sfld LIKE ?` or `n.flds LIKE ?`, with the text wrapped in `%`. With
@@ -773,6 +755,67 @@ impl<'a> SqlWriter<'a> {
         } else {
             let p = self.arg(format!("(?is){}", glob_to_re(&text)));
             write!(self.sql, "regexp({p}, {flds})").ok();
+        }
+    }
+
+    /// `sc:` (anki-ref `rslib/src/search/sqlwriter.rs:152-156`): `write_unqualified` with
+    /// clozes stripped, on cloze note types only (:243-252). Anki joins no ids into an empty
+    /// `()`, invalid SQL; with no cloze note type Jade writes `false` (no rows).
+    fn write_strip_clozes(&mut self, text: &str) -> Result<()> {
+        let mut ids = Vec::new();
+        for nt in self.col.storage.get_notetype_names_with_use()? {
+            if let Some(nt) = self.col.storage.get_notetype(nt.id)?
+                && nt.is_cloze()
+            {
+                ids.push(nt.id.0);
+            }
+        }
+        if ids.is_empty() {
+            self.sql.push_str("false");
+            return Ok(());
+        }
+        write!(self.sql, "n.mid IN ({}) AND ", join_ids(&ids)).ok();
+        let flags = TextFlags {
+            no_combining: self.ignore_accents,
+            strip_clozes: true,
+        };
+        self.write_sfld_or_flds(text, flags);
+        Ok(())
+    }
+
+    /// Anki's `write_unqualified` with `ProcessTextFlags` (anki-ref
+    /// `rslib/src/search/sqlwriter.rs:200-299`, no excluded fields): the term, wrapped in
+    /// `*…*`, against the sort field or the fields, each passed through the same text
+    /// processing. ASCII uses `LIKE`; anything else a `(?is)` regex on both columns.
+    fn write_sfld_or_flds(&mut self, text: &str, flags: TextFlags) {
+        let process = |column: &str| {
+            let mut expr = column.to_string();
+            if flags.strip_clozes {
+                expr = format!("strip_clozes({expr})");
+            }
+            if flags.no_combining {
+                expr = format!("strip_combining({expr})");
+            }
+            expr
+        };
+        // SQLite's text form of a numeric sort field, as Anki's `cast(n.sfld as text)`.
+        let sfld = process("cast(n.sfld as text)");
+        let flds = process("n.flds");
+        let text = if flags.no_combining {
+            without_combining(text)
+        } else {
+            std::borrow::Cow::Borrowed(text)
+        };
+        if text.is_ascii() {
+            let p = self.arg(format!("%{}%", glob_to_like(&text)));
+            write!(
+                self.sql,
+                "({sfld} LIKE {p} ESCAPE '\\' OR {flds} LIKE {p} ESCAPE '\\')"
+            )
+            .ok();
+        } else {
+            let p = self.arg(format!("(?is){}", glob_to_re(&text)));
+            write!(self.sql, "(regexp({p}, {sfld}) OR regexp({p}, {flds}))").ok();
         }
     }
 

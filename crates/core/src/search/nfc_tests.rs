@@ -13,7 +13,7 @@ use super::sqlwriter::SearchMode;
 use crate::collection::Collection;
 use crate::ids::{DeckId, NotetypeId};
 use crate::notes::Note;
-use crate::notetype::{CardTemplate, NoteField, Notetype};
+use crate::notetype::{CardTemplate, NoteField, Notetype, NotetypeKind};
 use crate::ops::Op;
 use crate::time::FixedClock;
 
@@ -30,7 +30,13 @@ struct Fx {
     other_cid: i64,
 }
 
-fn notetype(col: &mut Collection, name: &str, fields: &[&str], template: &str) -> NotetypeId {
+fn notetype(
+    col: &mut Collection,
+    name: &str,
+    fields: &[&str],
+    template: &str,
+    kind: NotetypeKind,
+) -> NotetypeId {
     let mut nt = Notetype {
         name: name.into(),
         fields: fields
@@ -46,6 +52,7 @@ fn notetype(col: &mut Collection, name: &str, fields: &[&str], template: &str) -
         }],
         ..Notetype::default()
     };
+    nt.config.kind = kind;
     col.transact(Op::AddNotetype, |col| col.add_notetype_inner(&mut nt))
         .unwrap();
     nt.id
@@ -87,8 +94,17 @@ fn fixture(decomposed: bool) -> Fx {
         s("Caf\u{e9}", "Cafe\u{301}"),
         &[s("R\u{e9}sum\u{e9}", "Re\u{301}sume\u{301}"), "Back"],
         s("R\u{e9}ponse", "Re\u{301}ponse"),
+        // Cloze, so the `sc:` row searches it (`sc:` reads cloze note types only, anki-ref
+        // `rslib/src/search/sqlwriter.rs:243-252`).
+        NotetypeKind::Cloze,
     );
-    let plain = notetype(&mut col, "Plain", &["Front", "Back"], "Card 1");
+    let plain = notetype(
+        &mut col,
+        "Plain",
+        &["Front", "Back"],
+        "Card 1",
+        NotetypeKind::Normal,
+    );
     let deck = col
         .add_deck(s("D\u{e9}j\u{e0}", "De\u{301}ja\u{300}"))
         .unwrap()

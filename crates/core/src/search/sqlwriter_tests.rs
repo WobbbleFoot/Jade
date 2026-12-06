@@ -368,10 +368,12 @@ fn regex_nocombining_word_boundary_strip_clozes() {
     assert_eq!(f.cards("nc:cafe"), vec![f.cafe_susp]);
     assert_eq!(f.cards("w:eat"), vec![f.comer_learn]);
     assert_eq!(f.cards("w:ea"), Vec::<i64>::new());
-    assert_eq!(f.cards("sc:secret*100"), vec![f.naive_filtered]);
-    // Plain text sees the cloze markup; `sc:` searches the cloze text.
+    // `sc:` searches cloze note types only (anki-ref `rslib/src/search/sqlwriter.rs:243-252`):
+    // the naive note is a Vocab note, so it is skipped (cloze notes: `sc_only_matches_*`).
+    assert_eq!(f.cards("sc:secret*100"), Vec::<i64>::new());
+    // Plain text sees the cloze markup.
     assert_eq!(f.cards(r#""secret 100%""#), Vec::<i64>::new());
-    assert_eq!(f.cards(r#""sc:secret 100%""#), vec![f.naive_filtered]);
+    assert_eq!(f.cards(r#""sc:secret 100%""#), Vec::<i64>::new());
 }
 
 /// `deck:` includes children and cards whose home deck (`odid`) matches.
@@ -2981,4 +2983,81 @@ fn page_total_sql_injection_is_inert() {
         }
     }
     assert_eq!(f.cards("").len(), 6);
+}
+
+/// Adds the stock Cloze note type and one note per `(text, back)` pair; returns the note ids.
+fn cloze_notes(f: &mut Fx, notes: &[(&str, &str)]) -> Vec<i64> {
+    let nt = f
+        .col
+        .stock_notetype(crate::notetype::StockNotetypeKind::Cloze)
+        .unwrap();
+    let ntid = f.col.add_notetype(nt).unwrap().output;
+    notes
+        .iter()
+        .map(|(text, back)| {
+            let mut note = Note {
+                notetype_id: ntid,
+                fields: vec![(*text).to_string(), (*back).to_string()],
+                ..Note::default()
+            };
+            f.col.add_note(&mut note, f.spanish).unwrap();
+            note.id.0
+        })
+        .collect()
+}
+
+/// SEARCH-SC-CLOZE-ONLY: `sc:` keeps cloze note types only (anki-ref
+/// `rslib/src/search/sqlwriter.rs:243-252`); the Vocab note with the same text is skipped.
+#[test]
+fn sc_only_matches_cloze_notetypes() {
+    let mut f = fixture();
+    let ids = cloze_notes(&mut f, &[("{{c1::secret}} 100%", "")]);
+    assert_eq!(f.notes("sc:secret*100"), ids);
+    assert_eq!(f.notes(r#""sc:secret 100%""#), ids);
+    assert_eq!(f.notes("sc:c1"), Vec::<i64>::new());
+}
+
+/// `sc:` matches the sort field too (anki-ref `sqlwriter.rs:231-241, 292-296`): the sort
+/// field is stored without HTML, so a word split by a tag is found there only.
+#[test]
+fn sc_searches_sort_field() {
+    let mut f = fixture();
+    let ids = cloze_notes(&mut f, &[("<b>sec</b>ret {{c1::x}}", "")]);
+    assert_eq!(f.notes("sc:secret"), ids);
+    assert_eq!(f.notes(r#""sc:secret x""#), ids);
+}
+
+/// No cloze note type: `sc:` finds nothing and does not fail (Anki writes an empty clause,
+/// which is invalid SQL; Jade returns no rows).
+#[test]
+fn sc_without_cloze_notetypes_matches_nothing() {
+    let mut f = fixture();
+    assert_eq!(f.notes("sc:secret"), Vec::<i64>::new());
+    assert_eq!(f.notes("sc:*"), Vec::<i64>::new());
+    assert_eq!(f.notes("-sc:secret").len(), 5);
+}
+
+/// The `sc:` and `nc:` text stays a bound parameter.
+#[test]
+fn sc_rejects_injection() {
+    let mut f = fixture();
+    cloze_notes(&mut f, &[("{{c1::secret}}", "")]);
+    for attempt in [
+        r#"sc:"x' OR 1=1 --""#,
+        r#"sc:"'); DROP TABLE notes; --""#,
+        "sc:\"\u{e9}' OR '1'='1\"",
+        r#"nc:"x' OR 1=1 --""#,
+    ] {
+        assert_eq!(f.notes(attempt), Vec::<i64>::new(), "{attempt}");
+    }
+    assert_eq!(f.cards("").len(), 7);
+}
+
+/// `nc:` matches the sort field too (anki-ref `sqlwriter.rs:149-151` via `write_unqualified`,
+/// :292-296): only the HTML-free sort field holds the whole word.
+#[test]
+fn nc_searches_sort_field() {
+    let mut f = fixture();
+    let ids = cloze_notes(&mut f, &[("<b>\u{fc}n</b>ique {{c1::x}}", "")]);
+    assert_eq!(f.notes("nc:unique"), ids);
 }

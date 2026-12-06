@@ -50,6 +50,9 @@ fn notetype(col: &mut Collection) -> NotetypeId {
         }],
         ..Notetype::default()
     };
+    // Cloze, so `sc:` searches these notes (cloze note types only, anki-ref
+    // `rslib/src/search/sqlwriter.rs:243-252`).
+    nt.config.kind = crate::notetype::NotetypeKind::Cloze;
     col.transact(Op::AddNotetype, |col| col.add_notetype_inner(&mut nt))
         .unwrap();
     nt.id
@@ -185,6 +188,25 @@ fn on_strip_clozes_ignores_accents() {
         ("sc:ete", vec![f.accented, f.plain]),
         ("sc:\u{e9}t\u{e9}", vec![f.accented, f.plain]),
         ("sc:c1", vec![]),
+    ]);
+}
+
+// 3b. On: `sc:` also matches the sort field without accents (anki-ref
+// `rslib/src/search/sqlwriter.rs:152-156, 231-241, 292-296`): the word split by a tag is
+// whole only in the HTML-free sort field.
+#[test]
+fn sc_ignore_accents_on_sfld() {
+    let mut f = Fx::on();
+    let nt = f
+        .col
+        .stock_notetype(crate::notetype::StockNotetypeKind::Cloze)
+        .unwrap();
+    let ntid = f.col.add_notetype(nt).unwrap().output;
+    let split = note(&mut f.col, ntid, ["<b>\u{e9}t</b>\u{e9} {{c1::x}}", ""], "");
+    f.check(&[
+        ("sc:ete", vec![f.accented, f.plain, split]),
+        ("sc:\u{e9}t\u{e9}", vec![f.accented, f.plain, split]),
+        ("sc:\"ete x\"", vec![split]),
     ]);
 }
 
