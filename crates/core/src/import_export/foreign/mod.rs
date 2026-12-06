@@ -54,6 +54,14 @@ pub(crate) struct ImportSet {
     pub schema: u8,
     /// Foreign `col.crt` (seconds); review `due` days are relative to it.
     pub crt: TimestampSecs,
+    /// The package collection's own day settings, which Anki uses for its "today"
+    /// (`gather.rs:42`, `scheduler/mod.rs:58-82`): `rollover` (`None` when missing or invalid;
+    /// Anki then uses 4, written back only to its temporary copy) and `creationOffset`
+    /// (minutes west), from the schema 18 `config` table or the schema 11 `col.conf` JSON.
+    pub rollover: Option<u8>,
+    pub creation_offset: Option<i32>,
+    /// `schedVer` is not 2 (missing means v1, as Anki's `scheduler_version`).
+    pub sched_v1: bool,
     pub notetypes: Vec<Notetype>,
     pub decks: Vec<Deck>,
     pub presets: Vec<DeckConfig>,
@@ -70,6 +78,25 @@ pub(crate) struct ImportSet {
 }
 
 impl ImportSet {
+    /// Fills the day settings from the config rows (values are JSON text); an invalid value
+    /// counts as missing, as Anki's `get_config_optional`.
+    fn read_timing_config(&mut self) {
+        let value = |key: &str| {
+            self.extras
+                .config
+                .iter()
+                .find(|(k, ..)| k == key)
+                .map(|(.., v)| v.as_str())
+        };
+        let rollover = value("rollover").and_then(|v| serde_json::from_str(v).ok());
+        let creation_offset = value("creationOffset").and_then(|v| serde_json::from_str(v).ok());
+        let sched_v1 =
+            value("schedVer").and_then(|v| serde_json::from_str::<u8>(v).ok()) != Some(2);
+        self.rollover = rollover;
+        self.creation_offset = creation_offset;
+        self.sched_v1 = sched_v1;
+    }
+
     /// Counts `n` fixes of `kind` (zero is ignored).
     pub(crate) fn add_fix(&mut self, kind: crate::import_export::ImportFixKind, n: u32) {
         if n > 0 {
@@ -123,6 +150,7 @@ impl ImportSet {
         set.cards = read_cards(&db)?;
         set.revlog = read_revlog(&db)?;
         set.extras = extras::read(&db, ver)?;
+        set.read_timing_config();
         validate::check_ranges(&set)?;
         validate::count_fixes(&db, ver, &mut set)?;
         let dropped = set.others.dropped;

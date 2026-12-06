@@ -671,3 +671,62 @@ fn schema11_field_and_template_ids_are_read_exactly() {
         assert_eq!(model(bad.clone()), (None, None), "{bad}");
     }
 }
+
+/// READ-SOURCE-TIMING: the package collection's own day settings (rollover, creationOffset,
+/// schedVer), as real Anki 26.09.4 wrote them (`tools/parity/gen_apkg_timing.py`).
+fn timing_of(name: &str) -> (Option<u8>, Option<i32>, bool, u8) {
+    let mut reader = PackageReader::open(&fixture(name)).unwrap();
+    let set = ImportSet::read_package(&mut reader).unwrap();
+    (set.rollover, set.creation_offset, set.sched_v1, set.schema)
+}
+
+#[test]
+fn schema18_package_timing_is_read_from_the_config_table() {
+    // The exporter copies creationOffset but never rollover (apkg/export.rs:87-91).
+    assert_eq!(
+        timing_of("apkg_timing_modern.apkg"),
+        (None, Some(-720), false, 18)
+    );
+}
+
+#[test]
+fn schema11_package_timing_is_read_from_col_conf() {
+    assert_eq!(
+        timing_of("apkg_timing_rollover.apkg"),
+        (Some(13), Some(-720), false, 11)
+    );
+    // schedVer 1, creationOffset null.
+    assert_eq!(timing_of("apkg_timing_v1.apkg"), (None, None, true, 11));
+}
+
+/// Missing or invalid values count as missing (Anki's `get_config_optional`); a missing
+/// `schedVer` is v1 (`scheduler_version`, config/mod.rs:213-216).
+#[test]
+fn missing_or_invalid_timing_config_reads_as_missing() {
+    let dir = TestDir::new();
+    let mut reader = PackageReader::open(&fixture("apkg_timing_rollover.apkg")).unwrap();
+    let temp = reader.extract_collection().unwrap();
+    let path = dir.file("col.anki2");
+    std::fs::copy(temp.path(), &path).unwrap();
+    let read = |conf: Value| {
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute("UPDATE col SET conf = ?1", [conf.to_string()])
+            .unwrap();
+        drop(db);
+        let set = ImportSet::read_collection_file(&path).unwrap();
+        (set.rollover, set.creation_offset, set.sched_v1)
+    };
+    assert_eq!(read(json!({})), (None, None, true));
+    assert_eq!(
+        read(json!({"rollover": "x", "creationOffset": 1.5, "schedVer": 3})),
+        (None, None, true)
+    );
+    assert_eq!(
+        read(json!({"rollover": 300, "creationOffset": null, "schedVer": 2})),
+        (None, None, false)
+    );
+    assert_eq!(
+        read(json!({"rollover": 0, "creationOffset": 60, "schedVer": 2})),
+        (Some(0), Some(60), false)
+    );
+}

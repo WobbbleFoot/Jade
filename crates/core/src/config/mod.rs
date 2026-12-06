@@ -482,7 +482,7 @@ impl Collection {
 }
 
 /// `rollover` default (ANALYSIS §3.5).
-const DEFAULT_ROLLOVER_HOUR: u8 = 4;
+pub(crate) const DEFAULT_ROLLOVER_HOUR: u8 = 4;
 /// Highest valid rollover hour.
 const MAX_ROLLOVER_HOUR: u8 = 23;
 /// `collapseTime` default: 20 minutes (ANALYSIS §3.5).

@@ -31,6 +31,8 @@ mod other_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod timing_tests;
+#[cfg(test)]
 mod update_tests;
 
 use std::collections::{HashMap, HashSet};
@@ -279,13 +281,24 @@ impl<'a> Merger<'a> {
         options: ImportAnkiPackageOptions,
         renamed: HashMap<String, String>,
     ) -> Result<Self> {
+        // The package collection's own day, as Anki computes it on the opened package
+        // (`gather.rs:42`, `scheduler/mod.rs:58-108`): its crt, creationOffset and rollover
+        // (missing: 4), with our local offset now. A v1 package with scheduled cards is first
+        // upgraded to v2, which sets a missing creationOffset to the local offset at crt
+        // (`apkg/import/mod.rs:161-176`, `scheduler/upgrade.rs:110-122`). Gap: a v1 package
+        // without scheduled cards keeps v1 timing (whole days since crt) in Anki; it is treated
+        // as upgraded here (READ-SOURCE-TIMING, apkg_timing.json t7).
         let ours = col.timing_today()?;
+        let creation_offset = match set.creation_offset {
+            None if set.sched_v1 => Some(col.clock().local_offset_mins_at(set.crt)),
+            offset => offset,
+        };
         let theirs = crate::scheduler::timing::sched_timing(
             set.crt,
-            col.get_config::<i32>(crate::config::ConfigKey::CreationOffset)?,
+            creation_offset,
             ours.now,
             col.clock().local_offset_mins_at(ours.now),
-            col.rollover_hour()?,
+            set.rollover.unwrap_or(crate::config::DEFAULT_ROLLOVER_HOUR),
         )?;
         let day_delta = i64::from(ours.days_elapsed) - i64::from(theirs.days_elapsed);
         Ok(Self {
