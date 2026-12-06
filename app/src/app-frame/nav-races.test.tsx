@@ -4,7 +4,7 @@
  * update the test runs when it chooses, `flush`); a read the frame waits on (the deck's name, core's
  * current deck, Study's deck) can land while it waits, or after the user has moved on.
  */
-import { act, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { useEffect, useState } from "react";
 import { toast } from "../design/primitives/Toast";
@@ -224,5 +224,31 @@ describe("AW-NAV-RACES 1: Study chosen again while a change away waits", () => {
     await settle();
     expect(screen.queryByRole("heading", { name: "decks screen" })).toBeNull();
     expect(screen.getByRole("heading", { level: 1, name: "study Spanish" })).toBeInTheDocument();
+  });
+});
+
+describe("AW-NAV-RACES 2: Build while a change away from Study waits", () => {
+  it("reveals bug: the waiting entry stays the change's, and the Study entry stays Study's", async () => {
+    installHeldApi();
+    await studySpanish();
+    dispatch("customStudy");
+    await settle();
+    await flush();
+    expect(await screen.findByText("fake custom study 1")).toBeInTheDocument();
+    dispatch("goDecks");
+    // Build while Decks waits: the user is leaving Study, so Build doesn't move them.
+    fireEvent.click(screen.getByRole("button", { name: "Build" }));
+    await settle();
+    await flush();
+    await settle();
+    await flush();
+    await heading("decks screen");
+    expect(screen.queryByRole("heading", { name: /^study/ })).toBeNull();
+    dispatch("goBack");
+    await flush();
+    await heading("study Spanish");
+    dispatch("goBack");
+    await flush();
+    await heading("today screen");
   });
 });

@@ -478,10 +478,13 @@ export function AppFrame({
         openStudy(name, replaceKey);
       });
   };
-  /** Opens Study on `param`; with `replaceKey`, in place of that entry while it is on show. */
+  /**
+   * Opens Study on `param`; with `replaceKey`, in place of that entry while it is on show and no
+   * change away from it waits (the user is leaving: neither entry is touched).
+   */
   const openStudy = (param: string | undefined, replaceKey: number | null) => {
     if (replaceKey === null) go("study", param);
-    else if (entryKey(pending.current ?? navNow.current) === replaceKey)
+    else if (pending.current === null && entryKey(navNow.current) === replaceKey)
       move((state) => replace(state, { screen: "study", param }), "forward");
   };
   // The window's width as it is now, not as of the last change event: an action in the ~50 ms
@@ -902,7 +905,7 @@ export function AppFrame({
             // Custom study built a deck and made it current: study it. From inside Study this
             // replaces the Study entry, so End Session does not land in the old one.
             onStudy={() => {
-              const studyEntry = studying ? entryKey(pending.current ?? navNow.current) : null;
+              const studyEntry = studying ? entryKey(navNow.current) : null;
               const studyParam = route.param;
               // An unreadable deck is never Study All (null): inside Study it keeps Study's own
               // heading; elsewhere it falls back to the usual one.
