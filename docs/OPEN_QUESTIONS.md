@@ -241,3 +241,4 @@ APKG-DECK-UPDATE-PARITY: re-importing a shared deck overwrites the user's existi
       which keeps a shared deck's cards in their real decks).
     - **Option C — keep Jade's export as it is** (documented difference).
     Helper's recommendation: A, or B if you prefer cards in their home decks; both are reversible.
+- **EXPORT-MEDIA-SUPERSET (owner decision):** a Jade export also carries files a note type's template or CSS references without a leading underscore (e.g. `<img src="logo.png">`); Anki exports only underscore files from note types. Options: keep (recommended: never leaves out a file a card may show) or match Anki.
