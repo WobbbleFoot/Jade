@@ -43,6 +43,14 @@ fn import(col: &mut Collection, content: &str, edit: impl FnOnce(&mut CsvMetadat
         .output
 }
 
+/// A GUID as one CSV cell, quoted the way the writer (and Anki's) quotes it: a GUID can start
+/// with `#`, which unquoted at the start of a line makes a comment line (FLAKE-CSV-FIRST-CELL-GUID).
+fn cell(guid: &str) -> String {
+    let mut row = String::new();
+    parse::write_record(&mut row, &[guid.to_owned()], CsvDelimiter::Tab);
+    row.trim_end().to_owned()
+}
+
 fn all_notes(col: &Collection) -> Vec<Note> {
     let mut stmt = col
         .storage
@@ -269,7 +277,10 @@ fn notetype_deck_and_guid_columns() {
     let cloze_guid = notes[1].guid.clone();
     let log = import(
         &mut col,
-        &format!("#separator:tab\n#guid column:1\n{cloze_guid}\tq\ta\n"),
+        &format!(
+            "#separator:tab\n#guid column:1\n{}\tq\ta\n",
+            cell(&cloze_guid)
+        ),
         |_| {},
     );
     assert_eq!(log.conflicting.len(), 1);
@@ -469,6 +480,11 @@ fn three_split(col: &mut Collection, front: &str, third: &str) -> (NoteId, Strin
     };
     let deck = |col: &Collection, name: &str| col.get_deck_by_name(name).unwrap().unwrap().id;
     let mut note = col.new_note(ntid).unwrap();
+    // FLAKE-CSV-FIRST-CELL-GUID: a fixed GUID that starts with `#`, so every caller writes it as
+    // a CSV cell the hard way. A random GUID starts with `#` about 3 times in 10,000 (a 9-digit
+    // base-91 GUID); unquoted at the start of a line it is a comment line to the reader, like
+    // Anki's csv reader (`.comment(Some(b'#'))`, rslib text/csv/import.rs:208).
+    note.guid = format!("#split-{front}");
     note.fields = s(&[front, "back", "y", third]);
     let nid = col.add_note(&mut note, deck(col, "A")).unwrap().output;
     let card2 = card_of(col, nid, 1).unwrap();
@@ -499,7 +515,10 @@ fn guid_match_update_puts_new_cards_in_the_row_deck() {
     let (nid, guid) = three_split(&mut col, "q", "");
     let log = import(
         &mut col,
-        &format!("{THREE_HEAD}#guid column:1\n{guid}\tq\tback\ty\tz\n"),
+        &format!(
+            "{THREE_HEAD}#guid column:1\n{}\tq\tback\ty\tz\n",
+            cell(&guid)
+        ),
         |_| {},
     );
     assert_eq!(log.updated.len(), 1);
@@ -560,7 +579,10 @@ fn identical_row_generates_missing_cards_without_touching_the_note() {
     };
     let before = row(&col);
     for content in [
-        format!("{THREE_HEAD}#guid column:1\n{guid}\tq\tback\ty\tz\n"),
+        format!(
+            "{THREE_HEAD}#guid column:1\n{}\tq\tback\ty\tz\n",
+            cell(&guid)
+        ),
         format!("{THREE_HEAD}q\tback\ty\tz\n"),
     ] {
         let log = import(&mut col, &content, |_| {});
@@ -586,7 +608,10 @@ fn update_deck_guards_shared_deck_override_and_other_modes() {
     col.set_deck(&[card2.id], a).unwrap();
     import(
         &mut col,
-        &format!("{THREE_HEAD}#guid column:1\n{guid}\tq\tback\ty\tz\n"),
+        &format!(
+            "{THREE_HEAD}#guid column:1\n{}\tq\tback\ty\tz\n",
+            cell(&guid)
+        ),
         |_| {},
     );
     assert_eq!(card_of(&col, nid, 2).unwrap().deck_id, a);
@@ -636,7 +661,8 @@ fn undoing_the_import_removes_generated_cards() {
         .unwrap();
     // An identical row (missing card only), then a changed row (field + card).
     let f = file(&format!(
-        "{THREE_HEAD}#guid column:1\n{guid}\tq\tback\ty\tz\n"
+        "{THREE_HEAD}#guid column:1\n{}\tq\tback\ty\tz\n",
+        cell(&guid)
     ));
     let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
     col.import_csv(&f.0, meta, &JobContext::none()).unwrap();
@@ -646,7 +672,8 @@ fn undoing_the_import_removes_generated_cards() {
 
     let (nid2, guid2) = three_split(&mut col, "q2", "");
     let f = file(&format!(
-        "{THREE_HEAD}#guid column:1\n{guid2}\tq2\tback\ty\tz\n"
+        "{THREE_HEAD}#guid column:1\n{}\tq2\tback\ty\tz\n",
+        cell(&guid2)
     ));
     let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
     col.import_csv(&f.0, meta, &JobContext::none()).unwrap();
@@ -1155,7 +1182,10 @@ const NO_FIRST: [Option<u32>; 4] = [None, Some(3), Some(4), Some(5)];
 fn import_no_first(col: &mut Collection, guid: &str, mode: CsvDupeResolution) -> ImportLog {
     import(
         col,
-        &format!("{THREE_HEAD}#guid column:1\n{guid}\tIGNORED\tB2\tY2\tZ2\n"),
+        &format!(
+            "{THREE_HEAD}#guid column:1\n{}\tIGNORED\tB2\tY2\tZ2\n",
+            cell(guid)
+        ),
         |m| {
             m.field_columns = NO_FIRST.to_vec();
             m.dupe_resolution = mode;
@@ -1238,7 +1268,10 @@ fn empty_first_cell_with_a_known_guid_is_skipped_like_anki() {
     let before = all_notes(&col);
     let log = import(
         &mut col,
-        &format!("{THREE_HEAD}#guid column:1\n{guid}\t\tB2\tY2\tZ2\n"),
+        &format!(
+            "{THREE_HEAD}#guid column:1\n{}\t\tB2\tY2\tZ2\n",
+            cell(&guid)
+        ),
         |m| {
             m.field_columns = vec![Some(2), Some(3), Some(4), Some(5)];
             m.dupe_resolution = CsvDupeResolution::Update;
