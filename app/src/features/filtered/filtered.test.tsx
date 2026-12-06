@@ -10,6 +10,7 @@ import { installMockIpc } from "../../ipc/mock/install";
 import type { FilteredApi } from "./api";
 import { CustomStudyDialog } from "./CustomStudyDialog";
 import { FilteredDeckSheet } from "./FilteredDeckSheet";
+import { STRINGS } from "./strings";
 
 configure({ asyncUtilTimeout: 5000 });
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
@@ -178,5 +179,65 @@ describe("CustomStudyDialog", () => {
       expect(within(dialog).getByRole("button", { name: "OK" })).toBeEnabled();
     });
     expect(onApplied).not.toHaveBeenCalled();
+  });
+  describe("structure (DESIGN_SYSTEM §3 grouped form, §5.11)", () => {
+    const OLD_TYPE =
+      /(^|\s)(text-(footnote|subheadline|callout|headline|body|title-[123]|large-title|numeral-xl)|shadow-raised)(\s|$)/;
+    const oldTokens = (root: Element) =>
+      [root, ...root.querySelectorAll("*")]
+        .map((el) => el.getAttribute("class") ?? "")
+        .filter((c) => OLD_TYPE.test(c));
+    const openCram = async (api: Partial<FilteredApi> = {}) => {
+      const { user } = setup(api);
+      const dialog = await screen.findByRole("dialog", { name: STRINGS.custom.title });
+      await user.click(
+        await within(dialog).findByRole("radio", { name: STRINGS.custom.kinds.cram }),
+      );
+      return { user, dialog };
+    };
+
+    it("sets the tag picker as a grouped list with hairlines, not an outlined box", async () => {
+      const { dialog } = await openCram();
+      const include = within(dialog).getByRole("group", { name: STRINGS.custom.include });
+      expect(include).not.toHaveClass("border");
+      expect(include).not.toHaveClass("border-separator");
+      const row = within(include).getByRole("checkbox", { name: "verbs" }).closest("label");
+      expect(row?.parentElement).toHaveClass("divide-y", "divide-separator");
+    });
+
+    it("renders no old type token, with tags, with no match and with no tags", async () => {
+      const { user, dialog } = await openCram();
+      expect(oldTokens(dialog)).toEqual([]);
+      const include = within(dialog).getByRole("group", { name: STRINGS.custom.include });
+      await user.type(within(include).getByRole("textbox"), "zzz");
+      expect(within(include).getByText(STRINGS.custom.noTagMatch)).toBeInTheDocument();
+      expect(oldTokens(dialog)).toEqual([]);
+    });
+
+    it("renders no old type token when the collection has no tags", async () => {
+      const { dialog } = await openCram({
+        schedulerCustomStudyDefaults: () =>
+          ok({ extendNew: 5, extendReview: 0, availableNew: 12, availableReview: 40, tags: [] }),
+      });
+      expect(within(dialog).getAllByText(STRINGS.custom.noTags)).toHaveLength(2);
+      expect(oldTokens(dialog)).toEqual([]);
+    });
+
+    it("sets the study choices in reading", async () => {
+      const { dialog } = await openCram();
+      for (const label of Object.values(STRINGS.custom.kinds)) {
+        expect(within(dialog).getByText(label)).toHaveClass("text-reading");
+      }
+    });
+
+    it("titles the sheet in section-title", async () => {
+      const { dialog } = await openCram();
+      expect(within(dialog).getByText(STRINGS.custom.title)).toHaveClass("text-section-title");
+    });
+
+    it("has exactly one filled primary pill", async () => {
+      const { dialog } = await openCram();
+      expect(dialog.querySelectorAll('[data-variant="primary"]')).toHaveLength(1);
+    });
   });
 });
