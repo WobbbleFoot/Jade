@@ -864,6 +864,7 @@ Header lines like `#separator:Tab`, `#html:true`, `#notetype column:1`, `#deck c
 ---
 
 ## 22. Statistics
+**Added graph span** (STATS-ADDED-SPAN): rslib sends every card's added day, `ceil((card secs − next_day_start)/86400)` (today 0, yesterday −1; rslib/src/stats/graphs/added.rs:9-20). The graph starts at `xMin` = −31 for a month, −90 for three months, −365 for a year and the oldest day for all time (no floor), and bins over `[xMin, 1]` (ts/routes/graphs/added.ts:49-75). So a month shows days −31..0 (32 days). Jade's core applies the same first day (`added_first_day`, stats/graphs.rs).
 
 Anki's stats page (per deck or collection, period 1 month / 1 year / all):
 
