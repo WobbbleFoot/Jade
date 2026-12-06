@@ -10,7 +10,7 @@ use fsrs::{CombinedProgressState, ComputeParametersInput, FSRSError, FSRSItem};
 
 use super::memory_state::{ignore_revlogs_before_ms, reviews_for_fsrs};
 use super::model::Fsrs;
-use super::{ComputeParamsResponse, DEFAULT_PARAMS, FsrsEvaluation, FsrsScope};
+use super::{ComputeParamsResponse, DEFAULT_PARAMS, FsrsEvaluation, FsrsScope, progress_label};
 use crate::collection::Collection;
 use crate::deckconfig::DeckConfigInner;
 use crate::error::{AppError, Result};
@@ -76,7 +76,7 @@ impl Collection {
         for (done, id) in ids.into_iter().enumerate() {
             job.check_cancelled()?;
             job.report(
-                "fsrs.gather",
+                progress_label::GATHERING,
                 u32::try_from(done).unwrap_or(u32::MAX),
                 Some(total),
             );
@@ -164,7 +164,7 @@ impl Collection {
             .inner()
             .evaluate(set.items, |p| {
                 job.report(
-                    "fsrs.evaluate",
+                    progress_label::EVALUATING,
                     u32::try_from(p.current).unwrap_or(u32::MAX),
                     Some(total),
                 );
@@ -179,12 +179,14 @@ impl Collection {
 }
 
 /// Runs `train` on a worker thread, relaying the crate's progress to `job` and turning a job
-/// cancellation into the crate's `want_abort` (its training loop then stops).
-fn run_with_progress<T: Send>(
+/// cancellation into the crate's `want_abort` (its training loop then stops). The phase label
+/// goes out once before training starts, so a run shorter than one poll still shows it.
+pub(super) fn run_with_progress<T: Send>(
     progress: &Arc<Mutex<CombinedProgressState>>,
     job: &JobContext,
     train: impl FnOnce() -> Result<T> + Send,
 ) -> Result<T> {
+    job.report(progress_label::OPTIMIZING, 0, None);
     thread::scope(|s| {
         let worker = s.spawn(train);
         while !worker.is_finished() {
@@ -194,7 +196,7 @@ fn run_with_progress<T: Send>(
                     state.want_abort = true;
                 }
                 job.report(
-                    "fsrs.train",
+                    progress_label::OPTIMIZING,
                     u32::try_from(state.current()).unwrap_or(u32::MAX),
                     Some(u32::try_from(state.total()).unwrap_or(u32::MAX)),
                 );

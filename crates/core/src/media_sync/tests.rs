@@ -757,3 +757,27 @@ fn a_later_failed_trash_keeps_earlier_deletions_and_retries_cleanly() {
     assert_eq!(scan(&mut col), changes(0, 0, 0));
     assert_eq!(server.uploads(), Vec::<Upload>::new());
 }
+
+/// PROGRESS-LABELS-2: the folder scan reports under `MEDIA_SCAN_LABEL`, a label the sync UI
+/// resolves (`app/src/features/sync/strings.ts` PHASES).
+#[test]
+fn scan_reports_the_media_scan_label() {
+    let dir = Scratch::new("scan-label");
+    let mut col = open(&dir);
+    for i in 0..150 {
+        write(&col, &format!("f{i}.txt"), b"x", 1000);
+    }
+    let labels = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = Arc::clone(&labels);
+    let job = JobContext::new(CancellationToken::new(), move |p| {
+        sink.lock().unwrap().push(p.label.clone());
+    });
+    col.register_media_changes(&job).unwrap();
+    let labels = labels.lock().unwrap();
+    assert!(!labels.is_empty());
+    assert!(
+        labels.iter().all(|l| l == super::MEDIA_SCAN_LABEL),
+        "{labels:?}"
+    );
+    assert_eq!(super::MEDIA_SCAN_LABEL, "media-scan");
+}

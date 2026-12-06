@@ -1,4 +1,7 @@
 {
+  "sync.PHASES.media-scan": "Checking for media changes",
+  "sync.PHASES.media-sync-download": "Downloading media",
+  "sync.PHASES.media-sync-upload": "Uploading media",
   "sync.PHASES.sync-download-chunk": "Downloading changes",
   "sync.PHASES.sync-finish": "Finishing up",
   "sync.PHASES.sync-full-download": "Downloading the collection",

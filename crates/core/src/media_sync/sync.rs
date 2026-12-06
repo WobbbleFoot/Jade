@@ -43,7 +43,8 @@ use crate::sync_client::SyncAuth;
 use crate::sync_client::client::Client;
 use crate::sync_client::transport::SyncTransport;
 
-/// Progress labels (the UI maps them to i18n strings).
+/// Progress labels (the sync UI maps them to i18n strings in `app/src/features/sync/strings.ts`
+/// PHASES, with the folder scan's `MEDIA_SCAN_LABEL`).
 pub const MEDIA_DOWNLOAD_LABEL: &str = "media-sync-download";
 pub const MEDIA_UPLOAD_LABEL: &str = "media-sync-upload";
 

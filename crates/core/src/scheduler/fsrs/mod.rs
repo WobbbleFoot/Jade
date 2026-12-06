@@ -9,6 +9,8 @@ pub(crate) mod model;
 pub(crate) mod params;
 #[cfg(test)]
 mod parity_tests;
+#[cfg(test)]
+mod progress_label_tests;
 pub(crate) mod reschedule;
 pub(crate) mod rescheduler;
 pub(crate) mod retrievability;
@@ -33,6 +35,23 @@ use crate::revlog::RevlogReviewKind;
 use crate::scheduler::answering::round_to_places;
 use crate::search::SearchOrder;
 use crate::time::TimestampSecs;
+
+/// Progress labels of the FSRS jobs: i18n keys the options UI resolves
+/// (`app/src/features/options/fsrsStrings.ts` PROGRESS_KEYS, after the `progress.` prefix).
+pub mod progress_label {
+    /// Memory states being recomputed.
+    pub const RECOMPUTING: &str = "progress.fsrsRecomputing";
+    /// Parameters being trained.
+    pub const OPTIMIZING: &str = "progress.fsrsOptimizing";
+    /// Parameters being evaluated.
+    pub const EVALUATING: &str = "progress.fsrsEvaluating";
+    /// The review history being read into training items.
+    pub const GATHERING: &str = "progress.fsrsGathering";
+    /// The workload simulator running.
+    pub const SIMULATING: &str = "progress.fsrsSimulating";
+    /// Cards being rescheduled after a parameter or retention change.
+    pub const RESCHEDULING: &str = "progress.fsrsRescheduling";
+}
 
 impl Collection {
     /// The preset that schedules `card`: its home deck's (filtered decks use `odid`).
@@ -81,7 +100,7 @@ impl Collection {
         for (done, id) in ids.into_iter().enumerate() {
             job.check_cancelled()?;
             job.report(
-                "fsrs.recompute",
+                progress_label::RECOMPUTING,
                 u32::try_from(done).unwrap_or(u32::MAX),
                 Some(total),
             );
@@ -121,7 +140,7 @@ impl Collection {
                 written += 1;
             }
         }
-        job.report("fsrs.recompute", total, Some(total));
+        job.report(progress_label::RECOMPUTING, total, Some(total));
         Ok(written)
     }
 

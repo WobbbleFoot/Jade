@@ -8,7 +8,7 @@ use fsrs::{SimulatorConfig, simulate};
 
 use super::memory_state::{days_elapsed, ignore_revlogs_before_ms, single_card_revlog_to_item};
 use super::model::{Fsrs, difficulty_revlog_factor};
-use super::{FsrsScope, SimulateWorkloadRequest, WorkloadPoint};
+use super::{FsrsScope, SimulateWorkloadRequest, WorkloadPoint, progress_label};
 use crate::cards::{Card, CardQueue, CardType};
 use crate::collection::Collection;
 use crate::config::BoolKey;
@@ -123,7 +123,7 @@ impl Collection {
         for (done, id) in ids.into_iter().enumerate() {
             job.check_cancelled()?;
             job.report(
-                "fsrs.reschedule",
+                progress_label::RESCHEDULING,
                 u32::try_from(done).unwrap_or(u32::MAX),
                 Some(total),
             );
@@ -278,7 +278,7 @@ impl Collection {
         for (done, &desired_retention) in request.desired_retentions.iter().enumerate() {
             job.check_cancelled()?;
             job.report(
-                "fsrs.simulate",
+                progress_label::SIMULATING,
                 u32::try_from(done).unwrap_or(u32::MAX),
                 Some(total),
             );

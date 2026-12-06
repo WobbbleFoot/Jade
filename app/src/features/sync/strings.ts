@@ -17,11 +17,15 @@ const PHASES: Readonly<Record<string, string>> = {
   "sync-full-upload": t("sync.PHASES.sync-full-upload"),
   "sync-full-download": t("sync.PHASES.sync-full-download"),
   "sync-media": t("sync.PHASES.sync-media"),
+  // Media sync (`crates/core/src/media_sync`: MEDIA_SCAN_LABEL, MEDIA_DOWNLOAD_LABEL, MEDIA_UPLOAD_LABEL).
+  "media-scan": t("sync.PHASES.media-scan"),
+  "media-sync-download": t("sync.PHASES.media-sync-download"),
+  "media-sync-upload": t("sync.PHASES.media-sync-upload"),
 };
 
 /** Resolves a core progress label; unknown labels fall back to a generic phrase, never a raw key. */
 export function phaseLabel(label: string): string {
-  return PHASES[label] ?? "Syncing";
+  return PHASES[label] ?? STRINGS.status.syncing;
 }
 
 const REASONS: Readonly<Record<FullSyncReason, string>> = {

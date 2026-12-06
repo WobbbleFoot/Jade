@@ -5,6 +5,9 @@ const PROGRESS_KEYS: ReadonlySet<string> = new Set([
   "fsrsOptimizing",
   "fsrsEvaluating",
   "fsrsRecomputing",
+  "fsrsGathering",
+  "fsrsSimulating",
+  "fsrsRescheduling",
 ]);
 
 export const FSRS_STRINGS = {

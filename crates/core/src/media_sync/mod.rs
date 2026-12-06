@@ -32,6 +32,9 @@ pub struct MediaChanges {
     pub removed: u32,
 }
 
+/// Progress label of the folder scan (the UI maps it to an i18n string, as the sync labels).
+pub const MEDIA_SCAN_LABEL: &str = "media-scan";
+
 /// Progress is reported and cancellation checked every this many files.
 const PROGRESS_EVERY: u32 = 100;
 
@@ -59,7 +62,7 @@ impl Collection {
             checked += 1;
             if checked.is_multiple_of(PROGRESS_EVERY) {
                 job.check_cancelled()?;
-                job.report("media-scan", checked, None);
+                job.report(MEDIA_SCAN_LABEL, checked, None);
             }
             if !dirent.file_type()?.is_file() {
                 continue;
