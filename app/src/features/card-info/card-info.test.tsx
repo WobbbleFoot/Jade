@@ -206,3 +206,100 @@ describe("Card Info", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Card Info" })).toBeInTheDocument();
   });
 });
+
+// AW-READ-b1, DESIGN_SYSTEM §2.2, §2.3, §3 Tile, §5.11 "Look of these surfaces": Card Info is
+// plain-language facts as `reading` rows with `ui` labels, in flat tiles 12 px apart, in the
+// new type only, with one screen title in either host.
+describe("Card Info in the new look", () => {
+  const OLD =
+    /\b(?:text-(?:large-title|title-[123]|headline|body|callout|subheadline|footnote|numeral-xl)|shadow-raised)\b/;
+
+  function renderSheet() {
+    renderThemed(
+      <CommandBusContext.Provider value={createCommandBus()}>
+        <CardInfoSheet open onOpenChange={vi.fn()} cardId={REVIEW_CARD} />
+      </CommandBusContext.Provider>,
+    );
+  }
+
+  /** Every element under `root` (itself included) whose class names an old token. */
+  const oldTokens = (root: Element) =>
+    [root, ...root.querySelectorAll("*")]
+      .map((el) => el.getAttribute("class") ?? "")
+      .filter((c) => OLD.test(c));
+
+  it("puts each section in a flat tile, never a tile in a tile, 12 px apart", async () => {
+    setup();
+    await screen.findByRole("table", { name: "Review history" });
+    const sections = document.querySelectorAll("section");
+    expect(sections.length).toBe(4);
+    for (const s of sections) {
+      expect(s).toHaveAttribute("data-tile");
+      expect(s.className).not.toMatch(/\bshadow-/);
+    }
+    expect(document.querySelectorAll("[data-tile] [data-tile]")).toHaveLength(0);
+    expect(sections[0]?.parentElement).toHaveClass("gap-3");
+  });
+
+  it("sets fact values in `reading` and their labels in `ui`, as hairline rows", async () => {
+    const { user } = setup();
+    await screen.findByRole("table", { name: "Review history" });
+    await user.click(screen.getByRole("button", { name: "Technical details" }));
+    const terms = document.querySelectorAll("dt");
+    expect(terms.length).toBeGreaterThan(12);
+    for (const dt of terms) {
+      expect(dt).toHaveClass("text-ui", "text-label-2");
+      expect(dt.nextElementSibling).toHaveClass("text-reading");
+    }
+    for (const dl of document.querySelectorAll("dl")) {
+      expect(dl).toHaveClass("divide-y", "divide-separator");
+    }
+  });
+
+  it("sets the review table header in `ui` semibold label-2 and its rows in tabular `ui`", async () => {
+    setup();
+    const table = await screen.findByRole("table", { name: "Review history" });
+    expect(table.querySelector("thead")).toHaveClass("text-ui", "font-semibold", "text-label-2");
+    expect(table.querySelector("tbody")).toHaveClass("text-ui", "tabular-nums");
+  });
+
+  it("uses no old type token or resting shadow in the window host", async () => {
+    const { user } = setup();
+    await screen.findByRole("table", { name: "Review history" });
+    await user.click(screen.getByRole("button", { name: "Technical details" }));
+    expect(oldTokens(document.body)).toEqual([]);
+  });
+
+  it("uses no old type token or resting shadow in the sheet host", async () => {
+    const user = userEvent.setup();
+    renderSheet();
+    const dialog = await screen.findByRole("dialog", { name: "Card Info" });
+    await within(dialog).findByRole("table", { name: "Review history" });
+    await user.click(within(dialog).getByRole("button", { name: "Technical details" }));
+    expect(oldTokens(dialog)).toEqual([]);
+  });
+
+  it("the window host has one visible screen title, a window title in `section-title`", async () => {
+    setup();
+    await screen.findByRole("table", { name: "Review history" });
+    const titles = screen.getAllByRole("heading", { name: "Card Info" });
+    expect(titles).toHaveLength(1);
+    expect(titles[0]).toHaveClass("text-section-title");
+    expect(titles[0]).not.toHaveClass("sr-only");
+  });
+
+  it("the sheet host has one screen title: the sheet's own", async () => {
+    renderSheet();
+    const dialog = await screen.findByRole("dialog", { name: "Card Info" });
+    await within(dialog).findByRole("table", { name: "Review history" });
+    expect(within(dialog).getAllByRole("heading", { name: "Card Info" })).toHaveLength(1);
+  });
+
+  it("the loading skeleton has the tiles' radius", async () => {
+    setup({ api: { statsCard: () => new Promise(() => undefined) } });
+    const status = await screen.findByRole("status", { name: /loading/i });
+    const bones = status.querySelectorAll(".animate-pulse");
+    expect(bones.length).toBeGreaterThan(0);
+    for (const b of bones) expect(b).toHaveClass("rounded-xl");
+  });
+});

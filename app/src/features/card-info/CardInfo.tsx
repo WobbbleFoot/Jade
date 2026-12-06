@@ -1,7 +1,12 @@
 /**
  * Card Info (P11.18, DESIGN_SYSTEM §5.11): one card's facts, its FSRS memory state (or SM-2
  * ease), an interval-over-time chart (with its table fallback) and the review history, plus
- * quick actions. Used by the Card Info window and as a popover body; it fills its container.
+ * quick actions. Used by the Card Info window and as the body of a sheet; it fills its container.
+ *
+ * Look (DESIGN_SYSTEM §5.11, AW-READ-b1): plain-language facts as `reading` rows with `ui` labels
+ * and inset hairlines, each section a flat Tile 12 px from the next, the chart and the review
+ * table in tiles of their own. In its own window the screen title is a window title
+ * (`section-title`); in a sheet the sheet's own title names it and there is no second one.
  *
  * Every figure comes from `stats_card`; `format.ts` only changes units.
  */
@@ -12,6 +17,7 @@ import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Disclosure } from "../../design/primitives/Disclosure";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
+import { Tile } from "../../design/primitives/Tile";
 import {
   type AppError,
   type CardId,
@@ -48,6 +54,11 @@ export interface CardInfoProps {
   /** Edit its note. Without it there is no Edit button (the bus has no payload for `editNote`). */
   onEdit?: ((noteId: NoteId) => void) | undefined;
   locale?: string | undefined;
+  /**
+   * Where it is shown. `window` (default): its own window, with a visible screen title. `sheet`:
+   * inside a sheet whose title already names it, so it draws no title of its own.
+   */
+  host?: "window" | "sheet" | undefined;
 }
 
 type Load =
@@ -57,16 +68,20 @@ type Load =
   | { state: "ok"; stats: CardStats };
 
 export const ROOT = "flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto bg-window";
-export const SECTION = "rounded-xl bg-content p-4 shadow-raised";
 const DAY = 86_400;
 
+/** A list of facts: rows divided by hairlines inset to the tile's text edge (§2.3). */
+const FACTS = "flex flex-col divide-y divide-separator";
+const TILE_HEADING = "mb-2 text-tile-title font-semibold text-balance text-label";
+
+/** One fact: a `ui` label on the leading side, its `reading` value on the trailing side. */
 function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <dt className="text-footnote text-label-2">{term}</dt>
+    <div className="flex min-h-(--row-list) min-w-0 items-baseline justify-between gap-4 py-2.5">
+      <dt className="shrink-0 text-ui text-label-2">{term}</dt>
       <dd
         title={typeof children === "string" ? children : undefined}
-        className="truncate text-body text-label tabular-nums"
+        className="min-w-0 truncate text-end text-reading text-label tabular-nums"
       >
         {children}
       </dd>
@@ -74,7 +89,14 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   );
 }
 
-export function CardInfo({ cardId, api = defaultApi, onBrowse, onEdit, locale }: CardInfoProps) {
+export function CardInfo({
+  cardId,
+  api = defaultApi,
+  onBrowse,
+  onEdit,
+  locale,
+  host = "window",
+}: CardInfoProps) {
   const [load, setLoad] = useState<Load>({ state: "idle" });
   const [attempt, setAttempt] = useState(0);
 
@@ -122,9 +144,9 @@ export function CardInfo({ cardId, api = defaultApi, onBrowse, onEdit, locale }:
         role="status"
         aria-busy="true"
         aria-label={STRINGS.loading}
-        className="flex flex-col gap-4"
+        className="flex flex-col gap-3"
       >
-        <Skeleton className="h-32 rounded-xl" />
+        <Skeleton className="h-64 rounded-xl" />
         <Skeleton className="h-48 rounded-xl" />
       </div>
     ) : null;
@@ -154,6 +176,7 @@ export function CardInfo({ cardId, api = defaultApi, onBrowse, onEdit, locale }:
       <Details
         stats={current.stats}
         locale={locale}
+        host={host}
         {...(onBrowse
           ? {
               onBrowse: () => {
@@ -174,7 +197,7 @@ export function CardInfo({ cardId, api = defaultApi, onBrowse, onEdit, locale }:
 
   return (
     <div className={ROOT}>
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-6 py-6">{body}</div>
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 py-6">{body}</div>
     </div>
   );
 }
@@ -182,11 +205,13 @@ export function CardInfo({ cardId, api = defaultApi, onBrowse, onEdit, locale }:
 function Details({
   stats,
   locale,
+  host,
   onBrowse,
   onEdit,
 }: {
   stats: CardStats;
   locale: string | undefined;
+  host: "window" | "sheet";
   onBrowse?: () => void;
   onEdit?: () => void;
 }) {
@@ -203,10 +228,12 @@ function Details({
 
   return (
     <>
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 pb-1">
         <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-title-2 text-label">{STRINGS.title}</h1>
-          <p className="truncate text-body text-label-2">
+          {host === "window" && (
+            <h1 className="text-section-title text-balance text-label">{STRINGS.title}</h1>
+          )}
+          <p className="truncate text-reading text-label-2">
             {stats.template} · {stats.notetype} · {stats.deck}
           </p>
         </div>
@@ -226,8 +253,8 @@ function Details({
         )}
       </header>
 
-      <section aria-label={STRINGS.facts.label} className={SECTION}>
-        <dl className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-3">
+      <Tile as="section" aria-label={STRINGS.facts.label} padding="none" className="px-6 py-3">
+        <dl className={FACTS}>
           <Fact term={STRINGS.facts.added}>{date(stats.added)}</Fact>
           <Fact term={STRINGS.facts.firstReview}>{date(stats.firstReview)}</Fact>
           <Fact term={STRINGS.facts.latestReview}>{date(stats.latestReview)}</Fact>
@@ -249,8 +276,8 @@ function Details({
           <Fact term={STRINGS.facts.template}>{stats.template}</Fact>
           <Fact term={STRINGS.facts.deck}>{stats.deck}</Fact>
         </dl>
-        <Disclosure title={STRINGS.technical.title} className="mt-3">
-          <dl className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-3 pt-1">
+        <Disclosure title={STRINGS.technical.title} className="mt-1 mb-2">
+          <dl className={FACTS}>
             {stats.memoryState?.difficulty != null && (
               <Fact term={STRINGS.technical.difficulty}>
                 {formatDifficulty(stats.memoryState.difficulty, locale)}
@@ -282,14 +309,14 @@ function Details({
             </Fact>
           </dl>
         </Disclosure>
-      </section>
+      </Tile>
 
       {(stats.memoryState !== null || (!fsrs && stats.ease > 0)) && (
-        <section aria-labelledby="card-info-memory" className={SECTION}>
-          <h2 id="card-info-memory" className="mb-3 text-headline text-label">
+        <Tile as="section" aria-labelledby="card-info-memory">
+          <h2 id="card-info-memory" className={TILE_HEADING}>
             {STRINGS.memory.label}
           </h2>
-          <dl className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-3">
+          <dl className={FACTS}>
             {!stats.memoryState && (
               <Fact term={STRINGS.memory.difficulty}>
                 {STRINGS.memory.levels[easeLevel(stats.ease)]}
@@ -316,10 +343,10 @@ function Details({
               </Fact>
             )}
           </dl>
-        </section>
+        </Tile>
       )}
 
-      <section className={SECTION}>
+      <Tile as="section">
         {chartData.length > 0 ? (
           <LineChart
             title={STRINGS.chart.title}
@@ -338,43 +365,40 @@ function Details({
             description={STRINGS.chart.empty}
           />
         )}
-      </section>
+      </Tile>
 
-      <section aria-labelledby="card-info-revlog" className={SECTION}>
-        <h2 id="card-info-revlog" className="mb-3 text-headline text-label">
+      <Tile as="section" aria-labelledby="card-info-revlog">
+        <h2 id="card-info-revlog" className={TILE_HEADING}>
           {STRINGS.revlog.label}
         </h2>
         {stats.revlog.length === 0 ? (
-          <p className="text-body text-label-2">{STRINGS.revlog.empty}</p>
+          <p className="text-reading text-label-2">{STRINGS.revlog.empty}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table
-              aria-labelledby="card-info-revlog"
-              className="w-full text-start text-body text-label tabular-nums"
-            >
-              <thead className="text-footnote text-label-2">
+            <table aria-labelledby="card-info-revlog" className="w-full text-start text-label">
+              <thead className="text-ui font-semibold text-label-2">
                 <tr className="border-b border-separator">
-                  <th scope="col" className="py-1.5 pe-3 text-start font-medium">
+                  <th scope="col" className="py-1.5 pe-3 text-start font-semibold">
                     {STRINGS.revlog.date}
                   </th>
-                  <th scope="col" className="py-1.5 pe-3 text-start font-medium">
+                  <th scope="col" className="py-1.5 pe-3 text-start font-semibold">
                     {STRINGS.revlog.type}
                   </th>
-                  <th scope="col" className="py-1.5 pe-3 text-start font-medium">
+                  <th scope="col" className="py-1.5 pe-3 text-start font-semibold">
                     {STRINGS.revlog.rating}
                   </th>
-                  <th scope="col" className="py-1.5 pe-3 text-end font-medium">
+                  <th scope="col" className="py-1.5 pe-3 text-end font-semibold">
                     {STRINGS.revlog.interval}
                   </th>
-                  <th scope="col" className="py-1.5 pe-3 text-end font-medium">
+                  <th scope="col" className="py-1.5 pe-3 text-end font-semibold">
                     {fsrs ? STRINGS.revlog.difficulty : STRINGS.revlog.ease}
                   </th>
-                  <th scope="col" className="py-1.5 text-end font-medium">
+                  <th scope="col" className="py-1.5 text-end font-semibold">
                     {STRINGS.revlog.time}
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="text-ui tabular-nums">
                 {stats.revlog.map((r) => (
                   <tr key={r.id} className="border-b border-separator last:border-b-0">
                     <td className="py-1.5 pe-3 whitespace-nowrap">
@@ -397,7 +421,7 @@ function Details({
             </table>
           </div>
         )}
-      </section>
+      </Tile>
     </>
   );
 }
