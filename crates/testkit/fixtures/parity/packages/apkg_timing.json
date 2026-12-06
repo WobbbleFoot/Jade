@@ -1,0 +1,259 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/gen_apkg_timing.py",
+ "kind": "apkg_timing",
+ "scenarios": [
+  {
+   "input": {
+    "exportingCollectionToday": 999,
+    "exportingRollover": 13,
+    "localHour": 12,
+    "ownToday": 1000,
+    "package": "modern",
+    "packageConf": {
+     "schema": 18
+    },
+    "targetCreationOffset": -720,
+    "targetRollover": 4,
+    "targetSettingsSourceToday": 1000,
+    "targetToday": 1100,
+    "v1Today": null
+   },
+   "name": "t1/same-settings",
+   "output": {
+    "card": {
+     "dueMinusToday": 10,
+     "ivl": 10,
+     "queue": 2,
+     "type": 2
+    },
+    "newLimitToday": {
+     "limit": 7,
+     "today": 1100
+    },
+    "reviewLimitToday": {
+     "limit": 9,
+     "today": 999
+    }
+   }
+  },
+  {
+   "input": {
+    "exportingCollectionToday": 999,
+    "exportingRollover": 13,
+    "localHour": 12,
+    "ownToday": 1000,
+    "package": "modern",
+    "packageConf": {
+     "schema": 18
+    },
+    "targetCreationOffset": 0,
+    "targetRollover": 4,
+    "targetSettingsSourceToday": 1001,
+    "targetToday": 1100,
+    "v1Today": null
+   },
+   "name": "t2/creation-offset",
+   "output": {
+    "card": {
+     "dueMinusToday": 10,
+     "ivl": 10,
+     "queue": 2,
+     "type": 2
+    },
+    "newLimitToday": {
+     "limit": 7,
+     "today": 1100
+    },
+    "reviewLimitToday": {
+     "limit": 9,
+     "today": 999
+    }
+   }
+  },
+  {
+   "input": {
+    "exportingCollectionToday": 999,
+    "exportingRollover": 13,
+    "localHour": 12,
+    "ownToday": 1000,
+    "package": "modern",
+    "packageConf": {
+     "schema": 18
+    },
+    "targetCreationOffset": -720,
+    "targetRollover": 13,
+    "targetSettingsSourceToday": 999,
+    "targetToday": 1100,
+    "v1Today": null
+   },
+   "name": "t3/target-rollover",
+   "output": {
+    "card": {
+     "dueMinusToday": 10,
+     "ivl": 10,
+     "queue": 2,
+     "type": 2
+    },
+    "newLimitToday": {
+     "limit": 7,
+     "today": 1100
+    },
+    "reviewLimitToday": {
+     "limit": 9,
+     "today": 999
+    }
+   }
+  },
+  {
+   "input": {
+    "exportingCollectionToday": 1000,
+    "exportingRollover": 13,
+    "localHour": 12,
+    "ownToday": 1000,
+    "package": "rollover",
+    "packageConf": {
+     "creationOffset": -720,
+     "rollover": 13,
+     "schedVer": 2,
+     "schema": 11
+    },
+    "targetCreationOffset": -720,
+    "targetRollover": 4,
+    "targetSettingsSourceToday": 1001,
+    "targetToday": 1100,
+    "v1Today": null
+   },
+   "name": "t4/package-rollover",
+   "output": {
+    "card": {
+     "dueMinusToday": 10,
+     "ivl": 10,
+     "queue": 2,
+     "type": 2
+    },
+    "newLimitToday": {
+     "limit": 7,
+     "today": 1100
+    },
+    "reviewLimitToday": {
+     "limit": 9,
+     "today": 999
+    }
+   }
+  },
+  {
+   "input": {
+    "exportingCollectionToday": 1000,
+    "exportingRollover": 13,
+    "localHour": 12,
+    "ownToday": 1000,
+    "package": "rollover",
+    "packageConf": {
+     "creationOffset": -720,
+     "rollover": 13,
+     "schedVer": 2,
+     "schema": 11
+    },
+    "targetCreationOffset": -720,
+    "targetRollover": 13,
+    "targetSettingsSourceToday": 1000,
+    "targetToday": 1100,
+    "v1Today": null
+   },
+   "name": "t5/package-rollover-same",
+   "output": {
+    "card": {
+     "dueMinusToday": 10,
+     "ivl": 10,
+     "queue": 2,
+     "type": 2
+    },
+    "newLimitToday": {
+     "limit": 7,
+     "today": 1100
+    },
+    "reviewLimitToday": {
+     "limit": 9,
+     "today": 999
+    }
+   }
+  },
+  {
+   "input": {
+    "exportingCollectionToday": 1000,
+    "exportingRollover": 4,
+    "localHour": 12,
+    "ownToday": 1000,
+    "package": "v1",
+    "packageConf": {
+     "creationOffset": null,
+     "rollover": null,
+     "schedVer": 1,
+     "schema": 11
+    },
+    "targetCreationOffset": null,
+    "targetRollover": 13,
+    "targetSettingsSourceToday": 999,
+    "targetToday": 1100,
+    "v1Today": 999
+   },
+   "name": "t6/v1-upgraded",
+   "output": {
+    "card": {
+     "dueMinusToday": 10,
+     "ivl": 10,
+     "queue": 2,
+     "type": 2
+    },
+    "newLimitToday": {
+     "limit": 7,
+     "today": 1100
+    },
+    "reviewLimitToday": {
+     "limit": 9,
+     "today": 999
+    }
+   }
+  },
+  {
+   "input": {
+    "exportingCollectionToday": 1001,
+    "exportingRollover": 4,
+    "localHour": 12,
+    "ownToday": 1000,
+    "package": "v1new",
+    "packageConf": {
+     "creationOffset": null,
+     "rollover": null,
+     "schedVer": 1,
+     "schema": 11
+    },
+    "targetCreationOffset": null,
+    "targetRollover": 4,
+    "targetSettingsSourceToday": 1001,
+    "targetToday": 1100,
+    "v1Today": 1000
+   },
+   "name": "t7/v1-new-cards-only",
+   "output": {
+    "card": {
+     "ivl": 0,
+     "queue": 0,
+     "type": 0
+    },
+    "newLimitToday": {
+     "limit": 7,
+     "today": 1100
+    },
+    "reviewLimitToday": {
+     "limit": 9,
+     "today": 999
+    }
+   }
+  }
+ ],
+ "sourceCreationOffset": -720,
+ "sourceToday": 1000,
+ "targetToday": 1100
+}
