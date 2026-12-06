@@ -1,6 +1,6 @@
 # AW-NAV-RACES — report (Apple Designer)
 
-**Status:** PARTIAL — built, gates pass; the slot and the master's review pending.
+**Status:** PARTIAL — code APPROVED by the master (round 2, a221e39a); the e2e slot and the owner's check pending.
 **Branch:** `agent/apple-designer/AW-NAV-RACES` from origin/main `e391fb3d`. Plan 15 (PLAN-OK; refresh accepted 2026-12-06 01:20Z).
 **Who:** helper N1 (fixes 1–5: `ad0ef893`, `c33a21e6`, `249d920f`, `e5054ff6`, `c653152e`, merged as `4dfde740`); helper N2 (the fix-4 message, the owner's choice: `02195fc2` the closeFirst toast, `1b2e4f5a` the #5 leftover, merged as `47f1d0f6`); the revert-red re-proof, review, gates and report are mine.
 **Why:** the master's review of AW-REF-c3-EDGES named five narrow race paths in the frame's navigation. None loses data.
