@@ -1,6 +1,6 @@
 This file: /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md. Start a fresh designer with: "you are the new apple designer, read /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md"
 
-# Apple Designer handoff (rewritten in full 2026-12-06 05:53Z by session [935380], at the owner's instruction "let every agent except research lead update their own handoff")
+# Apple Designer handoff (rewritten 2026-12-07 16:35Z by session [935380], at the owner's instruction "make every agent write their respective handoffs updated to the latest info. you included")
 
 **Role check first (CRITICAL, owner 2026-12-05):** run ListAgents and confirm you are the only live session claiming the designer role. If another live session holds it, stop and ask the master. Don't take over.
 
@@ -8,21 +8,30 @@ The full event record is `docs/orchestration/notes/apple-designer-log.md` (appen
 
 ---
 
-## 0. NEXT STEPS, in order (updated 2026-12-06 ~03:00Z, same session [935380])
+## 0. NEXT STEPS, in order (2026-12-07 16:35Z; main = `822f3a9b`, BATCH-189)
 
-AW-NAV-RACES is **merged** (`e542d377`, main CI green, lock released). Three steps are built, gated and slotted, and wait **only for the owner's look in jade-latest**. Then the master's MERGE-LOCK and my §12 merge, one at a time. The owner is away for the night: decisions go to the master, but UI looks wait for him.
+### Step A: three steps held for the owner's look in jade-latest, then merge one at a time
+All three are built, gated, slotted and reported, with no code left to write. Each still merges cleanly onto main `822f3a9b` (checked with `git merge-tree`, 16:35Z). When the owner says they look good: the master's MERGE-LOCK, then §12 (§1 below), MERGED, watch main's run, MERGE-UNLOCK, log, and update the report's status line. One step per lock.
 
-| Step | Branch (worktree) | Tip | Report | Owner checks |
+| Step | Branch | Tip | Report | What the owner checks |
 |---|---|---|---|---|
-| STUDY-CARD-THEME (frame half, plan 19, one-step grant for `app/src/card-frame/`) | `agent/apple-designer/STUDY-CARD-THEME` (`../apple-designer-c1-head` was used; branch only) | 2a449e70 | `reports/STUDY-CARD-THEME.md` | study a built-in deck in light and dark, and switch the theme mid-card (colours follow; audio keeps playing) |
-| AW-READ-a (Stats + Insights) | `agent/apple-designer/AW-READ-a` | 82cb40d2 | `reports/AW-READ-a.md` + `assets/AW-READ-a/` | Stats and Insights; **my call: Insights keeps the full width** (the 980 px cap hid Time total and Active days); §5.8a line |
-| AW-READ-b (Card Info, Custom study + filtered decks, Onboarding, CARDINFO-EDIT-REDO) | `agent/apple-designer/AW-READ-b` (this worktree) | 48a43395+ | `reports/AW-READ-b.md` + `assets/AW-READ-b/` | the sheets and onboarding; `TILE_ON_SHEET` (§3 Tile line); "Clear tag filter" i18n key |
+| STUDY-CARD-THEME frame half (plan 19; one-step grant for `app/src/card-frame/`) | `agent/apple-designer/STUDY-CARD-THEME` | `2a449e70` | `reports/STUDY-CARD-THEME.md` | Study a built-in deck in light and dark, and switch the theme mid-card: the colours follow, and audio keeps playing |
+| AW-READ-a P19.07a (Stats + Insights) | `agent/apple-designer/AW-READ-a` | `82cb40d2` | `reports/AW-READ-a.md`, `assets/AW-READ-a/sheet-stats-insights.png` | Stats and Insights. My call: **Insights keeps the full width**, because the 980 px cap hid Time total and Active days (§5.8a line) |
+| AW-READ-b P19.07b (Card Info, Custom study + filtered decks, Onboarding, CARDINFO-EDIT-REDO) | `agent/apple-designer/AW-READ-b` | `48a43395` (later commits are docs only) | `reports/AW-READ-b.md`, `assets/AW-READ-b/sheet-cardinfo-custom-onboarding.png` | The sheets and onboarding. Named for him: `TILE_ON_SHEET` and its §3 Tile line; the "Clear tag filter" i18n key (`en/filtered.json`); the onboarding a11y fix |
 
 **Merge notes:**
-- Each branch was cut from an older origin/main. Merge onto the current main and check for conflicts.
-- a and b both append to `SCREEN_SECTIONS` in `app/e2e/gallery-walker.spec.ts`, so the second merge gets a trivial conflict: keep both lists.
-- Main's `insights-card-*` baselines are stale since BATCH-153 (CARD-QA-CLASS). AW-READ-a rewrites them.
-- The visual suite never runs in CI (PW_VISUAL; ci.yml:318 GATES_SKIP_VISUAL). The master logs it as a known gap.
+- **SCREEN_SECTIONS:** a and b both append to `SCREEN_SECTIONS` in `app/e2e/gallery-walker.spec.ts` after `"settings-error"`. Whichever merges second gets a trivial conflict: keep both blocks. a also adds `insights-map`, `insights-map-worst` and `insights-card` to `MIGRATED`. The master agreed this plan.
+- `docs/orchestration` is restored from origin/main at each merge (§12), so the notes conflict between a and b doesn't reach main.
+- STUDY-CARD-THEME's code commits come from helper T1 (`609333bf`, `29806af7`, `ea92d886`). The step branch was built in `../apple-designer-c1-head`, which now holds `AW-READ-b4`; the branch itself is safe.
+- Main's `insights-card-*` baselines have been stale since BATCH-153 (CARD-QA-CLASS's inset). AW-READ-a rewrites them. The visual suite never runs in CI (`PW_VISUAL`; ci.yml:318 `GATES_SKIP_VISUAL`); the master logs this as a known gap.
+- If the owner asks for changes: give each one to a helper on a new `-fix` branch from the step tip, then slot the affected specs and pictures again.
+
+### Step B: after the merges, the next AW step (plan first)
+P19.08 AW-WORK is next (the table below). Write plan 20 the same way as plan 18:
+- an Explore survey;
+- one helper per screen or sub-area;
+- PLAN-OK from the master before any code.
+Use `TILE_ON_SHEET` wherever a working screen puts grouped content on a sheet.
 
 ### Later (the owner's table, 2026-12-06)
 | Step | What | Waits on |
@@ -82,8 +91,8 @@ AW-NAV-RACES is **merged** (`e542d377`, main CI green, lock released). Three ste
 
 ---
 
-## 2. State (2026-12-06 05:53Z)
-**main = `f2b959fe`.** My merges since 2026-12-05 17:00Z, all by §12:
+## 2. State (2026-12-07 16:35Z)
+**main = `822f3a9b`.** My merges since 2026-12-05 17:00Z, all by §12:
 
 | Step | Merge |
 |---|---|
@@ -93,9 +102,11 @@ AW-NAV-RACES is **merged** (`e542d377`, main CI green, lock released). Three ste
 | AW-MOTION-b | `efa929d7` |
 | STUDY-CARD-FILL A | `add79ee3` |
 | FLAKE-REVIEWER-TIMING | `e391fb3d` |
+| AW-NAV-RACES | `e542d377` (2026-12-06 06:21Z, main CI green; owner via the master: "It all looks good to me.") |
 
 - AW-GATE P19.05 PASSED. COMING-UP-CLARITY was DROPPED.
 - Reports for each are in `docs/orchestration/reports/<STEP>.md` on the step branch.
+- Held for the owner: STUDY-CARD-THEME, AW-READ-a, AW-READ-b (§0).
 
 **Owner decisions, 2026-12-05/06 (verbatim):**
 - "Top-level only"; "Keep the thin strip"; "All four alike".
@@ -107,20 +118,27 @@ AW-NAV-RACES is **merged** (`e542d377`, main CI green, lock released). Three ste
 - "Keep all three (Recommended)" (the onboarding buttons).
 - "Looks good, merge" / "lgtm" on each step.
 - The two working rules in §1.
+- 2026-12-06 night, via the master: "let the lead agents know of my absence and to send their decisions to you instead on my behalf". Decisions go to the master while he's away; UI looks wait for him.
+
+**My design calls this session (in the reports, for the owner to judge):**
+- Insights keeps the full width (§5.8a).
+- `TILE_ON_SHEET`: a tile on a sheet or dialog takes `--fill-3` (§3 Tile).
+- A theme-only re-render of the card sends `lookOnly`, so the frame keeps its audio queue and doesn't autoplay again.
 
 ## 3. G7 (bundle)
 - Caps: total **2,988,154 B**; startup **585,654 B**.
-- With AW-NAV-RACES: total 2,449,679 (headroom 538,475), startup 546,025 (headroom **39,629**).
+- Last measured, on the held branches: STUDY-CARD-THEME total 2,452,972 / startup 546,025; AW-READ-a 2,451,846 / 545,676; AW-READ-b 2,453,482 / 546,676 (+651 B vs the NAV-RACES merge). Main has moved since, so measure again at each merge.
 - Protect startup: new code lazy-loads with a literal `import("./x")`. Give both headrooms in every plan and report. Stop and tell the master if a helper's diff adds > 1 KB startup.
 
 ## 4. Branches and worktrees
-- **Mine:** this worktree, on `agent/apple-designer/AW-NAV-RACES`.
-- **Helper worktrees** (reuse them; ask the master before adding new ones):
-  - `../apple-designer-c1-frame`: last on `AW-NAV-RACES-N3`, clean.
-  - `../apple-designer-c1-bar`: detached at `333893c5`, clean.
-  - `../apple-designer-c1-head`: detached at `903e9494`.
+- **Mine:** this worktree, on `agent/apple-designer/AW-READ-b`. Each held step has its own branch (§0).
+- **Helper worktrees** (reuse them; ask the master before adding new ones). All are clean:
+  - `../apple-designer-c1-frame`: on `AW-READ-b2`.
+  - `../apple-designer-c1-bar`: on `AW-READ-b3`.
+  - `../apple-designer-c1-head`: on `AW-READ-b4`.
   - Older ones: `-c1-e2e`, `-c1-answer`, `-c1-fmt`, `-c1-stage`, `-njf`. Check `git status --short` before reuse.
   - Before reuse: status empty, then `git -C <wt> switch -c <branch> <your step head>`. Two worktrees can't share a branch.
+- **Helpers:** Agent tool, `model: opus`, `effort: medium`, `run_in_background`; three at a time worked well tonight. Resume a helper with SendMessage to its id for follow-up rounds; its context stays.
 - **Helper brief template:**
   - one task; worktree and branch; the exact paths; the DESIGN_SYSTEM sections to read; ≤ 3 skills;
   - red → green → revert-red, quoting the failing line;
@@ -131,9 +149,10 @@ AW-NAV-RACES is **merged** (`e542d377`, main CI green, lock released). Three ste
 - **Useful scratch tools** (recreate if gone): the per-picture diff (lesson 2 below says how).
 
 ## 5. Plans
-- Plan 15 (AW-NAV-RACES): approved, waiting to merge.
-- Plan 18 (AW-READ): PLAN-OK.
-- Plan 17 (STUDY-CARD-FILL): part A merged; part B is STUDY-CARD-THEME (Step C).
+- Plan 19 (STUDY-CARD-THEME frame half): PLAN-OK with 4 conditions, all met; held for the owner.
+- Plan 18 (AW-READ): PLAN-OK with 7 conditions, all met (see each report); a and b held for the owner.
+- Plan 15 (AW-NAV-RACES): merged.
+- Plan 17 (STUDY-CARD-FILL): part A merged; part B = plan 19.
 - Plans 13, 14, 16: done.
 - Plan 4 (`notes/apple-designer-plan-4-build.md` on branch `AW-MOTION-a`; READ/WORK/REST order, sub-agent brief, risks) holds wherever later plans didn't change it.
 
@@ -148,6 +167,12 @@ AW-NAV-RACES is **merged** (`e542d377`, main CI green, lock released). Three ste
 8. A Write/Edit that errors changes nothing; check before committing.
 9. `screen-error.spec` prints "Failed to fetch dynamically imported module … StatsScreen.tsx" on purpose; not a failure.
 10. Overlapping fix hunks can't be reverted alone: revert the pair and show the other test green with its own fix reverted alone.
+11. In Tailwind 4, `shadow-none` computes to a stack of transparent shadows, not `none`, and the walker counts it as a resting shadow. Drop the class; primitives have no shadow anyway.
+12. Gallery boxes for a screen with no fill must paint `bg-window`, or the tiles vanish on `bg-content`. Taller tiles can push a heading out of a fixed-height gallery box (card-map-height.spec).
+13. A gallery entry that shows several states side by side (several primaries) belongs in `MIGRATED`, not `SCREEN_SECTIONS` (the one-primary rule).
+14. The mock IPC's cards carry literal CSS (`src/ipc/mock/fixtures.ts:116`), so no gallery picture shows card-theme changes. Prove those with e2e and the owner's look.
+15. Contact sheet: build an HTML page of before/after PNGs (`git show <merge-base>:<png>`) and screenshot it with app/node_modules' playwright-core, from a script in the scratchpad (`chromium.launch()`, `fullPage`). Put the result in `reports/assets/<STEP>/`.
+16. Re-run axe on new gallery sections. An `aria-label` that is only part of the visible text fails `label-content-name-mismatch`: use an sr-only name span and `aria-hidden` visible lines (lesson 4).
 
 ## 7. Open follow-ups (named, not built)
 - **AW-CLEAN:**
@@ -163,7 +188,12 @@ AW-NAV-RACES is **merged** (`e542d377`, main CI green, lock released). Three ste
   - the ReviewerActions.test fake-timer leak;
   - delete the old type tokens and `shadow-raised`;
   - the walker over every section.
-- **CARDINFO-EDIT-REDO:** in AW-READ-b (b2).
+- **CARDINFO-EDIT-REDO:** built in AW-READ-b (b2), held with it.
+- **From AW-READ-a/b:**
+  - the card-map table keeps the shared Table primitive's zebra rows (AW-WORK decides for Table);
+  - the Insights calendar/heatmap is small with the mock month;
+  - Card Info's window always opens on "no card" (`App.tsx` passes `cardId={null}`), so its h1 shows only after a card loads;
+  - `FormSection` has no surface prop, so a FormSection on a sheet can't take `TILE_ON_SHEET` yet (AW-WORK: add the prop).
 - **A frame-in-Study gallery entry** (no baseline shows the quiet toolbar).
 - **Study Now's heading** uses `settings.lastDeckId`, not core's curDeck.
 - **A same-route Study replace** remounts without the screen-change transition.
