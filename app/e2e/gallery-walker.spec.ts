@@ -64,6 +64,27 @@ const SCREEN_SECTIONS = [
   "stats-error",
   "insights-dashboard",
   "insights-deck",
+  // AW-READ-b: Card Info (window and sheet), Custom study and filtered decks, the onboarding steps.
+  "card-info",
+  "card-info-new",
+  "card-info-worst",
+  "card-info-empty",
+  "card-info-loading",
+  "card-info-error",
+  "card-info-sheet",
+  "filtered-create",
+  "filtered-edit-preview",
+  "filtered-worst",
+  "filtered-loading",
+  "filtered-error",
+  "custom-study-empty",
+  "custom-study",
+  "custom-study-worst",
+  "custom-study-error",
+  "onboarding-slide-1",
+  "onboarding-slide-2",
+  "onboarding-slide-3",
+  "onboarding-choices",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 

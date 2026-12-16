@@ -404,6 +404,8 @@ describe("StudyScreen Redo after an edit", { timeout: 30_000 }, () => {
       // The fake queue's notes are not in the mock collection: edit a real one.
       notesGet: async () =>
         handlers.notesGet({ id: (await handlers.statsCard({ cardId: REAL_CARD })).noteId }),
+      // Card Info describes a real card (the fake queue's ids are not in the mock collection).
+      statsCard: () => handlers.statsCard({ cardId: REAL_CARD }),
       // The collection undoes and redoes answers (the fake queue keeps its own cards).
       collectionUndo: () => undoOut,
       collectionRedo: () => undoOut,
@@ -440,6 +442,7 @@ describe("StudyScreen Redo after an edit", { timeout: 30_000 }, () => {
     const empty = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] });
     Range.prototype.getClientRects = empty;
     Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+    await import("../card-info/CardInfoSheet");
     await import("../editor/EditNoteSheet");
   });
   afterEach(() => {
@@ -473,6 +476,34 @@ describe("StudyScreen Redo after an edit", { timeout: 30_000 }, () => {
     await t.user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "Edit Note" })).not.toBeInTheDocument();
+    });
+    await run(t.bus, "redo");
+    expect(bar()).toHaveAttribute("aria-valuenow", "0");
+    t.off();
+  });
+
+  // CARDINFO-EDIT-REDO: the same holds for an edit saved from Card Info's own Edit.
+  it("answer, Undo, an edit saved from Card Info, Redo: the undone answer is not counted again", async () => {
+    const t = setup();
+    await settled();
+    await answerGood(t.user);
+    expect(bar()).toHaveAttribute("aria-valuenow", "33");
+    await run(t.bus, "undo");
+    expect(bar()).toHaveAttribute("aria-valuenow", "0");
+    await t.user.keyboard("i");
+    await t.user.click(await screen.findByRole("button", { name: "Edit Note" }));
+    const box = await screen.findByRole("textbox", { name: "Front" }, { timeout: 10_000 });
+    const editor = (box as HTMLElement & { editor?: Editor }).editor;
+    if (!editor) throw new Error("no editor");
+    await act(async () => {
+      editor.chain().focus().selectAll().insertContent("edited").run();
+      await Promise.resolve();
+    });
+    await t.user.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("dialog", { name: "Card Info" });
+    await t.user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Card Info" })).not.toBeInTheDocument();
     });
     await run(t.bus, "redo");
     expect(bar()).toHaveAttribute("aria-valuenow", "0");

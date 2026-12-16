@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Checkbox } from "../../design/primitives/Checkbox";
+import { cx } from "../../design/primitives/cx";
 import { DialogClose, Sheet } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { FormField } from "../../design/primitives/Field";
@@ -14,6 +15,7 @@ import { Select } from "../../design/primitives/Select";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
 import { Stepper } from "../../design/primitives/Stepper";
 import { TextField } from "../../design/primitives/TextField";
+import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import type { AppError, CramKind, CustomStudyDefaults, DeckId } from "../../ipc/bindings";
 import { defaultApi, type FilteredApi } from "./api";
@@ -161,7 +163,7 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
           }}
         >
           {KINDS.map((k) => (
-            <Radio key={k} value={k} label={S.kinds[k]} />
+            <Radio key={k} value={k} label={<span className="text-reading">{S.kinds[k]}</span>} />
           ))}
         </RadioGroup>
         <FormField label={S.amount[form.kind]} description={available || undefined}>
@@ -255,10 +257,10 @@ function TagPicker({
     [tags, q],
   );
   return (
-    <fieldset className="flex flex-col gap-2 rounded-lg border border-separator p-3">
-      <legend className="px-1 text-subheadline text-label-2">{label}</legend>
+    <fieldset className="flex flex-col gap-2">
+      <legend className="pb-2 text-ui text-label-2">{label}</legend>
       {tags.length === 0 ? (
-        <p className="text-callout text-label-2">{S.noTags}</p>
+        <p className="text-ui text-label-2">{S.noTags}</p>
       ) : (
         <>
           <TextField
@@ -267,21 +269,32 @@ function TagPicker({
             onValueChange={setQ}
             placeholder={S.tagFilter}
             aria-label={`${label}: ${S.tagFilter}`}
-            clearLabel="Clear"
+            clearLabel={S.tagFilterClear}
           />
-          <div className="flex max-h-32 flex-col gap-1 overflow-y-auto">
-            {visible.length === 0 && <p className="text-callout text-label-2">{S.noTagMatch}</p>}
-            {visible.map((t) => (
-              <Checkbox
-                key={t}
-                label={<span className="[overflow-wrap:anywhere]">{t}</span>}
-                checked={selected.includes(t)}
-                onCheckedChange={(on) => {
-                  onChange(on ? [...selected, t] : selected.filter((x) => x !== t));
-                }}
-              />
-            ))}
-          </div>
+          {visible.length === 0 ? (
+            <p className="text-ui text-label-2">{S.noTagMatch}</p>
+          ) : (
+            // A grouped list (§3): a tile on the sheet with hairlines between rows, inset 12 px from its edges.
+            <div
+              data-tile=""
+              className={cx(
+                TILE_ON_SHEET,
+                "flex max-h-[calc(var(--row-list)*3.5)] flex-col divide-y divide-separator overflow-y-auto px-3",
+              )}
+            >
+              {visible.map((t) => (
+                <Checkbox
+                  key={t}
+                  className="min-h-(--row-list) px-3 py-2"
+                  label={<span className="text-reading [overflow-wrap:anywhere]">{t}</span>}
+                  checked={selected.includes(t)}
+                  onCheckedChange={(on) => {
+                    onChange(on ? [...selected, t] : selected.filter((x) => x !== t));
+                  }}
+                />
+              ))}
+            </div>
+          )}
         </>
       )}
     </fieldset>

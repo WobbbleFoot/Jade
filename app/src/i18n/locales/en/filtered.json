@@ -54,6 +54,7 @@
   "filtered.custom.sessionName": "Custom Study Session",
   "filtered.custom.studyType": "What to study",
   "filtered.custom.tagFilter": "Filter tags",
+  "filtered.custom.tagFilterClear": "Clear tag filter",
   "filtered.custom.title": "Custom Study",
   "filtered.custom.unit": "{kind, select, newLimit{{n, plural, one{card} other{cards}}} cram{{n, plural, one{card} other{cards}}} reviewLimit{{n, plural, one{review} other{reviews}}} other{{n, plural, one{day} other{days}}}}",
   "filtered.sheet.again": "After Again",

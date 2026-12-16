@@ -224,7 +224,7 @@ Tile · Button (primary, secondary, plain, destructive; sizes S/M/L; loading sta
 
 Every component: hover, pressed, focus-visible, disabled and loading states; light/dark; RTL-safe; keyboard operable; ARIA via Base UI; documented props. Primitives use the new type tokens only and no resting shadow.
 
-**Tile.** The only container for content. `--bg-content`, radius `--r-xl`, padding 24 or 32 px, no border and no shadow at rest. A tile holds content, never another tile; inside it, grouping comes from spacing and inset hairlines. It carries `data-tile` (the gallery walker checks nesting and shadows by it). The Insights card map's small squares keep their own name and tokens (`--insights-tile-*`): they are map cells, not this primitive.
+**Tile.** The only container for content. `--bg-content`, radius `--r-xl`, padding 24 or 32 px, no border and no shadow at rest. A tile holds content, never another tile; inside it, grouping comes from spacing and inset hairlines. It carries `data-tile` (the gallery walker checks nesting and shadows by it). The Insights card map's small squares keep their own name and tokens (`--insights-tile-*`): they are map cells, not this primitive. **On a sheet or dialog** (`--bg-elevated`, which equals the tile colour in light) a tile takes the quiet fill `--fill-3` instead (`TILE_ON_SHEET`), so a group or a choice stays visible in light and dark; a sheet that shows a whole screen (Card Info) may instead paint the page colour behind ordinary tiles.
 
 **Button.** Every variant is a pill (`--r-full`) with no resting shadow.
 

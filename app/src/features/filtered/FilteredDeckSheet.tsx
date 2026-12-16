@@ -30,6 +30,9 @@ import { errorSentence } from "../../i18n/errors";
 import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { ORDER_LABELS, STRINGS } from "./strings";
 
+const DELAY_ROWS =
+  "-mx-3 flex flex-col [&>*+*]:relative [&>*+*]:before:absolute [&>*+*]:before:inset-x-3 [&>*+*]:before:top-0 [&>*+*]:before:h-(--hairline) [&>*+*]:before:bg-separator";
+
 export interface FilteredDeckSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -216,16 +219,14 @@ function SheetBody({
         />
         <Toggle
           checked={second}
-          label={STRINGS.sheet.second}
+          label={<span className="text-reading">{STRINGS.sheet.second}</span>}
           onCheckedChange={(on) => {
             setConfig((c) => withSecondFilter(c, on));
           }}
         />
         {second && (
-          <fieldset className="flex flex-col gap-4 rounded-lg border border-separator p-3">
-            <legend className="px-1 text-subheadline text-label-2">
-              {STRINGS.sheet.secondTitle}
-            </legend>
+          <fieldset className="flex flex-col gap-4">
+            <legend className="pb-2 text-ui text-label-2">{STRINGS.sheet.secondTitle}</legend>
             <TermFields
               index={1}
               term={config.searchTerms[1]}
@@ -241,20 +242,23 @@ function SheetBody({
         <FormField description={STRINGS.sheet.rescheduleHint}>
           <Toggle
             checked={config.reschedule}
-            label={STRINGS.sheet.reschedule}
+            label={<span className="text-reading">{STRINGS.sheet.reschedule}</span>}
             onCheckedChange={(reschedule) => {
               setConfig((c) => ({ ...c, reschedule }));
             }}
           />
         </FormField>
         {!config.reschedule && (
-          <fieldset className="flex flex-col gap-1 rounded-lg border border-separator p-3">
-            <legend className="px-1 text-subheadline text-label-2">
-              {STRINGS.sheet.previewDelays}
-            </legend>
-            {delay(STRINGS.sheet.again, "previewAgainSecs")}
-            {delay(STRINGS.sheet.hard, "previewHardSecs")}
-            {delay(STRINGS.sheet.good, "previewGoodSecs")}
+          <fieldset className="flex flex-col">
+            <legend className="pb-2 text-ui text-label-2">{STRINGS.sheet.previewDelays}</legend>
+            {/* Grouped rows on the sheet (§3): the rows' 12 px padding is pulled out so their text
+                sits flush with the other labels; the hairlines between them run from that text
+                edge (inset), not edge to edge. */}
+            <div className={DELAY_ROWS}>
+              {delay(STRINGS.sheet.again, "previewAgainSecs")}
+              {delay(STRINGS.sheet.hard, "previewHardSecs")}
+              {delay(STRINGS.sheet.good, "previewGoodSecs")}
+            </div>
           </fieldset>
         )}
       </div>
@@ -416,7 +420,7 @@ function MatchCount({ search, limit, api }: { search: string; limit: number; api
     }
   }
   return (
-    <p role="status" aria-live="polite" className={`-mt-2 min-h-5 text-callout ${tone}`}>
+    <p role="status" aria-live="polite" className={`-mt-2 min-h-5 text-ui ${tone}`}>
       {text}
     </p>
   );
