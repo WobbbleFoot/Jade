@@ -12,7 +12,9 @@ const OPTIONS = { browser: false, partial: false };
 const card = (question: string, answer: string): RenderedCard => ({
   questionHtml: `<p>${question}</p>`,
   answerHtml: `<p>${answer}</p>`,
-  css: "",
+  // A named font, so the picture doesn't change with the fonts the host has installed: with no
+  // card CSS the frame falls back to the browser's default serif face (AW-WORK-a; ttf-liberation).
+  css: ".card { font-family: system-ui, sans-serif; }",
   questionAvTags: [],
   answerAvTags: [],
   notetypeKind: "normal",
