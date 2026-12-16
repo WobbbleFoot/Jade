@@ -41,3 +41,6 @@ Order: a (it builds the `surface` prop that b, d and e use), then b, c, d, e. A 
 
 ## Done when (each sub-step)
 Every part merged with red → green → revert-red; the old tokens grep to 0 in the touched files (listed); walker green with the new sections; baselines rewritten and viewed; the e2e green ×1–3; quick gate + G7; the master's APPROVE; the owner's look; §12.
+
+## PLAN-OK (master [c19881], 2026-12-16)
+Five parts a–e as planned. Grants: app/src/design Field.tsx + MenuPopup.tsx (a0, d3; props that keep the defaults only, pictures unchanged unless the part says so); features/settings + features/browser (b3); i18n en/*.json (b3 label). Folded into e: IMPORT-FIRSTFIELD-COMMENT (app/src/features/import/logic.ts:85 comment: the first-field mapping gate matches the reference's FieldMapper (FieldMapper.svelte:25-29); core now skips only a literally empty first cell, landing with CSV-FIRST-FIELD-ADD). LOOK-NEEDED to the master before each part merges. Start a after AW-READ-b + LASTONE are on main.
