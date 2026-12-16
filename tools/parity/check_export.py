@@ -53,10 +53,9 @@ EXPORT-NO-SCHED-RESET (raw): with `nosched-source.apkg` in the directory, real A
 source with scheduling (precondition: every field the check reads arrived), sets nextPos to
 NOSCHED_NEXT_POS and makes its OWN exports without scheduling (whole; deck "Lang"; deck configs
 on). Each is read RAW (collection.anki21b, no import), like `jade-nosched-{whole,deck}.apkg`,
-and compared structurally (nosched_view): cards, notes' tags, decks, presets. Expected:
-EXPORT-DECK-ODID in deck scope; the deck set, deck common, limits and FSRS params are known gaps
-of EXPORT-NO-SCHED-RESET-b (listed, not failed). `--nosched-fixture PATH` writes Anki's side
-(replayed by the Rust test without Python).
+and compared structurally (nosched_view): cards, notes' tags, decks, presets (decoded config,
+mtime; no usn, like the other rows). Expected: EXPORT-DECK-ODID in deck scope; everything else must match.
+`--nosched-fixture PATH` writes Anki's side (replayed by the Rust test without Python).
 """
 
 import hashlib
@@ -598,29 +597,28 @@ NOSCHED_NEXT_POS = 7
 # EXPECTED (EXPORT-DECK-ODID), deck scope: Jade's deck export of "Lang" also takes ns02, whose
 # card sits in the filtered "Cram" with home "Lang::Sub" (see ODID_ONLY_GUIDS).
 NOSCHED_ODID_ONLY = {"cards": ("guid", {"ns02"}), "notes": ("guid", {"ns02"}), "decks": ("name", {"Cram"})}
-B_GAP = "known gap (EXPORT-NO-SCHED-RESET-b)"
 # The source's empty deck. Anki's import never brings it: it gathers the package like an export
 # (import/mod.rs:142 -> gather_decks, gather.rs:258-273: the cards' decks, parents and homes).
-# Anki's own exports leave empty decks out too (FINDINGS), so Jade's is listed as part b's.
+# Anki's own exports leave empty decks out too (FINDINGS), and so do Jade's.
 NOSCHED_EMPTY_DECKS = {"Empty"}
-# Part b's deck-set gap, by mode, named (as the Rust replay): Jade's whole export still takes
-# every deck (the empty "Empty" and the filtered card's home "Lang::Sub"); its deck export must
-# already match (part a: no odid homes, gather.rs:258-273). Any other extra deck fails.
-NOSCHED_B_GAP_DECKS = {"whole": {"Empty", "Lang::Sub"}, "deck": set()}
 
 
 def nosched_view(query):
     """What the Rust test's nosched_raw reads RAW of a collection (`query(sql)` -> rows): cards by
     (guid, ord), notes' tags, decks by name (kind, preset name, description, limits, decoded
-    common), presets (FSRS param lengths). Lists sorted like the Rust side."""
+    common), presets by name with mtime and the decoded config (the fields set, by proto
+    name; `other` as hex). Lists sorted like the Rust side."""
     from anki.deck_config_pb2 import DeckConfig
     from anki.decks_pb2 import Deck
 
     presets, preset_names = [], {}
-    for pid, name, config in query("select id, name, config from deck_config"):
+    for pid, name, mtime, config in query("select id, name, mtime_secs, config from deck_config"):
         c = DeckConfig.Config.FromString(bytes(config))
         preset_names[pid] = name
-        presets.append({"name": name, "fsrs": [len(c.fsrs_params_4), len(c.fsrs_params_5), len(c.fsrs_params_6)]})
+        # repeated fields as lists (their containers have `extend`), bytes as hex
+        fields = {f.name: list(v) if hasattr(v, "extend") else v.hex() if isinstance(v, bytes) else v
+                  for f, v in c.ListFields()}
+        presets.append({"name": name, "mtime": mtime, "config": fields})
     decks, deck_names = [], {}
     for did, name, common, kind in query("select id, name, common, kind from decks"):
         name = name.replace("\x1f", "::")
@@ -673,14 +671,15 @@ def package_view(path):
 
 def nosched_precondition(source, col):
     """S2: every source field the check reads arrived in Anki's import with scheduling. Not
-    compared: review dues (shifted to Anki's today, import/cards.rs:179-198) and the Default
-    deck (Anki keeps its own; that is part b's deck)."""
+    compared: review dues (shifted to Anki's today, import/cards.rs:179-198), the Default deck
+    and the Default preset (Anki keeps its own: decks are merged by name, presets added only if
+    their id is new, storage/deckconfig/mod.rs:92-104; no export here gathers either)."""
     problems = []
     got = nosched_view(col.db.all)
     for key, ident in (("cards", ("guid", "ord")), ("notes", ("guid",)), ("decks", ("name",)), ("presets", ("name",))):
         have = {tuple(x[i] for i in ident): x for x in got[key]}
         for want in source[key]:
-            if key == "decks" and want["name"] == "Default":
+            if key in ("decks", "presets") and want["name"] == "Default":
                 continue
             if key == "decks" and want["name"] in NOSCHED_EMPTY_DECKS:
                 if want["name"] in have:
@@ -696,7 +695,7 @@ def nosched_precondition(source, col):
 
 
 def nosched_diff(jade, anki, mode):
-    """Problems, and the expected / known-gap (part b) differences, listed."""
+    """Problems, and the expected differences, listed."""
     problems, known = [], []
     jade = json.loads(json.dumps(jade))
     if mode == "deck":
@@ -705,26 +704,6 @@ def nosched_diff(jade, anki, mode):
                 if x[field] in values:
                     known.append(f"expected (EXPORT-DECK-ODID): {key} Jade has {json.dumps(x, sort_keys=True)}")
             jade[key] = [x for x in jade[key] if x[field] not in values]
-    anki_decks = {d["name"]: d for d in anki["decks"]}
-    for d in jade["decks"]:
-        a = anki_decks.get(d["name"])
-        if a is None:
-            if d["name"] in NOSCHED_B_GAP_DECKS[mode]:
-                known.append(f"{B_GAP}: deck set, Jade also has {d['name']}")
-            else:
-                problems.append(f"decks: Jade has, Anki lacks {json.dumps(d, sort_keys=True)}")
-            continue
-        for field in ("common", "limits"):
-            if d[field] != a[field]:
-                known.append(f"{B_GAP}: deck {d['name']} {field} Jade {json.dumps(d[field], sort_keys=True)} != Anki {json.dumps(a[field], sort_keys=True)}")
-                d[field] = a[field]
-    jade["decks"] = [d for d in jade["decks"] if d["name"] in anki_decks]
-    anki_presets = {p["name"]: p for p in anki["presets"]}
-    for p in jade["presets"]:
-        a = anki_presets.get(p["name"])
-        if a is not None and p["fsrs"] != a["fsrs"]:
-            known.append(f"{B_GAP}: preset {p['name']} FSRS params Jade {p['fsrs']} != Anki {a['fsrs']}")
-            p["fsrs"] = a["fsrs"]
     for key in ("cards", "notes", "decks", "presets"):
         got = {json.dumps(x, sort_keys=True) for x in jade[key]}
         want = {json.dumps(x, sort_keys=True) for x in anki[key]}

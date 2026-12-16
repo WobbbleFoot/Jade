@@ -1303,7 +1303,9 @@ fn set_card(col: &Collection, card: CardId, assignments: &str) {
 
 /// EXPORT-NO-SCHED-RESET: "Lang" (description, limits, today counts, collapsed, preset "Mine"
 /// with FSRS params), "Lang::Sub", an empty "Empty", and the filtered "Cram" pulling the one
-/// "Lang::Sub" card. Cards, one Basic note each, in card-id order:
+/// "Lang::Sub" card. Preset 1 has 77 new cards a day and no exported deck but Default uses it;
+/// the Default deck has a description, a review limit and today counts. Cards, one Basic note
+/// each, in card-id order:
 /// - ns01 (Lang): review, flags 3, left 1002, data s/d/dr/decay/lrt/cd, tags marked/leech in
 ///   other cases plus "leech::child" and "keep";
 /// - ns02 (Cram, home Lang::Sub): new at position 21;
@@ -1323,6 +1325,16 @@ fn nosched_source(dir: &TestDir) -> Collection {
         )
         .unwrap()
         .output;
+    let mut preset1 = col.get_deck_config(DeckConfigId(1)).unwrap().unwrap();
+    preset1.inner.new_per_day = 77;
+    col.update_deck_config(preset1).unwrap();
+    let mut default = col.get_deck(DeckId(1)).unwrap().unwrap();
+    default.common.new_studied = 2;
+    if let DeckKind::Normal(n) = &mut default.kind {
+        n.description = "source default".into();
+        n.review_limit = Some(8);
+    }
+    col.update_deck(default).unwrap();
     let lang = col.add_deck("Lang").unwrap().output;
     let sub = col.add_deck("Lang::Sub").unwrap().output;
     col.add_deck("Empty").unwrap();
@@ -1411,8 +1423,8 @@ fn package_db(package: &std::path::Path, dir: &TestDir) -> Connection {
 /// EXPORT-NO-SCHED-RESET: what `nosched_view()` in `tools/parity/check_export.py` reads RAW of a
 /// package (no import): cards by (guid, ord) with deck name, odid set, type, queue, due, ivl,
 /// factor, reps, lapses, left, odue, flags and data JSON; notes' tags; decks by name with kind,
-/// preset name, description, limits and decoded common; presets with their FSRS param lengths.
-/// Each list sorted like `describe`.
+/// preset name, description, limits and decoded common; presets by name with mtime and
+/// `preset_view` of their config (no usn, like the other rows). Each list sorted like `describe`.
 fn nosched_raw(package: &std::path::Path, dir: &TestDir) -> serde_json::Value {
     use super::super::foreign::proto::{
         DeckCommonProto, DeckConfigProto, DeckKindContainerProto, DeckKindProto,
@@ -1443,12 +1455,11 @@ fn nosched_raw(package: &std::path::Path, dir: &TestDir) -> serde_json::Value {
     };
     let mut presets = Vec::new();
     let mut preset_names = HashMap::new();
-    for r in rows("SELECT id, name, config FROM deck_config") {
-        let config = DeckConfigProto::decode(blob(&r[2]).as_slice()).unwrap();
+    for r in rows("SELECT id, name, mtime_secs, config FROM deck_config") {
+        let config = DeckConfigProto::decode(blob(&r[3]).as_slice()).unwrap();
         preset_names.insert(int(&r[0]), text(&r[1]));
         presets.push(
-            json!({"name": text(&r[1]), "fsrs": [config.fsrs_params_4.len(),
-            config.fsrs_params_5.len(), config.fsrs_params_6.len()]}),
+            json!({"name": text(&r[1]), "mtime": int(&r[2]), "config": preset_view(&config)}),
         );
     }
     let mut decks = Vec::new();
@@ -1514,6 +1525,72 @@ fn nosched_raw(package: &std::path::Path, dir: &TestDir) -> serde_json::Value {
     };
     json!({"cards": sorted(cards), "notes": sorted(notes), "decks": sorted(decks),
            "presets": sorted(presets)})
+}
+
+/// A preset config as `nosched_view()` decodes it: the fields set (not at their proto default),
+/// by proto name; floats widened to f64 like Python's; `other` as hex.
+fn preset_view(c: &super::super::foreign::proto::DeckConfigProto) -> serde_json::Value {
+    fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+        *v == T::default()
+    }
+    let mut out = serde_json::Map::new();
+    macro_rules! put {
+        ($($field:ident),*) => {$(
+            if !is_default(&c.$field) {
+                out.insert(stringify!($field).into(), serde_json::json!(c.$field));
+            }
+        )*};
+    }
+    put!(
+        learn_steps,
+        relearn_steps,
+        fsrs_params_4,
+        easy_days_percentages,
+        fsrs_params_5,
+        fsrs_params_6,
+        new_per_day,
+        reviews_per_day,
+        initial_ease,
+        easy_multiplier,
+        hard_multiplier,
+        lapse_multiplier,
+        interval_multiplier,
+        maximum_review_interval,
+        minimum_lapse_interval,
+        graduating_interval_good,
+        graduating_interval_easy,
+        new_card_insert_order,
+        leech_action,
+        leech_threshold,
+        disable_autoplay,
+        cap_answer_time_to_secs,
+        show_timer,
+        skip_question_when_replaying_answer,
+        bury_new,
+        bury_reviews,
+        bury_interday_learning,
+        new_mix,
+        interday_learning_mix,
+        new_card_sort_order,
+        review_order,
+        new_card_gather_priority,
+        new_per_day_minimum,
+        question_action,
+        desired_retention,
+        stop_timer_on_answer,
+        historical_retention,
+        seconds_to_show_question,
+        seconds_to_show_answer,
+        answer_action,
+        wait_for_audio,
+        param_search,
+        ignore_revlogs_before_date
+    );
+    if !c.other.is_empty() {
+        let hex: String = c.other.iter().map(|b| format!("{b:02x}")).collect();
+        out.insert("other".into(), hex.into());
+    }
+    out.into()
 }
 
 /// The no-scheduling export of the nosched source (deck configs on), whole or deck "Lang",
@@ -1704,12 +1781,293 @@ fn nosched_deck_scope_leaves_out_a_filtered_cards_home() {
     assert!(!names.contains(&"Lang::Sub"), "{names:?}");
 }
 
+fn raw_deck<'a>(raw: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+    raw["decks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["name"] == name)
+        .unwrap_or_else(|| panic!("deck {name}"))
+}
+
+fn raw_deck_names(raw: &serde_json::Value) -> Vec<&str> {
+    let mut names: Vec<&str> = raw["decks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["name"].as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+fn raw_preset<'a>(raw: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+    raw["presets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == name)
+        .unwrap_or_else(|| panic!("preset {name}"))
+}
+
+/// The common of every exported deck (`DeckCommon::default()`, gather.rs:115-117).
+fn reset_common() -> serde_json::Value {
+    serde_json::json!({"study_collapsed": false, "browser_collapsed": false,
+        "last_day_studied": 0, "new_studied": 0, "review_studied": 0, "learning_studied": 0,
+        "milliseconds_studied": 0})
+}
+
+/// No-scheduling export of `src` (whole), with or without deck configs, read raw.
+fn nosched_export_of(src: &mut Collection, dir: &TestDir, configs: bool) -> serde_json::Value {
+    let out = dir.file("nosched-of.apkg");
+    let mut opts = options(ExportScope::WholeCollection, false);
+    opts.with_scheduling = false;
+    opts.with_deck_configs = configs;
+    src.export_apkg(&out, opts, &JobContext::none()).unwrap();
+    nosched_raw(&out, dir)
+}
+
+/// EXPORT-NO-SCHED-RESET-b: the whole collection takes only the cards' decks and their parents
+/// (`gather_decks`, gather.rs:258-273): no empty "Empty", no "Lang::Sub" (its card sits in
+/// "Cram"); the package's Default is its own.
+#[test]
+fn nosched_whole_scope_takes_only_the_cards_decks() {
+    let (_dir, _src, raw) = nosched_export(false);
+    assert_eq!(raw_deck_names(&raw), ["Cram", "Default", "Lang"]);
+}
+
+/// EXPORT-NO-SCHED-RESET-b: a deck export holds the cards' decks and their parents, nothing
+/// more: "Lang" and (EXPORT-DECK-ODID) "Cram", plus the package's blank Default, not the
+/// source's (gather.rs:268-271).
+#[test]
+fn nosched_deck_scope_takes_no_extra_decks() {
+    let (_dir, _src, raw) = nosched_export(true);
+    assert_eq!(raw_deck_names(&raw), ["Cram", "Default", "Lang"]);
+    assert_eq!(raw_deck(&raw, "Default")["description"], "");
+}
+
+/// EXPORT-NO-SCHED-RESET-b: the source's Default is skipped (`skip_default`, gather.rs:268-271);
+/// the package holds a blank one, `Deck::new_normal()` (decks/mod.rs:64-80): both collapsed,
+/// preset 1, no description or limits.
+#[test]
+fn nosched_source_default_deck_does_not_travel() {
+    let (_dir, _src, raw) = nosched_export(false);
+    let default = raw_deck(&raw, "Default");
+    let mut common = reset_common();
+    common["study_collapsed"] = true.into();
+    common["browser_collapsed"] = true.into();
+    assert_eq!(default["common"], common);
+    assert_eq!(default["description"], "");
+    assert_eq!(default["preset"], "Default");
+    assert_eq!(
+        default["limits"],
+        serde_json::json!({"extend_new": 0, "extend_review": 0, "review_limit": null,
+            "new_limit": null, "review_limit_today": null, "new_limit_today": null})
+    );
+}
+
+/// EXPORT-NO-SCHED-RESET-b: a card in the source's Default keeps did 1 and so lands in the
+/// package's blank Default.
+#[test]
+fn nosched_card_in_default_lands_in_the_blank_default() {
+    let (dir, _src, raw) = nosched_export(false);
+    let db = package_db(&dir.file("nosched.apkg"), &dir);
+    let (did, name): (i64, String) = db
+        .query_row(
+            "SELECT c.did, d.name FROM cards c JOIN notes n ON n.id = c.nid \
+             JOIN decks d ON d.id = c.did WHERE n.guid = 'ns04'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((did, name.as_str()), (1, "Default"));
+    assert_eq!(raw_deck(&raw, "Default")["description"], "");
+}
+
+/// EXPORT-NO-SCHED-RESET-b: every exported deck's common is reset, counts and collapsed state
+/// (`reset_decks`, gather.rs:115-117).
+#[test]
+fn nosched_resets_deck_common() {
+    let (_dir, _src, raw) = nosched_export(false);
+    assert_eq!(raw_deck(&raw, "Lang")["common"], reset_common());
+    assert_eq!(raw_deck(&raw, "Cram")["common"], reset_common());
+}
+
+/// EXPORT-NO-SCHED-RESET-b: a normal deck's extend amounts and limits are reset, its
+/// description kept (gather.rs:119-131).
+#[test]
+fn nosched_resets_limits_and_keeps_the_description() {
+    let (_dir, _src, raw) = nosched_export(false);
+    let lang = raw_deck(&raw, "Lang");
+    assert_eq!(lang["description"], "my desc");
+    assert_eq!(lang["preset"], "Mine");
+    assert_eq!(
+        lang["limits"],
+        serde_json::json!({"extend_new": 0, "extend_review": 0, "review_limit": null,
+            "new_limit": null, "review_limit_today": null, "new_limit_today": null})
+    );
+}
+
+/// EXPORT-NO-SCHED-RESET-b: the exported presets lose their FSRS params
+/// (`clear_fsrs_params`, gather.rs:325-327, deckconfig/mod.rs:123-127).
+#[test]
+fn nosched_clears_fsrs_params() {
+    let (_dir, _src, raw) = nosched_export(false);
+    let mine = &raw_preset(&raw, "Mine")["config"];
+    for key in ["fsrs_params_4", "fsrs_params_5", "fsrs_params_6"] {
+        assert!(mine.get(key).is_none(), "{key}: {mine}");
+    }
+}
+
+/// A fresh preset 1 as `nosched_raw` reads it: `DeckConfigInner::default()`, mtime 0.
+fn fresh_preset_view() -> serde_json::Value {
+    use super::super::foreign::proto::DeckConfigProto;
+    let fresh = DeckConfig {
+        id: DeckConfigId(1),
+        name: "Default".into(),
+        mtime: crate::time::TimestampSecs(0),
+        usn: crate::ids::Usn(0),
+        inner: crate::deckconfig::DeckConfigInner::default(),
+    };
+    let config = DeckConfigProto::decode(encode::preset_config(&fresh, None).as_slice()).unwrap();
+    serde_json::json!({"name": "Default", "mtime": 0, "config": preset_view(&config)})
+}
+
+/// EXPORT-NO-SCHED-RESET-b: no exported deck uses preset 1 (Default is skipped, "Cram" is
+/// filtered when presets are gathered, gather.rs:61-65, :312-331), so the package's preset 1
+/// is its own fresh one (apkg/export.rs:88-90, :98-102; insert.rs:9-17), not the source's
+/// (77 new cards a day). Its add-on data stays behind too.
+#[test]
+fn nosched_preset_1_is_fresh_unless_a_deck_uses_it() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    src.transact(crate::ops::Op::UpdateDeckConfig, |col| {
+        col.set_other_blob(OtherKind::Preset, 1, Some(b"{\"a\":1}"))
+    })
+    .unwrap();
+    let raw = nosched_export_of(&mut src, &dir, true);
+    assert_eq!(raw_preset(&raw, "Default"), &fresh_preset_view());
+}
+
+/// EXPORT-NO-SCHED-RESET-b: when an exported deck uses preset 1, the package's preset 1 is the
+/// source's, FSRS params cleared (gather.rs:312-331).
+#[test]
+fn nosched_preset_1_used_by_a_deck_is_the_sources_without_fsrs() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    let mut preset1 = src.get_deck_config(DeckConfigId(1)).unwrap().unwrap();
+    preset1.inner.fsrs_params_6 = vec![0.5; 21];
+    src.update_deck_config(preset1).unwrap();
+    let lang = src.get_deck_by_name("Lang").unwrap().unwrap();
+    let mut deck = src.get_deck(lang.id).unwrap().unwrap();
+    if let DeckKind::Normal(n) = &mut deck.kind {
+        n.config_id = DeckConfigId(1);
+    }
+    src.update_deck(deck).unwrap();
+    let raw = nosched_export_of(&mut src, &dir, true);
+    let preset1 = &raw_preset(&raw, "Default")["config"];
+    assert_eq!(preset1["new_per_day"], 77);
+    assert!(preset1.get("fsrs_params_6").is_none(), "{preset1}");
+}
+
+/// EXPORT-NO-SCHED-RESET-b: without deck configs no preset is gathered (gather.rs:61-65); the
+/// package holds only its own fresh preset 1.
+#[test]
+fn nosched_without_deck_configs_gathers_no_presets() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    let raw = nosched_export_of(&mut src, &dir, false);
+    assert_eq!(raw["presets"], serde_json::json!([fresh_preset_view()]));
+    assert_eq!(raw_deck(&raw, "Lang")["preset"], "Default");
+}
+
+/// EXPORT-NO-SCHED-RESET-b: decks lose their add-on data with their common
+/// (`DeckCommon::default()` clears `other`, gather.rs:115-117; decks.proto Common.other).
+#[test]
+fn nosched_decks_lose_their_add_on_data() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    let lang = src.get_deck_by_name("Lang").unwrap().unwrap().id;
+    src.transact(crate::ops::Op::UpdateDeck, |col| {
+        col.set_other_blob(OtherKind::Deck, lang.0, Some(b"{\"a\":1}"))
+    })
+    .unwrap();
+    let out = dir.file("nosched-other.apkg");
+    let mut opts = options(ExportScope::WholeCollection, false);
+    opts.with_scheduling = false;
+    src.export_apkg(&out, opts, &JobContext::none()).unwrap();
+    let db = package_db(&out, &dir);
+    let common: Vec<u8> = db
+        .query_row("SELECT common FROM decks WHERE id = ?1", [lang.0], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert!(common.is_empty(), "{common:?}");
+}
+
+/// EXPORT-NO-SCHED-RESET-b: the legacy encoder writes the same deck set, blank Default and
+/// fresh preset 1 (schema 11, read back with the package reader).
+#[test]
+fn nosched_legacy_package_has_the_blank_default_and_fresh_preset_1() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    let out = dir.file("nosched-legacy.apkg");
+    let mut opts = options(ExportScope::WholeCollection, true);
+    opts.with_scheduling = false;
+    src.export_apkg(&out, opts, &JobContext::none()).unwrap();
+    let set = read_back(&out);
+    let mut names: Vec<&str> = set.decks.iter().map(|d| d.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Cram", "Default", "Lang"]);
+    let default = set.decks.iter().find(|d| d.id == DeckId(1)).unwrap();
+    assert!(default.common.study_collapsed && default.common.browser_collapsed);
+    assert_eq!(default.common.new_studied, 0);
+    let preset1 = set
+        .presets
+        .iter()
+        .find(|p| p.id == DeckConfigId(1))
+        .unwrap();
+    assert_eq!(
+        preset1.inner.new_per_day,
+        crate::deckconfig::DeckConfigInner::default().new_per_day
+    );
+}
+
+/// EXPORT-NO-SCHED-RESET-b guard (S4): an export WITH scheduling is unchanged: every deck,
+/// the source's Default and preset 1, limits and FSRS params kept.
+#[test]
+fn with_scheduling_export_keeps_decks_and_presets() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    let out = dir.file("sched.apkg");
+    src.export_apkg(
+        &out,
+        options(ExportScope::WholeCollection, false),
+        &JobContext::none(),
+    )
+    .unwrap();
+    let raw = nosched_raw(&out, &dir);
+    assert_eq!(
+        raw_deck_names(&raw),
+        ["Cram", "Default", "Empty", "Lang", "Lang::Sub"]
+    );
+    assert_eq!(raw_deck(&raw, "Default")["description"], "source default");
+    assert_eq!(raw_deck(&raw, "Lang")["common"]["new_studied"], 3);
+    assert_eq!(raw_deck(&raw, "Lang")["limits"]["review_limit"], 9);
+    assert_eq!(raw_preset(&raw, "Default")["config"]["new_per_day"], 77);
+    assert_eq!(
+        raw_preset(&raw, "Mine")["config"]["fsrs_params_6"]
+            .as_array()
+            .map(Vec::len),
+        Some(21)
+    );
+}
+
 /// EXPORT-NO-SCHED-RESET: Jade's no-scheduling exports of the nosched source (whole; deck
 /// "Lang"; deck configs on), read raw, against real Anki 26.09.4's own of the same source
 /// (`export_nosched.json`, `tools/parity/check_export.py --nosched-fixture`, also read raw).
-/// Expected: EXPORT-DECK-ODID in deck scope (ns02 and "Cram" are Jade's only). Known gaps of
-/// EXPORT-NO-SCHED-RESET-b: the deck set (Jade's extra decks below), deck common, limits and
-/// FSRS params, which are not compared here. Everything else must match.
+/// Expected: EXPORT-DECK-ODID in deck scope (ns02 and "Cram" are Jade's only). Everything else
+/// must match, presets (decoded config, mtime) included.
 #[test]
 fn nosched_export_matches_real_anki_fixture() {
     use serde_json::Value;
@@ -1720,7 +2078,7 @@ fn nosched_export_matches_real_anki_fixture() {
         items.sort_by_key(|x| x.to_string());
         items.into()
     };
-    for (mode, b_gap_decks) in [("whole", vec!["Empty", "Lang::Sub"]), ("deck", vec![])] {
+    for mode in ["whole", "deck"] {
         let (_dir, _src, mut jade) = nosched_export(mode == "deck");
         let anki = &fixture["anki"][mode];
         if mode == "deck" {
@@ -1737,41 +2095,6 @@ fn nosched_export_matches_real_anki_fixture() {
                     1,
                     "{mode}: EXPORT-DECK-ODID {key} {value}"
                 );
-            }
-        }
-        let anki_decks: HashMap<String, &Value> = anki["decks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|d| (d["name"].as_str().unwrap().to_owned(), d))
-            .collect();
-        let decks = jade["decks"].as_array_mut().unwrap();
-        let mut extra: Vec<String> = decks
-            .iter()
-            .map(|d| d["name"].as_str().unwrap().to_owned())
-            .filter(|n| !anki_decks.contains_key(n))
-            .collect();
-        extra.sort();
-        assert_eq!(
-            extra, b_gap_decks,
-            "{mode}: deck set (EXPORT-NO-SCHED-RESET-b)"
-        );
-        decks.retain(|d| anki_decks.contains_key(d["name"].as_str().unwrap()));
-        for d in decks.iter_mut() {
-            let a = anki_decks[d["name"].as_str().unwrap()];
-            for field in ["common", "limits"] {
-                d[field] = a[field].clone();
-            }
-        }
-        let anki_presets: HashMap<&str, &Value> = anki["presets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|p| (p["name"].as_str().unwrap(), p))
-            .collect();
-        for p in jade["presets"].as_array_mut().unwrap() {
-            if let Some(a) = anki_presets.get(p["name"].as_str().unwrap()) {
-                p["fsrs"] = a["fsrs"].clone();
             }
         }
         for key in ["cards", "notes", "decks", "presets"] {

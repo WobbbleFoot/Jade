@@ -149,19 +149,79 @@
    ],
    "presets": [
     {
-     "fsrs": [
-      0,
-      0,
-      0
-     ],
+     "config": {
+      "cap_answer_time_to_secs": 60,
+      "desired_retention": 0.8999999761581421,
+      "easy_days_percentages": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "easy_multiplier": 1.2999999523162842,
+      "graduating_interval_easy": 4,
+      "graduating_interval_good": 1,
+      "hard_multiplier": 1.2000000476837158,
+      "historical_retention": 0.8999999761581421,
+      "initial_ease": 2.5,
+      "interval_multiplier": 1.0,
+      "learn_steps": [
+       1.0,
+       10.0
+      ],
+      "leech_action": 1,
+      "leech_threshold": 8,
+      "maximum_review_interval": 36500,
+      "minimum_lapse_interval": 1,
+      "new_per_day": 20,
+      "relearn_steps": [
+       10.0
+      ],
+      "reviews_per_day": 200,
+      "wait_for_audio": true
+     },
+     "mtime": 0,
      "name": "Default"
     },
     {
-     "fsrs": [
-      0,
-      0,
-      0
-     ],
+     "config": {
+      "cap_answer_time_to_secs": 60,
+      "desired_retention": 0.8999999761581421,
+      "easy_days_percentages": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "easy_multiplier": 1.2999999523162842,
+      "graduating_interval_easy": 4,
+      "graduating_interval_good": 1,
+      "hard_multiplier": 1.2000000476837158,
+      "historical_retention": 0.8999999761581421,
+      "initial_ease": 2.5,
+      "interval_multiplier": 1.0,
+      "learn_steps": [
+       1.0,
+       10.0
+      ],
+      "leech_action": 1,
+      "leech_threshold": 8,
+      "maximum_review_interval": 36500,
+      "minimum_lapse_interval": 1,
+      "new_per_day": 20,
+      "relearn_steps": [
+       10.0
+      ],
+      "reviews_per_day": 200,
+      "wait_for_audio": true
+     },
+     "mtime": 1795618800,
      "name": "Mine"
     }
    ]
@@ -381,19 +441,79 @@
    ],
    "presets": [
     {
-     "fsrs": [
-      0,
-      0,
-      0
-     ],
+     "config": {
+      "cap_answer_time_to_secs": 60,
+      "desired_retention": 0.8999999761581421,
+      "easy_days_percentages": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "easy_multiplier": 1.2999999523162842,
+      "graduating_interval_easy": 4,
+      "graduating_interval_good": 1,
+      "hard_multiplier": 1.2000000476837158,
+      "historical_retention": 0.8999999761581421,
+      "initial_ease": 2.5,
+      "interval_multiplier": 1.0,
+      "learn_steps": [
+       1.0,
+       10.0
+      ],
+      "leech_action": 1,
+      "leech_threshold": 8,
+      "maximum_review_interval": 36500,
+      "minimum_lapse_interval": 1,
+      "new_per_day": 20,
+      "relearn_steps": [
+       10.0
+      ],
+      "reviews_per_day": 200,
+      "wait_for_audio": true
+     },
+     "mtime": 0,
      "name": "Default"
     },
     {
-     "fsrs": [
-      0,
-      0,
-      0
-     ],
+     "config": {
+      "cap_answer_time_to_secs": 60,
+      "desired_retention": 0.8999999761581421,
+      "easy_days_percentages": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "easy_multiplier": 1.2999999523162842,
+      "graduating_interval_easy": 4,
+      "graduating_interval_good": 1,
+      "hard_multiplier": 1.2000000476837158,
+      "historical_retention": 0.8999999761581421,
+      "initial_ease": 2.5,
+      "interval_multiplier": 1.0,
+      "learn_steps": [
+       1.0,
+       10.0
+      ],
+      "leech_action": 1,
+      "leech_threshold": 8,
+      "maximum_review_interval": 36500,
+      "minimum_lapse_interval": 1,
+      "new_per_day": 20,
+      "relearn_steps": [
+       10.0
+      ],
+      "reviews_per_day": 200,
+      "wait_for_audio": true
+     },
+     "mtime": 1795618800,
      "name": "Mine"
     }
    ]
