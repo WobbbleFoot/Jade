@@ -29,6 +29,8 @@ mod merge_tests;
 #[cfg(test)]
 mod mtime_tests;
 #[cfg(test)]
+mod nosched_import_tests;
+#[cfg(test)]
 mod other_tests;
 #[cfg(test)]
 mod tests;
@@ -40,6 +42,7 @@ mod update_tests;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use super::export::{SYSTEM_TAGS, reset_card};
 use super::foreign::{ImportSet, OtherKind};
 use super::package::PackageReader;
 use super::{ImportAnkiPackageOptions, ImportFixKind, ImportLog, LogNote, UpdateCondition};
@@ -262,8 +265,6 @@ struct Merger<'a> {
     decks: HashMap<DeckId, DeckId>,
     notes: HashMap<NoteId, NoteId>,
     cards: HashMap<CardId, CardId>,
-    /// Foreign note index → new-card position when scheduling is dropped.
-    note_positions: HashMap<NoteId, i32>,
     /// Merged note types (foreign id): for each field position of the merged type, the field
     /// of the package's note it takes (Anki `remapped_fields`, apkg/import/notes.rs:30, :302-308).
     remapped_fields: HashMap<NotetypeId, Vec<Option<u32>>>,
@@ -319,7 +320,6 @@ impl<'a> Merger<'a> {
             decks: HashMap::new(),
             notes: HashMap::new(),
             cards: HashMap::new(),
-            note_positions: HashMap::new(),
             remapped_fields: HashMap::new(),
             remapped_templates: HashMap::new(),
             merged_notetypes: std::collections::BTreeSet::new(),
@@ -880,7 +880,6 @@ impl<'a> Merger<'a> {
     /// Notes match by GUID; new notes keep their id when free.
     fn import_notes(&mut self, col: &mut Collection, job: &JobContext) -> Result<()> {
         let total = u32::try_from(self.set.notes.len()).unwrap_or(u32::MAX);
-        let mut position = 0i32;
         let existing_guids = col.note_guid_map()?;
         if self.options.merge_notetypes {
             self.resolve_notetype_conflicts(col, &existing_guids, job)?;
@@ -893,6 +892,11 @@ impl<'a> Merger<'a> {
                 Some(total),
             );
             let mut note = foreign.clone();
+            if !self.options.with_scheduling {
+                // Anki `remove_system_tags` on the package's notes (gather.rs:93-106).
+                note.tags
+                    .retain(|tag| !SYSTEM_TAGS.iter().any(|s| tag.eq_ignore_ascii_case(s)));
+            }
             for field in &mut note.fields {
                 if let Some(rewritten) = rewrite_media_refs(field, &self.renamed) {
                     *field = rewritten;
@@ -982,8 +986,6 @@ impl<'a> Merger<'a> {
                     self.log.new.push(log_note(note.id, &note.fields));
                 }
             }
-            position += 1;
-            self.note_positions.insert(foreign.id, position);
         }
         // Anki `delete_merged_unused_notetypes` (notes.rs:509-517).
         for &id in &self.merged_notetypes {
@@ -1007,7 +1009,26 @@ impl<'a> Merger<'a> {
                 .map(|n| (n.id, n.notetype_id))
                 .collect()
         };
-        for foreign in &self.set.cards {
+        // Without scheduling, Anki resets the package's whole card set before importing any
+        // (`gather_data(with_scheduling=false)`, apkg/import/mod.rs:126-145; `reset_cards`,
+        // gather.rs:170-182): in id order (`set.cards` is read `ORDER BY id`, as
+        // storage/card/mod.rs:593-601), a skipped card included, counting from the package's
+        // nextPos (a missing or invalid one is 0, `get_config_default`, config/mod.rs:124-130,
+        // :196-198). The target's nextPos is neither added nor raised (cards.rs:96-150).
+        let cards: std::borrow::Cow<'a, [Card]> = if self.options.with_scheduling {
+            let set: &'a ImportSet = self.set;
+            std::borrow::Cow::Borrowed(&set.cards)
+        } else {
+            let mut position = self.package_next_pos();
+            let mut cards = self.set.cards.clone();
+            for card in &mut cards {
+                if reset_card(card, position) {
+                    position = position.wrapping_add(1);
+                }
+            }
+            std::borrow::Cow::Owned(cards)
+        };
+        for foreign in cards.iter() {
             job.check_cancelled()?;
             let Some(&note_id) = self.notes.get(&foreign.note_id) else {
                 continue;
@@ -1037,13 +1058,6 @@ impl<'a> Merger<'a> {
             card.deck_id = self.mapped_deck(col, foreign.deck_id)?;
             if self.options.with_scheduling {
                 self.rebase_scheduling(col, &mut card)?;
-            } else {
-                let position = self
-                    .note_positions
-                    .get(&foreign.note_id)
-                    .copied()
-                    .unwrap_or(0);
-                reset_to_new(&mut card, position);
             }
             if col.storage.card_exists(card.id.0)? {
                 card.id = CardId(0);
@@ -1052,6 +1066,17 @@ impl<'a> Merger<'a> {
             self.cards.insert(foreign.id, card.id);
         }
         Ok(())
+    }
+
+    /// The package collection's `nextPos` (`get_next_card_position`, config/mod.rs:196-198).
+    fn package_next_pos(&self) -> u32 {
+        self.set
+            .extras
+            .config
+            .iter()
+            .find(|(k, ..)| k == "nextPos")
+            .and_then(|(.., v)| serde_json::from_str(v).ok())
+            .unwrap_or(0)
     }
 
     fn rebase_scheduling(&self, col: &Collection, card: &mut Card) -> Result<()> {
@@ -1093,25 +1118,6 @@ impl<'a> Merger<'a> {
         }
         Ok(())
     }
-}
-
-/// Anki's import without scheduling: the card becomes new at the note's position.
-fn reset_to_new(card: &mut Card, position: i32) {
-    if card.original_deck_id.0 != 0 {
-        // Out of a filtered deck: the home deck mapping already happened via `deck_id` when
-        // the filtered deck became normal; keep the card where it is (Anki 26.09.4).
-        card.original_deck_id = DeckId(0);
-    }
-    card.ctype = CardType::New;
-    card.queue = CardQueue::New;
-    card.due = position;
-    card.interval = 0;
-    card.ease_factor = 0;
-    card.reps = 0;
-    card.lapses = 0;
-    card.remaining_steps = 0;
-    card.original_due = 0;
-    card.data = CardData::default();
 }
 
 /// What the import needs of a note already in the collection, read once up front.

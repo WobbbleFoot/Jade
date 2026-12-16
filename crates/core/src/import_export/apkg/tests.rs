@@ -306,8 +306,38 @@ fn without_scheduling_cards_are_new() {
             .all(|c| c.queue == CardQueue::New && c.ctype == CardType::New)
     );
     assert!(all.iter().all(|c| c.original_deck_id.0 == 0));
-    // Anki: both cards of a note share the note's 1-based position.
-    assert_eq!(card(&col, "guid0002", 0).due, card(&col, "guid0002", 1).due);
+    // APKG-NOSCHED-IMPORT-POSITIONS: Anki resets the package's cards as its exporter does
+    // (rslib import_export/gather.rs:170-182, scheduler/new.rs:40-60), not to the note's
+    // index: a card keeps its last position (a new card's due, a filtered new card's original
+    // due, a review card's `pos`); flags go, remaining steps stay. latest.apkg has `pos` on
+    // both review cards, so no card draws on nextPos. Real Anki 26.09.4 gives these values.
+    let got: Vec<(i32, u8, u32)> = [
+        ("guid0001", 0),
+        ("guid0002", 0),
+        ("guid0002", 1),
+        ("guid0003", 0),
+        ("guid0003", 1),
+        ("guid0004", 0),
+        ("guid0005", 0),
+    ]
+    .iter()
+    .map(|&(guid, ord)| {
+        let c = card(&col, guid, ord);
+        (c.due, c.flags, c.remaining_steps)
+    })
+    .collect();
+    assert_eq!(
+        got,
+        [
+            (1, 0, 0),
+            (2, 0, 0),
+            (2, 0, 0),
+            (3, 0, 2),
+            (3, 0, 0),
+            (4, 0, 0),
+            (5, 0, 0)
+        ]
+    );
     // The filtered deck becomes a normal deck that keeps its cards.
     let cram = col.get_deck_by_name("Cram").unwrap().unwrap();
     assert!(!cram.is_filtered());

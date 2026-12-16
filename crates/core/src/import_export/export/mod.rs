@@ -699,7 +699,7 @@ fn fresh_default_preset() -> DeckConfig {
 }
 
 /// Tags a no-scheduling export removes, in any case (rslib import_export/gather.rs:98-106).
-const SYSTEM_TAGS: [&str; 2] = ["marked", "leech"];
+pub(super) const SYSTEM_TAGS: [&str; 2] = ["marked", "leech"];
 
 /// Anki's `schedule_as_new(position, true, true)` as its exporter calls it (rslib
 /// scheduler/new.rs:24-63; import_export/gather.rs:170-182): the card becomes new at its last
@@ -708,7 +708,7 @@ const SYSTEM_TAGS: [&str; 2] = ["marked", "leech"];
 /// cleared; remaining steps and the other data stay. A card in a filtered deck loses its
 /// original deck and due (filtered/card.rs:52-58) but stays in the filtered deck, which the
 /// export turns into a normal one. Returns true if `position` was used.
-fn reset_card(card: &mut Card, position: u32) -> bool {
+pub(super) fn reset_card(card: &mut Card, position: u32) -> bool {
     let last_position = if card.ctype == CardType::New {
         Some(if card.original_deck_id.0 > 0 {
             card.original_due

@@ -1,0 +1,351 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/gen_apkg_nosched_import.py",
+ "kind": "apkg_nosched_import",
+ "packageNextPos": {
+  "apkg_nosched_import.apkg": 1,
+  "removedFromNopos": 1
+ },
+ "scenarios": [
+  {
+   "name": "withNextPos",
+   "output": {
+    "imports": [
+     {
+      "duplicate": 0,
+      "new": 1,
+      "updated": 0
+     },
+     {
+      "duplicate": 0,
+      "new": 6,
+      "updated": 1
+     }
+    ],
+    "nextPosAfter": 100,
+    "notes": {
+     "existing": {
+      "cards": {
+       "0": {
+        "data": {},
+        "due": 1,
+        "flags": 0,
+        "ivl": 0,
+        "left": 0,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": []
+     },
+     "p1": {
+      "cards": {
+       "0": {
+        "data": {
+         "cd": "{\"x\":1}"
+        },
+        "due": 1,
+        "flags": 0,
+        "ivl": 0,
+        "left": 1002,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": [
+       "keep"
+      ]
+     },
+     "p2": {
+      "cards": {
+       "0": {
+        "data": {},
+        "due": 2,
+        "flags": 0,
+        "ivl": 0,
+        "left": 0,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": []
+     },
+     "p3": {
+      "cards": {
+       "0": {
+        "data": {},
+        "due": 42,
+        "flags": 0,
+        "ivl": 0,
+        "left": 0,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": []
+     },
+     "p4": {
+      "cards": {
+       "0": {
+        "data": {},
+        "due": 4,
+        "flags": 0,
+        "ivl": 0,
+        "left": 0,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": []
+     },
+     "p5": {
+      "cards": {
+       "0": {
+        "data": {},
+        "due": 7,
+        "flags": 0,
+        "ivl": 0,
+        "left": 0,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": []
+     },
+     "p6": {
+      "cards": {
+       "0": {
+        "data": {
+         "decay": 0.2,
+         "dr": 0.8,
+         "lrt": 1797000000
+        },
+        "due": 3,
+        "flags": 0,
+        "ivl": 0,
+        "left": 3,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": []
+     },
+     "x": {
+      "cards": {
+       "0": {
+        "data": {},
+        "due": 3,
+        "flags": 0,
+        "ivl": 0,
+        "left": 0,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": [
+       "x"
+      ]
+     }
+    }
+   },
+   "packages": [
+    "apkg_nosched_import_seed.apkg",
+    "apkg_nosched_import.apkg"
+   ]
+  },
+  {
+   "name": "missingNextPos",
+   "output": {
+    "imports": [
+     {
+      "duplicate": 0,
+      "new": 1,
+      "updated": 0
+     },
+     {
+      "duplicate": 0,
+      "new": 6,
+      "updated": 1
+     }
+    ],
+    "nextPosAfter": 100,
+    "notes": {
+     "existing": {
+      "cards": {
+       "0": {
+        "data": {},
+        "due": 1,
+        "flags": 0,
+        "ivl": 0,
+        "left": 0,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": []
+     },
+     "p1": {
+      "cards": {
+       "0": {
+        "data": {
+         "cd": "{\"x\":1}"
+        },
+        "due": 0,
+        "flags": 0,
+        "ivl": 0,
+        "left": 1002,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": [
+       "keep"
+      ]
+     },
+     "p2": {
+      "cards": {
+       "0": {
+        "data": {},
+        "due": 2,
+        "flags": 0,
+        "ivl": 0,
+        "left": 0,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": []
+     },
+     "p3": {
+      "cards": {
+       "0": {
+        "data": {},
+        "due": 42,
+        "flags": 0,
+        "ivl": 0,
+        "left": 0,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": []
+     },
+     "p4": {
+      "cards": {
+       "0": {
+        "data": {},
+        "due": 4,
+        "flags": 0,
+        "ivl": 0,
+        "left": 0,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": []
+     },
+     "p5": {
+      "cards": {
+       "0": {
+        "data": {},
+        "due": 7,
+        "flags": 0,
+        "ivl": 0,
+        "left": 0,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": []
+     },
+     "p6": {
+      "cards": {
+       "0": {
+        "data": {
+         "decay": 0.2,
+         "dr": 0.8,
+         "lrt": 1797000000
+        },
+        "due": 2,
+        "flags": 0,
+        "ivl": 0,
+        "left": 3,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": []
+     },
+     "x": {
+      "cards": {
+       "0": {
+        "data": {},
+        "due": 3,
+        "flags": 0,
+        "ivl": 0,
+        "left": 0,
+        "odid": 0,
+        "odue": 0,
+        "queue": 0,
+        "reps": 0,
+        "type": 0
+       }
+      },
+      "tags": [
+       "x"
+      ]
+     }
+    }
+   },
+   "packages": [
+    "apkg_nosched_import_seed.apkg",
+    "apkg_nosched_import_nopos.apkg"
+   ]
+  }
+ ]
+}
