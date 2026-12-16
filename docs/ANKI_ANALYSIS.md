@@ -198,6 +198,8 @@ Values are JSON. Important keys and defaults [config/mod.rs, config/schema11.rs]
 | `fsrs` | false | Global FSRS switch (bool key). |
 | `backups` | daily 12, weekly 10, monthly 9, min interval 30 min | Backup retention. |
 
+**Add screen defaults (ADD-DEFAULTS-CORE).** As Anki's `defaults_for_adding` (rslib/src/adding.rs:25-51). With `addToCur` on: the deck is the current deck if it isn't filtered, else the reviewer card's home deck if it exists (no filtered check), else Default (:55-71); the note type is that deck's `_deck_<did>_lastNotetype` if it exists, else the current one (:88-97). With it off: the note type is `curModel` if it exists, else the first note type by name (:73-86; see NOTETYPE-FIRST-BY-NAME), and the deck is its `_nt_<id>_lastDeck` if normal (`default_deck_for_notetype`, :105-115), else the current deck for adding. Core command `notes_defaults_for_adding`; React still chooses until ADD-LASTDECK-APP.
+
 ### 3.6 Deck options preset fields and defaults
 
 From `proto/anki/deck_config.proto` and `DEFAULT_DECK_CONFIG_INNER` [deckconfig/mod.rs]:

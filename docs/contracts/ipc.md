@@ -122,6 +122,8 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `notes_new` | notetype_id: NotetypeId | `Note` | P02.07 | A blank note (sticky fields kept). |
+| `notes_defaults_for_adding` | home_deck_id: Option<DeckId> | `DeckAndNotetype` | ADD-DEFAULTS-CORE | The Add screen's default deck and note type. |
+| `notes_default_deck_for_notetype` | notetype_id: NotetypeId | `Option<DeckId>` | ADD-DEFAULTS-CORE | The note type's last normal deck, if any. |
 | `notes_get` | id: NoteId | `Option<Note>` | P01.07 | A note. |
 | `notes_card_ids` | id: NoteId | `Vec<CardId>` | P01.07 | A note's cards. |
 | `notes_add` | note: Note, deck_id: DeckId | `OpOutput<NoteId>` | P02.07 | Adds a note and its cards. |

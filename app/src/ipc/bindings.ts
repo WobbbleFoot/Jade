@@ -141,6 +141,10 @@ export const commands = {
 	maintenanceRemoveEmptyCards: (cardIds: CardId[], options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("maintenance_remove_empty_cards", { cardIds }, options)),
 	/**  A blank note (sticky fields kept). (core step P02.07) */
 	notesNew: (notetypeId: NotetypeId, options?: InvokeOptions) => typedError<Note, AppError>(__TAURI_INVOKE("notes_new", { notetypeId }, options)),
+	/**  The Add screen's default deck and note type. (core step ADD-DEFAULTS-CORE) */
+	notesDefaultsForAdding: (homeDeckId: DeckId | null, options?: InvokeOptions) => typedError<DeckAndNotetype, AppError>(__TAURI_INVOKE("notes_defaults_for_adding", { homeDeckId }, options)),
+	/**  The note type's last normal deck, if any. (core step ADD-DEFAULTS-CORE) */
+	notesDefaultDeckForNotetype: (notetypeId: NotetypeId, options?: InvokeOptions) => typedError<DeckId | null, AppError>(__TAURI_INVOKE("notes_default_deck_for_notetype", { notetypeId }, options)),
 	/**  A note. (core step P01.07) */
 	notesGet: (id: NoteId, options?: InvokeOptions) => typedError<Note | null, AppError>(__TAURI_INVOKE("notes_get", { id }, options)),
 	/**  A note's cards. (core step P01.07) */
@@ -974,6 +978,12 @@ export type Deck = {
 	usn: Usn,
 	common: DeckCommon,
 	kind: DeckKind,
+};
+
+/**  The deck and note type the Add screen opens with (rslib/src/adding.rs:8-11). */
+export type DeckAndNotetype = {
+	deckId: DeckId,
+	notetypeId: NotetypeId,
 };
 
 /**  Today's study counters kept on each deck (`decks.common`). */
@@ -2416,6 +2426,8 @@ export type MockCommandHandlers = {
     maintenanceEmptyCardsReport: () => EmptyCardsNote[] | Promise<EmptyCardsNote[]>,
     maintenanceRemoveEmptyCards: (args: { cardIds: CardId[] }) => OpOutput<number> | Promise<OpOutput<number>>,
     notesNew: (args: { notetypeId: NotetypeId }) => Note | Promise<Note>,
+    notesDefaultsForAdding: (args: { homeDeckId: DeckId | null }) => DeckAndNotetype | Promise<DeckAndNotetype>,
+    notesDefaultDeckForNotetype: (args: { notetypeId: NotetypeId }) => DeckId | null | Promise<DeckId | null>,
     notesGet: (args: { id: NoteId }) => Note | null | Promise<Note | null>,
     notesCardIds: (args: { id: NoteId }) => CardId[] | Promise<CardId[]>,
     notesAdd: (args: { note: Note; deckId: DeckId }) => OpOutput<NoteId> | Promise<OpOutput<NoteId>>,
@@ -2601,6 +2613,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "maintenance_empty_cards_report": return mockCommandHandler(mockHandlers.maintenanceEmptyCardsReport, "maintenance_empty_cards_report", args);
             case "maintenance_remove_empty_cards": return mockCommandHandler(mockHandlers.maintenanceRemoveEmptyCards, "maintenance_remove_empty_cards", args);
             case "notes_new": return mockCommandHandler(mockHandlers.notesNew, "notes_new", args);
+            case "notes_defaults_for_adding": return mockCommandHandler(mockHandlers.notesDefaultsForAdding, "notes_defaults_for_adding", args);
+            case "notes_default_deck_for_notetype": return mockCommandHandler(mockHandlers.notesDefaultDeckForNotetype, "notes_default_deck_for_notetype", args);
             case "notes_get": return mockCommandHandler(mockHandlers.notesGet, "notes_get", args);
             case "notes_card_ids": return mockCommandHandler(mockHandlers.notesCardIds, "notes_card_ids", args);
             case "notes_add": return mockCommandHandler(mockHandlers.notesAdd, "notes_add", args);

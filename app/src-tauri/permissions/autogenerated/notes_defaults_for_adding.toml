@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notes-defaults-for-adding"
+description = "Enables the notes_defaults_for_adding command without any pre-configured scope."
+commands.allow = ["notes_defaults_for_adding"]
+
+[[permission]]
+identifier = "deny-notes-defaults-for-adding"
+description = "Denies the notes_defaults_for_adding command without any pre-configured scope."
+commands.deny = ["notes_defaults_for_adding"]

@@ -18,6 +18,9 @@ use crate::ops::{Op, OpOutput};
 use crate::template::ParsedTemplate;
 use crate::time::TimestampSecs;
 
+mod adding;
+pub use adding::DeckAndNotetype;
+
 /// Field separator in `notes.flds`.
 pub const FIELD_SEPARATOR: char = '\x1f';
 

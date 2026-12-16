@@ -40,7 +40,7 @@ permissions = ["allow-notetypes-render-preview", "allow-render-card", "allow-ren
 [[set]]
 identifier = "cmds-notes"
 description = "Create, read, edit and delete notes; add media files."
-permissions = ["allow-media-add-file", "allow-notes-add", "allow-notes-add-image-occlusion", "allow-notes-card-ids", "allow-notes-fields-check", "allow-notes-find-duplicates", "allow-notes-generate-latex", "allow-notes-get", "allow-notes-get-image-occlusion", "allow-notes-new", "allow-notes-remove", "allow-notes-update", "allow-notes-update-image-occlusion"]
+permissions = ["allow-media-add-file", "allow-notes-add", "allow-notes-add-image-occlusion", "allow-notes-card-ids", "allow-notes-default-deck-for-notetype", "allow-notes-defaults-for-adding", "allow-notes-fields-check", "allow-notes-find-duplicates", "allow-notes-generate-latex", "allow-notes-get", "allow-notes-get-image-occlusion", "allow-notes-new", "allow-notes-remove", "allow-notes-update", "allow-notes-update-image-occlusion"]
 
 [[set]]
 identifier = "cmds-editor-carriers"

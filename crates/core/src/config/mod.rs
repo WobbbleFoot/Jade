@@ -391,6 +391,16 @@ impl Collection {
             .map(DeckId))
     }
 
+    /// The note type last added to the deck (`_deck_<did>_lastNotetype`), as the reference
+    /// `get_last_notetype_for_deck` (rslib/src/config/deck.rs:28-31). A value that isn't a number
+    /// reads as unset (`get_config_optional`, rslib/src/config/mod.rs:109-120).
+    pub(crate) fn last_notetype_for_deck(&self, did: DeckId) -> Result<Option<NotetypeId>> {
+        Ok(self
+            .get_config_json(&format!("_deck_{}_lastNotetype", did.0))?
+            .and_then(|value| value.as_i64())
+            .map(NotetypeId))
+    }
+
     /// Records an add of a note of type `ntid` to `did`, as Anki's `add_note_inner`
     /// (rslib/src/notes/mod.rs:389-391): the note type's last deck, the deck's last note type
     /// (`_deck_<did>_lastNotetype`, config/deck.rs:33-40) and the current note type. Each key is

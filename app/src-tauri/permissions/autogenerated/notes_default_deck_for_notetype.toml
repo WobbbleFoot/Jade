@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notes-default-deck-for-notetype"
+description = "Enables the notes_default_deck_for_notetype command without any pre-configured scope."
+commands.allow = ["notes_default_deck_for_notetype"]
+
+[[permission]]
+identifier = "deny-notes-default-deck-for-notetype"
+description = "Denies the notes_default_deck_for_notetype command without any pre-configured scope."
+commands.deny = ["notes_default_deck_for_notetype"]

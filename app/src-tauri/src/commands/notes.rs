@@ -19,6 +19,31 @@ pub async fn notes_new(
     with_col(&state, move |col| col.new_note(notetype_id)).await
 }
 
+/// The Add screen's default deck and note type. (core step ADD-DEFAULTS-CORE)
+#[tauri::command]
+#[specta::specta]
+pub async fn notes_defaults_for_adding(
+    state: State<'_, AppState>,
+
+    home_deck_id: Option<jade_core::ids::DeckId>,
+) -> Result<jade_core::notes::DeckAndNotetype, AppError> {
+    with_col(&state, move |col| col.defaults_for_adding(home_deck_id)).await
+}
+
+/// The note type's last normal deck, if any. (core step ADD-DEFAULTS-CORE)
+#[tauri::command]
+#[specta::specta]
+pub async fn notes_default_deck_for_notetype(
+    state: State<'_, AppState>,
+
+    notetype_id: jade_core::ids::NotetypeId,
+) -> Result<Option<jade_core::ids::DeckId>, AppError> {
+    with_col(&state, move |col| {
+        col.default_deck_for_notetype(notetype_id)
+    })
+    .await
+}
+
 /// A note. (core step P01.07)
 #[tauri::command]
 #[specta::specta]
