@@ -27,7 +27,7 @@ import { CircleAlert } from "lucide-react";
 import { type ComponentProps, type ReactNode, type SyntheticEvent, useId } from "react";
 import { cx } from "./cx";
 import { InfoBeside, InfoHover, type InfoProp } from "./InfoHover";
-import { TILE } from "./Tile";
+import { TILE, TILE_ON_SHEET } from "./Tile";
 
 export type ValidationMode = "onBlur" | "onChange" | "onSubmit";
 export type FormFieldLayout = "stacked" | "row";
@@ -222,6 +222,11 @@ export interface FormSectionProps {
   info?: InfoProp | undefined;
   /** Footnote under the group. */
   footer?: ReactNode | undefined;
+  /**
+   * What the group sits on. `window` (default): the content tile. `sheet`: inside a sheet or
+   * dialog, where a tile takes the quiet fill `--fill-3` (§3 Tile, "On a sheet or dialog").
+   */
+  surface?: "window" | "sheet" | undefined;
   /** Accessible name when there's no header. */
   "aria-label"?: string | undefined;
   /** FormRows. */
@@ -237,6 +242,14 @@ export const FORM_SECTION_TITLE = "pb-3 text-tile-title text-label";
  * level with the header and footer, and the hairlines between rows stop 12 px from the edges.
  */
 export const FORM_SECTION_BODY = cx(TILE, "flex flex-col divide-y divide-separator px-3");
+/**
+ * The group on a sheet or dialog (§3 Tile, "On a sheet or dialog": a tile takes the quiet fill
+ * `--fill-3`): the same body on `TILE_ON_SHEET`, so it stays visible on `--bg-elevated`.
+ */
+export const FORM_SECTION_BODY_SHEET = cx(
+  TILE_ON_SHEET,
+  "flex flex-col divide-y divide-separator px-3",
+);
 export const FORM_SECTION_FOOTER = "px-6 pt-2 text-fine text-label-2";
 
 export function FormSection({
@@ -244,6 +257,7 @@ export function FormSection({
   headerStyle = "caption",
   info,
   footer,
+  surface = "window",
   children,
   className,
   ...aria
@@ -292,7 +306,10 @@ export function FormSection({
           <InfoBeside info={info} descriptionId={infoId} />
         </div>
       )}
-      <div data-tile="" className={FORM_SECTION_BODY}>
+      <div
+        data-tile=""
+        className={surface === "sheet" ? FORM_SECTION_BODY_SHEET : FORM_SECTION_BODY}
+      >
         {children}
       </div>
       {footer !== undefined && (

@@ -13,6 +13,7 @@ import {
   Combobox,
   type ComboboxOption,
   Form,
+  FORM_SECTION_BODY,
   FormField,
   FormRow,
   FormSection,
@@ -657,6 +658,33 @@ describe("new look (DESIGN_SYSTEM §3)", () => {
     const tile = container.querySelector("[data-tile]");
     expect(tile).toHaveClass("rounded-xl", "bg-content");
     expect(tile?.firstElementChild).toHaveClass("min-h-(--row-list)");
+  });
+});
+
+describe("FormSection surface (DESIGN_SYSTEM §3 Tile)", () => {
+  it("defaults to the window tile: the body class is unchanged", () => {
+    const { container } = renderThemed(
+      <FormSection header="Group">
+        <FormRow label="Row">
+          <TextField />
+        </FormRow>
+      </FormSection>,
+    );
+    expect(container.querySelector("[data-tile]")?.className).toBe(FORM_SECTION_BODY);
+  });
+
+  it("on a sheet, the body takes the quiet fill and stays a tile", () => {
+    const { container } = renderThemed(
+      <FormSection header="Group" surface="sheet">
+        <FormRow label="Row">
+          <TextField />
+        </FormRow>
+      </FormSection>,
+    );
+    const body = container.querySelector("[data-tile]");
+    expect(body).not.toBeNull();
+    expect(body).toHaveClass("bg-fill-3", "rounded-xl", "flex", "divide-y", "px-3");
+    expect(body).not.toHaveClass("bg-content");
   });
 });
 
