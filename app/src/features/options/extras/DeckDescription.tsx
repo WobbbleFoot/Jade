@@ -4,6 +4,7 @@
  */
 import { useEffect, useId, useState } from "react";
 import { Button } from "../../../design/primitives/Button";
+import { cx } from "../../../design/primitives/cx";
 import { EmptyState } from "../../../design/primitives/EmptyState";
 import { SegmentedControl } from "../../../design/primitives/SegmentedControl";
 import { commands, type Deck, type DeckId } from "../../../ipc/bindings";
@@ -29,11 +30,17 @@ export function DeckDescription({
   deckId,
   api = commands,
   onDirtyChange,
+  titled = true,
 }: {
   deckId: DeckId;
   api?: DescriptionApi;
   /** Told when the draft starts or stops differing from the saved text (a host's close guard). */
   onDirtyChange?: ((dirty: boolean) => void) | undefined;
+  /**
+   * Show the "Description" heading (default). A host that titles the editor itself (the deck
+   * page's sheet) passes `false`: no heading, the section keeps its name through `aria-label`.
+   */
+  titled?: boolean | undefined;
 }) {
   const s = EXTRAS.description;
   const [state, reload, setState, refresh] = useAsync(() => load(api, deckId), true);
@@ -110,11 +117,21 @@ export function DeckDescription({
     });
 
   return (
-    <section aria-labelledby={labelId} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={labelId} className="text-headline text-label">
-          {s.title}
-        </h2>
+    <section
+      {...(titled ? { "aria-labelledby": labelId } : { "aria-label": s.title })}
+      className="flex flex-col gap-3"
+    >
+      <div
+        className={cx(
+          "flex flex-wrap items-center gap-2",
+          titled ? "justify-between" : "justify-end",
+        )}
+      >
+        {titled && (
+          <h2 id={labelId} className="text-tile-title text-label">
+            {s.title}
+          </h2>
+        )}
         <SegmentedControl
           size="sm"
           aria-label={s.mode}
@@ -139,14 +156,14 @@ export function DeckDescription({
           setSaved(false);
           setDraft({ ...value, text: e.target.value });
         }}
-        className="focus-ring min-h-32 w-full resize-y rounded-sm bg-content p-2 font-mono text-callout text-label ring-1 ring-control-border ring-inset"
+        className="focus-ring min-h-32 w-full resize-y rounded-sm bg-content p-2 font-mono text-reading text-label ring-1 ring-control-border ring-inset"
       />
-      <p id={`${labelId}-hint`} className="text-footnote text-label-2">
+      <p id={`${labelId}-hint`} className="text-fine text-label-2">
         {s.hint} {value.markdown ? s.markdownNote : s.htmlNote} {s.charCount(value.text.length)}
       </p>
       {(error !== null || stale) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p role="alert" className="min-w-0 flex-1 text-callout text-danger-text">
+          <p role="alert" className="min-w-0 flex-1 text-ui text-danger-text">
             {error ? s.saveFailed : s.reloadFailed}
           </p>
           {stale && (
@@ -165,7 +182,7 @@ export function DeckDescription({
         </div>
       )}
       {saved && !dirty && (
-        <p role="status" className="text-footnote text-label-2">
+        <p role="status" className="text-fine text-label-2">
           {s.saved}
         </p>
       )}

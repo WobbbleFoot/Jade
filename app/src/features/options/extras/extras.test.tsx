@@ -360,3 +360,72 @@ describe("export and menu", () => {
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   }, 20_000);
 });
+
+// AW-WORK-a3: the deck extras in the new type and surfaces (DESIGN_SYSTEM §2.2, §3, §5.11).
+const OLD_TOKEN =
+  /(^|\s)(text-(body|callout|footnote|headline|subheadline|title-[123]|large-title)|shadow-raised)(\s|$)/;
+
+function oldTokens(root: ParentNode): string[] {
+  return [...root.querySelectorAll("[class]")]
+    .map((el) => el.getAttribute("class") ?? "")
+    .filter((c) => OLD_TOKEN.test(c));
+}
+
+describe("new look (AW-WORK-a3)", () => {
+  it("DeckDescription: no old token; header tile-title, editor reading, hint fine", async () => {
+    const deck = await firstDeck();
+    renderThemed(
+      <DeckDescription
+        deckId={deck.id}
+        api={{ ...commands, decksUpdate: () => Promise.resolve({ status: "error", error: ERR }) }}
+      />,
+    );
+    const box = await screen.findByRole("textbox", { name: "Deck description" });
+    expect(screen.getByRole("heading", { level: 2 })).toHaveClass("text-tile-title");
+    expect(box).toHaveClass("text-reading");
+    const hint = document.getElementById(box.getAttribute("aria-describedby") ?? "");
+    expect(hint).toHaveClass("text-fine");
+    await userEvent.type(box, "x");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveClass("text-ui");
+    expect(oldTokens(document.body)).toEqual([]);
+  });
+
+  it("ExportDeckDialog: no old token; the options sit in one tile on the dialog", async () => {
+    const deck = await firstDeck();
+    renderThemed(
+      <ExportDeckDialog
+        deck={deck}
+        open
+        onOpenChange={() => undefined}
+        api={{
+          exportApkg: () => Promise.resolve({ status: "error", error: ERR }),
+          jobsNewId: commands.jobsNewId,
+        }}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    expect(await screen.findByRole("alert")).toHaveClass("text-ui");
+    const boxes = screen.getAllByRole("checkbox");
+    const tile = boxes[0]?.closest("[data-tile]");
+    expect(tile).not.toBeNull();
+    expect(tile).toHaveClass("bg-fill-3");
+    for (const b of boxes) expect(tile).toContainElement(b);
+    expect(dialog.querySelectorAll("[data-tile] [data-tile]")).toHaveLength(0);
+    await userEvent.type(screen.getByRole("textbox", { name: /Save to/ }), "/tmp/deck");
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/./);
+    expect(oldTokens(document.body)).toEqual([]);
+    // One primary pill: Export.
+    expect(dialog.querySelectorAll("button.bg-accent")).toHaveLength(1);
+  });
+
+  it("DeckActionsMenu: no old token in the menu", async () => {
+    const deck = await firstDeck();
+    renderThemed(<DeckActionsMenu deck={deck} api={commands} />);
+    await userEvent.click(screen.getByRole("button", { name: "Deck actions" }));
+    await screen.findByRole("menuitem", { name: "Statistics" });
+    expect(oldTokens(document.body)).toEqual([]);
+  });
+});

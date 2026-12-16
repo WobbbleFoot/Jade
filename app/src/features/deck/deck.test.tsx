@@ -692,6 +692,22 @@ describe("More actions (•••)", () => {
     expect(region).toHaveTextContent("Words from the N4 list");
   });
 
+  // AW-WORK-a3 round 2: the sheet's title is the one heading; the editor adds no "Description" h2.
+  it("titles the description sheet once: no repeated heading inside it", async () => {
+    const { user } = setup(dueDeck().id);
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(more());
+    await user.click(await screen.findByRole("menuitem", { name: "Edit Description…" }));
+    const sheet = await screen.findByRole("dialog", { name: "Edit Description" });
+    await within(sheet).findByRole("textbox");
+    const headings = within(sheet).getAllByRole("heading");
+    expect(headings.map((h) => h.textContent)).toEqual(["Edit Description"]);
+    expect(within(sheet).queryByRole("heading", { name: "Description" })).toBeNull();
+    // The editor keeps its name without a visible heading, and its mode switch.
+    expect(within(sheet).getByRole("region", { name: "Description" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("radiogroup", { name: /./ })).toBeInTheDocument();
+  });
+
   it("exports through the app's export sheet: makes the deck current, then dispatches export", async () => {
     const { user, dispatched } = setup(dueDeck().id);
     await screen.findByRole("heading", { level: 1 });
