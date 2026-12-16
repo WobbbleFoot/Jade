@@ -36,8 +36,10 @@
 - e2e: gallery-walker (with the 10 new SCREEN_SECTIONS), gallery.a11y, axe.screens, keyboard.flows, windows, deck-export, gallery-focus: **1470/1470** (7.6 min).
 - Full no-update visual: 509 passed, 3 failed: insights-card light/dark/light-hc. **Not this step:** the diff is only the card text inside the sandboxed frame, from 8da01f65 (BATCH-191 PLATFORM-CLASSES), which landed after AW-READ-a rewrote those baselines. Told the master.
 - Second targeted no-update pass: 30/30. Tree clean.
+- **insights-card follow-up (master OK, option b):** cause found. The fixture used `css: ""`, and frame.html sets no font, so the text used Chromium's default standard font. `ttf-liberation` was installed on this host on 2026-12-08 (pacman.log), after AW-READ-a's baselines, so it became Liberation Serif. The fixture now names `.card { font-family: system-ui, sans-serif }` (sections-insights-card.tsx), and the 3 pictures are rewritten and viewed (sans again; 1,822 px vs the old fallback face). No-update pass 4/4.
 
 ## Named, not built
+- **Candidate CARD-FRAME-DEFAULT-FONT (parity):** a card with no font rule renders in the browser's default serif in our frame, but sans in the reference. Its webview `standard_css` gives the body a font: Segoe UI on Windows, Helvetica on macOS, and on Linux the Qt font, sans-serif (tools/parity/anki-ref/qt/aqt/webview.py:644-672). frame.html should get the same per-platform default on body, so that card CSS still overrides it. That fixes parity and makes card pictures independent of host fonts. For ui-study or the card-frame owner, with a red test.
 - ExportDeckDialog has no gallery entry (behaviour covered by deck-export.spec); a picture is for AW-CLEAN or a gallery step.
 - The two unused fsrs i18n keys (above).
 - Helper slips: three helpers ran vitest at pgrep > 2 once each (all passes, gates re-run properly).
