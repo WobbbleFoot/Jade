@@ -8,7 +8,8 @@ Usage:
       [--dummy-fixture crates/testkit/fixtures/parity/packages/export_dummy.json] \
       [--nomedia-fixture crates/testkit/fixtures/parity/packages/export_nomedia.json] \
       [--colpkg-fixture crates/testkit/fixtures/parity/packages/export_colpkg.json] \
-      [--notes-fixture crates/testkit/fixtures/parity/packages/export_notes.json]
+      [--notes-fixture crates/testkit/fixtures/parity/packages/export_notes.json] \
+      [--nosched-fixture crates/testkit/fixtures/parity/packages/export_nosched.json]
 
 For each `jade-*.apkg` in the directory, imports it into a fresh Anki collection and compares
 notes (guid, fields, tags, note type), cards (deck, type, queue, due, ivl, factor, reps, lapses,
@@ -19,8 +20,7 @@ Deck scope (EXPORT-DECK-SIBLING-CARDS): with `deck-source.apkg` in the directory
 that source, makes its OWN deck export of "Lang" (DeckIdLimit, as its Export dialog does; with and
 without scheduling), and each `jade-deck-{sched,nosched}.apkg` is compared with it after both are
 imported into fresh Anki collections: notes, cards, the deck list and the revlog (count and
-rows by card). Expected differences: EXPORT-DECK-ODID (see ODID_ONLY_GUIDS); without scheduling,
-card dues are a known gap (EXPORT-NO-SCHED-RESET) and are listed, not failed.
+rows by card). Expected differences: EXPORT-DECK-ODID (see ODID_ONLY_GUIDS).
 `--deck-fixture PATH` writes Anki's side there (replayed by the Rust test without Python).
 
 Media (EXPORT-MEDIA-GATHER-PARITY): with `media-source.apkg` in the directory, real Anki imports
@@ -47,8 +47,16 @@ EXPORT-REAL-ANKI-COVERAGE (each `--<case>-fixture PATH` writes Anki's side for a
   the package holds (RAW_QUERIES: revlog in full, deck configs, note types, tags, config,
   graves...). Round trip: Anki's own .colpkg of that collection, imported again, must show the same.
 - Notes scope: `jade-notes-{sched,nosched}.apkg` (NOTES_SCOPE_GUIDS of the deck source) against
-  real Anki's own NoteIdsLimit export of the same notes, compared like deck scope. Without
-  scheduling, dues and the filtered-deck placement are EXPORT-NO-SCHED-RESET (listed, not failed).
+  real Anki's own NoteIdsLimit export of the same notes, compared like deck scope.
+
+EXPORT-NO-SCHED-RESET (raw): with `nosched-source.apkg` in the directory, real Anki imports that
+source with scheduling (precondition: every field the check reads arrived), sets nextPos to
+NOSCHED_NEXT_POS and makes its OWN exports without scheduling (whole; deck "Lang"; deck configs
+on). Each is read RAW (collection.anki21b, no import), like `jade-nosched-{whole,deck}.apkg`,
+and compared structurally (nosched_view): cards, notes' tags, decks, presets. Expected:
+EXPORT-DECK-ODID in deck scope; the deck set, deck common, limits and FSRS params are known gaps
+of EXPORT-NO-SCHED-RESET-b (listed, not failed). `--nosched-fixture PATH` writes Anki's side
+(replayed by the Rust test without Python).
 """
 
 import hashlib
@@ -340,38 +348,7 @@ def expected_extra(key, item):
     return item["guid"] in ODID_ONLY_GUIDS
 
 
-def without_due(items):
-    return [{k: v for k, v in c.items() if k != "due"} for c in items]
-
-
-# KNOWN GAP (EXPORT-NO-SCHED-RESET, filtered-deck part): without scheduling Anki leaves a card
-# that sits in a filtered deck in that deck (reset_cards keeps did, gather.rs:170-182) and turns
-# the deck into a normal one (reset_decks, gather.rs:132-137); Jade sends the card to its home
-# deck. In the source that is "Cram" (home "Lang"). Listed, not failed, until that is decided.
-NOSCHED_FILTERED_HOME = {"Cram": "Lang"}
-
-
-def nosched_filtered_home(jade, anki, known):
-    """Anki's side with converted filtered decks mapped to the cards' home decks (listed)."""
-    cards = []
-    for c in anki["cards"]:
-        home = NOSCHED_FILTERED_HOME.get(c["deck"])
-        if home is not None:
-            known.append(f"known gap (EXPORT-NO-SCHED-RESET): card {c['guid']}/{c['ord']} Anki deck {c['deck']} (normal), Jade {home}")
-            c = dict(c, deck=home)
-        cards.append(c)
-    decks = []
-    for d in anki["decks"]:
-        if d["name"] in NOSCHED_FILTERED_HOME and not d["filtered"] and not any(
-            x["name"] == d["name"] for x in jade["decks"]
-        ):
-            known.append(f"known gap (EXPORT-NO-SCHED-RESET): Anki has the former filtered deck {d['name']} as a normal deck")
-            continue
-        decks.append(d)
-    return dict(anki, cards=cards, decks=decks)
-
-
-def diff(jade, anki, compare_due=True, extra_of=expected_extra):
+def diff(jade, anki, extra_of=expected_extra):
     """Problems, and notes on known differences (expected or a known gap)."""
     problems, known = [], []
     jade = dict(jade)
@@ -379,19 +356,6 @@ def diff(jade, anki, compare_due=True, extra_of=expected_extra):
     for key, items in extra.items():
         known += [f"expected (EXPORT-DECK-ODID): {key} Jade has {json.dumps(x, sort_keys=True)}" for x in items]
         jade[key] = [x for x in jade[key] if not extra_of(key, x)]
-    if not compare_due:
-        anki = nosched_filtered_home(jade, anki, known)
-        # KNOWN GAP (EXPORT-NO-SCHED-RESET): without scheduling Anki keeps a new card's position
-        # and numbers the others from the next position (gather.rs:170-182,
-        # scheduler/new.rs:42-63); Jade numbers every card by its note's index. Dues are listed,
-        # not failed, until that is decided.
-        dues = {(c["guid"], c["ord"]): c["due"] for c in anki["cards"]}
-        for c in jade["cards"]:
-            want = dues.get((c["guid"], c["ord"]))
-            if want is not None and want != c["due"]:
-                known.append(f"known gap (EXPORT-NO-SCHED-RESET): card {c['guid']}/{c['ord']} due {c['due']} != Anki {want}")
-        jade = dict(jade, cards=without_due(jade["cards"]))
-        anki = dict(anki, cards=without_due(anki["cards"]))
     for key in ("notes", "cards", "decks", "revlog"):
         got = {json.dumps(x, sort_keys=True) for x in jade[key]}
         want = {json.dumps(x, sort_keys=True) for x in anki[key]}
@@ -417,7 +381,7 @@ def check_deck_scope(directory, fixture_out):
         col = import_into_fresh(os.path.join(directory, name), with_scheduling)
         jade = describe(col)
         col.close()
-        problems, known = diff(jade, anki, compare_due=with_scheduling)
+        problems, known = diff(jade, anki)
         print(f"{name}: {'OK' if not problems else 'FAIL'}")
         for p in problems:
             print("  " + p)
@@ -616,7 +580,7 @@ def check_notes_scope(directory, fixture_out):
         col = import_into_fresh(os.path.join(directory, name), with_scheduling)
         jade = describe(col)
         col.close()
-        problems, known = diff(jade, anki, compare_due=with_scheduling, extra_of=lambda k, x: False)
+        problems, known = diff(jade, anki, extra_of=lambda k, x: False)
         print(f"{name}: {'OK' if not problems else 'FAIL'}")
         for p in problems + known:
             print("  " + p)
@@ -624,6 +588,185 @@ def check_notes_scope(directory, fixture_out):
     if fixture_out:
         with open(fixture_out, "w") as f:
             json.dump({"guids": NOTES_SCOPE_GUIDS, "anki": sides}, f, indent=1, sort_keys=True)
+            f.write("\n")
+    return failed
+
+
+# EXPORT-NO-SCHED-RESET: nextPos of the Rust nosched_source(); Anki gets the same before its
+# own exports (the package doesn't carry it: its nextPos is 1).
+NOSCHED_NEXT_POS = 7
+# EXPECTED (EXPORT-DECK-ODID), deck scope: Jade's deck export of "Lang" also takes ns02, whose
+# card sits in the filtered "Cram" with home "Lang::Sub" (see ODID_ONLY_GUIDS).
+NOSCHED_ODID_ONLY = {"cards": ("guid", {"ns02"}), "notes": ("guid", {"ns02"}), "decks": ("name", {"Cram"})}
+B_GAP = "known gap (EXPORT-NO-SCHED-RESET-b)"
+# The source's empty deck. Anki's import never brings it: it gathers the package like an export
+# (import/mod.rs:142 -> gather_decks, gather.rs:258-273: the cards' decks, parents and homes).
+# Anki's own exports leave empty decks out too (FINDINGS), so Jade's is listed as part b's.
+NOSCHED_EMPTY_DECKS = {"Empty"}
+# Part b's deck-set gap, by mode, named (as the Rust replay): Jade's whole export still takes
+# every deck (the empty "Empty" and the filtered card's home "Lang::Sub"); its deck export must
+# already match (part a: no odid homes, gather.rs:258-273). Any other extra deck fails.
+NOSCHED_B_GAP_DECKS = {"whole": {"Empty", "Lang::Sub"}, "deck": set()}
+
+
+def nosched_view(query):
+    """What the Rust test's nosched_raw reads RAW of a collection (`query(sql)` -> rows): cards by
+    (guid, ord), notes' tags, decks by name (kind, preset name, description, limits, decoded
+    common), presets (FSRS param lengths). Lists sorted like the Rust side."""
+    from anki.deck_config_pb2 import DeckConfig
+    from anki.decks_pb2 import Deck
+
+    presets, preset_names = [], {}
+    for pid, name, config in query("select id, name, config from deck_config"):
+        c = DeckConfig.Config.FromString(bytes(config))
+        preset_names[pid] = name
+        presets.append({"name": name, "fsrs": [len(c.fsrs_params_4), len(c.fsrs_params_5), len(c.fsrs_params_6)]})
+    decks, deck_names = [], {}
+    for did, name, common, kind in query("select id, name, common, kind from decks"):
+        name = name.replace("\x1f", "::")
+        deck_names[did] = name
+        c = Deck.Common.FromString(bytes(common))
+        common = {k: getattr(c, k) for k in ("study_collapsed", "browser_collapsed", "last_day_studied", "new_studied", "review_studied", "learning_studied", "milliseconds_studied")}
+        k = Deck.KindContainer.FromString(bytes(kind))
+        if k.WhichOneof("kind") == "normal":
+            n = k.normal
+            day = lambda f: [getattr(n, f).limit, getattr(n, f).today] if n.HasField(f) else None
+            opt = lambda f: getattr(n, f) if n.HasField(f) else None
+            decks.append({
+                "name": name, "kind": "normal", "preset": preset_names.get(n.config_id),
+                "description": n.description, "markdown": n.markdown_description,
+                "limits": {"extend_new": n.extend_new, "extend_review": n.extend_review,
+                           "review_limit": opt("review_limit"), "new_limit": opt("new_limit"),
+                           "review_limit_today": day("review_limit_today"),
+                           "new_limit_today": day("new_limit_today")},
+                "common": common,
+            })
+        else:
+            decks.append({"name": name, "kind": "filtered", "preset": None, "description": "",
+                          "markdown": False, "limits": None, "common": common})
+    notes, guids = [], {}
+    for nid, guid, tags in query("select id, guid, tags from notes"):
+        guids[nid] = guid
+        notes.append({"guid": guid, "tags": sorted(tags.split())})
+    cards = []
+    for row in query("select nid, ord, did, odid, type, queue, due, ivl, factor, reps, lapses, left, odue, flags, data from cards"):
+        nid, ord_, did, odid = row[:4]
+        rest = dict(zip(("type", "queue", "due", "ivl", "factor", "reps", "lapses", "left", "odue", "flags"), row[4:14]))
+        cards.append(dict(rest, guid=guids[nid], ord=ord_, deck=deck_names[did], odid=odid != 0,
+                          data=json.loads(row[14]) if row[14] else {}))
+    key = lambda x: json.dumps(x, sort_keys=True, separators=(",", ":"))
+    return {k: sorted(v, key=key) for k, v in (("cards", cards), ("notes", notes), ("decks", decks), ("presets", presets))}
+
+
+def package_view(path):
+    """nosched_view of a Latest package's collection.anki21b, read with sqlite3 (no import)."""
+    tmp = os.path.join(tempfile.mkdtemp(), "col.anki21b")
+    with zipfile.ZipFile(path) as z:
+        with open(tmp, "wb") as f:
+            f.write(zstd.decompress(z.read("collection.anki21b")))
+    db = sqlite3.connect(tmp)
+    db.create_collation("unicase", lambda a, b: (a.lower() > b.lower()) - (a.lower() < b.lower()))
+    view = nosched_view(lambda sql: db.execute(sql).fetchall())
+    db.close()
+    return view
+
+
+def nosched_precondition(source, col):
+    """S2: every source field the check reads arrived in Anki's import with scheduling. Not
+    compared: review dues (shifted to Anki's today, import/cards.rs:179-198) and the Default
+    deck (Anki keeps its own; that is part b's deck)."""
+    problems = []
+    got = nosched_view(col.db.all)
+    for key, ident in (("cards", ("guid", "ord")), ("notes", ("guid",)), ("decks", ("name",)), ("presets", ("name",))):
+        have = {tuple(x[i] for i in ident): x for x in got[key]}
+        for want in source[key]:
+            if key == "decks" and want["name"] == "Default":
+                continue
+            if key == "decks" and want["name"] in NOSCHED_EMPTY_DECKS:
+                if want["name"] in have:
+                    problems.append(f"precondition: Anki imported the empty deck {want['name']}")
+                print(f"  note: Anki's import leaves out the source's empty deck {want['name']}")
+                continue
+            x = have.get(tuple(want[i] for i in ident))
+            if key == "cards" and x is not None and want["type"] != 0:
+                x, want = dict(x, due=None), dict(want, due=None)
+            if x != want:
+                problems.append(f"precondition (S2): source {key} {json.dumps(want, sort_keys=True)} arrived in Anki as {json.dumps(x, sort_keys=True)}")
+    return problems
+
+
+def nosched_diff(jade, anki, mode):
+    """Problems, and the expected / known-gap (part b) differences, listed."""
+    problems, known = [], []
+    jade = json.loads(json.dumps(jade))
+    if mode == "deck":
+        for key, (field, values) in NOSCHED_ODID_ONLY.items():
+            for x in jade[key]:
+                if x[field] in values:
+                    known.append(f"expected (EXPORT-DECK-ODID): {key} Jade has {json.dumps(x, sort_keys=True)}")
+            jade[key] = [x for x in jade[key] if x[field] not in values]
+    anki_decks = {d["name"]: d for d in anki["decks"]}
+    for d in jade["decks"]:
+        a = anki_decks.get(d["name"])
+        if a is None:
+            if d["name"] in NOSCHED_B_GAP_DECKS[mode]:
+                known.append(f"{B_GAP}: deck set, Jade also has {d['name']}")
+            else:
+                problems.append(f"decks: Jade has, Anki lacks {json.dumps(d, sort_keys=True)}")
+            continue
+        for field in ("common", "limits"):
+            if d[field] != a[field]:
+                known.append(f"{B_GAP}: deck {d['name']} {field} Jade {json.dumps(d[field], sort_keys=True)} != Anki {json.dumps(a[field], sort_keys=True)}")
+                d[field] = a[field]
+    jade["decks"] = [d for d in jade["decks"] if d["name"] in anki_decks]
+    anki_presets = {p["name"]: p for p in anki["presets"]}
+    for p in jade["presets"]:
+        a = anki_presets.get(p["name"])
+        if a is not None and p["fsrs"] != a["fsrs"]:
+            known.append(f"{B_GAP}: preset {p['name']} FSRS params Jade {p['fsrs']} != Anki {a['fsrs']}")
+            p["fsrs"] = a["fsrs"]
+    for key in ("cards", "notes", "decks", "presets"):
+        got = {json.dumps(x, sort_keys=True) for x in jade[key]}
+        want = {json.dumps(x, sort_keys=True) for x in anki[key]}
+        problems += [f"{key}: Anki has, Jade lacks {x}" for x in sorted(want - got)]
+        problems += [f"{key}: Jade has, Anki lacks {x}" for x in sorted(got - want)]
+    return problems, known
+
+
+def check_nosched(directory, fixture_out):
+    """EXPORT-NO-SCHED-RESET: Jade's raw no-scheduling packages against real Anki's own."""
+    source = os.path.join(directory, "nosched-source.apkg")
+    col = import_into_fresh(source, True)
+    problems = nosched_precondition(package_view(source), col)
+    col.set_config("nextPos", NOSCHED_NEXT_POS)
+    sides = {}
+    lang = col.decks.id_for_name("Lang")
+    for mode, limit in (("whole", None), ("deck", DeckIdLimit(lang))):
+        out = os.path.join(tempfile.mkdtemp(), f"anki-nosched-{mode}.apkg")
+        col.export_anki_package(
+            out_path=out,
+            options=ExportAnkiPackageOptions(
+                with_scheduling=False, with_deck_configs=True, with_media=False, legacy=False
+            ),
+            limit=limit,
+        )
+        sides[mode] = package_view(out)
+    if col.get_config("nextPos") != NOSCHED_NEXT_POS:
+        problems.append(f"Anki's export changed nextPos to {col.get_config('nextPos')}")
+    col.close()
+    failed = bool(problems)
+    for p in problems:
+        print("  " + p)
+    for mode in ("whole", "deck"):
+        name = f"jade-nosched-{mode}.apkg"
+        p, known = nosched_diff(package_view(os.path.join(directory, name)), sides[mode], mode)
+        print(f"{name} (raw): {'OK' if not p and not problems else 'FAIL'}")
+        for line in p + known:
+            print("  " + line)
+        failed |= bool(p)
+    if fixture_out:
+        with open(fixture_out, "w") as f:
+            json.dump({"next_pos": NOSCHED_NEXT_POS, "anki": sides}, f, indent=1, sort_keys=True)
             f.write("\n")
     return failed
 
@@ -896,6 +1039,7 @@ def main():
     nomedia_fixture_out = take_option(args, "--nomedia-fixture")
     colpkg_fixture_out = take_option(args, "--colpkg-fixture")
     notes_fixture_out = take_option(args, "--notes-fixture")
+    nosched_fixture_out = take_option(args, "--nosched-fixture")
     directory, expected_path = args[0], args[1]
     failed = check_dummy(directory, dummy_fixture_out)
     if os.path.exists(os.path.join(directory, "deck-source.apkg")):
@@ -906,6 +1050,8 @@ def main():
         failed |= check_media(directory, media_fixture_out)
         if os.path.exists(os.path.join(directory, "jade-nomedia.apkg")):
             failed |= check_nomedia(directory, nomedia_fixture_out)
+    if os.path.exists(os.path.join(directory, "nosched-source.apkg")):
+        failed |= check_nosched(directory, nosched_fixture_out)
     scratch = os.path.join(directory, "scratch-expected.json")
     if os.path.exists(scratch):
         with open(scratch) as f:
@@ -930,7 +1076,7 @@ def main():
         failed |= check_colpkg(directory, expected, colpkg_fixture_out)
     for name in sorted(os.listdir(directory)):
         if not (name.startswith("jade-") and name.endswith(".apkg")) or name.startswith(
-            ("jade-scratch-", "jade-deck-", "jade-media", "jade-nomedia", "jade-notes-")
+            ("jade-scratch-", "jade-deck-", "jade-media", "jade-nomedia", "jade-notes-", "jade-nosched-")
         ):
             continue
         problems = check(os.path.join(directory, name), expected)

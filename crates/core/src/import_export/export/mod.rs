@@ -352,14 +352,22 @@ impl Collection {
                 media,
             });
         }
-        // Without scheduling: cards go home and become new at their note's position.
-        let positions: HashMap<NoteId, i32> = notes
-            .iter()
-            .enumerate()
-            .map(|(i, n)| (n.id, i32::try_from(i + 1).unwrap_or(i32::MAX)))
-            .collect();
+        // Without scheduling, like Anki's `reset_cards_and_notes` (rslib
+        // import_export/gather.rs:93-106, :170-182): the system tags go, and each card (in id
+        // order) becomes new at its last position, else at the next one counted from the
+        // collection's `nextPos`, which is only read (`get_next_card_position`,
+        // config/mod.rs:196-198), never written back.
+        for note in &mut notes {
+            note.tags
+                .retain(|tag| !SYSTEM_TAGS.iter().any(|s| tag.eq_ignore_ascii_case(s)));
+        }
+        let mut position: u32 = self
+            .get_config(crate::config::ConfigKey::NextNewCardPosition)?
+            .unwrap_or(1);
         for card in &mut cards {
-            reset_card(card, positions.get(&card.note_id).copied().unwrap_or(0));
+            if reset_card(card, position) {
+                position = position.wrapping_add(1);
+            }
         }
         let decks = self.export_decks(&options.scope, &cards, false)?;
         let presets = self.export_presets(&decks, options.with_deck_configs)?;
@@ -460,8 +468,11 @@ impl Collection {
         Ok(out)
     }
 
-    /// Whole collection: every deck (filtered ones only with scheduling). Otherwise the decks
-    /// the cards use plus their parents. The Default deck is always included, like Anki.
+    /// Whole collection: every deck. Otherwise the decks the cards use plus their parents, and
+    /// with scheduling the home decks of cards in filtered decks too (`gather_decks`, rslib
+    /// import_export/gather.rs:258-273). The Default deck is always included. Without
+    /// scheduling a filtered deck travels as a normal deck on preset 1 with its name
+    /// (`reset_decks`, gather.rs:132-137).
     fn export_decks(
         &self,
         scope: &ExportScope,
@@ -475,7 +486,7 @@ impl Collection {
         } else {
             for card in cards {
                 wanted.insert(card.deck_id);
-                if card.original_deck_id.0 != 0 {
+                if with_scheduling && card.original_deck_id.0 != 0 {
                     wanted.insert(card.original_deck_id);
                 }
             }
@@ -497,7 +508,16 @@ impl Collection {
         }
         Ok(all
             .into_iter()
-            .filter(|d| wanted.contains(&d.id) && (with_scheduling || !d.is_filtered()))
+            .filter(|d| wanted.contains(&d.id))
+            .map(|mut d| {
+                if !with_scheduling && d.is_filtered() {
+                    d.kind = DeckKind::Normal(crate::decks::NormalDeck {
+                        config_id: DeckConfigId(1),
+                        ..Default::default()
+                    });
+                }
+                d
+            })
             .collect())
     }
 
@@ -585,21 +605,46 @@ fn relink_presets(mut decks: Vec<Deck>, with_deck_configs: bool) -> Vec<Deck> {
     decks
 }
 
-fn reset_card(card: &mut Card, position: i32) {
+/// Tags a no-scheduling export removes, in any case (rslib import_export/gather.rs:98-106).
+const SYSTEM_TAGS: [&str; 2] = ["marked", "leech"];
+
+/// Anki's `schedule_as_new(position, true, true)` as its exporter calls it (rslib
+/// scheduler/new.rs:24-63; import_export/gather.rs:170-182): the card becomes new at its last
+/// position (a new card's due, its original due in a filtered deck; else the remembered
+/// `pos`), or at `position`. Counts, memory state, the remembered position and flags are
+/// cleared; remaining steps and the other data stay. A card in a filtered deck loses its
+/// original deck and due (filtered/card.rs:52-58) but stays in the filtered deck, which the
+/// export turns into a normal one. Returns true if `position` was used.
+fn reset_card(card: &mut Card, position: u32) -> bool {
+    let last_position = if card.ctype == CardType::New {
+        Some(if card.original_deck_id.0 > 0 {
+            card.original_due
+        } else {
+            card.due
+        })
+    } else {
+        // Anki keeps positions as u32 and stores `as i32` (new.rs:50).
+        card.data.original_position.map(|p| p as i32)
+    };
     if card.original_deck_id.0 != 0 {
-        card.deck_id = card.original_deck_id;
         card.original_deck_id = DeckId(0);
+        card.original_due = 0;
     }
+    card.due = last_position.unwrap_or(position as i32);
     card.ctype = CardType::New;
     card.queue = CardQueue::New;
-    card.due = position;
     card.interval = 0;
     card.ease_factor = 0;
     card.reps = 0;
     card.lapses = 0;
-    card.remaining_steps = 0;
-    card.original_due = 0;
-    card.data = CardData::default();
+    card.flags = 0;
+    card.data = CardData {
+        original_position: None,
+        fsrs_stability: None,
+        fsrs_difficulty: None,
+        ..std::mem::take(&mut card.data)
+    };
+    last_position.is_none()
 }
 
 fn zip_err(err: zip::result::ZipError) -> AppError {

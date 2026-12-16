@@ -1,0 +1,403 @@
+{
+ "anki": {
+  "deck": {
+   "cards": [
+    {
+     "data": {
+      "cd": "{\"x\":1}",
+      "decay": 0.25,
+      "dr": 0.75,
+      "lrt": 1795000000
+     },
+     "deck": "Lang",
+     "due": 7,
+     "factor": 0,
+     "flags": 0,
+     "guid": "ns01",
+     "ivl": 0,
+     "lapses": 0,
+     "left": 1002,
+     "odid": false,
+     "odue": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "data": {},
+     "deck": "Lang",
+     "due": 42,
+     "factor": 0,
+     "flags": 0,
+     "guid": "ns03",
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odid": false,
+     "odue": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "data": {},
+     "deck": "Lang",
+     "due": 7,
+     "factor": 0,
+     "flags": 0,
+     "guid": "ns05",
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odid": false,
+     "odue": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "data": {},
+     "deck": "Lang",
+     "due": 8,
+     "factor": 0,
+     "flags": 0,
+     "guid": "ns06",
+     "ivl": 0,
+     "lapses": 0,
+     "left": 3,
+     "odid": false,
+     "odue": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    }
+   ],
+   "decks": [
+    {
+     "common": {
+      "browser_collapsed": false,
+      "last_day_studied": 0,
+      "learning_studied": 0,
+      "milliseconds_studied": 0,
+      "new_studied": 0,
+      "review_studied": 0,
+      "study_collapsed": false
+     },
+     "description": "my desc",
+     "kind": "normal",
+     "limits": {
+      "extend_new": 0,
+      "extend_review": 0,
+      "new_limit": null,
+      "new_limit_today": null,
+      "review_limit": null,
+      "review_limit_today": null
+     },
+     "markdown": false,
+     "name": "Lang",
+     "preset": "Mine"
+    },
+    {
+     "common": {
+      "browser_collapsed": true,
+      "last_day_studied": 0,
+      "learning_studied": 0,
+      "milliseconds_studied": 0,
+      "new_studied": 0,
+      "review_studied": 0,
+      "study_collapsed": true
+     },
+     "description": "",
+     "kind": "normal",
+     "limits": {
+      "extend_new": 0,
+      "extend_review": 0,
+      "new_limit": null,
+      "new_limit_today": null,
+      "review_limit": null,
+      "review_limit_today": null
+     },
+     "markdown": false,
+     "name": "Default",
+     "preset": "Default"
+    }
+   ],
+   "notes": [
+    {
+     "guid": "ns01",
+     "tags": [
+      "LEECH::child",
+      "keep"
+     ]
+    },
+    {
+     "guid": "ns03",
+     "tags": []
+    },
+    {
+     "guid": "ns05",
+     "tags": []
+    },
+    {
+     "guid": "ns06",
+     "tags": []
+    }
+   ],
+   "presets": [
+    {
+     "fsrs": [
+      0,
+      0,
+      0
+     ],
+     "name": "Default"
+    },
+    {
+     "fsrs": [
+      0,
+      0,
+      0
+     ],
+     "name": "Mine"
+    }
+   ]
+  },
+  "whole": {
+   "cards": [
+    {
+     "data": {
+      "cd": "{\"x\":1}",
+      "decay": 0.25,
+      "dr": 0.75,
+      "lrt": 1795000000
+     },
+     "deck": "Lang",
+     "due": 7,
+     "factor": 0,
+     "flags": 0,
+     "guid": "ns01",
+     "ivl": 0,
+     "lapses": 0,
+     "left": 1002,
+     "odid": false,
+     "odue": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "data": {},
+     "deck": "Cram",
+     "due": 21,
+     "factor": 0,
+     "flags": 0,
+     "guid": "ns02",
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odid": false,
+     "odue": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "data": {},
+     "deck": "Default",
+     "due": 4,
+     "factor": 0,
+     "flags": 0,
+     "guid": "ns04",
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odid": false,
+     "odue": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "data": {},
+     "deck": "Lang",
+     "due": 42,
+     "factor": 0,
+     "flags": 0,
+     "guid": "ns03",
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odid": false,
+     "odue": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "data": {},
+     "deck": "Lang",
+     "due": 7,
+     "factor": 0,
+     "flags": 0,
+     "guid": "ns05",
+     "ivl": 0,
+     "lapses": 0,
+     "left": 0,
+     "odid": false,
+     "odue": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    },
+    {
+     "data": {},
+     "deck": "Lang",
+     "due": 8,
+     "factor": 0,
+     "flags": 0,
+     "guid": "ns06",
+     "ivl": 0,
+     "lapses": 0,
+     "left": 3,
+     "odid": false,
+     "odue": 0,
+     "ord": 0,
+     "queue": 0,
+     "reps": 0,
+     "type": 0
+    }
+   ],
+   "decks": [
+    {
+     "common": {
+      "browser_collapsed": false,
+      "last_day_studied": 0,
+      "learning_studied": 0,
+      "milliseconds_studied": 0,
+      "new_studied": 0,
+      "review_studied": 0,
+      "study_collapsed": false
+     },
+     "description": "",
+     "kind": "normal",
+     "limits": {
+      "extend_new": 0,
+      "extend_review": 0,
+      "new_limit": null,
+      "new_limit_today": null,
+      "review_limit": null,
+      "review_limit_today": null
+     },
+     "markdown": false,
+     "name": "Cram",
+     "preset": "Default"
+    },
+    {
+     "common": {
+      "browser_collapsed": false,
+      "last_day_studied": 0,
+      "learning_studied": 0,
+      "milliseconds_studied": 0,
+      "new_studied": 0,
+      "review_studied": 0,
+      "study_collapsed": false
+     },
+     "description": "my desc",
+     "kind": "normal",
+     "limits": {
+      "extend_new": 0,
+      "extend_review": 0,
+      "new_limit": null,
+      "new_limit_today": null,
+      "review_limit": null,
+      "review_limit_today": null
+     },
+     "markdown": false,
+     "name": "Lang",
+     "preset": "Mine"
+    },
+    {
+     "common": {
+      "browser_collapsed": true,
+      "last_day_studied": 0,
+      "learning_studied": 0,
+      "milliseconds_studied": 0,
+      "new_studied": 0,
+      "review_studied": 0,
+      "study_collapsed": true
+     },
+     "description": "",
+     "kind": "normal",
+     "limits": {
+      "extend_new": 0,
+      "extend_review": 0,
+      "new_limit": null,
+      "new_limit_today": null,
+      "review_limit": null,
+      "review_limit_today": null
+     },
+     "markdown": false,
+     "name": "Default",
+     "preset": "Default"
+    }
+   ],
+   "notes": [
+    {
+     "guid": "ns01",
+     "tags": [
+      "LEECH::child",
+      "keep"
+     ]
+    },
+    {
+     "guid": "ns02",
+     "tags": []
+    },
+    {
+     "guid": "ns03",
+     "tags": []
+    },
+    {
+     "guid": "ns04",
+     "tags": []
+    },
+    {
+     "guid": "ns05",
+     "tags": []
+    },
+    {
+     "guid": "ns06",
+     "tags": []
+    }
+   ],
+   "presets": [
+    {
+     "fsrs": [
+      0,
+      0,
+      0
+     ],
+     "name": "Default"
+    },
+    {
+     "fsrs": [
+      0,
+      0,
+      0
+     ],
+     "name": "Mine"
+    }
+   ]
+  }
+ },
+ "next_pos": 7
+}

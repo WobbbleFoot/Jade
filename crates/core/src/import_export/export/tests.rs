@@ -311,8 +311,11 @@ fn without_scheduling_cards_are_new_and_revlog_is_dropped() {
     assert!(snap.revlog.is_empty());
     assert!(snap.cards.values().all(|c| c.1 == 0 && c.2 == 0));
     assert!(snap.decks.iter().all(|(_, filtered)| !filtered));
-    // The filtered card went home.
-    assert_eq!(snap.cards[&("guid0003".to_owned(), 0)].0, "Lang");
+    // EXPORT-NO-SCHED-RESET: like Anki, the filtered card stays in its deck (reset_cards keeps
+    // did, rslib import_export/gather.rs:170-182), which travels as a normal deck
+    // (reset_decks, gather.rs:132-137).
+    assert_eq!(snap.cards[&("guid0003".to_owned(), 0)].0, "Cram");
+    assert!(snap.decks.contains(&("Cram".to_owned(), false)));
     assert_eq!(snap.presets, vec!["Default".to_owned()]);
 }
 
@@ -414,6 +417,31 @@ fn exports_for_the_anki_cross_check() {
         let mut opts = options(ExportScope::WholeCollection, false);
         opts.with_media = name != "jade-nomedia.apkg";
         src.export_apkg(&out, opts, &JobContext::none()).unwrap();
+        if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
+            std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
+        }
+    }
+    // EXPORT-NO-SCHED-RESET: `nosched-source.apkg` is the nosched source, whole with
+    // scheduling, for real Anki's own exports; `jade-nosched-{whole,deck}.apkg` are Jade's
+    // no-scheduling exports of it (deck "Lang"), deck configs on.
+    let nosched_dir = TestDir::new();
+    let mut nosched = nosched_source(&nosched_dir);
+    let lang = nosched.get_deck_by_name("Lang").unwrap().unwrap().id;
+    for (name, scope, with_scheduling) in [
+        ("nosched-source.apkg", ExportScope::WholeCollection, true),
+        (
+            "jade-nosched-whole.apkg",
+            ExportScope::WholeCollection,
+            false,
+        ),
+        ("jade-nosched-deck.apkg", ExportScope::Deck(lang), false),
+    ] {
+        let out = nosched_dir.file(name);
+        let mut opts = options(scope, false);
+        opts.with_scheduling = with_scheduling;
+        nosched
+            .export_apkg(&out, opts, &JobContext::none())
+            .unwrap();
         if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
             std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
         }
@@ -1091,11 +1119,11 @@ fn nomedia_export_matches_real_anki_fixture() {
 
 /// EXPORT-REAL-ANKI-COVERAGE: the notes-scope export (NOTES_SCOPE_GUIDS), with and without
 /// scheduling, imported here, against real Anki's own NoteIdsLimit export of the same notes
-/// imported into Anki (`export_notes.json`). Without scheduling two known gaps of
-/// EXPORT-NO-SCHED-RESET apply (docs/OPEN_QUESTIONS.md): card dues (Anki keeps a new card's
-/// position, gather.rs:170-182) are not compared, and a card in the filtered "Cram" stays there
-/// in Anki, which turns "Cram" into a normal deck (gather.rs:132-137, :170-182), where Jade sends
-/// it home to "Lang".
+/// imported into Anki (`export_notes.json`). Without scheduling a card in the filtered "Cram"
+/// stays there, and "Cram" becomes a normal deck, on both sides (EXPORT-NO-SCHED-RESET;
+/// gather.rs:132-137, :170-182). Card dues are not compared without scheduling: Jade's own
+/// import numbers new cards by note (the package's positions are checked raw against real
+/// Anki by `nosched_export_matches_real_anki_fixture` and `check_export.py`).
 #[test]
 fn notes_export_matches_real_anki_fixture() {
     use serde_json::Value;
@@ -1122,15 +1150,11 @@ fn notes_export_matches_real_anki_fixture() {
             };
             drop_due(&mut jade);
             drop_due(&mut anki);
-            for c in anki["cards"].as_array_mut().unwrap() {
-                if c["deck"] == "Cram" {
-                    c["deck"] = "Lang".into();
-                }
-            }
-            let decks = anki["decks"].as_array_mut().unwrap();
-            let before = decks.len();
-            decks.retain(|d| d["name"] != "Cram" || d["filtered"] == true);
-            assert_eq!(before - decks.len(), 1, "{mode}: Anki's normal Cram");
+            let normal_cram = serde_json::json!({"name": "Cram", "filtered": false});
+            assert!(
+                anki["decks"].as_array().unwrap().contains(&normal_cram),
+                "{mode}"
+            );
         }
         assert_eq!(jade, sorted_describe(&anki), "{mode}");
     }
@@ -1254,4 +1278,504 @@ fn colpkg_matches_real_anki_fixture() {
         .map(|(name, sha1)| serde_json::json!({"name": name, "sha1": sha1}))
         .collect();
     assert_eq!(serde_json::Value::from(media), anki["media"]);
+}
+
+/// EXPORT-NO-SCHED-RESET: the source's next new-card position (`nextPos`);
+/// `tools/parity/check_export.py` sets the same in Anki before its own exports.
+const NOSCHED_NEXT_POS: u32 = 7;
+
+/// Adds a Basic note `guid` (tags `tags`) to `deck`; returns its card.
+fn add_basic(col: &mut Collection, guid: &str, deck: DeckId, tags: &[&str]) -> CardId {
+    let basic = col.get_notetype_by_name("Basic").unwrap().unwrap().id;
+    let mut note = col.new_note(basic).unwrap();
+    note.guid = guid.into();
+    note.fields = vec![guid.into(), "b".into()];
+    note.tags = tags.iter().map(|t| (*t).to_owned()).collect();
+    col.add_note(&mut note, deck).unwrap();
+    col.get_cards_of_note(note.id).unwrap()[0].id
+}
+
+/// Sets raw card columns (`assignments` is the SQL `SET` list).
+fn set_card(col: &Collection, card: CardId, assignments: &str) {
+    let sql = format!("UPDATE cards SET {assignments} WHERE id = ?1");
+    col.storage.db().execute(&sql, [card.0]).unwrap();
+}
+
+/// EXPORT-NO-SCHED-RESET: "Lang" (description, limits, today counts, collapsed, preset "Mine"
+/// with FSRS params), "Lang::Sub", an empty "Empty", and the filtered "Cram" pulling the one
+/// "Lang::Sub" card. Cards, one Basic note each, in card-id order:
+/// - ns01 (Lang): review, flags 3, left 1002, data s/d/dr/decay/lrt/cd, tags marked/leech in
+///   other cases plus "leech::child" and "keep";
+/// - ns02 (Cram, home Lang::Sub): new at position 21;
+/// - ns03 (Lang): new at position 42; ns04 (Default): new at position 4;
+/// - ns05 (Lang): review remembering position 7 (= nextPos);
+/// - ns06 (Lang): review without a position, left 3, data s/d.
+fn nosched_source(dir: &TestDir) -> Collection {
+    use crate::decks::{DayLimit, FilteredSearchOrder, FilteredSearchTerm};
+    let mut col = new_col(dir, "nosched.anki2");
+    let mine = col
+        .add_deck_config(
+            "Mine",
+            Some(crate::deckconfig::DeckConfigInner {
+                fsrs_params_6: vec![0.5; 21],
+                ..Default::default()
+            }),
+        )
+        .unwrap()
+        .output;
+    let lang = col.add_deck("Lang").unwrap().output;
+    let sub = col.add_deck("Lang::Sub").unwrap().output;
+    col.add_deck("Empty").unwrap();
+    let mut deck = col.get_deck(lang).unwrap().unwrap();
+    deck.common = crate::decks::DeckCommon {
+        study_collapsed: true,
+        browser_collapsed: true,
+        last_day_studied: 0,
+        new_studied: 3,
+        review_studied: 4,
+        learning_studied: 0,
+        milliseconds_studied: 0,
+    };
+    deck.kind = DeckKind::Normal(crate::decks::NormalDeck {
+        config_id: mine,
+        extend_new: 5,
+        description: "my desc".into(),
+        review_limit: Some(9),
+        new_limit_today: Some(DayLimit { limit: 2, today: 0 }),
+        ..Default::default()
+    });
+    col.update_deck(deck).unwrap();
+    let c1 = add_basic(
+        &mut col,
+        "ns01",
+        lang,
+        &["keep", "LEECH", "leech::child", "Marked"],
+    );
+    let c2 = add_basic(&mut col, "ns02", sub, &[]);
+    let c3 = add_basic(&mut col, "ns03", lang, &[]);
+    let c4 = add_basic(&mut col, "ns04", DeckId(1), &[]);
+    let c5 = add_basic(&mut col, "ns05", lang, &[]);
+    let c6 = add_basic(&mut col, "ns06", lang, &[]);
+    set_card(
+        &col,
+        c1,
+        "type = 2, queue = 2, ivl = 10, due = 5, factor = 2500, reps = 7, lapses = 2, flags = 3, \
+         left = 1002, data = '{\"s\":4.5,\"d\":6.25,\"dr\":0.75,\"decay\":0.25,\"lrt\":1795000000,\
+         \"cd\":\"{\\\"x\\\":1}\"}'",
+    );
+    set_card(&col, c2, "due = 21");
+    set_card(&col, c3, "due = 42");
+    set_card(&col, c4, "due = 4");
+    set_card(
+        &col,
+        c5,
+        "type = 2, queue = 2, ivl = 3, due = 1, factor = 2500, reps = 1, data = '{\"pos\":7}'",
+    );
+    set_card(
+        &col,
+        c6,
+        "type = 2, queue = 2, ivl = 3, due = 1, factor = 2500, reps = 1, left = 3, \
+         data = '{\"s\":2.5,\"d\":5.5}'",
+    );
+    col.set_config(
+        crate::config::ConfigKey::NextNewCardPosition,
+        &NOSCHED_NEXT_POS,
+    )
+    .unwrap();
+    let mut cram = col.get_or_create_filtered_deck(DeckId(0)).unwrap();
+    cram.name = "Cram".into();
+    cram.config.search_terms = vec![FilteredSearchTerm {
+        search: "deck:\"Lang::Sub\"".into(),
+        limit: 100,
+        order: FilteredSearchOrder::Due,
+    }];
+    let cram = col.add_or_update_filtered_deck(cram).unwrap().output;
+    let pulled = col.get_card(c2).unwrap().unwrap();
+    assert_eq!((pulled.deck_id, pulled.original_deck_id), (cram, sub));
+    assert_eq!(pulled.original_due, 21);
+    col
+}
+
+/// A package's `collection.anki21b` as a database (zstd, schema 18).
+fn package_db(package: &std::path::Path, dir: &TestDir) -> Connection {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(package).unwrap()).unwrap();
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut zip.by_name("collection.anki21b").unwrap(), &mut bytes)
+        .unwrap();
+    let name = package.file_name().unwrap().to_string_lossy();
+    let path = dir.file(&format!("{name}.raw.anki2"));
+    std::fs::write(&path, zstd::decode_all(bytes.as_slice()).unwrap()).unwrap();
+    Connection::open(&path).unwrap()
+}
+
+/// EXPORT-NO-SCHED-RESET: what `nosched_view()` in `tools/parity/check_export.py` reads RAW of a
+/// package (no import): cards by (guid, ord) with deck name, odid set, type, queue, due, ivl,
+/// factor, reps, lapses, left, odue, flags and data JSON; notes' tags; decks by name with kind,
+/// preset name, description, limits and decoded common; presets with their FSRS param lengths.
+/// Each list sorted like `describe`.
+fn nosched_raw(package: &std::path::Path, dir: &TestDir) -> serde_json::Value {
+    use super::super::foreign::proto::{
+        DeckCommonProto, DeckConfigProto, DeckKindContainerProto, DeckKindProto,
+    };
+    use serde_json::{Value, json};
+    let db = package_db(package, dir);
+    let rows = |sql: &str| -> Vec<Vec<rusqlite::types::Value>> {
+        let mut stmt = db.prepare(sql).unwrap();
+        let width = stmt.column_count();
+        stmt.query_map([], |r| (0..width).map(|i| r.get(i)).collect())
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    use rusqlite::types::Value as Sql;
+    let int = |v: &Sql| match v {
+        Sql::Integer(n) => *n,
+        other => panic!("not an integer: {other:?}"),
+    };
+    let text = |v: &Sql| match v {
+        Sql::Text(t) => t.clone(),
+        other => panic!("not text: {other:?}"),
+    };
+    let blob = |v: &Sql| match v {
+        Sql::Blob(b) => b.clone(),
+        Sql::Text(t) => t.clone().into_bytes(),
+        _ => Vec::new(),
+    };
+    let mut presets = Vec::new();
+    let mut preset_names = HashMap::new();
+    for r in rows("SELECT id, name, config FROM deck_config") {
+        let config = DeckConfigProto::decode(blob(&r[2]).as_slice()).unwrap();
+        preset_names.insert(int(&r[0]), text(&r[1]));
+        presets.push(
+            json!({"name": text(&r[1]), "fsrs": [config.fsrs_params_4.len(),
+            config.fsrs_params_5.len(), config.fsrs_params_6.len()]}),
+        );
+    }
+    let mut decks = Vec::new();
+    let mut deck_names = HashMap::new();
+    for r in rows("SELECT id, name, common, kind FROM decks") {
+        let name = text(&r[1]).replace('\x1f', "::");
+        deck_names.insert(int(&r[0]), name.clone());
+        let c = DeckCommonProto::decode(blob(&r[2]).as_slice()).unwrap();
+        let common = json!({
+            "study_collapsed": c.study_collapsed, "browser_collapsed": c.browser_collapsed,
+            "last_day_studied": c.last_day_studied, "new_studied": c.new_studied,
+            "review_studied": c.review_studied, "learning_studied": c.learning_studied,
+            "milliseconds_studied": c.milliseconds_studied,
+        });
+        let kind = DeckKindContainerProto::decode(blob(&r[3]).as_slice()).unwrap();
+        let day = |d: Option<super::super::foreign::proto::DayLimitProto>| {
+            d.map(|d| json!([d.limit, d.today]))
+        };
+        decks.push(match kind.kind {
+            Some(DeckKindProto::Normal(n)) => json!({
+                "name": name, "kind": "normal",
+                "preset": preset_names.get(&n.config_id),
+                "description": n.description, "markdown": n.markdown_description,
+                "limits": {"extend_new": n.extend_new, "extend_review": n.extend_review,
+                    "review_limit": n.review_limit, "new_limit": n.new_limit,
+                    "review_limit_today": day(n.review_limit_today),
+                    "new_limit_today": day(n.new_limit_today)},
+                "common": common,
+            }),
+            _ => json!({"name": name, "kind": "filtered", "preset": null, "description": "",
+                "markdown": false, "limits": null, "common": common}),
+        });
+    }
+    let mut notes = Vec::new();
+    let mut guids = HashMap::new();
+    for r in rows("SELECT id, guid, tags FROM notes") {
+        guids.insert(int(&r[0]), text(&r[1]));
+        let mut tags: Vec<String> = text(&r[2]).split_whitespace().map(String::from).collect();
+        tags.sort();
+        notes.push(json!({"guid": text(&r[1]), "tags": tags}));
+    }
+    let mut cards = Vec::new();
+    for r in rows(
+        "SELECT nid, ord, did, odid, type, queue, due, ivl, factor, reps, lapses, left, odue, \
+         flags, data FROM cards",
+    ) {
+        let data = text(&r[14]);
+        let data: Value = if data.is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str(&data).unwrap()
+        };
+        cards.push(json!({
+            "guid": guids[&int(&r[0])], "ord": int(&r[1]), "deck": deck_names[&int(&r[2])],
+            "odid": int(&r[3]) != 0, "type": int(&r[4]), "queue": int(&r[5]), "due": int(&r[6]),
+            "ivl": int(&r[7]), "factor": int(&r[8]), "reps": int(&r[9]), "lapses": int(&r[10]),
+            "left": int(&r[11]), "odue": int(&r[12]), "flags": int(&r[13]), "data": data,
+        }));
+    }
+    let sorted = |mut v: Vec<Value>| {
+        v.sort_by_key(|x| x.to_string());
+        Value::from(v)
+    };
+    json!({"cards": sorted(cards), "notes": sorted(notes), "decks": sorted(decks),
+           "presets": sorted(presets)})
+}
+
+/// The no-scheduling export of the nosched source (deck configs on), whole or deck "Lang",
+/// read raw; plus the source.
+fn nosched_export(deck_scope: bool) -> (TestDir, Collection, serde_json::Value) {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    let scope = if deck_scope {
+        ExportScope::Deck(src.get_deck_by_name("Lang").unwrap().unwrap().id)
+    } else {
+        ExportScope::WholeCollection
+    };
+    let out = dir.file("nosched.apkg");
+    let mut opts = options(scope, false);
+    opts.with_scheduling = false;
+    src.export_apkg(&out, opts, &JobContext::none()).unwrap();
+    let raw = nosched_raw(&out, &dir);
+    (dir, src, raw)
+}
+
+fn raw_card<'a>(raw: &'a serde_json::Value, guid: &str) -> &'a serde_json::Value {
+    raw["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["guid"] == guid)
+        .unwrap_or_else(|| panic!("card {guid}"))
+}
+
+/// EXPORT-NO-SCHED-RESET: a new card keeps its position (`last_position` = due,
+/// rslib scheduler/new.rs:32-38, :48-52).
+#[test]
+fn nosched_new_card_keeps_its_position() {
+    let (_dir, _src, raw) = nosched_export(false);
+    assert_eq!(raw_card(&raw, "ns03")["due"], 42);
+    assert_eq!(raw_card(&raw, "ns04")["due"], 4);
+}
+
+/// EXPORT-NO-SCHED-RESET: a new card in a filtered deck takes its original due
+/// (`original_or_current_due`, scheduler/new.rs:24-30, :32-38).
+#[test]
+fn nosched_filtered_new_card_takes_its_original_due() {
+    let (_dir, _src, raw) = nosched_export(false);
+    assert_eq!(raw_card(&raw, "ns02")["due"], 21);
+}
+
+/// EXPORT-NO-SCHED-RESET: a reviewed card takes the position it remembers (data `pos`,
+/// scheduler/new.rs:32-38).
+#[test]
+fn nosched_review_card_takes_its_remembered_position() {
+    let (_dir, _src, raw) = nosched_export(false);
+    assert_eq!(raw_card(&raw, "ns05")["due"], 7);
+}
+
+/// EXPORT-NO-SCHED-RESET: cards without a last position take `nextPos`, then the next ones,
+/// in card-id order; a position is used up only when a card took it (gather.rs:170-182).
+#[test]
+fn nosched_cards_without_a_position_count_up_from_next_pos() {
+    let (_dir, _src, raw) = nosched_export(false);
+    let next = i64::from(NOSCHED_NEXT_POS);
+    assert_eq!(raw_card(&raw, "ns01")["due"], next);
+    assert_eq!(raw_card(&raw, "ns06")["due"], next + 1);
+}
+
+/// EXPORT-NO-SCHED-RESET: a restored position may repeat one handed out from `nextPos`
+/// (ns05 remembers 7, ns01 takes nextPos 7), as in Anki (FINDINGS run 2).
+#[test]
+fn nosched_restored_position_may_repeat_next_pos() {
+    let (_dir, _src, raw) = nosched_export(false);
+    assert_eq!(raw_card(&raw, "ns05")["due"], raw_card(&raw, "ns01")["due"]);
+}
+
+/// EXPORT-NO-SCHED-RESET: the export reads `nextPos` and never writes it back
+/// (`get_next_card_position`, rslib config/mod.rs:196-198).
+#[test]
+fn nosched_export_leaves_the_sources_next_pos() {
+    let (_dir, src, _raw) = nosched_export(false);
+    let next: Option<u32> = src
+        .get_config(crate::config::ConfigKey::NextNewCardPosition)
+        .unwrap();
+    assert_eq!(next, Some(NOSCHED_NEXT_POS));
+}
+
+/// EXPORT-NO-SCHED-RESET: `schedule_as_new` keeps remaining steps and the data it doesn't
+/// touch: desired retention, decay, last review time, custom data (scheduler/new.rs:42-63).
+#[test]
+fn nosched_keeps_left_and_the_other_card_data() {
+    let (_dir, _src, raw) = nosched_export(false);
+    let c1 = raw_card(&raw, "ns01");
+    assert_eq!(c1["left"], 1002);
+    assert_eq!(
+        c1["data"],
+        serde_json::json!({"dr": 0.75, "decay": 0.25, "lrt": 1_795_000_000, "cd": "{\"x\":1}"})
+    );
+    assert_eq!(raw_card(&raw, "ns06")["left"], 3);
+}
+
+/// EXPORT-NO-SCHED-RESET: memory state (s, d) and the remembered position are cleared
+/// (scheduler/new.rs:55, :60), flags too (gather.rs:179); the card becomes new.
+#[test]
+fn nosched_clears_memory_state_position_and_flags() {
+    let (_dir, _src, raw) = nosched_export(false);
+    let c1 = raw_card(&raw, "ns01");
+    assert_eq!(c1["flags"], 0);
+    for key in ["s", "d", "pos"] {
+        assert!(c1["data"].get(key).is_none(), "{key}");
+    }
+    assert_eq!(raw_card(&raw, "ns05")["data"], serde_json::json!({}));
+    assert_eq!(raw_card(&raw, "ns06")["data"], serde_json::json!({}));
+    for c in raw["cards"].as_array().unwrap() {
+        let reset = [
+            &c["type"],
+            &c["queue"],
+            &c["ivl"],
+            &c["factor"],
+            &c["reps"],
+            &c["lapses"],
+        ];
+        assert!(reset.iter().all(|v| **v == 0), "{c}");
+    }
+}
+
+/// EXPORT-NO-SCHED-RESET: the tags "marked" and "leech" are removed in any case
+/// (`remove_system_tags`, gather.rs:98-106); "leech::child" stays (stored as "LEECH::child":
+/// adding the note matched its parent's case to the note's "LEECH").
+#[test]
+fn nosched_strips_marked_and_leech_tags() {
+    let (_dir, _src, raw) = nosched_export(false);
+    let note = raw["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["guid"] == "ns01")
+        .unwrap();
+    assert_eq!(note["tags"], serde_json::json!(["LEECH::child", "keep"]));
+}
+
+/// EXPORT-NO-SCHED-RESET: a card in a filtered deck stays there with odid and odue cleared
+/// (gather.rs:170-182, filtered/card.rs:52-58), and the deck travels as a normal deck on
+/// preset 1 with its name (gather.rs:132-137).
+#[test]
+fn nosched_filtered_deck_travels_as_a_normal_deck() {
+    let (_dir, _src, raw) = nosched_export(false);
+    let c2 = raw_card(&raw, "ns02");
+    assert_eq!(
+        (&c2["deck"], &c2["odid"], &c2["odue"]),
+        (&"Cram".into(), &false.into(), &0.into())
+    );
+    let cram = raw["decks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["name"] == "Cram")
+        .expect("deck Cram");
+    assert_eq!(cram["kind"], "normal");
+    assert_eq!(cram["preset"], "Default");
+}
+
+/// EXPORT-NO-SCHED-RESET: a card outside a filtered deck keeps its odue as it is
+/// (`remove_from_filtered_deck_before_reschedule` only acts on odid != 0, filtered/card.rs:52-58).
+#[test]
+fn nosched_keeps_odue_of_a_card_outside_filtered_decks() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    let nid = src.note_id_by_guid("ns04").unwrap().unwrap();
+    let card = src.get_cards_of_note(nid).unwrap()[0].id;
+    set_card(&src, card, "odue = 5");
+    let out = dir.file("nosched.apkg");
+    let mut opts = options(ExportScope::WholeCollection, false);
+    opts.with_scheduling = false;
+    src.export_apkg(&out, opts, &JobContext::none()).unwrap();
+    assert_eq!(raw_card(&nosched_raw(&out, &dir), "ns04")["odue"], 5);
+}
+
+/// EXPORT-NO-SCHED-RESET: a deck export takes the cards' decks and their parents, not the home
+/// deck of a card in a filtered deck (`gather_decks(with_original = false)`, gather.rs:258-273).
+#[test]
+fn nosched_deck_scope_leaves_out_a_filtered_cards_home() {
+    let (_dir, _src, raw) = nosched_export(true);
+    let names: Vec<&str> = raw["decks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"Cram"), "{names:?}");
+    assert!(names.contains(&"Lang"), "{names:?}");
+    assert!(!names.contains(&"Lang::Sub"), "{names:?}");
+}
+
+/// EXPORT-NO-SCHED-RESET: Jade's no-scheduling exports of the nosched source (whole; deck
+/// "Lang"; deck configs on), read raw, against real Anki 26.09.4's own of the same source
+/// (`export_nosched.json`, `tools/parity/check_export.py --nosched-fixture`, also read raw).
+/// Expected: EXPORT-DECK-ODID in deck scope (ns02 and "Cram" are Jade's only). Known gaps of
+/// EXPORT-NO-SCHED-RESET-b: the deck set (Jade's extra decks below), deck common, limits and
+/// FSRS params, which are not compared here. Everything else must match.
+#[test]
+fn nosched_export_matches_real_anki_fixture() {
+    use serde_json::Value;
+    let fixture = parity_fixture("export_nosched.json");
+    assert_eq!(fixture["next_pos"], NOSCHED_NEXT_POS);
+    let sorted = |v: &Value| -> Value {
+        let mut items = v.as_array().unwrap().clone();
+        items.sort_by_key(|x| x.to_string());
+        items.into()
+    };
+    for (mode, b_gap_decks) in [("whole", vec!["Empty", "Lang::Sub"]), ("deck", vec![])] {
+        let (_dir, _src, mut jade) = nosched_export(mode == "deck");
+        let anki = &fixture["anki"][mode];
+        if mode == "deck" {
+            for (key, field, value) in [
+                ("cards", "guid", "ns02"),
+                ("notes", "guid", "ns02"),
+                ("decks", "name", "Cram"),
+            ] {
+                let items = jade[key].as_array_mut().unwrap();
+                let before = items.len();
+                items.retain(|x| x[field] != value);
+                assert_eq!(
+                    before - items.len(),
+                    1,
+                    "{mode}: EXPORT-DECK-ODID {key} {value}"
+                );
+            }
+        }
+        let anki_decks: HashMap<String, &Value> = anki["decks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| (d["name"].as_str().unwrap().to_owned(), d))
+            .collect();
+        let decks = jade["decks"].as_array_mut().unwrap();
+        let mut extra: Vec<String> = decks
+            .iter()
+            .map(|d| d["name"].as_str().unwrap().to_owned())
+            .filter(|n| !anki_decks.contains_key(n))
+            .collect();
+        extra.sort();
+        assert_eq!(
+            extra, b_gap_decks,
+            "{mode}: deck set (EXPORT-NO-SCHED-RESET-b)"
+        );
+        decks.retain(|d| anki_decks.contains_key(d["name"].as_str().unwrap()));
+        for d in decks.iter_mut() {
+            let a = anki_decks[d["name"].as_str().unwrap()];
+            for field in ["common", "limits"] {
+                d[field] = a[field].clone();
+            }
+        }
+        let anki_presets: HashMap<&str, &Value> = anki["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p["name"].as_str().unwrap(), p))
+            .collect();
+        for p in jade["presets"].as_array_mut().unwrap() {
+            if let Some(a) = anki_presets.get(p["name"].as_str().unwrap()) {
+                p["fsrs"] = a["fsrs"].clone();
+            }
+        }
+        for key in ["cards", "notes", "decks", "presets"] {
+            assert_eq!(sorted(&jade[key]), sorted(&anki[key]), "{mode}: {key}");
+        }
+    }
 }
