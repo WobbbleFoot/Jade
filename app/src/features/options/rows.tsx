@@ -1,7 +1,7 @@
 /** Option rows for the deck options screen: label, footnote, control and an ⓘ popover. */
 import { Info } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
-import { FormRow } from "../../design/primitives/Field";
+import { FIELD_LAYOUT, FormRow } from "../../design/primitives/Field";
 import { IconButton } from "../../design/primitives/IconButton";
 import { Popover } from "../../design/primitives/Popover";
 import { Select, type SelectOption } from "../../design/primitives/Select";
@@ -25,7 +25,7 @@ export function InfoButton({ text }: { text: OptionText }) {
         </IconButton>
       }
     >
-      <p className="max-w-72 text-callout text-label-2">{text.info}</p>
+      <p className="max-w-72 text-ui text-label-2">{text.info}</p>
     </Popover>
   );
 }
@@ -170,7 +170,7 @@ export function StepsOption({
           }}
         />
       </OptionRow>
-      <p className="px-3 pb-2 text-footnote text-label-2 tabular-nums" aria-live="polite">
+      <p className="px-3 pb-2 text-ui text-label-2 tabular-nums" aria-live="polite">
         {parsed.ok ? preview(formatSteps(parsed.minutes)) : null}
         {parsed.ok && warning ? <span className="block text-warning-text">{warning}</span> : null}
       </p>
@@ -219,8 +219,8 @@ export function GroupRow({
 }) {
   const id = useId();
   return (
-    <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2">
-      <span id={id} className="min-w-0 flex-1 basis-40 text-body text-label">
+    <div className={FIELD_LAYOUT.row}>
+      <span id={id} className="min-w-0 flex-1 basis-40 text-reading text-label">
         {label}
       </span>
       {children(id)}

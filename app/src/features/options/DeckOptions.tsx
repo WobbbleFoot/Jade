@@ -81,7 +81,7 @@ function PresetBar({
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-separator px-5 py-3">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-        <span id="deck-options-preset" className="text-body text-label">
+        <span id="deck-options-preset" className="text-ui text-label">
           {s.label}
         </span>
         <Select
@@ -95,9 +95,9 @@ function PresetBar({
             c.select(Number(v));
           }}
         />
-        <span className="text-footnote text-label-2">{s.usedBy(c.useCount)}</span>
+        <span className="text-fine text-label-2">{s.usedBy(c.useCount)}</span>
         {c.dirty && (
-          <span className="text-footnote text-label-2" role="status">
+          <span className="text-fine text-label-2" role="status">
             {STRINGS.guard.unsaved}
           </span>
         )}
@@ -205,7 +205,7 @@ function PresetBar({
           </>
         }
       >
-        <label className="flex flex-col gap-1 text-body text-label">
+        <label className="flex flex-col gap-1 text-ui text-label">
           {s.nameLabel}
           <TextField
             value={dialog?.value ?? ""}
@@ -220,7 +220,7 @@ function PresetBar({
         </label>
         {/* The page behind the dialog is inert, so an Add's error is shown here. */}
         {addFailed && (
-          <p role="alert" className="text-callout text-danger-text">
+          <p role="alert" className="text-ui text-danger-text">
             {STRINGS.window.saveFailed}
           </p>
         )}
@@ -353,12 +353,11 @@ export function DeckOptions({
       className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-window"
       onKeyDown={onKeyDown}
     >
-      <h1 className="sr-only">{w.title(c.deck.name)}</h1>
       <PresetBar c={c} onClose={onClose} />
       {(c.error !== null || c.stale) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-separator px-5 py-2">
           {/* The first error of an action wins; a failed re-read after a landed write says so. */}
-          <p role="alert" className="min-w-0 flex-1 text-callout text-danger-text">
+          <p role="alert" className="min-w-0 flex-1 text-ui text-danger-text">
             {c.error ? w.saveFailed : w.reloadFailed}
           </p>
           {c.stale && (
@@ -379,6 +378,9 @@ export function DeckOptions({
       <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
         {/* Remount sections when the preset changes so step editors reset their text. */}
         <div key={c.preset.id} className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-5">
+          {/* The window's only title (the native title bar names the window kind, not the
+              deck), at the size of Settings' tab titles (§5.6, §5.9). */}
+          <h1 className="text-section-title text-label">{w.title(c.deck.name)}</h1>
           <DailyLimits c={c} />
           <NewCards inner={inner} edit={edit} />
           <Lapses inner={inner} edit={edit} />

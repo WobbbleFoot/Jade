@@ -137,7 +137,7 @@ export function DailyLimits({ c }: { c: DeckOptionsController }) {
       )}
       {scope === "today" &&
         (today === null ? (
-          <p className="px-3 py-2 text-callout text-label-2">{s.todayUnavailable}</p>
+          <p className="px-3 py-2 text-ui text-label-2">{s.todayUnavailable}</p>
         ) : (
           <>
             <FormRow label={`${s.useOverride}: ${s.today}`}>
