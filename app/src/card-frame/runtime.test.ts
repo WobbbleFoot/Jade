@@ -3,7 +3,7 @@ import type { AudioBackend } from "./audio-queue";
 import frameHtml from "./frame.html?raw";
 import { AudioQueue } from "./audio-queue";
 import type { FrameToHost, RenderPayload } from "./protocol";
-import { classesFor, createFrameRuntime, withReplayButtons } from "./runtime";
+import { classesFor, createFrameRuntime, defaultFontFamily, withReplayButtons } from "./runtime";
 
 const base: RenderPayload = {
   html: "<p>Front</p>",
@@ -79,6 +79,48 @@ describe("card classes", () => {
     );
     expect(classesFor({ ...base, ord: 0, platform: "linux" })).toBe("card card1 linux isLin");
     expect(classesFor({ ...base, ord: 0, platform: "ios" })).toBe("card card1 ios");
+  });
+});
+
+// CARD-FRAME-DEFAULT-FONT: the reference's standard_css sets `html { font-family }` per platform before the
+// note's CSS (qt/aqt/webview.py:644-675, :688-695; stdHtml :722-725).
+describe("default font (CARD-FRAME-DEFAULT-FONT)", () => {
+  it("picks a family per platform", () => {
+    expect(defaultFontFamily("win")).toBe('"Segoe UI", sans-serif');
+    expect(defaultFontFamily("mac")).toBe("Helvetica, sans-serif");
+    expect(defaultFontFamily("linux")).toBe("system-ui, sans-serif");
+    expect(defaultFontFamily("ios")).toBe("system-ui, sans-serif");
+    expect(defaultFontFamily("android")).toBe("system-ui, sans-serif");
+  });
+
+  it("writes it into #jade-default-font, before the note css", () => {
+    const { render } = setup();
+    render({ platform: "win" });
+    const def = document.getElementById("jade-default-font");
+    const note = document.getElementById("jade-notetype-css");
+    expect(def?.textContent).toContain("Segoe UI");
+    expect(def?.compareDocumentPosition(note as Node) ?? 0).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("lets the note's own font-family come after the default", () => {
+    const { render } = setup();
+    render({ platform: "win", css: ".card{font-family:serif}" });
+    const sheets = [...document.head.querySelectorAll("style")].map((s) => s.id);
+    expect(sheets.indexOf("jade-default-font")).toBeGreaterThanOrEqual(0);
+    expect(sheets.indexOf("jade-default-font")).toBeLessThan(sheets.indexOf("jade-notetype-css"));
+    expect(document.getElementById("jade-notetype-css")?.textContent).toBe(
+      ".card{font-family:serif}",
+    );
+    expect(document.documentElement.style.fontFamily).toBe("");
+  });
+
+  it("rewrites it when the platform changes", () => {
+    const { render } = setup();
+    render({ platform: "win" });
+    render({ platform: "mac" });
+    const t = document.getElementById("jade-default-font")?.textContent ?? "";
+    expect(t).toContain("Helvetica");
+    expect(t).not.toContain("Segoe");
   });
 });
 

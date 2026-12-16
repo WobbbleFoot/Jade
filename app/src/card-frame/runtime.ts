@@ -126,6 +126,17 @@ function revealTargets(qa: Element, marker: Element): Node[] {
   return out;
 }
 
+/**
+ * The reference's `html { font-family }` (qt/aqt/webview.py:644-675, :688-695): Segoe UI on Windows, Helvetica
+ * on macOS, and on Linux the Qt app font, then sans-serif. `system-ui` is the desktop font that Qt app font
+ * comes from; `sans-serif` is the reference's own fallback.
+ */
+export function defaultFontFamily(platform: RenderPayload["platform"]): string {
+  if (platform === "win") return '"Segoe UI", sans-serif';
+  if (platform === "mac") return "Helvetica, sans-serif";
+  return "system-ui, sans-serif";
+}
+
 export function createFrameRuntime({
   doc,
   post,
@@ -144,6 +155,10 @@ export function createFrameRuntime({
   /** The render whose content has settled but whose `drawn` is not sent yet (no width). */
   let awaiting: RenderPayload | null = null;
 
+  // Before the note's CSS, so the note wins (stdHtml puts user stylesheets after the standard one, :722-725).
+  const defaultFont = doc.createElement("style");
+  defaultFont.id = "jade-default-font";
+  doc.head.appendChild(defaultFont);
   const style = doc.createElement("style");
   style.id = "jade-notetype-css";
   doc.head.appendChild(style);
@@ -300,6 +315,7 @@ export function createFrameRuntime({
     current = p;
     awaiting = null;
     base.href = p.mediaBase;
+    defaultFont.textContent = `html { font-family: ${defaultFontFamily(p.platform)}; }`;
     style.textContent = p.css;
     // `.card` goes on <body> only, as the reference reviewer (tools/parity, ts/reviewer/index.ts:238-241;
     // qt/aqt/reviewer.py:393-397): on #qa as well, a note's padding and max-width applied twice
