@@ -4,7 +4,7 @@
  * Save confirms a schema change (ANALYSIS §23): it warns when cards would be deleted and, in a
  * build that ships sync, that the change needs a full sync (V1-HIDE-c, A-V1-HIDE-SCOPE).
  */
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Alert, Dialog, DialogClose } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -61,6 +61,7 @@ export function NotetypesManager({
     setPendingState(next);
   };
   const [version, setVersion] = useState(0);
+  const lastOneId = useId();
   const items = list.state === "ok" ? list.data : [];
   const selected = items.some((n) => n.id === chosen) ? chosen : (items[0]?.id ?? null);
 
@@ -170,6 +171,11 @@ export function NotetypesManager({
                   </li>
                 ))}
               </ul>
+            )}
+            {items.length === 1 && (
+              <p id={lastOneId} className="text-fine text-label-2">
+                {STRINGS.remove.lastOne}
+              </p>
             )}
           </div>
           <Button

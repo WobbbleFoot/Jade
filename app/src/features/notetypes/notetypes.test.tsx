@@ -116,6 +116,37 @@ describe("note types list", () => {
       expect(remove).toHaveBeenCalledWith(1_700_000_000_003);
     });
   });
+
+  const LAST_ONE = "You can’t delete the last note type.";
+  const onlyFirst = withApi({
+    notetypesNames: async () => {
+      const r = await commands.notetypesNames();
+      return r.status === "ok" ? { status: "ok", data: r.data.slice(0, 1) } : r;
+    },
+  });
+
+  it("says why the last note type can't be deleted (NOTETYPE-LASTONE-STRING)", async () => {
+    renderThemed(<NotetypesManager api={onlyFirst} />);
+    const ul = await list();
+    expect(within(ul).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByText(LAST_ONE)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: /^Actions for / }));
+    const del = await screen.findByRole("menuitem", { name: "Delete…" });
+    expect(del).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("shows no last-one footnote while two note types are left", async () => {
+    const two = withApi({
+      notetypesNames: async () => {
+        const r = await commands.notetypesNames();
+        return r.status === "ok" ? { status: "ok", data: r.data.slice(0, 2) } : r;
+      },
+    });
+    renderThemed(<NotetypesManager api={two} />);
+    const ul = await list();
+    expect(within(ul).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByText(LAST_ONE)).not.toBeInTheDocument();
+  });
 });
 
 describe("note type detail", () => {
