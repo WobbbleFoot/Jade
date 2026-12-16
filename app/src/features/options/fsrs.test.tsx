@@ -250,6 +250,71 @@ describe("FSRS section", { timeout: 20_000 }, () => {
   });
 });
 
+describe("FSRS options in the new look (AW-WORK-a2, §5.6)", { timeout: 20_000 }, () => {
+  const OLD_TYPE =
+    /\b(text-body|text-callout|text-footnote|text-headline|text-subheadline|text-title-\d|text-large-title|shadow-raised)\b/;
+  const fsrsGroup = () => screen.getByRole("group", { name: "Smart scheduling (FSRS)" });
+  const oldTypeIn = (root: HTMLElement) =>
+    [root, ...root.querySelectorAll<HTMLElement>("*")]
+      .map((el) => el.getAttribute("class") ?? "")
+      .filter((c) => OLD_TYPE.test(c));
+
+  it("uses only the new type scale: tile-title headings, tabular figures, no old tokens", async () => {
+    const user = userEvent.setup();
+    renderThemed(<DeckOptions deckId={1} today={TODAY} />);
+    expect(await screen.findByText(/At 90%: about/, {}, { timeout: 5000 })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Tune to my reviews" }));
+    expect(await screen.findByText("Result")).toBeVisible();
+    await user.click(screen.getByText("Details"));
+    const group = fsrsGroup();
+    for (const name of ["Workload and retention", "Result"]) {
+      expect(screen.getByRole("heading", { level: 2, name })).toHaveClass("text-tile-title");
+    }
+    expect(screen.getByText("0.341").closest("table")).toHaveClass("tabular-nums");
+    expect(oldTypeIn(group)).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Check how well it fits" }));
+    expect(await screen.findByText("Evaluation")).toBeVisible();
+    expect(screen.getByRole("heading", { level: 2, name: "Evaluation" })).toHaveClass(
+      "text-tile-title",
+    );
+    expect(oldTypeIn(fsrsGroup())).toEqual([]);
+  });
+});
+
+describe(
+  "FSRS simulate and reschedule show job progress (FSRS-JOBBAR-SIM-RESCHED)",
+  {
+    timeout: 20_000,
+  },
+  () => {
+    it("while the workload simulates, the chart area shows a progress bar with the simulate label", async () => {
+      const api = withApi({ schedulerFsrsSimulate: () => new Promise(() => undefined) });
+      renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+      const group = await screen.findByRole("group", { name: "Smart scheduling (FSRS)" });
+      const bar = await screen.findByRole("progressbar", { name: "Estimating your workload…" });
+      expect(group).toContainElement(bar);
+      expect(screen.queryByText("Simulating your workload…")).toBeNull();
+    });
+
+    it("while rescheduling after Save, a progress bar with the reschedule label shows, once", async () => {
+      const user = userEvent.setup();
+      const api = withApi({ schedulerFsrsReschedule: () => new Promise(() => undefined) });
+      renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+      await user.click(await screen.findByRole("switch", { name: "Update due dates to match" }));
+      const slider = await screen.findByRole("slider", { name: "How much you want to remember" });
+      slider.focus();
+      await user.keyboard("{ArrowRight}");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(
+        await screen.findByRole("progressbar", { name: "Rescheduling your cards…" }),
+      ).toBeInTheDocument();
+      expect(screen.getAllByText("Rescheduling your cards…")).toHaveLength(1);
+      expect(screen.queryByText("Rescheduling cards…")).toBeNull();
+    });
+  },
+);
+
 describe("FSRS job ids come from the core (JOBID-UI)", { timeout: 20_000 }, () => {
   const issued = (...ids: number[]) => {
     const queue = [...ids];
