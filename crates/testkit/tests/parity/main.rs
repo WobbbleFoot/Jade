@@ -9,6 +9,7 @@
 
 mod apkg_mtime;
 mod content;
+mod csv_first_field;
 mod csv_guid;
 mod filtered;
 mod manual;
@@ -291,4 +292,9 @@ fn packages() {
 #[test]
 fn csv_guid() {
     csv_guid::csv_guid();
+}
+
+#[test]
+fn csv_first_field() {
+    csv_first_field::csv_first_field();
 }

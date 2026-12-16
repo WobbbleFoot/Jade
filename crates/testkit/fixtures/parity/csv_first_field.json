@@ -1,0 +1,1480 @@
+{
+ "ankiVersion": "26.09.4",
+ "cases": {
+  "brHtml": {
+   "extra": null,
+   "fieldColumns": [
+    2,
+    3
+   ],
+   "html": true,
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "<br>",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "<br>",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "<br>",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "",
+    "<br>",
+    "b"
+   ],
+   "what": "first field <br>, html on"
+  },
+  "brPlain": {
+   "extra": null,
+   "fieldColumns": [
+    2,
+    3
+   ],
+   "html": false,
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      "<br>"
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "&lt;br&gt;",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      "<br>"
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "&lt;br&gt;",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      "<br>"
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "&lt;br&gt;",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "",
+    "<br>",
+    "b"
+   ],
+   "what": "first field <br>, html off"
+  },
+  "empty": {
+   "extra": null,
+   "fieldColumns": [
+    2,
+    3
+   ],
+   "html": false,
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [
+      ""
+     ],
+     "firstFieldMatch": [],
+     "new": [],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [
+      ""
+     ],
+     "firstFieldMatch": [],
+     "new": [],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [
+      ""
+     ],
+     "firstFieldMatch": [],
+     "new": [],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "",
+    "",
+    "b"
+   ],
+   "what": "first field empty (skipped, control)"
+  },
+  "nbspHtml": {
+   "extra": null,
+   "fieldColumns": [
+    2,
+    3
+   ],
+   "html": true,
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      " "
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "&nbsp;",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      " "
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "&nbsp;",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      " "
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "&nbsp;",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "",
+    "&nbsp;",
+    "b"
+   ],
+   "what": "first field &nbsp;, html on"
+  },
+  "shortRow": {
+   "extra": null,
+   "fieldColumns": [
+    3,
+    2
+   ],
+   "html": false,
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "",
+    "b"
+   ],
+   "what": "first field's column past the row's end"
+  },
+  "spaces": {
+   "extra": null,
+   "fieldColumns": [
+    2,
+    3
+   ],
+   "html": false,
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      "   "
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "   ",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      "   "
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "   ",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      "   "
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "   ",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "",
+    "   ",
+    "b"
+   ],
+   "what": "first field three spaces"
+  },
+  "spacesMatch": {
+   "extra": [
+    "   ",
+    "old"
+   ],
+   "fieldColumns": [
+    2,
+    3
+   ],
+   "html": false,
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [
+      "   "
+     ],
+     "new": [],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "   ",
+        "old"
+       ],
+       "guid": "g_extra",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "   ",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [
+      "   "
+     ],
+     "new": [],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "   ",
+        "old"
+       ],
+       "guid": "g_extra",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [
+      "   "
+     ],
+     "new": [],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "   ",
+        "b"
+       ],
+       "guid": "g_extra",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "",
+    "   ",
+    "b"
+   ],
+   "what": "first field three spaces, a note with that first field exists"
+  },
+  "unmappedKnownGuid": {
+   "extra": null,
+   "fieldColumns": [
+    0,
+    3
+   ],
+   "html": false,
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [
+      "q1"
+     ],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [
+      "q1"
+     ],
+     "new": [],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "b"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": [
+      "q1"
+     ]
+    }
+   },
+   "row": [
+    "g_known",
+    "IGNORED",
+    "b"
+   ],
+   "what": "first field unmapped, known guid (control)"
+  },
+  "unmappedNoGuid": {
+   "extra": null,
+   "fieldColumns": [
+    0,
+    3
+   ],
+   "html": false,
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "",
+    "IGNORED",
+    "b"
+   ],
+   "what": "first field unmapped, no guid"
+  },
+  "unmappedNoGuidEmptyNote": {
+   "extra": [
+    "",
+    "old"
+   ],
+   "fieldColumns": [
+    0,
+    3
+   ],
+   "html": false,
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "",
+        "old"
+       ],
+       "guid": "g_extra",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "",
+        "old"
+       ],
+       "guid": "g_extra",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "",
+        "old"
+       ],
+       "guid": "g_extra",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "",
+        "b"
+       ],
+       "guid": "*",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "",
+    "IGNORED",
+    "b"
+   ],
+   "what": "first field unmapped, no guid, a note with an empty front exists"
+  },
+  "unmappedUnknownGuid": {
+   "extra": null,
+   "fieldColumns": [
+    0,
+    3
+   ],
+   "html": false,
+   "options": {
+    "duplicate": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "",
+        "b"
+       ],
+       "guid": "g_new",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "preserve": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "",
+        "b"
+       ],
+       "guid": "g_new",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    },
+    "update": {
+     "conflicting": [],
+     "duplicate": [],
+     "emptyFirstField": [],
+     "firstFieldMatch": [],
+     "new": [
+      ""
+     ],
+     "notes": [
+      {
+       "cards": [
+        [
+         0,
+         "Default"
+        ]
+       ],
+       "fields": [
+        "q1",
+        "a1"
+       ],
+       "guid": "g_known",
+       "notetype": "Basic"
+      },
+      {
+       "cards": [
+        [
+         0,
+         "Imp"
+        ]
+       ],
+       "fields": [
+        "",
+        "b"
+       ],
+       "guid": "g_new",
+       "notetype": "Basic"
+      }
+     ],
+     "updated": []
+    }
+   },
+   "row": [
+    "g_new",
+    "IGNORED",
+    "b"
+   ],
+   "what": "first field unmapped, unknown guid"
+  }
+ },
+ "header": "#separator:tab\n#html:{html}\n#guid column:1\n#notetype:Basic\n#deck:Imp\n",
+ "kind": "csv_first_field"
+}

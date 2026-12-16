@@ -938,6 +938,122 @@ fn csv_guid_matches_real_anki() {
     );
 }
 
+// --- missing, blank or HTML-only first fields, replayed from real Anki (CSV-FIRST-FIELD-ADD) ---
+
+const CSV_FIRST_FIELD: &str =
+    include_str!("../../../../testkit/fixtures/parity/csv_first_field.json");
+
+/// Notes as `gen_csv_first_field.py` records them: guid ("*" for one we did not choose), note
+/// type, fields, and each card's ord and deck name.
+fn csv_first_field_snapshot(col: &Collection, allowed: &[&str]) -> serde_json::Value {
+    let notes = all_notes(col).into_iter().map(|n| {
+        let guid = if allowed.contains(&n.guid.as_str()) {
+            n.guid.as_str()
+        } else {
+            "*"
+        };
+        let mut cards = col.get_cards_of_note(n.id).unwrap();
+        cards.sort_by_key(|c| c.template_idx);
+        let cards: Vec<_> = cards
+            .iter()
+            .map(|c| serde_json::json!([c.template_idx, deck_name_of(col, c.deck_id)]))
+            .collect();
+        serde_json::json!({
+            "guid": guid,
+            "notetype": col.get_notetype(n.notetype_id).unwrap().unwrap().name,
+            "fields": n.fields,
+            "cards": cards,
+        })
+    });
+    serde_json::Value::Array(notes.collect())
+}
+
+/// Anki logs the stripped first field as is; Jade's log preview is that text on one trimmed line
+/// (`preview_of`, text/mod.rs:100), so a blank first field previews as "". Compare on that.
+fn trim_log_previews(anki: &serde_json::Value) -> serde_json::Value {
+    let mut out = anki.clone();
+    for (key, value) in out.as_object_mut().unwrap() {
+        if key != "notes" {
+            for v in value.as_array_mut().unwrap() {
+                *v = serde_json::json!(v.as_str().unwrap().trim());
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn csv_first_field_matches_real_anki() {
+    // Anki skips only a present, literally empty first cell (`text/import.rs:251-254`,
+    // `:602-604`); every other row is looked up (`:318-335`, no checksum for a `None` first
+    // field, `:633-638`) and else added with card 0 (`notetype/cardgen.rs:96-117`, `:253-266`).
+    let fixture: serde_json::Value = serde_json::from_str(CSV_FIRST_FIELD).unwrap();
+    let header = fixture["header"].as_str().unwrap();
+    let mut failures = Vec::new();
+    for (name, case) in fixture["cases"].as_object().unwrap() {
+        let row: Vec<&str> = case["row"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        let columns: Vec<Option<u32>> = case["fieldColumns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| Some(v.as_u64().unwrap() as u32).filter(|&c| c > 0))
+            .collect();
+        let html = if case["html"].as_bool().unwrap() {
+            "true"
+        } else {
+            "false"
+        };
+        for (option, resolution) in [
+            ("update", CsvDupeResolution::Update),
+            ("preserve", CsvDupeResolution::Preserve),
+            ("duplicate", CsvDupeResolution::Duplicate),
+        ] {
+            let want = &trim_log_previews(&case["options"][option]);
+            let mut col = col();
+            let basic = col.get_notetype_by_name("Basic").unwrap().unwrap();
+            let mut targets = vec![("g_known", vec!["q1".to_owned(), "a1".to_owned()])];
+            if let Some(extra) = case["extra"].as_array() {
+                let extra = extra.iter().map(|v| v.as_str().unwrap().to_owned());
+                targets.push(("g_extra", extra.collect()));
+            }
+            for (guid, fields) in targets {
+                let mut note = col.new_note(basic.id).unwrap();
+                note.guid = guid.to_owned();
+                note.fields = fields;
+                col.add_note(&mut note, DeckId(1)).unwrap();
+            }
+            let content = format!("{}{}\n", header.replace("{html}", html), row.join("\t"));
+            let log = import(&mut col, &content, |m| {
+                m.dupe_resolution = resolution;
+                m.field_columns = columns.clone();
+            });
+            let got = serde_json::json!({
+                "new": previews(&log.new),
+                "updated": previews(&log.updated),
+                "duplicate": previews(&log.duplicate),
+                "conflicting": previews(&log.conflicting),
+                "firstFieldMatch": previews(&log.first_field_match),
+                "emptyFirstField": previews(&log.empty_first_field),
+                "notes": csv_first_field_snapshot(&col, &["g_known", "g_extra", row[0]]),
+            });
+            if &got != want {
+                failures.push(format!("{name}/{option}:\n  anki {want}\n  ours {got}"));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} differences from real Anki:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
 // --- a row's deck: id first, normal decks only, unknown id skipped (TEXT-IMPORT-DECK-ID) ---
 // Anki 26.09.4 `rslib/src/import_export/text/`: a cell is `NameOrId::parse` (csv/metadata.rs:599-607),
 // looked up among NORMAL decks only (import.rs:149-160 `get_all_normal_deck_names`): an id first,
@@ -1171,10 +1287,9 @@ fn export_then_update_import_changes_nothing() {
 // Anki skips only a present, literally empty first cell (`first_field_is_the_empty_string`,
 // rslib/src/import_export/text/import.rs:252-254, :602-604). A row whose first field is `None`
 // (unmapped, or past the row's end) and whose guid is known goes down the guid path in every
-// dupe mode (`find_duplicates` :318-335, `import_note` :354-370). Jade difference (owner decision
-// pending): a row that would ADD a note with an empty, whitespace-only or HTML-only first field is
-// still skipped as empty_first_field, where Anki adds it (`checksum` :633-638 is None for a `None`
-// field, so no dupes → add_note).
+// dupe mode (`find_duplicates` :318-335, `import_note` :354-370). Without a known guid it is added
+// (`checksum` :633-638 is None for a `None` field, so no dupes → add_note, :372-388), and so is a
+// whitespace-only or HTML-only first field (CSV-FIRST-FIELD-ADD, fixture csv_first_field.json).
 
 /// Guid in column 1, the first field unmapped, the others in columns 3-5.
 const NO_FIRST: [Option<u32>; 4] = [None, Some(3), Some(4), Some(5)];
@@ -1222,39 +1337,55 @@ fn no_first_field_known_guid_preserve_and_duplicate_follow_the_guid() {
 }
 
 #[test]
-fn jade_difference_no_first_field_without_guid_is_skipped() {
-    // Anki adds this row with an empty first field (import.rs:633-638 → no dupes → add_note).
+fn no_first_field_without_guid_is_added_like_anki() {
+    // No checksum for a `None` first field → no dupes → add_note (import.rs:633-638, :354-370).
     let mut col = col();
     three_split(&mut col, "q", "z");
-    let before = all_notes(&col);
+    let notes = all_notes(&col).len();
     let log = import(&mut col, &format!("{THREE_HEAD}x\tB\tY\tZ\n"), |m| {
         m.field_columns = vec![None, Some(2), Some(3), Some(4)];
     });
-    assert_eq!(log.empty_first_field.len(), 1);
-    assert_eq!(all_notes(&col), before);
+    assert!(log.empty_first_field.is_empty());
+    assert_eq!(previews(&log.new), vec![String::new()]);
+    let after = all_notes(&col);
+    assert_eq!(after.len(), notes + 1);
+    assert_eq!(after[notes].fields, s(&["", "B", "Y", "Z"]));
 }
 
 #[test]
-fn jade_difference_no_first_field_unknown_guid_is_skipped() {
-    // Anki adds this row (unknown guid → no dupes, import.rs:318-335 → add_note).
+fn no_first_field_unknown_guid_is_added_like_anki() {
+    // An unknown guid has no dupes (import.rs:318-335) → add_note with that guid (:580-582).
     let mut col = col();
     three_split(&mut col, "q", "z");
-    let before = all_notes(&col);
+    let notes = all_notes(&col).len();
     let log = import_no_first(&mut col, "unknownGuid", CsvDupeResolution::Update);
-    assert_eq!(log.empty_first_field.len(), 1);
-    assert_eq!(all_notes(&col), before);
+    assert!(log.empty_first_field.is_empty());
+    assert_eq!(log.new.len(), 1);
+    let after = all_notes(&col);
+    assert_eq!(after.len(), notes + 1);
+    assert_eq!(after[notes].guid, "unknownGuid");
+    assert_eq!(after[notes].fields, s(&["", "B2", "Y2", "Z2"]));
 }
 
 #[test]
-fn jade_difference_blank_first_fields_are_skipped() {
-    // Anki skips only "" (import.rs:252-254); it adds "   " and "<br>" (HTML on).
-    for first in ["   ", "<br>", ""] {
+fn only_a_literally_empty_first_field_is_skipped_like_anki() {
+    // Anki skips only "" (import.rs:251-254, :602-604); it adds "   " and "<br>" (HTML on).
+    for (first, skipped) in [("   ", false), ("<br>", false), ("", true)] {
         let mut col = col();
         three_split(&mut col, "q", "z");
-        let before = all_notes(&col);
+        let notes = all_notes(&col).len();
         let log = import(&mut col, &format!("{THREE_HEAD}{first}\tB\tY\tZ\n"), |_| {});
-        assert_eq!(log.empty_first_field.len(), 1, "first field {first:?}");
-        assert_eq!(all_notes(&col), before, "first field {first:?}");
+        assert_eq!(
+            log.empty_first_field.len(),
+            usize::from(skipped),
+            "{first:?}"
+        );
+        assert_eq!(log.new.len(), usize::from(!skipped), "{first:?}");
+        assert_eq!(
+            all_notes(&col).len(),
+            notes + usize::from(!skipped),
+            "{first:?}"
+        );
     }
 }
 

@@ -625,14 +625,11 @@ impl CsvImporter<'_> {
             .map(str::trim)
             .filter(|g| !g.is_empty())
             .map(str::to_owned);
-        // A row with no first field (`None`) and a known guid follows that guid, as Anki (it skips
-        // only a literal "" first cell, `text/import.rs:252-254`). Jade difference (owner decision
-        // pending): any other row with a blank first field, which Anki would add, is skipped.
-        let follows_guid = cells.first().is_some_and(Option::is_none)
-            && guid
-                .as_ref()
-                .is_some_and(|g| self.existing_guids.contains_key(g));
-        if stripped.trim().is_empty() && !follows_guid {
+        // Like Anki, only a present, literally empty first cell (raw, before normalising) is
+        // skipped (`text/import.rs:251-254`, `:602-604`). An unmapped or missing first field and a
+        // whitespace- or HTML-only one go down the normal path below and may be added.
+        let has_first = matches!(cells.first(), Some(Some(_)));
+        if matches!(cells.first(), Some(Some(s)) if s.is_empty()) {
             self.log
                 .empty_first_field
                 .push(log_note(NoteId(0), &fields));
@@ -679,10 +676,15 @@ impl CsvImporter<'_> {
         }
 
         let scope_deck = (self.meta.match_scope == MatchScope::NotetypeAndDeck).then_some(deck_id);
-        let matched = col
-            .first_field_matches(notetype.id, &stripped, scope_deck)?
-            .into_iter()
-            .find(|id| !self.added.contains(id));
+        // A `None` first field has no checksum, so it matches nothing and is added
+        // (`text/import.rs:318-335`, `:633-638`).
+        let matched = if has_first {
+            col.first_field_matches(notetype.id, &stripped, scope_deck)?
+                .into_iter()
+                .find(|id| !self.added.contains(id))
+        } else {
+            None
+        };
         if let Some(existing_id) = matched {
             let existing = col
                 .get_note(existing_id)?
