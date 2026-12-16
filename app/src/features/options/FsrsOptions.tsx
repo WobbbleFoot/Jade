@@ -40,8 +40,12 @@ const DEFAULT_RETENTION = 0.9;
 const SIMULATING = "progress.fsrsSimulating";
 const RESCHEDULING = "progress.fsrsRescheduling";
 
-/** A job the screen knows is running but whose progress events it can't see (no job id here). */
-const RUNNING: JobState<unknown> = { state: "running", progress: null, cancelling: false };
+/** A running job with no progress event yet (the bar is indeterminate, with `labelKey`). */
+const RUNNING = {
+  state: "running",
+  progress: null,
+  cancelling: false,
+} as const satisfies JobState<unknown>;
 
 function JobBar({
   job,
@@ -147,7 +151,7 @@ function WorkloadChart({
   return (
     <div className="flex flex-col gap-2 px-3 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-tile-title text-label">{w.title}</h2>
+        <h2 className="text-reading font-semibold text-label">{w.title}</h2>
         <SegmentedControl<Metric>
           size="sm"
           aria-label={w.metricLabel}
@@ -477,7 +481,7 @@ export function FsrsOptions({
       </OptionRow>
       <div className="flex gap-2 px-3 py-2">
         <Button
-          variant="primary"
+          variant="secondary"
           disabled={optimise.running || !dateOk}
           onClick={() => {
             void optimize();
@@ -499,7 +503,7 @@ export function FsrsOptions({
 
       {optimised && (
         <section aria-label={S.result.title} className="flex flex-col gap-2 px-3 py-2">
-          <h2 className="text-tile-title text-label">{S.result.title}</h2>
+          <h2 className="text-reading font-semibold text-label">{S.result.title}</h2>
           {optimised.response.notEnoughData ? (
             <p className="text-ui text-label-2">{S.result.notEnough}</p>
           ) : (
@@ -518,7 +522,7 @@ export function FsrsOptions({
           )}
           <div className="flex gap-2">
             {!optimised.response.notEnoughData && (
-              <Button variant="primary" onClick={apply}>
+              <Button variant="secondary" onClick={apply}>
                 {S.result.apply}
               </Button>
             )}
@@ -535,7 +539,7 @@ export function FsrsOptions({
       )}
       {evaluation && (
         <section aria-label={S.evaluation.title} className="flex flex-col gap-2 px-3 py-2">
-          <h2 className="text-tile-title text-label">{S.evaluation.title}</h2>
+          <h2 className="text-reading font-semibold text-label">{S.evaluation.title}</h2>
           <ResultTable before={evaluation} after={undefined} />
           <p className="text-fine text-label-2">{S.result.lowerBetter}</p>
           <div>
@@ -556,9 +560,10 @@ export function FsrsOptions({
         checked={c.rescheduleOnSave}
         onChange={c.setRescheduleOnSave}
       />
-      {/* The controller runs the reschedule and keeps its job id, so no progress events reach
-          here: an indeterminate bar with the core's label (FSRS-JOBBAR-SIM-RESCHED). */}
-      {c.busy === "rescheduling" && <JobBar job={RUNNING} labelKey={RESCHEDULING} />}
+      {/* The controller runs the reschedule after Save and passes on its progress events. */}
+      {c.busy === "rescheduling" && (
+        <JobBar job={{ ...RUNNING, progress: c.rescheduleProgress }} labelKey={RESCHEDULING} />
+      )}
     </FormSection>
   );
 }

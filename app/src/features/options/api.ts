@@ -12,6 +12,8 @@ import {
   type DeckConfigInner,
   type DeckConfigWithUse,
   type DeckId,
+  events,
+  type Progress,
 } from "../../ipc/bindings";
 import { newJobId, type Result, useAsync } from "../maintenance/api";
 import { normalOf, sameInner, subdecksOf, withNormal } from "./logic";
@@ -170,6 +172,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   const [stale, setStale] = useState(false);
   /** After Save, re-derive due dates of the preset's cards when FSRS inputs changed. */
   const [rescheduleOnSave, setRescheduleOnSave] = useState(false);
+  /** The running reschedule's latest progress from the core (FSRS-JOBBAR-SIM-RESCHED). */
+  const [rescheduleProgress, setRescheduleProgress] = useState<Progress | null>(null);
 
   const loaded = state.state === "ok" ? state.data : null;
   const deck = deckDraft ?? loaded?.deck ?? null;
@@ -261,8 +265,27 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           const e = await attempt(async () => {
             const id = await newJobId(api);
             if (id.status === "error") return id.error;
-            const r = await api.schedulerFsrsReschedule(selectedId, id.data);
-            return r.status === "error" ? r.error : null;
+            // Listen before the command starts, so no early progress is lost (as useJob does).
+            let stop: (() => unknown) | null = null;
+            try {
+              stop = await events.progress.listen((ev) => {
+                if (ev.payload.jobId === id.data) setRescheduleProgress(ev.payload.progress);
+              });
+            } catch {
+              // No event bridge (tests, gallery): the bar stays indeterminate.
+            }
+            try {
+              const r = await api.schedulerFsrsReschedule(selectedId, id.data);
+              return r.status === "error" ? r.error : null;
+            } finally {
+              try {
+                const done = stop?.();
+                if (done instanceof Promise) done.catch(() => undefined);
+              } catch {
+                // The listener registry may already be gone.
+              }
+              setRescheduleProgress(null);
+            }
           });
           if (e) report(e);
           setBusy("saving");
@@ -388,6 +411,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     dirty,
     rescheduleOnSave,
     setRescheduleOnSave,
+    rescheduleProgress,
     busy,
     error,
     stale,
