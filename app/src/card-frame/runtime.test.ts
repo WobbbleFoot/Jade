@@ -131,6 +131,38 @@ describe("frame runtime", () => {
     expect(document.documentElement.style.colorScheme).toBe("light");
   });
 
+  describe("app colours (STUDY-CARD-THEME)", () => {
+    const colors = {
+      fg: "rgb(29, 29, 31)",
+      bg: "#1d1d1f",
+      muted: "rgba(235, 235, 245, 0.76)",
+      hairline: "rgba(84, 84, 88, 0.55)",
+      accent: "#0a84ff",
+    };
+    const root = () => document.documentElement.style;
+    const VARS = ["fg", "bg", "muted", "hairline", "accent"] as const;
+    afterEach(() => {
+      for (const k of VARS) root().removeProperty(`--jade-card-${k}`);
+    });
+
+    it("sets the five --jade-card vars on <html> and removes them when a render has none", () => {
+      const { render } = setup();
+      render({ colors });
+      for (const k of VARS) expect(root().getPropertyValue(`--jade-card-${k}`)).toBe(colors[k]);
+      render({ seq: 2 });
+      for (const k of VARS) expect(root().getPropertyValue(`--jade-card-${k}`)).toBe("");
+    });
+
+    it("leaves the vars unset when the colours are malicious, and still renders", () => {
+      const { render, qa } = setup();
+      render({ colors });
+      expect(root().getPropertyValue("--jade-card-accent")).toBe(colors.accent);
+      render({ colors: { ...colors, accent: "url(//x)" }, seq: 2 });
+      for (const k of VARS) expect(root().getPropertyValue(`--jade-card-${k}`)).toBe("");
+      expect(qa()?.innerHTML).toBe("<p>Front</p>");
+    });
+  });
+
   it("ignores invalid messages", () => {
     const { render, rt, qa } = setup();
     render({});
@@ -181,6 +213,38 @@ describe("frame runtime", () => {
       "audio:start",
       "audio:end",
     ]);
+  });
+
+  describe("look-only render (STUDY-CARD-THEME): a theme change mid-card", () => {
+    const avTags = [
+      { kind: "sound", filename: "a.mp3" },
+      { kind: "tts", text: "hola", lang: "es_ES", voices: [], speed: null },
+      { kind: "sound", filename: "b.mp3" },
+    ] as RenderPayload["avTags"];
+
+    it("keeps a playing queue and the TTS handshake, and does not autoplay again", () => {
+      const { render, rt, audio, posted } = setup();
+      render({ autoplay: true, avTags });
+      expect(audio.played).toEqual(["a.mp3"]);
+      render({ seq: 2, theme: "dark", autoplay: true, lookOnly: true, avTags });
+      expect(audio.played).toEqual(["a.mp3"]);
+      expect(document.body.className).toContain("nightMode");
+      expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 2 });
+      audio.finish();
+      expect(posted.at(-1)).toMatchObject({ type: "audio:tts", index: 1 });
+      render({ seq: 3, theme: "light", lookOnly: true, avTags });
+      rt.receive({ v: 1, type: "audio:ttsDone" });
+      expect(audio.played).toEqual(["a.mp3", "b.mp3"]);
+    });
+
+    it("a normal render still stops the queue", () => {
+      const { render, audio, posted } = setup();
+      render({ autoplay: true, avTags });
+      render({ seq: 2, theme: "dark", avTags });
+      audio.finish();
+      expect(audio.played).toEqual(["a.mp3"]);
+      expect(posted.some((m) => m.type === "audio:tts")).toBe(false);
+    });
   });
 
   it("forwards safe link clicks to the host and blocks navigation", () => {

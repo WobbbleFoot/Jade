@@ -1,5 +1,11 @@
 // ADR-0006: the postMessage protocol is versioned and schema-validated on both sides.
-import { parseFrameMessage, parseHostMessage, type RenderPayload } from "./protocol";
+import {
+  parseFrameMessage,
+  parseHostMessage,
+  sanitizeCardColors,
+  type CardColors,
+  type RenderPayload,
+} from "./protocol";
 
 const payload: RenderPayload = {
   html: "<b>hi</b>",
@@ -56,6 +62,88 @@ describe("parseHostMessage", () => {
       v: 1,
       type: "audio:stop",
     });
+  });
+});
+
+// STUDY-CARD-THEME: the five app colours a built-in note type's card follows.
+const colors: CardColors = {
+  fg: "rgb(29, 29, 31)",
+  bg: "#1d1d1f",
+  muted: "color(srgb 0.1 0.1 0.1)",
+  hairline: "rgba(84, 84, 88, 0.55)",
+  accent: "#0a84ff",
+};
+
+describe("sanitizeCardColors (STUDY-CARD-THEME)", () => {
+  it.each(["rgb(29, 29, 31)", "#1d1d1f", "color(srgb 0.1 0.1 0.1)"])("accepts %s", (value) => {
+    expect(sanitizeCardColors({ ...colors, fg: value })).toEqual({ ...colors, fg: value });
+  });
+
+  it.each([
+    "red;background:url(x)",
+    "url(//x)",
+    "var(--x)",
+    "expression(1)",
+    "image-set(x)",
+    "URL(x)",
+    "r".repeat(65),
+    "",
+    "red}body{color:red",
+  ])("rejects %s", (value) => {
+    expect(sanitizeCardColors({ ...colors, fg: value })).toBeUndefined();
+  });
+
+  it("accepts 64 characters and rejects a missing, extra-typed or non-object value", () => {
+    expect(sanitizeCardColors({ ...colors, bg: "r".repeat(64) })).toBeDefined();
+    expect(sanitizeCardColors({ ...colors, accent: undefined })).toBeUndefined();
+    expect(sanitizeCardColors({ ...colors, muted: 1 })).toBeUndefined();
+    expect(sanitizeCardColors("red")).toBeUndefined();
+    expect(sanitizeCardColors(null)).toBeUndefined();
+    expect(sanitizeCardColors(undefined)).toBeUndefined();
+  });
+
+  it("returns only the five keys", () => {
+    expect(sanitizeCardColors({ ...colors, extra: "x" })).toEqual(colors);
+  });
+});
+
+describe("render colours (STUDY-CARD-THEME)", () => {
+  it("keeps valid colours on a render", () => {
+    expect(parseHostMessage({ v: 1, type: "render", payload: { ...payload, colors } })).toEqual({
+      v: 1,
+      type: "render",
+      payload: { ...payload, colors },
+    });
+  });
+
+  it("drops bad colours but keeps the render", () => {
+    const msg = parseHostMessage({
+      v: 1,
+      type: "render",
+      payload: { ...payload, colors: { ...colors, fg: "url(//x)" } },
+    });
+    expect(msg).toEqual({ v: 1, type: "render", payload });
+    expect(msg?.type === "render" && "colors" in msg.payload).toBe(false);
+  });
+
+  it("drops colours that are not an object but keeps the render", () => {
+    const msg = parseHostMessage({ v: 1, type: "render", payload: { ...payload, colors: "red" } });
+    expect(msg?.type === "render" && "colors" in msg.payload).toBe(false);
+    expect(msg).toEqual({ v: 1, type: "render", payload });
+  });
+});
+
+describe("lookOnly (STUDY-CARD-THEME)", () => {
+  it("keeps a real boolean", () => {
+    expect(
+      parseHostMessage({ v: 1, type: "render", payload: { ...payload, lookOnly: true } }),
+    ).toEqual({ v: 1, type: "render", payload: { ...payload, lookOnly: true } });
+  });
+
+  it.each([["yes"], [1], [null], [{}]])("drops %j but keeps the render", (lookOnly) => {
+    const msg = parseHostMessage({ v: 1, type: "render", payload: { ...payload, lookOnly } });
+    expect(msg).toEqual({ v: 1, type: "render", payload });
+    expect(msg?.type === "render" && "lookOnly" in msg.payload).toBe(false);
   });
 });
 
