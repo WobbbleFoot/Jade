@@ -1,6 +1,6 @@
 # AW-WORK-a (P19.08 part a): Deck options in the new look
 
-**Status:** built and gated; slot pending; LOOK-NEEDED pending; then the master's MERGE-LOCK and §12.
+**Status:** built, gated, slotted; LOOK-NEEDED sent; then the master's MERGE-LOCK and §12.
 **Branch:** `agent/apple-designer/AW-WORK-a` (from origin/main 88a17211, with 540b1cc3 merged in). **Plan:** plan 20, PLAN-OK 2026-12-16, grants for Field.tsx, api.ts (options controller, given to a2) and features/deck/DeckMore.tsx (a3 r2, one prop).
 **Spec:** DESIGN_SYSTEM.md §2.2 (type map l.147), §3 (Tile "On a sheet or dialog", grouped form), §5.6 (l.426-432).
 
@@ -31,8 +31,11 @@
 - Old-token grep over the touched sources: 0. Non-test app lines +190/−111.
 - Walker: SCREEN_SECTIONS + deck-options ×6, deck-description-editor ×4.
 
-## Slot
-(pending)
+## Slot (2026-12-16, granted by the master; load 0.3–4.3, workers 2)
+- `--update-snapshots=all` for deck-options* and deck-description-editor*: 30 pictures, 18 changed, 12 identical (the loading and error states; their old tokens map to the same size). frame-light.png restored. Each changed picture viewed (deck-options-light, -fsrs-degraded-light, description-editor-dark checked closely): visible h1, new type, white tiles on the page colour, Save the one primary. Commit 4a2292b6.
+- e2e: gallery-walker (with the 10 new SCREEN_SECTIONS), gallery.a11y, axe.screens, keyboard.flows, windows, deck-export, gallery-focus: **1470/1470** (7.6 min).
+- Full no-update visual: 509 passed, 3 failed: insights-card light/dark/light-hc. **Not this step:** the diff is only the card text inside the sandboxed frame, from 8da01f65 (BATCH-191 PLATFORM-CLASSES), which landed after AW-READ-a rewrote those baselines. Told the master.
+- Second targeted no-update pass: 30/30. Tree clean.
 
 ## Named, not built
 - ExportDeckDialog has no gallery entry (behaviour covered by deck-export.spec); a picture is for AW-CLEAN or a gallery step.
