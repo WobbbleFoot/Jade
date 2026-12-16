@@ -112,7 +112,7 @@ export function DeckDescription({
   return (
     <section aria-labelledby={labelId} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={labelId} className="text-headline text-label">
+        <h2 id={labelId} className="text-tile-title text-label">
           {s.title}
         </h2>
         <SegmentedControl
@@ -139,14 +139,14 @@ export function DeckDescription({
           setSaved(false);
           setDraft({ ...value, text: e.target.value });
         }}
-        className="focus-ring min-h-32 w-full resize-y rounded-sm bg-content p-2 font-mono text-callout text-label ring-1 ring-control-border ring-inset"
+        className="focus-ring min-h-32 w-full resize-y rounded-sm bg-content p-2 font-mono text-reading text-label ring-1 ring-control-border ring-inset"
       />
-      <p id={`${labelId}-hint`} className="text-footnote text-label-2">
+      <p id={`${labelId}-hint`} className="text-fine text-label-2">
         {s.hint} {value.markdown ? s.markdownNote : s.htmlNote} {s.charCount(value.text.length)}
       </p>
       {(error !== null || stale) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p role="alert" className="min-w-0 flex-1 text-callout text-danger-text">
+          <p role="alert" className="min-w-0 flex-1 text-ui text-danger-text">
             {error ? s.saveFailed : s.reloadFailed}
           </p>
           {stale && (
@@ -165,7 +165,7 @@ export function DeckDescription({
         </div>
       )}
       {saved && !dirty && (
-        <p role="status" className="text-footnote text-label-2">
+        <p role="status" className="text-fine text-label-2">
           {s.saved}
         </p>
       )}
