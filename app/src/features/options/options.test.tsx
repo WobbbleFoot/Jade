@@ -228,8 +228,8 @@ describe("Deck options", { timeout: 20_000 }, () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  // AW-WORK-a1 (DESIGN_SYSTEM §5.6 l.432): the new type scale and one primary pill. The FSRS group
-  // belongs to FsrsOptions, restyled in its own step (AW-WORK-a2), so it is left out here.
+  // AW-WORK-a1/a2 (DESIGN_SYSTEM §5.6 l.432): the new type scale and one primary pill, over the
+  // whole window, the FSRS group included.
   describe("the new look", () => {
     async function renderAll() {
       const deck = await firstDeck();
@@ -237,9 +237,9 @@ describe("Deck options", { timeout: 20_000 }, () => {
         <DeckOptions deckId={deck.id} today={TODAY} onClose={() => undefined} />,
       );
       await screen.findByRole("group", { name: "Advanced" });
-      const fsrs = screen.getByRole("group", { name: "Smart scheduling (FSRS)" });
-      const outsideFsrs = (els: Iterable<Element>) => [...els].filter((el) => !fsrs.contains(el));
-      return { deck, container, outsideFsrs };
+      // The FSRS group is part of the check (AW-WORK-a2 restyled it); make sure it rendered.
+      screen.getByRole("group", { name: "Smart scheduling (FSRS)" });
+      return { deck, container };
     }
 
     it("shows the window's title once, as a visible section-title heading", async () => {
@@ -253,11 +253,11 @@ describe("Deck options", { timeout: 20_000 }, () => {
     });
 
     it("uses only the new type tokens: fine footnotes, ui previews, reading row labels", async () => {
-      const { container, outsideFsrs } = await renderAll();
+      const { container } = await renderAll();
       const old = container.querySelectorAll(
         '[class*="text-footnote"],[class*="text-callout"],[class*="text-body"],[class*="text-headline"],[class*="text-subheadline"],[class*="text-title-"],[class*="text-large-title"]',
       );
-      expect(outsideFsrs(old).map((el) => el.className)).toEqual([]);
+      expect([...old].map((el) => el.className)).toEqual([]);
       expect(screen.getByText(/^Used by \d+ decks?$/)).toHaveClass("text-fine");
       expect(screen.getByText("1m 10m → first review 1 day later")).toHaveClass("text-ui");
       const scopes = screen.getByRole("radiogroup", { name: "Limit applies to" });
@@ -268,8 +268,8 @@ describe("Deck options", { timeout: 20_000 }, () => {
     });
 
     it("has Save as its one primary pill", async () => {
-      const { container, outsideFsrs } = await renderAll();
-      const primaries = outsideFsrs(container.querySelectorAll('[data-variant="primary"]'));
+      const { container } = await renderAll();
+      const primaries = [...container.querySelectorAll('[data-variant="primary"]')];
       expect(primaries.map((el) => el.textContent)).toEqual(["Save"]);
     });
   });
