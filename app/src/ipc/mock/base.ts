@@ -646,6 +646,31 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
         checksum: null,
       };
     },
+    // Core's rule (ADD-DEFAULTS-CORE, notes/adding.rs) on the mock data.
+    notesDefaultsForAdding: ({ homeDeckId }) => {
+      const deck = (id: unknown) => store.decks.find((d) => d.id === id);
+      const nt = (id: unknown) => store.notetypes.find((n) => n.id === id)?.id;
+      const current = deck(store.currentDeckId);
+      const deckForAdding =
+        current && !("filtered" in current.kind) ? current.id : (deck(homeDeckId)?.id ?? 1);
+      const notetypeForAdding = () =>
+        nt(store.config.get("curModel")) ??
+        [...store.notetypes].sort((a, b) => a.name.localeCompare(b.name))[0]?.id ??
+        fail("InvalidInput", "collection has no notetypes");
+      if (store.bools.get("addToCur") ?? true) {
+        const notetypeId =
+          nt(store.config.get(`_deck_${deckForAdding}_lastNotetype`)) ?? notetypeForAdding();
+        return { deckId: deckForAdding, notetypeId };
+      }
+      const notetypeId = notetypeForAdding();
+      const last = deck(store.config.get(`_nt_${notetypeId}_lastDeck`));
+      const deckId = last && !("filtered" in last.kind) ? last.id : deckForAdding;
+      return { deckId, notetypeId };
+    },
+    notesDefaultDeckForNotetype: ({ notetypeId }) => {
+      const last = store.decks.find((d) => d.id === store.config.get(`_nt_${notetypeId}_lastDeck`));
+      return last && !("filtered" in last.kind) ? last.id : null;
+    },
     notesGet: ({ id }) => findNote(id),
     notesCardIds: ({ id }) => store.cards.filter((c) => c.noteId === id).map((c) => c.id),
     notesAdd: ({ note, deckId }) => {

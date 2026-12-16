@@ -86,6 +86,8 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         maintenance::maintenance_empty_cards_report,
         maintenance::maintenance_remove_empty_cards,
         notes::notes_new,
+        notes::notes_defaults_for_adding,
+        notes::notes_default_deck_for_notetype,
         notes::notes_get,
         notes::notes_card_ids,
         notes::notes_add,
