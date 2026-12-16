@@ -39,21 +39,33 @@ fi
 # when the python `anki` package is importable; otherwise skipped WITH a logged reason (never
 # silent). Any mismatch fails the gate.
 export_note="export check SKIPPED (python anki not importable)"
-if python3 -I -c 'from anki.collection import Collection' >/dev/null 2>&1; then
+# The reference is 26.09.4 (tools/parity/requirements.txt pins it in CI). Locally the system
+# python's anki can be newer, so prefer JADE_ANKI_PYTHON, then the checkout's unpacked 26.09.4
+# runner (.claude/tmp/anki-26.09.4/python, master 2026-12-16), then python3 -I.
+anki_py=(python3 -I)
+local_runner="$(dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)")/.claude/tmp/anki-26.09.4/python"
+if [ -n "${JADE_ANKI_PYTHON:-}" ]; then
+  anki_py=("$JADE_ANKI_PYTHON")
+elif [ -x "$local_runner" ]; then
+  anki_py=("$local_runner")
+fi
+if "${anki_py[@]}" -c 'from anki.collection import Collection' >/dev/null 2>&1; then
+  anki_version="$("${anki_py[@]}" -c 'import anki.buildinfo as b; print(b.version)' 2>/dev/null | tail -n 1)"
+  echo "  G2 export check: real anki $anki_version (${anki_py[*]})"
   EXPORT_DIR="$ROOT/target/export"
   rm -rf "$EXPORT_DIR"
   mkdir -p "$EXPORT_DIR"
   JADE_EXPORT_DIR="$EXPORT_DIR" run_logged g2-export-gen \
     cargo nextest run -p jade-core exports_for_the_anki_cross_check scratch_deck_exports \
     || fail "export generation failed (see target/gates/g2-export-gen.log)"
-  python3 -I "$ROOT/tools/parity/check_export.py" "$EXPORT_DIR" \
+  "${anki_py[@]}" "$ROOT/tools/parity/check_export.py" "$EXPORT_DIR" \
     "$ROOT/crates/testkit/fixtures/parity/packages.json" >"$LOGDIR/g2-export-check.log" 2>&1 \
     || { tail -n 40 "$LOGDIR/g2-export-check.log" >&2; fail "real Anki import of Jade exports mismatched (see target/gates/g2-export-check.log)"; }
   if ! grep -q "jade-scratch-latest.apkg: OK" "$LOGDIR/g2-export-check.log" \
     || ! grep -q "jade-scratch-legacy.apkg: OK" "$LOGDIR/g2-export-check.log"; then
     fail "scratch export check did not report OK for both formats (see target/gates/g2-export-check.log)"
   fi
-  export_note="export check OK (latest+legacy, scratch deck)"
+  export_note="export check OK (latest+legacy, scratch deck; anki $anki_version)"
 elif [ -n "${GATES_REQUIRE_EXPORT_CHECK:-}" ]; then
   # CI sets this: a missing package must not quietly drop the "real Anki opens our exports" check.
   fail "export check required but python 'anki' is not importable (pip install -r tools/parity/requirements.txt)"
