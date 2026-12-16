@@ -549,8 +549,14 @@ fn clone_and_remove_notetype() {
 }
 
 // NOTETYPE-LAST-STOCK: after a removal Anki re-adds stock Basic when no note type is left and
-// always resets the current note type to the first in table order
-// (rslib/src/notetype/mod.rs:806-812, storage/notetype/get_notetype_names.sql).
+// always resets the current note type to `get_all_notetype_names()[0]`
+// (rslib/src/notetype/mod.rs:806-812). NOTETYPE-FIRST-BY-NAME: that is the first by NAME
+// (unicase), not by id: storage/notetype/get_notetype_names.sql has no ORDER BY and SQLite
+// answers it from the covering index idx_notetypes_name (storage/upgrades/schema15_upgrade.sql:27).
+// Real Anki 26.09.4 (cached package; also seen on 26.11) on 2026-12-16, types added as Zeta,
+// Alpha, Mid: the query returns Alpha, Mid,
+// Zeta ('SCAN notetypes USING COVERING INDEX idx_notetypes_name'), and removing the current Mid
+// sets curModel to Alpha.
 
 /// A collection without the stock note types, then the named types added in this order (so in
 /// ascending id order).
@@ -653,21 +659,32 @@ fn undo_of_removing_the_last_notetype_restores_it_and_drops_stock_basic() {
 }
 
 #[test]
-fn removing_a_non_current_notetype_resets_current_to_the_first_by_id() {
+fn removing_a_non_current_notetype_resets_current_to_the_first_by_name() {
     let (mut col, ids) = col_with_only(&["Zeta", "Alpha", "Mid"]);
     assert!(ids[0] < ids[1] && ids[1] < ids[2]);
-    set_current(&col, ids[2]);
-    col.remove_notetype(ids[1]).unwrap();
-    assert_eq!(col.current_notetype_id().unwrap(), Some(ids[0]));
+    set_current(&col, ids[0]);
+    col.remove_notetype(ids[2]).unwrap();
+    // Left: Zeta (lowest id) and Alpha; the first by name is Alpha.
+    assert_eq!(col.current_notetype_id().unwrap(), Some(ids[1]));
 }
 
 #[test]
-fn removing_the_current_notetype_picks_the_first_by_id_not_by_name() {
+fn removing_the_current_notetype_picks_the_first_by_name_not_by_id() {
     let (mut col, ids) = col_with_only(&["Zeta", "Alpha", "Mid"]);
     set_current(&col, ids[2]);
     col.remove_notetype(ids[2]).unwrap();
-    // By name it would be "Alpha" (ids[1]); the reference's table order gives "Zeta".
-    assert_eq!(col.current_notetype_id().unwrap(), Some(ids[0]));
+    // By id it would be "Zeta" (ids[0]); real Anki gives "Alpha" (see the note above).
+    assert_eq!(col.current_notetype_id().unwrap(), Some(ids[1]));
+}
+
+#[test]
+fn the_first_by_name_ignores_case() {
+    // The column is COLLATE unicase (0001_initial.sql), as the reference's
+    // (schema15_upgrade.sql:22), so "alpha" sorts before "Beta" and "ZETA".
+    let (mut col, ids) = col_with_only(&["ZETA", "Beta", "alpha", "Mid"]);
+    set_current(&col, ids[3]);
+    col.remove_notetype(ids[3]).unwrap();
+    assert_eq!(col.current_notetype_id().unwrap(), Some(ids[2]));
 }
 
 // NOTE-UPDATE-LASTDECK: the user ops' new cards. Saving a note type passes no target deck, so they

@@ -66,14 +66,18 @@ impl SqliteStorage {
             .is_some())
     }
 
-    /// The first note type in table order, as Anki's `get_all_notetype_names()[0]`
-    /// (rslib/src/storage/notetype/get_notetype_names.sql has no ORDER BY, so SQLite scans the
-    /// rowid table). `id` is our INTEGER PRIMARY KEY (the rowid), so that order is id order;
-    /// it is written out so it doesn't depend on the query plan.
+    /// The first note type by name (unicase), as Anki's `get_all_notetype_names()[0]`
+    /// (NOTETYPE-FIRST-BY-NAME). rslib/src/storage/notetype/get_notetype_names.sql has no ORDER
+    /// BY, but SQLite answers it from the covering index `idx_notetypes_name`
+    /// (storage/upgrades/schema15_upgrade.sql:27), so real Anki gets name order (real Anki
+    /// 26.09.4, cached package: 'SCAN notetypes USING COVERING INDEX idx_notetypes_name').
+    /// Names are unique,
+    /// and `name` is COLLATE unicase here too; the order is written out so it doesn't depend on
+    /// the query plan.
     pub(crate) fn first_notetype_id(&self) -> Result<Option<NotetypeId>> {
         let mut stmt = self
             .db()
-            .prepare_cached("SELECT id FROM notetypes ORDER BY id LIMIT 1")?;
+            .prepare_cached("SELECT id FROM notetypes ORDER BY name, id LIMIT 1")?;
         let mut rows = stmt.query_map([], |row| row.get::<_, i64>(0))?;
         Ok(rows.next().transpose()?.map(NotetypeId))
     }

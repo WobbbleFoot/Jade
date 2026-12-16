@@ -37,8 +37,21 @@ export interface FrameRuntimeDeps {
   mathJax?: () => MathJaxLike | undefined;
 }
 
+/**
+ * The reference's body classes: `card card{ord+1}`, then isWin / isMac / isLin, then night mode
+ * (theme.py body_class :163-185, reference 26.09.4 cached package, not vendored; reviewer.py:393-397; the sass
+ * users ts/lib/sass/buttons.scss:8-19, base.scss:49). Our platform class stays; ios/android get none.
+ */
+const PLATFORM_CLASS: Partial<Record<RenderPayload["platform"], string>> = {
+  mac: "isMac",
+  win: "isWin",
+  linux: "isLin",
+};
+
 export function classesFor(p: RenderPayload): string {
   const classes = ["card", `card${p.ord + 1}`, p.platform];
+  const ref = PLATFORM_CLASS[p.platform];
+  if (ref) classes.push(ref);
   if (p.theme === "dark") classes.push("nightMode", "night_mode");
   return classes.join(" ");
 }

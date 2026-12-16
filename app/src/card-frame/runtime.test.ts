@@ -73,10 +73,12 @@ function setup() {
 
 describe("card classes", () => {
   it("applies card, cardN, platform and night mode on .card", () => {
-    expect(classesFor(base)).toBe("card card2 mac");
+    expect(classesFor(base)).toBe("card card2 mac isMac");
     expect(classesFor({ ...base, ord: 0, theme: "dark", platform: "win" })).toBe(
-      "card card1 win nightMode night_mode",
+      "card card1 win isWin nightMode night_mode",
     );
+    expect(classesFor({ ...base, ord: 0, platform: "linux" })).toBe("card card1 linux isLin");
+    expect(classesFor({ ...base, ord: 0, platform: "ios" })).toBe("card card1 ios");
   });
 });
 
@@ -85,7 +87,7 @@ describe("frame runtime", () => {
     const { posted, render, qa } = setup();
     render({ theme: "dark" });
     expect(qa()?.innerHTML).toBe("<p>Front</p>");
-    expect(document.body.className).toBe("card card2 mac nightMode night_mode");
+    expect(document.body.className).toBe("card card2 mac isMac nightMode night_mode");
     expect(document.getElementById("jade-notetype-css")?.textContent).toBe(base.css);
     expect(posted.at(-1)).toMatchObject({ type: "drawn", seq: 1, answerTop: null });
   });
@@ -98,11 +100,11 @@ describe("frame runtime", () => {
     render({ theme: "dark" });
     expect(qa()?.className).toBe("");
     expect(qa()?.getAttribute("dir")).toBe("auto");
-    expect(document.body.className).toBe("card card2 mac nightMode night_mode");
+    expect(document.body.className).toBe("card card2 mac isMac nightMode night_mode");
     expect(Array.from(document.querySelectorAll(".card"))).toEqual([document.body]);
     render({ theme: "light", ord: 0, seq: 2 });
     expect(qa()?.className).toBe("");
-    expect(document.body.className).toBe("card card1 mac");
+    expect(document.body.className).toBe("card card1 mac isMac");
   });
 
   it("applies a note's .card padding once, on body (CARD-QA-CLASS)", () => {

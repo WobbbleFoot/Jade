@@ -452,6 +452,33 @@ fn one_guid_on_two_package_types_moves_our_note_once() {
     assert!(col.get_notetype(NotetypeId(SOURCE_ID)).unwrap().is_none());
 }
 
+/// NOTETYPE-FIRST-BY-NAME: a merge import that removes our emptied type resets the current note
+/// type as a user removal does, to the first by name (Anki `delete_merged_unused_notetypes`,
+/// notes.rs:509-517 -> `remove_notetype_inner`, notetype/mod.rs:806-812; real Anki's
+/// get_notetype_names.sql comes back in name order, see notetype/schema_tests.rs). Our "AAA" has a
+/// higher id than the package's P1, so the first by id would be P1.
+#[test]
+fn a_merge_import_removal_resets_current_to_the_first_by_name() {
+    let dir = TestDir::new();
+    let mut col = col_without_stock(&dir, 0);
+    import_merge(&mut col, "apkg_merge_v1.apkg", true);
+    let mut set = read_set("apkg_merge_v1.apkg");
+    let mut aaa = set.notetypes[0].clone();
+    aaa.id = NotetypeId(0);
+    aaa.name = "AAA".into();
+    let aaa = col.add_notetype(aaa).unwrap().output;
+    let (p1, mut n1) = v1_type_as(&set, 9_001, "P1", 7_001);
+    assert!(p1.id < aaa);
+    n1.mtime = TimestampSecs(n1.mtime.0 + 1);
+    set.notetypes = vec![p1];
+    set.notes = vec![n1];
+    set.cards.clear();
+    set.revlog.clear();
+    import_set(&mut col, &set).unwrap();
+    assert!(col.get_notetype(NotetypeId(SOURCE_ID)).unwrap().is_none());
+    assert_eq!(col.current_notetype_id().unwrap(), Some(aaa));
+}
+
 /// Item 1b: our note is on P1; the package has it on P1 first, then on P2 (templates in the
 /// other order). The first row matches, so nothing moves; the P2 row is a conflict and leaves the
 /// note and its card ords alone.
