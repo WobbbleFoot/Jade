@@ -351,3 +351,78 @@ describe("Card Map on the Deck screen", () => {
     expect(onOpenCard).toHaveBeenCalledWith(10, [10, 11, 12, 13, 14, 15, 16]);
   });
 });
+
+/** Type tokens retired by the new look (DESIGN_SYSTEM §2.2 "Old tokens") and the resting shadow. */
+const OLD_LOOK =
+  /(^|\s)(text-(footnote|subheadline|callout|headline|body|title-[123]|large-title|numeral-xl)|shadow-raised)(\s|$)/;
+const oldLookIn = (root: Element) =>
+  [root, ...root.querySelectorAll("*")]
+    .map((el) => el.getAttribute("class") ?? "")
+    .filter((c) => OLD_LOOK.test(c));
+/** An outlined box: a border on every side, or the old grouped-row fill (§2.3: hairlines, not boxes). */
+const BOX = /(^|\s)(border|border-separator|bg-grouped-row)(\s|$)/;
+
+describe("Card Map in the new look (AW-READ-a4, DESIGN_SYSTEM §2.2, §2.3, §3 Tile, §5.8a)", () => {
+  const sectionOf = () => {
+    const section = screen.getByRole("heading", { name: "Card map" }).closest("section");
+    if (!section) throw new Error("no card map section");
+    return section;
+  };
+
+  it("the section is one flat tile with no tile inside it", async () => {
+    install();
+    renderMap();
+    await screen.findByRole("grid", { name: "Card map" });
+    const section = sectionOf();
+    expect(section).toHaveAttribute("data-tile");
+    expect(section.className).not.toMatch(/(^|\s)shadow-/);
+    expect(section.querySelector("[data-tile]")).toBeNull();
+    expect(section.className).not.toMatch(BOX);
+  });
+
+  it("the title is a tile title; counts, labels and the legend are ui", async () => {
+    install();
+    renderMap();
+    await screen.findByRole("grid", { name: "Card map" });
+    expect(screen.getByRole("heading", { name: "Card map" })).toHaveClass("text-tile-title");
+    expect(screen.getByRole("status")).toHaveClass("text-ui");
+    for (const item of within(screen.getByRole("list", { name: "Legend" })).getAllByRole(
+      "listitem",
+    )) {
+      expect(item).toHaveClass("text-ui");
+    }
+  });
+
+  it("map view: no old type token and no outlined box around the grid", async () => {
+    install();
+    renderMap();
+    const grid = await screen.findByRole("grid", { name: "Card map" });
+    expect(oldLookIn(sectionOf())).toEqual([]);
+    expect(grid.className).not.toMatch(BOX);
+  });
+
+  it("table view: no old type token, no box; the header row is ui semibold label-2", async () => {
+    install();
+    const user = userEvent.setup();
+    renderMap();
+    await screen.findByRole("grid", { name: "Card map" });
+    await user.click(screen.getByRole("switch", { name: "Show as table" }));
+    const table = await screen.findByRole("grid", { name: "Card map as a table" });
+    expect(oldLookIn(sectionOf())).toEqual([]);
+    expect(table.className).not.toMatch(BOX);
+    const header = within(table).getAllByRole("row")[0];
+    expect(header).toHaveClass("text-ui", "font-semibold", "text-label-2");
+  });
+
+  it("filter chips are flat pills with ui labels and no outline at rest", async () => {
+    install();
+    renderMap();
+    await screen.findByRole("grid", { name: "Card map" });
+    for (const name of ["Wrong only", "Never answered", "Hide inactive"]) {
+      const c = chip(name);
+      expect(c).toHaveClass("rounded-full", "text-ui");
+      expect(c.className).not.toMatch(/(^|\s)shadow-/);
+      expect(c.className).not.toMatch(BOX);
+    }
+  });
+});

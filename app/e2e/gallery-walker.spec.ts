@@ -57,6 +57,13 @@ const SCREEN_SECTIONS = [
   "settings-advanced",
   "settings-loading",
   "settings-error",
+  // AW-READ-a: Stats and the Insights screens (dashboard, deck, card).
+  "stats",
+  "stats-worst",
+  "stats-empty",
+  "stats-error",
+  "insights-dashboard",
+  "insights-deck",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 
@@ -102,6 +109,11 @@ export const MIGRATED = [
   "heatmap",
   "retention-table",
   "insights-kpi",
+  // AW-READ-a: the card map section (a part of the deck screen, not a whole screen), and the card
+  // detail entry (four card states side by side, each with its own Show answer pill).
+  "insights-map",
+  "insights-map-worst",
+  "insights-card",
   // Screens join with their step (AW-REF-a: Today and the Decks page; AW-REF-b: the deck page;
   // AW-REF-c1: Study).
   ...SCREEN_SECTIONS,

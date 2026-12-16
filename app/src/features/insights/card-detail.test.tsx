@@ -407,6 +407,10 @@ describe("Card Detail inside Insights", () => {
 
     await screen.findByTitle("Card, question");
     expect(screen.queryByRole("grid", { name: "Card map" })).toBeNull();
+    // The shell shows no title of its own in the card view: Card Detail's is the one h1.
+    expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual([
+      "Card",
+    ]);
     expect(screen.getByText(/^Card \d of 4$/)).toHaveTextContent("Card 2 of 4");
     await user.click(screen.getByRole("button", { name: "Next card" }));
     expect(screen.getByText(/^Card \d of 4$/)).toHaveTextContent("Card 3 of 4");
@@ -424,5 +428,102 @@ describe("Card Detail inside Insights", () => {
     // And one more Back returns to the Dashboard.
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(await screen.findByRole("treegrid")).toBeInTheDocument();
+  });
+});
+
+/** Type tokens retired by the new look (DESIGN_SYSTEM §2.2 "Old tokens") and the resting shadow. */
+const OLD_LOOK =
+  /(^|\s)(text-(footnote|subheadline|callout|headline|body|title-[123]|large-title|numeral-xl)|shadow-raised)(\s|$)/;
+const oldLookIn = (root: Element) =>
+  [root, ...root.querySelectorAll("*")]
+    .map((el) => el.getAttribute("class") ?? "")
+    .filter((c) => OLD_LOOK.test(c));
+/** An outlined or filled box: a border on every side, or the old inner fill (§2.3: hairlines, not boxes). */
+const BOX = /(^|\s)(border|bg-fill-3|shadow-[\w-]+)(\s|$)/;
+
+describe("Card Detail in the new look (AW-READ-a5, DESIGN_SYSTEM §2.2, §2.3, §3 Tile, §5.8a)", () => {
+  async function loaded() {
+    install();
+    const user = userEvent.setup();
+    const view = renderDetail();
+    await screen.findByRole("heading", { name: "How well you know it" });
+    await user.click(screen.getByRole("button", { name: "Technical details" }));
+    await screen.findByText("Difficulty (FSRS)");
+    return view;
+  }
+
+  it("the tally counts are display numerals, tabular, in the label colour", async () => {
+    await loaded();
+    const group = screen.getByRole("group", { name: "Card statistics" });
+    for (const n of ["12", "3"]) {
+      expect(within(group).getByText(n)).toHaveClass("text-display", "tabular-nums", "text-label");
+    }
+  });
+
+  it("the card sits on a flat tile, and its HTML stays in the frame", async () => {
+    const { container } = await loaded();
+    const tile = screen.getByTitle("Card, question").closest("[data-tile]");
+    expect(tile).not.toBeNull();
+    expect(tile?.className).not.toMatch(BOX);
+    expect(container.innerHTML).not.toContain(SECRET);
+  });
+
+  it("the statistics sit on a flat tile, grouped by hairlines; no tile inside a tile", async () => {
+    const { container } = await loaded();
+    const tile = screen.getByRole("group", { name: "Card statistics" }).closest("[data-tile]");
+    expect(tile).not.toBeNull();
+    expect(tile?.className).not.toMatch(BOX);
+    const memory = screen.getByRole("heading", { name: "How well you know it" }).closest("section");
+    expect(memory?.className).not.toMatch(BOX);
+    expect(container.querySelector("[data-tile] [data-tile]")).toBeNull();
+    for (const el of container.querySelectorAll("[data-tile] *")) {
+      expect(el.getAttribute("class") ?? "").not.toMatch(BOX);
+    }
+  });
+
+  it("no old type token anywhere in the loaded view", async () => {
+    const { container } = await loaded();
+    expect(oldLookIn(container)).toEqual([]);
+  });
+
+  it("terms are ui label-2, values reading; the memory heading is a tile title", async () => {
+    await loaded();
+    const group = screen.getByRole("group", { name: "Card statistics" });
+    const term = within(group).getByText("Last reviewed");
+    expect(term).toHaveClass("text-ui", "text-label-2");
+    expect(term.nextElementSibling).toHaveClass("text-reading");
+    expect(screen.getByRole("heading", { name: "How well you know it" })).toHaveClass(
+      "text-tile-title",
+      "text-label",
+    );
+  });
+
+  it("the title keeps its level and is the screen title; position and link are ui", async () => {
+    await loaded();
+    expect(screen.getByRole("heading", { level: 1, name: "Card" })).toHaveClass(
+      "text-screen-title",
+      "text-label",
+    );
+    expect(screen.getByRole("heading", { level: 2, name: "How well you know it" })).toBeVisible();
+    expect(screen.getByText("Card 2 of 3")).toHaveClass("text-ui", "text-label-2");
+    expect(screen.getByRole("link", { name: "Full card info" })).toHaveClass("text-ui");
+  });
+
+  it("a nested heading level moves the whole outline down by one", async () => {
+    install();
+    renderDetail({ headingLevel: 2 });
+    expect(await screen.findByRole("heading", { level: 2, name: "Card" })).toHaveClass(
+      "text-screen-title",
+    );
+    expect(
+      await screen.findByRole("heading", { level: 3, name: "How well you know it" }),
+    ).toBeInTheDocument();
+  });
+
+  it("lines up with the shell's px-8 inset, tiles 12 px apart", async () => {
+    const { container } = await loaded();
+    const column = container.querySelector("[data-card-detail] > div");
+    expect(column).toHaveClass("px-8", "gap-3");
+    expect(column).not.toHaveClass("mx-auto");
   });
 });

@@ -234,6 +234,47 @@ describe("Statistics screen", () => {
     expect(today?.parentElement).toHaveClass("gap-3");
   });
 
+  it("is drawn in the new look: screen title, page column, flat tiles, entrance steps", async () => {
+    setup();
+    // The entrance marks are there from the first render (§2.5, NAV-JITTER): never gained later.
+    const h1 = screen.getByRole("heading", { level: 1 });
+    expect(h1.closest('[data-enter="1"]')).not.toBeNull();
+    expect(
+      screen.getByRole("combobox", { name: "Scope" }).closest('[data-enter="2"]'),
+    ).not.toBeNull();
+    const steps = document.querySelector('[data-enter="3"]');
+    expect(steps).not.toBeNull();
+    await heading("Reviews");
+    // The same elements after the data landed: nothing gained a mark.
+    expect(document.querySelector('[data-enter="3"]')).toBe(steps);
+    expect(h1).toHaveClass("text-screen-title", "text-label");
+    // §2.3: the screen paints no fill of its own; one column at most 980 px wide.
+    const root = document.querySelector("[data-screen-scroller]");
+    expect(root).not.toHaveClass("bg-window");
+    expect(root?.firstElementChild).toHaveClass("max-w-page", "px-8", "py-8");
+    // §3: every chart sits in a flat tile, never a tile in a tile; tiles are the third step.
+    const tiles = [...document.querySelectorAll("[data-tile]")];
+    expect(tiles.length).toBeGreaterThanOrEqual(13);
+    for (const t of tiles) {
+      expect(t).not.toHaveClass("shadow-raised");
+      expect(t.parentElement?.closest("[data-tile]")).toBeNull();
+      expect(t.closest('[data-enter="3"]')).not.toBeNull();
+    }
+    for (const h of screen.getAllByRole("heading", { level: 2 }))
+      expect(h.closest("[data-tile]")).not.toBeNull();
+    // §2.2: captions are `ui` in label-2; no old type token is left in the tree.
+    expect(screen.getByText("Cards further right are harder for you.")).toHaveClass(
+      "text-ui",
+      "text-label-2",
+    );
+    const old =
+      /(^|\s)(text-(footnote|subheadline|callout|headline|body|title-[123]|large-title|numeral-xl)|shadow-raised)(\s|$)/;
+    const stale = [...document.body.querySelectorAll("[class]")].filter((e) =>
+      old.test(e.getAttribute("class") ?? ""),
+    );
+    expect(stale.map((e) => e.getAttribute("class"))).toEqual([]);
+  });
+
   it("switches reviews between count and time", async () => {
     const { user } = setup();
     await heading("Reviews");

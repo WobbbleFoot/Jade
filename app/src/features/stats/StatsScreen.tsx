@@ -33,6 +33,7 @@ import { EmptyState } from "../../design/primitives/EmptyState";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Select } from "../../design/primitives/Select";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
+import { Tile } from "../../design/primitives/Tile";
 import { type AppError, commands, type GraphsData, type HistogramBucket } from "../../ipc/bindings";
 import {
   binDays,
@@ -50,6 +51,7 @@ import {
   type StatsScope,
   todaySummary,
 } from "./model";
+import { COLUMN, SCREEN } from "../home/layout";
 import { CURRENT_DECK, pinnedDeckName } from "./pinned-deck";
 import { STRINGS } from "./strings";
 
@@ -72,8 +74,8 @@ export interface StatsScreenProps {
 type Load =
   { state: "loading" } | { state: "error"; error: AppError } | { state: "ok"; data: GraphsData };
 
-export const SCREEN = "flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto bg-window";
-export const CARD = "flex min-w-0 flex-col gap-3 rounded-xl bg-content p-4 shadow-raised";
+/** A chart tile's own layout; the surface and its 24 px padding come from `Tile` (§3). */
+const CARD = "flex min-w-0 flex-col gap-3";
 /** Two columns from ~46rem; charts measure their own width. Tiles 12 px apart (§5.8). */
 export const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3";
 /** Today's counters in one row that wraps on narrow windows. */
@@ -102,7 +104,11 @@ const retentionHints = (range: StatsRange) =>
   Object.fromEntries(retentionCutRows(range).map((p) => [p, STRINGS.retention.rangeHint]));
 
 function Card({ children, wide }: { children: ReactNode; wide?: boolean }) {
-  return <section className={wide ? `${CARD} col-span-full` : CARD}>{children}</section>;
+  return (
+    <Tile as="section" className={wide ? `${CARD} col-span-full` : CARD}>
+      {children}
+    </Tile>
+  );
 }
 
 const percentLabel = (start: number | null, i: number, buckets: readonly HistogramBucket[]) =>
@@ -242,7 +248,7 @@ export function StatsScreen({
             timeAxis
           />
           {g.futureDueHasBacklog && (
-            <p className="text-footnote text-label-2">{STRINGS.futureDue.backlog}</p>
+            <p className="text-ui text-label-2">{STRINGS.futureDue.backlog}</p>
           )}
           <div className="flex flex-wrap gap-2">
             <Button
@@ -321,7 +327,7 @@ export function StatsScreen({
             data={histogramData(g.intervals, (s, i) => daysLabel(s, i, g.intervals))}
             headingLevel={2}
           />
-          <p className="mt-2 text-footnote text-label-2">{STRINGS.intervals.subtitle}</p>
+          <p className="mt-2 text-ui text-label-2">{STRINGS.intervals.subtitle}</p>
         </Card>
 
         {g.fsrs ? (
@@ -334,7 +340,7 @@ export function StatsScreen({
                 series={[{ key: "cards", label: STRINGS.difficulty.series, color: "chart-young" }]}
                 headingLevel={2}
               />
-              <p className="mt-2 text-footnote text-label-2">{STRINGS.difficulty.subtitle}</p>
+              <p className="mt-2 text-ui text-label-2">{STRINGS.difficulty.subtitle}</p>
             </Card>
             <Card>
               <Histogram
@@ -343,7 +349,7 @@ export function StatsScreen({
                 data={histogramData(g.stability, (s, i) => daysLabel(s, i, g.stability))}
                 headingLevel={2}
               />
-              <p className="mt-2 text-footnote text-label-2">{STRINGS.stability.subtitle}</p>
+              <p className="mt-2 text-ui text-label-2">{STRINGS.stability.subtitle}</p>
             </Card>
             <Card>
               <Histogram
@@ -354,7 +360,7 @@ export function StatsScreen({
                 )}
                 headingLevel={2}
               />
-              <p className="mt-2 text-footnote text-label-2">{STRINGS.retrievability.subtitle}</p>
+              <p className="mt-2 text-ui text-label-2">{STRINGS.retrievability.subtitle}</p>
             </Card>
           </>
         ) : (
@@ -366,7 +372,7 @@ export function StatsScreen({
               series={[{ key: "cards", label: STRINGS.ease.series, color: "chart-young" }]}
               headingLevel={2}
             />
-            <p className="mt-2 text-footnote text-label-2">{STRINGS.ease.subtitle}</p>
+            <p className="mt-2 text-ui text-label-2">{STRINGS.ease.subtitle}</p>
           </Card>
         )}
 
@@ -408,8 +414,10 @@ export function StatsScreen({
             labels={STRINGS.retention}
             periodHints={retentionHints(range)}
             headingLevel={2}
+            // A period label stays on one line ("Last month"); a narrow tile scrolls the table.
+            className="[&_tbody_th]:whitespace-nowrap"
           />
-          <p className="mt-2 text-footnote text-label-2">{STRINGS.retention.subtitle}</p>
+          <p className="mt-2 text-ui text-label-2">{STRINGS.retention.subtitle}</p>
         </Card>
       </div>
     );
@@ -417,10 +425,15 @@ export function StatsScreen({
 
   return (
     <div data-screen-scroller="" className={SCREEN}>
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-6 py-6">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-large-title text-label">{STRINGS.title}</h1>
-          <div className="flex flex-wrap items-center gap-2">
+      <div className={COLUMN}>
+        {/* The entrance (§2.5): the title, its controls, then the tiles. Every marked element is
+            there from the first render, so data landing (or a new scope or period) never
+            replays a rise (NAV-JITTER). */}
+        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <h1 data-enter="1" className="text-screen-title text-label">
+            {STRINGS.title}
+          </h1>
+          <div data-enter="2" className="flex flex-wrap items-center gap-2">
             <Select
               aria-label={STRINGS.scope.label}
               value={scope}
@@ -451,7 +464,7 @@ export function StatsScreen({
             />
           </div>
         </header>
-        {body}
+        <div data-enter="3">{body}</div>
       </div>
     </div>
   );

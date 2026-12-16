@@ -47,7 +47,7 @@ function Breadcrumb({ fullName }: { fullName: string }) {
     // several Deck screens on one page (the gallery) would repeat the same landmark name.
     <ol
       aria-label={STRINGS.deck.path}
-      className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-footnote text-label-2"
+      className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-ui text-label-2"
     >
       {parts.map((part, i) => {
         const last = i === parts.length - 1;
@@ -103,11 +103,12 @@ export function DeckScreen({
         className="grid gap-3 @min-[40rem]:grid-cols-2 @min-[64rem]:grid-cols-3"
       >
         {Array.from({ length: TILE_COUNT }, (_, i) => (
-          // Not a `KpiCard`: an empty tile title would be an empty heading.
-          <div key={i} className={KPI_CARD}>
-            <Skeleton className="h-4 w-1/2" />
-            <Skeleton className="h-8 w-24 rounded-sm" />
-            <Skeleton className="h-4 w-32 rounded-xs" />
+          // Not a `KpiCard`: an empty tile title would be an empty heading. Same surface, radius
+          // and padding as the real tile, and lines as tall as the ones they stand for.
+          <div key={i} data-tile="" className={KPI_CARD}>
+            <Skeleton className="h-[1lh] w-1/2 text-ui" />
+            <Skeleton className="h-[1lh] w-24 rounded-sm text-display" />
+            <Skeleton className="h-[1lh] w-32 rounded-xs text-ui" />
           </div>
         ))}
       </div>
@@ -141,16 +142,20 @@ export function DeckScreen({
 
   return (
     <div className="@container min-h-0 min-w-0 flex-1 overflow-auto">
-      <div className="flex flex-col gap-4 p-4">
-        <header className="flex flex-col gap-2">
+      {/* The shell's inset (`px-8`, no page cap, §5.8a) and its bottom margin; tiles 12 px apart
+          (§2.3). The header's own 12 px makes the title-to-tile gap the shell's 24 px. */}
+      <div className="flex flex-col gap-3 px-8 pb-8">
+        <header className="flex flex-col gap-2 pb-3">
           {fullName !== undefined ? (
             <Breadcrumb fullName={fullName} />
           ) : (
             <Skeleton className="h-4 w-40" />
           )}
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-            <Heading className="min-w-0 text-title-2 [overflow-wrap:anywhere]">{leaf}</Heading>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-callout">
+            <Heading className="min-w-0 text-screen-title text-label [overflow-wrap:anywhere]">
+              {leaf}
+            </Heading>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-ui">
               <a
                 href="#charts"
                 className={LINK_CLASS}
