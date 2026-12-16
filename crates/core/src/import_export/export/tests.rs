@@ -423,7 +423,8 @@ fn exports_for_the_anki_cross_check() {
     }
     // EXPORT-NO-SCHED-RESET: `nosched-source.apkg` is the nosched source, whole with
     // scheduling, for real Anki's own exports; `jade-nosched-{whole,deck}.apkg` are Jade's
-    // no-scheduling exports of it (deck "Lang"), deck configs on.
+    // no-scheduling exports of it (deck "Lang"), deck configs on; EXPORT-GATHER-SMALLS:
+    // `jade-sched-{whole,deck}.apkg` the same with scheduling.
     let nosched_dir = TestDir::new();
     let mut nosched = nosched_source(&nosched_dir);
     let lang = nosched.get_deck_by_name("Lang").unwrap().unwrap().id;
@@ -435,6 +436,8 @@ fn exports_for_the_anki_cross_check() {
             false,
         ),
         ("jade-nosched-deck.apkg", ExportScope::Deck(lang), false),
+        ("jade-sched-whole.apkg", ExportScope::WholeCollection, true),
+        ("jade-sched-deck.apkg", ExportScope::Deck(lang), true),
     ] {
         let out = nosched_dir.file(name);
         let mut opts = options(scope, false);
@@ -841,7 +844,8 @@ fn dummy_packages(dir: &TestDir) -> Vec<(&'static str, PathBuf)> {
 
 /// The facts of a package's `collection.anki2` that `tools/parity/check_export.py` records for
 /// real Anki's own dummy (`export_dummy.json`): zip method, page size, journal mode, `col.ver`,
-/// its notes (note type name, fields, tags) and cards (deck, ord, type, queue, due).
+/// its notes (note type name, fields, tags) and cards (deck, ord, type, queue, due), and the
+/// Default deck's collapsed flags (EXPORT-DUMMY-DEFAULT-COLLAPSED).
 fn dummy_facts(package: &std::path::Path, dir: &TestDir) -> serde_json::Value {
     use serde_json::{Value, json};
     let mut zip = zip::ZipArchive::new(std::fs::File::open(package).unwrap()).unwrap();
@@ -910,6 +914,8 @@ fn dummy_facts(package: &std::path::Path, dir: &TestDir) -> serde_json::Value {
         "ver": ver,
         "notes": notes,
         "cards": cards,
+        "default_deck": {"collapsed": decks["1"]["collapsed"],
+                         "browserCollapsed": decks["1"]["browserCollapsed"]},
     })
 }
 
@@ -1302,8 +1308,9 @@ fn set_card(col: &Collection, card: CardId, assignments: &str) {
 }
 
 /// EXPORT-NO-SCHED-RESET: "Lang" (description, limits, today counts, collapsed, preset "Mine"
-/// with FSRS params), "Lang::Sub", an empty "Empty", and the filtered "Cram" pulling the one
-/// "Lang::Sub" card. Preset 1 has 77 new cards a day and no exported deck but Default uses it;
+/// with FSRS params), "Lang::Sub" (preset "Mine" too, EXPORT-GATHER-SMALLS: so a with-scheduling
+/// deck export that takes it as ns02's home, EXPORT-DECK-ODID, still uses no preset 1), an empty
+/// "Empty", and the filtered "Cram" pulling the one "Lang::Sub" card. Preset 1 has 77 new cards a day and no exported deck but Default uses it;
 /// the Default deck has a description, a review limit and today counts. Cards, one Basic note
 /// each, in card-id order:
 /// - ns01 (Lang): review, flags 3, left 1002, data s/d/dr/decay/lrt/cd, tags marked/leech in
@@ -1356,6 +1363,11 @@ fn nosched_source(dir: &TestDir) -> Collection {
         new_limit_today: Some(DayLimit { limit: 2, today: 0 }),
         ..Default::default()
     });
+    col.update_deck(deck).unwrap();
+    let mut deck = col.get_deck(sub).unwrap().unwrap();
+    if let DeckKind::Normal(n) = &mut deck.kind {
+        n.config_id = mine;
+    }
     col.update_deck(deck).unwrap();
     let c1 = add_basic(
         &mut col,
@@ -2033,8 +2045,12 @@ fn nosched_legacy_package_has_the_blank_default_and_fresh_preset_1() {
     );
 }
 
-/// EXPORT-NO-SCHED-RESET-b guard (S4): an export WITH scheduling is unchanged: every deck,
-/// the source's Default and preset 1, limits and FSRS params kept.
+/// EXPORT-NO-SCHED-RESET-b guard (S4), changed by EXPORT-GATHER-SMALLS: an export WITH
+/// scheduling keeps every deck in whole scope (EXPORT-WHOLE-EMPTY-DECKS: "Empty" too), the
+/// decks' common and limits and the presets' FSRS params (no `reset_decks(reset_study_info)`,
+/// no `clear_fsrs_params` with scheduling, gather.rs:61-66, :312-331). The source's Default and
+/// preset 1 travel here because ns04 sits in Default (`gather_decks(with_original = true,
+/// skip_default = false)`, gather.rs:258-273).
 #[test]
 fn with_scheduling_export_keeps_decks_and_presets() {
     let dir = TestDir::new();
@@ -2052,6 +2068,8 @@ fn with_scheduling_export_keeps_decks_and_presets() {
         ["Cram", "Default", "Empty", "Lang", "Lang::Sub"]
     );
     assert_eq!(raw_deck(&raw, "Default")["description"], "source default");
+    assert_eq!(raw_deck(&raw, "Default")["limits"]["review_limit"], 8);
+    assert_eq!(raw_deck(&raw, "Default")["common"]["new_studied"], 2);
     assert_eq!(raw_deck(&raw, "Lang")["common"]["new_studied"], 3);
     assert_eq!(raw_deck(&raw, "Lang")["limits"]["review_limit"], 9);
     assert_eq!(raw_preset(&raw, "Default")["config"]["new_per_day"], 77);
@@ -2061,6 +2079,258 @@ fn with_scheduling_export_keeps_decks_and_presets() {
             .map(Vec::len),
         Some(21)
     );
+}
+
+/// A with-scheduling export of `src` in `scope`, with or without deck configs, read raw.
+fn sched_export_of(
+    src: &mut Collection,
+    dir: &TestDir,
+    scope: ExportScope,
+    configs: bool,
+) -> serde_json::Value {
+    let out = dir.file("sched-of.apkg");
+    let mut opts = options(scope, false);
+    opts.with_deck_configs = configs;
+    src.export_apkg(&out, opts, &JobContext::none()).unwrap();
+    nosched_raw(&out, dir)
+}
+
+fn lang_scope(src: &Collection) -> ExportScope {
+    ExportScope::Deck(src.get_deck_by_name("Lang").unwrap().unwrap().id)
+}
+
+/// Moves the card of `guid`'s note into `deck`.
+fn move_card(src: &Collection, guid: &str, deck: DeckId) {
+    let nid = src.note_id_by_guid(guid).unwrap().unwrap();
+    let card = src.get_cards_of_note(nid).unwrap()[0].id;
+    set_card(src, card, &format!("did = {}", deck.0));
+}
+
+/// The blank Default as `nosched_raw` reads it, `Deck::new_normal()` (decks/mod.rs:64-80).
+fn assert_blank_default(raw: &serde_json::Value) {
+    let default = raw_deck(raw, "Default");
+    let mut common = reset_common();
+    common["study_collapsed"] = true.into();
+    common["browser_collapsed"] = true.into();
+    assert_eq!(default["common"], common);
+    assert_eq!(default["description"], "");
+    assert_eq!(default["preset"], "Default");
+    assert_eq!(
+        default["limits"],
+        serde_json::json!({"extend_new": 0, "extend_review": 0, "review_limit": null,
+            "new_limit": null, "review_limit_today": null, "new_limit_today": null})
+    );
+}
+
+/// NEXTPOS-MISSING-DEFAULT (export half): without a `nextPos` row the no-scheduling export
+/// counts from 0, `get_config_default` (config/mod.rs:124-130, :196-198). Probe (1): a review
+/// card without pos in a collection without nextPos exports with due 0.
+#[test]
+fn nosched_missing_next_pos_counts_from_0() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    src.remove_config("nextPos").unwrap();
+    let raw = nosched_export_of(&mut src, &dir, true);
+    assert_eq!(raw_card(&raw, "ns01")["due"], 0);
+    assert_eq!(raw_card(&raw, "ns06")["due"], 1);
+}
+
+/// EXPORT-DUMMY-DEFAULT-COLLAPSED: the dummy `collection.anki2`'s Default deck is
+/// `Deck::new_normal()`'s, both collapsed (decks/mod.rs:64-80; colpkg/export.rs:173-205).
+/// Probe (2): `collapsed: true`, `browserCollapsed: true`. Latest, legacy and .colpkg.
+#[test]
+fn dummy_default_deck_is_collapsed() {
+    let dir = TestDir::new();
+    for (name, path) in dummy_packages(&dir) {
+        let facts = dummy_facts(&path, &dir);
+        assert_eq!(
+            facts["default_deck"],
+            serde_json::json!({"collapsed": true, "browserCollapsed": true}),
+            "{name}"
+        );
+    }
+}
+
+/// EXPORT-PRESET1-SCHED: with scheduling, no exported deck of "Lang" uses preset 1, so the
+/// package's preset 1 is its own fresh one (apkg/export.rs:88-102, insert.rs:9-17;
+/// `gather_deck_configs`, gather.rs:312-331), without the source's add-on data; "Mine" travels
+/// with its FSRS params. Probe (3): preset 1 at 20/day, Mine travels.
+#[test]
+fn sched_preset_1_is_fresh_unless_a_deck_uses_it() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    src.transact(crate::ops::Op::UpdateDeckConfig, |col| {
+        col.set_other_blob(OtherKind::Preset, 1, Some(b"{\"a\":1}"))
+    })
+    .unwrap();
+    let scope = lang_scope(&src);
+    let raw = sched_export_of(&mut src, &dir, scope, true);
+    assert_eq!(raw_preset(&raw, "Default"), &fresh_preset_view());
+    assert_eq!(
+        raw_preset(&raw, "Mine")["config"]["fsrs_params_6"]
+            .as_array()
+            .map(Vec::len),
+        Some(21)
+    );
+}
+
+/// EXPORT-PRESET1-SCHED: when an exported deck uses preset 1, the package's preset 1 is the
+/// source's as it is, FSRS params kept (no `clear_fsrs_params` with scheduling,
+/// gather.rs:323-327).
+#[test]
+fn sched_preset_1_used_by_a_deck_is_the_sources_with_fsrs() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    let mut preset1 = src.get_deck_config(DeckConfigId(1)).unwrap().unwrap();
+    preset1.inner.fsrs_params_6 = vec![0.5; 21];
+    src.update_deck_config(preset1).unwrap();
+    let lang = src.get_deck_by_name("Lang").unwrap().unwrap();
+    let mut deck = src.get_deck(lang.id).unwrap().unwrap();
+    if let DeckKind::Normal(n) = &mut deck.kind {
+        n.config_id = DeckConfigId(1);
+    }
+    src.update_deck(deck).unwrap();
+    let scope = lang_scope(&src);
+    let raw = sched_export_of(&mut src, &dir, scope, true);
+    let preset1 = &raw_preset(&raw, "Default")["config"];
+    assert_eq!(preset1["new_per_day"], 77);
+    assert_eq!(preset1["fsrs_params_6"].as_array().map(Vec::len), Some(21));
+}
+
+/// EXPORT-PRESET1-SCHED: with scheduling but without deck configs no preset is gathered
+/// (gather.rs:61-65) and every deck points at preset 1 (`reset_config_ids`, gather.rs:120-122):
+/// the package holds only its own fresh preset 1 (probe2: 20/day, not the source's 77).
+#[test]
+fn sched_without_deck_configs_has_only_the_fresh_preset_1() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    let raw = sched_export_of(&mut src, &dir, ExportScope::WholeCollection, false);
+    assert_eq!(raw["presets"], serde_json::json!([fresh_preset_view()]));
+    assert_eq!(raw_deck(&raw, "Lang")["preset"], "Default");
+}
+
+/// EXPORT-SCHED-DEFAULT: with scheduling, a deck export with no card in Default holds the
+/// package's blank Default, not the source's ("source default"): `gather_decks` only takes
+/// the cards' decks, homes and parents (gather.rs:258-273). Probe (5): description "".
+#[test]
+fn sched_deck_scope_default_is_blank_unless_gathered() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    src.transact(crate::ops::Op::UpdateDeck, |col| {
+        col.set_other_blob(OtherKind::Deck, 1, Some(b"{\"a\":1}"))
+    })
+    .unwrap();
+    let scope = lang_scope(&src);
+    let raw = sched_export_of(&mut src, &dir, scope, true);
+    assert_blank_default(&raw);
+    let db = package_db(&dir.file("sched-of.apkg"), &dir);
+    let common: Vec<u8> = db
+        .query_row("SELECT common FROM decks WHERE id = 1", [], |r| r.get(0))
+        .unwrap();
+    let common = super::super::foreign::proto::DeckCommonProto::decode(common.as_slice()).unwrap();
+    assert!(common.other.is_empty(), "{:?}", common.other);
+}
+
+/// EXPORT-SCHED-DEFAULT: the same in whole scope once no card sits in Default (ns04 moved to
+/// "Lang"); the other decks all stay (EXPORT-WHOLE-EMPTY-DECKS).
+#[test]
+fn sched_whole_scope_default_is_blank_unless_gathered() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    let lang = src.get_deck_by_name("Lang").unwrap().unwrap().id;
+    move_card(&src, "ns04", lang);
+    let raw = sched_export_of(&mut src, &dir, ExportScope::WholeCollection, true);
+    assert_blank_default(&raw);
+    assert_eq!(
+        raw_deck_names(&raw),
+        ["Cram", "Default", "Empty", "Lang", "Lang::Sub"]
+    );
+}
+
+/// EXPORT-SCHED-DEFAULT: a card in Default takes the source's Default along, as it is
+/// (gather.rs:258-273, no study reset with scheduling, gather.rs:115-117), with its preset 1.
+/// Probe (5): "source default" and its preset.
+#[test]
+fn sched_card_in_default_takes_the_sources_default() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    let raw = sched_export_of(&mut src, &dir, ExportScope::WholeCollection, true);
+    let default = raw_deck(&raw, "Default");
+    assert_eq!(default["description"], "source default");
+    assert_eq!(default["limits"]["review_limit"], 8);
+    assert_eq!(default["common"]["new_studied"], 2);
+    assert_eq!(raw_preset(&raw, "Default")["config"]["new_per_day"], 77);
+}
+
+/// EXPORT-SCHED-DEFAULT: a card in "Default::Sub" takes the source's Default along as its
+/// parent by name (`get_parent_decks`, gather.rs:275-299). probe2: Default "source default".
+#[test]
+fn sched_default_travels_as_a_parent() {
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    let sub = src.add_deck("Default::Sub").unwrap().output;
+    move_card(&src, "ns04", sub);
+    let raw = sched_export_of(&mut src, &dir, ExportScope::WholeCollection, true);
+    assert_eq!(raw_deck(&raw, "Default")["description"], "source default");
+    assert_eq!(raw_card(&raw, "ns04")["deck"], "Default::Sub");
+}
+
+/// What `sched_view()` in `tools/parity/check_export.py` keeps of `nosched_raw`: deck names,
+/// Default's description, limits and preset, and the presets (decoded config, mtime).
+fn sched_view(raw: &serde_json::Value) -> serde_json::Value {
+    let default = raw_deck(raw, "Default");
+    serde_json::json!({
+        "decks": raw_deck_names(raw),
+        "default": {"description": default["description"], "limits": default["limits"],
+                    "preset": default["preset"]},
+        "presets": raw["presets"],
+    })
+}
+
+/// EXPORT-GATHER-SMALLS: Jade's with-scheduling exports of the nosched source (whole; deck
+/// "Lang"; deck configs on), read raw, against real Anki 26.09.4's own of the same source
+/// (`export_sched_raw.json`, `tools/parity/check_export.py --sched-raw-fixture`). Expected:
+/// EXPORT-WHOLE-EMPTY-DECKS in whole scope ("Empty"), EXPORT-DECK-ODID in deck scope ("Cram",
+/// "Lang::Sub"). Everything else must match.
+#[test]
+fn sched_export_matches_real_anki_fixture() {
+    let fixture = parity_fixture("export_sched_raw.json");
+    for (mode, jade_only) in [
+        ("whole", &["Empty"][..]),
+        ("deck", &["Cram", "Lang::Sub"][..]),
+    ] {
+        let dir = TestDir::new();
+        let mut src = nosched_source(&dir);
+        let scope = if mode == "deck" {
+            lang_scope(&src)
+        } else {
+            ExportScope::WholeCollection
+        };
+        let mut jade = sched_view(&sched_export_of(&mut src, &dir, scope, true));
+        let decks = jade["decks"].as_array_mut().unwrap();
+        for name in jade_only {
+            let before = decks.len();
+            decks.retain(|d| d != name);
+            assert_eq!(
+                before - decks.len(),
+                1,
+                "{mode}: expected Jade-only deck {name}"
+            );
+        }
+        let anki = &fixture["anki"][mode];
+        let sorted = |v: &serde_json::Value| {
+            let mut items = v.as_array().unwrap().clone();
+            items.sort_by_key(|x| x.to_string());
+            serde_json::Value::from(items)
+        };
+        assert_eq!(jade["decks"], anki["decks"], "{mode}: decks");
+        assert_eq!(jade["default"], anki["default"], "{mode}: default");
+        assert_eq!(
+            sorted(&jade["presets"]),
+            sorted(&anki["presets"]),
+            "{mode}: presets"
+        );
+    }
 }
 
 /// EXPORT-NO-SCHED-RESET: Jade's no-scheduling exports of the nosched source (whole; deck

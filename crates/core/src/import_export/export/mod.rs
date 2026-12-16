@@ -123,6 +123,9 @@ impl Collection {
             legacy,
         };
         let mut set = self.gather_export(&options, job)?;
+        // Every deck, the source's Default included, with its add-on data.
+        set.decks = self.get_all_decks()?;
+        set.no_others = Vec::new();
         set.notetypes = self
             .get_notetype_names()?
             .into_iter()
@@ -337,15 +340,25 @@ impl Collection {
         if options.with_scheduling {
             let card_set: HashSet<CardId> = cards.iter().map(|c| c.id).collect();
             let revlog = self.export_revlog(&card_set)?;
+            // No study-data reset and no FSRS clear with scheduling (gather.rs:61-66).
             let decks = self.export_decks(&options.scope, &cards, true)?;
-            let presets = self.export_presets(&decks, options.with_deck_configs)?;
-            let decks = relink_presets(decks, options.with_deck_configs);
+            let (presets, fresh_preset_1) =
+                self.package_presets(&decks, options.with_deck_configs, false)?;
+            let mut decks = relink_presets(decks, options.with_deck_configs);
+            let mut no_others = Vec::new();
+            if !decks.iter().any(|d| d.id == DeckId(1)) {
+                decks.push(blank_default_deck());
+                no_others.push((OtherKind::Deck, 1));
+            }
+            if fresh_preset_1 {
+                no_others.push((OtherKind::Preset, 1));
+            }
             let media = self.export_media_names(options.with_media, &notes, &notetypes)?;
             return Ok(ExportSet {
                 crt: self.creation_stamp()?.0,
                 extras: None,
                 others: OtherBlobs::default(),
-                no_others: Vec::new(),
+                no_others,
                 config: self.export_config()?,
                 notetypes,
                 decks,
@@ -360,22 +373,25 @@ impl Collection {
         // import_export/gather.rs:93-106, :170-182): the system tags go, and each card (in id
         // order) becomes new at its last position, else at the next one counted from the
         // collection's `nextPos`, which is only read (`get_next_card_position`,
-        // config/mod.rs:196-198), never written back.
+        // config/mod.rs:196-198), never written back; a missing `nextPos` reads as 0
+        // (`get_config_default`, config/mod.rs:124-130).
         for note in &mut notes {
             note.tags
                 .retain(|tag| !SYSTEM_TAGS.iter().any(|s| tag.eq_ignore_ascii_case(s)));
         }
         let mut position: u32 = self
             .get_config(crate::config::ConfigKey::NextNewCardPosition)?
-            .unwrap_or(1);
+            .unwrap_or(0);
         for card in &mut cards {
             if reset_card(card, position) {
                 position = position.wrapping_add(1);
             }
         }
         let decks = self.export_decks(&options.scope, &cards, false)?;
-        let (presets, fresh_preset_1) = self.nosched_presets(&decks, options.with_deck_configs)?;
-        let decks = relink_presets(reset_decks(decks), options.with_deck_configs);
+        let (presets, fresh_preset_1) =
+            self.package_presets(&decks, options.with_deck_configs, true)?;
+        let mut decks = relink_presets(reset_decks(decks), options.with_deck_configs);
+        decks.push(blank_default_deck());
         // The reset common drops the decks' add-on data (decks.proto Common.other); a fresh
         // preset 1 has none.
         let mut no_others: Vec<(OtherKind, i64)> =
@@ -480,11 +496,12 @@ impl Collection {
         Ok(out)
     }
 
-    /// With scheduling, whole collection: every deck. Otherwise the decks the cards use plus
-    /// their parents, and with scheduling the home decks of cards in filtered decks too
-    /// (`gather_decks`, rslib import_export/gather.rs:258-273). With scheduling the Default deck
-    /// is always included; without, the source's Default is left out (`skip_default`,
-    /// gather.rs:268-271) and `reset_decks` adds the package's own.
+    /// The decks the cards use plus their parents, and with scheduling the home decks of cards
+    /// in filtered decks too (`gather_decks`, rslib import_export/gather.rs:258-273). With
+    /// scheduling the whole collection also takes every other deck, empty ones included
+    /// (EXPORT-WHOLE-EMPTY-DECKS, a Jade difference). The source's Default only comes when
+    /// gathered, and only with scheduling (`skip_default`, gather.rs:268-271); otherwise the
+    /// caller adds the package's own blank one.
     fn export_decks(
         &self,
         scope: &ExportScope,
@@ -493,48 +510,45 @@ impl Collection {
     ) -> Result<Vec<Deck>> {
         let all = self.get_all_decks()?;
         let mut wanted: HashSet<DeckId> = HashSet::new();
-        if with_scheduling && matches!(scope, ExportScope::WholeCollection) {
-            wanted.extend(all.iter().map(|d| d.id));
-        } else {
-            for card in cards {
-                wanted.insert(card.deck_id);
-                if with_scheduling && card.original_deck_id.0 != 0 {
-                    wanted.insert(card.original_deck_id);
-                }
+        for card in cards {
+            wanted.insert(card.deck_id);
+            if with_scheduling && card.original_deck_id.0 != 0 {
+                wanted.insert(card.original_deck_id);
             }
-            let names: HashSet<String> = all
-                .iter()
-                .filter(|d| wanted.contains(&d.id))
-                .filter_map(|d| NativeDeckName::from_human_name(&d.name).ok())
-                .flat_map(|n| {
-                    let mut parents = Vec::new();
-                    let mut current = n.parent();
-                    while let Some(p) = current {
-                        current = p.parent();
-                        parents.push(p.human_name());
-                    }
-                    parents
-                })
-                .collect();
-            wanted.extend(all.iter().filter(|d| names.contains(&d.name)).map(|d| d.id));
         }
-        if with_scheduling {
-            wanted.insert(DeckId(1));
-        } else {
+        let names: HashSet<String> = all
+            .iter()
+            .filter(|d| wanted.contains(&d.id))
+            .filter_map(|d| NativeDeckName::from_human_name(&d.name).ok())
+            .flat_map(|n| {
+                let mut parents = Vec::new();
+                let mut current = n.parent();
+                while let Some(p) = current {
+                    current = p.parent();
+                    parents.push(p.human_name());
+                }
+                parents
+            })
+            .collect();
+        wanted.extend(all.iter().filter(|d| names.contains(&d.name)).map(|d| d.id));
+        if !with_scheduling {
             wanted.remove(&DeckId(1));
+        } else if matches!(scope, ExportScope::WholeCollection) {
+            wanted.extend(all.iter().map(|d| d.id).filter(|id| *id != DeckId(1)));
         }
         Ok(all.into_iter().filter(|d| wanted.contains(&d.id)).collect())
     }
 
-    /// Without scheduling, Anki's `gather_deck_configs` (gather.rs:61-65, :312-331): with deck
-    /// configs, the presets the exported decks use (filtered decks, not yet converted, use
-    /// none), FSRS params cleared (`clear_fsrs_params`, deckconfig/mod.rs:123-127); without,
+    /// Anki's `gather_deck_configs` (gather.rs:61-65, :312-331): with deck configs, the presets
+    /// the exported decks use (filtered decks use none), FSRS params cleared without scheduling
+    /// (`clear_fsrs`; `clear_fsrs_params`, deckconfig/mod.rs:123-127); without deck configs,
     /// none. Unless gathered, preset 1 is the package's own fresh one (apkg/export.rs:88-102,
     /// insert.rs:9-17); the flag tells whether it is.
-    fn nosched_presets(
+    fn package_presets(
         &self,
         decks: &[Deck],
         with_deck_configs: bool,
+        clear_fsrs: bool,
     ) -> Result<(Vec<DeckConfig>, bool)> {
         let ids: BTreeSet<DeckConfigId> = decks
             .iter()
@@ -551,30 +565,15 @@ impl Collection {
         }
         for id in ids {
             if let Some(mut preset) = self.get_deck_config(id)? {
-                preset.inner.fsrs_params_4.clear();
-                preset.inner.fsrs_params_5.clear();
-                preset.inner.fsrs_params_6.clear();
+                if clear_fsrs {
+                    preset.inner.fsrs_params_4.clear();
+                    preset.inner.fsrs_params_5.clear();
+                    preset.inner.fsrs_params_6.clear();
+                }
                 out.push(preset);
             }
         }
         Ok((out, fresh))
-    }
-
-    fn export_presets(&self, decks: &[Deck], with_deck_configs: bool) -> Result<Vec<DeckConfig>> {
-        let mut ids: BTreeSet<DeckConfigId> = BTreeSet::from([DeckConfigId(1)]);
-        if with_deck_configs {
-            ids.extend(decks.iter().filter_map(|d| match &d.kind {
-                DeckKind::Normal(n) => Some(n.config_id),
-                DeckKind::Filtered(_) => None,
-            }));
-        }
-        let mut out = Vec::new();
-        for id in ids {
-            if let Some(preset) = self.get_deck_config(id)? {
-                out.push(preset);
-            }
-        }
-        Ok(out)
     }
 
     /// Files the export carries, those that exist locally: what the notes' fields reference
@@ -644,10 +643,9 @@ fn relink_presets(mut decks: Vec<Deck>, with_deck_configs: bool) -> Vec<Deck> {
     decks
 }
 
-/// Anki's `reset_decks(reset_study_info = true)` (gather.rs:108-141), plus the package's own
-/// blank Default in place of the source's, `Deck::new_normal()` (decks/mod.rs:64-80): every
-/// deck's common is reset; a normal deck loses its extend amounts and limits but keeps its
-/// description; a filtered deck becomes a normal one on preset 1 with its name.
+/// Anki's `reset_decks(reset_study_info = true)` (gather.rs:108-141): every deck's common is
+/// reset; a normal deck loses its extend amounts and limits but keeps its description; a
+/// filtered deck becomes a normal one on preset 1 with its name.
 fn reset_decks(mut decks: Vec<Deck>) -> Vec<Deck> {
     for deck in &mut decks {
         deck.common = crate::decks::DeckCommon::default();
@@ -669,7 +667,13 @@ fn reset_decks(mut decks: Vec<Deck>) -> Vec<Deck> {
             }
         }
     }
-    decks.push(Deck {
+    decks
+}
+
+/// The package's own Default when the source's does not travel, and the dummy's: a fresh
+/// collection's, `Deck::new_normal()` (decks/mod.rs:64-80), both collapsed, preset 1.
+fn blank_default_deck() -> Deck {
+    Deck {
         id: DeckId(1),
         name: "Default".to_owned(),
         mtime: crate::time::TimestampSecs(0),
@@ -683,8 +687,7 @@ fn reset_decks(mut decks: Vec<Deck>) -> Vec<Deck> {
             config_id: DeckConfigId(1),
             ..Default::default()
         }),
-    });
-    decks
+    }
 }
 
 /// A fresh collection's preset 1 (mtime 0, usn 0, default settings).
@@ -815,14 +818,7 @@ fn write_dummy(path: &Path, set: &ExportSet, mut basic: Notetype) -> Result<()> 
         extras: None,
         config: set.config.clone(),
         notetypes: vec![basic],
-        decks: vec![Deck {
-            id: DeckId(1),
-            name: "Default".to_owned(),
-            mtime: crate::time::TimestampSecs(0),
-            usn: crate::ids::Usn(0),
-            common: crate::decks::DeckCommon::default(),
-            kind: DeckKind::Normal(crate::decks::NormalDeck::default()),
-        }],
+        decks: vec![blank_default_deck()],
         presets: vec![fresh_default_preset()],
         notes: vec![note],
         cards: vec![card],

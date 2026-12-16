@@ -9,7 +9,8 @@ Usage:
       [--nomedia-fixture crates/testkit/fixtures/parity/packages/export_nomedia.json] \
       [--colpkg-fixture crates/testkit/fixtures/parity/packages/export_colpkg.json] \
       [--notes-fixture crates/testkit/fixtures/parity/packages/export_notes.json] \
-      [--nosched-fixture crates/testkit/fixtures/parity/packages/export_nosched.json]
+      [--nosched-fixture crates/testkit/fixtures/parity/packages/export_nosched.json] \
+      [--sched-raw-fixture crates/testkit/fixtures/parity/packages/export_sched_raw.json]
 
 For each `jade-*.apkg` in the directory, imports it into a fresh Anki collection and compares
 notes (guid, fields, tags, note type), cards (deck, type, queue, due, ivl, factor, reps, lapses,
@@ -56,6 +57,16 @@ on). Each is read RAW (collection.anki21b, no import), like `jade-nosched-{whole
 and compared structurally (nosched_view): cards, notes' tags, decks, presets (decoded config,
 mtime; no usn, like the other rows). Expected: EXPORT-DECK-ODID in deck scope; everything else must match.
 `--nosched-fixture PATH` writes Anki's side (replayed by the Rust test without Python).
+
+EXPORT-GATHER-SMALLS (raw, with scheduling): the same source, imported again; Anki's import keeps
+its own Default deck and preset 1, so the source's rows of both are copied into Anki's collection
+raw (precondition: they read back as the source's). Real Anki makes its OWN exports with
+scheduling (whole; deck "Lang"; deck configs on), read RAW like `jade-sched-{whole,deck}.apkg`,
+and sched_view compares the deck names, Default's description, limits and preset, and the
+presets (decoded config, mtime). No cards, usn or common (review dues and study days shift by
+the collection delta). Expected: EXPORT-WHOLE-EMPTY-DECKS in whole scope, EXPORT-DECK-ODID in
+deck scope (SCHED_JADE_ONLY_DECKS); everything else must match.
+`--sched-raw-fixture PATH` writes Anki's side (replayed by the Rust test without Python).
 """
 
 import hashlib
@@ -750,6 +761,109 @@ def check_nosched(directory, fixture_out):
     return failed
 
 
+# With scheduling, the decks only Jade's packages hold: the whole scope keeps every deck, empty
+# ones included (EXPORT-WHOLE-EMPTY-DECKS; Anki's gather_decks takes only the cards' decks, homes
+# and parents, gather.rs:258-273); the deck scope takes ns02 (in "Cram", home "Lang::Sub") by its
+# home deck (EXPORT-DECK-ODID).
+SCHED_JADE_ONLY_DECKS = {
+    "whole": ("EXPORT-WHOLE-EMPTY-DECKS", {"Empty"}),
+    "deck": ("EXPORT-DECK-ODID", {"Cram", "Lang::Sub"}),
+}
+
+
+def sched_view(view):
+    """What the Rust test's sched_view keeps of a nosched_view."""
+    default = next(d for d in view["decks"] if d["name"] == "Default")
+    return {
+        "decks": sorted(d["name"] for d in view["decks"]),
+        "default": {k: default[k] for k in ("description", "limits", "preset")},
+        "presets": view["presets"],
+    }
+
+
+def mirror_default_rows(source, col):
+    """Copies the source package's Default deck (common, kind) and preset 1 (config, mtime) rows
+    into Anki's collection raw (closed; sqlite3, as Anki's db proxy takes no bytes), then reopens
+    it. Returns the reopened collection."""
+    tmp = os.path.join(tempfile.mkdtemp(), "src.anki21b")
+    with zipfile.ZipFile(source) as z:
+        with open(tmp, "wb") as f:
+            f.write(zstd.decompress(z.read("collection.anki21b")))
+    db = sqlite3.connect(tmp)
+    common, kind = db.execute("select common, kind from decks where id = 1").fetchone()
+    config, mtime = db.execute("select config, mtime_secs from deck_config where id = 1").fetchone()
+    db.close()
+    path = col.path
+    col.close()
+    db = sqlite3.connect(path)
+    db.create_collation("unicase", lambda a, b: (a.lower() > b.lower()) - (a.lower() < b.lower()))
+    db.execute("update decks set common = ?, kind = ? where id = 1", (common, kind))
+    db.execute("update deck_config set config = ?, mtime_secs = ? where id = 1", (config, mtime))
+    db.commit()
+    db.close()
+    return Collection(path)
+
+
+def check_sched_raw(directory, fixture_out):
+    """EXPORT-GATHER-SMALLS: Jade's raw with-scheduling packages against real Anki's own."""
+    source = os.path.join(directory, "nosched-source.apkg")
+    src_view = package_view(source)
+    col = mirror_default_rows(source, import_into_fresh(source, True))
+    problems = nosched_precondition(src_view, col)
+    got = nosched_view(col.db.all)
+    for key in ("decks", "presets"):
+        want = next(x for x in src_view[key] if x["name"] == "Default")
+        have = next(x for x in got[key] if x["name"] == "Default")
+        if key == "decks":
+            want, have = dict(want, common=None), dict(have, common=None)
+        if want != have:
+            problems.append(f"precondition: the source's Default {key} reads back as {json.dumps(have, sort_keys=True)}, not {json.dumps(want, sort_keys=True)}")
+    sides = {}
+    lang = col.decks.id_for_name("Lang")
+    for mode, limit in (("whole", None), ("deck", DeckIdLimit(lang))):
+        out = os.path.join(tempfile.mkdtemp(), f"anki-sched-{mode}.apkg")
+        col.export_anki_package(
+            out_path=out,
+            options=ExportAnkiPackageOptions(
+                with_scheduling=True, with_deck_configs=True, with_media=False, legacy=False
+            ),
+            limit=limit,
+        )
+        sides[mode] = sched_view(package_view(out))
+    col.close()
+    failed = bool(problems)
+    for p in problems:
+        print("  " + p)
+    for mode in ("whole", "deck"):
+        name = f"jade-sched-{mode}.apkg"
+        jade, anki = sched_view(package_view(os.path.join(directory, name))), sides[mode]
+        p, known = [], []
+        label, only = SCHED_JADE_ONLY_DECKS[mode]
+        for deck in sorted(only):
+            if deck in jade["decks"]:
+                known.append(f"expected ({label}): decks Jade has {deck}")
+            else:
+                p.append(f"decks: Jade lacks the expected {label} deck {deck}")
+        jade["decks"] = [d for d in jade["decks"] if d not in only]
+        if jade["decks"] != anki["decks"]:
+            p.append(f"decks: Jade {jade['decks']} != Anki {anki['decks']}")
+        if jade["default"] != anki["default"]:
+            p.append(f"default: Jade {json.dumps(jade['default'], sort_keys=True)} != Anki {json.dumps(anki['default'], sort_keys=True)}")
+        got = {json.dumps(x, sort_keys=True) for x in jade["presets"]}
+        want = {json.dumps(x, sort_keys=True) for x in anki["presets"]}
+        p += [f"presets: Anki has, Jade lacks {x}" for x in sorted(want - got)]
+        p += [f"presets: Jade has, Anki lacks {x}" for x in sorted(got - want)]
+        print(f"{name} (raw): {'OK' if not p and not problems else 'FAIL'}")
+        for line in p + known:
+            print("  " + line)
+        failed |= bool(p)
+    if fixture_out:
+        with open(fixture_out, "w") as f:
+            json.dump({"anki": sides}, f, indent=1, sort_keys=True)
+            f.write("\n")
+    return failed
+
+
 # The raw rows of a collection, by table (same SQL as the Rust test's colpkg_raw). Field and
 # template configs are kept only for note types that notes use: a fresh Jade collection's stock
 # note types get random field/template ids each run.
@@ -916,6 +1030,8 @@ def dummy_facts(package):
         "ver": ver,
         "notes": notes,
         "cards": cards,
+        # EXPORT-DUMMY-DEFAULT-COLLAPSED: Deck::new_normal() (rslib decks/mod.rs:64-80)
+        "default_deck": {k: decks["1"][k] for k in ("collapsed", "browserCollapsed")},
     }
     db.close()
     return facts, tmp
@@ -1019,6 +1135,7 @@ def main():
     colpkg_fixture_out = take_option(args, "--colpkg-fixture")
     notes_fixture_out = take_option(args, "--notes-fixture")
     nosched_fixture_out = take_option(args, "--nosched-fixture")
+    sched_raw_fixture_out = take_option(args, "--sched-raw-fixture")
     directory, expected_path = args[0], args[1]
     failed = check_dummy(directory, dummy_fixture_out)
     if os.path.exists(os.path.join(directory, "deck-source.apkg")):
@@ -1031,6 +1148,8 @@ def main():
             failed |= check_nomedia(directory, nomedia_fixture_out)
     if os.path.exists(os.path.join(directory, "nosched-source.apkg")):
         failed |= check_nosched(directory, nosched_fixture_out)
+        if os.path.exists(os.path.join(directory, "jade-sched-whole.apkg")):
+            failed |= check_sched_raw(directory, sched_raw_fixture_out)
     scratch = os.path.join(directory, "scratch-expected.json")
     if os.path.exists(scratch):
         with open(scratch) as f:
@@ -1055,7 +1174,7 @@ def main():
         failed |= check_colpkg(directory, expected, colpkg_fixture_out)
     for name in sorted(os.listdir(directory)):
         if not (name.startswith("jade-") and name.endswith(".apkg")) or name.startswith(
-            ("jade-scratch-", "jade-deck-", "jade-media", "jade-nomedia", "jade-notes-", "jade-nosched-")
+            ("jade-scratch-", "jade-deck-", "jade-media", "jade-nomedia", "jade-notes-", "jade-nosched-", "jade-sched-")
         ):
             continue
         problems = check(os.path.join(directory, name), expected)

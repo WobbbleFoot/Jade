@@ -12,6 +12,10 @@
     }
    ],
    "compress_type": 0,
+   "default_deck": {
+    "browserCollapsed": true,
+    "collapsed": true
+   },
    "journal_mode": "delete",
    "notes": [
     {
@@ -38,6 +42,10 @@
     }
    ],
    "compress_type": 0,
+   "default_deck": {
+    "browserCollapsed": true,
+    "collapsed": true
+   },
    "journal_mode": "delete",
    "notes": [
     {
@@ -64,6 +72,10 @@
     }
    ],
    "compress_type": 0,
+   "default_deck": {
+    "browserCollapsed": true,
+    "collapsed": true
+   },
    "journal_mode": "delete",
    "notes": [
     {
