@@ -3277,3 +3277,4 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - 2026-12-17T02:55Z  SLOT AW-WORK-b: settings* 21 rewritten + viewed (full-width hairline ok), committed. SLIP (mine): started that run at load 5.79 (> 4). Next: e2e after load < 4.
 - 2026-12-17T03:02Z  Main run 49962968494 on 94f10d72 green. MERGE-UNLOCK AW-WORK-a sent. P19.08a closed.
 - 2026-12-17T03:04Z  SLOT AW-WORK-b done: e2e 1438/1438 (8.3 min). Report written (reports/AW-WORK-b.md). Sending SLOT DONE + LOOK-NEEDED.
+- 2026-12-17T03:38Z  MSG-IN (master): OWNER (via master) verbatim on AW-WORK-b: "lgtm" (covers Find Duplicates primary). MERGE-LOCK GRANTED AW-WORK-b onto b619a289 (push only once its CI is green). Then AW-WORK-c plan first. Starting §12.
