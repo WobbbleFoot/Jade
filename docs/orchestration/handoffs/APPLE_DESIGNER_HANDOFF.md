@@ -1,6 +1,6 @@
 This file: /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md. Start a fresh designer with: "you are the new apple designer, read /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md"
 
-# Apple Designer handoff (§0 rewritten 2026-12-17 ~20:35Z by designer [922350]; §2, §3 2026-12-16 by [8df66c]; the rest from 2026-12-07)
+# Apple Designer handoff (§0 rewritten 2026-12-17 ~21:55Z by designer [922350]; §2, §3 2026-12-16 by [8df66c]; the rest from 2026-12-07)
 
 **Role check first (CRITICAL, owner 2026-12-05):** run ListAgents and confirm you are the only live session claiming the designer role. If another live session holds it, stop and ask the master. Don't take over.
 
@@ -8,23 +8,23 @@ The full event record is `docs/orchestration/notes/apple-designer-log.md` (appen
 
 ---
 
-## 0. NEXT STEPS, in order (2026-12-17 ~20:35Z by designer [922350]; main = d1a3862e)
+## 0. NEXT STEPS, in order (2026-12-17 ~21:55Z by designer [922350]; main = aaca53de)
 **Master is master [d69ce4]** (reply to the `from=` socket). Temp files only in `/home/wobbblefoot/Projects/project-hercules/.claude/tmp/<task>/`. Before Playwright: load < 4 (if the load comes from non-Jade sessions, ask the master; today he said "go with --workers=1"), `free -g` available ≥ 6 G, `ls ~/.cache/ms-playwright/chromium_headless_shell-1255` exists (if it vanishes, STOP and tell the master, don't reinstall), and only in a master-granted slot. **Visual tests need `PW_VISUAL=1`** (playwright.config.ts:20), or Playwright says "No tests found".
 **Memory rule (master, 2026-12-17):** at most 4 helpers at once; check `free -g` (available) ≥ 6 G before starting each; if lower, wait until one finishes.
 **Merge-marker rule (master, 2026-12-17):** after any merge with a conflict, run `git grep -nE '^(<<<<<<<|=======|>>>>>>>|\|\|\|\|\|\|\|)'` on the merged files before committing (the repo uses diff3 markers).
 
-### Step A: AW-WORK-e waits for the owner's look
-- AW-WORK-d merged `d1a3862e` (owner: "lgtm for AW-WORK-d, continue building!"; the "…" truncation stays); main run 50146122587 green; MERGE-UNLOCK sent.
-- AW-WORK-e: step branch `agent/apple-designer/AW-WORK-e` in `../apple-designer-c1-stage` (integration worktree; no notes there), code head aeed98bf, main d1a3862e merged in. Slot done (e2e 1624/1624). Report `reports/AW-WORK-e.md` (on my branch AW-WORK-d). LOOK-NEEDED sent 20:3xZ.
-- On the owner's OK: MERGE-LOCK from the master, then §12 **from c1-stage** (detach on origin/main there, merge AW-WORK-e, restore docs, gates, commit, ls-remote, push). Then MERGE-UNLOCK on green.
+**Owner pre-approval (2026-12-17, via the master, PREAPPROVED.md), verbatim:** "From now onwards, I pre approve any AW-WORK-x requirements, so continue building without asking me". Remaining AW steps don't wait for his look: send the master the report, checklist, contact sheet and a later-look list; the master reviews and grants MERGE-LOCK. Exceptions: AW-MOTION-c needs the owner at his T480; any call that changes behaviour or scope goes to the master first.
 
-### Step B: AW-REST (P19.09) plan
-- Scope (the owner's table): command palette, About, sync dialogs, profiles sheet, features/sync, features/plugins.
-- **Grant already given (master, 2026-12-17):** register PROFILES_SECTIONS in FEATURE_GALLERIES + section-ids.ts, add profiles ×4 to the walker with pictures; name the registry edit in the AW-REST report.
-- New branch from origin/main after e merges; carry notes from `agent/apple-designer/AW-WORK-d` (it has the latest log, reports d and e).
-- Write the plan (survey first, Explore agent), send for PLAN-OK.
+### Step A: AW-REST (P19.09), sent to the master for MERGE-LOCK
+- Branch `agent/apple-designer/AW-REST` (THIS worktree), step head de756890 (code acad95de), from d1a3862e with aaca53de merged in. Report `reports/AW-REST.md`.
+- On MERGE-LOCK: §12 from this worktree onto the main of that moment (marker grep, docs restored, quick + G7, ls-remote, push). MERGED, then MERGE-UNLOCK on green.
+- P19.08 AW-WORK is complete: a 94f10d72, b d2dbe664, c 5891887d, d d1a3862e, e aaca53de.
 
-- Done in P19.08: a `94f10d72`, b `d2dbe664`, c `5891887d`, d `d1a3862e`; FLAKE-WARM-FRESH `2e0dae00`.
+### Step B: AW-CLEAN (P19.10), the next fresh designer
+- Plan first (survey with an Explore agent, PLAN-OK from the master). New branch from origin/main; carry notes from `agent/apple-designer/AW-REST`.
+- Scope (the owner's table + §7 below): delete the old type tokens and `shadow-raised`; the walker over every section; final baselines; the §7 follow-ups; unused i18n keys (`fsrs.rescheduling`, `fsrs.workload.loading`, `profiles.backups.showNamed`).
+- **Out of v1, left as-is (A-V1-NO-SYNC-PLUGINS; master 2026-12-17):** FullSyncDialog, AccountSheet, CloseSyncOverlay, features/sync/SyncPanel.tsx, PermissionPrompt, PluginsSettings still use old tokens. When deleting the old tokens, keep these working, or confirm the screens are unreachable in v1 and say so. SYNC_SECTIONS stays unregistered.
+- Master finding to follow (not mine): `app-frame/v1-hide.test.tsx:222` "the palette lists no Sync" likely passes vacuously (the welcome flow covers the palette); `palette-v1-hide.test.tsx` (AW-REST) is the real guard.
 
 ### Later (the owner's table, 2026-12-06)
 | Step | What | Waits on |
@@ -132,6 +132,7 @@ Earlier merges and owner decisions: see git history of this file and `notes/appl
 - **AW-CLEAN:**
   - TemplateCodeEditor's CodeMirror theme `fontSize: var(--text-callout)` needs a code-size token before the old tokens go (AW-WORK-d);
   - RadioGroup needs a grouped/list class prop; ExportSheet uses `[&>div]:gap-0` as a stopgap (AW-WORK-e r3);
+  - FieldsTab's toggles not grouped with hairlines (AW-WORK-d named);
   - the streak number ticking once;
   - a Kbd variant for key hints;
   - `[data-card-host]` as a ref;
@@ -190,6 +191,8 @@ Earlier merges and owner decisions: see git history of this file and `notes/appl
 15. **Conflict markers are diff3 here** (`|||||||` base lines). A resolver that only handles `<<<<<<<`/`=======`/`>>>>>>>` leaves the base marker in (2026-12-17, caught on read-back). Grep all four kinds before committing.
 16. **Read a helper's "nothing to convert" against the pictures.** e2 said there were no loose panels, but the radio lists beside a tiled group clashed; only the slot picture showed it.
 17. **Don't guess menu paths in look lists** for the owner; name the screen and the state.
+18. **A new gallery section meets axe for the first time:** expect old a11y bugs to surface (AW-REST: profiles-backups label mismatch). Plan a small fix slot.
+19. **`--update-snapshots=all` rewrites pictures that are within tolerance** (frame-dark 6 px). Before keeping an unexpected rewrite, restore it and run with no update twice.
 
 ## 9. Contracts to keep in every AW step
 - `data-app-frame` and `data-narrow` on the frame root.
