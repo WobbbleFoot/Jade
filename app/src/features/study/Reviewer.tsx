@@ -100,12 +100,15 @@ const BLANK_CARD: RenderedCard = {
  * `--study-answer-margin` token (tokens.css), read at run time. The token is a `calc()`, and a
  * custom property's computed value keeps it unevaluated ("calc(4px * 2)"), so the card area takes
  * it as its `scroll-padding-top`, which the browser resolves to px. Without a stylesheet (jsdom)
- * that is empty: the token's value today, 8.
+ * that is empty: then `ANSWER_MARGIN`.
  */
 function answerMargin(area: HTMLElement): number {
   const px = parseFloat(getComputedStyle(area).scrollPaddingTop);
-  return Number.isNaN(px) ? 8 : px;
+  return Number.isNaN(px) ? ANSWER_MARGIN : px;
 }
+
+/** `--study-answer-margin` at text scale 1, in px (answer-margin.test.ts keeps the two equal). */
+export const ANSWER_MARGIN = 8;
 
 /** The next card fades in over the card duration (§2.5: within 120 ms, no movement). */
 const SLOT_FADE_IN = "transition-opacity duration-(--motion-dur-card) ease-fade";
