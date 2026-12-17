@@ -11,6 +11,8 @@ import { AlertCircle, Mic, MicOff, Play, Square } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "../../../design/primitives/Button";
 import { Dialog } from "../../../design/primitives/Dialog";
+import { TILE_ON_SHEET, TILE_PADDING } from "../../../design/primitives/Tile";
+import { cx } from "../../../design/primitives/cx";
 import {
   browserRecorderEnv,
   type RecorderEnv,
@@ -77,8 +79,8 @@ function Notice({
   return (
     <div role="alert" className="flex flex-col items-center gap-2 py-2 text-center">
       <span className="text-label-3">{icon}</span>
-      <p className="text-headline text-label">{title}</p>
-      <p className="text-body text-label-2">{body}</p>
+      <p className="text-reading font-semibold text-label">{title}</p>
+      <p className="text-reading text-label-2">{body}</p>
       {children}
     </div>
   );
@@ -193,7 +195,7 @@ function RecorderBody({
     case "starting":
       return (
         <div className="flex flex-col gap-3">
-          <p role="status" className="text-body text-label-2">
+          <p role="status" className="text-reading text-label-2">
             {S.starting}
           </p>
           <div className="flex justify-end">
@@ -206,35 +208,39 @@ function RecorderBody({
     case "recording":
       return (
         <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <Mic aria-hidden className="text-danger-text" />
-            <span className="flex-1 text-body text-label">{S.recording}</span>
-            <span
-              className="text-body text-label-2 tabular-nums"
-              aria-label={S.elapsed(formatElapsed(elapsed))}
-            >
-              {formatElapsed(elapsed)}
-            </span>
-          </div>
-          <div
-            role="meter"
-            aria-label={S.level}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(level * 100)}
-            className="h-2 overflow-hidden rounded-full bg-fill-3"
-          >
-            {/* Transform only, no transition: the meter is data, so it needs no Reduce Motion variant. */}
+          <div data-tile="" className={cx(TILE_ON_SHEET, TILE_PADDING.md, "flex flex-col gap-3")}>
+            <div className="flex items-center gap-2">
+              <Mic aria-hidden className="text-danger-text" />
+              <span className="flex-1 text-reading text-label">{S.recording}</span>
+              <span
+                className="text-reading text-label-2 tabular-nums"
+                aria-label={S.elapsed(formatElapsed(elapsed))}
+              >
+                {formatElapsed(elapsed)}
+              </span>
+            </div>
+            {/* The track takes the stronger fill so it stays visible on the sheet tile (--fill-3). */}
             <div
-              className="h-full origin-left rounded-full bg-accent rtl:origin-right"
-              style={{ transform: `scaleX(${level.toFixed(3)})` }}
-            />
+              role="meter"
+              aria-label={S.level}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(level * 100)}
+              className="h-2 overflow-hidden rounded-full bg-fill-1"
+            >
+              {/* Transform only, no transition: the meter is data, so it needs no Reduce Motion variant. */}
+              <div
+                className="h-full origin-left rounded-full bg-accent rtl:origin-right"
+                style={{ transform: `scaleX(${level.toFixed(3)})` }}
+              />
+            </div>
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="plain" onClick={close}>
               {S.cancel}
             </Button>
             <Button
+              variant="primary"
               onClick={() => {
                 void stop();
               }}
@@ -251,14 +257,18 @@ function RecorderBody({
       const rec = phase.recording;
       return (
         <div className="flex flex-col gap-3">
-          <p className="text-body text-label-2">{mode === "compare" ? S.reviewVoice : S.review}</p>
-          {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-          <audio controls src={rec.url} aria-label={S.playback} className="w-full" />
-          {saveFailed && (
-            <p role="alert" className="text-footnote text-danger-text">
-              {S.saveFailed}
+          <div data-tile="" className={cx(TILE_ON_SHEET, TILE_PADDING.md, "flex flex-col gap-3")}>
+            <p className="text-reading text-label-2">
+              {mode === "compare" ? S.reviewVoice : S.review}
             </p>
-          )}
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+            <audio controls src={rec.url} aria-label={S.playback} className="w-full" />
+            {saveFailed && (
+              <p role="alert" className="text-ui text-danger-text">
+                {S.saveFailed}
+              </p>
+            )}
+          </div>
           <div className="flex flex-wrap justify-end gap-2">
             {mode === "compare" && onPlayCard && (
               <Button variant="plain" onClick={onPlayCard}>
@@ -269,11 +279,16 @@ function RecorderBody({
             <Button variant="plain" disabled={busy} onClick={retry}>
               {S.retry}
             </Button>
-            <Button variant="plain" disabled={busy} onClick={close}>
+            <Button
+              variant={mode === "compare" ? "primary" : "plain"}
+              disabled={busy}
+              onClick={close}
+            >
               {mode === "compare" ? S.close : S.discard}
             </Button>
             {mode === "insert" && (
               <Button
+                variant="primary"
                 disabled={busy}
                 onClick={() => {
                   void insert(rec);
@@ -298,10 +313,14 @@ function RecorderBody({
           body={copy.body}
         >
           <div className="flex gap-2 pt-1">
-            <Button variant="plain" onClick={close}>
+            <Button variant={k === "unavailable" ? "primary" : "plain"} onClick={close}>
               {S.close}
             </Button>
-            {k !== "unavailable" && <Button onClick={retry}>{S.tryAgain}</Button>}
+            {k !== "unavailable" && (
+              <Button variant="primary" onClick={retry}>
+                {S.tryAgain}
+              </Button>
+            )}
           </div>
         </Notice>
       );

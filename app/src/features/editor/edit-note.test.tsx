@@ -193,6 +193,43 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
   });
 });
 
+// AW-WORK-c1 (DESIGN_SYSTEM §5.4, §3 Tile "On a sheet or dialog"): on the sheet, grouped content
+// is a tile in the quiet fill, and no old type token or retired shadow is left.
+const OLD_TYPE =
+  /(^|\s)(text-(body|callout|footnote|headline|subheadline|large-title|title-[123])|shadow-raised)(\s|$)/;
+const oldTokenClasses = () =>
+  [...document.body.querySelectorAll("[class]")]
+    .map((el) => el.getAttribute("class") ?? "")
+    .filter((c) => OLD_TYPE.test(c));
+
+describe("EditNoteSheet look (AW-WORK-c1)", { timeout: 30_000 }, () => {
+  it("shows the conflict as a tile on the sheet, with new type tokens only", async () => {
+    const notesUpdate = vi.fn(() =>
+      Promise.resolve({
+        status: "error" as const,
+        error: { kind: "Conflict" as const, message: "stale mtime" },
+      }),
+    );
+    renderSheet({ api: withApi({ notesUpdate }) });
+    await typeInto("Front", "mine");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const banner = (await screen.findByText(/This note changed elsewhere/)).closest("[role=alert]");
+    expect(banner).toHaveAttribute("data-tile");
+    expect(banner).toHaveClass("bg-fill-3");
+    expect(banner?.className).not.toMatch(/(^|\s)ring-separator(\s|$)/);
+    expect(oldTokenClasses()).toEqual([]);
+  });
+
+  it("uses new type tokens in the load error", async () => {
+    const notesGet = vi.fn(() =>
+      Promise.resolve({ status: "error" as const, error: { kind: "Db" as const, message: "x" } }),
+    );
+    renderSheet({ api: withApi({ notesGet }) });
+    await screen.findByText("This note couldn’t be loaded.");
+    expect(oldTokenClasses()).toEqual([]);
+  });
+});
+
 describe("in the reviewer", { timeout: 30_000 }, () => {
   it("opens from the Edit action and re-shows the same card after saving", async () => {
     const f = fakeApi(3);

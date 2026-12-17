@@ -298,6 +298,54 @@ describe("Add window", { timeout: 30_000 }, () => {
   });
 });
 
+describe("Add look (AW-WORK-c2, DESIGN_SYSTEM §5.4, §2.2, §2.3)", { timeout: 30_000 }, () => {
+  const OLD_TYPE =
+    /(^|\s)(text-(body|callout|footnote|headline|subheadline|title-[123]|large-title|numeral-xl)|shadow-raised)(\s|$)/;
+  const classes = (el: Element) => (el.getAttribute("class") ?? "").split(/\s+/);
+  /** Every element, the field editor included (AW-WORK-c1 moved it to the new look too). */
+  const ownElements = (root: ParentNode) => {
+    // The field editor rendered, so the check covers it.
+    expect(screen.getByRole("group", { name: "Fields" })).toBeInTheDocument();
+    return [...root.querySelectorAll("[class]")];
+  };
+
+  it("uses no old type token, in the window, the warning and the preview", async () => {
+    const { container } = renderAdd({ onShowDuplicates: vi.fn() });
+    await typeInto("Front", "el perro");
+    await screen.findByText("A note with this first field already exists.");
+    await userEvent.keyboard("{Control>}p{/Control}");
+    await screen.findByRole("complementary", { name: "Preview" });
+    const old = ownElements(container)
+      .map((el) => el.getAttribute("class") ?? "")
+      .filter((c) => OLD_TYPE.test(c));
+    expect(old).toEqual([]);
+  });
+
+  it("has exactly one primary pill, Add", async () => {
+    renderAdd();
+    await findField("Front");
+    const primary = document.querySelectorAll('[data-variant="primary"]');
+    expect(primary).toHaveLength(1);
+    expect(primary[0]).toHaveTextContent("Add");
+  });
+
+  it("draws no outlined box: hairlines mark bands and panes only", async () => {
+    const { container } = renderAdd({ onShowDuplicates: vi.fn() });
+    await typeInto("Front", "el perro");
+    await screen.findByText("A note with this first field already exists.");
+    await userEvent.keyboard("{Control>}p{/Control}");
+    await screen.findByRole("complementary", { name: "Preview" });
+    // A separator-coloured outline all round is a box; a text field's control-border outline stays (§2.3).
+    const boxed = ownElements(container).filter((el) => {
+      const c = classes(el);
+      const outline = c.includes("border") || c.some((k) => /^ring(-\d+)?$/.test(k));
+      return outline && (c.includes("border-separator") || c.includes("ring-separator"));
+    });
+    expect(boxed.map((el) => el.getAttribute("class"))).toEqual([]);
+    expect(container.querySelector(".max-w-3xl")).toBeNull();
+  });
+});
+
 type Rendered = Awaited<ReturnType<typeof commands.renderNotePreview>>;
 
 describe("preview of blank fields (CARDSTAB-PREVIEW-FILL)", { timeout: 30_000 }, () => {

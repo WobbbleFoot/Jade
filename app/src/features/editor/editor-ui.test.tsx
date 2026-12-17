@@ -315,6 +315,53 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
   });
 });
 
+// AW-WORK-c1 (DESIGN_SYSTEM §5.4 "Look:", §2.2 map, §2.3 flat surfaces): the editor in the new
+// type and surface tokens.
+const OLD_TYPE =
+  /(^|\s)(text-(body|callout|footnote|headline|subheadline|large-title|title-[123])|shadow-raised)(\s|$)/;
+
+describe("NoteEditor look (AW-WORK-c1)", { timeout: 20_000 }, () => {
+  it("uses no old type token or retired shadow anywhere in its tree", async () => {
+    const { container } = renderThemed(
+      <Harness
+        fields={[
+          { name: "Front" },
+          { name: "Back", collapsed: true },
+          { name: "Plain", plainText: true },
+        ]}
+        initial={["word", "", ""]}
+      />,
+    );
+    await focusField("Front");
+    await screen.findByRole("toolbar", { name: "Formatting for Front" });
+    const offenders = [...container.querySelectorAll("[class]")]
+      .map((el) => el.getAttribute("class") ?? "")
+      .filter((c) => OLD_TYPE.test(c));
+    expect(offenders).toEqual([]);
+  });
+
+  it("draws the format bar as a flat pill strip: no shadow at rest", async () => {
+    renderThemed(<Harness fields={FIELDS} initial={["word", ""]} />);
+    await focusField("Front");
+    const bar = await screen.findByRole("toolbar", { name: "Formatting for Front" });
+    expect(bar.className).not.toMatch(/(^|\s)shadow-/);
+    expect(bar).toHaveClass("rounded-full", "bg-fill-3");
+  });
+
+  it("sets field labels in ui and field text in reading", () => {
+    renderThemed(
+      <Harness
+        fields={[{ name: "Front" }, { name: "Plain", plainText: true }]}
+        initial={["word", ""]}
+      />,
+    );
+    expect(screen.getByText("Front", { selector: "span" })).toHaveClass("text-ui", "text-label-2");
+    expect(screen.getByText("Tags", { selector: "span" })).toHaveClass("text-ui", "text-label-2");
+    expect(hostOf("Front")).toHaveClass("text-reading");
+    expect(screen.getByRole("textbox", { name: "Plain" })).toHaveClass("text-reading");
+  });
+});
+
 // MEDIA-URL-WIRE: a stored `<img src="x.png">` names a collection media file. The editor shows it
 // through the media protocol, never relative to the app document, and stores the name unchanged.
 describe("FieldEditor media pictures", { timeout: 20_000 }, () => {

@@ -54,7 +54,7 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
 
   return (
     <section aria-label={STRINGS.preview} className="flex min-h-0 w-full flex-1 flex-col gap-3 p-4">
-      <p className="text-callout text-label-2">
+      <p className="text-ui text-label-2">
         {ords.length === 0 ? STRINGS.previewNone : STRINGS.previewTitle(ords.length)}
       </p>
       {ords.length > 1 && (
@@ -70,7 +70,7 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
       )}
       {ords.length > 0 &&
         (card.state === "error" ? (
-          <p role="alert" className="text-callout text-danger-text">
+          <p role="alert" className="text-ui text-danger-text">
             {STRINGS.previewFailed}
           </p>
         ) : card.state === "ok" ? (
@@ -82,7 +82,7 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
             platform={resolved.platform}
             autoplay={false}
             title={STRINGS.previewFrame(nameFor(ord))}
-            className="min-h-64 w-full flex-1 rounded-md ring-1 ring-separator"
+            className="min-h-64 w-full flex-1 rounded-md"
           />
         ) : (
           <Loading label={STRINGS.loading} />
@@ -198,7 +198,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-separator px-4 py-3">
           <div className="flex min-w-48 flex-1 flex-col gap-1">
-            <span id="add-notetype" className="text-footnote text-label-2">
+            <span id="add-notetype" className="text-ui text-label-2">
               {STRINGS.notetype}
             </span>
             <Combobox
@@ -213,7 +213,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
             />
           </div>
           <div className="flex min-w-48 flex-1 flex-col gap-1">
-            <span id="add-deck" className="text-footnote text-label-2">
+            <span id="add-deck" className="text-ui text-label-2">
               {STRINGS.deck}
             </span>
             <Combobox
@@ -262,7 +262,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
           </div>
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-4">
+          <div className="mx-auto flex w-full max-w-measure flex-col gap-3 p-4">
             {occlusion ? (
               d.deckId === null ? null : (
                 <OcclusionNoteEditorLazy
@@ -311,7 +311,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
             {!occlusion && warningKey && (
               <div
                 role="status"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-content px-3 py-2 text-callout text-warning-text ring-1 ring-separator"
+                className="flex flex-wrap items-center justify-between gap-2 text-ui text-warning-text"
               >
                 <span>{STRINGS.warnings[warningKey]}</span>
                 {a.check === "duplicate" && onShowDuplicates && (

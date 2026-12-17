@@ -188,7 +188,7 @@ function FormatBar({
     <div
       role="toolbar"
       aria-label={f.toolbar(name)}
-      className="flex flex-wrap items-center gap-0.5 rounded-md bg-elevated p-0.5 shadow-raised"
+      className="flex flex-wrap items-center gap-0.5 rounded-full bg-fill-3 p-0.5"
     >
       {btn(
         f.bold,
@@ -345,7 +345,7 @@ function LinkDialog({
         </>
       }
     >
-      <label className="flex flex-col gap-1 text-body text-label">
+      <label className="flex flex-col gap-1 text-ui text-label-2">
         {s.url}
         <TextField
           value={url}
@@ -361,7 +361,7 @@ function LinkDialog({
         />
       </label>
       {invalid && (
-        <p role="alert" className="pt-1 text-footnote text-danger-text">
+        <p role="alert" className="pt-1 text-ui text-danger-text">
           {s.invalid}
         </p>
       )}
@@ -409,7 +409,7 @@ function MathDialog({
         </>
       }
     >
-      <label className="flex flex-col gap-1 text-body text-label">
+      <label className="flex flex-col gap-1 text-ui text-label-2">
         {s.latex}
         <textarea
           value={latex}
@@ -418,11 +418,11 @@ function MathDialog({
           onChange={(e) => {
             setLatex(e.target.value);
           }}
-          className="rounded-sm bg-content p-2 font-mono text-body text-label ring-1 ring-separator focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+          className="rounded-sm bg-content p-2 font-mono text-reading text-label ring-1 ring-control-border focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
         />
       </label>
       {/* Source preview; typeset rendering happens in the card frame (MathJax is not in the app DOM). */}
-      <p className="pt-2 text-footnote text-label-2">
+      <p className="pt-2 text-fine text-label-2">
         {s.preview}: <code className="font-mono text-label">{source}</code>
       </p>
     </Dialog>
@@ -560,10 +560,7 @@ export function FieldEditor({
         >
           <ChevronDown aria-hidden className={collapsed ? "-rotate-90 rtl:rotate-90" : undefined} />
         </IconButton>
-        <span
-          id={labelId}
-          className="min-w-0 flex-1 truncate text-subheadline font-semibold text-label-2"
-        >
+        <span id={labelId} className="min-w-0 flex-1 truncate text-ui text-label-2">
           {name}
         </span>
         {!plainText && (
@@ -621,7 +618,7 @@ export function FieldEditor({
             onChange={(e) => {
               onChange(e.target.value);
             }}
-            className="field-editor min-h-9 w-full resize-y rounded-md bg-content px-3 py-2 text-body text-label ring-1 ring-separator focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+            className="field-editor min-h-9 w-full resize-y rounded-sm bg-content px-3 py-2 text-reading text-label ring-1 ring-control-border focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
             style={font ? { fontFamily: font } : undefined}
           />
         ) : (
@@ -656,7 +653,7 @@ export function FieldEditor({
                 else editor.view.pasteText(e.clipboardData.getData("text/plain"), e.nativeEvent);
               }}
               className={cx(
-                "field-editor rounded-md bg-content text-body text-label ring-1 ring-separator focus-within:ring-2 focus-within:ring-accent [&_.ProseMirror]:min-h-9 [&_.ProseMirror]:px-3 [&_.ProseMirror]:py-2 [&_.ProseMirror]:outline-none",
+                "field-editor rounded-sm bg-content text-reading text-label ring-1 ring-control-border focus-within:ring-2 focus-within:ring-accent [&_.ProseMirror]:min-h-9 [&_.ProseMirror]:px-3 [&_.ProseMirror]:py-2 [&_.ProseMirror]:outline-none",
                 // Whatever a field shows stays inside the field's box (SEC-S03).
                 "overflow-auto contain-paint [&_img]:max-w-full",
                 // Links are shown as links but go nowhere (no href); the tooltip shows the target.
@@ -671,7 +668,7 @@ export function FieldEditor({
             />
             {source && (
               <Suspense
-                fallback={<p className="px-3 py-2 text-footnote text-label-2">{s.htmlLoading}</p>}
+                fallback={<p className="px-3 py-2 text-fine text-label-2">{s.htmlLoading}</p>}
               >
                 <HtmlSourceEditor
                   value={html}
@@ -685,7 +682,7 @@ export function FieldEditor({
           </>
         )}
       </div>
-      {collapsed && <p className="ps-8 text-footnote text-label-2">{s.collapsed}</p>}
+      {collapsed && <p className="ps-8 text-fine text-label-2">{s.collapsed}</p>}
       {!plainText && editor && (
         <RecorderDialog
           open={recordOpen}
@@ -699,7 +696,7 @@ export function FieldEditor({
         />
       )}
       {mediaError && (
-        <p role="alert" className="text-footnote text-danger-text">
+        <p role="alert" className="text-ui text-danger-text">
           {s.mediaFailed}
         </p>
       )}
