@@ -692,6 +692,11 @@ describe("keys on the bar's buttons", () => {
 });
 
 describe("CardTimer", () => {
+  // AW-CLEAN-c1: a throw before the inline switch back must not leave later tests on fake timers.
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("counts per card and restarts on the next one", () => {
     vi.useFakeTimers();
     let now = 0;
