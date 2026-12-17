@@ -124,19 +124,31 @@ impl Collection {
                 } else {
                     self.compute_memory_state(&card, &config.inner, fsrs)?
                 };
+                // Anki `update_memory_state_for_itemless_cards` (rslib scheduler/fsrs/
+                // memory_state.rs:284-300, closure :166-176): a non-new card whose revlog
+                // yields no FSRS item (e.g. Manual-only) keeps no state but gets `dr` and
+                // `decay`; a card with no revlog rows is never touched.
+                let itemless = state.is_none()
+                    && card.ctype != CardType::New
+                    && !self.get_revlog_for_card(card.id)?.is_empty();
+                if state.is_none() && card.ctype != CardType::New && !itemless {
+                    continue;
+                }
                 card.data.fsrs_stability = state.map(|m| round_to_places(m.stability, 4));
                 card.data.fsrs_difficulty = state.map(|m| round_to_places(m.difficulty, 3));
                 // Anki stores `dr` and `decay` together (rslib/src/scheduler/fsrs/
                 // memory_state.rs:139-154, :396-402), rounded as written
                 // (rslib/src/storage/card/data.rs:93-112) so an unchanged card isn't rewritten.
-                card.data.fsrs_desired_retention = match state {
-                    Some(_) => Some(round_to_places(
+                let stores_dr = state.is_some() || itemless;
+                card.data.fsrs_desired_retention = if stores_dr {
+                    Some(round_to_places(
                         self.card_desired_retention(&card, &config.inner)?,
                         2,
-                    )),
-                    None => None,
+                    ))
+                } else {
+                    None
                 };
-                card.data.fsrs_decay = state.map(|_| round_to_places(fsrs.decay(), 3));
+                card.data.fsrs_decay = stores_dr.then(|| round_to_places(fsrs.decay(), 3));
                 if state.is_some() && card.data.last_review_time.is_none() {
                     card.data.last_review_time = self.last_answer_time(&card)?;
                 }

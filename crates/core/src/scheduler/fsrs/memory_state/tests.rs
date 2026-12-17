@@ -370,6 +370,84 @@ fn recompute_stores_dr_and_decay_rounded_and_is_idempotent() {
     );
 }
 
+/// A Manual-only revlog row (no graded answers) for the card.
+fn add_manual_only(col: &mut Collection, card: CardId) {
+    let day_start = col.timing_today().unwrap().next_day_at.0 - DAY;
+    let mut entry = RevlogEntry {
+        id: RevlogId((day_start - 3 * DAY + 3_600) * 1000),
+        card_id: card,
+        button_chosen: 0,
+        interval: 20,
+        ease_factor: 2500,
+        review_kind: RevlogReviewKind::Manual,
+        ..RevlogEntry::default()
+    };
+    col.transact(Op::SkipUndo, |col| col.add_revlog_entry(&mut entry))
+        .unwrap();
+}
+
+/// Anki 26.09.4 update_memory_state_for_itemless_cards (rslib scheduler/fsrs/memory_state.rs:
+/// 284-300, closure :166-176): a non-new card whose revlog yields no FSRS item (Manual-only)
+/// gets `dr` and `decay` but no state. Probe `.claude/tmp/SCHED-PLANS/p1.py`:
+/// `{"dr":0.9,"decay":0.154}`.
+#[test]
+fn recompute_itemless_card_gets_dr_and_decay_without_state() {
+    let mut col = col();
+    let card = add_card(&mut col, CardType::Review, CardQueue::Review);
+    add_manual_only(&mut col, card.id);
+    let out = col
+        .recompute_memory_states(FsrsScope::Preset(DeckConfigId(1)), &JobContext::none())
+        .unwrap();
+    assert_eq!(out.output, 1);
+    let data = stored(&col, card.id).data;
+    assert_eq!(data.memory_state(), None);
+    assert_eq!(data.fsrs_desired_retention, Some(0.9));
+    assert_eq!(data.fsrs_decay, Some(0.154));
+    let again = col
+        .recompute_memory_states(FsrsScope::Preset(DeckConfigId(1)), &JobContext::none())
+        .unwrap();
+    assert_eq!(again.output, 0, "a second recompute writes no card");
+}
+
+/// Same Anki path (:284-300, partition :155-165): a non-new card with NO revlog rows is never
+/// touched, so a stored `dr`/`decay` stays (p1.py `norev`: `{}` untouched).
+#[test]
+fn recompute_card_without_revlog_is_left_untouched() {
+    let mut col = col();
+    let card = add_card(&mut col, CardType::Review, CardQueue::Review);
+    let mut stale = stored(&col, card.id);
+    stale.data.fsrs_desired_retention = Some(0.8);
+    stale.data.fsrs_decay = Some(0.2);
+    col.transact(Op::SkipUndo, |col| col.update_card(&stale))
+        .unwrap();
+    let out = col
+        .recompute_memory_states(FsrsScope::Preset(DeckConfigId(1)), &JobContext::none())
+        .unwrap();
+    assert_eq!(out.output, 0);
+    let data = stored(&col, card.id).data;
+    assert_eq!(data.fsrs_desired_retention, Some(0.8));
+    assert_eq!(data.fsrs_decay, Some(0.2));
+}
+
+/// The itemless card's `dr` is the home deck's override, rounded to 2 places (:166-176).
+#[test]
+fn recompute_itemless_card_uses_deck_retention_rounded() {
+    let mut col = col();
+    let mut deck = col.get_deck(DeckId(1)).unwrap().unwrap();
+    if let crate::decks::DeckKind::Normal(n) = &mut deck.kind {
+        n.desired_retention = Some(0.8123);
+    }
+    col.update_deck(deck).unwrap();
+    let card = add_card(&mut col, CardType::Review, CardQueue::Review);
+    add_manual_only(&mut col, card.id);
+    col.recompute_memory_states(FsrsScope::Preset(DeckConfigId(1)), &JobContext::none())
+        .unwrap();
+    let data = stored(&col, card.id).data;
+    assert_eq!(data.memory_state(), None);
+    assert_eq!(data.fsrs_desired_retention, Some(0.81));
+    assert_eq!(data.fsrs_decay, Some(0.154));
+}
+
 /// Long jobs observe cancellation; the transaction rolls back.
 #[test]
 fn recompute_memory_states_cancels() {
