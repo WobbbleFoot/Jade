@@ -302,10 +302,11 @@ describe("Add look (AW-WORK-c2, DESIGN_SYSTEM §5.4, §2.2, §2.3)", { timeout: 
   const OLD_TYPE =
     /(^|\s)(text-(body|callout|footnote|headline|subheadline|title-[123]|large-title|numeral-xl)|shadow-raised)(\s|$)/;
   const classes = (el: Element) => (el.getAttribute("class") ?? "").split(/\s+/);
-  /** The window's own elements: the field editor (features/editor) moves in its own steps. */
+  /** Every element, the field editor included (AW-WORK-c1 moved it to the new look too). */
   const ownElements = (root: ParentNode) => {
-    const editor = screen.queryByRole("group", { name: "Fields" })?.parentElement ?? null;
-    return [...root.querySelectorAll("[class]")].filter((el) => !editor?.contains(el));
+    // The field editor rendered, so the check covers it.
+    expect(screen.getByRole("group", { name: "Fields" })).toBeInTheDocument();
+    return [...root.querySelectorAll("[class]")];
   };
 
   it("uses no old type token, in the window, the warning and the preview", async () => {
