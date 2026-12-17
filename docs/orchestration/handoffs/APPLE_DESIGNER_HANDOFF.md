@@ -8,17 +8,15 @@ The full event record is `docs/orchestration/notes/apple-designer-log.md` (appen
 
 ---
 
-## 0. NEXT STEPS, in order (2026-12-17 ~04:20Z; main = 2e0dae00)
+## 0. NEXT STEPS, in order (2026-12-17 ~04:45Z; main = 2e0dae00)
 **Master is master [a01960]** (reply to the `from=` socket). Temp files only in `/home/wobbblefoot/Projects/project-hercules/.claude/tmp/<task>/`. Before Playwright: load < 4, `free -g` ≥ 6 G, `ls ~/.cache/ms-playwright/chromium_headless_shell-1255` exists (gstack's Playwright 1259 pruned it once; if it vanishes, STOP and tell the master, don't reinstall), and only in a master-granted slot.
 
 Done today: AW-WORK-a `94f10d72`, AW-WORK-b `d2dbe664` (owner "lgtm" each), FLAKE-WARM-FRESH `2e0dae00` (CI pending at the time of writing → MERGE-UNLOCK when green).
 
-### Step A: AW-WORK-c (P19.08 part c: Add/Edit, occlusion, recorder), built, needs the slot
-- Branch `agent/apple-designer/AW-WORK-c` (c1 field editor 1b1618d6, c2 AddWindow 1fcb56bb, c3 occlusion + RecorderDialog d3596872, my add.test widening, walker + 12 sections, origin/main merged in). Plan `notes/apple-designer-plan-20c-aw-work-c.md` (PLAN-OK; red lines: sanitise/render untouched, IO canvas geometry pinned by a guard test).
-- Gates done: quick PASS; add+editor 577/577; G7 2,458,867 / 546,137; old-token grep 0.
-- Slot requested: visual update add-window*, note-editor*, occlusion* (view each; check warning-text on fill-3 in EditNoteSheet; format bar wrap shape) → walker + a11y + axe (if a section has > 1 primary, move it to MIGRATED) → e2e occlusion-editor, image-occlusion-review, editor-field-display.security, keyboard.flows, windows.
-- Then: write `reports/AW-WORK-c.md` (pattern: reports/AW-WORK-b.md), LOOK-NEEDED to the master, the owner's look, MERGE-LOCK, §12.
-- Named for the report: the canvas wrapper keeps its outlined box (red line); the field outline is now ring-control-border (= TextField); hints in label-2 for 12 px contrast.
+### Step A: AW-WORK-c (P19.08 part c) waits for the owner's look
+- Branch `agent/apple-designer/AW-WORK-c`, head 135b71f0. Report `reports/AW-WORK-c.md` (parts, gates, slot: pictures bb6e7c72 24/36 changed + viewed, no-update 36/36, e2e 1553/1553). LOOK-NEEDED sent to the master (5 checks; calls: field outline = TextField, IO canvas outline kept).
+- FLAKE-WARM-FRESH merged 2e0dae00, CI green, unlocked.
+- Next: the owner's answer via the master → MERGE-LOCK → §12 (merge origin/main first; gates: quick on add/editor + G7; expect a walker conflict only if another part merged first).
 
 ### Step B: AW-WORK-d (Note types + MenuItem aria-describedby passthrough → wire LASTONE's lastOneId), then AW-WORK-e (Import/Export/Maintenance/Profiles + IMPORT-FIRSTFIELD-COMMENT)
 Plan 20 covers both; write a 20d/20e detail file like 20c, send for PLAN-OK, 3 helpers each (COMMON at `.claude/tmp/aw-work-c/COMMON.md`, copy to -d/-e). The master asked to run parts in parallel where they don't overlap.
