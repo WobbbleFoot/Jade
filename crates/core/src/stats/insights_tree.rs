@@ -8,11 +8,11 @@
 //! - All "now" values come from `timing_today()` (the injected clock).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use rusqlite::types::Value;
 
-use super::graphs::{ANSWERS, DAY_SECS, MATURE_DAYS, TRUE_RETENTION_ROWS, revlog_day_sql, to_u32};
+use super::graphs::{ANSWERS, DAY_SECS, MATURE_DAYS, TRUE_RETENTION_ROWS, to_u32};
 use super::insights::{
     DailySeries, DeckInsights, InsightsNode, InsightsPeriod, InsightsTree, MasteryMethod,
     RetentionKpi,
@@ -29,6 +29,47 @@ use crate::scheduler::timing::SchedTimingToday;
 const WINDOW: usize = 60;
 const HOME_DECK: &str = "COALESCE(NULLIF(c.odid, 0), c.did)";
 /// Forecast slots: study days 1..=7 individually, then one slot for days 8..=30.
+/// What the Deck screen needs beyond the per-day aggregates, gathered in the same revlog pass
+/// (so a deck's insights read its own cards' revlog rows once): every study day with a counted
+/// answer, and the `time` of the answers since `since_ms` (for the median).
+struct PassExtras {
+    since_ms: i64,
+    days: BTreeSet<i64>,
+    times: Vec<i64>,
+}
+
+impl PassExtras {
+    fn new(since_ms: i64) -> Self {
+        Self {
+            since_ms,
+            days: BTreeSet::new(),
+            times: Vec::new(),
+        }
+    }
+
+    /// Median `time` in seconds: the middle value, or the mean of the two middle ones
+    /// (`(a + b) / 2` in f64, then ms to s), as the SQL OFFSET reads did.
+    fn median_secs(&mut self) -> Option<f32> {
+        let n = self.times.len();
+        if n == 0 {
+            return None;
+        }
+        self.times.sort_unstable();
+        let at = |i: usize| self.times.get(i).copied().unwrap_or(0) as f64;
+        let ms = if n % 2 == 1 {
+            at(n / 2)
+        } else {
+            (at(n / 2 - 1) + at(n / 2)) / 2.0
+        };
+        Some(f32_of(ms / 1000.0))
+    }
+
+    fn streaks(&self) -> (u32, u32) {
+        let days: Vec<i64> = self.days.iter().copied().collect();
+        streaks(&days)
+    }
+}
+
 const FORECAST_SLOTS: usize = 8;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -215,7 +256,7 @@ impl Collection {
     pub(crate) fn insights_tree_inner(&self, period: InsightsPeriod) -> Result<InsightsTree> {
         let timing = self.timing_today()?;
         let fsrs = self.get_preferences()?.fsrs;
-        let rolled = self.rolled_decks(&timing, fsrs, None)?;
+        let rolled = self.rolled_decks(&timing, fsrs, None, None)?;
         let secs = self.secs_per_card()?;
         let nodes = rolled
             .iter()
@@ -260,14 +301,17 @@ impl Collection {
                     .is_some_and(|d| !d.is_filtered())
             })
             .collect();
-        let rolled = self.rolled_decks(&timing, fsrs, Some(&subtree))?;
+        let len = period.days();
+        let mut extras = PassExtras::new(
+            (timing.next_day_at.0 - i64::try_from(len).unwrap_or(7) * DAY_SECS) * 1000,
+        );
+        let rolled = self.rolled_decks(&timing, fsrs, Some(&subtree), Some(&mut extras))?;
         let secs = self.secs_per_card()?;
         let me = rolled
             .iter()
             .find(|r| r.deck_id == deck_id)
             .ok_or_else(|| AppError::not_found(format!("deck {deck_id} not found")))?;
         let node = node_of(me, period, fsrs, secs);
-        let len = period.days();
         let agg = &me.agg;
         let cur = agg.window(WINDOW - len, WINDOW);
         let active = agg.active_days(WINDOW - len, WINDOW);
@@ -282,13 +326,13 @@ impl Collection {
                 .collect(),
         };
         let (streak_days, longest_streak_days) = if include_streak {
-            let (s, l) = self.deck_streaks(&timing, &subtree)?;
+            let (s, l) = extras.streaks();
             (Some(s), Some(l))
         } else {
             (None, None)
         };
         Ok(DeckInsights {
-            median_secs: self.median_secs(&timing, &subtree, len)?,
+            median_secs: extras.median_secs(),
             time_7d_ms: agg.window(WINDOW - 7, WINDOW).time_ms,
             time_30d_ms: agg.window(WINDOW - 30, WINDOW).time_ms,
             reviews_per_active_day: (active > 0)
@@ -314,6 +358,7 @@ impl Collection {
         timing: &SchedTimingToday,
         fsrs: bool,
         scope: Option<&[DeckId]>,
+        extras: Option<&mut PassExtras>,
     ) -> Result<Vec<Rolled>> {
         let tree = self.deck_tree()?;
         let mut base = HashMap::new();
@@ -326,7 +371,7 @@ impl Collection {
                 base.insert(deck.id, target);
             }
         }
-        let key = if scope.is_none() {
+        let key = if scope.is_none() && extras.is_none() {
             self.cache_key(timing, fsrs, &base)?
         } else {
             None
@@ -335,7 +380,7 @@ impl Collection {
         let own = match cached {
             Some(own) => own,
             None => {
-                let mut own = self.home_aggregates(timing, scope)?;
+                let mut own = self.home_aggregates(timing, scope, extras)?;
                 self.add_targets(&base, scope, &mut own)?;
                 if fsrs {
                     self.add_retrievability(scope, &mut own)?;
@@ -392,6 +437,7 @@ impl Collection {
         &self,
         timing: &SchedTimingToday,
         scope: Option<&[DeckId]>,
+        mut extras: Option<&mut PassExtras>,
     ) -> Result<HashMap<DeckId, Agg>> {
         let nda = timing.next_day_at.0;
         let today = i64::from(timing.days_elapsed);
@@ -453,13 +499,13 @@ impl Collection {
         // Column 3: whether the row counts toward retention (Anki's true-retention rule).
         // COALESCE: a NULL `lastIvl`/`factor` in a damaged file makes the rule NULL; such a row
         // is not a retention row, and must not fail the whole scan.
-        let revlog_sql = format!(
-            "SELECT r.cid, r.id, r.ease, COALESCE(({TRUE_RETENTION_ROWS}), 0), r.time \
-             FROM revlog r \
-             WHERE {ANSWERS}"
-        );
+        let revlog_sql = revlog_pass_sql(scope.is_some());
         let mut stmt = self.storage.db().prepare_cached(&revlog_sql)?;
-        let mut rows = stmt.query([])?;
+        let mut rows = if scope.is_some() {
+            stmt.query(rusqlite::params![param])?
+        } else {
+            stmt.query([])?
+        };
         while let Some(row) = rows.next()? {
             let Some(deck) = home.get(&row.get::<_, i64>(0)?) else {
                 continue;
@@ -467,14 +513,21 @@ impl Collection {
             let id: i64 = row.get(1)?;
             let ease: i64 = row.get(2)?;
             let retention_row: bool = row.get(3)?;
-            let time_ms = u64::try_from(row.get::<_, i64>(4)?.max(0)).unwrap_or(0);
+            let raw_time: i64 = row.get(4)?;
+            let time_ms = u64::try_from(raw_time.max(0)).unwrap_or(0);
+            // Study day relative to today: 0 = today (`revlog_day_sql`, in Rust).
+            let day = (id / 1000 - nda).div_euclid(DAY_SECS) + 1;
+            if let Some(extras) = extras.as_deref_mut() {
+                extras.days.insert(day);
+                if id >= extras.since_ms {
+                    extras.times.push(raw_time);
+                }
+            }
             let agg = out.entry(DeckId(*deck)).or_default();
             agg.time_total_ms = agg.time_total_ms.saturating_add(time_ms);
             if id < since_ms {
                 continue;
             }
-            // Study day relative to today: 0 = today (`revlog_day_sql`, in Rust).
-            let day = (id / 1000 - nda).div_euclid(DAY_SECS) + 1;
             let Ok(slot) = usize::try_from(day + window - 1) else {
                 continue;
             };
@@ -561,9 +614,10 @@ impl Collection {
         Ok(())
     }
 
-    /// M5: median `time` (ms to seconds) of the window's counted answers in `subtree`,
+    /// M5 reference: median `time` (ms to seconds) of the window's counted answers in `subtree`,
     /// from a COUNT and two OFFSET reads, never by loading every row.
-    fn median_secs(
+    #[cfg(test)]
+    pub(crate) fn median_secs(
         &self,
         timing: &SchedTimingToday,
         subtree: &[DeckId],
@@ -603,10 +657,15 @@ impl Collection {
         Ok(Some(f32_of(ms / 1000.0)))
     }
 
-    /// D15: consecutive study days with a counted answer, ending today (or yesterday when
+    /// D15 reference: consecutive study days with a counted answer, ending today (or yesterday when
     /// today has none yet), and the longest such run ever.
-    fn deck_streaks(&self, timing: &SchedTimingToday, subtree: &[DeckId]) -> Result<(u32, u32)> {
-        let day = revlog_day_sql(timing.next_day_at.0);
+    #[cfg(test)]
+    pub(crate) fn deck_streaks(
+        &self,
+        timing: &SchedTimingToday,
+        subtree: &[DeckId],
+    ) -> Result<(u32, u32)> {
+        let day = super::graphs::revlog_day_sql(timing.next_day_at.0);
         let sql = format!(
             "SELECT DISTINCT {day} AS day FROM revlog r JOIN cards c ON c.id = r.cid \
              WHERE {ANSWERS} AND {} ORDER BY 1",
@@ -619,6 +678,23 @@ impl Collection {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(streaks(&days))
+    }
+}
+
+/// The one scan of the revlog behind `home_aggregates`. Scoped (one deck's insights), it reads
+/// only the rows of the scope's cards through `ix_revlog_cid`; unscoped it streams the table in
+/// primary-key order. `?1` is the scope (scoped form only).
+pub(super) fn revlog_pass_sql(scoped: bool) -> String {
+    let cols = format!("SELECT r.cid, r.id, r.ease, COALESCE(({TRUE_RETENTION_ROWS}), 0), r.time");
+    if scoped {
+        // CROSS JOIN fixes the order (scope's cards first, then their rows through
+        // `ix_revlog_cid`); an `IN (subquery)` makes SQLite scan the whole revlog instead.
+        format!(
+            "{cols} FROM cards c CROSS JOIN revlog r ON r.cid = c.id \
+             WHERE {HOME_DECK} IN (SELECT value FROM json_each(?1)) AND {ANSWERS}"
+        )
+    } else {
+        format!("{cols} FROM revlog r WHERE {ANSWERS}")
     }
 }
 

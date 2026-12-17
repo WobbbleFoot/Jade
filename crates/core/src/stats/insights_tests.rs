@@ -846,3 +846,143 @@ fn cache_is_per_collection_hits_and_misses_after_answer_and_undo() {
     assert_eq!(total_ms(&other), 0);
     assert_eq!(total_ms(&col), 2000);
 }
+
+// ---- DECK-INSIGHTS-PERF: the one-pass median and streaks equal the per-query originals ----
+
+/// Nested decks, a sibling that must not leak in, a filtered deck borrowing a child's card,
+/// even and odd answer counts, a streak gap, and (first) no answers today.
+fn perf_fixture() -> (Fx, DeckId, DeckId, DeckId) {
+    let mut f = Fx::new();
+    let a = f.deck("A");
+    let ab = f.deck("A::B");
+    let z = f.deck("Z");
+    let filt = f.deck("Cram");
+    let kind = DeckKind::Filtered(FilteredDeck {
+        reschedule: true,
+        search_terms: Vec::new(),
+        preview_again_secs: 60,
+        preview_hard_secs: 600,
+        preview_good_secs: 0,
+    });
+    f.col
+        .storage
+        .db()
+        .execute(
+            "UPDATE decks SET kind = ?1 WHERE id = ?2",
+            rusqlite::params![serde_json::to_string(&kind).unwrap(), filt.0],
+        )
+        .unwrap();
+    let ca = f.review(a, 3, 20);
+    let cb = f.review(ab, 0, 40);
+    let cf = f.raw_card(filt, ab.0, 2, 2, f.today, 30, "");
+    let cz = f.review(z, 0, 10);
+    for (i, day) in [-40, -30, -9, -8, -7, -5, -4, -2, -1]
+        .into_iter()
+        .enumerate()
+    {
+        f.ans(ca, day, 10 + i as i64, 3, 1, 1000 + 700 * i as i64);
+    }
+    for (i, day) in [-6, -3, -2, -2, -1, -1, -1].into_iter().enumerate() {
+        f.ans(
+            cb,
+            day,
+            100 + 7 * i as i64,
+            1 + (i as i64 % 4),
+            1,
+            900 * (i as i64 + 1),
+        );
+    }
+    f.ans(cf, -1, 500, 3, 3, 12_345);
+    f.ans(cf, -3, 500, 2, 3, 2_222);
+    f.ans(cz, -1, 20, 3, 1, 99_000);
+    f.ans(cz, 0, 20, 3, 1, 98_000);
+    (f, a, ab, z)
+}
+
+fn assert_matches_reference(f: &Fx, d: DeckId, period: InsightsPeriod) {
+    let timing = f.col.timing_today().unwrap();
+    let subtree: Vec<DeckId> = f.col.deck_and_child_ids(d).unwrap();
+    let subtree: Vec<DeckId> = subtree
+        .into_iter()
+        .filter(|id| !f.col.get_deck(*id).unwrap().unwrap().is_filtered())
+        .collect();
+    let median = f.col.median_secs(&timing, &subtree, period.days()).unwrap();
+    let (s, l) = f.col.deck_streaks(&timing, &subtree).unwrap();
+    let with = f.col.deck_insights(d, period, true).unwrap();
+    let without = f.col.deck_insights(d, period, false).unwrap();
+    assert_eq!(with.median_secs, median, "median, deck {d}, {period:?}");
+    assert_eq!(
+        (with.streak_days, with.longest_streak_days),
+        (Some(s), Some(l)),
+        "streaks, deck {d}"
+    );
+    assert_eq!(without.median_secs, median);
+    assert_eq!(
+        (without.streak_days, without.longest_streak_days),
+        (None, None)
+    );
+    // Everything but the streak fields is the same either way, and the node equals the
+    // whole-collection tree's node (the scoped pass reads the same rows).
+    let mut stripped = with.clone();
+    stripped.streak_days = None;
+    stripped.longest_streak_days = None;
+    assert_eq!(stripped, without);
+    assert_eq!(with.node, f.node(d, period));
+}
+
+#[test]
+fn deck_insights_equal_the_reference_queries() {
+    let (mut f, a, ab, z) = perf_fixture();
+    for period in [Week, Month] {
+        for d in [a, ab, z] {
+            assert_matches_reference(&f, d, period);
+        }
+    }
+    // Pinned from main before the change (Week window, no answers for A today).
+    let di = f.col.deck_insights(a, Week, true).unwrap();
+    assert_eq!(di.median_secs, PIN_A_MEDIAN);
+    assert_eq!((di.streak_days, di.longest_streak_days), PIN_A_STREAK);
+    // Add answers today (an odd one out, then an even count) and recheck.
+    let c = f.review(a, 0, 10);
+    f.ans(c, 0, 50, 3, 1, 4321);
+    for period in [Week, Month] {
+        for d in [a, ab, z] {
+            assert_matches_reference(&f, d, period);
+        }
+    }
+}
+const PIN_A_MEDIAN: Option<f32> = Some(4.5);
+const PIN_A_STREAK: (Option<u32>, Option<u32>) = (Some(9), Some(9));
+
+#[test]
+fn the_scoped_revlog_pass_seeks_through_ix_revlog_cid() {
+    let (f, ..) = perf_fixture();
+    // The planner only trusts an index with statistics for a table this small.
+    f.col.storage.db().execute_batch("ANALYZE").unwrap();
+    let plan = |scoped: bool| -> String {
+        let sql = format!(
+            "EXPLAIN QUERY PLAN {}",
+            super::insights_tree::revlog_pass_sql(scoped)
+        );
+        let db = f.col.storage.db();
+        let mut stmt = db.prepare(&sql).unwrap();
+        let n = stmt.parameter_count();
+        let params: Vec<rusqlite::types::Value> = (0..n)
+            .map(|_| rusqlite::types::Value::Text("[1]".into()))
+            .collect();
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(params), |r| {
+                r.get::<_, String>(3)
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        rows.join(" | ")
+    };
+    let scoped = plan(true);
+    assert!(scoped.contains("ix_revlog_cid"), "plan: {scoped}");
+    assert!(
+        !plan(false).contains("ix_revlog_cid"),
+        "unscoped keeps the scan"
+    );
+}

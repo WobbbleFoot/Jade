@@ -104,6 +104,16 @@ fn insights(c: &mut Criterion) {
             .unwrap()
         });
     });
+    c.bench_function("deck_insights top deck, no streak", |b| {
+        b.iter(|| {
+            col.deck_insights(
+                jade_core::ids::DeckId(decks[0]),
+                InsightsPeriod::Month,
+                false,
+            )
+            .unwrap()
+        });
+    });
     col.close().unwrap();
     let _ = std::fs::remove_file(&path);
 }
