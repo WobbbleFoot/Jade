@@ -118,7 +118,7 @@ const SCREEN_SECTIONS = [
   "notetypes",
   "notetypes-worst",
   "notetypes-error",
-  // AW-WORK-e: Import / Export, Maintenance and Profiles.
+  // AW-WORK-e: Import / Export and Maintenance (the Profiles gallery is not registered yet).
   "import-pick",
   "import-apkg",
   "import-csv",
@@ -132,10 +132,6 @@ const SCREEN_SECTIONS = [
   "maintenance-tags",
   "maintenance-media-worst",
   "maintenance-error",
-  "profiles",
-  "profiles-many",
-  "profiles-backups",
-  "profiles-error",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 
