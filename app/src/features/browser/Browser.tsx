@@ -29,6 +29,7 @@ import { ACTIONS } from "./actions-strings";
 import { useBulkActions } from "./BulkActions";
 import { Inspector } from "./Inspector";
 import { ResultsTable } from "./ResultsTable";
+import { useSearchConfigRefresh } from "./useSearchConfigRefresh";
 import {
   columnsForMode,
   combineFor,
@@ -307,6 +308,7 @@ export function Browser({
   const refreshKeepingSelection = () => {
     carryOver(t.refresh());
   };
+  useSearchConfigRefresh(refreshKeepingSelection);
   /** A different set of results (new search, mode, retry): nothing carries over. */
   const resetSelectionAndCursor = () => {
     carrying.current = null;
@@ -602,17 +604,14 @@ export function Browser({
         </Menu>
       </div>
       {t.search.state === "error" && t.search.invalid && (
-        <p
-          role="alert"
-          className="border-b border-separator px-3 py-1.5 text-callout text-danger-text"
-        >
+        <p role="alert" className="border-b border-separator px-3 py-1.5 text-ui text-danger-text">
           {STRINGS.search.invalid}
         </p>
       )}
       <div className="flex min-h-0 flex-1 flex-col">{tableBody}</div>
       <div
         role="status"
-        className="flex min-h-7 items-center gap-3 border-t border-separator px-3 text-footnote text-label-2 tabular-nums"
+        className="flex min-h-7 items-center gap-3 border-t border-separator px-3 text-fine text-label-2 tabular-nums"
       >
         <span>{STRINGS.status.shown(total, notes)}</span>
         {selectedCount > 0 && <span>{STRINGS.status.selected(selectedCount)}</span>}
@@ -648,7 +647,7 @@ export function Browser({
         }}
         className="min-h-0 flex-1 overflow-y-auto"
       />
-      <p className="px-3 py-2 text-footnote text-label-2">{STRINGS.sidebar.hint}</p>
+      <p className="px-3 py-2 text-fine text-label-2">{STRINGS.sidebar.hint}</p>
     </div>
   );
 

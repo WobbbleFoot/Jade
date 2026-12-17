@@ -98,14 +98,14 @@ export function Inspector({
           <dl className="flex flex-col gap-3 p-3">
             {columns.map((label, i) => (
               <div key={label} className="flex flex-col gap-0.5">
-                <dt className="text-footnote text-label-2">{label}</dt>
-                <dd className="text-body break-words text-label">
+                <dt className="text-ui text-label-2">{label}</dt>
+                <dd className="text-reading break-words text-label">
                   {formatCell(row?.cells[i]?.value).text}
                 </dd>
               </div>
             ))}
           </dl>
-          <p className="px-3 pb-3 text-footnote text-label-2">{s.readOnly}</p>
+          <p className="px-3 pb-3 text-fine text-label-2">{s.readOnly}</p>
         </TabPanel>
         <TabPanel value="preview" className={PANEL}>
           {mode === "cards" ? (

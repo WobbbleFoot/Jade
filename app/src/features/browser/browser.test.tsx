@@ -331,3 +331,78 @@ describe("Open in New Window button (A-Q24)", () => {
     }
   });
 });
+
+describe("Browse look (AW-WORK-b1, DESIGN_SYSTEM §5.5, §2.2)", { timeout: 20_000 }, () => {
+  const OLD_TYPE =
+    /(^|\s)(text-(body|callout|footnote|headline|subheadline|title-[123]|large-title|numeral-xl)|shadow-raised)(\s|$)/;
+  const oldTokenClasses = (root: ParentNode) =>
+    [...root.querySelectorAll("[class]")]
+      .map((el) => el.getAttribute("class") ?? "")
+      .filter((c) => OLD_TYPE.test(c));
+  const classes = (el: Element | null) => (el?.getAttribute("class") ?? "").split(/\s+/);
+
+  it("the rendered Browser tree uses no old type token (rows, inspector, invalid search)", async () => {
+    const api = withApi({
+      browserSearchPage: (text, ...rest) =>
+        text.includes("(")
+          ? Promise.resolve({ status: "error" as const, error: ERR("InvalidInput") })
+          : commands.browserSearchPage(text, ...rest),
+    });
+    const { container } = renderThemed(<Browser api={api} />);
+    const grid = await screen.findByRole("grid", { name: "Cards" });
+    await waitFor(() => {
+      expect(within(grid).getAllByRole("row").length).toBeGreaterThan(1);
+    });
+    grid.focus();
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByRole("tab", { name: "Editor" });
+    expect(oldTokenClasses(container)).toEqual([]);
+    await userEvent.type(screen.getByRole("combobox", { name: "Search cards" }), "(dog{Enter}");
+    await screen.findByRole("alert");
+    expect(oldTokenClasses(container)).toEqual([]);
+  });
+
+  it("toolbar and status bar are single hairline bands, not boxes; footer text is fine", async () => {
+    renderThemed(<Browser />);
+    const box = await screen.findByRole("combobox", { name: "Search cards" });
+    const toolbar = screen.getByRole("radiogroup", { name: "Show" }).parentElement;
+    expect(toolbar?.contains(box)).toBe(true);
+    const status = screen.getByRole("status");
+    for (const band of [toolbar, status]) {
+      const c = classes(band);
+      expect(c).not.toContain("border");
+      expect(c.some((k) => k.startsWith("rounded") || k.startsWith("shadow"))).toBe(false);
+      expect(c.filter((k) => /^border-[btlrxy]$/.test(k))).toHaveLength(1);
+      expect(c).toContain("border-separator");
+    }
+    expect(classes(status)).toContain("text-fine");
+    expect(classes(screen.getByText(containing("Option-click to narrow")))).toContain("text-fine");
+  });
+
+  it("sidebar group headers are fine semibold", async () => {
+    renderThemed(<Browser />);
+    const tree = await screen.findByRole("tree", { name: "Browser sidebar" });
+    const header = await within(tree).findByRole("treeitem", { name: "Flags" });
+    expect(classes(header)).toEqual(expect.arrayContaining(["text-fine", "font-semibold"]));
+  });
+
+  it("inspector: field labels in ui, values in reading, the read-only note in fine", async () => {
+    renderThemed(<Browser />);
+    const grid = await screen.findByRole("grid", { name: "Cards" });
+    await waitFor(() => {
+      expect(within(grid).getAllByRole("row").length).toBeGreaterThan(1);
+    });
+    grid.focus();
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByRole("tab", { name: "Editor" });
+    const dt = inspector.querySelector("dt");
+    const dd = inspector.querySelector("dd");
+    expect(classes(dt)).toContain("text-ui");
+    expect(classes(dd)).toContain("text-reading");
+    expect(classes(within(inspector).getByText(containing("Editing in the Browser")))).toContain(
+      "text-fine",
+    );
+  });
+});

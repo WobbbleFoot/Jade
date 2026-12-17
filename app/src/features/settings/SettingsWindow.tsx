@@ -141,7 +141,7 @@ export function SettingsWindow({
       case "study":
         return <StudyPanel {...props} />;
       case "editing":
-        return <EditingPanel {...props} />;
+        return <EditingPanel {...props} api={api} />;
       case "sync":
         return <SyncPanel {...props} />;
       case "backups":
@@ -158,8 +158,10 @@ export function SettingsWindow({
       defaultValue={tabs.includes(initialTab) ? initialTab : "general"}
       className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-window"
     >
+      {/* One hairline under the whole band, save indicator included: the band draws it, so the
+          tab list's own line is switched off (`!`, since cx joins classes without merging). */}
       <div className="flex flex-wrap items-end justify-between gap-x-4 border-b border-separator px-5 pt-3">
-        <TabList label={STRINGS.window.tabs} className="flex-wrap gap-y-0">
+        <TabList label={STRINGS.window.tabs} className="flex-wrap gap-y-0 border-b-0!">
           {tabs.map((tab) => (
             <Tab key={tab} value={tab}>
               {STRINGS.tabs[tab]}

@@ -169,7 +169,8 @@ describe("static: commands used by each window's feature folders are allowed", (
         readFileSync(resolve(root, `capabilities/commands-${windowLabel(kind)}.json`), "utf8"),
       ) as { permissions: string[] };
       const ok = new Set<string>();
-      for (const p of cap.permissions) for (const c of groups.get(p) ?? []) ok.add(c);
+      for (const p of cap.permissions)
+        for (const c of groups.get(p) ?? (p.startsWith("allow-") ? [p.slice(6)] : [])) ok.add(c);
       const used = new Map<string, string>();
       for (const folder of FOLDERS[kind]) {
         for (const file of sources(resolve(process.cwd(), "src/features", folder))) {

@@ -96,6 +96,11 @@ const SCREEN_SECTIONS = [
   "deck-description-editor-loading",
   "deck-description-editor-error",
   "deck-description-editor-worst",
+  // AW-WORK-b: Browse (the bulk dialogs have no gallery entry).
+  "browser",
+  "browser-200k",
+  "browser-empty",
+  "browser-invalid",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 

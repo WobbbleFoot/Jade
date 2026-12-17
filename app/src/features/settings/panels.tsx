@@ -2,7 +2,9 @@
  * The Settings tabs (DESIGN_SYSTEM §5.9). Each panel edits the loaded settings through the
  * controller from `useSettings`; every control applies its change immediately.
  */
-import { type ReactNode, useId } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { type ReactNode, useContext, useId, useRef, useState } from "react";
+import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { InfoBeside, type InfoProp } from "../../design/primitives/InfoHover";
 import { FormRow, FormSection } from "../../design/primitives/Field";
@@ -10,6 +12,10 @@ import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Select } from "../../design/primitives/Select";
 import { Stepper } from "../../design/primitives/Stepper";
 import { Toggle } from "../../design/primitives/Toggle";
+import type { BoolKey, commands } from "../../ipc/bindings";
+import { applyChanges } from "../../ipc/queries";
+import { useAsync } from "../maintenance/api";
+import { Loading } from "../maintenance/shared";
 import type { PreferencesPatch, SettingsData } from "./api";
 import {
   type CardWidth,
@@ -265,7 +271,78 @@ export function StudyPanel({ data, setPrefs, setUi }: PanelProps) {
   );
 }
 
-export function EditingPanel({ data, setPrefs, setUi }: PanelProps) {
+export type ConfigBoolApi = Pick<typeof commands, "configGetBool" | "configSetBool">;
+
+/**
+ * One collection config bool, read and saved on its own (`configGetBool` / `configSetBool`). A
+ * change shows at once; the op's changes go through `applyChanges`, so this window's config reads
+ * refetch (other windows hear of it through `op_changes`). A failed save puts the value back and
+ * sets `failed`, as the Insights controls do.
+ */
+export function useConfigBool(api: ConfigBoolApi, key: BoolKey) {
+  const [state, reload, setState] = useAsync(() => api.configGetBool(key), true);
+  const [failed, setFailed] = useState(false);
+  // No client: a test or the gallery.
+  const client = useContext(QueryClientContext);
+  const seq = useRef(0);
+  const set = (value: boolean) => {
+    if (state.state !== "ok") return;
+    const previous = state.data;
+    const id = ++seq.current;
+    setFailed(false);
+    setState({ state: "ok", data: value });
+    const restore = () => {
+      if (seq.current !== id) return;
+      setFailed(true);
+      setState({ state: "ok", data: previous });
+    };
+    api.configSetBool(key, value).then((r) => {
+      if (r.status !== "ok") restore();
+      else if (client) void applyChanges(client, r.data.changes);
+    }, restore);
+  };
+  return { state, reload, failed, set };
+}
+
+/** Editing › Browsing: how the Browser searches (the reference's Preferences › Editing group). */
+function BrowsingSection({ api }: { api: ConfigBoolApi }) {
+  const s = STRINGS.editing;
+  const accents = useConfigBool(api, "ignoreAccentsInSearch");
+  const { state } = accents;
+  return (
+    <FormSection
+      headerStyle="title"
+      header={s.sectionBrowsing}
+      footer={
+        accents.failed ? (
+          <span role="alert" className="text-danger-text">
+            {STRINGS.common.saveFailed}
+          </span>
+        ) : undefined
+      }
+    >
+      {state.state === "error" ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+          <p className="min-w-0 flex-1 text-ui text-label-2">{STRINGS.common.errorBody}</p>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              void accents.reload();
+            }}
+          >
+            {STRINGS.common.retry}
+          </Button>
+        </div>
+      ) : state.state === "ok" ? (
+        <ToggleRow label={s.ignoreAccents} checked={state.data} onChange={accents.set} />
+      ) : (
+        <Loading label={STRINGS.common.loading} textClass="text-ui" />
+      )}
+    </FormSection>
+  );
+}
+
+export function EditingPanel({ data, setPrefs, setUi, api }: PanelProps & { api: ConfigBoolApi }) {
   const s = STRINGS.editing;
   return (
     <PanelBody name="editing">
@@ -297,6 +374,7 @@ export function EditingPanel({ data, setPrefs, setUi }: PanelProps) {
           }}
         />
       </FormSection>
+      <BrowsingSection api={api} />
     </PanelBody>
   );
 }
