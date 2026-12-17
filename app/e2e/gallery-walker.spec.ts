@@ -101,6 +101,19 @@ const SCREEN_SECTIONS = [
   "browser-200k",
   "browser-empty",
   "browser-invalid",
+  // AW-WORK-c: Add, the field editor and the image occlusion editor.
+  "add-window",
+  "add-window-loading",
+  "add-window-error",
+  "note-editor",
+  "note-editor-worst",
+  "note-editor-empty",
+  "occlusion-empty",
+  "occlusion-filled",
+  "occlusion-image-error",
+  "occlusion-worst",
+  "occlusion-load-error",
+  "occlusion-note",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 
