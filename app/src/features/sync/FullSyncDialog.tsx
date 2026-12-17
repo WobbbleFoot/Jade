@@ -113,28 +113,28 @@ function counts(c: SideCounts): string {
 function SummaryTable({ summary }: { summary: FullSyncSummary | null | "loading" }) {
   if (summary === "loading") {
     return (
-      <p className="mb-3 text-footnote text-label-2" aria-live="polite">
+      <p className="mb-3 text-ui text-label-2" aria-live="polite">
         {S.loadingCompare}
       </p>
     );
   }
   if (summary === null) {
-    return <p className="mb-3 text-callout text-label-2">{S.summaryFailed}</p>;
+    return <p className="mb-3 text-ui text-label-2">{S.summaryFailed}</p>;
   }
   return (
-    <dl aria-label={S.compare} className="mb-3 grid grid-cols-2 gap-3 text-callout">
+    <dl aria-label={S.compare} className="mb-3 grid grid-cols-2 gap-3 text-ui">
       <div className="flex flex-col gap-0.5 rounded-md bg-fill-1 p-3">
-        <dt className="text-headline text-label">{S.thisDevice}</dt>
+        <dt className="text-ui font-semibold text-label">{S.thisDevice}</dt>
         <dd className="text-label">{counts(summary.local)}</dd>
-        <dd className="text-footnote text-label-2">
+        <dd className="text-ui text-label-2">
           {summary.localLastSync === null ? S.neverSynced : S.lastSync(when(summary.localLastSync))}
         </dd>
-        <dd className="text-footnote text-label-2">{S.changed(when(summary.localModified))}</dd>
+        <dd className="text-ui text-label-2">{S.changed(when(summary.localModified))}</dd>
       </div>
       <div className="flex flex-col gap-0.5 rounded-md bg-fill-1 p-3">
-        <dt className="text-headline text-label">{S.server}</dt>
+        <dt className="text-ui font-semibold text-label">{S.server}</dt>
         <dd className="text-label">{counts(summary.server)}</dd>
-        <dd className="text-footnote text-label-2">{S.changed(when(summary.serverModified))}</dd>
+        <dd className="text-ui text-label-2">{S.changed(when(summary.serverModified))}</dd>
       </div>
     </dl>
   );
@@ -144,7 +144,7 @@ function Choice({ value, label, body }: { value: FullSyncDirection; label: strin
   return (
     <div className="flex flex-col gap-0.5 rounded-md border border-separator p-3">
       <Radio value={value} label={label} />
-      <p className="ps-6 text-callout text-label-2">{body}</p>
+      <p className="ps-6 text-ui text-label-2">{body}</p>
     </div>
   );
 }

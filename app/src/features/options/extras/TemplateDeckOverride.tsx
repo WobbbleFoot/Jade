@@ -32,7 +32,7 @@ export function TemplateDeckOverride({
   ];
   return (
     <div className="flex flex-col gap-1">
-      <span id={id} className="text-body text-label">
+      <span id={id} className="text-ui text-label">
         {s.label}
       </span>
       <Select
@@ -44,7 +44,7 @@ export function TemplateDeckOverride({
           onChange(v === NONE ? null : Number(v));
         }}
       />
-      <span className="text-footnote text-label-2">{s.note}</span>
+      <span className="text-fine text-label-2">{s.note}</span>
     </div>
   );
 }

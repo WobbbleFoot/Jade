@@ -121,7 +121,7 @@ export function AccountSheet({
           />
         </FormField>
         {urlCheck === "insecure" && (
-          <p role="note" className="text-callout text-warning-text">
+          <p role="note" className="text-ui text-warning-text">
             {S.insecure}
           </p>
         )}
@@ -137,7 +137,7 @@ export function AccountSheet({
           />
         </FormField>
         {failText && (
-          <p role="alert" className="text-callout text-danger-text">
+          <p role="alert" className="text-ui text-danger-text">
             {failText}
           </p>
         )}
