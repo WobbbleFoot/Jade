@@ -287,6 +287,15 @@ export const CONTROL_SECTIONS: GallerySection[] = [
           <Kbd shortcut="Mod+Z" variant="subtle" platform="mac" />
           <Kbd keys={["1", "2", "3", "4"]} />
         </Variant>
+        <Variant label="onButton, plain (Study)">
+          <Button variant="tinted">
+            Show answer
+            <Kbd keys={["Space"]} variant="onButton" aria-hidden="true" />
+          </Button>
+          <span className="text-fine text-label-2">
+            <Kbd keys={["3"]} variant="plain" />
+          </span>
+        </Variant>
       </>
     ),
   },

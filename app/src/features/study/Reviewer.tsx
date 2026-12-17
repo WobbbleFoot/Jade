@@ -310,12 +310,7 @@ export function AnswerBar({
           data-show-answer=""
         >
           {STUDY_STRINGS.showAnswer}
-          <kbd
-            aria-hidden="true"
-            className="rounded-xs px-1 font-sans text-fine font-normal text-current ring-1 ring-current ring-inset"
-          >
-            {STUDY_STRINGS.keys.space}
-          </kbd>
+          <Kbd keys={[STUDY_STRINGS.keys.space]} variant="onButton" aria-hidden="true" />
         </Button>
       </div>
       <div
@@ -374,7 +369,7 @@ export function AnswerBar({
                 {name}
               </span>
               <span aria-hidden="true" data-line="key" className="text-fine text-label-2">
-                <kbd className="font-sans tabular-nums">{key}</kbd>
+                <Kbd keys={[key]} variant="plain" />
               </span>
             </button>
           );
