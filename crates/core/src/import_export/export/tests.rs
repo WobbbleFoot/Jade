@@ -2425,3 +2425,83 @@ fn nosched_export_matches_real_anki_fixture() {
         }
     }
 }
+
+/// EXPORT-DECK-ODID: exporting a filtered deck takes the notes of the cards in it (matched by
+/// `did` or `odid`), all their cards, and the decks: with scheduling the filtered deck and the
+/// cards' home decks, without it the filtered deck as a normal deck on preset 1 with odid/odue
+/// cleared (gather.rs:35-70, :132-137, :258-273; export_decks / deck_scope_note_ids).
+#[test]
+fn export_of_a_filtered_deck_takes_its_notes_and_cards() {
+    use crate::decks::{FilteredSearchOrder, FilteredSearchTerm};
+    let dir = TestDir::new();
+    let mut src = nosched_source(&dir);
+    let lang = src.get_deck_by_name("Lang").unwrap().unwrap().id;
+    let nid = |src: &mut Collection, guid: &str| src.note_id_by_guid(guid).unwrap().unwrap();
+    let (n3, n5) = (nid(&mut src, "ns03"), nid(&mut src, "ns05"));
+    let mut pool = src.get_or_create_filtered_deck(DeckId(0)).unwrap();
+    pool.name = "Pool".into();
+    pool.config.search_terms = vec![FilteredSearchTerm {
+        search: format!("nid:{},{}", n3.0, n5.0),
+        limit: 100,
+        order: FilteredSearchOrder::Due,
+    }];
+    let pool = src.add_or_update_filtered_deck(pool).unwrap().output;
+    for n in [n3, n5] {
+        let card = src.get_cards_of_note(n).unwrap()[0].clone();
+        assert_eq!((card.deck_id, card.original_deck_id), (pool, lang));
+    }
+    for with_scheduling in [true, false] {
+        let out = dir.file(&format!("pool-{with_scheduling}.apkg"));
+        let mut opts = options(ExportScope::Deck(pool), false);
+        opts.with_scheduling = with_scheduling;
+        src.export_apkg(&out, opts, &JobContext::none()).unwrap();
+        let set = read_back(&out);
+        let mut want = vec![n3, n5];
+        want.sort();
+        let mut got: Vec<NoteId> = set.notes.iter().map(|n| n.id).collect();
+        got.sort();
+        assert_eq!(got, want, "notes, scheduling {with_scheduling}");
+        let mut want_cards: Vec<CardId> = [n3, n5]
+            .iter()
+            .map(|n| src.get_cards_of_note(*n).unwrap()[0].id)
+            .collect();
+        want_cards.sort();
+        let mut got_cards: Vec<CardId> = set.cards.iter().map(|c| c.id).collect();
+        got_cards.sort();
+        assert_eq!(got_cards, want_cards, "cards, scheduling {with_scheduling}");
+        let raw = nosched_raw(&out, &dir);
+        let guids: Vec<&str> = raw["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["guid"].as_str().unwrap())
+            .collect();
+        for absent in ["ns01", "ns06", "ns02"] {
+            assert!(!guids.contains(&absent), "{absent} in {guids:?}");
+        }
+        let names = raw_deck_names(&raw);
+        // The package's own blank Default, never the source's ("source default").
+        assert_eq!(raw_deck(&raw, "Default")["description"], "");
+        let (c3, c5) = (raw_card(&raw, "ns03"), raw_card(&raw, "ns05"));
+        if with_scheduling {
+            assert_eq!(names, ["Default", "Lang", "Pool"], "decks");
+            assert_eq!(raw_deck(&raw, "Pool")["kind"], "filtered");
+            for c in [c3, c5] {
+                assert_eq!((&c["deck"], &c["odid"]), (&"Pool".into(), &true.into()));
+            }
+        } else {
+            assert_eq!(names, ["Default", "Pool"], "decks");
+            let deck = raw_deck(&raw, "Pool");
+            assert_eq!(
+                (&deck["kind"], &deck["preset"]),
+                (&"normal".into(), &"Default".into())
+            );
+            for c in [c3, c5] {
+                assert_eq!(
+                    (&c["deck"], &c["odid"], &c["odue"]),
+                    (&"Pool".into(), &false.into(), &0.into())
+                );
+            }
+        }
+    }
+}
