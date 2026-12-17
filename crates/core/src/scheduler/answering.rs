@@ -340,7 +340,7 @@ impl CardStateUpdater {
         remove_from_filtered_deck_before_reschedule(&mut self.card);
         self.card.ctype = CardType::New;
         self.card.queue = CardQueue::New;
-        self.card.due = saturating_i32(next.position.into());
+        self.card.due = super::manual::position_as_due(next.position);
         let to = CardState::Normal(NormalState::New(next));
         RevlogPartial::new(current, to, 0.0, self.secs_until_rollover())
     }

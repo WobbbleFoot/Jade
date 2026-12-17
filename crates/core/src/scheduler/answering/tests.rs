@@ -782,3 +782,22 @@ fn revlog_kind_per_state() {
         assert_eq!(state.revlog_kind(), kind, "{state:?}");
     }
 }
+
+/// Anki answering/learning.rs:25 writes `next.position as i32`, so a scheduled new position past
+/// i32::MAX wraps (4294967291 → −5) instead of clamping. Real Anki 26.09.4 answer_card with a
+/// custom new state (probe .claude/tmp/SCHED-PLANS-2/p3.py): due −5, type 0, queue 0.
+#[test]
+fn scheduled_new_position_wraps_as_the_reference() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    let id = add_card(&mut col, CardType::New, CardQueue::New, 1).id;
+    let mut answer = answer_for(&mut col, id, Rating::Again);
+    answer.new_state = CardState::Normal(NormalState::New(NewState {
+        position: 4_294_967_291,
+    }));
+    col.answer_card(&answer).unwrap();
+    let stored = card(&col, id);
+    assert_eq!(stored.due, -5);
+    assert_eq!(stored.ctype, CardType::New);
+    assert_eq!(stored.queue, CardQueue::New);
+}
