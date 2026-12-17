@@ -61,3 +61,6 @@ Type, tokens and guards only in a; no new strings anywhere unless you OK one (c'
 - The walker over 14 new sections may surface old bugs (frame: toolbar/toast shadows; insights-grid/tiles: a tile in a tile; motion-lab: sideways scroll at Extra Large). Each gets a small fix slot or comes to you; none is silently excluded.
 - Tailwind's `--text-*: initial` (theme.css:157) stays, so deleting the old theme vars can't bring Tailwind's default sizes back. a1 checks that `text-sm`, `text-base` and the like still generate nothing.
 - WebKitGTK opsz (R31) is unaffected: only the old names' opsz lines go.
+
+## PLAN-OK (master [d69ce4], 2026-12-17T23:07Z)
+Parts a, b, c, each with its own slot and report; owner looks pre-approved for a and b; c reviewed as code. (1) Option A, no exemption. (2) v1-hide.test.tsx:222 strengthened (red under forced sync=true); closes QUEUE V1-HIDE-PALETTE-TEST-FIX. (3) c with me, helper plan-first, red test per fix; a new toggleMark string needs the master first. (4) TemplateDeckOverride kept, classes swapped, named for the owner. Streak tick → AW-MOTION-c.
