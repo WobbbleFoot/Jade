@@ -85,6 +85,11 @@ const SCREEN_SECTIONS = [
   "onboarding-slide-2",
   "onboarding-slide-3",
   "onboarding-choices",
+  // AW-WORK-b: Browse (the bulk dialogs have no gallery entry).
+  "browser",
+  "browser-200k",
+  "browser-empty",
+  "browser-invalid",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 
