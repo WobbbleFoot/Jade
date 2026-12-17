@@ -42,6 +42,7 @@ use crate::notes::{Note, join_fields, join_tags};
 use crate::notetype::Notetype;
 use crate::progress::JobContext;
 use crate::revlog::RevlogEntry;
+use crate::scheduler::manual::position_as_due;
 
 /// Anki's schema 18 tables (our storage mirrors them; config columns get protobuf blobs).
 const SCHEMA_18: &str = include_str!("../../storage/migrations/0001_initial.sql");
@@ -719,21 +720,12 @@ pub(super) const SYSTEM_TAGS: [&str; 2] = ["marked", "leech"];
 /// original deck and due (filtered/card.rs:52-58) but stays in the filtered deck, which the
 /// export turns into a normal one. Returns true if `position` was used.
 pub(super) fn reset_card(card: &mut Card, position: u32) -> bool {
-    let last_position = if card.ctype == CardType::New {
-        Some(if card.original_deck_id.0 > 0 {
-            card.original_due
-        } else {
-            card.due
-        })
-    } else {
-        // Anki keeps positions as u32 and stores `as i32` (new.rs:50).
-        card.data.original_position.map(|p| p as i32)
-    };
+    let last_position = card.last_position();
     if card.original_deck_id.0 != 0 {
         card.original_deck_id = DeckId(0);
         card.original_due = 0;
     }
-    card.due = last_position.unwrap_or(position as i32);
+    card.due = position_as_due(last_position.unwrap_or(position));
     card.ctype = CardType::New;
     card.queue = CardQueue::New;
     card.interval = 0;

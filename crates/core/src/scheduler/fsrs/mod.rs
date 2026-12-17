@@ -126,13 +126,25 @@ impl Collection {
                 };
                 card.data.fsrs_stability = state.map(|m| round_to_places(m.stability, 4));
                 card.data.fsrs_difficulty = state.map(|m| round_to_places(m.difficulty, 3));
-                card.data.fsrs_decay = state.map(|_| fsrs.decay());
+                // Anki stores `dr` and `decay` together (rslib/src/scheduler/fsrs/
+                // memory_state.rs:139-154, :396-402), rounded as written
+                // (rslib/src/storage/card/data.rs:93-112) so an unchanged card isn't rewritten.
+                card.data.fsrs_desired_retention = match state {
+                    Some(_) => Some(round_to_places(
+                        self.card_desired_retention(&card, &config.inner)?,
+                        2,
+                    )),
+                    None => None,
+                };
+                card.data.fsrs_decay = state.map(|_| round_to_places(fsrs.decay(), 3));
                 if state.is_some() && card.data.last_review_time.is_none() {
                     card.data.last_review_time = self.last_answer_time(&card)?;
                 }
             } else {
                 card.data.fsrs_stability = None;
                 card.data.fsrs_difficulty = None;
+                // Anki `clear_fsrs_data` (rslib/src/card/mod.rs:194-198).
+                card.data.fsrs_desired_retention = None;
                 card.data.fsrs_decay = None;
             }
             if card.data != before {

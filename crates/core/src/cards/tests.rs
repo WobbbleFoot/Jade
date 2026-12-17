@@ -53,11 +53,35 @@ fn card_data_round_trips_every_key_in_order() {
         custom_data: Some(r#"{"c":1}"#.into()),
     };
     let json = data.to_json();
+    // Parity correction, not a weakening: Anki rounds `decay` to 3 places on every write
+    // (rslib/src/storage/card/data.rs:93-112); 26.09.4 probe: `"decay":0.154`.
     assert_eq!(
         json,
-        r#"{"pos":7,"s":3.25,"d":5.5,"dr":0.9,"decay":0.1542,"lrt":1710084600,"cd":"{\"c\":1}"}"#
+        r#"{"pos":7,"s":3.25,"d":5.5,"dr":0.9,"decay":0.154,"lrt":1710084600,"cd":"{\"c\":1}"}"#
     );
-    assert_eq!(CardData::from_json(&json), data);
+    let stored = CardData {
+        fsrs_decay: Some(0.154),
+        ..data
+    };
+    assert_eq!(CardData::from_json(&json), stored);
+}
+
+/// Anki's `convert_to_json` rounds in f32: `s` 4 places, `d` 3, `dr` 2, `decay` 3
+/// (rslib/src/storage/card/data.rs:93-112). 26.09.4 probe of the same raw values re-saved:
+/// `{"s":1.2346,"d":5.123,"dr":0.87,"decay":0.123}`.
+#[test]
+fn card_data_json_rounds_like_anki() {
+    let data = CardData {
+        fsrs_stability: Some(1.234_567),
+        fsrs_difficulty: Some(5.123_456),
+        fsrs_desired_retention: Some(0.873_456),
+        fsrs_decay: Some(0.123_456_7),
+        ..CardData::default()
+    };
+    assert_eq!(
+        data.to_json(),
+        r#"{"s":1.2346,"d":5.123,"dr":0.87,"decay":0.123}"#
+    );
 }
 
 #[test]

@@ -11,6 +11,7 @@ use crate::notetype::{CardTemplate, NoteField, Notetype};
 use crate::ops::Op;
 use crate::progress::CancellationToken;
 use crate::progress::JobContext;
+use crate::scheduler::answering::round_to_places;
 use crate::scheduler::fsrs::FsrsScope;
 use crate::scheduler::states::{CardState, NormalState};
 use crate::time::FixedClock;
@@ -309,7 +310,12 @@ fn recompute_memory_states_for_preset() {
     assert_eq!(out.output, 1);
     let card = stored(&col, review.id);
     assert!(card.data.memory_state().is_some());
-    assert_eq!(card.data.fsrs_decay, Some(Fsrs::new(&[]).unwrap().decay()));
+    // Parity correction, not a weakening: Anki stores `decay` rounded to 3 places
+    // (rslib/src/storage/card/data.rs:93-112); 26.09.4 probe: `"decay":0.154`.
+    assert_eq!(
+        card.data.fsrs_decay,
+        Some(round_to_places(Fsrs::new(&[]).unwrap().decay(), 3))
+    );
     assert_eq!(stored(&col, no_history.id).data.memory_state(), None);
     assert_eq!(stored(&col, new.id).data.memory_state(), None);
 
@@ -324,6 +330,44 @@ fn recompute_memory_states_for_preset() {
         .unwrap();
     assert_eq!(out.output, 0);
     assert_eq!(stored(&col, review.id).data.memory_state(), None);
+}
+
+/// Anki's update stores `dr` (home deck's, else the preset's) wherever it stores `decay`
+/// (rslib/src/scheduler/fsrs/memory_state.rs:139-154, :396-402), both rounded as written
+/// (rslib/src/storage/card/data.rs:93-112); with FSRS off it clears state, `dr` and `decay`
+/// (rslib/src/card/mod.rs:194-198). In memory equals in storage, so a second recompute
+/// writes nothing.
+#[test]
+fn recompute_stores_dr_and_decay_rounded_and_is_idempotent() {
+    let mut col = col();
+    let mut config = col.get_deck_config(DeckConfigId(1)).unwrap().unwrap();
+    config.inner.desired_retention = 0.873_456;
+    col.update_deck_config(config).unwrap();
+    let review = add_card(&mut col, CardType::Review, CardQueue::Review);
+    add_history(&mut col, review.id);
+    let out = col
+        .recompute_memory_states(FsrsScope::Preset(DeckConfigId(1)), &JobContext::none())
+        .unwrap();
+    assert_eq!(out.output, 1);
+    let data = stored(&col, review.id).data;
+    assert_eq!(data.fsrs_desired_retention, Some(0.87));
+    assert_eq!(data.fsrs_decay, Some(0.154));
+    let again = col
+        .recompute_memory_states(FsrsScope::Preset(DeckConfigId(1)), &JobContext::none())
+        .unwrap();
+    assert_eq!(again.output, 0, "a second recompute writes no card");
+
+    col.set_bool(BoolKey::Fsrs, false).unwrap();
+    col.run_pending_fsrs_recompute(&JobContext::none()).unwrap();
+    let data = stored(&col, review.id).data;
+    assert_eq!(
+        (
+            data.memory_state(),
+            data.fsrs_desired_retention,
+            data.fsrs_decay
+        ),
+        (None, None, None)
+    );
 }
 
 /// Long jobs observe cancellation; the transaction rolls back.

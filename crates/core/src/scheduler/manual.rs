@@ -221,6 +221,12 @@ pub(crate) fn parse_due_date_str(text: &str) -> Result<DueDateSpecifier> {
     })
 }
 
+/// A new-queue position as the card's due: Anki writes `as i32`, which wraps back
+/// (4294967291 → −5; rslib/src/scheduler/new.rs:50).
+pub(crate) fn position_as_due(position: u32) -> i32 {
+    position as i32
+}
+
 impl Card {
     /// The queue implied by the card type (Anki `restore_queue_from_type`, ANALYSIS §10):
     /// (re)learning cards go to the intraday queue when `due` is a unix timestamp.
@@ -245,19 +251,21 @@ impl Card {
         hidden
     }
 
-    /// The due outside a filtered deck (Anki `original_or_current_due`).
+    /// The due outside a filtered deck (Anki `original_or_current_due`, rslib/src/scheduler/
+    /// new.rs:24-30, with `is_filtered` = `original_deck_id > 0`, filtered/card.rs:84-86).
     fn original_or_current_due(&self) -> i32 {
-        if self.original_deck_id.0 != 0 {
+        if self.original_deck_id.0 > 0 {
             self.original_due
         } else {
             self.due
         }
     }
 
-    /// The new-queue position to remember (Anki `last_position`).
-    fn last_position(&self) -> Option<u32> {
+    /// The new-queue position to remember (Anki `last_position`, rslib/src/scheduler/
+    /// new.rs:31-37): a new card's due `as u32`, which wraps (due −5 → 4294967291).
+    pub(crate) fn last_position(&self) -> Option<u32> {
         if self.ctype == CardType::New {
-            u32::try_from(self.original_or_current_due()).ok()
+            Some(self.original_or_current_due() as u32)
         } else {
             self.data.original_position
         }
@@ -311,7 +319,7 @@ impl Card {
     /// Anki `schedule_as_new`.
     fn schedule_as_new(&mut self, position: u32, reset_counts: bool) {
         remove_from_filtered_deck_before_reschedule(self);
-        self.due = saturating_i32(i64::from(position));
+        self.due = position_as_due(position);
         self.ctype = CardType::New;
         self.queue = CardQueue::New;
         self.interval = 0;

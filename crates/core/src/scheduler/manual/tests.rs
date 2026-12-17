@@ -596,6 +596,45 @@ fn forget_cards_resets_to_new() {
     assert_eq!((a.due, a.reps, a.lapses), (51, 0, 0));
 }
 
+/// Anki's `last_position` wraps a new card's due `as u32` (rslib/src/scheduler/new.rs:31-37)
+/// and `schedule_as_new` writes it back `as i32` (:50). 26.09.4 probe, new card due −5:
+/// forget(restore) → due −5, nextPos untouched; set_due_date "3" → `{"pos":4294967291}`;
+/// forget(restore) again → −5.
+#[test]
+fn negative_new_due_round_trips_through_last_position() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    let new = add_card(&mut col, CardType::New, CardQueue::New, -5);
+    col.transact(Op::UpdateConfig, |col| {
+        col.set_config(ConfigKey::NextNewCardPosition, &6u32)
+    })
+    .unwrap();
+    let restore = ForgetOptions {
+        restore_position: true,
+        reset_counts: false,
+    };
+    col.forget_cards(&[new.id], restore).unwrap();
+    assert_eq!(card(&col, new.id).due, -5);
+    assert_eq!(
+        col.get_config::<u32>(ConfigKey::NextNewCardPosition)
+            .unwrap(),
+        Some(6)
+    );
+
+    col.set_due_date(&[new.id], "3").unwrap();
+    assert_eq!(
+        card(&col, new.id).data.original_position,
+        Some(4_294_967_291)
+    );
+
+    col.forget_cards(&[new.id], restore).unwrap();
+    let after = card(&col, new.id);
+    assert_eq!(
+        (after.ctype, after.queue, after.due),
+        (CardType::New, CardQueue::New, -5)
+    );
+}
+
 fn reposition(col: &mut Collection, ids: &[CardId], start: u32, step: u32, shift: bool) -> u32 {
     col.reposition_new_cards(
         ids,

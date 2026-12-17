@@ -160,6 +160,27 @@ fn move_to_filtered(col: &mut Collection, card: &Card, filtered: DeckId) {
         .unwrap();
 }
 
+/// Anki rounds `dr` to 2 places and `decay` to 3 when it writes card data
+/// (rslib/src/storage/card/data.rs:93-112). 26.09.4 probe, answer with preset DR 0.873456:
+/// `"dr":0.87,"decay":0.154`.
+#[test]
+fn fsrs_answer_stores_dr_and_decay_rounded_like_anki() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    col.set_bool(crate::config::BoolKey::Fsrs, true).unwrap();
+    set_preset(&mut col, |c| c.desired_retention = 0.873_456);
+    let new = add_card(&mut col, CardType::New, CardQueue::New, 1);
+    answer(&mut col, new.id, Rating::Good);
+    let data: String = col
+        .storage
+        .db()
+        .query_row("SELECT data FROM cards WHERE id = ?", [new.id.0], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert!(data.contains(r#""dr":0.87,"decay":0.154"#), "{data}");
+}
+
 /// ANALYSIS §6.6, §3.4: New → Good writes an intraday learning step; the revlog logs a
 /// learning answer from interval 0 to −600 s; the deck's new counter and time go up.
 #[test]

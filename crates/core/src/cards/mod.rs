@@ -134,13 +134,18 @@ impl CardData {
 
     /// Serialises, omitting unset keys (`""` when nothing is set).
     pub fn to_json(&self) -> String {
-        // Non-finite floats have no JSON form (they'd become `null`): omit them.
-        let finite = |v: Option<f32>| v.filter(|v| v.is_finite());
+        // Non-finite floats have no JSON form (they'd become `null`): omit them. Like Anki's
+        // `convert_to_json`, every write rounds `s` to 4 places, `d` 3, `dr` 2 and `decay` 3
+        // (rslib/src/storage/card/data.rs:93-112).
+        let finite = |v: Option<f32>, places: i32| {
+            v.filter(|v| v.is_finite())
+                .map(|v| round_to_places(v, places))
+        };
         let data = Self {
-            fsrs_stability: finite(self.fsrs_stability),
-            fsrs_difficulty: finite(self.fsrs_difficulty),
-            fsrs_desired_retention: finite(self.fsrs_desired_retention),
-            fsrs_decay: finite(self.fsrs_decay),
+            fsrs_stability: finite(self.fsrs_stability, 4),
+            fsrs_difficulty: finite(self.fsrs_difficulty, 3),
+            fsrs_desired_retention: finite(self.fsrs_desired_retention, 2),
+            fsrs_decay: finite(self.fsrs_decay, 3),
             ..self.clone()
         };
         match serde_json::to_string(&data) {
@@ -156,6 +161,13 @@ impl CardData {
             difficulty: self.fsrs_difficulty?,
         })
     }
+}
+
+/// `value` rounded to `places` decimal places, in f32 like Anki's `round_to_places`
+/// (rslib/src/storage/card/data.rs:109-112).
+pub(crate) fn round_to_places(value: f32, places: i32) -> f32 {
+    let factor = 10f32.powi(places);
+    (value * factor).round() / factor
 }
 
 /// A card row with every column (ANALYSIS §3.3).

@@ -131,8 +131,10 @@ impl Collection {
         // revlog `factor` holds the new difficulty scaled to 100–1100.
         let fsrs_factor = match (inputs.fsrs, card.data.memory_state()) {
             (Some(fsrs), Some(memory)) if !previewing => {
-                card.data.fsrs_desired_retention = Some(fsrs.desired_retention);
-                card.data.fsrs_decay = Some(fsrs.decay);
+                // Rounded as Anki stores them (rslib/src/storage/card/data.rs:93-112), so the
+                // card in memory equals the one read back.
+                card.data.fsrs_desired_retention = Some(round_to_places(fsrs.desired_retention, 2));
+                card.data.fsrs_decay = Some(round_to_places(fsrs.decay, 3));
                 Some(difficulty_revlog_factor(memory.difficulty))
             }
             _ => None,
@@ -446,11 +448,7 @@ impl CardStateUpdater {
     }
 }
 
-/// `value` rounded to `places` decimal places (Anki `round_to_places`).
-pub(crate) fn round_to_places(value: f32, places: i32) -> f32 {
-    let factor = 10f32.powi(places);
-    (value * factor).round() / factor
-}
+pub(crate) use crate::cards::round_to_places;
 
 /// Anki `remove_from_filtered_deck_before_reschedule`: home deck back, original due dropped
 /// (the caller writes a new due).
