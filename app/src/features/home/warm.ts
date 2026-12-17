@@ -13,7 +13,7 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "../../design/primitives/toast-store";
 import { commands, type OpChanges } from "../../ipc/bindings";
 import { invalidateFor, matchesPrefix, SCREEN_AGGREGATES } from "../../ipc/invalidation";
@@ -123,18 +123,31 @@ export function useWarmQuery<T>(
       },
       refetchOnMount: "always",
       gcTime,
-      // What this hook reads. `dataUpdatedAt` is not read, but a read that lands equal to the
-      // last answer (structurally shared, same object) must still re-render it, for `fresh`.
-      notifyOnChangeProps: ["data", "error", "errorUpdateCount", "dataUpdatedAt"],
+      // What this hook reads (`fresh` has its own subscription, below).
+      notifyOnChangeProps: ["data", "error", "errorUpdateCount"],
     },
     client,
+  );
+  const hash = hashKey(key);
+  // `fresh` reads the entry's write count, so every write re-renders, also a read that lands equal
+  // to the last answer (structurally shared, same object). The observer would not report that one
+  // when it lands in the same millisecond as the last write: its `dataUpdatedAt` is then unchanged.
+  const cache = client.getQueryCache();
+  useSyncExternalStore(
+    useCallback(
+      (onChange: () => void) =>
+        cache.subscribe((event) => {
+          if (event.type === "updated" && event.query.queryHash === hash) onChange();
+        }),
+      [cache, hash],
+    ),
+    () => cache.get(hash)?.state.dataUpdateCount ?? 0,
   );
   // Where this key's answer and failures stood when it came on screen (this mount, or the key
   // change that brought it): what came after was read for this visit. The counts belong to one
   // Query instance: when the cache is cleared under a mounted screen (a profile switch), the
   // rebuilt one starts again at 0 and was made during this visit, so all of it counts.
-  const hash = hashKey(key);
-  const entry = client.getQueryCache().get(hash);
+  const entry = cache.get(hash);
   const counts = () => ({
     data: entry?.state.dataUpdateCount ?? 0,
     errors: entry?.state.errorUpdateCount ?? 0,
