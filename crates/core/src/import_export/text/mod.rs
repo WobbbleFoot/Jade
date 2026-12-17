@@ -587,7 +587,16 @@ impl CsvImporter<'_> {
                 .into_iter()
                 .filter_map(|c| cell(record, Some(c)).map(str::to_owned))
                 .collect();
-            self.log.missing_notetype.push(log_note(NoteId(0), &fields));
+            // Like Anki, a present, literally empty first cell is reported before the note type
+            // lookup (`text/import.rs:251-254` before `:255-256`).
+            // (`fields` holds only cells the row has, so its first is the first data cell.)
+            if fields.first().is_some_and(String::is_empty) {
+                self.log
+                    .empty_first_field
+                    .push(log_note(NoteId(0), &fields));
+            } else {
+                self.log.missing_notetype.push(log_note(NoteId(0), &fields));
+            }
             return Ok(());
         };
         let cells = self.fields_for(&notetype, record);

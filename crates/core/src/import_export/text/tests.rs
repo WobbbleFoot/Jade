@@ -286,6 +286,26 @@ fn notetype_deck_and_guid_columns() {
     assert_eq!(log.conflicting.len(), 1);
 }
 
+/// Reference `text/import.rs:251-254` checks the empty first field BEFORE `notetype_for_note`
+/// (`:255-256`). Probe on Anki 26.09.4 (`.claude/tmp/CSV-SKIP-ORDER/probe.py`), note type
+/// column 1: `NoSuchType,"",b1` -> empty_first_field ['', 'b1']; `NoSuchType,q2,b2` ->
+/// missing_notetype ['q2', 'b2']; `Basic,"",b3` -> empty_first_field ['', 'b3'].
+#[test]
+fn empty_first_cell_is_reported_before_a_missing_note_type() {
+    let mut col = col();
+    let log = import(
+        &mut col,
+        "#separator:comma\n#html:false\n#notetype column:1\n\
+         NoSuchType,,b1\nNoSuchType,q2,b2\nBasic,,b3\n",
+        |_| {},
+    );
+    // A log entry carries only the first field's preview.
+    let previews = |l: &[LogNote]| -> Vec<String> { l.iter().map(|n| n.preview.clone()).collect() };
+    assert_eq!(previews(&log.empty_first_field), s(&["", ""]));
+    assert_eq!(previews(&log.missing_notetype), s(&["q2"]));
+    assert!(log.new.is_empty());
+}
+
 #[test]
 fn duplicate_guids_follow_anki_frozen_map() {
     // anki `text/import.rs:205,331`: the guid map is read once before the first row, so two rows
