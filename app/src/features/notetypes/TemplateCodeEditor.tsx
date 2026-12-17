@@ -10,6 +10,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { htmlSupport } from "../editor/html-language";
 import { useEffect, useRef, useState } from "react";
+import { TILE } from "../../design/primitives/Tile";
 import { fieldCompletions } from "./logic";
 import { STRINGS } from "./strings";
 
@@ -143,13 +144,14 @@ export default function TemplateCodeEditor({
       <div
         ref={host}
         data-testid="template-source"
-        className="min-h-0 w-full flex-1 overflow-auto rounded-md ring-1 ring-separator focus-within:ring-2 focus-within:ring-accent [&_.cm-editor]:min-h-full [&_.cm-scroller]:px-1 [&_.cm-scroller]:py-1"
+        data-tile=""
+        className={`${TILE} min-h-0 w-full flex-1 overflow-auto font-mono focus-within:ring-2 focus-within:ring-accent [&_.cm-editor]:min-h-full [&_.cm-scroller]:px-2 [&_.cm-scroller]:py-2`}
       />
       {completion && (
         <div
           role="group"
           aria-label={STRINGS.cards.completions}
-          className="flex flex-wrap items-center gap-1 text-footnote text-label-2"
+          className="flex flex-wrap items-center gap-1 text-ui text-label-2"
         >
           {completion.options.slice(0, 12).map((name, i) => (
             <button

@@ -1,0 +1,101 @@
+/**
+ * The detail tabs in the Apple-web look (DESIGN_SYSTEM §5.7, §3, §2.2; AW-WORK-d2): no old type
+ * token in Fields, Cards or Options, boxes are tiles (no outline, no shadow at rest), and the
+ * template editor keeps its mono face. The card list (ItemList) is styled elsewhere and skipped.
+ */
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderThemed } from "../../design/testing";
+import { commands } from "../../ipc/bindings";
+import { installMockIpc } from "../../ipc/mock/install";
+import type { NotetypesApi } from "./api";
+import { NotetypesManager } from "./NotetypesManager";
+
+const OLD =
+  /^(text-(body|callout|footnote|headline|subheadline|title-[123]|large-title)|shadow-raised)$/;
+/** An outline at rest (a control's own outline, inside a primitive, isn't a box and isn't checked). */
+const OUTLINE = /^(border|ring-1|border-separator|ring-separator|border-warning|shadow-raised)$/;
+const outlined = (el: Element) =>
+  (el.getAttribute("class") ?? "").split(/\s+/).filter((c) => OUTLINE.test(c));
+
+beforeEach(() => {
+  installMockIpc("?dataset=typical");
+});
+afterEach(() => {
+  clearMocks();
+});
+
+/** Every class in the tab's tree that is an old token, outside the shared card/field list. */
+function oldClasses(tab: string): string[] {
+  const root = document.querySelector(`[data-screen-scroller="${tab}"]`);
+  if (!root) throw new Error(`no ${tab} tab`);
+  return [root, ...root.querySelectorAll("*")]
+    .filter((el) => !el.closest("ul[aria-label]"))
+    .flatMap((el) => (el.getAttribute("class") ?? "").split(/\s+/))
+    .filter((c) => OLD.test(c));
+}
+
+const lintApi: NotetypesApi = {
+  ...commands,
+  notetypesCheckDraft: async (o, d) => {
+    const r = await commands.notetypesCheckDraft(o, d);
+    return r.status === "ok"
+      ? {
+          status: "ok",
+          data: {
+            ...r.data,
+            templateIssues: d.templates.map(() => ({
+              front: [{ kind: "unknownField" as const, name: "Nope" }],
+              back: [],
+            })),
+          },
+        }
+      : r;
+  },
+};
+
+describe("detail tabs look (AW-WORK-d2)", () => {
+  it("Fields uses the new type only", async () => {
+    renderThemed(<NotetypesManager />);
+    const heading = await screen.findByRole("heading", { level: 3 });
+    expect(heading).toHaveClass("text-ui", "font-semibold");
+    expect(oldClasses("fields")).toEqual([]);
+  });
+
+  it("Options uses the new type only", async () => {
+    renderThemed(<NotetypesManager />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Options" }));
+    expect(screen.getByRole("heading", { level: 3 })).toHaveClass("text-ui", "font-semibold");
+    expect(oldClasses("options")).toEqual([]);
+  });
+
+  it("Cards: banner, editor and preview are tiles, type is new, editor stays mono", async () => {
+    renderThemed(<NotetypesManager api={lintApi} />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
+    await screen.findByRole("textbox", { name: /Front Template of Card 1/ }, { timeout: 5000 });
+    const banner = await screen.findByRole("status", { name: "Template problems" });
+    expect(banner).toHaveAttribute("data-tile");
+    expect(banner).toHaveClass("text-ui");
+    expect(outlined(banner)).toEqual([]);
+
+    const host = screen.getByTestId("template-source");
+    expect(host).toHaveAttribute("data-tile");
+    expect(host).toHaveClass("font-mono");
+    expect(outlined(host)).toEqual([]);
+    expect(host.querySelector(".cm-editor")).not.toBeNull();
+
+    const preview = screen.getByRole("complementary", { name: "Preview" });
+    const frameTile = await waitFor(() => {
+      const tile = within(preview).getByTitle("Preview").closest("[data-tile]");
+      if (!tile) throw new Error("the preview frame isn't in a tile");
+      return tile;
+    });
+    expect(outlined(frameTile)).toEqual([]);
+    // No tile inside a tile.
+    for (const tile of document.querySelectorAll("[data-screen-scroller='cards'] [data-tile]")) {
+      expect(tile.parentElement?.closest("[data-tile]")).toBeNull();
+    }
+    expect(oldClasses("cards")).toEqual([]);
+  });
+});

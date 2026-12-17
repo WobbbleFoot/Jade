@@ -32,7 +32,7 @@ export function OptionsTab({
           }}
         />
       </FormField>
-      <h3 className="text-headline text-label">{S.latex}</h3>
+      <h3 className="text-ui font-semibold text-label">{S.latex}</h3>
       <FormField label={S.latexPre}>
         <TextArea
           rows={6}

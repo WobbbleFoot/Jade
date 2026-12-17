@@ -12,6 +12,7 @@ import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Select } from "../../design/primitives/Select";
 import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
 import { TextField } from "../../design/primitives/TextField";
+import { TILE } from "../../design/primitives/Tile";
 import {
   type CardTemplateConfig,
   type CardTypeIssues,
@@ -124,7 +125,7 @@ export function CardsTab({
           removeLabel={S.remove}
         />
         {cloze ? (
-          <p className="text-footnote text-label-2">{S.clozeFixed}</p>
+          <p className="text-fine text-label-2">{S.clozeFixed}</p>
         ) : (
           <div>
             <Button
@@ -167,9 +168,7 @@ export function CardsTab({
           {(["front", "back", "styling"] as const).map((p) => (
             <TabPanel key={p} value={p} className="flex h-72 w-full flex-col gap-2">
               {p === part && (
-                <Suspense
-                  fallback={<p className="text-footnote text-label-2">{S.loadingEditor}</p>}
-                >
+                <Suspense fallback={<p className="text-fine text-label-2">{S.loadingEditor}</p>}>
                   <TemplateCodeEditor
                     // Remount per template/part so undo history doesn't leak between them.
                     key={`${sel}-${p}`}
@@ -192,9 +191,10 @@ export function CardsTab({
           <div
             role="status"
             aria-label={S.lintTitle}
-            className="rounded-md border border-warning bg-fill-3 px-3 py-2 text-footnote text-label"
+            data-tile=""
+            className={`${TILE} px-4 py-3 text-ui text-label`}
           >
-            <p className="font-semibold">{S.lintTitle}</p>
+            <p className="font-semibold text-warning-text">{S.lintTitle}</p>
             <ul className="list-disc ps-5">
               {messages.map((m) => (
                 <li key={m.key}>{m.text}</li>
@@ -219,7 +219,7 @@ export function CardsTab({
         )}
         <Disclosure title={S.browserAppearance}>
           <div className="flex flex-col gap-3">
-            <p className="text-footnote text-label-2">{S.browserHint}</p>
+            <p className="text-fine text-label-2">{S.browserHint}</p>
             <FormField label={S.browserFront}>
               <TextField
                 value={template.config.qFormatBrowser}
@@ -301,7 +301,7 @@ function Preview({
 
   return (
     <aside aria-label={S.preview} className="flex min-h-0 w-72 shrink-0 flex-col gap-2">
-      <h3 className="text-headline text-label">{S.preview}</h3>
+      <h3 className="text-ui font-semibold text-label">{S.preview}</h3>
       <SegmentedControl
         aria-label={S.previewSide}
         size="sm"
@@ -335,10 +335,10 @@ function Preview({
           ]}
         />
       </div>
-      {stale && <p className="text-footnote text-label-2">{S.previewSaved}</p>}
-      <div className="min-h-48 flex-1 overflow-auto rounded-md border border-separator bg-content">
+      {stale && <p className="text-fine text-label-2">{S.previewSaved}</p>}
+      <div data-tile="" className={`min-h-48 flex-1 overflow-auto ${TILE}`}>
         {card === "error" && (
-          <p role="alert" className="p-3 text-footnote text-danger-text">
+          <p role="alert" className="p-3 text-ui text-danger-text">
             {S.previewError}
           </p>
         )}
