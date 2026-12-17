@@ -71,6 +71,17 @@ export function durationText(ms: number): string {
  */
 export const RETENTION_DELTA_NEUTRAL_PP = 0.5;
 
+/**
+ * Retention from fewer reviews than this is shown dimmed with its count (plan M1,
+ * prompts/phase-18-insights.md: "when reviews_current < 20 the UI dims the value").
+ */
+export const LOW_SAMPLE_REVIEWS = 20;
+
+/** True when there is a figure but too few reviews behind it. No figure is never "low sample". */
+export function isLowSample(retention: InsightsNode["retention"]): boolean {
+  return retention.current !== null && retention.reviewsCurrent < LOW_SAMPLE_REVIEWS;
+}
+
 /** Status words next to the retention figure; none when there is no target or it is mixed. */
 export function retentionStatus(node: InsightsNode): string | null {
   const { current, target, targetIsMixed } = node.retention;

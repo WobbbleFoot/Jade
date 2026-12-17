@@ -85,6 +85,7 @@
   "insights.period.month": "This month",
   "insights.period.week": "This week",
   "insights.pointsUnit": "pts",
+  "insights.retentionLowSample": "Based on {n, plural, one{# review} other{# reviews}}.",
   "insights.retentionHelp": "Share of reviews where you didn't press Again. Answers inside a short learning step aren't counted. Also called true retention.",
   "insights.retentionHelpLabel": "About how often you remember",
   "insights.retry": "Try again",

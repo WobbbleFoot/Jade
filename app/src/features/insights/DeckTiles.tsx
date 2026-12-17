@@ -21,6 +21,7 @@ import {
   secondsText,
   trendValues,
 } from "./model";
+import { RetentionValue } from "./RetentionValue";
 import { STRINGS } from "./strings";
 
 export interface DeckTilesProps {
@@ -108,7 +109,7 @@ export function DeckTiles({
         {...common}
         label={STRINGS.col.retention}
         help={STRINGS.retentionHelp}
-        value={percent(r.current)}
+        value={<RetentionValue retention={r} />}
         status={r.current === null ? undefined : (status ?? undefined)}
         delta={
           r.current !== null && r.deltaPp !== null ? (

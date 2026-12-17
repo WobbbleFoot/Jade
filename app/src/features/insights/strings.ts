@@ -136,6 +136,7 @@ export const STRINGS = {
   trend: (name: string, n: number, from: string, to: string) =>
     t("insights.trend", { name, n, from, to }),
   retentionHelp: t("insights.retentionHelp"),
+  lowSample: (n: number) => t("insights.retentionLowSample", { n }),
   retentionHelpLabel: t("insights.retentionHelpLabel"),
   aboveTarget: t("insights.aboveTarget"),
   belowTarget: t("insights.belowTarget"),

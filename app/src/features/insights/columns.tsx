@@ -15,6 +15,7 @@ import {
   retentionStatus,
   secondsText,
 } from "./model";
+import { RetentionValue } from "./RetentionValue";
 import { STRINGS } from "./strings";
 
 export interface Column {
@@ -42,7 +43,7 @@ export const COLUMNS: readonly Column[] = [
       return (
         <>
           <span className="flex items-center gap-2">
-            <span>{percent(current)}</span>
+            <RetentionValue retention={node.retention} />
             {current !== null && deltaPp !== null && (
               <DeltaBadge
                 delta={deltaPp}

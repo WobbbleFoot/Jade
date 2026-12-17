@@ -499,3 +499,28 @@ describe("Insights Dashboard: retention delta threshold (INSIGHTS-DELTA-THRESHOL
     expect(await verdictFor(-0.5)).toBe("worse");
   });
 });
+
+describe("Insights Dashboard: low-sample retention (INSIGHTS-LOW-SAMPLE-DIM)", () => {
+  it("dims retention from 19 reviews and not from 20", async () => {
+    fakeApi((p) =>
+      tree(
+        [
+          {
+            ...node(1, "Few", 0, null),
+            retention: { ...node(1, "", 0, null).retention, reviewsCurrent: 19 },
+          },
+          {
+            ...node(2, "Enough", 0, null),
+            retention: { ...node(2, "", 0, null).retention, reviewsCurrent: 20 },
+          },
+        ],
+        p,
+      ),
+    );
+    renderScreen();
+    const grid = await screen.findByRole("treegrid", { name: "Deck Insights" });
+    const dimmed = grid.querySelectorAll("[data-low-sample]");
+    expect(dimmed).toHaveLength(1);
+    expect(dimmed[0]).toHaveAccessibleDescription("Based on 19 reviews.");
+  });
+});
