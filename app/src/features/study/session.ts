@@ -317,13 +317,13 @@ export class StudySession {
   answerFromFrame(rating: Rating): boolean {
     if (this.snapshot.phase !== "answer" || this.revealedAt === null) return false;
     if (this.now() - this.revealedAt < FRAME_GRADE_DELAY_MS) return false;
-    this.answer(rating);
-    return true;
+    return this.answer(rating);
   }
 
-  answer(rating: Rating): void {
+  /** Grades the card shown; false when no grade is taken (no answer shown, or an Undo in flight). */
+  answer(rating: Rating): boolean {
     const { phase, current } = this.snapshot;
-    if (phase !== "answer" || !current || this.reverting > 0) return;
+    if (phase !== "answer" || !current || this.reverting > 0) return false;
     this.hurryPaint?.();
     const { queued } = current;
     this.revealedAt = null;
@@ -411,6 +411,7 @@ export class StudySession {
         this.fail(error);
       }
     });
+    return true;
   }
 
   /**
