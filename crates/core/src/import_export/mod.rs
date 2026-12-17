@@ -2,6 +2,7 @@
 //!
 //! Owner: interop-parity (P08.01–P08.06). Contract: master.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -332,6 +333,41 @@ impl Collection {
         job: &JobContext,
     ) -> Result<u32> {
         self.export_notes_csv(out_path, &options, job)
+    }
+}
+
+impl Collection {
+    /// The notes a deck-scoped export takes: one meaning of "this deck" for the `.apkg` and the
+    /// CSV note export (EXPORT-SCOPE-MEANINGS, master option A). A note counts when one of its
+    /// cards has its current deck (`did`) or its home deck (`odid`) in `deck_id` or a child,
+    /// children matched unicase like the reference's `deck_id_with_children`
+    /// (anki-ref rslib/src/storage/deck/mod.rs:245-254). Anki selects by `did` only; the `odid`
+    /// side is Jade's documented superset (OPEN_QUESTIONS.md EXPORT-DECK-ODID).
+    fn deck_scope_note_ids(&self, deck_id: DeckId) -> Result<HashSet<NoteId>> {
+        let decks: HashSet<i64> = self
+            .deck_and_child_ids(deck_id)?
+            .into_iter()
+            .map(|d| d.0)
+            .collect();
+        let mut stmt = self
+            .storage
+            .db()
+            .prepare("SELECT nid, did, odid FROM cards")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?;
+        let mut out = HashSet::new();
+        for row in rows {
+            let (nid, did, odid) = row?;
+            if decks.contains(&did) || decks.contains(&odid) {
+                out.insert(NoteId(nid));
+            }
+        }
+        Ok(out)
     }
 }
 

@@ -779,6 +779,106 @@ fn export_scope_deck_includes_children() {
     assert!(out.ends_with("child\tx\n"));
 }
 
+// --- one meaning of "this deck" (EXPORT-SCOPE-MEANINGS, master option A) ---
+
+/// The CP08b probe's collection: `lang`, its child `lang::X`, a filtered deck `Filt` holding the
+/// card of a note whose home is `lang`, and a child renamed by raw SQL to `LANG::Y` (a case
+/// mismatch Jade's own API can't make). Returns (lang, filt).
+fn scope_probe(col: &mut Collection) -> (DeckId, DeckId) {
+    use crate::decks::{FilteredDeck, FilteredSearchOrder, FilteredSearchTerm};
+    use crate::scheduler::filtered::FilteredDeckForUpdate;
+    let basic = col.get_notetype_by_name("Basic").unwrap().unwrap();
+    let add = |col: &mut Collection, front: &str, did: DeckId| {
+        let mut note = col.new_note(basic.id).unwrap();
+        note.fields = s(&[front, ""]);
+        col.add_note(&mut note, did).unwrap();
+    };
+    let lang = col.add_deck("lang").unwrap().output;
+    add(col, "inFilteredHomeLang", lang);
+    let filt = col
+        .add_or_update_filtered_deck(FilteredDeckForUpdate {
+            id: DeckId(0),
+            name: "Filt".into(),
+            config: FilteredDeck {
+                reschedule: true,
+                search_terms: vec![FilteredSearchTerm {
+                    search: "deck:lang".into(),
+                    limit: 100,
+                    order: FilteredSearchOrder::Due,
+                }],
+                preview_again_secs: 60,
+                preview_hard_secs: 600,
+                preview_good_secs: 0,
+            },
+        })
+        .unwrap()
+        .output;
+    let child = col.add_deck("lang::X").unwrap().output;
+    add(col, "inChild", child);
+    let y = col.add_deck("lang::Y").unwrap().output;
+    col.storage
+        .db()
+        .execute(
+            "UPDATE decks SET name = ?1 WHERE id = ?2",
+            rusqlite::params!["LANG\x1fY", y.0],
+        )
+        .unwrap();
+    add(col, "inCaseMismatchChild", y);
+    (lang, filt)
+}
+
+/// First fields of the CSV note export of `deck`, in file order.
+fn csv_fronts(col: &mut Collection, deck: DeckId) -> Vec<String> {
+    let mut opts = options(false, false);
+    opts.scope = ExportScope::Deck(deck);
+    let (_, out) = export(col, opts);
+    out.lines()
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| l.split('\t').next().unwrap_or("").to_owned())
+        .collect()
+}
+
+#[test]
+fn csv_export_of_a_filtered_deck_holds_its_cards_notes() {
+    let mut col = col();
+    let (_, filt) = scope_probe(&mut col);
+    assert_eq!(csv_fronts(&mut col, filt), s(&["inFilteredHomeLang"]));
+}
+
+#[test]
+fn csv_export_includes_a_case_mismatched_child() {
+    let mut col = col();
+    let (lang, _) = scope_probe(&mut col);
+    assert!(csv_fronts(&mut col, lang).contains(&"inCaseMismatchChild".to_owned()));
+}
+
+#[test]
+fn csv_export_includes_a_note_filtered_away_from_its_home() {
+    let mut col = col();
+    let (lang, _) = scope_probe(&mut col);
+    // The documented EXPORT-DECK-ODID superset: real Anki's CSV leaves this note out.
+    assert!(csv_fronts(&mut col, lang).contains(&"inFilteredHomeLang".to_owned()));
+}
+
+#[test]
+fn csv_and_apkg_select_the_same_notes_for_a_deck() {
+    let mut col = col();
+    let (lang, filt) = scope_probe(&mut col);
+    for deck in [filt, lang] {
+        let apkg: HashSet<String> = col
+            .export_card_ids(&ExportScope::Deck(deck))
+            .unwrap()
+            .into_iter()
+            .map(|cid| {
+                let nid = col.get_card(cid).unwrap().unwrap().note_id;
+                col.get_note(nid).unwrap().unwrap().fields[0].clone()
+            })
+            .collect();
+        let csv: HashSet<String> = csv_fronts(&mut col, deck).into_iter().collect();
+        assert_eq!(csv, apkg, "deck {deck:?}");
+    }
+}
+
 // --- owner answers (FIX-IMPORT-ANS) ---
 
 #[test]

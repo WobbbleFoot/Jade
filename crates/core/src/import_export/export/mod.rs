@@ -439,7 +439,7 @@ impl Collection {
         Ok(config)
     }
 
-    fn export_card_ids(&self, scope: &ExportScope) -> Result<Vec<CardId>> {
+    pub(super) fn export_card_ids(&self, scope: &ExportScope) -> Result<Vec<CardId>> {
         let db = self.storage.db();
         let ids: Vec<i64> = match scope {
             ExportScope::WholeCollection => {
@@ -448,33 +448,17 @@ impl Collection {
                     .collect::<rusqlite::Result<_>>()?
             }
             ExportScope::Deck(deck_id) => {
-                let decks: HashSet<i64> = self
-                    .deck_and_child_ids(*deck_id)?
-                    .into_iter()
-                    .map(|d| d.0)
-                    .collect();
                 // Whole notes, like Anki's deck export (gather.rs:35-70,
-                // search_cards_of_notes_into_table.sql): every note with a card in the tree
-                // (current or home deck), then all of its cards, wherever they sit.
-                let mut stmt = db.prepare("SELECT id, nid, did, odid FROM cards ORDER BY id")?;
+                // search_cards_of_notes_into_table.sql): every note in the deck scope, then all
+                // of its cards, wherever they sit.
+                let notes = self.deck_scope_note_ids(*deck_id)?;
+                let mut stmt = db.prepare("SELECT id, nid FROM cards ORDER BY id")?;
                 let rows = stmt
-                    .query_map([], |r| {
-                        Ok((
-                            r.get::<_, i64>(0)?,
-                            r.get::<_, i64>(1)?,
-                            r.get::<_, i64>(2)?,
-                            r.get::<_, i64>(3)?,
-                        ))
-                    })?
+                    .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
-                let notes: HashSet<i64> = rows
-                    .iter()
-                    .filter(|(_, _, did, odid)| decks.contains(did) || decks.contains(odid))
-                    .map(|(_, nid, _, _)| *nid)
-                    .collect();
                 rows.into_iter()
-                    .filter(|(_, nid, _, _)| notes.contains(nid))
-                    .map(|(id, _, _, _)| id)
+                    .filter(|(_, nid)| notes.contains(&NoteId(*nid)))
+                    .map(|(id, _)| id)
                     .collect()
             }
             ExportScope::Notes(note_ids) => {

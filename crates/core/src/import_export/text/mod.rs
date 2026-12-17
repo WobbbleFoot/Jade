@@ -414,34 +414,12 @@ impl Collection {
                     .collect::<rusqlite::Result<_>>()?
             }
             ExportScope::Deck(deck_id) => {
-                let deck = self
-                    .get_deck(*deck_id)?
-                    .ok_or_else(|| AppError::not_found(format!("deck {deck_id} not found")))?;
-                let prefix = format!("{}::", deck.name);
-                let deck_ids: HashSet<i64> = self
-                    .get_all_decks()?
+                let mut nids: Vec<i64> = self
+                    .deck_scope_note_ids(*deck_id)?
                     .into_iter()
-                    .filter(|d| d.id == deck.id || d.name.starts_with(&prefix))
-                    .map(|d| d.id.0)
+                    .map(|n| n.0)
                     .collect();
-                let mut stmt = db.prepare("SELECT DISTINCT nid, did, odid FROM cards")?;
-                let rows = stmt.query_map([], |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, i64>(2)?,
-                    ))
-                })?;
-                let mut nids = Vec::new();
-                for row in rows {
-                    let (nid, did, odid) = row?;
-                    let home = if odid != 0 { odid } else { did };
-                    if deck_ids.contains(&home) {
-                        nids.push(nid);
-                    }
-                }
                 nids.sort_unstable();
-                nids.dedup();
                 nids
             }
             ExportScope::Notes(ids) => ids.iter().map(|id| id.0).collect(),
