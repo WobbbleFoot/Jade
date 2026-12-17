@@ -86,3 +86,43 @@ describe("About window (A-Q8, A-P16.01)", () => {
     expect(screen.queryByRole("heading", { name: "Credits" })).not.toBeInTheDocument();
   });
 });
+
+const OLD_TOKEN =
+  /\btext-(?:body|callout|footnote|headline|subheadline|title-\d|large-title)\b|\bshadow-raised\b/;
+
+/** Every element under `root` whose class names an old type or shadow token. */
+function oldTokenClasses(root: Element): string[] {
+  return [root, ...root.querySelectorAll("*")]
+    .map((el) => el.getAttribute("class") ?? "")
+    .filter((cls) => OLD_TOKEN.test(cls));
+}
+
+describe("About window in the Apple-web look (AW-REST-r1, §3 dialog, §5.11)", () => {
+  it("uses no old type token; the name is a section title on the window colour", () => {
+    const { container } = renderThemed(<AboutView info={{ version: "1.2.3" }} legal={LEGAL} />);
+    expect(oldTokenClasses(container)).toEqual([]);
+    const main = screen.getByRole("main");
+    expect(main).toHaveClass("bg-window");
+    expect(screen.getByRole("heading", { level: 1, name: APP_NAME })).toHaveClass(
+      "text-section-title",
+    );
+  });
+
+  it("the notices sit in a tile, not an outlined box", () => {
+    renderThemed(<AboutView info={{ version: "1.2.3" }} legal={LEGAL} />);
+    const region = screen.getByRole("region", { name: "Third-party notices" });
+    expect(region).toHaveAttribute("data-tile");
+    expect(region.className).not.toMatch(/\bborder\b/);
+  });
+
+  it("the loading and error states use no old type token", async () => {
+    const { container } = renderWindow({
+      appLegal: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(oldTokenClasses(container)).toEqual([]);
+    expect(await screen.findByText(/couldn.t be loaded/)).toBeInTheDocument();
+    expect(oldTokenClasses(container)).toEqual([]);
+  });
+});

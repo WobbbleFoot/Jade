@@ -54,7 +54,6 @@ export const STRINGS = {
     failed: t("profiles.backups.failed"),
     showFolder: t("profiles.backups.showFolder"),
     show: t("profiles.backups.show"),
-    showNamed: (d: string) => t("profiles.backups.showNamed", { d }),
     showFailed: t("profiles.backups.showFailed"),
     restore: t("profiles.backups.restore"),
     restoreNamed: (d: string) => t("profiles.backups.restoreNamed", { d }),

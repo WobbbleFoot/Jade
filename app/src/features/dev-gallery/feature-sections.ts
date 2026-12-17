@@ -18,6 +18,7 @@ const MODULES = import.meta.glob<Record<string, unknown>>(
     "../import/gallery.tsx",
     "../filtered/gallery.tsx",
     "../onboarding/gallery.tsx",
+    "../profiles/gallery.tsx",
   ],
   { eager: true },
 );

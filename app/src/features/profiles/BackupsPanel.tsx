@@ -1,5 +1,5 @@
 /** Backups tab: list, back up now, restore (destructive, with a safety backup first), show in folder. */
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -26,6 +26,7 @@ export function BackupsPanel({
 }) {
   const [list, reloadList] = useAsync(() => api.exportListBackups(), true);
   const [busy, setBusy] = useState(false);
+  const rowIds = useId();
   const [notice, setNotice] = useState<Notice>(null);
   const [pending, setPending] = useState<BackupInfo | null>(null);
 
@@ -130,14 +131,20 @@ export function BackupsPanel({
       ) : (
         <FormSection header={s.list}>
           <ul aria-label={s.list} className="flex flex-col divide-y divide-separator">
-            {list.data.map((b) => {
+            {list.data.map((b, i) => {
               const when = formatDate(b.created);
+              // The row's date describes its buttons; "Show in Folder" keeps its visible name.
+              const whenId = `${rowIds}-${i}`;
               return (
                 <li
                   key={b.path}
                   className="flex min-h-11 flex-wrap items-center justify-between gap-3 px-3 py-2"
                 >
-                  <span className="min-w-0 truncate text-reading text-label" title={b.path}>
+                  <span
+                    id={whenId}
+                    className="min-w-0 truncate text-reading text-label"
+                    title={b.path}
+                  >
                     {when}
                   </span>
                   <span className="flex shrink-0 items-center gap-1">
@@ -147,7 +154,7 @@ export function BackupsPanel({
                     <Button
                       size="sm"
                       variant="plain"
-                      aria-label={s.showNamed(when)}
+                      aria-describedby={whenId}
                       onClick={() => {
                         void showFolder(b.path);
                       }}
