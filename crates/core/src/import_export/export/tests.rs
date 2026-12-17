@@ -319,6 +319,20 @@ fn without_scheduling_cards_are_new_and_revlog_is_dropped() {
     assert_eq!(snap.presets, vec!["Default".to_owned()]);
 }
 
+/// REPOSITION-WRAP lock-in (rslib scheduler/new.rs:50): a new card at due −5 (position
+/// 4294967291 wrapped) keeps −5 through the exporter's reset.
+#[test]
+fn reset_card_keeps_a_wrapped_new_position() {
+    let mut card = Card {
+        ctype: CardType::New,
+        queue: CardQueue::New,
+        due: -5,
+        ..Card::default()
+    };
+    assert!(!reset_card(&mut card, 7));
+    assert_eq!(card.due, -5);
+}
+
 #[test]
 fn preset_blob_decodes_to_the_same_options() {
     use super::super::foreign::proto::DeckConfigProto;

@@ -817,3 +817,27 @@ fn manual_ops_undo_cleanly() {
     assert_eq!(card(&col, new.id), new);
     assert_eq!(card(&col, review.id), review);
 }
+
+/// REPOSITION-WRAP (rslib/src/scheduler/new.rs:66-79; 26.09.4 probe: a filtered new card at
+/// odue 1 repositioned to 4294967291 → due −100000 unchanged, odue −5; a suspended new card
+/// at due 2 → −4; a plain new card at due 3 → −3, count 3). The position is written `as i32`,
+/// a new card in a filtered deck keeps its position in `original_due`, and a suspended new
+/// card (type new) moves and is counted.
+#[test]
+fn reposition_wraps_keeps_filtered_original_due_and_moves_suspended() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    let mut filtered = add_card(&mut col, CardType::New, CardQueue::New, -100_000);
+    filtered.original_deck_id = DeckId(1);
+    filtered.original_due = 1;
+    put(&mut col, &filtered);
+    let suspended = add_card(&mut col, CardType::New, CardQueue::Suspended, 2);
+    let plain = add_card(&mut col, CardType::New, CardQueue::New, 3);
+
+    let ids = [filtered.id, suspended.id, plain.id];
+    assert_eq!(reposition(&mut col, &ids, 4_294_967_291, 1, false), 3);
+    let f = card(&col, filtered.id);
+    assert_eq!((f.due, f.original_due), (-100_000, -5));
+    assert_eq!(card(&col, suspended.id).due, -4);
+    assert_eq!(card(&col, plain.id).due, -3);
+}

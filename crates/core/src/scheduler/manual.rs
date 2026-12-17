@@ -333,13 +333,23 @@ impl Card {
         self.data.fsrs_difficulty = None;
     }
 
-    /// Moves a new card (type and queue new) to `position`; false for any other card.
+    /// Anki `set_new_position` (rslib/src/scheduler/new.rs:66-79): a new-type card moves (a
+    /// filtered one keeps the position in its original due), else a card still in the new queue
+    /// moves; false for any other card. The position is written `as i32`.
     fn set_new_position(&mut self, position: u32) -> bool {
-        if self.queue != CardQueue::New || self.ctype != CardType::New {
-            return false;
+        if self.ctype == CardType::New {
+            if self.original_deck_id.0 > 0 {
+                self.original_due = position_as_due(position);
+            } else {
+                self.due = position_as_due(position);
+            }
+            true
+        } else if self.queue == CardQueue::New {
+            self.due = position_as_due(position);
+            true
+        } else {
+            false
         }
-        self.due = saturating_i32(i64::from(position));
-        true
     }
 }
 
