@@ -180,13 +180,14 @@ impl Collection {
                     r.find_interval(ideal, min_interval, max_interval, elapsed, preset, seed)
                 })
                 .unwrap_or_else(|| with_review_fuzz(fuzz, ideal, min_interval, max_interval));
-            let in_filtered = card.original_deck_id.0 != 0;
             let today = i64::from(timing.days_elapsed);
             let last_review_day = today - i64::from(elapsed);
             let new_due = i32::try_from(last_review_day + i64::from(interval)).unwrap_or(i32::MAX);
             let original_interval = card.interval;
             card.interval = interval;
-            let due = if in_filtered && card.original_due != 0 {
+            // Anki memory_state.rs:231-235: a set original due takes the new due, with no
+            // original-deck check.
+            let due = if card.original_due != 0 {
                 &mut card.original_due
             } else {
                 &mut card.due

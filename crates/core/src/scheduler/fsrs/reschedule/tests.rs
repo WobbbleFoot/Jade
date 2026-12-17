@@ -675,3 +675,40 @@ fn reschedule_load_balancer_sees_earlier_cards_new_due() {
     );
     assert_eq!(stored(&col, b).due, today - 3 + want_b as i32);
 }
+
+/// Anki fsrs/memory_state.rs:231-235 writes the new due into `original_due` whenever it is
+/// non-zero, with no original-deck check. Real Anki 26.09.4 (probes
+/// .claude/tmp/SCHED-PLANS-2/p2.py, p2b.py): odue 7 / odid 0 / due 3 keeps due 3 and moves
+/// odue to the new due; odue 0 moves due. Anki's day numbers differ (today 0 with history from
+/// the wall clock); the shape is what is pinned.
+#[test]
+fn reschedule_writes_a_set_original_due_without_an_original_deck() {
+    let mut col = col(true);
+    let id = add_review(&mut col, 20.0, 3, 5);
+    let mut card = stored(&col, id);
+    card.original_due = 7;
+    card.original_deck_id = DeckId(0);
+    let due_before = card.due;
+    col.transact(Op::SkipUndo, |col| col.update_card(&card))
+        .unwrap();
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    col.reschedule_cards_on_change(DeckConfigId::DEFAULT, &JobContext::none())
+        .unwrap();
+    let after = stored(&col, id);
+    assert_eq!(after.interval, 20);
+    assert_eq!(after.due, due_before);
+    assert_eq!(i64::from(after.original_due), today - 3 + 20);
+}
+
+/// Control for the test above: `original_due` 0 moves `due`.
+#[test]
+fn reschedule_writes_due_when_original_due_is_zero() {
+    let mut col = col(true);
+    let id = add_review(&mut col, 20.0, 3, 5);
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    col.reschedule_cards_on_change(DeckConfigId::DEFAULT, &JobContext::none())
+        .unwrap();
+    let after = stored(&col, id);
+    assert_eq!(i64::from(after.due), today - 3 + 20);
+    assert_eq!(after.original_due, 0);
+}
