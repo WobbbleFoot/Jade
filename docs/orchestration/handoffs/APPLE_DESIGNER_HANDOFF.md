@@ -181,7 +181,7 @@ Earlier merges and owner decisions: see git history of this file and `notes/appl
 ## 9. Contracts to keep in every AW step
 - `data-app-frame` and `data-narrow` on the frame root.
 - `window.__gallery`, `[data-gallery-ready]`, and one `[data-gallery-section]`.
-- One visible h1 in `main` on today, decks, browse, stats, notetypes and settings.
+- One h1 in `main` on today, decks, browse, stats, notetypes and settings (visible on title screens; browse keeps the frame's sr-only SrH1, per e2e/a11y/helpers.ts).
 - The Study role and name selectors: "More actions", the "Card area" region, and the answer names ("Good, in 4 days").
 - `preloadScreen`'s call shape; literal lazy imports.
 - `e2e/study/reviewer.spec.ts` rules 1–5 (CHROMIUM_ONLY skip; metrics `ignored.ts` 10).
