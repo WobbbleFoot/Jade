@@ -10,7 +10,8 @@ Usage:
       [--colpkg-fixture crates/testkit/fixtures/parity/packages/export_colpkg.json] \
       [--notes-fixture crates/testkit/fixtures/parity/packages/export_notes.json] \
       [--nosched-fixture crates/testkit/fixtures/parity/packages/export_nosched.json] \
-      [--sched-raw-fixture crates/testkit/fixtures/parity/packages/export_sched_raw.json]
+      [--sched-raw-fixture crates/testkit/fixtures/parity/packages/export_sched_raw.json] \
+      [--cardless-fixture crates/testkit/fixtures/parity/packages/export_cardless.json]
 
 For each `jade-*.apkg` in the directory, imports it into a fresh Anki collection and compares
 notes (guid, fields, tags, note type), cards (deck, type, queue, due, ivl, factor, reps, lapses,
@@ -67,6 +68,13 @@ presets (decoded config, mtime). No cards, usn or common (review dues and study 
 the collection delta). Expected: EXPORT-WHOLE-EMPTY-DECKS in whole scope, EXPORT-DECK-ODID in
 deck scope (SCHED_JADE_ONLY_DECKS); everything else must match.
 `--sched-raw-fixture PATH` writes Anki's side (replayed by the Rust test without Python).
+
+BACKUP-CARDLESS-NOTES (raw): with `cardless-source.apkg` in the directory (notes CARDLESS_GUIDS:
+one with a card, one without), real Anki imports it with scheduling (precondition: the cardless
+note arrived with 0 cards) and makes its OWN exports: whole with and without scheduling, notes
+scope [the cardless note], and a .colpkg. The note guids of each package, read RAW, must equal
+those of `jade-cardless-{whole-sched,whole-nosched,notes}.apkg` and `jade-cardless.colpkg`.
+`--cardless-fixture PATH` writes Anki's side (replayed by the Rust test without Python).
 """
 
 import hashlib
@@ -1116,6 +1124,78 @@ def check_dummy(directory, fixture_out):
     return failed
 
 
+# BACKUP-CARDLESS-NOTES: KEEP and ORPHAN of the Rust cardless_source().
+CARDLESS_GUIDS = ["cardkeep", "cardorph"]
+
+
+def package_guids(path):
+    """The note guids of a package's collection.anki21b, read raw, sorted."""
+    tmp = os.path.join(tempfile.mkdtemp(), "col.anki21b")
+    with zipfile.ZipFile(path) as z:
+        with open(tmp, "wb") as f:
+            f.write(zstd.decompress(z.read("collection.anki21b")))
+    db = sqlite3.connect(tmp)
+    guids = [r[0] for r in db.execute("select guid from notes order by guid")]
+    db.close()
+    return guids
+
+
+def check_cardless(directory, fixture_out):
+    """BACKUP-CARDLESS-NOTES: real Anki's own exports of the cardless source against Jade's."""
+    failed = False
+    col = import_into_fresh(os.path.join(directory, "cardless-source.apkg"), True)
+    source = sorted(
+        [g, c]
+        for g, c in col.db.all(
+            "select n.guid, (select count() from cards c where c.nid = n.id) from notes n"
+        )
+    )
+    if source != [[CARDLESS_GUIDS[0], 1], [CARDLESS_GUIDS[1], 0]]:
+        print(f"cardless-source.apkg precondition: FAIL, Anki holds {source}")
+        failed = True
+    orphan = col.db.scalar("select id from notes where guid = ?", CARDLESS_GUIDS[1])
+    anki = {"source": source}
+    tmp = tempfile.mkdtemp()
+    for name, with_scheduling, limit in (
+        ("whole-sched", True, None),
+        ("whole-nosched", False, None),
+        ("notes", True, NoteIdsLimit([orphan]) if orphan else None),
+    ):
+        if name == "notes" and orphan is None:
+            anki[name] = None
+            continue
+        out = os.path.join(tmp, f"anki-cardless-{name}.apkg")
+        col.export_anki_package(
+            out_path=out,
+            options=ExportAnkiPackageOptions(
+                with_scheduling=with_scheduling,
+                with_deck_configs=with_scheduling,
+                with_media=False,
+                legacy=False,
+            ),
+            limit=limit,
+        )
+        anki[name] = package_guids(out)
+    out = os.path.join(tmp, "anki-cardless.colpkg")
+    col.export_collection_package(out_path=out, include_media=False, legacy=False)
+    anki["colpkg"] = package_guids(out)
+    for key, name in (
+        ("whole-sched", "jade-cardless-whole-sched.apkg"),
+        ("whole-nosched", "jade-cardless-whole-nosched.apkg"),
+        ("notes", "jade-cardless-notes.apkg"),
+        ("colpkg", "jade-cardless.colpkg"),
+    ):
+        jade = package_guids(os.path.join(directory, name))
+        ok = jade == anki[key]
+        print(f"{name}: {'OK' if ok else 'FAIL'} (Jade {jade}, Anki {anki[key]})")
+        failed |= not ok
+    if fixture_out:
+        with open(fixture_out, "w") as f:
+            json.dump({"guids": CARDLESS_GUIDS, "anki": anki}, f, indent=1, sort_keys=True)
+            f.write("\n")
+    return failed
+
+
 def take_option(args, flag):
     """Removes `flag PATH` from args; returns PATH or None."""
     if flag not in args:
@@ -1136,6 +1216,7 @@ def main():
     notes_fixture_out = take_option(args, "--notes-fixture")
     nosched_fixture_out = take_option(args, "--nosched-fixture")
     sched_raw_fixture_out = take_option(args, "--sched-raw-fixture")
+    cardless_fixture_out = take_option(args, "--cardless-fixture")
     directory, expected_path = args[0], args[1]
     failed = check_dummy(directory, dummy_fixture_out)
     if os.path.exists(os.path.join(directory, "deck-source.apkg")):
@@ -1150,6 +1231,8 @@ def main():
         failed |= check_nosched(directory, nosched_fixture_out)
         if os.path.exists(os.path.join(directory, "jade-sched-whole.apkg")):
             failed |= check_sched_raw(directory, sched_raw_fixture_out)
+    if os.path.exists(os.path.join(directory, "cardless-source.apkg")):
+        failed |= check_cardless(directory, cardless_fixture_out)
     scratch = os.path.join(directory, "scratch-expected.json")
     if os.path.exists(scratch):
         with open(scratch) as f:
@@ -1174,7 +1257,8 @@ def main():
         failed |= check_colpkg(directory, expected, colpkg_fixture_out)
     for name in sorted(os.listdir(directory)):
         if not (name.startswith("jade-") and name.endswith(".apkg")) or name.startswith(
-            ("jade-scratch-", "jade-deck-", "jade-media", "jade-nomedia", "jade-notes-", "jade-nosched-", "jade-sched-")
+            ("jade-scratch-", "jade-deck-", "jade-media", "jade-nomedia", "jade-notes-", "jade-nosched-", "jade-sched-",
+             "jade-cardless-")
         ):
             continue
         problems = check(os.path.join(directory, name), expected)

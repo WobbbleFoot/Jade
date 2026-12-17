@@ -1,0 +1,33 @@
+{
+ "anki": {
+  "colpkg": [
+   "cardkeep",
+   "cardorph"
+  ],
+  "notes": [
+   "cardorph"
+  ],
+  "source": [
+   [
+    "cardkeep",
+    1
+   ],
+   [
+    "cardorph",
+    0
+   ]
+  ],
+  "whole-nosched": [
+   "cardkeep",
+   "cardorph"
+  ],
+  "whole-sched": [
+   "cardkeep",
+   "cardorph"
+  ]
+ },
+ "guids": [
+  "cardkeep",
+  "cardorph"
+ ]
+}

@@ -449,6 +449,45 @@ fn exports_for_the_anki_cross_check() {
             std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
         }
     }
+    // BACKUP-CARDLESS-NOTES: `cardless-source.apkg` is the cardless source, whole with
+    // scheduling, for real Anki's own exports; `jade-cardless-*` are Jade's of the same scopes.
+    let cardless_dir = TestDir::new();
+    let mut cardless = super::cardless_tests::cardless_source(&cardless_dir);
+    let orphan = super::cardless_tests::orphan_id(&cardless);
+    for (name, scope, with_scheduling) in [
+        ("cardless-source.apkg", ExportScope::WholeCollection, true),
+        (
+            "jade-cardless-whole-sched.apkg",
+            ExportScope::WholeCollection,
+            true,
+        ),
+        (
+            "jade-cardless-whole-nosched.apkg",
+            ExportScope::WholeCollection,
+            false,
+        ),
+        (
+            "jade-cardless-notes.apkg",
+            ExportScope::Notes(vec![orphan]),
+            true,
+        ),
+    ] {
+        let out = cardless_dir.file(name);
+        let opts = super::cardless_tests::cardless_options(scope, with_scheduling);
+        cardless
+            .export_apkg(&out, opts, &JobContext::none())
+            .unwrap();
+        if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
+            std::fs::copy(&out, PathBuf::from(keep).join(name)).unwrap();
+        }
+    }
+    let out = cardless_dir.file("jade-cardless.colpkg");
+    cardless
+        .export_colpkg(&out, false, false, &JobContext::none())
+        .unwrap();
+    if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
+        std::fs::copy(&out, PathBuf::from(keep).join("jade-cardless.colpkg")).unwrap();
+    }
     if let Some(keep) = std::env::var_os("JADE_EXPORT_DIR") {
         let files = PathBuf::from(keep).join("media-source-files");
         std::fs::create_dir_all(&files).unwrap();
@@ -1421,7 +1460,7 @@ fn nosched_source(dir: &TestDir) -> Collection {
 }
 
 /// A package's `collection.anki21b` as a database (zstd, schema 18).
-fn package_db(package: &std::path::Path, dir: &TestDir) -> Connection {
+pub(super) fn package_db(package: &std::path::Path, dir: &TestDir) -> Connection {
     let mut zip = zip::ZipArchive::new(std::fs::File::open(package).unwrap()).unwrap();
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut zip.by_name("collection.anki21b").unwrap(), &mut bytes)

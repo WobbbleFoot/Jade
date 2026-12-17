@@ -9,6 +9,8 @@
 //! P08.02 reader drops them and our model has nowhere to keep them. Anki treats a missing
 //! `other` as "no extra keys", so exports stay valid; only add-on data stored there is lost.
 
+#[cfg(test)]
+mod cardless_tests;
 mod encode;
 #[cfg(test)]
 mod io_tests;
@@ -122,6 +124,7 @@ impl Collection {
             with_media: false,
             legacy,
         };
+        // Notes need no override: the whole scope already gathers every note, cardless ones too.
         let mut set = self.gather_export(&options, job)?;
         // Every deck, the source's Default included, with its add-on data.
         set.decks = self.get_all_decks()?;
@@ -315,7 +318,22 @@ impl Collection {
     ) -> Result<ExportSet> {
         let card_ids = self.export_card_ids(&options.scope)?;
         let mut cards = Vec::with_capacity(card_ids.len());
-        let mut note_ids = BTreeSet::new();
+        // Notes come from the scope's note search, not from the cards, so a note without
+        // cards travels in the whole and notes scopes (rslib/src/import_export/gather.rs:236-246,
+        // then its cards :248-256); a deck's `deck:` search finds notes through their cards
+        // (import_export/service.rs:116-119).
+        let mut note_ids: BTreeSet<NoteId> = match &options.scope {
+            ExportScope::WholeCollection => {
+                let mut stmt = self
+                    .storage
+                    .db()
+                    .prepare("SELECT id FROM notes ORDER BY id")?;
+                stmt.query_map([], |r| r.get(0).map(NoteId))?
+                    .collect::<rusqlite::Result<_>>()?
+            }
+            ExportScope::Notes(ids) => ids.iter().copied().collect(),
+            ExportScope::Deck(_) => BTreeSet::new(),
+        };
         for id in card_ids {
             job.check_cancelled()?;
             if let Some(card) = self.get_card(id)? {
