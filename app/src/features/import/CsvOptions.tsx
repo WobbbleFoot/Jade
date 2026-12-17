@@ -6,11 +6,14 @@
 import { type ReactNode, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
+import { FORM_SECTION_HEADER } from "../../design/primitives/Field";
 import { Skeleton } from "../../design/primitives/Skeleton";
 import { TextField } from "../../design/primitives/TextField";
+import { TILE_ON_SHEET } from "../../design/primitives/Tile";
+import { cx } from "../../design/primitives/cx";
 import type { CsvDelimiter, CsvDupeResolution, CsvMetadata, NotetypeId } from "../../ipc/bindings";
 import type { TransferApi } from "./api";
-import { Group, SelectRow, ToggleRow } from "./controls";
+import { Group, ROW, SelectRow, ToggleRow } from "./controls";
 import { CSV_ROLES, type CsvRole, csvReady, mapField, mapRole } from "./logic";
 import { useLoad } from "./shared";
 import { STRINGS } from "./strings";
@@ -136,8 +139,8 @@ export function CsvOptions({
               update({ ...meta, isHtml: v });
             }}
           />
-          <div className="flex min-h-9 items-center justify-between gap-4">
-            <span aria-hidden="true" className="text-body text-label">
+          <div className={ROW}>
+            <span aria-hidden="true" className="text-reading text-label">
               {T.globalTags}
             </span>
             <TextField
@@ -157,7 +160,7 @@ export function CsvOptions({
         <Preview meta={meta} />
       </div>
       {!csvReady(meta) && (
-        <p role="status" className="text-footnote text-warning-text">
+        <p role="status" className="text-ui text-warning-text">
           {T.firstFieldRequired}
         </p>
       )}
@@ -197,8 +200,7 @@ function Mapping({
   }
 
   return (
-    <Group title={T.mapping}>
-      <p className="text-footnote text-label-2">{T.mappingHint}</p>
+    <Group title={T.mapping} footer={T.mappingHint}>
       {meta.fieldColumns.map((c, i) => (
         <SelectRow
           key={`f${i}`}
@@ -230,21 +232,24 @@ function Preview({ meta }: { meta: CsvMetadata }) {
   const width = Math.max(meta.columnLabels.length, ...rows.map((r) => r.length), 0);
   const cols = Array.from({ length: width }, (_, i) => i);
   return (
-    <section className="flex flex-col gap-1">
-      <h3 className="text-subheadline font-semibold text-label-2">{T.preview}</h3>
+    <section className="flex flex-col">
+      <h3 className={FORM_SECTION_HEADER}>{T.preview}</h3>
       {rows.length === 0 ? (
-        <p className="text-footnote text-label-2">{T.previewEmpty}</p>
+        <p className="px-6 text-fine text-label-2">{T.previewEmpty}</p>
       ) : (
-        <div className="max-h-48 overflow-auto rounded-md border border-separator bg-content">
-          <table className="w-full border-collapse text-start text-callout">
+        // A plain table on tokens, not the shared `Table`: that is a virtualised grid with
+        // selection and sorting, and this is five read-only rows (as FsrsOptions' small table).
+        <div data-tile="" className={cx(TILE_ON_SHEET, "max-h-48 overflow-auto px-3")}>
+          <table className="w-full border-collapse text-start text-ui">
             <caption className="sr-only">{T.preview}</caption>
-            <thead className="sticky top-0 bg-grouped-row">
+            {/* Opaque behind the sticky head: the sheet colour under the tile's fill. */}
+            <thead className="sticky top-0 bg-elevated">
               <tr>
                 {cols.map((i) => (
                   <th
                     key={i}
                     scope="col"
-                    className="px-2 py-1 font-semibold whitespace-nowrap text-label-2"
+                    className="bg-fill-3 px-3 py-2 text-start font-semibold whitespace-nowrap text-label-2"
                   >
                     {T.column(i, meta.columnLabels[i] ?? "")}
                   </th>
@@ -255,7 +260,7 @@ function Preview({ meta }: { meta: CsvMetadata }) {
               {rows.map((row, r) => (
                 <tr key={r} className="border-t border-separator">
                   {cols.map((i) => (
-                    <td key={i} className="max-w-48 truncate px-2 py-1 text-label">
+                    <td key={i} className="max-w-48 truncate px-3 py-2 text-label">
                       {row[i] ?? ""}
                     </td>
                   ))}
