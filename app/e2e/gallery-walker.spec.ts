@@ -118,6 +118,20 @@ const SCREEN_SECTIONS = [
   "notetypes",
   "notetypes-worst",
   "notetypes-error",
+  // AW-WORK-e: Import / Export and Maintenance (the Profiles gallery is not registered yet).
+  "import-pick",
+  "import-apkg",
+  "import-csv",
+  "import-colpkg",
+  "import-worst",
+  "import-error",
+  "export-notes",
+  "export-collection",
+  "import-sheet",
+  "maintenance",
+  "maintenance-tags",
+  "maintenance-media-worst",
+  "maintenance-error",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 

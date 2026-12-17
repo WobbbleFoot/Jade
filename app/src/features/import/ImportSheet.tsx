@@ -8,6 +8,8 @@ import { useState } from "react";
 import { Badge } from "../../design/primitives/Badge";
 import { Button } from "../../design/primitives/Button";
 import { Sheet } from "../../design/primitives/Dialog";
+import { TILE_ON_SHEET } from "../../design/primitives/Tile";
+import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import type {
   AppError,
@@ -225,7 +227,7 @@ function FileHeader({ kind, path }: { kind: ImportKind; path: string }) {
   return (
     <div className="flex min-w-0 items-center gap-2">
       <Badge>{S.kind[kind]}</Badge>
-      <span className="truncate text-body text-label" title={path}>
+      <span className="truncate text-reading text-label" title={path}>
         {baseName(path)}
       </span>
     </div>
@@ -234,7 +236,7 @@ function FileHeader({ kind, path }: { kind: ImportKind; path: string }) {
 
 function BackupNotice() {
   return (
-    <p className="flex items-start gap-2 text-footnote text-label-2">
+    <p className="flex items-start gap-2 text-fine text-label-2">
       <ShieldCheck aria-hidden="true" className="mt-px size-4 shrink-0 text-success-text" />
       {S.backupNotice}
     </p>
@@ -285,7 +287,7 @@ function ApkgStep({
     <div className="flex flex-col gap-4">
       {header}
       {legacy && (
-        <p className="flex items-start gap-2 text-footnote text-warning-text">
+        <p className="flex items-start gap-2 text-ui text-warning-text">
           <TriangleAlert aria-hidden="true" className="mt-px size-4 shrink-0" />
           {S.legacyPackage}
         </p>
@@ -393,12 +395,12 @@ function ColpkgStep({ header, choose, onClose, onImport }: StepProps & { onImpor
   return (
     <div className="flex flex-col gap-4">
       {header}
-      <div role="alert" className="flex flex-col gap-1 rounded-md bg-fill-3 p-3">
-        <p className="flex items-center gap-2 text-headline text-label">
+      <div role="alert" data-tile="" className={cx(TILE_ON_SHEET, "flex flex-col gap-1 p-4")}>
+        <p className="flex items-center gap-2 text-reading font-semibold text-label">
           <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-danger-text" />
           {S.replaceWarningTitle}
         </p>
-        <p className="text-body text-label-2">{S.replaceWarning}</p>
+        <p className="text-reading text-label-2">{S.replaceWarning}</p>
       </div>
       <BackupNotice />
       <StepFooter

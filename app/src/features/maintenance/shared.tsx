@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { ProgressBar } from "../../design/primitives/Progress";
+import { Tile } from "../../design/primitives/Tile";
 import type { AppError } from "../../ipc/bindings";
 import { STRINGS } from "./strings";
 
@@ -18,7 +19,7 @@ export function Panel({
 }) {
   return (
     <section className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4 p-5">
-      <p className="text-body text-label-2">{intro}</p>
+      <p className="text-reading text-label-2">{intro}</p>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       {footer && <div className="flex flex-wrap items-center justify-end gap-2">{footer}</div>}
     </section>
@@ -79,14 +80,19 @@ export function ErrorView({ error, onRetry }: { error: AppError; onRetry: () => 
   );
 }
 
-/** A bordered scrolling list. */
+/**
+ * A scrolling list: a tile whose rows pad themselves, split by inset hairlines (§3 Tile, grouped
+ * form), never an outlined box.
+ */
 export function ListBox({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <ul
+    <Tile
+      as="ul"
+      padding="none"
       aria-label={label}
-      className="min-h-0 flex-1 divide-y divide-separator overflow-y-auto rounded-md border border-separator bg-content"
+      className="min-h-0 flex-1 divide-y divide-separator overflow-y-auto px-3"
     >
       {children}
-    </ul>
+    </Tile>
   );
 }

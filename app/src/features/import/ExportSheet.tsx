@@ -9,6 +9,7 @@ import { Button } from "../../design/primitives/Button";
 import { Sheet } from "../../design/primitives/Dialog";
 import { useDelayedFlag } from "../../design/primitives/Skeleton";
 import { RadioGroup, Radio } from "../../design/primitives/Radio";
+import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import type {
   DeckId,
   ExportAnkiPackageOptions,
@@ -64,6 +65,13 @@ const DEFAULT_CSV: CsvOpts = {
   withNotetype: false,
   withGuid: false,
 };
+
+/**
+ * Radio choices as rows of the sheet tile (§3 grouped form): the inner list drops its gap, and each
+ * row takes the form row's height and inset with a hairline above all but the first.
+ */
+const RADIO_LIST = "[&>div]:gap-0";
+const RADIO_ROW = "w-full min-h-(--row-list) px-3 py-2 border-t border-separator first:border-t-0";
 
 function scopeOf(target: ExportTarget, choice: ScopeChoice): ExportScope {
   if (choice === "collection" || target.kind === "collection") return "wholeCollection";
@@ -187,16 +195,18 @@ function ExportForm({
     const { path, notes } = job.data;
     return (
       <div className="flex flex-col gap-4" aria-live="polite">
-        <h3 className="flex items-center gap-2 text-headline text-label">
+        <h3 className="flex items-center gap-2 text-reading font-semibold text-label">
           <CircleCheck aria-hidden="true" className="size-5 text-success-text" />
           {E.doneTitle}
         </h3>
-        <p className="text-body text-label-2">
-          {notes === null ? E.doneCollection : E.doneNotes(notes)}
-        </p>
-        <p className="truncate text-footnote text-label-2" title={path}>
-          {path}
-        </p>
+        <div data-tile="" className={`${TILE_ON_SHEET} flex flex-col gap-1 px-4 py-3`}>
+          <p className="text-reading text-label">
+            {notes === null ? E.doneCollection : E.doneNotes(notes)}
+          </p>
+          <p className="truncate text-fine text-label-2" title={path}>
+            {path}
+          </p>
+        </div>
         <Footer>
           <Button
             onClick={() => {
@@ -225,32 +235,54 @@ function ExportForm({
   return (
     <div className="flex flex-col gap-4">
       {target.kind !== "collection" && (
-        <RadioGroup<ScopeChoice> label={E.scope} value={choice} onValueChange={setChoice}>
-          <Radio value="collection" label={E.scopeCollection} />
-          <Radio
-            value="target"
-            label={
-              target.kind === "deck"
-                ? E.scopeDeck(target.name)
-                : E.scopeNotes(target.noteIds.length)
-            }
-          />
-        </RadioGroup>
+        <Group title={E.scope}>
+          <RadioGroup<ScopeChoice>
+            aria-label={E.scope}
+            value={choice}
+            onValueChange={setChoice}
+            className={RADIO_LIST}
+          >
+            <Radio
+              value="collection"
+              className={RADIO_ROW}
+              label={<span className="text-reading">{E.scopeCollection}</span>}
+            />
+            <Radio
+              value="target"
+              className={RADIO_ROW}
+              label={
+                <span className="text-reading">
+                  {target.kind === "deck"
+                    ? E.scopeDeck(target.name)
+                    : E.scopeNotes(target.noteIds.length)}
+                </span>
+              }
+            />
+          </RadioGroup>
+        </Group>
       )}
-      <RadioGroup<ExportFormat> label={E.format} value={format} onValueChange={setWanted}>
-        {formats.map((f) => (
-          <Radio
-            key={f}
-            value={f}
-            label={
-              <span className="flex flex-col">
-                <span>{E.formats[f]}</span>
-                <span className="text-footnote text-label-2">{E.formatHint[f]}</span>
-              </span>
-            }
-          />
-        ))}
-      </RadioGroup>
+      <Group title={E.format}>
+        <RadioGroup<ExportFormat>
+          aria-label={E.format}
+          value={format}
+          onValueChange={setWanted}
+          className={RADIO_LIST}
+        >
+          {formats.map((f) => (
+            <Radio
+              key={f}
+              value={f}
+              className={RADIO_ROW}
+              label={
+                <span className="flex flex-col">
+                  <span className="text-reading">{E.formats[f]}</span>
+                  <span className="text-fine text-label-2">{E.formatHint[f]}</span>
+                </span>
+              }
+            />
+          ))}
+        </RadioGroup>
+      </Group>
       <Group title={STRINGS.apkg.section}>
         {format === "csv" ? (
           <>

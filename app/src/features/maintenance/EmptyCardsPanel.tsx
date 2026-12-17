@@ -66,7 +66,7 @@ export function EmptyCardsPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
       )}
       {ready && (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
-          <h3 className="text-headline text-label">
+          <h3 className="text-reading font-semibold text-label">
             {S.summary(
               notes.reduce((n, x) => n + x.cardIds.length, 0),
               notes.length,
@@ -74,16 +74,16 @@ export function EmptyCardsPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
           </h3>
           <ListBox label={S.tab}>
             {notes.slice(0, MAX_ROWS).map((n) => (
-              <li key={n.noteId} className="flex items-center gap-3 px-3 py-2 text-body">
+              <li key={n.noteId} className="flex items-center gap-3 px-3 py-2 text-reading">
                 <span className="flex-1 truncate text-label">{S.note(n.noteId)}</span>
                 {n.willDeleteNote && !keepNotes && <Badge tone="danger">{S.deletesNote}</Badge>}
-                <span className="text-footnote tabular-nums text-label-2">
+                <span className="text-fine tabular-nums text-label-2">
                   {S.cards(n.cardIds.length)}
                 </span>
               </li>
             ))}
             {notes.length > MAX_ROWS && (
-              <li className="px-3 py-2 text-footnote text-label-2">
+              <li className="px-3 py-2 text-fine text-label-2">
                 {STRINGS.checkMedia.more(notes.length - MAX_ROWS)}
               </li>
             )}

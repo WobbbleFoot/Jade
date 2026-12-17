@@ -5,6 +5,7 @@ import { EmptyState } from "../../design/primitives/EmptyState";
 import { IconButton } from "../../design/primitives/IconButton";
 import { Menu, MenuItem, MenuSeparator } from "../../design/primitives/Menu";
 import { TextField } from "../../design/primitives/TextField";
+import { TILE } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import type { TagTreeNode } from "../../ipc/bindings";
 import { defaultApi, type MaintenanceApi, useAsync } from "./api";
@@ -76,7 +77,8 @@ export function TagManagerPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
           role="tree"
           tabIndex={-1}
           aria-label={S.treeLabel}
-          className="min-h-0 flex-1 overflow-y-auto rounded-md border border-separator bg-content py-1"
+          data-tile=""
+          className={`min-h-0 flex-1 overflow-y-auto py-1 ${TILE}`}
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
           }}
@@ -146,7 +148,7 @@ export function TagManagerPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
           invalid={!renameValid}
           spellCheck={false}
         />
-        {!renameValid && <p className="pt-1 text-footnote text-danger-text">{S.renameInvalid}</p>}
+        {!renameValid && <p className="pt-1 text-ui text-danger-text">{S.renameInvalid}</p>}
       </Dialog>
       <Alert
         open={pending?.kind === "delete"}
@@ -227,7 +229,7 @@ function TagItem({
         const tag = e.dataTransfer.getData(DRAG_TYPE);
         if (tag) onReparent(tag, row.fullName);
       }}
-      className={`group flex items-center gap-1 pe-2 text-body ${
+      className={`group flex items-center gap-1 pe-2 text-reading ${
         isDropTarget ? "bg-accent text-accent-fg" : "text-label hover:bg-fill-3"
       }`}
       style={{ paddingInlineStart: `calc(var(--spacing) * ${2 + row.depth * 5})` }}

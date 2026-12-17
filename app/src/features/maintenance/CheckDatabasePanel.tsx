@@ -60,7 +60,7 @@ function Report({ output }: { output: CheckDatabaseOutput }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" aria-live="polite">
       {!output.integrityOk && (
-        <p role="alert" className="rounded-md bg-danger-fill/10 p-3 text-body text-danger-text">
+        <p role="alert" className="rounded-md bg-danger-fill/10 p-3 text-ui text-danger-text">
           {S.integrityFailed}
         </p>
       )}
@@ -68,10 +68,10 @@ function Report({ output }: { output: CheckDatabaseOutput }) {
         output.integrityOk && <EmptyState size="inline" title={S.okTitle} description={S.okBody} />
       ) : (
         <>
-          <h3 className="text-headline text-label">{S.fixedTitle(total)}</h3>
+          <h3 className="text-reading font-semibold text-label">{S.fixedTitle(total)}</h3>
           <ListBox label={S.fixedTitle(total)}>
             {output.problems.map(([key, count]) => (
-              <li key={key} className="px-3 py-2 text-body text-label">
+              <li key={key} className="px-3 py-2 text-reading text-label">
                 {problemMessage(key, count)}
               </li>
             ))}
