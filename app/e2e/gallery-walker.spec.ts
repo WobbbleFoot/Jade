@@ -3,13 +3,13 @@ import { type GalleryOpenParams, SECTION_IDS, test } from "./gallery-helpers";
 
 /**
  * The gallery walker (APPLE_WEB_HANDOFF §9 check 3; DESIGN_SYSTEM §2.2, §2.3, §3). Not visual, so
- * hosted CI runs it on every OS. On every section that has moved to the new look (`MIGRATED`), in
+ * hosted CI runs it on every OS. On every gallery section (`SECTION_IDS`, from the registry), in
  * Jade and Deep Jade, light and dark, and once more at text size Extra Large:
  *   - the smallest visible text outside card frames is at least 12 px;
  *   - tiles and buttons have no box-shadow at rest;
  *   - no tile sits inside another tile;
  *   - at Extra Large, the page never scrolls sideways.
- * A section joins `MIGRATED` in the step that moves it; at AW-CLEAN the list is every section.
+ * Since AW-CLEAN every section is walked: a new section is checked the day it is registered.
  */
 
 /**
@@ -138,60 +138,12 @@ const SCREEN_SECTIONS = [
   "profiles-many",
   "profiles-backups",
   "profiles-error",
+  // AW-CLEAN: the empty states and the welcome flow, walked for the first time.
+  "today-none",
+  "decks-empty",
+  "onboarding",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
-
-/** Sections in the new look (AW-PRIM). Screens join with their AW-REF/READ/WORK/REST step. */
-export const MIGRATED = [
-  "button",
-  "icon-button",
-  "toggle",
-  "checkbox",
-  "radio",
-  "segmented",
-  "badge",
-  "kbd",
-  "tooltip",
-  "progress",
-  "empty-state",
-  "tile",
-  "text-field",
-  "search-field",
-  "tag-input",
-  "select",
-  "stepper-slider",
-  "color-picker",
-  "form",
-  "overlays",
-  "dialog-open",
-  "sheet-open",
-  "alert-open",
-  "popover-open",
-  "info-hover",
-  "info-hover-open",
-  "menu-open",
-  "toast",
-  "tabs",
-  "disclosure",
-  "toolbar",
-  "sidebar",
-  "split-view",
-  "table",
-  "bar-chart",
-  "line-chart",
-  "donut-chart",
-  "heatmap",
-  "retention-table",
-  "insights-kpi",
-  // AW-READ-a: the card map section (a part of the deck screen, not a whole screen), and the card
-  // detail entry (four card states side by side, each with its own Show answer pill).
-  "insights-map",
-  "insights-map-worst",
-  "insights-card",
-  // Screens join with their step (AW-REF-a: Today and the Decks page; AW-REF-b: the deck page;
-  // AW-REF-c1: Study).
-  ...SCREEN_SECTIONS,
-] as const;
 
 const LOOKS: readonly { name: string; params: GalleryOpenParams }[] = [
   { name: "Jade light", params: { theme: "light" } },
@@ -263,7 +215,7 @@ function measure(page: Page): Promise<Measures> {
 
 for (const look of LOOKS) {
   test.describe(`walker ${look.name}`, { tag: "@walker" }, () => {
-    for (const section of MIGRATED) {
+    for (const section of SECTION_IDS) {
       test(section, async ({ galleryWalker }) => {
         await galleryWalker.open(section, look.params);
         const m = await measure(galleryWalker.page);
@@ -280,6 +232,12 @@ for (const look of LOOKS) {
     }
   });
 }
+
+// The one-primary list names only registered sections, so a renamed section can't drop out of it.
+test("every one-primary section is a registered section", { tag: "@walker" }, () => {
+  const registered = new Set(SECTION_IDS);
+  expect(SCREEN_SECTIONS.filter((id) => !registered.has(id))).toEqual([]);
+});
 
 // Control: the primary count sees a second filled pill, so the check above can fail.
 test(
