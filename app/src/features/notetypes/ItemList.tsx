@@ -41,7 +41,7 @@ export function ItemList(props: ItemListProps) {
       as="ul"
       padding="none"
       aria-label={props.label}
-      className="flex min-h-0 flex-col divide-y divide-separator overflow-y-auto px-3"
+      className="flex min-h-0 flex-col divide-y divide-separator overflow-y-auto px-3 py-1"
     >
       {names.map((name, idx) => (
         // Drag-and-drop is a pointer shortcut; the move buttons are the keyboard/AT path.
@@ -68,7 +68,7 @@ export function ItemList(props: ItemListProps) {
             const from = Number(e.dataTransfer.getData(DRAG_TYPE));
             if (Number.isInteger(from)) props.onMove(from, idx);
           }}
-          className={`flex items-center gap-1 px-2 py-1 ${
+          className={`flex items-center gap-1 rounded-md px-2 py-1 ${
             dropAt === idx ? "bg-fill-2" : idx === selected ? "bg-fill-3" : ""
           }`}
         >
