@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
+import { FIELD_LABEL, FIELD_LAYOUT, FormSection } from "../../design/primitives/Field";
 import { Select } from "../../design/primitives/Select";
 import { TextField } from "../../design/primitives/TextField";
 import { toast } from "../../design/primitives/toast-store";
@@ -11,6 +12,8 @@ import { STRINGS } from "./strings";
 
 const S = STRINGS.duplicates;
 const MAX_ROWS = 500;
+/** A row's control: a steady width on the right, the full row when the sheet is narrow. */
+const CONTROL = "w-72 max-w-full";
 
 export function FindDuplicatesPanel({ api = defaultApi }: { api?: MaintenanceApi }) {
   const ids = { nt: useId(), field: useId(), search: useId() };
@@ -78,41 +81,56 @@ export function FindDuplicatesPanel({ api = defaultApi }: { api?: MaintenanceApi
       }
     >
       <form
-        className="mb-4 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2"
+        className="mb-4 flex flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault();
           void find();
         }}
       >
-        <label htmlFor={ids.nt} className="text-body text-label">
-          {S.notetype}
-        </label>
-        <Select
-          id={ids.nt}
-          options={types.map((t) => ({ value: String(t.id), label: t.name }))}
-          value={ntId}
-          onValueChange={setNtId}
-        />
-        <label htmlFor={ids.field} className="text-body text-label">
-          {S.field}
-        </label>
-        <Select
-          id={ids.field}
-          options={fields.map((f) => ({ value: f, label: f }))}
-          value={field}
-          onValueChange={setField}
-          disabled={fields.length === 0}
-        />
-        <label htmlFor={ids.search} className="text-body text-label">
-          {S.search}
-        </label>
-        <TextField
-          id={ids.search}
-          value={search}
-          onValueChange={setSearch}
-          placeholder={S.searchPlaceholder}
-        />
-        <div className="col-span-2 flex justify-end">
+        {/* The search fields as a grouped form (§3, §5.11): rows in one tile, inset hairlines. */}
+        <FormSection>
+          <div className={FIELD_LAYOUT.row}>
+            <label htmlFor={ids.nt} className={FIELD_LABEL.row}>
+              {S.notetype}
+            </label>
+            <div className={CONTROL}>
+              <Select
+                id={ids.nt}
+                options={types.map((t) => ({ value: String(t.id), label: t.name }))}
+                value={ntId}
+                onValueChange={setNtId}
+              />
+            </div>
+          </div>
+          <div className={FIELD_LAYOUT.row}>
+            <label htmlFor={ids.field} className={FIELD_LABEL.row}>
+              {S.field}
+            </label>
+            <div className={CONTROL}>
+              <Select
+                id={ids.field}
+                options={fields.map((f) => ({ value: f, label: f }))}
+                value={field}
+                onValueChange={setField}
+                disabled={fields.length === 0}
+              />
+            </div>
+          </div>
+          <div className={FIELD_LAYOUT.row}>
+            <label htmlFor={ids.search} className={FIELD_LABEL.row}>
+              {S.search}
+            </label>
+            <div className={CONTROL}>
+              <TextField
+                id={ids.search}
+                value={search}
+                onValueChange={setSearch}
+                placeholder={S.searchPlaceholder}
+              />
+            </div>
+          </div>
+        </FormSection>
+        <div className="flex justify-end">
           <Button type="submit" variant="primary" disabled={field === null}>
             {S.find}
           </Button>
@@ -128,7 +146,7 @@ export function FindDuplicatesPanel({ api = defaultApi }: { api?: MaintenanceApi
           <EmptyState size="inline" title={S.noneTitle} description={S.noneBody} />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col gap-2">
-            <h3 className="text-headline text-label">
+            <h3 className="text-reading font-semibold text-label">
               {S.summary(
                 groups.data.length,
                 groups.data.reduce((n, g) => n + g.noteIds.length, 0),
@@ -136,15 +154,15 @@ export function FindDuplicatesPanel({ api = defaultApi }: { api?: MaintenanceApi
             </h3>
             <ListBox label={S.tab}>
               {groups.data.slice(0, MAX_ROWS).map((g, i) => (
-                <li key={i} className="flex items-center gap-3 px-3 py-2 text-body">
+                <li key={i} className="flex items-center gap-3 px-3 py-2 text-reading">
                   <span className="flex-1 truncate text-label">{g.text || S.empty}</span>
-                  <span className="text-footnote tabular-nums text-label-2">
+                  <span className="text-fine tabular-nums text-label-2">
                     {S.group(g.noteIds.length)}
                   </span>
                 </li>
               ))}
               {groups.data.length > MAX_ROWS && (
-                <li className="px-3 py-2 text-footnote text-label-2">
+                <li className="px-3 py-2 text-fine text-label-2">
                   {STRINGS.checkMedia.more(groups.data.length - MAX_ROWS)}
                 </li>
               )}
