@@ -81,16 +81,13 @@ Earlier merges and owner decisions: see git history of this file and `notes/appl
 
 ## 3. G7 (bundle)
 - Caps: total **2,988,154 B**; startup **585,654 B**.
-- Last: main 88a17211 total 2,456,546 / startup 546,004; AW-WORK-a 2,455,044 / 546,177. Measure again at each merge.
+- Last: main aaca53de (AW-WORK-e merged) total 2,459,459 / startup 546,080; AW-REST step 2,458,941 / 545,534. Measure again at each merge.
 - Protect startup: new code lazy-loads with a literal `import("./x")`. Give both headrooms in every plan and report. Stop and tell the master if a helper's diff adds > 1 KB startup.
 
 ## 4. Branches and worktrees
 - **Mine:** this worktree, on the current step branch (§0). AW-WORK-e integrates in `../apple-designer-c1-stage`.
 - **Helper worktrees** (reuse them; ask the master before adding new ones). All are clean:
-  - `../apple-designer-c1-frame`: on `AW-READ-b2`.
-  - `../apple-designer-c1-bar`: on `AW-READ-b3`.
-  - `../apple-designer-c1-head`: on `AW-READ-b4`.
-  - Older ones: `-c1-e2e`, `-c1-answer`, `-c1-fmt`, `-c1-stage`, `-njf`. Check `git status --short` before reuse.
+  - All clean (2026-12-17): `-c1-frame` (AW-REST-r1), `-c1-bar` (AW-WORK-d2), `-c1-head` (AW-WORK-d3), `-c1-e2e` (AW-WORK-e1), `-c1-answer` (AW-WORK-e3), `-c1-fmt` (AW-WORK-e4), `-c1-stage` (AW-WORK-e; it was e's integration worktree), `-c1-stage`'s branch is merged; `-njf`. Every branch named here is merged to main. Check `git status --short` before reuse.
   - Before reuse: status empty, then `git -C <wt> switch -c <branch> <your step head>`. Two worktrees can't share a branch.
 - **Helpers:** Agent tool, `model: opus`, `effort: medium`, `run_in_background`; three at a time worked well tonight. Resume a helper with SendMessage to its id for follow-up rounds; its context stays.
 - **Helper brief template:**
