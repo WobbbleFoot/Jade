@@ -8,7 +8,9 @@
  */
 import { type KeyboardEvent, useEffect, useState } from "react";
 import { Button } from "../../design/primitives/Button";
+import { cx } from "../../design/primitives/cx";
 import { Alert, Sheet } from "../../design/primitives/Dialog";
+import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import { commands, type Note, type NoteId, type Notetype } from "../../ipc/bindings";
 import { type Result, useAsync } from "../maintenance/api";
@@ -68,7 +70,7 @@ export function EditNoteSheet({ noteId, onSaved, onClose, api = commands }: Edit
     >
       {loaded.state === "loading" && <Loading label={S.loading} />}
       {loaded.state === "error" && (
-        <div role="alert" className="flex flex-col items-start gap-2 text-callout text-label-2">
+        <div role="alert" className="flex flex-col items-start gap-2 text-reading text-label-2">
           <span>{S.loadFailed}</span>
           <div className="flex gap-2">
             <Button
@@ -206,14 +208,18 @@ function Form({
         mediaApi={api}
       />
       {status === "failed" && (
-        <p role="alert" className="text-callout text-danger-text">
+        <p role="alert" className="text-ui text-danger-text">
           {S.saveFailed}
         </p>
       )}
       {status === "conflict" && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-content px-3 py-2 text-callout text-warning-text ring-1 ring-separator"
+          data-tile=""
+          className={cx(
+            TILE_ON_SHEET,
+            "flex flex-wrap items-center justify-between gap-2 p-4 text-ui text-warning-text",
+          )}
         >
           <span>
             <strong className="font-semibold">{S.conflictTitle}.</strong> {S.conflictBody}
@@ -224,7 +230,7 @@ function Form({
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <span role="status" className="text-footnote text-label-2">
+        <span role="status" className="text-fine text-label-2">
           {status === "saving" ? S.savingIndicator : dirty ? S.unsavedIndicator : ""}
         </span>
         <div className="flex gap-2">

@@ -141,7 +141,7 @@ export function NoteEditor({
           }
         }}
       >
-        <span id="note-editor-tags" className="text-subheadline font-semibold text-label-2">
+        <span id="note-editor-tags" className="text-ui text-label-2">
           {STRINGS.tags.label}
         </span>
         <SearchField
