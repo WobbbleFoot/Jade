@@ -24,7 +24,7 @@
 29 one-word class swaps by the §2.2 map, in FullSyncDialog (9), SyncPanel (8), AccountSheet (2), CloseSyncOverlay (1), PermissionPrompt (5), PluginsSettings (2) and TemplateDeckOverride (2). No box, layout, behaviour or string change. Calls: FullSyncDialog's comparison labels are `ui` semibold (chrome labels); PermissionPrompt's permission rows are `reading` (read to decide). Tests unchanged and green: sync 118, plugins 13, options 99. These screens can't be reached in v1 (features.json; FrameMounts.tsx:47,50; SettingsWindow.tsx:56-61), but they keep rendering at real sizes (A-V1-NO-SYNC-PLUGINS: keep the code).
 
 ## a3: the walker over every section (a1ee5550, designer)
-- The walker loops `SECTION_IDS` from the registry (gallery-helpers.ts), not the old hand list. That adds 14 sections never walked before: sidebar-button, insights-tiles, insights-grid, frame, screen-skeleton, screen-error, motion-lab, type, today-none, decks-empty, deck-coming-up, study-parts, onboarding. frame-preview stays out (an iframe of frame).
+- The walker loops `SECTION_IDS` from the registry (gallery-helpers.ts), not the old hand list. That adds 13 sections never walked before: sidebar-button, insights-tiles, insights-grid, frame, screen-skeleton, screen-error, motion-lab, type, today-none, decks-empty, deck-coming-up, study-parts, onboarding. frame-preview stays out (an iframe of frame).
 - The one-primary list gains today-none, decks-empty and onboarding. study-parts stays off it (several Show answer pills, lesson 13).
 - New guard: every one-primary id is a registered section.
 
