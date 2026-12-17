@@ -59,14 +59,14 @@ describe("detail tabs look (AW-WORK-d2)", () => {
   it("Fields uses the new type only", async () => {
     renderThemed(<NotetypesManager />);
     const heading = await screen.findByRole("heading", { level: 3 });
-    expect(heading).toHaveClass("text-ui", "font-semibold");
+    expect(heading).toHaveClass("text-reading", "font-semibold");
     expect(oldClasses("fields")).toEqual([]);
   });
 
   it("Options uses the new type only", async () => {
     renderThemed(<NotetypesManager />);
     await userEvent.click(await screen.findByRole("tab", { name: "Options" }));
-    expect(screen.getByRole("heading", { level: 3 })).toHaveClass("text-ui", "font-semibold");
+    expect(screen.getByRole("heading", { level: 3 })).toHaveClass("text-reading", "font-semibold");
     expect(oldClasses("options")).toEqual([]);
   });
 
@@ -86,6 +86,10 @@ describe("detail tabs look (AW-WORK-d2)", () => {
     expect(host.querySelector(".cm-editor")).not.toBeNull();
 
     const preview = screen.getByRole("complementary", { name: "Preview" });
+    expect(within(preview).getByRole("heading", { level: 3 })).toHaveClass(
+      "text-reading",
+      "font-semibold",
+    );
     const frameTile = await waitFor(() => {
       const tile = within(preview).getByTitle("Preview").closest("[data-tile]");
       if (!tile) throw new Error("the preview frame isn't in a tile");

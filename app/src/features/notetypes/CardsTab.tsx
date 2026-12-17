@@ -301,7 +301,7 @@ function Preview({
 
   return (
     <aside aria-label={S.preview} className="flex min-h-0 w-72 shrink-0 flex-col gap-2">
-      <h3 className="text-ui font-semibold text-label">{S.preview}</h3>
+      <h3 className="text-reading font-semibold text-label">{S.preview}</h3>
       <SegmentedControl
         aria-label={S.previewSide}
         size="sm"
