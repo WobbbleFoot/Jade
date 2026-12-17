@@ -114,6 +114,24 @@ const SCREEN_SECTIONS = [
   "occlusion-worst",
   "occlusion-load-error",
   "occlusion-note",
+  // AW-WORK-e: Import / Export, Maintenance and Profiles.
+  "import-pick",
+  "import-apkg",
+  "import-csv",
+  "import-colpkg",
+  "import-worst",
+  "import-error",
+  "export-notes",
+  "export-collection",
+  "import-sheet",
+  "maintenance",
+  "maintenance-tags",
+  "maintenance-media-worst",
+  "maintenance-error",
+  "profiles",
+  "profiles-many",
+  "profiles-backups",
+  "profiles-error",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 
