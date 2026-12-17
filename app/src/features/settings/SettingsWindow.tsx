@@ -158,9 +158,10 @@ export function SettingsWindow({
       defaultValue={tabs.includes(initialTab) ? initialTab : "general"}
       className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-window"
     >
-      {/* The tab list draws the one hairline under the tabs (Tabs primitive); no band around it. */}
-      <div className="flex flex-wrap items-end justify-between gap-x-4 px-5 pt-3">
-        <TabList label={STRINGS.window.tabs} className="flex-wrap gap-y-0">
+      {/* One hairline under the whole band, save indicator included: the band draws it, so the
+          tab list's own line is switched off (`!`, since cx joins classes without merging). */}
+      <div className="flex flex-wrap items-end justify-between gap-x-4 border-b border-separator px-5 pt-3">
+        <TabList label={STRINGS.window.tabs} className="flex-wrap gap-y-0 border-b-0!">
           {tabs.map((tab) => (
             <Tab key={tab} value={tab}>
               {STRINGS.tabs[tab]}

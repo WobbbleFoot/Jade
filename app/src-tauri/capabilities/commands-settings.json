@@ -1,12 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "commands-settings",
-  "description": "App commands for the settings window only: the groups its screens call (P15.03 F5); cmds-sync and cmds-plugins are added at launch only when their feature is on (src/features.rs, V1-HIDE-a). Anything not listed is denied.",
+  "description": "App commands for the settings window only: the groups its screens call (P15.03 F5); cmds-sync and cmds-plugins are added at launch only when their feature is on (src/features.rs, V1-HIDE-a). Anything not listed is denied. allow-config-get-bool is a bare entry, not the cmds-catalog-read set: least privilege, the Settings window needs only config_get_bool (AW-WORK-b3).",
   "windows": [
     "settings"
   ],
   "permissions": [
     "cmds-base",
+    "allow-config-get-bool",
     "cmds-config-write",
     "cmds-backups",
     "cmds-jobs"
