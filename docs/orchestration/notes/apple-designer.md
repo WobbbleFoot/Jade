@@ -56,6 +56,9 @@ D1 app-wide · D2 one kind, all 17 px; Browse default 44 px rows, compact 14 px 
 - Gallery walker runs as a ratchet over a `MIGRATED` list from AW-PRIM on; each screen step adds its sections first (red), then makes them pass.
 - Sub-agents never update baselines; I do, on a quiet machine, and re-run three times.
 - One Bash command per call, `git` on its own, files staged by name.
+- **A `test.fail()` self-check can pass vacuously** (G6-GLOBAL-BUDGET, 2026-12-05): a strict-mode locator throw counted as "the expected failure". Every expected-failure test asserts its target exists first (`expect(x).not.toHaveCount(0)`, then `evaluateAll`), and is proven red without `test.fail()` before it goes in.
+- **A picture that "didn't change" may be hidden by the budget.** When a change should move a picture, rewrite with `--update-snapshots=all` and diff per picture; when an unexpected rewrite shows up, restore and run no-update twice before believing it. G6 budget is 64 px per shot since G6-GLOBAL-BUDGET (noise floor 2 px).
+- **Every plan and report states both G7 headrooms** (master, 2026-12-05). Owner, 2026-12-05 (main `9be53901`): total cap ×1.2 (baseline +32 %), "this while keeping startup as small as possible"; the startup cap stays +10 %. So: new code lazy-loads (literal `import("./x")`), startup growth is the one to justify, and I stop and tell the master before startup passes +3 % in a step.
 
 ## Logging (owner, 2026-11-29: "log everything in as much detail as possible")
 - Every event goes into `notes/apple-designer-log.md` in the turn it happens, with `date -u`, and is committed at once. Owner words verbatim. This file stays the summary.
