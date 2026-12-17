@@ -114,6 +114,10 @@ const SCREEN_SECTIONS = [
   "occlusion-worst",
   "occlusion-load-error",
   "occlusion-note",
+  // AW-WORK-d: Note types.
+  "notetypes",
+  "notetypes-worst",
+  "notetypes-error",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 
