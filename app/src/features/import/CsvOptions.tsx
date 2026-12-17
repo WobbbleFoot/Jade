@@ -6,14 +6,14 @@
 import { type ReactNode, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
-import { FORM_SECTION_HEADER } from "../../design/primitives/Field";
+import { FIELD_LABEL, FIELD_LAYOUT, FORM_SECTION_HEADER } from "../../design/primitives/Field";
 import { Skeleton } from "../../design/primitives/Skeleton";
 import { TextField } from "../../design/primitives/TextField";
 import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { cx } from "../../design/primitives/cx";
 import type { CsvDelimiter, CsvDupeResolution, CsvMetadata, NotetypeId } from "../../ipc/bindings";
 import type { TransferApi } from "./api";
-import { Group, ROW, SelectRow, ToggleRow } from "./controls";
+import { Group, SelectRow, ToggleRow } from "./controls";
 import { CSV_ROLES, type CsvRole, csvReady, mapField, mapRole } from "./logic";
 import { useLoad } from "./shared";
 import { STRINGS } from "./strings";
@@ -139,8 +139,8 @@ export function CsvOptions({
               update({ ...meta, isHtml: v });
             }}
           />
-          <div className={ROW}>
-            <span aria-hidden="true" className="text-reading text-label">
+          <div className={FIELD_LAYOUT.row}>
+            <span aria-hidden="true" className={FIELD_LABEL.row}>
               {T.globalTags}
             </span>
             <TextField

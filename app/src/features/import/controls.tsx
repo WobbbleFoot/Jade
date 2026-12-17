@@ -1,15 +1,12 @@
 /**
  * Small labelled form rows shared by the import and export sheets. A group is a FormSection on the
- * sheet surface (§3 Tile, "On a sheet or dialog"); its rows carry the row inset (`px-3`) and sit
- * between the group's hairlines, labels in `reading`, hints in `fine`.
+ * sheet surface (§3 Tile, "On a sheet or dialog"); its rows are FormRows (or use their layout and
+ * label classes), between the group's hairlines: labels in `reading`, hints in `fine`.
  */
 import { type ReactNode, useId } from "react";
-import { FormSection } from "../../design/primitives/Field";
+import { FIELD_LABEL, FIELD_LAYOUT, FormRow, FormSection } from "../../design/primitives/Field";
 import { Select, type SelectOption } from "../../design/primitives/Select";
 import { Toggle } from "../../design/primitives/Toggle";
-
-/** A row inside a Group: the FormRow inset and height (`FIELD_LAYOUT.row`). */
-export const ROW = "flex min-h-(--row-list) items-center justify-between gap-4 px-3 py-2";
 
 /** A label on the left, a Select on the right; the Select is named by the visible label. */
 export function SelectRow<V extends string>({
@@ -27,8 +24,8 @@ export function SelectRow<V extends string>({
 }) {
   const id = useId();
   return (
-    <div className={ROW}>
-      <span id={id} className="text-reading text-label">
+    <div className={FIELD_LAYOUT.row}>
+      <span id={id} className={FIELD_LABEL.row}>
         {label}
       </span>
       <Select
@@ -44,7 +41,7 @@ export function SelectRow<V extends string>({
   );
 }
 
-/** A switch with its label and optional one-line hint. */
+/** A switch with its label and optional one-line hint (the switch's description), as in Settings. */
 export function ToggleRow({
   label,
   hint,
@@ -59,19 +56,9 @@ export function ToggleRow({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex min-h-(--row-list) flex-col justify-center gap-0.5 px-3 py-2">
-      <Toggle
-        size="sm"
-        label={label}
-        labelPosition="start"
-        checked={checked}
-        onCheckedChange={onChange}
-        disabled={disabled}
-        // The label is a row label (`reading`), like the Select rows beside it.
-        className="justify-between [&>span]:text-reading"
-      />
-      {hint && <p className="text-fine text-label-2">{hint}</p>}
-    </div>
+    <FormRow label={label} description={hint} disabled={disabled}>
+      <Toggle size="sm" checked={checked} onCheckedChange={onChange} disabled={disabled} />
+    </FormRow>
   );
 }
 

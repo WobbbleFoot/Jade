@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { FileBridge } from "./api";
+import { ToggleRow } from "./controls";
 import { ImportFlow } from "./ImportSheet";
 
 const files = (): FileBridge => ({
@@ -106,5 +107,17 @@ describe("Import sheet look (AW-WORK-e1)", () => {
     expectSheetTiles(container, 5);
     expect(primaries(container)).toBe(1);
     expectNoOldTokens(container);
+  });
+
+  it("ToggleRow is a FormRow: named by its label, described by its hint, disable-able", () => {
+    const { rerender } = renderThemed(
+      <ToggleRow label="Sound" hint="Plays a tone." checked={false} onChange={vi.fn()} />,
+    );
+    const sw = screen.getByRole("switch", { name: "Sound" });
+    expect(sw).toHaveAccessibleDescription("Plays a tone.");
+    expect(screen.getByText("Plays a tone.")).toHaveClass("text-fine");
+    expect(screen.getByText("Sound")).toHaveClass("text-reading");
+    rerender(<ToggleRow label="Sound" checked={false} onChange={vi.fn()} disabled />);
+    expect(screen.getByRole("switch", { name: "Sound" })).toHaveAttribute("aria-disabled", "true");
   });
 });
