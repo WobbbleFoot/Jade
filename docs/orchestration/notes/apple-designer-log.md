@@ -3276,3 +3276,4 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - 2026-12-17T02:53Z  b3 r3 reviewed + merged (0e2fa154): capability bare allow-config-get-bool (reason in description); SECURITY TEST CHANGE App.test.tsx l.172 reads bare allow- entries (kebab), proofs (1) removed → red, (2) unrelated bare → red, (3) in no set → green; settings+App 101/101; capability_lock 6/6. Slip: proof runs at pgrep 3. MSG-OUT MERGED AW-WORK-a + b3 summary.
 - 2026-12-17T02:55Z  SLOT AW-WORK-b: settings* 21 rewritten + viewed (full-width hairline ok), committed. SLIP (mine): started that run at load 5.79 (> 4). Next: e2e after load < 4.
 - 2026-12-17T03:02Z  Main run 49962968494 on 94f10d72 green. MERGE-UNLOCK AW-WORK-a sent. P19.08a closed.
+- 2026-12-17T03:04Z  SLOT AW-WORK-b done: e2e 1438/1438 (8.3 min). Report written (reports/AW-WORK-b.md). Sending SLOT DONE + LOOK-NEEDED.
