@@ -144,6 +144,16 @@ describe("Backups", () => {
     expect(reveal).toHaveBeenCalledWith("/backups/backup-2026-11-18.colpkg");
   });
 
+  it("names each Show in Folder by its visible text and describes it by the row's date (axe label-content-name-mismatch)", async () => {
+    renderThemed(<ProfilesWindow initialTab="backups" reveal={() => Promise.resolve()} />);
+    await screen.findAllByText("1.5 MB");
+    const shows = screen.getAllByRole("button", { name: "Show in Folder" });
+    expect(shows).toHaveLength(2);
+    const row = screen.getByTitle("/backups/backup-2026-11-18.colpkg");
+    expect(shows.some((b) => b.getAttribute("aria-describedby") === row.id)).toBe(true);
+    for (const b of shows) expect(b).toHaveAccessibleDescription(/\S/);
+  });
+
   it("backs up now", async () => {
     renderThemed(<ProfilesWindow initialTab="backups" />);
     await userEvent.click(await screen.findByRole("button", { name: "Back Up Now" }));
