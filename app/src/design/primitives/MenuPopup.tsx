@@ -127,6 +127,8 @@ export interface MenuItemProps extends ItemCommonProps {
   onSelect?: (() => void) | undefined;
   /** Danger styling for destructive commands (Delete…). */
   destructive?: boolean | undefined;
+  /** Id of the element that describes the item (why it's disabled, for example). */
+  "aria-describedby"?: string | undefined;
 }
 
 export function MenuItem({
@@ -138,11 +140,13 @@ export function MenuItem({
   closeOnClick,
   onSelect,
   destructive,
+  "aria-describedby": ariaDescribedBy,
 }: MenuItemProps) {
   return (
     <BaseMenu.Item
       className={cx(MENU_ITEM, destructive && MENU_ITEM_DESTRUCTIVE)}
       disabled={disabled}
+      aria-describedby={ariaDescribedBy}
       label={textValue}
       closeOnClick={closeOnClick}
       onClick={() => onSelect?.()}

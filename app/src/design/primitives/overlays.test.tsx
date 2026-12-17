@@ -156,6 +156,45 @@ describe("Menu", () => {
     await user.keyboard("{ArrowRight}");
     expect(await screen.findByRole("menuitem", { name: "Spanish" })).toBeInTheDocument();
   });
+
+  it("passes aria-describedby through to the item", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <>
+        <p id="why-not">Keep at least one.</p>
+        <Menu trigger={<Button>Actions</Button>}>
+          <MenuItem disabled aria-describedby="why-not">
+            Delete
+          </MenuItem>
+        </Menu>
+      </>,
+    );
+    await user.click(screen.getByRole("button", { name: "Actions" }));
+    const item = await screen.findByRole("menuitem", { name: "Delete" });
+    expect(item).toHaveAttribute("aria-describedby", "why-not");
+    expect(item).toHaveAccessibleDescription("Keep at least one.");
+  });
+
+  it("adds no aria-describedby attribute when the prop is absent", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <Menu trigger={<Button>Actions</Button>}>
+        <MenuItem disabled>Delete</MenuItem>
+        <MenuItem>Add</MenuItem>
+      </Menu>,
+    );
+    await user.click(screen.getByRole("button", { name: "Actions" }));
+    const menu = await screen.findByRole("menu");
+    const disabled = within(menu).getByRole("menuitem", { name: "Delete" });
+    const enabled = within(menu).getByRole("menuitem", { name: "Add" });
+    for (const item of [disabled, enabled]) {
+      expect(item).not.toHaveAttribute("aria-describedby");
+    }
+    // The attribute set is the one the item rendered before the prop existed.
+    expect(disabled.getAttributeNames().sort()).toEqual(
+      ["aria-disabled", "class", "data-disabled", "id", "role", "tabindex"].sort(),
+    );
+  });
 });
 
 describe("ContextMenu", () => {
