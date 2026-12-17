@@ -16,7 +16,8 @@ export type ReviewerActionsApi = Pick<
   | "schedulerBuryOrSuspend"
   | "schedulerBuryNotes"
   | "schedulerSetFlag"
-  | "browserToggleMark"
+  | "browserAddTags"
+  | "browserRemoveTags"
   | "notesGet"
   | "notesCardIds"
   | "notesRemove"
@@ -141,6 +142,9 @@ async function ok<T>(r: Promise<Res<T>>): Promise<T> {
   return res.data;
 }
 
+/** The tag that marks a note (the reference's MARKED_TAG). */
+const MARKED_TAG = "marked";
+
 /** Undo toast wording for an op ("Undid Bury"). */
 function opLabel(op: Op): string {
   const labels: Readonly<Partial<Record<string, string>>> = STUDY_STRINGS.ops;
@@ -151,8 +155,7 @@ function opLabel(op: Op): string {
 
 /**
  * Runs a card/note action. Throws on backend errors (the caller shows an error toast). `saved`
- * runs once the change is written, before any read-back that may still fail (the mark's toast
- * re-reads the note): a saved change ends the collection's redo chain either way.
+ * runs once the change is written: a saved change ends the collection's redo chain.
  */
 export async function runCardAction(
   api: ReviewerActionsApi,
@@ -192,10 +195,16 @@ export async function runCardAction(
       return { message: s.suspendedNote, reload: true, undoable: true };
     }
     case "toggleMark": {
-      await write(api.browserToggleMark([target.noteId]));
+      // Like the reference reviewer (reviewer.py:1106-1121): read has_tag, then add or remove the
+      // tag. Reading first means a failed read writes nothing, and the toast names what happened.
       const note = await ok(api.notesGet(target.noteId));
-      const marked = note?.tags.some((t) => t.toLowerCase() === "marked") ?? false;
-      return { message: marked ? s.marked : s.unmarked, reload: false, undoable: true };
+      const wasMarked = note?.tags.some((t) => t.toLowerCase() === MARKED_TAG) ?? false;
+      await write(
+        wasMarked
+          ? api.browserRemoveTags([target.noteId], MARKED_TAG)
+          : api.browserAddTags([target.noteId], MARKED_TAG),
+      );
+      return { message: wasMarked ? s.unmarked : s.marked, reload: false, undoable: true };
     }
     case "deleteNote":
       await write(api.notesRemove([target.noteId]));

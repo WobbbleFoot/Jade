@@ -5,7 +5,7 @@ import { connectKeyPort } from "../../card-frame/test-key-port";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import type { OpOutput } from "../../ipc/bindings";
+import type { commands, OpOutput } from "../../ipc/bindings";
 import { createCommandBus } from "../../platform";
 import type { ReviewerActionsApi } from "./actions";
 import { Reviewer } from "./Reviewer";
@@ -21,7 +21,8 @@ const out = <T,>(output: T, op: OpOutput<T>["op"] = "bury") =>
 
 function fakeActions() {
   const calls: string[] = [];
-  const api: ReviewerActionsApi = {
+  // The blind toggle stays in the fake (outside the Study API) so a return to it shows up as a call.
+  const api: ReviewerActionsApi & Pick<typeof commands, "browserToggleMark"> = {
     schedulerBuryOrSuspend: (ids, mode) => {
       calls.push(`bury:${mode}:${ids.join()}`);
       return out(ids.length);
@@ -37,6 +38,14 @@ function fakeActions() {
     browserToggleMark: (ids) => {
       calls.push(`mark:${ids.join()}`);
       return out(ids.length, "toggleMark");
+    },
+    browserAddTags: (ids, tags) => {
+      calls.push(`addTags:${tags}:${ids.join()}`);
+      return out(ids.length, "addTags");
+    },
+    browserRemoveTags: (ids, tags) => {
+      calls.push(`removeTags:${tags}:${ids.join()}`);
+      return out(ids.length, "removeTagsFromNotes");
     },
     notesGet: () => Promise.resolve({ status: "ok", data: null }),
     notesCardIds: (id) => Promise.resolve({ status: "ok", data: [id] }),
@@ -115,7 +124,13 @@ describe("Reviewer actions", () => {
       });
       await act(() => t.session.start());
     }
-    expect(t.calls).toEqual(["flag:red:1", "mark:1", "buryNotes:1", "bury:suspend:1", "remove:1"]);
+    expect(t.calls).toEqual([
+      "flag:red:1",
+      "addTags:marked:1",
+      "buryNotes:1",
+      "bury:suspend:1",
+      "remove:1",
+    ]);
   });
 
   it("Z undoes from the window (reviewer alias)", async () => {
@@ -454,9 +469,9 @@ describe("the undo chip (§5.3 Undo)", () => {
     expect(bar()).toHaveAttribute("aria-valuenow", "33");
   });
 
-  // AW-REF-c1 r2: the mark is saved (a new change, the redo chain ends) even when reading the note
-  // back for the toast fails afterwards.
-  it("after Undo, a saved mark ends Redo even when re-reading the note fails", async () => {
+  // AW-REF-c1 r2: a saved mark is a new change, so the redo chain ends. (AW-CLEAN-c1: the note is
+  // read before the write now; a failed read writes nothing, see the next test.)
+  it("after Undo, a saved mark ends Redo", async () => {
     const t = await mount();
     t.api.collectionUndo = () => {
       t.calls.push("undo");
@@ -467,8 +482,6 @@ describe("the undo chip (§5.3 Undo)", () => {
       t.calls.push("redo");
       return out(null, "answerCard");
     };
-    t.api.notesGet = () =>
-      Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } });
     const bar = () => screen.getByRole("progressbar", { name: "Session progress" });
     await answer(t.session);
     await answer(t.session);
@@ -488,8 +501,24 @@ describe("the undo chip (§5.3 Undo)", () => {
     });
     await wait(0);
     await wait(0);
-    expect(t.calls).toEqual(["undo", "mark:2", "redo"]);
+    expect(t.calls).toEqual(["undo", "addTags:marked:2", "redo"]);
     expect(bar()).toHaveAttribute("aria-valuenow", "33");
+  });
+
+  // AW-CLEAN-c1: the mark used to be written before a read-back that could fail, so the error toast
+  // ("the card is unchanged") came with no Undo for a change that was made.
+  it("a mark whose note read fails shows the error toast and writes nothing", async () => {
+    const t = await mount();
+    t.api.notesGet = () =>
+      Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } });
+    act(() => {
+      t.bus.dispatch("toggleMark", "keyboard");
+    });
+    expect(
+      (await screen.findAllByText("That didn’t work. The card is unchanged; try again.")).length,
+    ).toBeGreaterThan(0);
+    expect(t.calls).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   // AW-REF-c1 r2: Z, then 3 before the collection's undo returns. The undo reverts the answer the
