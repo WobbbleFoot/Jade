@@ -7,6 +7,7 @@ import { useId } from "react";
 import { APP_NAME } from "../config/brand";
 import { Button } from "../design/primitives/Button";
 import { Spinner } from "../design/primitives/Spinner";
+import { TILE } from "../design/primitives/Tile";
 import { ToastViewport } from "../design/primitives/Toast";
 import type { AppInfo, LegalInfo } from "../ipc/bindings";
 import { useAppInfo, useAppLegal } from "../ipc/queries";
@@ -41,26 +42,26 @@ export function AboutView({
       className="mx-auto flex h-dvh w-full max-w-2xl flex-col gap-4 overflow-hidden bg-window p-6 text-label"
     >
       <header className="flex flex-col gap-1">
-        <h1 id={titleId} className="text-title-2 break-words">
+        <h1 id={titleId} className="text-section-title break-words">
           {APP_NAME}
         </h1>
-        <p className="text-callout text-label-2">{T.version(info.version)}</p>
-        <p className="text-footnote text-label-2 break-words">{legal.copyright}</p>
-        <p className="text-footnote text-label-2 break-words">{legal.compatibilityNote}</p>
+        <p className="text-ui text-label-2">{T.version(info.version)}</p>
+        <p className="text-fine text-label-2 break-words">{legal.copyright}</p>
+        <p className="text-fine text-label-2 break-words">{legal.compatibilityNote}</p>
       </header>
 
       <section aria-labelledby={licenseId} className="flex flex-col gap-1">
-        <h2 id={licenseId} className="text-headline">
+        <h2 id={licenseId} className="text-ui font-semibold">
           {T.license}
         </h2>
-        <p className="text-body break-words">{legal.licenseSpdx}</p>
+        <p className="text-reading break-words">{legal.licenseSpdx}</p>
       </section>
 
       <section aria-labelledby={sourceId} className="flex flex-col gap-1">
-        <h2 id={sourceId} className="text-headline">
+        <h2 id={sourceId} className="text-ui font-semibold">
           {T.source}
         </h2>
-        <p className="text-body break-words">{legal.sourceOffer}</p>
+        <p className="text-reading break-words">{legal.sourceOffer}</p>
         <a
           href={legal.sourceUrl}
           target="_blank"
@@ -73,12 +74,12 @@ export function AboutView({
 
       {legal.credits.length > 0 && (
         <section aria-labelledby={creditsId} className="flex min-h-0 flex-col gap-1">
-          <h2 id={creditsId} className="text-headline">
+          <h2 id={creditsId} className="text-ui font-semibold">
             {T.credits}
           </h2>
           <ul className="flex max-h-32 flex-col gap-1 overflow-auto">
             {legal.credits.map((c) => (
-              <li key={`${c.name}-${c.url}`} className="text-footnote break-words">
+              <li key={`${c.name}-${c.url}`} className="text-fine break-words">
                 <a href={c.url} target="_blank" rel="noopener noreferrer" className={LINK}>
                   {c.name}
                 </a>
@@ -93,25 +94,24 @@ export function AboutView({
       )}
 
       <section className="flex min-h-0 flex-1 flex-col gap-1">
-        <h2 id={noticesId} className="text-headline">
+        <h2 id={noticesId} className="text-ui font-semibold">
           {T.notices}
         </h2>
         {notices === "" ? (
-          <p className="text-footnote text-label-2">{T.noticesEmpty}</p>
+          <p className="text-fine text-label-2">{T.noticesEmpty}</p>
         ) : (
           <>
-            <p className="text-footnote text-label-2">{T.noticesHint}</p>
+            <p className="text-fine text-label-2">{T.noticesHint}</p>
             {/* A scrollable region must be keyboard-focusable (WCAG 2.1.1). */}
             <div
               role="region"
               aria-labelledby={noticesId}
               // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
               tabIndex={0}
-              className="min-h-0 flex-1 overflow-auto rounded-md border border-separator bg-content p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              data-tile=""
+              className={`min-h-0 flex-1 overflow-auto p-6 ${TILE} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
             >
-              <pre className="whitespace-pre-wrap break-words font-mono text-footnote">
-                {notices}
-              </pre>
+              <pre className="whitespace-pre-wrap break-words font-mono text-fine">{notices}</pre>
             </div>
           </>
         )}
@@ -136,7 +136,7 @@ export function AboutWindow() {
     >
       {failed ? (
         <>
-          <p role="alert" className="text-body">
+          <p role="alert" className="text-reading">
             {T.error}
           </p>
           <Button
@@ -149,7 +149,7 @@ export function AboutWindow() {
           </Button>
         </>
       ) : (
-        <p role="status" className="flex items-center gap-2 text-body text-label-2">
+        <p role="status" className="flex items-center gap-2 text-reading text-label-2">
           <Spinner />
           {T.loading}
         </p>

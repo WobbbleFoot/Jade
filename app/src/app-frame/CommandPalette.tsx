@@ -45,10 +45,10 @@ export const PALETTE_POPUP =
   "material flex h-fit max-h-full w-full max-w-xl flex-col overflow-hidden rounded-xl bg-material-popover text-label shadow-sheet outline-none transition-[opacity,scale] spring-smooth data-starting-style:opacity-0 data-ending-style:opacity-0 motion-safe:data-starting-style:scale-96 motion-safe:data-ending-style:scale-96";
 export const PALETTE_INPUT =
   // eslint-disable-next-line jade/no-bare-outline-none -- the field shows focus through the palette frame, not its own outline
-  "h-12 min-w-0 flex-1 bg-transparent text-title-3 text-label outline-none placeholder:text-label-3";
+  "h-12 min-w-0 flex-1 bg-transparent text-reading text-label outline-none placeholder:text-label-3";
 export const PALETTE_OPTION =
-  "flex h-9 cursor-default items-center gap-3 rounded-md px-3 text-body text-label data-active:bg-fill-2";
-export const PALETTE_GROUP_LABEL = "px-3 pt-2 pb-1 text-footnote font-semibold text-label-2";
+  "flex h-9 cursor-default items-center gap-3 rounded-md px-3 text-ui text-label data-active:bg-fill-2";
+export const PALETTE_GROUP_LABEL = "px-3 pt-2 pb-1 text-ui font-semibold text-label-2";
 
 const GROUP_LABELS: Readonly<Record<PaletteGroupId, string>> = STRINGS.palette.groups;
 
@@ -320,7 +320,7 @@ function PaletteBody({
                       </bdi>
                     </span>
                     {item.shortcut && (
-                      <Kbd shortcut={item.shortcut} variant="subtle" className="text-footnote" />
+                      <Kbd shortcut={item.shortcut} variant="subtle" className="text-fine" />
                     )}
                   </div>
                 );
@@ -331,8 +331,8 @@ function PaletteBody({
       </div>
       {flat.length === 0 && (
         <div role="status" className="flex flex-col items-center gap-1 px-4 pt-2 pb-8">
-          <span className="text-headline text-label">{STRINGS.palette.empty}</span>
-          <span className="text-body text-label-2">{STRINGS.palette.emptyHint}</span>
+          <span className="text-ui font-semibold text-label">{STRINGS.palette.empty}</span>
+          <span className="text-ui text-label-2">{STRINGS.palette.emptyHint}</span>
         </div>
       )}
     </>
