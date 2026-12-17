@@ -1,6 +1,6 @@
 # AW-WORK-d (P19.08 part d): Note types
 
-**Status:** built, gated; slot requested; then LOOK-NEEDED, MERGE-LOCK and §12.
+**Status:** built, gated, slotted; LOOK-NEEDED sent; then MERGE-LOCK and §12.
 **Branch:** `agent/apple-designer/AW-WORK-d` from origin/main 1ba0e764. **Plan:** plan 20 + `notes/apple-designer-plan-20de-aw-work-d-e.md` (PLAN-OK 2026-12-17: at most 4 helpers, ≥ 6 G free; MenuPopup.tsx grant for d3 only).
 **Spec:** DESIGN_SYSTEM.md §2.2, §3, §4, §5.7.
 
@@ -45,7 +45,15 @@
   - The selected field row in the fields ItemList was a square fill band, inset by the tile's px-3, so it floated inside the tile. **Designer's own tiny edit (2 classes):** the row takes `rounded-md` and the tile `py-1`, so the selection reads as an inset rounded band, like a source list. notetypes 93/93; re-shot and viewed (26d68f73).
   - Long note type names ("Basic (and reversed card)") now truncate in the 230 px list at `reading` size. Before, at `body`, they fit. The full name is in the row's title. This is spec-driven (§5.7), so it goes to the owner's look.
 - No-update pass: 12/12.
-- e2e (`--workers=1`, master's call: the load came from sessions outside Jade): walker (with notetypes ×3), gallery.a11y, axe.screens, keyboard.flows, menu-keyboard, windows: (running)
+- e2e (`--workers=1`, master's call: the load came from sessions outside Jade): walker (with notetypes ×3), gallery.a11y, axe.screens, keyboard.flows, menu-keyboard, windows: **1563/1563** (14.5 min), first run.
+- Contact sheet: `reports/assets/AW-WORK-d/contact-sheet.png` (notetypes light, dark, worst; before | after).
+
+## For the owner's look
+1. The Note types list: bigger names (`reading`), 44 px rows; long names now end in "…".
+2. The fields list in one tile; the selected field is a rounded band (the designer's tiny fix).
+3. The detail header: the note type's name in `tile-title`; "Options for <field>", "LaTeX" and "Preview" in `reading` semibold.
+4. Cards tab: the template editor and the preview sit in tiles; the template warning has no orange border, and its title is in the warning colour instead.
+5. With one note type left: Delete in its ••• menu is off, and a screen reader reads "why" from the footnote.
 
 ## Named, not built
 - **AW-CLEAN:** TemplateCodeEditor's CodeMirror theme sets `fontSize: var(--text-callout)` (§5.7 keeps the mono size). It needs a code-size token before the old tokens are deleted.
