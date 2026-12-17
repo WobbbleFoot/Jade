@@ -1,6 +1,6 @@
 This file: /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md. Start a fresh designer with: "you are the new apple designer, read /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md"
 
-# Apple Designer handoff (§0, §2, §3 rewritten 2026-12-16 ~22:30Z by designer [8df66c]; the rest from 2026-12-07)
+# Apple Designer handoff (§0 rewritten 2026-12-17 ~19:25Z by designer [922350]; §2, §3 2026-12-16 by [8df66c]; the rest from 2026-12-07)
 
 **Role check first (CRITICAL, owner 2026-12-05):** run ListAgents and confirm you are the only live session claiming the designer role. If another live session holds it, stop and ask the master. Don't take over.
 
@@ -8,17 +8,16 @@ The full event record is `docs/orchestration/notes/apple-designer-log.md` (appen
 
 ---
 
-## 0. NEXT STEPS, in order (2026-12-17 ~04:50Z; main = 5891887d)
-**Master is master [a01960]** (reply to the `from=` socket). Temp files only in `/home/wobbblefoot/Projects/project-hercules/.claude/tmp/<task>/`. Before Playwright: load < 4, `free -g` ≥ 6 G, `ls ~/.cache/ms-playwright/chromium_headless_shell-1255` exists (gstack's Playwright 1259 pruned it once; if it vanishes, STOP and tell the master, don't reinstall), and only in a master-granted slot.
+## 0. NEXT STEPS, in order (2026-12-17 ~19:25Z by designer [922350]; main = 1ba0e764)
+**Master is master [d69ce4]** (reply to the `from=` socket). Temp files only in `/home/wobbblefoot/Projects/project-hercules/.claude/tmp/<task>/`. Before Playwright: load < 4, `free -g` available ≥ 6 G, `ls ~/.cache/ms-playwright/chromium_headless_shell-1255` exists (gstack's Playwright 1259 pruned it once; if it vanishes, STOP and tell the master, don't reinstall), and only in a master-granted slot.
+**Memory rule (master, 2026-12-17):** at most 4 helpers at once; check `free -g` (available) ≥ 6 G before starting each; if lower, wait until one finishes.
 
-Branch for new work: `git switch --no-track -c agent/apple-designer/AW-WORK-d origin/main` from this worktree, then carry notes from `agent/apple-designer/AW-WORK-c` (§1).
-
-### Step A: check AW-WORK-c's CI, then start AW-WORK-d
-- AW-WORK-c merged as `5891887d` (owner "lgtm"); main run 49976863894 green; MERGE-UNLOCK sent. Nothing is in flight; no helpers running; all helper worktrees clean.
-- Done so far in P19.08: a `94f10d72`, b `d2dbe664`, c `5891887d`; FLAKE-WARM-FRESH `2e0dae00`.
-
-### Step B: AW-WORK-d (Note types + MenuItem aria-describedby passthrough → wire LASTONE's lastOneId), then AW-WORK-e (Import/Export/Maintenance/Profiles + IMPORT-FIRSTFIELD-COMMENT)
-Plan 20 covers both; write a 20d/20e detail file like 20c, send for PLAN-OK, 3 helpers each (COMMON at `.claude/tmp/aw-work-c/COMMON.md`, copy to -d/-e). The master asked to run parts in parallel where they don't overlap.
+### Now: AW-WORK-d and AW-WORK-e in parallel (plan 20de, PLAN-OK 2026-12-17; `notes/apple-designer-plan-20de-aw-work-d-e.md`)
+- **d** step branch `agent/apple-designer/AW-WORK-d` in THIS worktree (notes carried, 8e75d254). Helpers: d1 Manager/ItemList/shared (c1-frame, branch AW-WORK-d1), d2 the four tabs (c1-bar, d2), d3 MenuItem aria-describedby r1 (c1-head, d3). **d3 r2** (after d1 merges into d): resume d3 to wire `aria-describedby={lastOneId}` on the disabled Delete.
+- **e** step branch `agent/apple-designer/AW-WORK-e` in `../apple-designer-c1-stage` (integration worktree; no notes there; the log stays here). Helpers: e1 import sheet + FIRSTFIELD comment (c1-e2e, e1); then e3 maintenance (c1-answer), then e2 ExportSheet + e4 profiles together (c1-fmt).
+- Agent ids are in the log (DISPATCH line 2026-12-17 ~19:20Z). COMMON: `.claude/tmp/aw-work-d|e/COMMON.md`.
+- d merges first. Each gets its own report, slot, LOOK-NEEDED (5-point checklist), lock and §12.
+- Done in P19.08: a `94f10d72`, b `d2dbe664`, c `5891887d`; FLAKE-WARM-FRESH `2e0dae00`.
 
 ### Later (the owner's table, 2026-12-06)
 | Step | What | Waits on |
@@ -79,7 +78,7 @@ Earlier merges and owner decisions: see git history of this file and `notes/appl
 - Protect startup: new code lazy-loads with a literal `import("./x")`. Give both headrooms in every plan and report. Stop and tell the master if a helper's diff adds > 1 KB startup.
 
 ## 4. Branches and worktrees
-- **Mine:** this worktree, on `agent/apple-designer/AW-READ-b`. Each held step has its own branch (§0).
+- **Mine:** this worktree, on the current step branch (§0). AW-WORK-e integrates in `../apple-designer-c1-stage`.
 - **Helper worktrees** (reuse them; ask the master before adding new ones). All are clean:
   - `../apple-designer-c1-frame`: on `AW-READ-b2`.
   - `../apple-designer-c1-bar`: on `AW-READ-b3`.
