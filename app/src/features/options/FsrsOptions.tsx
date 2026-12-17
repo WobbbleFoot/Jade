@@ -18,7 +18,7 @@ import type {
   FsrsScope,
   WorkloadPoint,
 } from "../../ipc/bindings";
-import { newJobId, useAsync } from "../maintenance/api";
+import { useAsync } from "../maintenance/api";
 import type { DeckOptionsController, OptionsApi } from "./api";
 import { FSRS_STRINGS as S } from "./fsrsStrings";
 import { type JobState, useJob } from "../maintenance/useJob";
@@ -36,16 +36,30 @@ import { normalOf } from "./logic";
 
 const DEFAULT_RETENTION = 0.9;
 
+/** The core's progress labels (scheduler/fsrs progress_label) for the two jobs shown below. */
+const SIMULATING = "progress.fsrsSimulating";
+const RESCHEDULING = "progress.fsrsRescheduling";
+
+/** A running job with no progress event yet (the bar is indeterminate, with `labelKey`). */
+const RUNNING = {
+  state: "running",
+  progress: null,
+  cancelling: false,
+} as const satisfies JobState<unknown>;
+
 function JobBar({
   job,
   onCancel,
+  labelKey,
 }: {
   job: JobState<unknown>;
   onCancel?: (() => void) | undefined;
+  /** The core's progress label to show until (or unless) the first progress event names one. */
+  labelKey?: string | undefined;
 }) {
   if (job.state === "running") {
     const p = job.progress;
-    const label = S.progress(p?.label ?? null, p?.current ?? 0, p?.total ?? null);
+    const label = S.progress(p?.label ?? labelKey ?? null, p?.current ?? 0, p?.total ?? null);
     return (
       <div className="flex items-center gap-3 px-3 py-2" role="status">
         <div className="min-w-0 flex-1">
@@ -55,7 +69,7 @@ function JobBar({
             max={p?.total ?? 100}
             valueText={() => label}
           />
-          <p className="mt-1 text-footnote text-label-2">{label}</p>
+          <p className="mt-1 text-fine text-label-2 tabular-nums">{label}</p>
         </div>
         {onCancel && (
           <Button size="sm" variant="secondary" onClick={onCancel} disabled={job.cancelling}>
@@ -67,14 +81,14 @@ function JobBar({
   }
   if (job.state === "cancelled") {
     return (
-      <p role="status" className="px-3 py-2 text-callout text-label-2">
+      <p role="status" className="px-3 py-2 text-ui text-label-2">
         {S.cancelled}
       </p>
     );
   }
   if (job.state === "error") {
     return (
-      <p role="alert" className="px-3 py-2 text-callout text-danger-text">
+      <p role="alert" className="px-3 py-2 text-ui text-danger-text">
         {S.failed}
       </p>
     );
@@ -95,44 +109,41 @@ function WorkloadChart({
 }) {
   const presetId = c.preset?.id ?? 1;
   const [metric, setMetric] = useState<Metric>("reviews");
-  const [points, setPoints] = useState<
-    { state: "loading" } | { state: "error" } | { state: "ok"; data: WorkloadPoint[] }
-  >({ state: "loading" });
+  // A core job like Optimize: its progress events feed the bar (FSRS-JOBBAR-SIM-RESCHED).
+  const sim = useJob<WorkloadPoint[]>(api);
+  const { run, cancel } = sim;
   const paramsKey = JSON.stringify(params);
 
   useEffect(() => {
-    let stale = false;
-    // Read through a call: TypeScript would otherwise carry one check's narrowing past an await.
-    const isStale = () => stale;
     // Debounce: the user may be dragging parameters; one simulation per pause.
     const timer = setTimeout(() => {
-      void (async () => {
-        const id = await newJobId(api);
-        // The parameters changed (or the chart closed) while the id was on its way: no 365-day run.
-        if (isStale()) return;
-        const r =
-          id.status === "error"
-            ? null
-            : await api
-                .schedulerFsrsSimulate(
-                  {
-                    presetId,
-                    params: JSON.parse(paramsKey) as number[],
-                    desiredRetentions: [...SIM_RETENTIONS],
-                    daysToSimulate: 365,
-                  },
-                  id.data,
-                )
-                .catch(() => null);
-        if (isStale()) return;
-        setPoints(r?.status === "ok" ? { state: "ok", data: r.data } : { state: "error" });
-      })();
+      void run((id) =>
+        api.schedulerFsrsSimulate(
+          {
+            presetId,
+            params: JSON.parse(paramsKey) as number[],
+            desiredRetentions: [...SIM_RETENTIONS],
+            daysToSimulate: 365,
+          },
+          id,
+        ),
+      );
     }, 250);
     return () => {
-      stale = true;
       clearTimeout(timer);
+      // The parameters changed or the chart closed: a run whose id is still on its way never
+      // starts (no 365-day run for nothing), and one already running is stopped.
+      void cancel();
     };
-  }, [api, presetId, paramsKey]);
+  }, [api, presetId, paramsKey, run, cancel]);
+
+  // Idle (the debounce) and a cancelled stale run both read as "still working": a new run follows.
+  const points =
+    sim.job.state === "ok"
+      ? { state: "ok" as const, data: sim.job.data }
+      : sim.job.state === "error"
+        ? { state: "error" as const }
+        : { state: "loading" as const };
 
   const w = S.workload;
   const format = (n: number) => (metric === "minutes" ? w.minutesValue(n) : w.reviewsValue(n));
@@ -140,7 +151,7 @@ function WorkloadChart({
   return (
     <div className="flex flex-col gap-2 px-3 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-headline text-label">{w.title}</h2>
+        <h2 className="text-reading font-semibold text-label">{w.title}</h2>
         <SegmentedControl<Metric>
           size="sm"
           aria-label={w.metricLabel}
@@ -154,15 +165,15 @@ function WorkloadChart({
         />
       </div>
       {points.state === "loading" && (
-        <p className="py-6 text-center text-callout text-label-2">{w.loading}</p>
+        <JobBar job={sim.job.state === "running" ? sim.job : RUNNING} labelKey={SIMULATING} />
       )}
       {points.state === "error" && (
-        <p role="alert" className="py-6 text-center text-callout text-label-2">
+        <p role="alert" className="py-6 text-center text-ui text-label-2">
           {w.failed}
         </p>
       )}
       {points.state === "ok" && points.data.length === 0 && (
-        <p className="py-6 text-center text-callout text-label-2">{w.empty}</p>
+        <p className="py-6 text-center text-ui text-label-2">{w.empty}</p>
       )}
       {points.state === "ok" && points.data.length > 0 && (
         <LineChart
@@ -180,7 +191,7 @@ function WorkloadChart({
         />
       )}
       {here && (
-        <p className="text-footnote text-label-2" aria-live="polite">
+        <p className="text-ui text-label-2 tabular-nums" aria-live="polite">
           {w.readout(
             S.retentionValue(retention),
             w.reviewsValue(here.reviewsPerDay ?? 0),
@@ -188,7 +199,7 @@ function WorkloadChart({
           )}
         </p>
       )}
-      <p className="text-footnote text-label-3">{w.note}</p>
+      <p className="text-fine text-label-3">{w.note}</p>
     </div>
   );
 }
@@ -217,7 +228,7 @@ function ParamsText({
         rows={3}
         spellCheck={false}
         invalid={!parsed.ok}
-        className="w-72 font-mono text-footnote"
+        className="w-72 font-mono text-ui"
         onValueChange={setDraft}
         onBlur={() => {
           if (parsed.ok) {
@@ -255,26 +266,26 @@ function ResultTable({
     [r.rmse, before?.rmseBins, after?.rmseBins],
   ];
   return (
-    <table className="w-full text-callout tabular-nums">
+    <table className="w-full text-ui text-label tabular-nums">
       <thead>
-        <tr className="text-start text-footnote text-label-2">
-          <th scope="col" className="py-1 text-start font-normal">
+        <tr className="border-b border-separator text-label-2">
+          <th scope="col" className="py-1 text-start font-semibold">
             {r.metric}
           </th>
-          <th scope="col" className="py-1 text-end font-normal">
+          <th scope="col" className="py-1 text-end font-semibold">
             {r.current}
           </th>
           {after !== undefined && (
-            <th scope="col" className="py-1 text-end font-normal">
+            <th scope="col" className="py-1 text-end font-semibold">
               {r.optimised}
             </th>
           )}
         </tr>
       </thead>
-      <tbody>
+      <tbody className="divide-y divide-separator">
         {rows.map(([name, a, b]) => (
           <tr key={name}>
-            <th scope="row" className="py-1 text-start font-normal text-label">
+            <th scope="row" className="py-1 text-start font-normal">
               {name}
             </th>
             <td className="py-1 text-end">
@@ -377,7 +388,7 @@ export function FsrsOptions({
     return (
       <FormSection header={S.section}>
         {header}
-        <p className="px-3 py-2 text-callout text-label-2">{S.offNote}</p>
+        <p className="px-3 py-2 text-ui text-label-2">{S.offNote}</p>
         <JobBar job={recompute.job} />
       </FormSection>
     );
@@ -387,7 +398,7 @@ export function FsrsOptions({
     <FormSection header={S.section}>
       {header}
       {toggleError && (
-        <p role="alert" className="px-3 py-2 text-callout text-danger-text">
+        <p role="alert" className="px-3 py-2 text-ui text-danger-text">
           {S.toggleFailed}
         </p>
       )}
@@ -470,7 +481,7 @@ export function FsrsOptions({
       </OptionRow>
       <div className="flex gap-2 px-3 py-2">
         <Button
-          variant="primary"
+          variant="secondary"
           disabled={optimise.running || !dateOk}
           onClick={() => {
             void optimize();
@@ -492,26 +503,26 @@ export function FsrsOptions({
 
       {optimised && (
         <section aria-label={S.result.title} className="flex flex-col gap-2 px-3 py-2">
-          <h2 className="text-headline text-label">{S.result.title}</h2>
+          <h2 className="text-reading font-semibold text-label">{S.result.title}</h2>
           {optimised.response.notEnoughData ? (
-            <p className="text-callout text-label-2">{S.result.notEnough}</p>
+            <p className="text-ui text-label-2">{S.result.notEnough}</p>
           ) : (
             <>
-              <p className="text-callout text-label">{S.result[fitVerdict(optimised)]}</p>
+              <p className="text-ui text-label">{S.result[fitVerdict(optimised)]}</p>
               <details>
-                <summary className="cursor-default text-footnote text-label-2">
+                <summary className="cursor-default text-ui text-label-2">
                   {S.result.details}
                 </summary>
                 <ResultTable before={optimised.before} after={optimised.after} />
               </details>
-              <p className="text-footnote text-label-2">
+              <p className="text-fine text-label-2 tabular-nums">
                 {S.result.items(optimised.response.fsrsItems)} {S.result.lowerBetter}
               </p>
             </>
           )}
           <div className="flex gap-2">
             {!optimised.response.notEnoughData && (
-              <Button variant="primary" onClick={apply}>
+              <Button variant="secondary" onClick={apply}>
                 {S.result.apply}
               </Button>
             )}
@@ -528,9 +539,9 @@ export function FsrsOptions({
       )}
       {evaluation && (
         <section aria-label={S.evaluation.title} className="flex flex-col gap-2 px-3 py-2">
-          <h2 className="text-headline text-label">{S.evaluation.title}</h2>
+          <h2 className="text-reading font-semibold text-label">{S.evaluation.title}</h2>
           <ResultTable before={evaluation} after={undefined} />
-          <p className="text-footnote text-label-2">{S.result.lowerBetter}</p>
+          <p className="text-fine text-label-2">{S.result.lowerBetter}</p>
           <div>
             <Button
               variant="plain"
@@ -549,11 +560,9 @@ export function FsrsOptions({
         checked={c.rescheduleOnSave}
         onChange={c.setRescheduleOnSave}
       />
+      {/* The controller runs the reschedule after Save and passes on its progress events. */}
       {c.busy === "rescheduling" && (
-        <div role="status" className="px-3 py-2">
-          <ProgressBar label={S.rescheduling} value={null} />
-          <p className="mt-1 text-footnote text-label-2">{S.rescheduling}</p>
-        </div>
+        <JobBar job={{ ...RUNNING, progress: c.rescheduleProgress }} labelKey={RESCHEDULING} />
       )}
     </FormSection>
   );

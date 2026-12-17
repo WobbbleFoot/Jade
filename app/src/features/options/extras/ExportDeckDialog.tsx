@@ -5,12 +5,25 @@
 import { useRef, useState } from "react";
 import { Button } from "../../../design/primitives/Button";
 import { Checkbox } from "../../../design/primitives/Checkbox";
+import { cx } from "../../../design/primitives/cx";
 import { Dialog } from "../../../design/primitives/Dialog";
 import { TextField } from "../../../design/primitives/TextField";
+import { TILE_ON_SHEET } from "../../../design/primitives/Tile";
 import { type AppError, commands, type Deck } from "../../../ipc/bindings";
 import { newJobId } from "../../maintenance/api";
 import { DEFAULT_EXPORT, type ExportChoices, exportOptionsFor, normaliseExportPath } from "./logic";
 import { EXTRAS } from "./strings";
+
+/** The export choices, in order, with the string each is labelled by. */
+const OPTIONS = [
+  ["withScheduling", "scheduling"],
+  ["withMedia", "media"],
+  ["withDeckConfigs", "deckConfigs"],
+  ["legacy", "legacy"],
+] as const satisfies readonly (readonly [keyof ExportChoices, keyof typeof EXTRAS.export])[];
+
+/** A row of the group: the list-row height, text 24 px in (half the tile's inset, half the row's). */
+const OPTION_ROW = "min-h-(--row-list) px-3 py-2";
 
 export type ExportApi = Pick<typeof commands, "exportApkg" | "jobsNewId">;
 
@@ -98,7 +111,7 @@ export function ExportDeckDialog({
       }
     >
       <div className="flex flex-col gap-3">
-        <label className="flex flex-col gap-1 text-body text-label">
+        <label className="flex flex-col gap-1 text-ui text-label">
           {s.path}
           <TextField
             value={path}
@@ -111,28 +124,27 @@ export function ExportDeckDialog({
           />
         </label>
         {touched && empty && (
-          <p role="alert" className="text-footnote text-danger-text">
+          <p role="alert" className="text-ui text-danger-text">
             {s.pathRequired}
           </p>
         )}
-        <Checkbox
-          label={s.scheduling}
-          checked={choices.withScheduling}
-          onCheckedChange={toggle("withScheduling")}
-        />
-        <Checkbox
-          label={s.media}
-          checked={choices.withMedia}
-          onCheckedChange={toggle("withMedia")}
-        />
-        <Checkbox
-          label={s.deckConfigs}
-          checked={choices.withDeckConfigs}
-          onCheckedChange={toggle("withDeckConfigs")}
-        />
-        <Checkbox label={s.legacy} checked={choices.legacy} onCheckedChange={toggle("legacy")} />
+        {/* The options are one group (§3): a tile on the dialog, hairlines between rows. */}
+        <div
+          data-tile=""
+          className={cx(TILE_ON_SHEET, "flex flex-col divide-y divide-separator px-3")}
+        >
+          {OPTIONS.map(([key, label]) => (
+            <Checkbox
+              key={key}
+              className={OPTION_ROW}
+              label={s[label]}
+              checked={choices[key]}
+              onCheckedChange={toggle(key)}
+            />
+          ))}
+        </div>
         {error && (
-          <p role="alert" className="text-callout text-danger-text">
+          <p role="alert" className="text-ui text-danger-text">
             {s.failed}
           </p>
         )}

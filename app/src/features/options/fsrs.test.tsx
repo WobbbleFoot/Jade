@@ -1,8 +1,8 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
-import { commands, type AppError } from "../../ipc/bindings";
+import { commands, events, type AppError, type Progress } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { OptionsApi } from "./api";
 import { DeckOptions } from "./DeckOptions";
@@ -249,6 +249,155 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     expect(reschedule).not.toHaveBeenCalled();
   });
 });
+
+describe("FSRS options in the new look (AW-WORK-a2, §5.6)", { timeout: 20_000 }, () => {
+  const OLD_TYPE =
+    /\b(text-body|text-callout|text-footnote|text-headline|text-subheadline|text-title-\d|text-large-title|shadow-raised)\b/;
+  const fsrsGroup = () => screen.getByRole("group", { name: "Smart scheduling (FSRS)" });
+  const oldTypeIn = (root: HTMLElement) =>
+    [root, ...root.querySelectorAll<HTMLElement>("*")]
+      .map((el) => el.getAttribute("class") ?? "")
+      .filter((c) => OLD_TYPE.test(c));
+
+  // §2.2 map: a headline under a caption header is reading semibold, not a 21 px tile title.
+  const READING_HEADING = ["text-reading", "font-semibold", "text-label"];
+
+  it("uses only the new type scale: reading-semibold headings, tabular figures, no old tokens", async () => {
+    const user = userEvent.setup();
+    renderThemed(<DeckOptions deckId={1} today={TODAY} />);
+    expect(await screen.findByText(/At 90%: about/, {}, { timeout: 5000 })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Tune to my reviews" }));
+    expect(await screen.findByText("Result")).toBeVisible();
+    await user.click(screen.getByText("Details"));
+    const group = fsrsGroup();
+    for (const name of ["Workload and retention", "Result"]) {
+      const h = screen.getByRole("heading", { level: 2, name });
+      expect(h).toHaveClass(...READING_HEADING);
+      expect(h).not.toHaveClass("text-tile-title");
+    }
+    expect(screen.getByText("0.341").closest("table")).toHaveClass("tabular-nums");
+    expect(oldTypeIn(group)).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Check how well it fits" }));
+    expect(await screen.findByText("Evaluation")).toBeVisible();
+    expect(screen.getByRole("heading", { level: 2, name: "Evaluation" })).toHaveClass(
+      ...READING_HEADING,
+    );
+    expect(oldTypeIn(fsrsGroup())).toEqual([]);
+  });
+
+  it("has no primary pill: Save is the screen's one primary (§5.6)", async () => {
+    const user = userEvent.setup();
+    renderThemed(<DeckOptions deckId={1} today={TODAY} />);
+    await user.click(await screen.findByRole("button", { name: "Tune to my reviews" }));
+    expect(await screen.findByRole("button", { name: "Use these settings" })).toBeVisible();
+    const group = fsrsGroup();
+    expect(group.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
+    for (const name of ["Tune to my reviews", "Use these settings"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute("data-variant", "secondary");
+    }
+  });
+});
+
+describe(
+  "FSRS simulate and reschedule show job progress (FSRS-JOBBAR-SIM-RESCHED)",
+  {
+    timeout: 20_000,
+  },
+  () => {
+    it("while the workload simulates, the chart area shows a progress bar with the simulate label", async () => {
+      const api = withApi({ schedulerFsrsSimulate: () => new Promise(() => undefined) });
+      renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+      const group = await screen.findByRole("group", { name: "Smart scheduling (FSRS)" });
+      const bar = await screen.findByRole("progressbar", { name: "Estimating your workload…" });
+      expect(group).toContainElement(bar);
+      expect(screen.queryByText("Simulating your workload…")).toBeNull();
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /** Captures the progress listeners so the test can push events for a job id. */
+    function captureProgress() {
+      const listeners = new Set<(e: { payload: { jobId: number; progress: Progress } }) => void>();
+      vi.spyOn(events.progress, "listen").mockImplementation(((cb: never) => {
+        listeners.add(cb);
+        return Promise.resolve(() => {
+          listeners.delete(cb);
+        });
+      }) as never);
+      return (jobId: number, progress: Progress) => {
+        act(() => {
+          for (const cb of listeners) cb({ payload: { jobId, progress } });
+        });
+      };
+    }
+
+    it("reschedule progress events for its own job id move the bar; another id's don't", async () => {
+      const user = userEvent.setup();
+      const push = captureProgress();
+      const reschedule = vi.fn<OptionsApi["schedulerFsrsReschedule"]>(
+        () => new Promise(() => undefined),
+      );
+      const api = withApi({ schedulerFsrsReschedule: reschedule });
+      renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+      await user.click(await screen.findByRole("switch", { name: "Update due dates to match" }));
+      const slider = await screen.findByRole("slider", { name: "How much you want to remember" });
+      slider.focus();
+      await user.keyboard("{ArrowRight}");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => {
+        expect(reschedule).toHaveBeenCalledTimes(1);
+      });
+      const id = reschedule.mock.calls[0]?.[1] ?? -1;
+      const label = "progress.fsrsRescheduling";
+      push(id, { label, current: 3, total: 10 });
+      expect(await screen.findByText("Rescheduling your cards… 3 of 10")).toBeVisible();
+      expect(
+        screen.getByRole("progressbar", { name: "Rescheduling your cards… 3 of 10" }),
+      ).toHaveAttribute("aria-valuenow", "3");
+      push(id + 1, { label, current: 7, total: 10 });
+      expect(screen.getByText("Rescheduling your cards… 3 of 10")).toBeVisible();
+      expect(screen.queryByText(/7 of 10/)).toBeNull();
+    });
+
+    it("cancelling a simulation that never started or already finished is a no-op", async () => {
+      const cancel = vi.fn<OptionsApi["jobsCancel"]>(() =>
+        Promise.resolve({ status: "ok", data: null }),
+      );
+      const simulate = vi.fn(commands.schedulerFsrsSimulate);
+      const api = withApi({ jobsCancel: cancel, schedulerFsrsSimulate: simulate });
+      // Never started: unmounted inside the 250 ms debounce, so the cleanup cancels nothing.
+      renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />).unmount();
+      // Already finished: the chart shows its readout, then the cleanup runs on unmount.
+      const view = renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+      expect(await screen.findByText(/At 90%: about/, {}, { timeout: 5000 })).toBeVisible();
+      expect(simulate).toHaveBeenCalledTimes(1);
+      expect(() => {
+        view.unmount();
+      }).not.toThrow();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(cancel).not.toHaveBeenCalled();
+    });
+
+    it("while rescheduling after Save, a progress bar with the reschedule label shows, once", async () => {
+      const user = userEvent.setup();
+      const api = withApi({ schedulerFsrsReschedule: () => new Promise(() => undefined) });
+      renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+      await user.click(await screen.findByRole("switch", { name: "Update due dates to match" }));
+      const slider = await screen.findByRole("slider", { name: "How much you want to remember" });
+      slider.focus();
+      await user.keyboard("{ArrowRight}");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(
+        await screen.findByRole("progressbar", { name: "Rescheduling your cards…" }),
+      ).toBeInTheDocument();
+      expect(screen.getAllByText("Rescheduling your cards…")).toHaveLength(1);
+      expect(screen.queryByText("Rescheduling cards…")).toBeNull();
+    });
+  },
+);
 
 describe("FSRS job ids come from the core (JOBID-UI)", { timeout: 20_000 }, () => {
   const issued = (...ids: number[]) => {

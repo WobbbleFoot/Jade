@@ -228,6 +228,52 @@ describe("Deck options", { timeout: 20_000 }, () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  // AW-WORK-a1/a2 (DESIGN_SYSTEM §5.6 l.432): the new type scale and one primary pill, over the
+  // whole window, the FSRS group included.
+  describe("the new look", () => {
+    async function renderAll() {
+      const deck = await firstDeck();
+      const { container } = renderThemed(
+        <DeckOptions deckId={deck.id} today={TODAY} onClose={() => undefined} />,
+      );
+      await screen.findByRole("group", { name: "Advanced" });
+      // The FSRS group is part of the check (AW-WORK-a2 restyled it); make sure it rendered.
+      screen.getByRole("group", { name: "Smart scheduling (FSRS)" });
+      return { deck, container };
+    }
+
+    it("shows the window's title once, as a visible section-title heading", async () => {
+      const { deck } = await renderAll();
+      const title = screen.getByRole("heading", { level: 1 });
+      expect(title).toHaveTextContent(`Options for ${deck.name}`);
+      expect(title).toHaveClass("text-section-title", "text-label");
+      expect(title).not.toHaveClass("sr-only");
+      expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+      expect(screen.queryAllByText(`Options for ${deck.name}`)).toHaveLength(1);
+    });
+
+    it("uses only the new type tokens: fine footnotes, ui previews, reading row labels", async () => {
+      const { container } = await renderAll();
+      const old = container.querySelectorAll(
+        '[class*="text-footnote"],[class*="text-callout"],[class*="text-body"],[class*="text-headline"],[class*="text-subheadline"],[class*="text-title-"],[class*="text-large-title"]',
+      );
+      expect([...old].map((el) => el.className)).toEqual([]);
+      expect(screen.getByText(/^Used by \d+ decks?$/)).toHaveClass("text-fine");
+      expect(screen.getByText("1m 10m → first review 1 day later")).toHaveClass("text-ui");
+      const scopes = screen.getByRole("radiogroup", { name: "Limit applies to" });
+      const label = document.getElementById(scopes.getAttribute("aria-labelledby") ?? "");
+      expect(label).toHaveClass("text-reading");
+      // The row is at least 44 px (scaled with the text size), like every FormRow.
+      expect(label?.parentElement).toHaveClass("min-h-(--row-list)");
+    });
+
+    it("has Save as its one primary pill", async () => {
+      const { container } = await renderAll();
+      const primaries = [...container.querySelectorAll('[data-variant="primary"]')];
+      expect(primaries.map((el) => el.textContent)).toEqual(["Save"]);
+    });
+  });
+
   it("every accessible name contains the visible text of its control", async () => {
     const deck = await firstDeck();
     renderThemed(<DeckOptions deckId={deck.id} today={TODAY} />);

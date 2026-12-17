@@ -175,7 +175,7 @@ export function DescriptionSheet({ open, onOpenChange, deckId }: DescriptionShee
           </DialogClose>
         }
       >
-        {open && <DeckDescription deckId={deckId} onDirtyChange={setDirty} />}
+        {open && <DeckDescription deckId={deckId} onDirtyChange={setDirty} titled={false} />}
       </Dialog>
       <Alert
         open={asking}

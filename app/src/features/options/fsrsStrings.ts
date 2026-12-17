@@ -46,7 +46,6 @@ export const FSRS_STRINGS = {
       memorised: t("fsrs.workload.metrics.memorised"),
     },
     xLabel: t("fsrs.workload.xLabel"),
-    loading: t("fsrs.workload.loading"),
     failed: t("fsrs.workload.failed"),
     empty: t("fsrs.workload.empty"),
     readout: (r: string, reviews: string, minutes: string) =>
@@ -117,7 +116,6 @@ export const FSRS_STRINGS = {
     note: t("fsrs.reschedule.note"),
     info: t("fsrs.reschedule.info"),
   },
-  rescheduling: t("fsrs.rescheduling"),
   rescheduleFailed: t("fsrs.rescheduleFailed"),
   num: (n: number | null, digits = 3) => (n === null ? "—" : n.toFixed(digits)),
 };

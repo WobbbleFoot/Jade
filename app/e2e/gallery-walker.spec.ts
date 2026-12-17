@@ -85,6 +85,17 @@ const SCREEN_SECTIONS = [
   "onboarding-slide-2",
   "onboarding-slide-3",
   "onboarding-choices",
+  // AW-WORK-a: Deck options (window), the FSRS group and the deck description editor.
+  "deck-options",
+  "deck-options-empty",
+  "deck-options-worst",
+  "deck-options-fsrs-degraded",
+  "deck-options-loading",
+  "deck-options-error",
+  "deck-description-editor",
+  "deck-description-editor-loading",
+  "deck-description-editor-error",
+  "deck-description-editor-worst",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 
