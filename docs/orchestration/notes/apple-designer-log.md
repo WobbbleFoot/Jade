@@ -3292,3 +3292,4 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - 2026-12-17T04:13Z  AW-WORK-c gates (after merging origin/main): quick PASS G0 G1 G8; G7 total 2,458,867 startup 546,137; old-token grep 0; non-test +107/−72; walker + 12 sections. MSG-IN (master): MERGE-LOCK GRANTED FLAKE-WARM-FRESH (5f99111d). Starting §12.
 - 2026-12-17T04:14Z  MERGED FLAKE-WARM-FRESH 2e0dae00 (parents c4a87d96 + 5f99111d); quick PASS G0 G1 G8. Main run 49973975320 2e0dae00.
 - 2026-12-17T04:14Z  HANDOFF §0 rewritten (AW-WORK-c state + slot plan, d/e next, lessons 13–14). MSG-OUT master: MERGED FLAKE-WARM-FRESH + AW-WORK-c built, slot request.
+- 2026-12-17T04:15Z  MSG-IN (master): SLOT GRANTED AW-WORK-c (~25 min) after FLAKE CI green + MERGE-UNLOCK; pre-checks load < 4 + headless_shell-1255; IO canvas outline kept (name in LOOK-NEEDED).
