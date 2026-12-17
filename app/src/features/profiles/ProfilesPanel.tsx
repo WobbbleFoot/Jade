@@ -4,8 +4,8 @@ import { Badge } from "../../design/primitives/Badge";
 import { Button } from "../../design/primitives/Button";
 import { Alert, DialogClose, Sheet } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
+import { FormSection } from "../../design/primitives/Field";
 import { Skeleton } from "../../design/primitives/Skeleton";
-import { TILE } from "../../design/primitives/Tile";
 import { TextField } from "../../design/primitives/TextField";
 import type { ProfileInfo } from "../../ipc/bindings";
 import { type ProfilesApi, useAsync } from "./api";
@@ -56,9 +56,8 @@ export function ProfilesPanel({
 
   return (
     <section className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
-      <p className="text-body text-label-2">{s.intro}</p>
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-subheadline font-semibold text-label-2">{s.list}</h2>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <p className="min-w-0 flex-1 basis-60 text-reading text-label-2">{s.intro}</p>
         <Button
           variant="secondary"
           onClick={() => {
@@ -69,15 +68,17 @@ export function ProfilesPanel({
         </Button>
       </div>
       {notice && (
-        <p role="alert" className="text-callout text-danger-text">
+        <p role="alert" className="text-ui text-danger-text">
           {notice}
         </p>
       )}
       {profiles.state === "loading" || profiles.state === "idle" ? (
-        <div className="flex flex-col gap-2" aria-busy="true">
-          <Skeleton className="h-11 w-full" />
-          <Skeleton className="h-11 w-full" />
-        </div>
+        <FormSection header={s.list}>
+          <div className="flex flex-col gap-2 py-2" aria-busy="true">
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-full" />
+          </div>
+        </FormSection>
       ) : profiles.state === "error" ? (
         <EmptyState
           size="inline"
@@ -95,28 +96,26 @@ export function ProfilesPanel({
       ) : profiles.data.list.length === 0 ? (
         <EmptyState size="inline" title={s.empty} description={s.emptyBody} />
       ) : (
-        <ul
-          aria-label={s.list}
-          data-tile=""
-          className={`${TILE} flex flex-col divide-y divide-separator px-3`}
-        >
-          {profiles.data.list.map((p) => (
-            <ProfileRow
-              key={p.name}
-              profile={p}
-              isCurrent={p.name === profiles.data.current}
-              onOpen={() => {
-                void open(p.name);
-              }}
-              onRename={() => {
-                setDialogue({ kind: "rename", name: p.name });
-              }}
-              onDelete={() => {
-                setDialogue({ kind: "delete", name: p.name });
-              }}
-            />
-          ))}
-        </ul>
+        <FormSection header={s.list}>
+          <ul aria-label={s.list} className="flex flex-col divide-y divide-separator">
+            {profiles.data.list.map((p) => (
+              <ProfileRow
+                key={p.name}
+                profile={p}
+                isCurrent={p.name === profiles.data.current}
+                onOpen={() => {
+                  void open(p.name);
+                }}
+                onRename={() => {
+                  setDialogue({ kind: "rename", name: p.name });
+                }}
+                onDelete={() => {
+                  setDialogue({ kind: "delete", name: p.name });
+                }}
+              />
+            ))}
+          </ul>
+        </FormSection>
       )}
 
       {dialogue?.kind === "create" && (
@@ -181,12 +180,12 @@ function ProfileRow({
     <li className="flex min-h-11 flex-wrap items-center justify-between gap-3 px-3 py-2">
       <div className="flex min-w-0 flex-col">
         <span className="flex items-center gap-2">
-          <span className="min-w-0 truncate text-body text-label" title={profile.name}>
+          <span className="min-w-0 truncate text-reading text-label" title={profile.name}>
             <bdi>{profile.name}</bdi>
           </span>
           {isCurrent && <Badge tone="accent">{s.current}</Badge>}
         </span>
-        <span className="text-footnote text-label-2">
+        <span className="text-fine text-label-2">
           {profile.lastOpened === null
             ? s.neverOpened
             : s.lastOpened(formatDate(profile.lastOpened))}
@@ -290,7 +289,7 @@ function NameSheet({
         }}
       />
       {error && (
-        <p id="profile-name-error" role="alert" className="text-callout text-danger-text">
+        <p id="profile-name-error" role="alert" className="text-ui text-danger-text">
           {error}
         </p>
       )}
