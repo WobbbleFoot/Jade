@@ -110,7 +110,7 @@ export function NotetypesManager({
                 {items.map((nt) => (
                   <li
                     key={nt.id}
-                    className={`group flex items-center rounded-sm ${
+                    className={`group flex min-h-(--row-list) items-center rounded-sm ${
                       nt.id === selected ? "bg-accent text-accent-fg" : "text-label hover:bg-fill-3"
                     }`}
                   >
@@ -122,11 +122,11 @@ export function NotetypesManager({
                       }}
                       className="flex min-w-0 flex-1 flex-col items-start px-2 py-1.5 text-start focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      <span className="w-full truncate text-body" title={nt.name}>
+                      <span className="w-full truncate text-reading" title={nt.name}>
                         <bdi>{nt.name}</bdi>
                       </span>
                       <span
-                        className={`text-footnote ${nt.id === selected ? "text-accent-fg" : "text-label-2"}`}
+                        className={`text-fine ${nt.id === selected ? "text-accent-fg" : "text-label-2"}`}
                       >
                         {STRINGS.list.notes(nt.useCount)}
                       </span>
@@ -161,6 +161,7 @@ export function NotetypesManager({
                       <MenuItem
                         destructive
                         disabled={items.length <= 1}
+                        aria-describedby={items.length === 1 ? lastOneId : undefined}
                         onSelect={() => {
                           setPending({ kind: "delete", nt });
                         }}
@@ -448,7 +449,7 @@ function RenameDialog({
         }}
         invalid={!valid}
       />
-      {!valid && <p className="pt-1 text-footnote text-danger-text">{STRINGS.rename.invalid}</p>}
+      {!valid && <p className="pt-1 text-ui text-danger-text">{STRINGS.rename.invalid}</p>}
       {refused !== null && <SaveErrorText sentence={refused} className="pt-2" />}
     </Dialog>
   );
@@ -554,10 +555,10 @@ function Editor({
   return (
     <Tabs defaultValue="fields" className={PANEL}>
       <header className="flex flex-wrap items-center gap-3 border-b border-separator px-5 pt-3">
-        <h2 className="text-title-3 text-label">{saved.name}</h2>
+        <h2 className="text-tile-title text-label">{saved.name}</h2>
         <div className="flex-1" />
         {dirty && (
-          <span className="text-footnote text-label-2" role="status">
+          <span className="text-fine text-label-2" role="status">
             {schema && sync ? STRINGS.schema.badge : STRINGS.detail.unsaved}
           </span>
         )}
@@ -651,7 +652,7 @@ function SaveErrorText({
   return (
     <div
       role="alert"
-      className={`min-w-0 text-footnote text-danger-text [overflow-wrap:anywhere] ${className}`}
+      className={`min-w-0 text-ui text-danger-text [overflow-wrap:anywhere] ${className}`}
     >
       {title !== undefined && <p className="font-semibold">{title}</p>}
       <p>{sentence}</p>

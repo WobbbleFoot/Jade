@@ -114,6 +114,10 @@ const SCREEN_SECTIONS = [
   "occlusion-worst",
   "occlusion-load-error",
   "occlusion-note",
+  // AW-WORK-d: Note types.
+  "notetypes",
+  "notetypes-worst",
+  "notetypes-error",
   // AW-WORK-e: Import / Export, Maintenance and Profiles.
   "import-pick",
   "import-apkg",
@@ -132,6 +136,7 @@ const SCREEN_SECTIONS = [
   "profiles-many",
   "profiles-backups",
   "profiles-error",
+||||||| 1ba0e764
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 

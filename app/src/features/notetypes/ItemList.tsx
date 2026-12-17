@@ -4,6 +4,7 @@
  */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { IconButton } from "../../design/primitives/IconButton";
+import { Tile } from "../../design/primitives/Tile";
 import { TextField } from "../../design/primitives/TextField";
 import type { NameProblem } from "../../ipc/bindings";
 import { STRINGS } from "./strings";
@@ -35,9 +36,12 @@ export function ItemList(props: ItemListProps) {
   const { names, selected } = props;
   const [dropAt, setDropAt] = useState<number | null>(null);
   return (
-    <ul
+    // A tile (§3) with inset hairlines between the rows, as in a grouped form.
+    <Tile
+      as="ul"
+      padding="none"
       aria-label={props.label}
-      className="flex min-h-0 flex-col divide-y divide-separator overflow-y-auto rounded-md border border-separator bg-content"
+      className="flex min-h-0 flex-col divide-y divide-separator overflow-y-auto px-3 py-1"
     >
       {names.map((name, idx) => (
         // Drag-and-drop is a pointer shortcut; the move buttons are the keyboard/AT path.
@@ -64,7 +68,7 @@ export function ItemList(props: ItemListProps) {
             const from = Number(e.dataTransfer.getData(DRAG_TYPE));
             if (Number.isInteger(from)) props.onMove(from, idx);
           }}
-          className={`flex items-center gap-1 px-2 py-1 ${
+          className={`flex items-center gap-1 rounded-md px-2 py-1 ${
             dropAt === idx ? "bg-fill-2" : idx === selected ? "bg-fill-3" : ""
           }`}
         >
@@ -122,7 +126,7 @@ export function ItemList(props: ItemListProps) {
           </IconButton>
         </li>
       ))}
-    </ul>
+    </Tile>
   );
 }
 
@@ -198,7 +202,7 @@ function Row({
         }}
         className={active ? "font-semibold" : ""}
       />
-      {issue && <p className="px-2 text-footnote text-danger-text">{STRINGS.name[issue]}</p>}
+      {issue && <p className="px-2 text-ui text-danger-text">{STRINGS.name[issue]}</p>}
     </div>
   );
 }

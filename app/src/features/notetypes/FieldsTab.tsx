@@ -71,7 +71,7 @@ export function FieldsTab({
           removeLabel={S.remove}
           badge={(idx) => (idx === draft.config.sortFieldIdx ? <Badge>{S.sortBadge}</Badge> : null)}
         />
-        {draft.fields.length <= 1 && <p className="text-footnote text-label-2">{S.lastField}</p>}
+        {draft.fields.length <= 1 && <p className="text-fine text-label-2">{S.lastField}</p>}
         <div>
           <Button
             onClick={() => {
@@ -91,7 +91,7 @@ export function FieldsTab({
           aria-label={S.optionsFor(field.name)}
           className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto"
         >
-          <h3 className="text-headline text-label">{S.optionsFor(field.name)}</h3>
+          <h3 className="text-reading font-semibold text-label">{S.optionsFor(field.name)}</h3>
           <FormField label={S.description} description={S.descriptionHint}>
             <TextField
               value={field.config.description}
