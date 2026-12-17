@@ -161,6 +161,7 @@ export function NotetypesManager({
                       <MenuItem
                         destructive
                         disabled={items.length <= 1}
+                        aria-describedby={items.length === 1 ? lastOneId : undefined}
                         onSelect={() => {
                           setPending({ kind: "delete", nt });
                         }}
