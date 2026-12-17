@@ -9,6 +9,7 @@ import { Button } from "../../design/primitives/Button";
 import { Sheet } from "../../design/primitives/Dialog";
 import { useDelayedFlag } from "../../design/primitives/Skeleton";
 import { RadioGroup, Radio } from "../../design/primitives/Radio";
+import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import type {
   DeckId,
   ExportAnkiPackageOptions,
@@ -187,16 +188,18 @@ function ExportForm({
     const { path, notes } = job.data;
     return (
       <div className="flex flex-col gap-4" aria-live="polite">
-        <h3 className="flex items-center gap-2 text-headline text-label">
+        <h3 className="flex items-center gap-2 text-reading font-semibold text-label">
           <CircleCheck aria-hidden="true" className="size-5 text-success-text" />
           {E.doneTitle}
         </h3>
-        <p className="text-body text-label-2">
-          {notes === null ? E.doneCollection : E.doneNotes(notes)}
-        </p>
-        <p className="truncate text-footnote text-label-2" title={path}>
-          {path}
-        </p>
+        <div data-tile="" className={`${TILE_ON_SHEET} flex flex-col gap-1 px-4 py-3`}>
+          <p className="text-reading text-label">
+            {notes === null ? E.doneCollection : E.doneNotes(notes)}
+          </p>
+          <p className="truncate text-fine text-label-2" title={path}>
+            {path}
+          </p>
+        </div>
         <Footer>
           <Button
             onClick={() => {
@@ -245,7 +248,7 @@ function ExportForm({
             label={
               <span className="flex flex-col">
                 <span>{E.formats[f]}</span>
-                <span className="text-footnote text-label-2">{E.formatHint[f]}</span>
+                <span className="text-fine text-label-2">{E.formatHint[f]}</span>
               </span>
             }
           />
