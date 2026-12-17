@@ -401,9 +401,12 @@ function CardStage({
   onKey,
   onAnswerTop,
   frameRef,
+  hostRef,
   tts,
 }: {
   frameRef: RefObject<CardFrameHandle | null>;
+  /** The card host, the parent's: the reveal scroll measures from it. */
+  hostRef: RefObject<HTMLDivElement | null>;
   tts: TtsEngine;
   snap: StudySnapshot;
   scheme: "light" | "dark";
@@ -414,7 +417,6 @@ function CardStage({
   onAnswerTop: (top: number) => void;
 }) {
   const [heights, setHeights] = useState<[number, number, number]>([0, 0, 0]);
-  const hostRef = useRef<HTMLDivElement>(null);
   // The card each slot's frame last reported drawn (fonts, images and size included).
   const [drawn, setDrawn] = useState<
     [RenderedCard | null, RenderedCard | null, RenderedCard | null]
@@ -629,6 +631,7 @@ export function Reviewer({
   const platform: CardPlatform = appearance?.resolved.platform ?? "linux";
   const fontScale = appearance?.resolved.textScale ?? 1;
   const frameRef = useRef<CardFrameHandle>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const bus = useCommandBus();
   useLeechNotice(session);
@@ -747,7 +750,7 @@ export function Reviewer({
     const el = scroller.current;
     if (!el || answerAt?.seq !== snap.shownSeq) return;
     if (scrolledFor.current === snap.shownSeq) return;
-    const host = el.querySelector("[data-card-host]");
+    const host = hostRef.current;
     const hostTop = host ? host.getBoundingClientRect().top - el.getBoundingClientRect().top : 0;
     const answerInView = hostTop + answerAt.top;
     if (answerInView <= el.clientHeight * 0.6) return;
@@ -953,6 +956,7 @@ export function Reviewer({
                 fontScale={fontScale}
                 onAnswerTop={onAnswerTop}
                 frameRef={frameRef}
+                hostRef={hostRef}
                 tts={tts}
                 onKey={(k) => {
                   if (limit.open || sheetOpen) return;
