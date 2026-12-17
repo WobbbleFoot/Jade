@@ -10,12 +10,12 @@
  *               border-separator bg-accent text-accent-fg text-accent-text text-danger-text …
  *   Charts      fill-/stroke-/bg-chart-1..8, chart-new … chart-easy, chart-heat-0..4, chart-axis,
  *               chart-grid, chart-label, chart-crosshair
- *   Type        text-large-title text-title-1 text-title-2 text-title-3 text-headline text-body
- *               text-callout text-subheadline text-footnote text-numeral-xl (size, leading,
- *               weight and tracking in one class; scaled by the text-size preference)
+ *   Type        text-display text-screen-title text-section-title text-tile-title text-lead
+ *               text-reading text-ui text-fine (size, leading, weight, tracking and optical size
+ *               in one class; scaled by the text-size preference)
  *   Spacing     4-pt grid: p-0.5 = 2 px, p-1 = 4 px … p-16 = 64 px
  *   Radius      rounded-xs rounded-sm rounded-md rounded-lg rounded-xl rounded-full
- *   Elevation   shadow-raised shadow-popover shadow-sheet · bg-scrim (modal backdrop)
+ *   Elevation   shadow-popover shadow-sheet (nothing at rest) · bg-scrim (modal backdrop)
  *   Materials   material (backdrop blur; pair with bg-material-popover / bg-material-bar)
  *   Motion      spring-snappy spring-smooth spring-gentle crossfade (duration + easing; pair with
  *               transition-transform / transition-opacity …), press (press feedback), ease-out
@@ -136,7 +136,6 @@
   --radius-full: var(--r-full);
 
   --shadow-*: initial;
-  --shadow-raised: var(--shadow-1);
   --shadow-popover: var(--shadow-2);
   --shadow-sheet: var(--shadow-3);
 
@@ -156,7 +155,7 @@
 
   --text-*: initial;
   /* The apple.com scale (§2.2): text-display text-screen-title text-section-title
-     text-tile-title text-lead text-reading text-ui text-fine. New code uses only these. */
+     text-tile-title text-lead text-reading text-ui text-fine, the only type utilities. */
   --text-display: var(--type-display-size);
   --text-display--line-height: var(--type-display-leading);
   --text-display--font-weight: var(--type-display-weight);
@@ -189,47 +188,6 @@
   --text-fine--line-height: var(--type-fine-leading);
   --text-fine--font-weight: var(--type-fine-weight);
   --text-fine--letter-spacing: var(--type-fine-tracking);
-  /* The old scale, kept until AW-CLEAN. */
-  --text-large-title: var(--type-large-title-size);
-  --text-large-title--line-height: var(--type-large-title-leading);
-  --text-large-title--font-weight: var(--type-large-title-weight);
-  --text-large-title--letter-spacing: var(--type-large-title-tracking);
-  --text-title-1: var(--type-title-1-size);
-  --text-title-1--line-height: var(--type-title-1-leading);
-  --text-title-1--font-weight: var(--type-title-1-weight);
-  --text-title-1--letter-spacing: var(--type-title-1-tracking);
-  --text-title-2: var(--type-title-2-size);
-  --text-title-2--line-height: var(--type-title-2-leading);
-  --text-title-2--font-weight: var(--type-title-2-weight);
-  --text-title-2--letter-spacing: var(--type-title-2-tracking);
-  --text-title-3: var(--type-title-3-size);
-  --text-title-3--line-height: var(--type-title-3-leading);
-  --text-title-3--font-weight: var(--type-title-3-weight);
-  --text-title-3--letter-spacing: var(--type-title-3-tracking);
-  --text-headline: var(--type-headline-size);
-  --text-headline--line-height: var(--type-headline-leading);
-  --text-headline--font-weight: var(--type-headline-weight);
-  --text-headline--letter-spacing: var(--type-headline-tracking);
-  --text-body: var(--type-body-size);
-  --text-body--line-height: var(--type-body-leading);
-  --text-body--font-weight: var(--type-body-weight);
-  --text-body--letter-spacing: var(--type-body-tracking);
-  --text-callout: var(--type-callout-size);
-  --text-callout--line-height: var(--type-callout-leading);
-  --text-callout--font-weight: var(--type-callout-weight);
-  --text-callout--letter-spacing: var(--type-callout-tracking);
-  --text-subheadline: var(--type-subheadline-size);
-  --text-subheadline--line-height: var(--type-subheadline-leading);
-  --text-subheadline--font-weight: var(--type-subheadline-weight);
-  --text-subheadline--letter-spacing: var(--type-subheadline-tracking);
-  --text-footnote: var(--type-footnote-size);
-  --text-footnote--line-height: var(--type-footnote-leading);
-  --text-footnote--font-weight: var(--type-footnote-weight);
-  --text-footnote--letter-spacing: var(--type-footnote-tracking);
-  --text-numeral-xl: var(--type-numeral-xl-size);
-  --text-numeral-xl--line-height: var(--type-numeral-xl-leading);
-  --text-numeral-xl--font-weight: var(--type-numeral-xl-weight);
-  --text-numeral-xl--letter-spacing: var(--type-numeral-xl-tracking);
 }
 
 /* ───────────────────────────── Optical size (§2.2, R31) ───────────────────────────── */
@@ -238,36 +196,6 @@
    so variants (`@max-[15rem]:text-section-title`) carry it too. On macOS the tokens do not exist and the
    value is `normal`. Never a universal rule and never on <html>: text with no type utility keeps
    the engine's own choice. */
-@utility text-large-title {
-  font-variation-settings: var(--type-large-title-opsz, normal);
-}
-@utility text-title-1 {
-  font-variation-settings: var(--type-title-1-opsz, normal);
-}
-@utility text-title-2 {
-  font-variation-settings: var(--type-title-2-opsz, normal);
-}
-@utility text-title-3 {
-  font-variation-settings: var(--type-title-3-opsz, normal);
-}
-@utility text-headline {
-  font-variation-settings: var(--type-headline-opsz, normal);
-}
-@utility text-body {
-  font-variation-settings: var(--type-body-opsz, normal);
-}
-@utility text-callout {
-  font-variation-settings: var(--type-callout-opsz, normal);
-}
-@utility text-subheadline {
-  font-variation-settings: var(--type-subheadline-opsz, normal);
-}
-@utility text-footnote {
-  font-variation-settings: var(--type-footnote-opsz, normal);
-}
-@utility text-numeral-xl {
-  font-variation-settings: var(--type-numeral-xl-opsz, normal);
-}
 @utility text-display {
   font-variation-settings: var(--type-display-opsz, normal);
 }

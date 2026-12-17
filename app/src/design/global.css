@@ -15,8 +15,8 @@
 @layer base {
   html {
     font-family: var(--font-stack-sans);
-    font-size: var(--type-body-size);
-    line-height: var(--type-body-leading);
+    font-size: var(--root-text-size);
+    line-height: var(--root-leading);
     font-feature-settings:
       "cv11" 1,
       "ss01" 1;
