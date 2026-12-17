@@ -133,3 +133,72 @@ describe("useRecordOwnVoice", () => {
     expect(await screen.findByRole("dialog", { name: "Record Your Voice" })).toBeInTheDocument();
   });
 });
+
+// AW-WORK-c3 (DESIGN_SYSTEM §2.2, §3): new type map, grouped content on the sheet tile, and one
+// filled primary pill per state that has a main action.
+const OLD_TYPE =
+  /(^|\s)(text-(body|callout|footnote|headline|subheadline|title-\d|large-title|numeral-xl)|shadow-raised|text-\[\d+(\.\d+)?px\])(\s|$)/;
+
+function oldTokenClasses(): string[] {
+  return Array.from(document.body.querySelectorAll("*"))
+    .map((el) => el.getAttribute("class") ?? "")
+    .filter((c) => OLD_TYPE.test(c));
+}
+const primaries = () =>
+  screen.getByRole("dialog").querySelectorAll('button[data-variant="primary"]');
+
+describe("RecorderDialog look (AW-WORK-c3)", () => {
+  it("recording: no old token, the level sits on a sheet tile, Stop is the one primary", async () => {
+    renderThemed(<RecorderDialog open onOpenChange={noop} env={okEnv()} />);
+    const meter = await screen.findByRole("meter");
+    expect(oldTokenClasses()).toEqual([]);
+    expect(meter.closest("[data-tile]")).toHaveClass("bg-fill-3");
+    expect(primaries()).toHaveLength(1);
+    expect(primaries()[0]).toHaveTextContent("Stop");
+  });
+
+  it("review (insert): playback on a sheet tile, Insert is the one primary, also after a failed save", async () => {
+    renderThemed(
+      <RecorderDialog
+        open
+        onOpenChange={noop}
+        env={okEnv()}
+        onInsert={() => Promise.resolve(false)}
+      />,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    const audio = await screen.findByLabelText("Recording playback");
+    expect(audio.closest("[data-tile]")).toHaveClass("bg-fill-3");
+    expect(primaries()).toHaveLength(1);
+    expect(primaries()[0]).toHaveTextContent("Insert");
+    await userEvent.click(screen.getByRole("button", { name: "Insert" }));
+    await screen.findByRole("alert");
+    expect(oldTokenClasses()).toEqual([]);
+  });
+
+  it("review (compare): Close is the one primary", async () => {
+    renderThemed(
+      <RecorderDialog open onOpenChange={noop} mode="compare" env={okEnv()} onPlayCard={noop} />,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await screen.findByLabelText("Recording playback");
+    expect(oldTokenClasses()).toEqual([]);
+    expect(primaries()).toHaveLength(1);
+    expect(primaries()[0]).toHaveTextContent("Close");
+  });
+
+  it("notices: no old token and one primary (Try Again, or Close with no retry)", async () => {
+    const { unmount } = renderThemed(
+      <RecorderDialog open onOpenChange={noop} env={failing("NotAllowedError")} />,
+    );
+    await screen.findByText("Microphone access is off");
+    expect(oldTokenClasses()).toEqual([]);
+    expect(primaries()).toHaveLength(1);
+    expect(primaries()[0]).toHaveTextContent("Try Again");
+    unmount();
+    renderThemed(<RecorderDialog open onOpenChange={noop} env={failing("NotFoundError")} />);
+    await screen.findByText("No microphone available");
+    expect(primaries()).toHaveLength(1);
+    expect(primaries()[0]).toHaveTextContent("Close");
+  });
+});

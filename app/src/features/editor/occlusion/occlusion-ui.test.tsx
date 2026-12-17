@@ -211,3 +211,92 @@ describe("OcclusionNoteEditor", () => {
     expect(await screen.findByText(/Couldn’t save/)).toBeInTheDocument();
   });
 });
+
+// AW-WORK-c3 (DESIGN_SYSTEM §2.2, §5.4): the new type map, the 12 px floor, and a canvas that
+// does not move (e2e/occlusion-editor.spec.ts checks mask positions).
+const OLD_TYPE =
+  /(^|\s)(text-(body|callout|footnote|headline|subheadline|title-\d|large-title|numeral-xl)|shadow-raised|text-\[\d+(\.\d+)?px\])(\s|$)/;
+
+function oldTokenClasses(root: Element): string[] {
+  return [root, ...Array.from(root.querySelectorAll("*"))]
+    .map((el) => el.getAttribute("class") ?? "")
+    .filter((c) => OLD_TYPE.test(c));
+}
+
+describe("OcclusionEditor look (AW-WORK-c3)", () => {
+  it("uses no old type token anywhere in the editor", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("radio", { name: "Polygon" }));
+    expect(screen.getByText(/Click to add points/)).toBeInTheDocument();
+    expect(oldTokenClasses(document.body)).toEqual([]);
+  });
+
+  it("uses no old type token in the empty side panel", () => {
+    setup([]);
+    expect(oldTokenClasses(document.body)).toEqual([]);
+  });
+
+  it("sets the side panel header in ui semibold and hints in fine", () => {
+    setup([]);
+    expect(screen.getByRole("heading", { name: "Masks" })).toHaveClass("text-ui", "font-semibold");
+    expect(screen.getByText(/^No masks yet/)).toHaveClass("text-fine");
+  });
+
+  it("keeps the canvas geometry classes as they were before the restyle", () => {
+    setup();
+    const svg = screen.getByRole("group", { name: "Image with occlusion masks" });
+    const stage = svg.parentElement;
+    const scroller = stage?.parentElement;
+    const img = stage?.querySelector("img");
+    // Snapshot taken before AW-WORK-c3; the red line forbids changing any of these.
+    expect(scroller?.getAttribute("class")).toBe(
+      "min-h-0 min-w-0 flex-1 overflow-auto rounded-md border border-separator bg-fill-3 p-2",
+    );
+    expect(stage?.getAttribute("class")).toBe("relative mx-auto");
+    expect(img?.getAttribute("class")).toBe("block h-auto w-full select-none");
+    expect(svg.getAttribute("class")).toBe("absolute inset-0 size-full touch-none");
+  });
+});
+
+describe("OcclusionNoteEditor look (AW-WORK-c3)", () => {
+  const note: ImageOcclusionNote = {
+    image: "heart.png",
+    occlusions: two,
+    header: "H",
+    backExtra: "",
+    tags: [],
+    occludeInactive: true,
+  };
+
+  it("uses no old type token in the load error", async () => {
+    renderThemed(
+      <OcclusionNoteEditor
+        target={{ kind: "edit", noteId: 5 }}
+        api={{
+          ...commands,
+          notesGetImageOcclusion: () =>
+            Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } }),
+        }}
+      />,
+    );
+    await screen.findByRole("alert", {}, { timeout: 10_000 });
+    expect(oldTokenClasses(document.body)).toEqual([]);
+  });
+
+  it("uses no old type token around the save row, also after a failed save", async () => {
+    renderThemed(
+      <OcclusionNoteEditor
+        target={{ kind: "edit", noteId: 5 }}
+        api={{
+          ...commands,
+          notesGetImageOcclusion: () => Promise.resolve({ status: "ok", data: note }),
+          notesUpdateImageOcclusion: () =>
+            Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } }),
+        }}
+      />,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Save" }, { timeout: 10_000 }));
+    expect(await screen.findByText(/Couldn’t save/)).toBeInTheDocument();
+    expect(oldTokenClasses(document.body)).toEqual([]);
+  });
+});

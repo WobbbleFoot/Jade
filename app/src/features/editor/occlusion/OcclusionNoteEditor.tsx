@@ -48,7 +48,7 @@ export function OcclusionNoteEditor({
   if (!loaded || loaded.state === "loading") return <Spinner />;
   if (loaded.state === "error")
     return (
-      <div role="alert" className="flex flex-col items-start gap-2 text-body text-label-2">
+      <div role="alert" className="flex flex-col items-start gap-2 text-reading text-label-2">
         <p>{S.loadFailed}</p>
         <Button
           onClick={() => {
@@ -156,11 +156,11 @@ function Form({
         >
           {busy === "saving" ? S.saving : S.save}
         </Button>
-        <span role="status" className="text-footnote text-label-3">
+        <span role="status" className="text-fine text-label-2">
           {busy === "saved" ? S.saved : ""}
         </span>
         {busy === "error" && (
-          <span role="alert" className="text-footnote text-danger">
+          <span role="alert" className="text-ui text-danger-text">
             {S.saveFailed}
           </span>
         )}
