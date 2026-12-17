@@ -475,3 +475,16 @@ describe("Insights Deck screen: new look", () => {
     expect(old).toEqual([]);
   });
 });
+
+describe("Insights Deck screen: retention help text (INSIGHTS-RETENTION-TOOLTIP)", () => {
+  it("the retention tile's help states the counted answers, not the old wording", async () => {
+    install();
+    renderDeck();
+    const retention = await screen.findByRole("group", { name: "How often you remember" });
+    const help = within(retention).getByRole("button", {
+      name: /Answers inside a short learning step aren't counted/,
+    });
+    expect(help.getAttribute("aria-label")).toBe(STRINGS.retentionHelp);
+    expect(STRINGS.retentionHelp).not.toMatch(/Learning steps are excluded/);
+  });
+});

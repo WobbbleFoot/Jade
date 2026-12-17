@@ -150,7 +150,7 @@ describe("KpiCard", () => {
         status="Above target"
         delta={<DeltaBadge delta={1.2} unit="pts" />}
         footer="Target 90%"
-        help="Share of review answers that were not Again. Learning steps are excluded."
+        help="Share of reviews where you didn't press Again. Answers inside a short learning step aren't counted."
       />,
     );
     const card = screen.getByRole("group", { name: "True retention" });
@@ -161,7 +161,7 @@ describe("KpiCard", () => {
     expect(within(card).getByText("Above target")).toBeInTheDocument();
     expect(within(card).getByText("+1.2 pts")).toBeInTheDocument();
     expect(
-      within(card).getByRole("button", { name: /Learning steps are excluded/ }),
+      within(card).getByRole("button", { name: /short learning step aren't counted/ }),
     ).toBeInTheDocument();
   });
 

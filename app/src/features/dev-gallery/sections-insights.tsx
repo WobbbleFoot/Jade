@@ -58,7 +58,7 @@ export const INSIGHTS_SECTIONS: GallerySection[] = [
                   />
                 }
                 footer="Target 90%"
-                help="Share of review answers that were not Again. Learning steps are excluded."
+                help="Share of reviews where you didn't press Again. Answers inside a short learning step aren't counted. Also called true retention."
               />
               <KpiCard
                 label="Avg per card"

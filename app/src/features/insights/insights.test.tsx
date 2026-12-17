@@ -456,3 +456,22 @@ describe("Insights in the new look (AW-READ-a2, DESIGN_SYSTEM §2.2, §2.3, §2.
     expect(marks()).toEqual([]);
   });
 });
+
+describe("Insights Dashboard: retention info tooltip (INSIGHTS-RETENTION-TOOLTIP)", () => {
+  it("states the counted answers on hover, not the old wording", async () => {
+    fakeApi();
+    renderScreen();
+    await screen.findByRole("treegrid", { name: "Deck Insights" });
+    const user = userEvent.setup();
+    await user.hover(screen.getByRole("button", { name: "About how often you remember" }));
+    const tip = await screen.findByText(
+      /Answers inside a short learning step/,
+      {},
+      { timeout: 1500 },
+    );
+    expect(tip).toHaveTextContent(
+      "Share of reviews where you didn't press Again. Answers inside a short learning step aren't counted. Also called true retention.",
+    );
+    expect(tip).not.toHaveTextContent("Learning steps are excluded");
+  });
+});
