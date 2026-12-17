@@ -229,3 +229,85 @@ describe("Backups", () => {
     expect(screen.getByRole("button", { name: "Show Backups Folder" })).toBeDisabled();
   });
 });
+
+// AW-WORK-e4: the profiles sheet in the grouped form (§5.11, §3). Structure, not pixels.
+const OLD_TYPE =
+  /\b(text-body|text-callout|text-footnote|text-headline|text-subheadline|text-title-\d|text-large-title|shadow-raised)\b/;
+
+function oldTokens(root: ParentNode = document.body): string[] {
+  return [...root.querySelectorAll<HTMLElement>("[class]")]
+    .map((el) => el.getAttribute("class") ?? "")
+    .filter((c) => OLD_TYPE.test(c));
+}
+
+function tilesAbove(el: Element): number {
+  let n = 0;
+  for (let at: Element | null = el; at; at = at.parentElement)
+    if (at.hasAttribute("data-tile")) n++;
+  return n;
+}
+
+describe("grouped form (AW-WORK-e4)", () => {
+  const base = {
+    profilesList: () => ok(profiles),
+    profilesCurrent: () => ok<string | null>("User 1"),
+  };
+
+  it("profiles: the list is one FormSection tile with reading rows and no old type", async () => {
+    renderThemed(<ProfilesWindow api={withApi(base)} />);
+    const group = await screen.findByRole("group", { name: "Profiles" });
+    const list = screen.getByRole("list", { name: "Profiles" });
+    expect(group).toContainElement(list);
+    const name = screen.getByTitle("Work");
+    expect(name).toHaveClass("text-reading");
+    expect(tilesAbove(name)).toBe(1);
+    expect(screen.getByText("Never opened")).toHaveClass("text-fine");
+    expect(oldTokens()).toEqual([]);
+  });
+
+  it("profiles: no primary in the panel; the name sheet has one; delete is a destructive pill", async () => {
+    renderThemed(<ProfilesWindow api={withApi(base)} />);
+    await screen.findByRole("group", { name: "Profiles" });
+    expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "New Profile…" }));
+    await userEvent.type(await screen.findByRole("textbox", { name: "Profile name" }), "a/b");
+    const sheet = screen.getByRole("dialog");
+    expect(sheet.querySelectorAll('[data-variant="primary"]')).toHaveLength(1);
+    expect(oldTokens()).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Work" }));
+    const alert = await screen.findByRole("alertdialog");
+    expect(alert.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
+    expect(alert.querySelectorAll('[data-variant="destructive"]')).toHaveLength(1);
+  });
+
+  it("profiles: the error notice is ui", async () => {
+    renderThemed(<ProfilesWindow api={withApi({ ...base, profilesOpen: fail })} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Open Work" }));
+    expect(await screen.findByRole("alert")).toHaveClass("text-ui");
+    expect(oldTokens()).toEqual([]);
+  });
+
+  it("backups: the list is one FormSection tile with reading rows, ui sizes and no old type", async () => {
+    renderThemed(<ProfilesWindow initialTab="backups" reveal={() => Promise.resolve()} />);
+    const sizes = await screen.findAllByText("1.5 MB");
+    const group = screen.getByRole("group", { name: "Backups" });
+    expect(group).toContainElement(screen.getByRole("list", { name: "Backups" }));
+    const row = screen.getByTitle("/backups/backup-2026-11-18.colpkg");
+    expect(row).toHaveClass("text-reading");
+    expect(tilesAbove(row)).toBe(1);
+    expect(sizes[0]).toHaveClass("text-ui");
+    expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Back Up Now" }));
+    expect(await screen.findByRole("status")).toHaveClass("text-ui");
+    expect(oldTokens()).toEqual([]);
+  });
+
+  it("backups: restore confirm is a destructive pill with no primary", async () => {
+    renderThemed(<ProfilesWindow initialTab="backups" />);
+    await userEvent.click(await firstRestore());
+    const alert = await screen.findByRole("alertdialog");
+    expect(alert.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
+    expect(alert.querySelectorAll('[data-variant="destructive"]')).toHaveLength(1);
+  });
+});

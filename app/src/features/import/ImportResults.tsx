@@ -3,6 +3,8 @@ import { CircleCheck, TriangleAlert } from "lucide-react";
 import { Badge } from "../../design/primitives/Badge";
 import { Button } from "../../design/primitives/Button";
 import { Disclosure, DisclosureGroup } from "../../design/primitives/Disclosure";
+import { TILE_ON_SHEET } from "../../design/primitives/Tile";
+import { cx } from "../../design/primitives/cx";
 import type { BackupInfo, ImportLog, LogNote, NoteId } from "../../ipc/bindings";
 import type { FileBridge, TransferApi } from "./api";
 import type { ImportOutcome } from "./ImportSheet";
@@ -51,14 +53,14 @@ export function ImportResults({
   const ids = outcome.kind === "log" ? importedNoteIds(outcome.log) : [];
   return (
     <div className="flex max-h-[70vh] min-h-0 flex-col gap-4" aria-live="polite">
-      <h3 className="flex items-center gap-2 text-headline text-label">
+      <h3 className="flex items-center gap-2 text-reading font-semibold text-label">
         <CircleCheck aria-hidden="true" className="size-5 text-success-text" />
         {outcome.kind === "log" ? S.resultTitle : S.replacedTitle}
       </h3>
       {outcome.kind === "log" ? (
         <LogView log={outcome.log} />
       ) : (
-        <p className="text-body text-label-2">{S.replacedBody(outcome.cards)}</p>
+        <p className="text-reading text-label-2">{S.replacedBody(outcome.cards)}</p>
       )}
       <LastBackup api={api} files={files} />
       <Footer>
@@ -84,47 +86,55 @@ export function ImportResults({
 function LogView({ log }: { log: ImportLog }) {
   const summary = summarize(log);
   const extras = logExtras(log);
+  const shown = GROUPS.filter((g) => summary[g] > 0);
   return (
     <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
-      <p className="text-body text-label-2">{S.resultFound(log.foundNotes)}</p>
+      <p className="text-reading text-label-2">{S.resultFound(log.foundNotes)}</p>
       {extras.fixedValues > 0 && (
-        <p className="text-footnote text-label-2">{S.fixedValues(extras.fixedValues)}</p>
+        <p className="text-fine text-label-2">{S.fixedValues(extras.fixedValues)}</p>
       )}
       {extras.droppedOther > 0 && (
-        <p role="alert" className="flex items-start gap-2 text-footnote text-warning-text">
+        <p role="alert" className="flex items-start gap-2 text-ui text-warning-text">
           <TriangleAlert aria-hidden="true" className="mt-px size-4 shrink-0" />
           {S.droppedExtra(extras.droppedOther)}
         </p>
       )}
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {GROUPS.map((g) => (
-          <div key={g} className="flex flex-col rounded-md bg-fill-3 px-3 py-2">
-            <dt className="text-footnote text-label-2">{S.groups[g]}</dt>
-            <dd className="text-title-2 text-label tabular-nums">{summary[g].toLocaleString()}</dd>
+          <div key={g} data-tile="" className={cx(TILE_ON_SHEET, "flex flex-col px-4 py-3")}>
+            <dt className="text-ui text-label-2">{S.groups[g]}</dt>
+            <dd className="text-tile-title text-label tabular-nums">
+              {summary[g].toLocaleString()}
+            </dd>
           </div>
         ))}
       </dl>
-      <DisclosureGroup>
-        {GROUPS.filter((g) => summary[g] > 0).map((g) => {
-          const list = notesOf(log, g);
-          return (
-            <Disclosure
-              key={g}
-              title={S.groups[g]}
-              accessory={<Badge>{summary[g].toLocaleString()}</Badge>}
-            >
-              <p className="pb-1 text-footnote text-label-2">{S.groupHint[g]}</p>
-              <ul aria-label={S.groups[g]} className="flex flex-col">
-                {list.slice(0, MAX_PREVIEWS).map((n, i) => (
-                  <li key={`${n.id}-${i}`} className="truncate py-0.5 text-callout text-label">
-                    {n.preview || S.noPreview}
-                  </li>
-                ))}
-              </ul>
-            </Disclosure>
-          );
-        })}
-      </DisclosureGroup>
+      {shown.length > 0 && (
+        // The groups' lists: one tile, the disclosures between its hairlines.
+        <div data-tile="" className={cx(TILE_ON_SHEET, "px-4 py-1")}>
+          <DisclosureGroup>
+            {shown.map((g) => {
+              const list = notesOf(log, g);
+              return (
+                <Disclosure
+                  key={g}
+                  title={S.groups[g]}
+                  accessory={<Badge>{summary[g].toLocaleString()}</Badge>}
+                >
+                  <p className="pb-1 text-fine text-label-2">{S.groupHint[g]}</p>
+                  <ul aria-label={S.groups[g]} className="flex flex-col">
+                    {list.slice(0, MAX_PREVIEWS).map((n, i) => (
+                      <li key={`${n.id}-${i}`} className="truncate py-0.5 text-reading text-label">
+                        {n.preview || S.noPreview}
+                      </li>
+                    ))}
+                  </ul>
+                </Disclosure>
+              );
+            })}
+          </DisclosureGroup>
+        </div>
+      )}
     </div>
   );
 }
@@ -142,8 +152,11 @@ function LastBackup({ api, files }: { api: TransferApi; files: FileBridge }) {
     timeStyle: "short",
   });
   return (
-    <div className="flex items-center justify-between gap-3 rounded-md bg-fill-3 px-3 py-2">
-      <p className="text-footnote text-label-2">{S.lastBackup(when)}</p>
+    <div
+      data-tile=""
+      className={cx(TILE_ON_SHEET, "flex items-center justify-between gap-3 px-4 py-2")}
+    >
+      <p className="text-ui text-label-2">{S.lastBackup(when)}</p>
       <Button
         size="sm"
         variant="plain"
