@@ -532,6 +532,20 @@ function CardStage({
 // ───────────────────────────────── Reviewer ─────────────────────────────────
 
 /** A sheet or dialog is over the reviewer. The command palette (its own dialog) does not count. */
+/**
+ * Ends the reviewer's focus hand-off (`focusAway`) on its next blur. A window switch blurs the
+ * focused element too, while the document has no focus: that one keeps the hand-off (re-armed), so
+ * the reviewer takes focus back when the window returns. One module-level function, so re-arming
+ * never stacks listeners.
+ */
+function dropHandOffTabIndex(this: HTMLElement): void {
+  if (!document.hasFocus()) {
+    this.addEventListener("blur", dropHandOffTabIndex, { once: true });
+    return;
+  }
+  this.removeAttribute("tabindex");
+}
+
 const modalOpen = (): boolean =>
   document.querySelector('[role="dialog"]:not([data-command-palette]), [role="alertdialog"]') !==
   null;
@@ -808,13 +822,7 @@ export function Reviewer({
       // The reviewer is focusable only while it holds this focus: a permanent tabIndex would let
       // a click on empty bar space focus it (and draw its ring).
       target.setAttribute("tabindex", "-1");
-      target.addEventListener(
-        "blur",
-        () => {
-          target.removeAttribute("tabindex");
-        },
-        { once: true },
-      );
+      target.addEventListener("blur", dropHandOffTabIndex, { once: true });
     }
     target?.focus({ preventScroll: true });
   }, []);

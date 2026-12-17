@@ -344,6 +344,35 @@ describe("the undo chip (§5.3 Undo)", () => {
     expect(region).not.toHaveAttribute("tabindex");
   });
 
+  // AW-CLEAN-c1: switching windows blurs the focused element too; that blur must not end the
+  // hand-off, or the reviewer can no longer take focus back when the window returns.
+  it("a window blur keeps the reviewer focusable; the next real blur drops it", async () => {
+    const t = await mount();
+    await finish(t.session);
+    const region = screen.getByRole("region", { name: "Study" });
+    await focusChipAndExpire();
+    expect(region).toHaveAttribute("tabindex", "-1");
+    // jsdom has no OS window focus: the element sees a blur while the document has no focus.
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    act(() => {
+      region.dispatchEvent(new FocusEvent("blur"));
+      region.dispatchEvent(new FocusEvent("blur"));
+    });
+    expect(region).toHaveAttribute("tabindex", "-1");
+    hasFocus.mockReturnValue(true);
+    act(() => {
+      region.focus();
+    });
+    expect(region).toHaveFocus();
+    // A click on empty bar space (the document keeps focus) still ends it, with one listener.
+    const remove = vi.spyOn(region, "removeAttribute");
+    act(() => {
+      region.blur();
+    });
+    expect(region).not.toHaveAttribute("tabindex");
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
   it("hands focus to the error screen's Try again when it goes while focused there", async () => {
     const t = await mount();
     // The answer is saved; the queue refresh after it fails: the error screen, the chip still live.
