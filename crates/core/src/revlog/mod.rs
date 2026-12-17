@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::cards::Card;
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, RevlogId, Usn};
@@ -90,6 +91,36 @@ impl Collection {
         self.storage.put_revlog(&prepared)?;
         *entry = prepared;
         Ok(entry.id)
+    }
+
+    /// Anki `log_scheduled_review` (rslib/src/revlog/mod.rs:155-180): the row set due date,
+    /// forget (`Manual`) and FSRS reschedule (`Rescheduled`) write. Button 0, no answer time,
+    /// the card's new interval and `original_interval`. The factor is the shifted difficulty
+    /// × 1000 **truncated** (`as u16`, :162-165; `difficulty_shifted`, card/mod.rs:126-128),
+    /// else the ease. Answer rows round instead (`difficulty_revlog_factor`).
+    pub(crate) fn log_scheduled_review(
+        &mut self,
+        card: &Card,
+        original_interval: u32,
+        review_kind: RevlogReviewKind,
+    ) -> Result<()> {
+        let ease_factor = match card.data.memory_state() {
+            // `as` truncates toward zero and saturates; D is 1..=10 so this is 100..=1100.
+            Some(state) => (((state.difficulty - 1.0) / 9.0 + 0.1) * 1000.0) as u32,
+            None => u32::from(card.ease_factor),
+        };
+        let mut entry = RevlogEntry {
+            card_id: card.id,
+            button_chosen: 0,
+            interval: i32::try_from(card.interval).unwrap_or(i32::MAX),
+            last_interval: i32::try_from(original_interval).unwrap_or(i32::MAX),
+            ease_factor,
+            taken_millis: 0,
+            review_kind,
+            ..RevlogEntry::default()
+        };
+        self.add_revlog_entry(&mut entry)?;
+        Ok(())
     }
 
     /// A card's history, oldest first.

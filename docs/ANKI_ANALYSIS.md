@@ -459,6 +459,8 @@ FSRS-6 default parameters:
 - **Simulator request mapping** (measured): `suspend_after_lapse_count` is the leech threshold when the leech action is suspend (0 would suspend everything, so it is only sent when set); `review_order` Day / DayThenDeck / DeckThenDay / RetrievabilityAscending = lowest retrievability first, RetrievabilityDescending reversed, Intervals asc/desc and Ease asc (= highest difficulty first) map to the field, and EaseDescending / RelativeOverdueness / Random / Added / ReverseAdded all give the crate's default (lowest difficulty first). **`easy_days_percentages` has no observable effect** in 26.09.4's simulate (byte-identical daily counts for flat and extreme percentages, request or preset), so Jade's simulator ignores easy days too.
 - **Simulator / optimal retention**: the crate can simulate future workload to suggest a desired retention.
 
+**Scheduled-review revlog rows (RESCHED-FACTOR-TRUNC; verified with real Anki 26.09.4).** Set due date (Manual) and FSRS reschedule (Rescheduled) write the same row through one builder, as Anki's `log_scheduled_review` (revlog/mod.rs:155-180): button 0, no answer time, and the factor is the difficulty scaled to 100–1100 and **truncated** (`as u16`, :162-165; D=3.5 → 377), else the card's ease. Answer rows round it.
+
 ### 8.4 Extra ordering keys
 
 FSRS makes `retrievability_ascending/descending` and `relative_overdueness` meaningful review orders, and adds search properties `prop:s`, `prop:d`, `prop:r` (§16).

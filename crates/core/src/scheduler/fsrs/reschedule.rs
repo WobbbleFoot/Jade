@@ -7,7 +7,7 @@ use std::sync::Arc;
 use fsrs::{SimulatorConfig, simulate};
 
 use super::memory_state::{days_elapsed, ignore_revlogs_before_ms, single_card_revlog_to_item};
-use super::model::{Fsrs, difficulty_revlog_factor};
+use super::model::Fsrs;
 use super::{FsrsScope, SimulateWorkloadRequest, WorkloadPoint, progress_label};
 use crate::cards::{Card, CardQueue, CardType};
 use crate::collection::Collection;
@@ -197,17 +197,8 @@ impl Collection {
             }
             *due = new_due;
             self.update_card(&card)?;
-            let mut entry = RevlogEntry {
-                card_id: card.id,
-                button_chosen: 0,
-                interval: i32::try_from(interval).unwrap_or(i32::MAX),
-                last_interval: i32::try_from(original_interval).unwrap_or(i32::MAX),
-                ease_factor: difficulty_revlog_factor(memory.difficulty),
-                taken_millis: 0,
-                review_kind: RevlogReviewKind::Rescheduled,
-                ..RevlogEntry::default()
-            };
-            self.add_revlog_entry(&mut entry)?;
+            // Anki `log_rescheduled_review` (rslib/src/revlog/mod.rs:145-153): kind Rescheduled.
+            self.log_scheduled_review(&card, original_interval, RevlogReviewKind::Rescheduled)?;
             count += 1;
         }
         Ok(count)

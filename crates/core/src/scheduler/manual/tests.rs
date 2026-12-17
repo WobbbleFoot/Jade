@@ -493,6 +493,25 @@ fn set_due_date_fsrs_interval_from_last_review() {
     assert_eq!(entry.ease_factor, 600);
 }
 
+/// Anki `log_scheduled_review` (rslib/src/revlog/mod.rs:162-165): the Manual row's factor is
+/// the shifted difficulty × 1000, truncated. Real Anki 26.09.4 at D=3.5 (probe
+/// .claude/tmp/RESCHED-FACTOR-TRUNC): 377 (exact 377.78).
+#[test]
+fn set_due_date_revlog_factor_truncates_difficulty() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    let t = today(&col);
+    let mut review = add_card(&mut col, CardType::Review, CardQueue::Review, t + 2);
+    review.data.fsrs_stability = Some(10.0);
+    review.data.fsrs_difficulty = Some(3.5);
+    put(&mut col, &review);
+
+    col.set_due_date(&[review.id], "7").unwrap();
+    let entry = col.get_revlog_for_card(review.id).unwrap().remove(0);
+    assert_eq!(entry.review_kind, RevlogReviewKind::Manual);
+    assert_eq!(entry.ease_factor, 377);
+}
+
 /// ANALYSIS §17: invalid strings fail before anything is written.
 #[test]
 fn set_due_date_rejects_invalid_input() {

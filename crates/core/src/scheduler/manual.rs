@@ -19,7 +19,7 @@ use crate::config::ConfigKey;
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckId, NoteId, Usn};
 use crate::ops::{Op, OpOutput};
-use crate::revlog::{RevlogEntry, RevlogReviewKind};
+use crate::revlog::RevlogReviewKind;
 use crate::scheduler::answering::{remove_from_filtered_deck_before_reschedule, saturating_i32};
 use crate::scheduler::timing::is_unix_timestamp;
 use crate::storage::CardDeckColumn;
@@ -540,25 +540,9 @@ impl Collection {
         Ok(count)
     }
 
-    /// Anki `log_manually_scheduled_review`: button 0, kind Manual, no answer time. `factor`
-    /// is the ease, or the FSRS difficulty scaled to 100–1100 (ANALYSIS §3.4).
+    /// Anki `log_manually_scheduled_review` (rslib/src/revlog/mod.rs:135-143): kind Manual.
     fn log_manually_scheduled_review(&mut self, card: &Card, original_interval: u32) -> Result<()> {
-        let ease_factor = match card.data.memory_state() {
-            Some(state) => (((state.difficulty - 1.0) / 9.0 + 0.1) * 1000.0) as u32,
-            None => u32::from(card.ease_factor),
-        };
-        let mut entry = RevlogEntry {
-            card_id: card.id,
-            button_chosen: 0,
-            interval: saturating_i32(i64::from(card.interval)),
-            last_interval: saturating_i32(i64::from(original_interval)),
-            ease_factor,
-            taken_millis: 0,
-            review_kind: RevlogReviewKind::Manual,
-            ..RevlogEntry::default()
-        };
-        self.add_revlog_entry(&mut entry)?;
-        Ok(())
+        self.log_scheduled_review(card, original_interval, RevlogReviewKind::Manual)
     }
 }
 

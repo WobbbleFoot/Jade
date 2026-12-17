@@ -120,7 +120,29 @@ fn reschedule_writes_interval_due_and_kind_5_revlog() {
     assert_eq!(row.review_kind, RevlogReviewKind::Rescheduled);
     assert_eq!(row.button_chosen, 0);
     assert_eq!((row.interval, row.last_interval), (20, 5));
-    assert_eq!(row.ease_factor, difficulty_revlog_factor(5.5));
+    // Real Anki 26.09.4 at D=5.5 (probe .claude/tmp/RESCHED-FACTOR-TRUNC): factor 600.
+    assert_eq!(row.ease_factor, 600);
+}
+
+/// Anki `log_scheduled_review` (rslib/src/revlog/mod.rs:162-165): the Rescheduled row's factor
+/// is `(difficulty_shifted() * 1000.) as u16`, truncated, not rounded. Real Anki 26.09.4 at
+/// D=3.5 (probe .claude/tmp/RESCHED-FACTOR-TRUNC): 377 (exact 377.78).
+#[test]
+fn reschedule_revlog_factor_truncates_difficulty() {
+    let mut col = col(true);
+    let id = add_review(&mut col, 20.0, 3, 5);
+    col.transact(Op::SkipUndo, |col| {
+        let mut c = col.get_card(id)?.unwrap();
+        c.data.fsrs_difficulty = Some(3.5);
+        col.update_card(&c)
+    })
+    .unwrap();
+    col.reschedule_cards_on_change(DeckConfigId::DEFAULT, &JobContext::none())
+        .unwrap();
+    let revlog = col.get_revlog_for_card(id).unwrap();
+    let row = &revlog[1];
+    assert_eq!(row.review_kind, RevlogReviewKind::Rescheduled);
+    assert_eq!(row.ease_factor, 377);
 }
 
 /// ANALYSIS §8.3: a deck's desired retention overrides the preset's; the maximum interval
