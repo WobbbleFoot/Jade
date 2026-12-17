@@ -16,6 +16,7 @@ import {
   estimateText,
   PERIOD_DAYS,
   percent,
+  RETENTION_DELTA_NEUTRAL_PP,
   retentionStatus,
   secondsText,
   trendValues,
@@ -111,7 +112,11 @@ export function DeckTiles({
         status={r.current === null ? undefined : (status ?? undefined)}
         delta={
           r.current !== null && r.deltaPp !== null ? (
-            <DeltaBadge delta={r.deltaPp} unit={STRINGS.pointsUnit} />
+            <DeltaBadge
+              delta={r.deltaPp}
+              unit={STRINGS.pointsUnit}
+              neutralBelow={RETENTION_DELTA_NEUTRAL_PP}
+            />
           ) : undefined
         }
         sparkline={

@@ -65,6 +65,12 @@ export function durationText(ms: number): string {
   return STRINGS.hours(Math.floor(minutes / 60), minutes % 60);
 }
 
+/**
+ * Retention changes under half a point read as neutral; at +0.5 or -0.5 they are better or worse
+ * (plan M1, prompts/phase-18-insights.md). Active days is not covered by this (M8).
+ */
+export const RETENTION_DELTA_NEUTRAL_PP = 0.5;
+
 /** Status words next to the retention figure; none when there is no target or it is mixed. */
 export function retentionStatus(node: InsightsNode): string | null {
   const { current, target, targetIsMixed } = node.retention;

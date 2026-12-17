@@ -23,19 +23,26 @@ export interface DeltaBadgeProps {
   better?: "up" | "down" | undefined;
   /** Decimals shown. Default 1. */
   digits?: number | undefined;
+  /** A change smaller than this (in `unit`s) reads as "same". Default 0 (any change counts). */
+  neutralBelow?: number | undefined;
   messages?: Partial<InsightsMessages> | undefined;
   className?: string | undefined;
 }
 
 const MINUS = "−";
 
-/** Better, worse or same: a change that rounds to zero at `digits` decimals is "same". */
+/**
+ * Better, worse or same: a change that rounds to zero at `digits` decimals, or is smaller than
+ * `neutralBelow`, is "same". The text still shows the real number.
+ */
 export function deltaVerdict(
   delta: number | null,
   better: "up" | "down" = "up",
   digits = 1,
+  neutralBelow = 0,
 ): DeltaVerdict {
   if (delta === null || !Number.isFinite(delta)) return "none";
+  if (Math.abs(delta) < neutralBelow) return "same";
   const rounded = Number(delta.toFixed(digits));
   if (rounded === 0) return "same";
   return rounded > 0 === (better === "up") ? "better" : "worse";
@@ -60,11 +67,12 @@ export function DeltaBadge({
   unit,
   better = "up",
   digits = 1,
+  neutralBelow = 0,
   messages,
   className,
 }: DeltaBadgeProps) {
   const copy: InsightsMessages = { ...INSIGHTS_MESSAGES, ...messages };
-  const verdict = deltaVerdict(delta, better, digits);
+  const verdict = deltaVerdict(delta, better, digits, neutralBelow);
   const spoken = {
     better: copy.deltaBetter,
     worse: copy.deltaWorse,

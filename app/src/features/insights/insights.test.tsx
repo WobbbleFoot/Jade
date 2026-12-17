@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import type { ReactElement } from "react";
@@ -473,5 +473,29 @@ describe("Insights Dashboard: retention info tooltip (INSIGHTS-RETENTION-TOOLTIP
       "Share of reviews where you didn't press Again. Answers inside a short learning step aren't counted. Also called true retention.",
     );
     expect(tip).not.toHaveTextContent("Learning steps are excluded");
+  });
+});
+
+describe("Insights Dashboard: retention delta threshold (INSIGHTS-DELTA-THRESHOLD)", () => {
+  const verdictFor = async (deltaPp: number) => {
+    fakeApi((p) =>
+      tree(
+        NODES.map((n) => ({ ...n, retention: { ...n.retention, deltaPp } })),
+        p,
+      ),
+    );
+    renderScreen();
+    const grid = await screen.findByRole("treegrid", { name: "Deck Insights" });
+    return grid.querySelector("[data-verdict]")?.getAttribute("data-verdict");
+  };
+
+  it("0.4 points is neutral, 0.5 is better, -0.4 neutral, -0.5 worse", async () => {
+    expect(await verdictFor(0.4)).toBe("same");
+    cleanup();
+    expect(await verdictFor(0.5)).toBe("better");
+    cleanup();
+    expect(await verdictFor(-0.4)).toBe("same");
+    cleanup();
+    expect(await verdictFor(-0.5)).toBe("worse");
   });
 });

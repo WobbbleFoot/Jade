@@ -488,3 +488,32 @@ describe("Insights Deck screen: retention help text (INSIGHTS-RETENTION-TOOLTIP)
     expect(STRINGS.retentionHelp).not.toMatch(/Learning steps are excluded/);
   });
 });
+
+describe("Insights Deck screen: retention delta threshold (INSIGHTS-DELTA-THRESHOLD)", () => {
+  it.each([
+    [0.4, "same"],
+    [0.5, "better"],
+    [-0.4, "same"],
+    [-0.5, "worse"],
+  ])("retention change %d points is %s; Active days still counts one day", async (pp, verdict) => {
+    install({
+      deck: (period) => {
+        const node = sample(period);
+        return deckInsightsFor(
+          {
+            ...node,
+            retention: { ...node.retention, deltaPp: pp },
+            activeDays: 3,
+            activeDaysPrevious: 2,
+          },
+          period,
+        );
+      },
+    });
+    renderDeck();
+    const retention = await screen.findByRole("group", { name: "How often you remember" });
+    expect(retention.querySelector("[data-verdict]")).toHaveAttribute("data-verdict", verdict);
+    const days = tile("Active days");
+    expect(days.querySelector("[data-verdict]")).toHaveAttribute("data-verdict", "better");
+  });
+});
