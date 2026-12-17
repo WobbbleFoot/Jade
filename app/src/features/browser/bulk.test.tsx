@@ -9,7 +9,17 @@ import shipped from "../../platform/features.json";
 import type { BrowserApi } from "./api";
 import { Browser } from "./Browser";
 import { findDeckId } from "./BulkActions";
-import { NotetypeDialog } from "./BulkDialogs";
+import {
+  DeckDialog,
+  DueDialog,
+  DuplicatesDialog,
+  ForgetDialog,
+  NotetypeDialog,
+  ReplaceDialog,
+  RepositionDialog,
+  TagsDialog,
+} from "./BulkDialogs";
+import { ACTIONS } from "./actions-strings";
 import { selectionIds, tagList, validDueDays } from "./bulk";
 
 // The build's feature switches (V1-HIDE-c): the shipped values unless a test turns sync on.
@@ -276,5 +286,129 @@ describe("bulk actions", { timeout: 30_000 }, () => {
       const label = first !== "" ? first : el.textContent.trim();
       if (label !== "") expect(el).toHaveAccessibleName(containing(label));
     }
+  });
+});
+
+// AW-WORK-b2: the dialogs in the new look (DESIGN_SYSTEM §2.2 type map, §3 Tile "On a sheet or
+// dialog", grouped form, dialog rules).
+describe("bulk dialogs in the new look (AW-WORK-b2)", () => {
+  const OLD =
+    /(^|\s)(text-(body|callout|footnote|headline|subheadline|large-title|title-\d)|shadow-raised)(\s|$)/;
+  const noop = () => undefined;
+  const base = { open: true, onClose: noop, busy: false };
+
+  /** Old type tokens, exactly one primary pill and, where asked, every group a sheet tile. */
+  function expectNewLook(dialog: HTMLElement, groups: number) {
+    const old = [...dialog.querySelectorAll("[class]")].filter((el) =>
+      OLD.test(el.getAttribute("class") ?? ""),
+    );
+    expect(old.map((el) => el.getAttribute("class"))).toEqual([]);
+    expect(dialog.querySelectorAll('[data-variant="primary"]')).toHaveLength(1);
+    const tiles = [...dialog.querySelectorAll("[data-tile]")];
+    expect(tiles).toHaveLength(groups);
+    for (const tile of tiles) {
+      expect(tile).toHaveClass("bg-fill-3");
+      expect(tile.querySelector("[data-tile]")).toBeNull();
+    }
+    // No outlined box (`border border-separator`); a control's own inner divider is not a box.
+    expect(dialog.querySelectorAll(".border.border-separator")).toHaveLength(0);
+  }
+
+  it("Change Deck: one field, no group", async () => {
+    renderThemed(<DeckDialog api={commands} {...base} onConfirm={noop} />);
+    expectNewLook(await screen.findByRole("dialog", { name: ACTIONS.deckDialog.title }), 0);
+  });
+
+  it("Add Tags: label and hint on the map", async () => {
+    renderThemed(<TagsDialog {...base} remove={false} onConfirm={noop} />);
+    const dialog = await screen.findByRole("dialog", { name: ACTIONS.tagsDialog.addTitle });
+    expectNewLook(dialog, 0);
+    expect(within(dialog).getByText(ACTIONS.tagsDialog.help)).toHaveClass("text-fine");
+    expect(within(dialog).getByText(ACTIONS.tagsDialog.label)).toHaveClass("text-ui");
+  });
+
+  it("Set Due Date: the error is ui", async () => {
+    renderThemed(<DueDialog {...base} onConfirm={noop} />);
+    const dialog = await screen.findByRole("dialog", { name: ACTIONS.dueDialog.title });
+    const box = within(dialog).getByRole("textbox");
+    await userEvent.clear(box);
+    await userEvent.type(box, "soon");
+    expect(within(dialog).getByRole("alert")).toHaveClass("text-ui");
+    expectNewLook(dialog, 0);
+  });
+
+  it("Forget: the two options are one sheet group", async () => {
+    renderThemed(<ForgetDialog {...base} onConfirm={noop} />);
+    const dialog = await screen.findByRole("dialog", { name: ACTIONS.forgetDialog.title });
+    expectNewLook(dialog, 1);
+    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(2);
+    for (const c of within(dialog).getAllByRole("checkbox"))
+      expect(c.closest("[data-tile]")).not.toBeNull();
+  });
+
+  it("Reposition: steppers and options are one sheet group", async () => {
+    renderThemed(<RepositionDialog {...base} onConfirm={noop} />);
+    const dialog = await screen.findByRole("dialog", { name: ACTIONS.repositionDialog.title });
+    expectNewLook(dialog, 1);
+    expect(
+      within(dialog).getByText(ACTIONS.repositionDialog.start).closest("[data-tile]"),
+    ).not.toBeNull();
+  });
+
+  it("Find and Replace: the match options are a sheet group", async () => {
+    renderThemed(<ReplaceDialog {...base} noteCount={2} fieldNames={["Front"]} onConfirm={noop} />);
+    const dialog = await screen.findByRole("dialog", { name: ACTIONS.replaceDialog.title });
+    expectNewLook(dialog, 1);
+    expect(
+      within(dialog)
+        .getByRole("checkbox", { name: ACTIONS.replaceDialog.regex })
+        .closest("[data-tile]"),
+    ).not.toBeNull();
+  });
+
+  it("Change Note Type: each mapping is a sheet group under its own heading", async () => {
+    const from = await commands.notetypesGet(1_700_000_000_001);
+    if (from.status !== "ok") throw new Error("no Basic note type in the mock");
+    renderThemed(<NotetypeDialog api={commands} {...base} from={from.data} onConfirm={noop} />);
+    const dialog = await screen.findByRole("dialog", { name: ACTIONS.notetypeDialog.title });
+    await userEvent.click(
+      within(dialog).getByRole("combobox", { name: ACTIONS.notetypeDialog.to }),
+    );
+    await userEvent.click(await screen.findByRole("option", { name: "Basic (and reversed card)" }));
+    const heading = await within(dialog).findByRole("heading", {
+      name: ACTIONS.notetypeDialog.templates,
+    });
+    expect(heading).toHaveClass("text-ui");
+    expectNewLook(dialog, 2);
+    expect(within(dialog).getByRole("status")).toHaveClass("text-reading");
+  });
+
+  it("Find Duplicates: Search is the one primary, the results a sheet list", async () => {
+    const api = {
+      ...commands,
+      notesFindDuplicates: vi.fn(() =>
+        Promise.resolve({
+          status: "ok" as const,
+          data: [{ text: "hola", noteIds: [1, 2] }],
+        }),
+      ),
+    };
+    renderThemed(<DuplicatesDialog api={api} {...base} onShow={noop} onTag={noop} />);
+    const dialog = await screen.findByRole("dialog", { name: ACTIONS.duplicatesDialog.title });
+    await userEvent.click(
+      within(dialog).getByRole("combobox", { name: ACTIONS.duplicatesDialog.notetype }),
+    );
+    await userEvent.click(await screen.findByRole("option", { name: "Basic" }));
+    const run = within(dialog).getByRole("button", { name: ACTIONS.duplicatesDialog.run });
+    await waitFor(() => {
+      expect(run).toBeEnabled();
+    });
+    expect(run).toHaveAttribute("data-variant", "primary");
+    await userEvent.click(run);
+    const list = await within(dialog).findByRole("list", {
+      name: ACTIONS.duplicatesDialog.results,
+    });
+    expect(list).toHaveAttribute("data-tile");
+    expectNewLook(dialog, 1);
   });
 });
