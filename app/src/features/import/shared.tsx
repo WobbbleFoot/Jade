@@ -72,7 +72,7 @@ export function JobProgress({
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2 py-4" aria-live="polite">
         <ProgressBar label={label} value={value === null ? null : value * 100} />
-        <div className="flex justify-between gap-3 text-footnote text-label-2">
+        <div className="flex justify-between gap-3 text-ui text-label-2">
           <span>{label}</span>
           {count && <span className="tabular-nums">{count}</span>}
         </div>

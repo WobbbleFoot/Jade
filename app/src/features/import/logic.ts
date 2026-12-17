@@ -82,7 +82,12 @@ function releaseColumn(meta: CsvMetadata, column: number | null): CsvMetadata {
   return next;
 }
 
-/** The CSV import needs the first field mapped (core skips notes with an empty first field). */
+/**
+ * The CSV import needs the first field mapped to some column. This gate matches the reference's
+ * field mapper (ts/routes/import-csv/FieldMapper.svelte:24-28 in the reference tree under
+ * tools/parity/: the first field must be assigned some column, so it offers no "nothing" choice).
+ * Once mapped, core skips only a row whose first cell is literally empty (CSV-FIRST-FIELD-ADD).
+ */
 export function csvReady(meta: CsvMetadata): boolean {
   return meta.fieldColumns.length > 0 && meta.fieldColumns[0] !== null;
 }

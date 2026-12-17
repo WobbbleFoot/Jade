@@ -1,5 +1,10 @@
-/** Small labelled form rows shared by the import and export sheets. */
+/**
+ * Small labelled form rows shared by the import and export sheets. A group is a FormSection on the
+ * sheet surface (§3 Tile, "On a sheet or dialog"); its rows are FormRows (or use their layout and
+ * label classes), between the group's hairlines: labels in `reading`, hints in `fine`.
+ */
 import { type ReactNode, useId } from "react";
+import { FIELD_LABEL, FIELD_LAYOUT, FormRow, FormSection } from "../../design/primitives/Field";
 import { Select, type SelectOption } from "../../design/primitives/Select";
 import { Toggle } from "../../design/primitives/Toggle";
 
@@ -19,8 +24,8 @@ export function SelectRow<V extends string>({
 }) {
   const id = useId();
   return (
-    <div className="flex min-h-9 items-center justify-between gap-4">
-      <span id={id} className="text-body text-label">
+    <div className={FIELD_LAYOUT.row}>
+      <span id={id} className={FIELD_LABEL.row}>
         {label}
       </span>
       <Select
@@ -36,7 +41,7 @@ export function SelectRow<V extends string>({
   );
 }
 
-/** A switch with its label and optional one-line hint. */
+/** A switch with its label and optional one-line hint (the switch's description), as in Settings. */
 export function ToggleRow({
   label,
   hint,
@@ -51,30 +56,25 @@ export function ToggleRow({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-0.5 py-1">
-      <Toggle
-        size="sm"
-        label={label}
-        labelPosition="start"
-        checked={checked}
-        onCheckedChange={onChange}
-        disabled={disabled}
-        className="justify-between"
-      />
-      {hint && <p className="text-footnote text-label-2">{hint}</p>}
-    </div>
+    <FormRow label={label} description={hint} disabled={disabled}>
+      <Toggle size="sm" checked={checked} onCheckedChange={onChange} disabled={disabled} />
+    </FormRow>
   );
 }
 
-/** A titled group of rows. */
-export function Group({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
+/** A titled group of rows: one tile on the sheet, with an optional footnote under it. */
+export function Group({
+  title,
+  footer,
+  children,
+}: {
+  title: string;
+  footer?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-1">
-      <h3 id={id} className="text-subheadline font-semibold text-label-2">
-        {title}
-      </h3>
-      <div className="flex flex-col gap-1 rounded-md bg-fill-3 px-3 py-2">{children}</div>
-    </section>
+    <FormSection header={title} footer={footer} surface="sheet">
+      {children}
+    </FormSection>
   );
 }
