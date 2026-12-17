@@ -469,7 +469,7 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
             >
               {S.zoomOut}
             </Button>
-            <span className="min-w-10 text-center text-subheadline text-label-2 tabular-nums">
+            <span className="min-w-10 text-center text-ui text-label-2 tabular-nums">
               {S.zoom(Math.round(zoom * 100))}
             </span>
             <Button
@@ -495,7 +495,7 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
             </Button>
           </div>
           <div className="flex items-center gap-3">
-            <span id={modeId} className="text-subheadline text-label-2">
+            <span id={modeId} className="text-ui text-label-2">
               {S.mode}
             </span>
             <SegmentedControl<"all" | "one">
@@ -510,12 +510,12 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
                 { value: "one", label: S.hideOne },
               ]}
             />
-            <span className="text-footnote text-label-3">
+            <span className="text-fine text-label-2">
               {occludeInactive ? S.modeHint.hideAll : S.modeHint.hideOne}
             </span>
           </div>
           {tool === "polygon" && (
-            <div className="flex items-center gap-2 text-footnote text-label-3">
+            <div className="flex items-center gap-2 text-fine text-label-2">
               <span>{S.polygonHint}</span>
               <Button size="sm" disabled={poly.length < 3} onClick={finishPolygon}>
                 {S.finishPolygon}
@@ -600,9 +600,9 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
               </div>
             </div>
             <div className="flex w-56 shrink-0 flex-col gap-2 overflow-auto">
-              <h3 className="text-subheadline font-semibold text-label-2">{S.shapes}</h3>
+              <h3 className="text-ui font-semibold text-label-2">{S.shapes}</h3>
               {items.length === 0 ? (
-                <p className="text-footnote text-label-3">{S.noMasks}</p>
+                <p className="text-fine text-label-2">{S.noMasks}</p>
               ) : (
                 <ul className="flex flex-col gap-1">
                   {items.map((item, i) => (
@@ -639,7 +639,7 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
               )}
             </div>
           </div>
-          <p id={`${modeId}-keys`} className="text-footnote text-label-3">
+          <p id={`${modeId}-keys`} className="text-fine text-label-2">
             {S.keys}
           </p>
         </>
