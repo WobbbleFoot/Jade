@@ -15,6 +15,7 @@ export type SettingsApi = Pick<
   | "configSetPreferences"
   | "configGetJson"
   | "configSetJson"
+  | "configGetBool"
   | "configSetBool"
   | "exportListBackups"
   | "exportBackupNow"

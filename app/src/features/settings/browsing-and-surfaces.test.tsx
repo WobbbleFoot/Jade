@@ -30,13 +30,21 @@ afterEach(() => {
 });
 
 describe("Settings surfaces (§5.9 leftovers)", () => {
-  it("keeps one hairline under the tabs: the tab list's own, not a band around it", async () => {
+  it("draws one full-width hairline under the tab band, save indicator included", async () => {
     renderThemed(<SettingsWindow initialTab="general" />);
     const tabs = await screen.findByRole("tablist");
-    expect(tabs.className).toMatch(/\bborder-b\b/);
     const band = tabs.parentElement;
-    expect(band?.className).not.toMatch(/\bborder-b\b/);
-    expect(band?.className).not.toMatch(/\bborder-separator\b/);
+    if (!band) throw new Error("no band");
+    // A bottom border is drawn by `border-b` unless `border-b-0!` switches it off.
+    const draws = (el: Element) => {
+      const c = ` ${el.getAttribute("class") ?? ""} `;
+      return c.includes(" border-b ") && !c.includes(" border-b-0! ");
+    };
+    const drawing = [band, ...band.querySelectorAll("*")].filter(draws);
+    expect(drawing).toEqual([band]);
+    expect(band).toHaveClass("border-separator");
+    // It spans the band: the save indicator sits above the same line as the tabs.
+    expect(band.querySelector('[aria-live="polite"]')).not.toBeNull();
   });
 
   it("shows contrast warnings in a tile, not a rounded box", async () => {
@@ -94,14 +102,12 @@ describe("Editing › Browsing (WIRE-IGNORE-ACCENTS)", () => {
     expect(toggle).not.toBeChecked();
   });
 
-  it("shows a stored true as on; anything but a boolean true reads off", async () => {
-    await commands.configSetJson("ignoreAccentsInSearch", true);
-    const { unmount } = renderThemed(<SettingsWindow initialTab="editing" />);
+  it("reads the switch with configGetBool and shows a stored true as on", async () => {
+    await commands.configSetBool("ignoreAccentsInSearch", true);
+    const get = vi.fn(commands.configGetBool);
+    renderThemed(<SettingsWindow initialTab="editing" api={withApi({ configGetBool: get })} />);
     expect(await screen.findByRole("switch", { name: SWITCH })).toBeChecked();
-    unmount();
-    await commands.configSetJson("ignoreAccentsInSearch", "yes");
-    renderThemed(<SettingsWindow initialTab="editing" />);
-    expect(await screen.findByRole("switch", { name: SWITCH })).not.toBeChecked();
+    expect(get).toHaveBeenCalledWith("ignoreAccentsInSearch");
   });
 
   it("saves the switch with configSetBool and marks config queries stale", async () => {
@@ -136,15 +142,7 @@ describe("Editing › Browsing (WIRE-IGNORE-ACCENTS)", () => {
   });
 
   it("offers Retry when the setting can't be read", async () => {
-    renderThemed(
-      <SettingsWindow
-        initialTab="editing"
-        api={withApi({
-          configGetJson: (key) =>
-            key === "ignoreAccentsInSearch" ? fail() : commands.configGetJson(key),
-        })}
-      />,
-    );
+    renderThemed(<SettingsWindow initialTab="editing" api={withApi({ configGetBool: fail })} />);
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try Again" })).toBeInTheDocument();
   });

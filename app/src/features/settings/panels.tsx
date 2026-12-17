@@ -14,7 +14,7 @@ import { Stepper } from "../../design/primitives/Stepper";
 import { Toggle } from "../../design/primitives/Toggle";
 import type { BoolKey, commands } from "../../ipc/bindings";
 import { applyChanges } from "../../ipc/queries";
-import { type Result, useAsync } from "../maintenance/api";
+import { useAsync } from "../maintenance/api";
 import { Loading } from "../maintenance/shared";
 import type { PreferencesPatch, SettingsData } from "./api";
 import {
@@ -271,24 +271,16 @@ export function StudyPanel({ data, setPrefs, setUi }: PanelProps) {
   );
 }
 
-/** The bool keys whose core default is false (config/mod.rs `default_value`) that Settings reads here. */
-type FalseByDefault = Extract<BoolKey, "ignoreAccentsInSearch">;
-
-export type ConfigBoolApi = Pick<typeof commands, "configGetJson" | "configSetBool">;
+export type ConfigBoolApi = Pick<typeof commands, "configGetBool" | "configSetBool">;
 
 /**
- * One collection config bool, read and saved on its own. The read is `configGetJson`, because the
- * Settings window's capability has no `config_get_bool` (commands-settings.json); a missing or
- * non-boolean value reads false, as core's `get_bool` does for a key whose default is false (only
- * such keys may use this hook). The write is `configSetBool`. A change shows at once; the op's changes go through `applyChanges`, so this window's config reads
+ * One collection config bool, read and saved on its own (`configGetBool` / `configSetBool`). A
+ * change shows at once; the op's changes go through `applyChanges`, so this window's config reads
  * refetch (other windows hear of it through `op_changes`). A failed save puts the value back and
  * sets `failed`, as the Insights controls do.
  */
-export function useConfigBool(api: ConfigBoolApi, key: FalseByDefault) {
-  const [state, reload, setState] = useAsync(async (): Promise<Result<boolean>> => {
-    const r = await api.configGetJson(key);
-    return r.status === "ok" ? { status: "ok", data: r.data === true } : r;
-  }, true);
+export function useConfigBool(api: ConfigBoolApi, key: BoolKey) {
+  const [state, reload, setState] = useAsync(() => api.configGetBool(key), true);
   const [failed, setFailed] = useState(false);
   // No client: a test or the gallery.
   const client = useContext(QueryClientContext);
