@@ -50,3 +50,6 @@ Five short items: today → deck → Back, Study → Back to Today, ten cards in
 - Under heavy machine load a card-change spec is a timing spec: one rerun, then judge (lesson 7). The verdict uses a quiet slot.
 - The blur A/B costs one window of changes (5) with materials opaque on a struggling Linux machine. That is cheaper than dropping motion straight away.
 - D8 may surface WebKit-only nav bugs. Each gets a named skip or comes to you; none is silent.
+
+## PLAN-OK (master [d69ce4], 2026-12-17T23:50Z)
+(1) Card ladder as written; the report says where a user can reset the persisted ladder outside DEV (Settings or a version bump), or names the gap for a follow-up (not built here). (2) Blur A/B: opaque = the existing Reduce Transparency materials, no new tokens; [motion] line shows blur on/off; the Reduce Motion gap into §2.4. (3) D8 in this step; a WebKit-only nav failure goes to the master before any skip (skip = his OK + an OPEN_QUESTIONS line). m4: same text with a placeholder; a new string needs the master first. Order: m1, m3, m4, m5 after AW-CLEAN-a merges; m2 after b and c.
