@@ -235,4 +235,9 @@ export const FEATURE_GALLERIES = [
       "onboarding-choices",
     ],
   },
+  {
+    dir: "profiles",
+    exportName: "PROFILES_SECTIONS",
+    ids: ["profiles", "profiles-many", "profiles-backups", "profiles-error"],
+  },
 ] as const;
