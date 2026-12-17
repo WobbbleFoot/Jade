@@ -29,6 +29,7 @@ import { ACTIONS } from "./actions-strings";
 import { useBulkActions } from "./BulkActions";
 import { Inspector } from "./Inspector";
 import { ResultsTable } from "./ResultsTable";
+import { useSearchConfigRefresh } from "./useSearchConfigRefresh";
 import {
   columnsForMode,
   combineFor,
@@ -307,6 +308,7 @@ export function Browser({
   const refreshKeepingSelection = () => {
     carryOver(t.refresh());
   };
+  useSearchConfigRefresh(refreshKeepingSelection);
   /** A different set of results (new search, mode, retry): nothing carries over. */
   const resetSelectionAndCursor = () => {
     carrying.current = null;

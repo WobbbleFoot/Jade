@@ -101,6 +101,8 @@ export const STRINGS = {
     sectionAdding: t("settings.editing.sectionAdding"),
     addToCurrent: t("settings.editing.addToCurrent"),
     addToCurrentNote: t("settings.editing.addToCurrentNote"),
+    sectionBrowsing: t("settings.editing.sectionBrowsing"),
+    ignoreAccents: t("settings.editing.ignoreAccents"),
   },
   appearance: {
     sectionTheme: t("settings.appearance.sectionTheme"),
