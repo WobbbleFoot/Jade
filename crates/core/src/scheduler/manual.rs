@@ -495,7 +495,7 @@ impl Collection {
         Ok(count)
     }
 
-    /// Anki `sort_cards_inner`: siblings share one position; notes in due order (or shuffled).
+    /// Anki `sort_cards_inner`: siblings share one position; notes in the supplied order (or shuffled).
     fn reposition_new_cards_inner(
         &mut self,
         ids: &[CardId],
@@ -534,10 +534,9 @@ impl Collection {
             ));
             notes
         } else {
-            let mut by_due: Vec<&Card> = cards.iter().collect();
-            by_due.sort_by_key(|card| card.due);
-            by_due
-                .into_iter()
+            // Anki `nids_in_preserved_order` (new.rs:136-150): notes in the supplied order.
+            cards
+                .iter()
                 .map(|card| card.note_id)
                 .filter(|note| seen.insert(*note))
                 .collect()

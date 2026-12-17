@@ -651,9 +651,11 @@ fn reposition(col: &mut Collection, ids: &[CardId], start: u32, step: u32, shift
 
 /// ANALYSIS §17: repositioning numbers notes (siblings share a position) in their current
 /// order from `start` by `step`; non-new cards are skipped; `shift_existing` moves the other
-/// new cards at or after `start` out of the way.
+/// new cards at or after `start` out of the way. Notes are numbered in the SUPPLIED order
+/// (first appearance), never by due: spec correction (master-approved, 26.09.4 probe p2.py;
+/// anki-ref service/mod.rs:177-195, scheduler/new.rs:136-150). A non-new card still takes a slot.
 #[test]
-fn reposition_new_cards_orders_by_due_and_shares_sibling_positions() {
+fn reposition_new_cards_numbers_notes_in_supplied_order_and_shares_sibling_positions() {
     let clock = FixedClock::at_secs(NOW);
     let mut col = col_at(&clock);
     let (_, pair) = add_note_in(
@@ -684,10 +686,10 @@ fn reposition_new_cards_orders_by_due_and_shares_sibling_positions() {
         .unwrap();
     assert_eq!((out.output, out.op.clone()), (4, Op::RepositionNew));
     assert_card_changes(&out.changes);
-    assert_eq!(card(&col, first.id).due, 10);
+    assert_eq!(card(&col, last.id).due, 10);
     assert_eq!(card(&col, pair[0].id).due, 12);
     assert_eq!(card(&col, pair[1].id).due, 12);
-    assert_eq!(card(&col, last.id).due, 14);
+    assert_eq!(card(&col, first.id).due, 16);
     assert_eq!(card(&col, review.id).due, 9);
     // Shifted by step × number of ids (2 × 5).
     assert_eq!(card(&col, bystander.id).due, 21);
@@ -697,6 +699,65 @@ fn reposition_new_cards_orders_by_due_and_shares_sibling_positions() {
     assert_eq!(reposition(&mut col, &[below.id], 1, 1, false), 1);
     assert_eq!(card(&col, below.id).due, 1);
     assert_eq!(card(&col, bystander.id).due, 21);
+}
+
+/// ANALYSIS §17, probe p2.py (26.09.4): ids [n3a,n2a,n1a] whose dues are n3=1,n1=2,n2=3 →
+/// n3=1, n2=2, n1=3: the supplied order wins over due.
+#[test]
+fn reposition_reverse_due_ids_keep_supplied_order() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    let n1 = add_card(&mut col, CardType::New, CardQueue::New, 2);
+    let n2 = add_card(&mut col, CardType::New, CardQueue::New, 3);
+    let n3 = add_card(&mut col, CardType::New, CardQueue::New, 1);
+    assert_eq!(reposition(&mut col, &[n3.id, n2.id, n1.id], 1, 1, false), 3);
+    assert_eq!(card(&col, n3.id).due, 1);
+    assert_eq!(card(&col, n2.id).due, 2);
+    assert_eq!(card(&col, n1.id).due, 3);
+}
+
+/// Probe p2.py "mixed siblings": [n2a,n1b,n2b,n1a] → n2 cards = start, n1 cards = start+step
+/// (notes in order of first appearance; new.rs:136-150), although n1 is due first.
+#[test]
+fn reposition_mixed_siblings_follow_first_appearance() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    let (_, n1) = add_note_in(
+        &mut col,
+        DeckId(1),
+        &[
+            (CardType::New, CardQueue::New, 2),
+            (CardType::New, CardQueue::New, 2),
+        ],
+    );
+    let (_, n2) = add_note_in(
+        &mut col,
+        DeckId(1),
+        &[
+            (CardType::New, CardQueue::New, 3),
+            (CardType::New, CardQueue::New, 3),
+        ],
+    );
+    let ids = [n2[0].id, n1[1].id, n2[1].id, n1[0].id];
+    assert_eq!(reposition(&mut col, &ids, 5, 3, false), 4);
+    assert_eq!(card(&col, n2[0].id).due, 5);
+    assert_eq!(card(&col, n2[1].id).due, 5);
+    assert_eq!(card(&col, n1[0].id).due, 8);
+    assert_eq!(card(&col, n1[1].id).due, 8);
+}
+
+/// A non-new card in the middle still consumes a note slot (new.rs:136-150 counts notes).
+#[test]
+fn reposition_non_new_card_in_the_middle_consumes_a_position() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    let a = add_card(&mut col, CardType::New, CardQueue::New, 9);
+    let mid = add_card(&mut col, CardType::Review, CardQueue::Review, 4);
+    let b = add_card(&mut col, CardType::New, CardQueue::New, 1);
+    assert_eq!(reposition(&mut col, &[a.id, mid.id, b.id], 1, 1, false), 2);
+    assert_eq!(card(&col, a.id).due, 1);
+    assert_eq!(card(&col, mid.id).due, 4);
+    assert_eq!(card(&col, b.id).due, 3);
 }
 
 /// ANALYSIS §17: randomised repositioning assigns each note one of the same positions.
