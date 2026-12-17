@@ -11,7 +11,7 @@ export function Loading({ label }: { label: string }) {
       <div className="w-48">
         <ProgressBar label={label} value={null} />
       </div>
-      <p className="text-footnote text-label-2">{label}</p>
+      <p className="text-fine text-label-2">{label}</p>
     </div>
   );
 }
