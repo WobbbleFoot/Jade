@@ -336,10 +336,10 @@ export const CONTROL_SECTIONS: GallerySection[] = [
         <Variant label="session bar (Study): 0 %, 35 % after Good, 60 % after Again, 100 % after Easy">
           <Column>
             <div className="flex flex-col gap-3">
-              <SessionBar label="Not started" value={0} last={null} />
-              <SessionBar label="After Good" value={0.35} last="good" />
-              <SessionBar label="After Again" value={0.6} last="again" />
-              <SessionBar label="Done" value={1} last="easy" />
+              <SessionBar label="Not started" value={0} />
+              <SessionBar label="After Good" value={0.35} last="bg-good" />
+              <SessionBar label="After Again" value={0.6} last="bg-again" />
+              <SessionBar label="Done" value={1} last="bg-easy" />
             </div>
           </Column>
         </Variant>

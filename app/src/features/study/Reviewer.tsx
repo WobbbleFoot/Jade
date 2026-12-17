@@ -34,7 +34,7 @@ import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { IconButton } from "../../design/primitives/IconButton";
 import { Kbd } from "../../design/primitives/Kbd";
-import { RATING_FILL, SessionBar } from "../../design/primitives/Progress";
+import { SessionBar } from "../../design/primitives/Progress";
 import { Skeleton } from "../../design/primitives/Skeleton";
 import { Tooltip } from "../../design/primitives/Tooltip";
 import { useOptionalAppearance } from "../../design/theme";
@@ -70,6 +70,7 @@ import {
   trackKeyboardFocus,
 } from "./keys";
 import { markNextShown } from "./perf";
+import { RATING_FILL } from "./rating-fill";
 import type { SlotIndex, StudySession, StudySnapshot } from "./session";
 import { STUDY_STRINGS } from "./strings";
 
@@ -862,7 +863,7 @@ export function Reviewer({
           {countsKnown && (
             <SessionBar
               value={progress}
-              last={snap.lastRating}
+              last={snap.lastRating === null ? undefined : RATING_FILL[snap.lastRating]}
               label={STUDY_STRINGS.sessionProgress}
             />
           )}

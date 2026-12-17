@@ -18,14 +18,14 @@
  *
  * The session bar (Study) is one 6 px bar for a session of any length:
  *
- *   <SessionBar label={t("study.progress")} value={done / total} last={lastRating} />
+ *   <SessionBar label={t("study.progress")} value={done / total} last="bg-good" />
  *
- * A full-length fill is moved along its track by transform; its leading end keeps the colour of
- * the last answer and lands there in `dur.land` (160 ms) on ease-out. Under Reduce Motion it jumps.
+ * A full-length fill is moved along its track by transform; its leading end takes the fill class
+ * it is given (Study passes the last answer's colour) and lands there in `dur.land` (160 ms) on
+ * ease-out. Under Reduce Motion it jumps.
  */
 import { Progress as BaseProgress } from "@base-ui/react/progress";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
-import type { Rating } from "../../ipc/bindings";
 import { ease, useReducedMotion } from "../motion";
 import { cx } from "./cx";
 
@@ -398,8 +398,11 @@ function RingSweep({ from, to, stroke }: { from: number; to: number; stroke: num
 export interface SessionBarProps {
   /** Share of the session done, 0–1 (clamped). */
   value: number;
-  /** The last answer, whose colour the leading end keeps; `null` before the first. */
-  last: Rating | null;
+  /**
+   * The leading end's fill class (Study passes the last answer's colour, "bg-good"); without one
+   * there is no leading end.
+   */
+  last?: string | undefined;
   /** Accessible name ("Session progress"), already translated. */
   label: string;
   className?: string | undefined;
@@ -415,14 +418,6 @@ const SESSION_FILL =
 const SESSION_FILL_MOTION = "transition-[translate] duration-(--motion-dur-land) ease-out";
 /** The leading end: a 6 px segment at the fill's end, carried by the fill's transform. */
 const SESSION_CAP = "absolute inset-y-0 end-0 w-1.5 rounded-full";
-
-/** Each answer's colour as a fill: the session bar's end, the answer buttons' dots. */
-export const RATING_FILL: Readonly<Record<Rating, string>> = {
-  again: "bg-again",
-  hard: "bg-hard",
-  good: "bg-good",
-  easy: "bg-easy",
-};
 
 export function SessionBar({ value, last, label, className }: SessionBarProps) {
   const reduced = useReducedMotion();
@@ -442,12 +437,8 @@ export function SessionBar({ value, last, label, className }: SessionBarProps) {
           className={cx(SESSION_FILL, !reduced && SESSION_FILL_MOTION)}
           style={{ "--session-gap": `${String(gap)}%` } as CSSProperties}
         >
-          {last !== null && (
-            <span
-              aria-hidden="true"
-              data-session-cap=""
-              className={cx(SESSION_CAP, RATING_FILL[last])}
-            />
+          {last !== undefined && (
+            <span aria-hidden="true" data-session-cap="" className={cx(SESSION_CAP, last)} />
           )}
         </span>
       </BaseProgress.Track>
