@@ -2,7 +2,13 @@
 import { type ReactNode, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Checkbox } from "../../design/primitives/Checkbox";
+import { cx } from "../../design/primitives/cx";
 import { Dialog } from "../../design/primitives/Dialog";
+import {
+  FIELD_LAYOUT,
+  FORM_SECTION_BODY_SHEET,
+  FORM_SECTION_HEADER,
+} from "../../design/primitives/Field";
 import { Select } from "../../design/primitives/Select";
 import { Stepper } from "../../design/primitives/Stepper";
 import { TextField } from "../../design/primitives/TextField";
@@ -51,6 +57,45 @@ function Footer({
   );
 }
 
+/** A label above a field (§3 Inputs): `ui` in the secondary label colour. */
+const FIELD_LABEL = "text-ui text-label-2";
+/** A row in a grouped list on the dialog (§3 grouped form): label `reading`, control right. */
+const ROW = FIELD_LAYOUT.row;
+/** A checkbox row in a group: the row height, its label in `reading` (CustomStudyDialog's list). */
+const CHECK_ROW = "min-h-(--row-list) px-3 py-2";
+
+/**
+ * Grouped options on a dialog (§3 Tile, "On a sheet or dialog"): a tile on the quiet fill with
+ * inset hairlines between rows. Never inside another tile.
+ */
+function SheetGroup({ children }: { children: ReactNode }) {
+  return (
+    <div data-tile="" className={FORM_SECTION_BODY_SHEET}>
+      {children}
+    </div>
+  );
+}
+
+/** A checkbox as a row of a `SheetGroup`. */
+function CheckRow({
+  label,
+  checked,
+  onCheckedChange,
+}: {
+  label: string;
+  checked: boolean;
+  onCheckedChange: (on: boolean) => void;
+}) {
+  return (
+    <Checkbox
+      className={CHECK_ROW}
+      label={<span className="text-reading">{label}</span>}
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+    />
+  );
+}
+
 /** A visible label wrapping its control, so the accessible name is the visible text. */
 function Labelled({
   label,
@@ -62,10 +107,10 @@ function Labelled({
   children: ReactNode;
 }) {
   return (
-    <label className="flex flex-col gap-1 text-body text-label">
-      {label}
+    <label className="flex flex-col gap-1">
+      <span className={FIELD_LABEL}>{label}</span>
       {children}
-      {help !== undefined && <span className="text-footnote text-label-2">{help}</span>}
+      {help !== undefined && <span className="text-fine text-label-2">{help}</span>}
     </label>
   );
 }
@@ -102,7 +147,7 @@ export function DeckDialog({
       }
     >
       <div className="flex flex-col gap-1">
-        <span id="bulk-deck-label" className="text-body text-label">
+        <span id="bulk-deck-label" className={FIELD_LABEL}>
           {s.label}
         </span>
         <Select
@@ -188,10 +233,10 @@ export function ForgetDialog({
         />
       }
     >
-      <div className="flex flex-col gap-2">
-        <Checkbox label={s.restore} checked={restorePosition} onCheckedChange={setRestore} />
-        <Checkbox label={s.reset} checked={resetCounts} onCheckedChange={setReset} />
-      </div>
+      <SheetGroup>
+        <CheckRow label={s.restore} checked={restorePosition} onCheckedChange={setRestore} />
+        <CheckRow label={s.reset} checked={resetCounts} onCheckedChange={setReset} />
+      </SheetGroup>
     </Dialog>
   );
 }
@@ -229,7 +274,7 @@ export function DueDialog({
         <TextField value={text} onValueChange={setText} invalid={!ok} spellCheck={false} />
       </Labelled>
       {!ok && (
-        <p role="alert" className="pt-1 text-footnote text-danger-text">
+        <p role="alert" className="pt-1 text-ui text-danger-text">
           {s.invalid}
         </p>
       )}
@@ -249,8 +294,8 @@ export function RepositionDialog({
   const [randomize, setRandomize] = useState(false);
   const [shiftExisting, setShift] = useState(false);
   const stepper = (label: string, value: number, set: (n: number) => void, min: number) => (
-    <div className="flex items-center justify-between gap-4">
-      <span id={`repos-${label}`} className="text-body text-label">
+    <div className={ROW}>
+      <span id={`repos-${label}`} className="text-reading text-label">
         {label}
       </span>
       <Stepper
@@ -285,12 +330,12 @@ export function RepositionDialog({
         />
       }
     >
-      <div className="flex flex-col gap-3">
+      <SheetGroup>
         {stepper(s.start, start, setStart, 0)}
         {stepper(s.step, step, setStep, 1)}
-        <Checkbox label={s.randomize} checked={randomize} onCheckedChange={setRandomize} />
-        <Checkbox label={s.shift} checked={shiftExisting} onCheckedChange={setShift} />
-      </div>
+        <CheckRow label={s.randomize} checked={randomize} onCheckedChange={setRandomize} />
+        <CheckRow label={s.shift} checked={shiftExisting} onCheckedChange={setShift} />
+      </SheetGroup>
     </Dialog>
   );
 }
@@ -358,7 +403,7 @@ export function ReplaceDialog({
           <TextField value={replacement} onValueChange={setReplacement} spellCheck={false} />
         </Labelled>
         <div className="flex flex-col gap-1">
-          <span id="bulk-replace-in" className="text-body text-label">
+          <span id="bulk-replace-in" className={FIELD_LABEL}>
             {s.in}
           </span>
           <Select
@@ -372,8 +417,10 @@ export function ReplaceDialog({
             onValueChange={setTarget}
           />
         </div>
-        <Checkbox label={s.regex} checked={regex} onCheckedChange={setRegex} />
-        <Checkbox label={s.matchCase} checked={matchCase} onCheckedChange={setMatchCase} />
+        <SheetGroup>
+          <CheckRow label={s.regex} checked={regex} onCheckedChange={setRegex} />
+          <CheckRow label={s.matchCase} checked={matchCase} onCheckedChange={setMatchCase} />
+        </SheetGroup>
       </div>
     </Dialog>
   );
@@ -431,8 +478,8 @@ export function NotetypeDialog({
     src: readonly { name: string }[],
     set: (v: number | null) => void,
   ) => (
-    <div key={key} className="flex items-center justify-between gap-4">
-      <span id={key} className="min-w-0 truncate text-body text-label">
+    <div key={key} className={ROW}>
+      <span id={key} className="min-w-0 truncate text-reading text-label">
         {label}
       </span>
       <Select
@@ -470,7 +517,7 @@ export function NotetypeDialog({
       {from && (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
-            <span id="bulk-nt-to" className="text-body text-label">
+            <span id="bulk-nt-to" className={FIELD_LABEL}>
               {s.to}
             </span>
             <Select
@@ -487,33 +534,37 @@ export function NotetypeDialog({
           </div>
           {to && (
             <>
-              <section aria-labelledby="bulk-nt-fields" className="flex flex-col gap-2">
-                <h3 id="bulk-nt-fields" className="text-subheadline font-semibold text-label-2">
+              <section aria-labelledby="bulk-nt-fields" className="flex flex-col">
+                <h3 id="bulk-nt-fields" className={FORM_SECTION_HEADER}>
                   {s.fields}
                 </h3>
-                {to.fields.map((f, i) =>
-                  mapRow(`bulk-nt-f${String(i)}`, f.name, fields[i] ?? null, from.fields, (v) => {
-                    setFields((a) => a.map((x, j) => (j === i ? v : x)));
-                  }),
-                )}
+                <SheetGroup>
+                  {to.fields.map((f, i) =>
+                    mapRow(`bulk-nt-f${String(i)}`, f.name, fields[i] ?? null, from.fields, (v) => {
+                      setFields((a) => a.map((x, j) => (j === i ? v : x)));
+                    }),
+                  )}
+                </SheetGroup>
               </section>
-              <section aria-labelledby="bulk-nt-templates" className="flex flex-col gap-2">
-                <h3 id="bulk-nt-templates" className="text-subheadline font-semibold text-label-2">
+              <section aria-labelledby="bulk-nt-templates" className="flex flex-col">
+                <h3 id="bulk-nt-templates" className={FORM_SECTION_HEADER}>
                   {s.templates}
                 </h3>
-                {to.templates.map((t, i) =>
-                  mapRow(
-                    `bulk-nt-t${String(i)}`,
-                    t.name,
-                    templates[i] ?? null,
-                    from.templates,
-                    (v) => {
-                      setTemplates((a) => a.map((x, j) => (j === i ? v : x)));
-                    },
-                  ),
-                )}
+                <SheetGroup>
+                  {to.templates.map((t, i) =>
+                    mapRow(
+                      `bulk-nt-t${String(i)}`,
+                      t.name,
+                      templates[i] ?? null,
+                      from.templates,
+                      (v) => {
+                        setTemplates((a) => a.map((x, j) => (j === i ? v : x)));
+                      },
+                    ),
+                  )}
+                </SheetGroup>
               </section>
-              <div role="status" className="flex flex-col gap-1 text-callout text-label-2">
+              <div role="status" className="flex flex-col gap-1 text-reading text-label-2">
                 <p className={lostTemplates.length > 0 ? "text-warning-text" : undefined}>
                   {s.willDelete(lostTemplates)}
                 </p>
@@ -598,7 +649,7 @@ export function DuplicatesDialog({
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1">
-            <span id="bulk-dup-nt" className="text-body text-label">
+            <span id="bulk-dup-nt" className={FIELD_LABEL}>
               {s.notetype}
             </span>
             <Select
@@ -614,7 +665,7 @@ export function DuplicatesDialog({
             />
           </div>
           <div className="flex flex-col gap-1">
-            <span id="bulk-dup-field" className="text-body text-label">
+            <span id="bulk-dup-field" className={FIELD_LABEL}>
               {s.field}
             </span>
             <Select
@@ -629,6 +680,7 @@ export function DuplicatesDialog({
             <TextField value={search} onValueChange={setSearch} spellCheck={false} />
           </Labelled>
           <Button
+            variant="primary"
             disabled={field === null}
             onClick={() => {
               void runSearch();
@@ -638,23 +690,24 @@ export function DuplicatesDialog({
           </Button>
         </div>
         {failed && (
-          <p role="alert" className="text-callout text-danger-text">
+          <p role="alert" className="text-ui text-danger-text">
             {ACTIONS.failed}
           </p>
         )}
         {groups !== null &&
           (groups.length === 0 ? (
-            <p role="status" className="text-callout text-label-2">
+            <p role="status" className="text-reading text-label-2">
               {s.none}
             </p>
           ) : (
             <ul
               aria-label={s.results}
-              className="flex max-h-72 flex-col divide-y divide-separator overflow-y-auto rounded-md border border-separator"
+              data-tile=""
+              className={cx(FORM_SECTION_BODY_SHEET, "max-h-72 overflow-y-auto")}
             >
               {groups.map((g) => (
-                <li key={g.text} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <span className="min-w-0 truncate text-body text-label">
+                <li key={g.text} className={cx(ROW, "flex-nowrap")}>
+                  <span className="min-w-0 truncate text-reading text-label">
                     {s.group(g.text, g.noteIds.length)}
                   </span>
                   <Button
