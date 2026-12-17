@@ -75,4 +75,34 @@ describe("Export look (AW-WORK-e4)", () => {
     expect(oldTokens()).toEqual([]);
     expect(primaries()).toBe(0);
   });
+
+  it("scope and format: each radio group is a row list in a sheet tile under its own header", async () => {
+    renderThemed(
+      <ExportSheet
+        open
+        onOpenChange={vi.fn()}
+        target={{ kind: "notes", noteIds: [1, 2] }}
+        api={commands}
+        files={files()}
+      />,
+    );
+    await screen.findByRole("button", { name: "Export…" });
+    for (const name of ["Include", "Format"]) {
+      const radios = screen.getByRole("radiogroup", { name });
+      const tile = radios.closest("[data-tile]");
+      expect(tile).not.toBeNull();
+      const group = tile?.closest('[role="group"]');
+      expect(group).toHaveAccessibleName(name);
+      expect(radios.textContent).not.toContain(name);
+      const rows = radios.querySelectorAll("label");
+      expect(rows.length).toBeGreaterThan(1);
+      rows.forEach((row, i) => {
+        expect(row).toHaveClass("min-h-(--row-list)", "px-3");
+        if (i > 0) expect(row).toHaveClass("border-t");
+        expect(row.querySelector(".text-reading")).not.toBeNull();
+      });
+    }
+    expect(oldTokens()).toEqual([]);
+    expect(primaries()).toBe(1);
+  });
 });
