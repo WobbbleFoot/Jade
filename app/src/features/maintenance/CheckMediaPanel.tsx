@@ -122,14 +122,12 @@ function FileList({ title, files }: { title: string; files: readonly string[] })
     <Disclosure title={title} defaultOpen>
       <ListBox label={title}>
         {files.slice(0, MAX_ROWS).map((f) => (
-          <li key={f} className="truncate px-3 py-1.5 font-mono text-footnote text-label">
+          <li key={f} className="truncate px-3 py-1.5 font-mono text-reading text-label">
             {f}
           </li>
         ))}
         {files.length > MAX_ROWS && (
-          <li className="px-3 py-1.5 text-footnote text-label-2">
-            {S.more(files.length - MAX_ROWS)}
-          </li>
+          <li className="px-3 py-1.5 text-fine text-label-2">{S.more(files.length - MAX_ROWS)}</li>
         )}
       </ListBox>
     </Disclosure>
@@ -151,9 +149,7 @@ function MediaReport({ out }: { out: MediaCheckOutput }) {
           files={out.renamed.map(([a, b]) => S.renamedRow(a, b))}
         />
       )}
-      {out.trashCount > 0 && (
-        <p className="text-footnote text-label-2">{S.trash(out.trashCount)}</p>
-      )}
+      {out.trashCount > 0 && <p className="text-fine text-label-2">{S.trash(out.trashCount)}</p>}
     </div>
   );
 }
