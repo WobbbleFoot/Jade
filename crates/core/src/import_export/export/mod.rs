@@ -74,11 +74,8 @@ CREATE INDEX ix_notes_csum ON notes (csum);
 ";
 
 /// What goes into the package, already in export form.
-#[derive(Clone)]
 struct ExportSet {
     crt: i64,
-    /// Stored add-on data (`other`) of the exported note types, decks and presets.
-    others: OtherBlobs,
     /// Objects whose stored add-on data stays behind (no-scheduling decks, a fresh preset 1).
     no_others: Vec<(OtherKind, i64)>,
     /// Full-collection data (`.colpkg` only; `None` for `.apkg`, like Anki).
@@ -223,15 +220,9 @@ impl Collection {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let (collection_file, _) = TempFile::create_in(dir, ".export-col")?;
-        let mut with_others;
-        let set = if set.others.blobs.is_empty() {
-            with_others = set.clone();
-            with_others.others = self.collect_others(set)?;
-            &with_others
-        } else {
-            set
-        };
-        write_collection(collection_file.path(), set, legacy)?;
+        // Read next to the set, not into a copy of it (BACKUP-PEAK-MEMORY).
+        let others = self.collect_others(set)?;
+        write_collection(collection_file.path(), set, &others, legacy)?;
         let collection = std::fs::read(collection_file.path())?;
         let (dummy_file, _) = TempFile::create_in(dir, ".export-dummy")?;
         let basic = self.stock_notetype(crate::notetype::StockNotetypeKind::Basic)?;
@@ -375,7 +366,6 @@ impl Collection {
             return Ok(ExportSet {
                 crt: self.creation_stamp()?.0,
                 extras: None,
-                others: OtherBlobs::default(),
                 no_others,
                 config: self.export_config()?,
                 notetypes,
@@ -421,7 +411,6 @@ impl Collection {
         Ok(ExportSet {
             crt: self.creation_stamp()?.0,
             extras: None,
-            others: OtherBlobs::default(),
             no_others,
             config: self.export_config()?,
             notetypes,
@@ -831,7 +820,6 @@ fn write_dummy(path: &Path, set: &ExportSet, mut basic: Notetype) -> Result<()> 
     };
     let dummy = ExportSet {
         crt: set.crt,
-        others: OtherBlobs::default(),
         no_others: Vec::new(),
         extras: None,
         config: set.config.clone(),
@@ -843,16 +831,16 @@ fn write_dummy(path: &Path, set: &ExportSet, mut basic: Notetype) -> Result<()> 
         revlog: Vec::new(),
         media: Vec::new(),
     };
-    write_collection(path, &dummy, true)?;
+    write_collection(path, &dummy, &OtherBlobs::default(), true)?;
     let db = Connection::open(path).map_err(sqlite_err)?;
     db.execute_batch("PRAGMA page_size = 512; VACUUM;")
         .map_err(sqlite_err)?;
     Ok(())
 }
 
-fn write_collection(path: &Path, set: &ExportSet, legacy: bool) -> Result<()> {
+fn write_collection(path: &Path, set: &ExportSet, others: &OtherBlobs, legacy: bool) -> Result<()> {
     // Add-on data written back unchanged (A-P08.04).
-    let other = |kind: OtherKind, id: i64| set.others.get(kind, id);
+    let other = |kind: OtherKind, id: i64| others.get(kind, id);
     let mut db = open_new_db(path)?;
     let tx = db.transaction().map_err(sqlite_err)?;
     // `.colpkg` keeps sync state (usn) and the `col` counters; `.apkg` zeroes them like Anki.

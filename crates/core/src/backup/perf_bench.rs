@@ -295,6 +295,110 @@ fn perf_bench_backup_lock_time() {
     }
 }
 
+// BACKUP-PEAK-MEMORY probe: the peak RSS of a `.colpkg` export (the backup path) of `N` cards
+// (`JADE_BENCH_EXPORT_CARDS`, default 20 000), and the output's sha256, whole and per zip entry
+// (the dummy `collection.anki2` has a random guid, so the whole file differs between runs; with
+// `JADE_BENCH_EXPORT_SRC` the other entries are comparable across builds).
+//
+// ```text
+// TMPDIR=<dir on a real disk> JADE_BENCH_EXPORT_CARDS=20000 JADE_BENCH_EXPORT_SRC=<file> \
+//   cargo test -p jade-core --release --lib export_peak_rss -- --ignored --nocapture
+// ```
+
+/// `sha256sum` of `bytes` (Linux coreutils; "n/a" where it is missing).
+fn sha256_hex(bytes: &[u8]) -> String {
+    use std::io::Write as _;
+    let Ok(mut child) = std::process::Command::new("sha256sum")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+    else {
+        return "n/a".into();
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(bytes).unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .next()
+        .unwrap_or("n/a")
+        .to_owned()
+}
+
+#[test]
+#[ignore = "benchmark: run with --release --ignored --nocapture (see the comment above)"]
+fn export_peak_rss() {
+    let cards = std::env::var("JADE_BENCH_EXPORT_CARDS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(20_000);
+    let dir = TestDir::new();
+    let db = dir.file("col.anki2");
+    let open = || {
+        CollectionBuilder::new(&db)
+            .clock(std::sync::Arc::new(FixedClock::at_secs(1_795_694_400)))
+            .build()
+            .unwrap()
+    };
+    // `JADE_BENCH_EXPORT_SRC`: a saved source collection, so two builds export the same rows
+    // (a fresh collection's stock note types get random field and template ids). Missing, it
+    // is filled and saved there; measure only the runs that copy it.
+    let src = std::env::var_os("JADE_BENCH_EXPORT_SRC").map(PathBuf::from);
+    let mut col = match &src {
+        Some(src) if src.exists() => {
+            std::fs::copy(src, &db).unwrap();
+            println!("export_peak_rss source=copied {}", src.display());
+            open()
+        }
+        _ => {
+            let col = open();
+            fill(&col, cards);
+            if let Some(src) = &src {
+                col.close().unwrap();
+                std::fs::copy(&db, src).unwrap();
+                println!(
+                    "export_peak_rss source=filled+saved {} (don't compare this run's peak)",
+                    src.display()
+                );
+                open()
+            } else {
+                println!("export_peak_rss source=filled");
+                col
+            }
+        }
+    };
+    let out = dir.file("export.colpkg");
+
+    reset_peak();
+    let started = Instant::now();
+    col.export_colpkg(&out, false, false, &JobContext::none())
+        .unwrap();
+    let export_ms = started.elapsed().as_millis();
+    let peak = peak_rss_mib();
+
+    let bytes = std::fs::read(&out).unwrap();
+    println!(
+        "export_peak_rss cards={cards} peak_rss_mib={peak} export_ms={export_ms} bytes={} sha256={}",
+        bytes.len(),
+        sha256_hex(&bytes)
+    );
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut data).unwrap();
+        println!(
+            "export_peak_rss entry name={} bytes={} sha256={}",
+            entry.name().unwrap(),
+            data.len(),
+            sha256_hex(&data)
+        );
+    }
+    col.close().unwrap();
+    // `dir` (collection and package) is removed on drop.
+}
+
 // PERF-CHECKPOINT probe: what an answer costs while the WAL fills, before (SQLite's default
 // 1000-page autocheckpoint inside COMMIT, no size limit, no thread) and after (the background
 // PASSIVE checkpointer), on the same 200k-card file. Also the WAL size when a backup starts,
