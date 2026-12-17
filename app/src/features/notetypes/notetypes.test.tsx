@@ -8,6 +8,7 @@ import { installMockIpc } from "../../ipc/mock/install";
 import shipped from "../../platform/features.json";
 import type { NotetypesApi } from "./api";
 import { NotetypesManager } from "./NotetypesManager";
+import { STRINGS } from "./strings";
 
 // The build's feature switches (V1-HIDE-c): the shipped values unless a test turns sync on.
 const flags = vi.hoisted(() => ({ sync: false, plugins: false }));
@@ -146,6 +147,24 @@ describe("note types list", () => {
     const ul = await list();
     expect(within(ul).getAllByRole("listitem")).toHaveLength(2);
     expect(screen.queryByText(LAST_ONE)).not.toBeInTheDocument();
+  });
+
+  it("describes the disabled Delete with the last-one footnote (AW-WORK-d3)", async () => {
+    renderThemed(<NotetypesManager api={onlyFirst} />);
+    await list();
+    await userEvent.click(screen.getByRole("button", { name: /^Actions for / }));
+    const del = await screen.findByRole("menuitem", { name: "Delete…" });
+    expect(del).toHaveAttribute("aria-disabled", "true");
+    expect(del).toHaveAccessibleDescription(STRINGS.remove.lastOne);
+  });
+
+  it("gives Delete no description while two or more note types are left", async () => {
+    renderThemed(<NotetypesManager api={withApi({})} />);
+    const ul = await list();
+    expect(within(ul).getAllByRole("listitem").length).toBeGreaterThanOrEqual(2);
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Cloze" }));
+    const del = await screen.findByRole("menuitem", { name: "Delete…" });
+    expect(del).not.toHaveAttribute("aria-describedby");
   });
 });
 
