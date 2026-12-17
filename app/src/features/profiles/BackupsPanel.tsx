@@ -3,8 +3,8 @@ import { useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
+import { FormSection } from "../../design/primitives/Field";
 import { Skeleton } from "../../design/primitives/Skeleton";
-import { TILE } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import type { BackupInfo } from "../../ipc/bindings";
 import { newJobId, type ProfilesApi, type Reveal, useAsync } from "./api";
@@ -73,10 +73,9 @@ export function BackupsPanel({
 
   return (
     <section className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
-      <p className="text-body text-label-2">{s.intro}</p>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-subheadline font-semibold text-label-2">{s.list}</h2>
-        <div className="flex gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <p className="min-w-0 flex-1 basis-60 text-reading text-label-2">{s.intro}</p>
+        <div className="flex flex-wrap gap-2">
           <Button
             variant="plain"
             disabled={!first}
@@ -100,18 +99,18 @@ export function BackupsPanel({
       {notice && (
         <p
           role={notice.tone === "error" ? "alert" : "status"}
-          className={
-            notice.tone === "error" ? "text-callout text-danger-text" : "text-callout text-label-2"
-          }
+          className={notice.tone === "error" ? "text-ui text-danger-text" : "text-ui text-label-2"}
         >
           {notice.text}
         </p>
       )}
       {list.state === "loading" || list.state === "idle" ? (
-        <div className="flex flex-col gap-2" aria-busy="true">
-          <Skeleton className="h-11 w-full" />
-          <Skeleton className="h-11 w-full" />
-        </div>
+        <FormSection header={s.list}>
+          <div className="flex flex-col gap-2 py-2" aria-busy="true">
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-full" />
+          </div>
+        </FormSection>
       ) : list.state === "error" ? (
         <EmptyState
           size="inline"
@@ -129,49 +128,47 @@ export function BackupsPanel({
       ) : list.data.length === 0 ? (
         <EmptyState size="inline" title={s.empty} description={s.emptyBody} />
       ) : (
-        <ul
-          aria-label={s.list}
-          data-tile=""
-          className={`${TILE} flex flex-col divide-y divide-separator px-3`}
-        >
-          {list.data.map((b) => {
-            const when = formatDate(b.created);
-            return (
-              <li
-                key={b.path}
-                className="flex min-h-11 flex-wrap items-center justify-between gap-3 px-3 py-2"
-              >
-                <span className="min-w-0 truncate text-body text-label" title={b.path}>
-                  {when}
-                </span>
-                <span className="flex shrink-0 items-center gap-1">
-                  <span className="pe-2 text-callout text-label-2 tabular-nums">
-                    {formatBytes(b.sizeBytes)}
+        <FormSection header={s.list}>
+          <ul aria-label={s.list} className="flex flex-col divide-y divide-separator">
+            {list.data.map((b) => {
+              const when = formatDate(b.created);
+              return (
+                <li
+                  key={b.path}
+                  className="flex min-h-11 flex-wrap items-center justify-between gap-3 px-3 py-2"
+                >
+                  <span className="min-w-0 truncate text-reading text-label" title={b.path}>
+                    {when}
                   </span>
-                  <Button
-                    size="sm"
-                    variant="plain"
-                    aria-label={s.showNamed(when)}
-                    onClick={() => {
-                      void showFolder(b.path);
-                    }}
-                  >
-                    {s.show}
-                  </Button>
-                  <Button
-                    size="sm"
-                    aria-label={s.restoreNamed(when)}
-                    onClick={() => {
-                      setPending(b);
-                    }}
-                  >
-                    {s.restore}
-                  </Button>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+                  <span className="flex shrink-0 items-center gap-1">
+                    <span className="pe-2 text-ui text-label-2 tabular-nums">
+                      {formatBytes(b.sizeBytes)}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="plain"
+                      aria-label={s.showNamed(when)}
+                      onClick={() => {
+                        void showFolder(b.path);
+                      }}
+                    >
+                      {s.show}
+                    </Button>
+                    <Button
+                      size="sm"
+                      aria-label={s.restoreNamed(when)}
+                      onClick={() => {
+                        setPending(b);
+                      }}
+                    >
+                      {s.restore}
+                    </Button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </FormSection>
       )}
       {pending && (
         <Alert
