@@ -136,7 +136,6 @@ const SCREEN_SECTIONS = [
   "profiles-many",
   "profiles-backups",
   "profiles-error",
-||||||| 1ba0e764
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 
