@@ -7,7 +7,15 @@
 import type { ReactNode } from "react";
 import { DeltaBadge } from "../../design/insights/DeltaBadge";
 import type { InsightsNode, InsightsPeriod, MasteryMethod } from "../../ipc/bindings";
-import { durationText, PERIOD_DAYS, percent, retentionStatus, secondsText } from "./model";
+import {
+  durationText,
+  PERIOD_DAYS,
+  percent,
+  RETENTION_DELTA_NEUTRAL_PP,
+  retentionStatus,
+  secondsText,
+} from "./model";
+import { RetentionValue } from "./RetentionValue";
 import { STRINGS } from "./strings";
 
 export interface Column {
@@ -35,9 +43,13 @@ export const COLUMNS: readonly Column[] = [
       return (
         <>
           <span className="flex items-center gap-2">
-            <span>{percent(current)}</span>
+            <RetentionValue retention={node.retention} />
             {current !== null && deltaPp !== null && (
-              <DeltaBadge delta={deltaPp} unit={STRINGS.pointsUnit} />
+              <DeltaBadge
+                delta={deltaPp}
+                unit={STRINGS.pointsUnit}
+                neutralBelow={RETENTION_DELTA_NEUTRAL_PP}
+              />
             )}
           </span>
           {status !== null && <span className={SUB}>{status}</span>}

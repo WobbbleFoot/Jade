@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import type { ReactElement } from "react";
@@ -454,5 +454,73 @@ describe("Insights in the new look (AW-READ-a2, DESIGN_SYSTEM §2.2, §2.3, §2.
     await user.click(screen.getByRole("button", { name: "Back" }));
     await screen.findByRole("treegrid");
     expect(marks()).toEqual([]);
+  });
+});
+
+describe("Insights Dashboard: retention info tooltip (INSIGHTS-RETENTION-TOOLTIP)", () => {
+  it("states the counted answers on hover, not the old wording", async () => {
+    fakeApi();
+    renderScreen();
+    await screen.findByRole("treegrid", { name: "Deck Insights" });
+    const user = userEvent.setup();
+    await user.hover(screen.getByRole("button", { name: "About how often you remember" }));
+    const tip = await screen.findByText(
+      /Answers inside a short learning step/,
+      {},
+      { timeout: 1500 },
+    );
+    expect(tip).toHaveTextContent(
+      "Share of reviews where you didn't press Again. Answers inside a short learning step aren't counted. Also called true retention.",
+    );
+    expect(tip).not.toHaveTextContent("Learning steps are excluded");
+  });
+});
+
+describe("Insights Dashboard: retention delta threshold (INSIGHTS-DELTA-THRESHOLD)", () => {
+  const verdictFor = async (deltaPp: number) => {
+    fakeApi((p) =>
+      tree(
+        NODES.map((n) => ({ ...n, retention: { ...n.retention, deltaPp } })),
+        p,
+      ),
+    );
+    renderScreen();
+    const grid = await screen.findByRole("treegrid", { name: "Deck Insights" });
+    return grid.querySelector("[data-verdict]")?.getAttribute("data-verdict");
+  };
+
+  it("0.4 points is neutral, 0.5 is better, -0.4 neutral, -0.5 worse", async () => {
+    expect(await verdictFor(0.4)).toBe("same");
+    cleanup();
+    expect(await verdictFor(0.5)).toBe("better");
+    cleanup();
+    expect(await verdictFor(-0.4)).toBe("same");
+    cleanup();
+    expect(await verdictFor(-0.5)).toBe("worse");
+  });
+});
+
+describe("Insights Dashboard: low-sample retention (INSIGHTS-LOW-SAMPLE-DIM)", () => {
+  it("dims retention from 19 reviews and not from 20", async () => {
+    fakeApi((p) =>
+      tree(
+        [
+          {
+            ...node(1, "Few", 0, null),
+            retention: { ...node(1, "", 0, null).retention, reviewsCurrent: 19 },
+          },
+          {
+            ...node(2, "Enough", 0, null),
+            retention: { ...node(2, "", 0, null).retention, reviewsCurrent: 20 },
+          },
+        ],
+        p,
+      ),
+    );
+    renderScreen();
+    const grid = await screen.findByRole("treegrid", { name: "Deck Insights" });
+    const dimmed = grid.querySelectorAll("[data-low-sample]");
+    expect(dimmed).toHaveLength(1);
+    expect(dimmed[0]).toHaveAccessibleDescription("Based on 19 reviews.");
   });
 });

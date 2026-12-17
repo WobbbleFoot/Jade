@@ -475,3 +475,81 @@ describe("Insights Deck screen: new look", () => {
     expect(old).toEqual([]);
   });
 });
+
+describe("Insights Deck screen: retention help text (INSIGHTS-RETENTION-TOOLTIP)", () => {
+  it("the retention tile's help states the counted answers, not the old wording", async () => {
+    install();
+    renderDeck();
+    const retention = await screen.findByRole("group", { name: "How often you remember" });
+    const help = within(retention).getByRole("button", {
+      name: /Answers inside a short learning step aren't counted/,
+    });
+    expect(help.getAttribute("aria-label")).toBe(STRINGS.retentionHelp);
+    expect(STRINGS.retentionHelp).not.toMatch(/Learning steps are excluded/);
+  });
+});
+
+describe("Insights Deck screen: retention delta threshold (INSIGHTS-DELTA-THRESHOLD)", () => {
+  it.each([
+    [0.4, "same"],
+    [0.5, "better"],
+    [-0.4, "same"],
+    [-0.5, "worse"],
+  ])("retention change %d points is %s; Active days still counts one day", async (pp, verdict) => {
+    install({
+      deck: (period) => {
+        const node = sample(period);
+        return deckInsightsFor(
+          {
+            ...node,
+            retention: { ...node.retention, deltaPp: pp },
+            activeDays: 3,
+            activeDaysPrevious: 2,
+          },
+          period,
+        );
+      },
+    });
+    renderDeck();
+    const retention = await screen.findByRole("group", { name: "How often you remember" });
+    expect(retention.querySelector("[data-verdict]")).toHaveAttribute("data-verdict", verdict);
+    const days = tile("Active days");
+    expect(days.querySelector("[data-verdict]")).toHaveAttribute("data-verdict", "better");
+  });
+});
+
+describe("Insights Deck screen: low-sample retention (INSIGHTS-LOW-SAMPLE-DIM)", () => {
+  const withReviews = (n: number | null) =>
+    install({
+      deck: (period) => {
+        const node = sample(period);
+        const retention =
+          n === null
+            ? { ...node.retention, current: null, deltaPp: null, reviewsCurrent: 0 }
+            : { ...node.retention, reviewsCurrent: n };
+        return deckInsightsFor({ ...node, retention }, period);
+      },
+    });
+
+  it("19 reviews: the value is dimmed and says 'Based on 19 reviews.'", async () => {
+    withReviews(19);
+    renderDeck();
+    const retention = await screen.findByRole("group", { name: "How often you remember" });
+    const dimmed = retention.querySelector("[data-low-sample]");
+    expect(dimmed).not.toBeNull();
+    expect(dimmed).toHaveAccessibleDescription("Based on 19 reviews.");
+  });
+
+  it("20 reviews and no data: not dimmed", async () => {
+    withReviews(20);
+    const first = renderDeck();
+    const retention = await screen.findByRole("group", { name: "How often you remember" });
+    expect(retention.querySelector("[data-low-sample]")).toBeNull();
+    first.unmount();
+    withReviews(null);
+    renderDeck();
+    const empty = await screen.findByRole("group", { name: "How often you remember" });
+    expect(within(empty).getByText("No data")).toBeInTheDocument();
+    expect(empty.querySelector("[data-low-sample]")).toBeNull();
+  });
+});

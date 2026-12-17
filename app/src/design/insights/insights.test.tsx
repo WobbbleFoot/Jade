@@ -78,6 +78,27 @@ describe("InsightsTile", () => {
 });
 
 describe("DeltaBadge", () => {
+  it("neutralBelow keeps a small change neutral; the threshold itself counts (INSIGHTS-DELTA-THRESHOLD)", () => {
+    expect(deltaVerdict(0.4, "up", 1, 0.5)).toBe("same");
+    expect(deltaVerdict(0.5, "up", 1, 0.5)).toBe("better");
+    expect(deltaVerdict(-0.4, "up", 1, 0.5)).toBe("same");
+    expect(deltaVerdict(-0.5, "up", 1, 0.5)).toBe("worse");
+    // Default unchanged: any change that survives rounding has a direction.
+    expect(deltaVerdict(0.4)).toBe("better");
+    expect(deltaVerdict(-0.1)).toBe("worse");
+    // Active days: whole days, no threshold.
+    expect(deltaVerdict(0, "up", 0)).toBe("same");
+    expect(deltaVerdict(1, "up", 0)).toBe("better");
+  });
+
+  it("a neutral small change keeps the real number, the same tone and spoken 'same'", () => {
+    renderThemed(<DeltaBadge delta={0.4} unit="pts" neutralBelow={0.5} />);
+    const badge = document.querySelector("[data-verdict]");
+    expect(badge).toHaveAttribute("data-verdict", "same");
+    expect(badge).toHaveTextContent("+0.4 pts");
+    expect(screen.getByText(/unchanged from the previous period/)).toBeInTheDocument();
+  });
+
   it("formats an explicit sign and a real minus", () => {
     expect(formatDelta(2.14)).toBe("+2.1");
     expect(formatDelta(-3.26)).toBe("−3.3");
@@ -150,7 +171,7 @@ describe("KpiCard", () => {
         status="Above target"
         delta={<DeltaBadge delta={1.2} unit="pts" />}
         footer="Target 90%"
-        help="Share of review answers that were not Again. Learning steps are excluded."
+        help="Share of reviews where you didn't press Again. Answers inside a short learning step aren't counted."
       />,
     );
     const card = screen.getByRole("group", { name: "True retention" });
@@ -161,7 +182,7 @@ describe("KpiCard", () => {
     expect(within(card).getByText("Above target")).toBeInTheDocument();
     expect(within(card).getByText("+1.2 pts")).toBeInTheDocument();
     expect(
-      within(card).getByRole("button", { name: /Learning steps are excluded/ }),
+      within(card).getByRole("button", { name: /short learning step aren't counted/ }),
     ).toBeInTheDocument();
   });
 

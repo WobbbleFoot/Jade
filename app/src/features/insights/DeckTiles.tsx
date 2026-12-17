@@ -16,10 +16,12 @@ import {
   estimateText,
   PERIOD_DAYS,
   percent,
+  RETENTION_DELTA_NEUTRAL_PP,
   retentionStatus,
   secondsText,
   trendValues,
 } from "./model";
+import { RetentionValue } from "./RetentionValue";
 import { STRINGS } from "./strings";
 
 export interface DeckTilesProps {
@@ -107,11 +109,15 @@ export function DeckTiles({
         {...common}
         label={STRINGS.col.retention}
         help={STRINGS.retentionHelp}
-        value={percent(r.current)}
+        value={<RetentionValue retention={r} />}
         status={r.current === null ? undefined : (status ?? undefined)}
         delta={
           r.current !== null && r.deltaPp !== null ? (
-            <DeltaBadge delta={r.deltaPp} unit={STRINGS.pointsUnit} />
+            <DeltaBadge
+              delta={r.deltaPp}
+              unit={STRINGS.pointsUnit}
+              neutralBelow={RETENTION_DELTA_NEUTRAL_PP}
+            />
           ) : undefined
         }
         sparkline={
