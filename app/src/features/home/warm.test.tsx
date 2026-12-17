@@ -234,7 +234,14 @@ describe("useWarmQuery: review round 2 (SCREEN-DATA-WARM r2)", () => {
 describe("useWarmQuery: WARM-TIDY", () => {
   const missing = (d: { found: boolean } | null) => d === null;
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("counts a read after a profile switch cleared a mounted screen's cache as fresh", async () => {
+    // FLAKE-WARM-FRESH: the clock stands still, so the mount's read lands in the same millisecond
+    // as the seed (as it can on a fast run): equal data, equal `dataUpdatedAt`, and still fresh.
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
     const { client, wrapper } = withClient();
     client.setQueryData(KEY, { found: true });
     let answer: { found: boolean } | null = { found: true };
