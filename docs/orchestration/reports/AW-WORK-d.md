@@ -36,8 +36,16 @@
 - Old-token grep over the touched sources: 1 kept (below). Non-test app +43/−28.
 - Walker: notetypes, notetypes-worst, notetypes-error in SCREEN_SECTIONS.
 
-## Slot
-(pending)
+## Slot (2026-12-17, master's grant; headless_shell-1255 checked before each run)
+- `PW_VISUAL=1 --update-snapshots=all` for notetypes* and menu-open*:
+  - 6 rewritten: notetypes and notetypes-worst, in light, dark and light-hc. All viewed.
+  - Unchanged: notetypes-error ×3, and menu-open ×3 (as required for the MenuItem prop).
+  - frame-light.png restored.
+- **Found in the pictures:**
+  - The selected field row in the fields ItemList was a square fill band, inset by the tile's px-3, so it floated inside the tile. **Designer's own tiny edit (2 classes):** the row takes `rounded-md` and the tile `py-1`, so the selection reads as an inset rounded band, like a source list. notetypes 93/93; re-shot and viewed (26d68f73).
+  - Long note type names ("Basic (and reversed card)") now truncate in the 230 px list at `reading` size. Before, at `body`, they fit. The full name is in the row's title. This is spec-driven (§5.7), so it goes to the owner's look.
+- No-update pass: 12/12.
+- e2e (`--workers=1`, master's call: the load came from sessions outside Jade): walker (with notetypes ×3), gallery.a11y, axe.screens, keyboard.flows, menu-keyboard, windows: (running)
 
 ## Named, not built
 - **AW-CLEAN:** TemplateCodeEditor's CodeMirror theme sets `fontSize: var(--text-callout)` (§5.7 keeps the mono size). It needs a code-size token before the old tokens are deleted.
