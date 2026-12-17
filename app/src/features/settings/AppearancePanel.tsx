@@ -9,7 +9,7 @@ import { ColorPicker } from "../../design/primitives/ColorPicker";
 import { FormRow, FormSection } from "../../design/primitives/Field";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Select } from "../../design/primitives/Select";
-import { TILE } from "../../design/primitives/Tile";
+import { TILE, Tile } from "../../design/primitives/Tile";
 import {
   BUILT_IN_THEME_IDS,
   type ColorSchemePreference,
@@ -138,7 +138,7 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
         <div role="status" className="flex flex-col gap-1 text-ui">
           <p className="text-label-2">{s.imported(result.name)}</p>
           {result.warnings.length > 0 && (
-            <div className="flex flex-col gap-1 rounded-md bg-fill-3 p-3">
+            <Tile className="flex flex-col gap-1">
               <p className="font-semibold text-warning-text">
                 {s.contrastTitle(result.warnings.length)}
               </p>
@@ -148,7 +148,7 @@ export function CustomThemes({ adapter }: { adapter: ThemeAdapter }) {
                   <li key={w.pair}>{s.contrastRow(w.pair, w.ratio, w.required)}</li>
                 ))}
               </ul>
-            </div>
+            </Tile>
           )}
         </div>
       )}

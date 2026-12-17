@@ -167,12 +167,12 @@ function StatRows({
         ref={list}
         aria-labelledby={titleId}
         aria-describedby={noteId}
-        className="mt-1 flex flex-col divide-y divide-separator rounded-sm bg-fill-3"
+        className="mt-1 flex flex-col divide-y divide-separator"
       >
         {rows.map((row, i) => {
           const label = s.rows[row.id];
           return (
-            <li key={row.id} className="flex min-h-11 items-center gap-2 px-3 py-1">
+            <li key={row.id} className="flex min-h-11 items-center gap-2 py-1">
               <Checkbox
                 label={label}
                 checked={row.visible}
