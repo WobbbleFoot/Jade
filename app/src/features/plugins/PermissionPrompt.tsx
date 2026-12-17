@@ -20,10 +20,10 @@ function PermissionList({ items }: { items: readonly Permission[] }) {
   return (
     <ul className="flex flex-col gap-2">
       {items.map((p) => (
-        <li key={p} className="flex flex-wrap items-center gap-2 text-body text-label">
+        <li key={p} className="flex flex-wrap items-center gap-2 text-reading text-label">
           <span>{PERMISSION_TEXT[p]}</span>
           {HIGH_RISK.has(p) && <Badge tone="danger">{STRINGS.highRisk}</Badge>}
-          <details className="basis-full text-footnote text-label-2">
+          <details className="basis-full text-fine text-label-2">
             <summary>{STRINGS.details}</summary>
             <code>{p}</code>
           </details>
@@ -76,15 +76,15 @@ export function PermissionPrompt({
     >
       {split ? (
         <>
-          <h3 className="text-subheadline text-label">{S.newHeading}</h3>
+          <h3 className="text-ui text-label">{S.newHeading}</h3>
           <PermissionList items={fresh} />
-          <h3 className="text-subheadline text-label-2">{S.allowedHeading}</h3>
+          <h3 className="text-ui text-label-2">{S.allowedHeading}</h3>
           <PermissionList items={existing} />
         </>
       ) : (
         <PermissionList items={asked} />
       )}
-      {anyHighRisk && <p className="text-footnote text-danger-text">{S.highRiskNote}</p>}
+      {anyHighRisk && <p className="text-ui text-danger-text">{S.highRiskNote}</p>}
     </Dialog>
   );
 }
