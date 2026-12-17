@@ -8,17 +8,20 @@ The full event record is `docs/orchestration/notes/apple-designer-log.md` (appen
 
 ---
 
-## 0. NEXT STEPS, in order (2026-12-16 ~22:30Z; main = 51300dce, BATCH-203)
-**Master is master [a01960]** (was [c19881] before its restart; reply to the `from=` socket in its messages). Temp files only in `/home/wobbblefoot/Projects/project-hercules/.claude/tmp/<task>/` (tmpfs is RAM; USB stick gone). Before Playwright: load < 4 and `free -g` ≥ 6 G, and only in a slot the master grants.
+## 0. NEXT STEPS, in order (2026-12-17 ~04:20Z; main = 2e0dae00)
+**Master is master [a01960]** (reply to the `from=` socket). Temp files only in `/home/wobbblefoot/Projects/project-hercules/.claude/tmp/<task>/`. Before Playwright: load < 4, `free -g` ≥ 6 G, `ls ~/.cache/ms-playwright/chromium_headless_shell-1255` exists (gstack's Playwright 1259 pruned it once; if it vanishes, STOP and tell the master, don't reinstall), and only in a master-granted slot.
 
-### Step A: AW-WORK-a (P19.08 part a, Deck options) waits for the owner's look
-- Branch `agent/apple-designer/AW-WORK-a`, head 9ee7278a + docs. Report `reports/AW-WORK-a.md` (all parts, slot, named items). PLAN-OK = plan 20 (`notes/apple-designer-plan-20-aw-work.md`, grants listed at its end).
-- LOOK-NEEDED sent to the master with a 5-point checklist (Deck options window h1 + tiles; FSRS headings, secondary Optimize/Apply, simulate progress; reschedule progress; Edit Description single title; Export deck grouped checkboxes). The master relays the owner's answer.
-- Then: the master's review → MERGE-LOCK → §12 (merge origin/main first; it was clean onto 5e461bfa; check 51300dce). Gates last measured: quick PASS, vitest options+deck+primitives+i18n 622, G7 2,455,044 / 546,177.
-- **In the next slot (master's ask):** no-update passes for insights-card ×3 and "IO review visual" light/dark. Re-baseline IO review if it's still off, and name the cause (host font: ttf-liberation installed 2026-12-08; CARD-FRAME-DEFAULT-FONT 5e461bfa now gives font-less cards a sans).
+Done today: AW-WORK-a `94f10d72`, AW-WORK-b `d2dbe664` (owner "lgtm" each), FLAKE-WARM-FRESH `2e0dae00` (CI pending at the time of writing → MERGE-UNLOCK when green).
 
-### Step B: AW-WORK-b (Browse + Settings + WIRE-IGNORE-ACCENTS) after a merges
-Briefs ready: `notes/apple-designer-plan-20b-briefs.md`. Common helper rules: `.claude/tmp/aw-work-a/COMMON.md` (copy to aw-work-b). Then c (Add/Edit), d (Note types + MenuItem aria passthrough → wire LASTONE's lastOneId), e (Import/Export/Maintenance/Profiles + IMPORT-FIRSTFIELD-COMMENT). One look and one §12 per part. LOOK-NEEDED format: `LOOK-NEEDED <step> <what, where, ~min>` to the master.
+### Step A: AW-WORK-c (P19.08 part c: Add/Edit, occlusion, recorder), built, needs the slot
+- Branch `agent/apple-designer/AW-WORK-c` (c1 field editor 1b1618d6, c2 AddWindow 1fcb56bb, c3 occlusion + RecorderDialog d3596872, my add.test widening, walker + 12 sections, origin/main merged in). Plan `notes/apple-designer-plan-20c-aw-work-c.md` (PLAN-OK; red lines: sanitise/render untouched, IO canvas geometry pinned by a guard test).
+- Gates done: quick PASS; add+editor 577/577; G7 2,458,867 / 546,137; old-token grep 0.
+- Slot requested: visual update add-window*, note-editor*, occlusion* (view each; check warning-text on fill-3 in EditNoteSheet; format bar wrap shape) → walker + a11y + axe (if a section has > 1 primary, move it to MIGRATED) → e2e occlusion-editor, image-occlusion-review, editor-field-display.security, keyboard.flows, windows.
+- Then: write `reports/AW-WORK-c.md` (pattern: reports/AW-WORK-b.md), LOOK-NEEDED to the master, the owner's look, MERGE-LOCK, §12.
+- Named for the report: the canvas wrapper keeps its outlined box (red line); the field outline is now ring-control-border (= TextField); hints in label-2 for 12 px contrast.
+
+### Step B: AW-WORK-d (Note types + MenuItem aria-describedby passthrough → wire LASTONE's lastOneId), then AW-WORK-e (Import/Export/Maintenance/Profiles + IMPORT-FIRSTFIELD-COMMENT)
+Plan 20 covers both; write a 20d/20e detail file like 20c, send for PLAN-OK, 3 helpers each (COMMON at `.claude/tmp/aw-work-c/COMMON.md`, copy to -d/-e). The master asked to run parts in parallel where they don't overlap.
 
 ### Later (the owner's table, 2026-12-06)
 | Step | What | Waits on |
@@ -176,7 +179,9 @@ Earlier merges and owner decisions: see git history of this file and `notes/appl
 9. **Write down numbers you didn't measure as derived, or leave them out.**
 10. **Log commits add only the log file** (`git add <log>`), never `commit -am`: on 2026-12-16 one swept 18 new PNGs in.
 11. **Name a visual drift's cause before re-baselining.** Card pictures with no card font follow host fonts (ttf-liberation, 2026-12-08). Fixtures name a font.
-12. **`cd app` in a chain:** check the cwd first; a failed cd skipped a whole run once. Tonight I first wrote a "before" count I hadn't checked, and corrected it.
+12. **`cd app` in a chain:** check the cwd first; a failed cd skipped a whole run once.
+13. **A mass visual failure: read the first error before diffing.** 398 "failures" were a pruned Playwright browser.
+14. **Helpers: stress the vitest pgrep < 2 rule;** most helpers broke it once today. A `;` chain doesn't wait; use an until-loop. Tonight I first wrote a "before" count I hadn't checked, and corrected it.
 
 ## 9. Contracts to keep in every AW step
 - `data-app-frame` and `data-narrow` on the frame root.
