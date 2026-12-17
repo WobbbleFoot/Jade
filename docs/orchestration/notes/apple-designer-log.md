@@ -3296,3 +3296,4 @@ It checked: the windows are not created hidden (`tauri.conf.json` sets no `visib
 - 2026-12-17T04:22Z  Main run 49973975320 on 2e0dae00 green; MERGE-UNLOCK FLAKE-WARM-FRESH sent. SLOT AW-WORK-c starting.
 - 2026-12-17T04:32Z  SLOT AW-WORK-c done: 24/36 pictures changed + viewed (bb6e7c72), no-update 36/36; e2e 1553/1553 incl. editor-field-display.security + occlusion-editor. Report written. SLOT DONE + LOOK-NEEDED to master.
 - 2026-12-17T04:33Z  HANDOFF §0 Step A updated (AW-WORK-c waits for the look). Context heavy: per handoff §1 'Compaction' rule, stopping after this; MSG-OUT master with the handoff path.
+- 2026-12-17T04:33Z  MSG-IN (master): handoff 6a94830c copied to record; I keep the AW-WORK-c merge for the owner's OK; tell master if context gets too tight. Idle until the look.
