@@ -146,7 +146,7 @@ Font stack: `-apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", "Sego
 - **The root font size is 14 px** on every platform and is not a type token: `rem`-based widths depend on it. It lives in `--root-text-size` and `--root-leading` (14 / 20 px × the text scale), which only `html` reads.
 - **Old tokens (deleted in AW-CLEAN).** `large-title`, `title-1/2/3`, `headline`, `body`, `callout`, `subheadline`, `footnote` and `numeral-xl` are gone from code, and `retired-utilities.test.ts` fails if one comes back. A new token never reuses an old name. The mapping stays here for reading older code. Do not use an old token in new code. Mapping: `large-title` → `screen-title` (or `section-title` on a tool screen or window) · `title-1` → `section-title` · `title-2` → `tile-title` · `title-3`, `headline` → `reading` semibold (`ui` semibold in chrome) · `body` → `reading` (`ui` in chrome and control labels) · `callout` → `ui` · `subheadline` → `ui` for a label or header, `fine` for a hint or overline · `footnote` → `ui` if it is needed to operate, else `fine` · `numeral-xl` → `display`.
 
-Text size preference (Small / Default / Large / Extra Large) scales a root factor (0.92 / 1 / 1.12 / 1.25). Card content has its own zoom (⌘+ / ⌘−) remembered per note type.
+Text size preference (Small / Default / Large / Extra Large) scales a root factor (0.92 / 1 / 1.12 / 1.25). Zoom (⌘+ / ⌘− / ⌘0) scales the whole window, like the reference app; it is per window, not remembered, and multiplies with Text size (A-V1-GAPS). A per-note-type card zoom is a later feature (docs/FUTURE_FEATURES.md).
 
 ### 2.3 Spacing, radius, elevation
 
