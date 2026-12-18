@@ -1,6 +1,6 @@
 # AW-CLEAN-a (P19.10, part a): the old look out
 
-**Status:** built and gated; slot pending (after the master's Insights slot); then the report goes to the master (pre-approved: no owner look before merge), MERGE-LOCK and §12.
+**Status:** built, gated, slotted; then the report goes to the master (pre-approved: no owner look before merge), MERGE-LOCK and §12.
 **Branch:** `agent/apple-designer/AW-CLEAN` from origin/main a5e152fc, with main 1ad2fff7 (P18.09 docs) merged in. **Plan:** `notes/apple-designer-plan-23-aw-clean.md` (PLAN-OK master 2026-12-17: option A, no exemption; TemplateDeckOverride kept).
 **Spec:** P19.10 (prompts/phase-19-apple-web.md:43); APPLE_WEB_HANDOFF §9 checks 1–3 and 9; DESIGN_SYSTEM.md §2.2, §5.7.
 **Owner:** "From now onwards, I pre approve any AW-WORK-x requirements, so continue building without asking me" (via the master, PREAPPROVED.md).
@@ -37,8 +37,10 @@ DESIGN_SYSTEM §2.2: the old tokens are deleted and the retired test keeps them 
 - G7: PASS, total 2,455,034 B (−3,907 vs AW-REST; headroom 533,120), startup 541,671 B (−3,863; headroom 43,983).
 - Built CSS (main-CWcDJSgU.css, 112,507 B): 0 retired classes, 0 Tailwind default `text-xs`…`text-3xl`, 0 old vars; `--root-text-size` and `--code-text-size` present.
 
-## Slot
-Pending.
+## Slot (granted by the master; main 7232a50e, his Insights fixes, merged in first: 6d4dda46, clean; retired + tokens + insights vitest 421/421)
+- Walker (`e2e/gallery-walker.spec.ts`): **1157/1157 passed** (4.1 min, 2 workers, first run). Before → after: 1091 → 1157 tests (the old spec's `--list`): +65 = 13 newly walked sections × 5 looks, +1 guard. All 13 pass with no fix.
+- Visual, no update (`PW_VISUAL=1 e2e/gallery.visual.spec.ts`, 524 tests): **524/524 passed, 0 rewritten, tree clean**. Run 1 (1 worker) passed light and dark (359) and was killed by Claude Code at 369 (light-hc heatmap) because the whole machine ran short of memory; 0 had failed. Run 2 re-ran light-hc: 165/165 (6.7 min). No picture moved, as planned: the root is numerically the same, and no gallery section uses the deleted tokens.
+- gallery.a11y, axe.screens, keyboard.flows, windows: running.
 
 ## For the owner (later look; not blocking)
 - TemplateDeckOverride (`options/extras/`) is an unused duplicate: CardsTab wires the same feature. It has its own tests (extras.test.tsx:220). Kept; deleting it is your call.
