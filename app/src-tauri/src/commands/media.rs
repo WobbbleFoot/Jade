@@ -5,7 +5,7 @@
 use jade_core::AppError;
 use tauri::State;
 
-use crate::profile::{AppState, JobRegistry, mutate, with_col, with_col_job};
+use crate::profile::{AppState, JobRegistry, mutate, mutate_job, with_col};
 
 /// Adds a file (paste/drop); returns the final name. (core step P07.01)
 #[tauri::command]
@@ -18,7 +18,8 @@ pub async fn media_add_file(
     with_col(&state, move |col| col.add_media_file(&desired_name, &data)).await
 }
 
-/// Check Media. (core step P07.02)
+/// Check Media. (core step P07.02) A check that rewrites notes broadcasts `op_changes`, so the
+/// other windows and the Undo label refresh (MEDIA-CHECK-OPCHANGES).
 #[tauri::command]
 #[specta::specta]
 pub async fn media_check(
@@ -26,8 +27,8 @@ pub async fn media_check(
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
     job_id: u32,
-) -> Result<jade_core::media::MediaCheckOutput, AppError> {
-    with_col_job(&window, &state, &jobs, job_id, |col, job| {
+) -> Result<jade_core::ops::OpOutput<jade_core::media::MediaCheckOutput>, AppError> {
+    mutate_job(&window, &state, &jobs, job_id, |col, job| {
         col.check_media(job)
     })
     .await
@@ -149,7 +150,11 @@ mod tests {
         .output
     }
 
-    async fn check(st: &AppState, id: u32) -> jade_core::media::MediaCheckOutput {
+    /// The core call `media_check` runs (its `mutate_job` broadcasts what this returns).
+    async fn check_op(
+        st: &AppState,
+        id: u32,
+    ) -> jade_core::ops::OpOutput<jade_core::media::MediaCheckOutput> {
         run_job(
             st,
             &JobRegistry::new(),
@@ -159,6 +164,77 @@ mod tests {
         )
         .await
         .unwrap()
+    }
+
+    async fn check(st: &AppState, id: u32) -> jade_core::media::MediaCheckOutput {
+        check_op(st, id).await.output
+    }
+
+    #[test]
+    fn a_rewriting_check_broadcasts_op_changes_and_a_clean_one_does_not() {
+        // MEDIA-CHECK-OPCHANGES: the rewrite clears undo, so the other windows and the Undo
+        // label must hear about it; a clean second check changes nothing and stays quiet.
+        use crate::profile::ops::op_changes_event;
+        let dir = TempDir::new("test-media-opchanges");
+        let st = open(&dir);
+        tauri::async_runtime::block_on(async {
+            // Windows cannot store `a:b.png`; NFD `e` + combining acute still needs normalising.
+            let (bad, good): (&'static str, &'static str) = if cfg!(windows) {
+                ("cafe\u{301}.png", "caf\u{e9}.png")
+            } else {
+                ("a:b.png", "ab.png")
+            };
+            let nt = basic(&st, None).await;
+            add_note(
+                &st,
+                nt,
+                if cfg!(windows) {
+                    "<img src=\"cafe\u{301}.png\">"
+                } else {
+                    "<img src=\"a:b.png\">"
+                },
+            )
+            .await;
+            // The bad name can't go through `add_media_file` (it normalises), so write it beside
+            // a valid name's path.
+            let good_path = with_col(&st, move |col| col.media_file_path(good))
+                .await
+                .unwrap();
+            let folder = good_path.parent().expect("a media path has a folder");
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join(bad), b"img").unwrap();
+
+            let out = check_op(&st, 6).await;
+            assert_eq!(
+                out.output.renamed,
+                vec![(bad.to_string(), good.to_string())]
+            );
+            let event = op_changes_event(&out, "main").expect("a rewrite broadcasts");
+            assert_eq!(event.op, jade_core::Op::SkipUndo);
+            assert!(
+                event.changes.notes && event.changes.mtime,
+                "{:?}",
+                event.changes
+            );
+            let undo = with_col(&st, |col| Ok(col.undo_status())).await.unwrap();
+            assert_eq!(undo.undo, None, "the rewrite cleared undo");
+
+            let again = check_op(&st, 7).await;
+            assert!(op_changes_event(&again, "main").is_none());
+
+            // r1: a badly named file no note names is copied and its original removed; the
+            // transaction writes no row but clears undo, so it still broadcasts.
+            let orphan = if cfg!(windows) {
+                "orphe\u{301}.png"
+            } else {
+                "c:d.png"
+            };
+            std::fs::write(folder.join(orphan), b"orphan").unwrap();
+            let only_undo = check_op(&st, 8).await;
+            let event = op_changes_event(&only_undo, "main").expect("clearing undo broadcasts");
+            assert_eq!(event.op, jade_core::Op::SkipUndo);
+            assert!(event.changes.mtime, "{:?}", event.changes);
+        });
     }
 
     #[test]

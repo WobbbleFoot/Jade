@@ -69,8 +69,11 @@ impl Collection {
         Ok(path)
     }
 
-    /// Scans notes and templates for missing/unused/badly named files.
-    pub fn check_media(&mut self, job: &JobContext) -> Result<MediaCheckOutput> {
+    /// Scans notes and templates for missing/unused/badly named files. When the check rewrites
+    /// notes (or removes a file that was there before it) the changes are those of its
+    /// `SkipUndo` transaction, which clears undo; otherwise they are empty and the op is
+    /// `CheckMedia` (MEDIA-CHECK-OPCHANGES).
+    pub fn check_media(&mut self, job: &JobContext) -> Result<OpOutput<MediaCheckOutput>> {
         self.check_media_inner(job, &mut |_| Ok(()))
     }
 

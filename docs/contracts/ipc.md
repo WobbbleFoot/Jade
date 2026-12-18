@@ -104,7 +104,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `media_add_file` | desired_name: String, data: Vec<u8> | `String` | P07.01 | Adds a file (paste/drop); returns the final name. |
-| `media_check` | job_id: u32 | `MediaCheckOutput` | P07.02 | Check Media. |
+| `media_check` | job_id: u32 | `OpOutput<MediaCheckOutput>` | P07.02, MEDIA-CHECK-OPCHANGES | Check Media; a rewrite or an undo clear broadcasts `op_changes`. |
 | `media_trash_unused` | names: Vec<String> | `OpOutput<u32>` | P07.02 | Moves unused files to the trash. |
 | `media_restore_trash` | — | `u32` | P07.02 | Restores trashed files. |
 | `media_empty_trash` | — | `u32` | P07.02 | Deletes trashed files. |

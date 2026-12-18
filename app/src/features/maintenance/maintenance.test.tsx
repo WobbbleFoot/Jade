@@ -1,9 +1,12 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import { commands, type AppError } from "../../ipc/bindings";
+import { changes, NO_CHANGES } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
+import { createQueryClient } from "../../ipc/queries";
 import { buildTagTree } from "../../ipc/mock/scenarios/maintenance";
 import type { MaintenanceApi } from "./api";
 import { CheckDatabasePanel } from "./CheckDatabasePanel";
@@ -11,6 +14,7 @@ import { CheckMediaPanel } from "./CheckMediaPanel";
 import { EmptyCardsPanel } from "./EmptyCardsPanel";
 import { FindDuplicatesPanel } from "./FindDuplicatesPanel";
 import { MaintenanceWindow } from "./MaintenanceWindow";
+import { STRINGS } from "./strings";
 import { TagManagerPanel } from "./TagManagerPanel";
 
 const ERR: AppError = { kind: "Db", message: "boom" };
@@ -120,7 +124,17 @@ describe("Check Media", () => {
       mediaCheck: () =>
         Promise.resolve({
           status: "ok" as const,
-          data: { missing: many, unused: [], renamed: [], missingMediaNotes: [1], trashCount: 0 },
+          data: {
+            output: {
+              missing: many,
+              unused: [],
+              renamed: [],
+              missingMediaNotes: [1],
+              trashCount: 0,
+            },
+            changes: NO_CHANGES,
+            op: "checkMedia" as const,
+          },
         }),
     });
     renderThemed(<CheckMediaPanel api={api} />);
@@ -128,6 +142,53 @@ describe("Check Media", () => {
     expect(
       screen.getByRole("button", { name: "Tag Notes With Missing Media" }),
     ).toBeInTheDocument();
+  });
+
+  // MEDIA-CHECK-OPCHANGES r1: the broadcast skips the calling window, so the panel applies the
+  // check's changes itself: a rewrite makes this window's note reads stale, a clean check doesn't.
+  const report = { missing: [], unused: [], renamed: [], missingMediaNotes: [], trashCount: 0 };
+  const staleAfter = async (
+    data: Awaited<ReturnType<MaintenanceApi["mediaCheck"]>>,
+    shown: string,
+  ) => {
+    const client = createQueryClient();
+    const key = ["notes", "get", 1];
+    client.setQueryData(key, { id: 1 });
+    renderThemed(
+      <QueryClientProvider client={client}>
+        <CheckMediaPanel api={withApi({ mediaCheck: () => Promise.resolve(data) })} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(shown)).toBeInTheDocument();
+    return () => client.getQueryState(key)?.isInvalidated;
+  };
+
+  it("a check that rewrote notes refreshes this window's note queries", async () => {
+    const stale = await staleAfter(
+      {
+        status: "ok",
+        data: {
+          output: { ...report, renamed: [["a:b.png", "ab.png"]] },
+          changes: changes("notes", "noteText", "browserTable"),
+          op: "skipUndo",
+        },
+      },
+      STRINGS.checkMedia.renamed(1),
+    );
+    await waitFor(() => {
+      expect(stale()).toBe(true);
+    });
+  });
+
+  it("a clean check leaves this window's queries alone", async () => {
+    const stale = await staleAfter(
+      {
+        status: "ok",
+        data: { output: report, changes: NO_CHANGES, op: "checkMedia" },
+      },
+      STRINGS.checkMedia.okTitle,
+    );
+    expect(stale()).toBe(false);
   });
 });
 

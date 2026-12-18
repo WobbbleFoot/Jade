@@ -261,7 +261,7 @@ crates/core/src/media/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Ser
 crates/core/src/media/mod.rs: pub fn add_media_file(&mut self, desired_name: &str, data: &[u8]) -> Result<String>
 crates/core/src/media/mod.rs: pub fn trash_media_files(&mut self, names: &[String]) -> Result<()>
 crates/core/src/media/mod.rs: pub fn media_file_path(&self, name: &str) -> Result<PathBuf>
-crates/core/src/media/mod.rs: pub fn check_media(&mut self, job: &JobContext) -> Result<MediaCheckOutput>
+crates/core/src/media/mod.rs: pub fn check_media(&mut self, job: &JobContext) -> Result<OpOutput<MediaCheckOutput>>
 crates/core/src/media/mod.rs: pub fn trash_unused_media(&mut self, names: &[String]) -> Result<OpOutput<u32>>
 crates/core/src/media/mod.rs: pub fn restore_media_trash(&mut self) -> Result<u32>
 crates/core/src/media/mod.rs: pub fn empty_media_trash(&mut self) -> Result<u32>
@@ -738,7 +738,7 @@ app/src-tauri/src/commands/maintenance.rs: #[tauri::command] #[specta::specta] p
 app/src-tauri/src/commands/maintenance.rs: #[tauri::command] #[specta::specta] pub async fn maintenance_empty_cards_report( state: State<'_, AppState>, ) -> Result<Vec<jade_core::dbcheck::EmptyCardsNote>, AppError>
 app/src-tauri/src/commands/maintenance.rs: #[tauri::command] #[specta::specta] pub async fn maintenance_remove_empty_cards( window: tauri::Window, state: State<'_, AppState>, card_ids: Vec<jade_core::ids::CardId>, ) -> Result<jade_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_add_file( state: State<'_, AppState>, desired_name: String, data: Vec<u8>, ) -> Result<String, AppError>
-app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_check( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, job_id: u32, ) -> Result<jade_core::media::MediaCheckOutput, AppError>
+app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_check( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, job_id: u32, ) -> Result<jade_core::ops::OpOutput<jade_core::media::MediaCheckOutput>, AppError>
 app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_trash_unused( window: tauri::Window, state: State<'_, AppState>, names: Vec<String>, ) -> Result<jade_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_restore_trash(state: State<'_, AppState>) -> Result<u32, AppError>
 app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_empty_trash(state: State<'_, AppState>) -> Result<u32, AppError>

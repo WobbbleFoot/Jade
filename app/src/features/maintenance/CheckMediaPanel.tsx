@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { useContext, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
 import { Disclosure } from "../../design/primitives/Disclosure";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { toast } from "../../design/primitives/toast-store";
 import type { MediaCheckOutput } from "../../ipc/bindings";
+import { applyChanges } from "../../ipc/queries";
 import { defaultApi, type MaintenanceApi } from "./api";
 import { JobBody, useAutoStart } from "./job";
 import { ListBox, Panel } from "./shared";
@@ -21,7 +23,17 @@ const MAX_ROWS = 200;
  */
 export function CheckMediaPanel({ api = defaultApi }: { api?: MaintenanceApi }) {
   const { job, run } = useJob<MediaCheckOutput>(api);
-  const rerun = () => void run((id) => api.mediaCheck(id));
+  // No client: a test or the gallery.
+  const client = useContext(QueryClientContext);
+  // The check returns an `OpOutput`. Its `op_changes` broadcast skips this window (the origin),
+  // so a rewrite's changes are applied here; the panel shows the report.
+  const rerun = () =>
+    void run(async (id) => {
+      const r = await api.mediaCheck(id);
+      if (r.status !== "ok") return r;
+      if (client) void applyChanges(client, r.data.changes);
+      return { status: "ok" as const, data: r.data.output };
+    });
   useAutoStart(true, rerun);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);

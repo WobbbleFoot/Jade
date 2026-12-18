@@ -125,8 +125,11 @@ export const commands = {
 	tagsSetCollapsed: (tag: string, collapsed: boolean, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("tags_set_collapsed", { tag, collapsed }, options)),
 	/**  Adds a file (paste/drop); returns the final name. (core step P07.01) */
 	mediaAddFile: (desiredName: string, data: number[], options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("media_add_file", { desiredName, data }, options)),
-	/**  Check Media. (core step P07.02) */
-	mediaCheck: (jobId: number, options?: InvokeOptions) => typedError<MediaCheckOutput, AppError>(__TAURI_INVOKE("media_check", { jobId }, options)),
+	/**
+	 *  Check Media. (core step P07.02) A check that rewrites notes broadcasts `op_changes`, so the
+	 *  other windows and the Undo label refresh (MEDIA-CHECK-OPCHANGES).
+	 */
+	mediaCheck: (jobId: number, options?: InvokeOptions) => typedError<OpOutput<MediaCheckOutput>, AppError>(__TAURI_INVOKE("media_check", { jobId }, options)),
 	/**  Moves unused files to the trash. (core step P07.02) */
 	mediaTrashUnused: (names: string[], options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("media_trash_unused", { names }, options)),
 	/**  Restores trashed files. (core step P07.02) */
@@ -2428,7 +2431,7 @@ export type MockCommandHandlers = {
     tagsClearUnused: () => OpOutput<number> | Promise<OpOutput<number>>,
     tagsSetCollapsed: (args: { tag: string; collapsed: boolean }) => OpOutput<null> | Promise<OpOutput<null>>,
     mediaAddFile: (args: { desiredName: string; data: number[] }) => string | Promise<string>,
-    mediaCheck: (args: { jobId: number }) => MediaCheckOutput | Promise<MediaCheckOutput>,
+    mediaCheck: (args: { jobId: number }) => OpOutput<MediaCheckOutput> | Promise<OpOutput<MediaCheckOutput>>,
     mediaTrashUnused: (args: { names: string[] }) => OpOutput<number> | Promise<OpOutput<number>>,
     mediaRestoreTrash: () => number | Promise<number>,
     mediaEmptyTrash: () => number | Promise<number>,

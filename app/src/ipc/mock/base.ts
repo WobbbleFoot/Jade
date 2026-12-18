@@ -67,7 +67,8 @@ export function createStore(dataset: DatasetName): MockStore {
   };
 }
 
-const NO_CHANGES: OpChanges = {
+/** An `OpChanges` with every flag off (a no-op, e.g. a clean Check Media). */
+export const NO_CHANGES: OpChanges = {
   cards: false,
   notes: false,
   decks: false,
@@ -615,12 +616,18 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     // The carrier ledger knows nothing here; the editor scenario keeps one (SEC-UNSAFE-ATTR-b1).
     editorCarriersRemember: () => null,
     editorCarriersKnown: ({ carriers }) => carriers.map(() => false),
+    // Nothing renamed, so like a clean core check: no changes, undo untouched
+    // (MEDIA-CHECK-OPCHANGES; a rewriting check would report `skipUndo` and clear undo).
     mediaCheck: () => ({
-      missing: [],
-      unused: ["old-diagram.png"],
-      renamed: [],
-      missingMediaNotes: [],
-      trashCount: 0,
+      output: {
+        missing: [],
+        unused: ["old-diagram.png"],
+        renamed: [],
+        missingMediaNotes: [],
+        trashCount: 0,
+      },
+      changes: { ...NO_CHANGES },
+      op: "checkMedia",
     }),
     mediaTrashUnused: ({ names }) => op(store, "checkMedia", names.length),
     mediaRestoreTrash: () => 0,
