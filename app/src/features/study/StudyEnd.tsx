@@ -5,10 +5,13 @@
  * whose read failed is absent, never an error or a spinner.
  */
 import { useEffect, useId, useRef, useState } from "react";
+import { useReducedMotion } from "../../design/motion";
 import { Button } from "../../design/primitives/Button";
+import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton } from "../../design/primitives/Skeleton";
 import { TILE_SURFACE } from "../../design/primitives/Tile";
+import { currentLocale } from "../../i18n";
 import { remaining, waitOf } from "../deck/model";
 import { TodayRing } from "../home/TodayRing";
 import type { EndData } from "./end-data";
@@ -89,6 +92,91 @@ function Fact({ value, label, timer }: { value: string; label: string; timer?: b
   );
 }
 
+/**
+ * The sentence split around its one number: the text before it and after it. Null when the
+ * formatted number is not in it exactly once (a translation without it, or with it twice).
+ */
+export function splitAtNumber(sentence: string, number: string): [string, string] | null {
+  const at = sentence.indexOf(number);
+  if (at < 0 || sentence.includes(number, at + 1)) return null;
+  return [sentence.slice(0, at), sentence.slice(at + number.length)];
+}
+
+/** A number as the message formatter writes `#` (the same Intl formatting, the same locale). */
+const formatNumber = (n: number) => new Intl.NumberFormat(currentLocale()).format(n);
+
+/**
+ * One copy of the number in the tick's slot: both share the slot's one grid cell. Transform
+ * (`translate`) and opacity only, on the snappy spring; `--motion-stagger` after the ring's sweep
+ * starts, so the two read as one moment.
+ */
+const TICK_COPY = "col-start-1 row-start-1 transition-[translate,opacity] spring-snappy";
+
+/**
+ * The streak sentence (§5.3). When this session extended the streak (`from`), its number ticks
+ * once from the old value to the new one: the old copy rises out as the new one rises in, inside
+ * a slot sized by the wider copy, so nothing else in the sentence moves. Without a tick (no
+ * `from`, Reduce Motion, or a translation the number can't be found in) it is the plain sentence.
+ */
+function StreakLine({
+  days,
+  from,
+  afterSweep,
+}: {
+  days: number;
+  from: number | null;
+  /** The ring sweeps as the screen opens: start a stagger after it. */
+  afterSweep: boolean;
+}) {
+  const sentence = S.streak(days);
+  // Reduce Motion is the app's `.reduce-motion` class (on <html>), or the resolved preference.
+  const reduced =
+    useReducedMotion() ||
+    (typeof document !== "undefined" &&
+      document.documentElement.classList.contains("reduce-motion"));
+  const parts = from === null || reduced ? null : splitAtNumber(sentence, formatNumber(days));
+  const ticks = parts !== null;
+  const [run, setRun] = useState(false);
+  const slot = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!ticks) return;
+    // Next frame, the frame the ring's sweep starts in: resolve the old copy's place, then move.
+    const frame = requestAnimationFrame(() => {
+      slot.current?.getBoundingClientRect();
+      setRun(true);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [ticks]);
+  const line = "text-lead text-balance text-label-2";
+  if (parts === null || from === null) return <p className={line}>{sentence}</p>;
+  const delay = afterSweep && "delay-(--motion-stagger)";
+  return (
+    <p className={line}>
+      <span className="sr-only">{sentence}</span>
+      <span aria-hidden="true">
+        {parts[0]}
+        <span ref={slot} data-streak-tick="" className="inline-grid overflow-clip tabular-nums">
+          <span
+            data-tick-copy="old"
+            className={cx(TICK_COPY, delay, run && "-translate-y-(--motion-rise) opacity-0")}
+          >
+            {formatNumber(from)}
+          </span>
+          <span
+            data-tick-copy="new"
+            className={cx(TICK_COPY, delay, !run && "translate-y-(--motion-rise) opacity-0")}
+          >
+            {formatNumber(days)}
+          </span>
+        </span>
+        {parts[1]}
+      </span>
+    </p>
+  );
+}
+
 export function StudyEnd({
   data,
   onKeepGoing,
@@ -138,7 +226,7 @@ export function StudyEnd({
     );
   }
 
-  const { summary, streak, congrats, ring, ringFrom, due } = data;
+  const { summary, streak, streakFrom, congrats, ring, ringFrom, due } = data;
   const backToday = (primary: boolean) => (
     <Button
       variant={primary ? "primary" : "plain"}
@@ -188,7 +276,11 @@ export function StudyEnd({
             {summary ? S.heading : STUDY_STRINGS.done.title}
           </h2>
           {streak !== null && streak > 0 && (
-            <p className="text-lead text-balance text-label-2">{S.streak(streak)}</p>
+            <StreakLine
+              days={streak}
+              from={streakFrom}
+              afterSweep={ring !== null && ringFrom !== null}
+            />
           )}
         </div>
         {(summary !== null || congrats !== null || wait !== null) && (
