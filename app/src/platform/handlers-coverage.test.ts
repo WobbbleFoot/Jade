@@ -26,6 +26,7 @@
  */
 import type { MenuAction } from "../ipc/bindings";
 import { MENU_ACTIONS } from "./catalogue";
+import { ACTION_FEATURE, actionShipped } from "./features";
 import { WINDOW_ACTIONS } from "./windows";
 
 type Sources = Readonly<Record<string, string>>;
@@ -50,14 +51,15 @@ const APP_SOURCES: Sources = Object.fromEntries(
 
 /** Actions with no handler yet, and the step that fixes each. Delete an entry when it lands. */
 const KNOWN_GAPS: Readonly<Partial<Record<MenuAction, string>>> = {
-  // ZOOM: View > Zoom In / Out / Actual Size.
-  zoomIn: "ZOOM",
-  zoomOut: "ZOOM",
-  zoomReset: "ZOOM",
-  // AW-REST (P19.09): apple-designer folds Help and Keyboard Shortcuts into its step.
-  openHelp: "AW-REST (P19.09)",
-  showShortcuts: "AW-REST (P19.09)",
+  // Empty: View > Zoom landed in MENU-ZOOM (platform/zoom.ts).
 };
+
+/**
+ * Actions this build does not ship (A-V1-GAPS: Help and Keyboard Shortcuts, `features.json`). The
+ * bus refuses them, so having no handler is right while their flag is off. The exemption lasts
+ * only while off: with the flag on, the action needs a handler like any other.
+ */
+const HIDDEN = (Object.keys(ACTION_FEATURE) as MenuAction[]).filter((a) => !actionShipped(a));
 
 /** Literal dispatches whose handler exists only on another screen, and the step that fixes each. */
 const DISPATCH_GAPS: Readonly<Partial<Record<MenuAction, string>>> = {
@@ -191,9 +193,27 @@ describe("handler coverage ratchet", () => {
     expect(Object.keys(DISPATCH_GAPS).filter((a) => !still.has(a))).toEqual([]);
   });
 
-  it("every catalogue action has a handler or a known-gap entry", () => {
-    const gaps = unhandled(APP_SOURCES).catalogue.filter((a) => !known.includes(a));
+  it("every catalogue action has a handler, a known-gap entry or is switched off", () => {
+    const gaps = unhandled(APP_SOURCES).catalogue.filter(
+      (a) => !known.includes(a) && !(HIDDEN as string[]).includes(a),
+    );
     expect(gaps).toEqual([]);
+  });
+
+  it("the Zoom actions are handled (MENU-ZOOM)", () => {
+    const handled = handledActions(APP_SOURCES);
+    for (const action of ["zoomIn", "zoomOut", "zoomReset"]) expect(handled.has(action)).toBe(true);
+  });
+
+  it("an action is exempt for being switched off only while it is off", () => {
+    for (const action of Object.keys(ACTION_FEATURE) as MenuAction[]) {
+      expect(HIDDEN.includes(action), action).toBe(!actionShipped(action));
+      // With the flag on, the exemption is gone: the same action must have a handler.
+      const exempt = (a: MenuAction) => !actionShipped(a, () => false);
+      const stillExempt = (a: MenuAction) => !actionShipped(a, () => true);
+      expect(exempt(action)).toBe(true);
+      expect(stillExempt(action)).toBe(false);
+    }
   });
 
   it("known gaps are real: an entry that is now handled must be deleted", () => {

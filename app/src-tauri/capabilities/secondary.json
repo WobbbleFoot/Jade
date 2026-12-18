@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "secondary",
-  "description": "Secondary windows (P09.05): core events and window queries plus dragging the overlay title bar. Feature steps add plugin permissions only when a window needs them (ADR-0006).",
+  "description": "Secondary windows (P09.05): core events and window queries plus dragging the overlay title bar and View > Zoom of the window's own webview (MENU-ZOOM). Feature steps add plugin permissions only when a window needs them (ADR-0006).",
   "windows": [
     "add",
     "browse",
@@ -14,6 +14,7 @@
   ],
   "permissions": [
     "core:default",
-    "core:window:allow-start-dragging"
+    "core:window:allow-start-dragging",
+    "core:webview:allow-set-webview-zoom"
   ]
 }

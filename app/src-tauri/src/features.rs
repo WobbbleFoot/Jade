@@ -6,7 +6,8 @@
 //!   `NotImplemented` ("<feature> is not in this build", details `{ "feature": … }`);
 //! * no capability file grants them: [`Features::runtime_grants`] lists what `run()` adds with
 //!   `add_capability` at launch for a feature that is on (least privilege: off = never granted);
-//! * the native menu leaves out File › Sync (`shell::menu::layout_for`);
+//! * the native menu leaves out File › Sync, Help › Help and Help › Keyboard Shortcuts
+//!   (`shell::menu::layout_for`; A-V1-GAPS hides the last two: they have no screen in v1);
 //! * the shell registers `jade-plugin://` only when plugins are on ([`Features::schemes`]).
 //!
 //! The flag is `app/src/platform/features.json`, read at compile time here and imported by the
@@ -30,6 +31,10 @@ const FEATURES_JSON: &str = include_str!("../../src/platform/features.json");
 pub enum Feature {
     Sync,
     Plugins,
+    /// The Help menu's `{app} Help` item (A-V1-GAPS: no help content in v1).
+    Help,
+    /// The Keyboard Shortcuts sheet item (A-V1-GAPS: hidden in v1).
+    Shortcuts,
 }
 
 impl Feature {
@@ -38,6 +43,8 @@ impl Feature {
         match self {
             Feature::Sync => "sync",
             Feature::Plugins => "plugins",
+            Feature::Help => "help",
+            Feature::Shortcuts => "shortcuts",
         }
     }
 
@@ -60,6 +67,8 @@ impl Feature {
 pub struct Features {
     pub sync: bool,
     pub plugins: bool,
+    pub help: bool,
+    pub shortcuts: bool,
 }
 
 /// A capability `run()` adds at launch for a feature that is on: `permissions` (app `cmds-*`
@@ -115,13 +124,17 @@ impl Features {
     pub const ALL_ON: Features = Features {
         sync: true,
         plugins: true,
+        help: true,
+        shortcuts: true,
     };
     pub const ALL_OFF: Features = Features {
         sync: false,
         plugins: false,
+        help: false,
+        shortcuts: false,
     };
 
-    /// Parses a flag file. Anything but exactly `{ "sync": bool, "plugins": bool }` ships every
+    /// Parses a flag file. Anything but exactly `{ "sync", "plugins", "help", "shortcuts": bool }` ships every
     /// feature off: a broken file must never turn one on.
     pub fn parse(json: &str) -> Features {
         // Through an object first: serde also takes a struct from an array (`[true, true]`).
@@ -138,6 +151,8 @@ impl Features {
         match feature {
             Feature::Sync => self.sync,
             Feature::Plugins => self.plugins,
+            Feature::Help => self.help,
+            Feature::Shortcuts => self.shortcuts,
         }
     }
 

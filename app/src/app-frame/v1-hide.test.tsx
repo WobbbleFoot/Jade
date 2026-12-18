@@ -22,12 +22,15 @@ import { DEFAULT_MOUNTS } from "./FrameMounts";
 import { CommandBusContext } from "./useActionHandlers";
 import { type MenuEntry, windowsMenu } from "./windows-menu";
 
-const flags = vi.hoisted(() => ({ sync: false, plugins: false }));
+const flags = vi.hoisted(() => ({ sync: false, plugins: false, help: false, shortcuts: false }));
 vi.mock("../platform/features", async (importOriginal) => {
   const real = await importOriginal<typeof import("../platform/features")>();
+  const featureEnabled = (feature: keyof typeof flags) => flags[feature];
   return {
     ...real,
-    featureEnabled: (feature: "sync" | "plugins") => flags[feature],
+    featureEnabled,
+    // The bus asks `actionShipped`, which in the real module reads the real flags.
+    actionShipped: (action: MenuAction) => real.actionShipped(action, featureEnabled),
   };
 });
 
@@ -87,6 +90,8 @@ async function flushMicrotasks() {
 beforeEach(() => {
   flags.sync = shipped.sync;
   flags.plugins = shipped.plugins;
+  flags.help = shipped.help;
+  flags.shortcuts = shipped.shortcuts;
   closeWindow.loads = 0;
   closeWindow.handlers = 0;
   uninstall = () => undefined;
@@ -196,7 +201,7 @@ function menuActions(entries: readonly MenuEntry[]): MenuAction[] {
 // Above settled()'s own budgets (10 s + 20 s), so its clearer failure comes first.
 describe("v1 ships without sync and plugins (shipped flags)", { timeout: 60_000 }, () => {
   it("the shipped flags are off", () => {
-    expect(shipped).toEqual({ sync: false, plugins: false });
+    expect(shipped).toEqual({ sync: false, plugins: false, help: false, shortcuts: false });
   });
 
   it("calls no sync or plugin command at launch and arms no close sync", async () => {
@@ -263,6 +268,67 @@ describe("v1 ships without sync and plugins (shipped flags)", { timeout: 60_000 
     }
   });
 
+  // A-V1-GAPS: Help and Keyboard Shortcuts have no screen in v1.
+  it("the Windows ••• menu has neither Help nor Keyboard Shortcuts, but keeps the rest of Help", () => {
+    const help = windowsMenu().find((section) => section.menu === "help");
+    expect(menuActions(help?.items ?? [])).toEqual(["showOnboarding", "about"]);
+    for (const section of windowsMenu()) {
+      expect(menuActions(section.items)).not.toContain("openHelp");
+      expect(menuActions(section.items)).not.toContain("showShortcuts");
+    }
+  });
+
+  it("F1 and Ctrl+/ open nothing, and the bus has no way into either", async () => {
+    renderApp();
+    await settled();
+    expect(bus.handles("openHelp")).toBe(false);
+    expect(bus.handles("showShortcuts")).toBe(false);
+    const user = userEvent.setup();
+    const dialogs = screen.queryAllByRole("dialog").length;
+    await user.keyboard("{F1}");
+    await user.keyboard("{Control>}/{/Control}");
+    expect(screen.queryAllByRole("dialog")).toHaveLength(dialogs);
+    // Even a handler registered later (a screen, a plugin) cannot bring them back.
+    const ran = vi.fn();
+    bus.register("openHelp", ran);
+    bus.register("showShortcuts", ran);
+    expect(bus.handles("openHelp")).toBe(false);
+    expect(bus.dispatch("openHelp", "menu")).toBe(false);
+    expect(bus.dispatch("showShortcuts", "palette")).toBe(false);
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it("the palette lists neither Help nor Keyboard Shortcuts", async () => {
+    mockIpc.config.set("onboardingDone", true);
+    renderApp();
+    await settled();
+    // Handlers exist (a screen could register them): the gate, not their absence, hides the rows.
+    bus.register("openHelp", () => undefined);
+    bus.register("showShortcuts", () => undefined);
+    act(() => {
+      bus.dispatch("commandPalette", "menu");
+    });
+    await screen.findByRole("dialog", { name: "Command Palette" });
+    const input = screen.getByRole("combobox", { name: "Search actions and screens" });
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+    const optionNames = () =>
+      within(screen.getByRole("listbox"))
+        .queryAllByRole("option")
+        .map((option) => option.textContent);
+    const user = userEvent.setup();
+    await user.type(input, "keyboard shortcuts");
+    expect(optionNames().filter((name) => /keyboard shortcuts/i.test(name))).toEqual([]);
+    await user.clear(input);
+    await user.type(input, "help");
+    expect(optionNames().filter((name) => /\bhelp\b/i.test(name))).toEqual([]);
+    // Control: an action that is shipped is listed.
+    await user.clear(input);
+    await user.type(input, "check database");
+    expect(optionNames().some((name) => /check database/i.test(name))).toBe(true);
+  });
+
   it("the default mounts hold neither the sync button nor the plugin runtime", () => {
     expect(DEFAULT_MOUNTS.sync).toBeUndefined();
     expect(DEFAULT_MOUNTS.plugins).toBeUndefined();
@@ -270,6 +336,32 @@ describe("v1 ships without sync and plugins (shipped flags)", { timeout: 60_000 
 });
 
 describe("the gate follows the flag", () => {
+  it("a build with Help and Keyboard Shortcuts on lists each once in the Windows menu", async () => {
+    flags.help = true;
+    flags.shortcuts = true;
+    vi.resetModules();
+    const { windowsMenu: menuOn } = await import("./windows-menu");
+    const help = menuOn().find((section) => section.menu === "help");
+    const actions = menuActions(help?.items ?? []);
+    expect(actions.filter((a) => a === "openHelp")).toHaveLength(1);
+    expect(actions.filter((a) => a === "showShortcuts")).toHaveLength(1);
+  });
+
+  it("a flag on lets the bus reach the action again", async () => {
+    flags.help = true;
+    vi.resetModules();
+    const { createCommandBus: make } = await import("../platform/bus");
+    const onBus = make();
+    const ran = vi.fn();
+    onBus.register("openHelp", ran);
+    expect(onBus.handles("openHelp")).toBe(true);
+    expect(onBus.dispatch("openHelp", "menu")).toBe(true);
+    expect(ran).toHaveBeenCalledTimes(1);
+    // Shortcuts stayed off.
+    onBus.register("showShortcuts", ran);
+    expect(onBus.handles("showShortcuts")).toBe(false);
+  });
+
   it("a build with sync and plugins on mounts both and lists Sync in the Windows menu once", async () => {
     flags.sync = true;
     flags.plugins = true;

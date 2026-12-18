@@ -257,6 +257,39 @@ pub(crate) mod tests {
         assert_eq!(holders, Set::from(["main".to_owned()]));
     }
 
+    /// MENU-ZOOM: View > Zoom sets the zoom of the window's own webview, so every window (main
+    /// and each secondary one) holds `core:webview:allow-set-webview-zoom`, and that is the ONLY
+    /// `core:webview:` permission any capability grants (no webview creation, no reparenting, no
+    /// devtools), and no frame label gets it.
+    #[test]
+    fn every_window_may_set_its_zoom_and_no_other_webview_permission_is_granted() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut holders = Set::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let cap: Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let webview: Vec<&str> = cap["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|p| p.as_str())
+                .filter(|p| p.starts_with("core:webview:"))
+                .collect();
+            for p in &webview {
+                assert_eq!(*p, "core:webview:allow-set-webview-zoom", "{path:?}");
+            }
+            if !webview.is_empty() {
+                for w in cap["windows"].as_array().unwrap() {
+                    holders.insert(w.as_str().unwrap().to_owned());
+                }
+            }
+        }
+        let every_window: Set = per_window().keys().cloned().collect();
+        assert!(every_window.contains("main") && every_window.len() > 5);
+        assert_eq!(holders, every_window);
+    }
+
     /// No capability may ever have a `remote` entry, and none may target a frame label. Why it
     /// matters (SEC-S01a): on Windows the frames of our protocols are expected to be kept from
     /// commands because Tauri counts their origin (`http://<scheme>.frame.localhost`) as remote
