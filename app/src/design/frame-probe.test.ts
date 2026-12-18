@@ -162,30 +162,111 @@ describe("the frame probe", () => {
   });
 });
 
-describe("the Linux blur switch (§2.4)", () => {
+describe("the Linux blur trial (§2.4)", () => {
   const linux = () => true;
+  const stored = () => JSON.parse(localStorage.getItem(LADDER_KEY) ?? "null") as unknown;
+  /** Three misses: a step down is due. */
+  const due = (ladder: Ladder) => {
+    for (let i = 0; i < 3; i++) ladder.record(SLOW_WORST);
+  };
 
-  it("on Linux, turns materials opaque once misses step the ladder down to level 1", () => {
+  it("on Linux with blur on, a due step down starts a trial instead: level holds, opaque, nothing stored", () => {
     const ladder = new Ladder(localStorage, linux);
-    for (let i = 0; i < 3; i++) ladder.record(SLOW_WORST);
-    expect([ladder.level, ladder.opaque]).toEqual([2, false]);
-    for (let i = 0; i < 3; i++) ladder.record(SLOW_WORST);
-    expect([ladder.level, ladder.opaque]).toEqual([1, true]);
+    due(ladder);
+    expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([3, true, "trial"]);
+    expect(localStorage.getItem(LADDER_KEY)).toBeNull();
+    expect(new Ladder(localStorage, linux).opaque).toBe(false);
+  });
+
+  it("passes when its five changes miss fewer than three times: blur stays off at the same level, stored", () => {
+    const ladder = new Ladder(localStorage, linux);
+    due(ladder);
+    for (const sample of [SLOW_WORST, OK, SLOW_MEDIAN, OK]) ladder.record(sample);
+    expect(ladder.blur).toBe("trial");
+    expect(localStorage.getItem(LADDER_KEY)).toBeNull();
+    ladder.record(OK);
+    expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([3, true, "off"]);
+    expect(stored()).toEqual({ level: 3, opaque: true, card: 1 });
+    expect(new Ladder(localStorage, linux).opaque).toBe(true);
+  });
+
+  it("fails on its third miss without waiting for five: blur back on, one level down, stored", () => {
+    const ladder = new Ladder(localStorage, linux);
+    due(ladder);
+    for (const sample of [OK, SLOW_WORST, SLOW_MEDIAN]) ladder.record(sample);
+    expect(ladder.blur).toBe("trial");
+    ladder.record(SLOW_WORST);
+    expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([2, false, "on"]);
+    expect(stored()).toEqual({ level: 2, opaque: false, card: 1 });
+  });
+
+  it("runs once a session: after a failed trial, steps down plainly to 1 and 0, never opaque", () => {
+    const ladder = new Ladder(localStorage, linux);
+    due(ladder);
+    due(ladder);
+    expect([ladder.level, ladder.blur]).toEqual([2, "on"]);
+    due(ladder);
+    expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([1, false, "on"]);
+    due(ladder);
+    expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([0, false, "on"]);
+    expect(stored()).toEqual({ level: 0, opaque: false, card: 1 });
+  });
+
+  it("after a passed trial, a later step down is plain and blur stays off", () => {
+    const ladder = new Ladder(localStorage, linux);
+    due(ladder);
+    for (let i = 0; i < 5; i++) ladder.record(OK);
+    due(ladder);
+    expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([2, true, "off"]);
+    expect(stored()).toEqual({ level: 2, opaque: true, card: 1 });
+  });
+
+  it("never runs once blur is stored off: a due step down is plain", () => {
+    localStorage.setItem(LADDER_KEY, '{"level":3,"opaque":true,"card":1}');
+    const ladder = new Ladder(localStorage, linux);
+    expect(ladder.blur).toBe("off");
+    due(ladder);
+    expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([2, true, "off"]);
+    expect(stored()).toEqual({ level: 2, opaque: true, card: 1 });
+  });
+
+  it("a card drop during a trial stores blur on: the trial's opaque is this session's only", () => {
+    const ladder = new Ladder(localStorage, linux);
+    due(ladder);
+    for (let i = 0; i < 3; i++) ladder.recordCard(SLOW_WORST);
+    expect([ladder.card, ladder.opaque, ladder.blur]).toEqual([0, true, "trial"]);
+    expect(stored()).toEqual({ level: 3, opaque: false, card: 0 });
+    expect(new Ladder(localStorage, linux).opaque).toBe(false);
   });
 
   it("never off Linux, even at the instant swap", () => {
     const ladder = new Ladder(localStorage, () => false);
-    for (let i = 0; i < 9; i++) ladder.record(SLOW_WORST);
-    expect([ladder.level, ladder.opaque]).toEqual([0, false]);
+    due(ladder);
+    expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([2, false, "on"]);
+    for (let i = 0; i < 6; i++) ladder.record(SLOW_WORST);
+    expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([0, false, "on"]);
   });
 
-  it("is remembered with the ladder, and reset clears it", () => {
+  it("is remembered with the ladder once a trial passed, and reset clears it", () => {
     const ladder = new Ladder(localStorage, linux);
-    for (let i = 0; i < 6; i++) ladder.record(SLOW_MEDIAN);
+    for (let i = 0; i < 3; i++) ladder.record(SLOW_MEDIAN);
+    for (let i = 0; i < 5; i++) ladder.record(OK);
     expect(new Ladder(localStorage, linux).opaque).toBe(true);
     ladder.reset();
     expect(ladder.opaque).toBe(false);
     expect(new Ladder(localStorage, linux).opaque).toBe(false);
+  });
+
+  it("reset ends a running trial: blur on, level 3, and a new trial can run", () => {
+    const ladder = new Ladder(localStorage, linux);
+    due(ladder);
+    ladder.reset();
+    expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([3, false, "on"]);
+    // The trial's misses are gone too: five fine changes neither pass nor fail anything.
+    for (let i = 0; i < 5; i++) ladder.record(OK);
+    expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([3, false, "on"]);
+    due(ladder);
+    expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([3, true, "trial"]);
   });
 
   it("reads a garbled flag as off", () => {
@@ -218,27 +299,53 @@ describe("the app's screen changes", () => {
 
   it("formats the dev line", () => {
     expect(
-      screenLine({ from: "today", to: "deck", worst: 21.4, median: 15.6, frames: 18, level: 3 }),
-    ).toBe("[motion] screen today→deck worst 22 ms median 16 ms level 3");
+      screenLine({
+        from: "today",
+        to: "deck",
+        worst: 21.4,
+        median: 15.6,
+        frames: 18,
+        level: 3,
+        blur: "on",
+      }),
+    ).toBe("[motion] screen today→deck worst 22 ms median 16 ms level 3 blur on");
   });
 
   it("rounds the dev line up, so a printed budget is never a hidden miss", () => {
     expect(
-      screenLine({ from: "today", to: "deck", worst: 34.4, median: 17.01, frames: 3, level: 3 }),
-    ).toBe("[motion] screen today→deck worst 35 ms median 18 ms level 3");
+      screenLine({
+        from: "today",
+        to: "deck",
+        worst: 34.4,
+        median: 17.01,
+        frames: 3,
+        level: 3,
+        blur: "on",
+      }),
+    ).toBe("[motion] screen today→deck worst 35 ms median 18 ms level 3 blur on");
+  });
+
+  it("ends the dev line with the blur state: on, off or trial", () => {
+    const base = { from: "a", to: "b", worst: 20, median: 16, frames: 3, level: 2 };
+    for (const blur of ["on", "off", "trial"] as const) {
+      expect(screenLine({ ...base, blur })).toBe(
+        `[motion] screen a→b worst 20 ms median 16 ms level 2 blur ${blur}`,
+      );
+    }
   });
 
   it("keeps the last change for the motion lab and prints one line per change in dev builds", () => {
     screenChange([0, 16, 32, 53]);
     expect(motionState()).toEqual({
-      last: { from: "today", to: "deck", worst: 21, median: 16, frames: 3, level: 3 },
+      last: { from: "today", to: "deck", worst: 21, median: 16, frames: 3, level: 3, blur: "on" },
       level: 3,
+      blur: "on",
       lastCard: null,
       cardLevel: 1,
     });
     expect(info).toHaveBeenCalledTimes(1);
     expect(info).toHaveBeenCalledWith(
-      "[motion] screen today→deck worst 21 ms median 16 ms level 3",
+      "[motion] screen today→deck worst 21 ms median 16 ms level 3 blur on",
     );
   });
 
@@ -256,13 +363,37 @@ describe("the app's screen changes", () => {
     expect(motionState().level).toBe(2);
   });
 
-  it("on Linux at level 1 turns the root's materials opaque; reset turns them back", () => {
+  it("on Linux a due step down puts opaque on the root as a trial, stores nothing; reset takes it off", () => {
     root.classList.add("platform-linux");
-    for (let i = 0; i < 6; i++) screenChange(SLOW);
+    for (let i = 0; i < 3; i++) screenChange(SLOW);
     expect(root.classList.contains(OPAQUE_CLASS)).toBe(true);
+    expect([motionState().level, motionState().blur, motionState().last?.blur]).toEqual([
+      3,
+      "trial",
+      "trial",
+    ]);
+    expect(info).toHaveBeenLastCalledWith(
+      "[motion] screen today→deck worst 50 ms median 50 ms level 3 blur trial",
+    );
+    expect(localStorage.getItem(LADDER_KEY)).toBeNull();
     resetLadder();
     expect(root.classList.contains(OPAQUE_CLASS)).toBe(false);
-    expect(motionState().level).toBe(3);
+    expect([motionState().level, motionState().blur]).toEqual([3, "on"]);
+  });
+
+  it("on Linux a passed trial keeps the root opaque; a failed one takes it off a level lower", () => {
+    root.classList.add("platform-linux");
+    for (let i = 0; i < 3; i++) screenChange(SLOW);
+    for (let i = 0; i < 5; i++) screenChange([0, 16, 32]);
+    expect(root.classList.contains(OPAQUE_CLASS)).toBe(true);
+    expect([motionState().level, motionState().blur]).toEqual([3, "off"]);
+    resetLadder();
+    for (let i = 0; i < 6; i++) screenChange(SLOW);
+    expect(root.classList.contains(OPAQUE_CLASS)).toBe(false);
+    expect([motionState().level, motionState().blur]).toEqual([2, "on"]);
+    expect(info).toHaveBeenLastCalledWith(
+      "[motion] screen today→deck worst 50 ms median 50 ms level 2 blur on",
+    );
   });
 
   it("off Linux the materials stay", () => {
@@ -401,6 +532,7 @@ describe("the app's card changes", () => {
     expect(motionState()).toEqual({
       last: before.last,
       level: 3,
+      blur: "on",
       lastCard: { worst: 21, median: 16, frames: 3, level: 1 },
       cardLevel: 1,
     });

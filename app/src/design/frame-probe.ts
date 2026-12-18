@@ -7,9 +7,12 @@
  * - `Ladder` is the device's motion level: 3 full, 2 without the shared title, 1 fade only,
  *   0 instant swap. When 3 of the last 5 recorded changes miss the budget it steps down one level.
  *   It is a UI preference kept in `localStorage`, never core data.
- * - The Linux blur switch (§2.4): on Linux, a step down to level 1 or below turns every material
- *   opaque (`OPAQUE_CLASS` on <html>, the same tokens as Reduce Transparency), remembered with
- *   the level. Reset clears both.
+ * - The Linux blur trial (§2.4): on Linux with blur on, the first step down due in a session runs
+ *   a trial instead: materials go opaque (`OPAQUE_CLASS` on <html>, the same tokens as Reduce
+ *   Transparency) for the next `LADDER_WINDOW` changes. Fewer than `LADDER_MISSES` misses: blur
+ *   was the cost, so opaque is kept and stored at the same level. That many misses: blur comes
+ *   back and the ladder steps down. One trial a session; nothing is stored while it runs. Reset
+ *   ends it and clears both.
  * - The card ladder (AW-MOTION-c), beside it and separate: Study's next card fades (card level 1)
  *   or swaps at once (0), stepping to 0 on 3 misses of the last 5 card changes (§5.3).
  * - The app's side: `probeScreen` and `probeCard` time one screen or card change for the ladder,
@@ -29,6 +32,8 @@ export const FULL_MOTION = 3;
 export const CARD_FADE = 1;
 /** On <html>: materials opaque because blur proved slow here (tokens.css, beside Reduce Transparency). */
 export const OPAQUE_CLASS = "materials-opaque";
+/** Blur on, off (opaque materials, stored), or a trial running this session with blur off. */
+export type BlurState = "on" | "off" | "trial";
 
 export interface FrameSample {
   /** The longest time between two frames (ms). */
@@ -107,8 +112,12 @@ function read(store: Store | null): { level: number; opaque: boolean; card: numb
 
 export class Ladder {
   level: number;
-  /** Materials opaque: blur proved slow on this Linux device (§2.4). */
+  /** Materials opaque this session: blur proved slow on this Linux device, or a trial runs (§2.4). */
   opaque: boolean;
+  /** The stored opaque flag: only a trial's outcome, never the trial's own opaque. */
+  private savedOpaque: boolean;
+  /** The blur trial: running (its changes so far are in `window`), or already run this session. */
+  private trial: "none" | "running" | "done" = "none";
   /** The card level: 1 the next card fades in, 0 it swaps in at once. Never moved by screens. */
   card: number;
   /** Whether each of the last changes (at most `LADDER_WINDOW`) missed. */
@@ -122,6 +131,12 @@ export class Ladder {
     private readonly linux: () => boolean = () => false,
   ) {
     ({ level: this.level, opaque: this.opaque, card: this.card } = read(store));
+    this.savedOpaque = this.opaque;
+  }
+
+  get blur(): BlurState {
+    if (this.trial === "running") return "trial";
+    return this.opaque ? "off" : "on";
   }
 
   /** Records one card change's frames; on the `LADDER_MISSES`th miss of the window, drops to 0. */
@@ -133,13 +148,41 @@ export class Ladder {
     this.save();
   }
 
-  /** Records one change's frames; on the `LADDER_MISSES`th miss of the window, steps down. */
+  /**
+   * Records one change's frames; on the `LADDER_MISSES`th miss of the window, steps down, or on
+   * Linux with blur on, the first time this session, starts the blur trial instead (§2.4).
+   */
   record(sample: Pick<FrameSample, "worst" | "median">): void {
     this.window = [...this.window, missed(sample)].slice(-LADDER_WINDOW);
-    if (this.level === 0 || this.window.filter(Boolean).length < LADDER_MISSES) return;
-    this.level -= 1;
+    const misses = this.window.filter(Boolean).length;
+    if (this.trial === "running") {
+      if (misses >= LADDER_MISSES) {
+        // Slow with blur off too: blur wasn't the cost. Blur back, and step down as before.
+        this.trial = "done";
+        this.opaque = false;
+        this.stepDown();
+      } else if (this.window.length === LADDER_WINDOW) {
+        // Fine with blur off: blur was the cost. Keep it off, at the same level.
+        this.trial = "done";
+        this.savedOpaque = true;
+        this.window = [];
+        this.save();
+      }
+      return;
+    }
+    if (this.level === 0 || misses < LADDER_MISSES) return;
+    if (this.trial === "none" && !this.opaque && this.linux()) {
+      this.trial = "running";
+      this.opaque = true;
+      this.window = [];
+      return;
+    }
+    this.stepDown();
+  }
+
+  private stepDown(): void {
+    this.level = Math.max(0, this.level - 1);
     this.window = [];
-    if (this.level <= 1 && this.linux()) this.opaque = true;
     this.save();
   }
 
@@ -147,6 +190,8 @@ export class Ladder {
   reset(): void {
     this.level = FULL_MOTION;
     this.opaque = false;
+    this.savedOpaque = false;
+    this.trial = "none";
     this.card = CARD_FADE;
     this.window = [];
     this.cardWindow = [];
@@ -161,7 +206,7 @@ export class Ladder {
     try {
       this.store?.setItem(
         LADDER_KEY,
-        JSON.stringify({ level: this.level, opaque: this.opaque, card: this.card }),
+        JSON.stringify({ level: this.level, opaque: this.savedOpaque, card: this.card }),
       );
     } catch {
       // Full or refused: the level holds for this session only.
@@ -175,6 +220,8 @@ export interface ScreenSample extends FrameSample {
   to: string;
   /** The ladder's level once the change was recorded. */
   level: number;
+  /** The blur state once the change was recorded. */
+  blur: BlurState;
 }
 
 /** One timed card change; `level` is the card level once it was recorded. */
@@ -187,12 +234,14 @@ const root = () => document.documentElement;
 /** The app's ladder: this device's level, read once the probe loads. */
 export const ladder = new Ladder(deviceStore(), () => root().classList.contains("platform-linux"));
 
-/** What the motion lab shows: the last screen and card changes, and both levels. */
+/** What the motion lab shows: the last screen and card changes, both levels and the blur state. */
 export interface MotionState {
   /** The last timed screen change. */
   last: ScreenSample | null;
   /** The screen level (3 full … 0 instant). */
   level: number;
+  /** Blur on, off, or a trial running (§2.4). */
+  blur: BlurState;
   /** The last timed card change. */
   lastCard: CardSample | null;
   /** The card level (1 fade, 0 instant). */
@@ -202,6 +251,7 @@ export interface MotionState {
 let state: MotionState = {
   last: null,
   level: ladder.level,
+  blur: ladder.blur,
   lastCard: null,
   cardLevel: ladder.card,
 };
@@ -209,7 +259,7 @@ const listeners = new Set<() => void>();
 
 function changed(next: Pick<MotionState, "last" | "lastCard">): void {
   root().classList.toggle(OPAQUE_CLASS, ladder.opaque);
-  state = { ...next, level: ladder.level, cardLevel: ladder.card };
+  state = { ...next, level: ladder.level, blur: ladder.blur, cardLevel: ladder.card };
   for (const listener of listeners) listener();
 }
 root().classList.toggle(OPAQUE_CLASS, ladder.opaque);
@@ -229,7 +279,7 @@ const upMs = (n: number) => String(Math.ceil(n));
 
 /** The dev console line for one screen change. */
 export function screenLine(s: ScreenSample): string {
-  return `[motion] screen ${s.from}→${s.to} worst ${upMs(s.worst)} ms median ${upMs(s.median)} ms level ${String(s.level)}`;
+  return `[motion] screen ${s.from}→${s.to} worst ${upMs(s.worst)} ms median ${upMs(s.median)} ms level ${String(s.level)} blur ${s.blur}`;
 }
 
 /** The dev console line for one card change (`level` is the card level). */
@@ -247,7 +297,7 @@ export function probeScreen(from: string, to: string): (ran: boolean) => void {
     const sample = probe.stop();
     if (!ran || sample.frames === 0) return;
     ladder.record(sample);
-    const last = { from, to, ...sample, level: ladder.level };
+    const last = { from, to, ...sample, level: ladder.level, blur: ladder.blur };
     // eslint-disable-next-line no-console -- the dev-only motion line (§2.5); none in production.
     if (import.meta.env.DEV) console.info(screenLine(last));
     changed({ last, lastCard: state.lastCard });

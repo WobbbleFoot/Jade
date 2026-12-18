@@ -104,4 +104,27 @@ describe("the motion lab's frame-time panel", () => {
     expect(panel().getByText("Level").nextElementSibling).toHaveTextContent("3");
     expect(cardPanel().getByText("Level").nextElementSibling).toHaveTextContent("1");
   });
+
+  it("shows the blur state: on, a trial on Linux, off once the trial passed", () => {
+    const root = document.documentElement;
+    root.classList.add("platform-linux");
+    try {
+      renderThemed(<MotionLab />);
+      const blur = () => panel().getByText("Blur").nextElementSibling;
+      expect(blur()).toHaveTextContent("on");
+      act(() => {
+        for (let i = 0; i < 3; i++) screenChange([0, 50, 100]);
+      });
+      expect(blur()).toHaveTextContent("trial");
+      act(() => {
+        for (let i = 0; i < 5; i++) screenChange([0, 16, 32]);
+      });
+      expect(blur()).toHaveTextContent("off");
+      expect(panel().getByText("Level").nextElementSibling).toHaveTextContent("3");
+      // The card readout has no blur item.
+      expect(cardPanel().queryByText("Blur")).toBeNull();
+    } finally {
+      root.classList.remove("platform-linux");
+    }
+  });
 });
