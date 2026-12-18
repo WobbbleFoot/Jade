@@ -1,11 +1,49 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defaultAllowedOrigins, defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
+import { buildStamp } from "./src/config/build-stamp";
 
 const host = process.env["TAURI_DEV_HOST"];
+
+/**
+ * This build's stamp, `<version>+<git short sha>` (MOTION-LADDER-RESET): `__JADE_BUILD__` and
+ * index.html's `<meta name="jade-build">`. Without git it is the version alone, never an error.
+ */
+const appDir = fileURLToPath(new URL(".", import.meta.url));
+const { version } = JSON.parse(readFileSync(`${appDir}package.json`, "utf8")) as {
+  version: string;
+};
+const JADE_BUILD = buildStamp(version, () =>
+  execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+    cwd: appDir,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }),
+);
+
+/**
+ * `<meta name="jade-build">` first in index.html's head, so appearance-boot.js (parser-blocking,
+ * in the head) can read it; dev server and build alike.
+ */
+function buildStampMeta(): Plugin {
+  return {
+    name: "jade:build-stamp-meta",
+    transformIndexHtml(html, context) {
+      if (context.path !== "/index.html") return html;
+      const tag: HtmlTagDescriptor = {
+        tag: "meta",
+        attrs: { name: "jade-build", content: JADE_BUILD },
+        injectTo: "head-prepend",
+      };
+      return { html, tags: [tag] };
+    },
+  };
+}
 
 /** The screen the main window opens on. */
 const DEFAULT_SCREEN = "/src/features/home/TodayScreen.tsx";
@@ -62,7 +100,10 @@ export default defineConfig(({ mode }) => ({
     babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),
     preloadDefaultScreen(),
+    buildStampMeta(),
   ],
+
+  define: { __JADE_BUILD__: JSON.stringify(JADE_BUILD) },
 
   // Second entry: the sandboxed card frame (P11.03, ADR-0006), served at /src/card-frame/frame.html.
   build: {

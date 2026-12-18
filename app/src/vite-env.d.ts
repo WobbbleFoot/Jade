@@ -8,3 +8,9 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/**
+ * This build's stamp, `<package.json version>+<git short sha>` (the version alone without git),
+ * defined by vite.config.ts (MOTION-LADDER-RESET). Vitest inherits the define.
+ */
+declare const __JADE_BUILD__: string;
