@@ -1,6 +1,6 @@
 # AW-MOTION-c (P19.06c): motion tuned by measurement
 
-**Status:** built, gated, slot in progress. Then the master's review, MERGE-LOCK and §12.
+**Status:** built, gated, slotted; main 1c6f54cd merged in and re-gated. Waiting for the master's review, then MERGE-LOCK and §12.
 **Branch:** `agent/apple-designer/AW-MOTION-c` (this worktree), from main a56f4937; the six parts are merged in as separate helper branches. **Plan:** `notes/apple-designer-plan-24-motion-c.md` (PLAN-OK, master [d69ce4], 2026-12-17T23:50Z, three conditions; the re-split of m1/m2/m3 and two design calls OK'd 2026-12-18 ~10:35Z).
 **Source:** the owner's decision via the master (2026-12-17, AskUserQuestion "Automate, I spot-check"): no wait for him at the T480; tune by measurement; Reduce Motion fully respected; a short spot-check list after merge.
 
@@ -45,8 +45,49 @@ Non-test lines: +620 / −98 over 11 files (frame-probe 202, reveal 127, Reviewe
   - After the fix (repeat 2, 1 worker, load 15–20): **6/6 passed**.
 - **No WebKit-only engine failure**, so no skip and nothing for OPEN_QUESTIONS.
 
-**Part 2, pictures:** PENDING.
-**Part 3, measurements:** PENDING.
+**Part 2, pictures** (1 worker; load 7.5 → 12):
+- Walker: **1178/1178** (9.7 min).
+- Full no-update visual pass (`PW_VISUAL=1`): 529 passed, 4 failed (26.1 min). The 4 are **motion-lab light, dark, light-hc and reduced-motion only** (~97k px each), the one planned move. The total is 533 tests: 524 plus the 9 custom-script pictures main gained.
+- Before re-shooting I changed one class myself: both MotionLab readouts use `grid-cols-5`, so the card readout's Worst/Median/Frames/Level sit under the screen readout's. m3 had 5 columns against 4, which put them out of line.
+- Re-shot with `--grep motion-lab` (`--list`: 4). 4 pictures were written and nothing else in the tree changed.
+- Raw diff against main: light 99,106 px, dark 99,124, light-hc 99,106, reduced-motion 99,106. All of it is in rows 548–720 (the readout row and the new card readout); rows 0–547 are identical. I viewed light (before and after) and dark. Committed 76a72edb.
+- No contact sheet: one dev-gallery section moved, and the before/after above is the whole story.
+- gallery.a11y + axe.screens + keyboard.flows: **576/576** (10.0 min). This includes axe on the lab's new "Card-change probe" region.
+
+**Part 3, measurements** (1 worker; load 6.7–8.9 from other sessions, so not a quiet slot; numbers are the probe's own rounded-up dev lines):
+
+| Change | Chromium 1× | Chromium 4× | WebKit 1× |
+|---|---|---|---|
+| Study end → Back to Today (5 runs, fresh device each) | all 5: worst 34, median 17, level 3 (on budget) | worst 100–134, median 17–34, level 3 | worst 142–172, median 67–77 |
+| today→deck→today, today→decks→today (scratch loops) | worst 50–100, median 34–50; level 0 by the 8th change | throttle row 19: 9 of 9 missed, level 0 (passes) | worst 107–165, median 30–82; level 0 by the 8th |
+| 20 card changes (card-frames) | worst 34, median 29.5–34; 3 of 4 lines missed → card level 0 | worst 84–117, median 34; 3 misses → 0 | worst 88–99, median 80–99; → 0 |
+
+- **What this shows:** the headless test browsers here render without a GPU, and under this load their frames come at ~30 Hz (a median of 34 ms means every frame is one 60 Hz frame late). They can't judge the reference budget, which is a T480 running WebKitGTK on Wayland. They do prove the mechanics: both ladders step down after 3 misses in 5, a level-0 change prints no line (an instant swap has nothing to time), and the stored levels match the printed ones.
+- **Real WebKitGTK (WEBVIEW-MOTION-PROBE):** no rerun. No worktree has a warm Rust target, so it would have been a cold Tauri build of ~20+ min on a shared machine, and load was 2.64 (over 2) when the Playwright parts ended. This follows the master's rule.
+  - Local r1 numbers (WebKitGTK 2.54.3, Wayland), **not clean** (load ~28, window unfocused), p50/p95 ms: blur 17/23, no blur 17/22.
+  - CI's probe on main run 50292893847 (5edf2fd8), p50/p95 ms:
+    - Linux WebKitGTK 2.52.6 under xvfb, software rendering: blur 48/147, no blur 28/205.
+    - macOS: blur 17/19, no blur 17/20.
+    - Windows WebView2: 15.6/15.7 for both.
+  - **No measured engine shows blur as the cost.** So on a slow Linux device the trial will usually fail: blur comes back and the ladder steps down as before. The price is one window of 5 screen changes with opaque materials. A device where blur does cost frames keeps its motion and loses only the blur, which was the point of m3.
+- **No cold-build follow-up proposed.** The trial measures on each user's device. If the owner wants the clean local number, it is a probe run at a quiet hour (load < 2, window focused).
+
+**After the slot, main moved twice** (a56f4937 → ac4c1217 → 1c6f54cd: SEC-IMPORT-HARDEN, UNDO-MENU, BROWSE-EDIT, MENU-ZOOM, MENU-HIDE-DEAD). Both merges were clean (68d2e653, 132b9c17), with no markers on the merged files. Re-gated on the final tree:
+- tsc 0 on both configs.
+- Vitest: design + dev-gallery + app-frame + study + home + deck **2231/2231** on ac4c1217; app-frame + design + dev-gallery 1567/1567 on 1c6f54cd.
+- `GATES quick: PASS G0 G1 G8` (115 s).
+- **G7 total 2,494,920 B (+6,288 vs main 1c6f54cd's 2,488,632, measured in c1-head; headroom 493,234), startup 546,010 B (+583 vs 545,427; headroom 39,644).**
+- e2e on ac4c1217 (nav + card-frames + reviewer, both projects): 44 passed, 5 skipped (CDP). e2e/nav on 1c6f54cd: 36 passed, 4 skipped (v1-hide now runs in WebKit too).
 
 ## Spot-check list for the owner (after merge; not blocking)
-PENDING (5 items).
+He uses the app normally; each item says what he should see and what would be wrong.
+1. **Today → a deck → Back, then scroll Today down and up twice.** Should see: the deck name glides into the deck page's title, and Back settles calmly. Tiles below the fold fade up the first time they come into view, and not again. Wrong: a stutter or blank frame, the name jumping, or tiles fading in every time.
+2. **Finish a Study session → Back to Today.** Should see: a quick, calm change back to Today with the tiles in place. Wrong: a blank frame, the list jumping, or the tiles rising twice.
+3. **Ten cards in a row, at your own pace.** Should see: each next card fades in quickly, in place, with no movement. Wrong: a card that blinks, shows the old card for a moment, or slides. (If, after a slow moment, cards start appearing with no fade at all, that's the new card ladder stepping down; see the gap above.)
+4. **The first session of a day, after a day you studied.** Should see: on the end screen, the number in "That makes a N-day streak." rolls up once from yesterday's number, and nothing else in the sentence moves. Wrong: the sentence shifts sideways, two numbers overlap visibly, or the number rolls again when you come back to that screen.
+5. **Items 1–4 with Reduce Motion turned on in Jade's settings.** Should see: screens only cross-fade, cards still fade (they don't move), and the streak shows the new number without rolling. Wrong: anything sliding, rising or rolling.
+
+## Later-look list (not built here)
+- **The ladder reset outside dev builds** (above). I recommend a follow-up before v1. A persisted step down never comes back by itself, so one busy spell can switch off the card fade, or a motion level, for good.
+- NAV-COMMIT-RENDER (from AW-MOTION-b, still open): the incoming screen's commit render runs while painting is paused. The scratch loops' 50–100 ms worst gaps are consistent with it, but headless numbers can't tell, so it needs the real webview.
+- `jade.motion-ladder.v1` keeps its name although its shape grew a field. Old saves read fine, so no bump is needed now.
