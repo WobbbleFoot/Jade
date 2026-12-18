@@ -193,6 +193,32 @@ describe("StudySession", () => {
     expect(t.answers.map((a) => a.cardId)).toEqual([1]);
   });
 
+  // AW-CLEAN-c1/c2: a grade held off by an Undo, by key or from the frame, reaches no backend.
+  it("a grade during an Undo or Redo is not sent", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    let finish = (): void => undefined;
+    const work = t.session.whileReverting(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    t.session.reveal();
+    t.tick(1000);
+    t.session.answerFromFrame("good");
+    t.session.answer("good");
+    await settle();
+    expect(t.answers).toHaveLength(0);
+    expect(t.snap().phase).toBe("answer");
+    finish();
+    await work;
+    t.session.answer("good");
+    await settle();
+    expect(t.answers).toHaveLength(1);
+  });
+
   it("another change (bury, flag, edit) ends the redo chain", async () => {
     const t = setup(4);
     await t.session.start();

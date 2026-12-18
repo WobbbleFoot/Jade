@@ -5,7 +5,7 @@ import { connectKeyPort } from "../../card-frame/test-key-port";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import type { OpOutput } from "../../ipc/bindings";
+import type { commands, OpOutput } from "../../ipc/bindings";
 import { createCommandBus } from "../../platform";
 import type { ReviewerActionsApi } from "./actions";
 import { Reviewer } from "./Reviewer";
@@ -21,7 +21,8 @@ const out = <T,>(output: T, op: OpOutput<T>["op"] = "bury") =>
 
 function fakeActions() {
   const calls: string[] = [];
-  const api: ReviewerActionsApi = {
+  // The blind toggle stays in the fake (outside the Study API) so a return to it shows up as a call.
+  const api: ReviewerActionsApi & Pick<typeof commands, "browserToggleMark"> = {
     schedulerBuryOrSuspend: (ids, mode) => {
       calls.push(`bury:${mode}:${ids.join()}`);
       return out(ids.length);
@@ -37,6 +38,14 @@ function fakeActions() {
     browserToggleMark: (ids) => {
       calls.push(`mark:${ids.join()}`);
       return out(ids.length, "toggleMark");
+    },
+    browserAddTags: (ids, tags) => {
+      calls.push(`addTags:${tags}:${ids.join()}`);
+      return out(ids.length, "addTags");
+    },
+    browserRemoveTags: (ids, tags) => {
+      calls.push(`removeTags:${tags}:${ids.join()}`);
+      return out(ids.length, "removeTagsFromNotes");
     },
     notesGet: () => Promise.resolve({ status: "ok", data: null }),
     notesCardIds: (id) => Promise.resolve({ status: "ok", data: [id] }),
@@ -115,7 +124,13 @@ describe("Reviewer actions", () => {
       });
       await act(() => t.session.start());
     }
-    expect(t.calls).toEqual(["flag:red:1", "mark:1", "buryNotes:1", "bury:suspend:1", "remove:1"]);
+    expect(t.calls).toEqual([
+      "flag:red:1",
+      "addTags:marked:1",
+      "buryNotes:1",
+      "bury:suspend:1",
+      "remove:1",
+    ]);
   });
 
   it("Z undoes from the window (reviewer alias)", async () => {
@@ -344,6 +359,35 @@ describe("the undo chip (§5.3 Undo)", () => {
     expect(region).not.toHaveAttribute("tabindex");
   });
 
+  // AW-CLEAN-c1: switching windows blurs the focused element too; that blur must not end the
+  // hand-off, or the reviewer can no longer take focus back when the window returns.
+  it("a window blur keeps the reviewer focusable; the next real blur drops it", async () => {
+    const t = await mount();
+    await finish(t.session);
+    const region = screen.getByRole("region", { name: "Study" });
+    await focusChipAndExpire();
+    expect(region).toHaveAttribute("tabindex", "-1");
+    // jsdom has no OS window focus: the element sees a blur while the document has no focus.
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    act(() => {
+      region.dispatchEvent(new FocusEvent("blur"));
+      region.dispatchEvent(new FocusEvent("blur"));
+    });
+    expect(region).toHaveAttribute("tabindex", "-1");
+    hasFocus.mockReturnValue(true);
+    act(() => {
+      region.focus();
+    });
+    expect(region).toHaveFocus();
+    // A click on empty bar space (the document keeps focus) still ends it, with one listener.
+    const remove = vi.spyOn(region, "removeAttribute");
+    act(() => {
+      region.blur();
+    });
+    expect(region).not.toHaveAttribute("tabindex");
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
   it("hands focus to the error screen's Try again when it goes while focused there", async () => {
     const t = await mount();
     // The answer is saved; the queue refresh after it fails: the error screen, the chip still live.
@@ -425,9 +469,9 @@ describe("the undo chip (§5.3 Undo)", () => {
     expect(bar()).toHaveAttribute("aria-valuenow", "33");
   });
 
-  // AW-REF-c1 r2: the mark is saved (a new change, the redo chain ends) even when reading the note
-  // back for the toast fails afterwards.
-  it("after Undo, a saved mark ends Redo even when re-reading the note fails", async () => {
+  // AW-REF-c1 r2: a saved mark is a new change, so the redo chain ends. (AW-CLEAN-c1: the note is
+  // read before the write now; a failed read writes nothing, see the next test.)
+  it("after Undo, a saved mark ends Redo", async () => {
     const t = await mount();
     t.api.collectionUndo = () => {
       t.calls.push("undo");
@@ -438,8 +482,6 @@ describe("the undo chip (§5.3 Undo)", () => {
       t.calls.push("redo");
       return out(null, "answerCard");
     };
-    t.api.notesGet = () =>
-      Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } });
     const bar = () => screen.getByRole("progressbar", { name: "Session progress" });
     await answer(t.session);
     await answer(t.session);
@@ -459,8 +501,24 @@ describe("the undo chip (§5.3 Undo)", () => {
     });
     await wait(0);
     await wait(0);
-    expect(t.calls).toEqual(["undo", "mark:2", "redo"]);
+    expect(t.calls).toEqual(["undo", "addTags:marked:2", "redo"]);
     expect(bar()).toHaveAttribute("aria-valuenow", "33");
+  });
+
+  // AW-CLEAN-c1: the mark used to be written before a read-back that could fail, so the error toast
+  // ("the card is unchanged") came with no Undo for a change that was made.
+  it("a mark whose note read fails shows the error toast and writes nothing", async () => {
+    const t = await mount();
+    t.api.notesGet = () =>
+      Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } });
+    act(() => {
+      t.bus.dispatch("toggleMark", "keyboard");
+    });
+    expect(
+      (await screen.findAllByText("That didn’t work. The card is unchanged; try again.")).length,
+    ).toBeGreaterThan(0);
+    expect(t.calls).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   // AW-REF-c1 r2: Z, then 3 before the collection's undo returns. The undo reverts the answer the
@@ -512,6 +570,47 @@ describe("the undo chip (§5.3 Undo)", () => {
     await wait(0);
     expect(historyIds()).toEqual([1, 2]);
     expect(bar()).toHaveAttribute("aria-valuenow", "67");
+  });
+
+  // AW-CLEAN-c2: a grade the session refuses while an Undo runs still belongs to the reviewer:
+  // Space must not scroll the card area, and the key must not go on to other handlers.
+  it("Space and 3 while an Undo is in flight send no answer and are still consumed", async () => {
+    const t = await mount();
+    let finishUndo = (): void => undefined;
+    t.api.collectionUndo = () => {
+      t.calls.push("undo");
+      return new Promise((resolve) => {
+        finishUndo = () => {
+          void out(null, "answerCard").then(resolve);
+        };
+      });
+    };
+    await answer(t.session);
+    expect(t.answers).toHaveLength(1);
+    act(() => {
+      t.session.reveal();
+    });
+    const press = (key: string) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      act(() => {
+        window.dispatchEvent(event);
+      });
+      return event;
+    };
+    press("z");
+    await wait(0);
+    expect(t.calls).toEqual(["undo"]);
+    const space = press(" ");
+    const three = press("3");
+    await wait(0);
+    await act(() => t.session.idle());
+    expect(t.answers).toHaveLength(1);
+    expect(space.defaultPrevented).toBe(true);
+    expect(three.defaultPrevented).toBe(true);
+    act(() => {
+      finishUndo();
+    });
+    await wait(0);
   });
 
   it("an Undo of something else leaves the answers counted", async () => {
@@ -663,6 +762,11 @@ describe("keys on the bar's buttons", () => {
 });
 
 describe("CardTimer", () => {
+  // AW-CLEAN-c1: a throw before the inline switch back must not leave later tests on fake timers.
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("counts per card and restarts on the next one", () => {
     vi.useFakeTimers();
     let now = 0;

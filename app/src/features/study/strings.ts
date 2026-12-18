@@ -3,6 +3,7 @@
  * module with message lookups; keep the keys stable.
  */
 import { currentLocale } from "../../i18n";
+import { t as browserT } from "../../i18n/ns/browser";
 import { t } from "../../i18n/ns/study";
 import type { NextDayWhen } from "../../ipc/bindings";
 import type { Wait } from "../deck/model";
@@ -145,6 +146,9 @@ export const STUDY_STRINGS = {
     suspend: t("study.ops.suspend"),
     setFlag: t("study.ops.setFlag"),
     toggleMark: t("study.ops.toggleMark"),
+    // The Study mark adds or removes the "marked" tag: its undo is named like the Browse tag ops.
+    addTags: browserT("browser.actions.tagsDialog.addTitle"),
+    removeTagsFromNotes: browserT("browser.actions.tagsDialog.removeTitle"),
     removeNotes: t("study.ops.removeNotes"),
     updateNote: t("study.ops.updateNote"),
     default: t("study.ops.default"),

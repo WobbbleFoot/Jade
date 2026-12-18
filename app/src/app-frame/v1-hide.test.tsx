@@ -7,7 +7,7 @@
  */
 import { invoke as coreInvoke } from "@tauri-apps/api/core";
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
@@ -75,6 +75,7 @@ let recording: boolean;
 let pending: Map<number, string>;
 let bus: CommandBus;
 let uninstall: () => void;
+let mockIpc: ReturnType<typeof installMockIpc>;
 
 /** Lets queued promise callbacks run (microtasks only, no timer). */
 async function flushMicrotasks() {
@@ -89,7 +90,7 @@ beforeEach(() => {
   closeWindow.loads = 0;
   closeWindow.handlers = 0;
   uninstall = () => undefined;
-  installMockIpc("?dataset=typical");
+  mockIpc = installMockIpc("?dataset=typical");
   // Every IPC call the page makes goes through this one function (`@tauri-apps/api/core`).
   const internals = (
     window as unknown as {
@@ -219,17 +220,32 @@ describe("v1 ships without sync and plugins (shipped flags)", { timeout: 60_000 
     expect(screen.queryByText(/Sync isn.t available/)).toBeNull();
   });
 
+  // AW-CLEAN-c1: opened and typed into for real (palette-v1-hide.test.tsx), with a control that
+  // finds a listed action first; without them this passed with sync switched on.
   it("the palette lists no Sync", async () => {
+    // A returning user: the welcome flow would open over the palette and hide it from the queries.
+    mockIpc.config.set("onboardingDone", true);
     renderApp();
     await settled();
     act(() => {
-      bus.dispatch("find", "menu");
+      bus.dispatch("commandPalette", "menu");
     });
-    await screen.findByRole("combobox", { name: "Search actions and screens" });
+    // Not hidden behind another modal: the queries below would then find no option and pass.
+    await screen.findByRole("dialog", { name: "Command Palette" });
+    const input = screen.getByRole("combobox", { name: "Search actions and screens" });
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+    const optionNames = () =>
+      within(screen.getByRole("listbox"))
+        .queryAllByRole("option")
+        .map((option) => option.textContent);
     const user = userEvent.setup();
-    await user.keyboard("sync");
-    const titles = screen.queryAllByRole("option").map((option) => option.textContent);
-    expect(titles.some((text) => text.startsWith("Sync"))).toBe(false);
+    await user.type(input, "check database");
+    expect(optionNames().some((name) => /check database/i.test(name))).toBe(true);
+    await user.clear(input);
+    await user.type(input, "sync");
+    expect(optionNames().filter((name) => /sync/i.test(name))).toEqual([]);
   });
 
   it("the Windows ••• menu has no Sync and no doubled or edge separator", () => {
