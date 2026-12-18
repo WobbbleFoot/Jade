@@ -18,6 +18,7 @@ import {
   studySummaryHandlers,
 } from "../../ipc/mock/scenarios/study-summary";
 import { createQueryClient } from "../../ipc/queries";
+import { setLocale } from "../../i18n";
 import { createCommandBus } from "../../platform";
 import { todayKey } from "../home/warm";
 import { AppSettingsContext } from "../settings/AppSettings";
@@ -600,6 +601,7 @@ const congrats = (over: Partial<CongratsInfo> = {}): CongratsInfo => ({
 const data = (over: Partial<EndData> = {}): EndData => ({
   summary: { timeSecs: 372, answered: 7, cards: 6, remembered: 6 },
   streak: 12,
+  streakFrom: null,
   congrats: congrats(),
   ring: { done: 7, max: 20 },
   ringFrom: null,
@@ -725,6 +727,133 @@ describe("StudyEnd", () => {
       expect(primaries()).toHaveLength(1);
       unmount();
     }
+  });
+});
+
+describe("the streak ticks once when the session extended it (§5.3, AW-MOTION-c-m4)", () => {
+  /** The frames asked for, run by hand (no real time). */
+  let frames: FrameRequestCallback[] = [];
+  beforeEach(() => {
+    frames = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.documentElement.classList.remove("reduce-motion");
+    setLocale("en");
+  });
+  const nextFrame = () => {
+    act(() => {
+      for (const cb of frames.splice(0)) cb(performance.now());
+    });
+  };
+  const line = () => {
+    const p = document.querySelector<HTMLElement>("p.text-lead");
+    if (!p) throw new Error("no streak line");
+    return p;
+  };
+  const slot = () => document.querySelector("[data-streak-tick]");
+  const copy = (which: "old" | "new") => {
+    const el = document.querySelector(`[data-tick-copy="${which}"]`);
+    if (!el) throw new Error(`no ${which} copy`);
+    return el;
+  };
+
+  it("stacks the old and new number in one slot; the plain sentence is read once", () => {
+    renderEnd(data({ streak: 13, streakFrom: 12 }));
+    const p = line();
+    const tick = slot();
+    expect(tick).not.toBeNull();
+    expect(tick).toHaveClass("inline-grid", "overflow-clip", "tabular-nums");
+    expect(copy("old")).toHaveTextContent(/^12$/);
+    expect(copy("new")).toHaveTextContent(/^13$/);
+    expect(copy("old")).toHaveClass("col-start-1", "row-start-1");
+    expect(copy("new")).toHaveClass("col-start-1", "row-start-1");
+    // One sr-only span with the whole sentence; the visible split copy is hidden from AT.
+    const sr = p.querySelector(".sr-only");
+    expect(sr).toHaveTextContent(/^That makes a 13-day streak\.$/);
+    const visible = tick?.closest('[aria-hidden="true"]');
+    expect(visible?.parentElement).toBe(p);
+    expect(visible?.textContent).toBe("That makes a 1213-day streak.");
+    expect(p.querySelectorAll(":not([aria-hidden='true'] *, [aria-hidden='true'])").length).toBe(1);
+    // The old copy shows at rest; the new one waits below, faded out.
+    expect(copy("old")).not.toHaveClass("opacity-0");
+    expect(copy("new")).toHaveClass("translate-y-(--motion-rise)", "opacity-0");
+    nextFrame();
+    // The next frame: the old copy rises out, the new one rises into place.
+    expect(copy("old")).toHaveClass("-translate-y-(--motion-rise)", "opacity-0");
+    expect(copy("new")).not.toHaveClass("translate-y-(--motion-rise)", "opacity-0");
+    for (const which of ["old", "new"] as const)
+      expect(copy(which)).toHaveClass("transition-[translate,opacity]", "spring-snappy");
+  });
+
+  it("starts a stagger after the ring's sweep; at once without one", () => {
+    const { unmount } = renderEnd(data({ streak: 13, streakFrom: 12, ringFrom: 0.2 }));
+    expect(copy("new")).toHaveClass("delay-(--motion-stagger)");
+    expect(copy("old")).toHaveClass("delay-(--motion-stagger)");
+    unmount();
+    renderEnd(data({ streak: 13, streakFrom: 12, ringFrom: null }));
+    expect(copy("new").className).not.toMatch(/\bdelay-/);
+  });
+
+  it("without streakFrom the line is today's plain sentence: no slot", () => {
+    renderEnd(data({ streak: 13, streakFrom: null }));
+    const p = line();
+    expect(slot()).toBeNull();
+    expect(p.children).toHaveLength(0);
+    expect(p.textContent).toBe("That makes a 13-day streak.");
+    expect(p).toHaveClass("text-lead", "text-balance", "text-label-2");
+  });
+
+  it("finds the number as the locale formats it", () => {
+    setLocale("de", { "study.summary.streak": "{days, plural, other {Serie: # Tage.}}" });
+    renderEnd(data({ streak: 1234, streakFrom: 1233 }));
+    expect(line().querySelector(".sr-only")).toHaveTextContent(/^Serie: 1\.234 Tage\.$/);
+    expect(copy("old")).toHaveTextContent(/^1\.233$/);
+    expect(copy("new")).toHaveTextContent(/^1\.234$/);
+  });
+
+  it.each([
+    ["without the number", "{days, plural, other {Eine lange Serie.}}", "Eine lange Serie."],
+    ["with it twice", "{days, plural, other {# Tage Serie, # Tage.}}", "13 Tage Serie, 13 Tage."],
+  ])("a translation %s gives the plain sentence, no tick", (_, message, plain) => {
+    setLocale("de", { "study.summary.streak": message });
+    renderEnd(data({ streak: 13, streakFrom: 12 }));
+    const p = line();
+    expect(slot()).toBeNull();
+    expect(p.children).toHaveLength(0);
+    expect(p.textContent).toBe(plain);
+  });
+
+  it("under .reduce-motion only the final number shows, with nothing moving", () => {
+    document.documentElement.classList.add("reduce-motion");
+    renderEnd(data({ streak: 13, streakFrom: 12, ringFrom: 0.2 }));
+    const p = line();
+    expect(p.textContent).toBe("That makes a 13-day streak.");
+    expect(slot()).toBeNull();
+    expect(document.querySelector('[data-tick-copy="old"]')).toBeNull();
+    expect(
+      p.querySelector('[class*="transition"], [class*="spring-"], [class*="animate-"]'),
+    ).toBeNull();
+    expect(p.className).not.toMatch(/transition|spring-|animate-/);
+    expect(frames).toHaveLength(1); // the ring's crossfade frame only: the line asks for none
+  });
+
+  it("under the Reduce Motion preference, the same", () => {
+    renderThemed(
+      <StudyEnd
+        data={data({ streak: 13, streakFrom: 12 })}
+        onKeepGoing={vi.fn()}
+        onBackToday={vi.fn()}
+      />,
+      { preferences: { reduceMotion: "on" } },
+    );
+    expect(line().textContent).toBe("That makes a 13-day streak.");
+    expect(slot()).toBeNull();
   });
 });
 

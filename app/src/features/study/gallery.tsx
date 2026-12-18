@@ -135,6 +135,7 @@ function endData(name: StudySummaryCaseName, due: number): EndData {
   return {
     summary,
     streak: streakDays,
+    streakFrom: null,
     congrats: {
       learnRemaining: 0,
       secsUntilNextLearn: 0,
