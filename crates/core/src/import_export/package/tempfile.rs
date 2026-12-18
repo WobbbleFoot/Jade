@@ -36,11 +36,24 @@ impl TempFile {
     /// Creates a new empty file in `dir` (`create_new`, so an existing file or planted symlink is
     /// never reused) and returns it opened for writing.
     pub(crate) fn create_in(dir: &Path, suffix: &str) -> Result<(Self, File)> {
+        Self::create_with(dir, suffix, &OpenOptions::new())
+    }
+
+    /// Like [`Self::create_in`], readable and writable by the user only (mode 0600 on Unix, as
+    /// Anki's `NamedTempFile`), for a file holding the user's collection (SEC-IMPORT-HARDEN).
+    pub(crate) fn create_private_in(dir: &Path, suffix: &str) -> Result<(Self, File)> {
+        let mut options = OpenOptions::new();
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        Self::create_with(dir, suffix, &options)
+    }
+
+    fn create_with(dir: &Path, suffix: &str, options: &OpenOptions) -> Result<(Self, File)> {
         let mut last_err = None;
         for _ in 0..ATTEMPTS {
             let name = format!("{TEMP_PREFIX}{:016x}{suffix}", rand::random::<u64>());
             let path = dir.join(name);
-            match OpenOptions::new().write(true).create_new(true).open(&path) {
+            match options.clone().write(true).create_new(true).open(&path) {
                 Ok(file) => return Ok((Self { path }, file)),
                 Err(err) if err.kind() == io::ErrorKind::AlreadyExists => last_err = Some(err),
                 Err(err) => return Err(err.into()),

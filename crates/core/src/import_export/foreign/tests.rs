@@ -47,7 +47,10 @@ fn expected_due(card: &Value, key: &str) -> Option<i64> {
 fn read(name: &str) -> (PackageVersion, ImportSet) {
     let mut reader = PackageReader::open(&fixture(name)).unwrap();
     let version = reader.version();
-    (version, ImportSet::read_package(&mut reader).unwrap())
+    (
+        version,
+        ImportSet::read_package(&mut reader, &crate::progress::JobContext::none()).unwrap(),
+    )
 }
 
 fn arr(v: &Value) -> &Vec<Value> {
@@ -242,7 +245,7 @@ fn legacy1_package_reads_the_same_collection() {
     );
     let mut reader = PackageReader::open(&path).unwrap();
     assert_eq!(reader.version(), PackageVersion::Legacy1);
-    let set = ImportSet::read_package(&mut reader).unwrap();
+    let set = ImportSet::read_package(&mut reader, &crate::progress::JobContext::none()).unwrap();
     check_against_anki(&set);
 }
 
@@ -338,7 +341,7 @@ fn legacy_collection_with(update: &str, params: &[&dyn rusqlite::ToSql]) -> Resu
         let db = Connection::open(&path).unwrap();
         db.execute(update, params).unwrap();
     }
-    ImportSet::read_collection_file(&path)
+    ImportSet::read_collection_file(&path, &crate::progress::JobContext::none())
 }
 
 /// Sets `usn` on every object of a schema-11 JSON column (`models`, `decks`, `dconf`).
@@ -360,7 +363,7 @@ fn legacy_with_json_usn(column: &str, usn: i64) -> Result<ImportSet> {
         db.execute(&format!("UPDATE col SET {column} = ?1"), [v.to_string()])
             .unwrap();
     }
-    ImportSet::read_collection_file(&path)
+    ImportSet::read_collection_file(&path, &crate::progress::JobContext::none())
 }
 
 #[test]
@@ -676,7 +679,7 @@ fn schema11_field_and_template_ids_are_read_exactly() {
 /// schedVer), as real Anki 26.09.4 wrote them (`tools/parity/gen_apkg_timing.py`).
 fn timing_of(name: &str) -> (Option<u8>, Option<i32>, bool, u8) {
     let mut reader = PackageReader::open(&fixture(name)).unwrap();
-    let set = ImportSet::read_package(&mut reader).unwrap();
+    let set = ImportSet::read_package(&mut reader, &crate::progress::JobContext::none()).unwrap();
     (set.rollover, set.creation_offset, set.sched_v1, set.schema)
 }
 
@@ -713,7 +716,8 @@ fn missing_or_invalid_timing_config_reads_as_missing() {
         db.execute("UPDATE col SET conf = ?1", [conf.to_string()])
             .unwrap();
         drop(db);
-        let set = ImportSet::read_collection_file(&path).unwrap();
+        let set =
+            ImportSet::read_collection_file(&path, &crate::progress::JobContext::none()).unwrap();
         (set.rollover, set.creation_offset, set.sched_v1)
     };
     assert_eq!(read(json!({})), (None, None, true));
@@ -729,4 +733,278 @@ fn missing_or_invalid_timing_config_reads_as_missing() {
         read(json!({"rollover": 0, "creationOffset": 60, "schedVer": 2})),
         (Some(0), Some(60), false)
     );
+}
+
+/// Hostile collections (SEC-IMPORT-HARDEN, audit F3). Module name is the gate G4 selector.
+mod security {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::*;
+    use crate::error::AppErrorKind;
+    use crate::progress::{CancellationToken, JobContext};
+
+    const HANG: Duration = Duration::from_secs(10);
+
+    /// A copy of `package`'s collection, edited by `sql`.
+    fn edited(package: &str, sql: &str) -> (TestDir, PathBuf) {
+        let mut reader = PackageReader::open(&fixture(package)).unwrap();
+        let temp = reader.extract_collection().unwrap();
+        let dir = TestDir::new();
+        let path = dir.file("hostile.anki2");
+        std::fs::copy(temp.path(), &path).unwrap();
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(sql).unwrap();
+        drop(db);
+        (dir, path)
+    }
+
+    /// Reads `path` on another thread; `None` if it is still running after [`HANG`].
+    fn read_or_hang(path: PathBuf, job: JobContext) -> Option<Result<ImportSet>> {
+        read_within(path, job, HANG)
+    }
+
+    /// Like [`read_or_hang`], with its own limit.
+    fn read_within(path: PathBuf, job: JobContext, limit: Duration) -> Option<Result<ImportSet>> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(ImportSet::read_collection_file(&path, &job));
+        });
+        rx.recv_timeout(limit).ok()
+    }
+
+    fn reason(err: &AppError) -> String {
+        err.details.as_ref().unwrap()["reason"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[test]
+    fn a_collection_table_that_is_a_view_is_refused_before_any_query() {
+        // T3: an endless recursive view in place of `notes`; reading it today never ends.
+        let (_dir, path) = edited(
+            "legacy.apkg",
+            "DROP TABLE notes; CREATE VIEW notes AS WITH RECURSIVE r(x) AS \
+             (SELECT 1 UNION ALL SELECT x + 1 FROM r) SELECT x AS id, '' AS guid, 0 AS mid, \
+             0 AS mod, 0 AS usn, '' AS tags, '' AS flds, '' AS sfld, 0 AS csum FROM r;",
+        );
+        let err = read_or_hang(path, JobContext::none())
+            .expect("reading a recursive view hung")
+            .unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::ImportFailed, "{err:?}");
+        assert_eq!(reason(&err), "corrupt");
+        assert!(err.message.contains("notes is not a table"), "{err:?}");
+    }
+
+    #[test]
+    fn a_collection_table_that_is_virtual_is_refused() {
+        let (_dir, path) = edited(
+            "latest.apkg",
+            "DROP TABLE cards; CREATE VIRTUAL TABLE cards USING fts5(x);",
+        );
+        let err = read_or_hang(path, JobContext::none())
+            .expect("reading hung")
+            .unwrap_err();
+        assert_eq!(reason(&err), "corrupt");
+        assert!(err.message.contains("cards is not a table"), "{err:?}");
+    }
+
+    /// The endless view T3 uses, as SQL creating it under the name `notes`.
+    const ENDLESS_NOTES_VIEW: &str = "DROP TABLE notes; CREATE VIEW notes AS WITH RECURSIVE \
+        r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r) SELECT x AS id, '' AS guid, 0 AS mid, \
+        0 AS mod, 0 AS usn, '' AS tags, '' AS flds, '' AS sfld, 0 AS csum FROM r;";
+
+    /// Reads `sql`-edited `package` and expects a refusal containing `expected`, never a hang. With
+    /// `schema_check`, SQLite's own schema check may refuse it first ("malformed database
+    /// schema", SQLite 3.54 compares a row's `type` and `name` with its parsed `sql`); either
+    /// refusal is `corrupt`.
+    fn assert_refused_or(package: &str, sql: &str, expected: &str, schema_check: bool) {
+        let (_dir, path) = edited(package, sql);
+        let err = read_or_hang(path, JobContext::none())
+            .unwrap_or_else(|| panic!("reading hung ({expected})"))
+            .unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::ImportFailed, "{err:?}");
+        assert_eq!(reason(&err), "corrupt");
+        let ours = err.message.contains(expected);
+        let sqlite = schema_check && err.message.contains("malformed database schema");
+        assert!(ours || sqlite, "{err:?}");
+    }
+
+    #[test]
+    fn a_view_whose_schema_row_claims_to_be_a_table_is_refused() {
+        // SQLite builds its schema from the `sql` text, not the row's `type` column.
+        assert_refused_or(
+            "legacy.apkg",
+            &format!(
+                "{ENDLESS_NOTES_VIEW} PRAGMA writable_schema = ON; \
+                 UPDATE sqlite_master SET type = 'table' WHERE name = 'notes'; \
+                 PRAGMA writable_schema = OFF;"
+            ),
+            "notes is not a table",
+            true,
+        );
+    }
+
+    #[test]
+    fn a_view_whose_schema_row_is_renamed_is_refused() {
+        // Nor from the row's `name`: the view is still `notes`.
+        assert_refused_or(
+            "legacy.apkg",
+            &format!(
+                "{ENDLESS_NOTES_VIEW} PRAGMA writable_schema = ON; \
+                 UPDATE sqlite_master SET name = 'innocent', tbl_name = 'innocent' \
+                 WHERE name = 'notes'; PRAGMA writable_schema = OFF;"
+            ),
+            "notes is not a table",
+            true,
+        );
+    }
+
+    #[test]
+    fn a_virtual_table_hidden_behind_a_comment_is_refused() {
+        // SQLite accepts this row, so only our check can refuse it.
+        assert_refused_or(
+            "latest.apkg",
+            "DROP TABLE cards; CREATE VIRTUAL TABLE cards USING fts5(x); \
+             PRAGMA writable_schema = ON; \
+             UPDATE sqlite_master SET sql = 'CREATE /**/ VIRTUAL TABLE cards USING fts5(x)' \
+             WHERE name = 'cards'; PRAGMA writable_schema = OFF;",
+            "cards is not a table",
+            false,
+        );
+    }
+
+    /// The legacy fixture plus objects outside the 12 read tables: a virtual table of a module
+    /// this build lacks, an fts5 table with a damaged `_config`, and 40000 views (written as
+    /// schema rows, which takes milliseconds; `CREATE VIEW` one by one takes minutes).
+    fn many_foreign_objects() -> String {
+        let mut sql = String::from(
+            "PRAGMA writable_schema = ON; \
+             INSERT INTO sqlite_master (type, name, tbl_name, rootpage, sql) VALUES \
+             ('table', 'alien', 'alien', 0, 'CREATE VIRTUAL TABLE alien USING nosuchmodule(x)'); \
+             PRAGMA writable_schema = OFF; \
+             CREATE VIRTUAL TABLE evil USING fts5(x); \
+             UPDATE evil_config SET v = 999 WHERE k = 'version';",
+        );
+        sql.push_str(
+            "PRAGMA writable_schema = ON; \
+             INSERT INTO sqlite_master (type, name, tbl_name, rootpage, sql) \
+             WITH RECURSIVE r(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM r WHERE i + 1 < 40000) \
+             SELECT 'view', 'extra_' || i, 'extra_' || i, 0, \
+             'CREATE VIEW extra_' || i || ' AS SELECT * FROM notes' FROM r; \
+             PRAGMA writable_schema = OFF;",
+        );
+        sql
+    }
+
+    #[test]
+    fn objects_outside_the_read_tables_do_not_change_the_read() {
+        // Round 2 (b): only the 12 read tables are looked at, so a valid package with these
+        // objects reads as before, and quickly. On 270ba3aa `pragma_table_list` prepared every
+        // view and connected every virtual table first (worse than quadratic: ~18 s for 20000
+        // views with an optimised SQLite, 4x that for 40000), so this hung past the limit. It
+        // ignores those prepare errors (sqlite3.c:146620-146623), so the broken virtual tables
+        // never surfaced there. Loading 40000 schema rows alone takes ~1.4 s optimised, so the
+        // limit leaves room for a debug build on a loaded machine.
+        let (_dir, path) = edited("legacy.apkg", &many_foreign_objects());
+        let set = read_within(path, JobContext::none(), Duration::from_secs(30))
+            .expect("reading hung")
+            .unwrap();
+        let mut reader = PackageReader::open(&fixture("legacy.apkg")).unwrap();
+        let clean = ImportSet::read_package(&mut reader, &JobContext::none()).unwrap();
+        assert_eq!(set.notes, clean.notes);
+        assert_eq!(set.cards, clean.cards);
+    }
+
+    #[test]
+    fn objects_outside_the_read_tables_cannot_stall_a_cancelled_read() {
+        // Round 2 (b), pin: a cancel stops the read promptly. (SQLite 3.54 also runs the
+        // progress handler while parsing, sqlite3.c:37053, so this held on 270ba3aa too; the
+        // plain read above is the red one.)
+        let (_dir, path) = edited("legacy.apkg", &many_foreign_objects());
+        let token = CancellationToken::new();
+        let job = JobContext::new(token.clone(), |_| {});
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(ImportSet::read_collection_file(&path, &job));
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        token.cancel();
+        let result = rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the cancelled read was still running after 20 s");
+        if let Err(err) = result {
+            assert_eq!(err.kind, AppErrorKind::Interrupted, "{err:?}");
+        }
+    }
+
+    #[test]
+    fn a_read_table_with_a_generated_column_is_refused() {
+        // Round 2 (c): a generated `flds` can build any value per row (e.g. 1 GB with printf)
+        // while it is still a plain `table`.
+        assert_refused_or(
+            "legacy.apkg",
+            "CREATE TABLE notes2 AS SELECT * FROM notes; DROP TABLE notes; \
+             CREATE TABLE notes (id integer PRIMARY KEY, guid text NOT NULL, mid integer NOT NULL, \
+             mod integer NOT NULL, usn integer NOT NULL, tags text NOT NULL, \
+             flds text AS (printf('%.*c', 16, 'x')), sfld integer NOT NULL, \
+             csum integer NOT NULL, flags integer NOT NULL, data text NOT NULL); \
+             INSERT INTO notes (id, guid, mid, mod, usn, tags, sfld, csum, flags, data) \
+             SELECT id, guid, mid, mod, usn, tags, sfld, csum, flags, data FROM notes2; \
+             DROP TABLE notes2;",
+            "notes has generated columns",
+            false,
+        );
+    }
+
+    #[test]
+    fn cancelling_the_job_stops_a_running_foreign_query() {
+        // T4: the progress handler turns a cancel into SQLITE_INTERRUPT, reported as Interrupted.
+        let (_dir, path) = edited("legacy.apkg", "");
+        let token = CancellationToken::new();
+        let job = JobContext::new(token.clone(), |_| {});
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = open_foreign(&path, &job).and_then(|db| {
+                db.query_row(
+                    "WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r) \
+                     SELECT count(*) FROM r",
+                    [],
+                    |r| r.get::<_, i64>(0),
+                )
+                .map_err(|err| cancelled_or(sql(err), &job))
+            });
+            let _ = tx.send(result);
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        token.cancel();
+        let err = rx
+            .recv_timeout(HANG)
+            .expect("the cancelled query kept running")
+            .unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::Interrupted, "{err:?}");
+    }
+
+    #[test]
+    fn a_cancelled_job_reads_nothing_and_is_not_corrupt() {
+        let token = CancellationToken::new();
+        token.cancel();
+        let job = JobContext::new(token, |_| {});
+        let mut reader = PackageReader::open(&fixture("legacy.apkg")).unwrap();
+        let err = ImportSet::read_package(&mut reader, &job).unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::Interrupted, "{err:?}");
+    }
+
+    #[test]
+    fn a_live_job_reads_a_valid_package_as_before() {
+        let job = JobContext::new(CancellationToken::new(), |_| {});
+        for name in ["legacy.apkg", "latest.apkg"] {
+            let mut reader = PackageReader::open(&fixture(name)).unwrap();
+            let with_job = ImportSet::read_package(&mut reader, &job).unwrap();
+            let mut reader = PackageReader::open(&fixture(name)).unwrap();
+            let without = ImportSet::read_package(&mut reader, &JobContext::none()).unwrap();
+            assert_eq!(with_job, without, "{name}");
+        }
+    }
 }

@@ -66,7 +66,11 @@ fn with_others(dir: &TestDir, name: &str, preset_other: Vec<u8>) -> std::path::P
 
 fn read(path: &std::path::Path) -> crate::import_export::foreign::ImportSet {
     let mut reader = PackageReader::open(path).unwrap();
-    crate::import_export::foreign::ImportSet::read_package(&mut reader).unwrap()
+    crate::import_export::foreign::ImportSet::read_package(
+        &mut reader,
+        &crate::progress::JobContext::none(),
+    )
+    .unwrap()
 }
 
 fn other_of(

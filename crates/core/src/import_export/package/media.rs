@@ -55,7 +55,8 @@ impl PackageReader {
     }
 
     /// Streams one media file into `out` (zstd-decoded for Latest), verifying the recorded size
-    /// and SHA-1 when present. `None` if the zip lacks the file (some legacy packages list files
+    /// and SHA-1 when present, and refusing a file over [`max_media_bytes`](super::limits::ReadLimits::max_media_bytes) as
+    /// `tooLarge`. `None` if the zip lacks the file (some legacy packages list files
     /// they do not contain). On error `out` may hold partial data and must be discarded.
     pub(crate) fn copy_media(
         &mut self,
@@ -64,7 +65,12 @@ impl PackageReader {
     ) -> Result<Option<u64>> {
         let zstd = self.is_zstd();
         let mut hasher = entry.sha1.map(|_| Sha1::new());
-        let Some(written) = self.copy_entry(&entry.zip_name, out, zstd, hasher.as_mut())? else {
+        // Media is read into memory, so it has its own cap (SEC-IMPORT-HARDEN); past a recorded
+        // size the copy stops at once rather than decoding the rest only to refuse it.
+        let cap = self.limits().max_media_bytes;
+        let Some(written) =
+            self.copy_entry(&entry.zip_name, out, zstd, hasher.as_mut(), cap, entry.size)?
+        else {
             return Ok(None);
         };
         if entry.size.is_some_and(|size| size != written) {
@@ -84,7 +90,8 @@ impl PackageReader {
         Ok(Some(written))
     }
 
-    /// [`Self::copy_media`] into memory.
+    /// [`Self::copy_media`] into memory. Never preallocates from the recorded size, which a
+    /// hostile package controls.
     pub(crate) fn read_media(&mut self, entry: &PackageMediaEntry) -> Result<Option<Vec<u8>>> {
         let mut buf = Vec::new();
         Ok(self.copy_media(entry, &mut buf)?.map(|_| buf))

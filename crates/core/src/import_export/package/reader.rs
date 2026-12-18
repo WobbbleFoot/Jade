@@ -107,9 +107,11 @@ impl PackageReader {
     /// rename stays on one filesystem). The result is checked to be an SQLite file.
     pub(crate) fn extract_collection_in(&mut self, dir: &Path) -> Result<TempFile> {
         let name = collection_file_name(self.version);
-        let (temp, mut file) = TempFile::create_in(dir, ".anki2")?;
+        // 0600 on Unix: the collection holds the user's cards (Anki's `NamedTempFile`).
+        let (temp, mut file) = TempFile::create_private_in(dir, ".anki2")?;
         let zstd = self.is_zstd();
-        let written = self.copy_entry(name, &mut file, zstd, None)?;
+        let cap = self.limits.max_entry_bytes;
+        let written = self.copy_entry(name, &mut file, zstd, None, cap, None)?;
         file.sync_all()?;
         drop(file);
         let Some(written) = written else {
@@ -136,21 +138,25 @@ impl PackageReader {
         )
     }
 
-    /// Streams entry `name` into `out`, zstd-decoding if `zstd`, under the per-entry and
-    /// remaining total caps; feeds `hasher` with the decoded bytes. `None` if absent. On error,
-    /// `out` may hold partial data and must be discarded.
+    /// Streams entry `name` into `out`, zstd-decoding if `zstd`, under `cap`, the per-entry and
+    /// the remaining total caps; feeds `hasher` with the decoded bytes. With a `declared` size,
+    /// the copy stops as soon as more comes out (corrupt) instead of decoding the rest.
+    /// `None` if absent. On error, `out` may hold partial data and must be discarded.
     pub(super) fn copy_entry(
         &mut self,
         name: &str,
         out: &mut dyn Write,
         zstd: bool,
         hasher: Option<&mut Sha1>,
+        cap: u64,
+        declared: Option<u64>,
     ) -> Result<Option<u64>> {
         let remaining = self
             .limits
             .max_total_bytes
             .saturating_sub(self.decoded_total);
-        let limit = self.limits.max_entry_bytes.min(remaining);
+        let limit = self.limits.max_entry_bytes.min(cap).min(remaining);
+        let caps = Caps { limit, declared };
         let mut entry = match self.archive.by_name(name) {
             Ok(entry) => entry,
             Err(ZipError::FileNotFound) => return Ok(None),
@@ -159,9 +165,9 @@ impl PackageReader {
         let written = if zstd {
             let mut decoder = zstd::stream::read::Decoder::new(&mut entry)
                 .map_err(|err| corrupt(&format!("decompressing {name}"), err))?;
-            copy_capped(&mut decoder, out, limit, hasher, name)?
+            copy_capped(&mut decoder, out, caps, hasher, name)?
         } else {
-            copy_capped(&mut entry, out, limit, hasher, name)?
+            copy_capped(&mut entry, out, caps, hasher, name)?
         };
         self.decoded_total = self.decoded_total.saturating_add(written);
         Ok(Some(written))
@@ -263,22 +269,42 @@ fn read_small_entry(
     if zstd {
         let mut decoder = zstd::stream::read::Decoder::new(&mut entry)
             .map_err(|err| corrupt(&format!("decompressing {name}"), err))?;
-        copy_capped(&mut decoder, &mut buf, limit, None, name)?;
+        copy_capped(&mut decoder, &mut buf, Caps::limit(limit), None, name)?;
     } else {
-        copy_capped(&mut entry, &mut buf, limit, None, name)?;
+        copy_capped(&mut entry, &mut buf, Caps::limit(limit), None, name)?;
     }
     Ok(Some(buf))
 }
 
-/// Copies `src` to `dst`, failing with [`PackageFailure::TooLarge`] as soon as more than `limit`
-/// bytes come out (zip/zstd bombs). Read errors are corruption; write errors are I/O.
+/// How much one copy may decode: `limit` (a cap, so more is [`PackageFailure::TooLarge`]) and the
+/// size the package `declared` for the entry (more than that is [`PackageFailure::Corrupt`]).
+#[derive(Debug, Clone, Copy)]
+struct Caps {
+    limit: u64,
+    declared: Option<u64>,
+}
+
+impl Caps {
+    fn limit(limit: u64) -> Self {
+        Self {
+            limit,
+            declared: None,
+        }
+    }
+}
+
+/// Copies `src` to `dst`, failing as soon as more bytes come out than `caps` allow: past a
+/// declared size below the limit it is corruption, past the limit [`PackageFailure::TooLarge`]
+/// (zip/zstd bombs). Nothing past either is written. Read errors are corruption; write errors
+/// are I/O.
 fn copy_capped(
     src: &mut dyn Read,
     dst: &mut dyn Write,
-    limit: u64,
+    caps: Caps,
     mut hasher: Option<&mut Sha1>,
     what: &str,
 ) -> Result<u64> {
+    let Caps { limit, declared } = caps;
     let mut buf = vec![0u8; COPY_BUFFER];
     let mut total: u64 = 0;
     loop {
@@ -289,6 +315,11 @@ fn copy_capped(
             Err(err) => return Err(corrupt(&format!("reading {what}"), err)),
         };
         total = total.saturating_add(read as u64);
+        if declared.is_some_and(|size| size < limit && total > size) {
+            return Err(PackageFailure::Corrupt.error(format!(
+                "{what} is larger than the size the package records"
+            )));
+        }
         if total > limit {
             return Err(PackageFailure::TooLarge.error_with(
                 format!("{what} decodes to more than {limit} bytes"),

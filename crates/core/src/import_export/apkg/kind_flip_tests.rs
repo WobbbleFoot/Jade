@@ -21,7 +21,7 @@ const NEW_NID: i64 = 5001;
 
 fn read_set(package: &str) -> ImportSet {
     let mut reader = PackageReader::open(&fixture(package)).unwrap();
-    ImportSet::read_package(&mut reader).unwrap()
+    ImportSet::read_package(&mut reader, &crate::progress::JobContext::none()).unwrap()
 }
 
 /// What `import_apkg` does after the media, for a package changed in memory.

@@ -46,7 +46,8 @@ fn package(
     ords: &[u16],
 ) -> ImportSet {
     let mut reader = PackageReader::open(&fixture(V1)).unwrap();
-    let mut set = ImportSet::read_package(&mut reader).unwrap();
+    let mut set =
+        ImportSet::read_package(&mut reader, &crate::progress::JobContext::none()).unwrap();
     assert_eq!(set.notetypes.len(), 1, "fixture shape");
     let nt = &mut set.notetypes[0];
     assert_eq!(nt.id, SOURCE_ID, "fixture shape");

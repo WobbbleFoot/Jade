@@ -38,7 +38,7 @@ pub(crate) fn restore_colpkg(
     job: &JobContext,
 ) -> Result<u32> {
     let mut reader = PackageReader::open(colpkg)?;
-    let set = ImportSet::read_package(&mut reader)?;
+    let set = ImportSet::read_package(&mut reader, job)?;
     // Every media name is decided before anything is built or written, so a refused package
     // leaves the collection and the media folder untouched.
     let media = plan_media(&mut reader, &set, media_folder)?;
@@ -47,7 +47,8 @@ pub(crate) fn restore_colpkg(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let (temp, file) = TempFile::create_in(dir, ".restore.anki2")?;
+    // Becomes the live collection: 0600 on Unix, as Anki's `NamedTempFile`.
+    let (temp, file) = TempFile::create_private_in(dir, ".restore.anki2")?;
     drop(file);
     build_collection(temp.path(), media_folder, &set, &media.renamed, job)?;
     let restored = restore_media(&mut reader, &media.targets, media_folder, job)?;

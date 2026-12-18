@@ -23,7 +23,7 @@ fn timing_fixture() -> serde_json::Value {
 
 fn read_set(path: &std::path::Path) -> ImportSet {
     let mut reader = PackageReader::open(path).unwrap();
-    ImportSet::read_package(&mut reader).unwrap()
+    ImportSet::read_package(&mut reader, &crate::progress::JobContext::none()).unwrap()
 }
 
 /// A collection without stock note types, at `now` with local offset `west`, with the given
