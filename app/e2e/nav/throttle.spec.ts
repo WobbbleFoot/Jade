@@ -11,6 +11,7 @@
  */
 import { type Page, expect, test } from "@playwright/test";
 import { RESTORE_CAP_MS } from "../../src/app-frame/scroll-memory";
+import { FRAME_MEDIAN_MS, FRAME_WORST_MS, LADDER_KEY } from "../../src/design/frame-budget";
 import { note, openSmooth, waitForScreen } from "../smooth/helpers";
 import {
   MODULES,
@@ -22,11 +23,6 @@ import {
   toolbarBack,
 } from "./helpers";
 
-/** The ladder's key on the device (`design/frame-probe.ts` LADDER_KEY; that module needs a DOM). */
-const LADDER_KEY = "jade.motion-ladder.v1";
-/** The budget (`FRAME_WORST_MS`, `FRAME_MEDIAN_MS`): past either, a change missed. */
-const WORST_MS = 34;
-const MEDIAN_MS = 17;
 const CPU_RATE = 4;
 const LINE = /^\[motion\] screen (\S+)→(\S+) worst (\d+) ms median (\d+) ms level (\d)$/;
 
@@ -240,9 +236,8 @@ test("row 19: on a 4× slower CPU every screen change holds, at full motion or a
   expect(levels, "the ladder only steps down").toEqual([...levels].sort((a, b) => b - a));
   if (lines.length > 0)
     expect(lines.at(-1)?.level, "the stored level is the last line's").toBe(level);
-  // The line rounds: a real 34.4 ms miss prints 34, so a printed value at the budget may be a miss.
-  // Counted that way, `misses` is never below the true count.
-  const misses = lines.filter((l) => l.worst >= WORST_MS || l.median >= MEDIAN_MS).length;
+  // The line rounds up, so a printed value past the budget is exactly a miss (the probe's `missed`).
+  const misses = lines.filter((l) => l.worst > FRAME_WORST_MS || l.median > FRAME_MEDIAN_MS).length;
   // Each step down takes 3 misses (3 of the last 5, the window cleared after a step).
   expect(misses, `misses for ${String(3 - level)} step(s) down`).toBeGreaterThanOrEqual(
     3 * (3 - level),
