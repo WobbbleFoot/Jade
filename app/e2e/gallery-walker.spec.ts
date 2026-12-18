@@ -142,6 +142,8 @@ const SCREEN_SECTIONS = [
   "today-none",
   "decks-empty",
   "onboarding",
+  // The whole shell on Today: one filled primary, checked in all five looks (AW-CLEAN-b).
+  "frame",
 ] as const;
 const SCREENS: ReadonlySet<string> = new Set(SCREEN_SECTIONS);
 
