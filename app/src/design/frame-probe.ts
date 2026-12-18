@@ -10,19 +10,23 @@
  * - The Linux blur switch (§2.4): on Linux, a step down to level 1 or below turns every material
  *   opaque (`OPAQUE_CLASS` on <html>, the same tokens as Reduce Transparency), remembered with
  *   the level. Reset clears both.
- * - The app's side: `probeScreen` times one screen change for the ladder, the motion lab
- *   (`motionState`) and, in dev builds, one console line.
+ * - The card ladder (AW-MOTION-c), beside it and separate: Study's next card fades (card level 1)
+ *   or swaps at once (0), stepping to 0 on 3 misses of the last 5 card changes (§5.3).
+ * - The app's side: `probeScreen` and `probeCard` time one screen or card change for the ladder,
+ *   the motion lab (`motionState`) and, in dev builds, one console line.
  */
+import {
+  FRAME_MEDIAN_MS,
+  FRAME_WORST_MS,
+  LADDER_KEY,
+  LADDER_MISSES,
+  LADDER_WINDOW,
+} from "./frame-budget";
 
-/** The budget on the reference machine (§2.5): a change misses past either number. */
-export const FRAME_WORST_MS = 34;
-export const FRAME_MEDIAN_MS = 17;
-/** The ladder looks at the last `LADDER_WINDOW` changes and steps down at `LADDER_MISSES` misses. */
-export const LADDER_WINDOW = 5;
-export const LADDER_MISSES = 3;
+export { FRAME_MEDIAN_MS, FRAME_WORST_MS, LADDER_KEY, LADDER_MISSES, LADDER_WINDOW };
 export const FULL_MOTION = 3;
-/** The device's ladder state (`{ level, opaque }`), one key. */
-export const LADDER_KEY = "jade.motion-ladder.v1";
+/** The card ladder's top level: the next card fades in (§5.3); 0 swaps it in at once. */
+export const CARD_FADE = 1;
 /** On <html>: materials opaque because blur proved slow here (tokens.css, beside Reduce Transparency). */
 export const OPAQUE_CLASS = "materials-opaque";
 
@@ -76,22 +80,28 @@ function deviceStore(): Store | null {
   }
 }
 
-function read(store: Store | null): { level: number; opaque: boolean } {
+/** A whole level in `0..top`, or `top` for anything else. */
+function levelOr(value: unknown, top: number): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= top
+    ? value
+    : top;
+}
+
+/** The stored ladder; a saved `{ level, opaque }` (before the card ladder) reads as card level 1. */
+function read(store: Store | null): { level: number; opaque: boolean; card: number } {
   try {
     const raw = JSON.parse(store?.getItem(LADDER_KEY) ?? "null") as {
       level?: unknown;
       opaque?: unknown;
+      card?: unknown;
     } | null;
-    const level = raw?.level;
     return {
-      level:
-        typeof level === "number" && Number.isInteger(level) && level >= 0 && level <= FULL_MOTION
-          ? level
-          : FULL_MOTION,
+      level: levelOr(raw?.level, FULL_MOTION),
       opaque: raw?.opaque === true,
+      card: levelOr(raw?.card, CARD_FADE),
     };
   } catch {
-    return { level: FULL_MOTION, opaque: false };
+    return { level: FULL_MOTION, opaque: false, card: CARD_FADE };
   }
 }
 
@@ -99,15 +109,28 @@ export class Ladder {
   level: number;
   /** Materials opaque: blur proved slow on this Linux device (§2.4). */
   opaque: boolean;
+  /** The card level: 1 the next card fades in, 0 it swaps in at once. Never moved by screens. */
+  card: number;
   /** Whether each of the last changes (at most `LADDER_WINDOW`) missed. */
   private window: boolean[] = [];
+  /** The same for card changes. */
+  private cardWindow: boolean[] = [];
 
   constructor(
     private readonly store: Store | null = deviceStore(),
     /** Whether this device runs Linux (asked at each step down). */
     private readonly linux: () => boolean = () => false,
   ) {
-    ({ level: this.level, opaque: this.opaque } = read(store));
+    ({ level: this.level, opaque: this.opaque, card: this.card } = read(store));
+  }
+
+  /** Records one card change's frames; on the `LADDER_MISSES`th miss of the window, drops to 0. */
+  recordCard(sample: Pick<FrameSample, "worst" | "median">): void {
+    this.cardWindow = [...this.cardWindow, missed(sample)].slice(-LADDER_WINDOW);
+    if (this.card === 0 || this.cardWindow.filter(Boolean).length < LADDER_MISSES) return;
+    this.card = 0;
+    this.cardWindow = [];
+    this.save();
   }
 
   /** Records one change's frames; on the `LADDER_MISSES`th miss of the window, steps down. */
@@ -120,11 +143,13 @@ export class Ladder {
     this.save();
   }
 
-  /** Back to full motion, misses forgotten, on the device too. */
+  /** Back to full motion and the card fade, misses forgotten, on the device too. */
   reset(): void {
     this.level = FULL_MOTION;
     this.opaque = false;
+    this.card = CARD_FADE;
     this.window = [];
+    this.cardWindow = [];
     try {
       this.store?.removeItem(LADDER_KEY);
     } catch {
@@ -134,7 +159,10 @@ export class Ladder {
 
   private save(): void {
     try {
-      this.store?.setItem(LADDER_KEY, JSON.stringify({ level: this.level, opaque: this.opaque }));
+      this.store?.setItem(
+        LADDER_KEY,
+        JSON.stringify({ level: this.level, opaque: this.opaque, card: this.card }),
+      );
     } catch {
       // Full or refused: the level holds for this session only.
     }
@@ -149,23 +177,45 @@ export interface ScreenSample extends FrameSample {
   level: number;
 }
 
+/** One timed card change; `level` is the card level once it was recorded. */
+export interface CardSample extends FrameSample {
+  level: number;
+}
+
 const root = () => document.documentElement;
 
 /** The app's ladder: this device's level, read once the probe loads. */
 export const ladder = new Ladder(deviceStore(), () => root().classList.contains("platform-linux"));
 
-let state: { last: ScreenSample | null; level: number } = { last: null, level: ladder.level };
+/** What the motion lab shows: the last screen and card changes, and both levels. */
+export interface MotionState {
+  /** The last timed screen change. */
+  last: ScreenSample | null;
+  /** The screen level (3 full … 0 instant). */
+  level: number;
+  /** The last timed card change. */
+  lastCard: CardSample | null;
+  /** The card level (1 fade, 0 instant). */
+  cardLevel: number;
+}
+
+let state: MotionState = {
+  last: null,
+  level: ladder.level,
+  lastCard: null,
+  cardLevel: ladder.card,
+};
 const listeners = new Set<() => void>();
 
-function changed(last: ScreenSample | null): void {
+function changed(next: Pick<MotionState, "last" | "lastCard">): void {
   root().classList.toggle(OPAQUE_CLASS, ladder.opaque);
-  state = { last, level: ladder.level };
+  state = { ...next, level: ladder.level, cardLevel: ladder.card };
   for (const listener of listeners) listener();
 }
 root().classList.toggle(OPAQUE_CLASS, ladder.opaque);
 
-/** The last timed screen change and the current level (a stable snapshot between changes). */
-export function motionState(): typeof state {
+/** The last timed changes and the current levels (a stable snapshot between changes). */
+export function motionState(): MotionState {
   return state;
 }
 
@@ -174,9 +224,17 @@ export function onMotionState(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Whole ms, rounded up: a printed budget (34) is never a hidden miss (34.4). */
+const upMs = (n: number) => String(Math.ceil(n));
+
 /** The dev console line for one screen change. */
 export function screenLine(s: ScreenSample): string {
-  return `[motion] screen ${s.from}→${s.to} worst ${String(Math.round(s.worst))} ms median ${String(Math.round(s.median))} ms level ${String(s.level)}`;
+  return `[motion] screen ${s.from}→${s.to} worst ${upMs(s.worst)} ms median ${upMs(s.median)} ms level ${String(s.level)}`;
+}
+
+/** The dev console line for one card change (`level` is the card level). */
+export function cardLine(s: CardSample): string {
+  return `[motion] card worst ${upMs(s.worst)} ms median ${upMs(s.median)} ms level ${String(s.level)}`;
 }
 
 /**
@@ -192,12 +250,30 @@ export function probeScreen(from: string, to: string): (ran: boolean) => void {
     const last = { from, to, ...sample, level: ladder.level };
     // eslint-disable-next-line no-console -- the dev-only motion line (§2.5); none in production.
     if (import.meta.env.DEV) console.info(screenLine(last));
-    changed(last);
+    changed({ last, lastCard: state.lastCard });
   };
 }
 
-/** Back to full motion and blurred materials (the motion lab's Reset). */
+/**
+ * Times one card change in Study: start it at the card slot switch and call the stop once the
+ * fade has ended (plus one frame), with `ran` false when the change was cut short or no fade ran.
+ * It records only a change that ran and timed at least one frame gap.
+ */
+export function probeCard(): (ran: boolean) => void {
+  const probe = measureFrames();
+  return (ran) => {
+    const sample = probe.stop();
+    if (!ran || sample.frames === 0) return;
+    ladder.recordCard(sample);
+    const lastCard = { ...sample, level: ladder.card };
+    // eslint-disable-next-line no-console -- the dev-only motion line (§2.5); none in production.
+    if (import.meta.env.DEV) console.info(cardLine(lastCard));
+    changed({ last: state.last, lastCard });
+  };
+}
+
+/** Back to full motion, the card fade and blurred materials (the motion lab's Reset). */
 export function resetLadder(): void {
   ladder.reset();
-  changed(state.last);
+  changed(state);
 }

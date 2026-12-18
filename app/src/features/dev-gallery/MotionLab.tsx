@@ -1,5 +1,10 @@
 import { useState, useSyncExternalStore } from "react";
-import { motionState, onMotionState, resetLadder } from "../../design/frame-probe";
+import {
+  type FrameSample,
+  motionState,
+  onMotionState,
+  resetLadder,
+} from "../../design/frame-probe";
 import {
   SPRINGS,
   type SpringName,
@@ -17,38 +22,56 @@ const NAMES = Object.keys(SPRINGS) as SpringName[];
  * Motion lab (P10.07): tune a spring and watch it. Copy the numbers into `SPRINGS` (motion.ts)
  * once they feel right. Honours Reduce Motion (the ball crossfades instead of travelling).
  */
-/**
- * The frame-time probe (§2.5, AW-MOTION-b b3): the last screen change's frame times in this window
- * and the device's ladder level (3 full, 2 no shared title, 1 fade only, 0 instant), with a reset.
- */
-function FrameProbePanel() {
-  const { last, level } = useSyncExternalStore(onMotionState, motionState);
-  const ms = (n: number | undefined) => (n === undefined ? "—" : `${String(Math.round(n))} ms`);
+const ms = (n: number | undefined) => (n === undefined ? "—" : `${String(Math.ceil(n))} ms`);
+
+/** One change's numbers: worst, median, frames and the level after it. */
+function ProbeReadout({ sample, level }: { sample: FrameSample | null; level: number }) {
   const rows: [string, string][] = [
-    ["Worst", ms(last?.worst)],
-    ["Median", ms(last?.median)],
-    ["Frames", last ? String(last.frames) : "—"],
+    ["Worst", ms(sample?.worst)],
+    ["Median", ms(sample?.median)],
+    ["Frames", sample ? String(sample.frames) : "—"],
     ["Level", String(level)],
   ];
   return (
-    <section aria-label="Frame-time probe" className="flex flex-col gap-2">
-      <span className="text-ui text-label-2">
-        {last ? `${last.from} → ${last.to}` : "No screen change timed yet"}
-      </span>
-      <dl className="grid grid-cols-4 gap-3">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex flex-col">
-            <dt className="text-fine text-label-2">{label}</dt>
-            <dd className="text-ui tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <div>
-        <Button variant="secondary" size="sm" onClick={resetLadder}>
-          Reset ladder
-        </Button>
-      </div>
-    </section>
+    <dl className="grid grid-cols-4 gap-3">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex flex-col">
+          <dt className="text-fine text-label-2">{label}</dt>
+          <dd className="text-ui tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * The frame-time probe (§2.5, AW-MOTION-b b3, AW-MOTION-c): the last screen change's frame times
+ * in this window and the device's ladder level (3 full, 2 no shared title, 1 fade only, 0 instant),
+ * then the last card change's and the card level (1 fade, 0 instant), with one reset for both.
+ * Dev gallery only: its labels are literals, like the rest of the lab.
+ */
+function FrameProbePanel() {
+  const { last, level, lastCard, cardLevel } = useSyncExternalStore(onMotionState, motionState);
+  return (
+    <div className="flex flex-col gap-4">
+      <section aria-label="Frame-time probe" className="flex flex-col gap-2">
+        <span className="text-ui text-label-2">
+          {last ? `${last.from} → ${last.to}` : "No screen change timed yet"}
+        </span>
+        <ProbeReadout sample={last} level={level} />
+        <div>
+          <Button variant="secondary" size="sm" onClick={resetLadder}>
+            Reset ladder
+          </Button>
+        </div>
+      </section>
+      <section aria-label="Card-change probe" className="flex flex-col gap-2">
+        <span className="text-ui text-label-2">
+          {lastCard ? "Next card" : "No card change timed yet"}
+        </span>
+        <ProbeReadout sample={lastCard} level={cardLevel} />
+      </section>
+    </div>
   );
 }
 
