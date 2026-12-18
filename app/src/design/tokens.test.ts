@@ -22,6 +22,20 @@ import {
 const tokensCss = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
 const rules = parseRules(tokensCss);
 
+/** The old type scale AW-CLEAN retired (§2.2 "Old tokens"): no token, theme var or utility. */
+const OLD = [
+  "large-title",
+  "title-1",
+  "title-2",
+  "title-3",
+  "headline",
+  "body",
+  "callout",
+  "subheadline",
+  "footnote",
+  "numeral-xl",
+] as const;
+
 /** The page tint's strength (`--tint-opacity`) for a scheme/state and a built-in theme. */
 function tintOpacity(classes: readonly string[], theme = "default"): number {
   return Number(
@@ -331,12 +345,23 @@ describe("tokens.css structure", () => {
   });
 
   // D4 (A-APPLE-WEB): was "body text is 13/18 on macOS and 14/20 elsewhere".
+  // AW-CLEAN: was --type-body-base / --type-body-leading-base. The root size is not a type token.
   it("the root text size is 14/20 on every platform (§2.2, §6)", () => {
     for (const platform of ["platform-mac", "platform-win", "platform-linux"]) {
       const props = computeCustomProperties(rules, { classes: [platform] });
-      expect(props.get("--type-body-base"), platform).toBe("14px");
-      expect(props.get("--type-body-leading-base"), platform).toBe("20px");
+      expect(props.get("--root-text-base"), platform).toBe("14px");
+      expect(props.get("--root-leading-base"), platform).toBe("20px");
+      expect(props.get("--root-text-size"), platform).toBe(
+        "calc(var(--root-text-base) * var(--text-scale))",
+      );
+      expect(props.get("--root-leading"), platform).toBe(
+        "calc(var(--root-leading-base) * var(--text-scale))",
+      );
     }
+    const globalCss = readFileSync(new URL("./global.css", import.meta.url), "utf8");
+    const html = /\bhtml \{([^}]*)\}/.exec(globalCss)?.[1] ?? "";
+    expect(html).toMatch(/font-size: var\(--root-text-size\);/);
+    expect(html).toMatch(/line-height: var\(--root-leading\);/);
   });
 
   it("Linux and reduced transparency make the sidebar and materials opaque (§2.4)", () => {
@@ -375,8 +400,16 @@ describe("tokens.css structure", () => {
     // Content rows are 44 px; the Browse table's compact choice is 32 px (§2.3, §5.5).
     expect(props.get("--table-row-regular")).toBe("calc(44px * var(--text-scale))");
     expect(props.get("--table-row-compact")).toBe("calc(32px * var(--text-scale))");
-    expect(props.get("--type-large-title-size")).toBe("calc(26px * var(--text-scale))");
-    expect(props.get("--type-numeral-xl-tracking")).toBe("-0.5px");
+    // AW-CLEAN: was large-title 26px and numeral-xl -0.5px. The old scale is gone (§2.2).
+    for (const classes of [[], ["platform-mac"], ["platform-win"], ["platform-linux"]]) {
+      const keys = [...computeCustomProperties(rules, { classes }).keys()];
+      for (const name of OLD) {
+        expect(
+          keys.filter((k) => k.startsWith(`--type-${name}-`)),
+          `${name} ${classes.join(" ")}`,
+        ).toEqual([]);
+      }
+    }
   });
 });
 
@@ -467,6 +500,21 @@ describe("tokens.css apple-web tokens (§2.2–2.3)", () => {
     expect(s.minPx).toBeGreaterThanOrEqual(12);
   });
 
+  it("the floor covers every type token, and code text is the fine size (§2.2, §5.7)", () => {
+    const defined = new Set(
+      [...tokensCss.matchAll(/(--type-[a-z0-9-]+)-size\s*:/g)].map((m) =>
+        (m[1] ?? "").slice("--type-".length),
+      ),
+    );
+    expect(defined.size).toBeGreaterThan(0);
+    for (const name of defined) expect(Object.keys(TYPE), name).toContain(name);
+    // Code editors use the mono stack, which has no optical size: their own token, not --type-*.
+    expect(props.get("--code-text-size")).toBe("var(--type-fine-size)");
+    expect(substitute("var(--code-text-size)", props)).toBe(
+      substitute("var(--type-fine-size)", props),
+    );
+  });
+
   it.each(Object.keys(TYPE))("type token %s has a text-* utility in theme.css", (name) => {
     expect(themeCss).toContain(`--text-${name}: var(--type-${name}-size);`);
     expect(themeCss).toContain(`--text-${name}--line-height: var(--type-${name}-leading);`);
@@ -497,18 +545,8 @@ describe("tokens.css apple-web tokens (§2.2–2.3)", () => {
 describe("tokens.css optical size (§2.2, R31)", () => {
   const themeCss = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
   const globalCss = readFileSync(new URL("./global.css", import.meta.url), "utf8");
-  /** Px size of each fixed-size type token at text scale 1, old scale and new. */
+  /** Px size of each fixed-size type token at text scale 1. AW-CLEAN: the old scale is gone. */
   const FIXED: Record<string, number> = {
-    "large-title": 26,
-    "title-1": 22,
-    "title-2": 17,
-    "title-3": 15,
-    headline: 13,
-    body: 14,
-    callout: 12,
-    subheadline: 11,
-    footnote: 10,
-    "numeral-xl": 44,
     "section-title": 28,
     "tile-title": 21,
     lead: 21,
@@ -554,6 +592,14 @@ describe("tokens.css optical size (§2.2, R31)", () => {
         `@utility text-${name} \\{\\s*font-variation-settings: var\\(--type-${name}-opsz, normal\\);\\s*\\}`,
       ),
     );
+  });
+
+  // AW-CLEAN: the 10 old names left FIXED; these prove they are gone, not merely untested.
+  it.each(OLD)("text-%s is retired", (name) => {
+    expect(themeCss).not.toMatch(new RegExp(`@utility text-${name}(?![\\w-])`));
+    // `--text-body--line-height` counts; a longer name such as `--text-body-x` would not.
+    expect(themeCss).not.toMatch(new RegExp(`--text-${name}(?!\\w|-\\w)`));
+    expect(tokensCss).not.toContain(`--type-${name}-`);
   });
 
   it("nothing else sets variation settings: no universal rule, nothing on <html>", () => {

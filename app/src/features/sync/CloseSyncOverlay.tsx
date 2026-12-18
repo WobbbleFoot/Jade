@@ -34,7 +34,7 @@ export function CloseSyncOverlay({
         <div className="flex flex-col gap-2">
           {/* The step is announced once, by the live line; the bar keeps a fixed name. */}
           <ProgressBar label={S.title} value={null} />
-          <p className="text-footnote text-label-2" aria-live="polite">
+          <p className="text-ui text-label-2" aria-live="polite">
             {step}
           </p>
         </div>

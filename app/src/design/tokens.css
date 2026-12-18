@@ -42,54 +42,19 @@
     sans-serif;
   --font-stack-mono:
     ui-monospace, "SF Mono", "JetBrains Mono Variable", "JetBrains Mono", Menlo, Consolas, monospace;
+  /* Code editors (§5.7): the fine size in the mono stack. Not a --type-* token: the mono font
+     has no optical-size axis. */
+  --code-text-size: var(--type-fine-size);
   --text-scale: 1;
 
-  --type-body-base: 14px;
-  --type-body-leading-base: 20px;
+  /* The root size (§2.2): 14/20 on every platform, scaled by the text-size preference. Not a
+     type token: it only sets the inherited default on <html>. */
+  --root-text-base: 14px;
+  --root-leading-base: 20px;
+  --root-text-size: calc(var(--root-text-base) * var(--text-scale));
+  --root-leading: calc(var(--root-leading-base) * var(--text-scale));
 
-  --type-large-title-size: calc(26px * var(--text-scale));
-  --type-large-title-leading: calc(32px * var(--text-scale));
-  --type-large-title-weight: 700;
-  --type-large-title-tracking: 0.2px;
-  --type-title-1-size: calc(22px * var(--text-scale));
-  --type-title-1-leading: calc(28px * var(--text-scale));
-  --type-title-1-weight: 700;
-  --type-title-1-tracking: 0.1px;
-  --type-title-2-size: calc(17px * var(--text-scale));
-  --type-title-2-leading: calc(22px * var(--text-scale));
-  --type-title-2-weight: 700;
-  --type-title-2-tracking: 0px;
-  --type-title-3-size: calc(15px * var(--text-scale));
-  --type-title-3-leading: calc(20px * var(--text-scale));
-  --type-title-3-weight: 600;
-  --type-title-3-tracking: 0px;
-  --type-headline-size: calc(13px * var(--text-scale));
-  --type-headline-leading: calc(16px * var(--text-scale));
-  --type-headline-weight: 600;
-  --type-headline-tracking: 0px;
-  --type-body-size: calc(var(--type-body-base) * var(--text-scale));
-  --type-body-leading: calc(var(--type-body-leading-base) * var(--text-scale));
-  --type-body-weight: 400;
-  --type-body-tracking: 0px;
-  --type-callout-size: calc(12px * var(--text-scale));
-  --type-callout-leading: calc(16px * var(--text-scale));
-  --type-callout-weight: 400;
-  --type-callout-tracking: 0px;
-  --type-subheadline-size: calc(11px * var(--text-scale));
-  --type-subheadline-leading: calc(14px * var(--text-scale));
-  --type-subheadline-weight: 400;
-  --type-subheadline-tracking: 0px;
-  --type-footnote-size: calc(10px * var(--text-scale));
-  --type-footnote-leading: calc(13px * var(--text-scale));
-  --type-footnote-weight: 400;
-  --type-footnote-tracking: 0.1px;
-  --type-numeral-xl-size: calc(44px * var(--text-scale));
-  --type-numeral-xl-leading: calc(48px * var(--text-scale));
-  --type-numeral-xl-weight: 600;
-  --type-numeral-xl-tracking: -0.5px;
-
-  /* The apple.com type scale (§2.2, A-APPLE-WEB). These live beside the tokens above until the
-     last screen has moved (AW-CLEAN deletes the old ones); use only these in new code.
+  /* The type scale: the apple.com scale (§2.2, A-APPLE-WEB), the only type tokens.
      Tracking here is for Inter (Windows, Linux); macOS overrides it below. `display` and
      `screen-title` shrink with their container: full size from a 1060 px column, smallest at
      600 px. */
@@ -409,16 +374,6 @@
    system font sizes itself. */
 .platform-win,
 .platform-linux {
-  --type-large-title-opsz: "opsz" calc(26 * var(--text-scale));
-  --type-title-1-opsz: "opsz" calc(22 * var(--text-scale));
-  --type-title-2-opsz: "opsz" calc(17 * var(--text-scale));
-  --type-title-3-opsz: "opsz" calc(15 * var(--text-scale));
-  --type-headline-opsz: "opsz" calc(13 * var(--text-scale));
-  --type-body-opsz: "opsz" calc(14 * var(--text-scale));
-  --type-callout-opsz: "opsz" calc(12 * var(--text-scale));
-  --type-subheadline-opsz: "opsz" calc(11 * var(--text-scale));
-  --type-footnote-opsz: "opsz" calc(10 * var(--text-scale));
-  --type-numeral-xl-opsz: "opsz" calc(44 * var(--text-scale));
   --type-display-opsz: "opsz" tan(atan2(var(--type-display-size), 1px));
   --type-screen-title-opsz: "opsz" tan(atan2(var(--type-screen-title-size), 1px));
   --type-section-title-opsz: "opsz" calc(28 * var(--text-scale));
@@ -480,7 +435,6 @@
   --control-knob: #ffffff;
   --focus-ring-strength: 85%;
 
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
   --shadow-3: 0 24px 64px rgba(0, 0, 0, 0.2), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
   /* Dims the window behind modal dialogs and centred sheets. */
@@ -581,7 +535,6 @@
   --focus-ring-strength: 85%;
 
   /* Dark mode: lighter surface + stronger hairline instead of heavier shadow (§2.3). */
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.32), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
   --shadow-3: 0 24px 64px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.14);
   --scrim: rgba(0, 0, 0, 0.45);
@@ -864,7 +817,6 @@
   --focus-ring-strength: 100%;
   --tint-opacity: 0;
 
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.32);
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.4);
   --shadow-3: 0 24px 64px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.48);
 
@@ -903,7 +855,6 @@
   --focus-ring-strength: 100%;
   --tint-opacity: 0;
 
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.32);
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.4);
   --shadow-3: 0 24px 64px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.48);
 

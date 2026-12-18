@@ -145,7 +145,7 @@ export function PluginsSettings({ api = defaultApi }: { api?: PluginsApi }) {
             <li key={p.id} className="flex flex-col gap-2 p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-headline text-label">{p.name}</span>
+                  <span className="text-reading font-semibold text-label">{p.name}</span>
                   <span className="text-fine text-label-2">
                     {STRINGS.versionLabel(p.version)}
                     {p.author ? ` ${STRINGS.byAuthor(p.author)}` : ""}
@@ -157,7 +157,7 @@ export function PluginsSettings({ api = defaultApi }: { api?: PluginsApi }) {
                   onCheckedChange={(on) => void toggle(p, on)}
                 />
               </div>
-              {p.description && <p className="text-body text-label-2">{p.description}</p>}
+              {p.description && <p className="text-reading text-label-2">{p.description}</p>}
               <div className="flex flex-wrap items-center gap-2">
                 {p.needsApproval && <Badge tone="warning">{STRINGS.needsApproval}</Badge>}
                 {p.highRisk.length > 0 && <Badge tone="danger">{STRINGS.highRisk}</Badge>}

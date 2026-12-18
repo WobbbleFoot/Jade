@@ -26,7 +26,7 @@ export interface TemplateCodeEditorProps {
 
 const theme = EditorView.theme({
   "&": {
-    fontSize: "var(--text-callout)",
+    fontSize: "var(--code-text-size)",
     backgroundColor: "var(--color-content)",
     color: "var(--color-label)",
     height: "100%",

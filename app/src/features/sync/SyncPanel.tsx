@@ -45,10 +45,10 @@ export function SyncPanel({
 
   return (
     <section className="flex w-full min-w-0 flex-col gap-4 p-5" aria-label={S.title}>
-      <p className="text-body text-label-2">{S.intro}</p>
+      <p className="text-reading text-label-2">{S.intro}</p>
 
       {state.account === "unknown" && (
-        <p className="text-footnote text-label-2" aria-live="polite">
+        <p className="text-ui text-label-2" aria-live="polite">
           {S.checking}
         </p>
       )}
@@ -74,8 +74,8 @@ export function SyncPanel({
       {signedIn && (
         <div className="flex flex-col gap-3 rounded-lg border border-separator bg-content p-4">
           <div>
-            <h3 className="text-headline text-label">{S.signedInTitle}</h3>
-            <p className="text-callout text-label-2 break-words">
+            <h3 className="text-reading font-semibold text-label">{S.signedInTitle}</h3>
+            <p className="text-ui text-label-2 break-words">
               {state.username && state.endpoint
                 ? S.signedInAs(state.username, state.endpoint)
                 : S.signedInUnknown}
@@ -93,12 +93,12 @@ export function SyncPanel({
                 }
                 max={state.progress?.total ?? undefined}
               />
-              <p className="text-footnote text-label-2">
+              <p className="text-ui text-label-2">
                 {state.progress ? phaseLabel(state.progress.label) : STRINGS.status.syncing}
               </p>
             </div>
           ) : (
-            <p className="text-footnote text-label-2" aria-live="polite">
+            <p className="text-ui text-label-2" aria-live="polite">
               {state.notice === "done"
                 ? S.done
                 : state.notice === "noChanges"
@@ -115,8 +115,8 @@ export function SyncPanel({
               data-error-kind={state.error}
               className="rounded-md border-s-4 border-danger-fill bg-fill-1 p-3"
             >
-              <p className="text-headline text-label">{err.title}</p>
-              <p className="text-callout text-label">{err.body}</p>
+              <p className="text-reading font-semibold text-label">{err.title}</p>
+              <p className="text-ui text-label">{err.body}</p>
             </div>
           )}
 
