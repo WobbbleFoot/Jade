@@ -524,3 +524,27 @@ describe("Insights Dashboard: low-sample retention (INSIGHTS-LOW-SAMPLE-DIM)", (
     expect(dimmed[0]).toHaveAccessibleDescription("Based on 19 reviews.");
   });
 });
+
+describe("Insights Dashboard: the period changes the shown delta (P18.09)", () => {
+  it("week to month shows the month's retention change, not the week's", async () => {
+    const DELTA: Record<InsightsPeriod, number> = { week: 2, month: -3.5 };
+    fakeApi((p) =>
+      tree(
+        NODES.map((n) => ({ ...n, retention: { ...n.retention, deltaPp: DELTA[p] } })),
+        p,
+      ),
+    );
+    renderScreen();
+    const user = userEvent.setup();
+    const grid = await screen.findByRole("treegrid", { name: "Deck Insights" });
+    expect(grid).toHaveTextContent("+2.0");
+    expect(grid).not.toHaveTextContent("3.5");
+    await user.click(screen.getByRole("radio", { name: "This month" }));
+    await waitFor(() => {
+      expect(screen.getByRole("treegrid", { name: "Deck Insights" })).toHaveTextContent("−3.5");
+    });
+    const after = screen.getByRole("treegrid", { name: "Deck Insights" });
+    expect(after).not.toHaveTextContent("+2.0");
+    expect(after.querySelector("[data-verdict]")).toHaveAttribute("data-verdict", "worse");
+  });
+});

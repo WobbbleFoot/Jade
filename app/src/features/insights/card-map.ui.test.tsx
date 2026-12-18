@@ -426,3 +426,23 @@ describe("Card Map in the new look (AW-READ-a4, DESIGN_SYSTEM §2.2, §2.3, §3 
     }
   });
 });
+
+describe("Card Map: inactive tiles are hatched (P18.09)", () => {
+  it("suspended and buried tiles carry the hatch overlay (token insights-hatch); active ones do not", async () => {
+    install();
+    renderMap();
+    await screen.findByRole("grid", { name: "Card map" });
+    const hatched = (el: HTMLElement) => el.querySelector("[data-part=hatch]");
+    // Rows 12 (suspended) and 13 (buried) are inactive; the rest are active.
+    for (const [i, row] of ROWS.entries()) {
+      const cell = cellAt(i);
+      if (row[4] === "active") {
+        expect(hatched(cell), `card ${String(row[0])}`).toBeNull();
+        expect(cell).not.toHaveAttribute("data-inactive");
+      } else {
+        expect(hatched(cell), `card ${String(row[0])}`).toHaveClass("insights-hatch");
+        expect(cell).toHaveAttribute("data-inactive", row[4]);
+      }
+    }
+  });
+});
