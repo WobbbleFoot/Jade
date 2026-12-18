@@ -6,6 +6,7 @@
  * edit through core undo. No card HTML is rendered here: the reviewer's sandboxed frame shows
  * the result.
  */
+import { refuseOpFor } from "../../app-frame/undo-refusal";
 import { type KeyboardEvent, useEffect, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { cx } from "../../design/primitives/cx";
@@ -29,6 +30,8 @@ export interface EditNoteSheetProps {
   onSaved?: (() => void) | undefined;
   onClose: () => void;
   api?: EditNoteApi;
+  /** The sheet is in a window other than main: its Undo leaves an answer alone. */
+  secondary?: boolean;
 }
 
 interface Loaded {
@@ -54,7 +57,13 @@ async function load(api: EditNoteApi, id: NoteId): Promise<Result<Loaded>> {
   };
 }
 
-export function EditNoteSheet({ noteId, onSaved, onClose, api = commands }: EditNoteSheetProps) {
+export function EditNoteSheet({
+  noteId,
+  onSaved,
+  onClose,
+  api = commands,
+  secondary = false,
+}: EditNoteSheetProps) {
   const [loaded, reload] = useAsync(() => load(api, noteId), true);
   // Esc asks the form to close (it checks for unsaved edits); with no form listening, just close.
   const [closeRequests] = useState(() => new EventTarget());
@@ -92,6 +101,7 @@ export function EditNoteSheet({ noteId, onSaved, onClose, api = commands }: Edit
           initial={loaded.data}
           api={api}
           onSaved={onSaved}
+          secondary={secondary}
           onClose={onClose}
           closeRequests={closeRequests}
           onReload={() => {
@@ -107,6 +117,7 @@ function Form({
   initial,
   api,
   onSaved,
+  secondary,
   onClose,
   closeRequests,
   onReload,
@@ -114,6 +125,7 @@ function Form({
   initial: Loaded;
   api: EditNoteApi;
   onSaved: (() => void) | undefined;
+  secondary: boolean;
   onClose: () => void;
   /** Fires "close" when the sheet is dismissed (Esc); the form answers with `close`. */
   closeRequests: EventTarget;
@@ -129,7 +141,7 @@ function Form({
     tags.join(" ") !== initial.note.tags.join(" ");
 
   const undo = async () => {
-    const r = await api.collectionUndo();
+    const r = await api.collectionUndo(refuseOpFor(secondary));
     if (r.status === "ok") {
       onSaved?.();
       toast.show({ title: S.undone, kind: "success" });

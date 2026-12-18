@@ -14,6 +14,8 @@ import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { toast } from "../../design/primitives/toast-store";
 import { useAppearance } from "../../design/theme";
 import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
+import { isRefusedOp, refuseOpFor, showAnswerRefused } from "../../app-frame/undo-refusal";
+import { currentWindowKind } from "../../platform";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import { NoteEditor } from "../editor/NoteEditor";
@@ -140,7 +142,9 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
         : {
             label: STRINGS.undo,
             onAction: () => {
-              void api.collectionUndo();
+              void api.collectionUndo(refuseOpFor(currentWindowKind() !== "main")).then((r) => {
+                if (r.status === "error" && isRefusedOp(r.error)) showAnswerRefused();
+              });
             },
           },
     });

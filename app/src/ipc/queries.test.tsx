@@ -102,7 +102,7 @@ describe("useMutationOp", () => {
     await waitFor(() => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["decks"] });
     });
-    const again = await commands.collectionUndo();
+    const again = await commands.collectionUndo(null);
     expect(again.status).toBe("error");
   });
 

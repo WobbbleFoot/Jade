@@ -39,6 +39,13 @@ export const STRINGS = {
     settings: t("frame.placeholders.settings"),
   },
   loading: t("frame.loading"),
+  /** Edit › Undo / Redo naming the change (UNDO-MENU-LABEL): "Undo Answer Card". */
+  menu: {
+    undoAction: (action: string) => t("frame.menu.undoAction", { action }),
+    redoAction: (action: string) => t("frame.menu.redoAction", { action }),
+  },
+  /** A secondary window won't undo or redo an answer (UNDO-MENU r2, R1). */
+  undo: { answerFromMain: t("frame.undo.answerFromMain") },
   /** A screen that failed to open: its code didn't load, or it threw (SCREEN-ERROR-BOUNDARY). */
   screenError: {
     title: t("frame.screenError.title"),

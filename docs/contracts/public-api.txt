@@ -663,12 +663,16 @@ crates/core/src/time.rs: pub fn advance_millis(&self, millis: i64)
 crates/core/src/time.rs: pub fn advance_secs(&self, secs: i64)
 crates/core/src/time.rs: pub fn advance_days(&self, days: i64)
 crates/core/src/time.rs: pub fn set_offset_mins(&self, offset_mins_west: i32)
+crates/core/src/undo/mod.rs: pub const REFUSED: &str = "undo refused for this op";
+crates/core/src/undo/mod.rs: pub const REFUSED_REASON: &str = "refusedOp";
 crates/core/src/undo/mod.rs: pub const UNDO_LIMIT: usize = 30;
 crates/core/src/undo/mod.rs: #[derive(Debug, Default)] pub struct UndoManager { }
 crates/core/src/undo/mod.rs: pub fn transact<T>( &mut self, op: Op, f: impl FnOnce(&mut Collection) -> Result<T>, ) -> Result<OpOutput<T>>
 crates/core/src/undo/mod.rs: pub fn transact_no_undo<T>( &mut self, f: impl FnOnce(&mut Collection) -> Result<T>, ) -> Result<T>
 crates/core/src/undo/mod.rs: pub fn undo(&mut self) -> Result<OpOutput<()>>
+crates/core/src/undo/mod.rs: pub fn undo_refusing(&mut self, refuse: Option<&Op>) -> Result<OpOutput<()>>
 crates/core/src/undo/mod.rs: pub fn redo(&mut self) -> Result<OpOutput<()>>
+crates/core/src/undo/mod.rs: pub fn redo_refusing(&mut self, refuse: Option<&Op>) -> Result<OpOutput<()>>
 crates/core/src/undo/mod.rs: pub fn undo_status(&self) -> UndoStatus
 crates/core/src/undo/mod.rs: pub fn clear_undo(&mut self)
 crates/core/src/undo/mod.rs: pub fn mark_changes(&mut self, changes: &OpChanges)
@@ -693,8 +697,8 @@ app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub a
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_find_replace_tag( window: tauri::Window, state: State<'_, AppState>, note_ids: Vec<jade_core::ids::NoteId>, search: String, replacement: String, regex: bool, match_case: bool, ) -> Result<jade_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_toggle_mark( window: tauri::Window, state: State<'_, AppState>, note_ids: Vec<jade_core::ids::NoteId>, ) -> Result<jade_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_find_and_replace( window: tauri::Window, state: State<'_, AppState>, request: jade_core::browser::FindReplaceRequest, ) -> Result<jade_core::ops::OpOutput<u32>, AppError>
-app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_undo( window: tauri::Window, state: State<'_, AppState>, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
-app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_redo( window: tauri::Window, state: State<'_, AppState>, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_undo( window: tauri::Window, state: State<'_, AppState>, refuse_op: Option<jade_core::ops::Op>, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_redo( window: tauri::Window, state: State<'_, AppState>, refuse_op: Option<jade_core::ops::Op>, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_undo_status( state: State<'_, AppState>, ) -> Result<jade_core::ops::UndoStatus, AppError>
 app/src-tauri/src/commands/config.rs: pub const FSRS_RECOMPUTE_JOB_ID: u32 = u32::MAX - 1;
 app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_get_preferences( state: State<'_, AppState>, ) -> Result<jade_core::config::Preferences, AppError>
@@ -739,6 +743,7 @@ app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub asy
 app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_restore_trash(state: State<'_, AppState>) -> Result<u32, AppError>
 app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_empty_trash(state: State<'_, AppState>) -> Result<u32, AppError>
 app/src-tauri/src/commands/media.rs: #[tauri::command] #[specta::specta] pub async fn media_tag_missing( window: tauri::Window, state: State<'_, AppState>, output: jade_core::media::MediaCheckOutput, ) -> Result<jade_core::ops::OpOutput<u32>, AppError>
+app/src-tauri/src/commands/menu.rs: #[tauri::command] #[specta::specta] pub fn menu_set_undo_labels( window: tauri::Window, undo: String, redo: String, ) -> Result<(), AppError>
 app/src-tauri/src/commands/mod.rs: pub mod app;
 app/src-tauri/src/commands/mod.rs: pub mod browser;
 app/src-tauri/src/commands/mod.rs: pub mod collection;
@@ -749,6 +754,7 @@ app/src-tauri/src/commands/mod.rs: pub mod import;
 app/src-tauri/src/commands/mod.rs: pub mod jobs;
 app/src-tauri/src/commands/mod.rs: pub mod maintenance;
 app/src-tauri/src/commands/mod.rs: pub mod media;
+app/src-tauri/src/commands/mod.rs: pub mod menu;
 app/src-tauri/src/commands/mod.rs: pub mod notes;
 app/src-tauri/src/commands/mod.rs: pub mod notetypes;
 app/src-tauri/src/commands/mod.rs: pub mod profiles;

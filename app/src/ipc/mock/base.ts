@@ -428,6 +428,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     appInfo: () => ({ name: APP_NAME, version: "0.1.0", coreVersion: "0.1.0", platform: "mock" }),
     // Deep links (platform, P09.06): the browser mock never has queued file opens.
     appTakeDeepLinks: () => [],
+    // The native Undo/Redo menu labels (platform): the browser has no menu bar.
+    menuSetUndoLabels: () => null,
     // Plugins (platform, CCR-26): the browser mock has no plugin store or file dialog, so no
     // plugins are installed and package operations fail like a missing package would.
     pluginsList: () => [],

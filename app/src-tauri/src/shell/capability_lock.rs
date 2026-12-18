@@ -191,6 +191,7 @@ pub(crate) mod tests {
                 || [
                     "export_colpkg",
                     "app_take_deep_links",
+                    "menu_set_undo_labels",
                     "decks_remove",
                     "tags_remove",
                     "windows_close_sync_background",

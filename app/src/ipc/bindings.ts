@@ -19,6 +19,12 @@ export const commands = {
 	appTakeDeepLinks: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("app_take_deep_links", undefined, options),
 	/**  Licence and credits for the About window. */
 	appLegal: (options?: InvokeOptions) => __TAURI_INVOKE<LegalInfo>("app_legal", undefined, options),
+	/**
+	 *  Names the change Edit › Undo and Redo would undo or redo (UNDO-MENU-LABEL): the main page
+	 *  sends the already translated texts ("Undo Answer Card", or "" for the plain title) whenever the
+	 *  collection's undo status changes. Main window only; a no-op without a native menu bar.
+	 */
+	menuSetUndoLabels: (undo: string, redo: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("menu_set_undo_labels", { undo, redo }, options)),
 	/**  All profiles, last used first. (core step P09.01) */
 	profilesList: (options?: InvokeOptions) => typedError<ProfileInfo[], AppError>(__TAURI_INVOKE("profiles_list", undefined, options)),
 	/**  Name of the open profile. (core step P09.01) */
@@ -55,10 +61,10 @@ export const commands = {
 	 *  cancellation check).
 	 */
 	jobsCancel: (jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("jobs_cancel", { jobId }, options)),
-	/**  Undoes the last op; result carries changes and the op label. (core step P01.10) */
-	collectionUndo: (options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("collection_undo", undefined, options)),
-	/**  Redoes the last undone op. (core step P01.10) */
-	collectionRedo: (options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("collection_redo", undefined, options)),
+	/**  Undoes the last op (`Conflict` and no change when it is `refuse_op`); result carries changes and the op label. (core step P01.10) */
+	collectionUndo: (refuseOp: Op | null, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("collection_undo", { refuseOp }, options)),
+	/**  Redoes the last undone op (`Conflict` and no change when it is `refuse_op`). (core step P01.10) */
+	collectionRedo: (refuseOp: Op | null, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("collection_redo", { refuseOp }, options)),
 	/**  Labels for the Undo/Redo menu items. (core step P01.10) */
 	collectionUndoStatus: (options?: InvokeOptions) => typedError<UndoStatus, AppError>(__TAURI_INVOKE("collection_undo_status", undefined, options)),
 	/**  A deck. (core step P01.04) */
@@ -2375,6 +2381,7 @@ export type MockCommandHandlers = {
     appInfo: () => AppInfo | Promise<AppInfo>,
     appTakeDeepLinks: () => string[] | Promise<string[]>,
     appLegal: () => LegalInfo | Promise<LegalInfo>,
+    menuSetUndoLabels: (args: { undo: string; redo: string }) => null | Promise<null>,
     profilesList: () => ProfileInfo[] | Promise<ProfileInfo[]>,
     profilesCurrent: () => string | null | Promise<string | null>,
     profilesOpen: (args: { name: string }) => null | Promise<null>,
@@ -2389,8 +2396,8 @@ export type MockCommandHandlers = {
     pluginsUninstall: (args: { id: string }) => null | Promise<null>,
     jobsNewId: () => number | Promise<number>,
     jobsCancel: (args: { jobId: number }) => null | Promise<null>,
-    collectionUndo: () => OpOutput<null> | Promise<OpOutput<null>>,
-    collectionRedo: () => OpOutput<null> | Promise<OpOutput<null>>,
+    collectionUndo: (args: { refuseOp: Op | null }) => OpOutput<null> | Promise<OpOutput<null>>,
+    collectionRedo: (args: { refuseOp: Op | null }) => OpOutput<null> | Promise<OpOutput<null>>,
     collectionUndoStatus: () => UndoStatus | Promise<UndoStatus>,
     decksGet: (args: { id: DeckId }) => Deck | null | Promise<Deck | null>,
     decksGetAll: () => Deck[] | Promise<Deck[]>,
@@ -2563,6 +2570,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "app_info": return mockCommandHandler(mockHandlers.appInfo, "app_info", args);
             case "app_take_deep_links": return mockCommandHandler(mockHandlers.appTakeDeepLinks, "app_take_deep_links", args);
             case "app_legal": return mockCommandHandler(mockHandlers.appLegal, "app_legal", args);
+            case "menu_set_undo_labels": return mockCommandHandler(mockHandlers.menuSetUndoLabels, "menu_set_undo_labels", args);
             case "profiles_list": return mockCommandHandler(mockHandlers.profilesList, "profiles_list", args);
             case "profiles_current": return mockCommandHandler(mockHandlers.profilesCurrent, "profiles_current", args);
             case "profiles_open": return mockCommandHandler(mockHandlers.profilesOpen, "profiles_open", args);

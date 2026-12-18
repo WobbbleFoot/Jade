@@ -16,6 +16,16 @@ use crate::error::{AppError, Result};
 use crate::ops::{Op, OpChanges, OpOutput, UndoStatus};
 use crate::storage::{RowChange, Table};
 
+/// The message of the `Conflict` returned when an undo or redo is refused (`refuse_op` matched).
+pub const REFUSED: &str = "undo refused for this op";
+
+/// The `details.reason` of a refused undo/redo: the frame tells it from any other `Conflict`.
+pub const REFUSED_REASON: &str = "refusedOp";
+
+fn refused() -> AppError {
+    AppError::conflict(REFUSED).with_details(serde_json::json!({ "reason": REFUSED_REASON }))
+}
+
 /// Maximum undo steps kept.
 pub const UNDO_LIMIT: usize = 30;
 
@@ -107,6 +117,18 @@ impl Collection {
 
     /// Reverts the last op. Returns the changes (for invalidation) and the reverted op.
     pub fn undo(&mut self) -> Result<OpOutput<()>> {
+        self.undo_refusing(None)
+    }
+
+    /// [`Collection::undo`], except that when the entry to revert is `refuse` nothing is changed
+    /// and `Conflict` ([`REFUSED`]) is returned. The check and the undo share one `&mut self`
+    /// call (so one collection lock): no write can land between them (UNDO-MENU r2).
+    pub fn undo_refusing(&mut self, refuse: Option<&Op>) -> Result<OpOutput<()>> {
+        if let (Some(refuse), Some(top)) = (refuse, self.state.undo.undo.back())
+            && &top.op == refuse
+        {
+            return Err(refused());
+        }
         let entry = self
             .state
             .undo
@@ -125,6 +147,16 @@ impl Collection {
 
     /// Re-applies the last undone op.
     pub fn redo(&mut self) -> Result<OpOutput<()>> {
+        self.redo_refusing(None)
+    }
+
+    /// [`Collection::redo`] with the same refuse check as [`Collection::undo_refusing`].
+    pub fn redo_refusing(&mut self, refuse: Option<&Op>) -> Result<OpOutput<()>> {
+        if let (Some(refuse), Some(top)) = (refuse, self.state.undo.redo.last())
+            && &top.op == refuse
+        {
+            return Err(refused());
+        }
         let entry = self
             .state
             .undo

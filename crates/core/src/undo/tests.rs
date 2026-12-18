@@ -616,3 +616,38 @@ fn op_changes_invariant_generic_transact() {
     assert_mutates(&col.undo().unwrap());
     assert_mutates(&col.redo().unwrap());
 }
+
+/// UNDO-MENU r2 (R2): the refuse check reads the top entry inside the same call as the undo.
+#[test]
+fn refuse_op_leaves_the_stack_alone_when_it_is_on_top_and_undoes_anything_else() {
+    let mut col = col();
+    col.transact(Op::AnswerCard, |c| c.add_deck("Answered"))
+        .unwrap();
+    let before = col.undo_status();
+    let err = col.undo_refusing(Some(&Op::AnswerCard)).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Conflict);
+    assert_eq!(
+        err.details,
+        Some(serde_json::json!({ "reason": "refusedOp" })),
+        "the refusal carries its own marker"
+    );
+    assert_eq!(col.undo_status(), before, "a refused undo changes nothing");
+    assert!(col.get_deck_by_name("Answered").unwrap().is_some());
+    // Another op on top: undone as usual.
+    col.add_deck("Other").unwrap();
+    let out = col.undo_refusing(Some(&Op::AnswerCard)).unwrap();
+    assert_ne!(out.op, Op::AnswerCard);
+    assert!(col.get_deck_by_name("Other").unwrap().is_none());
+    // Redo mirrors it: the redo top is the plain add-deck op, so it goes through; then an
+    // undone answer on the redo stack is refused.
+    col.redo_refusing(Some(&Op::AnswerCard)).unwrap();
+    col.undo().unwrap();
+    col.undo().unwrap();
+    assert_eq!(col.undo_status().redo, Some(Op::AnswerCard));
+    let redo_before = col.undo_status();
+    let err = col.redo_refusing(Some(&Op::AnswerCard)).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Conflict);
+    assert_eq!(col.undo_status(), redo_before);
+    // No refuse op: unchanged behaviour.
+    col.redo_refusing(None).unwrap();
+}

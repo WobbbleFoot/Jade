@@ -90,6 +90,8 @@ import { useAppSettings } from "../features/settings/AppSettings";
 import { markStartup } from "./startup-marks";
 import { STRINGS } from "./strings";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
+import { useCollectionUndoFallback } from "./undo-fallback";
+import { useUndoMenuLabels } from "./undo-menu-store";
 import { type MenuEntry, windowsMenu } from "./windows-menu";
 
 /** Sidebar geometry (§4): 180–320 px. */
@@ -557,6 +559,8 @@ export function AppFrame({
     }
   };
 
+  // Edit › Undo / Redo on every screen; Study's own handler stays on top (UNDO-MENU-GLOBAL).
+  useCollectionUndoFallback();
   useActionHandlers({
     goBack: () => {
       move(back, "back");
@@ -993,6 +997,11 @@ function MenuEntries({
   os: Platform;
   onRun: (action: MenuAction) => void;
 }) {
+  // Edit › Undo / Redo name the change they would undo (UNDO-MENU-LABEL).
+  const undoLabels = useUndoMenuLabels();
+  const title = (action: MenuAction) =>
+    (action === "undo" ? undoLabels.undo : action === "redo" ? undoLabels.redo : null) ??
+    actionTitle(action);
   return (
     <>
       {entries.map((entry, index) => {
@@ -1013,7 +1022,7 @@ function MenuEntries({
               onRun(entry);
             }}
           >
-            {actionTitle(entry)}
+            {title(entry)}
           </MenuItem>
         );
       })}

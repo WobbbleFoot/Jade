@@ -6,6 +6,8 @@
  * merges, swap the body for `useMutationOp` — the call sites stay the same.
  */
 import { useState } from "react";
+import { isRefusedOp, refuseOpFor, showAnswerRefused } from "../../app-frame/undo-refusal";
+import { currentWindowKind } from "../../platform";
 import { toast } from "../../design/primitives/toast-store";
 import {
   type AppError,
@@ -113,7 +115,8 @@ export function useBulkOp(api: BulkApi, onDone: () => void) {
     toast.undoable(title(count), {
       label: ACTIONS.undo,
       onUndo: () => {
-        void api.collectionUndo().then(() => {
+        void api.collectionUndo(refuseOpFor(currentWindowKind() !== "main")).then((r) => {
+          if (r.status === "error" && isRefusedOp(r.error)) showAnswerRefused();
           onDone();
         });
       },

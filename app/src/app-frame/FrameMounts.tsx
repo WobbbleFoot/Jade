@@ -17,6 +17,7 @@ import type { ProfilesApi } from "../features/profiles/api";
 import type { OnboardingApi } from "../features/onboarding/api";
 import type { PluginsApi } from "../features/plugins/api";
 import type { SyncApi } from "../features/sync/api";
+import type { UndoLabelsApi } from "./undo-menu-store";
 import { featureEnabled } from "../platform/features";
 
 export { announceRestore } from "./restore";
@@ -29,6 +30,8 @@ export interface FrameMounts {
   maintenance?: { api?: MaintenanceApi } | undefined;
   profiles?: { api?: ProfilesApi } | undefined;
   sync?: { api?: SyncApi } | undefined;
+  /** Edit › Undo / Redo naming the last change (UNDO-MENU-LABEL). */
+  undoLabels?: { api?: UndoLabelsApi } | undefined;
 }
 
 /**
@@ -47,6 +50,7 @@ export const DEFAULT_MOUNTS: FrameMounts = {
   ...(featureEnabled("plugins") ? { plugins: {} } : {}),
   maintenance: {},
   profiles: {},
+  undoLabels: {},
   ...(featureEnabled("sync") ? { sync: {} } : {}),
 };
 

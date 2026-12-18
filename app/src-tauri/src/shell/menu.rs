@@ -279,10 +279,111 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     };
     let os = Os::current();
     let menu = Menu::new(app)?;
+    let mut kept = Kept::default();
     for (section, items) in layout(os) {
-        menu.append(&submenu(app, cat, os, section, &items)?)?;
+        menu.append(&submenu(app, cat, os, section, &items, &mut kept)?)?;
+    }
+    if let (Some(undo), Some(redo)) = (kept.undo, kept.redo) {
+        app.manage(UndoMenu::new(undo, redo));
     }
     Ok(menu)
+}
+
+/// The Edit menu's Undo and Redo items while `build` makes them.
+struct Kept<R: Runtime> {
+    undo: Option<MenuItem<R>>,
+    redo: Option<MenuItem<R>>,
+}
+
+impl<R: Runtime> Default for Kept<R> {
+    fn default() -> Self {
+        Kept {
+            undo: None,
+            redo: None,
+        }
+    }
+}
+
+/// The Edit menu's Undo and Redo items, kept so their text can name the change they would undo
+/// ("Undo Answer Card"), as Anki's `update_undo_actions` does (qt/aqt/main.py:1277-1289)
+/// (UNDO-MENU-LABEL). The items stay enabled: ⌘Z also carries a text field's own undo.
+pub struct UndoMenu<R: Runtime> {
+    undo: MenuItem<R>,
+    redo: MenuItem<R>,
+    /// The texts on show, so an unchanged pair is not sent to the OS menu again.
+    shown: std::sync::Mutex<(String, String)>,
+}
+
+impl<R: Runtime> UndoMenu<R> {
+    fn new(undo: MenuItem<R>, redo: MenuItem<R>) -> Self {
+        let shown = (
+            undo.text().unwrap_or_default(),
+            redo.text().unwrap_or_default(),
+        );
+        UndoMenu {
+            undo,
+            redo,
+            shown: std::sync::Mutex::new(shown),
+        }
+    }
+
+    /// Shows `undo` and `redo` (already sanitized). Returns whether either text changed.
+    fn set(&self, undo: String, redo: String) -> tauri::Result<bool> {
+        // A poisoned lock only means an earlier set panicked mid-way: the texts are still usable.
+        let mut shown = self.shown.lock().unwrap_or_else(|p| p.into_inner());
+        let mut changed = false;
+        if shown.0 != undo {
+            self.undo.set_text(&undo)?;
+            shown.0 = undo;
+            changed = true;
+        }
+        if shown.1 != redo {
+            self.redo.set_text(&redo)?;
+            shown.1 = redo;
+            changed = true;
+        }
+        Ok(changed)
+    }
+}
+
+/// The longest label the menu shows; a longer one (a plugin's op name) is cut.
+pub const MENU_LABEL_MAX_CHARS: usize = 120;
+
+/// Makes text from the page safe as a native menu label: no control characters (no line breaks),
+/// at most [`MENU_LABEL_MAX_CHARS`] characters, and `&` doubled so no OS reads it as a mnemonic.
+pub fn sanitize_menu_label(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control())
+        .take(MENU_LABEL_MAX_CHARS)
+        .collect::<String>()
+        .trim()
+        .replace('&', "&&")
+}
+
+/// Sets the Undo and Redo item texts (`menu_set_undo_labels`). Without a native menu bar
+/// (Windows) there is nothing to set: the in-window menu reads its labels in the page. An empty
+/// text falls back to the plain catalogue title ("Undo"). Returns whether anything changed.
+pub fn set_undo_labels<R: Runtime>(
+    app: &AppHandle<R>,
+    undo: &str,
+    redo: &str,
+) -> Result<bool, jade_core::AppError> {
+    let Some(menu) = app.try_state::<UndoMenu<R>>() else {
+        return Ok(false);
+    };
+    let label = |text: &str, action: MenuAction| {
+        let clean = sanitize_menu_label(text);
+        if !clean.is_empty() {
+            return Ok(clean);
+        }
+        catalogue()
+            .map(|cat| cat.action_title(action))
+            .map_err(|err| jade_core::AppError::internal(err.to_string()))
+    };
+    let undo = label(undo, MenuAction::Undo)?;
+    let redo = label(redo, MenuAction::Redo)?;
+    menu.set(undo, redo)
+        .map_err(|err| jade_core::AppError::internal(format!("could not relabel Undo: {err}")))
 }
 
 fn submenu<R: Runtime>(
@@ -291,6 +392,7 @@ fn submenu<R: Runtime>(
     os: Os,
     section: MenuSection,
     items: &[Item],
+    kept: &mut Kept<R>,
 ) -> tauri::Result<Submenu<R>> {
     let sub = Submenu::new(app, cat.menu_title(section), true)?;
     for item in items {
@@ -298,13 +400,19 @@ fn submenu<R: Runtime>(
             Item::Action(action) => {
                 let accelerator = cat.shortcut(*action, os).and_then(|s| s.accelerator());
                 let title = cat.action_title(*action);
-                sub.append(&MenuItem::with_id(
+                let entry = MenuItem::with_id(
                     app,
                     action_id(*action),
                     title,
                     true,
                     accelerator.as_deref(),
-                )?)?;
+                )?;
+                match action {
+                    MenuAction::Undo => kept.undo = Some(entry.clone()),
+                    MenuAction::Redo => kept.redo = Some(entry.clone()),
+                    _ => {}
+                }
+                sub.append(&entry)?;
             }
             Item::Shell(item) => {
                 let title = cat.shell_title(*item);
@@ -319,7 +427,9 @@ fn submenu<R: Runtime>(
             }
             Item::Role(role) => sub.append(&predefined(app, *role)?)?,
             Item::Separator => sub.append(&PredefinedMenuItem::separator(app)?)?,
-            Item::Submenu(inner, items) => sub.append(&submenu(app, cat, os, *inner, items)?)?,
+            Item::Submenu(inner, items) => {
+                sub.append(&submenu(app, cat, os, *inner, items, kept)?)?
+            }
         }
     }
     Ok(sub)
@@ -614,6 +724,62 @@ mod tests {
         let title = catalogue().unwrap().shell_title(ShellItem::Quit);
         assert!(title.contains(jade_core::brand::APP_NAME), "{title}");
         assert_eq!(ShellItem::Quit.accelerator(), "CmdOrCtrl+Q");
+    }
+
+    /// UNDO-MENU-LABEL: `build` keeps the Edit menu's Undo and Redo items, so the page can name
+    /// the change they would undo; an empty text is the plain title again, and an unchanged pair
+    /// is not sent to the OS menu twice.
+    #[test]
+    fn undo_items_are_retained_for_relabel() {
+        let app = tauri::test::mock_builder()
+            .build(crate::app_context())
+            .unwrap();
+        let handle = app.handle();
+        let _menu = build(handle).unwrap();
+        let kept = handle.try_state::<UndoMenu<tauri::test::MockRuntime>>();
+        let kept = kept.expect("build keeps the Undo and Redo items");
+        assert_eq!(kept.undo.text().unwrap(), "Undo");
+        assert_eq!(kept.redo.text().unwrap(), "Redo");
+
+        assert!(set_undo_labels(handle, "Undo Answer Card", "Redo Bury").unwrap());
+        assert_eq!(kept.undo.text().unwrap(), "Undo Answer Card");
+        assert_eq!(kept.redo.text().unwrap(), "Redo Bury");
+        assert!(!set_undo_labels(handle, "Undo Answer Card", "Redo Bury").unwrap());
+
+        assert!(set_undo_labels(handle, "", "").unwrap());
+        assert_eq!(kept.undo.text().unwrap(), "Undo");
+        assert_eq!(kept.redo.text().unwrap(), "Redo");
+    }
+
+    /// Without a menu bar (Windows) there is nothing to relabel, and that is not an error.
+    #[test]
+    fn relabel_without_a_menu_is_a_no_op() {
+        let app = tauri::test::mock_builder()
+            .build(crate::app_context())
+            .unwrap();
+        assert!(!set_undo_labels(app.handle(), "Undo Bury", "Redo").unwrap());
+    }
+
+    #[test]
+    fn sanitize_menu_label_strips_controls_caps_and_escapes_mnemonics() {
+        assert_eq!(sanitize_menu_label("Undo Bury"), "Undo Bury");
+        assert_eq!(sanitize_menu_label("Undo\nBury\u{0}\t"), "UndoBury");
+        assert_eq!(
+            sanitize_menu_label("Undo Find & Replace"),
+            "Undo Find && Replace"
+        );
+        assert_eq!(sanitize_menu_label("  Undo  "), "Undo");
+        let long = "x".repeat(500);
+        assert_eq!(
+            sanitize_menu_label(&long).chars().count(),
+            MENU_LABEL_MAX_CHARS
+        );
+        // Cut by characters, not bytes: never in the middle of one.
+        let wide = "é".repeat(500);
+        assert_eq!(
+            sanitize_menu_label(&wide).chars().count(),
+            MENU_LABEL_MAX_CHARS
+        );
     }
 
     #[test]

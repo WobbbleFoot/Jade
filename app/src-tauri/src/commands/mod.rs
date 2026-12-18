@@ -11,6 +11,7 @@ pub mod import;
 pub mod jobs;
 pub mod maintenance;
 pub mod media;
+pub mod menu;
 pub mod notes;
 pub mod notetypes;
 pub mod profiles;
@@ -29,6 +30,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         app::app_info,
         app::app_take_deep_links,
         app::app_legal,
+        menu::menu_set_undo_labels,
         profiles::profiles_list,
         profiles::profiles_current,
         profiles::profiles_open,

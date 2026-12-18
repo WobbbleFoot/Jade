@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-menu-set-undo-labels"
+description = "Enables the menu_set_undo_labels command without any pre-configured scope."
+commands.allow = ["menu_set_undo_labels"]
+
+[[permission]]
+identifier = "deny-menu-set-undo-labels"
+description = "Denies the menu_set_undo_labels command without any pre-configured scope."
+commands.deny = ["menu_set_undo_labels"]

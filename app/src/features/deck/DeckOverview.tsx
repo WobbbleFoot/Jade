@@ -210,7 +210,7 @@ export function DeckOverview({
       label: STRINGS.done.undo,
       onUndo: () => {
         void api
-          .collectionUndo()
+          .collectionUndo(null)
           .then((u) => (u.status === "ok" ? settle(u.data.changes) : reload()));
       },
     });
@@ -245,7 +245,7 @@ export function DeckOverview({
       label: FILTERED.actions.undo,
       onUndo: () => {
         void filteredApi
-          .collectionUndo()
+          .collectionUndo(null)
           .then((u) => (u.status === "ok" ? settle(u.data.changes) : reload()));
       },
     });

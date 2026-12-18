@@ -10,8 +10,12 @@ import { ToastViewport } from "../design/primitives/Toast";
 import type { WindowKind } from "../ipc/bindings";
 import { windowLabel, windowTitle } from "../platform";
 import { STRINGS } from "./strings";
+import { useCollectionUndoFallback } from "./undo-fallback";
 
 export function SecondaryWindow({ kind, children }: { kind: WindowKind; children: ReactNode }) {
+  // Edit › Undo / Redo undo the last collection change from Browse and Add too, as from the main
+  // window; the other windows can't undo (no cmds-undo), so nothing registers there.
+  useCollectionUndoFallback(kind);
   return (
     <main
       data-window={windowLabel(kind)}
