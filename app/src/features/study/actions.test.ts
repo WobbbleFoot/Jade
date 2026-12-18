@@ -133,16 +133,66 @@ describe("runCardAction over the mock backend", () => {
     await expect(runCardAction(api, "buryCard", target())).rejects.toThrow("x");
   });
 
-  // AW-REF-c1 r2: the redo chain ends on the write, not on the toast's read-back.
-  it("reports the saved mark before the note's read-back fails; a failed write reports none", async () => {
+  // AW-REF-c1 r2, AW-CLEAN-c1: the mark reads the note first (the reference reviewer), so a failed
+  // read writes nothing; the redo chain ends on the write only.
+  it("a failed read of the note writes no mark; a failed write reports none", async () => {
     const error = { status: "error" as const, error: { kind: "Db" as const, message: "x" } };
     const saved = vi.fn();
-    const readFails = { ...commands, notesGet: () => Promise.resolve(error) };
+    const addTags = vi.fn(commands.browserAddTags);
+    const removeTags = vi.fn(commands.browserRemoveTags);
+    const readFails = {
+      ...commands,
+      notesGet: () => Promise.resolve(error),
+      browserAddTags: addTags,
+      browserRemoveTags: removeTags,
+    };
     await expect(runCardAction(readFails, "toggleMark", target(), saved)).rejects.toThrow("x");
-    expect(saved).toHaveBeenCalledTimes(1);
-    const writeFails = { ...commands, browserToggleMark: () => Promise.resolve(error) };
+    expect(saved).not.toHaveBeenCalled();
+    expect(addTags).not.toHaveBeenCalled();
+    expect(removeTags).not.toHaveBeenCalled();
+    const writeFails = {
+      ...commands,
+      browserAddTags: () => Promise.resolve(error),
+      browserRemoveTags: () => Promise.resolve(error),
+    };
     saved.mockClear();
     await expect(runCardAction(writeFails, "toggleMark", target(), saved)).rejects.toThrow("x");
     expect(saved).not.toHaveBeenCalled();
+  });
+
+  // AW-CLEAN-c1: the reference reviewer reads the note's tag, then adds or removes it (no blind
+  // toggle), so the toast always names what happened.
+  it("marks an unmarked note with addTags and unmarks a marked one with removeTags", async () => {
+    const t = target();
+    const note = store.notes.find((n) => n.id === t.noteId);
+    if (!note) throw new Error("fixture has the note");
+    const addTags = vi.fn(commands.browserAddTags);
+    const removeTags = vi.fn(commands.browserRemoveTags);
+    const api = { ...commands, browserAddTags: addTags, browserRemoveTags: removeTags };
+    note.tags = ["verb"];
+    expect((await runCardAction(api, "toggleMark", t))?.message).toBe("Note marked");
+    expect(addTags).toHaveBeenCalledWith([t.noteId], "marked");
+    expect(removeTags).not.toHaveBeenCalled();
+    addTags.mockClear();
+    note.tags = ["verb", "Marked"];
+    expect(await runCardAction(api, "toggleMark", t)).toMatchObject({
+      message: "Mark removed",
+      reload: false,
+      undoable: true,
+    });
+    expect(removeTags).toHaveBeenCalledWith([t.noteId], "marked");
+    expect(addTags).not.toHaveBeenCalled();
+  });
+
+  it("undo after a Study mark names the tag op", async () => {
+    const t = target();
+    const note = store.notes.find((n) => n.id === t.noteId);
+    if (!note) throw new Error("fixture has the note");
+    note.tags = [];
+    await runCardAction(ipcReviewerActions, "toggleMark", t);
+    expect((await runUndo(ipcReviewerActions, "undo")).message).toBe("Undid Add Tags");
+    note.tags = ["marked"];
+    await runCardAction(ipcReviewerActions, "toggleMark", t);
+    expect((await runUndo(ipcReviewerActions, "undo")).message).toBe("Undid Remove Tags");
   });
 });

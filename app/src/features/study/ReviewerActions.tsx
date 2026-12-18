@@ -117,7 +117,7 @@ export function useReviewerActions(o: ReviewerActionOptions) {
         action,
         { cardId: card.id, noteId: card.noteId, flags: card.flags },
         // A new change ends the collection's redo chain: no answer undone before it comes back.
-        // Once it is written, even if a read-back after it fails.
+        // Once it is written.
         () => {
           o.session.changed();
         },
