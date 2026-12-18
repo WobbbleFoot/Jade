@@ -46,6 +46,8 @@ export interface ResultsTableProps {
   onActiveGone: () => void;
   /** Bumped to fetch a failed active row again (the inspector's Try Again). */
   retry: number;
+  /** Bumped after the inspector saved a note: the rows on screen are fetched again in place. */
+  refetch?: number | undefined;
   sort: TableSort;
   onSortChange: (sort: TableSort) => void;
   headerContextMenu: ReactNode;
@@ -70,6 +72,7 @@ export function ResultsTable({
   onActiveChange,
   onActiveGone,
   retry,
+  refetch: refetchCount = 0,
   ...table
 }: ResultsTableProps) {
   const {
@@ -78,6 +81,7 @@ export function ResultsTable({
     gone: goneIds,
     loadRange,
     loadIndex,
+    refetch,
   } = useRowCache(api, pages, columns, mode);
   const activeId = activeIndex < 0 ? null : (knownId ?? pages?.idAt(activeIndex) ?? null);
   const activeRow = activeId === null ? null : (rows.get(activeId) ?? null);
@@ -89,10 +93,18 @@ export function ResultsTable({
   // arrives after that, and when a refresh replaces it. The inspector never shows stale blanks.
   const report = useRef({ onActiveChange, onActiveGone });
   const load = useRef(loadIndex);
+  const again = useRef({ refetch, activeId, seen: refetchCount });
   useEffect(() => {
     report.current = { onActiveChange, onActiveGone };
     load.current = loadIndex;
+    again.current = { ...again.current, refetch, activeId };
   });
+  useEffect(() => {
+    const a = again.current;
+    if (refetchCount === a.seen) return;
+    a.seen = refetchCount;
+    a.refetch(a.activeId === null ? [] : [a.activeId]);
+  }, [refetchCount]);
   useEffect(() => {
     if (activeIndex < 0) return;
     if (gone) report.current.onActiveGone();

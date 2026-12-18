@@ -15,6 +15,7 @@ import {
   type BrowserMode,
   type BrowserPage,
   type BrowserRow,
+  type Notetype,
   commands,
   type OpOutput,
 } from "../../ipc/bindings";
@@ -24,7 +25,44 @@ import { Browser } from "./Browser";
 import { ResultPages } from "./pages";
 import { BROWSER_VIEW_KEY } from "./view-prefs";
 
-const withApi = (over: Partial<BrowserApi>): BrowserApi => ({ ...commands, ...over });
+/**
+ * BROWSE-EDIT (Q2): the inspector edits the active row's note. Here every row id is its own note
+ * (`cid:N` → note N) whose first field is "sortField N", the same text as the row's sort cell, so
+ * the inspector shows the card these tests follow.
+ */
+const noteFakes: Partial<BrowserApi> = {
+  searchNotes: (text, order) => {
+    const m = /^\s*cid:([\d,]+)\s*$/.exec(text);
+    return m?.[1] ? ok(m[1].split(",").map(Number)) : commands.searchNotes(text, order);
+  },
+  notesGet: async (id) => {
+    const nt = await firstNotetype();
+    return ok({
+      id,
+      guid: `g${String(id)}`,
+      notetypeId: nt.id,
+      mtime: 1,
+      usn: 0,
+      tags: [],
+      fields: nt.fields.map((_, i) => (i === 0 ? `sortField ${String(id)}` : "")),
+      sortField: null,
+      checksum: null,
+    });
+  },
+  notetypesGet: async () => ok(await firstNotetype()),
+};
+async function firstNotetype(): Promise<Notetype> {
+  const names = await commands.notetypesNames();
+  const id = names.status === "ok" ? names.data[0]?.id : undefined;
+  const nt = id === undefined ? null : await commands.notetypesGet(id);
+  if (nt?.status !== "ok" || !nt.data) throw new Error("no note type in the mock");
+  return nt.data;
+}
+const withApi = (over: Partial<BrowserApi>): BrowserApi => ({
+  ...commands,
+  ...noteFakes,
+  ...over,
+});
 const ERR = (kind: AppError["kind"]): AppError => ({ kind, message: "boom" });
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const op = <T,>(output: T) =>

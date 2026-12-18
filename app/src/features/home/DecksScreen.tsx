@@ -124,7 +124,7 @@ export function DecksScreen({
       label: STRINGS.toast.undo,
       onUndo: () => {
         void (async () => {
-          const u = await api.collectionUndo();
+          const u = await api.collectionUndo(null);
           if (u.status === "error") {
             toast.show({ title: STRINGS.toast.undoFailed, kind: "error" });
             return;
@@ -162,7 +162,7 @@ export function DecksScreen({
       label: STRINGS.toast.undo,
       onUndo: () => {
         void api
-          .collectionUndo()
+          .collectionUndo(null)
           .then((u) => (u.status === "ok" ? settle(u.data.changes) : refresh()));
       },
     });

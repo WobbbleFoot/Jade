@@ -473,6 +473,7 @@ mod security {
             max_total_bytes: 1024 * 1024,
             max_entry_bytes: 512 * 1024,
             max_metadata_bytes: 64 * 1024,
+            max_media_bytes: 512 * 1024,
         }
     }
 
@@ -662,5 +663,123 @@ mod security {
         assert!(reader.read_media(&entries[1]).unwrap().is_some());
         let err = reader.read_media(&entries[2]).unwrap_err();
         assert_eq!(reason(&err), "tooLarge");
+    }
+
+    /// Counts what reaches the media writer, so a test can prove the reader stopped early.
+    #[derive(Default)]
+    struct CountingWriter(u64);
+
+    impl std::io::Write for CountingWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len() as u64;
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A Latest package whose one media file `0` holds `payload` (already zstd) and whose map
+    /// declares `size` for it.
+    fn latest_with_media(payload: &[u8], size: u32, limits: ReadLimits) -> PackageReader {
+        let real = sqlite_with_marker("real");
+        let map = proto::MediaEntries {
+            entries: vec![proto::MediaEntry {
+                name: "a.bin".into(),
+                size,
+                sha1: Vec::new(),
+                legacy_zip_filename: None,
+            }],
+        };
+        let map = zstd(&prost::Message::encode_to_vec(&map));
+        open_raw(
+            &[
+                ("meta", &meta(3), Method::Stored),
+                ("collection.anki21b", &zstd(&real), Method::Stored),
+                ("media", &map, Method::Stored),
+                ("0", payload, Method::Stored),
+            ],
+            limits,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn media_past_its_declared_size_is_stopped_at_once() {
+        // SEC-IMPORT-HARDEN T1: the map says 10 bytes, the zstd payload decodes to 1 MiB.
+        let mut reader =
+            latest_with_media(&zstd(&vec![0u8; 1024 * 1024]), 10, ReadLimits::default());
+        let entry = reader.media_entries().unwrap().remove(0);
+        let mut out = CountingWriter::default();
+        let err = reader.copy_media(&entry, &mut out).unwrap_err();
+        assert_eq!(reason(&err), "corrupt", "{err:?}");
+        assert!(
+            out.0 <= 10,
+            "{} bytes written past a declared size of 10",
+            out.0
+        );
+    }
+
+    #[test]
+    fn media_over_the_per_file_cap_is_too_large() {
+        // SEC-IMPORT-HARDEN T2: both with no declared size (Legacy) and with a declared size far
+        // above the cap (Latest, ~4 GiB declared, 8 MiB decoded). Nothing that size is allocated.
+        let limits = ReadLimits {
+            max_media_bytes: 64 * 1024,
+            ..ReadLimits::default()
+        };
+        let real = sqlite_with_marker("real");
+        let map = serde_json::to_vec(&json!({ "0": "big.bin" })).unwrap();
+        let big = vec![1u8; 128 * 1024];
+        let mut legacy = open_raw(
+            &[
+                ("collection.anki2", &real, Method::Deflated),
+                ("media", &map, Method::Stored),
+                ("0", &big, Method::Deflated),
+            ],
+            limits,
+        )
+        .unwrap();
+        let entry = legacy.media_entries().unwrap().remove(0);
+        assert_eq!(entry.size, None);
+        let err = legacy.read_media(&entry).unwrap_err();
+        assert_eq!(reason(&err), "tooLarge", "{err:?}");
+        assert_eq!(err.details.unwrap()["limit"], json!(65536));
+
+        let mut latest = latest_with_media(&zstd(&vec![0u8; 8 * 1024 * 1024]), u32::MAX, limits);
+        let entry = latest.media_entries().unwrap().remove(0);
+        let mut out = CountingWriter::default();
+        let err = latest.copy_media(&entry, &mut out).unwrap_err();
+        assert_eq!(reason(&err), "tooLarge", "{err:?}");
+        assert_eq!(err.details.unwrap()["limit"], json!(65536));
+        assert!(out.0 <= 64 * 1024, "{} bytes written", out.0);
+    }
+
+    #[test]
+    fn media_within_both_caps_still_reads_exactly() {
+        let limits = ReadLimits {
+            max_media_bytes: 4,
+            ..ReadLimits::default()
+        };
+        let mut reader = latest_with_media(&zstd(b"abcd"), 4, limits);
+        let entry = reader.media_entries().unwrap().remove(0);
+        assert_eq!(reader.read_media(&entry).unwrap().unwrap(), b"abcd");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_extracted_collection_is_private_to_the_user() {
+        // SEC-IMPORT-HARDEN T5: 0600 whatever the umask lets through (Anki's NamedTempFile).
+        use std::os::unix::fs::PermissionsExt;
+        let spec = PackageSpec::new(PackageVersion::Latest);
+        let (_dir, mut reader) = open(&spec);
+        let out = TestDir::new();
+        let temp = reader.extract_collection_in(out.path()).unwrap();
+        let mode = std::fs::metadata(temp.path()).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "mode {:o}", mode & 0o777);
+        let temp = reader.extract_collection().unwrap();
+        let mode = std::fs::metadata(temp.path()).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "mode {:o}", mode & 0o777);
     }
 }

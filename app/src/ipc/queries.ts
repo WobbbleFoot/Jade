@@ -253,7 +253,7 @@ export function useMutationOp<V, T>(
       toast.undoable(spec.title, {
         label: spec.undoLabel,
         onUndo: () => {
-          void call("collectionUndo").then((undone) => applyChanges(client, undone.changes));
+          void call("collectionUndo", null).then((undone) => applyChanges(client, undone.changes));
         },
       });
     },

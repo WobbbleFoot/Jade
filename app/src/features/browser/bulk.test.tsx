@@ -1,7 +1,8 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ToastViewport } from "../../design/primitives";
+import { toast } from "../../design/primitives/toast-store";
 import { renderThemed } from "../../design/testing";
 import { commands, type OpOutput } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
@@ -93,6 +94,10 @@ beforeEach(() => {
   flags.plugins = shipped.plugins;
 });
 afterEach(() => {
+  window.history.replaceState(null, "", "/");
+  act(() => {
+    toast.dismiss();
+  });
   clearMocks();
 });
 
@@ -218,6 +223,57 @@ describe("bulk actions", { timeout: 30_000 }, () => {
     expect(calls[0]?.[0]).toHaveLength(2);
     await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
     expect(s.collectionUndo).toHaveBeenCalled();
+  });
+
+  it("r2 (a) the toast Undo in Browse passes answerCard and says answers are undone from the main window when refused", async () => {
+    const { s, api } = spies();
+    s.collectionUndo.mockImplementation(((refuseOp: string | null) =>
+      Promise.resolve(
+        refuseOp === "answerCard"
+          ? {
+              status: "error" as const,
+              error: {
+                kind: "Conflict",
+                message: "undo refused for this op",
+                details: { reason: "refusedOp" },
+              },
+            }
+          : { status: "ok" as const, data: { output: null, changes: {}, op: "answerCard" } },
+      )) as never);
+    window.history.replaceState(null, "", "/?window=browse");
+    const grid = await withSelection(api);
+    fireEvent.keyDown(grid, { key: "1", code: "Digit1", ctrlKey: true });
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(s.collectionUndo).toHaveBeenCalledWith("answerCard");
+    expect(
+      (await screen.findAllByText("Answers are undone from the main window.")).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("r2 (c) Browse inside the main window passes no refuseOp, so the toast Undo undoes an answer", async () => {
+    const { s, api } = spies();
+    window.history.replaceState(null, "", "/");
+    const grid = await withSelection(api);
+    fireEvent.keyDown(grid, { key: "1", code: "Digit1", ctrlKey: true });
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(s.collectionUndo).toHaveBeenCalledWith(null);
+    expect(screen.queryByText("Answers are undone from the main window.")).toBeNull();
+  });
+
+  it("r2 (b) another Conflict from the toast Undo does not claim an answer was refused", async () => {
+    const { s, api } = spies();
+    s.collectionUndo.mockImplementation((() =>
+      Promise.resolve({
+        status: "error" as const,
+        error: { kind: "Conflict", message: "stale" },
+      })) as never);
+    const grid = await withSelection(api);
+    fireEvent.keyDown(grid, { key: "1", code: "Digit1", ctrlKey: true });
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => {
+      expect(s.collectionUndo).toHaveBeenCalled();
+    });
+    expect(screen.queryByText("Answers are undone from the main window.")).toBeNull();
   });
 
   it("suspends with ⌘J and toggles mark with ⌘⇧K (notes via core conversion)", async () => {

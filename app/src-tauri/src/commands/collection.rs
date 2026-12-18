@@ -8,24 +8,32 @@ use tauri::State;
 
 use crate::profile::{AppState, mutate, with_col};
 
-/// Undoes the last op; result carries changes and the op label. (core step P01.10)
+/// Undoes the last op (`Conflict` and no change when it is `refuse_op`); result carries changes and the op label. (core step P01.10)
 #[tauri::command]
 #[specta::specta]
 pub async fn collection_undo(
     window: tauri::Window,
     state: State<'_, AppState>,
+    refuse_op: Option<jade_core::ops::Op>,
 ) -> Result<jade_core::ops::OpOutput<()>, AppError> {
-    mutate(&window, &state, move |col| col.undo()).await
+    mutate(&window, &state, move |col| {
+        col.undo_refusing(refuse_op.as_ref())
+    })
+    .await
 }
 
-/// Redoes the last undone op. (core step P01.10)
+/// Redoes the last undone op (`Conflict` and no change when it is `refuse_op`). (core step P01.10)
 #[tauri::command]
 #[specta::specta]
 pub async fn collection_redo(
     window: tauri::Window,
     state: State<'_, AppState>,
+    refuse_op: Option<jade_core::ops::Op>,
 ) -> Result<jade_core::ops::OpOutput<()>, AppError> {
-    mutate(&window, &state, move |col| col.redo()).await
+    mutate(&window, &state, move |col| {
+        col.redo_refusing(refuse_op.as_ref())
+    })
+    .await
 }
 
 /// Labels for the Undo/Redo menu items. (core step P01.10)

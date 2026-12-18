@@ -50,7 +50,7 @@ describe("mock backend", () => {
     expect(added.status === "ok" && added.data.op).toBe("addDeck");
     const status = await commands.collectionUndoStatus();
     expect(status.status === "ok" && status.data.undo).toBe("addDeck");
-    const undone = await commands.collectionUndo();
+    const undone = await commands.collectionUndo(null);
     expect(undone.status === "ok" && undone.data.op).toBe("addDeck");
   });
 

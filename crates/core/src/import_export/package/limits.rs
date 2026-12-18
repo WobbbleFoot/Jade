@@ -18,6 +18,10 @@ pub(crate) struct ReadLimits {
     pub max_entry_bytes: u64,
     /// Maximum decoded size of `meta` and the media map, which are read into memory.
     pub max_metadata_bytes: u64,
+    /// Maximum decoded size of one media file (SEC-IMPORT-HARDEN). Media is read into memory, so
+    /// this sits far below [`Self::max_entry_bytes`]; Anki streams media and has no such cap, its
+    /// sync cap is 100 MiB (anki-ref `rslib/src/sync/media/mod.rs:27`).
+    pub max_media_bytes: u64,
 }
 
 impl Default for ReadLimits {
@@ -27,6 +31,7 @@ impl Default for ReadLimits {
             max_total_bytes: 32 * GIB,
             max_entry_bytes: 8 * GIB,
             max_metadata_bytes: 256 * MIB,
+            max_media_bytes: GIB,
         }
     }
 }

@@ -118,3 +118,18 @@ fn restore_proceeds_with_a_backup_written_in_this_run() {
     set_mtime(&backup, STARTED + 5);
     restore(&dir, &target, &backup, started).unwrap();
 }
+
+/// SEC-IMPORT-HARDEN round 1: the restored file becomes the live collection, so it is created
+/// 0600 like the extracted one (Anki's `NamedTempFile`), whatever the umask lets through.
+#[cfg(unix)]
+#[test]
+fn the_restored_collection_is_private_to_the_user() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TestDir::new();
+    let target = dir.file("col.anki2");
+    std::fs::create_dir_all(dir.file("media")).unwrap();
+    super::colpkg::restore_colpkg(&colpkg(), &target, &dir.file("media"), &JobContext::none())
+        .unwrap();
+    let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "mode {mode:o}");
+}

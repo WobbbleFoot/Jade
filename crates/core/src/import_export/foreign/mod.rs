@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use super::package::PackageReader;
 use super::package::error::PackageFailure;
@@ -26,6 +26,7 @@ use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckId, NoteId, NotetypeId, RevlogId, Usn};
 use crate::notes::{FIELD_SEPARATOR, Note};
 use crate::notetype::{Notetype, StockNotetypeKind};
+use crate::progress::JobContext;
 use crate::revlog::{RevlogEntry, RevlogReviewKind};
 use crate::storage::{card_queue_from_i64, card_type_from_i64};
 use crate::time::TimestampSecs;
@@ -108,35 +109,34 @@ impl ImportSet {
 
 impl ImportSet {
     /// Extracts and reads the package's collection plus its media map.
-    pub(crate) fn read_package(reader: &mut PackageReader) -> Result<Self> {
+    pub(crate) fn read_package(reader: &mut PackageReader, job: &JobContext) -> Result<Self> {
         let media = reader.media_entries()?;
         let temp = reader.extract_collection()?;
-        let mut set = Self::read_collection_file(temp.path())?;
+        let mut set = Self::read_collection_file(temp.path(), job)?;
         set.media = media;
         Ok(set)
     }
 
-    /// Reads a schema 11 or 18 collection file (opened read-only; never modified).
-    pub(crate) fn read_collection_file(path: &Path) -> Result<Self> {
-        let db = Connection::open_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .map_err(sql)?;
-        // Schema 18 declares `COLLATE unicase` columns; register it so those reads work.
-        db.create_collation("unicase", |a: &str, b: &str| {
-            unicase::UniCase::new(a).cmp(&unicase::UniCase::new(b))
-        })
-        .map_err(sql)?;
+    /// Reads a schema 11 or 18 collection file (opened read-only; never modified). Cancelling
+    /// `job` stops a running query (SEC-IMPORT-HARDEN): the read then fails with `Interrupted`.
+    pub(crate) fn read_collection_file(path: &Path, job: &JobContext) -> Result<Self> {
+        job.check_cancelled()?;
+        let db = open_foreign(path, job)?;
+        check_plain_tables(&db)
+            .and_then(|()| Self::read_db(&db))
+            .map_err(|err| cancelled_or(err, job))
+    }
+
+    fn read_db(db: &Connection) -> Result<Self> {
         let (ver, crt): (i64, i64) = db
             .query_row("SELECT ver, crt FROM col", [], |r| {
                 Ok((r.get(0)?, r.get(1)?))
             })
             .map_err(sql)?;
-        validate::prescan(&db, ver)?;
+        validate::prescan(db, ver)?;
         let mut set = match ver {
-            11 => schema11::read(&db)?,
-            18 => schema18::read(&db)?,
+            11 => schema11::read(db)?,
+            18 => schema18::read(db)?,
             other => {
                 return Err(PackageFailure::UnsupportedSchema.error_with(
                     format!("collection schema {other} is not supported"),
@@ -146,13 +146,13 @@ impl ImportSet {
         };
         set.schema = ver as u8;
         set.crt = TimestampSecs(crt);
-        set.notes = read_notes(&db)?;
-        set.cards = read_cards(&db)?;
-        set.revlog = read_revlog(&db)?;
-        set.extras = extras::read(&db, ver)?;
+        set.notes = read_notes(db)?;
+        set.cards = read_cards(db)?;
+        set.revlog = read_revlog(db)?;
+        set.extras = extras::read(db, ver)?;
         set.read_timing_config();
         validate::check_ranges(&set)?;
-        validate::count_fixes(&db, ver, &mut set)?;
+        validate::count_fixes(db, ver, &mut set)?;
         let dropped = set.others.dropped;
         set.add_fix(
             crate::import_export::ImportFixKind::AddonDataDropped,
@@ -220,6 +220,100 @@ impl OtherBlobs {
     pub(crate) fn get(&self, kind: OtherKind, id: i64) -> Option<&[u8]> {
         self.blobs.get(&(kind, id)).map(Vec::as_slice)
     }
+}
+
+/// Opens a foreign collection read-only, with the `unicase` collation schema 18 declares.
+/// Every query on it checks `job` every [`PROGRESS_OPS`] VM steps and stops once cancelled.
+pub(super) fn open_foreign(path: &Path, job: &JobContext) -> Result<Connection> {
+    let mut db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(sql)?;
+    db.create_collation("unicase", |a: &str, b: &str| {
+        unicase::UniCase::new(a).cmp(&unicase::UniCase::new(b))
+    })
+    .map_err(sql)?;
+    let token = job.token().clone();
+    db.progress_handler(PROGRESS_OPS, Some(move || token.is_cancelled()))
+        .map_err(sql)?;
+    Ok(db)
+}
+
+/// SQLite VM steps between cancellation checks: frequent enough to stop within milliseconds,
+/// rare enough to cost nothing measurable on a valid read.
+const PROGRESS_OPS: std::ffi::c_int = 10_000;
+
+/// A failure while `job` is cancelled is the cancellation (the progress handler's
+/// `SQLITE_INTERRUPT`), not a damaged package.
+pub(super) fn cancelled_or(err: AppError, job: &JobContext) -> AppError {
+    if job.token().is_cancelled() {
+        AppError::interrupted()
+    } else {
+        err
+    }
+}
+
+/// Every table the readers query (schema 11 and 18). Anki never creates these as views or
+/// virtual tables or with generated columns, and a hostile one can make a plain `SELECT` endless
+/// or build any value per row (audit F3), so a package doing that is refused before the first
+/// read. Absent ones are left to the readers, which report them as before.
+///
+/// Only these 12 names are looked at, through queries that run in the VM (so the progress
+/// handler can cancel them). Nothing else in the file is prepared or connected: no
+/// `pragma_table_list`, which prepares every view and connects every virtual table, during
+/// prepare, quadratically in their number (SEC-IMPORT-HARDEN round 2). A forged `sqlite_master`
+/// row (`writable_schema`) whose `type` or `name` disagrees with its `sql` is refused by SQLite
+/// itself as a malformed schema (3.54); a `VIRTUAL` keyword can be preceded by a comment but not
+/// hidden, so it is looked for anywhere in the `sql`.
+const READ_TABLES: [&str; 12] = [
+    "col",
+    "notes",
+    "cards",
+    "revlog",
+    "graves",
+    "config",
+    "deck_config",
+    "decks",
+    "fields",
+    "notetypes",
+    "tags",
+    "templates",
+];
+
+fn check_plain_tables(db: &Connection) -> Result<()> {
+    let names = READ_TABLES
+        .iter()
+        .map(|name| format!("'{name}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    // Object names are case-insensitive in SQLite, so `NOTES` would answer `FROM notes`.
+    let query = format!(
+        "SELECT lower(name) FROM sqlite_master WHERE lower(name) IN ({names}) \
+         AND (type <> 'table' OR instr(upper(sql), 'VIRTUAL') > 0) ORDER BY 1 LIMIT 1"
+    );
+    let bad: Option<String> = db
+        .query_row(&query, [], |r| r.get(0))
+        .optional()
+        .map_err(sql)?;
+    if let Some(name) = bad {
+        return Err(corrupt(format!("collection: {name} is not a table")));
+    }
+    // Plain tables only from here on, so `table_xinfo` reads the parsed schema and connects
+    // nothing. `hidden` is 2 or 3 for a generated column.
+    for name in READ_TABLES {
+        let generated: i64 = db
+            .query_row(
+                "SELECT count(*) FROM pragma_table_xinfo(?1) WHERE hidden <> 0",
+                [name],
+                |r| r.get(0),
+            )
+            .map_err(sql)?;
+        if generated > 0 {
+            return Err(corrupt(format!("collection: {name} has generated columns")));
+        }
+    }
+    Ok(())
 }
 
 /// Any SQLite failure on a foreign file means the package is damaged.

@@ -11,6 +11,7 @@ import {
   type OnboardingApi,
 } from "../features/onboarding/api";
 import type { FrameMounts } from "./FrameMounts";
+import { UndoMenuLabels } from "./UndoMenuLabels";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
 
 const ProfilesSheet = lazy(() => import("./ProfilesSheet"));
@@ -133,6 +134,7 @@ export default function HeadlessMounts({
         </Suspense>
       )}
       {mounts.profiles && <ProfilesSheetMount api={mounts.profiles.api} />}
+      {mounts.undoLabels && <UndoMenuLabels api={mounts.undoLabels.api} />}
       {mounts.maintenance && (
         <Suspense fallback={null}>
           <MaintenanceMount api={mounts.maintenance.api} />

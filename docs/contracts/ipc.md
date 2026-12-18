@@ -51,9 +51,10 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `collection_undo` | — | `OpOutput<()>` | P01.10 | Undoes the last op; result carries changes and the op label. |
-| `collection_redo` | — | `OpOutput<()>` | P01.10 | Redoes the last undone op. |
+| `collection_undo` | refuse_op: Option<Op> (TS `refuseOp: Op \| null`, required) | `OpOutput<()>` | P01.10; UNDO-MENU (CCR-UNDO-REFUSE-1) | Undoes the last op; result carries changes and the op label. When the top entry is `refuse_op`, nothing changes and the result is `Conflict` with `details.reason = "refusedOp"` (secondary windows pass `answerCard`, the main window `null`). |
+| `collection_redo` | refuse_op: Option<Op> (TS `refuseOp: Op \| null`, required) | `OpOutput<()>` | P01.10; UNDO-MENU (CCR-UNDO-REFUSE-1) | Redoes the last undone op; `refuse_op` as for `collection_undo`. |
 | `collection_undo_status` | — | `UndoStatus` | P01.10 | Labels for the Undo/Redo menu items. |
+| `menu_set_undo_labels` | undo: String, redo: String | `()` | UNDO-MENU-LABEL | Main window only (cmds-main-shell); labels sanitized (≤ 120 chars), deduplicated; "" = catalogue title; no-op without a native menu bar. |
 
 ### `decks_*` — `commands/decks.rs` — owner: core-storage
 

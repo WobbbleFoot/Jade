@@ -27,7 +27,10 @@ fn package(name: &str) -> std::path::PathBuf {
 /// A package's `col.crt` (local noon at generation, `source_today` days before that day).
 fn package_crt(name: &str) -> i64 {
     let mut reader = PackageReader::open(&package(name)).unwrap();
-    ImportSet::read_package(&mut reader).unwrap().crt.0
+    ImportSet::read_package(&mut reader, &crate::progress::JobContext::none())
+        .unwrap()
+        .crt
+        .0
 }
 
 /// A collection without stock note types whose today is `today`, at the instant the package

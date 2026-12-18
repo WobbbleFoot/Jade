@@ -29,9 +29,17 @@ export const DECLINED = Symbol("declined");
 // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- void return of a callback type
 export type ActionHandler = (context: ActionContext) => void | Promise<void> | typeof DECLINED;
 
+export interface RegisterOptions {
+  /**
+   * A fallback sits under every other handler of the action, whenever either registered: the
+   * frame's collection Undo stays under Study's own, even when Study mounted first.
+   */
+  fallback?: boolean;
+}
+
 export interface CommandBus {
   /** Registers a handler; returns its unregister function. */
-  register(action: MenuAction, handler: ActionHandler): () => void;
+  register(action: MenuAction, handler: ActionHandler, options?: RegisterOptions): () => void;
   /** Runs the active handler. Returns false when nothing handled (or the handler DECLINED) it. */
   dispatch(action: MenuAction, source?: ActionSource): boolean;
   /** Whether a handler is registered (menus/palette can grey out the rest). */
@@ -103,9 +111,10 @@ export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
   };
 
   return {
-    register(action, handler) {
+    register(action, handler, { fallback = false } = {}) {
       const stack = handlers.get(action) ?? [];
-      stack.push(handler);
+      if (fallback) stack.unshift(handler);
+      else stack.push(handler);
       handlers.set(action, stack);
       changed(action);
       return () => {

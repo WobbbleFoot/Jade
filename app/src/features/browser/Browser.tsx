@@ -4,7 +4,7 @@
  * the rows in view (a page at a time), so 200k results scroll without loading every row.
  */
 import { formatCell } from "./cells";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { IconButton } from "../../design/primitives/IconButton";
@@ -29,6 +29,9 @@ import { ACTIONS } from "./actions-strings";
 import { useBulkActions } from "./BulkActions";
 import { Inspector } from "./Inspector";
 import { ResultsTable } from "./ResultsTable";
+import { EditedSinceOp, saveFirst } from "./save-first";
+import { saveOpenEditors } from "../editor/useAutosave";
+import { registerBeforeUndo } from "../../platform/before-undo";
 import { useSearchConfigRefresh } from "./useSearchConfigRefresh";
 import {
   columnsForMode,
@@ -168,6 +171,23 @@ export function Browser({
   const [cursor, setCursor] = useState<Cursor>(NO_CURSOR);
   /** Bumped by the inspector's Try Again: the table fetches the failed active row again. */
   const [rowRetry, setRowRetry] = useState(0);
+  /** Bumped by each inspector save: the rows on screen are fetched again in place. */
+  const [saves, setSaves] = useState(0);
+  /** Bumped after an op or an undo: the inspector's editor reads its note again. */
+  const [noteRevision, setNoteRevision] = useState(0);
+  /** An inspector edit landed since the last op: the op's undo toast must not undo it. */
+  const [editedSinceOp] = useState(() => new EditedSinceOp());
+  /** The bulk actions' commands wait for the inspector's save (BROWSE-EDIT R2, R4). */
+  const bulkApi = useMemo(() => saveFirst(api, editedSinceOp), [api, editedSinceOp]);
+  // A menu Undo or Redo (UNDO-MENU-GLOBAL) saves the inspector's edit first; one that could not
+  // be saved stops the undo, so it never reverts an older change under an unsaved edit.
+  useEffect(
+    () =>
+      registerBeforeUndo(async () => {
+        if ((await saveOpenEditors()) === "failed") throw new Error("the note edit is not saved");
+      }),
+    [],
+  );
   const cursorLive = cursor.generation === t.generation;
   const [recents, setRecents] = useState<string[]>([]);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -306,6 +326,7 @@ export function Browser({
     });
   };
   const refreshKeepingSelection = () => {
+    setNoteRevision((n) => n + 1);
     carryOver(t.refresh());
   };
   useSearchConfigRefresh(refreshKeepingSelection);
@@ -318,7 +339,7 @@ export function Browser({
   };
 
   const bulk = useBulkActions({
-    api,
+    api: bulkApi,
     mode: t.query.mode,
     selectedCount,
     generation: t.generation,
@@ -326,7 +347,10 @@ export function Browser({
     activeState: active.row?.state ?? null,
     // The active card's cells failed to load: its state is unknown, so Toggle Suspend is off.
     activeUnknown: active.failed,
-    onChanged: refreshKeepingSelection,
+    onChanged: () => {
+      editedSinceOp.clear();
+      refreshKeepingSelection();
+    },
     onSearch: (next) => {
       runText(next);
     },
@@ -486,6 +510,7 @@ export function Browser({
           setActive(NO_ACTIVE);
         }}
         retry={rowRetry}
+        refetch={saves}
         sort={sort}
         onSortChange={(next) => {
           // The same results in another order: the selection and the cursor follow their cards.
@@ -526,8 +551,6 @@ export function Browser({
       />
     );
   }
-
-  const activeRow = active.row;
 
   const center = (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-content">
@@ -678,12 +701,15 @@ export function Browser({
                 mode={t.query.mode}
                 selectedCount={selectedCount}
                 activeId={selectedCount <= 1 ? active.id : null}
-                row={activeRow}
                 failed={active.failed}
                 onRetry={() => {
                   setRowRetry((n) => n + 1);
                 }}
-                columns={t.columns.map((c) => columnLabel(infoFor(c)?.labelKey ?? c))}
+                revision={noteRevision}
+                onSaved={() => {
+                  editedSinceOp.mark();
+                  setSaves((n) => n + 1);
+                }}
               />
             }
             className="h-full min-h-0 w-full flex-1"

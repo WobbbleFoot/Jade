@@ -28,6 +28,21 @@ describe("command bus", () => {
     expect(calls).toEqual(["screen:menu", "default"]);
   });
 
+  it("keeps a fallback under every other handler, whichever registered first", () => {
+    const bus = createCommandBus();
+    const calls: string[] = [];
+    const screenOff = bus.register("undo", () => void calls.push("screen"));
+    const fallbackOff = bus.register("undo", () => void calls.push("fallback"), {
+      fallback: true,
+    });
+    bus.dispatch("undo");
+    screenOff();
+    bus.dispatch("undo");
+    fallbackOff();
+    expect(bus.dispatch("undo")).toBe(false);
+    expect(calls).toEqual(["screen", "fallback"]);
+  });
+
   it("reports unhandled actions and notifies subscribers", () => {
     const bus = createCommandBus();
     const seen: string[] = [];

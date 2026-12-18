@@ -38,6 +38,14 @@ export interface NoteEditorProps {
   focusField?: number | undefined;
 }
 
+/** `to` is inside the popup (the suggestion list itself included) that `input` controls. */
+function ownPopup(input: EventTarget, to: Node): boolean {
+  if (!(input instanceof Element)) return false;
+  const id = input.getAttribute("aria-controls");
+  const popup = id ? document.getElementById(id) : null;
+  return popup?.contains(to) === true;
+}
+
 /** Tags matching what's typed, parents first, so `lang::` suggests its children. */
 export function tagSuggestions(
   all: readonly string[],
@@ -95,45 +103,56 @@ export function NoteEditor({
     <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4">
       <div role="group" aria-label={STRINGS.fields} className="flex flex-col gap-3">
         {fields.map((f, i) => (
-          <FieldEditor
-            key={f.name}
-            name={f.name}
-            html={values[i] ?? ""}
-            onChange={(html) => {
-              setValue(i, html);
-            }}
-            description={f.description}
-            plainText={f.plainText}
-            rtl={f.rtl}
-            font={f.font}
-            sticky={sticky?.[i] ?? false}
-            onStickyChange={
-              sticky && onStickyChange
-                ? (v) => {
-                    onStickyChange(i, v);
-                  }
-                : undefined
-            }
-            collapsed={collapsed[i] ?? false}
-            onCollapsedChange={(v) => {
-              setCollapsed((c) => c.map((x, j) => (j === i ? v : x)));
-            }}
-            otherFields={() => values.filter((_, j) => j !== i)}
-            mediaUrl={mediaUrl}
-            mediaApi={mediaApi}
-            recorderEnv={recorderEnv}
-            focusOnMount={focusField === i}
-            active={active === i}
-            onActivate={() => {
-              setActive(i);
-            }}
-          />
+          // Tagged with its index: a host can find this field's engine (Browser inspector).
+          <div key={f.name} data-field-index={i} className="contents">
+            <FieldEditor
+              key={f.name}
+              name={f.name}
+              html={values[i] ?? ""}
+              onChange={(html) => {
+                setValue(i, html);
+              }}
+              description={f.description}
+              plainText={f.plainText}
+              rtl={f.rtl}
+              font={f.font}
+              sticky={sticky?.[i] ?? false}
+              onStickyChange={
+                sticky && onStickyChange
+                  ? (v) => {
+                      onStickyChange(i, v);
+                    }
+                  : undefined
+              }
+              collapsed={collapsed[i] ?? false}
+              onCollapsedChange={(v) => {
+                setCollapsed((c) => c.map((x, j) => (j === i ? v : x)));
+              }}
+              otherFields={() => values.filter((_, j) => j !== i)}
+              mediaUrl={mediaUrl}
+              mediaApi={mediaApi}
+              recorderEnv={recorderEnv}
+              focusOnMount={focusField === i}
+              active={active === i}
+              onActivate={() => {
+                setActive(i);
+              }}
+            />
+          </div>
         ))}
       </div>
       {/* Enter commits the typed tag (unless a suggestion is highlighted, which the field handles). */}
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div
         className="flex flex-col gap-1"
+        onBlur={(e) => {
+          // Leaving the tag field commits what was typed (focus moving inside it, or to its
+          // suggestion list, does not).
+          const to = e.relatedTarget;
+          if (to instanceof Node && (e.currentTarget.contains(to) || ownPopup(e.target, to)))
+            return;
+          if (tagText.trim() !== "") addTags(tagText);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && tagText.trim() !== "" && suggestions.length === 0) {
             e.preventDefault();

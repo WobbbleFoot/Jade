@@ -119,7 +119,7 @@ describe("InsightsSection", () => {
     });
     const status = await commands.collectionUndoStatus();
     expect(status.status === "ok" && status.data.undo).toBe("updateConfig");
-    expect((await commands.collectionUndo()).status).toBe("ok");
+    expect((await commands.collectionUndo(null)).status).toBe("ok");
 
     view.unmount();
     renderThemed(<InsightsSection api={commands} />);
@@ -185,7 +185,7 @@ describe("InsightsSection", () => {
     // The write is an undoable op, not a cleared history.
     const status = await commands.collectionUndoStatus();
     expect(status.status === "ok" && status.data.undo).toBe("updateConfig");
-    const undone = await commands.collectionUndo();
+    const undone = await commands.collectionUndo(null);
     expect(undone.status).toBe("ok");
 
     // A fresh store of the section reads the saved values.

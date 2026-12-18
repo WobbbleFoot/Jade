@@ -219,7 +219,7 @@ export async function runUndo(
   api: ReviewerActionsApi,
   which: "undo" | "redo",
 ): Promise<ActionOutcome & { answer: boolean }> {
-  const out = await ok(which === "undo" ? api.collectionUndo() : api.collectionRedo());
+  const out = await ok(which === "undo" ? api.collectionUndo(null) : api.collectionRedo(null));
   const label = opLabel(out.op);
   return {
     message:

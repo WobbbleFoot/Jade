@@ -646,7 +646,11 @@ fn notes_scope_options(notes: Vec<NoteId>, with_scheduling: bool) -> ExportAnkiP
 
 fn read_back(path: &std::path::Path) -> crate::import_export::foreign::ImportSet {
     let mut reader = crate::import_export::package::PackageReader::open(path).unwrap();
-    crate::import_export::foreign::ImportSet::read_package(&mut reader).unwrap()
+    crate::import_export::foreign::ImportSet::read_package(
+        &mut reader,
+        &crate::progress::JobContext::none(),
+    )
+    .unwrap()
 }
 
 /// EXPORT-DECK-SIBLING-CARDS: a deck export takes whole notes, with all their cards wherever
