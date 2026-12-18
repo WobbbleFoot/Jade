@@ -40,7 +40,11 @@ DESIGN_SYSTEM §2.2: the old tokens are deleted and the retired test keeps them 
 ## Slot (granted by the master; main 7232a50e, his Insights fixes, merged in first: 6d4dda46, clean; retired + tokens + insights vitest 421/421)
 - Walker (`e2e/gallery-walker.spec.ts`): **1157/1157 passed** (4.1 min, 2 workers, first run). Before → after: 1091 → 1157 tests (the old spec's `--list`): +65 = 13 newly walked sections × 5 looks, +1 guard. All 13 pass with no fix.
 - Visual, no update (`PW_VISUAL=1 e2e/gallery.visual.spec.ts`, 524 tests): **524/524 passed, 0 rewritten, tree clean**. Run 1 (1 worker) passed light and dark (359) and was killed by Claude Code at 369 (light-hc heatmap) because the whole machine ran short of memory; 0 had failed. Run 2 re-ran light-hc: 165/165 (6.7 min). No picture moved, as planned: the root is numerically the same, and no gallery section uses the deleted tokens.
-- gallery.a11y, axe.screens, keyboard.flows, windows: running.
+- gallery.a11y + a11y/axe.screens + a11y/keyboard.flows + windows: **575/575 passed** (9.0 min, 1 worker, first run).
+- Contact sheet: none. No picture moved (524/524 unchanged), and the only screens whose look changed (the hidden sync and plugin screens) have no gallery section. §9 check 10 has nothing to show.
+
+## Docs added after the slot
+- DESIGN_SYSTEM :149: Zoom scales the whole window, per window, not remembered, and multiplies with Text size (A-V1-GAPS; asked by the master). Per-note-type card zoom → FUTURE_FEATURES.md.
 
 ## For the owner (later look; not blocking)
 - TemplateDeckOverride (`options/extras/`) is an unused duplicate: CardsTab wires the same feature. It has its own tests (extras.test.tsx:220). Kept; deleting it is your call.
