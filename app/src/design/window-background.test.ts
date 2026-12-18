@@ -17,10 +17,16 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
 import { parseColor, type Rgba } from "./color";
-import { LADDER_KEY } from "./frame-budget";
+import { LADDER_KEY, LADDER_MAX_AGE_MS } from "./frame-budget";
 import { BUILT_IN_THEME_IDS } from "./theme/themes";
 import { APPEARANCE_STORAGE_KEY, LEGACY_APPEARANCE_STORAGE_KEY } from "./theme/storage";
 import { computeCustomProperties, evaluateColor, parseRules, substitute } from "./token-cascade";
+
+/** The build the harness's index.html says it is. */
+const BOOT_BUILD = "0.1.0+abc1234";
+/** A ladder save as this build writes it a minute ago (MOTION-LADDER-RESET), with `fields`. */
+const fresh = (fields: object, stamp: object = {}) =>
+  JSON.stringify({ ...fields, build: BOOT_BUILD, savedAt: Date.now() - 60_000, ...stamp });
 
 const LINUX_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 
@@ -51,8 +57,10 @@ interface BootInput {
   storageThrows?: boolean;
   /** `window.matchMedia` is missing. */
   noMatchMedia?: boolean;
-  /** Raw value under the motion ladder's key (`{ level, opaque }`; null: absent). */
+  /** Raw value under the motion ladder's key (`{ level, opaque, card, build, savedAt }`; null: absent). */
   ladder?: string | null;
+  /** The `<meta name="jade-build">` content vite.config.ts writes (default `BOOT_BUILD`; null: no tag). */
+  meta?: string | null;
   /** `navigator.userAgent` (default: a Linux webview's). */
   userAgent?: string;
 }
@@ -106,7 +114,14 @@ function boot(input: BootInput = {}): BootResult {
     contains: (name: string) => classes.has(name),
   };
   const dataset: Record<string, string> = {};
-  const fakeDocument = { documentElement: { style, classList, dataset } };
+  const meta = input.meta === undefined ? BOOT_BUILD : input.meta;
+  const fakeDocument = {
+    documentElement: { style, classList, dataset },
+    querySelector: (selector: string) =>
+      selector === 'meta[name="jade-build"]' && meta !== null
+        ? { getAttribute: (name: string) => (name === "content" ? meta : null) }
+        : null,
+  };
   // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the test runs the shipped file
   const run = new Function("window", "document", bootSource) as (w: unknown, d: unknown) => void;
   run(fakeWindow, fakeDocument);
@@ -322,11 +337,11 @@ describe("appearance-boot.js: the Linux blur switch from the first paint (§2.4,
   const opaque = (input: BootInput) => boot(input).classes.includes("materials-opaque");
 
   it("makes materials opaque on a Linux device whose ladder turned blur off", () => {
-    expect(opaque({ ladder: '{"level":1,"opaque":true}' })).toBe(true);
+    expect(opaque({ ladder: fresh({ level: 1, opaque: true, card: 1 }) })).toBe(true);
   });
 
   it("leaves blur on when the ladder kept it, or holds nothing", () => {
-    expect(opaque({ ladder: '{"level":1,"opaque":false}' })).toBe(false);
+    expect(opaque({ ladder: fresh({ level: 1, opaque: false, card: 1 }) })).toBe(false);
     expect(opaque({})).toBe(false);
   });
 
@@ -335,7 +350,8 @@ describe("appearance-boot.js: the Linux blur switch from the first paint (§2.4,
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/605.1.15",
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/131.0",
     ]) {
-      expect(opaque({ ladder: '{"level":0,"opaque":true}', userAgent }), userAgent).toBe(false);
+      const ladder = fresh({ level: 0, opaque: true, card: 1 });
+      expect(opaque({ ladder, userAgent }), userAgent).toBe(false);
     }
   });
 
@@ -343,6 +359,31 @@ describe("appearance-boot.js: the Linux blur switch from the first paint (§2.4,
     for (const ladder of ["{", "null", "[]", '"opaque"', '{"opaque":"yes"}', '{"opaque":1}']) {
       expect(opaque({ ladder }), ladder).toBe(false);
     }
-    expect(opaque({ ladder: '{"opaque":true}', storageThrows: true })).toBe(false);
+    expect(opaque({ ladder: fresh({ opaque: true }), storageThrows: true })).toBe(false);
+  });
+
+  it("ignores a stale save, as the probe does (MOTION-LADDER-RESET): measured again", () => {
+    const off = { level: 1, opaque: true, card: 1 };
+    const day = 24 * 60 * 60 * 1000;
+    const stale: [string, BootInput][] = [
+      ["another build", { ladder: fresh(off, { build: "0.1.0+0000000" }) }],
+      ["no build in the save", { ladder: fresh(off, { build: undefined }) }],
+      ["no meta (an older index.html)", { ladder: fresh(off), meta: null }],
+      ["15 days old", { ladder: fresh(off, { savedAt: Date.now() - 15 * day }) }],
+      ["an hour ahead", { ladder: fresh(off, { savedAt: Date.now() + 60 * 60 * 1000 }) }],
+      ["no time", { ladder: fresh(off, { savedAt: undefined }) }],
+      ["a time that isn't a number", { ladder: fresh(off, { savedAt: String(Date.now()) }) }],
+    ];
+    for (const [why, input] of stale) expect(opaque(input), why).toBe(false);
+    expect(opaque({ ladder: fresh(off, { savedAt: Date.now() - 13 * day }) }), "13 days").toBe(
+      true,
+    );
+  });
+
+  it("uses the probe's 14 days (frame-budget.ts LADDER_MAX_AGE_MS)", () => {
+    const factors = /(?:var|const) MAX_AGE_MS = ([\d\s*]+);/.exec(bootSource)?.[1];
+    expect(factors, "MAX_AGE_MS = … in appearance-boot.js").toBeDefined();
+    const ms = (factors ?? "0").split("*").reduce((product, n) => product * Number(n), 1);
+    expect(ms).toBe(LADDER_MAX_AGE_MS);
   });
 });

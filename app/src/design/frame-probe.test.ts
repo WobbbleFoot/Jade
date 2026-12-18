@@ -8,6 +8,7 @@ import {
   FRAME_MEDIAN_MS,
   FRAME_WORST_MS,
   LADDER_KEY,
+  LADDER_MAX_AGE_MS,
   Ladder,
   ladder,
   measureFrames,
@@ -52,6 +53,11 @@ afterEach(() => {
 const OK = { worst: 20, median: 16, frames: 18 };
 const SLOW_WORST = { worst: FRAME_WORST_MS + 1, median: 16, frames: 18 };
 const SLOW_MEDIAN = { worst: 20, median: FRAME_MEDIAN_MS + 1, frames: 18 };
+/** A save as this build writes it (MOTION-LADDER-RESET): `fields`, this build's stamp and now. */
+const saved = (fields: object) =>
+  JSON.stringify({ ...fields, build: __JADE_BUILD__, savedAt: Date.now() });
+/** What every save carries besides the levels: this build's stamp and when it was written. */
+const STAMP = { build: __JADE_BUILD__, savedAt: expect.any(Number) as unknown };
 
 beforeEach(() => {
   localStorage.clear();
@@ -117,7 +123,17 @@ describe("the degrade ladder", () => {
   });
 
   it("reads a missing, garbled or out-of-range value as full motion", () => {
-    for (const raw of ["{", "null", '"x"', '{"level":7}', '{"level":-1}', '{"level":1.5}', "[]"]) {
+    const bad = [saved({ level: 7 }), saved({ level: -1 }), saved({ level: 1.5 })];
+    for (const raw of [
+      "{",
+      "null",
+      '"x"',
+      '{"level":7}',
+      '{"level":-1}',
+      '{"level":1.5}',
+      "[]",
+      ...bad,
+    ]) {
       localStorage.setItem(LADDER_KEY, raw);
       expect(new Ladder().level, raw).toBe(3);
     }
@@ -133,6 +149,80 @@ describe("the degrade ladder", () => {
     expect(new Ladder().level).toBe(3);
     ladder.record(SLOW_WORST);
     expect(ladder.level).toBe(3);
+  });
+});
+
+describe("a stale save is measured again (MOTION-LADDER-RESET)", () => {
+  const BUILD = "0.1.0+abc1234";
+  const NOW = 1_800_000_000_000;
+  /** A ladder on Linux built as `BUILD`, with the clock at `NOW`. */
+  const at = (now = NOW) =>
+    new Ladder(
+      localStorage,
+      () => true,
+      BUILD,
+      () => now,
+    );
+  /** Stores a dropped ladder (level 1, blur off, card 0) with `stamp`'s fields. */
+  const put = (stamp: Record<string, unknown>) => {
+    localStorage.setItem(LADDER_KEY, JSON.stringify({ level: 1, opaque: true, card: 0, ...stamp }));
+  };
+  const values = (ladder: Ladder) => [ladder.level, ladder.opaque, ladder.card];
+  /** Read as a new device, with the key gone. */
+  const expectFresh = (ladder: Ladder, why: string) => {
+    expect(values(ladder), why).toEqual([3, false, 1]);
+    expect(localStorage.getItem(LADDER_KEY), why).toBeNull();
+  };
+
+  it("keeps a save from this build within 14 days: level, blur off and card as stored", () => {
+    put({ build: BUILD, savedAt: NOW - 1000 });
+    expect(values(at())).toEqual([1, true, 0]);
+    put({ build: BUILD, savedAt: NOW - LADDER_MAX_AGE_MS });
+    expect(values(at())).toEqual([1, true, 0]);
+    expect(localStorage.getItem(LADDER_KEY)).not.toBeNull();
+  });
+
+  it("measures again after an update: a save from another build reads as new and is removed", () => {
+    put({ build: "0.1.0+0000000", savedAt: NOW - 1000 });
+    expectFresh(at(), "other build");
+  });
+
+  it("measures again once after this ships: a save with no build reads as new and is removed", () => {
+    put({ savedAt: NOW - 1000 });
+    expectFresh(at(), "no build");
+    localStorage.setItem(LADDER_KEY, '{"level":1,"opaque":true,"card":0}');
+    expectFresh(at(), "the shape before");
+  });
+
+  it("measures again after 14 days: an older save reads as new and is removed", () => {
+    put({ build: BUILD, savedAt: NOW - LADDER_MAX_AGE_MS - 1 });
+    expectFresh(at(), "14 days and 1 ms");
+  });
+
+  it("measures again when the save is from the future (a clock that jumped back)", () => {
+    put({ build: BUILD, savedAt: NOW + 1 });
+    expectFresh(at(), "1 ms ahead");
+  });
+
+  it("measures again when the save's time is missing or not a number", () => {
+    for (const savedAt of [undefined, null, "1799999999000", true, {}]) {
+      put({ build: BUILD, savedAt });
+      expectFresh(at(), savedAt === undefined ? "missing" : JSON.stringify(savedAt));
+    }
+  });
+
+  it("writes this build's stamp and the time with every save", () => {
+    const ladder = at();
+    for (let i = 0; i < 3; i++) ladder.record(SLOW_WORST);
+    for (let i = 0; i < 5; i++) ladder.record(OK);
+    expect(JSON.parse(localStorage.getItem(LADDER_KEY) ?? "null")).toEqual({
+      level: 3,
+      opaque: true,
+      card: 1,
+      build: BUILD,
+      savedAt: NOW,
+    });
+    expect(values(at(NOW + 1000))).toEqual([3, true, 1]);
   });
 });
 
@@ -186,7 +276,7 @@ describe("the Linux blur trial (§2.4)", () => {
     expect(localStorage.getItem(LADDER_KEY)).toBeNull();
     ladder.record(OK);
     expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([3, true, "off"]);
-    expect(stored()).toEqual({ level: 3, opaque: true, card: 1 });
+    expect(stored()).toEqual({ level: 3, opaque: true, card: 1, ...STAMP });
     expect(new Ladder(localStorage, linux).opaque).toBe(true);
   });
 
@@ -197,7 +287,7 @@ describe("the Linux blur trial (§2.4)", () => {
     expect(ladder.blur).toBe("trial");
     ladder.record(SLOW_WORST);
     expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([2, false, "on"]);
-    expect(stored()).toEqual({ level: 2, opaque: false, card: 1 });
+    expect(stored()).toEqual({ level: 2, opaque: false, card: 1, ...STAMP });
   });
 
   it("runs once a session: after a failed trial, steps down plainly to 1 and 0, never opaque", () => {
@@ -209,7 +299,7 @@ describe("the Linux blur trial (§2.4)", () => {
     expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([1, false, "on"]);
     due(ladder);
     expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([0, false, "on"]);
-    expect(stored()).toEqual({ level: 0, opaque: false, card: 1 });
+    expect(stored()).toEqual({ level: 0, opaque: false, card: 1, ...STAMP });
   });
 
   it("after a passed trial, a later step down is plain and blur stays off", () => {
@@ -218,16 +308,16 @@ describe("the Linux blur trial (§2.4)", () => {
     for (let i = 0; i < 5; i++) ladder.record(OK);
     due(ladder);
     expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([2, true, "off"]);
-    expect(stored()).toEqual({ level: 2, opaque: true, card: 1 });
+    expect(stored()).toEqual({ level: 2, opaque: true, card: 1, ...STAMP });
   });
 
   it("never runs once blur is stored off: a due step down is plain", () => {
-    localStorage.setItem(LADDER_KEY, '{"level":3,"opaque":true,"card":1}');
+    localStorage.setItem(LADDER_KEY, saved({ level: 3, opaque: true, card: 1 }));
     const ladder = new Ladder(localStorage, linux);
     expect(ladder.blur).toBe("off");
     due(ladder);
     expect([ladder.level, ladder.opaque, ladder.blur]).toEqual([2, true, "off"]);
-    expect(stored()).toEqual({ level: 2, opaque: true, card: 1 });
+    expect(stored()).toEqual({ level: 2, opaque: true, card: 1, ...STAMP });
   });
 
   it("a card drop during a trial stores blur on: the trial's opaque is this session's only", () => {
@@ -235,7 +325,7 @@ describe("the Linux blur trial (§2.4)", () => {
     due(ladder);
     for (let i = 0; i < 3; i++) ladder.recordCard(SLOW_WORST);
     expect([ladder.card, ladder.opaque, ladder.blur]).toEqual([0, true, "trial"]);
-    expect(stored()).toEqual({ level: 3, opaque: false, card: 0 });
+    expect(stored()).toEqual({ level: 3, opaque: false, card: 0, ...STAMP });
     expect(new Ladder(localStorage, linux).opaque).toBe(false);
   });
 
@@ -270,7 +360,7 @@ describe("the Linux blur trial (§2.4)", () => {
   });
 
   it("reads a garbled flag as off", () => {
-    localStorage.setItem(LADDER_KEY, '{"level":1,"opaque":"yes"}');
+    localStorage.setItem(LADDER_KEY, saved({ level: 1, opaque: "yes" }));
     expect(new Ladder(localStorage, linux).opaque).toBe(false);
   });
 });
@@ -455,20 +545,21 @@ describe("the card ladder (AW-MOTION-c)", () => {
       level: 2,
       opaque: false,
       card: 0,
+      ...STAMP,
     });
     const reloaded = new Ladder();
     expect([reloaded.level, reloaded.card]).toEqual([2, 0]);
   });
 
   it("reads a saved ladder of the old shape ({ level, opaque }) as card level 1", () => {
-    localStorage.setItem(LADDER_KEY, '{"level":1,"opaque":true}');
+    localStorage.setItem(LADDER_KEY, saved({ level: 1, opaque: true }));
     const ladder = new Ladder();
     expect([ladder.level, ladder.opaque, ladder.card]).toEqual([1, true, 1]);
   });
 
   it("reads a bad card value as 1 and keeps the other fields", () => {
     for (const card of ['"0"', "2", "-1", "0.5", "null", "true", "[]"]) {
-      const raw = `{"level":2,"opaque":true,"card":${card}}`;
+      const raw = saved({ level: 2, opaque: true, card: JSON.parse(card) as unknown });
       localStorage.setItem(LADDER_KEY, raw);
       const ladder = new Ladder();
       expect([ladder.level, ladder.opaque, ladder.card], raw).toEqual([2, true, 1]);
@@ -592,7 +683,7 @@ describe("opaque materials (§2.4)", () => {
   });
 
   it("are back on <html> after a reload when the device remembers them", async () => {
-    localStorage.setItem(LADDER_KEY, '{"level":1,"opaque":true}');
+    localStorage.setItem(LADDER_KEY, saved({ level: 1, opaque: true }));
     vi.resetModules();
     await import("./frame-probe");
     expect(document.documentElement.classList.contains(OPAQUE_CLASS)).toBe(true);
