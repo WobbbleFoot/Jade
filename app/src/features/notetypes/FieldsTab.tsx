@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Badge } from "../../design/primitives/Badge";
 import { Button } from "../../design/primitives/Button";
-import { FormField } from "../../design/primitives/Field";
+import { FormField, FormRow, FormSection } from "../../design/primitives/Field";
 import { Stepper } from "../../design/primitives/Stepper";
 import { TextField } from "../../design/primitives/TextField";
 import { Toggle } from "../../design/primitives/Toggle";
@@ -122,51 +122,58 @@ export function FieldsTab({
               />
             </FormField>
           </div>
-          <div className="flex flex-col gap-3">
-            <Toggle
-              label={S.sortField}
-              checked={draft.config.sortFieldIdx === sel}
-              disabled={draft.config.sortFieldIdx === sel}
-              onCheckedChange={(on) => {
-                if (on) onChange({ ...draft, config: { ...draft.config, sortFieldIdx: sel } });
-              }}
-            />
-            <Toggle
-              label={S.sticky}
-              checked={field.config.sticky}
-              onCheckedChange={(sticky) => {
-                setConfig({ sticky });
-              }}
-            />
-            <Toggle
-              label={S.rtl}
-              checked={field.config.rtl}
-              onCheckedChange={(rtl) => {
-                setConfig({ rtl });
-              }}
-            />
-            <Toggle
-              label={S.plainText}
-              checked={field.config.plainText}
-              onCheckedChange={(plainText) => {
-                setConfig({ plainText });
-              }}
-            />
-            <Toggle
-              label={S.collapsed}
-              checked={field.config.collapsed}
-              onCheckedChange={(collapsed) => {
-                setConfig({ collapsed });
-              }}
-            />
-            <Toggle
-              label={S.excludeFromSearch}
-              checked={field.config.excludeFromSearch}
-              onCheckedChange={(excludeFromSearch) => {
-                setConfig({ excludeFromSearch });
-              }}
-            />
-          </div>
+          {/* A grouped form (§3): one row per switch, hairlines between them. */}
+          <FormSection>
+            <FormRow label={S.sortField} disabled={draft.config.sortFieldIdx === sel}>
+              <Toggle
+                checked={draft.config.sortFieldIdx === sel}
+                disabled={draft.config.sortFieldIdx === sel}
+                onCheckedChange={(on) => {
+                  if (on) onChange({ ...draft, config: { ...draft.config, sortFieldIdx: sel } });
+                }}
+              />
+            </FormRow>
+            <FormRow label={S.sticky}>
+              <Toggle
+                checked={field.config.sticky}
+                onCheckedChange={(sticky) => {
+                  setConfig({ sticky });
+                }}
+              />
+            </FormRow>
+            <FormRow label={S.rtl}>
+              <Toggle
+                checked={field.config.rtl}
+                onCheckedChange={(rtl) => {
+                  setConfig({ rtl });
+                }}
+              />
+            </FormRow>
+            <FormRow label={S.plainText}>
+              <Toggle
+                checked={field.config.plainText}
+                onCheckedChange={(plainText) => {
+                  setConfig({ plainText });
+                }}
+              />
+            </FormRow>
+            <FormRow label={S.collapsed}>
+              <Toggle
+                checked={field.config.collapsed}
+                onCheckedChange={(collapsed) => {
+                  setConfig({ collapsed });
+                }}
+              />
+            </FormRow>
+            <FormRow label={S.excludeFromSearch}>
+              <Toggle
+                checked={field.config.excludeFromSearch}
+                onCheckedChange={(excludeFromSearch) => {
+                  setConfig({ excludeFromSearch });
+                }}
+              />
+            </FormRow>
+          </FormSection>
         </section>
       )}
     </div>
