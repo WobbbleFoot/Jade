@@ -55,10 +55,22 @@ function median(sorted: readonly number[]): number {
   return sorted.length % 2 ? (sorted[mid] ?? 0) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 }
 
-/** Times every gap between animation frames from now until `stop`. */
-export function measureFrames(): { stop: () => FrameSample } {
+/** A measured change; `hidden` is set (true) when the document was hidden at any time during it. */
+export type MeasuredSample = FrameSample & { hidden?: true };
+
+/**
+ * Times every gap between animation frames from now until `stop`. A hidden window (Alt-Tab,
+ * minimised) pauses animation frames, so one gap would hold the whole hidden time: the sample
+ * then carries `hidden: true` and the probes below don't record it.
+ */
+export function measureFrames(): { stop: () => MeasuredSample } {
   const gaps: number[] = [];
   let previous: number | null = null;
+  let hidden = document.visibilityState === "hidden";
+  const onVisibility = () => {
+    if (document.visibilityState === "hidden") hidden = true;
+  };
+  document.addEventListener("visibilitychange", onVisibility);
   const tick = (t: number) => {
     if (previous !== null) gaps.push(t - previous);
     previous = t;
@@ -68,8 +80,10 @@ export function measureFrames(): { stop: () => FrameSample } {
   return {
     stop() {
       cancelAnimationFrame(handle);
+      document.removeEventListener("visibilitychange", onVisibility);
       const sorted = [...gaps].sort((a, b) => a - b);
-      return { worst: sorted.at(-1) ?? 0, median: median(sorted), frames: sorted.length };
+      const sample = { worst: sorted.at(-1) ?? 0, median: median(sorted), frames: sorted.length };
+      return hidden ? { ...sample, hidden: true } : sample;
     },
   };
 }
@@ -289,13 +303,14 @@ export function cardLine(s: CardSample): string {
 
 /**
  * Times one screen change from `from` to `to` (route names). The stop records it when the change
- * ran to its end and timed at least one frame gap; a change a newer one cut short doesn't count.
+ * ran to its end and timed at least one frame gap; a change a newer one cut short, or one during
+ * which the window was hidden, doesn't count.
  */
 export function probeScreen(from: string, to: string): (ran: boolean) => void {
   const probe = measureFrames();
   return (ran) => {
-    const sample = probe.stop();
-    if (!ran || sample.frames === 0) return;
+    const { hidden, ...sample } = probe.stop();
+    if (!ran || hidden || sample.frames === 0) return;
     ladder.record(sample);
     const last = { from, to, ...sample, level: ladder.level, blur: ladder.blur };
     // eslint-disable-next-line no-console -- the dev-only motion line (§2.5); none in production.
@@ -307,13 +322,13 @@ export function probeScreen(from: string, to: string): (ran: boolean) => void {
 /**
  * Times one card change in Study: start it at the card slot switch and call the stop once the
  * fade has ended (plus one frame), with `ran` false when the change was cut short or no fade ran.
- * It records only a change that ran and timed at least one frame gap.
+ * It records only a change that ran, timed at least one frame gap and never saw the window hidden.
  */
 export function probeCard(): (ran: boolean) => void {
   const probe = measureFrames();
   return (ran) => {
-    const sample = probe.stop();
-    if (!ran || sample.frames === 0) return;
+    const { hidden, ...sample } = probe.stop();
+    if (!ran || hidden || sample.frames === 0) return;
     ladder.recordCard(sample);
     const lastCard = { ...sample, level: ladder.card };
     // eslint-disable-next-line no-console -- the dev-only motion line (§2.5); none in production.
