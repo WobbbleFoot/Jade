@@ -140,3 +140,84 @@ fn memory_state_needs_both_values() {
     );
     assert_eq!(CardData::from_json(r#"{"s":2.5}"#).memory_state(), None);
 }
+
+// ---- card_ids_of_notes (REPOSITION-NOTES-ORDER) ----
+// Reference: rslib/src/storage/card/mod.rs:516-526 — one `select id from cards where nid = ?`
+// per note, in the order given; no dedup; unknown notes give nothing.
+
+fn order_col() -> Collection {
+    Collection::new_in_memory(crate::time::FixedClock::at_secs(1_710_084_600)).unwrap()
+}
+
+/// Raw note `nid` with cards `(cid, ord)`.
+fn raw_note(col: &Collection, nid: i64, cards: &[(i64, i64)]) {
+    let db = col.storage.db();
+    db.execute(
+        "INSERT INTO notes VALUES (?1, ?2, 1, 0, 0, '', 'a', 'a', 0, 0, '')",
+        rusqlite::params![nid, format!("g{nid}")],
+    )
+    .unwrap();
+    for &(cid, ord) in cards {
+        db.execute(
+            "INSERT INTO cards (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, \
+             reps, lapses, left, odue, odid, flags, data) \
+             VALUES (?1, ?2, 1, ?3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '')",
+            rusqlite::params![cid, nid, ord],
+        )
+        .unwrap();
+    }
+}
+
+/// Note A (id 100) has cards 1000 (ord 0) and 1001 (ord 1); note B (id 200) has card 2000.
+fn two_notes() -> Collection {
+    let col = order_col();
+    raw_note(&col, 100, &[(1000, 0), (1001, 1)]);
+    raw_note(&col, 200, &[(2000, 0)]);
+    col
+}
+
+#[test]
+fn card_ids_of_notes_follow_the_given_note_order() {
+    let col = two_notes();
+    assert_eq!(
+        col.card_ids_of_notes(&[NoteId(200), NoteId(100)]).unwrap(),
+        vec![CardId(2000), CardId(1000), CardId(1001)]
+    );
+    assert_eq!(
+        col.card_ids_of_notes(&[NoteId(100), NoteId(200)]).unwrap(),
+        vec![CardId(1000), CardId(1001), CardId(2000)]
+    );
+}
+
+#[test]
+fn card_ids_of_notes_order_cards_of_a_note_by_id_not_ord() {
+    // A lower-ord card added after its higher-ord sibling (e.g. a new template) comes last,
+    // as in the reference, which reads ix_cards_nid in id order.
+    let col = order_col();
+    raw_note(&col, 300, &[(3000, 1), (3001, 0)]);
+    assert_eq!(
+        col.card_ids_of_notes(&[NoteId(300)]).unwrap(),
+        vec![CardId(3000), CardId(3001)]
+    );
+}
+
+#[test]
+fn card_ids_of_notes_skip_unknown_notes_and_keep_repeats() {
+    let col = two_notes();
+    assert_eq!(
+        col.card_ids_of_notes(&[NoteId(999), NoteId(200), NoteId(200)])
+            .unwrap(),
+        vec![CardId(2000), CardId(2000)]
+    );
+    assert_eq!(col.card_ids_of_notes(&[]).unwrap(), Vec::<CardId>::new());
+}
+
+#[test]
+fn nid_search_ignores_the_given_note_order() {
+    // Characterisation: why the Browser can't use a `nid:` search to keep table order.
+    let mut col = two_notes();
+    let ids = col
+        .search_cards("nid:200,100", crate::search::SearchOrder::None)
+        .unwrap();
+    assert_eq!(ids.first(), Some(&CardId(1000)));
+}

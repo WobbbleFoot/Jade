@@ -217,6 +217,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `browser_search_page` | search: String, mode: BrowserMode, column: BrowserColumn, reverse: bool, offset: u32, limit: u32 | `BrowserPage { ids, total }` | P15.01b (CCR-25) | One page of sorted ids plus the total match count; the UI loads rows with `browser_rows`. |
 | `browser_index_of` | search: String, mode: BrowserMode, column: BrowserColumn, reverse: bool, ids: Vec<i64> | `BrowserPositions { positions, total }` | BROWSER-INDEX-OF (CCR-BROWSER-INDEX-OF-1) | Positions of ids in the sorted search, plus the match count, without sending the id list. |
 | `browser_rows` | ids: Vec<i64>, mode: BrowserMode, columns: Vec<BrowserColumn> | `Vec<BrowserRow>` | P06.03 | Rows for visible ids. New/Filtered/Due cells carry `hidden` (suspended/buried, CCR-BROWSER-HIDDEN-1). |
+| `browser_card_ids_of_notes` | note_ids: Vec<NoteId> | `Vec<CardId>` | REPOSITION-NOTES-ORDER | Card ids of notes, note by note in the given order (each note's cards by id), as Anki's `card_ids_of_notes`; notes-mode Reposition/Forget keep the table order. |
 | `browser_set_deck` | card_ids: Vec<CardId>, deck_id: DeckId | `OpOutput<u32>` | P06.04 | Change Deck. |
 | `browser_add_tags` | note_ids: Vec<NoteId>, tags: String | `OpOutput<u32>` | P06.04 | Add tags. |
 | `browser_remove_tags` | note_ids: Vec<NoteId>, tags: String | `OpOutput<u32>` | P06.04 | Remove tags. |

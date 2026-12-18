@@ -239,6 +239,13 @@ impl Collection {
         self.storage.get_cards_of_note(note_id)
     }
 
+    /// Card ids of `notes`, note by note in the given order (each note's cards by id), as
+    /// Anki's `card_ids_of_notes`. The Browser uses it so notes-mode Reposition and Forget keep
+    /// the table order. Repeats are kept; unknown notes give nothing.
+    pub fn card_ids_of_notes(&self, notes: &[NoteId]) -> Result<Vec<CardId>> {
+        self.storage.card_ids_of_notes(notes)
+    }
+
     /// Inserts a new card (id assigned if 0). Call inside `transact`.
     ///
     /// Like Anki's `add_card_inner`, stamps `mtime = now` and `usn = -1` (also on `card`). An

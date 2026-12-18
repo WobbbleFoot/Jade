@@ -982,6 +982,14 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
         total: all.length,
       };
     },
+    // REPOSITION-NOTES-ORDER: note by note in the given order, each note's cards by id.
+    browserCardIdsOfNotes: ({ noteIds }) =>
+      noteIds.flatMap((nid) =>
+        store.cards
+          .filter((c) => c.noteId === nid)
+          .map((c) => c.id)
+          .sort((a, b) => a - b),
+      ),
     browserRows: ({ ids, mode, columns }) =>
       ids.map((id) => {
         const card =

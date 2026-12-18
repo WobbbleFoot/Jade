@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-card-ids-of-notes"
+description = "Enables the browser_card_ids_of_notes command without any pre-configured scope."
+commands.allow = ["browser_card_ids_of_notes"]
+
+[[permission]]
+identifier = "deny-browser-card-ids-of-notes"
+description = "Denies the browser_card_ids_of_notes command without any pre-configured scope."
+commands.deny = ["browser_card_ids_of_notes"]

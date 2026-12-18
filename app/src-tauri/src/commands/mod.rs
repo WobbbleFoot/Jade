@@ -151,6 +151,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         browser::browser_search_page,
         browser::browser_index_of,
         browser::browser_rows,
+        browser::browser_card_ids_of_notes,
         browser::browser_set_deck,
         browser::browser_add_tags,
         browser::browser_remove_tags,

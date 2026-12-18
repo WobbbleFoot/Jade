@@ -139,15 +139,34 @@ describe("bulk helpers", () => {
     expect(tagList("  a  b::c ")).toBe("a b::c");
   });
 
-  it("converts selections through core searches", async () => {
+  it("converts selections through core", async () => {
     const searchNotes = vi.fn(() => Promise.resolve({ status: "ok" as const, data: [9] }));
     const searchCards = vi.fn(() => Promise.resolve({ status: "ok" as const, data: [1, 2] }));
-    const api = { ...commands, searchNotes, searchCards };
+    const browserCardIdsOfNotes = vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: [1, 2] }),
+    );
+    const api = { ...commands, searchNotes, searchCards, browserCardIdsOfNotes };
     expect(await selectionIds(api, "cards", [1, 2], "notes")).toEqual({ status: "ok", data: [9] });
     expect(searchNotes).toHaveBeenCalledWith("cid:1,2", "none");
     expect(await selectionIds(api, "notes", [9], "cards")).toEqual({ status: "ok", data: [1, 2] });
-    expect(searchCards).toHaveBeenCalledWith("nid:9", "none");
+    expect(browserCardIdsOfNotes).toHaveBeenCalledWith([9]);
     expect(await selectionIds(api, "cards", [1], "cards")).toEqual({ status: "ok", data: [1] });
+  });
+
+  it("converts notes to cards in table order, as Anki's card_ids_of_notes", async () => {
+    // REPOSITION-NOTES-ORDER: a `nid:` search returns cards in database order, so notes-mode
+    // Reposition and Forget lost the table order. Core keeps the given note order.
+    const searchCards = vi.fn(() => Promise.resolve({ status: "ok" as const, data: [30, 90] }));
+    const browserCardIdsOfNotes = vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: [90, 30] }),
+    );
+    const api = { ...commands, searchCards, browserCardIdsOfNotes };
+    expect(await selectionIds(api, "notes", [9, 3], "cards")).toEqual({
+      status: "ok",
+      data: [90, 30],
+    });
+    expect(browserCardIdsOfNotes).toHaveBeenCalledWith([9, 3]);
+    expect(searchCards).not.toHaveBeenCalled();
   });
 
   it("finds deck ids by full name", () => {

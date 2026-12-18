@@ -22,6 +22,7 @@ export type BulkApi = Pick<
   typeof commands,
   | "searchCards"
   | "searchNotes"
+  | "browserCardIdsOfNotes"
   | "collectionUndo"
   | "decksTree"
   | "browserSetDeck"
@@ -48,8 +49,11 @@ export type BulkApi = Pick<
 export const defaultBulkApi: BulkApi = commands;
 
 /**
- * The selection as card ids or note ids. Core converts between them with `cid:`/`nid:`
- * searches, so React never needs to know which cards belong to which note.
+ * The selection as card ids or note ids. Core converts between them, so React never needs to
+ * know which cards belong to which note. Notes become cards in the given (table) order, each
+ * note's cards by id, as the reference's `card_ids_of_notes` (rslib storage/card/mod.rs): notes-mode
+ * Reposition and Forget keep the table order (REPOSITION-NOTES-ORDER). A `nid:` search would
+ * return database order.
  */
 export async function selectionIds(
   api: BulkApi,
@@ -59,10 +63,9 @@ export async function selectionIds(
 ): Promise<Result<number[]>> {
   if (ids.length === 0) return { status: "ok", data: [] };
   if (want === mode) return { status: "ok", data: [...ids] };
-  const list = ids.join(",");
   return want === "notes"
-    ? api.searchNotes(`cid:${list}`, "none")
-    : api.searchCards(`nid:${list}`, "none");
+    ? api.searchNotes(`cid:${ids.join(",")}`, "none")
+    : api.browserCardIdsOfNotes([...ids]);
 }
 
 /** Light format check of a set-due-date string; core does the real parsing. */

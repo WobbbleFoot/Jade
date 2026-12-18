@@ -286,6 +286,12 @@ export const commands = {
 	 *  (A-P06.03). (core step P06.03)
 	 */
 	browserRows: (ids: number[], mode: BrowserMode, columns: BrowserColumn[], options?: InvokeOptions) => typedError<BrowserRow[], AppError>(__TAURI_INVOKE("browser_rows", { ids, mode, columns }, options)),
+	/**
+	 *  Card ids of notes, note by note in the given order (each note's cards by id), as Anki's
+	 *  `card_ids_of_notes`: notes-mode Reposition and Forget keep the table order.
+	 *  (core step REPOSITION-NOTES-ORDER)
+	 */
+	browserCardIdsOfNotes: (noteIds: NoteId[], options?: InvokeOptions) => typedError<CardId[], AppError>(__TAURI_INVOKE("browser_card_ids_of_notes", { noteIds }, options)),
 	/**  Change Deck. (core step P06.04) */
 	browserSetDeck: (cardIds: CardId[], deckId: DeckId, options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("browser_set_deck", { cardIds, deckId }, options)),
 	/**  Add tags. (core step P06.04) */
@@ -2491,6 +2497,7 @@ export type MockCommandHandlers = {
     browserSearchPage: (args: { search: string; mode: BrowserMode; column: BrowserColumn; reverse: boolean; offset: number; limit: number }) => BrowserPage | Promise<BrowserPage>,
     browserIndexOf: (args: { search: string; mode: BrowserMode; column: BrowserColumn; reverse: boolean; ids: number[] }) => BrowserPositions | Promise<BrowserPositions>,
     browserRows: (args: { ids: number[]; mode: BrowserMode; columns: BrowserColumn[] }) => BrowserRow[] | Promise<BrowserRow[]>,
+    browserCardIdsOfNotes: (args: { noteIds: NoteId[] }) => CardId[] | Promise<CardId[]>,
     browserSetDeck: (args: { cardIds: CardId[]; deckId: DeckId }) => OpOutput<number> | Promise<OpOutput<number>>,
     browserAddTags: (args: { noteIds: NoteId[]; tags: string }) => OpOutput<number> | Promise<OpOutput<number>>,
     browserRemoveTags: (args: { noteIds: NoteId[]; tags: string }) => OpOutput<number> | Promise<OpOutput<number>>,
@@ -2678,6 +2685,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "browser_search_page": return mockCommandHandler(mockHandlers.browserSearchPage, "browser_search_page", args);
             case "browser_index_of": return mockCommandHandler(mockHandlers.browserIndexOf, "browser_index_of", args);
             case "browser_rows": return mockCommandHandler(mockHandlers.browserRows, "browser_rows", args);
+            case "browser_card_ids_of_notes": return mockCommandHandler(mockHandlers.browserCardIdsOfNotes, "browser_card_ids_of_notes", args);
             case "browser_set_deck": return mockCommandHandler(mockHandlers.browserSetDeck, "browser_set_deck", args);
             case "browser_add_tags": return mockCommandHandler(mockHandlers.browserAddTags, "browser_add_tags", args);
             case "browser_remove_tags": return mockCommandHandler(mockHandlers.browserRemoveTags, "browser_remove_tags", args);

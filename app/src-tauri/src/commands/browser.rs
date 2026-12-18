@@ -82,6 +82,18 @@ pub async fn browser_rows(
     with_col(&state, move |col| col.browser_rows(&ids, mode, &columns)).await
 }
 
+/// Card ids of notes, note by note in the given order (each note's cards by id), as Anki's
+/// `card_ids_of_notes`: notes-mode Reposition and Forget keep the table order.
+/// (core step REPOSITION-NOTES-ORDER)
+#[tauri::command]
+#[specta::specta]
+pub async fn browser_card_ids_of_notes(
+    state: State<'_, AppState>,
+    note_ids: Vec<jade_core::ids::NoteId>,
+) -> Result<Vec<jade_core::ids::CardId>, AppError> {
+    with_col(&state, move |col| col.card_ids_of_notes(&note_ids)).await
+}
+
 /// Change Deck. (core step P06.04)
 #[tauri::command]
 #[specta::specta]
@@ -281,6 +293,22 @@ mod tests {
             })
             .unwrap();
         assert_eq!(rows.len(), 2);
+    }
+
+    #[test]
+    fn card_ids_of_notes_keep_the_given_note_order() {
+        // REPOSITION-NOTES-ORDER: notes-mode Reposition/Forget get the cards in table order.
+        let (_dir, st) = open_state("cmd-browser-cids-of-nids");
+        let (apple, pear) = st.with_col_blocking(|col| Ok(seed(col))).unwrap();
+        let of = |nid| {
+            st.with_col_blocking(move |col| col.card_ids_of_note(nid))
+                .unwrap()
+        };
+        let (apple_cards, pear_cards) = (of(apple), of(pear));
+        let ids = st
+            .with_col_blocking(move |col| col.card_ids_of_notes(&[pear, apple]))
+            .unwrap();
+        assert_eq!(ids, [pear_cards, apple_cards].concat());
     }
 
     #[test]

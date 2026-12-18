@@ -61,6 +61,24 @@ impl SqliteStorage {
         Ok(ids)
     }
 
+    /// Ids of the cards of `notes`, note by note in the given order, each note's cards by id.
+    ///
+    /// As Anki's `card_ids_of_notes` (rslib/src/storage/card/mod.rs:516-526): repeats are kept
+    /// and unknown notes give nothing.
+    pub(crate) fn card_ids_of_notes(&self, notes: &[NoteId]) -> Result<Vec<CardId>> {
+        let mut stmt = self
+            .db()
+            .prepare_cached("SELECT id FROM cards WHERE nid = ?1 ORDER BY id")?;
+        let mut ids = Vec::new();
+        for note in notes {
+            let rows = stmt.query_map([note.0], |row| row.get(0).map(CardId))?;
+            for id in rows {
+                ids.push(id?);
+            }
+        }
+        Ok(ids)
+    }
+
     /// True if a card with this id exists (id generation).
     pub(crate) fn card_exists(&self, id: i64) -> Result<bool> {
         Ok(self.get_row(Table::Cards, &[Value::Integer(id)])?.is_some())
