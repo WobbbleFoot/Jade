@@ -312,18 +312,20 @@ export class StudySession {
   /**
    * A grade sent by a key pressed inside the card frame (A-P11.04): card JavaScript can fake
    * those, so it only counts once the answer has been visible for 250 ms. At most one grade per
-   * card shown: the first accepted grade ends the answer phase and clears `revealedAt`.
+   * card shown: the first accepted grade ends the answer phase and clears `revealedAt`. True when
+   * the grade passed that gate; `answer` may still take no grade (an Undo in flight).
    */
   answerFromFrame(rating: Rating): boolean {
     if (this.snapshot.phase !== "answer" || this.revealedAt === null) return false;
     if (this.now() - this.revealedAt < FRAME_GRADE_DELAY_MS) return false;
-    return this.answer(rating);
+    this.answer(rating);
+    return true;
   }
 
-  /** Grades the card shown; false when no grade is taken (no answer shown, or an Undo in flight). */
-  answer(rating: Rating): boolean {
+  /** Grades the card shown. No grade is taken with no answer shown or while an Undo is in flight. */
+  answer(rating: Rating): void {
     const { phase, current } = this.snapshot;
-    if (phase !== "answer" || !current || this.reverting > 0) return false;
+    if (phase !== "answer" || !current || this.reverting > 0) return;
     this.hurryPaint?.();
     const { queued } = current;
     this.revealedAt = null;
@@ -411,7 +413,6 @@ export class StudySession {
         this.fail(error);
       }
     });
-    return true;
   }
 
   /**

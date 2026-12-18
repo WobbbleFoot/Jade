@@ -572,6 +572,47 @@ describe("the undo chip (§5.3 Undo)", () => {
     expect(bar()).toHaveAttribute("aria-valuenow", "67");
   });
 
+  // AW-CLEAN-c2: a grade the session refuses while an Undo runs still belongs to the reviewer:
+  // Space must not scroll the card area, and the key must not go on to other handlers.
+  it("Space and 3 while an Undo is in flight send no answer and are still consumed", async () => {
+    const t = await mount();
+    let finishUndo = (): void => undefined;
+    t.api.collectionUndo = () => {
+      t.calls.push("undo");
+      return new Promise((resolve) => {
+        finishUndo = () => {
+          void out(null, "answerCard").then(resolve);
+        };
+      });
+    };
+    await answer(t.session);
+    expect(t.answers).toHaveLength(1);
+    act(() => {
+      t.session.reveal();
+    });
+    const press = (key: string) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      act(() => {
+        window.dispatchEvent(event);
+      });
+      return event;
+    };
+    press("z");
+    await wait(0);
+    expect(t.calls).toEqual(["undo"]);
+    const space = press(" ");
+    const three = press("3");
+    await wait(0);
+    await act(() => t.session.idle());
+    expect(t.answers).toHaveLength(1);
+    expect(space.defaultPrevented).toBe(true);
+    expect(three.defaultPrevented).toBe(true);
+    act(() => {
+      finishUndo();
+    });
+    await wait(0);
+  });
+
   it("an Undo of something else leaves the answers counted", async () => {
     const t = await mount();
     await answer(t.session);
