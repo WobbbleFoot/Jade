@@ -6,7 +6,7 @@
  * A test keeps every catalogue action in it exactly once.
  */
 import type { MenuAction } from "../ipc/bindings";
-import { type Feature, featureEnabled } from "../platform/features";
+import { ACTION_FEATURE, type Feature, featureEnabled } from "../platform/features";
 
 export type MenuEntry =
   MenuAction | "-" | { readonly submenu: string; readonly items: MenuAction[] };
@@ -102,7 +102,7 @@ export const WINDOWS_MENU: readonly MenuSectionSpec[] = [
 ];
 
 /** The menu actions that belong to a feature a build can ship without (V1-HIDE-b). */
-const FEATURE_OF: Partial<Record<MenuAction, Feature>> = { sync: "sync" };
+const FEATURE_OF: Partial<Record<MenuAction, Feature>> = { sync: "sync", ...ACTION_FEATURE };
 
 /** Drops separators at either end and any separator that follows another. */
 function tidy(items: readonly MenuEntry[]): MenuEntry[] {
@@ -117,7 +117,7 @@ function tidy(items: readonly MenuEntry[]): MenuEntry[] {
 
 /**
  * The menu this build draws: `WINDOWS_MENU` without the actions of a switched-off feature
- * (A-V1-NO-SYNC-PLUGINS: no File › Sync in v1), as the native menu's `layout_for` does.
+ * (A-V1-NO-SYNC-PLUGINS: no File › Sync in v1; A-V1-GAPS: no Help or Keyboard Shortcuts), as the native menu's `layout_for` does.
  */
 export function windowsMenu(
   enabled: (feature: Feature) => boolean = featureEnabled,

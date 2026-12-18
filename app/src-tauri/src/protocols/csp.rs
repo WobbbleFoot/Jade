@@ -633,7 +633,7 @@ mod tests {
     fn app_csp_drops_the_plugin_frame_source_while_plugins_are_off() {
         let sync_only = Features {
             sync: true,
-            plugins: false,
+            ..Features::ALL_OFF
         };
         for form in BOTH {
             for features in [Features::ALL_OFF, sync_only, shipped()] {

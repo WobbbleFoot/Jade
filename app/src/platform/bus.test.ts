@@ -221,3 +221,44 @@ describe("installCommandBus in the browser mock", () => {
     expect(currentWindowKind("?window=../../etc")).toBe("main");
   });
 });
+
+// A-V1-GAPS: Help and Keyboard Shortcuts are switched off in v1 (`features.json`), so nothing
+// reaches them even when something registered a handler.
+describe("an action this build does not ship (shipped flags: help and shortcuts off)", () => {
+  it("is not handled, not dispatched and not in the palette's handles()", () => {
+    const bus = createCommandBus();
+    const ran = vi.fn();
+    const seen = vi.fn();
+    bus.subscribe(seen);
+    bus.register("openHelp", ran);
+    bus.register("showShortcuts", ran);
+    expect(bus.handles("openHelp")).toBe(false);
+    expect(bus.handles("showShortcuts")).toBe(false);
+    for (const source of ["menu", "keyboard", "palette", "program"] as const) {
+      expect(bus.dispatch("openHelp", source)).toBe(false);
+      expect(bus.dispatch("showShortcuts", source)).toBe(false);
+    }
+    expect(ran).not.toHaveBeenCalled();
+    expect(seen).not.toHaveBeenCalled();
+  });
+
+  it("F1 and Ctrl+/ do nothing and are left to the page", () => {
+    const bus = createCommandBus();
+    const ran = vi.fn();
+    bus.register("openHelp", ran);
+    bus.register("showShortcuts", ran);
+    const off = installKeyboardShortcuts(bus, window, { platform: "win", nativeMenu: false });
+    expect(press({ key: "F1", code: "F1" }).defaultPrevented).toBe(false);
+    expect(press({ ctrlKey: true, key: "/", code: "Slash" }).defaultPrevented).toBe(false);
+    expect(ran).not.toHaveBeenCalled();
+    off();
+  });
+
+  it("an action that is shipped still works (the gate is not a blanket refusal)", () => {
+    const bus = createCommandBus();
+    const ran = vi.fn();
+    bus.register("openAdd", ran);
+    expect(bus.dispatch("openAdd")).toBe(true);
+    expect(ran).toHaveBeenCalledTimes(1);
+  });
+});

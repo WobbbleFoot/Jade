@@ -6,24 +6,31 @@ import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
 import { events, type MenuAction } from "../ipc/bindings";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "./bus";
 import { WINDOW_ACTIONS, openWindow } from "./windows";
+import { registerZoomHandlers } from "./zoom";
 
 export * from "./bus";
 export * from "./catalogue";
 export * from "./features";
 export * from "./shortcuts";
 export * from "./windows";
+export * from "./zoom";
 
 /** The bus of this window. */
 export const commandBus: CommandBus = createCommandBus();
 
-/** Registers the app-wide default handlers (opening windows). Returns the cleanup. */
-export function registerDefaultHandlers(bus: CommandBus): () => void {
+/** Registers the app-wide default handlers (opening windows, View › Zoom). Returns the cleanup. */
+export function registerDefaultHandlers(
+  bus: CommandBus,
+  platform: Platform = detectPlatform(),
+): () => void {
   const cleanups = (
     Object.entries(WINDOW_ACTIONS) as [
       MenuAction,
       NonNullable<(typeof WINDOW_ACTIONS)[MenuAction]>,
     ][]
   ).map(([action, kind]) => bus.register(action, () => openWindow(kind)));
+  // View › Zoom in every window, under any screen's own handler.
+  cleanups.push(registerZoomHandlers(bus, { platform }));
   return () => {
     for (const cleanup of cleanups) cleanup();
   };
@@ -53,7 +60,7 @@ export function installCommandBus(
 ): () => void {
   const nativeMenu = tauri && platform !== "win";
   const cleanups = [
-    registerDefaultHandlers(bus),
+    registerDefaultHandlers(bus, platform),
     installKeyboardShortcuts(bus, window, { platform, nativeMenu }),
   ];
   let disposed = false;

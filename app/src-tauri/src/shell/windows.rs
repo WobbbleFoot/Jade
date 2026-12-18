@@ -338,7 +338,11 @@ mod tests {
         assert_eq!(secondary["windows"], serde_json::json!(expected));
         assert_eq!(
             secondary["permissions"],
-            serde_json::json!(["core:default", "core:window:allow-start-dragging"])
+            serde_json::json!([
+                "core:default",
+                "core:window:allow-start-dragging",
+                "core:webview:allow-set-webview-zoom"
+            ])
         );
     }
 

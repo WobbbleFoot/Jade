@@ -1,4 +1,6 @@
 {
   "sync": false,
-  "plugins": false
+  "plugins": false,
+  "help": false,
+  "shortcuts": false
 }

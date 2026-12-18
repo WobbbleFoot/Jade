@@ -9,7 +9,8 @@
 import type { Platform } from "../design/theme";
 import type { MenuAction } from "../ipc/bindings";
 import { MENU_ACTIONS, actionShortcut } from "./catalogue";
-import { hasCommandModifier, matchesShortcut } from "./shortcuts";
+import { actionShipped } from "./features";
+import { type KeyLike, hasCommandModifier, matchesShortcut } from "./shortcuts";
 
 export type ActionSource = "menu" | "keyboard" | "palette" | "program";
 
@@ -127,6 +128,8 @@ export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
       };
     },
     dispatch(action, source = "program") {
+      // A-V1-GAPS: an action this build does not ship reaches nothing, whoever sends it.
+      if (!actionShipped(action)) return false;
       const context: ActionContext = { action, source };
       for (const listener of listeners) listener(context);
       if ((action === "undo" || action === "redo") && isEditableTarget(activeElement())) {
@@ -148,7 +151,7 @@ export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
       return true;
     },
     handles(action) {
-      return (handlers.get(action)?.length ?? 0) > 0;
+      return actionShipped(action) && (handlers.get(action)?.length ?? 0) > 0;
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -171,6 +174,33 @@ export interface KeyboardOptions {
   nativeMenu: boolean;
 }
 
+const forwardedKeys = new WeakSet<Event>();
+
+/** Marks a keydown the page made up to hand a menu action to an editor (`zoom.ts`). */
+export function markForwardedKey(event: Event): void {
+  forwardedKeys.add(event);
+}
+
+/** Whether `event` is such a keydown: the keyboard layer must not act on it a second time. */
+export function isForwardedKey(event: Event): boolean {
+  return forwardedKeys.has(event);
+}
+
+/**
+ * Keys that mean a menu action but are not its table shortcut (`Mod+=` is Zoom In): Cmd/Ctrl with
+ * `+` (that is Shift+= on a US keyboard, or the numpad key), and the numpad minus. Native menus
+ * only own the table accelerator, so these reach the page on every platform and are handled here
+ * even where the keyboard layer otherwise leaves command shortcuts to the menu bar (MENU-ZOOM).
+ */
+export function aliasedAction(event: KeyLike, platform: Platform): MenuAction | null {
+  const primary = platform === "mac" ? event.metaKey : event.ctrlKey;
+  const otherCtrl = platform === "mac" ? event.ctrlKey : event.metaKey;
+  if (!primary || otherCtrl || event.altKey) return null;
+  if (event.key === "+" || event.code === "NumpadAdd") return "zoomIn";
+  if (event.code === "NumpadSubtract") return "zoomOut";
+  return null;
+}
+
 /** Turns keydown events on `target` into bus dispatches. Returns the uninstall function. */
 export function installKeyboardShortcuts(
   bus: CommandBus,
@@ -178,11 +208,17 @@ export function installKeyboardShortcuts(
   { platform, nativeMenu }: KeyboardOptions,
 ): () => void {
   const bindings = MENU_ACTIONS.flatMap((action) => {
+    if (!actionShipped(action)) return [];
     const shortcut = actionShortcut(action, platform);
     return shortcut ? [{ action, shortcut }] : [];
   });
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing) return;
+    if (event.defaultPrevented || event.isComposing || isForwardedKey(event)) return;
+    const alias = aliasedAction(event, platform);
+    if (alias) {
+      if (bus.handles(alias) && bus.dispatch(alias, "keyboard")) event.preventDefault();
+      return;
+    }
     for (const { action, shortcut } of bindings) {
       if (!matchesShortcut(shortcut, event, platform)) continue;
       const commandKey = hasCommandModifier(shortcut);

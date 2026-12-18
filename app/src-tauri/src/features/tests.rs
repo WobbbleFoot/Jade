@@ -13,13 +13,16 @@ use crate::shell::frame_ipc::{app_origin, call, refused, window};
 // (a) The flag file.
 
 #[test]
-fn a_v1_ships_with_sync_and_plugins_off() {
+fn a_v1_ships_with_sync_plugins_help_and_shortcuts_off() {
     assert_eq!(shipped(), Features::ALL_OFF);
+    assert!(!shipped().help && !shipped().shortcuts);
     assert_eq!(
-        Features::parse(r#"{"sync": true, "plugins": false}"#),
+        Features::parse(r#"{"sync": true, "plugins": false, "help": false, "shortcuts": true}"#),
         Features {
             sync: true,
-            plugins: false
+            plugins: false,
+            help: false,
+            shortcuts: true
         }
     );
 }
@@ -31,8 +34,10 @@ fn a_a_bad_flag_file_switches_everything_off() {
         "",
         "not json",
         r#"{"sync": true}"#,
-        r#"{"sync": true, "plugins": true, "extra": true}"#,
-        r#"{"sync": "yes", "plugins": true}"#,
+        // The two-flag file of before A-V1-GAPS no longer parses.
+        r#"{"sync": true, "plugins": true}"#,
+        r#"{"sync": true, "plugins": true, "help": true, "shortcuts": true, "extra": true}"#,
+        r#"{"sync": "yes", "plugins": true, "help": true, "shortcuts": true}"#,
         r#"[true, true]"#,
     ] {
         assert_eq!(Features::parse(bad), Features::ALL_OFF, "{bad:?}");
@@ -49,6 +54,9 @@ fn b_every_sync_and_plugin_command_belongs_to_its_feature_and_nothing_else_does(
         match Feature::of_command(&cmd) {
             Some(Feature::Sync) => sync.push(cmd),
             Some(Feature::Plugins) => plugins.push(cmd),
+            Some(Feature::Help | Feature::Shortcuts) => {
+                panic!("{cmd}: help and shortcuts are menu items, not commands")
+            }
             None => assert!(
                 !cmd.contains("sync") && !cmd.starts_with("plugins"),
                 "{cmd} is not gated"
@@ -94,7 +102,7 @@ fn b_every_sync_and_plugin_command_belongs_to_its_feature_and_nothing_else_does(
     assert_eq!(
         Features {
             sync: true,
-            plugins: false
+            ..Features::ALL_OFF
         }
         .off_for("plugins_list"),
         Some(Feature::Plugins)
@@ -164,7 +172,7 @@ fn c_the_guard_lets_a_switched_on_feature_through() {
     }
     let half = guarded_app(Features {
         sync: true,
-        plugins: false,
+        ..Features::ALL_OFF
     });
     let main = window(&half, "main");
     assert!(ran(&call(&main, "sync_status", &origin)));
@@ -229,7 +237,7 @@ fn d_runtime_grants_reach_exactly_their_windows() {
     assert_eq!(Features::ALL_OFF.runtime_grants(), []);
     let sync_only = Features {
         sync: true,
-        plugins: false,
+        ..Features::ALL_OFF
     }
     .runtime_grants();
     assert!(

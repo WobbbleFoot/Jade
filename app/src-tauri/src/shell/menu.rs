@@ -125,7 +125,7 @@ pub fn layout(os: Os) -> Vec<(MenuSection, Vec<Item>)> {
 }
 
 /// The menu bar for `os` with `features`: File › Sync (and so its accelerator) only while sync
-/// is on (V1-HIDE-a).
+/// is on (V1-HIDE-a); Help › Help and Keyboard Shortcuts only while their flags are on.
 pub fn layout_for(os: Os, features: Features) -> Vec<(MenuSection, Vec<Item>)> {
     use Item::{Action as A, Role as R, Separator as Sep};
     use MenuAction::*;
@@ -241,7 +241,16 @@ pub fn layout_for(os: Os, features: Features) -> Vec<(MenuSection, Vec<Item>)> {
         window.extend([Sep, R(Role::BringAllToFront)]);
     }
 
-    let mut help = vec![A(OpenHelp), A(ShowShortcuts), A(ShowOnboarding)];
+    // A-V1-GAPS: Help and Keyboard Shortcuts have no screen in v1, so they (and F1, Mod+/) are
+    // left out while their flag is off.
+    let mut help = Vec::new();
+    if features.help {
+        help.push(A(OpenHelp));
+    }
+    if features.shortcuts {
+        help.push(A(ShowShortcuts));
+    }
+    help.push(A(ShowOnboarding));
     if !mac {
         help.extend([Sep, A(About)]);
     }
@@ -552,8 +561,8 @@ mod tests {
             for features in [
                 Features::ALL_OFF,
                 Features {
-                    sync: false,
                     plugins: true,
+                    ..Features::ALL_OFF
                 },
             ] {
                 let mut placed = Vec::new();
@@ -567,9 +576,57 @@ mod tests {
         }
     }
 
+    /// A-V1-GAPS: with help and shortcuts off, neither item (and so neither F1 nor Mod+/) is in
+    /// any native bar; with them on each is placed once; each flag works alone.
+    #[test]
+    fn no_help_or_shortcuts_while_off() {
+        let placed_in = |os, features| {
+            let mut placed = Vec::new();
+            for (_, items) in layout_for(os, features) {
+                actions_in(&items, &mut placed);
+            }
+            placed
+        };
+        for os in [Os::Mac, Os::Other] {
+            let off = placed_in(os, Features::ALL_OFF);
+            assert!(!off.contains(&MenuAction::OpenHelp), "{os:?}");
+            assert!(!off.contains(&MenuAction::ShowShortcuts), "{os:?}");
+            assert!(off.contains(&MenuAction::ShowOnboarding), "{os:?}");
+            let help_only = placed_in(
+                os,
+                Features {
+                    help: true,
+                    ..Features::ALL_OFF
+                },
+            );
+            assert!(help_only.contains(&MenuAction::OpenHelp), "{os:?}");
+            assert!(!help_only.contains(&MenuAction::ShowShortcuts), "{os:?}");
+            let keys_only = placed_in(
+                os,
+                Features {
+                    shortcuts: true,
+                    ..Features::ALL_OFF
+                },
+            );
+            assert!(!keys_only.contains(&MenuAction::OpenHelp), "{os:?}");
+            assert!(keys_only.contains(&MenuAction::ShowShortcuts), "{os:?}");
+            let on = placed_in(os, Features::ALL_ON);
+            for action in [MenuAction::OpenHelp, MenuAction::ShowShortcuts] {
+                assert_eq!(on.iter().filter(|a| **a == action).count(), 1, "{os:?}");
+            }
+            // The shipped bar leaves both out too.
+            assert!(!placed_in(os, crate::features::shipped()).contains(&MenuAction::OpenHelp));
+        }
+    }
+
     fn every_action_is_in_the_menu_bar_once_with(features: Features) {
         let cat = catalogue().unwrap();
-        let gated = |action: &MenuAction| *action == MenuAction::Sync && !features.sync;
+        let gated = |action: &MenuAction| match action {
+            MenuAction::Sync => !features.sync,
+            MenuAction::OpenHelp => !features.help,
+            MenuAction::ShowShortcuts => !features.shortcuts,
+            _ => false,
+        };
         for os in [Os::Mac, Os::Other] {
             let mut placed = Vec::new();
             for (_, items) in layout_for(os, features) {
