@@ -31,3 +31,33 @@ Owner, verbatim: "Can we keep sync server a future feature for now? v1 wont have
 **Not part of this:** the custom scheduling script (deck options, `cardStateCustomizer`, a separate sandbox that shares no code with plugins) stays in v1 (owner, A-V1-HIDE-SCOPE, 2026-12-04).
 
 **To turn it on:** set `features.plugins = true` and update the flag tests.
+
+## Anki features to build after v1
+
+These are in Anki but not in Jade v1. The owner chose to ship v1 without them (A-V1-GAPS, 2026-12-18: "Essentials only"; Browse note editing, the custom scheduling script screen and Zoom are built for v1). Each one is planned before it is built, matched against Anki 26.09.4 in `tools/parity/anki-ref/`, and tracked under its step name in `docs/orchestration/plans/QUEUE.md`.
+
+| Step | What Anki has | What Jade v1 does | Where to start |
+|---|---|---|---|
+| SAVED-SEARCH-EDIT | The Browse sidebar's "Save Current Search", plus rename and delete for saved searches. | Lists saved searches from an imported collection and runs them; you can't create, rename or delete one. | `app/src/features/browser/api.ts`; the sidebar's saved-search section. |
+| REVIEW-ACTIONS | In Study: Card Info for the previous card, pause audio and seek ±5 s, Set Due Date and Forget on the current card, Create Copy. | Study has none of these. Set Due Date and Forget are in Browse. | `app/src/features/study/` (designer-owned paths); the commands already exist for Set Due Date and Forget. |
+| BROWSE-PREVIEW-NOTES | Browse's preview in notes mode shows the note's first card. | Preview works in cards mode only. | `app/src/features/browser/Inspector.tsx`. |
+| EDITOR-COLOR-ALIGN | The editor's text colour and alignment buttons. | Bold, italic, underline and the other formatting, but no colour or alignment. | The editor toolbar in `app/src/features/editor/`. |
+| TAG-COLLAPSE | The tag tree remembers which tags are collapsed. | Collapsed tags open again next time. `tagsSetCollapsed` exists in core but has no caller. | The Browse sidebar's tag tree. |
+| EXPORT-CARDS-TEXT | Export › "Cards in Plain Text". | Exports .apkg, .colpkg and "Notes in Plain Text". | `crates/core` export plus the export sheet. |
+| FIND-REPLACE-WHOLE | Find and Replace with "Selected notes only" switched off runs over the whole collection. | Find and Replace works on the selected notes only. | `app/src/features/browser/BulkDialogs.tsx`; core find-replace already takes note ids. |
+| HELP-AND-SHORTCUTS | Help opens the manual; Anki has no shortcuts sheet. | Help and Keyboard Shortcuts are hidden in v1 (they had no handler). | `app/src/platform/actions.json`; menu in `app/src-tauri/src/shell/menu.rs`. Help could open `docs/MANUAL.md`. |
+
+## Translations
+
+**State at v1.** English only. The language picker, plural rules and right-to-left layout are built, and every string goes through i18n.
+
+**Plan.** The owner chose 15 interface languages (A-I18N-LANGS, 2026-11-30), then chose to ship v1 in English and translate once the strings settle (A-V1-GAPS, 2026-12-18). Step I18N-LANGS-b translates the 14 other languages from the list in `docs/orchestration/notes/i18n-language-research.md`. Each translation needs a check by someone who reads that language.
+
+## Security hardening after v1
+
+From the pre-v1 security audit (2026-12-18). The v1 fixes, steps SEC-CARD-NET and SEC-IMPORT-HARDEN, ship in v1. These follow:
+- CARD-FRAME-FRESH: give each card a fresh card frame in Study. Today the frames are reused for the whole session, so one card's script can see later cards. With the v1 fix it can't send anything out.
+- MEDIA-STREAM: stream media files to the card instead of reading each one into memory.
+- Plugin protocol CSP (S-02): needed before plugins are switched on.
+- MIC-PER-FRAME-TEST: prove that the card frame can't use the microphone grant on Linux.
+- PARSER-FUZZ: fuzz the template, cloze and CSV parsers.
