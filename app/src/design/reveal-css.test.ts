@@ -111,6 +111,21 @@ describe("the below-the-fold reveal's CSS (§2.5 Scroll)", () => {
     }
   });
 
+  it("runs only while the tile carries data-reveal: the unmarked (done) tile can't match it", () => {
+    // AW-MOTION-c m5: design/reveal.ts drops the mark when the reveal is done, so the tile keeps
+    // no animation and never replays. Any rule that runs the reveal must need the mark.
+    const runs = all.filter((b) =>
+      declarations(b.body).some(
+        (d) => d.prop.startsWith("animation") && /\btile-reveal\b/.test(d.value),
+      ),
+    );
+    expect(runs.length).toBeGreaterThan(0);
+    for (const rule of runs) {
+      for (const selector of rule.prelude.split(","))
+        expect(selector, rule.prelude).toMatch(/\[data-reveal\](?![^\s]*\))/);
+    }
+  });
+
   it("is off under Reduce Motion, by the app's class alone (it follows the system unless set)", () => {
     const off = (b: Block) =>
       declarations(b.body).some((d) => d.prop === "animation" && d.value === "none");

@@ -9,12 +9,19 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { use, useState, useSyncExternalStore } from "react";
+import { settleReveals } from "../design/reveal";
 import { renderThemed } from "../design/testing";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame } from "./AppFrame";
 import { createScrollMemory } from "./scroll-memory";
 import type { ScreenRegistry } from "./screens";
 import { CommandBusContext } from "./useActionHandlers";
+
+// The reveal's settle is watched (AW-MOTION-c m5); it keeps its real behaviour.
+vi.mock("../design/reveal", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../design/reveal")>();
+  return { ...real, settleReveals: vi.fn(real.settleReveals) };
+});
 
 const ROW = 100;
 const VIEW = 100;
@@ -471,6 +478,23 @@ describe("createScrollMemory", () => {
     const back = page(10);
     memory.restore(1, back.page);
     expect(back.scroller.scrollTop).toBe(600);
+  });
+
+  it("settles the reveal on the restored scroller right after the offset is written (§2.5 Scroll)", () => {
+    const memory = createScrollMemory(10);
+    const left = page(10);
+    left.scroller.scrollTop = 600;
+    memory.save(1, left.page);
+    const back = page(10);
+    const seen: number[] = [];
+    vi.mocked(settleReveals).mockClear();
+    vi.mocked(settleReveals).mockImplementationOnce((scroller) => {
+      seen.push(scroller.scrollTop);
+    });
+    memory.restore(1, back.page);
+    expect(settleReveals).toHaveBeenCalledWith(back.scroller);
+    // Called once the offset is in place: a tile now across the fold shows settled at once.
+    expect(seen).toEqual([600]);
   });
 
   it("follows a row that grows after it was added", async () => {
