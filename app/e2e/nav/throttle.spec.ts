@@ -24,7 +24,8 @@ import {
 } from "./helpers";
 
 const CPU_RATE = 4;
-const LINE = /^\[motion\] screen (\S+)→(\S+) worst (\d+) ms median (\d+) ms level (\d)$/;
+const LINE =
+  /^\[motion\] screen (\S+)→(\S+) worst (\d+) ms median (\d+) ms level (\d) blur (?:on|off|trial)$/;
 
 interface ProbeLine {
   from: string;

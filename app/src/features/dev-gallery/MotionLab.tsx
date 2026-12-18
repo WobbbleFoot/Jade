@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 import {
+  type BlurState,
   type FrameSample,
   motionState,
   onMotionState,
@@ -24,16 +25,25 @@ const NAMES = Object.keys(SPRINGS) as SpringName[];
  */
 const ms = (n: number | undefined) => (n === undefined ? "—" : `${String(Math.ceil(n))} ms`);
 
-/** One change's numbers: worst, median, frames and the level after it. */
-function ProbeReadout({ sample, level }: { sample: FrameSample | null; level: number }) {
+/** One change's numbers: worst, median, frames and the level after it (and blur, for screens). */
+function ProbeReadout({
+  sample,
+  level,
+  blur,
+}: {
+  sample: FrameSample | null;
+  level: number;
+  blur?: BlurState;
+}) {
   const rows: [string, string][] = [
     ["Worst", ms(sample?.worst)],
     ["Median", ms(sample?.median)],
     ["Frames", sample ? String(sample.frames) : "—"],
     ["Level", String(level)],
+    ...(blur === undefined ? [] : [["Blur", blur] as [string, string]]),
   ];
   return (
-    <dl className="grid grid-cols-4 gap-3">
+    <dl className={`grid gap-3 ${blur === undefined ? "grid-cols-4" : "grid-cols-5"}`}>
       {rows.map(([label, value]) => (
         <div key={label} className="flex flex-col">
           <dt className="text-fine text-label-2">{label}</dt>
@@ -46,19 +56,22 @@ function ProbeReadout({ sample, level }: { sample: FrameSample | null; level: nu
 
 /**
  * The frame-time probe (§2.5, AW-MOTION-b b3, AW-MOTION-c): the last screen change's frame times
- * in this window and the device's ladder level (3 full, 2 no shared title, 1 fade only, 0 instant),
- * then the last card change's and the card level (1 fade, 0 instant), with one reset for both.
+ * in this window, the device's ladder level (3 full, 2 no shared title, 1 fade only, 0 instant) and
+ * the blur state (on, off, or a trial running, §2.4), then the last card change's and the card level (1 fade, 0 instant), with one reset for both.
  * Dev gallery only: its labels are literals, like the rest of the lab.
  */
 function FrameProbePanel() {
-  const { last, level, lastCard, cardLevel } = useSyncExternalStore(onMotionState, motionState);
+  const { last, level, blur, lastCard, cardLevel } = useSyncExternalStore(
+    onMotionState,
+    motionState,
+  );
   return (
     <div className="flex flex-col gap-4">
       <section aria-label="Frame-time probe" className="flex flex-col gap-2">
         <span className="text-ui text-label-2">
           {last ? `${last.from} → ${last.to}` : "No screen change timed yet"}
         </span>
-        <ProbeReadout sample={last} level={level} />
+        <ProbeReadout sample={last} level={level} blur={blur} />
         <div>
           <Button variant="secondary" size="sm" onClick={resetLadder}>
             Reset ladder
