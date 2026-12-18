@@ -567,6 +567,9 @@ function handleStudyKey(
     if (fromFrame) session.answerFromFrame(rating);
     else session.answer(rating);
   }
+  // A grade key is the reviewer's even when the session refuses the grade (an Undo in flight, or a
+  // frame grade too soon): Space would otherwise scroll the card area, and the frame path would
+  // run it as an action key.
   return true;
 }
 

@@ -193,8 +193,8 @@ describe("StudySession", () => {
     expect(t.answers.map((a) => a.cardId)).toEqual([1]);
   });
 
-  // AW-CLEAN-c1: a grade held off by an Undo must say so, not report it was taken.
-  it("a grade during an Undo or Redo reports it was not taken", async () => {
+  // AW-CLEAN-c1/c2: a grade held off by an Undo, by key or from the frame, reaches no backend.
+  it("a grade during an Undo or Redo is not sent", async () => {
     const t = setup(4);
     await t.session.start();
     await settle();
@@ -207,13 +207,16 @@ describe("StudySession", () => {
     );
     t.session.reveal();
     t.tick(1000);
-    expect(t.session.answerFromFrame("good")).toBe(false);
-    expect(t.session.answer("good")).toBe(false);
+    t.session.answerFromFrame("good");
+    t.session.answer("good");
     await settle();
     expect(t.answers).toHaveLength(0);
+    expect(t.snap().phase).toBe("answer");
     finish();
     await work;
-    expect(t.session.answer("good")).toBe(true);
+    t.session.answer("good");
+    await settle();
+    expect(t.answers).toHaveLength(1);
   });
 
   it("another change (bury, flag, edit) ends the redo chain", async () => {
