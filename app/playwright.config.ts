@@ -67,14 +67,15 @@ export default defineConfig({
     // engine of the Linux webview): its security spec runs there too. STUDY-REVEAL-JITTER: so does
     // the study reveal spec (the clipped reveal was seen in WebKit). STUDY-CARD-FILL: and the card
     // fill spec (an iframe clipped by a rounded container). D8 (AW-MOTION-c): and the navigation
-    // specs (e2e/nav/), the screen changes users get in that engine family; a test that needs the
-    // DevTools protocol (the CPU throttle, the animation rate) skips there with its reason.
+    // specs (e2e/nav/), the screen changes users get in that engine family, and the card-change
+    // frame spec; a test that needs the DevTools protocol (the CPU throttle, the animation rate)
+    // skips there with its reason.
     ...(WEBKIT
       ? [
           {
             name: "webkit",
             testMatch:
-              /(custom-scheduling\.security|study[\\/](reveal|card-fill)|nav[\\/][^\\/]+)\.spec\.ts/,
+              /(custom-scheduling\.security|study[\\/](reveal|card-fill|card-frames)|nav[\\/][^\\/]+)\.spec\.ts/,
             use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } },
           },
         ]
