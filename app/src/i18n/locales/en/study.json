@@ -17,6 +17,8 @@
   "study.actions.unmarked": "Mark removed",
   "study.actions.windowFailed": "Couldn’t open that window. Try again.",
   "study.allDecks": "All decks",
+  "study.announce.answer": "Answer shown",
+  "study.announce.next": "{rating, select, none {Next card} other {{rating}. Next card}}",
   "study.answerBar": "Answer",
   "study.answerName": "{rating}, {interval}",
   "study.card": "Card",

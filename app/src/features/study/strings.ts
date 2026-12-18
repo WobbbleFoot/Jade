@@ -61,6 +61,12 @@ export const STUDY_STRINGS = {
   /** An answer button's accessible name with its interval: "Good, in 4 days". */
   answerName: (rating: string, interval: string) => t("study.answerName", { rating, interval }),
   loading: t("study.loading"),
+  /** Spoken politely when the answer is revealed and when the next card is shown (§7). */
+  announce: {
+    answer: t("study.announce.answer"),
+    /** "Good. Next card" after an answer, "Next card" after a bury, suspend or undo. */
+    next: (rating: string | null) => t("study.announce.next", { rating: rating ?? "none" }),
+  },
   done: {
     title: t("study.done.title"),
     description: t("study.done.description"),

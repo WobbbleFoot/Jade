@@ -311,12 +311,19 @@ export function StudyCounts({
     >
       {kinds.map((kind) => {
         const isCurrent = kind === current;
+        const name = `${String(counts[kind])} ${STUDY_STRINGS.counts.kinds[kind]}`;
         return (
-          // The tooltip names the kind for sighted users, on hover or keyboard focus (WCAG 2.1.1);
-          // screen readers hear it in the sr-only text.
+          // The tooltip names the kind for sighted users, on hover or keyboard focus (WCAG 2.1.1).
+          // The focus stop is one image with a name ("2 to review, current card"), so a screen
+          // reader says what it landed on (WCAG 4.1.2, P15.04g).
           <Tooltip key={kind} content={STUDY_STRINGS.counts.tips[kind](counts[kind])}>
-            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the tooltip's trigger */}
-            <span tabIndex={0} className="inline-flex items-baseline">
+            <span
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the tooltip's trigger
+              tabIndex={0}
+              role="img"
+              aria-label={isCurrent ? `${name}, ${STUDY_STRINGS.counts.current}` : name}
+              className="inline-flex items-baseline"
+            >
               <span
                 data-kind={kind}
                 aria-current={isCurrent ? "true" : undefined}
@@ -327,10 +334,6 @@ export function StudyCounts({
                 )}
               >
                 {counts[kind]}
-              </span>
-              <span className="sr-only">
-                {` ${STUDY_STRINGS.counts.kinds[kind]}`}
-                {isCurrent ? `, ${STUDY_STRINGS.counts.current}` : ""}
               </span>
             </span>
           </Tooltip>
@@ -433,6 +436,50 @@ function UndoChip({
 
 // ───────────────────────────────── Answer bar ─────────────────────────────────
 
+/**
+ * Focus in the answer bar never drops to the page (WCAG 2.4.3, P15.04g). When the half that has it
+ * turns inert (or Show Answer turns disabled), it moves on: from Show Answer to Good (the answer
+ * Space gives), from a grade to the next card's Show Answer. While the next card loads, Show Answer
+ * can't take it: it waits on `focusAway`'s target, and goes to Show Answer once that can take it.
+ * In a layout effect, so it moves before the browser's focus fix-up would drop it.
+ */
+function useAnswerBarFocus(
+  bar: RefObject<HTMLDivElement | null>,
+  answering: boolean,
+  phase: StudySnapshot["phase"],
+  focusAway: (() => void) | undefined,
+): void {
+  const parked = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const root = bar.current;
+    if (!root) return;
+    const active = document.activeElement;
+    const show = root.querySelector<HTMLButtonElement>("[data-show-answer]");
+    const target = answering
+      ? root.querySelector<HTMLElement>('[data-rating="good"]')
+      : show && !show.disabled
+        ? show
+        : null;
+    const lost =
+      active !== null &&
+      root.contains(active) &&
+      (active.closest("[inert]") !== null || (active as HTMLButtonElement).disabled);
+    if (lost) {
+      if (target) target.focus({ preventScroll: true });
+      else {
+        focusAway?.();
+        parked.current = document.activeElement;
+        return;
+      }
+    } else if (parked.current !== null && active === parked.current) {
+      // Still waiting for Show Answer.
+      if (!target) return;
+      target.focus({ preventScroll: true });
+    }
+    parked.current = null;
+  }, [bar, answering, phase, focusAway]);
+}
+
 export interface AnswerBarProps {
   phase: StudySnapshot["phase"];
   intervals: readonly number[] | null;
@@ -443,6 +490,11 @@ export interface AnswerBarProps {
   twoButton?: boolean;
   /** Show each button's next review time (Settings › Study). Default true. */
   showIntervals?: boolean;
+  /**
+   * Where focus waits when the half that had it hides and the other half can't take it yet
+   * (Show Answer is disabled while the next card loads): the card area.
+   */
+  focusAway?: () => void;
 }
 
 export function AnswerBar({
@@ -453,16 +505,19 @@ export function AnswerBar({
   onAnswer,
   twoButton = false,
   showIntervals = true,
+  focusAway,
 }: AnswerBarProps) {
   // Both states share one grid cell, so the bar is as tall as the taller one in either phase, at
   // any text size: the card area, and the card anchored in it, never moves on reveal or on the
   // next card (§5.3). The state not in use is invisible, inert and hidden from assistive tech; it
   // switches at once, nothing animates.
   const answering = phase === "answer" && intervals !== null;
+  const bar = useRef<HTMLDivElement>(null);
   const hidden = (yes: boolean) =>
     yes ? ({ inert: true, "aria-hidden": true } as const) : ({} as const);
+  useAnswerBarFocus(bar, answering, phase, focusAway);
   return (
-    <div data-answer-bar="" className="grid w-full">
+    <div ref={bar} data-answer-bar="" className="grid w-full">
       <div
         {...hidden(answering)}
         className={cx("col-start-1 row-start-1 flex items-center", answering && "invisible")}
@@ -500,6 +555,7 @@ export function AnswerBar({
             <button
               key={rating}
               type="button"
+              data-rating={rating}
               onClick={() => {
                 onAnswer(rating);
               }}
@@ -741,6 +797,30 @@ function handleStudyKey(
   return true;
 }
 
+/**
+ * What the reviewer's live region says (§7, P15.04g): loading, the reveal, and each card after the
+ * first, naming the answer that brought it ("Good. Next card"; the session bar shows it by colour
+ * only). Keyed per event, so one event is said once.
+ */
+function useAnnouncement(snap: StudySnapshot): { key: string; text: string } | null {
+  // The answer count when the shown card changed, and the rating if an answer changed it.
+  const [seen, setSeen] = useState({
+    shown: snap.shownSeq,
+    answers: snap.answerSeq,
+    rating: null as Rating | null,
+  });
+  if (seen.shown !== snap.shownSeq) {
+    const rating = snap.answerSeq !== seen.answers ? snap.lastRating : null;
+    setSeen({ shown: snap.shownSeq, answers: snap.answerSeq, rating });
+  }
+  const seq = String(snap.shownSeq);
+  if (snap.phase === "loading") return { key: `l${seq}`, text: STUDY_STRINGS.loading };
+  if (snap.phase === "answer") return { key: `a${seq}`, text: STUDY_STRINGS.announce.answer };
+  if (snap.phase !== "question" || snap.shownSeq <= 1 || seen.shown !== snap.shownSeq) return null;
+  const rating = seen.rating === null ? null : STUDY_STRINGS.ratings[seen.rating];
+  return { key: `q${seq}`, text: STUDY_STRINGS.announce.next(rating) };
+}
+
 export interface ReviewerProps {
   session: StudySession;
   deckName: string;
@@ -901,8 +981,12 @@ export function Reviewer({
         (e.key === " " || e.key === "Enter") &&
         isButtonTarget(e.target) &&
         focusModality.current?.hasKeyboardFocus(e.target)
-      )
+      ) {
+        // Focus moves on from Show Answer to Good (and back): a held key must not press both.
+        if (e.repeat && e.target instanceof Element && e.target.closest("[data-answer-bar]"))
+          e.preventDefault();
         return;
+      }
       // Catalogue shortcuts reach the bus through the app's keyboard layer; only the reviewer's
       // aliases (Z, F5) are handled here.
       if (limit.open || sheetOpen) return;
@@ -1000,6 +1084,7 @@ export function Reviewer({
     target?.focus({ preventScroll: true });
   }, []);
   const undoLive = useFreshAnswer(snap.lastRating === null ? null : String(snap.answerSeq));
+  const announcement = useAnnouncement(snap);
 
   return (
     <section
@@ -1146,11 +1231,11 @@ export function Reviewer({
                     runActionKey(k, platform, false, true);
                 }}
               />
-              {snap.phase === "loading" && (
-                <p className="sr-only" role="status">
-                  {STUDY_STRINGS.loading}
-                </p>
-              )}
+              {/* The one polite region (§7): each message is a new node, so the same words said
+                  again (two buries in a row) are announced again, and a re-render says nothing. */}
+              <p className="sr-only" role="status">
+                {announcement && <span key={announcement.key}>{announcement.text}</span>}
+              </p>
             </div>
           </div>
           <footer
@@ -1172,6 +1257,7 @@ export function Reviewer({
                 }}
                 twoButton={twoButton}
                 showIntervals={showIntervals}
+                focusAway={focusAway}
               />
             </div>
           </footer>

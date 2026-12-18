@@ -796,3 +796,81 @@ describe("the reviewer bar (§5.3 Bar)", () => {
     expect(await screen.findByText("2 to review", {}, { timeout: 3000 })).toBeInTheDocument();
   });
 });
+
+// P15.04g: focus never drops to the page when its half of the answer bar hides (WCAG 2.4.3), the
+// reveal and the next card are announced (§7, WCAG 4.1.3), and each count's focus stop has a role
+// and a name (WCAG 4.1.2).
+describe("reviewer accessibility (P15.04g)", () => {
+  const showAnswer = () => screen.getByRole("button", { name: /Show Answer/ });
+  // Asked for while the answer is shown (the hidden half is aria-hidden); `hidden` finds a grade
+  // that is about to leave too.
+  const grade = (name: string) =>
+    screen.getByRole("button", { name: new RegExp(`^${name}`), hidden: true });
+  const pressFocused = (button: HTMLElement) => {
+    act(() => {
+      button.focus();
+    });
+    fireEvent.click(button);
+  };
+  const focusInInert = () => document.activeElement?.closest("[inert]") ?? null;
+
+  it("Show Answer that had focus hands it to Good on reveal, never to the page", async () => {
+    await mount(3);
+    pressFocused(showAnswer());
+    expect(grade("Good")).toHaveFocus();
+    expect(focusInInert()).toBeNull();
+  });
+
+  it("a grade that had focus hands it to the next card's Show Answer", async () => {
+    await mount(3);
+    fireEvent.click(showAnswer());
+    pressFocused(grade("Hard"));
+    expect(showAnswer()).toHaveFocus();
+    expect(focusInInert()).toBeNull();
+  });
+
+  it("while the next card loads, focus waits on the card area, then goes to Show Answer", async () => {
+    const t = await mount(3);
+    fireEvent.click(showAnswer());
+    // Answered before the refresh prefetched card 3: the second answer leaves the session loading.
+    fireEvent.click(grade("Good"));
+    fireEvent.click(showAnswer());
+    pressFocused(grade("Good"));
+    expect(t.session.getSnapshot().phase).toBe("loading");
+    expect(screen.getByRole("region", { name: "Card area" })).toHaveFocus();
+    await flush();
+    expect(t.session.getSnapshot().phase).toBe("question");
+    expect(showAnswer()).toHaveFocus();
+  });
+
+  it("a held Enter on Show Answer reveals but does not also grade the card", async () => {
+    const t = await mount(3);
+    act(() => {
+      showAnswer().focus();
+    });
+    await userEvent.setup().keyboard("{Enter>3/}");
+    await flush();
+    expect(t.session.getSnapshot().phase).toBe("answer");
+    expect(t.answers).toHaveLength(0);
+  });
+
+  it("announces the reveal and the next card, with the answer given, in one polite region", async () => {
+    await mount(3);
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+    fireEvent.click(showAnswer());
+    expect(status).toHaveTextContent("Answer shown");
+    fireEvent.click(grade("Hard"));
+    expect(status).toHaveTextContent("Hard. Next card");
+    await flush();
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(status).toHaveTextContent("Hard. Next card");
+  });
+
+  it("gives each count's focus stop a role and a name", async () => {
+    await mount(3, (i) => (i === 0 ? "new" : "review"));
+    const counts = within(screen.getByRole("group", { name: "Cards left" }));
+    for (const name of ["1 new, current card", "0 learning", "2 to review"])
+      expect(counts.getByRole("img", { name })).toHaveAttribute("tabindex", "0");
+  });
+});
