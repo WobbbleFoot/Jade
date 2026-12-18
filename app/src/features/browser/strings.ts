@@ -131,7 +131,9 @@ export const STRINGS = {
     loadFailed: t("browser.inspector.loadFailed"),
     previewTitle: t("browser.inspector.previewTitle"),
     previewNotes: t("browser.inspector.previewNotes"),
-    readOnly: t("browser.inspector.readOnly"),
+    saved: t("browser.inspector.saved"),
+    saveFailedPrevious: t("browser.inspector.saveFailedPrevious"),
+    reloadIgnored: t("browser.inspector.reloadIgnored"),
   },
 } as const;
 

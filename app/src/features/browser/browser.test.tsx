@@ -272,11 +272,17 @@ describe("Browser", { timeout: 20_000 }, () => {
     }
   });
 
-  it("inspector fills in when the active row's cells arrive after it became active", async () => {
+  it("inspector's editor loads the active row's note while the row's cells are still loading", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((r) => {
       release = r;
     });
+    const names = await commands.notetypesNames();
+    const ntId = names.status === "ok" ? names.data[0]?.id : undefined;
+    const nt = ntId === undefined ? null : await commands.notetypesGet(ntId);
+    if (nt?.status !== "ok" || !nt.data) throw new Error("no note type in the mock");
+    const notetype = nt.data;
+    const front = notetype.fields[0]?.name ?? "";
     const api = withApi({
       browserSearchPage: () =>
         Promise.resolve({ status: "ok" as const, data: { ids: [11, 12], total: 2 } }),
@@ -294,6 +300,25 @@ describe("Browser", { timeout: 20_000 }, () => {
           })),
         };
       },
+      // Card N belongs to note N, whose first field is "front N".
+      searchNotes: (text) =>
+        Promise.resolve({ status: "ok" as const, data: [Number(text.replace("cid:", ""))] }),
+      notesGet: (id) =>
+        Promise.resolve({
+          status: "ok" as const,
+          data: {
+            id,
+            guid: `g${String(id)}`,
+            notetypeId: notetype.id,
+            mtime: 1,
+            usn: 0,
+            tags: [],
+            fields: notetype.fields.map((_, i) => (i === 0 ? `front ${String(id)}` : "")),
+            sortField: null,
+            checksum: null,
+          },
+        }),
+      notetypesGet: () => Promise.resolve({ status: "ok" as const, data: notetype }),
     });
     renderThemed(<Browser api={api} />);
     const grid = await screen.findByRole("grid", { name: "Cards" });
@@ -304,9 +329,13 @@ describe("Browser", { timeout: 20_000 }, () => {
     await waitFor(() => {
       expect(within(inspector).getByRole("tab", { name: "Editor" })).toBeInTheDocument();
     });
-    expect(within(inspector).queryByText("sortField-11")).not.toBeInTheDocument();
+    // The note comes from core on its own: the editor does not wait for the table's cells.
+    const box = await within(inspector).findByRole("textbox", { name: front });
+    expect(box).toHaveTextContent("front 11");
+    expect(screen.queryByText("sortField-11")).not.toBeInTheDocument();
     release();
-    expect(await within(inspector).findByText("sortField-11")).toBeInTheDocument();
+    expect(await within(grid).findByText("sortField-11")).toBeInTheDocument();
+    expect(within(inspector).getByRole("textbox", { name: front })).toHaveTextContent("front 11");
   });
 });
 
@@ -387,7 +416,7 @@ describe("Browse look (AW-WORK-b1, DESIGN_SYSTEM §5.5, §2.2)", { timeout: 20_0
     expect(classes(header)).toEqual(expect.arrayContaining(["text-fine", "font-semibold"]));
   });
 
-  it("inspector: field labels in ui, values in reading, the read-only note in fine", async () => {
+  it("inspector: field labels in ui, values in reading, the save status in fine", async () => {
     renderThemed(<Browser />);
     const grid = await screen.findByRole("grid", { name: "Cards" });
     await waitFor(() => {
@@ -397,12 +426,10 @@ describe("Browse look (AW-WORK-b1, DESIGN_SYSTEM §5.5, §2.2)", { timeout: 20_0
     fireEvent.keyDown(grid, { key: "ArrowDown" });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await within(inspector).findByRole("tab", { name: "Editor" });
-    const dt = inspector.querySelector("dt");
-    const dd = inspector.querySelector("dd");
-    expect(classes(dt)).toContain("text-ui");
-    expect(classes(dd)).toContain("text-reading");
-    expect(classes(within(inspector).getByText(containing("Editing in the Browser")))).toContain(
-      "text-fine",
-    );
+    const box = (await within(inspector).findAllByRole("textbox", {}, { timeout: 10_000 }))[0];
+    const labelId = box?.getAttribute("aria-labelledby") ?? "";
+    expect(classes(document.getElementById(labelId))).toContain("text-ui");
+    expect(classes(box?.parentElement ?? null)).toContain("text-reading");
+    expect(classes(within(inspector).getByRole("status"))).toContain("text-fine");
   });
 });

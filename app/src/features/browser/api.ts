@@ -31,6 +31,9 @@ export type BrowserApi = Pick<
   | "notetypesNames"
   | "configGetJson"
   | "renderCard"
+  | "tagsAll"
+  | "notesUpdate"
+  | "mediaAddFile"
 > &
   BulkApi;
 
@@ -182,6 +185,8 @@ export function useRowCache(
   const inflight = useRef<{ key: string; ids: Set<number> }>({ key, ids: new Set() });
   /** Last window the table showed; before the first report, assume the first screen. */
   const lastRange = useRef({ start: 0, end: 40 });
+  /** Bumped by `refetch`: a reply to a request sent before it may predate an edit, so it is dropped. */
+  const epoch = useRef(0);
 
   const fetchRows = (ids: readonly number[]) => {
     if (inflight.current.key !== key) inflight.current = { key, ids: new Set() };
@@ -190,6 +195,7 @@ export function useRowCache(
     const want = ids.filter((id) => !known.rows.has(id) && !known.gone.has(id) && !pending.has(id));
     if (want.length === 0) return;
     for (const id of want) pending.add(id);
+    const sentAt = epoch.current;
     // A retry of a failed row is loading again, not failed, until its reply says otherwise.
     if (want.some((id) => known.failed.has(id)))
       setCache((c) => {
@@ -200,6 +206,8 @@ export function useRowCache(
       });
     void api.browserRows(want, mode, [...columns]).then((r) => {
       for (const id of want) pending.delete(id);
+      // Dropped rows were evicted (or are being refetched): they load again when shown.
+      if (sentAt !== epoch.current) return;
       setCache((c) => {
         // A reply for an older generation, mode or column set never replaces the current cache.
         if (key !== latest.current.key) return c;
@@ -263,7 +271,62 @@ export function useRowCache(
     loadRef.current(lastRange.current);
   }, [key, pages]);
 
-  return { rows, failed, gone, loadRange, loadIndex };
+  /**
+   * After an edit (BROWSE-EDIT R7): the rows on screen (plus `extra`, e.g. an off-screen cursor)
+   * are fetched again and replaced in place under the same key, so the edited note's row (and, in
+   * cards mode, its sibling cards) shows the new text without a new search: selection, cursor and
+   * scroll stay, and a row that no longer matches the search stays too. Every other cached row is
+   * evicted and loads again when shown, and replies to requests sent before this one are dropped.
+   * A failed refetch keeps the cells it had.
+   */
+  const refetch = (extra: readonly number[] = []) => {
+    if (!pages) return;
+    const at = ++epoch.current;
+    const { start, end } = lastRange.current;
+    const ids = new Set<number>(extra);
+    for (let i = Math.max(0, start); i < Math.min(end, pages.total ?? 0); i++) {
+      const id = pages.idAt(i);
+      if (id !== undefined && !latest.current.gone.has(id)) ids.add(id);
+    }
+    inflight.current = { key, ids: new Set(ids) };
+    setCache((c) => {
+      if (c.key !== key) return c;
+      const kept = new Map<number, BrowserRow>();
+      for (const id of ids) {
+        const row = c.rows.get(id);
+        if (row) kept.set(id, row);
+      }
+      return { ...c, rows: kept };
+    });
+    const want = [...ids];
+    if (want.length === 0) return;
+    void api.browserRows(want, mode, [...columns]).then((r) => {
+      if (inflight.current.key === key) for (const id of want) inflight.current.ids.delete(id);
+      if (at !== epoch.current) return;
+      setCache((prev) => {
+        if (key !== latest.current.key) return prev;
+        const c = prev.key === key ? prev : { key, rows: EMPTY_ROWS, failed: NO_IDS, gone: NO_IDS };
+        const n = new Map(c.rows);
+        const lost = new Set(c.failed);
+        if (r.status === "error") {
+          // Rows that kept their cells show them; the others are failed, never left loading.
+          for (const id of want) if (!n.has(id)) lost.add(id);
+          return { ...c, failed: lost };
+        }
+        for (const row of r.data) {
+          n.set(row.id, row);
+          lost.delete(row.id);
+        }
+        // Left out of the reply: deleted since the search ran, as `fetchRows` treats them.
+        const left = want.filter((id) => !r.data.some((row) => row.id === id));
+        for (const id of left) n.delete(id);
+        const gone = left.length ? new Set([...c.gone, ...left]) : c.gone;
+        return { ...c, rows: n, failed: lost, gone };
+      });
+    });
+  };
+
+  return { rows, failed, gone, loadRange, loadIndex, refetch };
 }
 
 export type BrowserTableController = ReturnType<typeof useBrowserTable>;

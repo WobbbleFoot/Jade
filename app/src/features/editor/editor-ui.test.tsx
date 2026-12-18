@@ -209,6 +209,51 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
     expect(onTags).toHaveBeenLastCalledWith(["verbs", "lang::spanish"]);
   });
 
+  it("commits a typed tag when the tag field loses focus (BROWSE-EDIT Q3)", async () => {
+    const onTags = vi.fn();
+    renderThemed(<Harness fields={FIELDS} initial={["", ""]} onTags={onTags} />);
+    const box = screen.getByRole("combobox", { name: "Tags" });
+    await userEvent.type(box, "half");
+    expect(onTags).not.toHaveBeenCalled();
+    await focusField("Front");
+    expect(onTags).toHaveBeenLastCalledWith(["existing", "half"]);
+    expect(box).toHaveValue("");
+  });
+
+  it("focus moving into the tag field's own suggestion list does not commit the typed text", async () => {
+    const onTags = vi.fn();
+    renderThemed(<Harness fields={FIELDS} initial={["", ""]} onTags={onTags} />);
+    const box = screen.getByRole("combobox", { name: "Tags" });
+    await userEvent.type(box, "lang::sp");
+    const list = await screen.findByRole("listbox");
+    list.tabIndex = -1;
+    act(() => {
+      list.focus();
+    });
+    expect(onTags).not.toHaveBeenCalled();
+    expect(box).toHaveValue("lang::sp");
+  });
+
+  it("focus moving to another list (not this field's popup) commits the typed tag", async () => {
+    const onTags = vi.fn();
+    renderThemed(
+      <>
+        <Harness fields={FIELDS} initial={["", ""]} onTags={onTags} />
+        <div role="listbox" aria-label="Elsewhere" tabIndex={-1}>
+          <div role="option" aria-selected="false" tabIndex={-1}>
+            other
+          </div>
+        </div>
+      </>,
+    );
+    const box = screen.getByRole("combobox", { name: "Tags" });
+    await userEvent.type(box, "half");
+    act(() => {
+      screen.getByRole("option", { name: "other" }).focus();
+    });
+    expect(onTags).toHaveBeenLastCalledWith(["existing", "half"]);
+  });
+
   it("dropping an image stores it through media_add_file and inserts it", async () => {
     const mediaAddFile = vi.fn<MediaApi["mediaAddFile"]>((name) =>
       Promise.resolve({ status: "ok", data: `stored-${name}` }),

@@ -1,8 +1,10 @@
 /**
  * Editing a note in context (P11.08, DESIGN_SYSTEM §5.3/§5.4): a sheet over the reviewer that
  * edits the shown card's note with the same `NoteEditor` as the Add window. Save writes through
- * `notes_update` (core checks the note's mtime, so a stale save is a Conflict, never an
- * overwrite); the host then refreshes the card via `onSaved`. Undo in the toast reverts the
+ * `notes_update`, which does not compare mtimes: core writes the fields and tags as given (last
+ * save wins) and writes nothing when they are unchanged (crates/core/src/notes/mod.rs
+ * `write_note_update`); the Conflict state below only shows if core ever reports one. The host
+ * then refreshes the card via `onSaved`. Undo in the toast reverts the
  * edit through core undo. No card HTML is rendered here: the reviewer's sandboxed frame shows
  * the result.
  */
