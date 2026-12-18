@@ -1,0 +1,165 @@
+/*
+ * Forced colours (Windows High Contrast and other OS colour themes; DESIGN_SYSTEM §7).
+ *
+ * Under `forced-colors: active` the browser replaces author colours with the user's system
+ * palette and drops every `box-shadow`. Our states that live only in a background fill or a ring
+ * (a switch's track, a checked box, the selected segment, tab or row, a slider's fill) would all
+ * read as one flat Canvas. This file gives each of them back an edge or a fill in system colour
+ * keywords only (no tokens, no raw values: the palette is the user's), so nothing here can apply
+ * outside forced colours.
+ *
+ * Imported once, after theme.css (global.css), outside any layer so it wins over the utilities.
+ * Selectors use roles and Base UI state attributes only, so no primitive needs a class for it.
+ * Boundaries go in `:where()` (no specificity). The global focus ring lives in `@layer base`, and
+ * this file is unlayered, so it would lose to any rule here: the focus rule below restates it.
+ * Covered by e2e/a11y/forced-colors.spec.ts (P15.04d).
+ */
+@media (forced-colors: active) {
+  /* ── Boundaries that were an inset ring (box-shadow). ── */
+  :where(
+    [role="switch"],
+    [role="checkbox"],
+    [role="radio"]:has(> span[data-checked], > span[data-unchecked]),
+    [role="radiogroup"]:has(> [role="radio"]),
+    [role="progressbar"] > div:has(> span[aria-hidden="true"]),
+    div:has(> div > input[type="range"]),
+    div:has(> input[type="range"])
+  ) {
+    outline: var(--hairline) solid ButtonBorder;
+  }
+
+  /* ── Focus (§7, WCAG 2.4.7): the layered ring loses to the unlayered boundaries above, so
+     restate it for exactly the controls they hide, in the system Highlight colour. Colour, width
+     and style only: never the offset (components set their own, some negative), and never on
+     elements that opted out of the ring (table grid, split separator, popups, headings). ── */
+  :where(
+    [role="switch"],
+    [role="checkbox"],
+    [role="radio"]:has(> span[data-checked], > span[data-unchecked]),
+    [role="radiogroup"]:has(> [role="radio"]),
+    [role="progressbar"] > div:has(> span[aria-hidden="true"]),
+    div:has(> div > input[type="range"]),
+    div:has(> input[type="range"])
+  ):focus-visible,
+  .focus-ring-within:has(:focus-visible) {
+    outline-color: Highlight;
+    outline-width: var(--focus-ring-width);
+    outline-style: solid;
+  }
+
+  /* ── Switch: the accent overlay fades in when checked; the thumb sits on top of it. ── */
+  [role="switch"] > span[aria-hidden="true"] {
+    background-color: Highlight;
+  }
+  [role="switch"] > span:not([aria-hidden]) {
+    background-color: ButtonText;
+  }
+  [role="switch"][data-checked] > span:not([aria-hidden]) {
+    background-color: HighlightText;
+  }
+
+  /* ── Checkbox and radio: a checked control is filled; its mark or dot is the opposite colour. ── */
+  [role="checkbox"]:is([data-checked], [data-indeterminate]),
+  [role="radio"][data-checked]:has(> span[data-checked]) {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+  [role="radio"] > span[data-checked] {
+    background-color: HighlightText;
+  }
+
+  /* ── Selected segment and tab: the thumb or underline becomes a system highlight. ── */
+  [role="radio"] > [data-indicator] {
+    background-color: Highlight;
+  }
+  [role="radio"][data-checked]:has(> [data-indicator]) {
+    color: HighlightText;
+    /* Chromium paints a Canvas backplate behind text: switch it off on a Highlight fill. */
+    forced-color-adjust: none;
+    &:focus-visible {
+      outline-color: HighlightText;
+      outline-offset: calc(-1 * var(--focus-ring-width));
+    }
+  }
+  [role="tab"] > [data-indicator] {
+    background-color: Highlight;
+  }
+
+  /* ── Slider and progress: the filled part of the track. ── */
+  div:has(> div > input[type="range"]) > div:not(:has(> input)),
+  [role="progressbar"] > div > span[aria-hidden="true"] {
+    background-color: Highlight;
+  }
+  div:has(> input[type="range"]) {
+    background-color: ButtonFace;
+  }
+
+  /* ── Selected and highlighted rows: tree, table, list options, palette results, menu items. ──
+     Highlight marks the row Enter acts on (highlighted / active) and a selected tree or table
+     row. A selected-only option (Base UI sets aria-selected on the current value) keeps the
+     Canvas fill and gets a CanvasText edge, so it differs from the highlighted one. */
+  [role="treeitem"][aria-selected="true"],
+  [role="row"][aria-selected="true"],
+  [role="option"]:is([data-highlighted], [data-active]),
+  :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"])[data-highlighted] {
+    background-color: Highlight;
+    color: HighlightText;
+    /* No text backplate on the Highlight fill. Only the row opts out: descendants are adjusted
+       again below (labels, badges), except fields, which are forced back. */
+    forced-color-adjust: none;
+    /* The focus ring and the active-row outline sit on Highlight: draw them in HighlightText. */
+    &:is(:focus-visible, [data-active]) {
+      outline-color: HighlightText;
+      outline-offset: calc(-1 * var(--focus-ring-width));
+    }
+    /* Descendants inherit `none`: they follow the row (labels, counts, pill badges). Their own
+       fills would be forced to Canvas (black on black in HC Black), so they go transparent, and
+       their token edges (border, ring shadow) would paint on Highlight, so they follow the text.
+       Controls keep their own state fills (rules above), so they and their parts are left out. */
+    &
+      *:not(
+        input,
+        textarea,
+        [contenteditable],
+        :is([role="switch"], [role="checkbox"], [role="radio"]),
+        :is([role="switch"], [role="checkbox"], [role="radio"]) *
+      ) {
+      color: inherit;
+      background-color: transparent;
+      border-color: currentColor;
+      box-shadow: none;
+    }
+    /* A ring focused inside the row (a control, a field frame) would be Highlight on Highlight. */
+    &
+      :is(
+        :focus-visible:not(input, textarea, [contenteditable]),
+        .focus-ring-within:has(:focus-visible)
+      ) {
+      outline-color: HighlightText;
+    }
+    /* An editor in the row (the sidebar's rename field) is a field again: Field and FieldText. */
+    & :is(input, textarea, [contenteditable]) {
+      forced-color-adjust: auto;
+    }
+  }
+  [role="option"][aria-selected="true"]:not([data-highlighted], [data-active]) {
+    outline: var(--hairline) solid CanvasText;
+    outline-offset: calc(-1 * var(--hairline));
+  }
+
+  /* ── Popup surfaces lost their shadow: give them an edge. ── */
+  :where([role="menu"], [role="listbox"]) {
+    outline: var(--hairline) solid CanvasText;
+  }
+
+  /* ── Separators: the split divider's hairline and the menu rule. ── */
+  [role="separator"][tabindex]::before {
+    background-color: CanvasText;
+  }
+  [role="separator"][tabindex]:is(:focus-visible, [data-dragging])::before {
+    background-color: Highlight;
+  }
+  [role="menu"] [role="separator"] {
+    background-color: GrayText;
+  }
+}

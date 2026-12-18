@@ -5,7 +5,7 @@ import {
   AXE_EXCLUDE,
   AXE_TAGS,
   SECTION_IDS,
-  THEMES,
+  AXE_THEMES,
   openSection,
   test,
   waitForCardFrames,
@@ -44,7 +44,7 @@ async function expectNoViolations(page: Page) {
   expect(summary).toEqual([]);
 }
 
-for (const theme of THEMES) {
+for (const theme of AXE_THEMES) {
   test.describe(`axe ${theme}`, { tag: "@a11y" }, () => {
     for (const section of SECTION_IDS) {
       test(section, async ({ galleryWalker }) => {
@@ -61,7 +61,7 @@ for (const theme of THEMES) {
 // Cold boot: one fresh page per theme through `openSection`, so every pull-request run still
 // loads a section the way a user's first visit does (URL params, the popup chunks preloaded
 // before the first render). The hosted PR job skips gallery.visual.spec.ts.
-for (const theme of THEMES) {
+for (const theme of AXE_THEMES) {
   test.describe(`axe cold boot ${theme}`, { tag: "@a11y" }, () => {
     test("button", async ({ page }) => {
       await openSection(page, "button", { theme });

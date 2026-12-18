@@ -12,7 +12,9 @@ import { modKey } from "../keys";
 
 /** The three looks every screen is checked in (DESIGN_SYSTEM §7). */
 export const APP_THEMES = ["light", "dark", "light-hc"] as const;
-export type AppTheme = (typeof APP_THEMES)[number];
+/** The axe scans add dark with increased contrast (P15.04d); no visual baselines use it. */
+export const AXE_APP_THEMES = [...APP_THEMES, "dark-hc"] as const;
+export type AppTheme = (typeof AXE_APP_THEMES)[number];
 
 /** The main-window screens reachable from the command palette ("Go To"). */
 export const SCREEN_TITLES = {
@@ -34,17 +36,26 @@ export interface AppOptions {
    * walker's "Extra Large" look passes (gallery-walker.spec.ts LOOKS). Left out: the default size.
    */
   textSize?: GalleryOpenParams["textSize"];
+  /**
+   * Leave colour scheme, Increase Contrast and Reduce Motion on "system" (the shipped default), so
+   * the OS media queries decide (`page.emulateMedia`); `theme` is then ignored.
+   */
+  followSystem?: boolean;
 }
 
 /** Opens the mock app with the appearance preferences seeded (the real settings store). */
 export async function openApp(
   page: Page,
-  { theme = "light", query = "", textSize }: AppOptions = {},
+  { theme = "light", query = "", textSize, followSystem = false }: AppOptions = {},
 ) {
   const prefs = {
-    colorScheme: theme === "dark" ? "dark" : "light",
-    increaseContrast: theme === "light-hc" ? "on" : "off",
-    reduceMotion: "on",
+    ...(followSystem
+      ? { colorScheme: "system", increaseContrast: "system", reduceMotion: "system" }
+      : {
+          colorScheme: theme.startsWith("dark") ? "dark" : "light",
+          increaseContrast: theme.endsWith("-hc") ? "on" : "off",
+          reduceMotion: "on",
+        }),
     ...(textSize ? { textSize } : {}),
   };
   await page.addInitScript((p) => {

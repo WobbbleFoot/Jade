@@ -18,6 +18,8 @@ export const GALLERY_PATH = "/src/features/dev-gallery/index.html";
 
 /** Themes every component is checked in (DESIGN_SYSTEM §7: light, dark, increased contrast). */
 export const THEMES = ["light", "dark", "light-hc"] as const;
+/** The axe walk adds dark with increased contrast (P15.04d); the visual baselines stay on THEMES. */
+export const AXE_THEMES = [...THEMES, "dark-hc"] as const;
 
 /** Every section, including isolated ones (open overlays, the app frame); the iframe preview
  * duplicates `frame`. */

@@ -8,11 +8,11 @@ import {
   openInsightsDashboard,
   openInsightsLevel,
 } from "../insights/helpers";
-import { APP_THEMES } from "./helpers";
+import { AXE_APP_THEMES } from "./helpers";
 
 /**
  * P18.08b: axe on every Insights level (Dashboard, Deck, Card) in light, dark and increased
- * contrast, plus three layout variants in light: narrow (700 px), 200 % zoom (640x400 CSS px) and
+ * contrast (light and dark), plus three layout variants in light: narrow (700 px), 200 % zoom (640x400 CSS px) and
  * the right-to-left pseudo-locale ar-XB. Zero violations. The Card level holds a sandboxed iframe:
  * wait for the frame before scanning. Legacy mode with violations-only results (notes: AXE-HEAVY),
  * because the Dashboard and the map are big trees.
@@ -34,7 +34,7 @@ async function scan(page: Page): Promise<string[]> {
   );
 }
 
-for (const theme of APP_THEMES) {
+for (const theme of AXE_APP_THEMES) {
   test.describe(`insights axe ${theme}`, { tag: "@a11y" }, () => {
     for (const level of LEVELS) {
       test(level, async ({ page }) => {
