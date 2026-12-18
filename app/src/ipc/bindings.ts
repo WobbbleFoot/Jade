@@ -160,8 +160,11 @@ export const commands = {
 	notesCardIds: (id: NoteId, options?: InvokeOptions) => typedError<CardId[], AppError>(__TAURI_INVOKE("notes_card_ids", { id }, options)),
 	/**  Adds a note and its cards. (core step P02.07) */
 	notesAdd: (note: Note, deckId: DeckId, options?: InvokeOptions) => typedError<OpOutput<NoteId>, AppError>(__TAURI_INVOKE("notes_add", { note, deckId }, options)),
-	/**  Saves a note. (core step P02.07) */
-	notesUpdate: (note: Note, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notes_update", { note }, options)),
+	/**
+	 *  Saves a note. `field_names` are the note type's field names the editor rendered; a stale
+	 *  layout is refused with `Conflict` (core step P02.07, NOTE-UPDATE-LAYOUT-GUARD).
+	 */
+	notesUpdate: (note: Note, fieldNames: string[], options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notes_update", { note, fieldNames }, options)),
 	/**  Deletes notes. (core step P02.07) */
 	notesRemove: (ids: NoteId[], options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("notes_remove", { ids }, options)),
 	/**  Empty/duplicate/cloze warnings. (core step P02.07) */
@@ -2447,7 +2450,7 @@ export type MockCommandHandlers = {
     notesGet: (args: { id: NoteId }) => Note | null | Promise<Note | null>,
     notesCardIds: (args: { id: NoteId }) => CardId[] | Promise<CardId[]>,
     notesAdd: (args: { note: Note; deckId: DeckId }) => OpOutput<NoteId> | Promise<OpOutput<NoteId>>,
-    notesUpdate: (args: { note: Note }) => OpOutput<null> | Promise<OpOutput<null>>,
+    notesUpdate: (args: { note: Note; fieldNames: string[] }) => OpOutput<null> | Promise<OpOutput<null>>,
     notesRemove: (args: { ids: NoteId[] }) => OpOutput<number> | Promise<OpOutput<number>>,
     notesFieldsCheck: (args: { note: Note }) => NoteFieldsState | Promise<NoteFieldsState>,
     notesFindDuplicates: (args: { notetypeId: NotetypeId; fieldName: string; search: string }) => DuplicateGroup[] | Promise<DuplicateGroup[]>,

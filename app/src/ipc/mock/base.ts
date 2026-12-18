@@ -699,7 +699,11 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       });
       return op(store, "addNote", id, "notes", "cards", "studyQueues", "browserTable");
     },
-    notesUpdate: ({ note }) => {
+    notesUpdate: ({ note, fieldNames }) => {
+      // Core's layout guard (NOTE-UPDATE-LAYOUT-GUARD): a stale field layout is refused.
+      const nt = store.notetypes.find((n) => n.id === note.notetypeId);
+      if (nt && JSON.stringify(nt.fields.map((f) => f.name)) !== JSON.stringify(fieldNames))
+        fail("Conflict", "the note type's fields changed after this note was opened");
       store.notes = store.notes.map((n) => (n.id === note.id ? note : n));
       return op(store, "updateNote", null, "notes", "noteText", "browserTable");
     },

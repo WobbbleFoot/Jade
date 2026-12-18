@@ -128,7 +128,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `notes_get` | id: NoteId | `Option<Note>` | P01.07 | A note. |
 | `notes_card_ids` | id: NoteId | `Vec<CardId>` | P01.07 | A note's cards. |
 | `notes_add` | note: Note, deck_id: DeckId | `OpOutput<NoteId>` | P02.07 | Adds a note and its cards. |
-| `notes_update` | note: Note | `OpOutput<()>` | P02.07 | Saves a note. |
+| `notes_update` | note: Note, fieldNames: string[] | `OpOutput<()>` | P02.07, NOTE-UPDATE-LAYOUT-GUARD | Saves a note; a stale field layout is refused (Conflict). |
 | `notes_remove` | ids: Vec<NoteId> | `OpOutput<u32>` | P02.07 | Deletes notes. |
 | `notes_fields_check` | note: Note | `NoteFieldsState` | P02.07 | Empty/duplicate/cloze warnings. |
 | `notes_find_duplicates` | notetype_id: NotetypeId, field_name: String, search: String | `Vec<DuplicateGroup>` | P02.07 | Find Duplicates. |

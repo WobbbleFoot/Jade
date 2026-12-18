@@ -61,13 +61,20 @@ type Reload = (forced: boolean) => Promise<boolean>;
 /** What a save compares: the fields and tags (nothing else is edited here). */
 const signature = (c: Content) => JSON.stringify([c.fields, c.tags]);
 
-async function load(api: BrowserApi, id: NoteId): Promise<Result<Loaded>> {
+async function load(api: BrowserApi, id: NoteId, tries = 3): Promise<Result<Loaded>> {
   const note = await api.notesGet(id);
   if (note.status === "error") return note;
   if (!note.data) return { status: "error", error: { kind: "NotFound", message: "note" } };
   const [nt, tags] = await Promise.all([api.notetypesGet(note.data.notetypeId), api.tagsAll()]);
   if (nt.status === "error") return nt;
   if (!nt.data) return { status: "error", error: { kind: "NotFound", message: "note type" } };
+  // A field reorder between the two reads rewrites the note: read it again, so the fields shown
+  // match the layout read. A save against a stale layout is refused anyway (Conflict below).
+  const again = await api.notesGet(id);
+  if (JSON.stringify(again) !== JSON.stringify(note)) {
+    if (tries > 1) return load(api, id, tries - 1);
+    return { status: "error", error: { kind: "Conflict", message: "note changed while loading" } };
+  }
   const names = tags.status === "ok" ? tags.data.map((t) => t.name) : [];
   return { status: "ok", data: { note: note.data, notetype: nt.data, tags: names } };
 }
@@ -286,11 +293,16 @@ function Form({
     }
     setStatus((s) => (s === "failed" ? s : "saving"));
     const r = await api
-      .notesUpdate({ ...initial.note, fields: value.fields, tags: value.tags })
+      .notesUpdate(
+        { ...initial.note, fields: value.fields, tags: value.tags },
+        initial.notetype.fields.map((f) => f.name),
+      )
       .catch(() => null);
-    if (r?.status === "error" && (r.error.kind === "NotFound" || r.error.kind === "InvalidInput")) {
-      // It can never land (the note is gone, or its note type changed elsewhere): the edit is
-      // given up and the form shows the note as core has it, so nothing stays locked.
+    const kind = r?.status === "error" ? r.error.kind : null;
+    if (kind === "NotFound" || kind === "InvalidInput" || kind === "Conflict") {
+      // It can never land (the note is gone, or its note type or field layout changed
+      // elsewhere): the edit is given up and the form shows the note as core has it, so
+      // nothing stays locked.
       giveUpRef.current();
       return "none";
     }

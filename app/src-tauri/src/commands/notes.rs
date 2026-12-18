@@ -83,7 +83,8 @@ pub async fn notes_add(
     .await
 }
 
-/// Saves a note. (core step P02.07)
+/// Saves a note. `field_names` are the note type's field names the editor rendered; a stale
+/// layout is refused with `Conflict` (core step P02.07, NOTE-UPDATE-LAYOUT-GUARD).
 #[tauri::command]
 #[specta::specta]
 pub async fn notes_update(
@@ -91,10 +92,11 @@ pub async fn notes_update(
     state: State<'_, AppState>,
 
     note: jade_core::notes::Note,
+    field_names: Vec<String>,
 ) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| {
         let mut note = note;
-        col.update_note(&mut note)
+        col.update_note_checked(&mut note, &field_names)
     })
     .await
 }
@@ -293,6 +295,52 @@ mod tests {
             with_col(&st, |col| col.undo()).await.unwrap();
             let back = with_col(&st, move |col| col.get_note(id)).await.unwrap();
             assert!(back.is_some(), "remove is one undoable op");
+        });
+    }
+
+    #[test]
+    fn update_with_a_stale_field_layout_is_a_conflict() {
+        let dir = TempDir::new("wire-notes-layout");
+        let st = open(&dir);
+        tauri::async_runtime::block_on(async {
+            let id = with_col(&st, |col| {
+                let name = col.stock_notetype(StockNotetypeKind::Basic)?.name;
+                let nt = col
+                    .get_notetype_by_name(&name)?
+                    .ok_or_else(|| jade_core::AppError::not_found("basic"))?;
+                let mut note = col.new_note(nt.id)?;
+                note.fields = vec!["front".into(), "back".into()];
+                col.add_note(&mut note, jade_core::ids::DeckId::DEFAULT)?;
+                let mut reordered = nt;
+                reordered.fields.swap(0, 1);
+                col.update_notetype(reordered)?;
+                Ok(note.id)
+            })
+            .await
+            .unwrap();
+            let opened = with_col(&st, move |col| col.get_note(id))
+                .await
+                .unwrap()
+                .unwrap();
+            let stale = vec!["Front".to_owned(), "Back".to_owned()];
+            let n = opened.clone();
+            let err = with_col(&st, move |col| {
+                let mut n = n;
+                col.update_note_checked(&mut n, &stale)
+            })
+            .await
+            .unwrap_err();
+            assert_eq!(err.kind, jade_core::error::AppErrorKind::Conflict);
+            let current = vec!["Back".to_owned(), "Front".to_owned()];
+            with_col(&st, move |col| {
+                let mut n = opened;
+                n.fields[0] = "saved".into();
+                col.update_note_checked(&mut n, &current)
+            })
+            .await
+            .unwrap();
+            let got = with_col(&st, move |col| col.get_note(id)).await.unwrap();
+            assert_eq!(got.unwrap().fields[0], "saved");
         });
     }
 

@@ -111,6 +111,7 @@ describe("CardInfoSheet Edit", { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(notesUpdate).toHaveBeenCalledWith({
         note: expect.objectContaining({ id: NOTE_ID }) as unknown,
+        fieldNames: ["Front", "Back"],
       });
     });
     expect(onSaved).toHaveBeenCalledTimes(1);

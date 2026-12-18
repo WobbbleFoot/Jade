@@ -130,7 +130,10 @@ function world(n = 3, noteOf: (card: number) => number = (card) => card) {
     const note = notes.get(id);
     return ok(note ? structuredClone(note) : null);
   });
-  const notesUpdate = vi.fn(async (note: Note): Promise<{ status: "ok"; data: OpOutput<null> }> => {
+  // `(note, fieldNames)`: the layout the save was made against is in `mock.calls[i][1]`.
+  const notesUpdate = vi.fn<
+    (note: Note, fieldNames: string[]) => Promise<{ status: "ok"; data: OpOutput<null> }>
+  >(async (note) => {
     order.push(`update ${String(note.id)} ${note.fields[0] ?? ""}`);
     notes.set(note.id, structuredClone(note));
     return ok({ output: null, changes: NOTE_CHANGES, op: "updateNote" as const });
@@ -196,12 +199,12 @@ function typeInto(name: string, text: string) {
 function holdNextSave(w: World) {
   let release: () => void = () => undefined;
   const real = w.notesUpdate.getMockImplementation();
-  w.notesUpdate.mockImplementationOnce(async (note) => {
+  w.notesUpdate.mockImplementationOnce(async (note, names) => {
     await new Promise<void>((r) => {
       release = r;
     });
     if (!real) throw new Error("no fake");
-    return real(note);
+    return real(note, names);
   });
   return () => {
     release();
@@ -298,7 +301,7 @@ describe("R1: one editor, 600 ms debounce, blur and saveNow", { timeout: 30_000 
     let most = 0;
     const real = w.notesUpdate.getMockImplementation();
     let release: () => void = () => undefined;
-    w.notesUpdate.mockImplementation(async (note) => {
+    w.notesUpdate.mockImplementation(async (note, names) => {
       running++;
       most = Math.max(most, running);
       if (note.fields[0] === "one")
@@ -307,7 +310,7 @@ describe("R1: one editor, 600 ms debounce, blur and saveNow", { timeout: 30_000 
         });
       running--;
       if (!real) throw new Error("no fake");
-      return real(note);
+      return real(note, names);
     });
     typeInto(front(), "one");
     await tick(600);
@@ -736,7 +739,7 @@ describe("R7: rows refresh in place after a save", { timeout: 30_000 }, () => {
   });
 });
 
-const notFound = (kind: "NotFound" | "InvalidInput") =>
+const notFound = (kind: "NotFound" | "InvalidInput" | "Conflict") =>
   ({ status: "error", error: { kind, message: "x" } }) as never;
 
 describe("BROWSE-EDIT review round 1 (v2)", { timeout: 30_000 }, () => {
@@ -798,6 +801,9 @@ describe("BROWSE-EDIT review round 1 (v2)", { timeout: 30_000 }, () => {
     typeInto(front(), "abc");
     gates.shift()?.();
     await settle();
+    // The load reads the note again after its note type (NOTE-UPDATE-LAYOUT-GUARD).
+    gates.shift()?.();
+    await settle();
     expect(field(front()).box).toHaveTextContent("theirs");
     // Nothing is saved, and no later reload brings the ignored text back.
     for (let i = 0; i < 5 && gates.length > 0; i++) {
@@ -845,6 +851,43 @@ describe("BROWSE-EDIT review round 1 (v2)", { timeout: 30_000 }, () => {
     await settle();
     expect(w.browserToggleMark).toHaveBeenCalledTimes(1);
     expect(w.notesUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("3c: a save core refuses as a stale field layout (Conflict) drops the edit and reloads", async () => {
+    const w = world();
+    const { inspector } = await mount(w);
+    w.notesUpdate.mockResolvedValueOnce(notFound("Conflict"));
+    typeInto(front(), "stale layout");
+    await tick(600);
+    await settle();
+    // The save carried the layout the form rendered (NOTE-UPDATE-LAYOUT-GUARD).
+    expect(w.notesUpdate.mock.calls[0]?.[1]).toEqual(notetype.fields.map((f) => f.name));
+    expect(lostToasts()).toBe(1);
+    expect(within(inspector).queryByRole("alert")).toBeNull();
+    expect(field(front()).box).toHaveTextContent("front 1");
+    await tick(2000);
+    await settle();
+    // Given up, not retried: a stale layout can never land.
+    expect(w.notesUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("3d: a note rewritten between the note and note type reads is read again before it shows", async () => {
+    const w = world();
+    const stored = w.notes.get(1);
+    if (!stored) throw new Error("no note");
+    const real = w.notesGet.getMockImplementation();
+    if (!real) throw new Error("no fake");
+    let first = true;
+    w.notesGet.mockImplementation((id) => {
+      if (id === 1 && first) {
+        first = false;
+        // The read before a field reorder landed: the old order.
+        return ok({ ...structuredClone(stored), fields: [...stored.fields].reverse() });
+      }
+      return real(id);
+    });
+    await mount(w);
+    expect(field(front()).box).toHaveTextContent("front 1");
   });
 
   it("4: while the next card's note is looked up, the old note cannot be edited", async () => {
@@ -900,7 +943,9 @@ describe("BROWSE-EDIT review round 2 (v2)", { timeout: 30_000 }, () => {
     // One toast (checked before it times out on its own).
     expect(lostToasts()).toBe(1);
     for (let i = 0; i < 10; i++) await tick(1000);
-    expect(w.notesGet.mock.calls.length - gets).toBeLessThanOrEqual(2);
+    // The watch's read plus one reload, which reads the note twice (before and after its note
+    // type, NOTE-UPDATE-LAYOUT-GUARD): a loop would read on and on.
+    expect(w.notesGet.mock.calls.length - gets).toBeLessThanOrEqual(3);
     expect(field(front()).box).toHaveTextContent("front 1");
   });
 
@@ -940,7 +985,9 @@ describe("BROWSE-EDIT review round 2 (v2)", { timeout: 30_000 }, () => {
     expect(reads.waiting()).toBe(1);
     expect(field(front()).box.closest("[inert]")).not.toBeNull();
     typeInto(front(), "abc");
-    // The reload lands: one commit brings the new order, under the right labels.
+    // The reload lands: one commit brings the new order, under the right labels (its second
+    // read of the note, after the note type, is the last one: NOTE-UPDATE-LAYOUT-GUARD).
+    await reads.next();
     await reads.next();
     expect(reads.waiting()).toBe(0);
     expect(field(front()).box).toHaveTextContent(theirs[notetype.fields.length - 1] ?? "");
