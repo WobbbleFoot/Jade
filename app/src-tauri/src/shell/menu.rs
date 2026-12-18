@@ -729,6 +729,9 @@ mod tests {
     /// UNDO-MENU-LABEL: `build` keeps the Edit menu's Undo and Redo items, so the page can name
     /// the change they would undo; an empty text is the plain title again, and an unchanged pair
     /// is not sent to the OS menu twice.
+    // muda builds a real menu here, and on macOS a `muda::Menu` may only be created on the main
+    // thread, which a test thread is not (CI 50289036598). Linux and Windows run it.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn undo_items_are_retained_for_relabel() {
         let app = tauri::test::mock_builder()
