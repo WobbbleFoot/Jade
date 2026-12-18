@@ -5,16 +5,13 @@
  * `deck-title` in the old state (the name) and one in the new (the deck page's h1), the
  * `::view-transition-group(deck-title)` pseudo runs, its images only fade, and no name is left once
  * the change has ended. Back has no pair (one-way). Reduce Motion: no pair at all. Right to left:
- * the same pair, and the title lands inside the page. Chromium: the view-transition API and the
- * pseudo-elements' animations are read from it. Every wait is for a state (E2E-NO-TIMEOUTS).
+ * the same pair, and the title lands inside the page. It runs in Chromium and WebKit (D8,
+ * AW-MOTION-c): the pseudo-elements' animations are read through `document.getAnimations()`.
+ * Every wait is for a state (E2E-NO-TIMEOUTS).
  */
 import { type Page, expect, test } from "@playwright/test";
 import { openSmooth, waitForScreen } from "../smooth/helpers";
 import { MODULES, hoverAndDwell, japaneseTile } from "./helpers";
-
-test.beforeEach(({ browserName }) => {
-  test.skip(browserName !== "chromium", "view transitions and their pseudo-elements: Chromium");
-});
 
 /** One screen change as the title probe saw it. */
 interface TitleCall {

@@ -4,8 +4,8 @@
  * AW-MOTION step a5), in the mock app: one view transition per navigation and no loading
  * fallback (check 4), scroll kept per history entry, keys and clicks acted on mid-transition
  * (check 5), focus, Reduce Motion as the 150 ms crossfade only (check 7), a double navigation
- * (row 6), and the entrance of a title screen. Chromium: the view-transition API, the DevTools
- * protocol's animation rate and the probes' animation reads are taken from it.
+ * (row 6), and the entrance of a title screen. It runs in Chromium and WebKit (D8); the tests
+ * that slow animations through the DevTools protocol run in Chromium only (`needsCdp`).
  */
 import { type Page, expect, test } from "@playwright/test";
 import { RESTORE_CAP_MS } from "../../src/app-frame/scroll-memory";
@@ -28,9 +28,13 @@ import {
 /** A 300 ms change lasts 3 s at this rate: long enough to act inside it without a race. */
 const SLOW = 0.1;
 
-test.beforeEach(({ browserName }) => {
-  test.skip(browserName !== "chromium", "view transitions and the CDP animation rate: Chromium");
-});
+/**
+ * D8 (AW-MOTION-c): the spec runs in the `webkit` project too, the engine family of the Linux
+ * webview. Only the tests that slow animations through the DevTools protocol stay Chromium-only.
+ */
+function needsCdp(browserName: string): void {
+  test.skip(browserName !== "chromium", "the CDP animation rate (slowAnimations): Chromium");
+}
 
 /** Opens Today with the probe installed and its tiles in; `latency` delays each mock IPC call. */
 async function openToday(page: Page, size?: readonly [number, number], latency = 0) {
@@ -191,7 +195,9 @@ test("Back restores the scroll position when the deck list arrives after the hol
 test.describe("check 5: input lands on the new screen", () => {
   test("the reveal key pressed while Study is still entering shows the answer", async ({
     page,
+    browserName,
   }) => {
+    needsCdp(browserName);
     await openToday(page);
     const tile = japaneseTile(page);
     await hoverAndDwell(page, tile.study, MODULES.study);
@@ -213,7 +219,8 @@ test.describe("check 5: input lands on the new screen", () => {
     expect(key?.during, "the test's premise: Space landed mid-transition").toBe(true);
   });
 
-  test("a sidebar click during a running transition is acted on", async ({ page }) => {
+  test("a sidebar click during a running transition is acted on", async ({ page, browserName }) => {
+    needsCdp(browserName);
     await openToday(page);
     await sidebarItem(page, "Decks").hover();
     await slowAnimations(page, SLOW);
@@ -233,7 +240,9 @@ test.describe("check 5: input lands on the new screen", () => {
 
 test("row 6b: a real second click while the first change runs ends on the second, with nothing left running", async ({
   page,
+  browserName,
 }) => {
+  needsCdp(browserName);
   await openToday(page);
   await sidebarItem(page, "Statistics").hover();
   await sidebarItem(page, "Decks").hover();
