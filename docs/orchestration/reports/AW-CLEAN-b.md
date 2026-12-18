@@ -1,6 +1,6 @@
 # AW-CLEAN-b (P19.10, part b): primitive follow-ups
 
-**Status:** built, gated, slotted (e2e pending); then to the master (pre-approved: no owner look before merge), MERGE-LOCK and §12.
+**Status:** built, gated, slotted; then to the master (pre-approved: no owner look before merge), MERGE-LOCK and §12.
 **Branch:** `agent/apple-designer/AW-CLEAN-b` from main 4ed52f2a (AW-CLEAN-a merged). **Plan:** `notes/apple-designer-plan-23-aw-clean.md` (PLAN-OK master 2026-12-17).
 **Spec:** DESIGN_SYSTEM.md §3 (grouped lists, Radio, Kbd, Progress), §5.3, §5.7, §2.2.
 **Owner:** "From now onwards, I pre approve any AW-WORK-x requirements, so continue building without asking me" (via the master, PREAPPROVED.md).
@@ -40,7 +40,7 @@
   - unchanged: every study-* picture, export-collection, notetypes-error.
 - No-update after: 64/64, twice.
 - Contact sheet: `reports/assets/AW-CLEAN-b/contact-sheet.png` (radio, kbd, notetypes and export-notes, light and dark; before on the left, after on the right).
-- walker + gallery.a11y + axe.screens + keyboard.flows + study/reviewer.spec: running.
+- walker + gallery.a11y + a11y/axe.screens + a11y/keyboard.flows + study/reviewer.spec: **1729/1729 passed** (13.9 min, 2 workers, first run; frame in the one-primary list).
 
 ## For the owner (later look; not blocking)
 1. Note types › a field: the six options are one grouped list with hairlines, labels at reading size, switches on the right.
