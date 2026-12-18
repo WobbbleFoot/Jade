@@ -25,6 +25,12 @@ export interface EndData {
   summary: SessionSummary | null;
   /** Consecutive study days; 0 or null hides the sentence. */
   streak: number | null;
+  /**
+   * The streak on Today's last visit, when this session extended it (the number ticks once from
+   * it, §5.3); null when the query client had no Today data, the old streak was 0 (a new streak
+   * says "Day 1"), or the streak did not grow.
+   */
+  streakFrom: number | null;
   congrats: CongratsInfo | null;
   /** Today's ring now; null when Today would show none. */
   ring: { done: number; max: number } | null;
@@ -74,6 +80,7 @@ export async function loadEnd(
   if (today && client) client.setQueryData(key, today);
   const ring = today ? todayRing(today) : null;
   const from = before ? todayRing(before) : null;
+  const streak = today ? today.streak : null;
   return {
     summary,
     nextLearnSecs:
@@ -81,7 +88,11 @@ export async function loadEnd(
         ? congrats.secsUntilNextLearn
         : null,
     // Read with Today's data (best effort there): absent when that read failed.
-    streak: today ? today.streak : null,
+    streak,
+    streakFrom:
+      before && before.streak >= 1 && streak !== null && streak > before.streak
+        ? before.streak
+        : null,
     congrats,
     ring,
     ringFrom: ring && from ? from.done / from.max : null,

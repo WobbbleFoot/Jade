@@ -11,7 +11,8 @@ const WEBKIT = Boolean(process.env.CI) || existsSync(webkit.executablePath());
 if (!WEBKIT)
   console.warn(
     "Playwright: WebKit is not installed, so the `webkit` project (the custom-scheduling " +
-      "security spec and the study reveal and card fill specs) is left out of this run. Install it with: " +
+      "security spec, the study reveal and card fill specs and the navigation specs) is left out " +
+      "of this run. Install it with: " +
       "pnpm -C app exec playwright install webkit",
   );
 
@@ -65,12 +66,16 @@ export default defineConfig({
     // STUDY-BACKSTOP-FOLLOW-b: the custom-scheduling sandbox behaves differently in WebKit (the
     // engine of the Linux webview): its security spec runs there too. STUDY-REVEAL-JITTER: so does
     // the study reveal spec (the clipped reveal was seen in WebKit). STUDY-CARD-FILL: and the card
-    // fill spec (an iframe clipped by a rounded container). Only those three specs.
+    // fill spec (an iframe clipped by a rounded container). D8 (AW-MOTION-c): and the navigation
+    // specs (e2e/nav/), the screen changes users get in that engine family, and the card-change
+    // frame spec; a test that needs the DevTools protocol (the CPU throttle, the animation rate)
+    // skips there with its reason.
     ...(WEBKIT
       ? [
           {
             name: "webkit",
-            testMatch: /(custom-scheduling\.security|study[\\/](reveal|card-fill))\.spec\.ts/,
+            testMatch:
+              /(custom-scheduling\.security|study[\\/](reveal|card-fill|card-frames)|nav[\\/][^\\/]+)\.spec\.ts/,
             use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } },
           },
         ]

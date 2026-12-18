@@ -560,19 +560,23 @@
 /* ─────────────────────────── Below-the-fold reveal ─────────────────────────── */
 /* DESIGN_SYSTEM §2.5 "Scroll" (AW-MOTION-b b2). A tile marked `data-reveal` (Today's deck tiles;
    on the deck page, the tile after the hero) fades in and rises --motion-rise as it enters the
-   screen's scroller from below, on a view timeline: no observer, and it runs off the main
-   thread. Transform and opacity only; `transform`, not `translate`, so a deck tile's hover lift
-   (.lift, on `translate`) is never overridden. It is done by `entry 40%`: the tile is opaque by
-   the time 40% of it shows, so text is never read through a half-faded tile. The mark is set
-   only on a tile drawn wholly below the fold (`revealBelowFold`, design/reveal.ts): a tile in
-   view or cut by the fold at first render shows its static look and never rests half-faded, and
-   the entrance (data-enter, on the list or a wrapper, never on the same element) stays the only
-   rise there. No marked
-   element carries data-enter: one element runs one `animation`, and the stronger rule would drop
-   the other. Only inside a screen ([data-screen-main]), as the entrance is: the gallery keeps the
-   static look. Without view timelines, and under Reduce Motion, the static look is all there
-   is. Reduce Motion is the app's `.reduce-motion` class alone, as everywhere: it follows the
-   system unless the user sets it On or Off, and a media query here would override an Off. */
+   screen's scroller from below, on a view timeline, so it runs off the main thread. It runs
+   once: an IntersectionObserver in design/reveal.ts drops the mark when the reveal is done (40%
+   in, `REVEAL_DONE_AT`); the end frame is the static look, so no pixel changes, the tile never
+   replays when it leaves and comes back, and it carries no animation after. A scroll restore or
+   a resize that leaves a marked tile across the fold unmarks it at once (`settleReveals`).
+   Transform and opacity only; `transform`, not `translate`, so a deck tile's hover lift (.lift,
+   on `translate`) is never overridden. It is done by `entry 40%`: the tile is opaque by the time
+   40% of it shows, so text is never read through a half-faded tile. The mark is set only on a
+   tile drawn wholly below the fold (`revealBelowFold`, design/reveal.ts): a tile in view or cut
+   by the fold at first render shows its static look and never rests half-faded, and the entrance
+   (data-enter, on the list or a wrapper, never on the same element) stays the only rise there.
+   No marked element carries data-enter: one element runs one `animation`, and the stronger rule
+   would drop the other. Only inside a screen ([data-screen-main]), as the entrance is: the
+   gallery keeps the static look. Without view timelines, and under Reduce Motion, the static
+   look is all there is (the mark is still dropped, which changes nothing there). Reduce Motion
+   is the app's `.reduce-motion` class alone, as everywhere: it follows the system unless the
+   user sets it On or Off, and a media query here would override an Off. */
 @supports (animation-timeline: view()) {
   [data-screen-main] [data-reveal] {
     animation: tile-reveal var(--motion-ease-out) both;

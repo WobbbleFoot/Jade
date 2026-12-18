@@ -12,7 +12,7 @@ import { use, useState, useSyncExternalStore } from "react";
 import { renderThemed } from "../design/testing";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
 import { AppFrame } from "./AppFrame";
-import { createScrollMemory } from "./scroll-memory";
+import { createScrollMemory, SCROLL_RESTORED } from "./scroll-memory";
 import type { ScreenRegistry } from "./screens";
 import { CommandBusContext } from "./useActionHandlers";
 
@@ -471,6 +471,21 @@ describe("createScrollMemory", () => {
     const back = page(10);
     memory.restore(1, back.page);
     expect(back.scroller.scrollTop).toBe(600);
+  });
+
+  it("dispatches SCROLL_RESTORED on the restored scroller after the offset is written (§2.5 Scroll)", () => {
+    const memory = createScrollMemory(10);
+    const left = page(10);
+    left.scroller.scrollTop = 600;
+    memory.save(1, left.page);
+    const back = page(10);
+    const seen: number[] = [];
+    back.scroller.addEventListener(SCROLL_RESTORED, () => {
+      seen.push(back.scroller.scrollTop);
+    });
+    memory.restore(1, back.page);
+    // Synchronous, once the offset is in place: the reveal settles a tile now across the fold.
+    expect(seen).toEqual([600]);
   });
 
   it("follows a row that grows after it was added", async () => {

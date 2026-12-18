@@ -23,7 +23,15 @@
  * wait; `after` waits within the hold). From the screen change's commit (the save) to the restore,
  * the page is watched: if the user took over the new screen in that time (the same input, or a
  * scroll of its scroller, which moved it from where it mounted), the restore does nothing.
+ *
+ * Each write of the offset dispatches `SCROLL_RESTORED` on the scroller, synchronously: the
+ * below-the-fold reveal (design/reveal.ts) listens and shows a marked tile the jump left across
+ * the fold in its static look at once, never half-faded at rest. An event, not an import, so the
+ * reveal stays out of the startup chunk.
  */
+
+/** Dispatched on a screen scroller right after a restore writes its offset. */
+export const SCROLL_RESTORED = "jade:scroll-restored";
 
 /** How long a restore keeps waiting for the content to reach the saved offset. */
 export const RESTORE_CAP_MS = 3000;
@@ -162,6 +170,7 @@ function follow(page: HTMLElement, position: Saved, capMs: number): (() => void)
     }
     // The browser clamps the offset to what the content allows: short content lands short.
     current.scrollTop = top;
+    current.dispatchEvent(new Event(SCROLL_RESTORED));
     placed = current.scrollTop;
     position.placed = { scroller: current, top: placed };
     return Math.abs(placed - top) < 1;

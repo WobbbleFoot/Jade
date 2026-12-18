@@ -17,12 +17,11 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
 import { parseColor, type Rgba } from "./color";
+import { LADDER_KEY } from "./frame-budget";
 import { BUILT_IN_THEME_IDS } from "./theme/themes";
 import { APPEARANCE_STORAGE_KEY, LEGACY_APPEARANCE_STORAGE_KEY } from "./theme/storage";
 import { computeCustomProperties, evaluateColor, parseRules, substitute } from "./token-cascade";
 
-/** The motion ladder's key (design/frame-probe.ts LADDER_KEY; that module needs a DOM). */
-const LADDER_KEY = "jade.motion-ladder.v1";
 const LINUX_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");

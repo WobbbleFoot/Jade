@@ -8,7 +8,8 @@
  *
  * Motion (§2.5, studied all day): the answered card goes at once and the next fades in over the
  * card duration (100 ms), with no movement; Again uses the same motion, and Reduce Motion changes
- * nothing (it is already only a fade). A CSS transition on opacity only.
+ * nothing (it is already only a fade). A CSS transition on opacity only. The frame probe times
+ * each fade; a device whose fades keep missing the budget gets the next card at once (card level 0).
  *
  * The card sits in a subtle frame (no fill, a hairline) a fixed 32 px under the Study bar, anchored
  * at its top edge and growing downward, so showing the answer never moves the question.
@@ -26,6 +27,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { CardPlatform } from "../../card-frame/protocol";
+import type * as FrameProbe from "../../design/frame-probe";
 import { CardFrame, type CardFrameHandle, sameRenderedCard } from "../../card-frame/CardFrame";
 import type { TtsEngine } from "../../card-frame/tts";
 import { useReducedMotion } from "../../design/motion";
@@ -114,13 +116,174 @@ export const ANSWER_MARGIN = 8;
 const SLOT_FADE_IN = "transition-opacity duration-(--motion-dur-card) ease-fade";
 
 /**
- * How a slot shows. The active card fades in; the answered one and the prefetched one are hidden
- * at once, with no transition. Nothing moves, so Reduce Motion needs no other path.
+ * How a slot shows. The active card fades in, or at card level 0 (`fade` false: this device's card
+ * changes kept missing the frame budget, §2.5) swaps in at once; the answered one and the
+ * prefetched one are hidden at once, with no transition. Nothing moves, so Reduce Motion needs no
+ * other path.
  */
-function slotMotion(role: SlotRole): { className: string; style: CSSProperties } {
+function slotMotion(role: SlotRole, fade = true): { className: string; style: CSSProperties } {
   return role === "active"
-    ? { className: SLOT_FADE_IN, style: { opacity: 1 } }
+    ? { className: fade ? SLOT_FADE_IN : "transition-none", style: { opacity: 1 } }
     : { className: "transition-none", style: { opacity: 0 } };
+}
+
+/** A card probe's cap is this many times the fade's duration (DESIGN_SYSTEM §2.5). */
+const FADE_CAP_FACTOR = 10;
+/** The cap when no duration can be read: 10 × the 100 ms card fade. */
+const FADE_CAP_FALLBACK_MS = 1000;
+
+/** The longest duration in a CSS time list ("0.1s", "100ms, 0s"); null when none parses. */
+function longestMs(value: string): number | null {
+  let longest: number | null = null;
+  for (const part of value.split(",")) {
+    const m = /^\s*(\d*\.?\d+)(ms|s)\s*$/.exec(part);
+    if (!m) continue;
+    const ms = Number(m[1]) * (m[2] === "s" ? 1000 : 1);
+    longest = Math.max(longest ?? 0, ms);
+  }
+  return longest;
+}
+
+/**
+ * How long a card probe may run on `slot` before it is ended: 10 × the slot's computed transition
+ * duration, read after the commit; 0 when that duration is 0 (no fade). If it can't be read,
+ * 10 × `--motion-dur-card`, else 1 s.
+ */
+function fadeCapMs(slot: HTMLElement): number {
+  const own = longestMs(getComputedStyle(slot).transitionDuration);
+  if (own !== null) return own * FADE_CAP_FACTOR;
+  const token = longestMs(
+    getComputedStyle(document.documentElement).getPropertyValue("--motion-dur-card"),
+  );
+  return token ? token * FADE_CAP_FACTOR : FADE_CAP_FALLBACK_MS;
+}
+
+/** The card level before the probe module is in: the fade (frame-probe's `CARD_FADE`). */
+const CARD_FADE_LEVEL = 1;
+const noMotionState = () => () => undefined;
+
+/**
+ * Times Study's card changes with the frame probe (§2.5, AW-MOTION-c) and gives the card level:
+ * true while the next card fades in. The probe module is loaded on mount (it is lazy, see
+ * `app-frame/AppFrame.tsx`); until it is in, cards fade and a change isn't timed.
+ *
+ * A change starts when the active slot switches (the commit whose frame shows the new slot: that
+ * is when its opacity transition starts) and stops one frame after that slot's opacity transition
+ * ends. It counts (`ran`) only if the card was drawn by then: a card still behind the placeholder
+ * when its fade ended was never seen fading, so its frames time the card's loading, not the fade.
+ * A newer switch, a cancelled transition, a hidden window or unmounting stops it uncounted; a slot
+ * with no transition duration isn't timed, and a fade whose end never comes is capped
+ * (`fadeCapMs`). At most one runs.
+ */
+function useCardProbe(
+  active: SlotIndex,
+  slots: RefObject<(HTMLDivElement | null)[]>,
+  shown: RefObject<{ active: SlotIndex; showing: boolean }>,
+): boolean {
+  const [probe, setProbe] = useState<typeof FrameProbe | null>(null);
+  // Read when a change starts, so a change that began before the import resolved stays untimed.
+  const loaded = useRef<typeof FrameProbe | null>(null);
+  useEffect(() => {
+    let live = true;
+    import("../../design/frame-probe").then(
+      (module) => {
+        loaded.current = module;
+        if (live) setProbe(module);
+      },
+      () => {
+        // No probe (a failed chunk): cards still fade, untimed.
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  const subscribe = useCallback(
+    (listener: () => void) => (probe ? probe.onMotionState(listener) : noMotionState()),
+    [probe],
+  );
+  const level = useSyncExternalStore(subscribe, () =>
+    probe ? probe.motionState().cardLevel : CARD_FADE_LEVEL,
+  );
+  const fade = level >= CARD_FADE_LEVEL;
+
+  // The stop of the change being timed; it clears itself.
+  const running = useRef<((ran: boolean) => void) | null>(null);
+  const last = useRef(active);
+  useLayoutEffect(() => {
+    if (last.current === active) return;
+    last.current = active;
+    running.current?.(false);
+    const module = loaded.current;
+    const slot = slots.current[active];
+    // At card level 0 nothing fades, so there is nothing to time.
+    if (!module || !fade || !slot) return;
+    // No transition to wait for (a zero duration): nothing fades, so nothing is timed.
+    const cap = fadeCapMs(slot);
+    if (cap === 0) return;
+    const stop = module.probeCard();
+    const listening = new AbortController();
+    const { signal } = listening;
+    let frame = 0;
+    let started = false;
+    let ended = false;
+    const drawnNow = () => shown.current.active === active && shown.current.showing;
+    const finish = (ran: boolean) => {
+      if (running.current !== finish) return;
+      running.current = null;
+      listening.abort();
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      stop(ran);
+    };
+    // The cap: a fade whose events never come must not keep the probe's frame loop going. A fade
+    // that started is timed (its frames were real, only slow); one that never started is not.
+    const timer = setTimeout(() => {
+      finish(started && drawnNow());
+    }, cap);
+    const fadeEvent = (event: Event) =>
+      event.target === slot && (event as TransitionEvent).propertyName === "opacity";
+    const onStart = (event: Event) => {
+      if (fadeEvent(event)) started = true;
+    };
+    slot.addEventListener("transitionrun", onStart, { signal });
+    slot.addEventListener("transitionstart", onStart, { signal });
+    slot.addEventListener(
+      "transitionend",
+      (event) => {
+        if (!fadeEvent(event) || ended) return;
+        ended = true;
+        // One more frame: the fade's last frame is painted before the probe stops.
+        frame = requestAnimationFrame(() => {
+          finish(drawnNow());
+        });
+      },
+      { signal },
+    );
+    slot.addEventListener(
+      "transitioncancel",
+      (event) => {
+        if (fadeEvent(event)) finish(false);
+      },
+      { signal },
+    );
+    // A hidden window pauses frames: end the change at once, uncounted, with nothing left running.
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.visibilityState === "hidden") finish(false);
+      },
+      { signal },
+    );
+    running.current = finish;
+  }, [active, fade, slots, shown]);
+  useEffect(
+    () => () => {
+      running.current?.(false);
+    },
+    [],
+  );
+  return fade;
 }
 
 type SlotRole = "active" | "next" | "outgoing";
@@ -436,6 +599,8 @@ function CardStage({
   // refreshed in a passive effect, so a leaving frame's late `resize` can still carry the closure
   // of a render where it was active: the gate reads these refs, set at commit instead.
   const committed = useRef({ active: snap.active, showing });
+  const slotRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const fade = useCardProbe(snap.active, slotRefs, committed);
   // The latest height each slot's frame reported (every slot: the next card reports while it is
   // not active). Ahead of `heights`, whose update may land after a more urgent commit; the latest
   // report, not the largest, since a card can shrink.
@@ -470,10 +635,13 @@ function CardStage({
           const card = snap.slots[slot];
           const side =
             role === "next" || (role === "active" && !showAnswer) ? "question" : "answer";
-          const motion = slotMotion(role);
+          const motion = slotMotion(role, fade);
           return (
             <div
               key={slot}
+              ref={(el) => {
+                slotRefs.current[slot] = el;
+              }}
               data-slot-role={role}
               aria-hidden={role === "active" ? undefined : true}
               inert={role !== "active"}
