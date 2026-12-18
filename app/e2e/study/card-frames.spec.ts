@@ -86,6 +86,12 @@ async function openStudy(page: Page) {
   await japaneseTile(page).study.click();
   await expect(showAnswer(page)).toBeEnabled();
   await waitForCardFrames(page);
+  // The probe is lazy (Reviewer imports it on mount): a change that starts before it is in isn't
+  // timed, by design. A person spends seconds on the first card, so it is in by then; a loaded
+  // runner can answer sooner (WebKit, AW-MOTION-c slot). Load it here, as `hoverAndDwell` does.
+  await page.evaluate(async (path) => {
+    await import(/* @vite-ignore */ path);
+  }, "/src/design/frame-probe.ts");
   await waitUntilSettled(page);
 }
 
@@ -106,6 +112,11 @@ async function changeCards(page: Page, lines: CardLine[], label: string) {
     const measures = await measureCount(page);
     await page.keyboard.press("Space");
     await expect(againButton(page)).toBeVisible();
+    // The user's case (§5.3 prefetch): the next card is drawn before the answer, as it is at a
+    // person's pace. Without this wait a loaded runner can answer before the prefetched frame has
+    // drawn; that card then shows after its fade, untimed by design (Reviewer's `useCardProbe`),
+    // and the change prints no line (seen once in WebKit at 2 workers, AW-MOTION-c slot).
+    await expect(page.locator('[data-slot-role="next"] iframe[data-ready="true"]')).toHaveCount(1);
     await page.keyboard.press("1");
     await expect
       .poll(() => measureCount(page), `${change}: the next card shows`)
@@ -166,6 +177,8 @@ async function changeCards(page: Page, lines: CardLine[], label: string) {
 test("every card change is timed, within the budget or the card level drops to 0", async ({
   page,
 }) => {
+  // 20 changes, each waiting for its state: past 30 s on a loaded runner (AW-MOTION-c slot).
+  test.slow();
   const lines = collectLines(page);
   await openStudy(page);
   await changeCards(page, lines, "1×");
