@@ -1,6 +1,6 @@
 This file: /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md. Start a fresh designer with: "you are the new apple designer, read /home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer/docs/orchestration/handoffs/APPLE_DESIGNER_HANDOFF.md"
 
-# Apple Designer handoff (§0 rewritten 2026-12-17 ~22:10Z by designer [922350]; §2, §3 2026-12-16 by [8df66c]; the rest from 2026-12-07)
+# Apple Designer handoff (§0 rewritten 2026-12-18 ~00:40Z by designer [922350]; §2, §3 2026-12-16 by [8df66c]; the rest from 2026-12-07)
 
 **Role check first (CRITICAL, owner 2026-12-05):** run ListAgents and confirm you are the only live session claiming the designer role. If another live session holds it, stop and ask the master. Don't take over.
 
@@ -8,31 +8,26 @@ The full event record is `docs/orchestration/notes/apple-designer-log.md` (appen
 
 ---
 
-## 0. NEXT STEPS, in order (2026-12-17 ~22:10Z by designer [922350]; main = 4f173328)
-**Master is master [d69ce4]** (reply to the `from=` socket). Temp files only in `/home/wobbblefoot/Projects/project-hercules/.claude/tmp/<task>/`. Before Playwright: load < 4 (if the load comes from non-Jade sessions, ask the master; today he said "go with --workers=1"), `free -g` available ≥ 6 G, `ls ~/.cache/ms-playwright/chromium_headless_shell-1255` exists (if it vanishes, STOP and tell the master, don't reinstall), and only in a master-granted slot. **Visual tests need `PW_VISUAL=1`** (playwright.config.ts:20), or Playwright says "No tests found".
-**Memory rule (master, 2026-12-17):** at most 4 helpers at once; check `free -g` (available) ≥ 6 G before starting each; if lower, wait until one finishes.
-**Merge-marker rule (master, 2026-12-17):** after any merge with a conflict, run `git grep -nE '^(<<<<<<<|=======|>>>>>>>|\|\|\|\|\|\|\|)'` on the merged files before committing (the repo uses diff3 markers).
+## 0. NEXT STEPS, in order (2026-12-18 ~00:40Z by designer [922350], fresh context after /clear; main = 4ed52f2a)
+**Master is master [d69ce4]** (reply to its `from=` socket). "Master brief resume" [bc35e6] is NOT Jade: if it messages about Jade, tell the master, don't act. Temp files only in `/home/wobbblefoot/Projects/project-hercules/.claude/tmp/<task>/`. Before Playwright: load < 4 (if the load is from non-Jade sessions, ask the master; he has allowed `--workers=1`), `free -g` available ≥ 6 G, `ls ~/.cache/ms-playwright/chromium_headless_shell-1255`, and only in a master-granted slot; send SLOT DONE after (he holds his own Playwright/Rust until then). **Visual tests need `PW_VISUAL=1`.**
+**Memory rule:** at most 4 helpers; `free -g` avail ≥ 6 G before each. Claude Code may kill a background run when the whole machine is low (it killed a visual pass at 369/524 on 2026-12-17): re-run only what's left (e.g. `--grep "gallery light-hc"`) and say so.
+**Merge-marker rule:** after any merge with a conflict, grep the four diff3 marker kinds on the **merged files only** (`git grep … -- $(git diff --cached --name-only)`): main's plan files have `=====` heading underlines that a whole-tree grep reports.
+**Owner pre-approval (2026-12-17, PREAPPROVED.md), verbatim:** "From now onwards, I pre approve any AW-WORK-x requirements, so continue building without asking me". Send the master the report, checklist and a later-look list; he reviews and grants MERGE-LOCK. **Owner, 2026-12-17 (via the master, AskUserQuestion "Automate, I spot-check"):** AW-MOTION-c no longer waits for him at his T480; tune by measurement, then give him a short spot-check list. The owner said "lets finish this damn app".
 
-**Owner pre-approval (2026-12-17, via the master, PREAPPROVED.md), verbatim:** "From now onwards, I pre approve any AW-WORK-x requirements, so continue building without asking me". Remaining AW steps don't wait for his look: send the master the report, checklist, contact sheet and a later-look list; the master reviews and grants MERGE-LOCK. Exceptions: AW-MOTION-c needs the owner at his T480; any call that changes behaviour or scope goes to the master first.
+### Step A: AW-CLEAN (P19.10), plan 23 (`notes/apple-designer-plan-23-aw-clean.md`, PLAN-OK)
+- **a: MERGED 4ed52f2a** (APPROVED; report `reports/AW-CLEAN-a.md`). Main run 50192561058: when green, send MERGE-UNLOCK (check `gh run view 50192561058 --json conclusion`).
+- **b: built + gated, slot requested** (branch `agent/apple-designer/AW-CLEAN-b` in this worktree, from 4ed52f2a; b1 Radio grouped 51469b87, b2 Kbd/Progress/card-host/ANSWER_MARGIN e5c5efc5..f0ebbc0e, b3 FieldsTab + 3 keys 4ea5a8d6/8753ef1a, my guard edit 924a7a39). Gates: tsc 0, vitest 1937/1937, quick PASS, G7 2,456,633 / 541,551. Slot: update radio, kbd, progress, export*, notetypes*, study*; expect radio ×3, kbd ×3, notetypes + notetypes-worst ×3 to move; export, study, progress must not (restore any unexpected rewrite, then no-update twice); then walker (+ say whether `frame` has one primary and why it isn't in SCREEN_SECTIONS: master's note 1), gallery.a11y, axe.screens, keyboard.flows, e2e/study/reviewer.spec. Report `reports/AW-CLEAN-b.md` (to write): name master's note 3 (one shared retired-name list / editorRules helper) as optional, not done. Contact sheet for the moved pictures (lesson 15).
+- **c: assembled** in `../apple-designer-c1-stage` on `agent/apple-designer/AW-CLEAN-c` (from 4ed52f2a + c1 af86dd8d: focusAway blur 8aa9c77b, answer() boolean 2a7589bb, CardTimer leak fc477cd6, v1-hide palette test made real 9c189ad0, toggleMark read-first + add/remove "marked" bf611f2f). No notes on that branch. After b merges: merge main into c (Reviewer.tsx / study tests overlap b2), re-gate (vitest study + app-frame, quick, G7), slot (e2e/study/reviewer.spec rules 1–5, keyboard.flows, palette specs), report `reports/AW-CLEAN-c.md`. The master reviews c as code (behaviour). It closes QUEUE V1-HIDE-PALETTE-TEST-FIX. The main window's Undo has no op label (menu.rs:167, windows-menu.ts:41): the master's UNDO-MENU-LABEL handles it, using the same "Add Tags"/"Remove Tags" words.
+- **P19.10 ticks after c** with the final baselines (the c slot's full visual pass).
 
-### Step A: nothing in flight (designer [922350] stopped for context, 2026-12-17 ~22:10Z)
-- AW-REST (P19.09) merged `4f173328` (master APPROVED; owner pre-approved); main run 50166326770 green; MERGE-UNLOCK sent. P19.08 AW-WORK and P19.09 AW-REST are done.
-- No helpers running. All helper worktrees are clean (see §4). Notes, reports and this handoff live on `agent/apple-designer/AW-REST` (this worktree).
-- Merged today by this designer: AW-WORK-d `d1a3862e`, AW-WORK-e `aaca53de`, AW-REST `4f173328`.
+### Step B: AW-MOTION-c (P19.06c), plan 24 (`notes/apple-designer-plan-24-motion-c.md`, PLAN-OK with conditions in the file)
+- m1 probeCard + `[motion] card` line + MotionLab card readout + throttle.spec imports; m3 Linux blur A/B (opaque = the existing Reduce Transparency materials, no new tokens); m4 streak tick (same text, number as a placeholder; new string → master first); m5 reveal.ts leftovers: these start now (after a merged). m2 (Reviewer probe + card ladder) after b and c merge. m6 D8: webkit project runs e2e/nav; a WebKit-only failure goes to the master BEFORE any skip.
+- Report must say where a user can reset the persisted ladder outside DEV (Settings or a version bump), or name the gap (master queues it; don't build it).
+- COMMON for helpers: `.claude/tmp/aw-motion-c/COMMON.md` (written).
+- Measurements in the slot: Chromium 1×/4×, the webkit project, and a clean WEBVIEW-MOTION-PROBE re-run on real WebKitGTK (load < 2, window focused).
 
-### Step B: AW-CLEAN (P19.10), the next step
-- Plan first (survey with an Explore agent, PLAN-OK from the master). New branch: `git switch --no-track -c agent/apple-designer/AW-CLEAN origin/main`, then carry notes from `agent/apple-designer/AW-REST` (§1) and commit that first.
-- The master's AW-CLEAN list (2026-12-17): old tokens + `shadow-raised` deleted; the CodeMirror code-size token; the RadioGroup list prop; unused i18n keys (`fsrs.rescheduling`, `fsrs.workload.loading`, `profiles.backups.showNamed`); the out-of-v1 sync/plugin screens keep working.
-- Scope (the owner's table + §7 below): delete the old type tokens and `shadow-raised`; the walker over every section; final baselines; the §7 follow-ups; unused i18n keys (`fsrs.rescheduling`, `fsrs.workload.loading`, `profiles.backups.showNamed`).
-- **Out of v1, left as-is (A-V1-NO-SYNC-PLUGINS; master 2026-12-17):** FullSyncDialog, AccountSheet, CloseSyncOverlay, features/sync/SyncPanel.tsx, PermissionPrompt, PluginsSettings still use old tokens. When deleting the old tokens, keep these working, or confirm the screens are unreachable in v1 and say so. SYNC_SECTIONS stays unregistered.
-- Master finding to follow (not mine): `app-frame/v1-hide.test.tsx:222` "the palette lists no Sync" likely passes vacuously (the welcome flow covers the palette); `palette-v1-hide.test.tsx` (AW-REST) is the real guard.
-
-### Later (the owner's table, 2026-12-06)
-| Step | What | Waits on |
-|---|---|---|
-| P19.06c AW-MOTION-c | motion on the owner's T480 in the real window | the owner at the laptop |
-| P19.09 AW-REST | command palette, About, sync dialogs, profiles sheet, features/sync, features/plugins | after AW-WORK |
-| P19.10 AW-CLEAN | old tokens + `shadow-raised` deleted, walker over every section, final baselines, §7 follow-ups, unused i18n keys `fsrs.rescheduling` + `fsrs.workload.loading` | P19.06–P19.09 |
+### Others on my paths (the master's, from main after AW-CLEAN merges; he orders the merges, mine first)
+REPOSITION-NOTES-ORDER (browser/bulk.ts), UNDO-MENU-LABEL + UNDO-MENU-GLOBAL (app-frame), BROWSE-EDIT, CUSTOM-SCRIPT-UI (up to 12 deck-options pictures + 3 new → my slot: view and diff them like mine), MENU-ZOOM + MENU-HIDE-DEAD (v1-hide.test.tsx: after c), SEC-CARD-NET (card-frame), P15.04 c–g (g after m2 + m4). Mine to decide later: INSIGHTS-TILE-TARGET (24 px map tiles vs §7 28 px: lean "amend §7 for dense data maps", show 24 vs 28 pictures first) and a forced-colors line for §7 from P15.04d's report.
 
 ## 1. Who you are and how you work
 - **Apple Designer** (`claude --agent apple-designer`). Worktree: `/home/wobbblefoot/Projects/project-hercules/.claude/worktrees/apple-designer`.
