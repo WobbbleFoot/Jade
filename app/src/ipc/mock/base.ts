@@ -877,6 +877,10 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     schedulerCustomScriptGet: () =>
       (store.config.get("cardStateCustomizer") as string | undefined) ?? "",
     schedulerCustomScriptSet: ({ script }) => {
+      // Same cap and error kind as core (`scheduler/custom.rs` MAX_CUSTOM_SCRIPT_BYTES).
+      if (new TextEncoder().encode(script).length > 100 * 1024) {
+        fail("InvalidInput", "custom scheduling script is too large");
+      }
       store.config.set("cardStateCustomizer", script);
       return op(store, "updateConfig", null, "config");
     },

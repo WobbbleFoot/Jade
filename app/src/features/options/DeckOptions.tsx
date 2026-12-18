@@ -18,10 +18,12 @@ import {
   defaultApi,
   type DeckOptionsController,
   type OptionsApi,
+  type SaveNote,
   type TodaySource,
   UNKNOWN_TODAY,
   useDeckOptions,
 } from "./api";
+import { CustomScript } from "./CustomScript";
 import { FsrsOptions } from "./FsrsOptions";
 import { uniquePresetName } from "./logic";
 import {
@@ -167,7 +169,7 @@ function PresetBar({
       <Button
         variant="primary"
         loading={c.busy === "saving"}
-        disabled={!c.dirty || c.busy !== null}
+        disabled={!c.dirty || c.busy !== null || c.saveBlocked}
         onClick={() => {
           void c.save();
         }}
@@ -290,6 +292,15 @@ function PresetBar({
   );
 }
 
+/** The save bar's sentence for a failed action, from what the save said did not land. */
+function barText(note: SaveNote | null, rescheduleFailed: boolean): string {
+  const w = STRINGS.window;
+  if (note !== null) {
+    return rescheduleFailed ? `${w.notes[note]} ${w.rescheduleAlso}` : w.notes[note];
+  }
+  return rescheduleFailed ? w.rescheduleFailed : w.saveFailed;
+}
+
 export function DeckOptions({
   deckId,
   api = defaultApi,
@@ -342,6 +353,7 @@ export function DeckOptions({
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
+      // A script over the cap is not blocked here: Save says why it wrote nothing.
       if (c.dirty && c.busy === null) void c.save();
     }
   };
@@ -358,7 +370,7 @@ export function DeckOptions({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-separator px-5 py-2">
           {/* The first error of an action wins; a failed re-read after a landed write says so. */}
           <p role="alert" className="min-w-0 flex-1 text-ui text-danger-text">
-            {c.error ? w.saveFailed : w.reloadFailed}
+            {c.error ? barText(c.saveNote, c.rescheduleFailed) : w.reloadFailed}
           </p>
           {c.stale && (
             <Button
@@ -376,22 +388,30 @@ export function DeckOptions({
         </div>
       )}
       <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
-        {/* Remount sections when the preset changes so step editors reset their text. */}
-        <div key={c.preset.id} className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-5">
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-5">
           {/* The window's only title (the native title bar names the window kind, not the
               deck), at the size of Settings' tab titles (§5.6, §5.9). */}
           <h1 className="text-section-title text-label">{w.title(c.deck.name)}</h1>
-          <DailyLimits c={c} />
-          <NewCards inner={inner} edit={edit} />
-          <Lapses inner={inner} edit={edit} />
-          <DisplayOrder inner={inner} edit={edit} />
-          <FsrsOptions api={api} c={c} inner={inner} edit={edit} />
-          <Burying inner={inner} edit={edit} />
-          <Audio inner={inner} edit={edit} />
-          <Timers inner={inner} edit={edit} />
-          <AutoAdvance inner={inner} edit={edit} />
-          <EasyDays inner={inner} edit={edit} />
-          <Advanced inner={inner} edit={edit} />
+          {/* Remount sections when the preset changes so step editors reset their text. */}
+          <div key={c.preset.id} className="flex flex-col gap-6">
+            <DailyLimits c={c} />
+            <NewCards inner={inner} edit={edit} />
+            <Lapses inner={inner} edit={edit} />
+            <DisplayOrder inner={inner} edit={edit} />
+            <FsrsOptions api={api} c={c} inner={inner} edit={edit} />
+            <Burying inner={inner} edit={edit} />
+            <Audio inner={inner} edit={edit} />
+            <Timers inner={inner} edit={edit} />
+            <AutoAdvance inner={inner} edit={edit} />
+            <EasyDays inner={inner} edit={edit} />
+            <Advanced inner={inner} edit={edit} />
+          </div>
+          {/* Collection-wide, so outside the per-preset remount: caret, scroll and undo stay. */}
+          {/* Read-only for the whole save, its reschedule included. */}
+          <CustomScript
+            script={c.script}
+            saving={c.busy === "saving" || c.busy === "rescheduling"}
+          />
         </div>
       </div>
     </div>

@@ -4,6 +4,7 @@
  * `info` text for its ⓘ popover (DESIGN_SYSTEM §5.6).
  */
 import { t } from "../../i18n/ns/options";
+import { SCRIPT_LIMIT_KB } from "./logic";
 
 export interface OptionText {
   label: string;
@@ -21,6 +22,18 @@ export const STRINGS = {
     saveFailed: t("options.window.saveFailed"),
     reloadFailed: t("options.window.reloadFailed"),
     reload: t("options.window.reload"),
+    /** What the save bar says when only part of a save went through, and which part. */
+    notes: {
+      partial: t("options.window.savePartial"),
+      tooLong: t("options.window.saveScriptTooLong", { limit: SCRIPT_LIMIT_KB }),
+      skipped: t("options.window.saveScriptSkipped", { limit: SCRIPT_LIMIT_KB }),
+      failed: t("options.window.saveScriptFailed"),
+      changed: t("options.window.saveScriptChanged"),
+    },
+    /** The options were saved; only the reschedule after it failed. */
+    rescheduleFailed: t("options.window.rescheduleFailed"),
+    /** Added after a note above when the reschedule failed too. */
+    rescheduleAlso: t("options.window.rescheduleAlso"),
     sections: t("options.window.sections"),
   },
   preset: {
@@ -75,6 +88,23 @@ export const STRINGS = {
     autoAdvance: t("options.sections.autoAdvance"),
     easyDays: t("options.sections.easyDays"),
     advanced: t("options.sections.advanced"),
+    script: t("options.sections.script"),
+  },
+  script: {
+    label: t("options.script.label"),
+    explain: t("options.script.explain"),
+    warning: t("options.script.warning"),
+    placeholder: t("options.script.placeholder"),
+    footer: t("options.script.footer"),
+    /** `used` is a pre-formatted string so the digits stay Western in every language. */
+    counter: (used: string) => t("options.script.counter", { used, limit: SCRIPT_LIMIT_KB }),
+    tooLong: t("options.script.tooLong", { limit: SCRIPT_LIMIT_KB }),
+    saveTooLong: t("options.script.saveTooLong", { limit: SCRIPT_LIMIT_KB }),
+    loading: t("options.script.loading"),
+    loadFailed: t("options.script.loadFailed"),
+    retry: t("options.script.retry"),
+    clear: t("options.script.clear"),
+    changedElsewhere: t("options.script.changedElsewhere"),
   },
   limits: {
     scopes: t("options.limits.scopes"),

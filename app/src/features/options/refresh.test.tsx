@@ -171,7 +171,10 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
     await userEvent.keyboard("{ArrowRight}");
     const steps = screen.getByRole("textbox", { name: STEPS });
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be saved");
+    // CUSTOM-SCRIPT-UI (Q6): the options were saved, so the bar says only the reschedule failed.
+    const bar = await screen.findByRole("alert");
+    expect(bar).toHaveTextContent(RESCHEDULE_FAILED);
+    expect(bar).not.toHaveTextContent("couldn’t be saved");
     expect(reschedule).toHaveBeenCalledOnce();
     // The options themselves were saved and reloaded: edits are cleared, the form never left.
     await waitFor(() => {
@@ -586,7 +589,8 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
         expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
       });
       const alert = screen.getByRole("alert");
-      expect(alert).toHaveTextContent("couldn’t be saved");
+      expect(alert).toHaveTextContent(RESCHEDULE_FAILED);
+      expect(alert).not.toHaveTextContent("couldn’t be saved");
       expect(alert).not.toHaveTextContent(RELOAD_FAILED);
     });
 
@@ -715,7 +719,7 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       await waitFor(() => {
         expect(screen.queryByRole("button", { name: "Reload" })).not.toBeInTheDocument();
       });
-      expect(screen.getByRole("alert")).toHaveTextContent("couldn’t be saved");
+      expect(screen.getByRole("alert")).toHaveTextContent(RESCHEDULE_FAILED);
     });
 
     it("disables Don't Save and Cancel in the guard while its save runs (item 2)", async () => {
@@ -876,5 +880,7 @@ function holdable<A extends unknown[], R>(real: (...args: A) => Promise<R>, fail
 
 const RELEARN = "Steps after you forget a card";
 const RELOAD_FAILED = "Saved, but the options couldn’t be reloaded.";
+const RESCHEDULE_FAILED =
+  "Your options were saved, but the due dates couldn’t be updated to match.";
 const presetName = () =>
   document.querySelector('[aria-labelledby="deck-options-preset"]')?.textContent ?? "";

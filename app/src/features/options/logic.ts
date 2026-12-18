@@ -77,3 +77,27 @@ export function uniquePresetName(base: string, presets: readonly DeckConfig[]): 
     if (!used.has(name.toLowerCase())) return name;
   }
 }
+
+/** Core caps the custom scheduling script at 100 KiB of UTF-8 (`custom.rs`); the UI mirrors it. */
+export const SCRIPT_LIMIT_BYTES = 100 * 1024;
+
+/** The cap as the text shows it, a pre-formatted string so the digits stay Western (A-I18N-DIGITS). */
+export const SCRIPT_LIMIT_KB = String(SCRIPT_LIMIT_BYTES / 1024);
+
+const encoder = new TextEncoder();
+
+/** UTF-8 size of the script, the unit core checks. */
+export function scriptBytes(text: string): number {
+  return encoder.encode(text).length;
+}
+
+/** Size as "KB" with one decimal and Western digits in every language (A-I18N-DIGITS). */
+export function scriptKb(bytes: number): string {
+  return (Math.floor((bytes / 1024) * 10) / 10).toFixed(1);
+}
+
+/** The counter shows from 80% of the cap; `over` blocks Save. */
+export function scriptUsage(text: string): { bytes: number; show: boolean; over: boolean } {
+  const bytes = scriptBytes(text);
+  return { bytes, show: bytes >= SCRIPT_LIMIT_BYTES * 0.8, over: bytes > SCRIPT_LIMIT_BYTES };
+}

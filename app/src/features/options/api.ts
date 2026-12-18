@@ -16,7 +16,7 @@ import {
   type Progress,
 } from "../../ipc/bindings";
 import { newJobId, type Result, useAsync } from "../maintenance/api";
-import { normalOf, sameInner, subdecksOf, withNormal } from "./logic";
+import { normalOf, sameInner, scriptUsage, subdecksOf, withNormal } from "./logic";
 
 export type OptionsApi = Pick<
   typeof commands,
@@ -36,6 +36,8 @@ export type OptionsApi = Pick<
   | "schedulerFsrsRecompute"
   | "schedulerFsrsReschedule"
   | "schedulerFsrsSimulate"
+  | "schedulerCustomScriptGet"
+  | "schedulerCustomScriptSet"
 >;
 
 export const defaultApi: OptionsApi = commands;
@@ -73,6 +75,24 @@ async function load(api: OptionsApi, deckId: DeckId, today: TodaySource): Promis
     data: { deck: deck.data, decks: decks.data, presets: presets.data, today: day },
   };
 }
+
+/** The collection-wide custom scheduling script: loaded on its own so a failure stays local. */
+export type ScriptLoad =
+  { state: "loading" } | { state: "ok"; saved: string } | { state: "error"; error: AppError };
+
+/** Which sentence the save bar uses when a save did not write everything, and what it did not. */
+export type SaveNote = "partial" | "tooLong" | "skipped" | "failed" | "changed";
+
+/**
+ * What the save bar says beside the error: a note when only part of a save went through, and
+ * whether the reschedule after a landed save failed. Cleared when the next action starts.
+ */
+export interface BarNote {
+  save: SaveNote | null;
+  reschedule: boolean;
+}
+
+const NO_NOTE: BarNote = { save: null, reschedule: false };
 
 export type Busy = null | "saving" | "adding" | "removing" | "rescheduling" | "reloading";
 
@@ -174,6 +194,26 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   const [rescheduleOnSave, setRescheduleOnSave] = useState(false);
   /** The running reschedule's latest progress from the core (FSRS-JOBBAR-SIM-RESCHED). */
   const [rescheduleProgress, setRescheduleProgress] = useState<Progress | null>(null);
+  const [note, setNote] = useState<BarNote>(NO_NOTE);
+
+  const [scriptAsync, loadScript, setScriptAsync, refreshScriptAsync] = useAsync(
+    () => api.schedulerCustomScriptGet(),
+    true,
+  );
+  const script: ScriptLoad =
+    scriptAsync.state === "ok"
+      ? { state: "ok", saved: scriptAsync.data }
+      : scriptAsync.state === "error"
+        ? scriptAsync
+        : { state: "loading" };
+  /**
+   * The edited script and the stored text it was edited from, or null while untouched. Lives
+   * here so switching presets keeps it. `base` is what the user saw, so Save can tell when the
+   * stored script changed elsewhere in the meantime.
+   */
+  const [scriptDraft, setScriptDraft] = useState<{ text: string; base: string } | null>(null);
+  /** Set when core rejected the script itself (too long), so its field can say so. */
+  const [scriptRejected, setScriptRejected] = useState(false);
 
   const loaded = state.state === "ok" ? state.data : null;
   const deck = deckDraft ?? loaded?.deck ?? null;
@@ -192,12 +232,79 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     loaded !== null &&
     deckDraft !== null &&
     JSON.stringify(deckDraft) !== JSON.stringify(loaded.deck);
-  const dirty = dirtyPresets.length > 0 || deckDirty;
+  const savedScript = script.state === "ok" ? script.saved : "";
+  const scriptText = scriptDraft?.text ?? savedScript;
+  // Only a script that loaded can be dirty, so one that failed to load is never written. A draft
+  // equal to the stored text is no change, judged against the stored text as it is now.
+  const scriptDirty =
+    script.state === "ok" && scriptDraft !== null && scriptDraft.text !== savedScript;
+  /** The stored script is not the one the draft was started from: it changed under the user. */
+  const changedElsewhere = scriptDirty && scriptDraft.base !== savedScript;
+  const scriptOver = scriptDirty && scriptUsage(scriptText).over;
+  const otherDirty = dirtyPresets.length > 0 || deckDirty;
+  const dirty = otherDirty || scriptDirty;
+  /**
+   * The Save button has nothing it may write: the only unsaved change is a script over the cap
+   * (core would refuse it). With any other change, Save writes that and leaves the script.
+   */
+  const saveBlocked = scriptOver && !otherDirty;
+
+  const editScript = (text: string) => {
+    // The stored text as it is now is no change at all. Anything else is a draft, which keeps
+    // the text it was first started from so a change made elsewhere can be told apart.
+    setScriptDraft((d) => (text === savedScript ? null : { text, base: d?.base ?? savedScript }));
+    setScriptRejected(false);
+  };
+
+  /**
+   * Re-reads the stored script with no loading state. A failed read keeps what is shown, and a
+   * read that a newer one (Try Again, a save) overtook is dropped (useAsync's run guard).
+   */
+  const refreshScript = () => {
+    void refreshScriptAsync();
+  };
 
   const reset = () => {
     setDrafts(new Map());
     setDeckDraft(null);
+    setScriptDraft(null);
+    setScriptRejected(false);
   };
+
+  /** `fn` for `run` that first clears the bar's note, once the action is accepted. */
+  const clearingNote =
+    (fn: () => Promise<AppError | null>) => async (): Promise<AppError | null> => {
+      setNote(NO_NOTE);
+      return fn();
+    };
+
+  /** Re-derives the due dates of one preset's cards, with progress. Returns its error. */
+  const rescheduleOne = (presetId: DeckConfigId) =>
+    attempt(async () => {
+      const id = await newJobId(api);
+      if (id.status === "error") return id.error;
+      // Listen before the command starts, so no early progress is lost (as useJob does).
+      let stop: (() => unknown) | null = null;
+      try {
+        stop = await events.progress.listen((ev) => {
+          if (ev.payload.jobId === id.data) setRescheduleProgress(ev.payload.progress);
+        });
+      } catch {
+        // No event bridge (tests, gallery): the bar stays indeterminate.
+      }
+      try {
+        const r = await api.schedulerFsrsReschedule(presetId, id.data);
+        return r.status === "error" ? r.error : null;
+      } finally {
+        try {
+          const done = stop?.();
+          if (done instanceof Promise) done.catch(() => undefined);
+        } catch {
+          // The listener registry may already be gone.
+        }
+        setRescheduleProgress(null);
+      }
+    });
 
   const editInner = (patch: Partial<DeckConfigInner>) => {
     if (!preset) return;
@@ -219,82 +326,171 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     editDeck({ configId: id });
   };
 
-  /** Saves dirty presets and the deck; with `subdecks`, also links every subdeck to the preset. */
+  /**
+   * Saves dirty presets and the deck; with `subdecks`, also links every subdeck to the preset.
+   * The collection-wide script goes last. Returns true when everything landed (a failed
+   * reschedule after it still counts as saved); the bar says what did not.
+   */
   const save = async (subdecks = false) => {
     if (!loaded || !deck) return false;
-    const fsrsChanged = dirtyPresets.some((d) => {
-      const old = loaded.presets.find((p) => p.config.id === d.id)?.config.inner;
-      return (
-        old !== undefined &&
-        (old.desiredRetention !== d.inner.desiredRetention ||
-          JSON.stringify(old.fsrsParams6) !== JSON.stringify(d.inner.fsrsParams6))
-      );
-    });
     // What this Save sends. Edits made while it runs are new objects and survive it.
     const sentDrafts = drafts;
     const sentDeckDraft = deckDraft;
+    const sentPresets = dirtyPresets;
+    const draft = scriptDirty ? scriptDraft : null;
+    // The stored script as the user last saw it. Once a re-read has shown a newer one (and the
+    // field said "Saving replaces the newer script"), that is what this Save may replace.
+    const shownScript = savedScript;
+    // A script over the cap is never sent; the rest still saves and the bar says so.
+    const skipScript = draft !== null && scriptOver;
+    const writtenPresets: DeckConfig[] = [];
     const writtenDecks: Deck[] = [];
-    // Returns true once the writes landed, even if the reschedule or the reload then failed.
-    return run(
+    const out = {
+      writeError: null as AppError | null,
+      scriptError: null as AppError | null,
+      /** The stored script, when it was no longer the one the draft started from. */
+      newer: null as string | null,
+      scriptWritten: false,
+      problem: null as { error: AppError; note: SaveNote | null } | null,
+    };
+    const landed = await run(
       "saving",
-      async () => {
-        for (const p of dirtyPresets) {
-          const r = await api.decksConfigUpdate(p);
-          if (r.status === "error") return r.error;
-        }
-        if (deckDirty) {
-          const r = await api.decksUpdate(deck);
-          if (r.status === "error") return r.error;
-          writtenDecks.push(deck);
-        }
-        if (subdecks) {
-          for (const d of subdecksOf(deck, loaded.decks)) {
-            if (normalOf(d)?.configId === selectedId) continue;
-            const linked = withNormal(d, { configId: selectedId });
-            const r = await api.decksUpdate(linked);
+      clearingNote(async () => {
+        setScriptRejected(false);
+        // Every write's outcome is kept here and handled after: a write that landed before a
+        // later one failed is saved, so its draft goes and it is not sent twice.
+        out.writeError = await attempt(async () => {
+          for (const p of sentPresets) {
+            const r = await api.decksConfigUpdate(p);
             if (r.status === "error") return r.error;
-            writtenDecks.push(linked);
+            writtenPresets.push(p);
           }
+          if (deckDirty) {
+            const r = await api.decksUpdate(deck);
+            if (r.status === "error") return r.error;
+            writtenDecks.push(deck);
+          }
+          if (subdecks) {
+            for (const d of subdecksOf(deck, loaded.decks)) {
+              if (normalOf(d)?.configId === selectedId) continue;
+              const linked = withNormal(d, { configId: selectedId });
+              const r = await api.decksUpdate(linked);
+              if (r.status === "error") return r.error;
+              writtenDecks.push(linked);
+            }
+          }
+          return null;
+        });
+        // Last, and only a script that loaded and that the user saw: it is collection-wide, so
+        // first check it is still the one on screen (an undo or a sync can change it). A check
+        // that cannot be made is a failed script save: nothing is written blind.
+        if (out.writeError === null && draft !== null && !skipScript) {
+          out.scriptError = await attempt(async () => {
+            const now = await api.schedulerCustomScriptGet();
+            if (now.status === "error") return now.error;
+            if (now.data !== shownScript) {
+              out.newer = now.data;
+              return null;
+            }
+            const r = await api.schedulerCustomScriptSet(draft.text);
+            if (r.status === "error") return r.error;
+            out.scriptWritten = true;
+            return null;
+          });
         }
         return null;
-      },
+      }),
       async () => {
-        if (rescheduleOnSave && fsrsChanged) {
+        const wroteOther = writtenPresets.length > 0 || writtenDecks.length > 0;
+        // Re-derive the due dates of every preset written with new FSRS inputs, also when a
+        // later write failed: the next Save no longer sees those presets as changed.
+        const rescheduled = rescheduleOnSave
+          ? writtenPresets.filter((d) => {
+              const old = loaded.presets.find((p) => p.config.id === d.id)?.config.inner;
+              return (
+                old !== undefined &&
+                (old.desiredRetention !== d.inner.desiredRetention ||
+                  JSON.stringify(old.fsrsParams6) !== JSON.stringify(d.inner.fsrsParams6))
+              );
+            })
+          : [];
+        let rescheduleFailed = false;
+        if (rescheduled.length > 0) {
           // Already saved; a failed reschedule is reported but keeps the saved options.
           setBusy("rescheduling");
-          const e = await attempt(async () => {
-            const id = await newJobId(api);
-            if (id.status === "error") return id.error;
-            // Listen before the command starts, so no early progress is lost (as useJob does).
-            let stop: (() => unknown) | null = null;
-            try {
-              stop = await events.progress.listen((ev) => {
-                if (ev.payload.jobId === id.data) setRescheduleProgress(ev.payload.progress);
-              });
-            } catch {
-              // No event bridge (tests, gallery): the bar stays indeterminate.
+          for (const p of rescheduled) {
+            const e = await rescheduleOne(p.id);
+            if (e) {
+              report(e);
+              rescheduleFailed = true;
+              break;
             }
-            try {
-              const r = await api.schedulerFsrsReschedule(selectedId, id.data);
-              return r.status === "error" ? r.error : null;
-            } finally {
-              try {
-                const done = stop?.();
-                if (done instanceof Promise) done.catch(() => undefined);
-              } catch {
-                // The listener registry may already be gone.
-              }
-              setRescheduleProgress(null);
-            }
-          });
-          if (e) report(e);
+          }
           setBusy("saving");
         }
+        // What was written and what was not, decided once; the bar words it from the note.
+        const { writeError, scriptError, newer } = out;
+        out.problem =
+          writeError !== null
+            ? { error: writeError, note: wroteOther ? "partial" : null }
+            : skipScript
+              ? {
+                  error: { kind: "InvalidInput", message: "script over the limit" },
+                  note: wroteOther ? "skipped" : "tooLong",
+                }
+              : newer !== null
+                ? {
+                    error: { kind: "Conflict", message: "script changed elsewhere" },
+                    note: "changed",
+                  }
+                : scriptError
+                  ? { error: scriptError, note: wroteOther ? "failed" : null }
+                  : null;
+        if (out.problem) report(out.problem.error);
+        setNote({ save: out.problem?.note ?? null, reschedule: rescheduleFailed });
+        if (scriptError) setScriptRejected(scriptError.kind === "InvalidInput");
+        if (newer !== null) {
+          // Shown through a re-read, never a raw set: that also drops an older quiet read still on
+          // its way, which would bring the old text back. The draft is rebased onto what landed.
+          const rebase = (stored: string) => {
+            setScriptDraft((d) => (d && d.text !== stored ? { text: d.text, base: stored } : null));
+          };
+          await refreshScriptAsync((got) => {
+            if (got.status === "ok") rebase(got.data);
+            else {
+              setScriptAsync({ state: "ok", data: newer });
+              rebase(newer);
+            }
+          });
+        }
+        if (out.scriptWritten && draft !== null) {
+          // The stored text is now the draft: read it back, which also drops an older read.
+          // An edit made after the text was sent is the user's own: rebase it onto what was
+          // written, so it is not taken for a change made elsewhere.
+          const clear = () => {
+            setScriptDraft((d) =>
+              d === null || d.text === draft.text ? null : { text: d.text, base: draft.text },
+            );
+          };
+          const r = await refreshScriptAsync((got) => {
+            if (got.status === "error") setScriptAsync({ state: "ok", data: draft.text });
+            clear();
+          });
+          if (r.status === "superseded") clear();
+        }
+        // Only when presets or decks reached the collection; a script-only or refused save
+        // changes nothing else on screen, so nothing else is re-read.
+        if (!wroteOther) return;
+        refreshScript();
+        const written = new Set(writtenPresets.map((p) => p.id));
+        const unsent = new Set(sentPresets.filter((p) => !written.has(p.id)).map((p) => p.id));
+        const cleared = new Map([...sentDrafts].filter(([id]) => !unsent.has(id)));
+        const deckWritten = !deckDirty || writtenDecks.includes(deck);
         // The edits stay (and the form stays mounted) until the saved options have landed; then
-        // only what was sent is cleared, in the same commit as the new data.
+        // only what was written is cleared, in the same commit as the new data.
         await refresh((r) => {
-          setDrafts((m) => withoutWritten(m, sentDrafts));
-          setDeckDraft((d) => (d === sentDeckDraft ? null : d));
+          setDrafts((m) => withoutWritten(m, cleared));
+          if (deckWritten) setDeckDraft((d) => (d === sentDeckDraft ? null : d));
           if (r.status === "ok") {
             setStale(false);
             return;
@@ -303,13 +499,14 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           // unsaved, a second Save has nothing to resend, and later edits build on it.
           setState((s) =>
             s.state === "ok"
-              ? { state: "ok", data: withWrites(s.data, dirtyPresets, writtenDecks) }
+              ? { state: "ok", data: withWrites(s.data, writtenPresets, writtenDecks) }
               : s,
           );
           setStale(true);
         });
       },
     );
+    return landed && out.problem === null;
   };
 
   /**
@@ -320,6 +517,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     run(
       "reloading",
       async () => {
+        refreshScript();
         await refresh((r) => {
           if (r.status === "ok") setStale(false);
         });
@@ -334,7 +532,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     const created: { id: DeckConfigId | null } = { id: null };
     return run(
       "adding",
-      async () => {
+      clearingNote(async () => {
         const r = await api.decksConfigAdd(name);
         if (r.status === "error") return r.error;
         created.id = r.data.output;
@@ -348,8 +546,9 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           }
         }
         return null;
-      },
+      }),
       async () => {
+        refreshScript();
         await refresh((r) => {
           if (r.status === "error") {
             // Added, but the list without it is on screen: no second Add until a re-read.
@@ -372,11 +571,12 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     const id = preset.id;
     return run(
       "removing",
-      async () => {
+      clearingNote(async () => {
         const r = await api.decksConfigRemove(id);
         return r.status === "error" ? r.error : null;
-      },
+      }),
       async () => {
+        refreshScript();
         // The preset is gone either way, so its edits and the selection of it go too (in the
         // same commit as the new list, so nothing flashes as unsaved).
         const drop = () => {
@@ -401,9 +601,14 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     );
   };
 
+  /** Try Again on the error screen: the presets and the script are both read again. */
+  const reloadAll = async () => {
+    await Promise.all([reload(), refreshScriptAsync()]);
+  };
+
   return {
     state,
-    reload,
+    reload: reloadAll,
     loaded,
     deck,
     preset,
@@ -419,6 +624,19 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     editInner,
     rename,
     editDeck,
+    script: {
+      load: script,
+      text: scriptText,
+      dirty: scriptDirty,
+      over: scriptOver,
+      rejected: scriptRejected,
+      changedElsewhere,
+      edit: editScript,
+      retry: loadScript,
+    },
+    saveBlocked,
+    saveNote: note.save,
+    rescheduleFailed: note.reschedule,
     select,
     save,
     add,
