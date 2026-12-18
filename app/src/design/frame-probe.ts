@@ -22,11 +22,19 @@ import {
   FRAME_MEDIAN_MS,
   FRAME_WORST_MS,
   LADDER_KEY,
+  LADDER_MAX_AGE_MS,
   LADDER_MISSES,
   LADDER_WINDOW,
 } from "./frame-budget";
 
-export { FRAME_MEDIAN_MS, FRAME_WORST_MS, LADDER_KEY, LADDER_MISSES, LADDER_WINDOW };
+export {
+  FRAME_MEDIAN_MS,
+  FRAME_WORST_MS,
+  LADDER_KEY,
+  LADDER_MAX_AGE_MS,
+  LADDER_MISSES,
+  LADDER_WINDOW,
+};
 export const FULL_MOTION = 3;
 /** The card ladder's top level: the next card fades in (§5.3); 0 swaps it in at once. */
 export const CARD_FADE = 1;
@@ -106,21 +114,39 @@ function levelOr(value: unknown, top: number): number {
     : top;
 }
 
-/** The stored ladder; a saved `{ level, opaque }` (before the card ladder) reads as card level 1. */
-function read(store: Store | null): { level: number; opaque: boolean; card: number } {
+/**
+ * The stored ladder; a saved `{ level, opaque }` (before the card ladder) reads as card level 1.
+ * A stale save (MOTION-LADDER-RESET) reads as a new device and its key is removed, so the device is
+ * measured again: one from another build or with no build (every save before this change), or one
+ * whose `savedAt` is missing, not a number, in the future or older than `LADDER_MAX_AGE_MS`.
+ */
+function read(
+  store: Store | null,
+  build: string,
+  now: number,
+): { level: number; opaque: boolean; card: number } {
+  const fresh = { level: FULL_MOTION, opaque: false, card: CARD_FADE };
   try {
     const raw = JSON.parse(store?.getItem(LADDER_KEY) ?? "null") as {
       level?: unknown;
       opaque?: unknown;
       card?: unknown;
+      build?: unknown;
+      savedAt?: unknown;
     } | null;
+    if (raw === null || typeof raw !== "object") return fresh;
+    const age = typeof raw.savedAt === "number" ? now - raw.savedAt : NaN;
+    if (raw.build !== build || !(age >= 0 && age <= LADDER_MAX_AGE_MS)) {
+      store?.removeItem(LADDER_KEY);
+      return fresh;
+    }
     return {
-      level: levelOr(raw?.level, FULL_MOTION),
-      opaque: raw?.opaque === true,
-      card: levelOr(raw?.card, CARD_FADE),
+      level: levelOr(raw.level, FULL_MOTION),
+      opaque: raw.opaque === true,
+      card: levelOr(raw.card, CARD_FADE),
     };
   } catch {
-    return { level: FULL_MOTION, opaque: false, card: CARD_FADE };
+    return fresh;
   }
 }
 
@@ -143,8 +169,15 @@ export class Ladder {
     private readonly store: Store | null = deviceStore(),
     /** Whether this device runs Linux (asked at each step down). */
     private readonly linux: () => boolean = () => false,
+    /** This build's stamp: a save from another build is measured again. */
+    private readonly build: string = __JADE_BUILD__,
+    /**
+     * Wall-clock ms for the save's age. A UI preference's age, not a frame measurement, so
+     * Date.now() is right here (the rAF-stamps rule is for timing frames).
+     */
+    private readonly now: () => number = () => Date.now(),
   ) {
-    ({ level: this.level, opaque: this.opaque, card: this.card } = read(store));
+    ({ level: this.level, opaque: this.opaque, card: this.card } = read(store, build, now()));
     this.savedOpaque = this.opaque;
   }
 
@@ -220,7 +253,13 @@ export class Ladder {
     try {
       this.store?.setItem(
         LADDER_KEY,
-        JSON.stringify({ level: this.level, opaque: this.savedOpaque, card: this.card }),
+        JSON.stringify({
+          level: this.level,
+          opaque: this.savedOpaque,
+          card: this.card,
+          build: this.build,
+          savedAt: this.now(),
+        }),
       );
     } catch {
       // Full or refused: the level holds for this session only.

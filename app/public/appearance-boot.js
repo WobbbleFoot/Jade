@@ -9,7 +9,10 @@
  *    the token after it.
  *  - On Linux, `materials-opaque` when the frame-time probe turned blur off on this device
  *    (design/frame-probe.ts, `jade.motion-ladder.v1`), so materials are opaque from the first
- *    paint rather than from the first screen change, when the probe loads.
+ *    paint rather than from the first screen change, when the probe loads. Only a fresh save counts,
+ *    by the probe's rules (MOTION-LADDER-RESET): its `build` equals index.html's
+ *    <meta name="jade-build"> (vite.config.ts) and its `savedAt` is at most 14 days old and not in
+ *    the future. Any other save waits for the probe, which measures the device again.
  *
  * Kept a separate file on purpose: Tauri's release build gives every <style> a nonce (and every
  * inline <script> a hash), and a nonce in style-src turns 'unsafe-inline' off, which would block
@@ -54,11 +57,21 @@
     }
   }
 
+  // The probe's LADDER_MAX_AGE_MS (app/src/design/frame-budget.ts); window-background.test.ts
+  // checks that the two numbers are equal.
+  const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+
   function opaque() {
     try {
       if (/Mac|iPhone|iPad|Win/i.test(window.navigator.userAgent)) return false;
       const value = JSON.parse(window.localStorage.getItem("jade.motion-ladder.v1"));
-      return value !== null && typeof value === "object" && value.opaque === true;
+      if (value === null || typeof value !== "object" || value.opaque !== true) return false;
+      const meta = document.querySelector('meta[name="jade-build"]');
+      const build = meta ? meta.getAttribute("content") : null;
+      if (build === null || value.build !== build) return false;
+      if (typeof value.savedAt !== "number") return false;
+      const age = Date.now() - value.savedAt;
+      return age >= 0 && age <= MAX_AGE_MS;
     } catch {
       return false;
     }
