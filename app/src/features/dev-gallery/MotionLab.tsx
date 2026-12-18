@@ -43,7 +43,9 @@ function ProbeReadout({
     ...(blur === undefined ? [] : [["Blur", blur] as [string, string]]),
   ];
   return (
-    <dl className={`grid gap-3 ${blur === undefined ? "grid-cols-4" : "grid-cols-5"}`}>
+    // Five columns for both readouts, so the card's Worst, Median, Frames and Level sit under the
+    // screen's (the card readout has no Blur item).
+    <dl className="grid grid-cols-5 gap-3">
       {rows.map(([label, value]) => (
         <div key={label} className="flex flex-col">
           <dt className="text-fine text-label-2">{label}</dt>
