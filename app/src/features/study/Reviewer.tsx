@@ -34,7 +34,7 @@ import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { IconButton } from "../../design/primitives/IconButton";
 import { Kbd } from "../../design/primitives/Kbd";
-import { RATING_FILL, SessionBar } from "../../design/primitives/Progress";
+import { SessionBar } from "../../design/primitives/Progress";
 import { Skeleton } from "../../design/primitives/Skeleton";
 import { Tooltip } from "../../design/primitives/Tooltip";
 import { useOptionalAppearance } from "../../design/theme";
@@ -70,6 +70,7 @@ import {
   trackKeyboardFocus,
 } from "./keys";
 import { markNextShown } from "./perf";
+import { RATING_FILL } from "./rating-fill";
 import type { SlotIndex, StudySession, StudySnapshot } from "./session";
 import { STUDY_STRINGS } from "./strings";
 
@@ -99,12 +100,15 @@ const BLANK_CARD: RenderedCard = {
  * `--study-answer-margin` token (tokens.css), read at run time. The token is a `calc()`, and a
  * custom property's computed value keeps it unevaluated ("calc(4px * 2)"), so the card area takes
  * it as its `scroll-padding-top`, which the browser resolves to px. Without a stylesheet (jsdom)
- * that is empty: the token's value today, 8.
+ * that is empty: then `ANSWER_MARGIN`.
  */
 function answerMargin(area: HTMLElement): number {
   const px = parseFloat(getComputedStyle(area).scrollPaddingTop);
-  return Number.isNaN(px) ? 8 : px;
+  return Number.isNaN(px) ? ANSWER_MARGIN : px;
 }
+
+/** `--study-answer-margin` at text scale 1, in px (answer-margin.test.ts keeps the two equal). */
+export const ANSWER_MARGIN = 8;
 
 /** The next card fades in over the card duration (§2.5: within 120 ms, no movement). */
 const SLOT_FADE_IN = "transition-opacity duration-(--motion-dur-card) ease-fade";
@@ -310,12 +314,7 @@ export function AnswerBar({
           data-show-answer=""
         >
           {STUDY_STRINGS.showAnswer}
-          <kbd
-            aria-hidden="true"
-            className="rounded-xs px-1 font-sans text-fine font-normal text-current ring-1 ring-current ring-inset"
-          >
-            {STUDY_STRINGS.keys.space}
-          </kbd>
+          <Kbd keys={[STUDY_STRINGS.keys.space]} variant="onButton" aria-hidden="true" />
         </Button>
       </div>
       <div
@@ -374,7 +373,7 @@ export function AnswerBar({
                 {name}
               </span>
               <span aria-hidden="true" data-line="key" className="text-fine text-label-2">
-                <kbd className="font-sans tabular-nums">{key}</kbd>
+                <Kbd keys={[key]} variant="plain" />
               </span>
             </button>
           );
@@ -405,9 +404,12 @@ function CardStage({
   onKey,
   onAnswerTop,
   frameRef,
+  hostRef,
   tts,
 }: {
   frameRef: RefObject<CardFrameHandle | null>;
+  /** The card host, the parent's: the reveal scroll measures from it. */
+  hostRef: RefObject<HTMLDivElement | null>;
   tts: TtsEngine;
   snap: StudySnapshot;
   scheme: "light" | "dark";
@@ -418,7 +420,6 @@ function CardStage({
   onAnswerTop: (top: number) => void;
 }) {
   const [heights, setHeights] = useState<[number, number, number]>([0, 0, 0]);
-  const hostRef = useRef<HTMLDivElement>(null);
   // The card each slot's frame last reported drawn (fonts, images and size included).
   const [drawn, setDrawn] = useState<
     [RenderedCard | null, RenderedCard | null, RenderedCard | null]
@@ -647,6 +648,7 @@ export function Reviewer({
   const platform: CardPlatform = appearance?.resolved.platform ?? "linux";
   const fontScale = appearance?.resolved.textScale ?? 1;
   const frameRef = useRef<CardFrameHandle>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const bus = useCommandBus();
   useLeechNotice(session);
@@ -765,7 +767,7 @@ export function Reviewer({
     const el = scroller.current;
     if (!el || answerAt?.seq !== snap.shownSeq) return;
     if (scrolledFor.current === snap.shownSeq) return;
-    const host = el.querySelector("[data-card-host]");
+    const host = hostRef.current;
     const hostTop = host ? host.getBoundingClientRect().top - el.getBoundingClientRect().top : 0;
     const answerInView = hostTop + answerAt.top;
     if (answerInView <= el.clientHeight * 0.6) return;
@@ -875,7 +877,7 @@ export function Reviewer({
           {countsKnown && (
             <SessionBar
               value={progress}
-              last={snap.lastRating}
+              last={snap.lastRating === null ? undefined : RATING_FILL[snap.lastRating]}
               label={STUDY_STRINGS.sessionProgress}
             />
           )}
@@ -965,6 +967,7 @@ export function Reviewer({
                 fontScale={fontScale}
                 onAnswerTop={onAnswerTop}
                 frameRef={frameRef}
+                hostRef={hostRef}
                 tts={tts}
                 onKey={(k) => {
                   if (limit.open || sheetOpen) return;

@@ -133,6 +133,47 @@ describe("RadioGroup", () => {
     await user.click(screen.getByRole("radio", { name: "Order added" }));
     expect(onChange).toHaveBeenLastCalledWith("due");
   });
+
+  // AW-CLEAN-b1: the grouped variant (§3 grouped form): a row list with hairlines between rows.
+  const listOf = (group: HTMLElement) => group.querySelector("label")?.parentElement ?? null;
+
+  it("grouped: the list has no gap and draws hairlines; each Radio is a form row", () => {
+    render(
+      <RadioGroup aria-label="Format" variant="grouped" defaultValue="a">
+        <Radio value="a" label="A" />
+        <Radio value="b" label="B" />
+      </RadioGroup>,
+    );
+    const group = screen.getByRole("radiogroup", { name: "Format" });
+    const list = listOf(group);
+    expect(list).not.toBeNull();
+    expect(list?.className.split(" ").filter((c) => /^gap(-|$)/.test(c))).toEqual([]);
+    expect(list).toHaveClass("flex", "flex-col", "divide-y", "divide-separator");
+    const rows = group.querySelectorAll("label");
+    expect(rows).toHaveLength(2);
+    rows.forEach((row) => {
+      expect(row).toHaveClass("w-full", "min-h-(--row-list)", "px-3", "py-2");
+    });
+  });
+
+  it("default variant keeps its exact classes (guard)", () => {
+    render(
+      <RadioGroup aria-label="Order" defaultValue="a">
+        <Radio value="a" label="A" />
+        <Radio value="b" label="B" disabled />
+      </RadioGroup>,
+    );
+    const group = screen.getByRole("radiogroup", { name: "Order" });
+    expect(group.getAttribute("class")).toBe("flex flex-col gap-2");
+    expect(listOf(group)?.getAttribute("class")).toBe("flex gap-2 flex-col");
+    const [a, b] = group.querySelectorAll("label");
+    expect(a?.getAttribute("class")).toBe(
+      "inline-flex cursor-default items-center gap-2 text-ui text-label",
+    );
+    expect(b?.getAttribute("class")).toBe(
+      "inline-flex cursor-default items-center gap-2 text-ui text-label-disabled",
+    );
+  });
 });
 
 describe("SegmentedControl", () => {
