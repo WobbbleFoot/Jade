@@ -127,6 +127,37 @@ function slotMotion(role: SlotRole, fade = true): { className: string; style: CS
     : { className: "transition-none", style: { opacity: 0 } };
 }
 
+/** A card probe's cap is this many times the fade's duration (DESIGN_SYSTEM §2.5). */
+const FADE_CAP_FACTOR = 10;
+/** The cap when no duration can be read: 10 × the 100 ms card fade. */
+const FADE_CAP_FALLBACK_MS = 1000;
+
+/** The longest duration in a CSS time list ("0.1s", "100ms, 0s"); null when none parses. */
+function longestMs(value: string): number | null {
+  let longest: number | null = null;
+  for (const part of value.split(",")) {
+    const m = /^\s*(\d*\.?\d+)(ms|s)\s*$/.exec(part);
+    if (!m) continue;
+    const ms = Number(m[1]) * (m[2] === "s" ? 1000 : 1);
+    longest = Math.max(longest ?? 0, ms);
+  }
+  return longest;
+}
+
+/**
+ * How long a card probe may run on `slot` before it is ended: 10 × the slot's computed transition
+ * duration, read after the commit; 0 when that duration is 0 (no fade). If it can't be read,
+ * 10 × `--motion-dur-card`, else 1 s.
+ */
+function fadeCapMs(slot: HTMLElement): number {
+  const own = longestMs(getComputedStyle(slot).transitionDuration);
+  if (own !== null) return own * FADE_CAP_FACTOR;
+  const token = longestMs(
+    getComputedStyle(document.documentElement).getPropertyValue("--motion-dur-card"),
+  );
+  return token ? token * FADE_CAP_FACTOR : FADE_CAP_FALLBACK_MS;
+}
+
 /** The card level before the probe module is in: the fade (frame-probe's `CARD_FADE`). */
 const CARD_FADE_LEVEL = 1;
 const noMotionState = () => () => undefined;
@@ -140,7 +171,9 @@ const noMotionState = () => () => undefined;
  * is when its opacity transition starts) and stops one frame after that slot's opacity transition
  * ends. It counts (`ran`) only if the card was drawn by then: a card still behind the placeholder
  * when its fade ended was never seen fading, so its frames time the card's loading, not the fade.
- * A newer switch, a cancelled transition or unmounting stops it uncounted. At most one runs.
+ * A newer switch, a cancelled transition, a hidden window or unmounting stops it uncounted; a slot
+ * with no transition duration isn't timed, and a fade whose end never comes is capped
+ * (`fadeCapMs`). At most one runs.
  */
 function useCardProbe(
   active: SlotIndex,
@@ -185,36 +218,62 @@ function useCardProbe(
     const slot = slots.current[active];
     // At card level 0 nothing fades, so there is nothing to time.
     if (!module || !fade || !slot) return;
+    // No transition to wait for (a zero duration): nothing fades, so nothing is timed.
+    const cap = fadeCapMs(slot);
+    if (cap === 0) return;
     const stop = module.probeCard();
     const listening = new AbortController();
+    const { signal } = listening;
     let frame = 0;
+    let started = false;
+    let ended = false;
+    const drawnNow = () => shown.current.active === active && shown.current.showing;
     const finish = (ran: boolean) => {
       if (running.current !== finish) return;
       running.current = null;
       listening.abort();
       cancelAnimationFrame(frame);
+      clearTimeout(timer);
       stop(ran);
     };
+    // The cap: a fade whose events never come must not keep the probe's frame loop going. A fade
+    // that started is timed (its frames were real, only slow); one that never started is not.
+    const timer = setTimeout(() => {
+      finish(started && drawnNow());
+    }, cap);
     const fadeEvent = (event: Event) =>
       event.target === slot && (event as TransitionEvent).propertyName === "opacity";
+    const onStart = (event: Event) => {
+      if (fadeEvent(event)) started = true;
+    };
+    slot.addEventListener("transitionrun", onStart, { signal });
+    slot.addEventListener("transitionstart", onStart, { signal });
     slot.addEventListener(
       "transitionend",
       (event) => {
-        if (!fadeEvent(event)) return;
-        listening.abort();
+        if (!fadeEvent(event) || ended) return;
+        ended = true;
         // One more frame: the fade's last frame is painted before the probe stops.
         frame = requestAnimationFrame(() => {
-          finish(shown.current.active === active && shown.current.showing);
+          finish(drawnNow());
         });
       },
-      { signal: listening.signal },
+      { signal },
     );
     slot.addEventListener(
       "transitioncancel",
       (event) => {
         if (fadeEvent(event)) finish(false);
       },
-      { signal: listening.signal },
+      { signal },
+    );
+    // A hidden window pauses frames: end the change at once, uncounted, with nothing left running.
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.visibilityState === "hidden") finish(false);
+      },
+      { signal },
     );
     running.current = finish;
   }, [active, fade, slots, shown]);

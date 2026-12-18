@@ -616,3 +616,102 @@ describe("opaque materials (§2.4)", () => {
     expect(opaque.get("--material-blur")).toBe("none");
   });
 });
+
+describe("a hidden window (rAF paused) is never slow frames", () => {
+  let visibility: DocumentVisibilityState = "visible";
+  const setVisibility = (next: DocumentVisibilityState) => {
+    visibility = next;
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  /** Frames 0 and 16, the window hidden for 5 s, then frames again: one 5 s gap. */
+  function hiddenChange(stopOf: () => (ran: boolean) => void) {
+    const clock = fakeFrames();
+    const stop = stopOf();
+    clock.frame(0);
+    clock.frame(16);
+    setVisibility("hidden");
+    setVisibility("visible");
+    clock.frame(5016);
+    clock.frame(5032);
+    stop(true);
+  }
+  const SLOW = [0, 50, 100, 150];
+
+  let info: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    visibility = "visible";
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+    resetLadder();
+    info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(document, "visibilityState");
+    resetLadder();
+  });
+
+  it("measureFrames marks a sample hidden when the window hid during it, or was hidden at its start", () => {
+    const clock = fakeFrames();
+    const during = measureFrames();
+    clock.frame(0);
+    setVisibility("hidden");
+    setVisibility("visible");
+    clock.frame(16);
+    expect(during.stop()).toEqual({ worst: 16, median: 16, frames: 1, hidden: true });
+
+    visibility = "hidden";
+    const atStart = measureFrames();
+    expect(atStart.stop().hidden).toBe(true);
+  });
+
+  it("measureFrames leaves a sample that never saw the window hidden unmarked, and stops listening at stop", () => {
+    const add = vi.spyOn(document, "addEventListener");
+    const remove = vi.spyOn(document, "removeEventListener");
+    const clock = fakeFrames();
+    const probe = measureFrames();
+    clock.frame(0);
+    clock.frame(16);
+    const sample = probe.stop();
+    expect(sample.hidden).toBeUndefined();
+    const listener = add.mock.calls.find(([type]) => type === "visibilitychange")?.[1];
+    expect(listener).toBeTypeOf("function");
+    expect(remove).toHaveBeenCalledWith("visibilitychange", listener);
+    // Hidden after the stop: the stopped sample's listener is gone, a new one starts clean.
+    setVisibility("hidden");
+    setVisibility("visible");
+    const next = measureFrames();
+    expect(next.stop().hidden).toBeUndefined();
+  });
+
+  it("probeScreen records nothing for a change during which the window was hidden", () => {
+    const before = motionState();
+    for (let i = 0; i < 3; i++) hiddenChange(() => probeScreen("today", "deck"));
+    expect(ladder.level).toBe(3);
+    expect(motionState()).toBe(before);
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it("probeCard records nothing for a change during which the window was hidden", () => {
+    const before = motionState();
+    for (let i = 0; i < 3; i++) hiddenChange(probeCard);
+    expect(ladder.card).toBe(1);
+    expect(motionState()).toBe(before);
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it("slow changes that never saw the window hidden still record and step down", () => {
+    for (let i = 0; i < 3; i++) {
+      const clock = fakeFrames();
+      const stopScreen = probeScreen("today", "deck");
+      const stopCard = probeCard();
+      for (const t of SLOW) clock.frame(t);
+      stopScreen(true);
+      stopCard(true);
+    }
+    expect(ladder.level).toBe(2);
+    expect(ladder.card).toBe(0);
+    expect(info).toHaveBeenCalledTimes(6);
+  });
+});

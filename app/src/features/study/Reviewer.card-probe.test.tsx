@@ -54,6 +54,10 @@ function fakeFrames() {
       waiting = new Map();
       for (const cb of now.values()) cb(t);
     },
+    /** How many callbacks wait for the next frame. */
+    get waiting() {
+      return waiting.size;
+    },
   };
 }
 
@@ -113,13 +117,39 @@ function transition(type: "transitionend" | "transitioncancel", el = slot("activ
   });
 }
 
+/** jsdom's own `getComputedStyle`, before any spy. */
+const realComputedStyle = window.getComputedStyle.bind(window);
+
+/** `getComputedStyle`, with `el` computing `transitionDuration` as `duration` when given. */
+function computedDuration(pick: (el: Element) => string | null) {
+  vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+    const style = realComputedStyle(el, pseudo);
+    const duration = pick(el);
+    if (duration === null) return style;
+    return new Proxy(style, {
+      get: (target, key) =>
+        key === "transitionDuration" ? duration : (Reflect.get(target, key) as unknown),
+    });
+  });
+}
+
 beforeEach(() => {
   fake.probes.splice(0);
   fake.setCardLevel(1);
+  // jsdom has no stylesheet, so every element computes "0s": a slot with the fade class computes
+  // the card duration (`--motion-dur-card`, 100 ms) as the browser does.
+  computedDuration((el) =>
+    el instanceof HTMLElement &&
+    el.hasAttribute("data-slot-role") &&
+    el.className.includes("duration-(--motion-dur-card)")
+      ? "0.1s"
+      : null,
+  );
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("Study's card changes and the frame probe", () => {
@@ -211,5 +241,148 @@ describe("Study's card changes and the frame probe", () => {
     });
     expect(slot("active").className).not.toMatch(/transition-opacity/);
     expect(slot("active").className.split(/\s+/)).toContain("transition-none");
+  });
+
+  describe("a hidden window and the cap (round 2)", () => {
+    /** The switch's timers are fake: the cap fires only when advanced. */
+    const fakeTimers = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    /** A transition event on the active slot. */
+    const fire = (type: string) => {
+      const event = new Event(type, { bubbles: true });
+      Object.defineProperty(event, "propertyName", { value: "opacity" });
+      act(() => {
+        slot("active").dispatchEvent(event);
+      });
+    };
+    /** The next slot (active after the switch) computes this transition duration. */
+    const nextDuration = (duration: string) => {
+      const next = slot("next");
+      computedDuration((el) => (el === next ? duration : null));
+    };
+    let visibility: DocumentVisibilityState = "visible";
+    beforeEach(() => {
+      visibility = "visible";
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => visibility,
+      });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(document, "visibilityState");
+    });
+
+    it("a hidden window ends the change at once, uncounted; a late transitionend changes nothing", async () => {
+      await mount();
+      draw("active");
+      draw("next");
+      await answerGood();
+      expect(fake.probes).toEqual([[]]);
+      act(() => {
+        visibility = "hidden";
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(fake.probes).toEqual([[false]]);
+      const frames = fakeFrames();
+      transition("transitionend");
+      frames.frame();
+      expect(fake.probes).toEqual([[false]]);
+      expect(frames.waiting).toBe(0);
+    });
+
+    it("with no transition events at all, the cap ends it uncounted and asks for no frame", async () => {
+      await mount();
+      draw("active");
+      draw("next");
+      const frames = fakeFrames();
+      fakeTimers();
+      await answerGood();
+      expect(fake.probes).toEqual([[]]);
+      // 10 × the 100 ms card fade.
+      act(() => {
+        vi.advanceTimersByTime(999);
+      });
+      expect(fake.probes).toEqual([[]]);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(fake.probes).toEqual([[false]]);
+      expect(frames.waiting).toBe(0);
+    });
+
+    it("a fade that started but never ended is timed at the cap when the card shows", async () => {
+      await mount();
+      draw("active");
+      draw("next");
+      fakeTimers();
+      await answerGood();
+      fire("transitionrun");
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(fake.probes).toEqual([[true]]);
+    });
+
+    it("the cap is 10 × the slot's longest computed duration", async () => {
+      await mount();
+      draw("active");
+      draw("next");
+      nextDuration("0.1s, 300ms");
+      fakeTimers();
+      await answerGood();
+      fire("transitionstart");
+      act(() => {
+        vi.advanceTimersByTime(2999);
+      });
+      expect(fake.probes).toEqual([[]]);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(fake.probes).toEqual([[true]]);
+    });
+
+    it("a duration that can't be read caps at 10 × --motion-dur-card, else 1 s", async () => {
+      await mount();
+      draw("active");
+      draw("next");
+      nextDuration("");
+      fakeTimers();
+      await answerGood();
+      act(() => {
+        vi.advanceTimersByTime(999);
+      });
+      expect(fake.probes).toEqual([[]]);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(fake.probes).toEqual([[false]]);
+    });
+
+    it("a slot whose computed duration is 0 starts no probe", async () => {
+      await mount();
+      draw("active");
+      draw("next");
+      nextDuration("0s");
+      await answerGood();
+      expect(fake.probes).toHaveLength(0);
+    });
+
+    it("a normal transitionend before the cap stops once, and the cap is cleared", async () => {
+      await mount();
+      draw("active");
+      draw("next");
+      const frames = fakeFrames();
+      fakeTimers();
+      await answerGood();
+      // The cap is one of the timers waiting (the undo chip's 5 s is another).
+      const timers = vi.getTimerCount();
+      transition("transitionend");
+      frames.frame();
+      expect(fake.probes).toEqual([[true]]);
+      expect(vi.getTimerCount()).toBe(timers - 1);
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(fake.probes).toEqual([[true]]);
+    });
   });
 });
