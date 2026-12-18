@@ -163,6 +163,13 @@ export const CONTROL_SECTIONS: GallerySection[] = [
             <Radio value="l" label="Large" />
           </RadioGroup>
         </Variant>
+        <Variant label="grouped (form rows)">
+          <RadioGroup aria-label="Format" variant="grouped" defaultValue="apkg">
+            <Radio value="apkg" label="Deck package" />
+            <Radio value="csv" label="Plain text" />
+            <Radio value="off" label="Unavailable" disabled />
+          </RadioGroup>
+        </Variant>
       </>
     ),
   },

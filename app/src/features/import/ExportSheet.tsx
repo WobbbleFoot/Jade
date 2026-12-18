@@ -66,13 +66,6 @@ const DEFAULT_CSV: CsvOpts = {
   withGuid: false,
 };
 
-/**
- * Radio choices as rows of the sheet tile (§3 grouped form): the inner list drops its gap, and each
- * row takes the form row's height and inset with a hairline above all but the first.
- */
-const RADIO_LIST = "[&>div]:gap-0";
-const RADIO_ROW = "w-full min-h-(--row-list) px-3 py-2 border-t border-separator first:border-t-0";
-
 function scopeOf(target: ExportTarget, choice: ScopeChoice): ExportScope {
   if (choice === "collection" || target.kind === "collection") return "wholeCollection";
   return target.kind === "deck" ? { deck: target.deckId } : { notes: target.noteIds };
@@ -240,16 +233,14 @@ function ExportForm({
             aria-label={E.scope}
             value={choice}
             onValueChange={setChoice}
-            className={RADIO_LIST}
+            variant="grouped"
           >
             <Radio
               value="collection"
-              className={RADIO_ROW}
               label={<span className="text-reading">{E.scopeCollection}</span>}
             />
             <Radio
               value="target"
-              className={RADIO_ROW}
               label={
                 <span className="text-reading">
                   {target.kind === "deck"
@@ -266,13 +257,12 @@ function ExportForm({
           aria-label={E.format}
           value={format}
           onValueChange={setWanted}
-          className={RADIO_LIST}
+          variant="grouped"
         >
           {formats.map((f) => (
             <Radio
               key={f}
               value={f}
-              className={RADIO_ROW}
               label={
                 <span className="flex flex-col">
                   <span className="text-reading">{E.formats[f]}</span>

@@ -6,10 +6,13 @@
  *     <Radio value="due" label={t("order.due")} />
  *     <Radio value="random" label={t("order.random")} />
  *   </RadioGroup>
+ *
+ * `variant="grouped"` lays the choices out as rows of a grouped form (§3): the list drops its gap
+ * and draws a hairline between rows, and each Radio takes the form row's height and inset.
  */
 import { Radio as BaseRadio } from "@base-ui/react/radio";
 import { RadioGroup as BaseRadioGroup } from "@base-ui/react/radio-group";
-import { type ReactNode, useId } from "react";
+import { createContext, type ReactNode, useContext, useId } from "react";
 import { cx } from "./cx";
 
 export interface RadioGroupProps<V extends string = string> {
@@ -24,9 +27,18 @@ export interface RadioGroupProps<V extends string = string> {
   /** Layout only; arrow keys work in both directions. Default vertical. */
   orientation?: "vertical" | "horizontal" | undefined;
   name?: string | undefined;
+  /** `grouped`: rows of a grouped form with hairlines between them (vertical only). */
+  variant?: "default" | "grouped" | undefined;
   children: ReactNode;
   className?: string | undefined;
 }
+
+/** The grouped list: no gap, a hairline between rows. */
+export const RADIO_LIST_GROUPED = "flex flex-col divide-y divide-separator";
+/** A Radio inside a grouped list: the form row's height and inset. */
+export const RADIO_ROW_GROUPED = "w-full min-h-(--row-list) px-3 py-2";
+
+const RadioVariantContext = createContext<"default" | "grouped">("default");
 
 export function RadioGroup<V extends string = string>({
   value,
@@ -36,6 +48,7 @@ export function RadioGroup<V extends string = string>({
   disabled,
   orientation = "vertical",
   name,
+  variant = "default",
   children,
   className,
   ...aria
@@ -64,12 +77,16 @@ export function RadioGroup<V extends string = string>({
         </div>
       )}
       <div
-        className={cx(
-          "flex gap-2",
-          orientation === "vertical" ? "flex-col" : "flex-row flex-wrap gap-x-4",
-        )}
+        className={
+          variant === "grouped"
+            ? RADIO_LIST_GROUPED
+            : cx(
+                "flex gap-2",
+                orientation === "vertical" ? "flex-col" : "flex-row flex-wrap gap-x-4",
+              )
+        }
       >
-        {children}
+        <RadioVariantContext.Provider value={variant}>{children}</RadioVariantContext.Provider>
       </div>
     </BaseRadioGroup>
   );
@@ -95,11 +112,13 @@ export function Radio<V extends string = string>({
   disabled,
   className,
 }: RadioProps<V>) {
+  const grouped = useContext(RadioVariantContext) === "grouped";
   return (
     <label
       className={cx(
         "inline-flex cursor-default items-center gap-2 text-ui",
         disabled ? "text-label-disabled" : "text-label",
+        grouped && RADIO_ROW_GROUPED,
         className,
       )}
     >
