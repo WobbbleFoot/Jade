@@ -16,7 +16,7 @@ The full event record is `docs/orchestration/notes/apple-designer-log.md` (appen
 
 ### Step A: AW-CLEAN (P19.10): DONE (a 4ed52f2a, b 757c0fb2, c 19477ec0; all CI green, unlocked).
 
-### Step B: AW-MOTION-c (P19.06c): BUILT, SLOTTED, REPORTED; HOLD until the NEXT master grants MERGE-LOCK (master [d69ce4] handed over ~12:50Z; review is in MASTER_HANDOFF §3; his lean: one merge OK, ladder reset = small follow-up before v1)
+### Step B: AW-MOTION-c (P19.06c): MERGED 3357d698, CI 50351696364 green, MERGE-UNLOCK sent. Owner spot-check list given. NEXT: MOTION-LADDER-RESET (plan 25, PLAN-OK + vite.config.ts 2-line grant; branch agent/apple-designer/MOTION-LADDER-RESET from 3357d698; helper r1 in c1-frame)
 - Branch `agent/apple-designer/AW-MOTION-c` in THIS worktree: code head 132b9c17 (main 1c6f54cd merged in), docs head after it. Report `reports/AW-MOTION-c.md` (final). Parts merged: m1 f349ea46, m2 0289ce70, m3 1bcbb331, m4 3e472e97, m5 853496e9 + 095fa07d, m6 f7092d94 + card-frames testMatch; my spec fix (card-frames waits for the user's case) + motion-lab baselines 76a72edb; DESIGN_SYSTEM §2.4/§2.5/§5.3.
 - Helper worktrees used (all clean, branches merged into the step branch): c1-frame m1, c1-e2e m2, c1-bar m3, c1-answer m4, c1-fmt m5. c1-head is on CUSTOM-SCRIPT-UI-pics (merged to main; free).
 - Next: on APPROVE + MERGE-LOCK run §12 (below). If main moved again: merge it in, marker grep on merged files, re-gate (tsc both configs, vitest touched dirs, quick, G7; e2e/nav both projects if app-frame changed). Then MERGED + watch CI + MERGE-UNLOCK. Then give the owner the 5-item spot-check list from the report (plain words, ET times).
