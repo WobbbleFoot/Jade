@@ -46,6 +46,7 @@ These are in Anki but not in Jade v1. The owner chose to ship v1 without them (A
 | EXPORT-CARDS-TEXT | Export › "Cards in Plain Text". | Exports .apkg, .colpkg and "Notes in Plain Text". | `crates/core` export plus the export sheet. |
 | FIND-REPLACE-WHOLE | Find and Replace with "Selected notes only" switched off runs over the whole collection. | Find and Replace works on the selected notes only. | `app/src/features/browser/BulkDialogs.tsx`; core find-replace already takes note ids. |
 | HELP-AND-SHORTCUTS | Help opens the manual; Anki has no shortcuts sheet. | Help and Keyboard Shortcuts are hidden in v1 (they had no handler). | `app/src/platform/actions.json`; menu in `app/src-tauri/src/shell/menu.rs`. Help could open `docs/MANUAL.md`. |
+| CARD-ZOOM-PER-NOTETYPE | Not in Anki: Anki's zoom is window-wide and not remembered, as Jade's v1 Zoom is. Proposed in an earlier DESIGN_SYSTEM draft: card content zooms on its own, remembered per note type. | Zoom scales the whole window (MENU-ZOOM, A-V1-GAPS). | A per-note-type store, plus the card frame in Study and the Browse preview. |
 
 ## Translations
 
