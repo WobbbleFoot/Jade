@@ -1,0 +1,215 @@
+// Study's card changes and the frame probe (DESIGN_SYSTEM §2.5 "Frame-time probe and the degrade
+// ladder", §5.3 "Next card"; AW-MOTION-c-m2): each next-card fade is timed, and at card level 0 the
+// next card swaps in at once, untimed. The probe module is faked; frames are fake (no real time).
+import { act, fireEvent, screen } from "@testing-library/react";
+import { renderThemed } from "../../design/testing";
+import { Reviewer } from "./Reviewer";
+import { StudySession } from "./session";
+import { fakeApi } from "./test-fixtures";
+
+const fake = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  let state = { cardLevel: 1 };
+  /** Each probe started, with the `ran` of every call to its stop. */
+  const probes: boolean[][] = [];
+  return {
+    probes,
+    setCardLevel(cardLevel: number) {
+      state = { cardLevel };
+      for (const listener of listeners) listener();
+    },
+    module: {
+      probeCard: () => {
+        const calls: boolean[] = [];
+        probes.push(calls);
+        return (ran: boolean) => {
+          calls.push(ran);
+        };
+      },
+      motionState: () => state,
+      onMotionState: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    },
+  };
+});
+
+vi.mock("../../design/frame-probe", () => fake.module);
+
+/** A fake animation-frame clock: `frame()` runs the callbacks waiting for the next frame. */
+function fakeFrames() {
+  let waiting = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    waiting.set(++id, cb);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (handle: number) => {
+    waiting.delete(handle);
+  });
+  return {
+    frame(t = 0) {
+      const now = waiting;
+      waiting = new Map();
+      for (const cb of now.values()) cb(t);
+    },
+  };
+}
+
+async function flush() {
+  await act(async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  });
+}
+
+async function mount(count = 4) {
+  const f = fakeApi(count);
+  const session = new StudySession(f.api);
+  const utils = renderThemed(<Reviewer session={session} deckName="Spanish::Verbs" />);
+  await act(() => session.start());
+  await flush();
+  return { ...f, session, ...utils };
+}
+
+const slot = (role: string) => {
+  const el = document.querySelector<HTMLElement>(`[data-slot-role="${role}"]`);
+  if (!el) throw new Error(`no ${role} slot`);
+  return el;
+};
+
+/** The frame in a slot says its card is drawn (as the REVIEWER-SHOT-STABLE tests do). */
+function draw(role: string) {
+  const frame = slot(role).querySelector("iframe");
+  const win = frame?.contentWindow;
+  if (!win) throw new Error(`no ${role} frame`);
+  const sent = vi.spyOn(win, "postMessage");
+  const post = (data: object) => {
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", { data, source: win }));
+    });
+  };
+  post({ v: 1, type: "ready" });
+  const seq = sent.mock.calls
+    .map((c) => c[0] as { type: string; payload?: { seq: number } })
+    .filter((m) => m.type === "render")
+    .at(-1)?.payload?.seq;
+  post({ v: 1, type: "drawn", seq, height: 89, answerTop: null });
+}
+
+/** Reveal, then Good: the active slot switches to the next card. */
+async function answerGood() {
+  fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Good\b/ }));
+  await flush();
+}
+
+/** The active slot's opacity transition ends (or is cancelled). */
+function transition(type: "transitionend" | "transitioncancel", el = slot("active")) {
+  const event = new Event(type, { bubbles: true });
+  Object.defineProperty(event, "propertyName", { value: "opacity" });
+  act(() => {
+    el.dispatchEvent(event);
+  });
+}
+
+beforeEach(() => {
+  fake.probes.splice(0);
+  fake.setCardLevel(1);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("Study's card changes and the frame probe", () => {
+  it("times one probe per card switch, stopped once with ran=true a frame after the fade ends", async () => {
+    await mount();
+    draw("active");
+    draw("next");
+    expect(fake.probes).toHaveLength(0);
+    await answerGood();
+    expect(fake.probes).toEqual([[]]);
+    const frames = fakeFrames();
+    // Another property's transition, or a bubbled one from inside the slot, is not the fade.
+    const other = new Event("transitionend", { bubbles: true });
+    Object.defineProperty(other, "propertyName", { value: "transform" });
+    act(() => {
+      slot("active").dispatchEvent(other);
+    });
+    transition("transitionend", slot("active").querySelector("iframe") ?? slot("active"));
+    frames.frame();
+    expect(fake.probes).toEqual([[]]);
+    transition("transitionend");
+    // Not yet: the probe takes one more frame after the fade.
+    expect(fake.probes).toEqual([[]]);
+    frames.frame();
+    expect(fake.probes).toEqual([[true]]);
+    transition("transitionend");
+    frames.frame();
+    expect(fake.probes).toEqual([[true]]);
+  });
+
+  it("a second switch before the fade ends stops the first uncounted and times the new card", async () => {
+    await mount();
+    draw("active");
+    draw("next");
+    await answerGood();
+    await answerGood();
+    expect(fake.probes).toEqual([[false], []]);
+  });
+
+  it("unmounting mid-fade stops the probe uncounted", async () => {
+    const t = await mount();
+    draw("active");
+    draw("next");
+    await answerGood();
+    t.unmount();
+    expect(fake.probes).toEqual([[false]]);
+  });
+
+  it("a cancelled fade stops the probe uncounted", async () => {
+    await mount();
+    draw("active");
+    draw("next");
+    await answerGood();
+    transition("transitioncancel");
+    expect(fake.probes).toEqual([[false]]);
+  });
+
+  it("a card still behind the placeholder when its fade ends is not counted", async () => {
+    await mount();
+    draw("active");
+    // The next card's frame never says drawn: the placeholder shows through the fade.
+    await answerGood();
+    expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+    const frames = fakeFrames();
+    transition("transitionend");
+    frames.frame();
+    expect(fake.probes).toEqual([[false]]);
+  });
+
+  it("at card level 0 the next card swaps in at once (no fade class) and nothing is timed", async () => {
+    fake.setCardLevel(0);
+    await mount();
+    draw("active");
+    draw("next");
+    expect(slot("active").className.split(/\s+/)).toContain("transition-none");
+    expect(slot("active").className).not.toMatch(/transition-opacity|duration-|ease-fade/);
+    expect(slot("active").style.opacity).toBe("1");
+    await answerGood();
+    expect(slot("active").className.split(/\s+/)).toContain("transition-none");
+    expect(slot("active").className).not.toMatch(/transition-opacity|duration-|ease-fade/);
+    expect(fake.probes).toHaveLength(0);
+  });
+
+  it("a drop to card level 0 takes the fade off the active slot", async () => {
+    await mount();
+    expect(slot("active").className).toMatch(/transition-opacity/);
+    act(() => {
+      fake.setCardLevel(0);
+    });
+    expect(slot("active").className).not.toMatch(/transition-opacity/);
+    expect(slot("active").className.split(/\s+/)).toContain("transition-none");
+  });
+});
