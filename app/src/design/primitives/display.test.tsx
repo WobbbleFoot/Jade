@@ -50,6 +50,27 @@ describe("Kbd", () => {
     rerender(<Kbd shortcut="Mod+Z" platform="win" />);
     expect(container).toHaveTextContent("CtrlZ");
   });
+
+  // Study's two key hints (§5.3): one flat <kbd>, no chip wrapper, so the reviewer's picture holds.
+  it("onButton: one <kbd> ring hint in the label's colour, inside a filled pill", () => {
+    const { container } = render(<Kbd keys={["Space"]} variant="onButton" aria-hidden="true" />);
+    const kbds = container.querySelectorAll("kbd");
+    expect(kbds).toHaveLength(1);
+    expect(kbds[0]?.getAttribute("class")).toBe(
+      "rounded-xs px-1 font-sans text-fine font-normal text-current ring-1 ring-current ring-inset",
+    );
+    expect(kbds[0]).toHaveAttribute("aria-hidden", "true");
+    expect(kbds[0]).toHaveTextContent("Space");
+  });
+
+  it("plain: one bare <kbd> digit that takes its type from the line around it", () => {
+    const { container } = render(<Kbd keys={["3"]} variant="plain" />);
+    const kbds = container.querySelectorAll("kbd");
+    expect(kbds).toHaveLength(1);
+    expect(kbds[0]?.getAttribute("class")).toBe("font-sans tabular-nums");
+    expect(kbds[0]).not.toHaveAttribute("aria-hidden");
+    expect(kbds[0]).toHaveTextContent("3");
+  });
 });
 
 describe("Badge", () => {

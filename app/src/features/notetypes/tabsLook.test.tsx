@@ -63,6 +63,24 @@ describe("detail tabs look (AW-WORK-d2)", () => {
     expect(oldClasses("fields")).toEqual([]);
   });
 
+  it("Fields: the six toggles are rows of one grouped list with hairlines, no tile in a tile (AW-CLEAN-b3)", async () => {
+    renderThemed(<NotetypesManager />);
+    const options = await screen.findByRole("region", { name: /^Options for / });
+    const switches = within(options).getAllByRole("switch");
+    expect(switches).toHaveLength(6);
+    const groups = new Set(switches.map((s) => s.closest("[data-tile]")));
+    expect(groups.size).toBe(1);
+    const [group] = [...groups];
+    if (!group) throw new Error("the toggles aren't in a grouped list");
+    expect(group).toHaveClass("divide-y", "divide-separator");
+    // Each toggle is its own row: a direct child of the list, so a hairline sits between rows.
+    const rows = switches.map((s) => [...group.children].find((row) => row.contains(s)));
+    expect(new Set(rows).size).toBe(6);
+    expect(
+      document.querySelector("[data-screen-scroller='fields'] [data-tile] [data-tile]"),
+    ).toBeNull();
+  });
+
   it("Options uses the new type only", async () => {
     renderThemed(<NotetypesManager />);
     await userEvent.click(await screen.findByRole("tab", { name: "Options" }));

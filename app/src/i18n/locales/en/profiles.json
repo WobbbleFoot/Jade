@@ -17,7 +17,6 @@
   "profiles.backups.show": "Show in Folder",
   "profiles.backups.showFailed": "The folder couldn’t be opened.",
   "profiles.backups.showFolder": "Show Backups Folder",
-  "profiles.backups.showNamed": "Show backup from {d} in folder",
   "profiles.backups.skipped": "No changes since the last backup.",
   "profiles.common.cancel": "Cancel",
   "profiles.common.loadError": "This couldn’t be loaded. Try again in a moment.",

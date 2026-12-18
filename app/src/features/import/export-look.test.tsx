@@ -96,13 +96,36 @@ describe("Export look (AW-WORK-e4)", () => {
       expect(radios.textContent).not.toContain(name);
       const rows = radios.querySelectorAll("label");
       expect(rows.length).toBeGreaterThan(1);
-      rows.forEach((row, i) => {
+      // Hairline between rows: drawn by the grouped list (AW-CLEAN-b1), was `border-t` on rows 2+.
+      expect(rows[0]?.parentElement).toHaveClass("divide-y", "divide-separator");
+      rows.forEach((row) => {
         expect(row).toHaveClass("min-h-(--row-list)", "px-3");
-        if (i > 0) expect(row).toHaveClass("border-t");
         expect(row.querySelector(".text-reading")).not.toBeNull();
       });
     }
     expect(oldTokens()).toEqual([]);
     expect(primaries()).toBe(1);
+  });
+
+  it("scope and format radio groups are grouped; nothing reaches into the primitive (AW-CLEAN-b1)", async () => {
+    renderThemed(
+      <ExportSheet
+        open
+        onOpenChange={vi.fn()}
+        target={{ kind: "notes", noteIds: [1, 2] }}
+        api={commands}
+        files={files()}
+      />,
+    );
+    await screen.findByRole("button", { name: "Export…" });
+    for (const name of ["Include", "Format"]) {
+      const list = screen.getByRole("radiogroup", { name }).querySelector("label")?.parentElement;
+      expect(list).toHaveClass("divide-y", "divide-separator");
+      expect(list?.className.split(" ").filter((c) => /^gap(-|$)/.test(c))).toEqual([]);
+    }
+    const reaching = [...document.body.querySelectorAll("[class]")].flatMap((el) =>
+      (el.getAttribute("class") ?? "").split(/\s+/).filter((c) => c.startsWith("[&>div]")),
+    );
+    expect(reaching).toEqual([]);
   });
 });
