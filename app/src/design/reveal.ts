@@ -14,10 +14,12 @@
  * mark when the reveal is done (`REVEAL_DONE_AT`, theme.css `entry 40%`): the animation's end frame
  * is the static look, so no pixel changes, the tile never replays on a later entry, and it carries
  * no animation (nor its layer) after. A scroll restore or a resize can leave a marked tile across
- * the fold at rest, half-faded: `settleReveals` unmarks those at once (scroll-memory after a
- * restore; a ResizeObserver on the scroller). Without the observers, the mark stays (the view
+ * the fold at rest, half-faded: `settleReveals` unmarks those at once (on scroll-memory's
+ * `SCROLL_RESTORED` event after a restore; a ResizeObserver on the scroller). Without the observers, the mark stays (the view
  * timeline alone, as before).
  */
+
+import { SCROLL_RESTORED } from "../app-frame/scroll-memory";
 
 /** The y offset that `translate` and `transform` give an element (px; 0 for none). */
 function drawnOffsetY(style: CSSStyleDeclaration): number {
@@ -66,6 +68,7 @@ interface Watch {
   tiles: Set<Element>;
   entries: IntersectionObserver;
   sizes: ResizeObserver | null;
+  restored: () => void;
 }
 const watches = new WeakMap<Element, Watch>();
 const watchOf = new WeakMap<Element, Watch>();
@@ -99,7 +102,11 @@ function watch(scroller: Element): Watch {
           settleReveals(scroller);
         });
   sizes?.observe(scroller);
-  const created: Watch = { scroller, tiles: new Set(), entries, sizes };
+  const restored = () => {
+    settleReveals(scroller);
+  };
+  scroller.addEventListener(SCROLL_RESTORED, restored);
+  const created: Watch = { scroller, tiles: new Set(), entries, sizes, restored };
   watches.set(scroller, created);
   return created;
 }
@@ -114,6 +121,7 @@ function forget(el: Element): void {
   if (owner.tiles.size > 0) return;
   owner.entries.disconnect();
   owner.sizes?.disconnect();
+  owner.scroller.removeEventListener(SCROLL_RESTORED, owner.restored);
   watches.delete(owner.scroller);
 }
 

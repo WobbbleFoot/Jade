@@ -4,6 +4,7 @@
  * the fold shows its static look from its first frame, and is never read half-faded.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SCROLL_RESTORED } from "../app-frame/scroll-memory";
 import { REVEAL_DONE_AT, revealBelowFold, settleReveals } from "./reveal";
 
 /** Scroller from 0 to 500 px; each tile 250 px tall. */
@@ -289,6 +290,30 @@ describe("the reveal runs once, and then the tile carries no animation", () => {
     expect([...FakeResizeObserver.all].some((o) => scroller && o.observed.has(scroller))).toBe(
       false,
     );
+  });
+
+  it("settles when scroll memory reports a restore on the scroller", () => {
+    const tile = screenWithTile(600);
+    revealBelowFold(tile);
+    const scroller = tile.closest("[data-screen-scroller]");
+    if (!scroller) throw new Error("no screen scroller");
+    // Back put the tile across the fold.
+    drawAt(tile, FOLD - 100);
+    scroller.dispatchEvent(new Event(SCROLL_RESTORED));
+    expect(tile.hasAttribute("data-reveal")).toBe(false);
+  });
+
+  it("stops listening for restores once the scroller's last tile is gone", () => {
+    const tile = screenWithTile(600);
+    const scroller = tile.closest("[data-screen-scroller]");
+    if (!scroller) throw new Error("no screen scroller");
+    const added = vi.spyOn(scroller, "addEventListener");
+    const removed = vi.spyOn(scroller, "removeEventListener");
+    const cleanup = revealBelowFold(tile);
+    const listener = added.mock.calls.find(([type]) => type === SCROLL_RESTORED)?.[1];
+    expect(listener).toBeTypeOf("function");
+    cleanup?.();
+    expect(removed).toHaveBeenCalledWith(SCROLL_RESTORED, listener);
   });
 
   it("settleReveals on a scroller with no marked tile does nothing", () => {
