@@ -506,6 +506,7 @@ Shortcuts are defined once with a `Mod` key abstraction and rendered with the ri
 - No text under 12 px at text scale 1.
 - Text scales to 125 % without clipping or overlap.
 - Flat surfaces never cost a boundary a user needs: inputs keep their outline, and tiles gain a hairline under increased contrast (§2.3).
+- Forced colours (Windows High Contrast): every state and boundary drawn as a fill or a shadow gets a system-colour equivalent in `design/forced-colors.css` (Highlight/HighlightText for selected and checked states, ButtonBorder for control edges; system keywords only, no tokens). A control whose layered ring the system colours hide gets its ring again in Highlight (colour, width and style only, never the offset). A selected or highlighted row fills with Highlight: its contents follow the row (HighlightText), its controls keep their state fills, rings inside it use HighlightText, and fields in it go back to Field/FieldText. A state change must still change the pixels, and a control's edge must stay visible (`e2e/a11y/forced-colors.spec.ts`; P15.04d).
 
 ---
 
