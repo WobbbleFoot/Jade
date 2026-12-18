@@ -1,7 +1,13 @@
 /// <reference lib="dom" />
 import AxeBuilder from "@axe-core/playwright";
 import { type Page, expect } from "@playwright/test";
-import { AXE_DISABLED_RULES, AXE_EXCLUDE, AXE_TAGS, waitUntilSettled } from "../gallery-helpers";
+import {
+  AXE_DISABLED_RULES,
+  AXE_EXCLUDE,
+  AXE_TAGS,
+  type GalleryOpenParams,
+  waitUntilSettled,
+} from "../gallery-helpers";
 import { modKey } from "../keys";
 
 /** The three looks every screen is checked in (DESIGN_SYSTEM §7). */
@@ -23,14 +29,23 @@ export interface AppOptions {
   theme?: AppTheme;
   /** URL query, e.g. `window=about`. */
   query?: string;
+  /**
+   * The text-size preference (§2.2), seeded in the real settings store: the same value the gallery
+   * walker's "Extra Large" look passes (gallery-walker.spec.ts LOOKS). Left out: the default size.
+   */
+  textSize?: GalleryOpenParams["textSize"];
 }
 
 /** Opens the mock app with the appearance preferences seeded (the real settings store). */
-export async function openApp(page: Page, { theme = "light", query = "" }: AppOptions = {}) {
+export async function openApp(
+  page: Page,
+  { theme = "light", query = "", textSize }: AppOptions = {},
+) {
   const prefs = {
     colorScheme: theme === "dark" ? "dark" : "light",
     increaseContrast: theme === "light-hc" ? "on" : "off",
     reduceMotion: "on",
+    ...(textSize ? { textSize } : {}),
   };
   await page.addInitScript((p) => {
     localStorage.setItem("jade.appearance.v2", JSON.stringify(p));
