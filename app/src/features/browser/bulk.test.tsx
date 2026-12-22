@@ -292,6 +292,18 @@ describe("bulk actions", { timeout: 30_000 }, () => {
   it("adds tags through the dialog", async () => {
     const { s, api } = spies();
     const grid = await withSelection(api);
+    // The notes of the two selected rows: fewer than all, so a selection that grew shows.
+    const page = await commands.browserSearchPage("", "cards", "sortField", false, 0, 1000);
+    if (page.status !== "ok") throw new Error("no search results in the mock");
+    expect(grid).toHaveAttribute("aria-rowcount", String(page.data.total + 1));
+    const notesOf = async (cards: number[]) => {
+      const notes = await commands.searchNotes(`cid:${cards.join(",")}`, "none");
+      if (notes.status !== "ok") throw new Error("no notes in the mock");
+      return notes.data;
+    };
+    const selected = await notesOf(page.data.ids.slice(0, 2));
+    expect(selected.length).toBeGreaterThan(0);
+    expect((await notesOf(page.data.ids)).length).toBeGreaterThan(selected.length);
     fireEvent.keyDown(grid, { key: "A", ctrlKey: true, shiftKey: true });
     const dialog = await screen.findByRole("dialog", { name: "Add Tags" });
     await userEvent.type(
@@ -300,7 +312,7 @@ describe("bulk actions", { timeout: 30_000 }, () => {
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Add Tags" }));
     await waitFor(() => {
-      expect(s.browserAddTags).toHaveBeenCalledWith(expect.any(Array), "verbs irregular");
+      expect(s.browserAddTags).toHaveBeenCalledWith(selected, "verbs irregular");
     });
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "Add Tags" })).not.toBeInTheDocument();

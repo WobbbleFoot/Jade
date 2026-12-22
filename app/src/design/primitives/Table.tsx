@@ -395,7 +395,7 @@ export function Table<Row>({
       setAnchor(result.anchor);
       setActive(next);
       virtual.scrollToIndex(next);
-    } else if (mod && event.key.toLowerCase() === "a") {
+    } else if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "a") {
       setSelected(rangeKeys(0, rowCount - 1, getRowKey));
     } else if (event.key === " " && active >= 0) {
       const result = selectAt(selected, anchor, active, { toggle: true }, getRowKey);
