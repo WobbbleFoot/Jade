@@ -425,6 +425,24 @@ fn schema_11_preset_with_missing_keys_uses_analysis_3_6_defaults() {
     assert_eq!(set.presets[0].inner, DeckConfigInner::default());
 }
 
+/// IMPORT-PRESET-NONFINITE: schema 11 numbers may be strings, and "NaN"/"inf" parse as floats.
+#[test]
+fn schema_11_non_finite_preset_strings_take_their_defaults() {
+    let dconf = json!({"5": {
+        "id": 5, "name": "Damaged",
+        "new": {"initialFactor": "-inf"},
+        "rev": {"ivlFct": "NaN", "ease4": "inf", "hardFactor": "1.1"},
+        "desiredRetention": "NaN"
+    }})
+    .to_string();
+    let set = legacy_collection_with("UPDATE col SET dconf = ?1", &[&dconf]).unwrap();
+    let want = DeckConfigInner {
+        hard_multiplier: 1.1,
+        ..DeckConfigInner::default()
+    };
+    assert_eq!(set.presets[0].inner, want);
+}
+
 #[test]
 fn schema_11_preset_accepts_ankidroid_two_element_ints_and_legacy_names() {
     let dconf = json!({"5": {

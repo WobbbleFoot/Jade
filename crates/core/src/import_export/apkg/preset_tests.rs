@@ -8,9 +8,11 @@ use prost::Message;
 use super::answers_tests::{patched_with, try_import};
 use super::tests::{col_in, fixture};
 use super::*;
-use crate::deckconfig::DeckConfig;
+use crate::collection::CollectionBuilder;
+use crate::deckconfig::{DeckConfig, DeckConfigInner};
 use crate::import_export::foreign::OtherKind;
 use crate::import_export::foreign::proto::DeckConfigProto;
+use crate::import_export::import_colpkg;
 use crate::import_export::package::test_writer::TestDir;
 
 const OUR_OTHER: &[u8] = br#"{"myAddon":"ours"}"#;
@@ -186,4 +188,134 @@ fn undoing_an_import_over_our_preset_keeps_it() {
     let undone = col.undo().unwrap();
     assert_eq!(undone.op, Op::Import);
     assert_ours(&col, &ours);
+}
+
+// ---- IMPORT-PRESET-NONFINITE: NaN and infinity in a package's presets ----
+
+/// The fixture package with `edit` applied to "Fixture Preset"'s options.
+fn package_with(
+    dir: &TestDir,
+    name: &str,
+    edit: impl FnOnce(&mut DeckConfigProto),
+) -> std::path::PathBuf {
+    patched_with(dir, name, |db| {
+        let (id, blob): (i64, Vec<u8>) = db
+            .query_row(
+                "SELECT id, config FROM deck_config WHERE name = 'Fixture Preset'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        let mut config = DeckConfigProto::decode(blob.as_slice()).unwrap();
+        edit(&mut config);
+        db.execute(
+            "UPDATE deck_config SET config = ?1 WHERE id = ?2",
+            rusqlite::params![config.encode_to_vec(), id],
+        )
+        .unwrap();
+    })
+}
+
+/// "Fixture Preset"'s options in the untouched package.
+fn fixture_options(dir: &TestDir) -> DeckConfigInner {
+    let mut col = CollectionBuilder::new(dir.file("plain.anki2"))
+        .build()
+        .unwrap();
+    try_import(&mut col, &fixture("latest.apkg")).unwrap();
+    preset(&col, preset_named(&col, "Fixture Preset").unwrap()).inner
+}
+
+/// The presets load, and so do the deck counts and the queue of a deck on "Fixture Preset".
+/// Returns that preset's options.
+fn assert_studyable(col: &mut Collection) -> DeckConfigInner {
+    let id = preset_named(col, "Fixture Preset").unwrap();
+    let inner = preset(col, id).inner;
+    col.deck_tree_with_counts().unwrap();
+    let decks = deck_presets(col);
+    let (name, _) = decks.iter().find(|(_, preset)| *preset == id.0).unwrap();
+    let deck = col.get_deck_by_name(name).unwrap().unwrap().id;
+    col.set_current_deck(deck).unwrap();
+    col.get_queued_cards(10, false).unwrap();
+    inner
+}
+
+#[test]
+fn non_finite_preset_numbers_take_their_defaults() {
+    type Edit = fn(&mut DeckConfigProto);
+    type Expect = fn(&mut DeckConfigInner);
+    let cases: [(&str, Edit, Expect); 4] = [
+        (
+            "nan",
+            |c| c.interval_multiplier = f32::NAN,
+            |o| o.interval_multiplier = 1.0,
+        ),
+        (
+            "infinity",
+            |c| {
+                c.easy_multiplier = f32::INFINITY;
+                c.initial_ease = f32::NEG_INFINITY;
+            },
+            |o| {
+                o.easy_multiplier = 1.3;
+                o.initial_ease = 2.5;
+            },
+        ),
+        (
+            "nan-in-lists",
+            |c| {
+                c.learn_steps = vec![3.0, f32::NAN];
+                c.fsrs_params_6 = vec![f32::NAN; 21];
+                c.easy_days_percentages = vec![0.5, 0.5, 0.5, f32::NAN, 0.5, 0.5, 0.5];
+            },
+            |o| {
+                o.learn_steps = vec![1.0, 10.0];
+                o.fsrs_params_6 = Vec::new();
+                o.easy_days_percentages = vec![1.0; 7];
+            },
+        ),
+        // Unusual but finite values are kept as stored.
+        (
+            "finite",
+            |c| {
+                c.interval_multiplier = f32::MAX;
+                c.lapse_multiplier = f32::MIN_POSITIVE;
+                c.hard_multiplier = 0.1;
+            },
+            |o| {
+                o.interval_multiplier = f32::MAX;
+                o.lapse_multiplier = f32::MIN_POSITIVE;
+                o.hard_multiplier = 0.1;
+            },
+        ),
+    ];
+    for (name, edit, expect) in cases {
+        let dir = TestDir::new();
+        let mut want = fixture_options(&dir);
+        expect(&mut want);
+        let mut col = col_in(&dir, 0);
+        let log = try_import(&mut col, &package_with(&dir, name, edit)).unwrap();
+        assert_eq!(log.new.len(), 5, "{name}");
+        assert_eq!(assert_studyable(&mut col), want, "{name}");
+    }
+}
+
+/// A `.colpkg` restore reads presets through the same code.
+#[test]
+fn restoring_a_colpkg_with_a_nan_preset_leaves_it_readable() {
+    let dir = TestDir::new();
+    let package = package_with(&dir, "damaged", |c| c.interval_multiplier = f32::NAN);
+    let colpkg = dir.file("damaged.colpkg");
+    std::fs::copy(package, &colpkg).unwrap();
+    let path = dir.file("restored.anki2");
+    import_colpkg(
+        &colpkg,
+        &path,
+        &dir.file("restored.media"),
+        &dir.file("none"),
+        TimestampSecs(0),
+        &JobContext::none(),
+    )
+    .unwrap();
+    let mut col = CollectionBuilder::new(path).build().unwrap();
+    assert_eq!(assert_studyable(&mut col).interval_multiplier, 1.0);
 }

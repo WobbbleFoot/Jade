@@ -35,20 +35,42 @@ pub(super) fn validated_name(name: &str) -> Result<String> {
 /// Rejects options that can't be stored: JSON has no NaN/infinity, so a non-finite number
 /// would serialise as `null` and make the preset unreadable.
 pub(super) fn validate_inner(inner: &DeckConfigInner) -> Result<()> {
-    fn has_null(value: &serde_json::Value) -> bool {
-        match value {
-            serde_json::Value::Null => true,
-            serde_json::Value::Array(items) => items.iter().any(has_null),
-            serde_json::Value::Object(map) => map.values().any(has_null),
-            _ => false,
-        }
-    }
     if has_null(&serde_json::to_value(inner)?) {
         return Err(AppError::invalid_input(
             "preset options must be finite numbers",
         ));
     }
     Ok(())
+}
+
+/// Whether a serialised preset value holds a `null`, i.e. a non-finite number (no option is
+/// nullable).
+fn has_null(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Null => true,
+        serde_json::Value::Array(items) => items.iter().any(has_null),
+        serde_json::Value::Object(map) => map.values().any(has_null),
+        _ => false,
+    }
+}
+
+impl DeckConfigInner {
+    /// Resets every option holding NaN or an infinity (a list: the whole list) to its §3.6
+    /// default, so a damaged package's preset can be stored and read back. The rest is untouched.
+    pub(crate) fn reset_non_finite(&mut self) -> Result<()> {
+        let mut value = serde_json::to_value(&*self)?;
+        if !has_null(&value) {
+            return Ok(());
+        }
+        let defaults = serde_json::to_value(Self::default())?;
+        if let Some(options) = value.as_object_mut() {
+            for (key, option) in options.iter_mut().filter(|(_, option)| has_null(option)) {
+                *option = defaults[key.as_str()].clone();
+            }
+        }
+        *self = serde_json::from_value(value)?;
+        Ok(())
+    }
 }
 
 /// Preset 1 with the §3.6 defaults, for a collection whose Default row is missing.
