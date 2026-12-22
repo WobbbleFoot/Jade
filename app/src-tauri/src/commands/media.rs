@@ -178,23 +178,16 @@ mod tests {
         let dir = TempDir::new("test-media-opchanges");
         let st = open(&dir);
         tauri::async_runtime::block_on(async {
-            // Windows cannot store `a:b.png`; NFD `e` + combining acute still needs normalising.
-            let (bad, good): (&'static str, &'static str) = if cfg!(windows) {
-                ("cafe\u{301}.png", "caf\u{e9}.png")
+            // Windows cannot store `a:b.png`. An NFD name would not do either: fields are
+            // NFC-normalised on save, so the note would already name the new file and nothing
+            // would be rewritten (core `check_tests::bad_pair`).
+            let (bad, good, field): (&'static str, &'static str, &'static str) = if cfg!(windows) {
+                ("con.tar.gz", "con_.tar.gz", "<img src=\"con.tar.gz\">")
             } else {
-                ("a:b.png", "ab.png")
+                ("a:b.png", "ab.png", "<img src=\"a:b.png\">")
             };
             let nt = basic(&st, None).await;
-            add_note(
-                &st,
-                nt,
-                if cfg!(windows) {
-                    "<img src=\"cafe\u{301}.png\">"
-                } else {
-                    "<img src=\"a:b.png\">"
-                },
-            )
-            .await;
+            add_note(&st, nt, field).await;
             // The bad name can't go through `add_media_file` (it normalises), so write it beside
             // a valid name's path.
             let good_path = with_col(&st, move |col| col.media_file_path(good))
