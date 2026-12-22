@@ -91,6 +91,21 @@ export async function waitForCardFrameAnimations(page: Page) {
 }
 
 /**
+ * The frame's first screen, Today, is in: its own h1 and its first data. Today is a lazy
+ * component, so `main` shows first with the Suspense fallback, whose stand-in h1 (`SrH1`,
+ * `sr-only`) is visible to Playwright and is replaced when Today renders. A page can be quiet for
+ * a few frames inside that fallback, so `waitUntilSettled` alone doesn't rule it out: under load a
+ * test found the stand-in, and it was detached before or just after the test focused it
+ * (FLAKE-FC-HEADING). Then Today's loading line (`aria-busy`) goes when the data is in.
+ */
+async function expectFrameReady(page: Page) {
+  const main = page.getByRole("main", { name: "Today" });
+  await expect(main).toBeVisible();
+  await expect(main.locator("h1:not(.sr-only)")).toBeVisible();
+  await expect(main.locator('[aria-busy="true"]')).toHaveCount(0);
+}
+
+/**
  * Waits until every card frame (sandboxed iframe) on the page has drawn its card at its final size.
  * The frame's `data-ready` is that signal: it turns true only when the frame acknowledged the
  * latest render (HTML, scripts, fonts and images in, size measured), and the reviewer uses the
@@ -123,9 +138,7 @@ export async function openSection(
   const navigationStart = Date.now();
   await page.goto(`${GALLERY_PATH}?${query.toString()}`);
   if (section === "frame") {
-    await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
-    // The screen is lazy: `main` can show before its heading (page-has-heading-one).
-    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    await expectFrameReady(page);
   } else {
     await expect(page.locator("[data-gallery-ready]")).toBeVisible();
     // Only a number for the CI report (tools/ci/pw-slowest.py reads this type); nothing asserts it.
@@ -230,9 +243,7 @@ export async function waitUntilSettled(page: Page, quietFrames = QUIET_FRAMES) {
 /** Exactly what the new page must show: the requested section alone, and the theme on `<html>`. */
 async function assertGalleryState(page: Page, section: string, params: GalleryOpenParams) {
   if (section === "frame") {
-    await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
-    // The screen is lazy: `main` can show before its heading (page-has-heading-one).
-    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    await expectFrameReady(page);
   } else {
     await expect(page.locator("[data-gallery-ready]")).toBeVisible();
     await expect(page.locator("[data-gallery-section]")).toHaveCount(1);

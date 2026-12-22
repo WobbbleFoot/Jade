@@ -326,7 +326,8 @@ for (const scheme of ["light", "dark"] as const) {
       await openForced(page, "frame", scheme);
       // What followHeading does after a screen change, after the user's last input was a key.
       await page.keyboard.press("Tab");
-      const heading = page.getByRole("heading", { level: 1 }).first();
+      // Today's own h1 (openForced waits for it, not the loading fallback's stand-in), alone.
+      const heading = page.getByRole("main", { name: "Today" }).getByRole("heading", { level: 1 });
       await heading.evaluate((el) => {
         el.tabIndex = -1;
         el.focus({ preventScroll: true });
