@@ -82,6 +82,7 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
           id: NOTE_ID,
           fields: expect.arrayContaining(["edited"]) as unknown,
         }),
+        ["Front", "Back"],
       );
     });
     expect(onSaved).toHaveBeenCalledTimes(1);
@@ -136,6 +137,43 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     expect(screen.getByRole("button", { name: "Reload Note" })).toBeInTheDocument();
   });
 
+  it("a save against a stale field layout is refused: the Conflict tile offers Reload", async () => {
+    // The sheet rendered a layout the note type no longer has (reordered elsewhere): core (and
+    // the mock, like core) refuses the save as a Conflict (NOTE-UPDATE-LAYOUT-GUARD).
+    const notetypesGet = vi.fn<typeof commands.notetypesGet>(async (id) => {
+      const r = await commands.notetypesGet(id);
+      if (r.status !== "ok" || r.data === null) return r;
+      return { ...r, data: { ...r.data, fields: [...r.data.fields].reverse() } };
+    });
+    const notesUpdate = vi.fn(commands.notesUpdate);
+    const { onSaved } = renderSheet({ api: withApi({ notetypesGet, notesUpdate }) });
+    await typeInto("Front", "mine");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/This note changed elsewhere/)).toBeInTheDocument();
+    expect(notesUpdate).toHaveBeenCalledWith(expect.anything(), ["Back", "Front"]);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Reload Note" })).toBeInTheDocument();
+  });
+
+  it("reads the note again when it changed while its note type was read", async () => {
+    let first = true;
+    const notesGet = vi.fn<typeof commands.notesGet>(async (id) => {
+      const r = await commands.notesGet(id);
+      if (!first || r.status !== "ok" || r.data === null) return r;
+      first = false;
+      // The read before a field reorder landed: the old order.
+      return { ...r, data: { ...r.data, fields: [...r.data.fields].reverse() } };
+    });
+    renderSheet({ api: withApi({ notesGet }) });
+    const front = await screen.findByRole("textbox", { name: "Front" }, { timeout: 10_000 });
+    const stored = await commands.notesGet(NOTE_ID);
+    const want = stored.status === "ok" ? (stored.data?.fields[0] ?? "") : "";
+    await waitFor(() => {
+      expect(front.textContent).toBe(want);
+    });
+    expect(notesGet).toHaveBeenCalledTimes(4);
+  });
+
   it("shows a stored field's links and names inert, and saves it exactly as stored (SEC-S03)", async () => {
     const [link, , named] = untrustedFields(["createElement"]);
     const stored = `${link?.html ?? ""}${named?.html ?? ""}`;
@@ -158,6 +196,7 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(notesUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ fields: expect.arrayContaining(["edited", stored]) as unknown }),
+        ["Front", "Back"],
       );
     });
   });

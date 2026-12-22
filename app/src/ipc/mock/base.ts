@@ -67,7 +67,8 @@ export function createStore(dataset: DatasetName): MockStore {
   };
 }
 
-const NO_CHANGES: OpChanges = {
+/** An `OpChanges` with every flag off (a no-op, e.g. a clean Check Media). */
+export const NO_CHANGES: OpChanges = {
   cards: false,
   notes: false,
   decks: false,
@@ -615,12 +616,18 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     // The carrier ledger knows nothing here; the editor scenario keeps one (SEC-UNSAFE-ATTR-b1).
     editorCarriersRemember: () => null,
     editorCarriersKnown: ({ carriers }) => carriers.map(() => false),
+    // Nothing renamed, so like a clean core check: no changes, undo untouched
+    // (MEDIA-CHECK-OPCHANGES; a rewriting check would report `skipUndo` and clear undo).
     mediaCheck: () => ({
-      missing: [],
-      unused: ["old-diagram.png"],
-      renamed: [],
-      missingMediaNotes: [],
-      trashCount: 0,
+      output: {
+        missing: [],
+        unused: ["old-diagram.png"],
+        renamed: [],
+        missingMediaNotes: [],
+        trashCount: 0,
+      },
+      changes: { ...NO_CHANGES },
+      op: "checkMedia",
     }),
     mediaTrashUnused: ({ names }) => op(store, "checkMedia", names.length),
     mediaRestoreTrash: () => 0,
@@ -692,7 +699,11 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       });
       return op(store, "addNote", id, "notes", "cards", "studyQueues", "browserTable");
     },
-    notesUpdate: ({ note }) => {
+    notesUpdate: ({ note, fieldNames }) => {
+      // Core's layout guard (NOTE-UPDATE-LAYOUT-GUARD): a stale field layout is refused.
+      const nt = store.notetypes.find((n) => n.id === note.notetypeId);
+      if (nt && JSON.stringify(nt.fields.map((f) => f.name)) !== JSON.stringify(fieldNames))
+        fail("Conflict", "the note type's fields changed after this note was opened");
       store.notes = store.notes.map((n) => (n.id === note.id ? note : n));
       return op(store, "updateNote", null, "notes", "noteText", "browserTable");
     },

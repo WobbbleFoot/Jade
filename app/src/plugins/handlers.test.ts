@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Note } from "../ipc/bindings";
+import type { Note, Notetype } from "../ipc/bindings";
 import { METHOD_PERMISSIONS, type Permission } from "./capabilities";
 import { type ContributionSink, createHandlers, type HandlerApi, LIMITS } from "./handlers";
 import { PluginSession } from "./session";
@@ -19,6 +19,8 @@ const NOTE: Note = {
   sortField: null,
   checksum: null,
 };
+/** Only the field names are read (the layout the setField edit is made against). */
+const NOTETYPE = { id: 3, fields: [{ name: "Front" }, { name: "Back" }] } as unknown as Notetype;
 
 function fakes() {
   const api = {
@@ -40,6 +42,7 @@ function fakes() {
       }),
     ),
     notesGet: vi.fn(() => ok<Note | null>(NOTE)),
+    notetypesGet: vi.fn(() => ok<Notetype | null>(NOTETYPE)),
     notesUpdate: vi.fn(() => op(null)),
     browserAddTags: vi.fn(() => op(2)),
     browserRemoveTags: vi.fn(() => op(1)),
@@ -141,7 +144,11 @@ describe("plugin method handlers (P14.01b)", () => {
   it("setField updates exactly one field through notesUpdate", async () => {
     const { api, run } = fakes();
     await run("note.setField", { noteId: 7, field: 1, value: "new" });
-    expect(api.notesUpdate).toHaveBeenCalledWith({ ...NOTE, fields: ["front", "new"] });
+    expect(api.notetypesGet).toHaveBeenCalledWith(3);
+    expect(api.notesUpdate).toHaveBeenCalledWith({ ...NOTE, fields: ["front", "new"] }, [
+      "Front",
+      "Back",
+    ]);
     await expect(run("note.setField", { noteId: 7, field: 2, value: "x" })).rejects.toThrow();
     await expect(run("note.setField", { noteId: 7, field: -1, value: "x" })).rejects.toThrow();
     await expect(run("note.setField", { noteId: 7, field: 0, value: 5 })).rejects.toThrow();
@@ -152,7 +159,63 @@ describe("plugin method handlers (P14.01b)", () => {
     await expect(run("note.setField", { noteId: 7, field: 0, value: "x" })).rejects.toThrow(
       /not found/,
     );
+    api.notetypesGet.mockReturnValueOnce(ok<Notetype | null>(null));
+    await expect(run("note.setField", { noteId: 7, field: 0, value: "x" })).rejects.toThrow(
+      /note type not found/,
+    );
     expect(api.notesUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  // A field reorder lands between two of setField's reads; the fake saves like core: a
+  // stale layout is a Conflict and nothing is written (NOTE-UPDATE-LAYOUT-GUARD r1).
+  function racing(reorderAfter: "note" | "notetype") {
+    const { api, run } = fakes();
+    const store = { names: ["Front", "Back"], fields: ["front", "back"] };
+    let reordered = false;
+    const reorder = () => {
+      if (reordered) return;
+      reordered = true;
+      store.names = [...store.names].reverse();
+      store.fields = [...store.fields].reverse();
+    };
+    api.notesGet.mockImplementation(() => {
+      const r = ok<Note | null>({ ...NOTE, fields: [...store.fields] });
+      if (reorderAfter === "note") reorder();
+      return r;
+    });
+    api.notetypesGet.mockImplementation(() => {
+      const fields = store.names.map((name) => ({ name }));
+      const r = ok<Notetype | null>({ ...NOTETYPE, fields } as Notetype);
+      if (reorderAfter === "notetype") reorder();
+      return r;
+    });
+    const notesUpdate = vi.fn((note: Note, names: string[]) => {
+      if (JSON.stringify(names) !== JSON.stringify(store.names))
+        return Promise.resolve({
+          status: "error" as const,
+          error: { kind: "Conflict" as const, message: "layout changed" },
+        });
+      store.fields = [...note.fields];
+      return op(null);
+    });
+    api.notesUpdate = notesUpdate as never;
+    return { run, store, notesUpdate };
+  }
+
+  it("setField after a reorder that lands between its first note read and the note type read writes no field into the wrong place", async () => {
+    const { run, store } = racing("note");
+    await run("note.setField", { noteId: 7, field: 0, value: "new" });
+    // Field 0 is "Back" now: only it changes, "front" stays in "Front".
+    expect(store.fields).toEqual(["new", "front"]);
+  });
+
+  it("setField after a reorder that lands after the note type read is refused (Conflict)", async () => {
+    const { run, store, notesUpdate } = racing("notetype");
+    await expect(run("note.setField", { noteId: 7, field: 0, value: "new" })).rejects.toThrow(
+      /layout changed/,
+    );
+    expect(notesUpdate).toHaveBeenCalledTimes(1);
+    expect(store.fields).toEqual(["back", "front"]);
   });
 
   it("surfaces core errors as plain failures", async () => {

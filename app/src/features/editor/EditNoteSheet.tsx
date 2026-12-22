@@ -1,9 +1,10 @@
 /**
  * Editing a note in context (P11.08, DESIGN_SYSTEM §5.3/§5.4): a sheet over the reviewer that
  * edits the shown card's note with the same `NoteEditor` as the Add window. Save writes through
- * `notes_update`, which does not compare mtimes: core writes the fields and tags as given (last
- * save wins) and writes nothing when they are unchanged (crates/core/src/notes/mod.rs
- * `write_note_update`); the Conflict state below only shows if core ever reports one. The host
+ * `notes_update` with the field names the sheet rendered: core writes the fields and tags as given
+ * (last save wins; nothing when unchanged), but refuses with Conflict when the note type's fields
+ * were reordered, renamed, added or removed since it opened (crates/core/src/notes/mod.rs
+ * `update_note_checked`, NOTE-UPDATE-LAYOUT-GUARD); the Conflict state below offers Reload. The host
  * then refreshes the card via `onSaved`. Undo in the toast reverts the
  * edit through core undo. No card HTML is rendered here: the reviewer's sandboxed frame shows
  * the result.
@@ -42,13 +43,20 @@ interface Loaded {
   tags: string[];
 }
 
-async function load(api: EditNoteApi, id: NoteId): Promise<Result<Loaded>> {
+async function load(api: EditNoteApi, id: NoteId, tries = 3): Promise<Result<Loaded>> {
   const note = await api.notesGet(id);
   if (note.status === "error") return note;
   if (!note.data) return { status: "error", error: { kind: "NotFound", message: "note" } };
   const [nt, tags] = await Promise.all([api.notetypesGet(note.data.notetypeId), api.tagsAll()]);
   if (nt.status === "error") return nt;
   if (!nt.data) return { status: "error", error: { kind: "NotFound", message: "note type" } };
+  // A field reorder between the two reads rewrites the note: read it again, so the fields shown
+  // match the layout read. A save against a stale layout is refused anyway (Conflict).
+  const again = await api.notesGet(id);
+  if (JSON.stringify(again) !== JSON.stringify(note)) {
+    if (tries > 1) return load(api, id, tries - 1);
+    return { status: "error", error: { kind: "Conflict", message: "note changed while loading" } };
+  }
   return {
     status: "ok",
     data: {
@@ -159,7 +167,10 @@ function Form({
       return;
     }
     setStatus("saving");
-    const r = await api.notesUpdate({ ...initial.note, fields, tags });
+    const r = await api.notesUpdate(
+      { ...initial.note, fields, tags },
+      initial.notetype.fields.map((f) => f.name),
+    );
     if (r.status === "error") {
       setStatus(r.error.kind === "Conflict" ? "conflict" : "failed");
       return;

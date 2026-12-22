@@ -125,8 +125,11 @@ export const commands = {
 	tagsSetCollapsed: (tag: string, collapsed: boolean, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("tags_set_collapsed", { tag, collapsed }, options)),
 	/**  Adds a file (paste/drop); returns the final name. (core step P07.01) */
 	mediaAddFile: (desiredName: string, data: number[], options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("media_add_file", { desiredName, data }, options)),
-	/**  Check Media. (core step P07.02) */
-	mediaCheck: (jobId: number, options?: InvokeOptions) => typedError<MediaCheckOutput, AppError>(__TAURI_INVOKE("media_check", { jobId }, options)),
+	/**
+	 *  Check Media. (core step P07.02) A check that rewrites notes broadcasts `op_changes`, so the
+	 *  other windows and the Undo label refresh (MEDIA-CHECK-OPCHANGES).
+	 */
+	mediaCheck: (jobId: number, options?: InvokeOptions) => typedError<OpOutput<MediaCheckOutput>, AppError>(__TAURI_INVOKE("media_check", { jobId }, options)),
 	/**  Moves unused files to the trash. (core step P07.02) */
 	mediaTrashUnused: (names: string[], options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("media_trash_unused", { names }, options)),
 	/**  Restores trashed files. (core step P07.02) */
@@ -157,8 +160,11 @@ export const commands = {
 	notesCardIds: (id: NoteId, options?: InvokeOptions) => typedError<CardId[], AppError>(__TAURI_INVOKE("notes_card_ids", { id }, options)),
 	/**  Adds a note and its cards. (core step P02.07) */
 	notesAdd: (note: Note, deckId: DeckId, options?: InvokeOptions) => typedError<OpOutput<NoteId>, AppError>(__TAURI_INVOKE("notes_add", { note, deckId }, options)),
-	/**  Saves a note. (core step P02.07) */
-	notesUpdate: (note: Note, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notes_update", { note }, options)),
+	/**
+	 *  Saves a note. `field_names` are the note type's field names the editor rendered; a stale
+	 *  layout is refused with `Conflict` (core step P02.07, NOTE-UPDATE-LAYOUT-GUARD).
+	 */
+	notesUpdate: (note: Note, fieldNames: string[], options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notes_update", { note, fieldNames }, options)),
 	/**  Deletes notes. (core step P02.07) */
 	notesRemove: (ids: NoteId[], options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("notes_remove", { ids }, options)),
 	/**  Empty/duplicate/cloze warnings. (core step P02.07) */
@@ -2428,7 +2434,7 @@ export type MockCommandHandlers = {
     tagsClearUnused: () => OpOutput<number> | Promise<OpOutput<number>>,
     tagsSetCollapsed: (args: { tag: string; collapsed: boolean }) => OpOutput<null> | Promise<OpOutput<null>>,
     mediaAddFile: (args: { desiredName: string; data: number[] }) => string | Promise<string>,
-    mediaCheck: (args: { jobId: number }) => MediaCheckOutput | Promise<MediaCheckOutput>,
+    mediaCheck: (args: { jobId: number }) => OpOutput<MediaCheckOutput> | Promise<OpOutput<MediaCheckOutput>>,
     mediaTrashUnused: (args: { names: string[] }) => OpOutput<number> | Promise<OpOutput<number>>,
     mediaRestoreTrash: () => number | Promise<number>,
     mediaEmptyTrash: () => number | Promise<number>,
@@ -2444,7 +2450,7 @@ export type MockCommandHandlers = {
     notesGet: (args: { id: NoteId }) => Note | null | Promise<Note | null>,
     notesCardIds: (args: { id: NoteId }) => CardId[] | Promise<CardId[]>,
     notesAdd: (args: { note: Note; deckId: DeckId }) => OpOutput<NoteId> | Promise<OpOutput<NoteId>>,
-    notesUpdate: (args: { note: Note }) => OpOutput<null> | Promise<OpOutput<null>>,
+    notesUpdate: (args: { note: Note; fieldNames: string[] }) => OpOutput<null> | Promise<OpOutput<null>>,
     notesRemove: (args: { ids: NoteId[] }) => OpOutput<number> | Promise<OpOutput<number>>,
     notesFieldsCheck: (args: { note: Note }) => NoteFieldsState | Promise<NoteFieldsState>,
     notesFindDuplicates: (args: { notetypeId: NotetypeId; fieldName: string; search: string }) => DuplicateGroup[] | Promise<DuplicateGroup[]>,

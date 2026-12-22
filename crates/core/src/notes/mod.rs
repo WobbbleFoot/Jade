@@ -255,8 +255,37 @@ impl Collection {
     }
 
     /// Saves an edited note; generates new cards additively; unchanged → no-op (empty changes).
+    /// Doesn't check the field layout: an editor that shows the note to the user saves through
+    /// [`Collection::update_note_checked`].
     pub fn update_note(&mut self, note: &mut Note) -> Result<OpOutput<()>> {
         self.transact(Op::UpdateNote, |col| col.update_note_inner(note))
+    }
+
+    /// [`Collection::update_note`] for an editor that rendered the note against `field_names`
+    /// (the note type's field names, in order, when the note was opened). If the note type's
+    /// fields were reordered, renamed, removed or added since, the values would land in the
+    /// wrong fields, so the save is refused with `Conflict` before anything is written (no undo
+    /// entry). Only the layout (names) is compared: a note whose field count differs from its
+    /// note type (synced/legacy, before Check Database) saves through `fix_field_count` as with
+    /// `update_note`; Anki's count refusal is UPDATE-FIELD-COUNT-PARITY. Anki checks the count
+    /// only (rslib/src/notes/mod.rs:194-201), so the layout check goes beyond it
+    /// (NOTE-UPDATE-LAYOUT-GUARD). Unrelated note type edits (templates, CSS) don't refuse.
+    /// Rust callers that build the note themselves keep using `update_note`.
+    pub fn update_note_checked(
+        &mut self,
+        note: &mut Note,
+        field_names: &[String],
+    ) -> Result<OpOutput<()>> {
+        self.transact(Op::UpdateNote, |col| {
+            let notetype = col.require_notetype(note.notetype_id)?;
+            let current = notetype.fields.iter().map(|f| f.name.as_str());
+            if !current.eq(field_names.iter().map(String::as_str)) {
+                return Err(AppError::conflict(
+                    "the note type's fields changed after this note was opened; reload the note",
+                ));
+            }
+            col.update_note_inner(note)
+        })
     }
 
     /// Deletes notes and their cards (graves). Returns cards removed.

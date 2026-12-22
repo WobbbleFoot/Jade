@@ -33,6 +33,8 @@ mod nosched_import_tests;
 #[cfg(test)]
 mod other_tests;
 #[cfg(test)]
+mod preset_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod timing_tests;
@@ -617,26 +619,17 @@ impl<'a> Merger<'a> {
         Ok(())
     }
 
-    /// Presets keep their id; an existing one is replaced only when the foreign copy is newer.
+    /// Presets keep their id, and an existing one is never changed, however new the package's
+    /// copy: Anki adds presets with INSERT OR IGNORE (rslib/src/import_export/package/apkg/import/
+    /// decks.rs:44-50, storage/deckconfig/add_if_unique.sql). Ours keeps its add-on blob too.
     fn import_presets(&mut self, col: &mut Collection) -> Result<()> {
         for foreign in &self.set.presets {
-            match col.get_deck_config(foreign.id)? {
-                Some(ours) => {
-                    if foreign.mtime > ours.mtime {
-                        let mut updated = foreign.clone();
-                        updated.usn = Usn::PENDING;
-                        col.storage.put_deck_config(&updated)?;
-                        let blob = self.set.others.get(OtherKind::Preset, foreign.id.0);
-                        col.set_other_blob(OtherKind::Preset, foreign.id.0, blob)?;
-                    }
-                }
-                None => {
-                    let mut added = foreign.clone();
-                    added.usn = Usn::PENDING;
-                    col.storage.put_deck_config(&added)?;
-                    let blob = self.set.others.get(OtherKind::Preset, foreign.id.0);
-                    col.set_other_blob(OtherKind::Preset, foreign.id.0, blob)?;
-                }
+            if col.get_deck_config(foreign.id)?.is_none() {
+                let mut added = foreign.clone();
+                added.usn = Usn::PENDING;
+                col.storage.put_deck_config(&added)?;
+                let blob = self.set.others.get(OtherKind::Preset, foreign.id.0);
+                col.set_other_blob(OtherKind::Preset, foreign.id.0, blob)?;
             }
             self.presets.insert(foreign.id, foreign.id);
         }

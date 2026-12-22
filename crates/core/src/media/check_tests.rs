@@ -100,7 +100,7 @@ fn reports_missing_unused_and_keeps_deck_assets() {
     write(&col, "_script.js", b"s");
     write(&col, "_orphan.js", b"o");
 
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     assert_eq!(out.missing, vec!["gone.mp3".to_string()]);
     assert_eq!(out.unused, vec!["unused.jpg".to_string()]);
     assert!(out.renamed.is_empty());
@@ -124,7 +124,7 @@ fn renames_bad_names_and_rewrites_references() {
     let nid = add_note(&mut col, ntid, &format!("<img src=\"{bad}\">"), "");
     write(&col, bad, b"img");
 
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     assert_eq!(out.renamed, vec![(bad.to_string(), good.to_string())]);
     assert!(out.missing.is_empty());
     assert!(out.unused.is_empty());
@@ -134,8 +134,51 @@ fn renames_bad_names_and_rewrites_references() {
     let note = col.get_note(nid).unwrap().unwrap();
     assert_eq!(note.fields[0], format!("<img src=\"{good}\">"));
     // A second check is a no-op.
-    let again = col.check_media(&JobContext::none()).unwrap();
+    let again = col.check_media(&JobContext::none()).unwrap().output;
     assert!(again.renamed.is_empty() && again.missing.is_empty() && again.unused.is_empty());
+}
+
+/// MEDIA-CHECK-OPCHANGES: a check that rewrites notes reports its `SkipUndo` changes (so the
+/// other windows and the Undo label refresh); a clean check reports nothing and keeps undo.
+#[test]
+fn a_rewriting_check_reports_its_changes_and_a_clean_one_reports_none() {
+    let (_dir, mut col, nid) = one_bad_reference("opchanges");
+    let ntid = col.get_note(nid).unwrap().unwrap().notetype_id;
+    assert!(
+        col.undo_status().undo.is_some(),
+        "adding the note is undoable"
+    );
+
+    let out = col.check_media(&JobContext::none()).unwrap();
+    assert!(!out.output.renamed.is_empty());
+    assert_eq!(out.op, Op::SkipUndo);
+    assert!(out.changes.notes, "{:?}", out.changes);
+    assert!(out.changes.mtime, "{:?}", out.changes);
+    assert!(col.undo_status().undo.is_none(), "the rewrite clears undo");
+
+    add_note(&mut col, ntid, "plain", "");
+    let clean = col.check_media(&JobContext::none()).unwrap();
+    assert!(clean.changes.is_empty(), "{:?}", clean.changes);
+    assert_eq!(clean.op, Op::CheckMedia);
+    assert!(col.undo_status().undo.is_some(), "a clean check keeps undo");
+}
+
+/// MEDIA-CHECK-OPCHANGES r1: when the only removal is an original that was there before the
+/// check (its note is gone), the `SkipUndo` transaction writes no row but still clears undo, so
+/// the result must not be empty or nobody hears that undo went.
+#[test]
+fn a_check_that_only_clears_undo_still_reports_a_change() {
+    let (_dir, mut col, nid) = one_bad_reference("opchanges-norows");
+    col.remove_notes(&[nid]).unwrap();
+    assert!(
+        col.undo_status().undo.is_some(),
+        "removing the note is undoable"
+    );
+
+    let out = col.check_media(&JobContext::none()).unwrap();
+    assert_eq!(out.op, Op::SkipUndo);
+    assert!(out.changes.mtime, "{:?}", out.changes);
+    assert!(col.undo_status().undo.is_none(), "the check cleared undo");
 }
 
 #[test]
@@ -156,7 +199,7 @@ fn a_rename_rewrites_whole_references_only() {
     write(&col, "con.tar.gz", b"console");
     write(&col, "falcon.tar.gz", b"bird");
 
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     assert_eq!(
         out.renamed,
         vec![("con.tar.gz".to_string(), "con_.tar.gz".to_string())]
@@ -179,7 +222,7 @@ fn tags_notes_with_missing_media_undoably() {
     let mut col = open(&dir);
     let ntid = add_notetype(&mut col);
     let nid = add_note(&mut col, ntid, "[sound:none.mp3]", "");
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     let tagged = col.tag_missing_media(&out).unwrap();
     assert_eq!(tagged.output, 1);
     assert!(tagged.changes.notes);
@@ -202,22 +245,34 @@ fn trash_restore_and_empty() {
     let mut col = open(&dir);
     write(&col, "a.png", b"a");
     write(&col, "b.png", b"b");
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     assert_eq!(out.unused, vec!["a.png".to_string(), "b.png".to_string()]);
     assert_eq!(col.trash_unused_media(&out.unused).unwrap().output, 2);
-    let after = col.check_media(&JobContext::none()).unwrap();
+    let after = col.check_media(&JobContext::none()).unwrap().output;
     assert!(after.unused.is_empty());
     assert_eq!(after.trash_count, 2);
 
     assert_eq!(col.restore_media_trash().unwrap(), 2);
     let folder = col.media_folder().unwrap();
     assert_eq!(std::fs::read(folder.join("a.png")).unwrap(), b"a");
-    assert_eq!(col.check_media(&JobContext::none()).unwrap().trash_count, 0);
+    assert_eq!(
+        col.check_media(&JobContext::none())
+            .unwrap()
+            .output
+            .trash_count,
+        0
+    );
 
     col.trash_unused_media(&["a.png".into()]).unwrap();
     assert_eq!(col.empty_media_trash().unwrap(), 1);
     assert!(!folder.join("a.png").exists());
-    assert_eq!(col.check_media(&JobContext::none()).unwrap().trash_count, 0);
+    assert_eq!(
+        col.check_media(&JobContext::none())
+            .unwrap()
+            .output
+            .trash_count,
+        0
+    );
 }
 
 #[test]
@@ -351,7 +406,7 @@ fn a_check_after_an_interrupted_one_converges_and_delete_unused_is_safe() {
     let first = col.check_media_inner(&JobContext::none(), &mut stop_at(CheckStage::BeforeNotes));
     assert!(first.is_err(), "the first check is interrupted");
 
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     assert_eq!(out.renamed, vec![(bad.to_string(), good.to_string())]);
     assert!(out.missing.is_empty(), "{:?}", out.missing);
     assert!(out.unused.is_empty(), "{:?}", out.unused);
@@ -375,7 +430,7 @@ fn interrupted_after_the_note_commit_leaves_every_reference_resolving() {
     assert!(result.is_err());
     assert_every_reference_resolves(&col);
 
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     assert!(out.missing.is_empty(), "{:?}", out.missing);
     assert!(out.unused.is_empty(), "{:?}", out.unused);
     let note = col.get_note(nid).unwrap().unwrap();
@@ -397,7 +452,7 @@ fn a_reference_the_rewrite_leaves_keeps_its_file() {
     write(&col, bad, b"img");
     write_deck_assets(&col);
 
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     let note = col.get_note(nid).unwrap().unwrap();
     assert_eq!(note.fields[0], field, "the rewrite is declined");
     let folder = col.media_folder().unwrap();
@@ -447,7 +502,7 @@ fn a_badly_named_deck_asset_a_template_names_keeps_its_file_and_gains_no_copy() 
         .unwrap();
     write(&col, "_a:b.ttf", b"font");
 
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     assert_every_reference_resolves(&col);
     assert!(out.renamed.is_empty(), "{:?}", out.renamed);
     assert!(out.missing.is_empty(), "{:?}", out.missing);
@@ -484,7 +539,8 @@ fn a_case_variant_of_the_new_name_is_not_taken_for_the_original() {
             }
             Ok(())
         })
-        .unwrap();
+        .unwrap()
+        .output;
     // The note now names the entry that really holds the bytes, so later checks see it too.
     assert_eq!(out.renamed, vec![(bad.to_string(), holder.to_string())]);
     assert!(out.missing.is_empty(), "{:?}", out.missing);
@@ -510,7 +566,8 @@ fn an_original_written_during_the_check_is_kept() {
             }
             Ok(())
         })
-        .unwrap();
+        .unwrap()
+        .output;
     assert_eq!(std::fs::read(folder.join(bad)).unwrap(), b"edited");
     assert_eq!(std::fs::read(folder.join(good)).unwrap(), b"img");
     assert_eq!(out.renamed, vec![(bad.to_string(), good.to_string())]);
@@ -546,7 +603,9 @@ fn an_original_that_cannot_be_removed_does_not_fail_the_check() {
         Ok(())
     });
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let out = result.expect("a leftover original does not fail the check");
+    let out = result
+        .expect("a leftover original does not fail the check")
+        .output;
     assert_eq!(out.renamed, vec![(bad.to_string(), good.to_string())]);
     assert_eq!(out.unused, vec![bad.to_string()]);
     assert_every_reference_resolves(&col);
@@ -559,7 +618,7 @@ fn an_original_that_cannot_be_removed_does_not_fail_the_check() {
 fn a_check_that_removes_an_original_clears_undo() {
     let (_dir, mut col, nid) = one_bad_reference("undo");
     col.remove_notes(&[nid]).unwrap();
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     assert_eq!(out.renamed.len(), 1, "{:?}", out.renamed);
     assert!(
         col.undo().is_err(),
@@ -581,7 +640,7 @@ fn an_nfd_name_on_a_normalisation_insensitive_folder_keeps_its_file() {
     write(&col, bad, b"img");
     write_deck_assets(&col);
 
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     assert!(out.missing.is_empty(), "{:?}", out.missing);
     assert!(out.unused.is_empty(), "{:?}", out.unused);
     let note = col.get_note(nid).unwrap().unwrap();
@@ -634,7 +693,8 @@ fn an_nfd_original_beside_a_case_variant_of_its_nfc_name_is_not_taken_for_the_sa
             }
             Ok(())
         })
-        .unwrap();
+        .unwrap()
+        .output;
     assert_eq!(out.renamed, vec![(old.to_string(), holder.to_string())]);
     assert!(out.missing.is_empty(), "{:?}", out.missing);
     assert!(out.unused.is_empty(), "{:?}", out.unused);
@@ -673,7 +733,7 @@ fn a_copy_a_stopped_check_left_for_a_declined_rename_is_removed_by_the_next_chec
         "the stopped check left its copy"
     );
 
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     assert!(out.renamed.is_empty(), "{:?}", out.renamed);
     assert!(out.unused.is_empty(), "{:?}", out.unused);
     assert_eq!(list_files(&folder).unwrap(), with_deck_assets(&[bad]));
@@ -687,7 +747,7 @@ fn a_rename_no_reference_was_rewritten_to_is_not_reported_when_another_note_name
     let (bad, good) = bad_pair();
     add_note(&mut col, ntid, &format!("<img src=\"{good}\">"), "");
 
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     assert!(out.renamed.is_empty(), "{:?}", out.renamed);
     assert!(out.unused.is_empty(), "{:?}", out.unused);
     let folder = col.media_folder().unwrap();
@@ -700,7 +760,7 @@ fn a_rename_no_reference_was_rewritten_to_is_not_reported_when_another_note_name
 fn a_check_with_only_declined_renames_keeps_undo() {
     let (_dir, mut col, ntid) = one_declined_reference("declined-undo");
     let added = add_note(&mut col, ntid, "later", "");
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     assert!(out.renamed.is_empty(), "{:?}", out.renamed);
     col.undo().expect("the note add can still be undone");
     assert!(col.get_note(added).unwrap().is_none());
@@ -720,7 +780,7 @@ fn a_bad_name_that_normalises_to_a_temp_name_gets_no_hidden_copy() {
     write(&col, bad, b"img");
     write_deck_assets(&col);
 
-    let out = col.check_media(&JobContext::none()).unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
     let folder = col.media_folder().unwrap();
     assert!(!folder.join(hidden).exists(), "a hidden copy was left");
     assert!(out.renamed.is_empty(), "{:?}", out.renamed);

@@ -5,6 +5,7 @@
  */
 import type { GallerySection } from "../dev-gallery/layout";
 import { commands } from "../../ipc/bindings";
+import { changes } from "../../ipc/mock/base";
 import type { MaintenanceApi } from "./api";
 import { MaintenanceWindow } from "./MaintenanceWindow";
 
@@ -26,11 +27,16 @@ const worstCase: MaintenanceApi = {
     Promise.resolve({
       status: "ok",
       data: {
-        missing: many(2000, (i) => `a-very-long-file-name-from-an-old-shared-deck-${i}.jpg`),
-        unused: many(300, (i) => `unused-${i}.mp3`),
-        renamed: [["bad:name.png", "bad_name.png"]],
-        missingMediaNotes: many(500, (i) => String(i)).map(Number),
-        trashCount: 42,
+        output: {
+          missing: many(2000, (i) => `a-very-long-file-name-from-an-old-shared-deck-${i}.jpg`),
+          unused: many(300, (i) => `unused-${i}.mp3`),
+          renamed: [["bad:name.png", "bad_name.png"]],
+          missingMediaNotes: many(500, (i) => String(i)).map(Number),
+          trashCount: 42,
+        },
+        // A rename rewrote notes: the check's `SkipUndo` transaction (MEDIA-CHECK-OPCHANGES).
+        changes: changes("notes", "noteText", "browserTable"),
+        op: "skipUndo",
       },
     }),
 };

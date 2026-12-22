@@ -18,6 +18,7 @@ export type HandlerApi = Pick<
   | "searchCards"
   | "statsCard"
   | "notesGet"
+  | "notetypesGet"
   | "notesUpdate"
   | "browserAddTags"
   | "browserRemoveTags"
@@ -162,12 +163,21 @@ export function createHandlers(api: HandlerApi, sink: ContributionSink): MethodH
       const index = o["field"];
       if (typeof index !== "number" || !Number.isInteger(index) || index < 0) bad("field");
       const value = asString(o["value"], "value", LIMITS.maxFieldChars);
+      // The note type is read before the fields that get saved: a field reorder after it makes
+      // the names stale, and core refuses the save (Conflict) instead of writing values into the
+      // wrong fields (NOTE-UPDATE-LAYOUT-GUARD). The first read only finds the note type.
+      const first = unwrap(await api.notesGet(noteId));
+      if (!first) throw new Error("note not found");
+      const notetype = unwrap(await api.notetypesGet(first.notetypeId));
+      if (!notetype) throw new Error("note type not found");
+      const names = notetype.fields.map((f) => f.name);
       const note = unwrap(await api.notesGet(noteId));
       if (!note) throw new Error("note not found");
+      if (note.notetypeId !== first.notetypeId) throw new Error("note type changed");
       if ((index as number) >= note.fields.length) bad("field");
       const fields = [...note.fields];
       fields[index as number] = value;
-      unwrap(await api.notesUpdate({ ...note, fields }));
+      unwrap(await api.notesUpdate({ ...note, fields }, names));
       return null;
     },
     "ui.setToolbarButtons": (p) => {

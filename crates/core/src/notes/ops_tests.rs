@@ -555,3 +555,129 @@ fn update_puts_a_new_card_in_its_templates_deck_override_first() {
         .unwrap();
     assert_eq!(fill_extra(&mut col, &n), o.0);
 }
+
+// NOTE-UPDATE-LAYOUT-GUARD: a save carries the field names its editor rendered; a stale
+// layout is refused (Conflict) before any write, so the values never land in the wrong field.
+
+fn names(list: &[&str]) -> Vec<String> {
+    list.iter().map(|&n| n.to_owned()).collect()
+}
+
+/// Edits the stored note type with `edit` and saves it through the schema op.
+fn edit_notetype(col: &mut Collection, ntid: NotetypeId, edit: impl FnOnce(&mut Notetype)) {
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    edit(&mut nt);
+    col.update_notetype(nt).unwrap();
+}
+
+fn assert_refused_as_conflict(col: &mut Collection, stale: &Note, rendered: &[&str]) {
+    let stored = col.get_note(stale.id).unwrap().unwrap();
+    let undo_before = col.undo_status();
+    let mut edited = stale.clone();
+    edited.fields[0] = "typed in the editor".into();
+    let err = col
+        .update_note_checked(&mut edited, &names(rendered))
+        .unwrap_err();
+    assert_eq!(err.kind, crate::error::AppErrorKind::Conflict, "{err:?}");
+    assert_eq!(
+        col.get_note(stale.id).unwrap().unwrap(),
+        stored,
+        "nothing written"
+    );
+    assert_eq!(col.undo_status(), undo_before, "no undo entry");
+}
+
+#[test]
+fn checked_update_refuses_a_save_after_a_field_reorder() {
+    let mut col = col();
+    let nt = basic(&mut col);
+    let opened = add(&mut col, note(nt, &["front", "back"]));
+    edit_notetype(&mut col, nt, |nt| nt.fields.swap(0, 1));
+    assert_refused_as_conflict(&mut col, &opened, &["Front", "Back"]);
+}
+
+#[test]
+fn checked_update_refuses_a_save_after_a_field_rename() {
+    let mut col = col();
+    let nt = basic(&mut col);
+    let opened = add(&mut col, note(nt, &["front", "back"]));
+    edit_notetype(&mut col, nt, |nt| nt.fields[1].name = "Answer".into());
+    assert_refused_as_conflict(&mut col, &opened, &["Front", "Back"]);
+}
+
+#[test]
+fn checked_update_refuses_a_save_after_remove_and_add_of_the_same_count() {
+    let mut col = col();
+    let nt = basic(&mut col);
+    let opened = add(&mut col, note(nt, &["front", "back"]));
+    edit_notetype(&mut col, nt, |nt| {
+        nt.fields.remove(0);
+        nt.fields.push(NoteField {
+            name: "Extra".into(),
+            ..NoteField::default()
+        });
+        // Keep both card fronts valid (each needs a field of its own).
+        nt.templates[0].config.q_format = "{{Back}}".into();
+        nt.templates[1].config.q_format = "{{Extra}}".into();
+    });
+    assert_refused_as_conflict(&mut col, &opened, &["Front", "Back"]);
+}
+
+#[test]
+fn checked_update_with_the_current_layout_saves_and_undoes() {
+    let mut col = col();
+    let nt = basic(&mut col);
+    let n = add(&mut col, note(nt, &["front", "back"]));
+    let mut edited = n.clone();
+    edited.fields[1] = "changed".into();
+    let out = col
+        .update_note_checked(&mut edited, &names(&["Front", "Back"]))
+        .unwrap();
+    assert!(out.changes.notes);
+    assert_eq!(col.get_note(n.id).unwrap().unwrap().fields[1], "changed");
+    col.undo().unwrap();
+    assert_eq!(col.get_note(n.id).unwrap().unwrap(), n);
+}
+
+#[test]
+fn checked_update_saves_after_an_unrelated_notetype_edit() {
+    // Template/CSS edits bump the note type's mtime; the guard compares names, not mtimes.
+    let mut col = col();
+    let nt = basic(&mut col);
+    let opened = add(&mut col, note(nt, &["front", "back"]));
+    edit_notetype(&mut col, nt, |nt| {
+        nt.templates[0].config.q_format = "<b>{{Front}}</b>".into();
+        nt.config.css.push_str(".card { color: red; }");
+    });
+    let mut edited = opened.clone();
+    edited.fields[0] = "still saves".into();
+    col.update_note_checked(&mut edited, &names(&["Front", "Back"]))
+        .unwrap();
+    assert_eq!(
+        col.get_note(opened.id).unwrap().unwrap().fields[0],
+        "still saves"
+    );
+}
+
+#[test]
+fn checked_update_of_a_legacy_note_with_an_extra_field_saves_through_fix_field_count() {
+    // A synced/legacy note whose field count differs from its note type (before Check
+    // Database): the editor sends its stored fields with the note type's current names. The
+    // guard compares the layout (names) only; the count is fixed as before (extras merged into
+    // the last field, like `field_count_is_fixed_like_anki`). Anki's count refusal on this
+    // path is UPDATE-FIELD-COUNT-PARITY (queued).
+    let mut col = col();
+    let nt = basic(&mut col);
+    let mut legacy = add(&mut col, note(nt, &["front", "back"]));
+    legacy.fields.push("extra".into());
+    col.update_note_only(&legacy).unwrap();
+    let mut edited = col.get_note(legacy.id).unwrap().unwrap();
+    assert_eq!(edited.fields.len(), 3, "stored with an extra field");
+    edited.fields[0] = "x".into();
+    col.update_note_checked(&mut edited, &names(&["Front", "Back"]))
+        .unwrap();
+    assert_eq!(
+        col.get_note(legacy.id).unwrap().unwrap().fields,
+        vec!["x", "backextra"]
+    );
+}

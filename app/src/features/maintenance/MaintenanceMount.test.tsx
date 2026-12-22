@@ -12,6 +12,7 @@ import { renderThemed } from "../../design/testing";
 import { AppFrame, type FrameStorage } from "../../app-frame/AppFrame";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { commands, events, type Progress } from "../../ipc/bindings";
+import { NO_CHANGES } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../../platform";
 import type { MaintenanceApi } from "./api";
@@ -287,7 +288,11 @@ describe("Check Media", () => {
   it("shows a long file name truncated, not wrapped over the list", async () => {
     const name = `${"very-long-name-".repeat(12)}.jpg`;
     const mediaCheck = () =>
-      ok({ missing: [], unused: [name], renamed: [], missingMediaNotes: [], trashCount: 0 });
+      ok({
+        output: { missing: [], unused: [name], renamed: [], missingMediaNotes: [], trashCount: 0 },
+        changes: NO_CHANGES,
+        op: "checkMedia" as const,
+      });
     renderFrame(withApi({ mediaCheck }));
     await dispatch("checkMedia");
     expect(await screen.findByText(name)).toHaveClass("truncate");

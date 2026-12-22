@@ -15,7 +15,7 @@ use crate::error::Result;
 use crate::ids::NoteId;
 use crate::ids::Usn;
 use crate::notes::{FIELD_SEPARATOR, Note};
-use crate::ops::Op;
+use crate::ops::{Op, OpChanges, OpOutput};
 use crate::progress::JobContext;
 use crate::text::{extract_media_refs, rewrite_media_refs};
 
@@ -91,7 +91,7 @@ impl Collection {
         &mut self,
         job: &JobContext,
         hook: &mut dyn FnMut(CheckStage) -> Result<()>,
-    ) -> Result<MediaCheckOutput> {
+    ) -> Result<OpOutput<MediaCheckOutput>> {
         let folder = self.media_folder()?;
         job.report("media.check.files", 0, None);
 
@@ -254,8 +254,18 @@ impl Collection {
         //    delete) after step 5 could bring back a note naming a file step 5 removed, so this
         //    also runs when no note changes but a file that was there before the check will go.
         //    A copy this check made and removes leaves the folder as it was: undo stays.
+        //    Its changes and op are what the check returns, so the other windows and the Undo
+        //    label refresh (MEDIA-CHECK-OPCHANGES); with no transaction nothing changed.
+        let (mut changes, mut op) = (OpChanges::none(), Op::CheckMedia);
         if !rewrites.is_empty() || removals.iter().any(|(name, _)| before.contains(*name)) {
-            self.transact(Op::SkipUndo, |col| {
+            let committed = self.transact(Op::SkipUndo, |col| {
+                // The transaction clears undo even when it writes no row (the only removal is an
+                // original nothing names, or every rewritten note is gone): mark `mtime` so the
+                // result is never empty and the clear is broadcast (MEDIA-CHECK-OPCHANGES r1).
+                col.mark_changes(&OpChanges {
+                    mtime: true,
+                    ..OpChanges::none()
+                });
                 let now = col.now_secs();
                 for (id, fields) in rewrites {
                     if let Some(mut note) = col.storage.get_note(id)? {
@@ -267,6 +277,7 @@ impl Collection {
                 }
                 Ok(())
             })?;
+            (changes, op) = (committed.changes, committed.op);
         }
         hook(CheckStage::BeforeCleanup)?;
 
@@ -301,12 +312,16 @@ impl Collection {
         let trash_count =
             u32::try_from(list_files(&files::trash_folder(&folder))?.len()).unwrap_or(u32::MAX);
         job.report("media.check.notes", total, Some(total));
-        Ok(MediaCheckOutput {
-            missing: missing.into_iter().collect(),
-            unused,
-            renamed,
-            missing_media_notes: missing_notes,
-            trash_count,
+        Ok(OpOutput {
+            output: MediaCheckOutput {
+                missing: missing.into_iter().collect(),
+                unused,
+                renamed,
+                missing_media_notes: missing_notes,
+                trash_count,
+            },
+            changes,
+            op,
         })
     }
 

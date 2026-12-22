@@ -2,7 +2,7 @@
 name: design-system
 description: Jade sub-agent that owns the look and feel. Dispatched by the master agent with one step id at a time (e.g. P10.01); works in its own worktree and reports back. Use only through master dispatch.
 tools: Read, Write, Edit, Bash, Grep, Glob, Skill
-model: sonnet
+model: claude-opus-5-6
 effort: medium
 isolation: worktree
 background: true
