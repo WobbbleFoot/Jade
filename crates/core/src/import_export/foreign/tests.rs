@@ -441,6 +441,12 @@ fn schema_11_non_finite_preset_strings_take_their_defaults() {
         ..DeckConfigInner::default()
     };
     assert_eq!(set.presets[0].inner, want);
+    // initialFactor, ivlFct, ease4 and desiredRetention.
+    assert_eq!(
+        set.fixes
+            .get(&crate::import_export::ImportFixKind::PresetValueReset),
+        Some(&4)
+    );
 }
 
 #[test]

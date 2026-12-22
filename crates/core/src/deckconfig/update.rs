@@ -57,19 +57,22 @@ fn has_null(value: &serde_json::Value) -> bool {
 impl DeckConfigInner {
     /// Resets every option holding NaN or an infinity (a list: the whole list) to its §3.6
     /// default, so a damaged package's preset can be stored and read back. The rest is untouched.
-    pub(crate) fn reset_non_finite(&mut self) -> Result<()> {
+    /// Returns how many options were reset (a list counts as one).
+    pub(crate) fn reset_non_finite(&mut self) -> Result<u32> {
         let mut value = serde_json::to_value(&*self)?;
         if !has_null(&value) {
-            return Ok(());
+            return Ok(0);
         }
+        let mut reset = 0;
         let defaults = serde_json::to_value(Self::default())?;
         if let Some(options) = value.as_object_mut() {
             for (key, option) in options.iter_mut().filter(|(_, option)| has_null(option)) {
                 *option = defaults[key.as_str()].clone();
+                reset += 1;
             }
         }
         *self = serde_json::from_value(value)?;
-        Ok(())
+        Ok(reset)
     }
 }
 

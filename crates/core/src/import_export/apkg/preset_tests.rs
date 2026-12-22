@@ -239,64 +239,89 @@ fn assert_studyable(col: &mut Collection) -> DeckConfigInner {
     inner
 }
 
+/// Imports the package with `edit` applied: it succeeds and stays studyable, the preset is the
+/// fixture's with `expect` applied, and the import log counts `fixed` values.
+fn check_import(
+    edit: impl FnOnce(&mut DeckConfigProto),
+    expect: impl FnOnce(&mut DeckConfigInner),
+    fixed: u32,
+) {
+    let dir = TestDir::new();
+    let mut want = fixture_options(&dir);
+    expect(&mut want);
+    let mut col = col_in(&dir, 0);
+    let log = try_import(&mut col, &package_with(&dir, "edited", edit)).unwrap();
+    assert_eq!(log.new.len(), 5);
+    assert_eq!(assert_studyable(&mut col), want);
+    assert_eq!(log.fixed_values, fixed);
+}
+
 #[test]
-fn non_finite_preset_numbers_take_their_defaults() {
-    type Edit = fn(&mut DeckConfigProto);
-    type Expect = fn(&mut DeckConfigInner);
-    let cases: [(&str, Edit, Expect); 4] = [
-        (
-            "nan",
-            |c| c.interval_multiplier = f32::NAN,
-            |o| o.interval_multiplier = 1.0,
-        ),
-        (
-            "infinity",
-            |c| {
-                c.easy_multiplier = f32::INFINITY;
-                c.initial_ease = f32::NEG_INFINITY;
-            },
-            |o| {
-                o.easy_multiplier = 1.3;
-                o.initial_ease = 2.5;
-            },
-        ),
-        (
-            "nan-in-lists",
-            |c| {
-                c.learn_steps = vec![3.0, f32::NAN];
-                c.fsrs_params_6 = vec![f32::NAN; 21];
-                c.easy_days_percentages = vec![0.5, 0.5, 0.5, f32::NAN, 0.5, 0.5, 0.5];
-            },
-            |o| {
-                o.learn_steps = vec![1.0, 10.0];
-                o.fsrs_params_6 = Vec::new();
-                o.easy_days_percentages = vec![1.0; 7];
-            },
-        ),
-        // Unusual but finite values are kept as stored.
-        (
-            "finite",
-            |c| {
-                c.interval_multiplier = f32::MAX;
-                c.lapse_multiplier = f32::MIN_POSITIVE;
-                c.hard_multiplier = 0.1;
-            },
-            |o| {
-                o.interval_multiplier = f32::MAX;
-                o.lapse_multiplier = f32::MIN_POSITIVE;
-                o.hard_multiplier = 0.1;
-            },
-        ),
-    ];
-    for (name, edit, expect) in cases {
-        let dir = TestDir::new();
-        let mut want = fixture_options(&dir);
-        expect(&mut want);
-        let mut col = col_in(&dir, 0);
-        let log = try_import(&mut col, &package_with(&dir, name, edit)).unwrap();
-        assert_eq!(log.new.len(), 5, "{name}");
-        assert_eq!(assert_studyable(&mut col), want, "{name}");
-    }
+fn a_nan_preset_number_takes_its_default() {
+    check_import(
+        |c| c.interval_multiplier = f32::NAN,
+        |o| o.interval_multiplier = 1.0,
+        1,
+    );
+}
+
+#[test]
+fn infinite_preset_numbers_take_their_defaults() {
+    check_import(
+        |c| {
+            c.easy_multiplier = f32::INFINITY;
+            c.initial_ease = f32::NEG_INFINITY;
+        },
+        |o| {
+            o.easy_multiplier = 1.3;
+            o.initial_ease = 2.5;
+        },
+        2,
+    );
+}
+
+#[test]
+fn a_preset_list_with_nan_takes_its_whole_default() {
+    check_import(
+        |c| {
+            c.learn_steps = vec![3.0, f32::NAN];
+            c.fsrs_params_6 = vec![f32::NAN; 21];
+            c.easy_days_percentages = vec![0.5, 0.5, 0.5, f32::NAN, 0.5, 0.5, 0.5];
+        },
+        |o| {
+            o.learn_steps = vec![1.0, 10.0];
+            o.fsrs_params_6 = Vec::new();
+            o.easy_days_percentages = vec![1.0; 7];
+        },
+        3,
+    );
+}
+
+/// An Easy Days list that is both the wrong length and holds NaN is one fix (`EasyDaysReset`).
+#[test]
+fn a_short_easy_days_list_with_nan_counts_once() {
+    check_import(
+        |c| c.easy_days_percentages = vec![0.5, f32::NAN],
+        |o| o.easy_days_percentages = vec![1.0; 7],
+        1,
+    );
+}
+
+#[test]
+fn unusual_finite_preset_numbers_are_kept() {
+    check_import(
+        |c| {
+            c.interval_multiplier = f32::MAX;
+            c.lapse_multiplier = f32::MIN_POSITIVE;
+            c.hard_multiplier = 0.1;
+        },
+        |o| {
+            o.interval_multiplier = f32::MAX;
+            o.lapse_multiplier = f32::MIN_POSITIVE;
+            o.hard_multiplier = 0.1;
+        },
+        0,
+    );
 }
 
 /// A `.colpkg` restore reads presets through the same code.
