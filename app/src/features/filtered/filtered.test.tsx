@@ -64,7 +64,7 @@ describe("FilteredDeckSheet", () => {
     expect(saved).toEqual([]);
 
     await user.type(search, "is:due");
-    expect(await within(dialog).findByText("3 cards match")).toBeInTheDocument();
+    expect(await within(dialog).findByText("3 cards match.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Build" }));
     await waitFor(() => {
       expect(onSaved).toHaveBeenCalledWith(77);
@@ -238,6 +238,26 @@ describe("FilteredDeckSheet wording", () => {
         "0 sends the card back to its own deck.",
       );
     expect(screen.getAllByText("0 sends the card back to its own deck.")).toHaveLength(1);
+  });
+
+  // PASS-B A10.
+  it("writes the match count and the limit as two sentences", async () => {
+    const api: FilteredApi = {
+      ...commands,
+      searchCards: () => ok(Array.from({ length: 214 }, (_, i) => i + 1)),
+    };
+    renderThemed(
+      <FilteredDeckSheet
+        open
+        onOpenChange={() => undefined}
+        deckId={0}
+        initialSearch="is:due"
+        api={api}
+      />,
+    );
+    expect(
+      await screen.findByText("214 cards match. Only the first 100 will be used."),
+    ).toBeInTheDocument();
   });
 });
 

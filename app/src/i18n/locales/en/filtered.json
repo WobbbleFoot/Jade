@@ -79,7 +79,7 @@
   "filtered.sheet.increment": "Increase",
   "filtered.sheet.limit": "Limit",
   "filtered.sheet.loadFailed": "Couldn’t load the filtered deck",
-  "filtered.sheet.matches": "{n, number} {n, plural, one {card matches} other {cards match}}",
+  "filtered.sheet.matches": "{n, number} {n, plural, one {card matches} other {cards match}}.",
   "filtered.sheet.minutes": "min",
   "filtered.sheet.name": "Name",
   "filtered.sheet.noMatchLimit": "Only the first {limit, number} will be used.",
