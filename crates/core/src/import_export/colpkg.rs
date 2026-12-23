@@ -18,6 +18,7 @@ use super::package::error::PackageFailure;
 use super::package::media::PackageMediaEntry;
 use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TempFile, is_restore_media_temp};
 use crate::collection::{CollectionBuilder, CollectionPaths};
+use crate::config::{BoolKey, ConfigKey};
 use crate::decks::NativeDeckName;
 use crate::error::{AppError, Result};
 use crate::ids::Usn;
@@ -40,7 +41,15 @@ pub(crate) fn restore_colpkg(
     job: &JobContext,
 ) -> Result<u32> {
     let mut reader = PackageReader::open(colpkg)?;
-    let set = ImportSet::read_package(&mut reader, job)?;
+    let mut set = ImportSet::read_package(&mut reader, job)?;
+    // Anki restores a scheduler v1 collection as it is and won't schedule until the user runs this
+    // upgrade (`SchedulerUpgradeRequired`); Jade has no v1, so it runs here. Jade's own packages
+    // hold v2 answers whatever their `schedVer` says (see `export_colpkg_file`): they restore as
+    // they are.
+    if set.sched_v1 && reader.written_by_jade() {
+        set.sched_v1 = false;
+    }
+    set.upgrade_to_v2_scheduler();
     // Every media name is decided before anything is built or written, so a refused package
     // leaves the collection and the media folder untouched.
     let media = plan_media(&mut reader, &set, media_folder)?;
@@ -196,7 +205,7 @@ fn build_collection(
     })?;
     // Rows outside the model, written raw after the transaction so nothing (e.g. `col.mod`
     // bumping) overwrites them.
-    restore_extras(&col, &set.extras)?;
+    restore_extras(&col, set)?;
     // Add-on data (A-P08.04): our own backups carry it in the config rows restored above;
     // packages from Anki carry it on the objects.
     for (&(kind, id), blob) in &set.others.blobs {
@@ -212,7 +221,14 @@ fn flat_tag(tag: &str) -> Option<String> {
     flatten_levels(tag, TAG_LEVEL_SEPARATOR)
 }
 
-fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras) -> Result<()> {
+/// The stored JSON text of a config key.
+fn config_value<'a>(extras: &'a CollectionExtras, key: &str) -> Option<&'a str> {
+    let row = extras.config.iter().find(|(k, ..)| k == key)?;
+    Some(&row.3)
+}
+
+fn restore_extras(col: &crate::collection::Collection, set: &ImportSet) -> Result<()> {
+    let extras = &set.extras;
     let db = col.storage.db();
     let tx = db.unchecked_transaction()?;
     if !extras.config.is_empty() {
@@ -224,16 +240,37 @@ fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras
             )?;
         }
     }
+    let put_config = |key: &str, value: &str| {
+        tx.execute(
+            "INSERT OR REPLACE INTO config VALUES (?1, 0, 0, ?2)",
+            [key, value],
+        )
+    };
+    // Anki stores `fsrs` only once the user has switched it and reads a missing key as off
+    // (`config/bool.rs` `get_config_bool`); Jade reads it as on, so an SM-2 user's is written out.
+    if config_value(extras, BoolKey::Fsrs.as_str()).is_none() {
+        put_config(BoolKey::Fsrs.as_str(), "false")?;
+    }
+    if set.sched_v1 {
+        // The rest of Anki's upgrade (`scheduler/upgrade.rs:115-125`).
+        put_config(ConfigKey::SchedulerVersion.as_str(), "2")?;
+        if set.creation_offset.is_none() {
+            let offset = col.clock().local_offset_mins_at(set.crt);
+            put_config(ConfigKey::CreationOffset.as_str(), &offset.to_string())?;
+        }
+    }
     if !extras.tags.is_empty() {
         tx.execute("DELETE FROM tags", [])?;
         let mut deep_tags = Vec::new();
+        // Schema 11 holds tags that differ only in case and repeated deletion records; Anki
+        // keeps the first (`storage/tag/mod.rs:150-155`, `schema18_upgrade.sql`).
         for (tag, usn, collapsed, config) in &extras.tags {
             if let Some(flat) = flat_tag(tag) {
                 deep_tags.push(flat);
                 continue;
             }
             tx.execute(
-                "INSERT INTO tags VALUES (?1, ?2, ?3, ?4)",
+                "INSERT OR IGNORE INTO tags VALUES (?1, ?2, ?3, ?4)",
                 rusqlite::params![tag, usn, collapsed, config],
             )?;
         }
@@ -250,7 +287,7 @@ fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras
     tx.execute("DELETE FROM graves", [])?;
     for (oid, kind, usn) in &extras.graves {
         tx.execute(
-            "INSERT INTO graves VALUES (?1, ?2, ?3)",
+            "INSERT OR IGNORE INTO graves VALUES (?1, ?2, ?3)",
             rusqlite::params![oid, kind, usn],
         )?;
     }
@@ -261,6 +298,12 @@ fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras
         )?;
     }
     if let Some([modified, scm, dty, usn, ls]) = extras.col_row {
+        // The scheduler upgrade asks for a full sync (`set_schema_modified`).
+        let scm = if set.sched_v1 {
+            col.clock().now_millis().0
+        } else {
+            scm
+        };
         tx.execute(
             "UPDATE col SET mod = ?1, scm = ?2, dty = ?3, usn = ?4, ls = ?5",
             rusqlite::params![modified, scm, dty, usn, ls],

@@ -89,6 +89,26 @@ export function ErrorView({
   );
 }
 
+const MAX_FILES = 200;
+
+/** File names in a list box, the first 200. */
+export function FileNames({ label, files }: { label: string; files: readonly string[] }) {
+  return (
+    <ListBox label={label}>
+      {files.slice(0, MAX_FILES).map((f, i) => (
+        <li key={i} className="truncate px-3 py-1.5 font-mono text-reading text-label">
+          {f}
+        </li>
+      ))}
+      {files.length > MAX_FILES && (
+        <li className="px-3 py-1.5 text-fine text-label-2">
+          {STRINGS.checkMedia.more(files.length - MAX_FILES)}
+        </li>
+      )}
+    </ListBox>
+  );
+}
+
 /**
  * A scrolling list: a tile whose rows pad themselves, split by inset hairlines (§3 Tile, grouped
  * form), never an outlined box.

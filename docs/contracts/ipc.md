@@ -260,7 +260,7 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `export_apkg` | out_path: String, options: ExportAnkiPackageOptions, job_id: u32 | `u32` | P08.04 | Exports an .apkg. |
-| `export_colpkg` | out_path: String, include_media: bool, legacy: bool, job_id: u32 | `()` | P08.05 | Exports a .colpkg. |
+| `export_colpkg` | out_path: String, include_media: bool, legacy: bool, job_id: u32 | `Vec<String>` | P08.05; OLD-PACKAGES r1 | Exports a .colpkg; returns the media files left out because a package can't carry their names. |
 | `export_note_csv` | out_path: String, options: ExportNoteCsvOptions, job_id: Option<u32> | `u32` | P08.06 | Exports notes as TSV (progress + cancel with a job id, CCR-17). |
 | `export_backup_now` | — | `Option<String>` | P08.05 | Forces a backup; returns its path. |
 | `export_list_backups` | — | `Vec<BackupInfo>` | P08.05 | Backups of the open profile. |

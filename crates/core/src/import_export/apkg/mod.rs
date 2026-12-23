@@ -73,7 +73,11 @@ impl Collection {
         job: &JobContext,
     ) -> Result<OpOutput<ImportLog>> {
         let mut reader = PackageReader::open(path)?;
-        let set = ImportSet::read_package(&mut reader, job)?;
+        let mut set = ImportSet::read_package(&mut reader, job)?;
+        // Anki `maybe_upgrade_scheduler` (apkg/import/mod.rs:161-176).
+        if set.cards.iter().any(|c| c.queue != CardQueue::New) {
+            set.upgrade_to_v2_scheduler();
+        }
         job.check_cancelled()?;
         if options.merge_notetypes {
             // Before any media is copied, so a refused merge leaves no files behind.
