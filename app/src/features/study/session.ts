@@ -28,6 +28,7 @@ import type {
   TypedAnswer,
 } from "../../ipc/bindings";
 import { hasTypeBox } from "../../card-frame/protocol";
+import { errorSentence } from "../../i18n/errors";
 import { AnswerTimer } from "./answer-timer";
 import { chosenAnswer, type CustomizedStates } from "./custom-scheduling/runner";
 import { markAnswer } from "./perf";
@@ -99,6 +100,7 @@ export interface StudySnapshot {
    * failed answer or a restart): the undo chip's key for "a fresh answer", which never repeats.
    */
   answerSeq: number;
+  /** What the error screen says: the app's sentence for the error's kind, not the core's message. */
   error: string | null;
 }
 
@@ -141,13 +143,6 @@ export const COMPARE_LIMIT_MS = 2000;
 const EMPTY_COUNTS: QueueCounts = { new: 0, learning: 0, review: 0 };
 
 const rotate = (i: SlotIndex, by: 1 | 2): SlotIndex => ((i + by) % 3) as SlotIndex;
-
-function message(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "object" && error !== null && "message" in error)
-    return String(error.message);
-  return String(error);
-}
 
 const appErrorOf = (error: unknown) => (error as { appError?: Partial<AppError> } | null)?.appError;
 
@@ -644,7 +639,8 @@ export class StudySession {
   }
 
   private fail(error: unknown): void {
-    this.set({ phase: "error", error: message(error) });
+    console.warn("study: could not go on", error);
+    this.set({ phase: "error", error: errorSentence(appErrorOf(error)?.kind ?? "Internal") });
   }
 
   private async prepare(queued: QueuedCard): Promise<PreparedCard> {
