@@ -308,6 +308,7 @@ crates/core/src/notes/mod.rs: pub fn add_note_only(&mut self, note: &mut Note) -
 crates/core/src/notes/mod.rs: pub fn update_note_only(&mut self, note: &Note) -> Result<()>
 crates/core/src/notes/mod.rs: pub fn new_note(&self, notetype_id: NotetypeId) -> Result<Note>
 crates/core/src/notes/mod.rs: pub fn add_note(&mut self, note: &mut Note, deck_id: DeckId) -> Result<OpOutput<NoteId>>
+crates/core/src/notes/mod.rs: pub fn add_note_checked( &mut self, note: &mut Note, deck_id: DeckId, field_names: &[String], ) -> Result<OpOutput<NoteId>>
 crates/core/src/notes/mod.rs: pub fn add_notes(&mut self, requests: &mut [AddNoteRequest]) -> Result<OpOutput<Vec<NoteId>>>
 crates/core/src/notes/mod.rs: pub fn update_note(&mut self, note: &mut Note) -> Result<OpOutput<()>>
 crates/core/src/notes/mod.rs: pub fn update_note_checked( &mut self, note: &mut Note, field_names: &[String], ) -> Result<OpOutput<()>>
@@ -773,7 +774,7 @@ app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub asy
 app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_default_deck_for_notetype( state: State<'_, AppState>, notetype_id: jade_core::ids::NotetypeId, ) -> Result<Option<jade_core::ids::DeckId>, AppError>
 app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_get( state: State<'_, AppState>, id: jade_core::ids::NoteId, ) -> Result<Option<jade_core::notes::Note>, AppError>
 app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_card_ids( state: State<'_, AppState>, id: jade_core::ids::NoteId, ) -> Result<Vec<jade_core::ids::CardId>, AppError>
-app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_add( window: tauri::Window, state: State<'_, AppState>, note: jade_core::notes::Note, deck_id: jade_core::ids::DeckId, ) -> Result<jade_core::ops::OpOutput<jade_core::ids::NoteId>, AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_add( window: tauri::Window, state: State<'_, AppState>, note: jade_core::notes::Note, deck_id: jade_core::ids::DeckId, field_names: Vec<String>, ) -> Result<jade_core::ops::OpOutput<jade_core::ids::NoteId>, AppError>
 app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_update( window: tauri::Window, state: State<'_, AppState>, note: jade_core::notes::Note, field_names: Vec<String>, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_remove( window: tauri::Window, state: State<'_, AppState>, ids: Vec<jade_core::ids::NoteId>, ) -> Result<jade_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_fields_check( state: State<'_, AppState>, note: jade_core::notes::Note, ) -> Result<jade_core::notes::NoteFieldsState, AppError>

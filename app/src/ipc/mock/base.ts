@@ -117,6 +117,13 @@ function requireDeck(store: MockStore, id: number): Deck {
   return store.decks.find((d) => d.id === id) ?? fail("NotFound", `deck ${String(id)} not found`);
 }
 
+/** Core's layout guard (NOTE-UPDATE- and NOTE-ADD-LAYOUT-GUARD): a stale field layout is refused. */
+function requireLayout(store: MockStore, note: Note, fieldNames: string[]): void {
+  const nt = store.notetypes.find((n) => n.id === note.notetypeId);
+  if (nt && JSON.stringify(nt.fields.map((f) => f.name)) !== JSON.stringify(fieldNames))
+    fail("Conflict", "the note type's fields changed after this note was opened");
+}
+
 function dueCards(store: MockStore, deckIds: number[]): Card[] {
   return store.cards.filter(
     (c) =>
@@ -682,7 +689,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     },
     notesGet: ({ id }) => findNote(id),
     notesCardIds: ({ id }) => store.cards.filter((c) => c.noteId === id).map((c) => c.id),
-    notesAdd: ({ note, deckId }) => {
+    notesAdd: ({ note, deckId, fieldNames }) => {
+      requireLayout(store, note, fieldNames);
       const id = newId();
       store.notes.push({ ...note, id, mtime: NOW_SECS });
       store.cards.push({
@@ -700,10 +708,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       return op(store, "addNote", id, "notes", "cards", "studyQueues", "browserTable");
     },
     notesUpdate: ({ note, fieldNames }) => {
-      // Core's layout guard (NOTE-UPDATE-LAYOUT-GUARD): a stale field layout is refused.
-      const nt = store.notetypes.find((n) => n.id === note.notetypeId);
-      if (nt && JSON.stringify(nt.fields.map((f) => f.name)) !== JSON.stringify(fieldNames))
-        fail("Conflict", "the note type's fields changed after this note was opened");
+      requireLayout(store, note, fieldNames);
       store.notes = store.notes.map((n) => (n.id === note.id ? note : n));
       return op(store, "updateNote", null, "notes", "noteText", "browserTable");
     },

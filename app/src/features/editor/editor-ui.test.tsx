@@ -196,6 +196,36 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
     expect(screen.getByText("Collapsed")).toBeInTheDocument();
   });
 
+  it("when the fields change, collapses by default only the fields without text", async () => {
+    function Changing() {
+      const [changed, setChanged] = useState(false);
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              setChanged(true);
+            }}
+          >
+            Change
+          </button>
+          <NoteEditor
+            fields={["Front", "Back"].map((name) => ({ name, collapsed: changed }))}
+            values={["la casa", ""]}
+            onValuesChange={() => undefined}
+            tags={[]}
+            onTagsChange={() => undefined}
+            fieldsKey={changed ? 1 : 0}
+          />
+        </>
+      );
+    }
+    renderThemed(<Changing />);
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(screen.getByRole("button", { name: "Collapse Front" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Expand Back" })).toBeInTheDocument();
+  });
+
   it("adds tags with Space and suggestions, removes them with their chip", async () => {
     const onTags = vi.fn();
     renderThemed(<Harness fields={FIELDS} initial={["", ""]} onTags={onTags} />);

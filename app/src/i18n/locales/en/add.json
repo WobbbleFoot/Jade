@@ -7,6 +7,7 @@
   "add.hidePreview": "Hide Preview",
   "add.history": "History",
   "add.historyEmpty": "Nothing added yet",
+  "add.layoutChanged": "This note type’s fields changed, so the note wasn’t added. Your text was kept. Check the fields, then add it again.",
   "add.loadFailed": "The Add window couldn’t load your note types and decks.",
   "add.loading": "Loading…",
   "add.noMatch": "No matches",

@@ -158,8 +158,11 @@ export const commands = {
 	notesGet: (id: NoteId, options?: InvokeOptions) => typedError<Note | null, AppError>(__TAURI_INVOKE("notes_get", { id }, options)),
 	/**  A note's cards. (core step P01.07) */
 	notesCardIds: (id: NoteId, options?: InvokeOptions) => typedError<CardId[], AppError>(__TAURI_INVOKE("notes_card_ids", { id }, options)),
-	/**  Adds a note and its cards. (core step P02.07) */
-	notesAdd: (note: Note, deckId: DeckId, options?: InvokeOptions) => typedError<OpOutput<NoteId>, AppError>(__TAURI_INVOKE("notes_add", { note, deckId }, options)),
+	/**
+	 *  Adds a note and its cards. `field_names` are the note type's field names the note was typed
+	 *  against; a stale layout is refused with `Conflict` (core step P02.07, NOTE-ADD-LAYOUT-GUARD).
+	 */
+	notesAdd: (note: Note, deckId: DeckId, fieldNames: string[], options?: InvokeOptions) => typedError<OpOutput<NoteId>, AppError>(__TAURI_INVOKE("notes_add", { note, deckId, fieldNames }, options)),
 	/**
 	 *  Saves a note. `field_names` are the note type's field names the editor rendered; a stale
 	 *  layout is refused with `Conflict` (core step P02.07, NOTE-UPDATE-LAYOUT-GUARD).
@@ -2449,7 +2452,7 @@ export type MockCommandHandlers = {
     notesDefaultDeckForNotetype: (args: { notetypeId: NotetypeId }) => DeckId | null | Promise<DeckId | null>,
     notesGet: (args: { id: NoteId }) => Note | null | Promise<Note | null>,
     notesCardIds: (args: { id: NoteId }) => CardId[] | Promise<CardId[]>,
-    notesAdd: (args: { note: Note; deckId: DeckId }) => OpOutput<NoteId> | Promise<OpOutput<NoteId>>,
+    notesAdd: (args: { note: Note; deckId: DeckId; fieldNames: string[] }) => OpOutput<NoteId> | Promise<OpOutput<NoteId>>,
     notesUpdate: (args: { note: Note; fieldNames: string[] }) => OpOutput<null> | Promise<OpOutput<null>>,
     notesRemove: (args: { ids: NoteId[] }) => OpOutput<number> | Promise<OpOutput<number>>,
     notesFieldsCheck: (args: { note: Note }) => NoteFieldsState | Promise<NoteFieldsState>,

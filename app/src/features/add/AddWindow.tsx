@@ -4,7 +4,8 @@
  * preview panel (⌘P) rendering each card in the sandboxed card frame, Add (⌘↩) with an
  * Undo / Edit toast, and a History menu of the last 30 notes added.
  */
-import { type KeyboardEvent, useEffect, useState } from "react";
+import type { Editor } from "@tiptap/core";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { CardFrame } from "../../card-frame/CardFrame";
 import { Button } from "../../design/primitives/Button";
 import { Combobox } from "../../design/primitives/Combobox";
@@ -93,6 +94,27 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
   );
 }
 
+/**
+ * Focuses field `index`, else the first field that takes focus (a collapsed one doesn't), with the
+ * caret after its text; else a field's button, so the focus always stays in the window.
+ */
+function focusFieldBox(root: HTMLElement, index: number) {
+  const boxes = (field: string) =>
+    root.querySelectorAll<HTMLElement>(`${field} [role="textbox"], ${field} textarea`);
+  for (const box of [
+    ...boxes(`[data-field-index="${String(index)}"]`),
+    ...boxes("[data-field-index]"),
+    ...root.querySelectorAll<HTMLElement>("[data-field-index] button"),
+  ]) {
+    box.focus();
+    if (document.activeElement !== box) continue;
+    if (box instanceof HTMLTextAreaElement)
+      box.setSelectionRange(box.value.length, box.value.length);
+    else (box as HTMLElement & { editor?: Editor }).editor?.commands.focus("end");
+    return;
+  }
+}
+
 export interface AddWindowProps {
   api?: AddApi;
   /** Open a note in the editor (toast Edit, History). */
@@ -117,6 +139,25 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base]);
 
+  // Where the fields are, and the field the user was last in (its index in the draft).
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  const lastField = useRef<number | null>(null);
+  // The draft moved to changed fields: only the field editors remount (`fieldsKey`), so a
+  // half-typed tag survives. Focus goes to the user's field at its new place, so ⌘↩ still
+  // reaches this window.
+  useEffect(() => {
+    const from = a.draft?.movedFrom;
+    const root = fieldsRef.current;
+    if (!from || !root) return;
+    const at = from.findIndex((i) => i !== undefined && i === lastField.current);
+    lastField.current = at < 0 ? null : at;
+    // Still typing in the tag field or a picker (field editors are not inputs).
+    if (document.activeElement instanceof HTMLInputElement) return;
+    focusFieldBox(root, at);
+    // Only when the layout changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a.layoutRevision]);
+
   const occlusion = a.draft !== null && isOcclusionNotetype(a.draft.notetype);
 
   const add = async () => {
@@ -124,6 +165,10 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
     const sticky = a.draft?.sticky ?? [];
     const r = await a.add();
     if (!r) return;
+    if (r === "layoutChanged") {
+      toast.show({ title: STRINGS.layoutChanged, kind: "error" });
+      return;
+    }
     if (r.status === "error") {
       toast.show({ title: STRINGS.addFailed, kind: "error" });
       return;
@@ -266,7 +311,14 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
           </div>
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-measure flex-col gap-3 p-4">
+          <div
+            ref={fieldsRef}
+            className="mx-auto flex w-full max-w-measure flex-col gap-3 p-4"
+            onFocusCapture={(e) => {
+              const field = e.target.closest<HTMLElement>("[data-field-index]");
+              if (field) lastField.current = Number(field.dataset["fieldIndex"]);
+            }}
+          >
             {occlusion ? (
               d.deckId === null ? null : (
                 <OcclusionNoteEditorLazy
@@ -309,7 +361,9 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                 sticky={d.sticky}
                 onStickyChange={a.setSticky}
                 mediaApi={api}
-                focusField={focusField}
+                fieldsKey={a.layoutRevision}
+                // After a move to changed fields the effect above places the focus.
+                focusField={d.movedFrom ? undefined : focusField}
               />
             )}
             {!occlusion && warningKey && (

@@ -21,6 +21,7 @@ export const STRINGS = {
   undo: t("add.undo"),
   edit: t("add.edit"),
   addFailed: t("add.addFailed"),
+  layoutChanged: t("add.layoutChanged"),
   loading: t("add.loading"),
   loadFailed: t("add.loadFailed"),
   retry: t("add.retry"),

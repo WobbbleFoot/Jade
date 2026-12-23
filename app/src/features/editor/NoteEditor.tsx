@@ -34,6 +34,11 @@ export interface NoteEditorProps {
   mediaUrl?: ((filename: string) => string) | undefined;
   mediaApi?: MediaApi | undefined;
   recorderEnv?: RecorderEnv | undefined;
+  /**
+   * Change it when the fields themselves changed: every field starts afresh from `fields` and
+   * `values` (an engine can't change kind in place), while the tag being typed stays.
+   */
+  fieldsKey?: number | undefined;
   /** Field to focus on mount (e.g. the first non-sticky field after Add). */
   focusField?: number | undefined;
 }
@@ -77,11 +82,19 @@ export function NoteEditor({
   mediaUrl,
   mediaApi,
   recorderEnv,
+  fieldsKey,
   focusField,
 }: NoteEditorProps) {
   const [collapsed, setCollapsed] = useState(() => fields.map((f) => f.collapsed === true));
   const [active, setActive] = useState<number | null>(null);
   const [tagText, setTagText] = useState("");
+  const [shownKey, setShownKey] = useState(fieldsKey);
+  if (shownKey !== fieldsKey) {
+    setShownKey(fieldsKey);
+    // Text the user typed is never hidden from them.
+    setCollapsed(fields.map((f, i) => f.collapsed === true && (values[i] ?? "") === ""));
+    setActive(null);
+  }
 
   const setValue = (i: number, html: string) => {
     onValuesChange(values.map((v, j) => (j === i ? html : v)));
@@ -101,7 +114,7 @@ export function NoteEditor({
 
   return (
     <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4">
-      <div role="group" aria-label={STRINGS.fields} className="flex flex-col gap-3">
+      <div key={fieldsKey} role="group" aria-label={STRINGS.fields} className="flex flex-col gap-3">
         {fields.map((f, i) => (
           // Tagged with its index: a host can find this field's engine (Browser inspector).
           <div key={f.name} data-field-index={i} className="contents">

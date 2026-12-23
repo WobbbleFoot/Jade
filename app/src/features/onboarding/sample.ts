@@ -58,6 +58,9 @@ export async function createSampleDecks(api: OnboardingApi): Promise<SampleResul
   const types = await unwrap(api.notetypesNames());
   const basic = types.find((t) => t.name === "Basic") ?? types[0];
   if (!basic) throw new Error("no note type available");
+  const layout = await unwrap(api.notetypesGet(basic.id));
+  if (!layout) throw new Error("no note type available");
+  const fieldNames = layout.fields.map((f) => f.name);
   let first = 0;
   let notes = 0;
   for (const [name, pairs] of [
@@ -68,7 +71,9 @@ export async function createSampleDecks(api: OnboardingApi): Promise<SampleResul
     first ||= deckId;
     for (const [front, back] of pairs) {
       const note = await unwrap(api.notesNew(basic.id));
-      await unwrap(api.notesAdd({ ...note, fields: [front, back], tags: ["sample"] }, deckId));
+      await unwrap(
+        api.notesAdd({ ...note, fields: [front, back], tags: ["sample"] }, deckId, fieldNames),
+      );
       notes += 1;
     }
   }

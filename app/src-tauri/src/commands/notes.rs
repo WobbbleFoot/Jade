@@ -66,7 +66,8 @@ pub async fn notes_card_ids(
     with_col(&state, move |col| col.card_ids_of_note(id)).await
 }
 
-/// Adds a note and its cards. (core step P02.07)
+/// Adds a note and its cards. `field_names` are the note type's field names the note was typed
+/// against; a stale layout is refused with `Conflict` (core step P02.07, NOTE-ADD-LAYOUT-GUARD).
 #[tauri::command]
 #[specta::specta]
 pub async fn notes_add(
@@ -75,10 +76,11 @@ pub async fn notes_add(
 
     note: jade_core::notes::Note,
     deck_id: jade_core::ids::DeckId,
+    field_names: Vec<String>,
 ) -> Result<jade_core::ops::OpOutput<jade_core::ids::NoteId>, AppError> {
     mutate(&window, &state, move |col| {
         let mut note = note;
-        col.add_note(&mut note, deck_id)
+        col.add_note_checked(&mut note, deck_id, &field_names)
     })
     .await
 }
@@ -341,6 +343,39 @@ mod tests {
             .unwrap();
             let got = with_col(&st, move |col| col.get_note(id)).await.unwrap();
             assert_eq!(got.unwrap().fields[0], "saved");
+        });
+    }
+
+    #[test]
+    fn add_with_a_stale_field_layout_is_a_conflict() {
+        let dir = TempDir::new("wire-notes-add-layout");
+        let st = open(&dir);
+        tauri::async_runtime::block_on(async {
+            let typed = with_col(&st, |col| {
+                let name = col.stock_notetype(StockNotetypeKind::Basic)?.name;
+                let mut nt = col
+                    .get_notetype_by_name(&name)?
+                    .ok_or_else(|| jade_core::AppError::not_found("basic"))?;
+                let mut note = col.new_note(nt.id)?;
+                note.fields = vec!["front".into(), "back".into()];
+                nt.fields.swap(0, 1);
+                col.update_notetype(nt)?;
+                Ok(note)
+            })
+            .await
+            .unwrap();
+            let add = |names: [&str; 2]| {
+                let mut n = typed.clone();
+                let names = names.map(str::to_owned);
+                with_col(&st, move |col| {
+                    col.add_note_checked(&mut n, jade_core::ids::DeckId::DEFAULT, &names)
+                })
+            };
+            let err = add(["Front", "Back"]).await.unwrap_err();
+            assert_eq!(err.kind, jade_core::error::AppErrorKind::Conflict);
+            let id = add(["Back", "Front"]).await.unwrap().output;
+            let got = with_col(&st, move |col| col.get_note(id)).await.unwrap();
+            assert!(got.is_some());
         });
     }
 

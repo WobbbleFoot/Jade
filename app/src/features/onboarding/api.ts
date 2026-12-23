@@ -9,6 +9,7 @@ export type OnboardingApi = Pick<
   | "decksSetCurrent"
   | "notesNew"
   | "notesAdd"
+  | "notetypesGet"
   | "notetypesNames"
 >;
 

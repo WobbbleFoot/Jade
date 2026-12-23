@@ -2,7 +2,7 @@
  * Add window state (P11.07, DESIGN_SYSTEM §5.4). Everything is saved and checked by core:
  * `notes_new` gives the empty note, `notes_fields_check` the warnings, `notes_add` adds it.
  */
-import { useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   type AppError,
   commands,
@@ -49,7 +49,9 @@ export const LAST_DECKS_KEY = "athenaAddDecks";
 /** Per note type: which fields are pinned and their values, kept across restarts (A-Q25). */
 export const STICKY_KEY = "athenaAddSticky";
 
+/** One note type's pins, matched to its fields by `names`: the order can change (sync, editing). */
 export interface StickyMemory {
+  names: string[];
   sticky: boolean[];
   values: string[];
 }
@@ -76,22 +78,32 @@ interface Base {
   stickyMemory: Record<string, StickyMemory>;
 }
 
+const strings = (v: Value | undefined): v is string[] =>
+  Array.isArray(v) && v.every((x) => typeof x === "string");
+
+/** Entries saved before `names` existed are ignored: their pins could belong to another field. */
 function stickyRecord(v: Value | null): Record<string, StickyMemory> {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
   const out: Record<string, StickyMemory> = {};
   for (const [k, x] of Object.entries(v)) {
     if (typeof x !== "object" || x === null || Array.isArray(x)) continue;
-    const { sticky, values } = x as Record<string, Value>;
+    const { names, sticky, values } = x as Record<string, Value>;
     if (
+      strings(names) &&
+      strings(values) &&
       Array.isArray(sticky) &&
-      Array.isArray(values) &&
-      sticky.every((b) => typeof b === "boolean") &&
-      values.every((b) => typeof b === "string")
+      sticky.every((b) => typeof b === "boolean")
     ) {
-      out[k] = { sticky, values };
+      out[k] = { names, sticky, values };
     }
   }
   return out;
+}
+
+/** What is saved for the field called `name`; undefined when nothing is saved under that name. */
+function savedPin(saved: StickyMemory | undefined, name: string) {
+  const i = saved?.names.indexOf(name) ?? -1;
+  return saved && i >= 0 ? { sticky: saved.sticky[i], value: saved.values[i] } : undefined;
 }
 
 const num = (v: Value | null): number | null => (typeof v === "number" ? v : null);
@@ -203,6 +215,101 @@ export interface Draft {
   note: Note;
   deckId: DeckId | null;
   sticky: boolean[];
+  /** After a move to changed fields: the old index of each field (`CarriedFields.source`). */
+  movedFrom?: CarriedFields["source"];
+}
+
+/** A field of a note type: its stable id (null for old note types), name and pin. */
+export interface FieldSlot {
+  id: string | null;
+  name: string;
+  sticky: boolean;
+}
+
+/** A field on screen, with its typed HTML. */
+export interface FilledField extends FieldSlot {
+  value: string;
+}
+
+/** What `carryOver` puts in each field of the new layout. */
+export interface CarriedFields {
+  values: string[];
+  sticky: boolean[];
+  /** The index in `from` each field was filled from; undefined for a field nothing moved into. */
+  source: (number | undefined)[];
+}
+
+/**
+ * Moves typed text and pins onto another field layout without losing or repeating any text.
+ *
+ * With `sameType` (one note type, before and after an edit) fields match by id, then by name,
+ * then by position when the field count is unchanged. Between two note types ids and positions
+ * mean nothing, so they match by name only. A matched field keeps its place even when empty.
+ * Then unmatched text goes, with its pin, to the fields still free, in order. What is left is
+ * appended to the last unpinned field, as it would repeat in every later note from a pinned one;
+ * with every field pinned, to the last one, which is unpinned.
+ *
+ * Field values are HTML in plain-text fields too (their editor shows the stored source), so
+ * appended parts join with `<br>`. A field nothing moved into keeps the pin setting of `to`.
+ */
+export function carryOver(
+  from: readonly FilledField[],
+  to: readonly FieldSlot[],
+  sameType: boolean,
+): CarriedFields {
+  const source: (number | undefined)[] = to.map(() => undefined);
+  const free = new Set(from.keys());
+  const match = (test: (f: FilledField, t: FieldSlot, fi: number, ti: number) => boolean) => {
+    to.forEach((t, ti) => {
+      if (source[ti] !== undefined) return;
+      const fi = from.findIndex((f, k) => free.has(k) && test(f, t, k, ti));
+      if (fi < 0) return;
+      source[ti] = fi;
+      free.delete(fi);
+    });
+  };
+  if (sameType) match((f, t) => f.id !== null && f.id === t.id);
+  match((f, t) => f.name === t.name);
+  if (sameType && from.length === to.length) match((_f, _t, fi, ti) => fi === ti);
+  match((f) => f.value !== "");
+
+  const filled = source.map((i) => (i === undefined ? undefined : from[i]));
+  const values = filled.map((f) => f?.value ?? "");
+  const sticky = to.map((t, i) => filled[i]?.sticky ?? t.sticky);
+  const left = [...free].map((i) => from[i]?.value ?? "").filter((v) => v !== "");
+  if (left.length > 0) {
+    const unpinned = sticky.lastIndexOf(false);
+    const at = unpinned < 0 ? to.length - 1 : unpinned;
+    values[at] = [values[at] ?? "", ...left].filter((v) => v !== "").join("<br>");
+    sticky[at] = false;
+  }
+  return { values, sticky, source };
+}
+
+const slot = (f: Notetype["fields"][number]): FieldSlot => ({
+  id: f.config.id ?? null,
+  name: f.name,
+  sticky: f.config.sticky,
+});
+
+/** `draft` on its note type as it is now; deck and tags stay. */
+function onLayout(draft: Draft, notetype: Notetype): Draft {
+  const { values, sticky, source } = carryOver(
+    draft.notetype.fields.map((f, i) => ({
+      ...slot(f),
+      value: draft.note.fields[i] ?? "",
+      sticky: draft.sticky[i] ?? false,
+    })),
+    notetype.fields.map(slot),
+    true,
+  );
+  return {
+    ...draft,
+    notetype,
+    note: { ...draft.note, fields: values },
+    sticky,
+    movedFrom: source,
+  };
 }
 
 export function useAddNote(api: AddApi) {
@@ -212,16 +319,22 @@ export function useAddNote(api: AddApi) {
   const [check, setCheck] = useState<NoteFieldsState>("empty");
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [adding, setAdding] = useState(false);
+  /** Counts the times the draft moved to a changed field layout. */
+  const [layoutRevision, setLayoutRevision] = useState(0);
   const checkSeq = useRef(0);
   const checkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stickyMemory = useRef<Record<string, StickyMemory>>({});
+  /** The draft on screen, for code that runs after a wait. */
+  const latestDraft = useRef(draft);
+  useLayoutEffect(() => {
+    latestDraft.current = draft;
+  }, [draft]);
 
-  /** Starts a blank note of `notetypeId`, keeping sticky field values from `keep`. */
+  /** Starts a blank note of `notetypeId` with its remembered pins, keeping tags and deck of `keep`. */
   const start = async (notetypeId: NotetypeId, keep?: Draft) => {
     if (base.state !== "ok") return;
-    const same = keep?.notetype.id === notetypeId ? keep : undefined;
     // Only a fresh note type with add-to-current off needs its remembered deck.
-    const wantsLastDeck = !same && !base.data.addToCurrent;
+    const wantsLastDeck = keep?.notetype.id !== notetypeId && !base.data.addToCurrent;
     const [nt, note, lastCfg] = await Promise.all([
       api.notetypesGet(notetypeId),
       api.notesNew(notetypeId),
@@ -237,22 +350,11 @@ export function useAddNote(api: AddApi) {
       );
       return;
     }
-    const n = nt.data.fields.length;
     const key = String(notetypeId);
     const saved = stickyMemory.current[key] ?? base.data.stickyMemory[key];
-    const remembered = saved?.sticky.length === n ? saved : undefined;
-    const sticky = same
-      ? same.sticky
-      : (remembered?.sticky ?? nt.data.fields.map((f) => f.config.sticky));
-    const fields = note.data.fields.map((f, i) =>
-      same
-        ? sticky[i]
-          ? (same.note.fields[i] ?? f)
-          : f
-        : sticky[i] && remembered
-          ? (remembered.values[i] ?? f)
-          : f,
-    );
+    const pins = nt.data.fields.map((f) => savedPin(saved, f.name));
+    const sticky = nt.data.fields.map((f, i) => pins[i]?.sticky ?? f.config.sticky);
+    const fields = note.data.fields.map((f, i) => (sticky[i] ? (pins[i]?.value ?? f) : f));
     const tags = keep ? keep.note.tags : note.data.tags;
     const next: Draft = {
       notetype: nt.data,
@@ -276,6 +378,29 @@ export function useAddNote(api: AddApi) {
     }, delay);
   };
 
+  // The first field may be another one now, so the warnings are checked again.
+  useEffect(() => {
+    if (layoutRevision > 0 && draft) runCheck(draft.note, 0);
+    // Only when the layout changed: edits run the check themselves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutRevision]);
+
+  /**
+   * Re-reads the draft's note type and moves the draft to its fields. The draft is taken when the
+   * answer is in, so text typed meanwhile is kept. False when it can't be read or the draft is of
+   * another note type by then: nothing changes.
+   */
+  const reloadLayout = async (id: NotetypeId): Promise<boolean> => {
+    const r = await api.notetypesGet(id).catch(() => null);
+    const cur = latestDraft.current;
+    if (r?.status !== "ok" || !r.data || cur?.notetype.id !== id) return false;
+    const moved = onLayout(cur, r.data);
+    setDraft(moved);
+    remember(moved);
+    setLayoutRevision((n) => n + 1);
+    return true;
+  };
+
   const setFields = (fields: string[]) => {
     if (!draft) return;
     const note = { ...draft.note, fields };
@@ -293,6 +418,7 @@ export function useAddNote(api: AddApi) {
     if (base.state !== "ok") return;
     const all = { ...base.data.stickyMemory, ...stickyMemory.current };
     all[String(d.notetype.id)] = {
+      names: d.notetype.fields.map((f) => f.name),
       sticky: d.sticky,
       values: d.note.fields.map((f, i) => (d.sticky[i] ? f : "")),
     };
@@ -306,12 +432,25 @@ export function useAddNote(api: AddApi) {
     remember(next);
   };
 
-  /** Adds the note; on success starts the next one (sticky fields kept) and returns its id. */
-  const add = async (): Promise<Result<NoteId> | null> => {
+  /**
+   * Adds the note; on success starts the next one (sticky fields kept) and returns its id. When
+   * core refuses it because the note type's fields changed (Conflict), nothing was added and the
+   * draft is now on the new fields: `"layoutChanged"`, for the user to check and add again.
+   */
+  const add = async (): Promise<Result<NoteId> | "layoutChanged" | null> => {
     if (draft?.deckId == null || adding) return null;
     setAdding(true);
-    const r = await api.notesAdd(draft.note, draft.deckId);
+    const r = await api.notesAdd(
+      draft.note,
+      draft.deckId,
+      draft.notetype.fields.map((f) => f.name),
+    );
+    const layoutChanged =
+      r.status === "error" &&
+      r.error.kind === "Conflict" &&
+      (await reloadLayout(draft.notetype.id));
     setAdding(false);
+    if (layoutChanged) return "layoutChanged";
     if (r.status === "error") return r;
     const id = r.data.output;
     setHistory((h) =>
@@ -331,6 +470,7 @@ export function useAddNote(api: AddApi) {
     check,
     history,
     adding,
+    layoutRevision,
     start,
     setFields,
     setTags,

@@ -570,6 +570,18 @@ fn edit_notetype(col: &mut Collection, ntid: NotetypeId, edit: impl FnOnce(&mut 
     col.update_notetype(nt).unwrap();
 }
 
+/// Fields Front, Back → Back, Extra (same count).
+fn replace_front_with_extra(nt: &mut Notetype) {
+    nt.fields.remove(0);
+    nt.fields.push(NoteField {
+        name: "Extra".into(),
+        ..NoteField::default()
+    });
+    // Keep both card fronts valid (each needs a field of its own).
+    nt.templates[0].config.q_format = "{{Back}}".into();
+    nt.templates[1].config.q_format = "{{Extra}}".into();
+}
+
 fn assert_refused_as_conflict(col: &mut Collection, stale: &Note, rendered: &[&str]) {
     let stored = col.get_note(stale.id).unwrap().unwrap();
     let undo_before = col.undo_status();
@@ -610,16 +622,7 @@ fn checked_update_refuses_a_save_after_remove_and_add_of_the_same_count() {
     let mut col = col();
     let nt = basic(&mut col);
     let opened = add(&mut col, note(nt, &["front", "back"]));
-    edit_notetype(&mut col, nt, |nt| {
-        nt.fields.remove(0);
-        nt.fields.push(NoteField {
-            name: "Extra".into(),
-            ..NoteField::default()
-        });
-        // Keep both card fronts valid (each needs a field of its own).
-        nt.templates[0].config.q_format = "{{Back}}".into();
-        nt.templates[1].config.q_format = "{{Extra}}".into();
-    });
+    edit_notetype(&mut col, nt, replace_front_with_extra);
     assert_refused_as_conflict(&mut col, &opened, &["Front", "Back"]);
 }
 
@@ -680,4 +683,87 @@ fn checked_update_of_a_legacy_note_with_an_extra_field_saves_through_fix_field_c
         col.get_note(legacy.id).unwrap().unwrap().fields,
         vec!["x", "backextra"]
     );
+}
+
+// NOTE-ADD-LAYOUT-GUARD: the same check for a new note typed against field names the note type
+// no longer has.
+
+/// The add is refused before any write: no note, card, tag, last-deck config or undo entry.
+fn assert_add_refused_as_conflict(col: &mut Collection, ntid: NotetypeId, rendered: &[&str]) {
+    let a = deck(col, "A");
+    let undo_before = col.undo_status();
+    let rows = |col: &Collection| {
+        ["notes", "cards", "tags", "config"]
+            .map(|table| count(col, &format!("SELECT count(*) FROM {table}")))
+    };
+    let rows_before = rows(col);
+    let mut typed = note(ntid, &["front", "back"]);
+    typed.tags = vec!["new-tag".into()];
+    let err = col
+        .add_note_checked(&mut typed, a, &names(rendered))
+        .unwrap_err();
+    assert_eq!(err.kind, crate::error::AppErrorKind::Conflict, "{err:?}");
+    assert_eq!(rows(col), rows_before, "nothing written");
+    assert_eq!(config(col, &last_deck_key(ntid)), None);
+    assert_eq!(config(col, &last_notetype_key(a)), None);
+    assert_eq!(col.undo_status(), undo_before, "no undo entry");
+}
+
+#[test]
+fn checked_add_refuses_after_a_field_reorder() {
+    let mut col = col();
+    let nt = basic(&mut col);
+    edit_notetype(&mut col, nt, |nt| nt.fields.swap(0, 1));
+    assert_add_refused_as_conflict(&mut col, nt, &["Front", "Back"]);
+}
+
+#[test]
+fn checked_add_refuses_after_a_field_rename() {
+    let mut col = col();
+    let nt = basic(&mut col);
+    edit_notetype(&mut col, nt, |nt| nt.fields[1].name = "Answer".into());
+    assert_add_refused_as_conflict(&mut col, nt, &["Front", "Back"]);
+}
+
+#[test]
+fn checked_add_refuses_after_remove_and_add_of_the_same_count() {
+    let mut col = col();
+    let nt = basic(&mut col);
+    edit_notetype(&mut col, nt, replace_front_with_extra);
+    assert_add_refused_as_conflict(&mut col, nt, &["Front", "Back"]);
+}
+
+#[test]
+fn checked_add_with_the_current_layout_adds_and_undoes() {
+    let mut col = col();
+    let nt = basic(&mut col);
+    let a = deck(&mut col, "A");
+    let mut n = note(nt, &["front", "back"]);
+    let out = col
+        .add_note_checked(&mut n, a, &names(&["Front", "Back"]))
+        .unwrap();
+    assert!(out.changes.notes);
+    let stored = col.get_note(out.output).unwrap().unwrap();
+    assert_eq!(stored.fields, vec!["front", "back"]);
+    assert_eq!(card_decks(&col, out.output), vec![(0, a.0), (1, a.0)]);
+    assert_eq!(
+        config(&col, &last_deck_key(nt)),
+        Some(serde_json::json!(a.0))
+    );
+    col.undo().unwrap();
+    assert!(col.get_note(out.output).unwrap().is_none());
+}
+
+#[test]
+fn checked_add_after_an_unrelated_notetype_edit() {
+    let mut col = col();
+    let nt = basic(&mut col);
+    edit_notetype(&mut col, nt, |nt| {
+        nt.templates[0].config.q_format = "<b>{{Front}}</b>".into();
+        nt.config.css.push_str(".card { color: red; }");
+    });
+    let mut n = note(nt, &["front", "back"]);
+    col.add_note_checked(&mut n, DeckId::DEFAULT, &names(&["Front", "Back"]))
+        .unwrap();
+    assert_eq!(count(&col, "SELECT count(*) FROM notes"), 1);
 }

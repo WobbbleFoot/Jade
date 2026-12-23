@@ -244,6 +244,23 @@ impl Collection {
         self.transact(Op::AddNote, |col| col.add_note_inner(note, deck_id))
     }
 
+    /// [`Collection::add_note`] for a screen where the user typed the note against `field_names`
+    /// (the note type's field names, in order, when the note was started). A stale layout is
+    /// refused as in [`Collection::update_note_checked`]: `Conflict`, before any write. Anki
+    /// checks the count only here too (rslib/src/notes/mod.rs:194-201, 377-387)
+    /// (NOTE-ADD-LAYOUT-GUARD). Rust callers that build the note themselves keep using `add_note`.
+    pub fn add_note_checked(
+        &mut self,
+        note: &mut Note,
+        deck_id: DeckId,
+        field_names: &[String],
+    ) -> Result<OpOutput<NoteId>> {
+        self.transact(Op::AddNote, |col| {
+            col.require_field_layout(note.notetype_id, field_names)?;
+            col.add_note_inner(note, deck_id)
+        })
+    }
+
     /// Adds many notes in one op.
     pub fn add_notes(&mut self, requests: &mut [AddNoteRequest]) -> Result<OpOutput<Vec<NoteId>>> {
         self.transact(Op::AddNote, |col| {
@@ -277,13 +294,7 @@ impl Collection {
         field_names: &[String],
     ) -> Result<OpOutput<()>> {
         self.transact(Op::UpdateNote, |col| {
-            let notetype = col.require_notetype(note.notetype_id)?;
-            let current = notetype.fields.iter().map(|f| f.name.as_str());
-            if !current.eq(field_names.iter().map(String::as_str)) {
-                return Err(AppError::conflict(
-                    "the note type's fields changed after this note was opened; reload the note",
-                ));
-            }
+            col.require_field_layout(note.notetype_id, field_names)?;
             col.update_note_inner(note)
         })
     }
@@ -392,6 +403,18 @@ impl Collection {
     fn require_notetype(&self, id: NotetypeId) -> Result<Notetype> {
         self.get_notetype(id)?
             .ok_or_else(|| AppError::not_found(format!("note type {id} not found")))
+    }
+
+    /// `Conflict` unless `field_names` are the note type's current field names, in order.
+    fn require_field_layout(&self, id: NotetypeId, field_names: &[String]) -> Result<()> {
+        let notetype = self.require_notetype(id)?;
+        let current = notetype.fields.iter().map(|f| f.name.as_str());
+        if !current.eq(field_names.iter().map(String::as_str)) {
+            return Err(AppError::conflict(
+                "the note type's fields changed after this note was opened; reload the note",
+            ));
+        }
+        Ok(())
     }
 
     fn last_note_of_notetype(&self, id: NotetypeId) -> Result<Option<Note>> {

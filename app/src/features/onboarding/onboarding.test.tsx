@@ -160,7 +160,8 @@ describe("Onboarding", () => {
   });
 
   it("creates the sample decks through core and goes to Today", async () => {
-    const { user, dispatched } = setup();
+    const notesAdd = vi.fn(commands.notesAdd);
+    const { user, dispatched } = setup({ ...commands, notesAdd });
     await toChoice(user);
     await user.click(screen.getByRole("button", { name: /Try the sample deck/ }));
     await waitFor(() => {
@@ -172,6 +173,8 @@ describe("Onboarding", () => {
     expect(store.notes.filter((n) => n.tags.includes("sample"))).toHaveLength(
       CAPITALS.length + GUIDE.length,
     );
+    // Core checks each note against the field names it was filled for (NOTE-ADD-LAYOUT-GUARD).
+    for (const call of notesAdd.mock.calls) expect(call[2]).toEqual(["Front", "Back"]);
     expect(store.config.get("onboardingDone")).toBe(true);
   });
 
