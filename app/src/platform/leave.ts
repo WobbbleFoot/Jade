@@ -14,6 +14,12 @@
  * again. Nothing holds that request, so the window closes by itself. A page with nothing to lose
  * doesn't listen at all, so its window closes even if the page hangs.
  *
+ * Dropping the listener has a gap: Tauri removes the page's handler at once, the shell's entry only
+ * when its command has run, and a close in between is held and reaches nobody. A page that saves
+ * every few words would open that gap after each save, so with `stay` it keeps listening once it had
+ * something to lose, and closes at once when all is saved. If it hangs then, the shell's ping ends
+ * it (shell/close.rs). Not for main: its close sync takes a second request as "close now".
+ *
  * Quit closes the windows that can ask one at a time (shell/close.rs). Staying in one of them ends
  * the quit, so the shell is told (`windows_cancel_quit`). So is it when the page goes while a close
  * still waits here (a profile switch loads the screens anew).
@@ -105,6 +111,8 @@ export interface LeaveGuardOptions {
   onDiscard?: () => void;
   /** Saves what is unsaved before anyone is asked. */
   save?: () => Promise<LeaveSave>;
+  /** Keeps holding the window's close from the first edit until the page goes (not in main). */
+  stay?: boolean;
 }
 
 export interface LeaveQuestion {
@@ -124,7 +132,7 @@ export interface LeaveQuestion {
 /** Guards this page while `unsaved` (see the file comment). */
 export function useLeaveGuard(
   unsaved: boolean,
-  { busy = false, onDiscard, save }: LeaveGuardOptions = {},
+  { busy = false, onDiscard, save, stay = false }: LeaveGuardOptions = {},
 ): LeaveQuestion {
   const [asked, setAsked] = useState<Asked | null>(null);
   // `asked` as it is now: the page may be gone before it renders again.
@@ -138,6 +146,13 @@ export function useLeaveGuard(
   const [round, setRound] = useState(0);
   const disarm = useRef<() => void>(() => undefined);
   const armed = unsaved || busy;
+  // The same for the window's close, which is let go only to close: a close that failed.
+  const [closeRound, setCloseRound] = useState(0);
+  const [stays, setStays] = useState(false);
+  if (stay && armed && !stays) setStays(true);
+  const holding = armed || stays;
+  /** This page's entry in `guards` while it is armed. */
+  const entry = useRef<((go: Go) => void) | null>(null);
 
   // The page's own save runs for what waits: not asked yet.
   const [saving, setSaving] = useState(false);
@@ -187,21 +202,7 @@ export function useLeaveGuard(
     const ask = (go: Go) => {
       if (!waiting.current) start({ go });
     };
-    const close = () => {
-      held
-        .release()
-        .then(async () => (await currentWindow())?.close())
-        .catch((error: unknown) => {
-          console.error("could not close the window", error);
-          setRound((n) => n + 1);
-          cancelQuit();
-        });
-    };
-    const held = holdClose(() => {
-      // A newer page asks first. Agreeing there closes again, and then this one asks.
-      if (guards.length > 0 && guards.at(-1) !== ask) return;
-      if (!waiting.current?.closes) start({ go: close, closes: true });
-    });
+    entry.current = ask;
     guards.push(ask);
     const off = () => {
       const at = guards.indexOf(ask);
@@ -209,10 +210,35 @@ export function useLeaveGuard(
     };
     disarm.current = off;
     return () => {
+      entry.current = null;
       off();
-      held.release().catch(() => undefined);
     };
   }, [armed, round, start]);
+
+  useEffect(() => {
+    if (!holding) return;
+    const close = () => {
+      held
+        .release()
+        .then(async () => (await currentWindow())?.close())
+        .catch((error: unknown) => {
+          console.error("could not close the window", error);
+          setRound((n) => n + 1);
+          setCloseRound((n) => n + 1);
+          cancelQuit();
+        });
+    };
+    const held = holdClose(() => {
+      // A newer page asks first. Agreeing there closes again, and then this one asks.
+      if (guards.length > 0 && guards.at(-1) !== entry.current) return;
+      if (waiting.current?.closes) return;
+      if (entry.current) start({ go: close, closes: true });
+      else close();
+    });
+    return () => {
+      held.release().catch(() => undefined);
+    };
+  }, [holding, closeRound, start]);
 
   // Nobody is left to answer a close that waits here; once it was agreed to, or its save worked,
   // nothing waits any more. (StrictMode's extra unmount comes before anything can wait.)

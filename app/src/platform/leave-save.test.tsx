@@ -23,8 +23,9 @@ beforeEach(() => {
   win = fakeWindow();
 });
 
-function Page({ unsaved }: { unsaved: boolean }) {
+function Page({ unsaved, stay = false }: { unsaved: boolean; stay?: boolean }) {
   const question = useLeaveGuard(unsaved, {
+    stay,
     save: () =>
       new Promise((resolve, reject) => {
         saves.push((r) => {
@@ -115,5 +116,63 @@ describe("a page that saves by itself", () => {
     expect(win.closed).toBe(false);
     expect(question()).toBeNull();
     expect(cancelQuit).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a page that keeps holding its window's close (`stay`)", () => {
+  it("holds it from the first edit on; with everything saved a close goes through at once", async () => {
+    const { rerender } = render(<Page unsaved={false} stay />);
+    await settle();
+    expect(win.registered).toBe(0);
+    for (const unsaved of [true, false, true, false]) {
+      rerender(<Page unsaved={unsaved} stay />);
+      await settle();
+      expect(win.listeners).toBe(1);
+    }
+    expect(win.registered).toBe(1);
+    await close();
+    expect(win.closed).toBe(true);
+    expect(saves).toHaveLength(0);
+    expect(cancelQuit).not.toHaveBeenCalled();
+  });
+
+  it("another screen asked for: runs at once when all is saved, and the hold is not taken anew", async () => {
+    const { rerender } = render(<Page unsaved stay />);
+    await settle();
+    const [first, second] = [vi.fn(), vi.fn()];
+    act(() => {
+      leaving(first);
+    });
+    await end(0, "saved");
+    expect(first).toHaveBeenCalledOnce();
+    rerender(<Page unsaved={false} stay />);
+    leaving(second);
+    expect(second).toHaveBeenCalledOnce();
+    await settle();
+    expect(win.registered).toBe(1);
+  });
+
+  it("a close that fails with nothing unsaved drops the quit, and the next close works", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { rerender } = render(<Page unsaved stay />);
+    await settle();
+    rerender(<Page unsaved={false} stay />);
+    win.refuseClose = true;
+    await close();
+    expect(win.closed).toBe(false);
+    expect(cancelQuit).toHaveBeenCalledOnce();
+    expect(win.listeners).toBe(1);
+    win.refuseClose = false;
+    await close();
+    expect(win.closed).toBe(true);
+    error.mockRestore();
+  });
+
+  it("the page goes: the window is free again", async () => {
+    const { unmount } = render(<Page unsaved stay />);
+    await settle();
+    unmount();
+    await settle();
+    expect(win.listeners).toBe(0);
   });
 });

@@ -1,11 +1,19 @@
 /**
  * A window that treats close requests as Tauri does (tests): a request is held while a page
  * listens, else the window closes; `destroy` is refused, as in every window but main.
+ *
+ * Dropping a listener takes two steps, as in Tauri (@tauri-apps/api event.js `_unlisten`): the page's
+ * handler goes at once, the shell's entry when its command has run. A request in between is held by
+ * the shell and reaches nobody.
  */
 export interface FakeWindow {
   closed: boolean;
-  /** Every handler the page registered and has not dropped. */
+  /** Every listener the shell knows of (it holds close requests while there is one). */
   listeners: number;
+  /** How many times the page registered a listener. */
+  registered: number;
+  /** The shell drops a listener only once this resolves (its command is on its way). */
+  dropping: Promise<void>;
   /** `close()` fails. */
   refuseClose: boolean;
   /** The user (or the page) asks to close the window. */
@@ -21,14 +29,17 @@ export interface FakeWindow {
 
 export function fakeWindow(): FakeWindow {
   const handlers = new Set<(event: { preventDefault: () => void }) => void>();
+  let shell = 0;
   const w: FakeWindow = {
     closed: false,
     refuseClose: false,
+    registered: 0,
+    dropping: Promise.resolve(),
     get listeners() {
-      return handlers.size;
+      return shell;
     },
     requestClose: () => {
-      if (handlers.size === 0) {
+      if (shell === 0) {
         w.closed = true;
         return;
       }
@@ -46,10 +57,13 @@ export function fakeWindow(): FakeWindow {
     api: {
       onCloseRequested: async (handler) => {
         await Promise.resolve();
+        w.registered += 1;
+        shell += 1;
         handlers.add(handler);
         return async () => {
-          await Promise.resolve();
-          handlers.delete(handler);
+          if (!handlers.delete(handler)) return;
+          await w.dropping;
+          shell -= 1;
         };
       },
       close: () => {

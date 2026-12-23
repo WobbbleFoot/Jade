@@ -14,6 +14,7 @@ import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
 import type { BrowserMode } from "../../ipc/bindings";
+import { currentWindowKind } from "../../platform";
 import { useLeaveGuard } from "../../platform/leave";
 import { EDIT_STRINGS } from "../editor/edit-strings";
 import { Loading } from "../maintenance/shared";
@@ -98,6 +99,8 @@ export function Inspector({
       return saved === "failed" ? "failed" : "saved";
     },
     onDiscard: () => controlRef.current?.forget(),
+    // Its own window: the autosave ends each burst of typing, often just as the user closes.
+    stay: currentWindowKind() === "browse",
   });
 
   const wantedKey = keyOf(wanted);

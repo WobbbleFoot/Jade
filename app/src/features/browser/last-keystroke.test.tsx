@@ -233,6 +233,57 @@ describe("closing the window on a Browse edit", { timeout: 30_000 }, () => {
   });
 });
 
+// The last save lands about when people close or quit, so nothing may be dropped then: a request
+// that comes while the shell drops the listener is held and reaches nobody (test-window.ts).
+describe("Browse in its own window", { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "?window=browse");
+  });
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("reveals bug: a close just as the autosave lands is not swallowed", async () => {
+    const { notesUpdate, cancelQuit } = await setUp();
+    let dropped: () => void = () => undefined;
+    win.dropping = new Promise((resolve) => {
+      dropped = resolve;
+    });
+    await type("last words");
+    await tick(600);
+    await settle();
+    expect(notesUpdate).toHaveBeenCalledOnce();
+    await close();
+    dropped();
+    await settle();
+    expect(win.closed).toBe(true);
+    expect(notesUpdate).toHaveBeenCalledOnce();
+    expect(question()).toBeNull();
+    expect(cancelQuit).not.toHaveBeenCalled();
+  });
+
+  it("holds the close once, not once per burst of typing, and still saves the last words", async () => {
+    const { notesUpdate } = await setUp();
+    for (const text of ["one", "two", "three"]) {
+      await type(text);
+      await tick(600);
+      await settle();
+    }
+    expect(win.registered).toBe(1);
+    await type("last words");
+    await close();
+    expect(notesUpdate.mock.lastCall?.[0].fields[0]).toBe("last words");
+    expect(win.closed).toBe(true);
+  });
+
+  it("only looked at: nobody holds the close", async () => {
+    await setUp();
+    expect(win.registered).toBe(0);
+    await close();
+    expect(win.closed).toBe(true);
+  });
+});
+
 describe("other ways out of the note", { timeout: 30_000 }, () => {
   it("another screen: goes once the edit is saved", async () => {
     const { notesUpdate } = await setUp();
