@@ -225,8 +225,12 @@ describe("Reviewer actions", () => {
   it("Browse, Find and an AZERTY flag chord work with the card focused (KEYS-GUARD)", async () => {
     const t = await mount();
     const ran = vi.fn();
-    t.bus.register("openBrowse", ({ action }) => ran(action));
-    t.bus.register("find", ({ action }) => ran(action));
+    t.bus.register("openBrowse", ({ action }) => {
+      ran(action);
+    });
+    t.bus.register("find", ({ action }) => {
+      ran(action);
+    });
     const send = connectKeyPort(
       document.querySelector<HTMLIFrameElement>('[data-slot-role="active"] iframe'),
     );
