@@ -75,7 +75,7 @@ export default defineConfig({
           {
             name: "webkit",
             testMatch:
-              /(custom-scheduling\.security|study[\\/](reveal|card-fill|card-frames)|nav[\\/][^\\/]+)\.spec\.ts/,
+              /(custom-scheduling\.security|study[\\/](reveal|card-fill|card-frames|type-answer|type-answer-probe)|nav[\\/][^\\/]+)\.spec\.ts/,
             use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } },
           },
         ]
