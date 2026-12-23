@@ -470,6 +470,41 @@ describe("a study link", () => {
     await heading("study Japanese");
   });
 
+  it.each([
+    ["a link", () => arrive(fileLink("/x/a.apkg"))],
+    [
+      "its shortcut, pressed again,",
+      async () => {
+        dispatch("commandPalette");
+        await settle();
+        dispatch("import");
+      },
+    ],
+  ])(
+    "reveals bug: Escape works after %s closes the palette before its input has focus",
+    async (_, close) => {
+      await running();
+      // The input takes focus in an animation frame: hold the frames until it has closed.
+      const held: FrameRequestCallback[] = [];
+      const frames = vi
+        .spyOn(window, "requestAnimationFrame")
+        .mockImplementation((f) => held.push(f));
+      dispatch("commandPalette");
+      const palette = await screen.findByRole("dialog", { name: "Command Palette" });
+      expect(within(palette).getByRole("combobox")).not.toHaveFocus();
+      await close();
+      frames.mockRestore();
+      act(() => {
+        for (const frame of held) frame(performance.now());
+      });
+      await sheet();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog", { name: "Import" })).toBeNull();
+      });
+    },
+  );
+
   it("waits for an open sheet", async () => {
     await running();
     dispatch("import");

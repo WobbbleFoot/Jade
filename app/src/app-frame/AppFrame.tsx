@@ -47,7 +47,7 @@ import {
 } from "../platform";
 import menuTable from "../platform/actions.json";
 import { commandPalette } from "./palette-chunk";
-import { armTypeAhead } from "./type-ahead";
+import { armTypeAhead, disarmTypeAhead } from "./type-ahead";
 import { DEFAULT_MOUNTS, type FrameMounts, HeadlessMounts, SyncMount } from "./FrameMounts";
 import {
   type NavigationState,
@@ -336,6 +336,9 @@ export function AppFrame({
     markStartup("frame");
   }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // Type-ahead ends with the palette: closed before its input had focus (a link, the shortcut
+  // again), it would go on swallowing Escape and typed keys until its 5 s give-up.
+  useLayoutEffect(() => (paletteOpen ? disarmTypeAhead : undefined), [paletteOpen]);
   // The palette's code loads after first paint (SIZE-2); asking for it earlier loads it at once.
   const palette = useLazyModule(commandPalette);
   const route = shownRoute(currentRoute(nav), insightsEnabled);
