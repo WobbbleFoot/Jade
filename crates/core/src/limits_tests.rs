@@ -26,7 +26,8 @@ const APP_STACK: usize = 2 * 1024 * 1024;
 const REPORTED: usize = 12_000;
 /// Enough to overflow the stack, and much cheaper than `REPORTED` where each level is a deck.
 const DEEP: usize = 3_000;
-/// The same where each level is stored one by one.
+/// Where each level is stored one by one: past the limit, which the tests check. Without the limit
+/// `DEEP` of them overflow the stack too, but take half a minute to store.
 const STORED: usize = 1_500;
 const NOW: i64 = 1_795_600_000;
 
