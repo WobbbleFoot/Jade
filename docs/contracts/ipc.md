@@ -254,7 +254,7 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 | `import_apkg` | path: String, options: ImportAnkiPackageOptions, job_id: u32 | `OpOutput<ImportLog>` | P08.03 | Imports an .apkg. |
 | `import_csv_metadata` | path: String, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId>, columns: Option<CsvRoleColumns> | `CsvMetadata` | P08.06; IMPORT-SAFETY (CCR-CSV-COLUMNS) | CSV header, preview and proposed mapping. `columns` (tags, deck, note type, ID; from 1) replace the header's special columns, and the fields are mapped around them. |
 | `import_csv` | path: String, metadata: CsvMetadata, job_id: u32 | `OpOutput<ImportLog>` | P08.06; IMPORT-SAFETY | Imports a CSV, after a backup made under the same hold of the collection; a failed backup stops the import. |
-| `import_colpkg` | path: String, job_id: u32 | `u32` | P08.05 | Replaces the collection (platform closes/reopens it). |
+| `import_colpkg` | path: String, job_id: u32 | `RestoreResult { mediaFiles, rawCopyPath }` | P08.05; DAMAGED-WAY-OUT 4 | Replaces the collection of the open profile, or of the one that failed to open. A safety copy comes first: a normal backup, else the file copied as it is (`rawCopyPath`); if neither works nothing is replaced (`details.reason` `noCopy`). |
 
 ### `export_*` — `commands/export.rs` — owner: interop-parity
 
