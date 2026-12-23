@@ -382,3 +382,53 @@ fn a_collection_with_an_impossible_creation_date_opens_and_counts() {
         imported(&root, &package);
     }
 }
+
+// ---- 41: a deck's own desired retention in a legacy export ----
+
+/// Anki reads it as an integer percentage and drops anything else (`decks/schema11.rs:138-139`,
+/// `serde.rs:14-21`); it writes one itself (`:373`). Real Anki keeps 90 and drops 90.0.
+#[test]
+fn a_legacy_export_writes_a_decks_retention_as_an_integer() {
+    let root = TestDir::new();
+    let mut col = CollectionBuilder::new(root.file("source.anki2"))
+        .build()
+        .unwrap();
+    let mut decks = Vec::new();
+    // 0.29 * 100 is 28.999998: rounded, not cut.
+    for (name, retention, percent) in [("A", 0.95, 95), ("B", 0.9, 90), ("C", 0.29, 29)] {
+        let id = col.add_deck(name).unwrap().output;
+        let mut deck = col.get_deck(id).unwrap().unwrap();
+        if let DeckKind::Normal(n) = &mut deck.kind {
+            n.desired_retention = Some(retention);
+        }
+        col.update_deck(deck).unwrap();
+        let basic = col.get_notetype_by_name("Basic").unwrap().unwrap().id;
+        let mut note = col.new_note(basic).unwrap();
+        note.fields[0] = name.into();
+        col.add_note(&mut note, id).unwrap();
+        decks.push((id.0.to_string(), percent));
+    }
+    let apkg = root.file("legacy.apkg");
+    let options = ExportAnkiPackageOptions {
+        scope: ExportScope::WholeCollection,
+        with_scheduling: true,
+        with_deck_configs: true,
+        with_media: false,
+        legacy: true,
+    };
+    col.export_apkg(&apkg, options, &JobContext::none())
+        .unwrap();
+    let colpkg = root.file("legacy.colpkg");
+    col.export_colpkg(&colpkg, false, true, &JobContext::none())
+        .unwrap();
+    for package in [apkg, colpkg] {
+        let db = Connection::open(collection_of(&root, &package)).unwrap();
+        let text: String = db
+            .query_row("SELECT decks FROM col", [], |r| r.get(0))
+            .unwrap();
+        let json: Value = serde_json::from_str(&text).unwrap();
+        for (id, percent) in &decks {
+            assert_eq!(json[id]["desiredRetention"].as_u64(), Some(*percent));
+        }
+    }
+}
