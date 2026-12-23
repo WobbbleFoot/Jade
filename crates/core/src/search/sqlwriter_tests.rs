@@ -2307,15 +2307,6 @@ enum OrdVariant {
 /// The variants where every notetype in use agrees, so `card:<name>` takes the rewrite.
 const ORD_UNIFORM: [OrdVariant; 2] = [OrdVariant::Uniform, OrdVariant::AgreeingNotes];
 
-/// Every [`OrdVariant`].
-const ORD_VARIANTS: [OrdVariant; 5] = [
-    OrdVariant::Uniform,
-    OrdVariant::SpareNotes,
-    OrdVariant::MissingNotetype,
-    OrdVariant::AgreeingNotes,
-    OrdVariant::TemplatelessNotetype,
-];
-
 /// The SQL-injection template name of [`ord_fixture`]'s "Many" (ord 3).
 const EVIL_TEMPLATE: &str = "x' OR 1=1 --";
 
@@ -2589,7 +2580,7 @@ fn card_name_keeps_pairs() {
     );
 }
 
-/// The searches of [`card_name_ords_match_pairs`]: name terms alone, negated, in an OR, with
+/// The searches of [`check_card_name_ords`]: name terms alone, negated, in an OR, with
 /// card-side and note-side terms, a glob, every template, and none.
 const ORD_SEARCHES: [&str; 12] = [
     "\"card:Card 1\"",
@@ -2607,12 +2598,15 @@ const ORD_SEARCHES: [&str; 12] = [
 ];
 
 /// CARD-NAME-ORD-REWRITE (R3): the `c.ord` rewrite returns the same rows, in the same order,
-/// as Anki's pair form (forced), for each [`OrdVariant`], both modes, no order and every
-/// sortable column in both directions, each one-pass form (by count and forced), with and
+/// as Anki's pair form (forced), for one [`OrdVariant`], both modes, no order and every
+/// sortable column in both directions, each one-pass form (by count and forced), with or
 /// without `sqlite_stat1`; so do the paged (`search_ids_page`) and keyed (`search_positions`,
-/// both paths) forms. Not vacuous: the rewrite is taken on many matching cases.
-#[test]
-fn card_name_ords_match_pairs() {
+/// both paths) forms. Not vacuous: many cases match cards, and all of them take the rewrite in
+/// the [`ORD_UNIFORM`] variants, none in the others.
+///
+/// [`card_name_ords_match_pairs`] has one test per variant and `with_stats` value, so nextest
+/// runs them side by side (SLOW-TESTS).
+fn check_card_name_ords(variant: OrdVariant, with_stats: bool) {
     use super::positions::PositionPath;
     use super::sqlwriter::{
         OnePassForm, SearchMode, build_query, force_one_pass_form, force_template_pairs,
@@ -2653,100 +2647,154 @@ fn card_name_ords_match_pairs() {
     ];
     let mut rewritten = 0;
     let mut compared = 0;
-    for variant in ORD_VARIANTS {
-        let (col, nids, cids) = ord_fixture(variant);
-        for with_stats in [false, true] {
-            if with_stats {
-                assert!(col.storage.refresh_planner_stats(true).unwrap());
-            }
-            for search in ORD_SEARCHES {
-                let nodes = super::parser::parse(search).unwrap();
-                for mode in [SearchMode::Cards, SearchMode::Notes] {
-                    let targets = if mode == SearchMode::Cards {
-                        &cids
-                    } else {
-                        &nids
-                    };
-                    for order in &orders {
-                        // The forced one-pass forms change only a notes-mode Due search.
-                        let notes_due = mode == SearchMode::Notes
-                            && matches!(
-                                order,
-                                SearchOrder::Column {
-                                    column: BrowserColumn::Due,
-                                    ..
-                                }
-                            );
-                        let order_forms = if notes_due { &forms[..] } else { &forms[..1] };
-                        for &form in order_forms {
-                            let _forced = force_one_pass_form(form);
-                            let case = format!(
-                                "{variant:?} {search:?} {mode:?} {order:?} {form:?} stats={with_stats}"
-                            );
-                            let run = |col: &Collection| {
-                                let (sql, args) = build_query(col, &nodes, mode, order).unwrap();
-                                let mut stmt = col.storage.db().prepare(&sql).unwrap();
-                                let mut ids: Vec<i64> = stmt
-                                    .query_map(rusqlite::params_from_iter(args.iter()), |row| {
-                                        row.get(0)
-                                    })
-                                    .unwrap()
-                                    .collect::<Result<_, _>>()
-                                    .unwrap();
-                                if *order == SearchOrder::None {
-                                    ids.sort_unstable();
-                                }
-                                let page = col.search_ids_page(search, mode, order, 1, 3).unwrap();
-                                let positions = match order {
-                                    SearchOrder::Column { column, reverse } => {
-                                        [PositionPath::Rank, PositionPath::Walk]
-                                            .map(|path| {
-                                                col.search_positions(
-                                                    search,
-                                                    mode,
-                                                    *column,
-                                                    *reverse,
-                                                    targets,
-                                                    Some(path),
-                                                )
-                                                .unwrap()
-                                            })
-                                            .to_vec()
-                                    }
-                                    _ => Vec::new(),
-                                };
-                                (sql, ids, page, positions)
-                            };
-                            let (pair_sql, want, want_page, want_positions) = {
-                                let _pairs = force_template_pairs();
-                                run(&col)
-                            };
-                            let (sql, got, page, positions) = run(&col);
-                            assert_eq!(got, want, "{case}: {sql} vs {pair_sql}");
-                            if *order != SearchOrder::None {
-                                assert_eq!(page, want_page, "{case} page");
-                            } else {
-                                assert_eq!(page.1, want_page.1, "{case} page count");
-                            }
-                            assert_eq!(positions, want_positions, "{case} positions");
-                            let rewrites = !is_pair_form(&sql);
-                            if ORD_UNIFORM.contains(&variant) {
-                                assert!(rewrites, "{case}: {sql}");
-                            } else if search != "card:nothing" {
-                                assert!(!rewrites, "{case}: {sql}");
-                            }
-                            rewritten += usize::from(rewrites && !want.is_empty());
-                            compared += usize::from(!want.is_empty());
+    let (col, nids, cids) = ord_fixture(variant);
+    if with_stats {
+        assert!(col.storage.refresh_planner_stats(true).unwrap());
+    }
+    for search in ORD_SEARCHES {
+        let nodes = super::parser::parse(search).unwrap();
+        for mode in [SearchMode::Cards, SearchMode::Notes] {
+            let targets = if mode == SearchMode::Cards {
+                &cids
+            } else {
+                &nids
+            };
+            for order in &orders {
+                // The forced one-pass forms change only a notes-mode Due search.
+                let notes_due = mode == SearchMode::Notes
+                    && matches!(
+                        order,
+                        SearchOrder::Column {
+                            column: BrowserColumn::Due,
+                            ..
                         }
+                    );
+                let order_forms = if notes_due { &forms[..] } else { &forms[..1] };
+                for &form in order_forms {
+                    let _forced = force_one_pass_form(form);
+                    let case = format!(
+                        "{variant:?} {search:?} {mode:?} {order:?} {form:?} stats={with_stats}"
+                    );
+                    let run = |col: &Collection| {
+                        let (sql, args) = build_query(col, &nodes, mode, order).unwrap();
+                        let mut stmt = col.storage.db().prepare(&sql).unwrap();
+                        let mut ids: Vec<i64> = stmt
+                            .query_map(rusqlite::params_from_iter(args.iter()), |row| row.get(0))
+                            .unwrap()
+                            .collect::<Result<_, _>>()
+                            .unwrap();
+                        if *order == SearchOrder::None {
+                            ids.sort_unstable();
+                        }
+                        let page = col.search_ids_page(search, mode, order, 1, 3).unwrap();
+                        let positions = match order {
+                            SearchOrder::Column { column, reverse } => {
+                                [PositionPath::Rank, PositionPath::Walk]
+                                    .map(|path| {
+                                        col.search_positions(
+                                            search,
+                                            mode,
+                                            *column,
+                                            *reverse,
+                                            targets,
+                                            Some(path),
+                                        )
+                                        .unwrap()
+                                    })
+                                    .to_vec()
+                            }
+                            _ => Vec::new(),
+                        };
+                        (sql, ids, page, positions)
+                    };
+                    let (pair_sql, want, want_page, want_positions) = {
+                        let _pairs = force_template_pairs();
+                        run(&col)
+                    };
+                    let (sql, got, page, positions) = run(&col);
+                    assert_eq!(got, want, "{case}: {sql} vs {pair_sql}");
+                    if *order != SearchOrder::None {
+                        assert_eq!(page, want_page, "{case} page");
+                    } else {
+                        assert_eq!(page.1, want_page.1, "{case} page count");
                     }
+                    assert_eq!(positions, want_positions, "{case} positions");
+                    let rewrites = !is_pair_form(&sql);
+                    if ORD_UNIFORM.contains(&variant) {
+                        assert!(rewrites, "{case}: {sql}");
+                    } else if search != "card:nothing" {
+                        assert!(!rewrites, "{case}: {sql}");
+                    }
+                    rewritten += usize::from(rewrites && !want.is_empty());
+                    compared += usize::from(!want.is_empty());
                 }
             }
         }
     }
-    // Not vacuous: in each of the two agreeing variants, about 10 matching searches x
-    // (39 + 43) cases x 2 stats.
-    assert!(rewritten >= 2000, "{rewritten}");
-    assert!(compared >= 3 * rewritten / 2, "{compared}");
+    eprintln!("{variant:?} stats={with_stats}: compared={compared} rewritten={rewritten}");
+    // Not vacuous: 10 matching searches x (39 + 43) cases = 820 in every part.
+    assert!(compared >= 800, "{compared}");
+    let want_rewritten = if ORD_UNIFORM.contains(&variant) {
+        compared
+    } else {
+        0
+    };
+    assert_eq!(rewritten, want_rewritten);
+}
+
+/// [`check_card_name_ords`] for every [`OrdVariant`], with and without `sqlite_stat1`.
+mod card_name_ords_match_pairs {
+    use super::{OrdVariant, check_card_name_ords};
+
+    #[test]
+    fn uniform() {
+        check_card_name_ords(OrdVariant::Uniform, false);
+    }
+
+    #[test]
+    fn uniform_with_stats() {
+        check_card_name_ords(OrdVariant::Uniform, true);
+    }
+
+    #[test]
+    fn spare_notes() {
+        check_card_name_ords(OrdVariant::SpareNotes, false);
+    }
+
+    #[test]
+    fn spare_notes_with_stats() {
+        check_card_name_ords(OrdVariant::SpareNotes, true);
+    }
+
+    #[test]
+    fn missing_notetype() {
+        check_card_name_ords(OrdVariant::MissingNotetype, false);
+    }
+
+    #[test]
+    fn missing_notetype_with_stats() {
+        check_card_name_ords(OrdVariant::MissingNotetype, true);
+    }
+
+    #[test]
+    fn agreeing_notes() {
+        check_card_name_ords(OrdVariant::AgreeingNotes, false);
+    }
+
+    #[test]
+    fn agreeing_notes_with_stats() {
+        check_card_name_ords(OrdVariant::AgreeingNotes, true);
+    }
+
+    #[test]
+    fn templateless_notetype() {
+        check_card_name_ords(OrdVariant::TemplatelessNotetype, false);
+    }
+
+    #[test]
+    fn templateless_notetype_with_stats() {
+        check_card_name_ords(OrdVariant::TemplatelessNotetype, true);
+    }
 }
 
 /// CARD-NAME-ORD-REWRITE round 1: the name is NFC-normalised before matching, as Anki's
@@ -2842,18 +2890,18 @@ fn page(
         .unwrap()
 }
 
-/// T2: `search_ids_page` against two paths, over both modes, every column and direction, the
+/// T2: `search_ids_page` against two paths, over one mode, every column and direction, the
 /// forced one-pass forms on notes-mode Due, and offsets and limits inside, at and past the end
-/// (and `LIMIT 0`), with and without `sqlite_stat1`.
+/// (and `LIMIT 0`), with or without `sqlite_stat1`.
 /// - The two-query oracle ([`two_query_page`]), exact ordered ids and total. It shares
 ///   `build_query`, so it guards the wrapper only.
 /// - An independent path: the slice `[offset, offset + limit)` of the whole sorted
 ///   `search_ids` list, and that list's length as the total (no `LIMIT`, no `COUNT`).
 ///
-/// Due and SortField take every window; the other columns take a few, which keeps the test
-/// near 10 s in a debug build.
-#[test]
-fn page_total_matches_two_queries() {
+/// Due and SortField take every window; the other columns take a few.
+/// [`page_total_matches_two_queries`] has one test per mode and `with_stats` value, so nextest
+/// runs them side by side (SLOW-TESTS).
+fn check_page_total(mode: super::sqlwriter::SearchMode, with_stats: bool) {
     use super::sqlwriter::{OnePassForm, SearchMode, force_one_pass_form};
     let (f, _) = fixture_with_cardless_note();
     let mut searches: Vec<String> = CARD_ONLY_SEARCHES.iter().map(|s| s.to_string()).collect();
@@ -2875,55 +2923,82 @@ fn page_total_matches_two_queries() {
     ];
     let few_windows: &[(u32, u32)] = &[(1, 2), (0, 0), (100, 5)];
     let mut compared = 0;
-    for with_stats in [false, true] {
-        if with_stats {
-            assert!(f.col.storage.refresh_planner_stats(true).unwrap());
-        }
-        for search in &searches {
-            for mode in [SearchMode::Cards, SearchMode::Notes] {
-                for column in EVERY_COLUMN {
-                    let wide = matches!(column, BrowserColumn::Due | BrowserColumn::SortField);
-                    let windows = if wide { every_window } else { few_windows };
-                    let forms: &[Option<OnePassForm>] =
-                        if mode == SearchMode::Notes && column == BrowserColumn::Due {
-                            &[
-                                None,
-                                Some(OnePassForm::Having),
-                                Some(OnePassForm::MatchingNotes),
-                            ]
-                        } else {
-                            &[None]
-                        };
-                    for &form in forms {
-                        let _forced = force_one_pass_form(form);
-                        for reverse in [false, true] {
-                            let order = SearchOrder::Column { column, reverse };
-                            let all = f.col.search_ids(search, mode, &order).unwrap();
-                            for &(offset, limit) in windows {
-                                let case = format!(
-                                    "{search:?} {mode:?} {column:?} reverse={reverse} \
-                                     {form:?} stats={with_stats} offset={offset} limit={limit}"
-                                );
-                                let got = page(&f, search, mode, &order, offset, limit);
-                                assert_eq!(
-                                    got,
-                                    two_query_page(&f, search, mode, &order, offset, limit),
-                                    "{case}"
-                                );
-                                let start = (offset as usize).min(all.len());
-                                let end = (start + limit as usize).min(all.len());
-                                assert_eq!(got.0, all[start..end], "{case} vs search_ids");
-                                assert_eq!(got.1 as usize, all.len(), "{case} total vs search_ids");
-                                compared += usize::from(!got.0.is_empty());
-                            }
-                        }
+    if with_stats {
+        assert!(f.col.storage.refresh_planner_stats(true).unwrap());
+    }
+    for search in &searches {
+        for column in EVERY_COLUMN {
+            let wide = matches!(column, BrowserColumn::Due | BrowserColumn::SortField);
+            let windows = if wide { every_window } else { few_windows };
+            let forms: &[Option<OnePassForm>] =
+                if mode == SearchMode::Notes && column == BrowserColumn::Due {
+                    &[
+                        None,
+                        Some(OnePassForm::Having),
+                        Some(OnePassForm::MatchingNotes),
+                    ]
+                } else {
+                    &[None]
+                };
+            for &form in forms {
+                let _forced = force_one_pass_form(form);
+                for reverse in [false, true] {
+                    let order = SearchOrder::Column { column, reverse };
+                    let all = f.col.search_ids(search, mode, &order).unwrap();
+                    for &(offset, limit) in windows {
+                        let case = format!(
+                            "{search:?} {mode:?} {column:?} reverse={reverse} \
+                             {form:?} stats={with_stats} offset={offset} limit={limit}"
+                        );
+                        let got = page(&f, search, mode, &order, offset, limit);
+                        assert_eq!(
+                            got,
+                            two_query_page(&f, search, mode, &order, offset, limit),
+                            "{case}"
+                        );
+                        let start = (offset as usize).min(all.len());
+                        let end = (start + limit as usize).min(all.len());
+                        assert_eq!(got.0, all[start..end], "{case} vs search_ids");
+                        assert_eq!(got.1 as usize, all.len(), "{case} total vs search_ids");
+                        compared += usize::from(!got.0.is_empty());
                     }
                 }
             }
         }
     }
-    // Not vacuous: many pages hold rows.
-    assert!(compared >= 3000, "{compared}");
+    eprintln!("{mode:?} stats={with_stats}: compared={compared}");
+    // Not vacuous: many pages hold rows (1146 in cards mode, 1484 in notes mode).
+    let min = match mode {
+        SearchMode::Cards => 1100,
+        SearchMode::Notes => 1400,
+    };
+    assert!(compared >= min, "{compared}");
+}
+
+/// [`check_page_total`] in both modes, with and without `sqlite_stat1`.
+mod page_total_matches_two_queries {
+    use super::super::sqlwriter::SearchMode;
+    use super::check_page_total;
+
+    #[test]
+    fn cards() {
+        check_page_total(SearchMode::Cards, false);
+    }
+
+    #[test]
+    fn cards_with_stats() {
+        check_page_total(SearchMode::Cards, true);
+    }
+
+    #[test]
+    fn notes() {
+        check_page_total(SearchMode::Notes, false);
+    }
+
+    #[test]
+    fn notes_with_stats() {
+        check_page_total(SearchMode::Notes, true);
+    }
 }
 
 /// T3: the edges of the page: a middle page, the last partial page, past the end and `LIMIT 0`
