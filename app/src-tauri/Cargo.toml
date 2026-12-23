@@ -81,9 +81,9 @@ tauri-plugin-single-instance = "2.5"
 tauri-plugin-window-state = "2.5"
 
 # Linux only: the main window's microphone permission handler (P12.06). Already built by wry;
-# v2_8 exposes UserMediaPermissionRequest.
+# v2_8 exposes UserMediaPermissionRequest; v2_38 set_enable_webrtc (SEC-CARD-NET, shell/webrtc.rs).
 [target.'cfg(target_os = "linux")'.dependencies]
-webkit2gtk = { version = "2.0", features = ["v2_8"] }
+webkit2gtk = { version = "2.0", features = ["v2_8", "v2_38"] }
 keyring = { version = "=3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 
 # Tests drive `Webview::on_message` and the plugin hooks through Tauri's mock runtime, so the

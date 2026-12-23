@@ -13,6 +13,7 @@ pub mod media_permission;
 pub mod menu;
 pub mod navigation;
 pub mod open;
+pub mod webrtc;
 #[cfg(test)]
 mod webview_proof;
 pub mod windows;

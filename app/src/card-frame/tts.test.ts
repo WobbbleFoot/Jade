@@ -127,6 +127,42 @@ describe("Web Speech engine", () => {
     expect(f.spoken).toHaveLength(0);
   });
 
+  // SEC-CARD-NET r3: on Windows the WebRTC block sends the webview's traffic to a dead proxy, so an
+  // online voice can't speak there.
+  const ONLINE: VoiceLike = { name: "Aria Online", lang: "en-US", localService: false };
+  const LOCAL: VoiceLike = { name: "Zira", lang: "en-US", localService: true };
+  const REQ = { text: "hi", lang: "en_US", voices: ["Aria Online"], speed: null };
+
+  it("skips a preferred online voice for a local one on Windows", () => {
+    const f = fakeSynth([ONLINE, LOCAL]);
+    const tts = createWebSpeechTts({ synth: f.synth, utterance: f.utterance, platform: "win" });
+    tts.speak(REQ, vi.fn());
+    expect(f.spoken.map((u) => u.voice?.name)).toEqual(["Zira"]);
+  });
+
+  it("reports unavailable on Windows when only online voices fit", () => {
+    const f = fakeSynth([ONLINE, { name: "Hedda", lang: "de-DE", localService: true }]);
+    const onUnavailable = vi.fn();
+    const tts = createWebSpeechTts({
+      synth: f.synth,
+      utterance: f.utterance,
+      platform: "win",
+      onUnavailable,
+    });
+    const done = vi.fn();
+    tts.speak(REQ, done);
+    expect(done).toHaveBeenCalledWith("unavailable");
+    expect(onUnavailable).toHaveBeenCalledTimes(1);
+    expect(f.spoken).toHaveLength(0);
+  });
+
+  it.each(["mac", "linux"] as const)("still uses a preferred online voice on %s", (platform) => {
+    const f = fakeSynth([ONLINE, LOCAL]);
+    const tts = createWebSpeechTts({ synth: f.synth, utterance: f.utterance, platform });
+    tts.speak(REQ, vi.fn());
+    expect(f.spoken.map((u) => u.voice?.name)).toEqual(["Aria Online"]);
+  });
+
   it("skips when the platform has no synthesiser", () => {
     const tts = createWebSpeechTts({ synth: null });
     const done = vi.fn();

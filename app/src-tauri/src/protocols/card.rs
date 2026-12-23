@@ -1,13 +1,13 @@
 //! `jade-card://localhost/frame.html`: the sandboxed card-frame bundle (P09.04, ADR-0006).
 //!
 //! Serves only the frame document and Vite's hashed `/assets/*` files from the app's embedded
-//! assets. The document carries the strict card CSP; every response allows any origin because
+//! assets. The document carries the strict card CSP; every served file allows any origin because
 //! the sandboxed frame has an opaque (`null`) origin and loads its module scripts in CORS mode.
 
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 
 use super::csp::{UrlForm, card_frame_csp};
-use super::http_util::{refuse_other_hosts, status};
+use super::http_util::{allow_any_origin, refuse_other_hosts, status};
 use super::media::filename_from_path;
 
 /// The frame document's path inside the built frontend (vite.config.ts `cardFrame` input).
@@ -67,6 +67,7 @@ fn serve_any_host(
     };
     let is_frame = path == FRAME_ASSET;
     let mut res = status(StatusCode::OK);
+    allow_any_origin(&mut res);
     let headers = res.headers_mut();
     let mime = if is_frame {
         "text/html; charset=utf-8".to_owned()
@@ -80,6 +81,13 @@ fn serve_any_host(
         if let Ok(v) = HeaderValue::from_str(&card_frame_csp()) {
             headers.insert(header::CONTENT_SECURITY_POLICY, v);
         }
+        // SEC-CARD-NET (audit F1): turns off automatic DNS prefetch of the hosts in card links
+        // (a lookup leaks the name). It does not stop `<link rel=dns-prefetch|preconnect>`
+        // (SEC-CARD-PRECONNECT).
+        headers.insert(
+            header::HeaderName::from_static("x-dns-prefetch-control"),
+            HeaderValue::from_static("off"),
+        );
         headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     } else {
         // Vite file names carry a content hash.
@@ -140,7 +148,16 @@ mod tests {
             );
             assert_eq!(res.headers()["access-control-allow-origin"], "*");
             assert_eq!(res.headers()["x-content-type-options"], "nosniff");
+            assert_eq!(res.headers()["x-dns-prefetch-control"], "off");
         }
+    }
+
+    /// SEC-CARD-NET (audit F1 amplifier 2): a refusal grants no CORS read; only served files do.
+    #[test]
+    fn refusals_grant_no_cors() {
+        let res = get("jade-card://localhost/index.html");
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        assert!(res.headers().get("access-control-allow-origin").is_none());
     }
 
     #[test]

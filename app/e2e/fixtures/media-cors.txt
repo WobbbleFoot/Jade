@@ -1,0 +1,8 @@
+# Which media types get `Access-Control-Allow-Origin: *`: type, Windows and Linux, macOS.
+# Pinned to `protocols/media.rs` cors_readable_on by a Rust test; the e2e media server reads it.
+image/png yes no
+image/svg+xml yes yes
+audio/mpeg no no
+audio/wav no no
+video/mp4 no no
+text/css yes yes

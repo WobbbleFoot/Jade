@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 
 use super::csp::{UrlForm, plugin_frame_csp};
-use super::http_util::{mime_for, percent_decode, refuse_other_hosts, status};
+use super::http_util::{allow_any_origin, mime_for, percent_decode, refuse_other_hosts, status};
 use super::plugin_manifest::{Manifest, parse_manifest, safe_rel_path, valid_id};
 
 /// The host-generated SDK every plugin frame loads (`window.jade`).
@@ -131,6 +131,8 @@ fn serve_any_host(
 
 fn respond(req: &Request<Vec<u8>>, mime: &str, body: Vec<u8>, is_frame: bool) -> Response<Vec<u8>> {
     let mut res = status(StatusCode::OK);
+    // The opaque-origin plugin frame loads its files in CORS mode (unchanged by SEC-CARD-NET).
+    allow_any_origin(&mut res);
     let h = res.headers_mut();
     if let Ok(v) = HeaderValue::from_str(mime) {
         h.insert(header::CONTENT_TYPE, v);

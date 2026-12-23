@@ -10,7 +10,7 @@ use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 
 use super::csp::{MEDIA_RESPONSE_CSP, UrlForm};
 use super::http_util::{
-    RangeSpec, mime_for, parse_range, percent_decode, refuse_other_hosts, status,
+    RangeSpec, allow_any_origin, mime_for, parse_range, percent_decode, refuse_other_hosts, status,
 };
 
 /// Turns the URL path into a media filename, or `None` if it could address anything other than
@@ -90,6 +90,30 @@ fn serve_any_host(
     }
 }
 
+/// Whether a media file of type `mime` is readable cross-origin (SEC-CARD-NET, audit F1
+/// amplifier 2; images by owner decision, 2026-12-22).
+/// - Fonts are always fetched in CORS mode (by extension or by magic bytes, `mime_for`), module
+///   scripts need it, and so do scripts and stylesheets with `crossorigin` or `integrity`.
+/// - Images need it for CSS masks: Yomitan and Yomichan write monochrome dictionary images into
+///   notes as a mask with the plain `<img>` hidden, so without the header they are blank. A card
+///   can then read an image's pixels, which matters only if it can also send them out. WebRTC
+///   isn't ruled out for that on macOS, so there only SVG gets it until a CI measurement shows
+///   that card frames can't send that way. WebRTC is not the only way out: on Linux and macOS,
+///   `<link rel=preconnect|dns-prefetch>` in card HTML isn't stopped yet (SEC-CARD-PRECONNECT).
+/// - Audio and video never get it.
+fn cors_readable(mime: &str) -> bool {
+    cors_readable_on(cfg!(target_os = "macos"), mime)
+}
+
+/// [`cors_readable`] with the platform as an argument, so both rules are tested on every OS.
+fn cors_readable_on(macos: bool, mime: &str) -> bool {
+    mime.starts_with("font/")
+        || mime == "application/vnd.ms-fontobject"
+        || matches!(mime.split(';').next(), Some("text/javascript" | "text/css"))
+        || mime == "image/svg+xml"
+        || (!macos && mime.starts_with("image/"))
+}
+
 fn read_response(
     path: &Path,
     name: &str,
@@ -119,6 +143,9 @@ fn read_response(
     }
 
     let mut res = status(code);
+    if cors_readable(mime) {
+        allow_any_origin(&mut res);
+    }
     *res.body_mut() = body;
     insert(&mut res, header::CONTENT_TYPE, mime);
     insert(&mut res, header::CONTENT_LENGTH, &count.to_string());
@@ -203,6 +230,114 @@ mod tests {
         serve_on(form, &req, move |name| Some(media.join(name)))
     }
 
+    /// SEC-CARD-NET r2 (owner, 2026-12-22): images are readable cross-origin on Windows and Linux,
+    /// only SVG on macOS; audio and video nowhere; fonts, scripts and
+    /// stylesheets everywhere.
+    #[test]
+    fn cors_rule_per_platform() {
+        for (mime, elsewhere, macos) in [
+            ("image/png", true, false),
+            ("image/jpeg", true, false),
+            ("image/webp", true, false),
+            ("image/svg+xml", true, true),
+            ("audio/mpeg", false, false),
+            ("audio/wav", false, false),
+            ("video/mp4", false, false),
+            ("video/webm", false, false),
+            ("font/woff2", true, true),
+            ("font/collection", true, true),
+            ("application/vnd.ms-fontobject", true, true),
+            ("text/javascript; charset=utf-8", true, true),
+            ("text/css; charset=utf-8", true, true),
+            ("text/html; charset=utf-8", false, false),
+            ("application/pdf", false, false),
+            ("application/octet-stream", false, false),
+        ] {
+            assert_eq!(cors_readable_on(false, mime), elsewhere, "{mime} elsewhere");
+            assert_eq!(cors_readable_on(true, mime), macos, "{mime} on macOS");
+        }
+    }
+
+    /// The e2e media server (`card-frame.security.spec.ts`) answers by this fixture, so it can't
+    /// drift from the shipped rule.
+    #[test]
+    fn e2e_fixture_pins_the_media_cors_rule() {
+        let fixture = include_str!("../../../e2e/fixtures/media-cors.txt");
+        let mut rows = 0;
+        for line in fixture.lines().filter(|l| !l.starts_with('#')) {
+            let cells: Vec<&str> = line.split(' ').collect();
+            let [mime, elsewhere, macos] = cells[..] else {
+                panic!("bad fixture line: {line}");
+            };
+            let word = |readable| if readable { "yes" } else { "no" };
+            assert_eq!(word(cors_readable_on(false, mime)), elsewhere, "{line}");
+            assert_eq!(word(cors_readable_on(true, mime)), macos, "{line}");
+            rows += 1;
+        }
+        assert_eq!(rows, 6);
+    }
+
+    /// The rule reaches the response: by extension and by magic bytes, for 200 and 206, and never
+    /// on a refusal.
+    #[test]
+    fn cors_header_follows_the_rule() {
+        let f = fixture("media-cors");
+        for name in [
+            "p.jpg", "p.webp", "p.svg", "v.mp4", "f.woff2", "s.js", "s.css", "c.ttc", "e.eot",
+        ] {
+            std::fs::write(f.media.join(name), b"0123456789abcdef").unwrap();
+        }
+        // Files a shared deck may name without a known extension: found by their magic bytes.
+        for (name, head) in [
+            ("png-noext", &b"\x89PNG\r\n\x1a\nrest"[..]),
+            ("ttf-noext", b"\x00\x01\x00\x00rest-of-font"),
+            ("otf-noext", b"OTTOrest-of-font"),
+            ("ttc-noext", b"ttcfrest-of-font"),
+        ] {
+            std::fs::write(f.media.join(name), head).unwrap();
+        }
+        let bitmaps = !cfg!(target_os = "macos");
+        for (name, readable) in [
+            ("%C3%A9.png", bitmaps),
+            ("p.jpg", bitmaps),
+            ("p.webp", bitmaps),
+            ("png-noext", bitmaps),
+            ("p.svg", true),
+            ("a%20b.mp3", false),
+            ("v.mp4", false),
+            ("f.woff2", true),
+            ("c.ttc", true),
+            ("e.eot", true),
+            ("ttf-noext", true),
+            ("otf-noext", true),
+            ("ttc-noext", true),
+            ("s.js", true),
+            ("s.css", true),
+            ("missing.png", false),
+        ] {
+            let res = get(&f, &format!("jade-media://localhost/{name}"), None);
+            let acao = res.headers().get("access-control-allow-origin");
+            assert_eq!(
+                acao.map(|v| v.to_str().unwrap()),
+                readable.then_some("*"),
+                "{name}"
+            );
+        }
+        for (name, readable) in [("v.mp4", false), ("p.svg", true)] {
+            let res = get(
+                &f,
+                &format!("jade-media://localhost/{name}"),
+                Some("bytes=0-3"),
+            );
+            assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+            assert_eq!(
+                res.headers().contains_key("access-control-allow-origin"),
+                readable,
+                "{name}"
+            );
+        }
+    }
+
     #[test]
     fn serves_a_file_in_both_url_forms() {
         let f = fixture("media-ok");
@@ -211,7 +346,8 @@ mod tests {
             assert_eq!(res.status(), StatusCode::OK, "{base}");
             assert_eq!(res.body().len(), 100);
             assert_eq!(res.headers()["content-type"], "audio/mpeg");
-            assert_eq!(res.headers()["access-control-allow-origin"], "*");
+            // SEC-CARD-NET (audit F1 amplifier 2): was "*"; audio is never readable cross-origin.
+            assert!(res.headers().get("access-control-allow-origin").is_none());
             assert_eq!(res.headers()["x-content-type-options"], "nosniff");
             assert_eq!(res.headers()["accept-ranges"], "bytes");
             assert_eq!(res.headers()["cache-control"], "no-cache");
