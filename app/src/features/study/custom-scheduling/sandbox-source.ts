@@ -2,8 +2,9 @@
  * Source of the custom-scheduling sandbox (P14.02b, ADR-0006, P14.02 security design).
  *
  * Layers, outermost first:
- * 1. `<iframe sandbox="allow-scripts" srcdoc=…>` without `allow-same-origin`: opaque origin, no
- *    access to the app window, its DOM, storage or the Tauri IPC bridge.
+ * 1. `<iframe sandbox="allow-scripts">` without `allow-same-origin`: opaque origin, no access to
+ *    the app window, its DOM, storage or the Tauri IPC bridge. The page comes from its own URL
+ *    (`scriptSandboxUrl`), because a srcdoc frame inherits the app's CSP (SCRIPT-SANDBOX-CSP).
  * 2. A CSP inside that frame: `default-src 'none'; connect-src 'none'`, scripts only inline/blob.
  * 3. A dedicated Web Worker per run (built from a Blob URL): no DOM at all, and it can be
  *    `terminate()`d after the time limit even when the script loops forever.
@@ -111,6 +112,9 @@ if (__loaded) {
 `;
 }
 
+/** The page's path in the build, on the dev server and on the card protocol. */
+export const SANDBOX_PATH = "/script-sandbox.html";
+
 /** Time a worker may take to start before the run is abandoned (not script time). */
 export const WORKER_BOOT_TIMEOUT_MS = 1000;
 
@@ -123,6 +127,13 @@ export const SANDBOX_CSP =
   "default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; connect-src 'none'; " +
   "webrtc 'block'; img-src 'none'; style-src 'none'; font-src 'none'; media-src 'none'; frame-src 'none'; " +
   "form-action 'none'; base-uri 'none'";
+
+/**
+ * The header the sandbox page is served with: the same policy, plus `sandbox`, which a `<meta>` tag
+ * can't set, so the page stays sandboxed outside the iframe too.
+ * `e2e/fixtures/script-sandbox-csp.txt` pins it to csp.rs `SCRIPT_SANDBOX_CSP`.
+ */
+export const SANDBOX_RESPONSE_CSP = `${SANDBOX_CSP}; sandbox allow-scripts`;
 
 /**
  * The frame document. Protocol (host ⇄ frame, `postMessage`):

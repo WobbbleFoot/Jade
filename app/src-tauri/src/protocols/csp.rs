@@ -140,6 +140,15 @@ pub fn card_frame_csp_for(form: UrlForm) -> String {
     .join("; ")
 }
 
+/// CSP of `script-sandbox.html`, the custom scheduling script's page (SCRIPT-SANDBOX-CSP). It names
+/// none of our origins, so it is the same in both URL forms. `'unsafe-inline'` is the page's own
+/// script; the user's runs in a worker made from a `blob:`, which inherits this policy. The text is
+/// `SANDBOX_RESPONSE_CSP` in `custom-scheduling/sandbox-source.ts`; a fixture pins the two together.
+pub const SCRIPT_SANDBOX_CSP: &str = "default-src 'none'; script-src 'unsafe-inline' blob:; \
+worker-src blob:; connect-src 'none'; webrtc 'block'; img-src 'none'; style-src 'none'; \
+font-src 'none'; media-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; \
+sandbox allow-scripts";
+
 /// CSP of a plugin's `__frame.html` (P14.01, docs/PLUGINS.md). No network, no `ipc:` source, no
 /// eval, no nested frames; scripts only from the plugin scheme; plus a `sandbox` directive so the
 /// document is sandboxed even if it were navigated to directly. A CSP stops exfiltration; it is
@@ -617,6 +626,25 @@ mod tests {
     fn e2e_fixture_pins_the_card_frame_csp() {
         let fixture = include_str!("../../../e2e/fixtures/card-frame-csp.txt");
         assert_eq!(fixture.trim_end(), card_frame_csp_for(UrlForm::Scheme));
+    }
+
+    /// SCRIPT-SANDBOX-CSP: the dev server and the e2e specs use the policy the app ships.
+    #[test]
+    fn e2e_fixture_pins_the_script_sandbox_csp() {
+        let fixture = include_str!("../../../e2e/fixtures/script-sandbox-csp.txt");
+        assert_eq!(fixture.trim_end(), SCRIPT_SANDBOX_CSP);
+    }
+
+    /// The sandbox page can reach no origin at all, ours included, and the app may embed it.
+    #[test]
+    fn script_sandbox_csp_names_no_origin() {
+        for forbidden in ["jade-", "ipc:", "http", "ws:", "'self'", "unsafe-eval", "*"] {
+            assert!(!SCRIPT_SANDBOX_CSP.contains(forbidden), "{forbidden}");
+        }
+        for form in BOTH {
+            let frames = directive(&app_csp_for(form, shipped()), "frame-src").to_owned();
+            assert!(frames.contains(&sources_for(form, CARD_SCHEME)), "{frames}");
+        }
     }
 
     #[test]

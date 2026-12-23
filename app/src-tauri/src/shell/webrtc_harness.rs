@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
-use tauri::utils::config::AppDirectoriesOverride;
+use tauri::utils::config::{AppDirectoriesOverride, Csp};
 use tauri::{AppHandle, Assets, Builder, Runtime, State, Wry};
 
 use super::protocols::card::{FRAME_ASSET, FRAME_PATH};
@@ -173,7 +173,7 @@ fn add(hits: &Hits, name: &str, n: usize) {
 
 /// This machine's address on its default route (connecting a UDP socket sends nothing), or
 /// loopback when it has none.
-fn lan_address() -> IpAddr {
+pub fn lan_address() -> IpAddr {
     UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
         .and_then(|s| {
             s.connect((Ipv4Addr::new(192, 0, 2, 1), 9))?;
@@ -289,7 +289,7 @@ pub fn run(
         base_url(CARD_SCHEME),
         FRAME_PATH.trim_start_matches('/')
     );
-    let docs = run_page(builder, dir, Pages::new(&targets, &card_src), open)?;
+    let docs = run_page(builder, dir, Pages::new(&targets, &card_src), None, open)?;
     let hits = hits.lock().unwrap_or_else(PoisonError::into_inner).clone();
     Ok(Observed {
         docs,
@@ -299,14 +299,16 @@ pub fn run(
 }
 
 /// Runs an app made from `builder` on `assets` until its page calls `probe_done`, and returns the
-/// `docs` it sent.
+/// `docs` it sent. `csp` is the app's policy, as `tauri.conf.json` sets it; `None` sends none.
 pub fn run_page(
     builder: Builder<Wry>,
     dir: &Path,
     assets: impl Assets<Wry>,
+    csp: Option<String>,
     open: impl FnOnce(&AppHandle<Wry>) -> Result<(), String>,
 ) -> Result<Value, String> {
     let mut context = tauri::test::mock_context::<Wry, _>(assets);
+    context.config_mut().app.security.csp = csp.map(Csp::Policy);
     context.config_mut().identifier = "org.example.webrtc-probe".to_owned();
     context.config_mut().app.app_directories_override =
         Some(AppDirectoriesOverride::Root(dir.to_path_buf()));

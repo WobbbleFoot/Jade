@@ -15,8 +15,9 @@
  * uses the original states.
  */
 import type { QueuedCard, Rating, SchedulingStates } from "../../../ipc/bindings";
+import { scriptSandboxUrl } from "../../../platform/protocols";
 import { fromProtoJson, toProtoJson } from "./proto-json";
-import { sandboxDocument, WORKER_BOOT_TIMEOUT_MS } from "./sandbox-source";
+import { WORKER_BOOT_TIMEOUT_MS } from "./sandbox-source";
 import {
   type CustomDataStates,
   type PackedCustomData,
@@ -279,7 +280,8 @@ export function createIframeSandbox(doc: Document = document): ScriptSandbox {
     f.tabIndex = -1;
     f.title = "";
     f.hidden = true;
-    f.srcdoc = sandboxDocument();
+    // Not srcdoc: that inherits the app's CSP, which refuses the page's script (SCRIPT-SANDBOX-CSP).
+    f.src = scriptSandboxUrl();
     const view = doc.defaultView;
     const r = new Promise<void>((resolve, reject) => {
       const onReady = (event: MessageEvent) => {
