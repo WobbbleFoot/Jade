@@ -59,8 +59,8 @@ permissions = ["allow-notes-generate-latex"]
 
 [[set]]
 identifier = "cmds-editor-carriers"
-description = "Field editors: remember carriers they copy, and ask whether a pasted one was copied in this process (SEC-UNSAFE-ATTR-b1). Main, Add and Browse only, never a card or plugin frame."
-permissions = ["allow-editor-carriers-known", "allow-editor-carriers-remember"]
+description = "Field editors: remember carriers they copy, and ask whether a pasted one was copied in this process (SEC-UNSAFE-ATTR-b1); add the media files last dropped on the calling window (DROP-MEDIA). Main, Add and Browse only, never a card or plugin frame."
+permissions = ["allow-editor-add-dropped-media", "allow-editor-carriers-known", "allow-editor-carriers-remember"]
 
 [[set]]
 identifier = "cmds-search"

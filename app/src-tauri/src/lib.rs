@@ -129,6 +129,8 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         // Carriers copied out of a field editor in this process (SEC-UNSAFE-ATTR-b1).
         .manage(shell::carriers::CarrierLedger::new())
+        // The files last dropped on each window (DROP-MEDIA).
+        .manage(shell::dropped::DroppedFiles::default())
         // A switched-off feature's commands are refused before their handler (V1-HIDE-a).
         .invoke_handler(features::guard(features::shipped(), builder.invoke_handler()))
         .setup(move |app| {
@@ -177,8 +179,13 @@ pub fn run() {
         .on_window_event(|window, event| {
             // Main window closes and quits (SYNC-ON-CLOSE-P).
             shell::close::on_window_event(window, event);
-            // Drag & drop of packages onto any window → Import (P09.06).
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+            // Drag & drop onto any window: packages → Import (P09.06), other files → the field
+            // they landed on (DROP-MEDIA). The page gets no drop of its own: Tauri's handler
+            // takes every one.
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) =
+                event
+            {
+                shell::dropped::announce(window, paths, *position);
                 shell::open::deliver(
                     window.app_handle(),
                     shell::open::links_from_drop(paths.iter().map(|p| p.as_path())),
