@@ -43,6 +43,7 @@ Red: 174 run, 14 failed (the 12 behaviour tests, plus `keyed_rows_source_compute
 - **Notes, no search:** every changed column but Retrievability ran under 150 ms even on the loaded machine. Retrievability is inferred only: 1.43 x the quiet Due page (91.2 ms, ARCHITECTURE §7) is about 130 ms.
 - **Cards:** inferred: at most 1.34 x the quiet Due page (50.1 ms) is about 67 ms.
 - **Notes with a search that matches every card (`deck:Default`): not shown in budget.** Due alone is 107-138 ms quiet in a similar bench (ARCHITECTURE §7), so Ease comes to 124-160 ms and Retrievability to 132-171 ms. If the quiet bench confirms that, making the FSRS columns unsortable in notes mode as Anki does (`browser_table.rs:237-243`, an IPC change) or accepting the figure is the owner's call.
+- **Slower than before this step** (first round, CPU ms at load 10-27): notes mode with a search that filters cards, for example Reps with `deck:Default` 170 → 212 and with `is:learn` 59 → 93, because it must read the unmatched cards, as Due does.
 - To settle it: `cargo bench -p jade-core --bench browser_first_page -- "sort columns"` in a quiet slot.
 
 ## Not run
