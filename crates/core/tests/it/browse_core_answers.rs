@@ -67,6 +67,7 @@ fn change(
         .map(|i| u32::try_from(i).ok().filter(|&i| i < 2))
         .collect();
     let result = col.change_notetype(ChangeNotetypeRequest {
+        current_schema: col.schema_modified().unwrap(),
         note_ids: vec![note],
         old_notetype_id: old,
         new_notetype_id: new.id,

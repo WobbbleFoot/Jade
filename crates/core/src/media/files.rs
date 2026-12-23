@@ -96,6 +96,17 @@ pub(crate) fn normalize_filename(name: &str) -> Option<String> {
     Some(truncate_filename(out))
 }
 
+/// The part of Anki's name cleaning that [`normalize_filename`] leaves out, for a file the user
+/// adds: `[`, `]` and `^` are removed and a no-break space becomes a space (anki-ref
+/// `rslib/src/media/files.rs:74-81, 105-113`). A `]` would end `[sound:name]` early, and reading
+/// a tag turns a no-break space into a space. The result still has to be normalised.
+pub(super) fn readable_in_a_tag(name: &str) -> String {
+    name.nfc()
+        .filter(|c| !matches!(c, '[' | ']' | '^'))
+        .map(|c| if c == '\u{a0}' { ' ' } else { c })
+        .collect()
+}
+
 /// Validates an existing media name: it must already be in normalised form (rejects traversal
 /// such as `../x`, absolute paths and separators).
 pub(crate) fn validate_filename(name: &str) -> Result<()> {

@@ -31,7 +31,6 @@ import { UnreadableContext } from "./rows";
 import {
   Advanced,
   Audio,
-  AutoAdvance,
   Burying,
   DailyLimits,
   DisplayOrder,
@@ -495,7 +494,6 @@ function OptionsView({
               <Burying inner={inner} edit={edit} />
               <Audio inner={inner} edit={edit} />
               <Timers inner={inner} edit={edit} />
-              <AutoAdvance inner={inner} edit={edit} />
               <EasyDays inner={inner} edit={edit} />
               <Advanced inner={inner} edit={edit} />
             </UnreadableContext>

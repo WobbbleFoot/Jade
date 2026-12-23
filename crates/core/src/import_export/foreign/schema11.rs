@@ -5,6 +5,8 @@
 //! (ANALYSIS §3.6 for presets), and AnkiDroid's 2-element `new.ints` is accepted. Unknown keys are
 //! ignored.
 
+use std::collections::HashSet;
+
 use rusqlite::Connection;
 use serde_json::{Map, Value};
 
@@ -32,12 +34,18 @@ pub(super) fn read(db: &Connection) -> Result<ImportSet> {
         others.keep_unknown_keys(kind, &o, known);
         o
     };
+    let mut custom_steps = HashSet::new();
     let mut set = ImportSet {
         notetypes: objects(&models, "models")?
             .map(|o| notetype(keep(OtherKind::Notetype, NOTETYPE_KEYS, o)))
             .collect::<Result<_>>()?,
         decks: objects(&decks, "decks")?
-            .map(|o| deck(keep(OtherKind::Deck, DECK_KEYS, o)))
+            .map(|o| {
+                if let (true, Some(id)) = (has_custom_steps(&o), get_i64(&o, "id")) {
+                    custom_steps.insert(DeckId(id));
+                }
+                deck(keep(OtherKind::Deck, DECK_KEYS, o))
+            })
             .collect::<Result<_>>()?,
         presets: objects(&dconf, "dconf")?
             .map(|o| preset(keep(OtherKind::Preset, PRESET_KEYS, o)))
@@ -45,6 +53,7 @@ pub(super) fn read(db: &Connection) -> Result<ImportSet> {
         ..ImportSet::default()
     };
     set.others = others;
+    set.custom_steps = custom_steps;
     set.notetypes.sort_by_key(|n| n.id);
     set.decks.sort_by_key(|d| d.id);
     set.presets.sort_by_key(|p| p.id);
@@ -320,6 +329,13 @@ fn day_limit(o: &Map<String, Value>, key: &str) -> Option<DayLimit> {
     })
 }
 
+/// A filtered deck's own steps (Anki `Option<Vec<f32>>`, `decks/schema11.rs:149-150`).
+fn has_custom_steps(o: &Map<String, Value>) -> bool {
+    o.get("delays")
+        .and_then(Value::as_array)
+        .is_some_and(|steps| !steps.is_empty() && steps.iter().all(Value::is_number))
+}
+
 fn deck(o: Map<String, Value>) -> Result<Deck> {
     let id = id_of(&o, "deck")?;
     let (new_day, new_studied) = today_pair(&o, "newToday");
@@ -386,7 +402,7 @@ fn deck(o: Map<String, Value>) -> Result<Deck> {
 }
 
 /// Deck-level desired retention. Anki's schema 11 deck stores it as an integer percentage
-/// (from memory; parity item) — accept both `90` and `0.9`.
+/// (`decks/schema11.rs:138-139, :373`); older Jade exports wrote `90.0`, so any number is read.
 fn desired_retention(o: &Map<String, Value>) -> Option<f32> {
     let v = get_f32(o, "desiredRetention")?;
     Some(if v > 1.0 { v / 100.0 } else { v })

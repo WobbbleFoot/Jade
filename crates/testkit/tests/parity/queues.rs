@@ -68,7 +68,7 @@ fn mix(n: i64) -> ReviewMix {
 }
 
 /// Applies the generator's `preset(**changes)` keys (`new__perDay`, `reviewOrder`, …).
-fn apply_options(inner: &mut DeckConfigInner, options: &Value) {
+pub fn apply_options(inner: &mut DeckConfigInner, options: &Value) {
     for (key, value) in options.as_object().unwrap() {
         let n = value.as_i64().unwrap();
         let count = || u32::try_from(n).unwrap();
@@ -80,6 +80,9 @@ fn apply_options(inner: &mut DeckConfigInner, options: &Value) {
             "interdayLearningMix" => inner.interday_learning_mix = mix(n),
             "new__perDay" => inner.new_per_day = count(),
             "rev__perDay" => inner.reviews_per_day = count(),
+            "new__bury" => inner.bury_new = n != 0,
+            "rev__bury" => inner.bury_reviews = n != 0,
+            "buryInterdayLearning" => inner.bury_interday_learning = n != 0,
             other => panic!("unknown preset option {other}"),
         }
     }

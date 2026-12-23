@@ -1,0 +1,15 @@
+{{!-- Tauri's own menu entry plus %U in Exec, so a launcher hands over the file or jade:// link it opens (LINUX-MIME). --}}
+[Desktop Entry]
+Categories={{categories}}
+{{#if comment}}
+Comment={{comment}}
+{{/if}}
+Exec={{exec}} %U
+StartupWMClass={{exec}}
+Icon={{icon}}
+Name={{name}}
+Terminal=false
+Type=Application
+{{#if mime_type}}
+MimeType={{mime_type}}
+{{/if}}

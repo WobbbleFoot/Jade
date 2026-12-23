@@ -1,6 +1,7 @@
 //! `next_states`, `answer_sequences` and `load_balancer` (ANALYSIS §6 SM-2, §7 load
 //! balancer, §8.2–§8.3 FSRS RULE). Ported from the scheduler's replays to the public API.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use jade_core::cards::{Card, CardQueue, CardType, FsrsMemoryState};
@@ -9,6 +10,7 @@ use jade_core::config::{BoolKey, ConfigKey};
 use jade_core::deckconfig::LeechAction;
 use jade_core::decks::{FilteredSearchOrder, FilteredSearchTerm};
 use jade_core::ids::{CardId, DeckConfigId, DeckId};
+use jade_core::notetype::Notetype;
 use jade_core::ops::Op;
 use jade_core::scheduler::answering::CardAnswer;
 use jade_core::scheduler::fuzz::FuzzMode;
@@ -126,59 +128,144 @@ fn proto(state: &CardState) -> Value {
 /// Unix day of 2024-03-11, a Monday.
 const MONDAY_EPOCH_DAY: i64 = 19_793;
 
-/// Load balancer and Easy Days (PARITY-LB, P04.05): fuzz ON (seed card id + reps), clock at
-/// the recorded UTC offset / rollover / weekday, queues built with `get_queued_cards` first
+/// An empty collection for a load balancer scenario: fuzz ON (seed card id + reps), clock at the
+/// recorded UTC offset / rollover / weekday, the preset's options.
+fn balancer_collection(input: &Value) -> Collection {
+    let rollover = int(input, "rollover");
+    let offset = i32::try_from(int(input, "utcOffsetMins")).unwrap();
+    // Local time one hour after the rollover, on the study day with the recorded weekday.
+    let local = (MONDAY_EPOCH_DAY + int(input, "todayWeekday")) * 86_400 + (rollover + 1) * 3_600;
+    let utc = local + i64::from(offset) * 60;
+    let clock = FixedClock::with_offset(TimestampMillis(utc * 1000), offset);
+    let mut col = CollectionBuilder::in_memory()
+        .clock(Arc::new(clock))
+        .fuzz(FuzzMode::On)
+        .build()
+        .unwrap();
+    let list = |key: &str| input.get(key).filter(|v| v.is_array()).map(f32s);
+    let fsrs_params = list("fsrsParams").unwrap_or_default();
+    col.set_bool(BoolKey::Fsrs, !fsrs_params.is_empty())
+        .unwrap();
+    col.set_bool(
+        BoolKey::LoadBalancerEnabled,
+        input["loadBalancer"].as_bool().unwrap(),
+    )
+    .unwrap();
+    col.set_config(ConfigKey::Rollover, &rollover).unwrap();
+    let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
+    config.inner.fsrs_params_6 = fsrs_params;
+    if let Some(steps) = list("relearnSteps") {
+        config.inner.relearn_steps = steps;
+    }
+    if input.get("lapseMult").is_some() {
+        config.inner.lapse_multiplier = f32_of(input, "lapseMult");
+    }
+    config.inner.bury_reviews = input["buryReviews"].as_bool().unwrap();
+    if let Some(easy_days) = list("easyDays") {
+        config.inner.easy_days_percentages = easy_days;
+    }
+    col.update_deck_config(config).unwrap();
+    col
+}
+
+/// Makes `id` a review card due `days` from today (load and sibling cards).
+fn review_due(col: &mut Collection, id: CardId, days: i64) {
+    let today = i64::from(col.timing_today().unwrap().days_elapsed);
+    let mut card = col.get_card(id).unwrap().unwrap();
+    card.ctype = CardType::Review;
+    card.queue = CardQueue::Review;
+    card.interval = 10;
+    card.ease_factor = 2500;
+    card.due = i32::try_from(today + days).unwrap();
+    col.transact(Op::SkipUndo, |col| col.update_card(&card))
+        .unwrap();
+}
+
+/// Adds one review card per recorded load day, notes from `first_note` on.
+fn add_loads(col: &mut Collection, nt: &Notetype, input: &Value, first_note: i64) {
+    let days = input["loadDaysFromToday"].as_array().unwrap();
+    for (nid, day) in (first_note..).zip(days) {
+        let position = i32::try_from(nid - 1000).unwrap();
+        let load = add_new_card(col, nt, nid, position);
+        review_due(col, load, day.as_i64().unwrap());
+    }
+}
+
+/// Builds a rescheduling filtered deck from `search` and studies it: the generator's
+/// `decks.new_filtered` selects the deck (anki/decks.py:525-529), so the session it answers from
+/// is the filtered deck's (Anki `pop_entry` refuses a card that is not queued,
+/// A-ANSWER-NOT-QUEUED).
+fn study_filtered(col: &mut Collection, search: String, order: FilteredSearchOrder) {
+    let mut deck = col.get_or_create_filtered_deck(DeckId(0)).unwrap();
+    deck.config.reschedule = true;
+    deck.config.search_terms = vec![FilteredSearchTerm {
+        search,
+        limit: 100,
+        order,
+    }];
+    let filtered = col.add_or_update_filtered_deck(deck).unwrap().output;
+    col.set_current_deck(filtered).unwrap();
+}
+
+/// A whole session with the balancer: the cards answered one after another from the head of the
+/// queue, so what each answer does to the balancer (Anki answering/mod.rs:365-376,
+/// `LoadBalancer::add_card`) reaches the next one. ANALYSIS §7.
+pub fn load_balancer_session() {
+    let fixture = load("load_balancer_session");
+    let mut report = Report::default();
+    for scenario in scenarios(&fixture) {
+        let input = &scenario["input"];
+        let mut col = balancer_collection(input);
+        let nt = basic_notetype(&mut col);
+        let cards = input["cards"].as_array().unwrap();
+        let mut ratings = HashMap::new();
+        for (nid, card) in (1001..).zip(cards) {
+            let position = i32::try_from(nid - 1000).unwrap();
+            let id = add_new_card(&mut col, &nt, nid, position);
+            craft(&mut col, id, card);
+            ratings.insert(id, rating(card["rating"].as_str().unwrap()));
+        }
+        let loads_from = 1001 + i64::try_from(cards.len()).unwrap();
+        add_loads(&mut col, &nt, input, loads_from);
+        if input["filteredResched"].as_bool().unwrap() {
+            let ids: Vec<String> = (1001..loads_from)
+                .map(|nid| (nid * 100).to_string())
+                .collect();
+            study_filtered(
+                &mut col,
+                format!("cid:{}", ids.join(",")),
+                FilteredSearchOrder::Added,
+            );
+        }
+        let answered: Vec<Value> = cards
+            .iter()
+            .map(|_| {
+                let id = col.get_queued_cards(1, false).unwrap().cards[0].card.id;
+                answer(&mut col, id, ratings[&id]);
+                let after = col.get_card(id).unwrap().unwrap();
+                json!({"cardId": id.0, "queue": after.queue as i64, "ivl": after.interval})
+            })
+            .collect();
+        let diffs = diff(&Value::Array(answered), &scenario["output"], 0.0);
+        report.scenario(scenario["name"].as_str().unwrap(), diffs);
+    }
+    report.finish("load_balancer_session");
+}
+
+/// Load balancer and Easy Days (PARITY-LB, P04.05): queues built with `get_queued_cards` first
 /// (Anki keeps the balancer in the queue state), then next states and the answered due.
 pub fn load_balancer() {
     let fixture = load("load_balancer");
     let mut report = Report::default();
     for scenario in scenarios(&fixture) {
         let input = &scenario["input"];
-        let rollover = int(input, "rollover");
-        let offset = i32::try_from(int(input, "utcOffsetMins")).unwrap();
-        // Local time one hour after the rollover, on the study day with the recorded weekday.
-        let local =
-            (MONDAY_EPOCH_DAY + int(input, "todayWeekday")) * 86_400 + (rollover + 1) * 3_600;
-        let utc = local + i64::from(offset) * 60;
-        let clock = FixedClock::with_offset(TimestampMillis(utc * 1000), offset);
-        let mut col = CollectionBuilder::in_memory()
-            .clock(Arc::new(clock.clone()))
-            .fuzz(FuzzMode::On)
-            .build()
-            .unwrap();
-        col.set_bool(BoolKey::Fsrs, false).unwrap();
-        col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
-        col.set_config(ConfigKey::Rollover, &rollover).unwrap();
-        if let Some(easy) = input["easyDays"].as_array() {
-            let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
-            config.inner.easy_days_percentages =
-                easy.iter().map(|v| v.as_f64().unwrap() as f32).collect();
-            col.update_deck_config(config).unwrap();
-        }
+        let mut col = balancer_collection(input);
         let nt = basic_notetype(&mut col);
         let card_id = int(input, "cardId");
         let id = add_new_card(&mut col, &nt, card_id / 100, 1);
         craft(&mut col, id, &input["card"]);
         let today = i64::from(col.timing_today().unwrap().days_elapsed);
-        let review_due = |col: &mut Collection, id: CardId, days: i64| {
-            let mut card = col.get_card(id).unwrap().unwrap();
-            card.ctype = CardType::Review;
-            card.queue = CardQueue::Review;
-            card.interval = 10;
-            card.ease_factor = 2500;
-            card.due = i32::try_from(today + days).unwrap();
-            col.transact(Op::SkipUndo, |col| col.update_card(&card))
-                .unwrap();
-        };
-        for (i, day) in input["loadDaysFromToday"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .enumerate()
-        {
-            let load = add_new_card(&mut col, &nt, 1002 + i as i64, 2 + i as i32);
-            review_due(&mut col, load, day.as_i64().unwrap());
-        }
+        add_loads(&mut col, &nt, input, 1002);
         if let Some(day) = input["siblingDueDaysFromToday"].as_i64() {
             let target = col.get_card(id).unwrap().unwrap();
             let mut sibling = Card {
@@ -193,18 +280,7 @@ pub fn load_balancer() {
             review_due(&mut col, sibling.id, day);
         }
         if input["filteredResched"].as_bool().unwrap() {
-            let mut deck = col.get_or_create_filtered_deck(DeckId(0)).unwrap();
-            deck.config.reschedule = true;
-            deck.config.search_terms = vec![FilteredSearchTerm {
-                search: format!("cid:{card_id}"),
-                limit: 100,
-                order: FilteredSearchOrder::Due,
-            }];
-            let filtered = col.add_or_update_filtered_deck(deck).unwrap().output;
-            // The generator's `decks.new_filtered` selects the deck (anki/decks.py:525-529), so
-            // the session it answers from is the filtered deck's (Anki `pop_entry` refuses a
-            // card that is not queued, A-ANSWER-NOT-QUEUED).
-            col.set_current_deck(filtered).unwrap();
+            study_filtered(&mut col, format!("cid:{card_id}"), FilteredSearchOrder::Due);
         }
         // The reviewer builds the session queues before asking for next states.
         col.get_queued_cards(1, false).unwrap();

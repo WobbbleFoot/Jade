@@ -54,6 +54,7 @@ export const STRINGS = {
     tabs: t("notetypes.detail.tabs"),
     fields: t("notetypes.detail.fields"),
     cards: t("notetypes.detail.cards"),
+    changed: t("notetypes.detail.changed"),
     options: t("notetypes.detail.options"),
     save: t("notetypes.detail.save"),
     discard: t("notetypes.detail.discard"),
@@ -190,6 +191,8 @@ export function lintMessage(
       return issue.expected === null
         ? t("notetypes.lint.unexpectedClose", { close: token(`/${issue.name}`) })
         : SAVE_ERROR.wrongClose(token(`/${issue.name}`), token(`/${issue.expected}`));
+    case "sectionsTooDeep":
+      return t("notetypes.lint.sectionsTooDeep", { limit: issue.limit });
     case "unclosedTag":
       return t("notetypes.lint.unclosedTag");
     case "noFrontField":

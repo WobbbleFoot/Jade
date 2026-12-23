@@ -18,14 +18,15 @@ use std::sync::LazyLock;
 use regex::{NoExpand, Regex};
 
 use super::av::{extract_av_tags, strip_av_tags};
-use super::render::render_question;
+use super::render::{error_html, render_question, within_output_limit};
 use super::typeanswer::{self, TypeAnswerOptions, escape_html};
 use super::{
-    ParsedTemplate, RenderContext, RenderOptions, RenderedCard, TypedAnswer, field_is_empty,
-    render_template,
+    ParsedTemplate, RenderContext, RenderOptions, RenderedCard, TemplateError, TypedAnswer,
+    field_is_empty, render_template,
 };
 use crate::cloze::extract_cloze_for_typing;
 use crate::error::{AppError, Result};
+use crate::limits::MAX_RENDERED_BYTES;
 use crate::notes::Note;
 use crate::notetype::Notetype;
 use crate::text::regex;
@@ -33,8 +34,9 @@ use crate::text::regex;
 /// `[[type:…]]` as written by the `type` filter.
 static TYPE_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| regex(r"\[\[type:(.+?)\]\]"));
 
-/// The question-side type-in box (focused by the card frame).
-const TYPE_INPUT: &str = r#"<input type="text" id="typeans" autocomplete="off" autocapitalize="off" spellcheck="false">"#;
+/// The question-side type-in box, up to its style (focused by the card frame).
+const TYPE_INPUT: &str =
+    r#"<input type="text" id="typeans" autocomplete="off" autocapitalize="off" spellcheck="false""#;
 
 /// Card-specific values not stored on the note.
 pub(super) struct CardInfo {
@@ -95,6 +97,7 @@ pub(super) fn render(
     let (question_raw, empty) =
         render_question(&q_format, &ctx, notetype.is_cloze(), options.browser)?;
     let (question_html, question_av_tags) = extract_av_tags(&question_raw, 'q');
+    let question_html = within_output_limit(question_html, false);
 
     // An empty card has no answer side (Anki returns before rendering it); the card frame shows
     // the localised empty-card message on both sides (CCR-EMPTY-CARD).
@@ -104,7 +107,8 @@ pub(super) fn render(
         ctx.answer_side = true;
         ctx.front_side = Some(strip_av_tags(&question_raw).into_owned());
         let answer_raw = render_template(&a_format, &ctx)?;
-        extract_av_tags(&answer_raw, 'a')
+        let (html, tags) = extract_av_tags(&answer_raw, 'a');
+        (within_output_limit(html, true), tags)
     };
 
     // LaTeX tags become image links (P12.04); the caller checks the files exist.
@@ -112,15 +116,14 @@ pub(super) fn render(
     let (question_html, mut latex) = latex_links(question_html, svg);
     let (answer_html, answer_latex) = latex_links(answer_html, svg);
     latex.extend(answer_latex);
+    // An image link is longer than its tags.
+    let question_html = within_output_limit(question_html, false);
+    let answer_html = within_output_limit(answer_html, true);
 
     // Only now, as in Anki: LaTeX in a type field's expected text is compared as written.
-    let (question_box, answer_box) = match type_field(&question_html, notetype, &ctx) {
-        TypeField::Nothing => (String::new(), String::new()),
-        TypeField::Unknown(name) => (unknown_type_field(&name), String::new()),
-        TypeField::Typed(placeholder) => (TYPE_INPUT.to_owned(), placeholder),
-    };
-    let question_html = replace_type_placeholders(&question_html, &question_box);
-    let answer_html = replace_type_placeholders(&answer_html, &answer_box);
+    let (question_box, answer_box) = type_boxes(&question_html, notetype, &ctx);
+    let question_html = replace_type_placeholders(&question_html, &question_box, false);
+    let answer_html = replace_type_placeholders(&answer_html, &answer_box, true);
 
     let card = RenderedCard {
         question_html,
@@ -187,8 +190,12 @@ enum TypeField {
     /// Cards; Jade has its own empty-card message): nothing to type.
     Nothing,
     Unknown(String),
-    /// The answer side's placeholder element, read back by [`fill_typed_answer`].
-    Typed(String),
+    Typed {
+        /// The question box's style.
+        style: String,
+        /// The answer side's placeholder element, read back by [`fill_typed_answer`].
+        placeholder: String,
+    },
 }
 
 fn type_field(question_html: &str, notetype: &Notetype, ctx: &RenderContext) -> TypeField {
@@ -211,17 +218,80 @@ fn type_field(question_html: &str, notetype: &Notetype, ctx: &RenderContext) -> 
     if expected.is_empty() {
         return TypeField::Nothing;
     }
-    TypeField::Typed(format!(
-        "<code id=\"typeans\" data-expected=\"{}\"{}{} data-font=\"{}\" data-size=\"{}\"></code>",
-        escape_attr(&expected),
-        if nc { " data-nc" } else { "" },
-        if ci { " data-ci" } else { "" },
-        escape_attr(&field.config.font_name),
-        field.config.font_size,
-    ))
+    let font = match field
+        .config
+        .font_name
+        .char_indices()
+        .nth(MAX_FONT_NAME_CHARS)
+    {
+        Some(_) => "",
+        None => &field.config.font_name,
+    };
+    let size = field.config.font_size;
+    TypeField::Typed {
+        style: font_style(font, &size.to_string()),
+        placeholder: format!(
+            "<code id=\"typeans\" data-expected=\"{}\"{}{} data-font=\"{}\" data-size=\"{size}\"></code>",
+            escape_attr(&expected),
+            if nc { " data-nc" } else { "" },
+            if ci { " data-ci" } else { "" },
+            escape_attr(font),
+        ),
+    }
 }
 
-fn replace_type_placeholders(html: &str, with: &str) -> String {
+/// What replaces every type placeholder on the question and on the answer. The box is centred and
+/// has the field's font and size, as in Anki (reviewer.py:743-750).
+fn type_boxes(question_html: &str, notetype: &Notetype, ctx: &RenderContext) -> (String, String) {
+    match type_field(question_html, notetype, ctx) {
+        TypeField::Nothing => (String::new(), String::new()),
+        TypeField::Unknown(name) => (unknown_type_field(&name), String::new()),
+        TypeField::Typed { style, placeholder } => (
+            format!("<center>{TYPE_INPUT} style=\"{style};\"></center>"),
+            placeholder,
+        ),
+    }
+}
+
+/// The type field's font and size as CSS, safe inside a `style="…"` attribute. Fields Jade
+/// recovers or imports can have no font and size 0, which would hide the text.
+fn font_style(font: &str, size: &str) -> String {
+    let family = if font.is_empty() {
+        String::new()
+    } else {
+        format!("font-family: '{}'; ", escape_css_string(font))
+    };
+    let size = if size == "0" { DEFAULT_FONT_SIZE } else { size };
+    format!("{family}font-size: {size}px")
+}
+
+/// Escapes for a CSS string: every ASCII character but letters, digits, space and `-_.,` becomes
+/// `\HEX `. No quote, bracket, `&` or `;` is left, so the result also needs no HTML escaping.
+fn escape_css_string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii() && !c.is_ascii_alphanumeric() && !" -_.,".contains(c) {
+            out.push_str(&format!("\\{:X} ", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Puts `with` in place of every type placeholder, or gives the inline error if the side would
+/// then be past the output limit. The size is worked out before anything is built: the number of
+/// placeholders is the template's, the length of `with` the field's.
+fn replace_type_placeholders(html: &str, with: &str, answer_side: bool) -> String {
+    let (count, replaced) = TYPE_PLACEHOLDER
+        .find_iter(html)
+        .fold((0_usize, 0), |(n, len), m| (n + 1, len + m.len()));
+    let size = count
+        .saturating_mul(with.len())
+        .saturating_add(html.len() - replaced);
+    if size > MAX_RENDERED_BYTES {
+        return error_html(&TemplateError::OutputTooLarge, answer_side);
+    }
     TYPE_PLACEHOLDER
         .replace_all(html, NoExpand(with))
         .into_owned()
@@ -243,6 +313,10 @@ static TYPE_RESULT: LazyLock<Regex> = LazyLock::new(|| {
 
 /// The question/answer separator, matched as exactly this text (Anki).
 const ANSWER_RULE: &str = "<hr id=answer>";
+
+/// A longer font name counts as none when a card is shown (the stored one stays): it is written
+/// into every type box, and no real font has such a name.
+const MAX_FONT_NAME_CHARS: usize = 256;
 
 /// The size Anki gives a new field, in px.
 const DEFAULT_FONT_SIZE: &str = "20";
@@ -270,18 +344,9 @@ pub(super) fn fill_typed_answer(answer_html: &str, typed: &str) -> TypedAnswer {
     } else {
         ""
     };
-    // The font is still escaped from the attribute it was read from. Fields Jade recovers or
-    // imports can have no font and size 0, which would hide the comparison.
-    let family = match &caps[4] {
-        "" => String::new(),
-        font => format!("font-family: '{font}'; "),
-    };
-    let size = match &caps[5] {
-        "0" => DEFAULT_FONT_SIZE,
-        size => size,
-    };
     let block = format!(
-        "{rule}\n<div style=\"{family}font-size: {size}px\">{}</div>",
+        "{rule}\n<div style=\"{}\">{}</div>",
+        font_style(&unescape_attr(&caps[4]), &caps[5]),
         result.html
     );
     TypedAnswer {

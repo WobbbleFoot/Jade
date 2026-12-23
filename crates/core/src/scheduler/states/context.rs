@@ -8,7 +8,6 @@ use crate::config::BoolKey;
 use crate::deckconfig::{DeckConfig, DeckConfigInner};
 use crate::decks::{Deck, DeckKind};
 use crate::error::{AppError, Result};
-use crate::revlog::RevlogReviewKind;
 use crate::scheduler::fsrs::model::Fsrs;
 use crate::scheduler::fuzz::{FuzzMode, fuzz_factor, fuzz_seed, with_review_fuzz};
 use crate::scheduler::load_balancer::LoadBalancer;
@@ -252,7 +251,7 @@ impl Collection {
         let timing = self.timing_today()?;
         let last_review = match card.data.last_review_time {
             Some(t) => Some(t.0),
-            None => self.last_answer_secs(card)?,
+            None => self.storage.time_of_last_review(card.id)?.map(|t| t.0),
         };
         let days_elapsed = last_review.map_or(0, |t| {
             u32::try_from(timing.next_day_at.0.saturating_sub(t).max(0) / 86_400)
@@ -270,21 +269,5 @@ impl Collection {
             desired_retention,
             decay: fsrs.decay(),
         })
-    }
-
-    /// Seconds of the card's latest real answer (button 1–4, not Manual/Rescheduled).
-    fn last_answer_secs(&self, card: &Card) -> Result<Option<i64>> {
-        Ok(self
-            .get_revlog_for_card(card.id)?
-            .iter()
-            .filter(|e| {
-                (1..=4).contains(&e.button_chosen)
-                    && !matches!(
-                        e.review_kind,
-                        RevlogReviewKind::Manual | RevlogReviewKind::Rescheduled
-                    )
-            })
-            .map(|e| e.id.0 / 1000)
-            .max())
     }
 }

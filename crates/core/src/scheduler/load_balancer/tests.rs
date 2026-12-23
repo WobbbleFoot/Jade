@@ -5,10 +5,11 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::cards::{CardQueue, CardType};
-use crate::ids::{DeckId, NoteId};
+use crate::ids::{CardId, DeckId, NoteId};
+use crate::scheduler::answering::CardAnswer;
 use crate::scheduler::fuzz::constrained_fuzz_bounds;
 use crate::scheduler::queue::CardQueues;
-use crate::scheduler::states::{CardState, NormalState};
+use crate::scheduler::states::{CardState, NormalState, Rating};
 use crate::time::{FixedClock, TimestampSecs};
 
 /// 2024-03-10 15:30 UTC, a Sunday; the study day began at 04:00.
@@ -105,7 +106,9 @@ fn easy_days_modifier_table() {
     );
 }
 
-/// ANALYSIS §7: no fuzz seed, or an interval/minimum beyond 90 days → plain fuzz.
+/// ANALYSIS §7: no fuzz seed, or an interval/minimum beyond 90 days → plain fuzz. The interval is
+/// cut to whole days first (Anki `interval as usize > 90`, states/load_balancer.rs:220), so 90.5
+/// days are still balanced.
 /// (Round 1 also expected a fallback when every weekday is 0 %; in Anki empty days still weigh
 /// 1 and busy ones 0.0001×, so a pick is always made. Malformed Easy Days now give no
 /// balancer instead, see `load_balancer_is_opt_in`.)
@@ -114,6 +117,7 @@ fn falls_back_without_seed_or_far_out() {
     let lb = LoadBalancer::new(empty_days(), Vec::new(), NORMAL, 0);
     assert_eq!(lb.find_interval(10.0, 1, 100, None), None);
     assert_eq!(lb.find_interval(91.0, 1, 1000, Some(1)), None);
+    assert!(lb.find_interval(90.5, 1, 1000, Some(1)).is_some());
     assert_eq!(lb.find_interval(10.0, 91, 1000, Some(1)), None);
     let lb = LoadBalancer::new(vec![1; LOAD_BALANCE_DAYS], Vec::new(), classes([0.0; 7]), 0);
     assert!(lb.find_interval(10.0, 1, 100, Some(1)).is_some());
@@ -196,15 +200,14 @@ fn study_day_weekday_counts_from_today() {
     assert_eq!(study_day_weekday(&west, next_day_at, 0), 5);
 }
 
-/// Off by default (parity); on → a balancer for the card's preset; never in filtered decks;
+/// Off → none; on → a balancer for the preset of the card's home deck, in a filtered deck too
+/// (Anki answering/mod.rs:243-262, `ctx.original_deck`), once a card of that preset is due in
+/// the tracked days (`self.days_by_preset.get(&deckconfig_id)?`, states/load_balancer.rs:228);
 /// malformed Easy Days → none.
 #[test]
 fn load_balancer_is_opt_in() {
     let mut col = col();
-    let card = Card {
-        deck_id: DeckId(1),
-        ..Card::default()
-    };
+    let card = review_card(&mut col, 0);
     assert_eq!(col.load_balancer_for(&card).unwrap(), None);
     col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
     // Enabled but no session queues yet → plain fuzz, as Anki (PARITY-LB lifecycle).
@@ -212,13 +215,15 @@ fn load_balancer_is_opt_in() {
     col.state.card_queues = Some(CardQueues::default());
     let lb = col.load_balancer_for(&card).unwrap().unwrap();
     assert_eq!(lb.today_weekday, 6);
-    assert!(lb.day_counts.iter().all(|&n| n == 0));
+    assert_eq!(lb.day_counts.iter().sum::<usize>(), 1);
+    assert_eq!(lb.day_counts[0], 1);
     assert!(lb.sibling_days.is_empty());
     let filtered = Card {
+        deck_id: DeckId(999),
         original_deck_id: DeckId(1),
         ..card.clone()
     };
-    assert_eq!(col.load_balancer_for(&filtered).unwrap(), None);
+    assert_eq!(col.load_balancer_for(&filtered).unwrap(), Some(lb));
 
     let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
     config.inner.easy_days_percentages = vec![1.0; 3];
@@ -226,10 +231,34 @@ fn load_balancer_is_opt_in() {
     assert_eq!(col.load_balancer_for(&card).unwrap(), None);
 }
 
+/// ANALYSIS §7: a preset without a due card in the tracked days isn't balanced, and an answer
+/// never changes that until the queues are rebuilt (Anki `add_card` uses `get_mut`,
+/// states/load_balancer.rs:267-273; real sessions in the parity fixture `load_balancer_session`).
+#[test]
+fn a_preset_without_a_due_card_stays_on_plain_fuzz_after_answers() {
+    let mut col = col();
+    col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+    // Overdue: outside `[today, today + 99)`.
+    let card = review_card(&mut col, -1);
+    col.state.card_queues = Some(CardQueues::with_main_head(&card));
+    assert_eq!(col.load_balancer_for(&card).unwrap(), None);
+    answer(&mut col, card.id, Rating::Good);
+    let after = col.get_card(card.id).unwrap().unwrap();
+    assert!((22..=30).contains(&after.interval), "{}", after.interval);
+    assert_eq!(col.load_balancer_for(&after).unwrap(), None);
+
+    // Rebuilt queues find the card on its new day, so the preset is balanced from then on.
+    col.state.card_queues = Some(CardQueues::default());
+    let lb = col.load_balancer_for(&after).unwrap().unwrap();
+    assert_eq!(lb.day_counts[after.interval as usize], 1);
+}
+
 /// Anki's `get_all_cards_due_in_range` quirk, kept for parity: every card whose `due` falls in
 /// `[today, today + 99)` counts for its deck's preset — suspended, buried, even a new card
 /// whose due is a queue position — while a filtered-deck card counts for nothing (its deck
-/// maps to no preset). Siblings come from any preset, once per day.
+/// maps to no preset). Siblings come from any preset, once per day, and only when the card's
+/// preset buries review siblings (answering/mod.rs:249-256). The card's own entry counts as one:
+/// `has_sibling` looks only at the note (states/load_balancer.rs:88-90).
 #[test]
 fn due_range_counting_matches_anki_quirks() {
     let mut col = col();
@@ -316,34 +345,68 @@ fn due_range_counting_matches_anki_quirks() {
         .collect();
     // Day 0 is the target itself (due today).
     assert_eq!(counted, vec![(0, 1), (5, 1), (6, 1), (7, 1), (10, 2)]);
-    assert_eq!(lb.sibling_days, vec![10]);
+    assert_eq!(lb.sibling_days, Vec::<u32>::new());
+
+    let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
+    config.inner.bury_reviews = true;
+    col.update_deck_config(config).unwrap();
+    col.state.card_queues = Some(CardQueues::default());
+    let lb = col.load_balancer_for(&target).unwrap().unwrap();
+    assert_eq!(lb.sibling_days, vec![0, 10]);
 }
 
-/// The session balancer lives in the queues' scheduler slot: built on first use, then kept
-/// current after each answer (the card leaves its old day and joins day `interval`); no
-/// queues → plain fuzz and nothing stored.
-#[test]
-fn session_balancer_is_kept_in_the_queue_slot_and_updated_after_answers() {
-    let mut col = col();
-    col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+/// A review card in the default deck, due `days` from today, interval 10, ease 2.5.
+fn review_card(col: &mut Collection, days: i32) -> Card {
     let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
     let mut card = Card {
         deck_id: DeckId(1),
         ctype: CardType::Review,
         queue: CardQueue::Review,
-        due: today,
+        due: today + days,
         interval: 10,
         ease_factor: 2500,
         reps: 4,
         ..Card::default()
     };
     col.add_card(&mut card).unwrap();
+    card
+}
+
+fn answer(col: &mut Collection, id: CardId, rating: Rating) {
+    let states = col.get_scheduling_states(id).unwrap();
+    let new_state = match rating {
+        Rating::Again => states.again,
+        Rating::Hard => states.hard,
+        Rating::Good => states.good,
+        Rating::Easy => states.easy,
+    };
+    col.answer_card(&CardAnswer {
+        card_id: id,
+        current_state: states.current,
+        new_state,
+        rating,
+        answered_at: col.now_millis(),
+        milliseconds_taken: 1_000,
+        custom_data: None,
+    })
+    .unwrap();
+}
+
+/// The session balancer lives in the queues' scheduler slot: built on first use, then each
+/// answer that leaves the card in the review queue adds it on day `interval`; the entry it was
+/// built with stays (Anki answering/mod.rs:365-376; only an undo removes cards). No queues →
+/// plain fuzz and nothing stored.
+#[test]
+fn session_balancer_is_kept_in_the_queue_slot_and_updated_after_answers() {
+    let mut col = col();
+    col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+    let card = review_card(&mut col, 0);
     assert!(col.session_load_balancer().unwrap().is_none());
 
     // The card answered below is at the head of the queues (Anki `pop_entry` refuses any other,
     // A-ANSWER-NOT-QUEUED).
     col.state.card_queues = Some(CardQueues::with_main_head(&card));
-    let states = col.get_scheduling_states(card.id).unwrap();
+    col.get_scheduling_states(card.id).unwrap();
     let slot = col
         .session_queues_mut()
         .unwrap()
@@ -359,21 +422,31 @@ fn session_balancer_is_kept_in_the_queue_slot_and_updated_after_answers() {
     };
     assert_eq!(counts(&slot)[0], 1);
 
-    let answer = crate::scheduler::answering::CardAnswer {
-        card_id: card.id,
-        current_state: states.current,
-        new_state: states.good,
-        rating: crate::scheduler::states::Rating::Good,
-        answered_at: col.now_millis(),
-        milliseconds_taken: 1_000,
-        custom_data: None,
-    };
-    col.answer_card(&answer).unwrap();
+    answer(&mut col, card.id, Rating::Good);
     let interval = col.get_card(card.id).unwrap().unwrap().interval as usize;
-    // Same slot (queues not rebuilt by the answer), card moved from day 0 to its interval.
+    // Same slot (queues not rebuilt by the answer), card added on the day of its interval.
     let after = counts(&slot);
-    assert_eq!(after[0], 0);
-    assert_eq!(after[interval], 1);
+    assert_eq!((after[0], after[interval]), (1, 1));
+    assert_eq!(after.iter().sum::<usize>(), 2);
+}
+
+/// A lapsed card is relearning, not in the review queue: it isn't counted (Anki
+/// answering/mod.rs:365, `if card.queue == CardQueue::Review`).
+#[test]
+fn a_lapse_is_not_added_to_the_balancer() {
+    let mut col = col();
+    col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+    let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
+    config.inner.lapse_multiplier = 0.5;
+    col.update_deck_config(config).unwrap();
+    let card = review_card(&mut col, 0);
+    col.state.card_queues = Some(CardQueues::with_main_head(&card));
+    let before = col.load_balancer_for(&card).unwrap().unwrap();
+    answer(&mut col, card.id, Rating::Again);
+    let after = col.get_card(card.id).unwrap().unwrap();
+    assert_eq!(after.queue, CardQueue::Learn);
+    assert!(after.interval > 1, "{}", after.interval);
+    assert_eq!(col.load_balancer_for(&after).unwrap(), Some(before));
 }
 
 /// With the balancer on, `get_scheduling_states` uses it for review outcomes (and the result
@@ -383,18 +456,7 @@ fn scheduling_states_use_the_balancer() {
     let mut col = col();
     col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
     col.state.card_queues = Some(CardQueues::default());
-    let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
-    let mut card = Card {
-        deck_id: DeckId(1),
-        ctype: CardType::Review,
-        queue: CardQueue::Review,
-        due: today,
-        interval: 10,
-        ease_factor: 2500,
-        reps: 4,
-        ..Card::default()
-    };
-    col.add_card(&mut card).unwrap();
+    let card = review_card(&mut col, 0);
     let states = col.get_scheduling_states(card.id).unwrap();
     let CardState::Normal(NormalState::Review(good)) = states.good else {
         panic!("{:?}", states.good);

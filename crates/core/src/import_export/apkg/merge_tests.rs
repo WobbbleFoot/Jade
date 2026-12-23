@@ -580,6 +580,7 @@ fn a_kind_conflict_through_a_guid_copies_no_media() {
         .output;
     let nid = note_by_guid(&col, "mguid1").id;
     col.change_notetype(ChangeNotetypeRequest {
+        current_schema: col.schema_modified().unwrap(),
         note_ids: vec![nid],
         old_notetype_id: NotetypeId(SOURCE_ID),
         new_notetype_id: other,

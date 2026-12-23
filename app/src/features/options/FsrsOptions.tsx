@@ -3,7 +3,7 @@
  * preview, parameter optimisation / evaluation as cancellable core jobs, and rescheduling.
  * All maths (training, loss, simulation) runs in the core; this file only shows results.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { FormRow, FormSection } from "../../design/primitives/Field";
 import { ProgressBar } from "../../design/primitives/Progress";
@@ -15,7 +15,7 @@ import type {
   ComputeParamsResponse,
   DeckConfigInner,
   FsrsEvaluation,
-  FsrsScope,
+  FsrsTrainingRequest,
   WorkloadPoint,
 } from "../../ipc/bindings";
 import type { DeckOptionsController, OptionsApi } from "./api";
@@ -250,9 +250,14 @@ interface Optimised {
   after: FsrsEvaluation | null;
 }
 
-/** Plain verdict for the fit comparison; lower log loss is better, tiny differences count as the same. */
-function fitVerdict({ before, after }: Optimised): "better" | "same" | "worse" {
-  const delta = (after?.logLoss ?? 0) - (before?.logLoss ?? 0);
+/**
+ * Plain verdict for the fit comparison; lower log loss is better, tiny differences count as the
+ * same. A missing value is no verdict, not a perfect fit.
+ */
+function fitVerdict({ before, after }: Optimised): "better" | "same" | "worse" | "noComparison" {
+  const [old, tuned] = [before?.logLoss ?? null, after?.logLoss ?? null];
+  if (old === null || tuned === null) return "noComparison";
+  const delta = tuned - old;
   return Math.abs(delta) < 0.001 ? "same" : delta < 0 ? "better" : "worse";
 }
 
@@ -326,10 +331,18 @@ export function FsrsOptions({
   const presetId = c.preset?.id ?? 1;
   const normal = c.deck ? normalOf(c.deck) : null;
   const retention = normal?.desiredRetention ?? inner.desiredRetention ?? DEFAULT_RETENTION;
+  // Core finds a preset's cards by the saved decks, so a newly picked preset has to be saved first
+  // (the reference's FsrsOptions.svelte:205-208, :288-291).
+  const saveFirst = c.loaded !== null && normalOf(c.loaded.deck)?.configId !== normal?.configId;
+  const saveFirstId = useId();
 
-  const scope = (): FsrsScope =>
-    inner.paramSearch.trim() !== "" ? { search: inner.paramSearch.trim() } : { preset: presetId };
-  const ignoreBefore = inner.ignoreRevlogsBeforeDate === "" ? null : inner.ignoreRevlogsBeforeDate;
+  // What is on screen counts, saved or not. An empty date means every review.
+  const history: FsrsTrainingRequest = {
+    presetId,
+    search: inner.paramSearch.trim(),
+    ignoreBefore: inner.ignoreRevlogsBeforeDate,
+    relearnSteps: inner.relearnSteps,
+  };
   const dateOk = isValidDate(inner.ignoreRevlogsBeforeDate);
 
   const toggle = async (on: boolean) => {
@@ -346,28 +359,30 @@ export function FsrsOptions({
   const optimize = async () => {
     setOptimised(null);
     setEvaluation(null);
-    const response = await optimise.run((id) =>
-      api.schedulerFsrsComputeParams(scope(), ignoreBefore, id),
-    );
+    const response = await optimise.run((id) => api.schedulerFsrsComputeParams(history, id));
     if (!response) return;
     if (response.notEnoughData) {
       setOptimised({ response, before: null, after: null });
       return;
     }
-    const before = await optimise.run((id) =>
-      api.schedulerFsrsEvaluate(scope(), inner.fsrsParams6, id),
-    );
-    if (before === null) return;
+    // Current settings that can't be used (a damaged import) leave nothing to compare with, but the
+    // tuned ones still count, as in the reference (fsrs/params.rs:152).
+    const current = await optimise.run<{ fit: FsrsEvaluation | null }>(async (id) => {
+      const r = await api.schedulerFsrsEvaluate(history, inner.fsrsParams6, id);
+      if (r.status === "ok") return { status: "ok", data: { fit: r.data } };
+      return r.error.kind === "Interrupted" ? r : { status: "ok", data: { fit: null } };
+    });
+    if (current === null) return;
     const after = await optimise.run((id) =>
-      api.schedulerFsrsEvaluate(scope(), response.params, id),
+      api.schedulerFsrsEvaluate(history, response.params, id),
     );
     if (after === null) return;
-    setOptimised({ response, before, after });
+    setOptimised({ response, before: current.fit, after });
   };
 
   const evaluate = async () => {
     setOptimised(null);
-    const r = await optimise.run((id) => api.schedulerFsrsEvaluate(scope(), inner.fsrsParams6, id));
+    const r = await optimise.run((id) => api.schedulerFsrsEvaluate(history, inner.fsrsParams6, id));
     setEvaluation(r);
   };
 
@@ -483,7 +498,8 @@ export function FsrsOptions({
       <div className="flex gap-2 px-3 py-2">
         <Button
           variant="secondary"
-          disabled={optimise.running || !dateOk}
+          disabled={optimise.running || !dateOk || saveFirst}
+          aria-describedby={saveFirst ? saveFirstId : undefined}
           onClick={() => {
             void optimize();
           }}
@@ -492,7 +508,8 @@ export function FsrsOptions({
         </Button>
         <Button
           variant="secondary"
-          disabled={optimise.running || !dateOk}
+          disabled={optimise.running || !dateOk || saveFirst}
+          aria-describedby={saveFirst ? saveFirstId : undefined}
           onClick={() => {
             void evaluate();
           }}
@@ -500,6 +517,11 @@ export function FsrsOptions({
           {S.evaluate}
         </Button>
       </div>
+      {saveFirst && (
+        <p id={saveFirstId} className="px-3 pb-2 text-ui text-label-2">
+          {S.saveFirst}
+        </p>
+      )}
       <JobBar job={optimise.job} onCancel={() => void optimise.cancel()} />
 
       {optimised && (

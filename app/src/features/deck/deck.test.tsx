@@ -448,7 +448,7 @@ describe("Deck overview", () => {
   it("shows the completion state with the next study day", async () => {
     setup(1, { api: doneApi(info()) });
     const done = await screen.findByRole("region", { name: "Done for today" });
-    expect(within(done).getByText(/New cards arrive tomorrow at/)).toBeInTheDocument();
+    expect(within(done).getByText(/The next study day starts tomorrow at/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Study Now" })).not.toBeInTheDocument();
     expect(within(done).getByRole("button", { name: "Custom Study…" })).toBeInTheDocument();
   });
@@ -461,7 +461,7 @@ describe("Deck overview", () => {
     try {
       setup(1, { api: doneApi(info({ nextDayWhen: "today" })) });
       const done = await screen.findByRole("region", { name: "Done for today" });
-      expect(within(done).getByText(/New cards arrive today at/)).toBeInTheDocument();
+      expect(within(done).getByText(/The next study day starts today at/)).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
@@ -897,6 +897,35 @@ describe("More actions (•••)", () => {
     await user.click(within(sheet).getByRole("button", { name: "Rename" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Nihongo" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Rename Deck" })).not.toBeInTheDocument();
+  });
+
+  /** IMPORT-LIMITS: a deck past the limit is named with every level below its parent's row. */
+  it("renames a deck shown with several levels, keeping its parent", async () => {
+    const deck = dueDeck();
+    const decksRename = vi.fn<typeof commands.decksRename>(() =>
+      Promise.resolve({ status: "error", error: { kind: "InvalidInput", message: "stop here" } }),
+    );
+    const api: DeckApi = {
+      ...commands,
+      decksRename,
+      studyDeckTree: async () => {
+        const r = await commands.studyDeckTree();
+        const own = r.status === "ok" && r.data.children.find((n) => n.deckId === deck.id);
+        if (!own) return r;
+        const parent = { ...own, deckId: 1, name: "P", children: [{ ...own, name: "B::A" }] };
+        return { status: "ok", data: { ...r.data, children: [parent] } };
+      },
+    };
+    const { user } = setup(deck.id, { api });
+    await screen.findByRole("heading", { level: 1, name: "B::A" });
+    await user.click(screen.getByRole("button", { name: "More actions for B::A" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    const sheet = await screen.findByRole("dialog", { name: "Rename Deck" });
+    const field = within(sheet).getByRole("textbox", { name: "Name" });
+    await user.clear(field);
+    await user.type(field, "B::Z");
+    await user.click(within(sheet).getByRole("button", { name: "Rename" }));
+    expect(decksRename).toHaveBeenCalledWith(deck.id, "P::B::Z");
   });
 
   it("keeps the rename sheet open and says why when the rename fails", async () => {

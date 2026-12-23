@@ -23,7 +23,7 @@ use std::collections::hash_map::Entry;
 
 use model::Fsrs;
 
-use crate::cards::{Card, CardType, FsrsMemoryState};
+use crate::cards::{Card, FsrsMemoryState};
 use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::deckconfig::DeckConfig;
@@ -32,10 +32,7 @@ use crate::error::Result;
 use crate::ids::{CardId, DeckConfigId, DeckId};
 use crate::ops::{Op, OpOutput};
 use crate::progress::JobContext;
-use crate::revlog::RevlogReviewKind;
-use crate::scheduler::answering::round_to_places;
 use crate::search::SearchOrder;
-use crate::time::TimestampSecs;
 
 /// Progress labels of the FSRS jobs: i18n keys the options UI resolves
 /// (`app/src/features/options/fsrsStrings.ts` PROGRESS_KEYS, after the `progress.` prefix).
@@ -85,9 +82,9 @@ impl Collection {
         }
     }
 
-    /// Anki `update_memory_state`: with FSRS on, every card in scope gets its state from its
-    /// history (SM-2 fallback; new cards none), plus `decay` and a missing `lrt`; with FSRS
-    /// off, states are cleared. Returns the number of cards written.
+    /// Anki `update_memory_state`: with FSRS on, every card in scope gets what
+    /// [`Self::refresh_fsrs_data`] says; with FSRS off, its FSRS data is cleared (Anki
+    /// rslib/src/card/mod.rs:194-198). Returns the number of cards written.
     fn recompute_memory_states_inner(
         &mut self,
         scope: &FsrsScope,
@@ -118,47 +115,10 @@ impl Collection {
                         e.insert((config, fsrs))
                     }
                 };
-                // Anki's update path leaves new cards stateless, even with revlog history
-                // (e.g. a forgotten card; parity-checked against 26.09.4).
-                let state = if card.ctype == CardType::New {
-                    None
-                } else {
-                    self.compute_memory_state(&card, &config.inner, fsrs)?
-                };
-                // Anki `update_memory_state_for_itemless_cards` (rslib scheduler/fsrs/
-                // memory_state.rs:284-300, closure :166-176): a non-new card whose revlog
-                // yields no FSRS item (e.g. Manual-only) keeps no state but gets `dr` and
-                // `decay`; a card with no revlog rows is never touched.
-                let itemless = state.is_none()
-                    && card.ctype != CardType::New
-                    && !self.get_revlog_for_card(card.id)?.is_empty();
-                if state.is_none() && card.ctype != CardType::New && !itemless {
-                    continue;
-                }
-                card.data.fsrs_stability = state.map(|m| round_to_places(m.stability, 4));
-                card.data.fsrs_difficulty = state.map(|m| round_to_places(m.difficulty, 3));
-                // Anki stores `dr` and `decay` together (rslib/src/scheduler/fsrs/
-                // memory_state.rs:139-154, :396-402), rounded as written
-                // (rslib/src/storage/card/data.rs:93-112) so an unchanged card isn't rewritten.
-                let stores_dr = state.is_some() || itemless;
-                card.data.fsrs_desired_retention = if stores_dr {
-                    Some(round_to_places(
-                        self.card_desired_retention(&card, &config.inner)?,
-                        2,
-                    ))
-                } else {
-                    None
-                };
-                card.data.fsrs_decay = stores_dr.then(|| round_to_places(fsrs.decay(), 3));
-                if state.is_some() && card.data.last_review_time.is_none() {
-                    card.data.last_review_time = self.last_answer_time(&card)?;
-                }
+                let retention = self.card_desired_retention(&card, &config.inner)?;
+                self.refresh_fsrs_data(&mut card, &config.inner, fsrs, retention)?;
             } else {
-                card.data.fsrs_stability = None;
-                card.data.fsrs_difficulty = None;
-                // Anki `clear_fsrs_data` (rslib/src/card/mod.rs:194-198).
-                card.data.fsrs_desired_retention = None;
-                card.data.fsrs_decay = None;
+                card.data.clear_fsrs();
             }
             if card.data != before {
                 self.update_card(&card)?;
@@ -168,22 +128,6 @@ impl Collection {
         job.report(progress_label::RECOMPUTING, total, Some(total));
         Ok(written)
     }
-
-    /// Time of the card's latest graded answer (not Manual/Rescheduled).
-    fn last_answer_time(&self, card: &Card) -> Result<Option<TimestampSecs>> {
-        Ok(self
-            .get_revlog_for_card(card.id)?
-            .iter()
-            .filter(|e| {
-                (1..=4).contains(&e.button_chosen)
-                    && !matches!(
-                        e.review_kind,
-                        RevlogReviewKind::Manual | RevlogReviewKind::Rescheduled
-                    )
-            })
-            .map(|e| TimestampSecs(e.id.0 / 1000))
-            .max())
-    }
 }
 
 /// FSRS-6 default parameters (ANALYSIS §8.2).
@@ -192,7 +136,7 @@ pub const DEFAULT_PARAMS: [f32; 21] = [
     0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542,
 ];
 
-/// Which cards to train on / recompute.
+/// Which cards to recompute.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -239,6 +183,22 @@ pub struct ComputeParamsResponse {
     pub not_enough_data: bool,
 }
 
+/// What Optimize and Evaluate read, as the options screen shows it, saved or not (Anki
+/// ts/routes/deck-options/FsrsOptions.svelte:192-233, :283-300).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct FsrsTrainingRequest {
+    /// The preset on screen.
+    pub preset_id: DeckConfigId,
+    /// Its custom search; empty = the preset's cards that aren't suspended.
+    pub search: String,
+    /// "YYYY-MM-DD": leave out cards learnt before it; empty = use every review.
+    pub ignore_before: String,
+    /// Its relearning steps, in minutes.
+    pub relearn_steps: Vec<f32>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -275,7 +235,8 @@ impl Collection {
     /// The card's memory state (stored, or derived from history/SM-2 when missing).
     ///
     /// A card without a stored state gets one from its revlog, else from its SM-2 ease and
-    /// interval (ANALYSIS §8.3); new cards have none. `None` when FSRS is off.
+    /// interval (ANALYSIS §8.3); new cards and cards with interval 0 have none. `None` when
+    /// FSRS is off.
     pub fn memory_state_for_card(&mut self, card: &Card) -> Result<Option<FsrsMemoryState>> {
         if !self.get_bool(BoolKey::Fsrs)? {
             return Ok(None);
@@ -304,36 +265,23 @@ impl Collection {
         })
     }
 
-    /// Trains parameters on the scope's revlog; does not save them.
+    /// Trains parameters on the revlog `request` selects; does not save them.
     pub fn compute_fsrs_params(
         &mut self,
-        scope: FsrsScope,
-        ignore_before: Option<String>,
+        request: &FsrsTrainingRequest,
         job: &JobContext,
     ) -> Result<ComputeParamsResponse> {
-        self.compute_fsrs_params_inner(&scope, ignore_before.as_deref(), job)
+        self.compute_fsrs_params_inner(request, job)
     }
 
-    /// Log loss and RMSE of `params` on the scope's history.
+    /// Log loss and RMSE of `params` on the history `request` selects.
     pub fn evaluate_fsrs_params(
         &mut self,
-        scope: FsrsScope,
-        params: Vec<f32>,
+        request: &FsrsTrainingRequest,
+        params: &[f32],
         job: &JobContext,
     ) -> Result<FsrsEvaluation> {
-        self.evaluate_fsrs_params_inner(&scope, &params, None, job)
-    }
-
-    /// Like [`Self::evaluate_fsrs_params`], with the request's `ignore_revlogs_before` date
-    /// ("YYYY-MM-DD") overriding the preset's, as in Anki's evaluate request.
-    pub fn evaluate_fsrs_params_with_cutoff(
-        &mut self,
-        scope: FsrsScope,
-        params: Vec<f32>,
-        ignore_before: Option<String>,
-        job: &JobContext,
-    ) -> Result<FsrsEvaluation> {
-        self.evaluate_fsrs_params_inner(&scope, &params, ignore_before.as_deref(), job)
+        self.evaluate_fsrs_params_inner(request, params, job)
     }
 
     /// Reschedules the preset's cards after a parameter/retention change (revlog kind 5).

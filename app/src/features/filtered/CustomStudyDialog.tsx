@@ -19,6 +19,7 @@ import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import type { AppError, CramKind, CustomStudyDefaults, DeckId } from "../../ipc/bindings";
 import { defaultApi, type FilteredApi } from "./api";
+import { FormBody } from "./FormBody";
 import {
   amountRange,
   buildsDeck,
@@ -177,7 +178,7 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
       form.kind === "newLimit" ? defaults.availableNew : defaults.availableReview,
     );
     body = (
-      <div className="flex flex-col gap-4">
+      <FormBody first='[role="radio"][aria-checked="true"]'>
         <RadioGroup<StudyKind>
           value={form.kind}
           label={S.studyType}
@@ -235,7 +236,7 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
             />
           </>
         )}
-      </div>
+      </FormBody>
     );
   }
 
@@ -245,6 +246,7 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
       onOpenChange={onOpenChange}
       title={S.title}
       description={S.description}
+      initialFocus="surface"
       footer={
         <>
           <DialogClose>

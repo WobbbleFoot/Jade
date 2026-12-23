@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Linux packaging smoke test (P16.02). Inspects built .deb/.rpm/.AppImage without installing:
-# .desktop entry (file associations + jade:// scheme), icons and bundled legal files.
+# .desktop entry (file associations + jade:// scheme), the file types, icons and legal files.
 #
 #   packaging/smoke/linux.sh [bundle dir, default ${CARGO_TARGET_DIR:-target}/release/bundle]
 #
@@ -8,6 +8,7 @@
 # --appimage-extract. Every artifact type that exists is checked; at least one must exist.
 set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+packages="$root/crates/testkit/fixtures/parity/packages" # real files, exported by Anki
 bundle="${1:-${CARGO_TARGET_DIR:-$root/target}/release/bundle}"
 fails=0
 checked=0
@@ -18,6 +19,27 @@ trap 'rm -rf "$work"' EXIT
 
 pass() { printf '  ok    %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
+
+# The .desktop entry only names the two file types; this file ties *.apkg and *.colpkg to them. The
+# question is asked of a private database (the stock types plus ours), so an installed Anki, which
+# defines the same types, can't hide a gap and nobody's own settings are touched.
+check_mime() {
+  local label="$1" tree="$2" ext got
+  local xml="$tree/usr/share/mime/packages/jade-flashcards.xml"
+  if [ ! -f "$xml" ]; then fail "$label: no ${xml#"$tree"}, so the system takes a package for a zip file"; return; fi
+  pass "file type definitions are shipped"
+  if ! command -v update-mime-database >/dev/null || ! command -v gio >/dev/null; then
+    echo "  note  no update-mime-database or gio here: the file types are not looked up"; return
+  fi
+  local data; data="$(mktemp -d "$work/mime.XXXXXX")"
+  mkdir -p "$data/mime/packages"
+  cp /usr/share/mime/packages/freedesktop.org.xml "$xml" "$data/mime/packages/"
+  PKGSYSTEM_ENABLE_FSYNC=0 XDG_DATA_HOME="$data" update-mime-database "$data/mime" || fail "$label: update-mime-database refused $(basename "$xml")"
+  for ext in apkg colpkg; do
+    got="$(XDG_DATA_HOME="$data" XDG_DATA_DIRS="$data" gio info -a standard::content-type "$packages/latest.$ext" | sed -n 's/.*standard::content-type: //p')"
+    if [ "$got" = "application/x-$ext" ]; then pass "a real .$ext is $got"; else fail "$label: a real .$ext is '$got', not application/x-$ext"; fi
+  done
+}
 
 # Checks an extracted file tree.
 check_tree() {
@@ -34,6 +56,9 @@ check_tree() {
   for type in application/x-apkg application/x-colpkg x-scheme-handler/jade; do
     if [[ "$mime" == *"$type"* ]]; then pass "MimeType has $type"; else fail "$label: MimeType lacks $type ($mime)"; fi
   done
+  # Without a field code a launcher has to guess: GLib then starts the app without its jade:// link.
+  if grep -qE '^Exec=.* %U$' "$desktop"; then pass "Exec takes files and links"; else fail "$label: no %U in $(grep -m1 '^Exec=' "$desktop")"; fi
+  check_mime "$label" "$tree"
   if grep -qi '^Name=.*anki' "$desktop"; then fail "$label: 'Anki' in Name="; else pass "Name= has no 'Anki'"; fi
   local icon
   icon="$(sed -n 's/^Icon=//p' "$desktop" | head -1)"

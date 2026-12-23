@@ -10,7 +10,7 @@ use crate::error::Result;
 use crate::ids::{DeckId, NoteId, NotetypeId, Usn};
 use crate::ops::{Op, OpOutput};
 use crate::progress::JobContext;
-use crate::time::TimestampSecs;
+use crate::time::{TimestampMillis, TimestampSecs};
 
 /// Anki's field/template `config.id` (proto `NoteFieldConfig.id` tag 9, `CardTemplateConfig.id`
 /// tag 8): a random full-range `i64` (rslib/src/notetype/fields.rs:41, templates.rs:96). Our IPC
@@ -199,11 +199,32 @@ pub struct NotetypeNameIdUse {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeNotetypeRequest {
+    /// `schema_modified()` when the mapping was made ([`NotetypeChangeDefaults::current_schema`]).
+    pub current_schema: TimestampMillis,
     pub note_ids: Vec<NoteId>,
     pub old_notetype_id: NotetypeId,
     pub new_notetype_id: NotetypeId,
     pub new_fields: Vec<Option<u32>>,
     pub new_templates: Option<Vec<Option<u32>>>,
+}
+
+/// The mapping Change Note Type starts from, in [`ChangeNotetypeRequest`]'s shape: items with the
+/// same name line up, then the rest in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct NotetypeChangeDefaults {
+    /// The schema the mapping belongs to; send it back with the request.
+    pub current_schema: TimestampMillis,
+    pub new_fields: Vec<Option<u32>>,
+    /// `None` when either note type is cloze: card types can't be mapped then.
+    pub new_templates: Option<Vec<Option<u32>>>,
+}
+
+/// The refusal of a copy or mapping loaded before a note type changed.
+fn notetype_changed() -> crate::error::AppError {
+    crate::error::AppError::conflict("a note type changed after it was loaded; load it again")
+        .with_details(serde_json::json!({ "code": "notetypeChanged" }))
 }
 
 mod check;
@@ -609,10 +630,19 @@ impl Collection {
     /// renames update `{{Field}}` references; schema changes bump `col.scm`. The saved card
     /// templates must pass the template checks (ANALYSIS §11.7), even when nothing changed.
     /// `config.sort_field_idx` is a position in `notetype.fields`, not an original `ord`.
+    ///
+    /// `notetype` is an edited copy of what `get_notetype` returned, with its `mtime`. If the
+    /// stored note type was changed since (undo, another window, an import), the copy's `ord`s
+    /// may name other fields and templates, so the save is refused with `Conflict`
+    /// (`details.code = "notetypeChanged"`) before anything is written. Anki has no such check:
+    /// its editors are modal. `mtime` is in seconds; two saves within one second look the same.
     pub fn update_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<()>> {
         self.transact(Op::UpdateNotetype, |col| {
             let mut notetype = notetype;
             let original = col.storage.get_notetype(notetype.id)?;
+            if original.as_ref().is_some_and(|o| o.mtime != notetype.mtime) {
+                return Err(notetype_changed());
+            }
             assign_config_ids(&mut notetype, original.as_ref());
             col.update_notetype_schema(&notetype, schema::SchemaSave::UserOp, &JobContext::none())
         })
@@ -639,7 +669,20 @@ impl Collection {
         self.transact(Op::RemoveNotetype, |col| col.remove_notetype_inner(id))
     }
 
-    /// Changes the note type of notes with field/template mapping.
+    /// The mapping to offer first when changing notes of type `old` to `new` (Anki's
+    /// `notetype_change_info`): same names line up, then the rest in order.
+    pub fn notetype_change_defaults(
+        &self,
+        old: NotetypeId,
+        new: NotetypeId,
+    ) -> Result<NotetypeChangeDefaults> {
+        self.change_defaults_inner(old, new)
+    }
+
+    /// Changes the note type of notes with field/template mapping. The mapping names positions, so
+    /// one made before the schema changed (`request.current_schema` isn't the stored stamp) is
+    /// refused with `Conflict` (`details.code = "notetypeChanged"`) before anything is written, as
+    /// in Anki (rslib/src/notetype/notetypechange.rs:216-219).
     pub fn change_notetype(&mut self, request: ChangeNotetypeRequest) -> Result<OpOutput<()>> {
         self.transact(Op::ChangeNotetype, |col| {
             col.change_notetype_inner(&request, SchemaSave::UserOp, &JobContext::none())

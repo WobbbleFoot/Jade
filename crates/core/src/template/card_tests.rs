@@ -231,7 +231,7 @@ fn type_in_placeholders() {
     let r = col.render_card(cards[0], FULL).unwrap();
     assert_eq!(
         r.question_html,
-        "F<input type=\"text\" id=\"typeans\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\">"
+        "F<center><input type=\"text\" id=\"typeans\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" style=\"font-size: 20px;\"></center>"
     );
     assert_eq!(
         r.answer_html,
@@ -250,7 +250,7 @@ fn type_in_unknown_field_and_cloze() {
     );
     let cards = add(&mut col, nt, &["{{c1::x}} {{c1::x}}"]);
     let r = col.render_card(cards[0], FULL).unwrap();
-    assert!(r.question_html.ends_with("<input type=\"text\" id=\"typeans\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\">"));
+    assert!(r.question_html.ends_with("<center><input type=\"text\" id=\"typeans\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" style=\"font-size: 20px;\"></center>"));
     assert_eq!(
         r.answer_html,
         "<code id=\"typeans\" data-expected=\"x\" data-font=\"\" data-size=\"0\"></code>"
@@ -491,8 +491,8 @@ fn nc_matches_anki_non_combining() {
 }
 
 #[test]
-fn sequence_matcher_matches_python_difflib() {
-    // Expected values from CPython 3 `difflib.SequenceMatcher(None, a, b).get_opcodes()`.
+fn sequence_matcher_opcodes() {
+    // Under 200 characters. Longer texts: `typed_answer_tests.rs`, `long_answers_match_real_anki`.
     assert_eq!(
         opcodes_for_test("qabxcd", "abycdf"),
         vec![
@@ -508,7 +508,7 @@ fn sequence_matcher_matches_python_difflib() {
     assert_eq!(
         opcodes_for_test(&a, &b),
         vec![("equal", 0, 250, 0, 250), ("replace", 250, 251, 250, 251)],
-        "autojunk: popular characters are only found by extension"
+        "popular characters are matched"
     );
 }
 
@@ -1012,4 +1012,143 @@ fn note_preview_fill_empty_option() {
     )
     .unwrap();
     assert!(opts.fill_empty);
+}
+
+/// UNCHECKED-AREAS 57: a picture shows whatever its name, on every surface: Study, Insights and
+/// the browser render a card; Add and the note type editor render previews (Anki
+/// `escape_media_filenames`, qt/aqt/main.py:640-643).
+#[test]
+fn media_paths_are_encoded_wherever_a_card_is_shown() {
+    let mut col = col();
+    let back = r#"{{FrontSide}}<hr id=answer>{{Back}}<img src="_logo #2.png">"#;
+    let nt = add_notetype(
+        &mut col,
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &[("{{Front}} {{type:Back}}", back)],
+    );
+    let fields = [r#"<img src="Q#1.png">"#, "<img src='50%.png'>"];
+    let card = add(&mut col, nt, &fields)[0];
+    let mut note = col.new_note(nt).unwrap();
+    note.fields = fields.map(str::to_owned).to_vec();
+    let notetype = col.get_notetype(nt).unwrap().unwrap();
+    let browser = RenderOptions {
+        browser: true,
+        ..FULL
+    };
+    for (surface, shown) in [
+        ("card", col.render_card(card, FULL).unwrap()),
+        ("browser", col.render_card(card, browser).unwrap()),
+        ("add", col.render_note_preview(&note, 0, FULL).unwrap()),
+        (
+            "note type",
+            col.render_notetype_preview(&notetype, &note, 0, FULL)
+                .unwrap(),
+        ),
+    ] {
+        let (q, a) = (shown.question_html, shown.answer_html);
+        assert!(q.contains(r#"<img src="Q%231.png">"#), "{surface}: {q}");
+        for picture in [
+            r#"<img src="Q%231.png">"#,
+            "<img src='50%.png'>",
+            r#"<img src="_logo%20%232.png">"#,
+        ] {
+            assert!(a.contains(picture), "{surface}: {a}");
+        }
+        assert!(!a.contains("Q#1"), "{surface}: {a}");
+    }
+    // The typed answer is compared with the field as written.
+    let answer = col.render_card(card, FULL).unwrap().answer_html;
+    assert!(answer.contains("data-expected=\"&lt;img src=&#x27;50%.png"));
+}
+
+/// The scanner finds exactly what the pattern it replaces finds.
+#[test]
+fn av_tags_are_found_as_the_pattern_does() {
+    let pattern = crate::text::regex(r"(?s)\[sound:(.+?)\]|\[anki:tts([^\]]*)\](.*?)\[/anki:tts\]");
+    let pieces = [
+        "[sound:",
+        "]",
+        "[anki:tts",
+        "[anki:tts en]",
+        "[/anki:tts]",
+        "[",
+        "é",
+    ];
+    for text in crate::text::tests::texts_of(&pieces, 5) {
+        assert_eq!(
+            strip_av_tags(&text),
+            pattern.replace_all(&text, ""),
+            "{text}"
+        );
+        let mut n = 0;
+        let marked = pattern.replace_all(&text, |_: &regex::Captures<'_>| {
+            n += 1;
+            format!("[anki:play:q:{}]", n - 1)
+        });
+        let (html, tags) = extract_av_tags(&text, 'q');
+        assert_eq!((html.as_str(), tags.len()), (marked.as_ref(), n), "{text}");
+        for (tag, caps) in tags.iter().zip(pattern.captures_iter(&text)) {
+            match (tag, caps.get(1)) {
+                (AvTag::Sound { filename }, Some(name)) => assert_eq!(filename, name.as_str()),
+                (AvTag::Tts { text: said, .. }, None) => assert_eq!(said, caps[3].trim()),
+                _ => panic!("{text}: {tags:?}"),
+            }
+        }
+    }
+}
+
+/// SEC-PASS-WAVE1 C11: the time to render a card grows with its size, not with its square.
+/// The bound is far above what one pass takes and far below what a scan to the end of the field
+/// for each repeat takes.
+#[test]
+fn rendering_time_is_linear_in_the_field() {
+    let mut slow = Vec::new();
+    for (what, kind, front, unit) in [
+        (
+            "speech",
+            NotetypeKind::Normal,
+            "{{Front}}",
+            "[anki:tts][sound:a]",
+        ),
+        ("comment", NotetypeKind::Normal, "{{text:Front}}", "<!--a>"),
+        ("style", NotetypeKind::Normal, "{{text:Front}}", "<style>"),
+        ("script", NotetypeKind::Normal, "{{text:Front}}", "<script>"),
+        (
+            "latex",
+            NotetypeKind::Normal,
+            "{{Front}}",
+            "[latex][$]x[/$]",
+        ),
+        ("math", NotetypeKind::Cloze, "{{cloze:Front}}", r"\( \["),
+        (
+            "picture",
+            NotetypeKind::Normal,
+            "{{Front}}",
+            "<img src=\"a>",
+        ),
+        (
+            "quote",
+            NotetypeKind::Normal,
+            "{{Front}}",
+            "<img '\"'><img src=a>",
+        ),
+    ] {
+        let mut col = col();
+        let nt = add_notetype(&mut col, kind, &["Front"], &[(front, "")]);
+        let mut note = col.new_note(nt).unwrap();
+        note.fields[0] = "{{c1::a}}".to_owned();
+        while note.fields[0].len() < 1 << 20 {
+            note.fields[0].push_str(unit);
+            note.fields[0].push_str("0123456789012345678901234567890123456789");
+        }
+        let start = std::time::Instant::now();
+        col.render_note_preview(&note, 0, FULL).unwrap();
+        let took = start.elapsed();
+        println!("{what}: {took:?}");
+        if took.as_secs() >= 3 {
+            slow.push(format!("{what}: {took:?}"));
+        }
+    }
+    assert!(slow.is_empty(), "{slow:?}");
 }

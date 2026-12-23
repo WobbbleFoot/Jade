@@ -16,10 +16,13 @@ use sha1::{Digest, Sha1};
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
 mod entities;
+mod media_paths;
 mod media_rewrite;
+pub(crate) mod spans;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
+pub(crate) use media_paths::encode_media_paths;
 pub(crate) use media_rewrite::rewrite_media_refs;
 
 /// Kinds of media references found in HTML.
@@ -46,15 +49,6 @@ pub(crate) fn regex(pattern: &str) -> Regex {
     // unit tests, so compilation cannot fail at runtime.
     Regex::new(pattern).expect("constant regex compiles")
 }
-
-/// Comments, `<style>`/`<script>` blocks and tags (Anki `HTML`).
-static HTML: LazyLock<Regex> = LazyLock::new(|| {
-    regex(concat!(
-        "(?si)",
-        r"(<!--.*?-->)|(<style.*?>.*?</style>)|(<script.*?>.*?</script>)",
-        r"|(<.*?>)",
-    ))
-});
 
 /// `<br>` and block-level tags, opening or closing, with or without attributes.
 static BLOCK_TAGS: LazyLock<Regex> = LazyLock::new(|| {
@@ -246,13 +240,13 @@ pub fn strip_html(html: &str) -> Cow<'_, str> {
 /// Anki's `strip_html`: tags, comments and `<style>`/`<script>` blocks removed without adding
 /// spaces, then entities decoded. Used where output must match Anki byte for byte.
 pub(crate) fn strip_html_exact(html: &str) -> Cow<'_, str> {
-    map_cow(HTML.replace_all(html, ""), decode_entities)
+    map_cow(strip_html_preserving_entities(html), decode_entities)
 }
 
 /// Anki's `strip_html_preserving_entities`: like [`strip_html_exact`] but entities stay
 /// encoded (MathJax inside clozes, P02.04).
 pub(crate) fn strip_html_preserving_entities(html: &str) -> Cow<'_, str> {
-    HTML.replace_all(html, "")
+    spans::replace_spans(html, spans::html_spans(html), |(), _| {})
 }
 
 /// The `htmlescape` crate's `encode_attribute` (0.3.1), which Anki uses for `data-cloze` and

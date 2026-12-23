@@ -54,7 +54,13 @@ import {
   type ViewStorage,
 } from "./view-prefs";
 import { AppWindow, SlidersHorizontal } from "lucide-react";
-import { commandBus, currentWindowKind, modalOpen } from "../../platform";
+import {
+  actionShortcut,
+  commandBus,
+  currentWindowKind,
+  matchesShortcut,
+  modalOpen,
+} from "../../platform";
 
 /** How many rows from the top of the view a refresh tries to keep in place, until one is still there. */
 const ANCHOR_ROWS = 20;
@@ -638,10 +644,13 @@ export function Browser({
   const onKeyDown = (e: KeyboardEvent) => {
     if (bulk.onKeyDown(e)) return;
     // Not behind a dialog: its keys bubble here through React's tree (KEYS-GUARD).
-    const mod = (e.metaKey || e.ctrlKey) && !modalOpen();
-    if (mod && !e.altKey && e.key.toLowerCase() === "f") {
+    const covered = modalOpen();
+    const mod = (e.metaKey || e.ctrlKey) && !covered;
+    const find = actionShortcut("find", resolved.platform);
+    if (find && matchesShortcut(find, e, resolved.platform)) {
+      // Taken behind a dialog too, or WebView2 opens its own Find bar.
       e.preventDefault();
-      searchInput.current?.focus();
+      if (!covered) searchInput.current?.focus();
     } else if (mod && e.altKey && (e.key.toLowerCase() === "t" || e.code === "KeyT")) {
       e.preventDefault();
       setMode(notes ? "cards" : "notes");
@@ -939,6 +948,9 @@ export function Browser({
                 onSaved={() => {
                   editedSinceOp.mark();
                   setSaves((n) => n + 1);
+                }}
+                onFind={() => {
+                  searchInput.current?.focus();
                 }}
               />
             }

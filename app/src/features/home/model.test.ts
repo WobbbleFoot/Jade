@@ -133,6 +133,8 @@ describe("home model", () => {
   it("renames only the leaf", () => {
     expect(renamedFullName("Japanese::Vocab", "N5")).toBe("Japanese::N5");
     expect(renamedFullName("Spanish", "Español")).toBe("Español");
+    // A deck past core's nesting limit is shown with several levels (IMPORT-LIMITS).
+    expect(renamedFullName("P::B::A", "B::Z", "B::A")).toBe("P::B::Z");
   });
 
   it("expands every parent that isn't collapsed", () => {

@@ -70,12 +70,13 @@ export default defineConfig({
     // specs (e2e/nav/), the screen changes users get in that engine family, and the card-change
     // frame spec; a test that needs the DevTools protocol (the CPU throttle, the animation rate)
     // skips there with its reason. CARD-MEDIA-BASE: and the card's media under the shipped CSP.
+    // MATHJAX: and the formulas, a 2.3 MB script and SVG that each engine draws its own way.
     ...(WEBKIT
       ? [
           {
             name: "webkit",
             testMatch:
-              /(custom-scheduling\.security|card-media\.security|study[\\/](reveal|card-fill|card-frames|type-answer)|nav[\\/][^\\/]+)\.spec\.ts/,
+              /(custom-scheduling\.security|card-media\.security|card-links\.security|study[\\/](reveal|card-fill|card-frames|type-answer|mathjax)|nav[\\/][^\\/]+)\.spec\.ts/,
             use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } },
           },
         ]

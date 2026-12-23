@@ -646,6 +646,39 @@ mod security {
         assert_eq!(reason(&reader.media_entries().unwrap_err()), "tooLarge");
     }
 
+    /// IMPORT-LIMITS C7: an empty map entry is 2 bytes in the package and 64 in memory, so a map is
+    /// counted before anything is built from it. The names here are refused once decoded, which
+    /// shows which came first.
+    #[test]
+    fn media_map_entries_are_counted_before_they_are_decoded() {
+        let real = sqlite_with_marker("real");
+        let latest = zstd(&[0x0a, 0x00].repeat(11));
+        let legacy: serde_json::Map<String, serde_json::Value> =
+            (0..11).map(|i| (i.to_string(), "".into())).collect();
+        let legacy = serde_json::to_vec(&legacy).unwrap();
+        let mut latest = open_raw(
+            &[
+                ("meta", &meta(3), Method::Stored),
+                ("collection.anki21b", &zstd(&real), Method::Stored),
+                ("media", &latest, Method::Stored),
+            ],
+            limits(),
+        )
+        .unwrap();
+        let mut legacy = open_raw(
+            &[
+                ("collection.anki2", &real, Method::Deflated),
+                ("media", &legacy, Method::Stored),
+            ],
+            limits(),
+        )
+        .unwrap();
+        for reader in [&mut latest, &mut legacy] {
+            let err = reader.media_entries().unwrap_err();
+            assert_eq!(reason(&err), "tooManyEntries");
+        }
+    }
+
     #[test]
     fn decoded_media_counts_against_the_total_cap() {
         // Each file is under the per-entry cap; together they exceed the total cap.

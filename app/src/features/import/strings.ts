@@ -41,6 +41,7 @@ export const STRINGS = {
     pickBody: t("import.import.pickBody"),
     choose: t("import.import.choose"),
     chooseOther: t("import.import.chooseOther"),
+    refused: (name: string) => t("import.import.refused", { name }),
     unsupported: (name: string) => t("import.import.unsupported", { name }),
     kind: {
       apkg: t("import.import.kind.apkg"),
@@ -185,6 +186,9 @@ export const STRINGS = {
     errorBody: t("import.export.errorBody"),
     cancelledBody: t("import.export.cancelledBody"),
     doneTitle: t("import.export.doneTitle"),
+    doneLeftOutTitle: t("import.export.doneLeftOutTitle"),
+    leftOut: (n: number) => t("import.export.leftOut", { n }),
+    leftOutList: t("import.export.leftOutList"),
     doneNotes: (n: number) => t("import.export.doneNotes", { n }),
     doneCollection: t("import.export.doneCollection"),
     reveal: t("import.export.reveal"),

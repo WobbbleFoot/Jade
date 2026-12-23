@@ -12,7 +12,12 @@ import { vi } from "vitest";
 import { detectPlatform } from "../../design/theme";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import { mockCommands, type MockCommandHandlers } from "../../ipc/bindings";
+import {
+  type DroppedMedia,
+  MAX_MEDIA_FILE_BYTES,
+  mockCommands,
+  type MockCommandHandlers,
+} from "../../ipc/bindings";
 import { buildMockHandlers } from "../../ipc/mock/install";
 import { setWebviewZoom } from "../../platform/zoom";
 import { windowPoint } from "./dropped";
@@ -32,6 +37,8 @@ beforeAll(() => {
 });
 
 const added = vi.fn<MockCommandHandlers["editorAddDroppedMedia"]>();
+const stored = (...names: string[]): DroppedMedia[] =>
+  names.map((name) => ({ kind: "stored", name }));
 /** What is drawn at a point of the page. */
 const under = vi.fn<(x: number, y: number) => Element | null>();
 
@@ -116,7 +123,7 @@ describe("dropping files on a field", { timeout: 20_000 }, () => {
     const onValues = vi.fn();
     renderThemed(<Harness onValues={onValues} />);
     under.mockReturnValue(textbox("Back"));
-    added.mockReturnValue(["cat-1.png", "meow.mp3"]);
+    added.mockReturnValue(stored("cat-1.png", "meow.mp3"));
     await drop(["cat.png", "meow.mp3"]);
     await waitFor(() => {
       expect(onValues).toHaveBeenLastCalledWith(["", '<img src="cat-1.png">[sound:meow.mp3]']);
@@ -129,7 +136,7 @@ describe("dropping files on a field", { timeout: 20_000 }, () => {
     const onValues = vi.fn();
     renderThemed(<Harness onValues={onValues} />);
     under.mockReturnValue(textbox("Front"));
-    added.mockReturnValue(["cat.png"]);
+    added.mockReturnValue(stored("cat.png"));
     await drop(["notes.exe", "cat.png"]);
     await waitFor(() => {
       expect(onValues).toHaveBeenLastCalledWith(['<img src="cat.png">', ""]);
@@ -141,9 +148,31 @@ describe("dropping files on a field", { timeout: 20_000 }, () => {
   it("says so when a file can't be stored", async () => {
     renderThemed(<Harness />);
     under.mockReturnValue(textbox("Front"));
-    added.mockReturnValue([null]);
+    added.mockReturnValue([{ kind: "failed" }]);
     await drop(["cat.png"]);
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be added");
+  });
+
+  it("names the dropped files over the limit, and still adds the others", async () => {
+    const onValues = vi.fn();
+    renderThemed(<Harness onValues={onValues} />);
+    under.mockReturnValue(textbox("Front"));
+    added.mockReturnValue([{ kind: "tooLarge" }, ...stored("cat.png")]);
+    await drop(["notes.exe", "holiday.mp4", "cat.png"]);
+    await waitFor(() => {
+      expect(onValues).toHaveBeenLastCalledWith(['<img src="cat.png">', ""]);
+    });
+    // The .exe was never asked for, so the second name is the first answer.
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "holiday.mp4 is over the 100 MB limit and wasn’t added. That file couldn’t be added.",
+    );
+    added.mockReturnValue([{ kind: "tooLarge" }, { kind: "tooLarge" }]);
+    await drop(["a.mp4", "b.mov"]);
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /^a\.mp4 and b\.mov are over the 100 MB limit and weren’t added\.$/,
+      );
+    });
   });
 
   it("leaves a drop beside the fields, or on something over them, alone", async () => {
@@ -161,7 +190,7 @@ describe("dropping files on a field", { timeout: 20_000 }, () => {
     const onValues = vi.fn();
     renderThemed(<Harness initial={["", "Hund"]} onValues={onValues} />);
     under.mockReturnValue(textbox("Back"));
-    added.mockReturnValue(["dog.png"]);
+    added.mockReturnValue(stored("dog.png"));
     await drop(["dog.png"]);
     await waitFor(() => {
       expect(onValues).toHaveBeenLastCalledWith(["", 'Hund<img src="dog.png">']);
@@ -177,7 +206,7 @@ describe("dropping files on a field", { timeout: 20_000 }, () => {
     under.mockReturnValue(textbox("Front"));
     added.mockImplementation(() => {
       engine("Front").commands.selectAll();
-      return ["dog.png"];
+      return stored("dog.png");
     });
     await drop(["dog.png"]);
     await waitFor(() => {
@@ -190,7 +219,7 @@ describe("dropping files on a field", { timeout: 20_000 }, () => {
     renderThemed(<Harness initial={["Hund", ""]} onValues={onValues} />);
     await userEvent.click(button("Edit HTML of Front"));
     under.mockReturnValue(await screen.findByTestId("html-source", {}, { timeout: 10_000 }));
-    added.mockReturnValue(["dog.png"]);
+    added.mockReturnValue(stored("dog.png"));
     await drop(["dog.png"]);
     await waitFor(() => {
       expect(onValues).toHaveBeenLastCalledWith(['Hund<img src="dog.png">', ""]);
@@ -208,7 +237,7 @@ describe("dropping files on a field", { timeout: 20_000 }, () => {
       />,
     );
     under.mockReturnValue(textbox("Front"));
-    added.mockReturnValue(["dog.png", "wau.mp3"]);
+    added.mockReturnValue(stored("dog.png", "wau.mp3"));
     await drop(["dog.png", "wau.mp3"]);
     await waitFor(() => {
       expect(onValues).toHaveBeenLastCalledWith(['Hund<img src="dog.png">[sound:wau.mp3]']);
@@ -227,9 +256,9 @@ describe("dropping files on a field", { timeout: 20_000 }, () => {
       );
       const { rerender } = renderThemed(shown(1));
       under.mockReturnValue(textbox("Front"));
-      let store: (names: string[]) => void = () => undefined;
+      let store: (files: DroppedMedia[]) => void = () => undefined;
       added.mockReturnValue(
-        new Promise<string[]>((resolve) => {
+        new Promise<DroppedMedia[]>((resolve) => {
           store = resolve;
         }),
       );
@@ -238,7 +267,7 @@ describe("dropping files on a field", { timeout: 20_000 }, () => {
         expect(added).toHaveBeenCalled();
       });
       rerender(shown(2));
-      store(["dog.mp4"]);
+      store(stored("dog.mp4"));
       expect(await screen.findByText(/isn’t on the note/, { selector: "p" })).toBeInTheDocument();
       expect(onValues).not.toHaveBeenCalled();
     },
@@ -319,16 +348,21 @@ describe("where and whether the button's file goes in", { timeout: 20_000 }, () 
     expect(screen.getByRole("alert")).toHaveTextContent("couldn’t be added");
   });
 
-  it("refuses a file over 100 MB without reading it", async () => {
+  it("refuses a file over the shell's limit without reading it", async () => {
     const mediaAddFile = vi.fn(storing().mediaAddFile);
     renderThemed(<Harness mediaApi={storing(mediaAddFile)} />);
-    const big = new File(["x"], "big.mp4");
-    Object.defineProperty(big, "size", { value: 100 * 1024 * 1024 + 1 });
+    const sized = (name: string, size: number) =>
+      Object.defineProperty(new File(["x"], name), "size", { value: size });
+    const big = sized("big.mp4", MAX_MEDIA_FILE_BYTES + 1);
     const read = vi.spyOn(big, "arrayBuffer");
-    await pick("Front", [big]);
-    expect(await screen.findByRole("alert")).toHaveTextContent("over 100 MB");
+    await pick("Front", [big, sized("full.mp4", MAX_MEDIA_FILE_BYTES)]);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Files over 100 MB can’t be added.",
+    );
     expect(read).not.toHaveBeenCalled();
-    expect(mediaAddFile).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(mediaAddFile.mock.calls.map(([name]) => name)).toEqual(["full.mp4"]);
+    });
   });
 });
 

@@ -15,6 +15,24 @@ fn to_secs(minutes: f32) -> u32 {
     (minutes * 60.0) as u32
 }
 
+/// The steps left on a (re)learning card once its steps change from `old` to `new` (ANALYSIS §6.2;
+/// Anki `new_remaining_steps`, card/mod.rs:252-274): a step is still to come unless the card passed
+/// one as long or longer. At least 1. An unchanged count keeps its thousands ("left today").
+pub(crate) fn remaining_after_change(remaining: u32, old: &[f32], new: &[f32]) -> u32 {
+    let left = remaining % 1000;
+    if old.is_empty() {
+        return remaining;
+    }
+    let now = old
+        .len()
+        .checked_sub(left as usize + 1)
+        .and_then(|passed| new.iter().rev().position(|step| *step <= old[passed]))
+        .unwrap_or(new.len())
+        .max(1);
+    let now = u32::try_from(now).unwrap_or(u32::MAX);
+    if now == left { remaining } else { now }
+}
+
 impl<'a> LearningSteps<'a> {
     pub(crate) fn new(steps: &'a [f32]) -> Self {
         Self { steps }

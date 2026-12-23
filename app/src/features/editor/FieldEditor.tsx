@@ -58,7 +58,7 @@ import {
   setFieldHtml,
 } from "./engine";
 import { useAppSettings } from "../settings/AppSettings";
-import { commands, type FilesDroppedEvent } from "../../ipc/bindings";
+import { commands, type FilesDroppedEvent, MAX_MEDIA_FILE_BYTES } from "../../ipc/bindings";
 import { useDroppedFiles } from "./dropped";
 import { editorMediaUrl } from "./media";
 import { pasteMode } from "./paste";
@@ -69,13 +69,6 @@ import { STRINGS } from "./strings";
 
 /** CodeMirror is loaded on first use of the HTML view (keeps it out of the main bundle). */
 const HtmlSourceEditor = lazy(() => import("./HtmlSourceEditor"));
-
-/**
- * The largest file the page itself reads: its bytes go to the shell as JSON, which a much larger
- * file can't fit in one string. Also the reference's limit for one media file
- * (rslib/src/sync/media/mod.rs:27). A dropped file is read by the shell instead.
- */
-const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
 export interface FieldEditorProps {
   name: string;
@@ -599,7 +592,7 @@ export function FieldEditor({
     if (!editor) return;
     setMediaError(null);
     for (const file of files) {
-      if (file.size > MAX_FILE_BYTES) {
+      if (file.size > MAX_MEDIA_FILE_BYTES) {
         setMediaError(s.mediaTooLarge);
         continue;
       }
@@ -623,16 +616,30 @@ export function FieldEditor({
   // ts/routes/editor/NoteEditor.svelte:639-643; refocus, RichTextInput.svelte:125-130).
   const onDropped = async ({ dropId, names }: FilesDroppedEvent) => {
     const indexes = names.flatMap((n, i) => (mediaKind(n) === null ? [] : [i]));
-    setMediaError(indexes.length < names.length ? s.mediaFailed : null);
+    const unsupported = indexes.length < names.length;
+    setMediaError(unsupported ? s.mediaFailed : null);
     setSource(false);
     editor?.commands.focus("end");
     if (indexes.length === 0) return;
     const r = await commands
       .editorAddDroppedMedia(dropId, indexes)
       .catch(() => ({ status: "error" as const }));
-    if (r.status === "error" || r.data.includes(null)) failed(s.mediaFailed);
-    if (r.status === "error") return;
-    const refs = r.data.flatMap((stored) => (stored === null ? [] : [mediaReferenceHtml(stored)]));
+    if (r.status === "error") {
+      failed(s.mediaFailed);
+      return;
+    }
+    const tooLarge = r.data.flatMap((file, i) => {
+      const name = names[indexes[i] ?? -1];
+      return file.kind === "tooLarge" && name !== undefined ? [name] : [];
+    });
+    const problems = [
+      ...(tooLarge.length > 0 ? [s.dropTooLarge(tooLarge)] : []),
+      ...(unsupported || r.data.some((file) => file.kind === "failed") ? [s.mediaFailed] : []),
+    ];
+    if (problems.length > 0) failed(problems.join(" "));
+    const refs = r.data.flatMap((file) =>
+      file.kind === "stored" ? [mediaReferenceHtml(file.name)] : [],
+    );
     if (refs.length === 0) return;
     // Text selected while the files were stored is not replaced either.
     if (editor && !editor.isDestroyed) {
@@ -836,7 +843,7 @@ export function FieldEditor({
         />
       )}
       {mediaError !== null && (
-        <p role="alert" className="text-ui text-danger-text">
+        <p role="alert" className="text-ui break-words text-danger-text">
           {mediaError}
         </p>
       )}

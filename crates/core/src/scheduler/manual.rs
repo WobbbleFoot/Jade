@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cards::{Card, CardQueue, CardType, Flag};
 use crate::collection::Collection;
-use crate::config::ConfigKey;
+use crate::config::{BoolKey, ConfigKey};
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckId, NoteId, Usn};
 use crate::ops::{Op, OpOutput};
@@ -271,9 +271,11 @@ impl Card {
         }
     }
 
-    /// Anki `Card::set_due_date` + `schedule_as_review`: the card becomes a review card due
-    /// `days_from_today`. SM-2 review/relearning cards keep their interval unless
-    /// `force_reset`; FSRS cards get the real elapsed days plus the new delay.
+    /// Anki `Card::set_due_date` + `schedule_as_review` (scheduler/reviews.rs:24-86): the card
+    /// becomes a review card due `days_from_today`. SM-2: review/relearning cards keep their
+    /// interval unless `force_reset`, others get the delay, at least 1. With FSRS on, whatever
+    /// the card stores: a card never graduated keeps interval 0, so its first answer still
+    /// starts from the initial stability; others get the real elapsed days plus the new delay.
     fn set_due_date(
         &mut self,
         today: u32,
@@ -281,10 +283,13 @@ impl Card {
         days_from_today: u32,
         initial_ease: f32,
         force_reset: bool,
+        fsrs_enabled: bool,
     ) {
         let new_due = saturating_i32(i64::from(today) + i64::from(days_from_today));
-        let interval = if self.data.memory_state().is_some() {
-            if let Some(last_review) = self.data.last_review_time {
+        let interval = if fsrs_enabled {
+            if self.queue == CardQueue::New || self.interval == 0 {
+                0
+            } else if let Some(last_review) = self.data.last_review_time {
                 let elapsed_days = (next_day_start.saturating_sub(last_review.0)).max(0) / 86_400;
                 u32::try_from(elapsed_days)
                     .unwrap_or(u32::MAX)
@@ -300,13 +305,13 @@ impl Card {
                 u32::try_from(shifted.max(0)).unwrap_or(u32::MAX)
             }
         } else if force_reset || !matches!(self.ctype, CardType::Review | CardType::Relearn) {
-            days_from_today
+            days_from_today.max(1)
         } else {
-            self.interval
+            self.interval.max(1)
         };
         self.data.original_position = self.last_position();
         remove_from_filtered_deck_before_reschedule(self);
-        self.interval = interval.max(1);
+        self.interval = interval;
         self.due = new_due;
         self.ctype = CardType::Review;
         self.queue = CardQueue::Review;
@@ -431,6 +436,7 @@ impl Collection {
     /// Anki `Collection::set_due_date`.
     fn set_due_date_inner(&mut self, ids: &[CardId], spec: DueDateSpecifier) -> Result<u32> {
         let timing = self.timing_today()?;
+        let fsrs_enabled = self.get_bool(BoolKey::Fsrs)?;
         // Anki draws from the thread RNG; seeding from the injected clock keeps tests exact.
         let mut rng = StdRng::seed_from_u64(self.now_millis().0.unsigned_abs());
         let mut initial_eases: HashMap<DeckId, f32> = HashMap::new();
@@ -457,6 +463,7 @@ impl Collection {
                 days,
                 initial_ease,
                 spec.force_reset,
+                fsrs_enabled,
             );
             self.log_manually_scheduled_review(&card, original_interval)?;
             self.update_card(&card)?;

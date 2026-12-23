@@ -3,7 +3,12 @@
  * the keys stable. Toolbar button labels are their accessible names (icon-only buttons).
  */
 
+import { currentLocale } from "../../i18n";
 import { t } from "../../i18n/ns/editor";
+import { MAX_MEDIA_FILE_BYTES } from "../../ipc/bindings";
+
+const LIMIT_MB = MAX_MEDIA_FILE_BYTES / 1024 ** 2;
+
 export const STRINGS = {
   fields: t("editor.fields"),
   field: {
@@ -19,7 +24,14 @@ export const STRINGS = {
     dropHint: t("editor.field.dropHint"),
     mediaFailed: t("editor.field.mediaFailed"),
     mediaLate: t("editor.field.mediaLate"),
-    mediaTooLarge: t("editor.field.mediaTooLarge"),
+    mediaTooLarge: t("editor.field.mediaTooLarge", { limit: LIMIT_MB }),
+    /** Dropped files over the limit, by name. */
+    dropTooLarge: (names: string[]) =>
+      t("editor.field.dropTooLarge", {
+        names: new Intl.ListFormat(currentLocale(), { type: "conjunction" }).format(names),
+        n: names.length,
+        limit: LIMIT_MB,
+      }),
   },
   format: {
     toolbar: (name: string) => t("editor.format.toolbar", { name }),

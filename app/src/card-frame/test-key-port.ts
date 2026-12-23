@@ -42,7 +42,13 @@ export function connectKeyPort(iframe: HTMLIFrameElement | null | undefined) {
       port.onmessage?.({ data: { v: 1, type: "typeAnswer", value, submit: true } });
     });
   };
-  return Object.assign(press, { submit });
+  /** The user opened a link in the card (STUDY-WIRE B). */
+  const link = (url: string) => {
+    act(() => {
+      port.onmessage?.({ data: { v: 1, type: "link:open", url } });
+    });
+  };
+  return Object.assign(press, { submit, link });
 }
 
 /** What card JS can do: post a `key` message on the window, which the host must ignore. */

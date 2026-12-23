@@ -228,3 +228,24 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `type-ahead.ts` is a document-level key recorder: whoever closes the palette must disarm it (AppFrame's layout effect does). A swallowed Escape in one test can come from the test before.
 - A testing-library DOM dump in a CI log is cut at a fixed length: compare where it is cut with local dumps of known states to learn the page's state.
 - Under load WebKit can run a whole fade with 0 or 1 frames: `probeCard` counts it as a miss of the fade's length.
+
+## MATHJAX
+
+- MATHJAX: in `card-frame/`, name an asset with `new URL("pkg/file.js", import.meta.url)`, not `?url`: a `?url` module lives in node_modules, so the `startup` chunk group would take it and tie the frame to the app's chunk.
+- A Playwright page that loads the card frame under a CSP needs the `local-network-access` permission in Chromium, or the frame never says `ready`.
+- MATHJAX fix: a host that shows a changing card keeps one `CardFrame` and passes the new `card`; a `key` per card reloads MathJax each time. For re-reads use `useAsync(fn, false)` with `refresh` in an effect.
+
+## IO-PARITY
+
+- Stored occlusion shapes: ANKI_ANALYSIS §19. Drawing is unit-tested with a recording 2D context (`image-occlusion.drawing.test.ts`); pixels in `card-media.security.spec.ts` (Chromium and WebKit, shipped CSP).
+- Reference app for fixtures: `<main checkout>/.claude/tmp/anki-26.09.4/python tools/parity/gen_io_package.py <out> shapes`. After a wanted rendering change, run the io_tests with `JADE_EXPORT_DIR` and copy `io_shapes_cards.json`.
+- The brand gate also reads comments in `app/src` (tests exempt): write "the reference app".
+- `slot.sh rust` mounts the worktree at a fixed path: no absolute `cd` in a script run through it.
+
+## STUDY-JOIN
+
+- `session.refreshQueue()` is the only way to read queue and options again; `optionsVersion`/`optionsRead` mark a held card's options as old. `session.test.ts` waits exactly 10 microtasks: a `Promise.all` or an extra `await` on the answer path fails it.
+- `boxOwnsKeys` in `runtime.ts` (K1): a new way for the user to leave the box must end it there too.
+- `trackKeyboardFocus().reachedWithTab(el)`: only Tab counts, not a menu handing the focus back.
+- Real-webview proofs run locally with a display: `vite build`, then `nextest -p jade-app --lib --run-ignored only -E 'test(/card_media_proof/)'`. The built frame's CSS is reordered: match rules, not text.
+- Gallery pictures are `@visual`: `PW_VISUAL=1 … --update-snapshots -g <section>`.

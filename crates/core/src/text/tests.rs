@@ -574,3 +574,226 @@ fn underscored_references_match_the_reference() {
         assert_eq!(extract_underscored_references(tmpl), want, "{tmpl}");
     }
 }
+
+/// Anki's own cases (`rslib/src/text.rs:691-709`), then the names that need more than its set.
+#[test]
+fn media_paths_are_encoded_as_anki_does() {
+    for (name, encoded) in [
+        ("foo.jpg", "foo.jpg"),
+        ("bar baz", "bar%20baz"),
+        ("sub/path.jpg", "sub/path.jpg"),
+        ("日本語", "日本語"),
+        ("a=b", "a=b"),
+        ("a&b", "a&b"),
+        ("Q#1.png", "Q%231.png"),
+        ("a`b<c.png", "a%60b%3Cc.png"),
+        ("a\tb\u{7f}.png", "a%09b%7F.png"),
+        // A `%` is never encoded: the media protocol reads one that starts no escape as written.
+        ("a%20b.png", "a%20b.png"),
+        ("50%.png", "50%.png"),
+        ("5%é #1.png", "5%é%20%231.png"),
+        ("100%", "100%"),
+        // The `#` of a character reference is not part of the name.
+        ("it&#39;s #1.png", "it&#39;s%20%231.png"),
+        ("a&#x27;b.png", "a&#x27;b.png"),
+        ("a&#b.png", "a&%23b.png"),
+        ("a&#x.png", "a&%23x.png"),
+        // Remote pictures are not ours.
+        ("https://x.org/a b#c.png", "https://x.org/a b#c.png"),
+        ("HTTP://x.org/a b#c.png", "HTTP://x.org/a b#c.png"),
+    ] {
+        let html = format!("<img src=\"{name}\">");
+        let once = encode_media_paths(&html);
+        assert_eq!(once, format!("<img src=\"{encoded}\">"));
+        assert_eq!(encode_media_paths(&once), once, "encoding twice: {name}");
+    }
+}
+
+#[test]
+fn media_paths_are_found_in_every_media_tag_and_nowhere_else() {
+    for (html, expected) in [
+        ("<img src='a#b.png'>", "<img src='a%23b.png'>"),
+        ("<img src=a#b.png>", "<img src=a%23b.png>"),
+        ("<img src=it's#1.png alt=x>", "<img src=it's%231.png alt=x>"),
+        ("<IMG\nSRC = \"a b\"/>", "<IMG\nSRC = \"a%20b\"/>"),
+        (
+            "<audio src=\"a#.mp3\"></audio><video controls src=\"b#.mp4\">",
+            "<audio src=\"a%23.mp3\"></audio><video controls src=\"b%23.mp4\">",
+        ),
+        (
+            "<object data=\"a#.svg\"><source src=\"b#.ogg\">",
+            "<object data=\"a%23.svg\"><source src=\"b%23.ogg\">",
+        ),
+        // The description keeps the name as written (Anki encodes it as well).
+        (
+            "<img alt=\"a#b.png > x\" src=\"a#b.png\" title='src=\"c d\"'>",
+            "<img alt=\"a#b.png > x\" src=\"a%23b.png\" title='src=\"c d\"'>",
+        ),
+        ("é<img src=\"é#.png\">é", "é<img src=\"é%23.png\">é"),
+        (
+            "<img src=\"a b.png\" <b>x</b>",
+            "<img src=\"a%20b.png\" <b>x</b>",
+        ),
+    ] {
+        assert_eq!(encode_media_paths(html), expected);
+    }
+    for same in [
+        "",
+        "a # b",
+        "<a href=\"#top\">50%</a>",
+        "<image src=\"a b\"><imgsrc=\"a b\">",
+        "<img>",
+        "<img src>",
+        "<img src=>",
+        "<img src=\"\">",
+        "<img alt=\"a b\">",
+        "<img src=\"a b.png",
+        "<img src=a#b.png",
+        "<img ",
+        "<",
+    ] {
+        assert!(
+            matches!(encode_media_paths(same), Cow::Borrowed(text) if text == same),
+            "{same}"
+        );
+    }
+}
+
+/// Anki's `encode_iri_paths` (`rslib/src/text.rs:550-600`), written with its own pattern.
+fn anki_encode_iri_paths(html: &str) -> String {
+    let encode = |path: &str| -> String {
+        path.chars()
+            .map(|c| match c {
+                ' ' | '"' | '<' | '>' | '`' | '#' => format!("%{:02X}", u32::from(c)),
+                c if c.is_ascii_control() => format!("%{:02X}", u32::from(c)),
+                c => c.to_string(),
+            })
+            .collect()
+    };
+    HTML_MEDIA_TAGS
+        .replace_all(html, |found: &regex::Captures<'_>| {
+            let path = found.iter().skip(1).flatten().next().unwrap().as_str();
+            if path.starts_with("https://") {
+                return found[0].to_owned();
+            }
+            found[0].replace(path, &encode(path))
+        })
+        .into_owned()
+}
+
+/// Card scripts build tags too, and Anki's pass reads them as it reads any other tag.
+#[test]
+fn a_script_that_builds_a_media_tag_works_as_in_anki() {
+    for script in [
+        r#"<script>p.innerHTML='<img src="'+pics[n%3]+'">'</script>"#,
+        r#"<script>p.innerHTML='<img src="'+pics[n%k]+'">'</script>"#,
+        r#"<script>p.innerHTML=`<img src="${pics[n%k]}">`</script>"#,
+        r#"<b onclick="p.innerHTML='<img src='+pics[n%k]+'>'">next</b>"#,
+    ] {
+        assert_eq!(anki_encode_iri_paths(script), script);
+        assert_eq!(encode_media_paths(script), script);
+    }
+}
+
+/// `data-src` and the like count when they are the first `src` or `data` of the tag, as in
+/// Anki's `\b(?:src|data)\b=` (`rslib/src/text.rs:122-123`): a script may load the picture later.
+#[test]
+fn a_media_path_in_a_custom_attribute_is_encoded_as_anki_does() {
+    for (html, expected) in [
+        (
+            "<img class=lazy data-src=\"Q#1.png\">",
+            "<img class=lazy data-src=\"Q%231.png\">",
+        ),
+        (
+            "<IMG alt=x DATA-SRC='a b.png'>",
+            "<IMG alt=x DATA-SRC='a%20b.png'>",
+        ),
+        (
+            "<img data-src=a#.png data-data=b#.png><img data-src=c#.png>",
+            "<img data-src=a%23.png data-data=b#.png><img data-src=c%23.png>",
+        ),
+        (
+            "<object xlink:data=\"a#.svg\">",
+            "<object xlink:data=\"a%23.svg\">",
+        ),
+        // Not the first one: the tag's own picture is.
+        (
+            "<img src=\"wait #.gif\" data-src=\"Q#1.png\">",
+            "<img src=\"wait%20%23.gif\" data-src=\"Q#1.png\">",
+        ),
+        (
+            "<img src=\"https://x.org/a#\" data-src=\"Q#1.png\">",
+            "<img src=\"https://x.org/a#\" data-src=\"Q#1.png\">",
+        ),
+        // Other names.
+        (
+            "<img data-srcset=\"a b\" mysrc=\"a b\" my_src=\"a b\" ésrc=\"a b\" data-source=\"a b\">",
+            "<img data-srcset=\"a b\" mysrc=\"a b\" my_src=\"a b\" ésrc=\"a b\" data-source=\"a b\">",
+        ),
+    ] {
+        assert_eq!(anki_encode_iri_paths(html), expected);
+        assert_eq!(encode_media_paths(html), expected);
+    }
+    // The tag's own `src` is always encoded: Anki stops at the first match and it doesn't show.
+    assert_eq!(
+        encode_media_paths("<img data-src=\"a#.png\" src=\"b#.png\">"),
+        "<img data-src=\"a%23.png\" src=\"b%23.png\">"
+    );
+}
+
+#[test]
+fn a_long_media_path_is_encoded_wherever_the_character_is() {
+    for at in [0, 1, 62, 63, 64, 65, 127, 128, 199] {
+        let (before, after) = ("é".repeat(at), "a".repeat(200 - at));
+        // `&#39;` keeps its `#` also where the blocks of the first check meet.
+        let html = format!("<img src=\"{before}&#39;{after}#\">");
+        let shown = format!("<img src=\"{before}&#39;{after}%23\">");
+        assert_eq!(encode_media_paths(&html), shown, "{at}");
+        let plain = format!("<img src=\"{before}&#39;{after}\">");
+        assert!(
+            matches!(encode_media_paths(&plain), Cow::Borrowed(_)),
+            "{at}"
+        );
+    }
+}
+
+/// Every text of up to `longest` of these pieces.
+pub(crate) fn texts_of(pieces: &[&str], longest: usize) -> Vec<String> {
+    let mut all = vec![String::new()];
+    let mut from = 0;
+    for _ in 0..longest {
+        let to = all.len();
+        for i in from..to {
+            for piece in pieces {
+                all.push(format!("{}{piece}", all[i]));
+            }
+        }
+        from = to;
+    }
+    all
+}
+
+/// The scanner finds exactly what Anki's pattern finds (`rslib/src/text.rs:81-90`).
+#[test]
+fn html_is_stripped_as_ankis_pattern_does() {
+    let anki =
+        regex(r"(?si)(<!--.*?-->)|(<style.*?>.*?</style>)|(<script.*?>.*?</script>)|(<.*?>)");
+    let pieces = [
+        "<!--",
+        "-->",
+        "<style",
+        "</STYLE>",
+        "<\u{17f}cript>",
+        "</script>",
+        "<",
+        ">",
+        "é",
+    ];
+    for text in texts_of(&pieces, 5) {
+        assert_eq!(
+            strip_html_preserving_entities(&text),
+            anki.replace_all(&text, ""),
+            "{text}"
+        );
+    }
+}

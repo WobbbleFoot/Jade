@@ -4,7 +4,7 @@
  * Save confirms a schema change (ANALYSIS §23): it warns when cards would be deleted and, in a
  * build that ships sync, that the change needs a full sync (V1-HIDE-c, A-V1-HIDE-SCOPE).
  */
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Alert, Dialog, DialogClose } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -31,9 +31,11 @@ import { leaving, useLeaveGuard, wouldLose } from "../../platform/leave";
 import { FieldsTab } from "./FieldsTab";
 import { isDirty } from "./logic";
 import { OptionsTab } from "./OptionsTab";
+import { isOutOfDate } from "./outOfDate";
 import { saveErrorMessage } from "./saveError";
 import { STOCK_NAMES, STRINGS } from "./strings";
 import { type CheckName, checkName, useDraftCheck } from "./useDraftCheck";
+import { useNotetypesChanged } from "./useNotetypesChanged";
 
 /** Panels fill their container whatever they hold (P12.07b review). */
 const PANEL = "@container flex min-h-0 w-full min-w-0 flex-1 flex-col";
@@ -63,6 +65,7 @@ export function NotetypesManager({
   };
   const [version, setVersion] = useState(0);
   const lastOneId = useId();
+  useNotetypesChanged(() => void reread());
   const items = list.state === "ok" ? list.data : [];
   const selected = items.some((n) => n.id === chosen) ? chosen : (items[0]?.id ?? null);
   /** The open note type, for code that runs after a wait. */
@@ -131,7 +134,7 @@ export function NotetypesManager({
                 {items.map((nt) => (
                   <li
                     key={nt.id}
-                    className={`group flex min-h-(--row-list) items-center rounded-sm ${
+                    className={`group flex min-h-(--row-list) shrink-0 items-center rounded-sm ${
                       nt.id === selected ? "bg-accent text-accent-fg" : "text-label hover:bg-fill-3"
                     }`}
                   >
@@ -161,7 +164,12 @@ export function NotetypesManager({
                           label={STRINGS.list.actionsFor(nt.name)}
                           size="sm"
                           variant="plain"
-                          className={nt.id === selected ? "text-accent-fg" : "text-label-2"}
+                          // `!`: cx joins classes without merging, and `plain` has its own colour.
+                          className={
+                            nt.id === selected
+                              ? "text-accent-fg! focus-visible:outline-accent-fg focus-visible:-outline-offset-2"
+                              : "text-label-2"
+                          }
                         >
                           <MoreIcon />
                         </IconButton>
@@ -505,32 +513,63 @@ export function NotetypeDetail({
   name?: string | undefined;
   onSaved: () => void;
 }) {
-  const [loaded, reload] = useAsync(() => api.notetypesGet(id), true);
+  const [loaded, reload, , reread] = useAsync(() => api.notetypesGet(id), true);
+  useNotetypesChanged(() => void reread());
+  // A rename from the list also makes the stored copy newer than the one being edited.
+  const nameRead = useRef(name);
+  useEffect(() => {
+    if (nameRead.current === name) return;
+    nameRead.current = name;
+    void reread();
+  }, [name, reread]);
   if (loaded.state === "loading" || loaded.state === "idle")
     return <Loading label={STRINGS.detail.loading} />;
   if (loaded.state === "error")
     return <ErrorView error={loaded.error} onRetry={() => void reload()} />;
   if (!loaded.data) return null;
-  return <Editor api={api} saved={loaded.data} name={name ?? loaded.data.name} onSaved={onSaved} />;
+  return (
+    <Editor
+      api={api}
+      stored={loaded.data}
+      name={name ?? loaded.data.name}
+      onSaved={onSaved}
+      onOutOfDate={() => void reread()}
+    />
+  );
 }
 
 function Editor({
   api,
-  saved,
+  stored,
   name,
   onSaved,
+  onOutOfDate,
 }: {
   api: NotetypesApi;
-  saved: Notetype;
+  /** The newest copy read from core. */
+  stored: Notetype;
   /** The name to show and save: the draft may still have the one from before a rename. */
   name: string;
   onSaved: () => void;
+  /** Core refused a save because its copy is newer: read it. */
+  onOutOfDate: () => void;
 }) {
+  /** The copy `draft` was made from: its `ord`s are only right for that one (NOTETYPE-SAFE). */
+  const [saved, setSaved] = useState(stored);
   const [draft, setDraft] = useState(saved);
   const [confirm, setConfirm] = useState<{ removals: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const dirty = isDirty(saved, draft);
+  const newer = isDirty(saved, stored);
+  // Changed by Undo or another window: take it over, unless that would drop unsaved edits. A rename
+  // moves no field or card type, so the edits go on top of it.
+  const rename = { name: stored.name, mtime: stored.mtime, usn: stored.usn };
+  if (newer && (!dirty || !isDirty({ ...saved, ...rename }, stored))) {
+    setSaved(stored);
+    setDraft(dirty ? { ...draft, ...rename } : stored);
+  }
+  const outOfDate = newer && !saving;
   // Core decides what forces a full sync (SCHEMA-CHECK-CORE); the badge shows its newest answer.
   const check = useDraftCheck(api, saved, draft);
   const schema = check.result?.schemaChange ?? false;
@@ -567,6 +606,7 @@ function Editor({
         onSaved();
         leave.saved();
       } else {
+        if (isOutOfDate(r.error)) onOutOfDate();
         refuse(
           saveErrorMessage(
             r.error,
@@ -627,7 +667,7 @@ function Editor({
         </Button>
         <Button
           variant="primary"
-          disabled={!dirty}
+          disabled={!dirty || outOfDate}
           loading={saving}
           onClick={() => {
             void save();
@@ -636,14 +676,21 @@ function Editor({
           {STRINGS.detail.save}
         </Button>
         <div className="basis-full">
-          <TabList label={STRINGS.detail.tabs}>
+          {/* The header draws the one hairline, as in Settings. */}
+          <TabList label={STRINGS.detail.tabs} className="border-b-0!">
             <Tab value="fields">{STRINGS.detail.fields}</Tab>
             <Tab value="cards">{STRINGS.detail.cards}</Tab>
             <Tab value="options">{STRINGS.detail.options}</Tab>
           </TabList>
         </div>
       </header>
-      {saveError !== null && (
+      {outOfDate && (
+        <SaveErrorText
+          sentence={STRINGS.detail.changed}
+          className="shrink-0 border-b border-separator px-5 py-2"
+        />
+      )}
+      {saveError !== null && !outOfDate && (
         <SaveErrorText
           title={STRINGS.common.saveFailed}
           sentence={saveError}

@@ -23,6 +23,7 @@ use nom::sequence::preceded;
 use serde_json::json;
 
 use crate::error::AppError;
+use crate::limits::MAX_NESTING;
 
 /// A node of the parsed search.
 #[derive(Debug, Clone, PartialEq)]
@@ -199,6 +200,8 @@ pub(crate) enum FailKind {
     EmptyGroup,
     UnopenedGroup,
     UnclosedGroup,
+    /// Groups nested more than [`MAX_NESTING`] deep.
+    NestedTooDeep,
     EmptyQuote,
     UnclosedQuote,
     MissingKey,
@@ -246,6 +249,7 @@ impl FailKind {
             FailKind::EmptyGroup => "emptyGroup",
             FailKind::UnopenedGroup => "unopenedGroup",
             FailKind::UnclosedGroup => "unclosedGroup",
+            FailKind::NestedTooDeep => "nestedTooDeep",
             FailKind::EmptyQuote => "emptyQuote",
             FailKind::UnclosedQuote => "unclosedQuote",
             FailKind::MissingKey => "missingKey",
@@ -280,6 +284,9 @@ impl FailKind {
                 format!("Closing parenthesis without an opening one at position {pos}")
             }
             FailKind::UnclosedGroup => format!("Unclosed parenthesis at position {pos}"),
+            FailKind::NestedTooDeep => {
+                format!("More than {MAX_NESTING} nested parentheses at position {pos}")
+            }
             FailKind::EmptyQuote => format!("Empty quotes at position {pos}"),
             FailKind::UnclosedQuote => format!("Unclosed quote at position {pos}"),
             FailKind::MissingKey => format!(
@@ -418,7 +425,7 @@ pub(crate) fn parse(input: &str) -> std::result::Result<Vec<Node>, ParseError<'_
     if trimmed.is_empty() {
         return Ok(vec![Node::Search(SearchNode::WholeCollection)]);
     }
-    match group_inner(trimmed) {
+    match group_inner(trimmed, 0) {
         Ok(("", nodes)) => Ok(nodes),
         // An unmatched `)` is the only thing no node parser consumes.
         Ok((remaining, _)) => Err(ParseError {
@@ -437,15 +444,16 @@ fn whitespace0(s: &str) -> IResult<'_, Vec<char>> {
     many0(one_of(SEPARATORS)).parse(s)
 }
 
-/// Nodes up to the end of input or an unmatched `)`, with implicit ANDs inserted.
-fn group_inner(input: &str) -> IResult<'_, Vec<Node>> {
+/// Nodes up to the end of input or an unmatched `)`, with implicit ANDs inserted. `depth` counts
+/// the open groups; everything that walks the parsed search relies on its limit.
+fn group_inner(input: &str, depth: usize) -> IResult<'_, Vec<Node>> {
     let mut remaining = input;
     let mut nodes: Vec<Node> = vec![];
     let mut last_bool_at = input;
 
     loop {
         let (start, _) = whitespace0(remaining)?;
-        match node(start) {
+        match node(start, depth) {
             Ok((rest, node)) => {
                 remaining = rest;
                 let is_bool = matches!(node, Node::And | Node::Or);
@@ -479,13 +487,13 @@ fn group_inner(input: &str) -> IResult<'_, Vec<Node>> {
 }
 
 /// A (negated) group or text. Leading whitespace has been skipped.
-fn node(s: &str) -> IResult<'_, Node> {
-    alt((negated_node, group, text)).parse(s)
+fn node(s: &str, depth: usize) -> IResult<'_, Node> {
+    alt((|s| negated_node(s, depth), |s| group(s, depth), text)).parse(s)
 }
 
-fn negated_node(s: &str) -> IResult<'_, Node> {
+fn negated_node(s: &str, depth: usize) -> IResult<'_, Node> {
     let (rest, _) = char('-').parse(s)?;
-    let (rest, inner) = alt((group, text)).parse(rest)?;
+    let (rest, inner) = alt((|s| group(s, depth), text)).parse(rest)?;
     // `-and` / `-or` negate the word, not the operator.
     let inner = match inner {
         Node::And => Node::Search(SearchNode::UnqualifiedText("and".into())),
@@ -496,9 +504,12 @@ fn negated_node(s: &str) -> IResult<'_, Node> {
 }
 
 /// `( node+ )`.
-fn group(s: &str) -> IResult<'_, Node> {
+fn group(s: &str, depth: usize) -> IResult<'_, Node> {
     let (opened, _) = char('(').parse(s)?;
-    let (tail, inner) = group_inner(opened)?;
+    if depth >= MAX_NESTING {
+        return Err(failure(s, FailKind::NestedTooDeep));
+    }
+    let (tail, inner) = group_inner(opened, depth + 1)?;
     if let Some(remaining) = tail.strip_prefix(')') {
         if inner.is_empty() {
             Err(failure(s, FailKind::EmptyGroup))
