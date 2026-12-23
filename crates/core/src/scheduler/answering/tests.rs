@@ -401,7 +401,8 @@ fn learning_due_fuzz_is_replayed_by_the_next_current_state() {
 }
 
 /// ANALYSIS §6.4, §10: reaching the leech threshold tags the note `leech` and, with
-/// LeechAction::Suspend, suspends the card (queues must be rebuilt).
+/// LeechAction::Suspend, suspends the card. The queues are not rebuilt: the answered card only
+/// leaves them, as in Anki (scheduler/queue/mod.rs:210-229).
 #[test]
 fn leech_is_tagged_and_suspended() {
     let clock = FixedClock::at_secs(NOW);
@@ -416,7 +417,7 @@ fn leech_is_tagged_and_suspended() {
 
     let out = answer(&mut col, rev.id, Rating::Again);
     assert_eq!(out.output, AnswerResult { leeched: true });
-    assert!(out.changes.study_queues);
+    assert!(!out.changes.study_queues);
     assert!(out.changes.notes);
     let card = card(&col, rev.id);
     assert_eq!(
@@ -514,7 +515,8 @@ fn siblings_are_buried_per_preset() {
         ],
     );
     let out = answer(&mut col, cards[0].id, Rating::Good);
-    assert!(out.changes.study_queues);
+    // Anki never rebuilds the queues for an answer (scheduler/queue/mod.rs:210-214).
+    assert!(!out.changes.study_queues);
     let queues: Vec<CardQueue> = cards.iter().map(|c| card(&col, c.id).queue).collect();
     assert_eq!(
         queues,

@@ -158,6 +158,9 @@ const CARDS: [(i64, &str, CardQueue, i32, u32, u16, u32); 10] = [
 
 fn parity_collection(edit: impl FnOnce(&mut DeckConfigInner)) -> (Collection, DeckId) {
     let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    // Recorded with FSRS off, as the testkit's replay of the same fixture sets it. FSRS (Jade's
+    // default for a new collection) changes the ease orders (Anki storage/card/mod.rs:865-876).
+    col.set_bool(crate::config::BoolKey::Fsrs, false).unwrap();
     let q = col.add_deck("Q").unwrap().output;
     let a = col.add_deck("Q::A").unwrap().output;
     let b = col.add_deck("Q::B").unwrap().output;

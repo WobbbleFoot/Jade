@@ -212,6 +212,8 @@ fn every_review_order() {
     ];
     for (order, expected) in cases {
         let mut f = Fixture::standard();
+        // SM-2 orders; `fsrs_ease_orders_use_difficulty` has the FSRS ones.
+        f.col.set_bool(BoolKey::Fsrs, false).unwrap();
         f.options(|o| o.review_order = order);
         assert_eq!(f.gather(f.q).2, expected, "{order:?}");
     }
@@ -486,4 +488,43 @@ fn fnvhash_matches_fnv1a_reference() {
         reference = reference.wrapping_mul(0x100_0000_01b3);
     }
     assert_eq!(fnvhash(&[1]) as u64, reference);
+}
+
+/// QUEUE-ORDER (finding 28): under FSRS the ease orders sort by difficulty, "ascending ease"
+/// being the hardest first (Anki rslib/src/storage/card/mod.rs:865-876). A card without a
+/// difficulty sorts as SQL NULL: last when descending, first when ascending. The order decides
+/// which cards the review limit lets through.
+#[test]
+fn fsrs_ease_orders_use_difficulty() {
+    let mut f = Fixture::empty();
+    let a = f.a;
+    // The stored ease says the opposite of the difficulty.
+    for (label, factor, difficulty) in [
+        (1, 1500, Some(2.0f32)),
+        (2, 2000, Some(9.0)),
+        (3, 2500, Some(5.0)),
+        (4, 3000, None),
+    ] {
+        let spec = f.review(3, 10, factor);
+        let id = f.card(label, a, spec);
+        let mut card = f.col.get_card(id).unwrap().unwrap();
+        card.data.fsrs_stability = difficulty.map(|_| 10.0);
+        card.data.fsrs_difficulty = difficulty;
+        f.col
+            .transact(Op::SetDueDate, |col| col.update_card(&card))
+            .unwrap();
+    }
+    f.col.set_bool(BoolKey::Fsrs, true).unwrap();
+    f.options(|o| o.review_order = ReviewCardOrder::EaseAscending);
+    assert_eq!(f.gather(f.q).2, [2, 3, 1, 4]);
+    f.options(|o| o.review_order = ReviewCardOrder::EaseDescending);
+    assert_eq!(f.gather(f.q).2, [4, 1, 3, 2]);
+    f.options(|o| {
+        o.review_order = ReviewCardOrder::EaseAscending;
+        o.reviews_per_day = 2;
+    });
+    assert_eq!(f.gather(f.q).2, [2, 3]);
+    // SM-2 keeps the ease.
+    f.col.set_bool(BoolKey::Fsrs, false).unwrap();
+    assert_eq!(f.gather(f.q).2, [1, 2]);
 }

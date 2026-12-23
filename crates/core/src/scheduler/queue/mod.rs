@@ -207,13 +207,17 @@ impl Collection {
     }
 
     /// Every deck with counts, honouring the limit tree (one pass; < 100 ms for 500 decks).
+    /// Cards buried on an earlier day are unburied first, so they count today (Anki
+    /// `decks/tree.rs:264-267`; ANALYSIS §10).
     pub fn deck_tree_with_counts(&mut self) -> Result<DeckTreeNodeWithCounts> {
+        self.unbury_if_day_rolled_over()?;
         self.deck_tree_with_counts_inner()
     }
 
     /// Congrats-screen info for `deck_id`, or the current deck for `None`. Never changes the
-    /// current deck.
+    /// current deck. Unburies on a new day like the tree, because the deck page reads both.
     pub fn congrats_info(&mut self, deck_id: Option<DeckId>) -> Result<CongratsInfo> {
+        self.unbury_if_day_rolled_over()?;
         self.congrats_info_inner(deck_id)
     }
 }

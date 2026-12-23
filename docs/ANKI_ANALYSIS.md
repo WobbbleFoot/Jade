@@ -486,10 +486,13 @@ When a deck is selected for study:
 
 **RULE.** Each deck has new/review limits from its preset, possibly overridden for this deck or for today, minus what was already studied today (counters in `decks.common`). When studying deck X, a card can be taken only if **its own deck and every ancestor up to X** still have room; taking it decrements all of them. Limits of X's *parents* are ignored unless "apply all parent limits" is enabled. The limit counters reset when `last_day_studied != today`.
 
+The deck list follows the same option (QUEUE-ORDER): with it on, each deck's remaining limits are first capped by its parent's, from the top down (`decks/tree.rs:145-154`, `274-276`), so a subdeck's row shows what studying it gives. With it off, a subdeck's row uses its own and its subdecks' limits only.
+
 ### 9.3 Sorting
 
 - New cards: gathered by priority (deck order → position, or random by note/card with a day-based salt), then sorted by `new_card_sort_order` (by template index, random, etc.).
-- Reviews: the SQL already orders them by `review_order`.
+- A **filtered deck** has no preset: its new cards are not sorted again, so they keep the order the deck was built in ("filtered decks do not space siblings", `scheduler/queue/builder/mod.rs:241-247`); the other options are the defaults (QUEUE-ORDER).
+- Reviews: the SQL already orders them by `review_order`. **Under FSRS the ease orders sort by difficulty**: "ascending ease" is the highest difficulty first, "descending ease" the lowest first, and a card without a difficulty sorts as SQL NULL (last, then first) (`storage/card/mod.rs:865-876`; QUEUE-ORDER). Interday learning cards use the same order.
 - Intraday learning: sorted by `(reps == 0, due)` — cards attempted before come first, then by due time.
 
 ### 9.4 Mixing
@@ -497,6 +500,8 @@ When a deck is selected for study:
 `main_queue = merge_new( merge_day_learning(reviews, interday_learning, interday_learning_mix), new, new_mix )`.
 
 `MixWithReviews` uses an **intersperser** that spreads the shorter list evenly through the longer one: with lengths a, b and `ratio = (a+1)/(b+1)`, take from b when `(idx_b+1)·ratio < idx_a+1`, else from a. `BeforeReviews`/`AfterReviews` simply chain.
+
+The mix is made **once, when the queues are built**: an answer only pops its entry and never rebuilds the queues, not even when it buried siblings or suspended a leech (`maybe_clear_study_queues_after_op`, `scheduler/queue/mod.rs:210-214`). Rebuilding after such an answer would start the spread again each time and push the new cards to the end of the session (QUEUE-ORDER).
 
 ### 9.5 Presentation order & learn-ahead
 
@@ -528,8 +533,8 @@ The three numbers shown on the deck list and study screen are **New (blue)**, **
 ## 10. Burying, suspending, flags, marks, leeches
 
 - **Suspend** (`queue = −1`): hidden until manually unsuspended. Unsuspending restores `queue` from `type` (new→0, learn→1 or 3 depending on whether `due` looks like a timestamp, review→2).
-- **Bury** (`queue = −2` sibling, `−3` manual): hidden until the next study day. Unbury happens at day rollover (Anki tracks `lastUnburied`).
-- **Sibling burying**: when a card is answered, its siblings that are new / review / interday learning are buried if `bury_new` / `bury_reviews` / `bury_interday_learning` is on. While *gathering*, the builder also skips a sibling if one of the same note is already queued and the bury mode says so.
+- **Bury** (`queue = −2` sibling, `−3` manual): hidden until the next study day. Unbury happens at day rollover (Anki tracks `lastUnburied`): before the queues are built **and before the deck list is counted** (`decks/tree.rs:264-267`), because after a night with the app closed the deck list is read first. Jade also does it before the completion screen's facts, which the deck page reads next to the tree (QUEUE-ORDER).
+- **Sibling burying**: when a card is answered, its siblings that are new / review / interday learning are buried if `bury_new` / `bury_reviews` / `bury_interday_learning` is on. While *gathering*, the builder also skips a sibling if one of the same note is already queued and the bury mode says so. The skip looks only at the flag for the **later** card's own kind (`scheduler/queue/builder/gathering.rs:134-170`), so a card that an answer buries can still be queued, in ordinary set-ups. With one preset, `bury_reviews` on and `bury_new` off: a due review and its new sibling are both queued, and answering the new card again once it is in learning buries the review (`scheduler/bury_and_suspend.rs:132-165`: nothing is excluded for a card answered from intraday learning). Siblings with different presets are another way. **Jade takes the buried card out of the queues in place, and this removal must stay**; Anki leaves it queued, and the fetch that reaches it fails with "card modified without updating queue" (`scheduler/queue/mod.rs:113-118`) (QUEUE-ORDER).
 - **Flags**: low 3 bits of `cards.flags`, settable in the reviewer (Ctrl/⌘+1..7) and the browser; searchable (`flag:1`).
 - **Mark**: toggles the `marked` tag on the *note*.
 - **Leeches**: §6.4.
@@ -736,7 +741,7 @@ Two modes: **cards** (one row per card) or **notes** (one row per note). Configu
 - **Order "due"** (backend SQL): `CASE WHEN c.due > 1000000000 THEN c.due ELSE (c.due - today) * 86400 + now END, c.ord`. Learning cards and day dues are sorted on one time line (a learning card due in a minute sorts with, and before, a review due today; new positions count as day numbers). Ties beyond `ord` are unspecified; Jade adds `c.id`.
 - Filtered **build via `rebuild_filtered_deck`** with a search matching nothing succeeds with count 0; only saving through the deck-options path (`add_or_update_filtered_deck`) fails with "No cards matched the provided search…".
 - **Defaults of a new filtered deck:** name `Filtered Deck HH:MM` (local time; `+` is appended if taken), two terms: `<current deck> is:due` (100 cards, random) and `<current deck> is:new` (20 cards, due order), reschedule on, preview delays 60 s / 10 min / 0.
-- **Limit bump** (`new_limit_delta` / `review_limit_delta`) changes **only the target deck**: ancestors and subdecks keep their counts. A positive delta is remembered as the deck's `extendNew` / `extendReview` default; a negative one is not.
+- **Limit bump** (`new_limit_delta` / `review_limit_delta`) changes **only the target deck**: ancestors and subdecks keep their counts. With "apply all parent limits" on, every ancestor's counters get the same change (`decks/stats.rs:46-69`), otherwise a used-up parent would still block the deck (QUEUE-ORDER; the P15.07 check ran with the option off). A positive delta is remembered as the deck's `extendNew` / `extendReview` default; a negative one is not.
 - **Cram searches** (`Custom Study Session`, English name; import and restore must recognise it): the kind's own term(s) first, then `deck:<name>`, then tags: `is:new deck:D (tag:a OR tag:b) -tag:c`. Include tags are grouped only when there are two or more, exclude tags likewise (`(-tag:b -tag:c)`). Forgot `rated:N:1` (random, no reschedule), review ahead `prop:due<=N` (due order, reschedule), preview `is:new added:N` (added order, no reschedule), cram new `is:new` (added, reschedule), review `-is:new` (random, reschedule), all (random, no reschedule), due `is:due` (due, reschedule). A request that matches nothing is an error.
 
 ### 18.1 Parity departures (intentional, owner-approved)

@@ -581,3 +581,109 @@ fn due_order_mixes_learning_and_review_like_anki() {
     // (position 7) sorts days ahead.
     assert_eq!(ids, vec![f.learn.id, f.review.id, f.new.id]);
 }
+
+/// QUEUE-ORDER (findings 13, 27, 69): a rescheduling filtered deck keeps the order it was built
+/// in for its new cards; they are not regrouped by card type (Anki
+/// rslib/src/scheduler/queue/builder/mod.rs:241-247, "filtered decks do not space siblings").
+#[test]
+fn new_cards_in_a_filtered_deck_keep_the_chosen_order() {
+    let mut col = col();
+    let home = col.add_deck("Home").unwrap().output;
+    let ntid = add_notetype(&mut col);
+    let mut added = Vec::new();
+    for position in 1..=3 {
+        let mut note = Note {
+            notetype_id: ntid,
+            fields: vec!["front".into(), "back".into()],
+            ..Note::default()
+        };
+        col.transact(Op::AddNote, |col| {
+            col.add_note_only(&mut note)?;
+            for template_idx in 0..2 {
+                let mut card = Card {
+                    note_id: note.id,
+                    deck_id: home,
+                    template_idx,
+                    due: position,
+                    ..Card::default()
+                };
+                col.add_card(&mut card)?;
+                added.push(card.id);
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+    let studied = |col: &mut Collection, deck: DeckId| -> Vec<CardId> {
+        col.set_current_deck(deck).unwrap();
+        let queued = col.get_queued_cards(100, false).unwrap();
+        queued.cards.iter().map(|c| c.card.id).collect()
+    };
+    // The home deck's preset does sort by card type.
+    let by_type: Vec<CardId> = [0, 2, 4, 1, 3, 5].map(|i| added[i]).to_vec();
+    assert_eq!(studied(&mut col, home), by_type);
+
+    let filtered = create(
+        &mut col,
+        "F",
+        config("is:new", 100, FilteredSearchOrder::Added, true),
+    );
+    assert_eq!(studied(&mut col, filtered), added);
+}
+
+/// QUEUE-ORDER (finding 25): with "apply all parent limits" on, raising a subdeck's limit also
+/// raises its parents' for today (Anki rslib/src/decks/stats.rs:46-69); only the chosen deck
+/// remembers the amount, and other subdecks stay as they were. One undo takes it all back.
+#[test]
+fn custom_study_extends_the_parents_when_their_limits_apply() {
+    let mut col = col();
+    let child = col.add_deck("P::Q::C").unwrap().output;
+    let sibling = col.add_deck("P::Other").unwrap().output;
+    let by_name = |col: &Collection, name: &str| col.get_deck_by_name(name).unwrap().unwrap().id;
+    let (p, q) = (by_name(&col, "P"), by_name(&col, "P::Q"));
+    for i in 0..5 {
+        add_card(&mut col, child, CardType::New, CardQueue::New, i + 1, "a");
+    }
+    // Today's 20 new cards (the default preset's limit) are used up in the whole branch.
+    let day = col.timing_today().unwrap().days_elapsed;
+    col.transact(Op::AnswerCard, |col| {
+        col.update_deck_studied_counts(
+            child,
+            day,
+            crate::decks::StudiedDelta {
+                new: 20,
+                ..Default::default()
+            },
+        )
+    })
+    .unwrap();
+    col.set_bool(crate::config::BoolKey::ApplyAllParentLimits, true)
+        .unwrap();
+    col.set_current_deck(child).unwrap();
+    assert_eq!(col.queue_counts().unwrap().new, 0);
+
+    let counters = |col: &Collection, id: DeckId| {
+        let common = col.get_deck(id).unwrap().unwrap().common;
+        (common.new_studied, common.review_studied)
+    };
+    col.custom_study(child, CustomStudyRequest::NewLimitDelta(3))
+        .unwrap();
+    assert_eq!(col.queue_counts().unwrap().new, 3);
+    for id in [child, q, p] {
+        assert_eq!(counters(&col, id), (17, 0));
+    }
+    assert_eq!(counters(&col, sibling), (0, 0));
+    assert_eq!(col.custom_study_defaults(child).unwrap().extend_new, 3);
+    assert_eq!(col.custom_study_defaults(p).unwrap().extend_new, 10);
+
+    col.custom_study(child, CustomStudyRequest::ReviewLimitDelta(7))
+        .unwrap();
+    for id in [child, q, p] {
+        assert_eq!(counters(&col, id), (17, -7));
+    }
+    col.undo().unwrap();
+    col.undo().unwrap();
+    for id in [child, q, p] {
+        assert_eq!(counters(&col, id), (20, 0));
+    }
+}

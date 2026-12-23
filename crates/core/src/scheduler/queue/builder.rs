@@ -9,7 +9,7 @@ use std::hash::Hasher;
 use super::gather::{GatheredCard, GatheredCards, knuth_salt};
 use super::{CardQueues, QueueCounts, QueueEntryKind};
 use crate::collection::Collection;
-use crate::deckconfig::{NewCardSortOrder, ReviewMix};
+use crate::deckconfig::{DeckConfigInner, NewCardSortOrder, ReviewMix};
 use crate::decks::DeckKind;
 use crate::error::Result;
 use crate::ids::{CardId, DeckConfigId, DeckId, NoteId};
@@ -232,7 +232,12 @@ impl Collection {
                 .or(self.get_deck_config(DeckConfigId::DEFAULT)?)
                 .map(|c| c.inner)
                 .unwrap_or_default(),
-            _ => Default::default(),
+            // A filtered deck has no preset and keeps the order it was built in: "filtered decks
+            // do not space siblings" (Anki `scheduler/queue/builder/mod.rs:241-247`).
+            _ => DeckConfigInner {
+                new_card_sort_order: NewCardSortOrder::NoSort,
+                ..DeckConfigInner::default()
+            },
         };
         let GatheredCards {
             mut intraday_learning,

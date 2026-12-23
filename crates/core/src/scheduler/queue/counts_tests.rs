@@ -602,3 +602,94 @@ fn next_day_when_uses_the_real_offset_when_dst_changes_at_midnight() {
     assert_eq!(info.next_day_at.0, instant("2024-04-07T00:00:00-03:00"));
     assert_eq!(info.next_day_when, NextDayWhen::Today);
 }
+
+/// A collection whose only review was buried yesterday, before anything built a queue today, and
+/// the review's deck.
+fn buried_yesterday() -> (Collection, DeckId) {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = Collection::new_in_memory(clock.clone()).unwrap();
+    let deck = col.add_deck("B").unwrap().output;
+    let nt = notetype(&mut col, 1);
+    let today = i32::try_from(col.timing_today().unwrap().days_elapsed).unwrap();
+    note(&mut col, nt, deck, &[(CardQueue::Review, today, 4)]);
+    col.unbury_if_day_rolled_over().unwrap();
+    let ids = [crate::ids::CardId(
+        col.storage
+            .db()
+            .query_row("SELECT id FROM cards", [], |row| row.get(0))
+            .unwrap(),
+    )];
+    col.bury_or_suspend_cards(&ids, crate::scheduler::manual::BuryOrSuspendMode::BuryUser)
+        .unwrap();
+    // Still the same day: it stays buried and uncounted.
+    assert_eq!(col.deck_tree_with_counts().unwrap().review_count, 0);
+    assert!(col.congrats_info(Some(deck)).unwrap().have_user_buried);
+    clock.advance_days(1);
+    (col, deck)
+}
+
+/// QUEUE-ORDER (finding 1): the deck tree is the first thing read after a night with the app
+/// closed, so it unburies yesterday's cards before counting, as Anki's `deck_tree` does
+/// (rslib/src/decks/tree.rs:264-267). Undo history is left alone.
+#[test]
+fn deck_tree_counts_cards_buried_yesterday() {
+    let (mut col, deck) = buried_yesterday();
+    let undo = col.undo_status();
+    let tree = col.deck_tree_with_counts().unwrap();
+    assert_eq!(find(&tree, deck).unwrap().review_count, 1);
+    assert_eq!(col.undo_status(), undo);
+}
+
+/// QUEUE-ORDER (finding 1): the completion screen's facts don't depend on the tree being read
+/// first.
+#[test]
+fn congrats_info_sees_cards_buried_yesterday() {
+    let (mut col, deck) = buried_yesterday();
+    let info = col.congrats_info(Some(deck)).unwrap();
+    assert!(info.review_remaining && !info.have_user_buried);
+}
+
+/// QUEUE-ORDER (finding 26): with "apply all parent limits" a deck's counts are capped by every
+/// parent (Anki rslib/src/decks/tree.rs:145-154, 274-276), so each row shows what studying that
+/// deck gives.
+#[test]
+fn apply_all_parent_limits_caps_the_subdeck_counts() {
+    let mut f = Fixture::new(Some((1, 1)), (20, 20));
+    f.col.set_bool(BoolKey::ApplyAllParentLimits, true).unwrap();
+    assert_eq!(
+        counts(&f.tree()),
+        [
+            row("", 0, 1, 1),
+            row("P", 0, 1, 1),
+            row("C1", 0, 0, 1),
+            row("C2", 1, 1, 0),
+            row("G", 1, 1, 0),
+        ]
+    );
+    // Every scenario: the row equals the gathered queue.
+    for (parent, child) in [
+        (Some((10, 10)), (3, 2)),
+        (Some((1, 1)), (20, 20)),
+        (Some((0, 5)), (20, 20)),
+        (Some((4, 2)), (1, 50)),
+    ] {
+        for ignore_review_limit in [false, true] {
+            let mut f = Fixture::new(parent, child);
+            f.col.set_bool(BoolKey::ApplyAllParentLimits, true).unwrap();
+            f.col
+                .set_bool(BoolKey::NewCardsIgnoreReviewLimit, ignore_review_limit)
+                .unwrap();
+            let tree = f.tree();
+            for deck in [f.p, f.c1, f.c2, f.g] {
+                let node = find(&tree, deck).unwrap();
+                let g = f.col.gather_cards(deck).unwrap();
+                assert_eq!(
+                    (node.new_count as usize, node.review_count as usize),
+                    (g.new.len(), g.review.len()),
+                    "{parent:?} {child:?} {ignore_review_limit} deck {}",
+                    node.name
+                );
+            }
+        }
+    }
+}

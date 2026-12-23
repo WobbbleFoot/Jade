@@ -15,7 +15,7 @@ use crate::deckconfig::{DeckConfigInner, LeechAction};
 use crate::decks::StudiedDelta;
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckId, NoteId, RevlogId, Usn};
-use crate::ops::{Op, OpChanges, OpOutput};
+use crate::ops::{Op, OpOutput};
 use crate::revlog::{RevlogEntry, RevlogReviewKind};
 use crate::scheduler::fsrs::model::difficulty_revlog_factor;
 use crate::scheduler::fuzz::{fuzz_seed, learning_ivl_with_fuzz};
@@ -76,20 +76,26 @@ impl Collection {
             "answer_card must not run inside an open transaction"
         );
         self.check_answer_at_top(answer.card_id)?;
-        let output = self.transact(Op::AnswerCard, |col| col.answer_card_inner(answer))?;
+        let out = self.transact(Op::AnswerCard, |col| col.answer_card_inner(answer))?;
+        let (output, buried) = out.output;
         // Anki answering/mod.rs:379-389: a finished preview is not requeued.
         let finished_preview = matches!(
             answer.new_state,
             CardState::Filtered(FilteredState::Preview(PreviewState { finished: true, .. }))
         );
-        self.record_committed_answer(answer.card_id, finished_preview);
-        Ok(output)
+        self.record_committed_answer(answer.card_id, finished_preview, &buried);
+        Ok(OpOutput {
+            output,
+            changes: out.changes,
+            op: out.op,
+            undo_step: out.undo_step,
+        })
     }
 }
 
 impl Collection {
-    /// Anki's `answer_card_inner`.
-    fn answer_card_inner(&mut self, answer: &CardAnswer) -> Result<AnswerResult> {
+    /// Anki's `answer_card_inner`. Also returns the siblings it buried.
+    fn answer_card_inner(&mut self, answer: &CardAnswer) -> Result<(AnswerResult, Vec<CardId>)> {
         let original = self
             .get_card(answer.card_id)?
             .ok_or_else(|| AppError::not_found(format!("card {} not found", answer.card_id)))?;
@@ -169,24 +175,19 @@ impl Collection {
         if leeched {
             self.add_leech_tag(card.note_id)?;
         }
-        // The session engine updates its queue in place after an answer; only cards leaving
-        // the queues for another reason need a rebuild.
-        if buried || card.queue == CardQueue::Suspended {
-            self.mark_changes(&OpChanges {
-                study_queues: true,
-                ..OpChanges::none()
-            });
-        }
-        Ok(AnswerResult { leeched })
+        // No `study_queues` mark, even with siblings buried or a leech suspended: an answer never
+        // rebuilds the queues (Anki `scheduler/queue/mod.rs:210-214`). A rebuild would mix the
+        // remaining new cards and reviews afresh and push the new ones back (QUEUE-ORDER).
+        Ok((AnswerResult { leeched }, buried))
     }
 
     /// Buries (queue −2) the note's other new / review / interday-learning cards as the
-    /// preset's bury options say (ANALYSIS §10). Returns whether any card was buried.
-    fn bury_siblings(&mut self, card: &Card, config: &DeckConfigInner) -> Result<bool> {
+    /// preset's bury options say (ANALYSIS §10). Returns the buried cards.
+    fn bury_siblings(&mut self, card: &Card, config: &DeckConfigInner) -> Result<Vec<CardId>> {
         if !(config.bury_new || config.bury_reviews || config.bury_interday_learning) {
-            return Ok(false);
+            return Ok(Vec::new());
         }
-        let mut buried = false;
+        let mut buried = Vec::new();
         for mut sibling in self.get_cards_of_note(card.note_id)? {
             let bury = sibling.id != card.id
                 && match sibling.queue {
@@ -198,7 +199,7 @@ impl Collection {
             if bury {
                 sibling.queue = CardQueue::SchedBuried;
                 self.update_card(&sibling)?;
-                buried = true;
+                buried.push(sibling.id);
             }
         }
         Ok(buried)

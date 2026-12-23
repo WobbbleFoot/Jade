@@ -108,15 +108,17 @@ pub(crate) fn knuth_salt(days_elapsed: u32) -> u32 {
 }
 
 /// SQL ORDER BY for due cards (Anki `review_order_sql`). `deck_rank` ranks the active decks.
-/// Retrievability orders are applied afterwards in Rust (`sort_by_retrievability`); SQL then
-/// only provides the deterministic tie-break.
-fn review_order_sql(order: ReviewCardOrder, deck_rank: &str) -> String {
+/// The orders that read the memory state (retrievability, and the ease orders under FSRS) are
+/// applied afterwards in Rust (`sort_by_memory_state`); SQL then only provides the deterministic
+/// tie-break.
+fn review_order_sql(order: ReviewCardOrder, deck_rank: &str, fsrs: bool) -> String {
     let mut terms: Vec<String> = match order {
         ReviewCardOrder::Day => vec!["due".into()],
         ReviewCardOrder::DayThenDeck => vec!["due".into(), deck_rank.into()],
         ReviewCardOrder::DeckThenDay => vec![deck_rank.into(), "due".into()],
         ReviewCardOrder::IntervalsAscending => vec!["ivl ASC".into()],
         ReviewCardOrder::IntervalsDescending => vec!["ivl DESC".into()],
+        ReviewCardOrder::EaseAscending | ReviewCardOrder::EaseDescending if fsrs => Vec::new(),
         ReviewCardOrder::EaseAscending => vec!["factor ASC".into()],
         ReviewCardOrder::EaseDescending => vec!["factor DESC".into()],
         ReviewCardOrder::Added => vec!["nid ASC".into(), "ord ASC".into()],
@@ -160,8 +162,10 @@ impl GatheredCard {
     }
 }
 
-/// Applies the retrievability-based review orders (stable: SQL tie-break kept).
-fn sort_by_retrievability(
+/// Applies the review orders that read the memory state (stable: SQL tie-break kept): the
+/// retrievability ones, and under FSRS the ease ones, where "ascending ease" is the highest
+/// difficulty first (Anki `storage/card/mod.rs:865-876`).
+fn sort_by_memory_state(
     cards: &mut [GatheredCard],
     order: ReviewCardOrder,
     timing: &SchedTimingToday,
@@ -175,7 +179,18 @@ fn sort_by_retrievability(
             _ => r,
         }
     };
+    // Stored with 3 decimals (ANALYSIS §8.3), so thousandths are exact. No difficulty sorts
+    // below any other, as SQL NULL does.
+    let difficulty = |card: &GatheredCard| {
+        let stored = card.data.fsrs_difficulty?;
+        Some((stored * 1000.0).round() as i64)
+    };
+    // The cached keys move the (large) cards once: about 11 ms for 50k due cards.
     match order {
+        ReviewCardOrder::EaseAscending if fsrs => {
+            cards.sort_by_cached_key(|card| std::cmp::Reverse(difficulty(card)));
+        }
+        ReviewCardOrder::EaseDescending if fsrs => cards.sort_by_cached_key(difficulty),
         ReviewCardOrder::RetrievabilityAscending | ReviewCardOrder::RelativeOverdueness => {
             cards.sort_by(|a, b| key(a).total_cmp(&key(b)));
         }
@@ -364,7 +379,7 @@ impl Collection {
         // 2./3. Interday learning, then reviews, in the review order.
         let deck_rank = "(SELECT key FROM json_each(?1) WHERE value = did)";
         let order = ctx.options.review_order;
-        let order_sql = review_order_sql(order, deck_rank);
+        let order_sql = review_order_sql(order, deck_rank, ctx.fsrs);
         let today = i64::from(ctx.timing.days_elapsed);
         for queue in [CardQueue::DayLearn, CardQueue::Review] {
             if g.limits.root_limit_reached(LimitKind::Review) {
@@ -379,7 +394,7 @@ impl Collection {
                     Value::Integer(today),
                 ],
             )?;
-            sort_by_retrievability(&mut cards, order, &ctx.timing, ctx.fsrs, |card| {
+            sort_by_memory_state(&mut cards, order, &ctx.timing, ctx.fsrs, |card| {
                 card.data.fsrs_desired_retention.unwrap_or_else(|| {
                     ctx.deck_options
                         .get(&card.home_deck_id)
