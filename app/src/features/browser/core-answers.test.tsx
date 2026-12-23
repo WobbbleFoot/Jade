@@ -43,7 +43,18 @@ afterEach(() => {
 });
 
 describe("Toggle Suspend asks core whether the active row is suspended (#70)", () => {
-  /** Browse with every row in `state`; core finds `notSuspended` of the active row's cards. */
+  /** Core's recorded answers to the two questions about the active row. */
+  const answers =
+    (a: { notSuspended: number; suspended: number }): BrowserApi["searchCards"] =>
+    (text) =>
+      ok(
+        Array.from(
+          { length: text.endsWith(" -is:suspended") ? a.notSuspended : a.suspended },
+          (_, i) => i + 1,
+        ),
+      );
+
+  /** Browse with every row in `state`; `searchCards` answers for the active row's cards. */
   async function press(mode: BrowserMode, state: RowState, searchCards: BrowserApi["searchCards"]) {
     const s = {
       searchCards: vi.fn(searchCards),
@@ -90,9 +101,7 @@ describe("Toggle Suspend asks core whether the active row is suspended (#70)", (
   );
 
   it.each(cases)("$mode mode: a $looks row", async ({ mode, suspended, answer }) => {
-    const s = await press(mode, answer.rowState as RowState, () =>
-      ok(Array.from({ length: answer.notSuspended }, (_, i) => i + 1)),
-    );
+    const s = await press(mode, answer.rowState as RowState, answers(answer));
     const [right, wrong] = suspended
       ? [s.schedulerUnsuspend, s.schedulerBuryOrSuspend]
       : [s.schedulerBuryOrSuspend, s.schedulerUnsuspend];
@@ -108,6 +117,25 @@ describe("Toggle Suspend asks core whether the active row is suspended (#70)", (
     );
     const said = suspended ? /^Unsuspended/ : /^Suspended/;
     expect((await screen.findAllByText(said)).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    { mode: "cards" as const, answer: core.goneRow.card },
+    { mode: "notes" as const, answer: core.goneRow.note },
+  ])("$mode mode: a deleted row changes nothing and says so", async ({ mode, answer }) => {
+    const s = await press(mode, "default", answers(answer));
+    expect((await screen.findAllByText(/^The results changed/)).length).toBeGreaterThan(0);
+    expect(s.schedulerUnsuspend).not.toHaveBeenCalled();
+    expect(s.schedulerBuryOrSuspend).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing when core can't say whether the row still exists", async () => {
+    const s = await press("cards", "default", (text) =>
+      text.endsWith(" -is:suspended") ? ok([]) : refused({ kind: "Db", message: "x" }),
+    );
+    expect((await screen.findAllByText(/couldn’t be made/)).length).toBeGreaterThan(0);
+    expect(s.schedulerUnsuspend).not.toHaveBeenCalled();
+    expect(s.schedulerBuryOrSuspend).not.toHaveBeenCalled();
   });
 
   it("changes nothing and says so when core can't answer", async () => {

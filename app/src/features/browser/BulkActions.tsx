@@ -139,7 +139,8 @@ export function useBulkActions({
   };
   /**
    * The active row decides the direction, and core says whether it is suspended: the row's tint
-   * can't, since a flag or a mark hides it. A note is suspended when all its cards are.
+   * can't, since a flag or a mark hides it. A note is suspended when all its cards are. A row that
+   * another window deleted has no cards either way, so it is stale and nothing changes.
    */
   const toggleSuspend = () => {
     let suspended = false;
@@ -148,9 +149,15 @@ export function useBulkActions({
       async (ids) => {
         if (activeId !== null) {
           const key = mode === "cards" ? "cid" : "nid";
-          const live = await api.searchCards(`${key}:${String(activeId)} -is:suspended`, "none");
+          const row = `${key}:${String(activeId)}`;
+          const live = await api.searchCards(`${row} -is:suspended`, "none");
           if (live.status === "error") return live;
-          suspended = live.data.length === 0;
+          if (live.data.length === 0) {
+            const held = await api.searchCards(`${row} is:suspended`, "none");
+            if (held.status === "error") return held;
+            if (held.data.length === 0) return { status: "stale" };
+            suspended = true;
+          }
         }
         return suspended ? api.schedulerUnsuspend(ids) : api.schedulerBuryOrSuspend(ids, "suspend");
       },

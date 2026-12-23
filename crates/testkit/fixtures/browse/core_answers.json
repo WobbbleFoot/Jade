@@ -111,6 +111,18 @@
       "message": "no cards matched the search"
     }
   },
+  "goneRow": {
+    "card": {
+      "notSuspended": 0,
+      "rowState": null,
+      "suspended": 0
+    },
+    "note": {
+      "notSuspended": 0,
+      "rowState": null,
+      "suspended": 0
+    }
+  },
   "notetypeChanges": [
     {
       "cardOrds": [
@@ -212,13 +224,15 @@
         "notSuspended": 0,
         "rowState": {
           "flagged": "red"
-        }
+        },
+        "suspended": 1
       },
       "flagged": true,
       "marked": false,
       "note": {
         "notSuspended": 0,
-        "rowState": "suspended"
+        "rowState": "suspended",
+        "suspended": 1
       },
       "suspended": true
     },
@@ -227,39 +241,45 @@
         "notSuspended": 1,
         "rowState": {
           "flagged": "red"
-        }
+        },
+        "suspended": 0
       },
       "flagged": true,
       "marked": false,
       "note": {
         "notSuspended": 1,
-        "rowState": "default"
+        "rowState": "default",
+        "suspended": 0
       },
       "suspended": false
     },
     {
       "card": {
         "notSuspended": 0,
-        "rowState": "marked"
+        "rowState": "marked",
+        "suspended": 1
       },
       "flagged": false,
       "marked": true,
       "note": {
         "notSuspended": 0,
-        "rowState": "marked"
+        "rowState": "marked",
+        "suspended": 1
       },
       "suspended": true
     },
     {
       "card": {
         "notSuspended": 1,
-        "rowState": "marked"
+        "rowState": "marked",
+        "suspended": 0
       },
       "flagged": false,
       "marked": true,
       "note": {
         "notSuspended": 1,
-        "rowState": "marked"
+        "rowState": "marked",
+        "suspended": 0
       },
       "suspended": false
     }

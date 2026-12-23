@@ -7,6 +7,8 @@
   note type is cloze. From cloze to N card types it says "Cards for cloze numbers above N will be deleted."
 - **#70 suspend:** Toggle Suspend asks core (`cid:<active> -is:suspended`, `nid:` in notes mode) and no
   longer reads the row tint, which a flag or mark hides. If the read fails, nothing changes and the usual error shows.
+  Review fix: an empty answer also fits a deleted row, so it then asks `cid:<active> is:suspended`. Only a hit
+  unsuspends; with none, nothing changes and "The results changed, so nothing was changed…" shows.
 - **#71 bad search:** `SearchError` (what core sends) shows "couldn't be understood" and Show All.
   `InvalidInput` still does too; other errors keep Try Again.
 - **#81 Change Deck:** filtered decks are left out; a normal deck under one stays.
@@ -23,11 +25,14 @@
 - tsc: exit 0. eslint on browser, filtered and the mock scenarios: exit 0. prettier: clean.
 - Rust: `nextest -p jade-core --test it browse_core` 1 passed; clippy `--test it -D warnings` and fmt clean.
   No Rust product code changed, so this test has no red: it records core as it is.
-- `rdeps.py --check-inputs`: clean.
+- **Review fix, red:** 3 failed (deleted row in cards and notes mode; second read fails), 62 passed in
+  `core-answers.test.tsx` and `paged.test.tsx`. **Green:** `src/features/browser src/features/filtered src/ipc`:
+  17 files, 285 passed; typecheck, eslint and prettier clean. The fixture was regenerated from real core.
+- `rdeps.py --check-inputs`: clean (before the review fix; not rerun).
 
 ## Existing tests changed
 - `browser/paged.test.tsx`: its made-up cards are not in the mock store, so `withApi` and `sortedWorld` now
-  answer the new suspend question. No assertion changed.
+  answer the new suspend question. No assertion changed. Review fix: `sortedWorld` answers both questions.
 - `filtered/filtered.test.tsx`: imports and a new describe block only.
 
 ## Decisions
@@ -45,6 +50,7 @@
 - No pictures taken of the changed dialogs.
 
 ## Known limits
+- After the deleted-row message the list isn't searched again, so the dead row stays until the next search.
 - `vitest related` may not pick these app tests when only the fixture JSON changes; a full run does.
 - The cloze sentence shows whether or not the notes have such cards, since the dialog doesn't read them.
 - Regenerate the fixture with `UPDATE_CORE_ANSWERS=1` (command in the Rust file's header).

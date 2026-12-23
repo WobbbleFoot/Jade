@@ -423,8 +423,9 @@ describe("paged selection is safe (apple-designer, binding)", { timeout: 20_000 
     const s = {
       // Toggle Suspend asks core about the active card (BROWSE-WIRE #70).
       searchCards: vi.fn((text: string) => {
-        const id = Number(/^cid:(\d+) -is:suspended$/.exec(text)?.[1]);
-        return ok(suspended.has(id) ? [] : [id]);
+        const m = /^cid:(\d+) (-?)is:suspended$/.exec(text);
+        const id = Number(m?.[1]);
+        return ok(suspended.has(id) === (m?.[2] === "") ? [id] : []);
       }),
       schedulerBuryOrSuspend: vi.fn((ids: number[]) => {
         for (const id of ids) suspended.add(id);

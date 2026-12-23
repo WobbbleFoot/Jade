@@ -81,7 +81,8 @@ fn change(
     json!({ "from": from, "to": to, "newTemplates": sent, "reply": answer, "cardOrds": ords })
 }
 
-/// Row state of `id`, and how many of its cards the Browser's question finds unsuspended.
+/// Row state of `id` (null when it no longer exists), and how many of its cards the Browser's two
+/// questions find unsuspended and suspended.
 fn suspend_question(col: &mut Collection, mode: BrowserMode, id: i64) -> Value {
     let key = match mode {
         BrowserMode::Cards => "cid",
@@ -90,10 +91,16 @@ fn suspend_question(col: &mut Collection, mode: BrowserMode, id: i64) -> Value {
     let rows = col
         .browser_rows(&[id], mode, &[BrowserColumn::SortField])
         .unwrap();
-    let active = col
-        .search_cards(&format!("{key}:{id} -is:suspended"), SearchOrder::None)
-        .unwrap();
-    json!({ "rowState": rows[0].state, "notSuspended": active.len() })
+    let mut count = |state: &str| {
+        col.search_cards(&format!("{key}:{id} {state}"), SearchOrder::None)
+            .unwrap()
+            .len()
+    };
+    json!({
+        "rowState": rows.first().map(|row| &row.state),
+        "notSuspended": count("-is:suspended"),
+        "suspended": count("is:suspended"),
+    })
 }
 
 fn core_answers(col: &mut Collection) -> Value {
@@ -184,6 +191,15 @@ fn core_answers(col: &mut Collection) -> Value {
     let card = cards_of(col, card);
     let set_filtered_deck = reply(col.set_deck(&card, cram), |out| json!(out.output));
 
+    // A row whose note was deleted: neither question finds a card.
+    let gone = add(col, Basic, &["gone", "more"]);
+    let gone_card = cards_of(col, gone)[0];
+    col.remove_notes(&[gone]).unwrap();
+    let gone_row = json!({
+        "card": suspend_question(col, BrowserMode::Cards, gone_card.0),
+        "note": suspend_question(col, BrowserMode::Notes, gone.0),
+    });
+
     json!({
         "badSearches": bad_searches,
         "emptyCustomStudy": empty_custom_study,
@@ -191,6 +207,7 @@ fn core_answers(col: &mut Collection) -> Value {
         "customStudyNameTaken": name_taken,
         "notetypeChanges": changes,
         "suspendRows": suspend_rows,
+        "goneRow": gone_row,
         "decksTree": col.deck_tree().unwrap(),
         "setFilteredDeck": set_filtered_deck,
         "oddDeckSearch": {

@@ -56,13 +56,16 @@ function checkSearch(text: string): void {
     fail("SearchError", "invalid search");
 }
 
-/** `cid:1 -is:suspended` (Toggle Suspend): that card's or note's cards that aren't suspended. */
-function notSuspended(store: MockStore, text: string): number[] | null {
-  const m = /^(cid|nid):(\d+) -is:suspended$/.exec(text);
+/** `cid:1 -is:suspended` or `cid:1 is:suspended` (Toggle Suspend): that card's or note's cards. */
+function bySuspended(store: MockStore, text: string): number[] | null {
+  const m = /^(cid|nid):(\d+) (-?)is:suspended$/.exec(text);
   if (!m) return null;
   const id = Number(m[2]);
   return store.cards
-    .filter((c) => (m[1] === "cid" ? c.id : c.noteId) === id && c.queue !== "suspended")
+    .filter(
+      (c) =>
+        (m[1] === "cid" ? c.id : c.noteId) === id && (c.queue === "suspended") === (m[3] === ""),
+    )
     .map((c) => c.id);
 }
 
@@ -140,7 +143,7 @@ export const browserScenario: Scenario = (store) => ({
   ...browserPaging(store),
   searchCards: ({ text }) => {
     checkSearch(text);
-    const live = notSuspended(store, text);
+    const live = bySuspended(store, text);
     if (live) return live;
     const cids = idList(text, "cid");
     if (cids) return store.cards.filter((c) => cids.includes(c.id)).map((c) => c.id);
