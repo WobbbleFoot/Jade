@@ -217,7 +217,7 @@ describe("installCommandBus in the browser mock", () => {
     press({ key: "n", code: "KeyN", ctrlKey: true });
     off();
     await vi.waitFor(() => {
-      expect(windowsOpen).toHaveBeenCalledWith({ window: "add", deck: null });
+      expect(windowsOpen).toHaveBeenCalledWith({ window: "add", deck: null, suggested: false });
     });
   });
 

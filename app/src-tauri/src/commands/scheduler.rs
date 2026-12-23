@@ -10,7 +10,8 @@ use jade_core::scheduler::filtered::{
     CustomStudyDefaults, CustomStudyRequest, FilteredDeckForUpdate,
 };
 use jade_core::scheduler::fsrs::{
-    ComputeParamsResponse, FsrsEvaluation, FsrsScope, SimulateWorkloadRequest, WorkloadPoint,
+    ComputeParamsResponse, DeckFsrsInputs, FsrsEvaluation, FsrsScope, SimulateWorkloadRequest,
+    WorkloadPoint,
 };
 use jade_core::scheduler::manual::{
     BuryOrSuspendMode, ForgetOptions, RepositionOptions, UnburyDeckMode,
@@ -21,7 +22,7 @@ use jade_core::{
     AppError, OpOutput,
     cards::Flag,
     deckconfig::DeckConfigInner,
-    ids::{CardId, DeckConfigId, DeckId, NoteId},
+    ids::{CardId, DeckId, NoteId},
 };
 use tauri::State;
 use tauri_specta::Event;
@@ -412,19 +413,29 @@ pub async fn scheduler_fsrs_recompute(
     Ok(out)
 }
 
-/// Reschedule after a parameter change. (core step P04.04)
+/// What FSRS reads for each normal deck; read it before a save and hand it to
+/// `scheduler_fsrs_reschedule` after. (OPTIONS-WINDOW C4)
+#[tauri::command]
+#[specta::specta]
+pub async fn scheduler_fsrs_inputs(
+    state: State<'_, AppState>,
+) -> Result<Vec<DeckFsrsInputs>, AppError> {
+    with_col(&state, |col| col.deck_fsrs_inputs()).await
+}
+
+/// Reschedule the decks whose FSRS inputs are no longer `before`. (core step P04.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_fsrs_reschedule(
     window: tauri::Window,
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
-    preset_id: DeckConfigId,
+    before: Vec<DeckFsrsInputs>,
     job_id: u32,
 ) -> Result<OpOutput<u32>, AppError> {
     let send = progress_sender(&window, job_id);
     let out = run_job(&state, &jobs, job_id, send, move |col, job| {
-        col.reschedule_cards_on_change(preset_id, job)
+        col.reschedule_changed_decks(&before, job)
     })
     .await?;
     broadcast(&window, &out);
@@ -620,6 +631,57 @@ mod tests {
         deck.name = "Cram".into();
         let err = block(filtered_save_impl(&st, deck)).unwrap_err();
         assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    }
+
+    /// What the options screen does, with real data: read the inputs, save, hand them back. The
+    /// inputs travel as JSON text both ways, and a number that came back changed would
+    /// reschedule every deck.
+    #[test]
+    fn fsrs_inputs_survive_the_trip_to_the_screen_and_back() {
+        let dir = TempDir::new("sched-inputs");
+        let st = open_state(&dir);
+        let preset = block(with_col(&st, |col| {
+            let mut config = col.config_for_deck(DeckId::DEFAULT)?;
+            config.inner.desired_retention = 0.87;
+            config.inner.fsrs_params_6 = jade_core::scheduler::fsrs::DEFAULT_PARAMS
+                .iter()
+                .map(|p| p * 1.001)
+                .collect();
+            config.inner.easy_days_percentages = vec![1.0, 0.3, 1.0, 1.0, 1.0, 0.7, 0.0];
+            let id = config.id;
+            col.update_deck_config(config)?;
+            Ok(id)
+        }))
+        .unwrap();
+        let sent = block(with_col(&st, |col| col.deck_fsrs_inputs())).unwrap();
+        assert_eq!(sent.len(), 1);
+        // JavaScript holds each number as a 64-bit float.
+        let screen: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&sent).unwrap()).unwrap();
+        assert_eq!(screen[0]["deckId"], 1);
+        assert_eq!(screen[0]["desiredRetention"], 0.87);
+        let before: Vec<DeckFsrsInputs> = serde_json::from_str(&screen.to_string()).unwrap();
+        assert_eq!(before, sent);
+
+        let jobs = JobRegistry::new();
+        let run = |before: Vec<DeckFsrsInputs>| {
+            block(run_job(
+                &st,
+                &jobs,
+                11,
+                |_| {},
+                move |col, job| col.reschedule_changed_decks(&before, job),
+            ))
+            .unwrap()
+        };
+        let undo = block(with_col(&st, |col| Ok(col.undo_status()))).unwrap();
+        assert!(run(before.clone()).changes.is_empty());
+        assert_eq!(
+            block(with_col(&st, |col| Ok(col.undo_status()))).unwrap(),
+            undo,
+            "nothing changed: no undo entry"
+        );
+        assert_eq!(preset, jade_core::ids::DeckConfigId::DEFAULT);
     }
 
     #[test]

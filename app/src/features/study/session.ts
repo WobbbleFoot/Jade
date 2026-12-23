@@ -126,12 +126,14 @@ function message(error: unknown): string {
   return String(error);
 }
 
+const appErrorOf = (error: unknown) => (error as { appError?: Partial<AppError> } | null)?.appError;
+
 /**
  * The core's refusal of an answer to a card that is not at the top of the queue: below the head,
  * or no longer queued at all (reference parity, A-ANSWER-NOT-QUEUED).
  */
 function notAtTop(error: unknown): boolean {
-  const app = (error as { appError?: Partial<AppError> } | null)?.appError;
+  const app = appErrorOf(error);
   return app?.kind === "InvalidInput" && app.message === "not at top of queue";
 }
 
@@ -158,6 +160,8 @@ export class StudySession {
   /** Serialises answer_card + queue refresh. */
   private chain: Promise<void> = Promise.resolve();
   private pendingAnswers = 0;
+  /** The latest (re)start's load, which runs outside `chain`. */
+  private loading: Promise<void> = Promise.resolve();
   /** Invalidates async work from an earlier start(). */
   private generation = 0;
   private readonly customizer: StudySessionOptions["customizer"];
@@ -177,8 +181,9 @@ export class StudySession {
   /** Ends the wait for the next card's paint early: the user acted again (reveal, answer). */
   private hurryPaint: (() => void) | null = null;
   /**
-   * The not-at-top backstop restarts once per refusal streak: a second refusal before any answer
-   * succeeds shows the error. A successful answer or the user's `start()` re-arms it.
+   * The backstop for a refused answer (not at the top, or a `Conflict`) restarts once per refusal
+   * streak: a second refusal before any answer succeeds shows the error. A successful answer or
+   * the user's `start()` re-arms it.
    */
   private backstopArmed = true;
   /** Answers undone in this session, newest last, for Redo (`undoAnswer`, `redoAnswer`). */
@@ -225,7 +230,12 @@ export class StudySession {
     return this.restart();
   }
 
-  private async restart(): Promise<void> {
+  private restart(): Promise<void> {
+    this.loading = this.load();
+    return this.loading;
+  }
+
+  private async load(): Promise<void> {
     this.generation += 1;
     const gen = this.generation;
     // An Undo of a script save restarts the session: no result of the old script may survive it.
@@ -249,6 +259,40 @@ export class StudySession {
     } catch (error) {
       if (gen === this.generation) this.fail(error);
     }
+  }
+
+  /**
+   * Another window changed what the queue is built from (deck options, an Undo, a card moved):
+   * reads it again behind the answers on their way and reconciles the view as after an answer.
+   * The shown card stays, on the side and with the audio it has, with its new states and
+   * intervals, unless the core would no longer take its answer: then the head shows. A finished
+   * session goes on when there are cards again.
+   */
+  refreshQueue(): Promise<void> {
+    const gen = this.generation;
+    // A later restart read the queue after the change, and so will an answer given meanwhile. The
+    // error screen's Retry does too.
+    const superseded = () =>
+      gen !== this.generation || this.pendingAnswers > 0 || this.snapshot.phase === "error";
+    this.chain = this.chain.then(async () => {
+      if (gen !== this.generation) return;
+      // A start still loading may have read the queue before the change.
+      await this.loading;
+      if (superseded()) return;
+      try {
+        const queue = await this.api.queuedCards(this.fetchLimit);
+        if (superseded()) return;
+        // The prefetched card may have old states or have left the queue: `reconcile` fetches it
+        // anew. The collection's last change is no longer the answer, so its undo chip goes.
+        const slots: Slots = [...this.snapshot.slots];
+        slots[rotate(this.snapshot.active, 1)] = null;
+        this.set({ next: null, slots, lastRating: null });
+        await this.reconcile(queue, gen);
+      } catch (error) {
+        if (!superseded()) this.fail(error);
+      }
+    });
+    return this.chain;
   }
 
   /**
@@ -361,7 +405,7 @@ export class StudySession {
       if (gen !== this.generation) return;
       let saved = false;
       try {
-        const result = await this.api.answer(answer);
+        const result = await this.send(answer, queued);
         saved = true;
         // A saved answer ends the collection's redo chain, so an undone answer can't come back.
         // One that failed wrote nothing: Redo still restores the undone answer.
@@ -400,10 +444,11 @@ export class StudySession {
             history: this.snapshot.history.slice(0, kept),
             lastRating: saved ? rating : null,
           });
-        if (notAtTop(error)) {
+        if (notAtTop(error) || appErrorOf(error)?.kind === "Conflict") {
           // A rebuild put another card ahead of the one answered, or dropped it from the queues,
-          // after `reconcile` last read them (so its `answerable` flag was stale): nothing was
-          // written, so re-read from the head.
+          // after `reconcile` last read them (so its `answerable` flag was stale), or the card
+          // changed and `send` could not grade it as it is now: nothing was written, so re-read
+          // from the head.
           if (this.backstopArmed) {
             this.backstopArmed = false;
             return this.restart();
@@ -413,6 +458,28 @@ export class StudySession {
         this.fail(error);
       }
     });
+  }
+
+  /**
+   * Writes the answer. Options saved after the card was read change its states, and the core then
+   * refuses the old ones (`Conflict`) with nothing written: the same grade goes out once more with
+   * the states the card has now. Not when the card was answered elsewhere (its reps differ), which
+   * would grade it twice, or can't be answered now: the caller restarts from the head.
+   */
+  private async send(answer: CardAnswer, queued: QueuedCard): Promise<AnswerResult | undefined> {
+    try {
+      return await this.api.answer(answer);
+    } catch (error) {
+      if (appErrorOf(error)?.kind !== "Conflict") throw error;
+      const { cards } = await this.api.queuedCards(this.fetchLimit);
+      const fresh = cards.find((c) => c.card.id === answer.cardId);
+      if (!fresh?.answerable || fresh.card.reps !== queued.card.reps) throw error;
+      return this.api.answer({
+        ...answer,
+        currentState: fresh.states.current,
+        ...chosenAnswer(fresh.states, this.customFor(fresh), answer.rating),
+      });
+    }
   }
 
   /**

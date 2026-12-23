@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { toast } from "../../design/primitives/toast-store";
 import type { DeckId, OpChanges } from "../../ipc/bindings";
+import { openWindow } from "../../platform/windows";
 import { requestStudyScope } from "../study/scope";
 import type { HomeApi } from "./api";
 import { STRINGS } from "./strings";
@@ -40,6 +41,26 @@ export function useStudyDeck(
       go(null);
     },
   };
+}
+
+/** Opens Add for `id` at once; `failed` is said when no window opens. See `openWindow`. */
+export function openAddFor(id: DeckId, failed: string, suggested = false): void {
+  openWindow("add", id, suggested).catch(() => {
+    toast.show({ title: failed, kind: "error" });
+  });
+}
+
+/**
+ * "Add Cards" on a deck: Add opens for it. The deck is made current too, so a plain Add later goes
+ * to it as well. Never waited for: a sync or an export can hold the collection for a minute.
+ */
+export function addCardsTo(
+  api: Pick<HomeApi, "decksSetCurrent">,
+  id: DeckId,
+  failed: string,
+): void {
+  openAddFor(id, failed);
+  void api.decksSetCurrent(id).catch(() => null);
 }
 
 /**

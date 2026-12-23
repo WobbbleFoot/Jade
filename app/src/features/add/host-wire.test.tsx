@@ -94,7 +94,7 @@ describe("Show Duplicates", { timeout: 40_000 }, () => {
     await type(await front(), "el perro");
     await userEvent.click(await screen.findByRole("button", { name: "Show Duplicates" }, LOAD));
     await waitFor(() => {
-      expect(open).toHaveBeenCalledWith("browse", null);
+      expect(open).toHaveBeenCalledWith("browse", null, false);
     });
     cleanup();
 

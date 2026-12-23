@@ -134,6 +134,10 @@ describe("Deck options", { timeout: 20_000 }, () => {
         expect.objectContaining({
           inner: expect.objectContaining({ learnSteps: [2, 60, 1440] }) as unknown,
         }),
+        // The preset as it was read: core saves only what differs.
+        expect.objectContaining({
+          inner: expect.objectContaining({ learnSteps: [1, 10] }) as unknown,
+        }),
       );
     });
     await waitFor(() => {

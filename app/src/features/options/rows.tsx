@@ -1,6 +1,14 @@
 /** Option rows for the deck options screen: label, footnote, control and an ⓘ popover. */
 import { Info } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { FIELD_LAYOUT, FormRow } from "../../design/primitives/Field";
 import { IconButton } from "../../design/primitives/IconButton";
 import { Popover } from "../../design/primitives/Popover";
@@ -91,6 +99,9 @@ export function NumberOption({
   decimals?: number;
   disabled?: boolean | undefined;
 }) {
+  // The value this field last set. Leaving it rounds what was typed here, never a stored value
+  // that has more digits than the field shows.
+  const typed = useRef<number | null>(null);
   return (
     <OptionRow text={text} disabled={disabled}>
       <Stepper
@@ -103,8 +114,11 @@ export function NumberOption({
         format={{ maximumFractionDigits: decimals, minimumFractionDigits: decimals }}
         decrementLabel={STRINGS.decrement(text.label)}
         incrementLabel={STRINGS.increment(text.label)}
-        onValueChange={(v) => {
-          if (v !== null && v !== value) onChange(v);
+        onValueChange={(v, reason) => {
+          if (v === null || v === value) return;
+          if (reason === "input-blur" && typed.current !== value) return;
+          typed.current = v;
+          onChange(v);
         }}
       />
     </OptionRow>
@@ -129,6 +143,37 @@ export function SelectOptionRow<V extends string>({
   );
 }
 
+/** Told by each text field whether it holds text that can't be read, so can't be saved. */
+export const UnreadableContext = createContext<(field: string, unreadable: boolean) => void>(
+  () => undefined,
+);
+
+/**
+ * The draft of a field that shows `text` and commits what was typed when it loses focus. `typed`:
+ * the draft is not just `text`, which is rounded, so committing that would count as an edit. A
+ * new `text` (an undo elsewhere, new parameters) replaces the draft, unless someone is typing.
+ */
+export function useTypedText(text: string, parse: (draft: string) => { ok: boolean }) {
+  const [draft, setDraft] = useState(text);
+  const [shown, setShown] = useState(text);
+  const [focused, setFocused] = useState(false);
+  if (shown !== text) {
+    setShown(text);
+    if (!focused || draft === shown) setDraft(text);
+  }
+  const typed = draft !== text;
+  const unreadable = typed && !parse(draft).ok;
+  const tell = useContext(UnreadableContext);
+  const id = useId();
+  useLayoutEffect(() => {
+    tell(id, unreadable);
+    return () => {
+      tell(id, false);
+    };
+  }, [tell, id, unreadable]);
+  return { draft, setDraft, typed, setFocused };
+}
+
 /**
  * Steps editor ("1m 10m 1h 1d"): keeps the typed text, commits parsed minutes on blur/Enter and
  * shows an inline error for invalid steps. `preview` restates the steps (no scheduling here).
@@ -146,11 +191,11 @@ export function StepsOption({
   preview: (formatted: string) => string;
   warning?: string | null;
 }) {
-  const [draft, setDraft] = useState(() => formatSteps(steps));
+  const { draft, setDraft, typed, setFocused } = useTypedText(formatSteps(steps), parseSteps);
   const parsed = parseSteps(draft);
   const error = parsed.ok ? undefined : STRINGS.steps.invalid(parsed.bad);
   const commit = () => {
-    if (parsed.ok) {
+    if (parsed.ok && typed) {
       onChange(parsed.minutes);
       setDraft(formatSteps(parsed.minutes));
     }
@@ -164,7 +209,13 @@ export function StepsOption({
           invalid={!parsed.ok}
           spellCheck={false}
           className="w-44"
-          onBlur={commit}
+          onFocus={() => {
+            setFocused(true);
+          }}
+          onBlur={() => {
+            setFocused(false);
+            commit();
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") commit();
           }}

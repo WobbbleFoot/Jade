@@ -308,7 +308,7 @@ pub(crate) mod tests {
                 }
             }
         }
-        let expected = ["main", "add", "note-types"].map(str::to_owned);
+        let expected = ["main", "add", "deck-options", "note-types"].map(str::to_owned);
         assert_eq!(holders, Set::from(expected));
     }
 

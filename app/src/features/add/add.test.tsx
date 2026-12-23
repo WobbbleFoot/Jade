@@ -101,6 +101,13 @@ describe("helpers", () => {
     expect(pickDeck({ ...base, addToCurrent: false }, 7)).toBe(3);
     expect(pickDeck({ ...base, addToCurrent: false }, 8)).toBe(2);
     expect(pickDeck({ ...base, curDeck: 99 }, 8)).toBe(1);
+    // A filtered or missing current deck: Default, wherever it is in the list, else none.
+    const named = [
+      { id: 5, name: "Anatomy" },
+      { id: 1, name: "Default" },
+    ] as never;
+    expect(pickDeck({ ...base, decks: named, curDeck: 99 }, 8)).toBe(1);
+    expect(pickDeck({ ...base, decks: [{ id: 5 }] as never, curDeck: 99 }, 8)).toBeNull();
   });
 
   it("labels history entries without HTML", () => {

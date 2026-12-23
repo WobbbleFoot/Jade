@@ -17,7 +17,10 @@ import {
   type OpOutput,
   type Value,
 } from "../../ipc/bindings";
+import { toast } from "../../design/primitives/toast-store";
+import { onWindowTarget } from "../../platform/windows";
 import { type Result, useAsync } from "../maintenance/api";
+import { STRINGS } from "./strings";
 
 export type AddApi = Pick<
   typeof commands,
@@ -36,6 +39,7 @@ export type AddApi = Pick<
   | "configGetPreferences"
   | "collectionUndo"
   | "mediaAddFile"
+  | "windowsTarget"
 >;
 
 export const defaultApi: AddApi = commands;
@@ -43,6 +47,8 @@ export const defaultApi: AddApi = commands;
 /** Config keys: the reference collection's current deck / note type. */
 export const CUR_DECK_KEY = "curDeck";
 export const CUR_NOTETYPE_KEY = "curModel";
+/** The Default deck: where notes go when the current deck is filtered or gone (core's rule too). */
+const DEFAULT_DECK: DeckId = 1;
 /** Per note type: the deck its notes were last added to (core writes it on every add). */
 export const lastDeckKey = (notetypeId: NotetypeId) => `_nt_${notetypeId}_lastDeck`;
 /** Per deck: the note type last added to it (core writes it on every add). */
@@ -77,8 +83,11 @@ interface Base {
   decks: Deck[];
   tags: string[];
   addToCurrent: boolean;
+  /** The current deck, or the one suggested for this window. */
   curDeck: DeckId | null;
-  /** The note type the window opens with (with add-to-current on, the deck's last one). */
+  /** The deck the window was opened for ("Add Cards" on a deck), if it is one notes can go to. */
+  target: DeckId | null;
+  /** The note type the window opens with (the opening deck's last one, see `loadBase`). */
   curNotetype: NotetypeId | null;
   /** The older `athenaAddDecks` map (read-only fallback). */
   lastDecks: Record<string, number>;
@@ -131,7 +140,7 @@ function record(v: Value | null): Record<string, number> {
 }
 
 async function loadBase(api: AddApi): Promise<Result<Base>> {
-  const [nts, decks, tags, prefs, cur, curNt, last, stickyCfg] = await Promise.all([
+  const [nts, decks, tags, prefs, cur, curNt, last, stickyCfg, opened] = await Promise.all([
     api.notetypesNames(),
     api.decksGetAll(),
     api.tagsAll(),
@@ -140,22 +149,30 @@ async function loadBase(api: AddApi): Promise<Result<Base>> {
     api.configGetJson(CUR_NOTETYPE_KEY),
     api.configGetJson(LAST_DECKS_KEY),
     api.configGetJson(STICKY_KEY),
+    api.windowsTarget(),
   ]);
   if (nts.status === "error") return nts;
   if (decks.status === "error") return decks;
+  const normal = decks.data.filter((d) => "normal" in d.kind);
+  const asked = opened.status === "ok" ? opened.data : null;
+  const forDeck = normal.find((d) => d.id === asked?.deck)?.id ?? null;
   const data: Base = {
     notetypes: nts.data,
-    decks: decks.data.filter((d) => "normal" in d.kind),
+    decks: normal,
     tags: tags.status === "ok" ? tags.data.map((t) => t.name) : [],
     addToCurrent: prefs.status === "ok" ? prefs.data.addToCurrentDeck : true,
-    curDeck: cur.status === "ok" ? num(cur.data) : null,
+    // A deck only suggested (a plain Add on its page) stands in for the current one, as in Anki,
+    // where opening a deck makes it current.
+    curDeck: (asked?.suggested ? forDeck : null) ?? (cur.status === "ok" ? num(cur.data) : null),
+    target: asked?.suggested ? null : forDeck,
     curNotetype: curNt.status === "ok" ? num(curNt.data) : null,
     lastDecks: last.status === "ok" ? record(last.data) : {},
     stickyMemory: stickyCfg.status === "ok" ? stickyRecord(stickyCfg.data) : {},
   };
-  // With add-to-current on, the note type is the one last added to the opening deck, else the
-  // current one (reference: rslib/src/adding.rs defaults_for_adding, default_notetype_for_deck).
-  const deck = data.addToCurrent ? pickDeck(data, data.curNotetype ?? 0) : null;
+  // With a deck named, or add-to-current on, the note type is the one last added to the opening
+  // deck, else the current one (reference: rslib/src/adding.rs defaults_for_adding,
+  // default_notetype_for_deck).
+  const deck = data.target ?? (data.addToCurrent ? pickDeck(data, data.curNotetype ?? 0) : null);
   if (deck !== null) {
     const r = await api.configGetJson(lastNotetypeKey(deck));
     const ntid = r.status === "ok" ? num(r.data) : null;
@@ -166,7 +183,7 @@ async function loadBase(api: AddApi): Promise<Result<Base>> {
 
 /** A note type's remembered deck if it still exists as a normal deck: core's key, else the older map. */
 export function rememberedDeck(
-  base: Base,
+  base: Omit<Base, "target">,
   notetypeId: NotetypeId,
   lastDeck: number | null = null,
 ): DeckId | null {
@@ -178,18 +195,18 @@ export function rememberedDeck(
 }
 
 /**
- * The deck a new note goes to (reference behaviour of `addToCur`). `lastDeck` is the type's
- * `_nt_<id>_lastDeck` value when known.
+ * The deck a new note goes to when none was named (reference behaviour of `addToCur`). `lastDeck`
+ * is the type's `_nt_<id>_lastDeck` value when known.
  */
 export function pickDeck(
-  base: Base,
+  base: Omit<Base, "target">,
   notetypeId: NotetypeId,
   lastDeck: number | null = null,
 ): DeckId | null {
   const remembered = base.addToCurrent ? null : rememberedDeck(base, notetypeId, lastDeck);
   if (remembered !== null) return remembered;
   if (base.curDeck !== null && base.decks.some((d) => d.id === base.curDeck)) return base.curDeck;
-  return base.decks[0]?.id ?? null;
+  return base.decks.some((d) => d.id === DEFAULT_DECK) ? DEFAULT_DECK : null;
 }
 
 /** The search for notes of a type whose first field is `firstField` (core's writer: `dupe:`). */
@@ -212,7 +229,8 @@ export function plainLabel(html: string, max = 60): string {
 /**
  * The deck for a note of `notetypeId`. The same type keeps its deck; on a note type change the
  * deck stays unless add-to-current is off and the new type remembers one (reference:
- * ts/routes/editor/NoteEditor.svelte onNotetypeChange); the first note uses `pickDeck`.
+ * ts/routes/editor/NoteEditor.svelte onNotetypeChange); the first note goes to the deck the
+ * window was opened for, else uses `pickDeck`.
  */
 function deckFor(
   base: Base,
@@ -226,7 +244,7 @@ function deckFor(
     const remembered = base.addToCurrent ? null : rememberedDeck(base, notetypeId, lastDeck);
     return remembered ?? keep.deckId;
   }
-  return pickDeck(base, notetypeId, lastDeck);
+  return base.target ?? pickDeck(base, notetypeId, lastDeck);
 }
 
 export interface Draft {
@@ -385,7 +403,7 @@ function onLayout(draft: Draft, notetype: Notetype): Draft {
 }
 
 export function useAddNote(api: AddApi) {
-  const [base, reloadBase] = useAsync(() => loadBase(api), true);
+  const [base, reloadBase, , refreshBase] = useAsync(() => loadBase(api), false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [draftError, setDraftError] = useState<AppError | null>(null);
   const [check, setCheck] = useState<NoteFieldsState>("empty");
@@ -414,16 +432,44 @@ export function useAddNote(api: AddApi) {
     latestDraft.current = draft;
   }, [draft]);
 
+  // The window can be opened again, for another deck, at any time: everything is read again then,
+  // as that deck may be newer than this window. It listens first, so it misses no deck.
+  useEffect(() => {
+    let gone = false;
+    let stop: (() => void) | undefined;
+    const reread = async () => {
+      const r = await refreshBase();
+      if (r.status === "error") toast.show({ title: STRINGS.loadFailed, kind: "error" });
+    };
+    onWindowTarget(() => void reread())
+      .then(
+        (off) => {
+          if (gone) off();
+          else stop = off;
+        },
+        (error: unknown) => {
+          console.error("could not listen for the deck Add is opened for", error);
+        },
+      )
+      .then(() => (gone ? undefined : reloadBase()))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [reloadBase, refreshBase]);
+
   /**
    * Starts a note of `notetypeId` with its remembered pins, keeping tags and deck of `keep`, and
-   * its text too when it is of another note type. `fail` gets the error when it can't be read.
+   * its text too when it is of another note type. Nothing changes if `drop` says so once it has
+   * loaded, or when it can't be read: then the error is returned.
    */
   const start = async (
     notetypeId: NotetypeId,
     keep?: Draft,
-    fail: (error: AppError) => void = setDraftError,
-  ) => {
-    if (base.state !== "ok") return;
+    drop?: () => boolean,
+  ): Promise<AppError | null> => {
+    if (base.state !== "ok") return null;
     const run = ++startRun.current;
     // Only a fresh note type with add-to-current off needs its remembered deck.
     const wantsLastDeck = keep?.notetype.id !== notetypeId && !base.data.addToCurrent;
@@ -433,16 +479,13 @@ export function useAddNote(api: AddApi) {
       wantsLastDeck ? api.configGetJson(lastDeckKey(notetypeId)).catch(thrown) : null,
     ]);
     // A newer start, pick or add came first.
-    if (run !== startRun.current) return;
+    if (run !== startRun.current || drop?.()) return null;
     if (nt.status === "error" || note.status === "error" || !nt.data) {
-      fail(
-        nt.status === "error"
-          ? nt.error
-          : note.status === "error"
-            ? note.error
-            : { kind: "NotFound", message: "note type" },
-      );
-      return;
+      return nt.status === "error"
+        ? nt.error
+        : note.status === "error"
+          ? note.error
+          : { kind: "NotFound", message: "note type" };
     }
     const slots = nt.data.fields.map(slot);
     const key = String(notetypeId);
@@ -465,17 +508,59 @@ export function useAddNote(api: AddApi) {
       from && from.notetype.id !== notetypeId
         ? toOtherType(from, own)
         : { fields: values, sticky: own.map((f) => f.sticky), started: values };
-    const tags = from ? from.note.tags : note.data.tags;
+    // A blank note that starts again keeps its tags too: often they are for a whole sitting.
+    const tags = (latestDraft.current ?? keep)?.note.tags ?? note.data.tags;
     const next: Draft = {
       notetype: nt.data,
       note: { ...note.data, fields, tags },
-      deckId: deckFor(base.data, notetypeId, from, lastCfg),
+      // A deck chosen while this loaded wins over the one the note type remembers.
+      deckId:
+        from && from.deckId !== keep.deckId
+          ? from.deckId
+          : deckFor(base.data, notetypeId, from, lastCfg),
       sticky,
       started,
     };
     setDraftError(null);
     setDraft(next);
     runCheck(next.note, 0);
+    return null;
+  };
+
+  /**
+   * No note could be started, so the window says that instead. Only for a draft with nothing to
+   * lose (added, or nothing typed): it goes, so there is never typed text behind the error.
+   */
+  const showDraftError = (error: AppError) => {
+    setDraft(null);
+    setDraftError(error);
+  };
+
+  /**
+   * The base data was read: the window was opened, opened again, or tried again. With nothing
+   * typed, a note starts with the defaults. A typed one stays, and so does one with work that isn't
+   * in the draft yet (`pending`: an occlusion image, an open formula or recording). It only moves
+   * to the deck that was named, or to the default one if its own can't take notes any more.
+   */
+  const open = async (pending: () => boolean) => {
+    if (base.state !== "ok") return;
+    const { target, notetypes, curNotetype } = base.data;
+    if (target !== null) setDraft((d) => d && { ...d, deckId: target });
+    const keeps = () => {
+      const cur = latestDraft.current;
+      return cur !== null && (typed(cur) || pending());
+    };
+    if (keeps()) {
+      setDraft((d) =>
+        d && !base.data.decks.some((deck) => deck.id === d.deckId)
+          ? { ...d, deckId: pickDeck(base.data, d.notetype.id) }
+          : d,
+      );
+      return;
+    }
+    const first = notetypes.find((n) => n.id === curNotetype) ?? notetypes[0];
+    const error = first ? await start(first.id, undefined, keeps) : null;
+    if (error) showDraftError(error);
   };
 
   /**
@@ -485,7 +570,10 @@ export function useAddNote(api: AddApi) {
   const pickNotetype = (id: NotetypeId, onFailed: () => void) => {
     if (!draft || sending.current) return;
     if (id === draft.notetype.id) startRun.current++;
-    else void start(id, draft, onFailed);
+    else
+      void start(id, draft).then((error) => {
+        if (error) onFailed();
+      });
   };
 
   /** Debounced `notes_fields_check`; stale answers are dropped. */
@@ -581,8 +669,9 @@ export function useAddNote(api: AddApi) {
       );
       // Core's notes_add records the type's last deck and the deck's last note type.
       remember(draft);
-      // Stored: when the next note can't load, `start` says so and this add still succeeded.
-      await start(draft.notetype.id, draft);
+      // Stored: when the next note can't load, the window says so and this add still succeeded.
+      const error = await start(draft.notetype.id, draft);
+      if (error) showDraftError(error);
       return r;
     } finally {
       // Not before the next note: the added text is still on screen, and could be added twice.
@@ -601,6 +690,7 @@ export function useAddNote(api: AddApi) {
     adding,
     layoutRevision,
     start,
+    open,
     pickNotetype,
     setFields,
     setTags,

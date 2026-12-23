@@ -403,6 +403,33 @@ fn saving_preferences_keeps_untouched_sub_minute_values() {
     assert_eq!(usn_and_mtime(&col, "collapseTime").0, 0);
 }
 
+/// #59 for preferences: a Settings window opened before another window changed something saves
+/// only the setting the user touched.
+#[test]
+fn saving_a_windows_edits_keeps_settings_changed_meanwhile() {
+    let mut col = col();
+    let base = col.get_preferences().unwrap();
+    col.set_bool(BoolKey::Fsrs, !base.fsrs).unwrap();
+    col.set_bool(BoolKey::ApplyAllParentLimits, true).unwrap();
+    let edited = Preferences {
+        rollover: 6,
+        ..base.clone()
+    };
+    col.save_preferences_edits(edited, &base).unwrap();
+    assert_eq!(
+        col.get_preferences().unwrap(),
+        Preferences {
+            rollover: 6,
+            fsrs: !base.fsrs,
+            apply_all_parent_limits: true,
+            ..base.clone()
+        }
+    );
+    // Untouched preferences write nothing, however old they are.
+    let out = col.save_preferences_edits(base.clone(), &base).unwrap();
+    assert!(out.changes.is_empty());
+}
+
 #[test]
 fn invalid_preferences_are_rejected_without_writing() {
     let mut col = col();

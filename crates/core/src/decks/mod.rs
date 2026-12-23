@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
+use crate::edits::apply_edits;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, DeckId, Usn};
 use crate::ops::{Op, OpChanges, OpOutput};
@@ -290,9 +291,48 @@ impl Collection {
             )));
         }
         self.transact_reporting(Op::UpdateDeck, |col| {
+            let before = col.fsrs_inputs_of_deck(original.id)?;
             let changed = col.update_deck_inner(&original_name, &original, deck, new_name)?;
+            col.mark_fsrs_recompute_if_changed(before.as_slice())?;
             Ok(((), update::deck_changes(changed, true)))
         })
+    }
+
+    /// [`Self::update_deck`] for a screen that read the deck as `base` a while ago: only what
+    /// `deck` changed from `base` is saved. A rename or another setting changed meanwhile stays,
+    /// and `common` (today's counts, collapsing) is never taken from the screen. As in Anki, whose
+    /// save writes the preset and the limits onto the deck as stored
+    /// (rslib/src/deckconfig/update.rs:243-250).
+    pub fn save_deck_edits(&mut self, deck: Deck, base: &Deck) -> Result<OpOutput<()>> {
+        if deck.id != base.id {
+            return Err(AppError::invalid_input("the two versions are not one deck"));
+        }
+        let (_, mut current) = self.require_deck(deck.id)?;
+        if deck.name != base.name {
+            current.name = deck.name;
+        }
+        match (deck.kind, &base.kind, &mut current.kind) {
+            (DeckKind::Normal(edited), DeckKind::Normal(base), DeckKind::Normal(current)) => {
+                apply_edits!(
+                    NormalDeck {
+                        config_id,
+                        extend_new,
+                        extend_review,
+                        description,
+                        markdown_description,
+                        review_limit,
+                        new_limit,
+                        review_limit_today,
+                        new_limit_today,
+                        desired_retention,
+                    },
+                    edited, base => current
+                );
+            }
+            (edited, base, current) if edited != *base => *current = edited,
+            _ => {}
+        }
+        self.update_deck(current)
     }
 
     /// Renames a deck; children move with it.

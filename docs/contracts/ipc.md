@@ -66,7 +66,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `decks_get_all` | — | `Vec<Deck>` | P01.04 | All decks. |
 | `decks_tree` | — | `DeckTreeNode` | P01.04 | Hierarchy without counts (pickers). |
 | `decks_add` | name: String | `OpOutput<DeckId>` | P01.04 | Adds a deck (parents created). |
-| `decks_update` | deck: Deck | `OpOutput<()>` | P01.04 | Saves deck settings. |
+| `decks_update` | deck: Deck, base: Deck | `OpOutput<()>` | P01.04 | Saves the deck settings that differ from `base` (the deck as the screen read it), then runs a pending FSRS recompute. |
 | `decks_rename` | id: DeckId, new_name: String | `OpOutput<()>` | P01.04 | Renames a deck (children move). |
 | `decks_reparent` | ids: Vec<DeckId>, new_parent: Option<DeckId> | `OpOutput<u32>` | P01.04 | Drag & drop in the deck list. |
 | `decks_remove` | ids: Vec<DeckId>, cards: RemoveDeckCards | `OpOutput<u32>` | P01.04 | Removes decks. |
@@ -75,15 +75,15 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `decks_config_all` | — | `Vec<DeckConfigWithUse>` | P01.05 | All presets with use counts. |
 | `decks_config_for_deck` | deck_id: DeckId | `DeckConfig` | P01.05 | The preset governing a deck. |
 | `decks_config_add` | name: String | `OpOutput<DeckConfigId>` | P01.05 | Adds a preset with defaults. |
-| `decks_config_update` | config: DeckConfig | `OpOutput<()>` | P01.05 | Saves a preset. |
-| `decks_config_remove` | id: DeckConfigId | `OpOutput<()>` | P01.05 | Removes a preset (decks fall back to Default). |
+| `decks_config_update` | config: DeckConfig, base: DeckConfig | `OpOutput<()>` | P01.05 | Saves the preset options that differ from `base` (the preset as the screen read it), then runs a pending FSRS recompute. |
+| `decks_config_remove` | id: DeckConfigId | `OpOutput<()>` | P01.05 | Removes a preset (decks fall back to Default), then runs a pending FSRS recompute. |
 
 ### `config_*` — `commands/config.rs` — owner: core-storage
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `config_get_preferences` | — | `Preferences` | P01.03 | Settings window values. |
-| `config_set_preferences` | prefs: Preferences | `OpOutput<()>` | P01.03 | Saves settings window values. |
+| `config_set_preferences` | prefs: Preferences, base: Preferences | `OpOutput<()>` | P01.03 | Saves the settings window values that differ from `base` (what the window showed), then runs a pending FSRS recompute. |
 | `config_get_bool` | key: BoolKey | `bool` | P01.03 | A boolean setting. |
 | `config_set_bool` | key: BoolKey, value: bool | `OpOutput<()>` | P01.03 | Sets a boolean setting. |
 | `config_get_json` | key: String | `Option<Json>` | P01.03 | A raw JSON value (UI-only keys like savedSearches). |
@@ -186,8 +186,9 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `scheduler_custom_study` | deck_id: DeckId, request: CustomStudyRequest | `OpOutput<()>` | P12.01 | Applies Custom Study. |
 | `scheduler_fsrs_compute_params` | scope: FsrsScope, ignore_before: Option<String>, job_id: u32 | `ComputeParamsResponse` | P04.03 | Optimise FSRS parameters (not saved). |
 | `scheduler_fsrs_evaluate` | scope: FsrsScope, params: Vec<f32>, job_id: u32 | `FsrsEvaluation` | P04.03 | Evaluate parameters. |
+| `scheduler_fsrs_inputs` | — | `Vec<DeckFsrsInputs>` | OPTIONS-WINDOW C4 | What FSRS reads for each normal deck; read before a save, handed to `scheduler_fsrs_reschedule` after. |
 | `scheduler_fsrs_recompute` | scope: FsrsScope, job_id: u32 | `OpOutput<u32>` | P04.02 | Recompute memory states. |
-| `scheduler_fsrs_reschedule` | preset_id: DeckConfigId, job_id: u32 | `OpOutput<u32>` | P04.04 | Reschedule after a parameter change. |
+| `scheduler_fsrs_reschedule` | before: Vec<DeckFsrsInputs>, job_id: u32 | `OpOutput<u32>` | P04.04 | Reschedule the decks whose FSRS inputs are no longer `before`. |
 | `scheduler_fsrs_simulate` | request: SimulateWorkloadRequest, job_id: u32 | `Vec<WorkloadPoint>` | P04.04 | Workload simulation. |
 | `scheduler_custom_script_get` | — | `String` | P14.02 | Custom scheduling script. |
 | `scheduler_custom_script_set` | script: String | `OpOutput<()>` | P14.02 | Saves the custom scheduling script. |
@@ -282,8 +283,8 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `windows_open` | window: WindowKind, deck: Option<DeckId> | `()` | P09.05; OPTIONS-WINDOW b (CCR-WINDOW-TARGET) | Opens or focuses main/add/browse/note-types/settings/card-info/deck-options/stats (`index.html?window=<label>`). `deck` is the deck Add and Deck Options open for; other windows ignore it, and it is forgotten when another collection opens. |
-| `windows_target` | — | `Option<DeckId>` | OPTIONS-WINDOW b (CCR-WINDOW-TARGET) | The deck this window was last opened for, or null. Listen for `window_target_changed` before the first call. |
+| `windows_open` | window: WindowKind, deck: Option<DeckId>, suggested: bool | `()` | P09.05; OPTIONS-WINDOW b (CCR-WINDOW-TARGET, CCR-WINDOW-TARGET-2) | Opens or focuses main/add/browse/note-types/settings/card-info/deck-options/stats (`index.html?window=<label>`). `deck` is the deck Add and Deck Options open for; other windows ignore it, and it is forgotten when another collection opens. `suggested` says the deck is only the one on show (a plain Add), not one the user named: it stands in for the current deck, and nothing typed moves to it. |
+| `windows_target` | — | `Option<WindowTarget>` | OPTIONS-WINDOW b (CCR-WINDOW-TARGET-2) | The deck this window was last opened for and whether it was only suggested (`{ deck, suggested }`), or null. Listen for `window_target_changed` before the first call. |
 | `windows_cancel_quit` | — | `()` | ASK-BEFORE-LOSING (CCR-CANCEL-QUIT) | "Keep Editing": a quit that waits for this window's close is dropped. |
 | `windows_close_sync_background` | background: bool | `bool` | SYNC-CLOSE-BG-b (CCR-SYNC-CLOSE-BG-1) | Main window only (`cmds-main-shell`). `true`: hide main (window-level hide only) so its incremental close sync finishes in the background; returns `true` only when main is now hidden (false off main, on an OS that keeps the overlay, or if hiding failed). Main is destroyed 45 s later if still hidden (no job cancel). `false`: show main again (a full sync started, or destroy failed); returns `false`. |
 

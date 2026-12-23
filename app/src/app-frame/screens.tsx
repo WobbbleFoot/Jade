@@ -28,7 +28,7 @@ import {
   SquareStack,
 } from "lucide-react";
 import { type ComponentType, createElement, lazy, type ReactNode, Suspense } from "react";
-import type { ExportTarget } from "../features/import/ExportSheet";
+import type { ExportTarget } from "../features/import/target";
 import { pinnedDeck } from "../features/stats/pinned-deck";
 import type { NoteId } from "../ipc/bindings";
 import { EmptyState } from "../design/primitives/EmptyState";

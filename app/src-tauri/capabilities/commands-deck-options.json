@@ -6,6 +6,7 @@
     "deck-options"
   ],
   "permissions": [
+    "core:window:allow-close",
     "cmds-base",
     "cmds-quit",
     "cmds-window-target",

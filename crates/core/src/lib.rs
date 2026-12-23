@@ -19,6 +19,7 @@ macro_rules! stub {
 
 // Shared contract files (owner: master).
 pub mod brand;
+mod edits;
 pub mod error;
 pub mod ids;
 pub mod ops;

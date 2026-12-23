@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
+use crate::edits::apply_edits;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckId, NotetypeId, Usn};
 use crate::ops::{Op, OpChanges, OpOutput};
@@ -356,6 +357,31 @@ impl Collection {
         })
     }
 
+    /// [`Self::set_preferences`] for a window that read them as `base` a while ago: only what
+    /// `prefs` changed from `base` is saved, so a setting changed elsewhere meanwhile stays.
+    pub fn save_preferences_edits(
+        &mut self,
+        prefs: Preferences,
+        base: &Preferences,
+    ) -> Result<OpOutput<()>> {
+        let mut current = self.get_preferences()?;
+        apply_edits!(
+            Preferences {
+                rollover,
+                learn_ahead_mins,
+                time_limit_mins,
+                add_to_current_deck,
+                new_cards_ignore_review_limit,
+                apply_all_parent_limits,
+                fsrs,
+                load_balancer,
+                backups,
+            },
+            prefs, base => current
+        );
+        self.set_preferences(current)
+    }
+
     /// Saves Preferences-window settings as one undoable op.
     ///
     /// Only settings that differ from the current (effective) preferences are written, so an
@@ -428,6 +454,10 @@ impl Collection {
             for (_, key, value) in candidates.iter().filter(|(differs, ..)| *differs) {
                 let changed = col.put_config_json_if_changed(key, value)?;
                 changes = changes.merged(&config_changes(changed, affects_study_queues(key)));
+            }
+            if old.fsrs != prefs.fsrs {
+                // Deferred, as in `set_bool` (A-HOOK-FSRS).
+                col.mark_fsrs_recompute_all()?;
             }
             Ok(changes)
         })
