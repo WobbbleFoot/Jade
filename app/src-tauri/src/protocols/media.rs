@@ -544,6 +544,65 @@ mod tests {
         assert_eq!(res.headers()["content-range"], "bytes */100");
     }
 
+    /// A file of `len` bytes that takes no disk space, starting with `head`.
+    fn sparse(f: &Fixture, name: &str, head: &[u8], len: u64) {
+        std::fs::write(f.media.join(name), head).unwrap();
+        let file = File::options().write(true).open(f.media.join(name));
+        file.unwrap().set_len(len).unwrap();
+    }
+
+    /// MEDIA-RESPONSE-CAP: a package can hold a 1 GiB file in a few KB, and a card can ask for it
+    /// again and again. Whatever the request says, one answer stays under the cap and tells the
+    /// player which part it is, so the player can ask for the rest.
+    #[test]
+    fn a_huge_file_is_answered_in_bounded_parts() {
+        const CAP: u64 = 100 * 1024 * 1024;
+        const LEN: u64 = 1024 * 1024 * 1024;
+        let f = fixture("media-huge");
+        sparse(&f, "huge.mp4", b"", LEN);
+        for (range, start) in [
+            (None, 0),
+            (Some("bytes=0-"), 0),
+            (Some("bytes=7-"), 7),
+            (Some("bytes=-900000000"), LEN - 900_000_000),
+            (Some("bytes=0-1,5-6"), 0), // several ranges count as none
+        ] {
+            let res = get(&f, "jade-media://localhost/huge.mp4", range);
+            let sent = res.body().len() as u64;
+            assert!(sent <= CAP, "{range:?}: {sent} bytes in one answer");
+            assert_eq!(sent, CAP, "{range:?}");
+            assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT, "{range:?}");
+            let end = start + CAP - 1;
+            assert_eq!(
+                res.headers()["content-range"],
+                format!("bytes {start}-{end}/{LEN}").as_str()
+            );
+            assert_eq!(res.headers()["content-length"], CAP.to_string().as_str());
+            assert_eq!(res.headers()["accept-ranges"], "bytes");
+        }
+        // The last part is the short one, and ends the file.
+        let last = LEN - 10;
+        let url = "jade-media://localhost/huge.mp4";
+        let res = get(&f, url, Some(&format!("bytes={last}-")));
+        assert_eq!(res.body().len(), 10);
+        assert_eq!(
+            res.headers()["content-range"],
+            format!("bytes {last}-{}/{LEN}", LEN - 1).as_str()
+        );
+    }
+
+    /// An `<img>` never asks for the rest, so a picture as big as Anki can sync comes whole.
+    #[test]
+    fn the_biggest_file_anki_syncs_comes_whole() {
+        const ANKI_MAX: u64 = 100 * 1024 * 1024;
+        let f = fixture("media-whole");
+        sparse(&f, "big.png", b"\x89PNG\r\n\x1a\n", ANKI_MAX);
+        let res = get(&f, "jade-media://localhost/big.png", None);
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.body().len() as u64, ANKI_MAX);
+        assert!(res.headers().get("content-range").is_none());
+    }
+
     #[test]
     fn only_get_and_head() {
         let f = fixture("media-methods");

@@ -257,6 +257,28 @@ mod tests {
         }
     }
 
+    /// MEDIA-RESPONSE-CAP: on macOS the plugin listens on a fixed path in `/tmp` and doesn't check
+    /// who owns it, so another user could take it first. A source check, because building an app
+    /// with the plugin would talk to a Jade that is running on this machine.
+    #[test]
+    fn single_instance_is_not_registered_on_macos() {
+        let lib = include_str!("lib.rs");
+        let run = lib.split("\npub fn run()").nth(1).unwrap_or_default();
+        let run = run.split("\n#[cfg(test)]").next().unwrap_or_default();
+        let (before, after) = run
+            .split_once("tauri_plugin_single_instance::init")
+            .expect("run() registers single-instance");
+        assert!(!after.contains("tauri_plugin_single_instance"));
+        let block = before.rfind("\n    #[cfg(").expect("inside a cfg block");
+        assert!(
+            before[block..].starts_with("\n    #[cfg(all(desktop, not(target_os = \"macos\")))]\n    {"),
+            "{}",
+            &before[block..]
+        );
+        // What takes its place there: files opened while the app runs.
+        assert!(run.contains("tauri::RunEvent::Opened { urls }"));
+    }
+
     /// The macOS microphone prompt names the product; no other name may appear in it.
     #[test]
     fn info_plist_microphone_string_names_the_brand() {

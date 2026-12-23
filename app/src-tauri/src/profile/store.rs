@@ -294,6 +294,62 @@ pub(crate) mod tests {
         }
     }
 
+    #[cfg(unix)]
+    fn mode(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    /// MEDIA-RESPONSE-CAP: other users of the machine can't look into the data folder. (With the
+    /// usual umask, 022, the folders would be 0755.)
+    #[cfg(unix)]
+    #[test]
+    fn new_folders_are_private() {
+        let dir = TempDir::new("private-new");
+        let root = dir.path().join("data");
+        let store = ProfileStore::new(&root).unwrap();
+        store.create("Ann").unwrap();
+        for path in [&root, &root.join("profiles"), &root.join("profiles/Ann")] {
+            assert_eq!(mode(path), 0o700, "{}", path.display());
+        }
+    }
+
+    /// Folders from before are tightened at start; what other users could not do anyway, and
+    /// folders that are not a profile, stay as they are.
+    #[cfg(unix)]
+    #[test]
+    fn existing_folders_are_tightened_at_start() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new("private-old");
+        let root = dir.path().join("data");
+        let elsewhere = dir.path().join("elsewhere");
+        let profiles = root.join("profiles");
+        for (path, bits) in [
+            (&root, 0o755),
+            (&profiles, 0o775),
+            (&profiles.join("Ann"), 0o755),
+            (&profiles.join("Bob"), 0o500),
+            (&elsewhere, 0o755),
+        ] {
+            fs::create_dir_all(path).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+            if path != &profiles && path != &root {
+                fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap();
+            }
+        }
+        std::os::unix::fs::symlink(&elsewhere, profiles.join("Link")).unwrap();
+        for (path, bits) in [(&profiles, 0o775), (&root, 0o755)] {
+            fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap();
+        }
+
+        ProfileStore::new(&root).unwrap();
+        assert_eq!(mode(&root), 0o700);
+        assert_eq!(mode(&profiles), 0o700);
+        assert_eq!(mode(&profiles.join("Ann")), 0o700);
+        assert_eq!(mode(&profiles.join("Bob")), 0o500);
+        assert_eq!(mode(&elsewhere), 0o755, "a link is not followed");
+    }
+
     fn names(store: &ProfileStore) -> Vec<String> {
         store.list().unwrap().into_iter().map(|p| p.name).collect()
     }
