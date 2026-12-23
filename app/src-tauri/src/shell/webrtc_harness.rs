@@ -289,7 +289,24 @@ pub fn run(
         base_url(CARD_SCHEME),
         FRAME_PATH.trim_start_matches('/')
     );
-    let mut context = tauri::test::mock_context::<Wry, _>(Pages::new(&targets, &card_src));
+    let docs = run_page(builder, dir, Pages::new(&targets, &card_src), open)?;
+    let hits = hits.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    Ok(Observed {
+        docs,
+        hits,
+        address,
+    })
+}
+
+/// Runs an app made from `builder` on `assets` until its page calls `probe_done`, and returns the
+/// `docs` it sent.
+pub fn run_page(
+    builder: Builder<Wry>,
+    dir: &Path,
+    assets: impl Assets<Wry>,
+    open: impl FnOnce(&AppHandle<Wry>) -> Result<(), String>,
+) -> Result<Value, String> {
+    let mut context = tauri::test::mock_context::<Wry, _>(assets);
     context.config_mut().identifier = "org.example.webrtc-probe".to_owned();
     context.config_mut().app.app_directories_override =
         Some(AppDirectoriesOverride::Root(dir.to_path_buf()));
@@ -322,10 +339,5 @@ pub fn run(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
-    let hits = hits.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    Ok(Observed {
-        docs,
-        hits,
-        address,
-    })
+    Ok(docs)
 }

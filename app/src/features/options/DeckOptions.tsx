@@ -4,7 +4,7 @@
  * Subdecks) and every option section. Values come from the backend; nothing is computed here.
  */
 import { Ellipsis } from "lucide-react";
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Alert, Dialog } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -45,9 +45,12 @@ type NameDialog = null | { kind: "add" | "clone" | "rename"; value: string; fail
 
 function PresetBar({
   c,
+  title,
   onClose,
 }: {
   c: DeckOptionsController;
+  /** The window's heading, which takes focus from a Save that turned disabled. */
+  title: RefObject<HTMLHeadingElement | null>;
   onClose?: (() => void) | undefined;
 }) {
   const s = STRINGS.preset;
@@ -55,15 +58,13 @@ function PresetBar({
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [guard, setGuard] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
-  // Save turns disabled once everything is saved. If it has focus, the bar's preset picker takes
-  // it, before the browser drops it to the page (WCAG 2.4.3).
+  // Save turns disabled once everything is saved. If it has focus, the heading takes it before the
+  // browser drops it to the page (WCAG 2.4.3): a held Enter presses nothing there.
   useLayoutEffect(() => {
     const active = document.activeElement;
     if (active instanceof HTMLButtonElement && active.disabled && bar.current?.contains(active))
-      bar.current
-        .querySelector<HTMLElement>('[aria-labelledby="deck-options-preset"]')
-        ?.focus({ preventScroll: true });
-  }, [c.dirty, c.busy]);
+      title.current?.focus({ preventScroll: true });
+  }, [c.dirty, c.busy, title]);
   const presets = c.loaded?.presets ?? [];
   const preset = c.preset;
   if (!preset) return null;
@@ -181,7 +182,8 @@ function PresetBar({
       )}
       <Button
         variant="primary"
-        loading={c.busy === "saving"}
+        // Rescheduling is part of a save: Save keeps focus until all of it is done.
+        loading={c.busy === "saving" || c.busy === "rescheduling"}
         disabled={!c.dirty || c.busy !== null || c.saveBlocked}
         onClick={() => {
           void c.save();
@@ -329,6 +331,7 @@ export function DeckOptions({
 }) {
   const c = useDeckOptions(api, deckId, today);
   const w = STRINGS.window;
+  const title = useRef<HTMLHeadingElement>(null);
 
   if (c.state.state === "error") {
     return (
@@ -378,7 +381,7 @@ export function DeckOptions({
       className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-window"
       onKeyDown={onKeyDown}
     >
-      <PresetBar c={c} onClose={onClose} />
+      <PresetBar c={c} title={title} onClose={onClose} />
       {(c.error !== null || c.stale) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-separator px-5 py-2">
           {/* The first error of an action wins; a failed re-read after a landed write says so. */}
@@ -404,7 +407,9 @@ export function DeckOptions({
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-5">
           {/* The window's only title (the native title bar names the window kind, not the
               deck), at the size of Settings' tab titles (§5.6, §5.9). */}
-          <h1 className="text-section-title text-label">{w.title(c.deck.name)}</h1>
+          <h1 ref={title} tabIndex={-1} className="text-section-title text-label">
+            {w.title(c.deck.name)}
+          </h1>
           {/* Remount sections when the preset changes so step editors reset their text. */}
           <div key={c.preset.id} className="flex flex-col gap-6">
             <DailyLimits c={c} />

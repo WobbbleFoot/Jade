@@ -645,7 +645,7 @@ describe("Reviewer", () => {
       screen.getByRole("heading", { name: "Couldn’t load the next card" }),
     ).toBeInTheDocument();
     f.api.fail.queue = false;
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
     // Retry reloads asynchronously (loading → question); wait for it instead of a fixed flush.
     expect(
       await screen.findByRole("button", { name: /Show Answer/ }, { timeout: 5000 }),

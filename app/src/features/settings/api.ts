@@ -98,7 +98,7 @@ export function useSettings(api: SettingsApi) {
   const setUi = (patch: Partial<UiPrefs>) => {
     if (!data) return;
     const ui = sanitizeUiPrefs({ ...data.ui, ...patch });
-    commit(data, { ...data, ui }, () => api.configSetJson(UI_PREFS_KEY, { ...ui }));
+    commit(data, { ...data, ui }, () => api.configSetJson(UI_PREFS_KEY, { ...ui }, true));
   };
 
   return { state, reload, status, setPrefs, setUi };

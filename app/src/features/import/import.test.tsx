@@ -7,7 +7,8 @@ import { commands, type ExportScope } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { FileBridge, TransferApi } from "./api";
 import { ExportFlow, ExportSheet } from "./ExportSheet";
-import { ImportFlow } from "./ImportSheet";
+import { IMPORT_SECTIONS } from "./gallery";
+import { ImportFlow, ImportSheet } from "./ImportSheet";
 
 function fakeFiles(pick: string | null = "/in/Spanish.apkg", save: string | null = "/out/x.apkg") {
   return {
@@ -406,6 +407,16 @@ describe("Export", () => {
     expect(screen.getByRole("radio", { name: /Collection package/ })).toBeInTheDocument();
   });
 
+  it.each(["Collection package (.colpkg)", "Notes in plain text (.txt)"])(
+    "the gallery's fake save dialog ends in an export as %s (P15.06)",
+    async (format) => {
+      renderThemed(<>{IMPORT_SECTIONS.find((s) => s.id === "export-collection")?.render()}</>);
+      await userEvent.click(screen.getByRole("radio", { name: new RegExp(format.slice(0, 15)) }));
+      await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+      expect(await screen.findByText("Export complete")).toBeInTheDocument();
+    },
+  );
+
   it("does nothing when the save dialog is cancelled", async () => {
     const exportApkg = vi.fn(commands.exportApkg);
     renderThemed(<ExportFlow api={withApi({ exportApkg })} files={fakeFiles(null, null)} />);
@@ -653,4 +664,109 @@ describe("Export", () => {
     expect(await screen.findByRole("alert")).toHaveAttribute("data-error-kind", "Internal");
     expect(exportApkg).not.toHaveBeenCalled();
   });
+});
+
+/** P15.06: the pressed button leaves with its step, so focus goes to the sheet (WCAG 2.4.3). */
+describe("focus stays in the sheet when a step replaces the pressed button", () => {
+  async function pressAndFail(name: string) {
+    const button = screen.getByRole("button", { name });
+    // The sheet takes focus when it opens: let that land first.
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    });
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    const back = await screen.findByRole("button", { name: "Back" });
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    back.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("button", { name })).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+  }
+
+  it("Import", async () => {
+    renderThemed(
+      <ImportSheet open onOpenChange={vi.fn()} initialPath="/x/broken.apkg" files={fakeFiles()} />,
+    );
+    await pressAndFail("Import");
+  });
+
+  it("Export", async () => {
+    const files = fakeFiles(null, "/out/broken.apkg");
+    renderThemed(<ExportSheet open onOpenChange={vi.fn()} files={files} />);
+    await pressAndFail("Export…");
+  });
+
+  /** The save dialog's answers and the file check, held until the test gives them. */
+  async function pressBusyExport() {
+    const picks: ((path: string | null) => void)[] = [];
+    const files = fakeFiles();
+    files.pickSave.mockImplementation(() => new Promise((resolve) => picks.push(resolve)));
+    const inspect = () => Promise.resolve({ status: "ok" as const, data: "latest" as const });
+    renderThemed(
+      <ExportSheet
+        open
+        onOpenChange={vi.fn()}
+        api={withApi({ importInspectPackage: inspect })}
+        files={files}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Export…" });
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    });
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveFocus();
+    // The name without its extension is taken: the save dialog opens again.
+    picks[0]?.("/out/deck");
+    await waitFor(() => {
+      expect(picks).toHaveLength(2);
+    });
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveFocus();
+    return { button, answer: (path: string | null) => picks[1]?.(path) };
+  }
+
+  it("Export: while busy, through a reopened save dialog, to the result", async () => {
+    const { answer } = await pressBusyExport();
+    answer("/out/deck.apkg");
+    expect(await screen.findByText("Export complete")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("Export: a reopened save dialog that is cancelled leaves focus on Export…", async () => {
+    const { button, answer } = await pressBusyExport();
+    answer(null);
+    await waitFor(() => {
+      expect(button).not.toHaveAttribute("aria-busy");
+    });
+    expect(button).toHaveFocus();
+  });
+});
+
+it("Escape during an export doesn't close the sheet; its result shows, and Escape closes that (P15.06)", async () => {
+  let finish: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const exportApkg = vi.fn(async (...args: Parameters<typeof commands.exportApkg>) => {
+    await held;
+    return commands.exportApkg(...args);
+  });
+  const change = vi.fn();
+  renderThemed(
+    <ExportSheet open onOpenChange={change} api={withApi({ exportApkg })} files={fakeFiles()} />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+  await waitFor(() => {
+    expect(exportApkg).toHaveBeenCalled();
+  });
+  await userEvent.keyboard("{Escape}");
+  expect(change).not.toHaveBeenCalled();
+  finish();
+  expect(await screen.findByText("Export complete")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  expect(change).toHaveBeenCalledWith(false);
 });

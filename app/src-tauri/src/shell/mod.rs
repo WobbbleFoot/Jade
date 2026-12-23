@@ -15,6 +15,8 @@ pub mod navigation;
 pub mod open;
 pub mod webrtc;
 // Not on macOS: only `examples/webrtc_probe.rs` runs it there.
+#[cfg(test)]
+mod card_media_proof;
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod webrtc_harness;
 #[cfg(test)]

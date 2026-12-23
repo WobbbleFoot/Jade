@@ -130,15 +130,15 @@ export interface ActionOutcome {
   message: string;
   /** The queue changed (the reviewer reloads). */
   reload: boolean;
-  /** Offer Undo in the toast. */
-  undoable: boolean;
+  /** The action's own undo entry, for the toast's Undo; null offers none. */
+  undoStep: number | null;
 }
 
 type Res<T> = { status: "ok"; data: T } | { status: "error"; error: { message: string } };
 
 async function ok<T>(r: Promise<Res<T>>): Promise<T> {
   const res = await r;
-  if (res.status === "error") throw new Error(res.error.message);
+  if (res.status === "error") throw new Error(res.error.message, { cause: res.error });
   return res.data;
 }
 
@@ -172,60 +172,67 @@ export async function runCardAction(
   const flag = FLAG_ACTIONS[action];
   if (flag) {
     const next = nextFlag(flagOf(target.flags), flag);
-    await write(api.schedulerSetFlag([target.cardId], next));
+    const done = await write(api.schedulerSetFlag([target.cardId], next));
     return {
       message: next === "none" ? s.flagCleared : s.flagged(STUDY_STRINGS.flags[next]),
       reload: true,
-      undoable: true,
+      undoStep: done.undoStep,
     };
   }
   switch (action) {
-    case "buryCard":
-      await write(api.schedulerBuryOrSuspend([target.cardId], "buryUser"));
-      return { message: s.buriedCard, reload: true, undoable: true };
-    case "buryNote":
-      await write(api.schedulerBuryNotes([target.noteId]));
-      return { message: s.buriedNote, reload: true, undoable: true };
-    case "suspendCard":
-      await write(api.schedulerBuryOrSuspend([target.cardId], "suspend"));
-      return { message: s.suspendedCard, reload: true, undoable: true };
+    case "buryCard": {
+      const done = await write(api.schedulerBuryOrSuspend([target.cardId], "buryUser"));
+      return { message: s.buriedCard, reload: true, undoStep: done.undoStep };
+    }
+    case "buryNote": {
+      const done = await write(api.schedulerBuryNotes([target.noteId]));
+      return { message: s.buriedNote, reload: true, undoStep: done.undoStep };
+    }
+    case "suspendCard": {
+      const done = await write(api.schedulerBuryOrSuspend([target.cardId], "suspend"));
+      return { message: s.suspendedCard, reload: true, undoStep: done.undoStep };
+    }
     case "suspendNote": {
       const ids = await ok(api.notesCardIds(target.noteId));
-      await write(api.schedulerBuryOrSuspend(ids, "suspend"));
-      return { message: s.suspendedNote, reload: true, undoable: true };
+      const done = await write(api.schedulerBuryOrSuspend(ids, "suspend"));
+      return { message: s.suspendedNote, reload: true, undoStep: done.undoStep };
     }
     case "toggleMark": {
       // Like the reference reviewer (reviewer.py:1106-1121): read has_tag, then add or remove the
       // tag. Reading first means a failed read writes nothing, and the toast names what happened.
       const note = await ok(api.notesGet(target.noteId));
       const wasMarked = note?.tags.some((t) => t.toLowerCase() === MARKED_TAG) ?? false;
-      await write(
+      const done = await write(
         wasMarked
           ? api.browserRemoveTags([target.noteId], MARKED_TAG)
           : api.browserAddTags([target.noteId], MARKED_TAG),
       );
-      return { message: wasMarked ? s.unmarked : s.marked, reload: false, undoable: true };
+      return { message: wasMarked ? s.unmarked : s.marked, reload: false, undoStep: done.undoStep };
     }
-    case "deleteNote":
-      await write(api.notesRemove([target.noteId]));
-      return { message: s.deletedNote, reload: true, undoable: true };
+    case "deleteNote": {
+      const done = await write(api.notesRemove([target.noteId]));
+      return { message: s.deletedNote, reload: true, undoStep: done.undoStep };
+    }
     default:
       return null;
   }
 }
 
-/** Undo or redo the last collection change. */
+/** Undo or redo the last collection change; `onlyStep` undoes that entry or nothing. */
 export async function runUndo(
   api: ReviewerActionsApi,
   which: "undo" | "redo",
+  onlyStep: number | null = null,
 ): Promise<ActionOutcome & { answer: boolean }> {
-  const out = await ok(which === "undo" ? api.collectionUndo(null) : api.collectionRedo(null));
+  const out = await ok(
+    which === "undo" ? api.collectionUndo(null, onlyStep) : api.collectionRedo(null),
+  );
   const label = opLabel(out.op);
   return {
     message:
       which === "undo" ? STUDY_STRINGS.actions.undid(label) : STUDY_STRINGS.actions.redid(label),
     reload: true,
-    undoable: false,
+    undoStep: null,
     /** The change undone or redone was an answer (the session bar counts it again or not). */
     answer: out.op === "answerCard",
   };

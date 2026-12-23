@@ -193,7 +193,7 @@ describe("closing the Add window", { timeout: 30_000 }, () => {
     await screen.findByText("Add an image to start", {}, { timeout: 10_000 });
     expect(wouldLose()).toBe(false);
     await userEvent.upload(
-      screen.getByLabelText("Choose image…", { selector: "input" }),
+      screen.getByLabelText("Choose Image…", { selector: "input" }),
       new File([new Uint8Array([1])], "cat.png", { type: "image/png" }),
     );
     await held();

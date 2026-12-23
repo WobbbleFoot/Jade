@@ -3,6 +3,7 @@
  * this module with message lookups; keep the keys stable. Column headers arrive from core as
  * i18n keys (`browser.column.*`) and are resolved by `columnLabel`.
  */
+import type { Platform } from "../../design/theme";
 import { t } from "../../i18n/ns/browser";
 import type { Flag, StateSearch } from "../../ipc/bindings";
 
@@ -73,7 +74,7 @@ export const STRINGS = {
     decks: t("browser.sidebar.decks"),
     notetypes: t("browser.sidebar.notetypes"),
     tags: t("browser.sidebar.tags"),
-    hint: t("browser.sidebar.hint"),
+    hint: (platform: Platform) => t("browser.sidebar.hint", { platform }),
   },
   search: {
     label: t("browser.search.label"),

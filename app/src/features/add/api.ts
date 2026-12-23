@@ -14,6 +14,7 @@ import {
   type Notetype,
   type NotetypeId,
   type NotetypeNameIdUse,
+  type OpOutput,
   type Value,
 } from "../../ipc/bindings";
 import { type Result, useAsync } from "../maintenance/api";
@@ -516,7 +517,9 @@ export function useAddNote(api: AddApi) {
     if (base.state !== "ok") return;
     const all = { ...base.data.stickyMemory, ...stickyMemory.current, [String(id)]: pins };
     stickyMemory.current = all;
-    void api.configSetJson(STICKY_KEY, all as unknown as Value);
+    // Not undoable: Undo after an add is for the note. A failed save is dropped: the pins stay in
+    // this window, and the next save writes them all.
+    void api.configSetJson(STICKY_KEY, all as unknown as Value, false).catch(() => undefined);
   };
   /** Pins and values survive restarts (A-Q25): written to config whenever they can change. */
   const remember = (d: Draft) => {
@@ -534,11 +537,11 @@ export function useAddNote(api: AddApi) {
   };
 
   /**
-   * Adds the note; on success starts the next one (sticky fields kept) and returns its id. When
+   * Adds the note; on success starts the next one (sticky fields kept) and returns its output. When
    * core refuses it because the note type's fields changed (Conflict), nothing was added and the
    * draft is now on the new fields: `"layoutChanged"`, for the user to check and add again.
    */
-  const add = async (): Promise<Result<NoteId> | "layoutChanged" | null> => {
+  const add = async (): Promise<Result<OpOutput<NoteId>> | "layoutChanged" | null> => {
     if (draft?.deckId == null || adding) return null;
     setAdding(true);
     sending.current = true;
@@ -559,7 +562,7 @@ export function useAddNote(api: AddApi) {
       remember(draft);
       // Stored: when the next note can't load, `start` says so and this add still succeeded.
       await start(draft.notetype.id, draft);
-      return { status: "ok", data: id };
+      return r;
     } finally {
       // Not before the next note: the added text is still on screen, and could be added twice.
       sending.current = false;

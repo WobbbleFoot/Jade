@@ -251,6 +251,7 @@ impl Collection {
                 },
                 changes: OpChanges::none(),
                 op: Op::CheckDatabase,
+                undo_step: None,
             });
         }
         job.check_cancelled()?;

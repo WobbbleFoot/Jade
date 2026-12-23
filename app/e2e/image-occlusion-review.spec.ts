@@ -22,7 +22,7 @@ const FRAME_CSP = [
   "frame-src 'none'",
   "object-src 'none'",
   "form-action 'none'",
-  "base-uri 'none'",
+  "base-uri 'self'",
   "sandbox allow-scripts",
 ].join("; ");
 

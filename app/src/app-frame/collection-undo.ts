@@ -101,7 +101,7 @@ async function once(
   let result: Awaited<ReturnType<typeof commands.collectionUndo>>;
   try {
     result = await (which === "undo"
-      ? commands.collectionUndo(refuseOp)
+      ? commands.collectionUndo(refuseOp, null)
       : commands.collectionRedo(refuseOp));
   } catch (error) {
     refusedOrFailed(which, error, secondary);

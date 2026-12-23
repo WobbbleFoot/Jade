@@ -284,7 +284,7 @@ describe("Card Map: states", () => {
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(errorSentence("Db"))).toBeInTheDocument();
     expect(within(alert).getByText("Details")).toBeInTheDocument();
-    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await user.click(within(alert).getByRole("button", { name: "Try Again" }));
     await waitFor(() => {
       expect(screen.getByRole("grid", { name: "Card map" })).toBeInTheDocument();
     });
