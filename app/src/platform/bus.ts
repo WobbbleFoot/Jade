@@ -8,7 +8,7 @@
  */
 import type { Platform } from "../design/theme";
 import type { MenuAction } from "../ipc/bindings";
-import { MENU_ACTIONS, actionShortcut } from "./catalogue";
+import { MENU_ACTIONS, actionShortcut, isPageKey } from "./catalogue";
 import { actionShipped } from "./features";
 import { type KeyLike, hasCommandModifier, matchesShortcut } from "./shortcuts";
 
@@ -41,7 +41,10 @@ export interface RegisterOptions {
 export interface CommandBus {
   /** Registers a handler; returns its unregister function. */
   register(action: MenuAction, handler: ActionHandler, options?: RegisterOptions): () => void;
-  /** Runs the active handler. Returns false when nothing handled (or the handler DECLINED) it. */
+  /**
+   * Runs the active handler. Returns false when nothing handled (or the handler DECLINED) it, and
+   * when an open sheet covers what it would act on (`UNDER_A_SHEET`; never for "program").
+   */
   dispatch(action: MenuAction, source?: ActionSource): boolean;
   /** Whether a handler is registered (menus/palette can grey out the rest). */
   handles(action: MenuAction): boolean;
@@ -66,6 +69,39 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   }
   return false;
 }
+
+/** A dialog, alert or sheet is open in this window. The command palette doesn't count. */
+export const modalOpen = (): boolean =>
+  document.querySelector('[role="dialog"]:not([data-command-palette]), [role="alertdialog"]') !==
+  null;
+
+/**
+ * What a key, menu item or palette entry may still do under an open sheet (KEYS-GUARD): zoom, open
+ * another window, and Custom Study, whose handler says which sheet to close first. Everything else
+ * would act on what the sheet covers, so a new action is refused until it is listed here.
+ */
+const UNDER_A_SHEET: ReadonlySet<MenuAction> = new Set<MenuAction>([
+  "about",
+  "openAdd",
+  "openMain",
+  "openBrowseWindow",
+  "zoomIn",
+  "zoomOut",
+  "zoomReset",
+  "customStudy",
+]);
+
+/** Card actions whose key has Mod: in a text field that key edits the text (Mod+Backspace). */
+const CARD_CHORDS: ReadonlySet<MenuAction> = new Set<MenuAction>([
+  "deleteNote",
+  "flagRed",
+  "flagOrange",
+  "flagGreen",
+  "flagBlue",
+  "flagPink",
+  "flagTurquoise",
+  "flagPurple",
+]);
 
 export interface CommandBusOptions {
   /**
@@ -131,10 +167,13 @@ export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
       // A-V1-GAPS: an action this build does not ship reaches nothing, whoever sends it.
       if (!actionShipped(action)) return false;
       const context: ActionContext = { action, source };
-      for (const listener of listeners) listener(context);
+      const covered = source !== "program" && !UNDER_A_SHEET.has(action) && modalOpen();
+      if (!covered) for (const listener of listeners) listener(context);
+      // A field's own undo works in a sheet too.
       if ((action === "undo" || action === "redo") && isEditableTarget(activeElement())) {
         if (editUndo(action)) return true;
       }
+      if (covered) return false;
       const handler = handlers.get(action)?.at(-1);
       if (!handler) return false;
       try {
@@ -168,8 +207,8 @@ export interface KeyboardOptions {
   platform: Platform;
   /**
    * The native menu bar exists (Tauri on macOS/Linux): it delivers ⌘/Ctrl/⌥ shortcuts as
-   * `menu_action` events, so the keyboard layer only handles bare keys. On Windows and in the
-   * browser mock it handles everything.
+   * `menu_action` events, so the keyboard layer only handles bare keys and the keys the page owns
+   * (`isPageKey`). On Windows and in the browser mock it handles everything.
    */
   nativeMenu: boolean;
 }
@@ -222,8 +261,8 @@ export function installKeyboardShortcuts(
     for (const { action, shortcut } of bindings) {
       if (!matchesShortcut(shortcut, event, platform)) continue;
       const commandKey = hasCommandModifier(shortcut);
-      if (commandKey && nativeMenu) return;
-      if (!commandKey && isEditableTarget(event.target)) return;
+      if (commandKey && nativeMenu && !isPageKey(action)) return;
+      if ((!commandKey || CARD_CHORDS.has(action)) && isEditableTarget(event.target)) return;
       if (!bus.handles(action) && action !== "undo" && action !== "redo") return;
       if (bus.dispatch(action, "keyboard")) event.preventDefault();
       return;

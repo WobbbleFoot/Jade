@@ -328,6 +328,21 @@ describe("frame runtime", () => {
     expect(posted.filter((m) => m.type === "key")).toEqual([]);
   });
 
+  it("drops a scripted flag chord too: only a real Ctrl+1 may flag (KEYS-GUARD)", () => {
+    const { render, keys, posted, setTrusted } = setup();
+    render({ html: '<p id="p">x</p>' });
+    const chord = () =>
+      document
+        .getElementById("p")
+        ?.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true, bubbles: true }));
+    chord();
+    expect(keys).toEqual([]);
+    expect(posted.filter((m) => m.type === "key")).toEqual([]);
+    setTrusted(true);
+    chord();
+    expect(keys).toMatchObject([{ type: "key", key: "1", ctrlKey: true }]);
+  });
+
   it("forwards trusted keys on the private key channel unless typing in a field", () => {
     const { render, posted, keys, setTrusted } = setup();
     setTrusted(true);

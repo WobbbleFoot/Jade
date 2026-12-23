@@ -1,5 +1,4 @@
 {
-  "settings.advanced.devTools": "Developer tools",
   "settings.advanced.fsrs": "FSRS",
   "settings.advanced.fsrsNote": "Schedules reviews from a model of your memory. Tune it per preset in Deck Options.",
   "settings.advanced.ignoreReviewLimit": "New cards ignore the review limit",
@@ -7,7 +6,6 @@
   "settings.advanced.loadBalancerNote": "Spreads reviews evenly across days.",
   "settings.advanced.parentLimits": "Apply all parent limits",
   "settings.advanced.parentLimitsNote": "Limits of every parent deck apply when studying a subdeck.",
-  "settings.advanced.sectionDev": "Developer",
   "settings.advanced.sectionLimits": "Daily limits",
   "settings.advanced.sectionScheduler": "Scheduler",
   "settings.appearance.accent": "Accent colour",

@@ -407,7 +407,7 @@ fn submenu<R: Runtime>(
     for item in items {
         match item {
             Item::Action(action) => {
-                let accelerator = cat.shortcut(*action, os).and_then(|s| s.accelerator());
+                let accelerator = cat.accelerator(*action, os);
                 let title = cat.action_title(*action);
                 let entry = MenuItem::with_id(
                     app,

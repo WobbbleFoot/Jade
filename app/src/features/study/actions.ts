@@ -110,13 +110,15 @@ const FRAME_FORBIDDEN: readonly MenuAction[] = [
 
 /**
  * The menu action for a key that arrived from the card frame. Card JS can forge these (ADR-0006),
- * so: no Ctrl/Meta/Alt chords at all (those belong to the app's own keyboard layer) and never
- * undo, redo or delete, which reach beyond the card on screen.
+ * so: never undo, redo or delete, which reach beyond the card on screen, and no Ctrl/Meta/Alt
+ * chords (those belong to the app's own keyboard layer) but the seven flags. No native menu takes
+ * those from a focused card any more (KEYS-GUARD), and a flag can be undone.
  */
 export function frameActionForKey(e: ActionKey, platform: Platform): MenuAction | null {
-  if (e.ctrlKey || e.metaKey || e.altKey) return null;
   const action = reviewerActionForKey(e, platform);
-  return action && !FRAME_FORBIDDEN.includes(action) ? action : null;
+  if (action === null) return null;
+  if (e.ctrlKey || e.metaKey || e.altKey) return action in FLAG_ACTIONS ? action : null;
+  return FRAME_FORBIDDEN.includes(action) ? null : action;
 }
 
 export interface ActionTarget {

@@ -164,6 +164,47 @@ describe("Reviewer actions", () => {
     expect(t.calls).toEqual([]);
   });
 
+  it("a flag chord from the card frame sets the flag, and Undo takes it back (KEYS-GUARD)", async () => {
+    const t = await mount();
+    const send = connectKeyPort(
+      document.querySelector<HTMLIFrameElement>('[data-slot-role="active"] iframe'),
+    );
+    send("1", { ctrlKey: true });
+    await waitFor(() => {
+      expect(t.calls).toEqual(["flag:red:1"]);
+    });
+    const undo = (await screen.findAllByRole("button", { name: "Undo" }))[0];
+    if (!undo) throw new Error("no undo");
+    await t.user.click(undo);
+    await waitFor(() => {
+      expect(t.calls).toContain("undo");
+    });
+  });
+
+  it("no key from the card frame reaches the card behind a sheet (KEYS-GUARD)", async () => {
+    const t = await mount();
+    const send = connectKeyPort(
+      document.querySelector<HTMLIFrameElement>('[data-slot-role="active"] iframe'),
+    );
+    const sheet = document.createElement("div");
+    sheet.setAttribute("role", "dialog");
+    document.body.append(sheet);
+    try {
+      send("-");
+      send("1", { ctrlKey: true });
+      send(" ");
+      await new Promise((r) => setTimeout(r, 50));
+      expect(t.calls).toEqual([]);
+      expect(t.session.getSnapshot().phase).toBe("question");
+    } finally {
+      sheet.remove();
+    }
+    send("-");
+    await waitFor(() => {
+      expect(t.calls).toEqual(["bury:buryUser:1"]);
+    });
+  });
+
   it("the ••• menu lists actions with shortcuts and runs them", async () => {
     const onCardInfo = vi.fn();
     const t = await mount({ onCardInfo });

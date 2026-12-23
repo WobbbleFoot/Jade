@@ -3,7 +3,10 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { commands } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { MockStore } from "../../ipc/mock/base";
+import { actionShortcut, MENU_ACTIONS } from "../../platform/catalogue";
+import { hasCommandModifier } from "../../platform/shortcuts";
 import {
+  FLAG_ACTIONS,
   flagOf,
   nextFlag,
   ipcReviewerActions,
@@ -74,10 +77,41 @@ describe("frame keys are least-privilege (A-P11.04, ADR-0006)", () => {
     }
   });
 
-  it("drops every modified chord from the frame", () => {
-    expect(frameActionForKey(key("1", { ctrl: true }), "linux")).toBeNull();
-    expect(frameActionForKey(key("7", { meta: true }), "mac")).toBeNull();
+  it("allows exactly the seven flag chords (KEYS-GUARD): no menu takes them any more", () => {
+    const flags = ["Red", "Orange", "Green", "Blue", "Pink", "Turquoise", "Purple"];
+    flags.forEach((name, i) => {
+      const digit = String(i + 1);
+      expect(frameActionForKey(key(digit, { ctrl: true }), "linux")).toBe(`flag${name}`);
+      expect(frameActionForKey(key(digit, { ctrl: true }), "win")).toBe(`flag${name}`);
+      expect(frameActionForKey(key(digit, { meta: true }), "mac")).toBe(`flag${name}`);
+      // Any other modifier with it is another chord.
+      expect(frameActionForKey(key(digit, { ctrl: true, shift: true }), "linux")).toBeNull();
+      expect(
+        frameActionForKey({ ...key(digit, { ctrl: true }), altKey: true }, "linux"),
+      ).toBeNull();
+      expect(frameActionForKey(key(digit, { ctrl: true }), "mac")).toBeNull();
+    });
+  });
+
+  it("drops every other modified chord from the frame", () => {
+    for (const platform of ["mac", "win", "linux"] as const) {
+      const seen = MENU_ACTIONS.flatMap((action) => {
+        const s = actionShortcut(action, platform);
+        if (!s || !hasCommandModifier(s)) return [];
+        const pressed = {
+          key: s.key,
+          ctrlKey: s.ctrl || (platform !== "mac" && s.primary),
+          metaKey: platform === "mac" && s.primary,
+          altKey: s.alt,
+          shiftKey: s.shift,
+        };
+        const got = frameActionForKey(pressed, platform);
+        return got === null ? [] : [got];
+      });
+      expect(seen).toEqual(Object.keys(FLAG_ACTIONS));
+    }
     expect(frameActionForKey({ ...key("e"), altKey: true }, "linux")).toBeNull();
+    expect(frameActionForKey(key("e", { ctrl: true }), "linux")).toBeNull();
   });
 });
 

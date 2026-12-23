@@ -13,7 +13,8 @@ import { renderThemed } from "../design/testing";
 import { type AppSettings, AppSettingsContext } from "../features/settings/AppSettings";
 import { DEFAULT_UI_PREFS } from "../features/settings/model";
 import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "../platform";
-import { AppFrame, overlayName, sentenceName } from "./AppFrame";
+import { AppFrame, overlayName } from "./AppFrame";
+import { sentenceName } from "./unavailable";
 import { followHeading } from "./follow-heading";
 import type { Route } from "./navigation";
 import type { OverlayRegistry, ScreenContext, ScreenRegistry } from "./screens";
@@ -250,7 +251,14 @@ describe("AW-NAV-RACES 2: Build while a change away from Study waits", () => {
     await settle();
     await flush();
     expect(await screen.findByText("fake custom study 1")).toBeInTheDocument();
-    dispatch("goDecks");
+    // From a control: the stub sheet stays open to the end, and under a sheet a menu item no longer
+    // leaves the screen (KEYS-GUARD).
+    const go = (action: "goDecks" | "goBack") => {
+      act(() => {
+        bus.dispatch(action, "program");
+      });
+    };
+    go("goDecks");
     // Build while Decks waits: the user is leaving Study, so Build doesn't move them.
     fireEvent.click(screen.getByRole("button", { name: "Build" }));
     await settle();
@@ -259,10 +267,10 @@ describe("AW-NAV-RACES 2: Build while a change away from Study waits", () => {
     await flush();
     await heading("decks screen");
     expect(screen.queryByRole("heading", { name: /^study/ })).toBeNull();
-    dispatch("goBack");
+    go("goBack");
     await flush();
     await heading("study Spanish");
-    dispatch("goBack");
+    go("goBack");
     await flush();
     await heading("today screen");
   });
@@ -360,7 +368,8 @@ describe("AW-NAV-RACES 5: two same-route moves before one render", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Build" }));
       for (let i = 0; i < 30; i += 1) await Promise.resolve();
-      bus.dispatch("goToday", "menu");
+      // From a control: the sheet is still open, which stops a menu item (KEYS-GUARD).
+      bus.dispatch("goToday", "program");
       for (let i = 0; i < 30; i += 1) await Promise.resolve();
       while (queued.length > 0) {
         const batch = queued;

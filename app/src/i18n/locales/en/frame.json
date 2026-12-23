@@ -52,7 +52,7 @@
   "frame.toast.closeFirst": "Close {sheet} to open {title}.",
   "frame.toast.openDeckFirst": "Open a deck to use Custom Study.",
   "frame.toast.region": "Notifications",
-  "frame.toast.unavailable": "{title} isn't available yet.",
+  "frame.toast.unavailable": "{title} isn't available here.",
   "frame.toolbar.add": "Add",
   "frame.toolbar.back": "Back",
   "frame.toolbar.forward": "Forward",

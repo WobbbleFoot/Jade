@@ -7,6 +7,7 @@ import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { Alert } from "../../design/primitives/Dialog";
 import { MenuItem, MenuSeparator, Submenu } from "../../design/primitives/Menu";
 import type { BrowserMode, Flag, Notetype, RowState } from "../../ipc/bindings";
+import { isEditableTarget, modalOpen } from "../../platform/bus";
 import { ACTIONS } from "./actions-strings";
 import {
   DeckDialog,
@@ -303,6 +304,9 @@ export function useBulkActions({
   const onKeyDown = (e: KeyboardEvent): boolean => {
     const mod = e.metaKey || e.ctrlKey;
     if (!mod || none) return false;
+    // Text being edited, or a dialog over the list, has its own use for the key (KEYS-GUARD). Keys
+    // pressed in this component's dialogs get here too: React bubbles them out of the portal.
+    if (e.defaultPrevented || isEditableTarget(e.target) || modalOpen()) return false;
     const key = e.key.toLowerCase();
     const code = e.code;
     const run = (fn: () => void) => {

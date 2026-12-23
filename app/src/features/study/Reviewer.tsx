@@ -60,7 +60,7 @@ import {
   useTimeLimit,
 } from "./ReviewerModes";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
-import { type ActionHandler, DECLINED } from "../../platform";
+import { type ActionHandler, DECLINED, modalOpen } from "../../platform";
 import { deckPath, deckPathLead, fullDeckPath } from "./deck-path";
 import { DEFAULT_COLLAPSE_SECS, formatAnswerIntervalLong } from "./format";
 import {
@@ -771,10 +771,6 @@ function dropHandOffTabIndex(this: HTMLElement): void {
   this.removeAttribute("tabindex");
 }
 
-const modalOpen = (): boolean =>
-  document.querySelector('[role="dialog"]:not([data-command-palette]), [role="alertdialog"]') !==
-  null;
-
 /** Applies a key to the session; true when it was a reviewer key. */
 function handleStudyKey(
   session: StudySession,
@@ -1226,7 +1222,7 @@ export function Reviewer({
                 hostRef={hostRef}
                 tts={tts}
                 onKey={(k) => {
-                  if (limit.open || sheetOpen) return;
+                  if (limit.open || sheetOpen || modalOpen()) return;
                   if (!handleStudyKey(session, k, twoButton, true))
                     runActionKey(k, platform, false, true);
                 }}

@@ -493,6 +493,8 @@ Look: each slide has a `display` headline, one `lead` sentence and one primary p
 
 Shortcuts are defined once with a `Mod` key abstraction and rendered with the right glyphs (⌘⌥⇧⌃ vs Ctrl+Alt+Shift).
 
+**Who gets a key (KEYS-GUARD).** While a sheet, dialog or alert is open, a key, menu item or palette entry never acts on what it covers; only zoom, actions that open another window and Custom Study (which says what to close first) still run. In a text field, bare keys and Mod keys that act on a card (flags, Delete Note) edit the text. A Mod key that a screen also uses (`pageKey` in `actions.json`: Mod+B, Mod+F, Mod+1–7, Mod+Backspace) goes to the screen first, so its native menu item shows no shortcut on macOS and Linux; tooltips, the ••• menus and the palette still show it.
+
 ---
 
 ## 7. Accessibility (non-negotiable)

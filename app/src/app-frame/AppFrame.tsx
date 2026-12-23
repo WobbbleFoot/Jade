@@ -91,6 +91,7 @@ import { markStartup } from "./startup-marks";
 import { STRINGS } from "./strings";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
 import { useCollectionUndoFallback } from "./undo-fallback";
+import { announceUnavailable, sentenceName } from "./unavailable";
 import { useUndoMenuLabels } from "./undo-menu-store";
 import { type MenuEntry, windowsMenu } from "./windows-menu";
 
@@ -131,8 +132,6 @@ const OVERLAY_ACTIONS: Readonly<Record<OverlayId, MenuAction>> = {
   customStudy: "customStudy",
 };
 
-/** A menu title in a sentence: without the trailing "…" (or "...") that says a sheet opens. */
-export const sentenceName = (title: string) => title.replace(/\s*(…|\.\.\.)$/u, "");
 /** A sheet's name in a sentence: its action's title, as `sentenceName` gives it. */
 export const overlayName = (id: OverlayId) => sentenceName(actionTitle(OVERLAY_ACTIONS[id]));
 
@@ -552,10 +551,7 @@ export function AppFrame({
   /** Runs an action from a frame control; says so when nothing handles it yet. */
   const run = (action: MenuAction) => {
     if (!bus.dispatch(action, "program")) {
-      toast.show({
-        id: `unavailable-${action}`,
-        title: STRINGS.toast.unavailable(actionTitle(action)),
-      });
+      announceUnavailable(action);
     }
   };
 
