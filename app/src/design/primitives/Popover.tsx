@@ -75,7 +75,12 @@ export function Popover({
           sideOffset={POPOVER_OFFSET}
           className="z-50"
         >
-          <BasePopover.Popup className={cx(POPOVER_POPUP, className)} aria-label={label}>
+          {/* data-popover: not a sheet, so it stops no keys (`modalOpen`, platform/bus.ts). */}
+          <BasePopover.Popup
+            data-popover=""
+            className={cx(POPOVER_POPUP, className)}
+            aria-label={label}
+          >
             {title && <BasePopover.Title className={POPOVER_TITLE}>{title}</BasePopover.Title>}
             {children}
           </BasePopover.Popup>

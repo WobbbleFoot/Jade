@@ -216,6 +216,15 @@ const ATTACKS: [name: string, attack: () => void, focus: "box" | "card" | "app"]
     "box",
   ],
   [
+    "every key says it is Ctrl+B, which opens Browse even from the box",
+    () => {
+      Object.defineProperty(KeyboardEvent.prototype, "key", { get: () => "b" });
+      Object.defineProperty(KeyboardEvent.prototype, "code", { get: () => "KeyB" });
+      Object.defineProperty(KeyboardEvent.prototype, "ctrlKey", { get: () => true });
+    },
+    "box",
+  ],
+  [
     "every other getter lies about the event and the box",
     () => {
       const lie = (proto: object, name: string, value: unknown) => {
@@ -346,6 +355,28 @@ test.describe("a hostile card", () => {
         await page.evaluate(() => performance.getEntriesByName("jade:study:answer").length),
       ).toBe(answered);
     });
+});
+
+test("a hostile card can't turn a harmless key into a flag", async ({ page }) => {
+  await openTyping(page);
+  await expectReady(page);
+  // Outside the box, where the card's keys go to the reviewer and Ctrl+1 sets the red flag.
+  await frame(page).getByText("And what do we do now?").click();
+  const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
+  const card = await handle.contentFrame();
+  if (!card) throw new Error("no card frame");
+  await card.evaluate(() => {
+    Object.defineProperty(KeyboardEvent.prototype, "key", { get: () => "1" });
+    Object.defineProperty(KeyboardEvent.prototype, "code", { get: () => "Digit1" });
+    Object.defineProperty(KeyboardEvent.prototype, "ctrlKey", { get: () => true });
+  });
+  await page.keyboard.press("x");
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+  await expect(page.getByText(/^Flagged/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show Answer" })).toBeEnabled();
+  // The same place takes the user's own chord, so the line above is no empty check.
+  await page.keyboard.press("Control+1");
+  await expect(page.getByText("Flagged red").first()).toBeVisible();
 });
 
 // Browsers leave a gap in an underline under a letter that dips below the line: a missing "g" alone

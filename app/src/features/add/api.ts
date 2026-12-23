@@ -234,6 +234,10 @@ export interface Draft {
   movedFrom?: CarriedFields["source"];
 }
 
+/** The user typed something in the note: pins' own text and tags kept for the next note don't count. */
+export const typed = (draft: Draft): boolean =>
+  draft.note.fields.some((text, i) => text !== (draft.started[i] ?? ""));
+
 /** A field of a note type: its stable id (null for old note types), name and pin. */
 export interface FieldSlot {
   id: string | null;
@@ -385,6 +389,14 @@ export function useAddNote(api: AddApi) {
   const [layoutRevision, setLayoutRevision] = useState(0);
   const checkSeq = useRef(0);
   const checkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A closed window sends no check any more and takes no answer.
+  useEffect(
+    () => () => {
+      if (checkTimer.current !== null) clearTimeout(checkTimer.current);
+      checkSeq.current++;
+    },
+    [],
+  );
   const stickyMemory = useRef<Record<string, StickyMemory>>({});
   /** Counts starts, picks and adds: an answer for an older one is dropped. */
   const startRun = useRef(0);
@@ -398,9 +410,13 @@ export function useAddNote(api: AddApi) {
 
   /**
    * Starts a note of `notetypeId` with its remembered pins, keeping tags and deck of `keep`, and
-   * its text too when it is of another note type.
+   * its text too when it is of another note type. `fail` gets the error when it can't be read.
    */
-  const start = async (notetypeId: NotetypeId, keep?: Draft) => {
+  const start = async (
+    notetypeId: NotetypeId,
+    keep?: Draft,
+    fail: (error: AppError) => void = setDraftError,
+  ) => {
     if (base.state !== "ok") return;
     const run = ++startRun.current;
     // Only a fresh note type with add-to-current off needs its remembered deck.
@@ -413,7 +429,7 @@ export function useAddNote(api: AddApi) {
     // A newer start, pick or add came first.
     if (run !== startRun.current) return;
     if (nt.status === "error" || note.status === "error" || !nt.data) {
-      setDraftError(
+      fail(
         nt.status === "error"
           ? nt.error
           : note.status === "error"
@@ -456,11 +472,14 @@ export function useAddNote(api: AddApi) {
     runCheck(next.note, 0);
   };
 
-  /** The user picked a note type. The last pick wins; picking the one on screen stays on it. */
-  const pickNotetype = (id: NotetypeId) => {
+  /**
+   * The user picked a note type. The last pick wins; picking the one on screen stays on it. One
+   * that can't be read changes nothing: the draft stays, and `onFailed` says so.
+   */
+  const pickNotetype = (id: NotetypeId, onFailed: () => void) => {
     if (!draft || sending.current) return;
     if (id === draft.notetype.id) startRun.current++;
-    else void start(id, draft);
+    else void start(id, draft, onFailed);
   };
 
   /** Debounced `notes_fields_check`; stale answers are dropped. */

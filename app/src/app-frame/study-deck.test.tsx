@@ -99,7 +99,8 @@ const OVERLAYS: OverlayRegistry = {
         fake card info
       </div>
     ) : null,
-  customStudy: ({ open, deckId, onStudy }) =>
+  // Closes before it reports the build, as CustomStudyDialog does.
+  customStudy: ({ open, onOpenChange, deckId, onStudy }) =>
     open ? (
       <div role="dialog" aria-label="Custom Study">
         <p>{`fake custom study ${String(deckId)}`}</p>
@@ -107,6 +108,7 @@ const OVERLAYS: OverlayRegistry = {
           type="button"
           onClick={() => {
             core.current = 7;
+            onOpenChange(false);
             onStudy?.();
           }}
         >
@@ -276,7 +278,8 @@ describe("custom study from Study, round 2 (AW-REF-c3 r2)", () => {
     await user.click(await screen.findByRole("button", { name: "Build" }));
     await heading("study Custom Study Session");
     const first = session();
-    await user.click(screen.getByRole("button", { name: "Build" }));
+    customStudy();
+    await user.click(await screen.findByRole("button", { name: "Build" }));
     await waitFor(() => {
       expect(session()).not.toBe(first);
     });
@@ -353,6 +356,8 @@ describe("custom study from Study, rare paths (AW-REF-c3-EDGES)", () => {
     await user.click(await screen.findByRole("button", { name: "Build" }));
     await heading("study Custom Study Session");
     const first = session();
+    customStudy();
+    await screen.findByRole("button", { name: "Build" });
     // Focus in the old session, which the rebuild takes away (a click that doesn't move focus).
     screen.getByRole("button", { name: "End Session" }).focus();
     fireEvent.click(screen.getByRole("button", { name: "Build" }));

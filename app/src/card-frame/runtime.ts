@@ -80,8 +80,10 @@ function runScripts(root: Element, doc: Document): void {
   }
 }
 
+type NativeKey = ReturnType<typeof native.readKey>;
+
 /** A key that puts text in a field: a character (AltGr's too) or a dead key, not a shortcut. */
-function typesText(k: ReturnType<typeof native.readKey>, mac: boolean): boolean {
+function typesText(k: NativeKey, mac: boolean): boolean {
   if (k.repeat || k.metaKey) return false;
   // On macOS ⌥ types characters.
   if ((k.ctrlKey || (k.altKey && !mac)) && !k.altGraph) return false;
@@ -459,6 +461,25 @@ export function createFrameRuntime({
     postKey({ v: 1, type: "typeAnswer", value: native.inputText(box, MAX_TYPED), submit: true });
   }
 
+  /**
+   * Which of the app's two chords that work even in the type-answer box this is: Mod+B (Browse) or
+   * Mod+F (Find). Letters as in the app's `eventKey` (platform/shortcuts.ts), which the frame may
+   * not import: a Latin letter counts as itself, anything else by its place on the keyboard. The
+   * host decides again what a key may do (`frameActionForKey`). Comparisons only: a card script may
+   * have replaced the methods of strings and regular expressions (T1).
+   */
+  function appChord(k: NativeKey): "B" | "F" | null {
+    const mac = current?.platform === "mac";
+    const mod = mac ? k.metaKey : k.ctrlKey;
+    const other = mac ? k.ctrlKey : k.metaKey;
+    if (!mod || other || k.altKey || k.shiftKey || k.composing) return null;
+    const latin =
+      k.key.length === 1 && ((k.key >= "a" && k.key <= "z") || (k.key >= "A" && k.key <= "Z"));
+    const is = (lower: string, upper: string, code: string) =>
+      latin ? k.key === lower || k.key === upper : k.code === code;
+    return is("b", "B", "KeyB") ? "B" : is("f", "F", "KeyF") ? "F" : null;
+  }
+
   // T1: everything here is read through ./native.ts. Keep it so: a card script can replace any
   // built-in looked up on the page, and what is sent on `postKey` acts on the app.
   function onKey(event: KeyboardEvent): void {
@@ -470,7 +491,8 @@ export function createFrameRuntime({
       name === "textarea" ||
       name === "select" ||
       native.isContentEditable(target) === true;
-    if (!editable) {
+    const chord = appChord(k);
+    if (!editable || (chord !== null && isTypeBox(target))) {
       // F4: scripted `dispatchEvent` keys are never forwarded; only real input reaches the host.
       if (!isTrusted(event)) return;
       const idle = refused && native.activeElement(doc) === native.bodyOf(doc);
@@ -486,10 +508,13 @@ export function createFrameRuntime({
         submit(box);
         return;
       }
+      // WebView2 opens its own Find bar on Ctrl+F unless the page takes the key (KEYS-GUARD).
+      if (chord === "F") native.preventDefault(event);
       postKey({
         v: 1,
         type: "key",
         key: k.key,
+        code: k.code,
         ctrlKey: k.ctrlKey,
         metaKey: k.metaKey,
         altKey: k.altKey,

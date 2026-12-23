@@ -7,6 +7,8 @@
   ],
   "permissions": [
     "cmds-base",
+    "cmds-quit",
+    "cmds-window-target",
     "cmds-catalog-read",
     "cmds-config-write",
     "cmds-deck-config",

@@ -5,6 +5,7 @@ import { t } from "../../i18n/ns/add";
 export const STRINGS = {
   title: t("add.title"),
   notetype: t("add.notetype"),
+  notetypeFailed: t("add.notetypeFailed"),
   deck: t("add.deck"),
   noMatch: t("add.noMatch"),
   history: t("add.history"),
@@ -25,6 +26,12 @@ export const STRINGS = {
   loading: t("add.loading"),
   loadFailed: t("add.loadFailed"),
   retry: t("add.retry"),
+  leave: {
+    title: t("add.leave.title"),
+    body: t("add.leave.body"),
+    discard: t("add.leave.discard"),
+    keep: t("add.leave.keep"),
+  },
   warnings: {
     empty: t("add.warnings.empty"),
     duplicate: t("add.warnings.duplicate"),

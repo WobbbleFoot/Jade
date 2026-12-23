@@ -33,14 +33,6 @@ fn ends_with_space_or_dot(name: &str) -> bool {
     name.ends_with([' ', '.'])
 }
 
-/// Splits at the last `.` (a leading dot is part of the stem, like `.hidden`).
-fn split_extension(name: &str) -> (&str, &str) {
-    match name.rfind('.') {
-        Some(idx) if idx > 0 => (&name[..idx], &name[idx..]),
-        _ => (name, ""),
-    }
-}
-
 /// Truncates `s` to at most `max` bytes on a char boundary.
 fn truncate_bytes(s: &str, max: usize) -> &str {
     if s.len() <= max {
@@ -125,12 +117,6 @@ pub(crate) fn sha1_digest_hex(digest: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// `stem-<sha1>.ext`.
-pub(crate) fn add_hash_suffix(name: &str, hash: &str) -> String {
-    let (stem, ext) = split_extension(name);
-    format!("{stem}-{hash}{ext}")
-}
-
 /// Anki's `add_hash_suffix_to_file_stem` (anki-ref `rslib/src/media/files.rs:212-218,
 /// 243-264`): `stem-<sha1>.ext`, with the name first cut so the result fits in
 /// [`MAX_FILENAME_LENGTH`] bytes (extension at most 10 bytes, stem at most
@@ -179,7 +165,7 @@ pub(crate) fn add_data_to_folder_uniquely(
         None => name,
         Some(existing) if existing == hash => return Ok(name),
         Some(_) => {
-            let hashed = add_hash_suffix(&name, &hash);
+            let hashed = add_hash_suffix_to_file_stem(&name, &hash);
             // The hashed name is content-addressed: if present, it holds these bytes.
             if folder.join(&hashed).exists() {
                 return Ok(hashed);
@@ -232,7 +218,7 @@ pub(crate) fn trash_files(media_folder: &Path, names: &[String]) -> Result<()> {
                 fs::remove_file(&src)?;
                 continue;
             }
-            Some(_) => trash.join(add_hash_suffix(name, &hash)),
+            Some(_) => trash.join(add_hash_suffix_to_file_stem(name, &hash)),
         };
         move_file(&src, &dest)?;
     }

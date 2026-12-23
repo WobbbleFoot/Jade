@@ -227,7 +227,7 @@ fn data_safety_fuzz_csv_never_panics_and_valid_csv_still_imports() {
     let valid = "#separator:tab\n#html:true\nfront one\tback one\nfront two\tback \"two\"\n";
     let path = dir.join("in.csv");
     std::fs::write(&path, valid).unwrap();
-    let meta = col.get_csv_metadata(&path, None, None).unwrap();
+    let meta = col.get_csv_metadata(&path, None, None, None).unwrap();
     let imported = col
         .import_csv(&path, meta, &JobContext::none())
         .unwrap()
@@ -273,7 +273,7 @@ fn data_safety_fuzz_csv_never_panics_and_valid_csv_still_imports() {
             [None, Some(CsvDelimiter::Tab), Some(CsvDelimiter::Comma)][rng.random_range(0..3)];
         let result = catch_unwind(AssertUnwindSafe(|| {
             let before = counts(&cpath);
-            if let Ok(meta) = col.get_csv_metadata(&path, delim, None)
+            if let Ok(meta) = col.get_csv_metadata(&path, delim, None, None)
                 && col.import_csv(&path, meta, &JobContext::none()).is_err()
             {
                 assert_eq!(

@@ -84,6 +84,22 @@ export function replace(state: NavigationState, route: Route): NavigationState {
   };
 }
 
+/**
+ * Another collection is open: the history belonged to the closed one and goes. The screen on show
+ * stays, as a new entry, unless it names something of that collection (a deck, a search) or is
+ * Study: then it is Today.
+ */
+export function reopened(state: NavigationState): NavigationState {
+  const { screen, param } = currentRoute(state);
+  const stays = param === undefined && screen !== "study";
+  return {
+    stack: [{ screen: stays ? screen : "today" }],
+    index: 0,
+    keys: [state.nextKey],
+    nextKey: state.nextKey + 1,
+  };
+}
+
 export const canGoBack = (state: NavigationState) => state.index > 0;
 export const canGoForward = (state: NavigationState) => state.index < state.stack.length - 1;
 

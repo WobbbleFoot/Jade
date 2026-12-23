@@ -362,11 +362,17 @@ export function probeScreen(from: string, to: string): (ran: boolean) => void {
  * Times one card change in Study: start it at the card slot switch and call the stop once the
  * fade has ended (plus one frame), with `ran` false when the change was cut short or no fade ran.
  * It records only a change that ran, timed at least one frame gap and never saw the window hidden.
+ * `fadeMs` is the fade's length: with no gap timed (a slow device: at most one frame came, so nobody
+ * saw the fade), the change was one gap of the time it took, and at least that long.
  */
-export function probeCard(): (ran: boolean) => void {
+export function probeCard(): (ran: boolean, fadeMs?: number) => void {
   const probe = measureFrames();
-  return (ran) => {
-    const { hidden, ...sample } = probe.stop();
+  const began = performance.now();
+  return (ran, fadeMs = 0) => {
+    const { hidden, ...timed } = probe.stop();
+    const unseen = timed.frames === 0 && fadeMs > 0;
+    const took = Math.max(performance.now() - began, fadeMs);
+    const sample = unseen ? { worst: took, median: took, frames: 1 } : timed;
     if (!ran || hidden || sample.frames === 0) return;
     ladder.recordCard(sample);
     const lastCard = { ...sample, level: ladder.card };

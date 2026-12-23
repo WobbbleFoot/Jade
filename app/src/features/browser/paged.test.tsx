@@ -993,6 +993,8 @@ describe("paged selection is safe (apple-designer, binding)", { timeout: 20_000 
   });
 
   it("(s) a failed row is retried when the cursor comes back to it", async () => {
+    // Real work, not a late answer: 0.1 to 0.5 s of CPU each, over 1 s when the CPU is shared.
+    const busy = { timeout: 10_000 };
     const w = sortedWorld(20);
     const grid = await open(w.api);
     const user = userEvent.setup();
@@ -1000,11 +1002,11 @@ describe("paged selection is safe (apple-designer, binding)", { timeout: 20_000 
     await within(inspector()).findByText("sortField 3");
     w.failRows();
     ctrlJ(grid);
-    await within(inspector()).findByText("This item couldn’t be loaded.");
+    await within(inspector()).findByText("This item couldn’t be loaded.", {}, busy);
     w.recoverRows();
     fireEvent.keyDown(grid, { key: "ArrowDown" });
     fireEvent.keyDown(grid, { key: "ArrowUp" });
-    await within(inspector()).findByText("sortField 3");
+    await within(inspector()).findByText("sortField 3", {}, busy);
     expect(rowAt(grid, 2)).toHaveAttribute("data-active");
   });
 

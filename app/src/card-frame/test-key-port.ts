@@ -19,13 +19,14 @@ export function connectKeyPort(iframe: HTMLIFrameElement | null | undefined) {
   act(() => {
     window.dispatchEvent(ready);
   });
-  const press = (key: string, mods: { ctrlKey?: boolean } = {}) => {
+  const press = (key: string, mods: { ctrlKey?: boolean; code?: string } = {}) => {
     act(() => {
       port.onmessage?.({
         data: {
           v: 1,
           type: "key",
           key,
+          ...(mods.code === undefined ? {} : { code: mods.code }),
           ctrlKey: mods.ctrlKey ?? false,
           metaKey: false,
           altKey: false,

@@ -222,3 +222,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Anything in the frame between a real event and `postKey` is read through `card-frame/native.ts`; card scripts can replace every built-in. Test attacks with real keys (`page.keyboard`), `trace: "off"` (the recorder runs inside the frame).
 - A card can move focus to the app with `parent.focus()` or a forged second `ready`; on type-in cards `useCardKeepsKeys` sends the keys back.
 - jsdom ignores `iframe.blur()`.
+
+## TEST-FLAKES
+
+- `type-ahead.ts` is a document-level key recorder: whoever closes the palette must disarm it (AppFrame's layout effect does). A swallowed Escape in one test can come from the test before.
+- A testing-library DOM dump in a CI log is cut at a fixed length: compare where it is cut with local dumps of known states to learn the page's state.
+- Under load WebKit can run a whole fade with 0 or 1 frames: `probeCard` counts it as a miss of the fade's length.

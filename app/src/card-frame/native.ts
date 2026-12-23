@@ -40,6 +40,7 @@ export const eventTarget = getter(Event.prototype, "target");
 export const preventDefault = method(Event.prototype, "preventDefault");
 
 const key = getter(KeyboardEvent.prototype, "key");
+const code = getter(KeyboardEvent.prototype, "code");
 const keyCode = getter(KeyboardEvent.prototype, "keyCode");
 const repeat = getter(KeyboardEvent.prototype, "repeat");
 const isComposing = getter(KeyboardEvent.prototype, "isComposing");
@@ -53,6 +54,8 @@ const modifierState = method(KeyboardEvent.prototype, "getModifierState");
 export function readKey(event: KeyboardEvent) {
   return {
     key: text(key(event)),
+    /** The physical key. */
+    code: text(code(event)),
     repeat: repeat(event) === true,
     ctrlKey: ctrlKey(event) === true,
     metaKey: metaKey(event) === true,

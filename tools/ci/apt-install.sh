@@ -14,26 +14,18 @@
 # APT_DEB_DIR set, apt downloads the .debs there, so actions/cache can keep them between runs; on a
 # cache hit the install fetches only packages that changed since.
 set -uo pipefail
-mirrors=${APT_MIRRORS_FILE:-/etc/apt/apt-mirrors.txt}
-# shellcheck disable=SC2206 # a space-separated list of globs, expanded on purpose
-sources=(${APT_SOURCES:-/etc/apt/sources.list.d/*.sources /etc/apt/sources.list})
+# shellcheck source=tools/ci/apt-mirror.sh
+source "$(dirname "${BASH_SOURCE[0]}")/apt-mirror.sh"
 apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30)
 install_opts=()
 if [ -n "${APT_DEB_DIR:-}" ]; then
+  mkdir -p "$APT_DEB_DIR" # as the user: with an empty cache sudo would create ~/.cache itself, root-owned
   sudo mkdir -p "$APT_DEB_DIR/partial"
   install_opts=(-o "Dir::Cache::Archives=$APT_DEB_DIR/")
   echo "apt download dir: $APT_DEB_DIR ($(find "$APT_DEB_DIR" -maxdepth 1 -name '*.deb' | wc -l) .debs restored)"
 fi
 for attempt in 1 2 3; do
-  if [ "$attempt" -gt 1 ]; then
-    echo "switching the Ubuntu mirror to archive.ubuntu.com"
-    if [ -f "$mirrors" ]; then
-      sudo sed -i -E 's#https?://[a-z0-9.-]+\.archive\.ubuntu\.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' "$mirrors" || true
-      echo "apt mirror list now ($mirrors):"; cat "$mirrors"
-    fi
-    sudo sed -i -E 's#https?://[a-z0-9.-]*archive\.ubuntu\.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' \
-      "${sources[@]}" 2>/dev/null || true
-  fi
+  [ "$attempt" -eq 1 ] || switch_apt_mirror
   if sudo timeout 300 apt-get "${apt_opts[@]}" update \
     && sudo timeout 300 apt-get "${apt_opts[@]}" "${install_opts[@]}" install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf build-essential libssl-dev libxdo-dev; then
     if [ -n "${APT_DEB_DIR:-}" ]; then

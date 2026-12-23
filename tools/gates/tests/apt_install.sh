@@ -95,6 +95,15 @@ APT_DEB_DIR="$deb" STUB_INSTALL_OK_AT=1 bash "$SCRIPT" >"$SCRATCH/out" 2>&1 || f
 grep ' install ' "$STUB_LOG" | grep -qF -- "-o Dir::Cache::Archives=$deb/" || fail "case 5: install did not use APT_DEB_DIR"
 grep ' update' "$STUB_LOG" | grep -qF -- "Dir::Cache::Archives" && fail "case 5: update should not need the download dir"
 [ -f "$deb/x.deb" ] || fail "case 5: downloaded .deb missing"
+
+# 6. With an empty cache the user, not root, creates the download dir and its parents: a root-owned ~/.cache
+#    stopped every later step that writes there (run 51409638343). sudo here only notes whether they existed.
+reset
+mkdir -p "$SCRATCH/bin6"; new="$SCRATCH/home/.cache/debs"
+printf '#!/bin/sh\n[ "$1" = mkdir ] && { [ -d "%s" ] && echo user >>"%s" || echo root >>"%s"; }\nexec "%s" "$@"\n' \
+  "$new" "$SCRATCH/who" "$SCRATCH/who" "$(command -v sudo)" >"$SCRATCH/bin6/sudo"; chmod +x "$SCRATCH/bin6/sudo"
+PATH="$SCRATCH/bin6:$PATH" APT_DEB_DIR="$new" STUB_INSTALL_OK_AT=1 bash "$SCRIPT" >"$SCRATCH/out" 2>&1 || fail "case 6: exit $? ($(cat "$SCRATCH/out"))"
+[ "$(cat "$SCRATCH/who")" = user ] || fail "case 6: sudo created the download dir's parents"
 [ -e "$deb/partial" ] && fail "case 5: partial/ left in the cache dir"
 [ -e "$deb/lock" ] && fail "case 5: lock left in the cache dir"
 

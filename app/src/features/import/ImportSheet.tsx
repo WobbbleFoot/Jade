@@ -18,14 +18,18 @@ import type {
   NoteId,
   UpdateCondition,
 } from "../../ipc/bindings";
+import { collectionEpoch, useCollectionEpoch } from "../../ipc/collection-epoch";
+import { interrupted } from "../maintenance/api";
 import { useJob } from "../maintenance/useJob";
-import { defaultApi, type FileBridge, type TransferApi, tauriFiles } from "./api";
+import { defaultApi, type FileBridge, type Result, type TransferApi, tauriFiles } from "./api";
 import { CsvOptions } from "./CsvOptions";
 import { Group, SelectRow, ToggleRow } from "./controls";
 import {
   baseName,
   idOutOfRange,
+  isBackupFailure,
   isKindMergeConflict,
+  isNotUtf8,
   DEFAULT_APKG_OPTIONS,
   detectKind,
   type ImportKind,
@@ -51,7 +55,13 @@ export interface ImportProps {
 }
 
 /** What a finished import produced. */
-export type ImportOutcome = { kind: "log"; log: ImportLog } | { kind: "replaced"; cards: number };
+export type ImportOutcome =
+  | {
+      kind: "log";
+      log: ImportLog;
+      /** The collection it went into (`collectionEpoch`). */ into: number;
+    }
+  | { kind: "replaced"; cards: number };
 
 export function ImportSheet({
   open,
@@ -94,6 +104,32 @@ export function ImportFlow({
     };
   }, []);
 
+  // Another profile or a restore. A running job stays, and so does a restore's result (the restore
+  // is what opened the collection). Everything else goes: a finished log names notes of the closed
+  // collection. The steps below are keyed on the epoch, so they read the new one's decks and types.
+  const epoch = useCollectionEpoch();
+  const shownEpoch = useRef(epoch);
+  useLayoutEffect(() => {
+    if (shownEpoch.current === epoch) return;
+    shownEpoch.current = epoch;
+    if (job.state === "running" || (job.state === "ok" && job.data.kind === "replaced")) return;
+    reset();
+    if (job.state !== "ok") return;
+    // That file is done with: the sheet waits for another one.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- once per collection opened, before paint
+    setPath(null);
+    onTaken?.(false);
+  }, [epoch, job, reset, onTaken]);
+  /** Runs `send` in the collection the user pressed Import in, or not at all. */
+  const start = (send: (jobId: number, into: number) => Promise<Result<ImportOutcome>>) => {
+    const into = collectionEpoch();
+    void run((jobId) =>
+      collectionEpoch() === into
+        ? send(jobId, into)
+        : Promise.resolve(interrupted<ImportOutcome>("another collection was opened")),
+    );
+  };
+
   const choose = async () => {
     onTaken?.(true);
     let file: string | null = null;
@@ -129,7 +165,7 @@ export function ImportFlow({
         outcome={job.data}
         api={api}
         files={files}
-        onBrowse={onBrowse}
+        onBrowse={job.data.kind === "log" && job.data.into !== epoch ? undefined : onBrowse}
         onDone={onClose}
       />
     );
@@ -193,49 +229,54 @@ export function ImportFlow({
   if (kind === "apkg") {
     return (
       <ApkgStep
+        key={epoch}
         {...common}
-        onImport={(options) =>
-          void run(async (jobId) => {
+        onImport={(options) => {
+          start(async (jobId, into) => {
             const r = await api.importApkg(path, options, jobId);
             return r.status === "ok"
-              ? { status: "ok", data: { kind: "log", log: r.data.output } }
+              ? { status: "ok", data: { kind: "log", log: r.data.output, into } }
               : r;
-          })
-        }
+          });
+        }}
       />
     );
   }
   if (kind === "csv") {
     return (
       <CsvStep
+        key={epoch}
         {...common}
-        onImport={(meta) =>
-          void run(async (jobId) => {
+        onImport={(meta) => {
+          start(async (jobId, into) => {
             const r = await api.importCsv(path, meta, jobId);
             return r.status === "ok"
-              ? { status: "ok", data: { kind: "log", log: r.data.output } }
+              ? { status: "ok", data: { kind: "log", log: r.data.output, into } }
               : r;
-          })
-        }
+          });
+        }}
       />
     );
   }
   return (
     <ColpkgStep
+      key={epoch}
       {...common}
-      onImport={() =>
-        void run(async (jobId) => {
+      onImport={() => {
+        start(async (jobId) => {
           const r = await api.importColpkg(path, jobId);
           return r.status === "ok"
             ? { status: "ok", data: { kind: "replaced", cards: r.data } }
             : r;
-        })
-      }
+        });
+      }}
     />
   );
 }
 
 function errorBody(error: AppError): string {
+  if (isBackupFailure(error)) return S.backupFailed;
+  if (isNotUtf8(error)) return S.notUtf8;
   if (isKindMergeConflict(error)) return S.kindMergeConflict;
   const object = idOutOfRange(error);
   if (object === null) return S.errorBody;
@@ -383,6 +424,8 @@ function CsvStep({
     <div className="flex max-h-[70vh] min-h-0 flex-col gap-4">
       {header}
       <CsvOptions
+        // Another file starts from its own metadata, not from the last one's choices.
+        key={path}
         path={path}
         api={api}
         footer={(meta) => (

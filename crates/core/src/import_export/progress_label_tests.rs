@@ -82,7 +82,7 @@ fn labels_of_every_import_and_export() -> BTreeSet<String> {
     .unwrap();
     let input = dir.file("in.txt");
     std::fs::write(&input, "one\ttwo\nthree\tfour\n").unwrap();
-    let meta = col.get_csv_metadata(&input, None, None).unwrap();
+    let meta = col.get_csv_metadata(&input, None, None, None).unwrap();
     col.import_csv(&input, meta, &job).unwrap();
 
     let restore_root = dir.path().join("restore");

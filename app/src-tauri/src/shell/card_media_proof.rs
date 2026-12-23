@@ -62,19 +62,24 @@ frame.src = __FRAME__;
 document.body.appendChild(frame);
 </script></body></html>"#;
 
-/// The built frontend, with the page above as the window's own.
-struct Built {
+/// The built frontend, with a test's own `pages` in front of it.
+pub(super) struct Built {
     dist: PathBuf,
-    top: String,
+    pages: Vec<(&'static str, String)>,
 }
 
 impl Built {
-    fn new() -> Self {
+    /// `needs` is a file the test can't do without.
+    pub(super) fn with(needs: &str, pages: Vec<(&'static str, String)>) -> Self {
         let dist = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../dist");
         assert!(
-            dist.join(FRAME_ASSET.trim_start_matches('/')).is_file(),
-            "NOT MEASURED: no built card frame, run `pnpm -C app exec vite build` first"
+            dist.join(needs.trim_start_matches('/')).is_file(),
+            "NOT MEASURED: no built {needs}, run `pnpm -C app exec vite build` first"
         );
+        Built { dist, pages }
+    }
+
+    fn new() -> Self {
         let payload = json!({
             "html": CARD_HTML, "css": "", "side": "question", "ord": 0, "theme": "light",
             "platform": "linux", "fontScale": 1, "autoplay": true, "seq": 1,
@@ -86,14 +91,14 @@ impl Built {
         let top = TOP_PAGE
             .replace("__PAYLOAD__", &script_safe(payload))
             .replace("__FRAME__", &script_safe(json!(frame)));
-        Built { dist, top }
+        Built::with(FRAME_ASSET, vec![("/index.html", top)])
     }
 }
 
 impl<R: Runtime> Assets<R> for Built {
     fn get(&self, key: &AssetKey) -> Option<Cow<'_, [u8]>> {
-        if key.as_ref() == "/index.html" {
-            return Some(Cow::Borrowed(self.top.as_bytes()));
+        if let Some((_, page)) = self.pages.iter().find(|(path, _)| *path == key.as_ref()) {
+            return Some(Cow::Borrowed(page.as_bytes()));
         }
         let path = self.dist.join(key.as_ref().trim_start_matches('/'));
         std::fs::read(path).ok().map(Cow::Owned)
@@ -117,7 +122,7 @@ fn observe(scenario: &str, builder: Builder<Wry>) -> Value {
     let builder = builder
         .manage(profile_with_media(&dir, &files))
         .any_thread();
-    let seen = run_page(builder, dir.path(), Built::new(), |app| {
+    let seen = run_page(builder, dir.path(), Built::new(), None, |app| {
         open_hidden(app, true)
     })
     .unwrap();

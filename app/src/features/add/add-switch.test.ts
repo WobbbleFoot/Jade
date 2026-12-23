@@ -500,3 +500,25 @@ describe("changing the note type keeps the text (ADD-SWITCH-KEEPS-TEXT)", () => 
     ]);
   });
 });
+
+it("a field check still waiting when the window closes is never sent", async () => {
+  const notesFieldsCheck = vi.fn(() => ok("normal" as const));
+  const api = { ...makeApi(), notesFieldsCheck };
+  const { result, unmount } = renderHook(() => useAddNote(api));
+  await waitFor(() => {
+    expect(result.current.base.state).toBe("ok");
+  });
+  await act(() => result.current.start(BASIC));
+  vi.useFakeTimers();
+  try {
+    act(() => {
+      result.current.setFields(["typed", ""]);
+    });
+    unmount();
+    notesFieldsCheck.mockClear();
+    vi.advanceTimersByTime(1000);
+    expect(notesFieldsCheck).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});

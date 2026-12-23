@@ -229,7 +229,7 @@ describe("General settings on the next launch", () => {
     expect(await screen.findByText(/^deck screen \d+$/)).toBeInTheDocument();
   });
 
-  it("On launch, show: Decks (the default)", async () => {
+  it("On launch, show: Today (the default)", async () => {
     await commands.decksSetCurrent(1);
     await tomorrow(frame(memoryStorage()));
     expect(screen.getByText("today screen")).toBeInTheDocument();
