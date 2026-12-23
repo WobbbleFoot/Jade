@@ -28,6 +28,7 @@ import {
   stackValues,
   xBand,
   yScale,
+  yTicks,
   type ChartDatum,
 } from "./scales";
 
@@ -49,6 +50,32 @@ describe("scales", () => {
     expect(y(0)).toBe(200 - MARGINS.bottom);
     expect(y(12)).toBe(MARGINS.top);
     expect(yScale([], true, 200).domain()).toEqual([0, 1]);
+  });
+
+  const ticksOf = (data: ChartDatum[]) => yTicks(yScale(data, true, 200), data);
+
+  it("counts get whole-number ticks only (R4-6)", () => {
+    expect(ticksOf([])).toEqual([0, 1]);
+    expect(ticksOf([d("a", 0)])).toEqual([0, 1]);
+    expect(ticksOf([d("a", 1)])).toEqual([0, 1]);
+    expect(ticksOf([d("a", 1, 1)])).toEqual([0, 1, 2]);
+    for (let n = 1; n <= 300; n++) {
+      const ticks = ticksOf([d("a", n)]);
+      expect(ticks.every(Number.isInteger)).toBe(true);
+      expect(ticks.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it("values that are fractions keep their fraction ticks (R4-6)", () => {
+    expect(ticksOf([d("a", 0.9), d("b", 0)])).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1]);
+    expect(ticksOf([d("a", 1.5)])).toEqual([0, 0.5, 1, 1.5]);
+  });
+
+  it("short tick labels never repeat on one axis (R4-2)", () => {
+    for (let n = 10_000; n < 50_000_000; n = Math.ceil(n * 1.013)) {
+      const labels = ticksOf([d("a", n)]).map(M.formatCompact);
+      expect(new Set(labels).size, `${String(n)}: ${labels.join(" ")}`).toBe(labels.length);
+    }
   });
 
   it("stacks bottom-up and ignores negatives", () => {
