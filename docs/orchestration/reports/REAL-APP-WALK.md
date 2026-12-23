@@ -94,3 +94,4 @@ Skills loaded: tdd, tauri-debugging, verification-before-completion.
 - **None of this has run against a build of c7b81ebb.** Quick gate: PASS G0 G8, SKIP G1.
 - Finding 1's cause is proven on the ba2f941a build, with a scratch library that logs GTK calls (nothing of it is in the repo). Two runs that logged each window's address, 23 Deck Options openings: the 4 at the address of a closed window got no menu bar and no shortcuts, the 19 at a new address got both.
 - Finding 2's cause is proven the same way: the saved size is the whole GDK window with shadow and title bar (812x769 for a 760x680 window) and is restored as the size without them, so it grows 52x89 each time; near the screen's size mutter maximizes the window.
+- In a third such run one new window never got the keyboard, so its shortcut failed for another reason. The walk's check now waits for the keyboard first; some of the 7 of 8 sessions above may have been this. Not seen again, cause unknown.

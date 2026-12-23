@@ -356,6 +356,8 @@ scenario("4b a window opened again", (check, app) => {
   const open = async () => {
     await app.newWindow(() => app.click("Options"));
     await app.sees("Options for");
+    // A window without the keyboard gets no shortcut either, which says nothing about its menu.
+    await soon("the keyboard in the new window", () => app.wd.exec("return document.hasFocus()"));
   };
 
   check("4b it has the size it had", async () => {
