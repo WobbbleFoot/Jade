@@ -81,8 +81,9 @@ describe("image occlusion card script", () => {
   describe("the container takes the picture's shape", () => {
     function set(width: number, height: number, display: string) {
       page(RECT);
-      const box = document.getElementById("image-occlusion-container") as HTMLElement;
-      const img = box.querySelector("img") as HTMLImageElement;
+      const box = document.getElementById("image-occlusion-container");
+      const img = box?.querySelector("img");
+      if (!box || !img) throw new Error("no picture");
       box.style.display = display;
       Object.defineProperties(img, {
         complete: { value: true },

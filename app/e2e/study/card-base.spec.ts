@@ -104,7 +104,10 @@ addEventListener("message", (e) => {
   if (e.source !== f.contentWindow) return;
   const m = e.data || {};
   if (m.type === "ready") f.contentWindow.postMessage({ v: 1, type: "render", payload: ${safe(payload)} }, "*");
-  if (m.type === "drawn" || m.type === "resize") { __heights.push(m.height); f.style.height = m.height + "px"; }
+  if (m.type !== "drawn" && m.type !== "resize") return;
+  // The sizes before the card is drawn (an empty page, a picture still loading) don't count.
+  if (m.type === "drawn" || __heights.length) __heights.push(m.height);
+  f.style.height = m.height + "px";
 });
 document.body.appendChild(f);
 </script></body></html>`,
@@ -112,7 +115,7 @@ document.body.appendChild(f);
   );
   await page.goto("/__card-base/top.html");
   await expect.poll(() => heights(page).then((h) => h.length)).toBeGreaterThan(0);
-  const frame = await (await page.locator("iframe").elementHandle())?.contentFrame();
+  const frame = await (await page.locator("iframe").elementHandle()).contentFrame();
   if (!frame) throw new Error("no card frame");
   return frame;
 }
@@ -201,7 +204,7 @@ for (const fontScale of [1, 1.5])
     await frame.evaluate(
       () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
     );
-    expect(new Set(await heights(page)).size).toBe(1);
+    expect(await heights(page)).toEqual([expect.any(Number)]);
   });
 
 test("a deck's own picture and icon sizes win", async ({ page }) => {
@@ -261,7 +264,7 @@ test("a wide table and a long code line scroll inside the card; ones that fit ar
   ]);
   expect(await styleOf(frame, "#small", "display")).toBe("table");
   expect(await styleOf(frame, "#short", "overflow-x")).toBe("visible");
-  expect(new Set(await heights(page)).size).toBe(1);
+  expect(await heights(page)).toEqual([expect.any(Number)]);
 });
 
 const COLORS = {
