@@ -175,10 +175,12 @@ fn a_new_profile_still_opens() {
     st.close().unwrap();
     drop(st);
 
-    // Both folders thrown away by hand: the index still lists them as opened.
+    // Both folders thrown away by hand, and the user makes them again: the index still lists
+    // them as opened.
     std::fs::remove_dir_all(dir.path().join("profiles")).unwrap();
     let st = launch(&dir);
-    assert_eq!(st.open_on_launch().unwrap(), DEFAULT_PROFILE);
+    st.create(DEFAULT_PROFILE).unwrap();
+    st.open(DEFAULT_PROFILE).unwrap();
     st.create("Third").unwrap();
     st.rename("Third", "Second").unwrap();
     st.open("Second").unwrap();
@@ -335,7 +337,77 @@ fn a_refused_rename_leaves_the_profile_open() {
     }
 }
 
-// `profiles.json` only says which profile to open next: failing to write it stops nothing.
+// A folder that was only moved, or a disk that isn't mounted: a launch is not the user starting over.
+#[test]
+fn a_used_profile_whose_folder_is_gone_is_not_made_anew() {
+    for others in [false, true] {
+        let dir = used_profile("folder-gone");
+        if others {
+            launch(&dir).create("Other").unwrap();
+        }
+        let away = dir.path().join("moved away");
+        std::fs::rename(folder(&dir, DEFAULT_PROFILE), &away).unwrap();
+        let index = std::fs::read(dir.path().join(INDEX_FILE)).unwrap();
+
+        for _ in 0..2 {
+            let st = launch(&dir);
+            let err = st.open_on_launch().unwrap_err();
+            assert_eq!(reason(&err), "missing", "{}", err.message);
+            assert_eq!(st.current().unwrap(), None);
+        }
+        assert!(!folder(&dir, DEFAULT_PROFILE).exists());
+        assert_eq!(std::fs::read(dir.path().join(INDEX_FILE)).unwrap(), index);
+
+        std::fs::rename(&away, folder(&dir, DEFAULT_PROFILE)).unwrap();
+        let st = launch(&dir);
+        assert_eq!(st.open_on_launch().unwrap(), DEFAULT_PROFILE);
+        assert!(has_deck(&st));
+    }
+}
+
+#[test]
+fn a_profile_is_removed_whole_or_not_at_all() {
+    let dir = used_profile("removed");
+    let st = launch(&dir);
+    st.create("Second").unwrap();
+    st.open("Second").unwrap();
+    let profiles = dir.path().join("profiles");
+    let entries = || {
+        let mut names: Vec<_> = std::fs::read_dir(&profiles)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+
+    // Nothing is half removed: with an index that can't be written the profile stays.
+    let blocker = dir.path().join(format!("{INDEX_FILE}.tmp"));
+    std::fs::create_dir(&blocker).unwrap();
+    st.remove(DEFAULT_PROFILE).unwrap_err();
+    assert_eq!(entries(), ["Second", DEFAULT_PROFILE]);
+    std::fs::remove_dir(&blocker).unwrap();
+
+    st.remove(DEFAULT_PROFILE).unwrap();
+    assert_eq!(entries(), ["Second"]);
+}
+
+// Core tries a file with a `-journal` on a copy first; a killed start leaves that copy.
+#[test]
+fn an_old_trial_copy_is_deleted() {
+    let dir = used_profile("trial-copy");
+    let profile = folder(&dir, DEFAULT_PROFILE);
+    let old = profile.join("collection.db.check-123");
+    std::fs::create_dir(&old).unwrap();
+    std::fs::write(old.join("collection.db"), "a copy").unwrap();
+    std::fs::write(profile.join("collection.db.check-list.txt"), "not ours").unwrap();
+    launch(&dir).open_on_launch().unwrap();
+    assert!(!old.exists());
+    assert!(profile.join("collection.db.check-list.txt").exists());
+}
+
+// Failing to write `profiles.json` never closes the profile. A rename it can't record is undone:
+// the next start would look for the old name.
 #[test]
 fn an_unwritable_index_does_not_close_the_profile() {
     let dir = TempDir::new("index");
@@ -345,9 +417,10 @@ fn an_unwritable_index_does_not_close_the_profile() {
     add_notes(&st, 5);
     std::fs::create_dir(dir.path().join(format!("{INDEX_FILE}.tmp"))).unwrap();
 
-    st.rename(DEFAULT_PROFILE, "Main").unwrap();
-    assert_eq!(st.current().unwrap().as_deref(), Some("Main"));
+    st.rename(DEFAULT_PROFILE, "Main").unwrap_err();
+    assert_eq!(st.current().unwrap().as_deref(), Some(DEFAULT_PROFILE));
     assert!(has_deck(&st));
+    assert!(!folder(&dir, "Main").exists());
     st.open("Second").unwrap();
     assert_eq!(st.current().unwrap().as_deref(), Some("Second"));
 }
@@ -367,4 +440,23 @@ fn a_failed_case_rename_puts_the_folder_back() {
         assert_eq!(st.current().unwrap().as_deref(), Some("user"));
         assert!(has_deck(&st));
     }
+}
+
+#[test]
+fn a_delete_that_was_cut_off_is_finished_at_the_next_start() {
+    let dir = used_profile("cut-off");
+    let store = ProfileStore::new(dir.path()).unwrap();
+    store.create("Second").unwrap();
+    let hidden = store.remove(DEFAULT_PROFILE).unwrap();
+    assert!(hidden.join("collection.db").exists());
+    let names: Vec<_> = store.list().unwrap().into_iter().map(|p| p.name).collect();
+    assert_eq!(names, ["Second"]);
+    // A second one, while the first is still there.
+    store.create("Third").unwrap();
+    assert_ne!(store.remove("Third").unwrap(), hidden);
+
+    store.delete_removed();
+    assert!(!hidden.exists());
+    let left = std::fs::read_dir(dir.path().join("profiles")).unwrap();
+    assert_eq!(left.count(), 1);
 }

@@ -117,7 +117,8 @@ impl AppState {
         self.0.store.dir(&name)
     }
 
-    /// Launch: creates [`DEFAULT_PROFILE`] on first run, then opens the last used profile.
+    /// Launch: creates [`DEFAULT_PROFILE`] on first run, then opens the last used profile. One
+    /// whose folder is gone fails as `missing`; only the user decides to start over.
     pub fn open_on_launch(&self) -> Result<String, AppError> {
         let name = match self.0.store.last_used()? {
             Some(name) => name,
@@ -170,17 +171,26 @@ impl AppState {
 
     fn open_profile(&self, name: &str) -> Result<OpenProfile, AppError> {
         let dir = self.0.store.dir(name)?;
+        let new = self.0.store.is_new(name)?;
         if !dir.is_dir() {
-            return Err(AppError::not_found(format!("no profile named \"{name}\""))
-                .with_details(serde_json::json!({ "profile": name })));
+            let details = if new {
+                serde_json::json!({ "profile": name })
+            } else {
+                serde_json::json!({ "profile": name, "reason": "missing" })
+            };
+            return Err(
+                AppError::not_found(format!("no profile folder named \"{name}\""))
+                    .with_details(details),
+            );
         }
         let lock = CollectionLock::acquire(&dir).map_err(|err| match err.details {
             Some(_) => err,
             None => err.with_details(serde_json::json!({ "reason": "unreadable" })),
         })?;
+        self.0.store.delete_trial_copies(name)?;
         let col = CollectionBuilder::new(self.0.store.collection_path(name)?)
             .clock(self.0.clock.clone())
-            .create(self.0.store.is_new(name)?)
+            .create(new)
             .build()?;
         Ok(OpenProfile {
             name: name.to_owned(),
@@ -249,7 +259,17 @@ impl AppState {
     }
 
     /// Deletes a profile. The open profile cannot be removed (switch first).
+    ///
+    /// The folder only gets a hidden name while the slot is locked. Deleting it can take long, and
+    /// what is left is deleted at the next start.
     pub fn remove(&self, name: &str) -> Result<(), AppError> {
+        let hidden = self.take_out(name)?;
+        let deleted = std::fs::remove_dir_all(hidden).map_err(AppError::from);
+        log_failed("delete the removed profile", deleted);
+        Ok(())
+    }
+
+    fn take_out(&self, name: &str) -> Result<std::path::PathBuf, AppError> {
         let slot = self.slot()?;
         if slot.open.as_ref().is_some_and(|p| p.name == name) {
             return Err(

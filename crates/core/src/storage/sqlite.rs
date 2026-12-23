@@ -12,7 +12,7 @@ use rusqlite::{Connection, ErrorCode, OpenFlags};
 use unicase::UniCase;
 
 use super::checkpointer::{
-    Checkpointer, JOURNAL_SIZE_LIMIT_BYTES, Policy, WAL_AUTOCHECKPOINT_PAGES,
+    Checkpointer, JOURNAL_SIZE_LIMIT_BYTES, Policy, WAL_AUTOCHECKPOINT_PAGES, committed_frames,
 };
 use super::{APP_SCHEMA_VERSION, SqliteStorage};
 use crate::error::{AppError, Result};
@@ -76,7 +76,7 @@ fn file_len(path: &Path) -> Result<u64> {
 
 /// Adds `details.reason` to an error of opening a collection, unless it has one: `missing`,
 /// `damaged`, `inUse`, `newer` (a newer app wrote it) or `unreadable` (the disk or the folder).
-pub(super) fn with_reason(mut err: AppError, reason: &str) -> AppError {
+pub(crate) fn with_reason(mut err: AppError, reason: &str) -> AppError {
     let details = err.details.get_or_insert_with(|| serde_json::json!({}));
     if let Some(details) = details.as_object_mut() {
         details.entry("reason").or_insert_with(|| reason.into());
@@ -180,11 +180,31 @@ impl SqliteStorage {
         let storage = Self::register(db)?;
         if storage.supported_version(APP_SCHEMA_VERSION)? > 0 {
             storage.check_col_version()?;
+            storage.check_size(path)?;
         } else if !create {
             return Err(missing());
         }
         storage.apply_pragmas().map_err(open_error)?;
         Ok(storage)
+    }
+
+    /// With a `-wal`, SQLite takes the size from there and doesn't notice a main file cut short.
+    /// The pages it lacks have to be in the `-wal`, which holds at most one per frame. (A file that
+    /// lost no more pages than that is not noticed here: it fails when such a page is read.)
+    fn check_size(&self, path: &Path) -> Result<()> {
+        let number = |pragma: &str| self.db.query_row(pragma, [], |r| r.get::<_, i64>(0));
+        let pages = number("PRAGMA page_count").map_err(open_error)?;
+        let page_size = number("PRAGMA page_size").map_err(open_error)?;
+        // Before the file's size: a checkpoint in between only makes the file longer.
+        let frames = committed_frames(&self.db).map_err(open_error)?.max(0);
+        let in_file = i64::try_from(file_len(path)?).unwrap_or(i64::MAX) / page_size.max(1);
+        // One to spare: SQLite never writes the page that holds its lock bytes, at 1 GiB.
+        if pages > in_file.saturating_add(frames).saturating_add(1) {
+            return Err(AppError::db(format!(
+                "the collection file is cut short: {in_file} of {pages} pages"
+            )));
+        }
+        Ok(())
     }
 
     /// The collection is open: closing checkpoints again, and the background PASSIVE checkpointer
@@ -621,5 +641,63 @@ mod tests {
         assert_eq!(reason(&err), "inUse", "{}", err.message);
         drop((second, storage));
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn every_step_of_an_open_names_a_busy_file() {
+        let path = std::env::temp_dir().join(format!("jade-steps-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let clock = crate::time::FixedClock::at_secs(1_000_000);
+        let (storage, _) = SqliteStorage::open_collection(&path, true, &clock).unwrap();
+        storage.close().unwrap();
+        let other = Connection::open(&path).unwrap();
+        other
+            .pragma_update_and_check(None, "journal_mode", "delete", |_| Ok(()))
+            .unwrap();
+        other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let storage = SqliteStorage::register(Connection::open(&path).unwrap()).unwrap();
+        storage.db.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let steps = [
+            (
+                "version",
+                storage.supported_version(APP_SCHEMA_VERSION).map(|_| ()),
+            ),
+            ("app_meta", storage.get_meta("schemaVersion").map(|_| ())),
+            ("other tables", storage.has_foreign_tables().map(|_| ())),
+            ("col row", storage.check_col_version()),
+            (
+                "default deck",
+                storage.ensure_default_deck(clock.now_secs()),
+            ),
+        ];
+        let wrong: Vec<_> = steps
+            .iter()
+            .filter(|(_, result)| result.as_ref().map_err(reason) != Err("inUse"))
+            .collect();
+        drop((storage, other));
+        let _ = std::fs::remove_file(&path);
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    #[test]
+    fn a_disk_that_fills_up_while_creating_is_named() {
+        let clock = crate::time::FixedClock::at_secs(1_000_000);
+        let mut wrong = Vec::new();
+        for pages in 1.. {
+            let storage = SqliteStorage::open_in_memory().unwrap();
+            storage
+                .db
+                .query_row(&format!("PRAGMA max_page_count = {pages}"), [], |_| Ok(()))
+                .unwrap();
+            match storage.upgrade_or_create(&clock) {
+                Ok(_) => {
+                    assert!(pages > 10, "the limit never applied");
+                    break;
+                }
+                Err(err) if reason(&err) != "unreadable" => wrong.push((pages, err)),
+                Err(_) => {}
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 }

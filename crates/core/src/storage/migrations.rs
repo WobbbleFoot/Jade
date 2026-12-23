@@ -113,33 +113,37 @@ impl SqliteStorage {
     }
 
     /// True if the database holds tables other than `app_meta` (e.g. an Anki file).
-    fn has_foreign_tables(&self) -> Result<bool> {
-        Ok(self.db().query_row(
-            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table'
-               AND name NOT IN ('app_meta') AND name NOT LIKE 'sqlite_%')",
-            [],
-            |row| row.get(0),
-        )?)
+    pub(super) fn has_foreign_tables(&self) -> Result<bool> {
+        self.db()
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table'
+                   AND name NOT IN ('app_meta') AND name NOT LIKE 'sqlite_%')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(open_error)
     }
 
     /// Writes an `app_meta` entry. Schema bookkeeping, deliberately outside undo.
     fn set_meta(&self, key: &str, value: &str) -> Result<()> {
-        self.db().execute(
-            "INSERT INTO app_meta (key, value) VALUES (?1, ?2)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            [key, value],
-        )?;
+        self.db()
+            .execute(
+                "INSERT INTO app_meta (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                [key, value],
+            )
+            .map_err(open_error)?;
         Ok(())
     }
 
     /// Reads an `app_meta` entry.
     pub(crate) fn get_meta(&self, key: &str) -> Result<Option<String>> {
-        Ok(self
-            .db()
+        self.db()
             .query_row("SELECT value FROM app_meta WHERE key = ?1", [key], |row| {
                 row.get(0)
             })
-            .optional()?)
+            .optional()
+            .map_err(open_error)
     }
 }
 

@@ -12,7 +12,7 @@ use crate::error::Result;
 use crate::ids::IdGenerator;
 use crate::ops::{Op, OpChanges, OpOutput};
 use crate::scheduler::fuzz::FuzzMode;
-use crate::storage::SqliteStorage;
+use crate::storage::{SqliteStorage, with_reason};
 use crate::time::{Clock, FixedClock, SystemClock, TimestampMillis, TimestampSecs};
 use crate::undo::UndoManager;
 
@@ -101,8 +101,11 @@ impl CollectionBuilder {
     /// Opens the collection, creating it (schema 18 mirror, `crt` = now, stock note types,
     /// Default deck and preset) if it does not exist, and running pending migrations.
     ///
-    /// A file that can't be opened is left exactly as it was, `-wal` and `-journal` included. The
-    /// error says why in `details.reason`: `missing`, `damaged`, `inUse`, `newer`, `unreadable`.
+    /// A file that can't be opened is left exactly as it was, `-wal` and `-journal` included. One
+    /// exception: a file another program took out of WAL mode, which passes the first checks and
+    /// fails later (in a migration, or reading the decks), is back in WAL mode: a few bytes of its
+    /// header change. The error says why in `details.reason`: `missing`, `damaged`, `inUse`,
+    /// `newer`, `unreadable`.
     pub fn build(self) -> Result<Collection> {
         let clock = self.clock.as_ref();
         let (storage, created) = if self.in_memory {
@@ -125,15 +128,9 @@ impl CollectionBuilder {
             },
         };
         if created {
-            // P02.06: stock note types (ANALYSIS §11.4), in one transaction.
-            col.storage.begin_trx()?;
-            match col.add_stock_notetypes() {
-                Ok(()) => col.storage.commit_trx()?,
-                Err(err) => {
-                    col.storage.rollback_trx()?;
-                    return Err(err);
-                }
-            }
+            // Nothing of the user's is in there yet: only the disk can be to blame.
+            col.finish_new()
+                .map_err(|err| with_reason(err, "unreadable"))?;
         }
         Ok(col)
     }
@@ -174,6 +171,18 @@ impl Collection {
             .clock(Arc::new(clock))
             .fuzz(FuzzMode::Off)
             .build()
+    }
+
+    /// The stock note types (P02.06, ANALYSIS §11.4), in one transaction. Then everything goes to
+    /// the disk: a caller that sees this collection open takes a missing one for a lost one.
+    fn finish_new(&mut self) -> Result<()> {
+        self.storage.begin_trx()?;
+        if let Err(err) = self.add_stock_notetypes() {
+            self.storage.rollback_trx()?;
+            return Err(err);
+        }
+        self.storage.commit_trx()?;
+        self.storage.checkpoint_truncate()
     }
 
     /// Flushes and closes, running a `FULL` WAL checkpoint (ADR-0008). The file stays at schema 18.

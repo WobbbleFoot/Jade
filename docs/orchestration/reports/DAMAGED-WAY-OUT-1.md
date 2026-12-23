@@ -1,55 +1,46 @@
-# Report DAMAGED-WAY-OUT-1: commits 1 and 2 of the plan
-**Agent:** platform · **Branch:** agent/platform/DAMAGED-WAY-OUT-1 · **Base:** origin/main 759db5ec5
-**Commits:** 67e1a84a1 (part A), then the commit that holds this report (part C) · **Status:** DONE
+# Report DAMAGED-WAY-OUT-1: commits 1 and 2 of the plan, and FIX1
+**Agent:** platform · **Branch:** agent/platform/DAMAGED-WAY-OUT-1 · **Base:** origin/main 759db5ec5, 1e85494ad merged in before FIX1
+**Commits:** 67e1a84a1 (part A), 014f0ecba (part C), FIX1 (the commit that holds this text) · **Status:** DONE
 
 ## Summary
-- **A.** A profile that was used never gets a new collection in place of a missing, 0-byte or table-less file. A refused file keeps every byte, and so do its `-wal` and `-journal`. A new profile and the first run still open.
-- **C.** The target opens before the current profile closes, so a failed switch leaves the current one open and announces nothing. A failed backup, close or index write no longer stops a switch, a rename or a quit; it is logged.
-- Same tests, three states: before 13 red; with commit 1 only the 7 tests of part C red; with both all green.
+- **A.** A used profile never gets a new collection in place of a missing, 0-byte or table-less file. A refused file keeps every byte, and so do its `-wal` and `-journal`. A new profile and the first run still open.
+- **C.** The target opens before the current profile closes, so a failed switch leaves the current one open and announces nothing. A failed backup or close no longer stops a switch, a rename or a quit; it is logged.
 
 ## Red and green per kind (all refused now, files byte-identical)
 | Damage | Before | Reason now |
 |---|---|---|
-| Missing, 0 bytes, 0 bytes or missing with a `-wal` | opened as a new collection; `-wal` deleted | missing |
-| No tables (copied without its `-wal`) | not run on old code (needs the new `create`) | missing |
-| Zeroed header, schema page, `col` page, no `app_meta` | refused, but `-wal` written into the file and deleted | damaged |
-| Notes page broken while a migration is due | the same | damaged |
+| Missing or 0 bytes, with or without a `-wal`; no tables (only read, not run on old code) | opened as a new collection | missing |
+| Zeroed header, schema page, `col` page, no `app_meta`, notes page with a migration due | refused, but `-wal` written into the file and deleted | damaged |
 | Lost `col` row | opened and seeded over | damaged |
 | Text file, truncated to half | refused, no reason given | damaged |
-| Another program's database | refused, header changed | damaged |
-| `-journal` beside a damaged file | played back or deleted | damaged |
-| Newer app or newer schema | refused, `-wal` written and deleted | newer |
-| Open in another process | refused, no reason given | inUse |
+| Truncated to half with a `-wal` (FIX1) | opened | damaged |
+| Another program's database; a `-journal` beside a damaged file | header changed; journal played back or deleted | damaged |
+| Newer app or schema; open in another process | refused, no reason given | newer; inUse |
 
-A full disk, an unwritable file and SQLite I/O errors are `unreadable` (checked by error code only).
+## FIX1: the review's findings
+1. **CLI:** `info`, `dump` and `sql` refuse an empty file and leave it empty. Red: they answered and seeded it.
+2. **New collection:** it is checkpointed into the main file before the profile is recorded as used. Red: the main file alone was `missing`.
+3. **Reasons:** `get_meta`, `set_meta`, `has_foreign_tables` and the Default deck check name a busy file. Red: no reason. Seeding and the stock note types are `unreadable` when they fail; no test was red for those two.
+4. **Restore:** if the collection can't be closed, the profile opens again and the error is returned. Red: nothing was open. The test waits for SQLite's 5 s busy timeout.
+5. **Delete:** under the slot the folder only gets a hidden name (`.removed-<n>`) and leaves the index; it is deleted after that. `lib.rs` finishes cut-off deletes in the background at the next start. That the slot is free during the delete is by reading, not tested.
+6. **Folder gone:** a launch whose last used profile has no folder fails as `missing` and keeps the stamp, also when other profiles exist. Only New Profile with that name drops the stamp.
+7. **Trial copies:** old `collection.db.check-*` folders go when the profile opens, under its lock.
+8. **Full download:** an empty download is refused as damaged. `CollectionBuilder::build` names the exception for a file that isn't in WAL mode.
+9. **Truncated with a `-wal`:** it opened. A cheap check refuses it now: the page count against the file size plus the committed `-wal` frames. Without the check the test is red. **Limit:** a file that lost no more pages than the `-wal` has frames (plus one) still opens, and fails when a lost page is read.
 
-## What the user sees with only these two commits (read in the code, not run in the app)
-- **Damaged, newer, in use:** as today: Today and Decks say "Couldn't load your decks". Better, because the files survive.
-- **Missing or empty:** the same screen instead of the welcome of a new, empty collection. The data is safer. The way out inside the app is **worse until commits 4 and 5**: Backups needs an open profile, Try Again only asks for the decks again, and "Your collection is safe" is wrong here.
-- **Lost `col` row:** the same screen instead of a collection with reset settings. Safer, but the user loses access until commit 5.
-- **Way out meanwhile:** Switch Profile… (Mod+Shift+P), New Profile, Open, then Import the newest `backups/backup-*.colpkg` of the old profile. Its media stays in the old folder.
-- **Broken notes page:** opens as today. Switching away used to end with nothing open; now it works. Nothing says that backups fail until commit 6.
-- The profile that failed can't be deleted or renamed until another one is open ("That didn't work. Nothing was changed.").
+**Tests changed on purpose:** `a_new_profile_still_opens` no longer expects a launch to make a used profile anew; the user creates it. `an_unwritable_index_does_not_close_the_profile` now expects the rename to be undone, because by item 6 the next launch would look for the old name.
+
+## What the user sees with only these commits (read in the code, not run in the app)
+- **Damaged, newer, in use:** "Couldn't load your decks", as before. Better, because the files survive.
+- **Missing, empty or folder gone:** the same screen instead of a new, empty collection. Safer, but the way out inside the app is **worse until commits 4 and 5**: Backups needs an open profile, and "Your collection is safe" is wrong here.
+- **Way out meanwhile:** Switch Profile…, New Profile…, Open, then Import the newest `backups/backup-*.colpkg` of the old profile. Its media stays in the old folder.
 
 ## Decisions
 Owner answers applied: A-NAME-JADE, A-FIX-IMPORT-1 (restore guard unchanged). Skills loaded: ponytail, red-green-proof, verification-before-completion.
-1. Not built from the plan: a header check without SQLite. SQLite refuses a bad header without writing, and the `-wal` can repair a header cut off by a crash during a checkpoint (test).
-2. Added: a file with a `-journal` is tried on a copy first; `create` and `rename` drop a stale "opened" stamp, or a re-created profile would be refused; a refused new name no longer closes the profile (Undo survives); a failed case-only rename puts the folder back.
-3. `lib.rs` needed no change.
-
-## Limits
-- Truncated **with** a `-wal`, the file still opens, because SQLite takes the size from the `-wal`. It should then behave like a broken notes page: backups fail and old ones stay. Not tested.
-- A refused file that isn't in WAL mode can get a changed header if only a later step refuses it (a due migration, the decks table). Only another program leaves a collection in that mode.
-- CLI and sync server still create a missing collection (default `create(true)`).
-
-## Tests
-Added: 12 in `profile/data_safety.rs`, 5 in `storage/open_data_safety.rs`, 1 in `storage/sqlite.rs`. No existing test changed.
-Green on the final code: 249 (storage, profile, commands::profiles) and 890 (backup, import, sync client, dbcheck, undo, commands, shell). Clippy for both crates, all targets: clean. Sync server full, upload, download: 28, run with the final core code.
-Not run: the full suites, UI tests, the app itself, macOS, Windows, commit 1 alone under clippy.
-Trial merges with OPTIONS-WINDOW b and f, FRESH-SCREENS, BACKUP-SETTINGS, CHECK-DB-BACKUP and today's origin/main have no text conflicts; the merged code was not built.
+Not built from the plan: a header check without SQLite. SQLite refuses a bad header without writing, and a `-wal` can repair one cut off by a crash (test).
 
 ## Requests to master
-- Contract: `CollectionBuilder::create(self, bool) -> Self` in `core-api.md` and `public-api.txt`. **G5 stays red until the snapshot is regenerated** (one added line).
+- `core-api.md` and `public-api.txt`: `CollectionBuilder::create(self, bool) -> Self`. **G5 stays red until the snapshot is regenerated.** FIX1 adds nothing public to core.
 - `ipc.md`: errors of `profiles_open` have `details.reason` = `missing | damaged | inUse | newer | unreadable`. No binding changes.
-- ADR-0007: the state now guards a slot (open profile, name of the failed one). ADR-0008: a refused collection file is never written to.
-- Commit 5: replace "Your collection is safe" when nothing is open.
+- ADR-0007: the state guards a slot (open profile, name of the failed one). ADR-0008: a refused collection file is never written to.
+- The sync server still re-creates a user's lost collection file on the next request.

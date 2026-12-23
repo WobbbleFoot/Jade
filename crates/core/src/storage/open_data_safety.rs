@@ -306,3 +306,66 @@ fn only_a_new_collection_may_be_created() {
     build(&dir, true).unwrap().close().unwrap();
     build(&dir, false).unwrap();
 }
+
+/// Copies the main file and, if it is there, the `-wal`, as a crash at this moment leaves them.
+fn crash(live: &Dir) -> Dir {
+    let dir = Dir::new();
+    std::fs::copy(live.db(), dir.db()).unwrap();
+    let _ = std::fs::copy(live.side("-wal"), dir.side("-wal"));
+    dir
+}
+
+// The profile is recorded as used as soon as it is open. A power cut can then take the `-wal`,
+// which is not synced, but must not take the collection.
+#[test]
+fn a_new_collection_is_in_the_main_file_once_it_is_open() {
+    let made = Dir::new();
+    let col = open(&made.db()).unwrap();
+    let dir = crash(&made);
+    let _ = std::fs::remove_file(dir.side("-wal"));
+    drop(col);
+    let col = CollectionBuilder::new(dir.db())
+        .create(false)
+        .build()
+        .unwrap();
+    assert_eq!(col.get_notetype_names().unwrap().len(), 6);
+}
+
+// With a `-wal`, SQLite takes the size from there and doesn't notice.
+#[test]
+fn a_file_cut_short_is_refused_with_a_wal_too() {
+    // Big enough that the schema and the `col` row are in the half that is left.
+    let dir = crashed_collection("UPDATE notes SET flds = hex(zeroblob(1500))");
+    let bytes = std::fs::read(dir.db()).unwrap();
+    std::fs::write(dir.db(), &bytes[..bytes.len() / 2]).unwrap();
+    let found = problems("truncated, with a -wal", &dir, "damaged");
+    assert!(found.is_empty(), "\n{}", found.join("\n"));
+}
+
+#[test]
+fn a_file_whose_new_pages_are_still_in_the_wal_opens() {
+    let made = closed_collection("");
+    let live = Connection::open(made.db()).unwrap();
+    live.execute_batch("PRAGMA wal_autocheckpoint = 0").unwrap();
+    live.execute_batch(
+        "INSERT INTO notes SELECT id + 1000, guid || 'b', mid, mod, usn, tags, flds, sfld, csum,
+         flags, data FROM notes",
+    )
+    .unwrap();
+    let dir = crash(&made);
+    let on_disk = std::fs::metadata(dir.db()).unwrap().len() / PAGE as u64;
+    let pages: i64 = live
+        .query_row("PRAGMA page_count", [], |r| r.get(0))
+        .unwrap();
+    assert!(
+        pages as u64 > on_disk + 5,
+        "{pages} pages, {on_disk} on disk"
+    );
+    let col = open(&dir.db()).unwrap();
+    let notes: i64 = col
+        .storage
+        .db()
+        .query_row("SELECT count(*) FROM notes", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(notes, 800);
+}

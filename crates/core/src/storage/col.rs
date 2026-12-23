@@ -122,7 +122,9 @@ impl SqliteStorage {
         let created = self.app_schema_version()? == 0;
         self.run_migrations(migrations, clock.now_millis())?;
         if created {
-            self.seed_new_collection(&NewCollectionSeed::from_clock(clock))?;
+            // Only our own rows so far: a failure is the disk's, not damage.
+            self.seed_new_collection(&NewCollectionSeed::from_clock(clock))
+                .map_err(|err| with_reason(err, "unreadable"))?;
         }
         self.check_col_version()?;
         if !created {
@@ -218,7 +220,15 @@ impl SqliteStorage {
     /// e.g. after an external edit. Named "Default" (with Anki's `+` suffix on a clash) and
     /// marked as a local change so sync sends it.
     pub(crate) fn ensure_default_deck(&self, now: TimestampSecs) -> Result<()> {
-        if self.deck_exists(DeckId::DEFAULT.0)? {
+        let exists: bool = self
+            .db()
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM decks WHERE id = ?1)",
+                [DeckId::DEFAULT.0],
+                |r| r.get(0),
+            )
+            .map_err(open_error)?;
+        if exists {
             return Ok(());
         }
         let mut name = NativeDeckName(DEFAULT_NAME.into());

@@ -286,7 +286,13 @@ fn restore_colpkg(
             .map_err(backup_failed)?
             .unwrap_or_else(|| backups.join("no-backup-was-written")))
     })?;
-    state.close()?;
+    if let Err(err) = state.close() {
+        // Closed all the same, and nothing is replaced yet: open it again.
+        if let Err(reopen) = state.open(&name) {
+            eprintln!("could not open the profile again: {}", reopen.message);
+        }
+        return Err(err);
+    }
     let restored = jade_core::import_export::import_colpkg(
         colpkg,
         &dir.join(COLLECTION_FILE),
@@ -649,6 +655,47 @@ mod tests {
         assert_ne!(backup, periodic);
         assert_eq!(backups(&st).len(), 2);
         assert_eq!(notes(&st), 1);
+    }
+
+    // Another process reading the collection (a long `jade-cli sql`) stops the final checkpoint.
+    #[test]
+    fn a_restore_that_cannot_close_the_collection_leaves_it_open() {
+        let dir = TempDir::new("restore-busy");
+        let st = open_state(&dir);
+        let package = st
+            .with_profile_blocking(|_, folder, col| col.maybe_backup(folder, true))
+            .unwrap()
+            .unwrap();
+        let file = st.current_dir().unwrap().join(COLLECTION_FILE);
+        // Never ends; the test's process does.
+        std::thread::spawn(move || {
+            let clock = Arc::new(FixedClock::new(TimestampMillis(1_700_000_000_000)));
+            let other = Collection::open(file, clock).unwrap();
+            other.inspect_query(
+                "WITH RECURSIVE n(i) AS (SELECT ver FROM col UNION ALL SELECT i + 1 FROM n)
+                 SELECT count(*) FROM n",
+                None,
+            )
+        });
+        // A backup can't checkpoint once the reader holds an older state than the newest one.
+        let scratch = dir.path().join("scratch");
+        let pinned = (0..200).any(|i| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            st.with_col_blocking(|col| {
+                col.add_deck(&format!("Deck {i}"))?;
+                Ok(col.start_backup(&scratch, true).is_err())
+            })
+            .unwrap()
+        });
+        assert!(pinned, "the reader never started");
+
+        restore_colpkg(&st, &package, &JobContext::none()).unwrap_err();
+        assert_eq!(
+            st.current().unwrap().as_deref(),
+            Some(crate::profile::DEFAULT_PROFILE)
+        );
+        let kept = st.with_col_blocking(|col| Ok(col.get_deck_by_name("Deck 0")?.is_some()));
+        assert!(kept.unwrap());
     }
 
     /// BACKUP-SETTINGS r1: with every count at 0, restoring an old backup works and leaves it, and
