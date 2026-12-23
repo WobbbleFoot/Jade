@@ -25,6 +25,8 @@ mod render;
 #[cfg(test)]
 mod render_tests;
 mod typeanswer;
+#[cfg(test)]
+mod typed_answer_tests;
 
 pub use parser::SectionSigil;
 pub(crate) use parser::{ParsedNode, ParsedTemplate, TemplateError, has_unclosed_handle};
@@ -148,23 +150,24 @@ pub enum DiffToken {
     Missed(String),
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The answer side with the type-in comparison filled in (STUDY-WIRE A1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
-pub struct TypeAnswerOptions {
-    /// `nc`: ignore combining characters.
-    pub ignore_combining: bool,
-    /// `ci`: case-insensitive.
-    pub case_insensitive: bool,
+pub struct TypedAnswer {
+    /// Card HTML for the card frame only (ADR-0006).
+    pub html: String,
+    /// The same comparison as plain text. Correct: exactly one `Good`. Expected text: `Good` +
+    /// `Missed`. Typed text: `Good` + `Bad`, except that with `nc`/`ci` a `Good` run has the
+    /// expected answer's marks and case. Nothing typed: one `Missed`. No comparison on this card
+    /// (or nothing expected and nothing typed): empty.
+    pub tokens: Vec<DiffToken>,
 }
 
-/// Compares typed text with the expected answer (`typeGood/typeBad/typeMissed`).
-pub fn compare_typed_answer(
-    expected: &str,
-    provided: &str,
-    options: TypeAnswerOptions,
-) -> Vec<DiffToken> {
-    typeanswer::compare(expected, provided, options)
+/// Fills the type-in comparison into a rendered card's `answer_html` as Anki's reviewer does
+/// (ANALYSIS §14). `typed` is untrusted plain text. HTML without a type-in field is unchanged.
+pub fn render_typed_answer(answer_html: &str, typed: &str) -> TypedAnswer {
+    card::fill_typed_answer(answer_html, typed)
 }
 
 impl Collection {

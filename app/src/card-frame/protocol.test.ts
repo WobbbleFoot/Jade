@@ -134,6 +134,27 @@ describe("render colours (STUDY-CARD-THEME)", () => {
   });
 });
 
+describe("type-in box (STUDY-WIRE)", () => {
+  it("accepts a focus request and keeps nothing else from it", () => {
+    expect(parseHostMessage({ v: 1, type: "focus", extra: "x" })).toEqual({ v: 1, type: "focus" });
+  });
+
+  it("is host to frame only: a card cannot ask the host for it", () => {
+    expect(parseFrameMessage({ v: 1, type: "focus" })).toBeNull();
+  });
+
+  it("keeps a boolean keepTyped and drops anything else, never the render", () => {
+    const keep = parseHostMessage({
+      v: 1,
+      type: "render",
+      payload: { ...payload, keepTyped: true },
+    });
+    expect(keep).toEqual({ v: 1, type: "render", payload: { ...payload, keepTyped: true } });
+    const bad = parseHostMessage({ v: 1, type: "render", payload: { ...payload, keepTyped: 1 } });
+    expect(bad).toEqual({ v: 1, type: "render", payload });
+  });
+});
+
 describe("lookOnly (STUDY-CARD-THEME)", () => {
   it("keeps a real boolean", () => {
     expect(

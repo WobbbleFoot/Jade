@@ -11,6 +11,7 @@ import type {
   QueuedCard,
   QueuedCards,
   RenderedCard,
+  TypedAnswer,
 } from "../../ipc/bindings";
 import type { StudyApi } from "./session";
 
@@ -77,6 +78,32 @@ export function fakeRendered(id: number): RenderedCard {
   };
 }
 
+/** `fakeRendered` with a type-in box, in the core's markup; the expected answer is "Answer N". */
+export function fakeTypeRendered(id: number): RenderedCard {
+  const r = fakeRendered(id);
+  const n = String(id);
+  return {
+    ...r,
+    questionHtml: `${r.questionHtml}<input type="text" id="typeans" autocomplete="off">`,
+    answerHtml: `<p>Question ${n}</p><hr id="answer"><code id="typeans" data-expected="Answer ${n}"></code>`,
+  };
+}
+
+/** The core's comparison, near enough for tests: right, or everything wrong and missing. */
+export function fakeTypedAnswer(answerHtml: string, typed: string): TypedAnswer {
+  const expected = /data-expected="([^"]*)"/.exec(answerHtml)?.[1] ?? "";
+  const tokens: TypedAnswer["tokens"] =
+    typed === expected
+      ? [{ good: expected }]
+      : [...(typed ? [{ bad: typed }] : []), { missed: expected }];
+  const cls = typed === expected ? "typeGood" : "typeBad";
+  const html = answerHtml.replace(
+    /<code id="typeans"[^>]*><\/code>/,
+    `<code id="typeans"><span class="${cls}">${typed}</span></code>`,
+  );
+  return { html, tokens };
+}
+
 /** A queue of `count` review cards; answering removes the card (Again re-queues it at the end). */
 export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]) {
   const queue: QueuedCard[] = Array.from({ length: count }, (_, i) =>
@@ -84,6 +111,10 @@ export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]
   );
   const answers: CardAnswer[] = [];
   const calls = { queuedCards: 0, render: 0, answer: 0 };
+  /** Card ids with a type-in box. */
+  const typeCards = new Set<number>();
+  /** What each comparison was asked for, in order. */
+  const compared: { answerHtml: string; typed: string }[] = [];
   const counts = (): QueueCounts => ({
     new: queue.filter((c) => c.kind === "new").length,
     learning: queue.filter((c) => c.kind === "learning").length,
@@ -120,10 +151,14 @@ export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]
     },
     render(cardId) {
       calls.render += 1;
-      const r = fakeRendered(cardId);
+      const r = typeCards.has(cardId) ? fakeTypeRendered(cardId) : fakeRendered(cardId);
       const tag = edited.get(cardId);
       if (tag) r.answerHtml = `${r.answerHtml}<p>${tag}</p>`;
       return Promise.resolve(r);
+    },
+    typedAnswer(answerHtml, typed) {
+      compared.push({ answerHtml, typed });
+      return Promise.resolve(fakeTypedAnswer(answerHtml, typed));
     },
     answer(answer) {
       calls.answer += 1;
@@ -135,5 +170,5 @@ export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]
       return Promise.resolve({ leeched: leeches.has(answer.cardId) });
     },
   };
-  return { api, queue, answers, calls, leeches, edited, dayLearning };
+  return { api, queue, answers, calls, leeches, edited, dayLearning, typeCards, compared };
 }
