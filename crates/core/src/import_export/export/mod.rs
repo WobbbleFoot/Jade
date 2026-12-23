@@ -34,7 +34,7 @@ use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TempFile};
 use super::{ExportAnkiPackageOptions, ExportScope};
 use crate::cards::{Card, CardData, CardQueue, CardType};
 use crate::collection::Collection;
-use crate::config::BoolKey;
+use crate::config::{BoolKey, ConfigKey};
 use crate::deckconfig::DeckConfig;
 use crate::decks::{Deck, DeckKind, NativeDeckName};
 use crate::error::{AppError, Result};
@@ -159,6 +159,15 @@ impl Collection {
             extras
                 .config
                 .push((fsrs.as_str().into(), 0, 0, on.to_string()));
+        }
+        // The same collections can still say scheduler v1, though Jade has scheduled them as v2
+        // since. A restore (or Anki) would convert the answers given in Jade as if they were v1's.
+        let sched_ver = ConfigKey::SchedulerVersion.as_str();
+        match extras.config.iter_mut().find(|(key, ..)| key == sched_ver) {
+            // An odd value that is no number stays as stored, like any other.
+            Some((.., value)) if serde_json::from_str::<f64>(value).is_err() => {}
+            Some((.., value)) => *value = "2".into(),
+            None => extras.config.push((sched_ver.into(), 0, 0, "2".into())),
         }
         set.extras = Some(extras);
         set.media = media;

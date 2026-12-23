@@ -41,10 +41,10 @@ pub(crate) fn restore_colpkg(
     let mut reader = PackageReader::open(colpkg)?;
     let mut set = ImportSet::read_package(&mut reader, job)?;
     // Anki restores a scheduler v1 collection as it is and won't schedule until the user runs this
-    // upgrade (`SchedulerUpgradeRequired`); Jade has no v1, so it runs here. A `schedVer` that is
-    // not a number stays as stored, like any other odd config value.
-    let sched_ver = config_value(&set.extras, ConfigKey::SchedulerVersion.as_str());
-    if sched_ver.is_some_and(|v| serde_json::from_str::<f64>(v).is_err()) {
+    // upgrade (`SchedulerUpgradeRequired`); Jade has no v1, so it runs here. Jade's own packages
+    // hold v2 answers whatever their `schedVer` says (see `export_colpkg_file`): they restore as
+    // they are.
+    if set.sched_v1 && reader.written_by_jade() {
         set.sched_v1 = false;
     }
     set.upgrade_to_v2_scheduler();

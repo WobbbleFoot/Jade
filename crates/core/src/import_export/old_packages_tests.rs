@@ -3,6 +3,7 @@
 //! `old_packages.json` is what real Anki 26.09.4 made of them (`tools/parity/
 //! gen_old_packages.py`; its header explains every card and name).
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -11,14 +12,16 @@ use serde_json::{Value, json};
 
 use super::colpkg_media_name_tests::{Profile, profile, restore};
 use super::package::PackageReader;
-use super::package::test_writer::{Method, TestDir, write_zip};
+use super::package::reader::collection_file_name;
+use super::package::test_writer::{Method, TestDir, write_zip, zstd};
 use super::{ExportAnkiPackageOptions, ExportScope, ImportAnkiPackageOptions, ImportLog};
 use crate::collection::{Collection, CollectionBuilder};
 use crate::config::BoolKey;
 use crate::decks::DeckKind;
 use crate::error::AppErrorKind;
+use crate::ids::{DeckId, Usn};
 use crate::progress::JobContext;
-use crate::time::FixedClock;
+use crate::time::{FixedClock, TimestampSecs};
 
 /// The packages' `col.crt`, and a target clock 60 days later.
 const CRT: i64 = 1_795_597_200;
@@ -85,6 +88,56 @@ fn edited(root: &TestDir, name: &str, sql: &str) -> PathBuf {
     );
     out
 }
+
+/// `package` with its collection changed by `sql` and every other entry as it was, the stand-in
+/// `collection.anki2` included.
+fn repacked(root: &TestDir, package: &Path, sql: &str) -> PathBuf {
+    let path = collection_of(root, package);
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(sql).unwrap();
+    db.close().unwrap();
+    let mut collection = std::fs::read(&path).unwrap();
+    let reader = PackageReader::open(package).unwrap();
+    if reader.is_zstd() {
+        collection = zstd(&collection);
+    }
+    let name = collection_file_name(reader.version());
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(package).unwrap()).unwrap();
+    let entries: Vec<(String, Vec<u8>)> = (0..zip.len())
+        .map(|i| {
+            let mut entry = zip.by_index(i).unwrap();
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).unwrap();
+            (entry.name().unwrap().into_owned(), data)
+        })
+        .collect();
+    let entries: Vec<(&str, &[u8], Method)> = entries
+        .iter()
+        .map(|(n, data)| {
+            let data = if n == name { &collection } else { data };
+            (n.as_str(), data.as_slice(), Method::Stored)
+        })
+        .collect();
+    let out = root.file("repacked.colpkg");
+    write_zip(&out, &entries);
+    out
+}
+
+/// SQL that makes a package's collection say `schedVer` 1, or nothing at all.
+fn sched_ver_1(legacy: bool, missing: bool) -> &'static str {
+    match (legacy, missing) {
+        (true, false) => "UPDATE col SET conf = json_set(conf, '$.schedVer', 1)",
+        (true, true) => "UPDATE col SET conf = json_remove(conf, '$.schedVer')",
+        (false, false) => "UPDATE config SET val = CAST('1' AS BLOB) WHERE key = 'schedVer'",
+        (false, true) => "DELETE FROM config WHERE key = 'schedVer'",
+    }
+}
+
+/// Answers of every kind with Hard and Good, as a four-button scheduler stores them.
+const ANSWERS: &str = "INSERT INTO revlog VALUES
+    (1795600000001, 9001, 0, 2, -60, -60, 0, 1000, 0), (1795600000002, 9001, 0, 3, 1, -60, 2500, 1000, 0),
+    (1795600000003, 9001, 0, 2, 3, 1, 2350, 1000, 1), (1795600000004, 9001, 0, 2, -600, 3, 2150, 1000, 2),
+    (1795600000005, 9001, 0, 3, 1, -600, 2150, 1000, 2);";
 
 /// Every row of `sql` as a JSON array (integers and text).
 fn rows(col: &Collection, sql: &str) -> Value {
@@ -250,6 +303,95 @@ fn a_converted_collection_is_not_converted_twice() {
     let again = TestDir::new();
     let (_, col) = restored(&again, &package);
     assert_eq!(rows(&col, REVLOG), before);
+}
+
+/// A collection restored from Anki's v1 before OLD-PACKAGES still says `schedVer` 1, or has no
+/// key, but Jade has scheduled it as v2 since: its package says 2, and its answers stay.
+#[test]
+fn jades_own_package_is_scheduler_v2_and_keeps_its_answers() {
+    for legacy in [false, true] {
+        for stored in ["1", ""] {
+            let root = TestDir::new();
+            let mut source = CollectionBuilder::new(root.file("source.anki2"))
+                .build()
+                .unwrap();
+            drop(source.remove_config("schedVer").unwrap());
+            if !stored.is_empty() {
+                source
+                    .storage
+                    .set_config_text("schedVer", stored, Usn(0), TimestampSecs(0))
+                    .unwrap();
+            }
+            source.storage.db().execute_batch(ANSWERS).unwrap();
+            let before = rows(&source, REVLOG);
+            let package = root.file("own.colpkg");
+            source
+                .export_colpkg(&package, false, legacy, &JobContext::none())
+                .unwrap();
+            let (_, col) = restored(&root, &package);
+            assert_eq!(rows(&col, REVLOG), before, "{legacy} {stored:?}");
+            assert_eq!(
+                config(&col, "schedVer"),
+                Some(json!(2)),
+                "{legacy} {stored:?}"
+            );
+        }
+    }
+}
+
+/// Backups such a collection wrote before that: they carry the old `schedVer`, and are known as
+/// Jade's by their stand-in collection.
+#[test]
+fn a_jade_backup_that_says_scheduler_v1_restores_as_it_is() {
+    const CARDS: &str = "SELECT id, type, queue, left FROM cards ORDER BY id";
+    for legacy in [false, true] {
+        for missing in [false, true] {
+            let root = TestDir::new();
+            let mut source = CollectionBuilder::new(root.file("source.anki2"))
+                .build()
+                .unwrap();
+            let basic = source.get_notetype_by_name("Basic").unwrap().unwrap().id;
+            let mut note = source.new_note(basic).unwrap();
+            note.fields[0] = "front".into();
+            source.add_note(&mut note, DeckId(1)).unwrap();
+            let db = source.storage.db();
+            db.execute_batch(ANSWERS).unwrap();
+            db.execute("UPDATE cards SET type = 2, queue = 1, left = 1", [])
+                .unwrap();
+            let before = (rows(&source, REVLOG), rows(&source, CARDS));
+            let package = root.file("own.colpkg");
+            source
+                .export_colpkg(&package, false, legacy, &JobContext::none())
+                .unwrap();
+            let old = repacked(&root, &package, sched_ver_1(legacy, missing));
+            let (_, col) = restored(&root, &old);
+            let after = (rows(&col, REVLOG), rows(&col, CARDS));
+            assert_eq!(after, before, "{legacy} {missing}");
+        }
+    }
+}
+
+/// Packages of today's Anki carry a stand-in collection too: Anki's, so a v1 collection in one is
+/// converted.
+#[test]
+fn a_v1_package_with_ankis_stand_in_is_converted() {
+    for (name, legacy) in [("latest.colpkg", false), ("legacy.colpkg", true)] {
+        for missing in [false, true] {
+            let root = TestDir::new();
+            let sql = format!("{ANSWERS} {}", sched_ver_1(legacy, missing));
+            let package = repacked(&root, &fixture(name), &sql);
+            let (_, col) = restored(&root, &package);
+            assert_eq!(
+                rows(
+                    &col,
+                    "SELECT type, ease FROM revlog WHERE cid = 9001 ORDER BY id"
+                ),
+                json!([[0, 3], [0, 4], [1, 2], [2, 3], [2, 4]]),
+                "{name} {missing}"
+            );
+            assert_eq!(config(&col, "schedVer"), Some(json!(2)), "{name}");
+        }
+    }
 }
 
 // ---- 39: names, tags and deletion records stored twice ----
