@@ -136,6 +136,8 @@ for (const look of ["light", "dark", "forced"] as const)
   test(`wrong, right and empty answers: marks beyond colour, axe is clean (${look})`, async ({
     page,
   }) => {
+    // Playwright's WebKit ignores the emulation: its pictures came out identical to the light ones.
+    test.skip(look === "forced" && test.info().project.name === "webkit", "no forced colours");
     if (look === "forced") await page.emulateMedia({ forcedColors: "active" });
     await openTyping(page, look === "dark" ? "dark" : "light");
     const answers = [
