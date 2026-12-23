@@ -66,7 +66,14 @@ const KINDS =
 // Runs once per page: keeps what went wrong in it.
 const WATCH = `
   if (window.__walk) return;
-  const w = (window.__walk = { errors: [], keys: [], menu: [], audio: [] });
+  const w = (window.__walk = { errors: [], keys: [], menu: [], audio: [], frozen: [] });
+  // Every time the page stood still for more than a second: when, and for how long.
+  let last = Date.now();
+  setInterval(() => {
+    const now = Date.now();
+    if (now - last > 1000) w.frozen.push(new Date(last).toISOString() + " +" + (now - last) + " ms");
+    last = now;
+  }, 100);
   addEventListener("error", (e) => w.errors.push("error: " + e.message));
   addEventListener("unhandledrejection", (e) => w.errors.push("rejection: " + String(e.reason && e.reason.message || e.reason)));
   const csp = (b) => w.errors.push("csp: " + b.effectiveDirective + " refused " + (b.blockedURL || b.blockedURI));
@@ -238,7 +245,7 @@ print("\\n".join(r[0] for r in db.execute("pragma integrity_check")))`;
     return execFileSync("/usr/bin/python3", ["-I", "-c", script, this.db], { encoding: "utf8" }).trim();
   }
 
-  /** Saves what a failed check needs: picture, text, page errors, app output, collection. */
+  /** Saves what a failed check needs: freezes of the page, picture, text, page errors, app output, collection. */
   async save(scenario, name, err) {
     const dir = path.join(artifacts, scenario, name.replace(/[^\w.-]+/g, "-").slice(0, 60));
     mkdirSync(dir, { recursive: true });

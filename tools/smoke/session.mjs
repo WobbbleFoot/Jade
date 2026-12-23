@@ -285,6 +285,12 @@ export class Session {
     if (leaks.length > 0) throw new Error(`not isolated, nothing was started:\n${leaks.join("\n")}`);
 
     const run = (name) => path.join(this.root, "run", name);
+    // The first sound of a new user makes WebKit scan every GStreamer plugin, and the page stands
+    // still meanwhile (2 s, far longer on a busy disk). A user has that once; a run, in every session.
+    const scan = this.#spawn("plugins", "/usr/bin/gst-inspect-1.0", ["fakeaudiosink"]);
+    await new Promise((resolve) => scan.once("close", resolve));
+    if (scan.exitCode !== 0) throw new Error("the GStreamer plugins could not be listed");
+    this.#children.splice(this.#children.indexOf(scan), 1);
     this.#spawn("bus", "/usr/bin/dbus-daemon", ["--session", "--nofork", "--nopidfile", `--address=unix:path=${run("bus")}`]);
     await this.#until("the private bus", () => existsSync(run("bus")));
     this.#spawn("display", "/usr/bin/mutter", [

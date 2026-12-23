@@ -44,7 +44,7 @@ just smoke-dist     # binary with the built frontend embedded (custom-protocol),
 
 ## What it needs
 Linux with WebKitGTK and `WebKitWebDriver`, `mutter`, `bubblewrap`, `dbus-daemon`, `ss` (iproute2),
-Python 3 with PyGObject, GStreamer's "bad" plugins (the silent sound sink), and Node 24+. No npm
+Python 3 with PyGObject, GStreamer's "bad" plugins (the silent sound sink) and `gst-inspect-1.0`, and Node 24+. No npm
 dependencies, no `tauri-driver`, no display.
 
 ## Isolation
