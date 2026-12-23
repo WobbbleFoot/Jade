@@ -325,6 +325,16 @@ function Form({
     return "saved";
   };
   const autosave = useAutosave(save);
+  // Another screen, closing the window and Quit wait for the save, the retry of a failed one too;
+  // only one that failed asks. A half-typed tag is saved with the rest.
+  const leave = useLeaveGuard(status === "failed" || tagDraft, {
+    busy: status === "pending" || status === "saving" || writing,
+    saveNow: () => {
+      commitField();
+      void autosave.saveNow();
+    },
+    onDiscard: autosave.discard,
+  });
   /** Drops what is waiting, says so once, and starts the form again from core. */
   const giveUp = () => {
     gaveUp.current = true;
@@ -332,7 +342,7 @@ function Form({
     warnLost();
     setStatus("idle");
     // Whoever wanted to leave stays, to see what became of the edit.
-    stay.current();
+    leave.keep();
     lock(true);
     void host.current.onReload(true);
   };
@@ -354,20 +364,6 @@ function Form({
     };
   }, [controlRef, autosave]);
   const dirty = status === "pending" || status === "saving" || status === "failed";
-  // Another screen, closing the window and Quit wait for the save, the retry of a failed one too;
-  // only one that failed asks. A half-typed tag is saved with the rest.
-  const leave = useLeaveGuard(status === "failed" || tagDraft, {
-    busy: status === "pending" || status === "saving" || writing,
-    saveNow: () => {
-      commitField();
-      void autosave.saveNow();
-    },
-    onDiscard: autosave.discard,
-  });
-  const stay = useRef(leave.keep);
-  useEffect(() => {
-    stay.current = leave.keep;
-  });
   useEffect(() => {
     host.current.onDirty(dirty);
   }, [dirty]);
@@ -432,7 +428,8 @@ function Form({
         className="flex flex-col gap-3 p-3"
         inert={locked}
         onBlur={() => {
-          void autosave.saveNow();
+          // Not as focus goes to the question about a failed save: trying again would close it.
+          if (!leave.open) void autosave.saveNow();
         }}
       >
         <NoteEditor

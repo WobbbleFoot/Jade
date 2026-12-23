@@ -583,7 +583,7 @@ export function useAddNote(api: AddApi) {
     };
     setDraftError(null);
     const shown =
-      keep && from && from.notetype.id === notetypeId ? withTypedSince(next, keep, from) : next;
+      keep && from?.notetype.id === notetypeId ? withTypedSince(next, keep, from) : next;
     setDraft(shown);
     runCheck(shown.note, 0);
     return null;

@@ -108,6 +108,9 @@ describe("the Browse inspector", { timeout: 30_000 }, () => {
     await held();
     await closeWindow();
     await w.finish(false);
+    // The question stays: moving the focus to it is not a reason to try again.
+    await question();
+    expect(w.notesUpdate).toHaveBeenCalledOnce();
     await answer("Keep Editing");
     expect(win.closed).toBe(false);
     expect(cancelQuit).toHaveBeenCalledOnce();
