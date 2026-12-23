@@ -11,8 +11,9 @@ use crate::error::{AppError, Result};
 use crate::revlog::{RevlogEntry, RevlogReviewKind};
 use crate::time::TimestampSecs;
 
-/// A card's usable history: one FSRS item per graded review (each item holds every review up
-/// to and including it), and whether the history reaches back to the card's first learning step.
+/// A card's usable history as FSRS items, and whether it reaches back to the card's first learning
+/// step. Outside training there is one item, the whole history; training has one per later-day
+/// review, each holding the reviews up to and including it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ReviewsForFsrs {
     pub items: Vec<FSRSItem>,
@@ -30,6 +31,25 @@ pub(crate) struct ReviewsForFsrs {
 pub(crate) struct FsrsItemForMemoryState {
     pub item: FSRSItem,
     pub starting_state: Option<FsrsMemoryState>,
+}
+
+/// The most reviews one training item holds. Without a bound, one card's items take memory with the
+/// square of its history. The trainer leaves out items of more than 256 reviews (its
+/// `max_seq_len`) after reading their first reviews and the last one, so it sees no difference when
+/// the middle of a longer one is cut. Evaluate does, on cards with more reviews than this.
+const MAX_TRAINING_REVIEWS: usize = 512;
+
+/// The training item of the last review in `history`.
+fn training_item(history: &[FSRSReview]) -> FSRSItem {
+    let reviews = match history {
+        [_, .., last] if history.len() > MAX_TRAINING_REVIEWS => {
+            let mut reviews = history[..MAX_TRAINING_REVIEWS - 1].to_vec();
+            reviews.push(*last);
+            reviews
+        }
+        _ => history.to_vec(),
+    };
+    FSRSItem { reviews }
 }
 
 /// Whole study days from the entry to `next_day_at` (Anki `RevlogEntry::days_elapsed`).
@@ -126,18 +146,18 @@ pub(crate) fn reviews_for_fsrs(
             },
         })
         .collect();
-    let skip = usize::from(training);
-    let (items, item_times): (Vec<FSRSItem>, Vec<i64>) = (skip..reviews.len())
-        .map(|end| {
-            (
-                FSRSItem {
-                    reviews: reviews[..=end].to_vec(),
-                },
-                kept[end].id.0,
-            )
-        })
-        .filter(|(item, _)| !training || item.reviews.last().is_some_and(|r| r.delta_t > 0))
-        .unzip();
+    let (items, item_times): (Vec<FSRSItem>, Vec<i64>) = if training {
+        (1..reviews.len())
+            .filter(|&end| reviews[end].delta_t > 0)
+            .map(|end| (training_item(&reviews[..=end]), kept[end].id.0))
+            .unzip()
+    } else {
+        // Only the whole history is read (Anki params.rs:528-543).
+        kept.last()
+            .map(|last| (FSRSItem { reviews }, last.id.0))
+            .into_iter()
+            .unzip()
+    };
     if items.is_empty() {
         None
     } else {

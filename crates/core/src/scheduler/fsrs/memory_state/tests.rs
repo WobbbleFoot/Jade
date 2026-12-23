@@ -69,12 +69,55 @@ fn learning_steps_on_the_same_day_have_zero_delta() {
     ];
     let r = reviews_for_fsrs(&entries, NEXT_DAY_AT, false, 0).unwrap();
     assert!(r.revlogs_complete);
-    assert_eq!(r.items.len(), 5);
+    // Outside training Anki builds only the whole history (rslib fsrs/params.rs:528-543).
+    assert_eq!(r.items.len(), 1);
     assert_eq!(
-        ratings(&r.items[4]),
+        ratings(&r.items[0]),
         vec![(3, 0), (3, 0), (3, 0), (3, 1), (4, 3)]
     );
-    assert_eq!(ratings(&r.items[0]), vec![(3, 0)]);
+}
+
+/// The next rollover for `daily_reviews`, late enough that no id is negative.
+const LATE: TimestampSecs = TimestampSecs(NEXT_DAY_AT.0 + 10_000 * DAY);
+
+/// A card learnt `days` days before `LATE` and answered Good every day since.
+fn daily_reviews(days: i64) -> Vec<RevlogEntry> {
+    let mut entries = vec![learn(days, 0, 1, 1)];
+    entries.extend((0..days).rev().map(|ago| review(ago, 3, 1)));
+    for e in &mut entries {
+        e.id.0 += (LATE.0 - NEXT_DAY_AT.0) * 1000;
+    }
+    entries
+}
+
+/// ANALYSIS §8.3 (FSRS-MEMORY): what a card's state needs grows with its history, not with the
+/// square of it.
+#[test]
+fn a_long_history_is_held_once() {
+    let entries = daily_reviews(5_000);
+    let r = reviews_for_fsrs(&entries, LATE, false, 0).unwrap();
+    let held: usize = r.items.iter().map(|i| i.reviews.len()).sum();
+    assert_eq!(held, entries.len());
+    assert_eq!(r.items.last().unwrap().reviews.len(), entries.len());
+}
+
+/// ANALYSIS §8.3 (FSRS-MEMORY): training holds a bounded copy per review. An item over the bound
+/// keeps what the trainer reads of it (its first long-term review, its last review, its place in
+/// the set) and stays over the 256 reviews from which the trainer leaves it out
+/// (fsrs-6.6.2 training.rs:192, :366).
+#[test]
+fn training_items_of_a_long_history_are_bounded() {
+    let entries = daily_reviews(2_000);
+    let r = reviews_for_fsrs(&entries, LATE, true, 0).unwrap();
+    assert_eq!(r.items.len(), entries.len() - 1, "one item per later day");
+    for (i, item) in r.items.iter().enumerate() {
+        assert_eq!(item.reviews.len(), (i + 2).min(512));
+        assert_eq!(item.reviews[0].rating, 1);
+        assert_eq!(item.reviews[1].delta_t, 1);
+    }
+    let last = r.items.last().unwrap().reviews.last().unwrap();
+    assert_eq!((last.rating, last.delta_t), (3, 1));
+    assert_eq!(r.item_times.last(), Some(&entries.last().unwrap().id.0));
 }
 
 /// ANALYSIS §8.3: cram reviews (filtered, no rescheduling: ease 0) are dropped; filtered reviews
