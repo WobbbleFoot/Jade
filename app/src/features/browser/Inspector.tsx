@@ -55,6 +55,7 @@ export function Inspector({
   failed = false,
   onRetry,
   revision,
+  elsewhere,
   onSaved,
 }: {
   api: BrowserApi;
@@ -67,6 +68,8 @@ export function Inspector({
   onRetry?: () => void;
   /** Bumped after an op in this window: the editor reads its note again. */
   revision: number;
+  /** Bumped after notes changed in this window outside the Browser: the open one may have. */
+  elsewhere: number;
   /** The editor saved the note. */
   onSaved: () => void;
 }) {
@@ -177,6 +180,7 @@ export function Inspector({
             mode={shown.mode}
             id={shown.id}
             revision={revision}
+            elsewhere={elsewhere}
             onSaved={onSaved}
             onDirty={setDirty}
             controlRef={controlRef}
@@ -184,7 +188,7 @@ export function Inspector({
         </TabPanel>
         <TabPanel value="preview" className={PANEL}>
           {shown.mode === "cards" ? (
-            <Preview key={`${String(shown.id)}:${String(revision)}`} api={api} cardId={shown.id} />
+            <Preview key={`${String(shown.id)}:${String(revision)}:${String(elsewhere)}`} api={api} cardId={shown.id} />
           ) : (
             <EmptyState size="inline" title={s.previewNotes} />
           )}

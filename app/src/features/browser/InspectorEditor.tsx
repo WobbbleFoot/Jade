@@ -5,7 +5,9 @@
  * last keystroke and at once on blur; each save is one `notes_update` (one "Update Note" undo
  * step) and an unchanged note is never written. The editor reloads its note only after an op in
  * this window (`revision`) or when another window changes it (`op_changes`; the note's watch opts
- * out of this window's own, so its own saves never reload it); a waiting edit is saved first.
+ * out of this window's own, so its own saves never reload it); a waiting edit is saved first. A
+ * change made elsewhere that left this note as it was doesn't touch the form: the caret, the text
+ * being typed and a half-typed tag stay (`reloadIfChanged`).
  */
 import { QueryClientContext, QueryObserver } from "@tanstack/react-query";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -150,6 +152,8 @@ interface EditorProps {
   api: BrowserApi;
   /** Bumped after an op in this window: the note is saved if needed, then read again. */
   revision: number;
+  /** Bumped after notes changed in this window outside the Browser (an import, Edit > Undo). */
+  elsewhere?: number | undefined;
   /** A save landed (the Browser refreshes its rows). */
   onSaved: () => void;
   /** Whether the editor has edits core does not have yet (waiting, saving or failed). */
@@ -231,6 +235,7 @@ function Form({
   api,
   initial,
   revision,
+  elsewhere = 0,
   onSaved,
   onDirty,
   controlRef,
@@ -246,6 +251,8 @@ function Form({
   const latest = useRef<Content>({ fields, tags });
   /** What core has: the note as loaded, then each landed save. */
   const saved = useRef(signature(initial.note));
+  /** What a save on its way is writing: core may have it before its answer is here. */
+  const sending = useRef<string | null>(null);
   /** The edit was given up: a reload that starts the form again is on its way. */
   const gaveUp = useRef(false);
   /** A reload is on its way: the form is read-only (inert) and ignores edits until it lands. */
@@ -300,6 +307,7 @@ function Form({
     }
     setStatus((s) => (s === "failed" ? s : "saving"));
     setWriting(true);
+    sending.current = sig;
     const r = await api
       .notesUpdate(
         { ...initial.note, fields: value.fields, tags: value.tags },
@@ -307,6 +315,7 @@ function Form({
       )
       .catch(() => null);
     setWriting(false);
+    sending.current = null;
     const kind = r?.status === "error" ? r.error.kind : null;
     if (kind === "NotFound" || kind === "InvalidInput" || kind === "Conflict") {
       // It can never land (the note is gone, or its note type or field layout changed
@@ -401,6 +410,8 @@ function Form({
    */
   const saveThenReload = () => {
     if (gaveUp.current) return;
+    // The fresh form has empty boxes: a half-typed tag joins what is saved first.
+    if (tagDraft) commitField();
     lock(true);
     void autosave.saveNow().then(async (r) => {
       if (gaveUp.current) return;
@@ -409,12 +420,43 @@ function Form({
       if (stays && mounted.current) lock(false);
     });
   };
-  useNoteWatch(api, initial.note, saveThenReload);
-  const [firstRevision] = useState(revision);
   const reloadRef = useRef(saveThenReload);
   useEffect(() => {
     reloadRef.current = saveThenReload;
   });
+  /** Whether core still has this note as the form does, and its note type as it was loaded. */
+  const unchanged = async (): Promise<boolean> => {
+    for (;;) {
+      const before = saved.current;
+      const now = await api.notesGet(initial.note.id).catch(() => null);
+      if (now?.status !== "ok" || !now.data) return false;
+      const has = signature(now.data);
+      if (has === saved.current || has === sending.current) {
+        if (now.data.notetypeId !== initial.notetype.id) return false;
+        const nt = await api.notetypesGet(initial.notetype.id).catch(() => null);
+        return nt?.status === "ok" && JSON.stringify(nt.data) === JSON.stringify(initial.notetype);
+      }
+      // An own save landed while this was read: read it again. Else it is someone else's text.
+      if (saved.current === before) return false;
+    }
+  };
+  /** After a change made elsewhere: most don't concern this note, and then nothing happens. */
+  const reloadIfChanged = () => {
+    if (gaveUp.current) return;
+    void unchanged().then((same) => {
+      if (!same && mounted.current) reloadRef.current();
+    });
+  };
+  useNoteWatch(api, initial.note, reloadIfChanged);
+  const [firstElsewhere] = useState(elsewhere);
+  const checkRef = useRef(reloadIfChanged);
+  useEffect(() => {
+    checkRef.current = reloadIfChanged;
+  });
+  useEffect(() => {
+    if (elsewhere !== firstElsewhere) checkRef.current();
+  }, [elsewhere, firstElsewhere]);
+  const [firstRevision] = useState(revision);
   useEffect(() => {
     if (revision !== firstRevision) reloadRef.current();
   }, [revision, firstRevision]);

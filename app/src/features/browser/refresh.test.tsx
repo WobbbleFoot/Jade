@@ -6,6 +6,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import type { Editor } from "@tiptap/core";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import {
@@ -55,6 +56,7 @@ async function world(ids: number[]) {
   if (got?.status !== "ok" || !got.data) throw new Error("no note type in the mock");
   const notetype: Notetype = got.data;
   const w = { ids, text: (id: number) => `front ${String(id)}`, gate: Promise.resolve() };
+  const edits = new Map<number, Pick<Note, "fields" | "tags">>();
   const note = (id: number): Note => ({
     id,
     guid: `g${String(id)}`,
@@ -65,6 +67,7 @@ async function world(ids: number[]) {
     fields: notetype.fields.map((_, i) => (i === 0 ? w.text(id) : "")),
     sortField: null,
     checksum: null,
+    ...edits.get(id),
   });
   const search = vi.fn(
     async (
@@ -116,6 +119,10 @@ async function world(ids: number[]) {
     notesGet: (id) => ok(w.ids.includes(id) ? note(id) : null),
     notetypesGet: () => ok(notetype),
     schedulerSetFlag: flag,
+    notesUpdate: ({ id, fields, tags }) => {
+      edits.set(id, { fields, tags });
+      return ok({ ...real("editNote"), output: null, undoStep: 9 });
+    },
   };
   return Object.assign(w, { api, search, rows });
 }
@@ -271,6 +278,55 @@ describe("Browse after a change made elsewhere", { timeout: 30_000 }, () => {
     expect(w.rows).toHaveBeenCalledTimes(1);
     expect(box).toBeInTheDocument();
     expect(box.closest("[inert]")).toBeNull();
+  });
+
+  it.each(["add", "main"])(
+    "typing, unsaved, isn't touched by changes elsewhere to other notes (from %s)",
+    async (origin) => {
+      const w = await world([1, 2, 3]);
+      const box = (await mount(w, 2)) as HTMLElement & { editor?: Editor };
+      act(() => {
+        box.editor?.chain().focus().selectAll().insertContent("front 2 half-typed").run();
+      });
+      expect(box).toHaveFocus();
+      // A note added, another deleted, one edited: the search and the rows are read again.
+      w.ids = [2, 3, 4];
+      for (const name of ["addNote", "deleteNote", "editNote"]) await heard(real(name), origin);
+      await waitFor(() => {
+        expect(row(1)).toBeNull();
+      });
+      await editor(2);
+      expect(box).toBeInTheDocument();
+      expect(box).toHaveFocus();
+      expect(box).toHaveTextContent("front 2 half-typed");
+      expect(box.closest("[inert]")).toBeNull();
+    },
+  );
+
+  it("a half-typed tag survives them too, and joins the note when it did change", async () => {
+    const w = await world([1, 2, 3]);
+    await mount(w, 2);
+    const save = vi.fn<BrowserApi["notesUpdate"]>(() =>
+      ok({ ...real("editNote"), output: null, undoStep: 9 }),
+    );
+    w.api.notesUpdate = save;
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const tags = within(inspector).getByRole("combobox", { name: "Tags" });
+    await userEvent.type(tags, "verb");
+    await heard(real("addNote"), "add");
+    expect(tags).toBeInTheDocument();
+    expect(tags).toHaveValue("verb");
+    expect(save).not.toHaveBeenCalled();
+    // Now this very note is edited elsewhere: what is typed is saved, then the form reads it anew.
+    w.text = (id) => `front ${String(id)}${id === 2 ? " theirs" : ""}`;
+    await heard(real("editNote"), "add");
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledOnce();
+    });
+    expect(save.mock.calls[0]?.[0].tags).toEqual(["verb"]);
+    await waitFor(() => {
+      expect(within(inspector).getAllByRole("textbox")[0]).toHaveTextContent("front 2 theirs");
+    });
   });
 
   it("the Browser's own bulk action searches once, its event included", async () => {

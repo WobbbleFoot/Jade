@@ -114,6 +114,7 @@ interface FeatureProps {
     onBack?: () => void;
     backTo?: "today" | "decks" | "back";
     onOpenStats?: (id: number) => void;
+    onBrowse?: (search: string) => void;
   };
   notetypes: Record<string, never>;
   settings: Record<string, never>;
@@ -324,7 +325,7 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
     ),
   }),
   ...(Deck && {
-    deck: ({ param, onStudy, onExit, from, onOpenStats }: ScreenContext) => {
+    deck: ({ param, onStudy, onExit, from, onOpenStats, onBrowse }: ScreenContext) => {
       const { back, backTo } = deckBack(from);
       return (
         <Deck
@@ -332,6 +333,7 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
           onStudy={onStudy}
           backTo={backTo}
           onOpenStats={onOpenStats}
+          onBrowse={onBrowse}
           {...(back && { onBack: onExit })}
         />
       );

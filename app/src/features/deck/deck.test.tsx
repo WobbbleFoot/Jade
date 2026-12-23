@@ -1,6 +1,7 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import core from "../../../../crates/testkit/fixtures/browse/core_answers.json";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
@@ -244,6 +245,36 @@ describe("Deck overview", () => {
     await waitFor(() => {
       expect(dispatched).toEqual(["openDeckOptions", "openBrowse"]);
     });
+  });
+
+  it("Browse Deck opens Browse on the search core writes for this deck's name (#23)", async () => {
+    const onBrowse = vi.fn();
+    const searchBuild = vi.fn<DeckApi["searchBuild"]>(() =>
+      Promise.resolve({ status: "ok", data: core.oddDeckSearch.search }),
+    );
+    const { user, dispatched } = setup(dueDeck().id, {
+      onBrowse,
+      api: { ...commands, searchBuild },
+    });
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(screen.getByRole("button", { name: "Browse Deck" }));
+    await waitFor(() => {
+      expect(onBrowse).toHaveBeenCalledExactlyOnceWith(core.oddDeckSearch.search);
+    });
+    expect(searchBuild).toHaveBeenCalledExactlyOnceWith([{ deck: dueDeck().name }], "and");
+    expect(dispatched).toEqual([]);
+  });
+
+  it("Browse Deck says so when the search can't be written, and opens nothing", async () => {
+    const onBrowse = vi.fn();
+    const { user } = setup(dueDeck().id, {
+      onBrowse,
+      api: { ...commands, searchBuild: () => Promise.reject(new Error("gone")) },
+    });
+    await screen.findByRole("heading", { level: 1 });
+    await user.click(screen.getByRole("button", { name: "Browse Deck" }));
+    expect((await screen.findAllByText("Couldn’t open this deck")).length).toBeGreaterThan(0);
+    expect(onBrowse).not.toHaveBeenCalled();
   });
 
   it("says so, and dispatches nothing, when the deck cannot be made current (Options, Browse)", async () => {

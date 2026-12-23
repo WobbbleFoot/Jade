@@ -4,7 +4,17 @@
  * the rows in view (a page at a time), so 200k results scroll without loading every row.
  */
 import { formatCell } from "./cells";
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useActionHandlers } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { IconButton } from "../../design/primitives/IconButton";
@@ -21,7 +31,14 @@ import { Sidebar } from "../../design/primitives/Sidebar";
 import { SplitView } from "../../design/primitives/SplitView";
 import { useAppearance } from "../../design/theme";
 import type { TableColumn, TableDensity, TableSort } from "../../design/primitives/Table";
-import type { BrowserColumn, BrowserMode, BrowserRow, NoteId, RowState } from "../../ipc/bindings";
+import type {
+  BrowserColumn,
+  BrowserMode,
+  BrowserRow,
+  CardId,
+  NoteId,
+  RowState,
+} from "../../ipc/bindings";
 import { useOpApplied } from "../../ipc/queries";
 import { type Result, useAsync } from "../maintenance/api";
 import { selectionIds } from "./bulk";
@@ -55,6 +72,8 @@ import {
 } from "./view-prefs";
 import { AppWindow, SlidersHorizontal } from "lucide-react";
 import { commandBus, currentWindowKind, modalOpen } from "../../platform";
+
+const CardInfoSheet = lazy(() => import("../card-info/CardInfoSheet"));
 
 /** Flag colour classes (static strings so the CSS build sees them). */
 const FLAG_DOT: Readonly<Record<string, string>> = {
@@ -182,6 +201,8 @@ export function Browser({
   const [saves, setSaves] = useState(0);
   /** Bumped after an op or an undo: the inspector's editor reads its note again. */
   const [noteRevision, setNoteRevision] = useState(0);
+  /** Bumped after notes changed here outside the Browser: the editor looks whether its note did. */
+  const [elsewhere, setElsewhere] = useState(0);
   /** An inspector edit landed since the last op: the op's undo toast must not undo it. */
   const [editedSinceOp] = useState(() => new EditedSinceOp());
   /** The bulk actions' commands wait for the inspector's save (BROWSE-EDIT R2, R4). */
@@ -411,9 +432,29 @@ export function Browser({
       return;
     }
     ownOps.heard(changes, op, () => {
-      if (changes.notes || changes.notetypes) setNoteRevision((n) => n + 1);
+      if (changes.notes || changes.notetypes) setElsewhere((n) => n + 1);
       void refreshQuietly();
     });
+  });
+  // Edit > Find and the toolbar's Search are this screen's own search here (the frame's opens the
+  // palette). Card Info is about the row under the cursor; a note shows its first card.
+  const [info, setInfo] = useState<{ cardId: CardId | null; open: boolean } | null>(null);
+  const openCardInfo = async () => {
+    // Its Edit reads the note from core: what is typed here goes there first.
+    await saveOpenEditors();
+    let cardId = active.id;
+    if (notes && cardId !== null) {
+      const cards = await api.browserCardIdsOfNotes([cardId]).catch(() => null);
+      cardId = cards?.status === "ok" ? (cards.data[0] ?? null) : null;
+    }
+    setInfo({ cardId, open: true });
+  };
+  useActionHandlers({
+    find: () => {
+      searchInput.current?.focus();
+      searchInput.current?.select();
+    },
+    openCardInfo: () => openCardInfo(),
   });
   /** A different set of results (new search, mode, retry): nothing carries over. */
   const resetSelectionAndCursor = () => {
@@ -816,6 +857,7 @@ export function Browser({
                   setRowRetry((n) => n + 1);
                 }}
                 revision={noteRevision}
+                elsewhere={elsewhere}
                 onSaved={() => {
                   editedSinceOp.mark();
                   setSaves((n) => n + 1);
@@ -828,6 +870,18 @@ export function Browser({
         className="h-full min-h-0 w-full flex-1"
       />
       {bulk.dialogs}
+      {info && (
+        <Suspense fallback={null}>
+          <CardInfoSheet
+            open={info.open}
+            cardId={info.cardId}
+            onOpenChange={(open) => {
+              // Kept while it closes, so its exit plays and focus goes back.
+              if (!open) setInfo({ ...info, open: false });
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
