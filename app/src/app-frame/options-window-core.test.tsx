@@ -114,9 +114,11 @@ describe("on the core's own answers", { timeout: 60_000 }, () => {
   it("increase today's limit on the end screen: the next new card shows", async () => {
     const t = launch(CORE.normalDeck, { screen: "study", param: CORE.normalDeck.name });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^Custom Study/ }));
+    // The whole app starts here, so a busy machine gets more than the usual second.
+    const link = await screen.findByRole("button", { name: /^Custom Study/ }, { timeout: 15_000 });
+    await user.click(link);
     const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
-    await user.click(await within(dialog).findByRole("button", { name: "OK" }));
+    await user.click(await within(dialog).findByRole("button", { name: "Change Limit" }));
     expect(await screen.findByRole("button", { name: /Show Answer/ })).toBeInTheDocument();
     expect(t.customStudy).toHaveBeenCalledTimes(1);
     expect(t.customStudy.mock.calls[0]?.[0]).toMatchObject({ deckId: CORE.normalDeck.id });
