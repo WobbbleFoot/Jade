@@ -37,7 +37,10 @@ impl CollectionLock {
             Err(TryLockError::WouldBlock) => {
                 return Err(
                     AppError::conflict("this profile is already open in another process")
-                        .with_details(serde_json::json!({ "lock": path.display().to_string() })),
+                        .with_details(serde_json::json!({
+                            "reason": "inUse",
+                            "lock": path.display().to_string(),
+                        })),
                 );
             }
             Err(TryLockError::Error(err)) => return Err(err.into()),

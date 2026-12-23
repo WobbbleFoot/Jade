@@ -1,9 +1,11 @@
 //! The `col` row and seeding of a new collection (ANALYSIS §3.1, §3.5, §4; ADR-0002).
 
+use rusqlite::OptionalExtension;
 use rusqlite::types::Value;
 
 use super::migrations::{MIGRATIONS, Migration};
 use super::rows::{Row, Table};
+use super::sqlite::{open_error, with_reason};
 use super::{SCHEMA_VERSION, SqliteStorage};
 use crate::deckconfig::DeckConfigInner;
 use crate::decks::{Deck, DeckCommon, DeckKind, NativeDeckName, NormalDeck};
@@ -20,7 +22,6 @@ const DEFAULT_NAME: &str = "Default";
 const COL_CRT: usize = 1;
 const COL_MOD: usize = 2;
 const COL_SCM: usize = 3;
-const COL_VER: usize = 4;
 
 /// Everything time-dependent needed to create a collection, taken from the clock once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,24 +103,52 @@ impl SqliteStorage {
         migrations: &[Migration],
         clock: &dyn Clock,
     ) -> Result<bool> {
-        self.in_trx(|storage| {
-            storage.run_migrations(migrations, clock.now_millis())?;
-            let created = storage
-                .get_row(Table::Col, &[Value::Integer(COL_ID)])?
-                .is_none();
-            if created {
-                storage.seed_new_collection(&NewCollectionSeed::from_clock(clock))?;
-            }
-            let ver = storage.col_int(COL_VER)?;
-            if ver != i64::from(SCHEMA_VERSION) {
-                return Err(AppError::db(format!(
-                    "unsupported collection version {ver} (expected {SCHEMA_VERSION})"
-                )));
-            }
-            if !created {
-                storage.ensure_default_deck(clock.now_secs())?;
-            }
-            Ok(created)
+        self.db()
+            .execute_batch("BEGIN IMMEDIATE")
+            .map_err(open_error)?;
+        let upgraded = self.upgrade_in_trx(migrations, clock);
+        if upgraded.is_err() {
+            // The original error matters more than a failed rollback.
+            let _ = self.rollback_trx();
+            return upgraded;
+        }
+        self.db().execute_batch("COMMIT").map_err(open_error)?;
+        upgraded
+    }
+
+    fn upgrade_in_trx(&self, migrations: &[Migration], clock: &dyn Clock) -> Result<bool> {
+        // Only a database without any tables is a new collection. One that lost its `col` row
+        // still holds the user's notes: refused below, never seeded over.
+        let created = self.app_schema_version()? == 0;
+        self.run_migrations(migrations, clock.now_millis())?;
+        if created {
+            self.seed_new_collection(&NewCollectionSeed::from_clock(clock))?;
+        }
+        self.check_col_version()?;
+        if !created {
+            self.ensure_default_deck(clock.now_secs())?;
+        }
+        Ok(created)
+    }
+
+    /// Refuses a collection without its `col` row or with another Anki schema. Only reads.
+    pub(super) fn check_col_version(&self) -> Result<()> {
+        let ver: Option<i64> = self
+            .db()
+            .query_row("SELECT ver FROM col WHERE id = ?1", [COL_ID], |r| r.get(0))
+            .optional()
+            .map_err(open_error)?;
+        let ver = ver.ok_or_else(|| AppError::db("the col row is missing"))?;
+        if ver == i64::from(SCHEMA_VERSION) {
+            return Ok(());
+        }
+        let err = AppError::db(format!(
+            "unsupported collection version {ver} (expected {SCHEMA_VERSION})"
+        ));
+        Err(if ver > i64::from(SCHEMA_VERSION) {
+            with_reason(err, "newer")
+        } else {
+            err
         })
     }
 

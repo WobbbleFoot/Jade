@@ -47,6 +47,7 @@ pub struct CollectionBuilder {
     clock: Arc<dyn Clock>,
     fuzz: FuzzMode,
     in_memory: bool,
+    create: bool,
 }
 
 impl CollectionBuilder {
@@ -57,6 +58,7 @@ impl CollectionBuilder {
             clock: Arc::new(SystemClock),
             fuzz: FuzzMode::On,
             in_memory: false,
+            create: true,
         }
     }
 
@@ -88,15 +90,28 @@ impl CollectionBuilder {
         self
     }
 
+    /// Whether a missing or empty file becomes a new collection (default). With `false` it is
+    /// refused (`details.reason = "missing"`): the caller knows there was one.
+    #[must_use]
+    pub fn create(mut self, create: bool) -> Self {
+        self.create = create;
+        self
+    }
+
     /// Opens the collection, creating it (schema 18 mirror, `crt` = now, stock note types,
     /// Default deck and preset) if it does not exist, and running pending migrations.
+    ///
+    /// A file that can't be opened is left exactly as it was, `-wal` and `-journal` included. The
+    /// error says why in `details.reason`: `missing`, `damaged`, `inUse`, `newer`, `unreadable`.
     pub fn build(self) -> Result<Collection> {
-        let storage = if self.in_memory {
-            SqliteStorage::open_in_memory()?
+        let clock = self.clock.as_ref();
+        let (storage, created) = if self.in_memory {
+            let storage = SqliteStorage::open_in_memory()?;
+            let created = storage.upgrade_or_create(clock)?;
+            (storage, created)
         } else {
-            SqliteStorage::open_file(&self.paths.collection)?
+            SqliteStorage::open_collection(&self.paths.collection, self.create, clock)?
         };
-        let created = storage.upgrade_or_create(self.clock.as_ref())?;
         // SQLITE-ANALYZE (R54): planner statistics at 10k cards and up. They are advisory, so a
         // failure (read-only or locked file, full disk) must never fail the open: ignore it.
         let _ = storage.refresh_planner_stats(false);

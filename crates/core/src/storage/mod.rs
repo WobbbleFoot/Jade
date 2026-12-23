@@ -102,4 +102,6 @@ mod note_card_tests;
 #[cfg(test)]
 mod notetype_tests;
 #[cfg(test)]
+mod open_data_safety;
+#[cfg(test)]
 mod perf_bench;

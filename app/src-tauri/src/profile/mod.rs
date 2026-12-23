@@ -6,6 +6,8 @@
 //!   [`with_col`] which runs core calls on `spawn_blocking`.
 //! - [`ops`]: [`mutate`] (with_col + `op_changes` broadcast) and the command pattern.
 
+#[cfg(test)]
+mod data_safety;
 pub mod jobs;
 pub mod lock;
 // BRAND-JADE-b1: the engine is complete and tested but nothing calls it until b2 wires startup.

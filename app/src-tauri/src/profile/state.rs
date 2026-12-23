@@ -5,6 +5,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use jade_core::collection::CollectionBuilder;
 use jade_core::time::Clock;
 use jade_core::{AppError, AppErrorKind, Collection};
 
@@ -22,14 +23,22 @@ pub struct OpenProfile {
     _lock: CollectionLock,
 }
 
+/// What the lock guards.
+#[derive(Debug, Default)]
+struct Slot {
+    open: Option<OpenProfile>,
+    /// The profile that could not be opened, until another one is.
+    failed: Option<String>,
+}
+
 #[derive(Debug)]
 struct Inner {
     store: ProfileStore,
     clock: Arc<dyn Clock>,
-    open: Mutex<Option<OpenProfile>>,
+    slot: Mutex<Slot>,
 }
 
-/// Tauri-managed state: `Mutex<Option<OpenProfile>>` plus the profile store. Cheap to clone.
+/// Tauri-managed state: the open profile behind a `Mutex` plus the profile store. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct AppState(Arc<Inner>);
 
@@ -39,13 +48,13 @@ impl AppState {
         Self(Arc::new(Inner {
             store,
             clock,
-            open: Mutex::new(None),
+            slot: Mutex::default(),
         }))
     }
 
-    fn slot(&self) -> Result<MutexGuard<'_, Option<OpenProfile>>, AppError> {
+    fn slot(&self) -> Result<MutexGuard<'_, Slot>, AppError> {
         self.0
-            .open
+            .slot
             .lock()
             .map_err(|_| AppError::internal("collection lock poisoned by an earlier panic"))
     }
@@ -69,6 +78,7 @@ impl AppState {
     ) -> Result<T, AppError> {
         let mut slot = self.slot()?;
         let open = slot
+            .open
             .as_mut()
             .ok_or_else(|| AppError::new(AppErrorKind::NotFound, "no collection is open"))?;
         f(&mut open.col)
@@ -82,6 +92,7 @@ impl AppState {
     ) -> Result<T, AppError> {
         let mut slot = self.slot()?;
         let open = slot
+            .open
             .as_mut()
             .ok_or_else(|| AppError::new(AppErrorKind::NotFound, "no collection is open"))?;
         let backups = self.0.store.backup_dir(&open.name)?;
@@ -95,7 +106,7 @@ impl AppState {
 
     /// Name of the open profile.
     pub fn current(&self) -> Result<Option<String>, AppError> {
-        Ok(self.slot()?.as_ref().map(|p| p.name.clone()))
+        Ok(self.slot()?.open.as_ref().map(|p| p.name.clone()))
     }
 
     /// Folder of the open profile (per-profile settings such as plugin approvals live here).
@@ -120,9 +131,12 @@ impl AppState {
     }
 
     /// Closes the current profile (with backup) and opens `name`. A no-op if already open.
+    ///
+    /// A profile that was used before never gets a new, empty collection: if its file is gone or
+    /// can't be opened this fails, `details.reason` says why, and the file is left as it is.
     pub fn open(&self, name: &str) -> Result<(), AppError> {
         let mut slot = self.slot()?;
-        if slot.as_ref().is_some_and(|p| p.name == name) {
+        if slot.open.as_ref().is_some_and(|p| p.name == name) {
             return Ok(());
         }
         // Validate and lock the target before closing the current one, so a failure leaves the
@@ -132,23 +146,33 @@ impl AppState {
             return Err(AppError::not_found(format!("no profile named \"{name}\""))
                 .with_details(serde_json::json!({ "profile": name })));
         }
-        let lock = CollectionLock::acquire(&dir)?;
-        if let Some(current) = slot.take() {
+        let lock = CollectionLock::acquire(&dir).map_err(|err| match err.details {
+            Some(_) => err,
+            None => err.with_details(serde_json::json!({ "reason": "unreadable" })),
+        })?;
+        if let Some(current) = slot.open.take() {
             self.close_profile(current)?;
         }
-        let col = Collection::open(self.0.store.collection_path(name)?, self.0.clock.clone())?;
+        let col = CollectionBuilder::new(self.0.store.collection_path(name)?)
+            .clock(self.0.clock.clone())
+            .create(self.0.store.is_new(name)?)
+            .build()
+            .inspect_err(|_| slot.failed = Some(name.to_owned()))?;
         self.0.store.mark_opened(name, self.0.clock.now_secs().0)?;
-        *slot = Some(OpenProfile {
-            name: name.to_owned(),
-            col,
-            _lock: lock,
-        });
+        *slot = Slot {
+            open: Some(OpenProfile {
+                name: name.to_owned(),
+                col,
+                _lock: lock,
+            }),
+            failed: None,
+        };
         Ok(())
     }
 
     /// Closes the open collection with a backup (quit / switch). A no-op if none is open.
     pub fn close(&self) -> Result<(), AppError> {
-        let current = self.slot()?.take();
+        let current = self.slot()?.open.take();
         match current {
             Some(open) => self.close_profile(open),
             None => Ok(()),
@@ -169,8 +193,21 @@ impl AppState {
         self.0.store.create(name)
     }
 
+    /// The way out of a collection that can't be opened needs its files, and the backups
+    /// beside them, where they are.
+    fn refuse_failed(&self, name: &str) -> Result<(), AppError> {
+        if self.slot()?.failed.as_deref() != Some(name) {
+            return Ok(());
+        }
+        Err(
+            AppError::conflict("this profile could not be opened; open another one first")
+                .with_details(serde_json::json!({ "profile": name })),
+        )
+    }
+
     /// Renames a profile. Renaming the open profile closes and reopens it.
     pub fn rename(&self, old: &str, new: &str) -> Result<(), AppError> {
+        self.refuse_failed(old)?;
         let was_open = self.current()?.as_deref() == Some(old);
         if was_open {
             self.close()?;
@@ -191,6 +228,7 @@ impl AppState {
                     .with_details(serde_json::json!({ "profile": name })),
             );
         }
+        self.refuse_failed(name)?;
         let dir = self.0.store.dir(name)?;
         // Another process may have it open.
         if dir.is_dir() {

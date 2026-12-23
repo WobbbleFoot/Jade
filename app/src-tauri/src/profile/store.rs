@@ -68,8 +68,19 @@ impl ProfileStore {
         Ok(self.dir(name)?.join(BACKUP_DIR))
     }
 
+    /// Whether `name` never held a collection, as far as we can tell: it was not opened before
+    /// and has no backups. Only then may a missing or empty collection file become a new one.
+    pub fn is_new(&self, name: &str) -> Result<bool, AppError> {
+        let no_backups = match fs::read_dir(self.backup_dir(name)?) {
+            Ok(mut entries) => entries.next().is_none(),
+            Err(err) => err.kind() == std::io::ErrorKind::NotFound,
+        };
+        Ok(no_backups && !self.read_index().last_opened.contains_key(name))
+    }
+
     fn read_index(&self) -> Index {
-        // A missing or corrupt index only loses "last used"; never block startup on it.
+        // A missing or corrupt index loses "last used" and which profiles were opened; never
+        // block startup on it.
         fs::read(self.index_path())
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -148,6 +159,11 @@ impl ProfileStore {
         if self.find(name)?.is_some() {
             return Err(already_exists(name));
         }
+        // An earlier profile of this name whose folder was deleted by hand: this one is new.
+        let mut index = self.read_index();
+        if index.last_opened.remove(name).is_some() {
+            self.write_index(&index)?;
+        }
         fs::create_dir_all(self.profiles_dir().join(name))?;
         Ok(())
     }
@@ -181,9 +197,11 @@ impl ProfileStore {
         if index.last_used.as_deref() == Some(old) {
             index.last_used = Some(new.to_owned());
         }
-        if let Some(stamp) = index.last_opened.remove(old) {
-            index.last_opened.insert(new.to_owned(), stamp);
-        }
+        // Without a stamp it was never opened, whatever once had the new name.
+        match index.last_opened.remove(old) {
+            Some(stamp) => index.last_opened.insert(new.to_owned(), stamp),
+            None => index.last_opened.remove(new),
+        };
         self.write_index(&index)
     }
 
