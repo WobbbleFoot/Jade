@@ -27,9 +27,18 @@ import {
   Settings,
   SquareStack,
 } from "lucide-react";
-import { type ComponentType, createElement, lazy, type ReactNode, Suspense } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import {
+  type ComponentType,
+  createElement,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useContext,
+} from "react";
 import { pinnedDeck } from "../features/stats/pinned-deck";
 import { EmptyState } from "../design/primitives/EmptyState";
+import { SCREEN_AGGREGATES } from "../ipc/invalidation";
 import { type ScreenId, routeKey } from "./navigation";
 import { STRINGS } from "./strings";
 import { ScreenErrorBoundary } from "./ScreenErrorBoundary";
@@ -427,6 +436,25 @@ const CustomStudyDialog = feature<{
   onApplied?: (builtDeck: boolean) => void;
 }>("../features/filtered/CustomStudyDialog.tsx", "CustomStudyDialog");
 
+/** Deck Options for a filtered deck: the same sheet as New Filtered Deck, on that deck. */
+function FilteredDeckOptions({ open, onOpenChange, deckId, onOpenDeck }: OverlayProps) {
+  const client = useContext(QueryClientContext);
+  return (
+    FilteredDeckSheet && (
+      <FilteredDeckSheet
+        open={open && deckId !== undefined}
+        onOpenChange={onOpenChange}
+        deckId={deckId ?? 0}
+        onSaved={(id) => {
+          // Its page may be the screen behind the sheet: going there again reads nothing anew.
+          void client?.invalidateQueries({ queryKey: [...SCREEN_AGGREGATES.deckOverview.key, id] });
+          onOpenDeck?.(id);
+        }}
+      />
+    )
+  );
+}
+
 /** The overlays found in the tree. Card Info shows the "no card" state until a card is selected. */
 export const DEFAULT_OVERLAYS: OverlayRegistry = {
   ...(ImportSheet && { import: ImportSheet }),
@@ -443,17 +471,7 @@ export const DEFAULT_OVERLAYS: OverlayRegistry = {
         }}
       />
     ),
-    // Deck Options for a filtered deck: the same sheet, on that deck.
-    filteredDeckOptions: ({ open, onOpenChange, deckId, onOpenDeck }: OverlayProps) => (
-      <FilteredDeckSheet
-        open={open && deckId !== undefined}
-        onOpenChange={onOpenChange}
-        deckId={deckId ?? 0}
-        onSaved={(id) => {
-          onOpenDeck?.(id);
-        }}
-      />
-    ),
+    filteredDeckOptions: FilteredDeckOptions,
   }),
   ...(CustomStudyDialog && {
     customStudy: ({ open, onOpenChange, deckId, onStudy, onLimitsRaised }: OverlayProps) => (
