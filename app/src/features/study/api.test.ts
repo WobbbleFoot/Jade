@@ -43,3 +43,22 @@ it("sends the answer's HTML and the typed text to the core, and returns what it 
   await expect(ipcStudyApi.typedAnswer?.("<b>a</b>", "x")).resolves.toEqual(data);
   expect(spy.mock.calls[0]?.slice(0, 2)).toEqual(["<b>a</b>", "x"]);
 });
+
+it("an answer keeps its undo step, for the undo chip (T3)", async () => {
+  const q = fakeCard(1);
+  vi.spyOn(commands, "schedulerAnswerCard").mockResolvedValue({
+    status: "ok",
+    data: { output: { leeched: true }, op: "answerCard", changes: {} as never, undoStep: 42 },
+  });
+  await expect(
+    ipcStudyApi.answer({
+      cardId: q.card.id,
+      currentState: q.states.current,
+      newState: q.states.good,
+      rating: "good",
+      answeredAt: 0,
+      millisecondsTaken: 0,
+      customData: null,
+    }),
+  ).resolves.toEqual({ leeched: true, undoStep: 42 });
+});

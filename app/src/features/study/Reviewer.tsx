@@ -1237,7 +1237,7 @@ export function Reviewer({
             live={undoLive}
             last={snap.lastRating}
             onUndo={() => {
-              bus.dispatch("undo", "program");
+              void runActionKey.undoAnswer();
             }}
             focusAway={focusAway}
           />

@@ -50,6 +50,8 @@ export interface StudyApi {
 
 export interface AnswerResult {
   leeched: boolean;
+  /** The answer's own entry in the collection's undo queue; none = it can't be undone by itself. */
+  undoStep?: number | null;
 }
 
 /** The answer has a place for the comparison (the core's `<code id="typeans" data-expected=…>`). */
@@ -205,6 +207,8 @@ export class StudySession {
   private backstopArmed = true;
   /** Answers undone in this session, newest last, for Redo (`undoAnswer`, `redoAnswer`). */
   private readonly undone: QueuedCard[] = [];
+  /** The undo step of the last answer given; null until it is saved (`lastAnswerStep`). */
+  private answerStep: number | null = null;
   /** Collection Undos/Redos in flight (`whileReverting`): no answer is taken while one is. */
   private reverting = 0;
   /** When the answer side of the current card was shown (A-P11.04). */
@@ -389,6 +393,7 @@ export class StudySession {
       millisecondsTaken: Math.round(this.timer.elapsed(this.now())),
       customData,
     };
+    this.answerStep = null;
     this.onAnswer?.(queued.card.id, rating);
     // A failed answer (and the ones queued after it) was never written: history drops back here.
     const historyBefore = this.snapshot.history.length;
@@ -412,6 +417,7 @@ export class StudySession {
       try {
         const result = await this.api.answer(answer);
         saved = true;
+        this.answerStep = result?.undoStep ?? null;
         // A saved answer ends the collection's redo chain, so an undone answer can't come back.
         // One that failed wrote nothing: Redo still restores the undone answer.
         this.changed();
@@ -478,6 +484,11 @@ export class StudySession {
     } finally {
       this.reverting -= 1;
     }
+  }
+
+  /** The undo step of the answer given last: the one the undo chip names. Read it after `idle()`. */
+  lastAnswerStep(): number | null {
+    return this.answerStep;
   }
 
   /**
