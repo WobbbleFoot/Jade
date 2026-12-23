@@ -644,44 +644,53 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
                 </svg>
               </div>
             </div>
-            <div className="flex w-56 shrink-0 flex-col gap-2 overflow-auto">
-              <h3 className="text-ui font-semibold text-label-2">{S.shapes}</h3>
-              {items.length === 0 ? (
-                <p className="text-fine text-label-2">{S.noMasks}</p>
-              ) : (
-                <ul className="flex flex-col gap-1">
-                  {items.map((item, i) => (
-                    <li key={item.id}>
-                      <Button
-                        size="sm"
-                        variant="plain"
-                        fullWidth
-                        aria-pressed={selected.includes(item.id)}
-                        onClick={(e) => {
-                          select(item.id, e.shiftKey);
-                        }}
-                      >
-                        <span className="truncate">
-                          {S.kind[kindOf(item.shape)]} {i + 1} · {S.groupLabel(item.ordinal)}
-                        </span>
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {textShape && "text" in textShape.shape && (
-                <TextField
-                  aria-label={S.textOf}
-                  value={textShape.shape.text.text}
-                  onValueChange={(v) => {
-                    apply(
-                      items.map((i) =>
-                        i.id === textShape.id ? { ...i, shape: setText(i.shape, v) } : i,
-                      ),
-                    );
-                  }}
-                />
-              )}
+            {/* The picture alone sets the row's height (this column only a minimum, for a very flat
+                one): the panel lies over the column and its list scrolls inside. */}
+            <div className="relative min-h-[calc(var(--row-list)*5)] w-56 shrink-0">
+              <div className="absolute inset-0 flex flex-col gap-2">
+                <h3 className="text-ui font-semibold text-label-2">{S.shapes}</h3>
+                {items.length === 0 ? (
+                  <p className="text-fine text-label-2">{S.noMasks}</p>
+                ) : (
+                  // The padding, cancelled by the margin, leaves room for the buttons' focus rings.
+                  <div className="-m-1.5 scroll-p-1.5 overflow-y-auto p-1.5">
+                    <ul className="flex flex-col gap-1">
+                      {items.map((item, i) => (
+                        <li key={item.id}>
+                          <Button
+                            size="sm"
+                            variant="plain"
+                            fullWidth
+                            className="justify-start"
+                            aria-pressed={selected.includes(item.id)}
+                            onClick={(e) => {
+                              select(item.id, e.shiftKey);
+                            }}
+                          >
+                            <span className="truncate">
+                              {S.kind[kindOf(item.shape)]} {i + 1} · {S.groupLabel(item.ordinal)}
+                            </span>
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {textShape && "text" in textShape.shape && (
+                  <TextField
+                    aria-label={S.textOf}
+                    className="shrink-0"
+                    value={textShape.shape.text.text}
+                    onValueChange={(v) => {
+                      apply(
+                        items.map((i) =>
+                          i.id === textShape.id ? { ...i, shape: setText(i.shape, v) } : i,
+                        ),
+                      );
+                    }}
+                  />
+                )}
+              </div>
             </div>
           </div>
           <p id={`${modeId}-keys`} className="text-fine text-label-2">
