@@ -1,4 +1,4 @@
-//! IMPORT-LIMITS (SEC-PASS wave 1: H1, C2, C3): content nested far beyond real use
+//! IMPORT-LIMITS (SEC-PASS wave 1: H1, C2, C3, C4): content nested or repeated far beyond real use
 //! never stops the app. Whatever recurses runs on a thread with the app's 2 MiB stack, where an
 //! overflow aborts the test process. The media map's cap is tested with the package reader.
 
@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{MAX_NESTING, flatten_levels};
+use super::{MAX_NESTING, MAX_RENDERED_BYTES, flatten_levels};
 use crate::collection::{Collection, CollectionBuilder};
 use crate::decks::{Deck, NativeDeckName};
 use crate::error::AppErrorKind;
@@ -614,4 +614,65 @@ fn deeply_nested_searches_are_an_ordinary_search_error() {
             assert_eq!(found.unwrap().len(), 1, "{open}");
         }
     });
+}
+
+// ---- C4: rendered output ----
+
+const TOO_LARGE: &str = "data-code=\"outputTooLarge\"";
+const MIB: usize = 1024 * 1024;
+
+#[test]
+fn a_side_that_renders_to_too_much_shows_the_template_error() {
+    let repeats = MAX_RENDERED_BYTES / MIB + 2;
+    let html = render_template(&"{{F}}".repeat(repeats), &context(&"x".repeat(MIB))).unwrap();
+    assert!(html.contains(TOO_LARGE), "{} bytes", html.len());
+}
+
+#[test]
+fn nested_clozes_that_render_to_too_much_show_the_template_error() {
+    // Their hidden text is escaped again on every level.
+    let nested = format!(
+        "{}{}{}",
+        "{{c1::".repeat(10),
+        ";".repeat(2_000),
+        "}}".repeat(10)
+    );
+    let html = render_template("{{cloze:F}}", &context(&nested)).unwrap();
+    assert!(html.contains(TOO_LARGE), "{} bytes", html.len());
+}
+
+#[test]
+fn a_repeated_typed_answer_shows_the_template_error() {
+    let mut col = col();
+    let note = add_note(&mut col, DeckId::DEFAULT, &"x".repeat(MIB), &[]);
+    let repeats = MAX_RENDERED_BYTES / MIB + 2;
+    store_basic(&mut col, "{{Front}}", &"{{type:Front}}".repeat(repeats));
+    let card = col.get_cards_of_note(note).unwrap()[0].id;
+    let card = col.render_card(card, RenderOptions::default()).unwrap();
+    assert_eq!(card.question_html.len(), MIB);
+    assert!(
+        card.answer_html.contains(TOO_LARGE),
+        "{} bytes",
+        card.answer_html.len()
+    );
+    assert!(card.answer_html.contains("Back template"));
+}
+
+#[test]
+fn large_real_content_renders_in_full() {
+    // An 8 MiB field (a big table, pictures as data URIs), shown on both sides.
+    let row = "<tr><td>cell</td><td>cell &amp; more</td></tr>";
+    let table = format!("<table>{}</table>", row.repeat(8 * MIB / row.len()));
+    let html = render_template("<div>{{F}}</div><hr>{{text:F}}", &context(&table)).unwrap();
+    assert!(html.starts_with(&format!("<div>{table}</div><hr>")));
+    // A long note with 2,000 deletions, some nested.
+    let mut long = String::new();
+    for i in 1..=1_000 {
+        long.push_str(&format!(
+            "<p>{{{{c{i}::outer {{{{c1::in &amp; out; #{i}}}}}}}}} text</p>"
+        ));
+    }
+    let html = render_template("{{cloze:F}}", &context(&long)).unwrap();
+    assert!(!html.contains("template-error"));
+    assert_eq!(html.matches("class=\"cloze\"").count(), 1_000);
 }

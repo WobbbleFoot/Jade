@@ -143,7 +143,7 @@ fn parse_issue(err: TemplateError) -> TemplateIssue {
             limit: u32::try_from(MAX_NESTING).unwrap_or(u32::MAX),
         },
         // The parser never returns these (render-time errors); map them to the nearest issue.
-        TemplateError::EmptyKey => TemplateIssue::UnknownField {
+        TemplateError::EmptyKey | TemplateError::OutputTooLarge => TemplateIssue::UnknownField {
             name: String::new(),
         },
         TemplateError::NoSuchField { field, .. } => TemplateIssue::UnknownField { name: field },

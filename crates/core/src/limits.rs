@@ -1,4 +1,4 @@
-//! How deep content from outside may be nested (IMPORT-LIMITS). The caps on the package
+//! How deep and how large content from outside may get (IMPORT-LIMITS). The caps on the package
 //! file itself (entries, sizes) are in `import_export/package/limits.rs`.
 //!
 //! Names, templates and searches are walked by recursive code (trees, serialising, dropping, the
@@ -15,6 +15,10 @@
 /// rule it doesn't depend on the decks that exist, so importing a package twice gives the same
 /// names.
 pub(crate) const MAX_NESTING: usize = 100;
+
+/// Most bytes one side of a card may render to. A field can be repeated by its template and by
+/// nested clozes, so the output isn't bounded by what is stored. Anki has no such limit.
+pub(crate) const MAX_RENDERED_BYTES: usize = 32 * 1024 * 1024;
 
 /// `name` with at most [`MAX_NESTING`] levels: the levels below the last one are joined to it with
 /// `-`, so nothing of it is dropped. `None` if it is within the limit.

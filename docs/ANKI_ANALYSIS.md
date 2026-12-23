@@ -611,7 +611,7 @@ Error: `TemplateError` with details `{ code: "cardType", reason: duplicate|noFro
 
 Built-in filters: `text` (strip HTML), `hint` (click-to-reveal link), `type` (type-in-answer box: `{{type:Field}}`, `{{type:cloze:Text}}`, modifiers `nc` = ignore combining characters, `ci` = case-insensitive), `cloze`, `cloze-only`, `furigana`, `kana`, `kanji` (Japanese ruby: `漢字[かんじ]`), `tts` (`{{tts en_US voices=… speed=…:Field}}`). Unknown filters render the text unchanged (Anki forwards them to add-ons).
 
-Errors (unclosed conditional, missing field) render an inline error message with a help link, not a crash.
+Errors (unclosed conditional, missing field) render an inline error message with a help link, not a crash. **Deviation (IMPORT-LIMITS):** so does a side that renders to more than 32 MiB (`outputTooLarge`), and sections nested more than 100 deep (§3.7); Anki limits neither.
 
 **Renderer details (P02.03).** A field counts as empty when it contains only whitespace and bare `<br>`/`<div>` tags (`&nbsp;` and `<b></b>` are *not* empty). The first unknown filter stops the filter chain and leaves the text unchanged. `{{FrontSide}}` ignores filters. Type-in placeholders are written `[[type:cloze:nc:ci:Field]]` (fixed modifier order). Open: whether `{{#cN}}` without a `cN` field is true on cloze notes (verify in P02.04).
 

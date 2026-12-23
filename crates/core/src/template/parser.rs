@@ -19,7 +19,7 @@ use nom::bytes::complete::{tag, take_until};
 use nom::sequence::delimited;
 
 use crate::error::AppError;
-use crate::limits::MAX_NESTING;
+use crate::limits::{MAX_NESTING, MAX_RENDERED_BYTES};
 
 const COMMENT_START: &str = "<!--";
 const COMMENT_END: &str = "-->";
@@ -67,6 +67,8 @@ pub(crate) enum TemplateError {
     NoSuchField { found: String, field: String },
     /// Sections nested more than [`MAX_NESTING`] deep.
     SectionsTooDeep,
+    /// The side renders to more than [`MAX_RENDERED_BYTES`] (render time).
+    OutputTooLarge,
 }
 
 impl TemplateError {
@@ -92,6 +94,9 @@ impl TemplateError {
             }
             Self::SectionsTooDeep => {
                 serde_json::json!({ "code": "sectionsTooDeep", "limit": MAX_NESTING })
+            }
+            Self::OutputTooLarge => {
+                serde_json::json!({ "code": "outputTooLarge", "limit": MAX_RENDERED_BYTES })
             }
         }
     }
@@ -124,6 +129,11 @@ impl fmt::Display for TemplateError {
             Self::SectionsTooDeep => write!(
                 f,
                 "Sections like '{{{{#Field}}}}' can be nested at most {MAX_NESTING} deep"
+            ),
+            Self::OutputTooLarge => write!(
+                f,
+                "The card is too large to show (more than {} MB)",
+                MAX_RENDERED_BYTES / (1024 * 1024)
             ),
         }
     }
