@@ -114,7 +114,7 @@ function PresetBar({
     const active = document.activeElement;
     if (active instanceof HTMLButtonElement && active.disabled && bar.current?.contains(active))
       title.current?.focus({ preventScroll: true });
-  }, [c.unsaved, c.busy, title]);
+  }, [c.savable, c.busy, title]);
   const presets = c.loaded?.presets ?? [];
   const preset = c.preset;
   if (!preset) return null;
@@ -234,7 +234,7 @@ function PresetBar({
         variant="primary"
         // Rescheduling is part of a save: Save keeps focus until all of it is done.
         loading={c.busy === "saving" || c.busy === "rescheduling"}
-        disabled={!c.unsaved || c.busy !== null || c.saveBlocked}
+        disabled={!c.savable || c.busy !== null || c.saveBlocked}
         onClick={() => {
           void c.save();
         }}
@@ -443,7 +443,7 @@ function OptionsView({
       commitField();
       const now = latest.current;
       // A script over the cap is not blocked here: Save says why it wrote nothing.
-      if (now.unsaved && now.busy === null) void now.save();
+      if (now.savable && now.busy === null) void now.save();
     }
   };
 
