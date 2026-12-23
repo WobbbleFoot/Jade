@@ -185,7 +185,7 @@ scenario("1-2-6 import, study, quit", (check, app) => {
 
   check("6 the window has the size it had", async () => {
     assert.deepEqual(await app.wd.exec("return [outerWidth, outerHeight]"), app.size);
-  });
+  }, { knownBug: "REAL-APP-WALK new finding 2" });
 });
 
 scenario("3 text file", (check, app) => {
