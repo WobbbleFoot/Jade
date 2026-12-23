@@ -158,7 +158,7 @@ pub async fn decks_config_add(
     mutate(&window, &state, move |col| col.add_deck_config(&name, None)).await
 }
 
-/// Saves a preset. (core step P01.05)
+/// Saves the preset options that differ from `base`, the preset as the screen read it. (core step P01.05)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_config_update(
@@ -166,8 +166,12 @@ pub async fn decks_config_update(
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
     config: jade_core::deckconfig::DeckConfig,
+    base: jade_core::deckconfig::DeckConfig,
 ) -> Result<jade_core::ops::OpOutput<()>, AppError> {
-    let out = mutate(&window, &state, move |col| col.update_deck_config(config)).await?;
+    let out = mutate(&window, &state, move |col| {
+        col.save_deck_config_edits(config, &base)
+    })
+    .await?;
     super::config::run_pending_fsrs_job(&window, &state, &jobs).await?;
     Ok(out)
 }

@@ -662,8 +662,17 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       });
       return op(store, "addDeckConfig", id, "deckConfig");
     },
-    decksConfigUpdate: ({ config }) => {
-      store.deckConfigs = store.deckConfigs.map((c) => (c.id === config.id ? config : c));
+    decksConfigUpdate: ({ config, base }) => {
+      // As in the core: only what the screen changed is written.
+      store.deckConfigs = store.deckConfigs.map((c) =>
+        c.id === config.id
+          ? {
+              ...c,
+              name: config.name === base.name ? c.name : config.name,
+              inner: withEdits(config.inner, base.inner, c.inner),
+            }
+          : c,
+      );
       return op(store, "updateDeckConfig", null, "deckConfig", "studyQueues");
     },
     decksConfigRemove: ({ id }) => {

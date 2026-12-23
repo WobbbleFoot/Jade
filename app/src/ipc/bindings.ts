@@ -93,8 +93,8 @@ export const commands = {
 	decksConfigForDeck: (deckId: DeckId, options?: InvokeOptions) => typedError<DeckConfig, AppError>(__TAURI_INVOKE("decks_config_for_deck", { deckId }, options)),
 	/**  Adds a preset with defaults. (core step P01.05) */
 	decksConfigAdd: (name: string, options?: InvokeOptions) => typedError<OpOutput<DeckConfigId>, AppError>(__TAURI_INVOKE("decks_config_add", { name }, options)),
-	/**  Saves a preset. (core step P01.05) */
-	decksConfigUpdate: (config: DeckConfig, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_config_update", { config }, options)),
+	/**  Saves the preset options that differ from `base`, the preset as the screen read it. (core step P01.05) */
+	decksConfigUpdate: (config: DeckConfig, base: DeckConfig, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_config_update", { config, base }, options)),
 	/**  Removes a preset (decks fall back to Default). (core step P01.05) */
 	decksConfigRemove: (id: DeckConfigId, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_config_remove", { id }, options)),
 	/**  Settings window values. (core step P01.03) */
@@ -2489,7 +2489,7 @@ export type MockCommandHandlers = {
     decksConfigAll: () => DeckConfigWithUse[] | Promise<DeckConfigWithUse[]>,
     decksConfigForDeck: (args: { deckId: DeckId }) => DeckConfig | Promise<DeckConfig>,
     decksConfigAdd: (args: { name: string }) => OpOutput<DeckConfigId> | Promise<OpOutput<DeckConfigId>>,
-    decksConfigUpdate: (args: { config: DeckConfig }) => OpOutput<null> | Promise<OpOutput<null>>,
+    decksConfigUpdate: (args: { config: DeckConfig; base: DeckConfig }) => OpOutput<null> | Promise<OpOutput<null>>,
     decksConfigRemove: (args: { id: DeckConfigId }) => OpOutput<null> | Promise<OpOutput<null>>,
     configGetPreferences: () => Preferences | Promise<Preferences>,
     configSetPreferences: (args: { prefs: Preferences; base: Preferences }) => OpOutput<null> | Promise<OpOutput<null>>,

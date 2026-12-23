@@ -9,6 +9,7 @@ mod update;
 
 use crate::collection::Collection;
 use crate::decks::DeckKind;
+use crate::edits::apply_edits;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, DeckId, Usn};
 use crate::ops::{Op, OpChanges, OpOutput};
@@ -285,6 +286,74 @@ impl Collection {
             };
             Ok(((), changes))
         })
+    }
+
+    /// [`Self::update_deck_config`] for a screen that read the preset as `base` a while ago: only
+    /// what `config` changed from `base` is saved. An option undone, synced or changed in another
+    /// window meanwhile stays. Anki has no such case: its Deck Options block every other window.
+    pub fn save_deck_config_edits(
+        &mut self,
+        config: DeckConfig,
+        base: &DeckConfig,
+    ) -> Result<OpOutput<()>> {
+        if config.id != base.id {
+            return Err(AppError::invalid_input(
+                "the two versions are not one preset",
+            ));
+        }
+        let mut current = self.require_deck_config(config.id)?;
+        if config.name != base.name {
+            current.name = config.name;
+        }
+        apply_edits!(
+            DeckConfigInner {
+                learn_steps,
+                relearn_steps,
+                new_per_day,
+                reviews_per_day,
+                new_per_day_minimum,
+                initial_ease,
+                easy_multiplier,
+                hard_multiplier,
+                lapse_multiplier,
+                interval_multiplier,
+                maximum_review_interval,
+                minimum_lapse_interval,
+                graduating_interval_good,
+                graduating_interval_easy,
+                new_card_insert_order,
+                new_card_gather_priority,
+                new_card_sort_order,
+                review_order,
+                new_mix,
+                interday_learning_mix,
+                leech_action,
+                leech_threshold,
+                cap_answer_time_to_secs,
+                show_timer,
+                stop_timer_on_answer,
+                seconds_to_show_question,
+                seconds_to_show_answer,
+                question_action,
+                answer_action,
+                disable_autoplay,
+                wait_for_audio,
+                skip_question_when_replaying_answer,
+                bury_new,
+                bury_reviews,
+                bury_interday_learning,
+                desired_retention,
+                fsrs_params_4,
+                fsrs_params_5,
+                fsrs_params_6,
+                historical_retention,
+                ignore_revlogs_before_date,
+                param_search,
+                easy_days_percentages,
+            },
+            config.inner, base.inner => current.inner
+        );
+        self.update_deck_config(current)
     }
 
     /// Removes a preset; its decks fall back to preset 1. Preset 1 → `InvalidInput`.
