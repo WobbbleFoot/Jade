@@ -1,6 +1,6 @@
 # Report SCRIPT-SANDBOX-CSP: custom scheduling scripts run in release builds
 **Agent:** platform · **Branch:** agent/platform/SCRIPT-SANDBOX-CSP · **Base:** a47d65cc (master/BATCH-238)
-**Status:** written; TypeScript green. **Rust is not compiled.** READY FOR RUST SLOT.
+**Status:** DONE on Linux (last section). The checks table below is from before the Rust slot. Windows runs in CI's report-only step; macOS is unproven.
 
 ## Summary
 - The sandbox page was a `srcdoc` frame, so it inherited the app's CSP, which refused its script. It is now a page of its own, `/script-sandbox.html` on `jade-card`, with its own CSP. The app's CSP is unchanged.
@@ -32,3 +32,17 @@ Skills loaded: none new in this dispatch.
 ## Requests to master
 - `tools/gates/rdeps.py`, after the card-frame line (not in my grant): `("app/e2e/fixtures/script-sandbox-csp.txt", "jade-app", QUICK_AND_MERGE),  # protocols/csp.rs`. I added the fixture to the two path lists in ci.yml, next to the card-frame one.
 - Rust slot, then a Playwright slot.
+
+## Rust slot and Playwright (2026-12-23, after merging origin/main c7b81ebb)
+| Check | Result |
+|---|---|
+| `jade-app` lib tests | 368 passed, 0 failed, 10 ignored |
+| clippy, all targets, `-D warnings` | clean |
+| A script runs under the app's CSP, shipped shell | state changed to 42, no Tauri, no DOM |
+| Its control, the old `srcdoc` page | "never ready" |
+| `import()` of a LAN address, without the shell | refused, 0 connections; the control link connected |
+| One-off: the app's real `runner.ts` under the shell and the app's CSP | `ok: true`, `customData.good.x = 1` (before the fix: never ready) |
+| e2e `custom-scheduling.security`, Chromium and WebKit | 20 of 20 |
+
+The Rust results are from the lane wrapper after the master's fix. An earlier run in the shared folder picked up another branch's `jade-core` and failed to compile; it is not counted.
+The webview tests ran from the binary built in the lane, outside it, with the worktree mounted at the lane path.
