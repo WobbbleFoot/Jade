@@ -255,6 +255,9 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   const scriptOver = scriptDirty && scriptUsage(scriptText).over;
   const otherDirty = dirtyPresets.length > 0 || deckDirty;
   const dirty = otherDirty || scriptDirty;
+  /** Something would be lost: also edits kept while the options are read again, or can't be. */
+  const unsaved =
+    dirty || (loaded === null && (drafts.size > 0 || deckDraft !== null || scriptDraft !== null));
   /**
    * The Save button has nothing it may write: the only unsaved change is a script over the cap
    * (core would refuse it). With any other change, Save writes that and leaves the script.
@@ -662,6 +665,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     preset,
     useCount: server?.useCount ?? 0,
     dirty,
+    unsaved,
     rescheduleOnSave,
     setRescheduleOnSave,
     rescheduleProgress,

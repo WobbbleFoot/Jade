@@ -10,8 +10,9 @@
 import { useEffect, useRef } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
-import { commands, type DeckId, events } from "../../ipc/bindings";
+import { commands, type DeckId } from "../../ipc/bindings";
 import { leaving } from "../../platform/leave";
+import { onWindowTarget } from "../../platform/windows";
 import { type Result, useAsync } from "../maintenance/api";
 import { Loading } from "../maintenance/shared";
 import type { TodaySource } from "./api";
@@ -73,7 +74,7 @@ export function DeckOptionsWindow() {
         });
       }
     };
-    const listening = events.windowTargetChanged.listen(() => void openedAgain());
+    const listening = onWindowTarget(() => void openedAgain());
     const read = () => {
       if (live) void reload();
     };

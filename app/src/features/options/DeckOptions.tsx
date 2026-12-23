@@ -46,17 +46,21 @@ type NameDialog = null | { kind: "add" | "clone" | "rename"; value: string; fail
 
 /**
  * "Save changes?" before unsaved options are lost. While a save runs it still lands, so "your
- * changes will be lost" is false, and what was asked for happens when it ends: the buttons wait.
+ * changes will be lost" is false, and what was asked for happens when it ends: the buttons wait,
+ * and Escape does nothing.
  */
 function SaveQuestion({
   open,
   busy,
+  canSave = true,
   onCancel,
   onDiscard,
   onSave,
 }: {
   open: boolean;
   busy: boolean;
+  /** False while there are no options on hand to save (they are being read, or can't be). */
+  canSave?: boolean;
   onCancel: () => void;
   onDiscard: () => void;
   onSave: () => void;
@@ -66,7 +70,7 @@ function SaveQuestion({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) onCancel();
+        if (!next && !busy) onCancel();
       }}
       size="sm"
       title={s.title}
@@ -79,7 +83,7 @@ function SaveQuestion({
           <Button variant="secondary" disabled={busy} onClick={onCancel}>
             {s.cancel}
           </Button>
-          <Button variant="primary" disabled={busy} onClick={onSave}>
+          <Button variant="primary" disabled={busy || !canSave} onClick={onSave}>
             {s.save}
           </Button>
         </>
@@ -102,13 +106,6 @@ function PresetBar({
   const [dialog, setDialog] = useState<NameDialog>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [guard, setGuard] = useState(false);
-  // The steps and the FSRS parameters commit on blur.
-  const leave = useLeaveGuard(c.dirty, {
-    busy: c.busy !== null,
-    onDiscard: c.discard,
-    commitsOnBlur: true,
-  });
-  const [leaveSaving, setLeaveSaving] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
   // Save turns disabled once everything is saved. If it has focus, the heading takes it before the
   // browser drops it to the page (WCAG 2.4.3): a held Enter presses nothing there.
@@ -328,24 +325,6 @@ function PresetBar({
           }}
         />
       )}
-      {/* Closing the window, or opening it for another deck (`leaving`). It stays up while its
-          own Save runs, as above; a landed Save then lets the request go on by itself. */}
-      <SaveQuestion
-        open={leave.open || leaveSaving}
-        busy={c.busy !== null}
-        onCancel={() => {
-          if (leaveSaving) setLeaveSaving(false);
-          else leave.keep();
-        }}
-        onDiscard={leave.discard}
-        onSave={() => {
-          setLeaveSaving(true);
-          void c.save().then((ok) => {
-            setLeaveSaving(false);
-            if (!ok) leave.keep();
-          });
-        }}
-      />
     </div>
   );
 }
@@ -373,6 +352,46 @@ export function DeckOptions({
   onClose?: () => void;
 }) {
   const c = useDeckOptions(api, deckId, today);
+  // The steps and the FSRS parameters commit on blur.
+  const leave = useLeaveGuard(c.unsaved, {
+    busy: c.busy !== null,
+    onDiscard: c.discard,
+    commitsOnBlur: true,
+  });
+  const [saving, setSaving] = useState(false);
+  return (
+    <>
+      <OptionsView api={api} c={c} onClose={onClose} />
+      {/* Closing the window, or opening it for another deck (`leaving`), whatever is on screen. It
+          stays up while its own Save runs; a landed Save lets the request go on by itself. */}
+      <SaveQuestion
+        open={leave.open || saving}
+        busy={c.busy !== null}
+        canSave={c.loaded !== null}
+        onCancel={leave.keep}
+        onDiscard={leave.discard}
+        onSave={() => {
+          setSaving(true);
+          void c.save().then((ok) => {
+            setSaving(false);
+            if (!ok) leave.keep();
+          });
+        }}
+      />
+    </>
+  );
+}
+
+/** The options, or their loading or error view. */
+function OptionsView({
+  api,
+  c,
+  onClose,
+}: {
+  api: OptionsApi;
+  c: DeckOptionsController;
+  onClose: (() => void) | undefined;
+}) {
   const w = STRINGS.window;
   const title = useRef<HTMLHeadingElement>(null);
 
