@@ -182,8 +182,8 @@ fn normalise_render(html: &str) -> String {
     out.push_str(rest);
     let out = span(
         &out,
-        "<input type=\"text\" id=\"typeans\"",
-        ">",
+        "<center><input type=\"text\" id=\"typeans\"",
+        "></center>",
         "[[type:Back]]",
     );
     span(&out, "<code id=\"typeans\"", "</code>", "[[type:Back]]")

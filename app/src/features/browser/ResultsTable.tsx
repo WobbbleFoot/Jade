@@ -39,6 +39,9 @@ export interface ResultsTableProps {
   activeIndex: number;
   /** The cursor's id when the Browser knows it (carried over), else read from `pages`. */
   activeId: number | null;
+  /** Where a Shift range starts (null: nowhere yet). The Browser carries it with its card. */
+  anchorIndex: number | null;
+  onAnchorChange: (index: number | null) => void;
   /** The user moved the cursor; `id` is null while that row's page has not loaded. */
   onActiveIndexChange: (index: number, id: number | null) => void;
   /**
@@ -156,7 +159,8 @@ export function ResultsTable({
     placed.current = pages;
     const at = scrollerRef.current();
     if (!at || !pages?.quiet) return;
-    if (pages.movedBy !== 0) at.grid.scrollTop += pages.movedBy * at.height;
+    // Absolute: the browser has already moved a view that was past the new end, and does so again.
+    at.grid.scrollTop = pages.top * at.height;
     keepAt.current = at.grid.scrollTop;
   }, [pages]);
   useEffect(() => {

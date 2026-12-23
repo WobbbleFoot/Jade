@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tells Linux what .apkg and .colpkg files are, so a double click finds the app (LINUX-MIME).
+     Anki's own anki.xml gives the same patterns the same two types, so having both does no harm. It also
+     gives *.apkg a second type, application/vnd.anki. Of two types for one pattern, the one that fits
+     the content wins, and both files are zip archives: hence sub-class-of. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-apkg">
+    <comment>Flashcard deck package</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.apkg"/>
+  </mime-type>
+  <mime-type type="application/x-colpkg">
+    <comment>Flashcard collection package</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.colpkg"/>
+  </mime-type>
+</mime-info>

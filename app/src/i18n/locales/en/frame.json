@@ -52,6 +52,7 @@
   "frame.toast.close": "Dismiss",
   "frame.toast.closeFirst": "Close {sheet} to open {title}.",
   "frame.toast.deckOptionsFailed": "Couldn’t open Deck Options. Try again.",
+  "frame.toast.linkedDeck": "the linked deck",
   "frame.toast.openDeckFirst": "Open a deck to use Custom Study.",
   "frame.toast.region": "Notifications",
   "frame.toast.unavailable": "{title} isn’t available here.",

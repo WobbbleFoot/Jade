@@ -63,6 +63,12 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - export_bindings needs `--features dev-tools` (kept out of installers).
 - Local bundling: /tmp tmpfs is near quota → TMPDIR=$PWD/target/tmp. Release build ~15–25 min.
 - Every report needs "Owner answers applied: A-…" (docs/ANSWERS_FOR_OPEN_QUESTIONS.md, ranks above the plan).
+## LINUX-MIME
+- Linux-only bundle settings live in `app/src-tauri/tauri.linux.conf.json` (merged over `tauri.conf.json`). File types: `packaging/linux/jade-flashcards.xml`.
+- Package check without building the app: copy `/usr/bin/true` to `<target>/release/jade-app`, run `tauri bundle --no-binary-patching --bundles deb,rpm`, then `packaging/smoke/linux.sh <target>/release/bundle`. The AppImage works too when `~/.cache/tauri` has the tools.
+- Ask `gio` or `xdg-mime` with `XDG_CURRENT_DESKTOP=GNOME`: in generic mode `xdg-mime` uses `file` and never reads the definitions. `PKGSYSTEM_ENABLE_FSYNC=0` makes `update-mime-database` fast.
+- `packaging/linux/jade.desktop.hbs` is Tauri's own menu entry plus `%U` in `Exec` (CLI 2.12.6 has none). Compare it with the default after a CLI update. Without `%U`, `gio open jade://…` starts the app with no arguments.
+
 ## PLATFORM-WIRE-1
 - WindowKind::About added (9 kinds). Adding a WindowKind needs: commands/windows.rs ALL, shell/windows.rs label/spec, actions.json `windows`, secondary.json, bindings regen, TS LABELS.
 - Menu-driven window opens go through the focused window's TS bus (WINDOW_ACTIONS), not Rust, whenever a window is focused.
@@ -135,6 +141,15 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test pattern: `World::run_roots` snapshots the temp tree before/after (bytes + unix mode) and asserts nothing deleted and old roots unchanged, so every new case gets the data-safety check for free. Mutation proof script lived in the scratchpad (sed a line, run, restore).
 - macOS/Windows are covered by root derivation tests only; first real runs are the CI fork-builds and b2.
 - Plain-command rule: a python heredoc and a `git status; just ...` compound were both refused by the worktree guard; use Edit/Write and one command per call.
+
+## DEEPLINK-RUST
+- `shell/open.rs::on_window_event` is the one hook for drops and for main going away (`PendingLinks` waits again on main's `Destroyed`). `IMPORT_EXTENSIONS` mirrors the picker's list in `features/import/logic.ts` (tested); the OS associations stay `.apkg`/`.colpkg`.
+- `opens_import` splits a drop: those files become import links, every other path goes to the page (`files_dropped`). The page says a file can't be imported when no field took it (`useUntakenDrop`). Import's hook runs first (DEEPLINK-JOIN).
+- MockRuntime never sends `Destroyed`: call the hook with `&WindowEvent::Destroyed` on a mock window.
+## START-LINKS
+- `PendingLinks` starts as "building" (setup). Until `setup_finished` (last step of setup, pinned by a source test) and during every later `open::building(…)`, a launch only queues its links; main comes forward afterwards. Any new window builder must go through `building`. Tests that expect main to open call `setup_finished` first.
+- An opened URL or argument: look at the scheme before `to_file_path()`, which ignores it.
+- `packaging/smoke/double-start.ps1` starts the real app on the real profile: CI only.
 ## DAMAGED-WAY-OUT-1 (commits 1 and 2 of the plan)
 - Opening goes through core `SqliteStorage::open_collection`: size check without SQLite, then reads only (`open_checked`), then pragmas and migrations, then `start` (checkpoint-on-close and the checkpointer). Anything new that writes on open belongs after `open_checked`.
 - `details.reason` on open errors: `missing | damaged | inUse | newer | unreadable`. Map a new SQLite call in the open path with `open_error`, or a busy file or full disk is reported as damage.

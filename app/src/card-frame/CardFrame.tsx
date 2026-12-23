@@ -454,11 +454,13 @@ export function CardFrame({
       prev !== null &&
       prev[1] === s &&
       (sameRenderedCard(prev[0], c) || (id !== undefined && prev[7] === id));
-    // It played when this side came up (`prev[4]`), and nothing about its audio is new.
-    const played = sameSide && prev[4] === true && sideAudio(prev[0], s) === sideAudio(c, s);
+    // Nothing about its audio is new, autoplay turned on since included: what plays goes on, and what
+    // was to play once it is drawn still does (the frame knows whether it has).
+    const keepAudio =
+      sameSide && (prev[4] === true || !a) && sideAudio(prev[0], s) === sideAudio(c, s);
     lastSent.current = content;
     // A new card or side silences the previous one's speech.
-    if (!lookOnly) handlers.current.engine?.stop();
+    if (!lookOnly && !keepAudio) handlers.current.engine?.stop();
     const payload = buildRenderPayload(
       c,
       s,
@@ -466,7 +468,7 @@ export function CardFrame({
         theme: t,
         platform: p,
         fontScale: f,
-        autoplay: a && !lookOnly && !played,
+        autoplay: a && !lookOnly && !keepAudio,
         mediaBase: m,
         seq: rendering.seq,
       },
@@ -476,6 +478,7 @@ export function CardFrame({
     const colors = appCardColors();
     if (colors) payload.colors = colors;
     if (lookOnly) payload.lookOnly = true;
+    else if (keepAudio) payload.keepAudio = true;
     // Only a question with a box has something to keep (STUDY-WIRE).
     if (sameSide && s === "question" && hasTypeBox(c)) payload.keepTyped = true;
     iframe.current?.contentWindow?.postMessage({ v: 1, type: "render", payload }, "*");

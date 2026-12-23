@@ -780,7 +780,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     // Media & maintenance
     mediaAddFile: ({ desiredName }) => desiredName,
     // A browser has no native file drops (DROP-MEDIA), so nothing is ever waiting.
-    editorAddDroppedMedia: ({ indexes }) => indexes.map(() => null),
+    editorAddDroppedMedia: ({ indexes }) => indexes.map(() => ({ kind: "failed" })),
     // The carrier ledger knows nothing here; the editor scenario keeps one (SEC-UNSAFE-ATTR-b1).
     editorCarriersRemember: () => null,
     editorCarriersKnown: ({ carriers }) => carriers.map(() => false),

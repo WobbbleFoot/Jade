@@ -119,6 +119,23 @@ Installers land in `target/release/bundle/`:
 
 Unsigned builds work but trigger OS warnings. On macOS, Gatekeeper requires right-click → Open the first time, or `xattr -dr com.apple.quarantine Jade.app`. On Windows, SmartScreen shows "More info → Run anyway".
 
+**Double-clicking a deck on Linux.** The `.deb` and `.rpm` teach the system what `.apkg` and `.colpkg` files are, so a double click opens Jade. An AppImage or a plain `target/release/jade-app` installs nothing. To get the same for your user only, define the types and add a menu entry (use the full path of your build in `Exec`):
+
+```sh
+mkdir -p ~/.local/share/applications
+xdg-mime install packaging/linux/jade-flashcards.xml
+cat > ~/.local/share/applications/jade.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Jade
+Exec="/path/to/Jade.AppImage" %f
+MimeType=application/x-apkg;application/x-colpkg;
+EOF
+update-desktop-database ~/.local/share/applications
+```
+
+`xdg-mime uninstall packaging/linux/jade-flashcards.xml` and deleting the entry undo it.
+
 ### Optional: signing, notarisation and updates
 
 `tools/release-config.mjs` checks each feature. A feature is enabled only when **all** of its variables are set; otherwise it is skipped with a `[release] … skipped` log line and **never fails the build**. Partially configured features are ignored for that build.

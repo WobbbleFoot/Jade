@@ -42,4 +42,5 @@ Branch `agent/ui-study/STUDY-JOIN` from BATCH-265 (`8267e7818`): one merge commi
 - `type-answer.spec.ts`: no exemption for a digit in the "card" attacks any more.
 - `options-window.test.tsx`: the options window's call has main's two new fields. Under an open sheet Deck Options is refused
   (KEYS-GUARD, main's rule); the "Close Import" toast is tested with a sheet that opens while the deck is read.
+- `options-window-core.test.tsx`: the dialog's button is "Change Limit" on main, and the app's start may take more than a second.
 - `mathjax.spec.ts`: the new text colour is a `.card.nightMode` one, as night colours now beat a deck's day ones (CARD-BASE-CSS).

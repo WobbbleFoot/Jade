@@ -59,6 +59,8 @@ export class ResultPages {
 
   /** How many rows further down the row at the top of the view is than in the results before. */
   movedBy = 0;
+  /** Where the view goes when these quietly replace other results: the row at its top. */
+  top = 0;
 
   /** The pages of rows `start..end`, so replacing the results leaves no gap in the ones on show. */
   async loadRows({ start, end }: RowRange): Promise<void> {
@@ -95,6 +97,9 @@ export class ResultPages {
       .then((r): Result<readonly number[]> => {
         this.inflight.delete(page);
         if (r.status === "error") return r;
+        // `adopt` came first: an index never changes its card within one generation.
+        const known = this.pages.get(page);
+        if (known) return { status: "ok", data: known };
         this.total = r.data.total;
         this.pages.set(page, r.data.ids);
         return { status: "ok", data: r.data.ids };
@@ -124,14 +129,21 @@ export class ResultPages {
     return there === undefined ? index < (this.total ?? 0) : there === id;
   }
 
-  /** Whether `order` (every id, unpaged) is the order these pages were loaded in. */
-  isIn(order: readonly number[]): boolean {
-    return (
+  /**
+   * Takes `order` (every id, unpaged) for all pages, if it is the order the loaded ones have.
+   * No page can then load later with another card at an index that was looked up in it.
+   */
+  adopt(order: readonly number[]): boolean {
+    const same =
       order.length === this.total &&
       [...this.pages].every(([page, ids]) =>
         ids.every((id, i) => order[page * PAGE_SIZE + i] === id),
-      )
-    );
+      );
+    if (same)
+      for (let page = 0; page < this.pageCount(); page++)
+        if (!this.pages.has(page))
+          this.pages.set(page, order.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE));
+    return same;
   }
 
   /**

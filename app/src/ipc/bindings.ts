@@ -144,9 +144,9 @@ export const commands = {
 	editorCarriersKnown: (carriers: string[], options?: InvokeOptions) => typedError<boolean[], AppError>(__TAURI_INVOKE("editor_carriers_known", { carriers }, options)),
 	/**
 	 *  Adds files of the calling window's last drop to the media folder: the ones at `indexes` of
-	 *  `files_dropped`'s names. One stored name per index, `null` for a file that could not be added.
+	 *  `files_dropped`'s names. One answer per index.
 	 */
-	editorAddDroppedMedia: (dropId: number, indexes: number[], options?: InvokeOptions) => typedError<(string | null)[], AppError>(__TAURI_INVOKE("editor_add_dropped_media", { dropId, indexes }, options)),
+	editorAddDroppedMedia: (dropId: number, indexes: number[], options?: InvokeOptions) => typedError<DroppedMedia[], AppError>(__TAURI_INVOKE("editor_add_dropped_media", { dropId, indexes }, options)),
 	/**  Check Database. (core step P12.07a) */
 	maintenanceCheckDatabase: (jobId: number, options?: InvokeOptions) => typedError<OpOutput<CheckDatabaseOutput>, AppError>(__TAURI_INVOKE("maintenance_check_database", { jobId }, options)),
 	/**  Cards whose question is now empty. (core step P12.07a) */
@@ -434,6 +434,8 @@ export const events = {
 export const APP_ID = "io.github.wobbblefoot.athena" as const;
 
 export const APP_NAME = "Jade" as const;
+
+export const MAX_MEDIA_FILE_BYTES = 104857600 as const;
 
 export const SPECIAL_FIELDS = ["FrontSide","Card","CardFlag","Deck","Subdeck","Tags","Type","CardID"] as const;
 
@@ -1233,6 +1235,15 @@ export type DeepLinkEvent = {
 
 /**  Type-in comparison token. */
 export type DiffToken = ({ good: string }) & { bad?: never; missed?: never } | ({ bad: string }) & { good?: never; missed?: never } | ({ missed: string }) & { bad?: never; good?: never };
+
+/**  What became of one dropped file. */
+export type DroppedMedia = 
+/**  In the media folder, under this name. */
+{ kind: "stored"; name: string } | 
+/**  Over `MAX_MEDIA_FILE_BYTES`. */
+{ kind: "tooLarge" } | 
+/**  Not a file, unreadable, or not stored. */
+{ kind: "failed" };
 
 /**  A group of duplicate notes (browser "Find Duplicates"). */
 export type DuplicateGroup = {
@@ -2576,7 +2587,7 @@ export type MockCommandHandlers = {
     mediaTagMissing: (args: { output: MediaCheckOutput }) => OpOutput<number> | Promise<OpOutput<number>>,
     editorCarriersRemember: (args: { carriers: string[] }) => null | Promise<null>,
     editorCarriersKnown: (args: { carriers: string[] }) => boolean[] | Promise<boolean[]>,
-    editorAddDroppedMedia: (args: { dropId: number; indexes: number[] }) => (string | null)[] | Promise<(string | null)[]>,
+    editorAddDroppedMedia: (args: { dropId: number; indexes: number[] }) => DroppedMedia[] | Promise<DroppedMedia[]>,
     maintenanceCheckDatabase: (args: { jobId: number }) => OpOutput<CheckDatabaseOutput> | Promise<OpOutput<CheckDatabaseOutput>>,
     maintenanceEmptyCardsReport: () => EmptyCardsNote[] | Promise<EmptyCardsNote[]>,
     maintenanceRemoveEmptyCards: (args: { cardIds: CardId[] }) => OpOutput<number> | Promise<OpOutput<number>>,

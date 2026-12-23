@@ -20,9 +20,9 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `op_changes` | `OpChangesEvent { changes, op, originWindow }` | platform command layer after every mutation (P09.02) |
 | `day_rolled_over` | `DayRolledOverEvent { daysElapsed }` | platform timer (P09.07) |
 | `sync_state` | `SyncStateEvent { status }` | sync (P13.06/P13.07) |
-| `deep_link` | `DeepLinkEvent { url }` | platform (P09.06) |
+| `deep_link` | `DeepLinkEvent { url }` | platform (P09.06); `shell/open.rs`. Import links name importable files only. While no main page listens, or a window is being built, every file and the newest study link wait for `app_take_deep_links` (START-LINKS) |
 | `media_changed` | `MediaChangedEvent { changed }` | sync media tracking (P07.03) |
-| `files_dropped` | `FilesDroppedEvent { dropId, names, x, y }`: names only, never paths | platform `shell/dropped.rs`, to the window a drop landed on, for its files other than packages; `x`, `y` from the webview's top left, physical pixels on Windows and logical ones elsewhere (DROP-MEDIA) |
+| `files_dropped` | `FilesDroppedEvent { dropId, names, x, y }`: names only, never paths | platform `shell/dropped.rs`, to the window a drop landed on, for every dropped path Import can't open (Import opens packages, `.csv`, `.tsv` and `.txt`; the page says so when no field takes the drop); `x`, `y` from the webview's top left, physical pixels on Windows and logical ones elsewhere (DROP-MEDIA, START-LINKS) |
 | `close_sync_reopened` | `CloseSyncReopenedEvent` (no payload: `null`) — to main only | platform `shell/close.rs`, when main is shown again (second launch, Dock, menu, a new main) while it is hidden for a background close sync; the page cancels the close and keeps the window (SYNC-CLOSE-BG-b-r1 D1, CCR-SYNC-CLOSE-BG-1) |
 | `window_target_changed` | no payload (`null`) — to that window only | platform `windows_open` on an open window (OPTIONS-WINDOW b) |
 | `menu_action` | `MenuActionEvent { action: MenuAction }` (57 actions, `app/src/platform/actions.json`) — to the focused window only | platform native menu (P09.05, CCR-1) |
@@ -106,7 +106,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `media_add_file` | desired_name: String, data: Vec<u8> | `String` | P07.01 | Adds a file (paste/drop); returns the final name. |
-| `editor_add_dropped_media` (`shell/dropped.rs`) | drop_id: u32, indexes: Vec<u32> | `Vec<Option<String>>` | DROP-MEDIA | Main, Add and Browse only. Stores files of the calling window's last drop (`files_dropped`), by index, once; the final name each, or `null`. |
+| `editor_add_dropped_media` (`shell/dropped.rs`) | drop_id: u32, indexes: Vec<u32> | `Vec<DroppedMedia>` | DROP-MEDIA; DROP-WORDS | Main, Add and Browse only. Stores files of the calling window's last drop (`files_dropped`), by index, once. One answer per index: `{ kind: "stored", name }`, `{ kind: "tooLarge" }` (over `MAX_MEDIA_FILE_BYTES`) or `{ kind: "failed" }`. |
 | `media_check` | job_id: u32 | `OpOutput<MediaCheckOutput>` | P07.02, MEDIA-CHECK-OPCHANGES | Check Media; a rewrite or an undo clear broadcasts `op_changes`. |
 | `media_trash_unused` | names: Vec<String> | `OpOutput<u32>` | P07.02 | Moves unused files to the trash. |
 | `media_restore_trash` | — | `u32` | P07.02 | Restores trashed files. |

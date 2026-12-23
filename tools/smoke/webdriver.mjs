@@ -3,6 +3,13 @@
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The key of an element reference (W3C WebDriver §12). */
+const ELEMENT = "element-6066-11e4-a52e-4f735466cecf";
+/** An element id as a script argument or a frame. */
+export const ref = (id) => ({ [ELEMENT]: id });
+/** The element id in a script's answer, or null. */
+export const idOf = (value) => value?.[ELEMENT] ?? null;
+
 export class WebDriver {
   constructor(base) {
     this.base = base;
@@ -58,7 +65,7 @@ export class WebDriver {
   switchTo(handle) {
     return this.#call("POST", this.#s("/window"), { handle });
   }
-  /** Switches into an iframe (element reference) or back to the top document (null). */
+  /** Switches into an iframe (its index, or `ref(id)`) or back to the top document (null). */
   switchFrame(id) {
     return this.#call("POST", this.#s("/frame"), { id });
   }
@@ -75,6 +82,18 @@ export class WebDriver {
   }
   attr(id, name) {
     return this.#call("GET", this.#s(`/element/${id}/attribute/${name}`));
+  }
+  /** Types into an element (WebDriver's own keys, not the display's: see session.mjs `press`). */
+  sendKeys(id, text) {
+    return this.#call("POST", this.#s(`/element/${id}/value`), { text });
+  }
+  /** Presses keys together through the driver: modifiers first, e.g. `keys("\uE009", "b")`. */
+  keys(...pressed) {
+    const down = pressed.map((value) => ({ type: "keyDown", value }));
+    const up = pressed.toReversed().map((value) => ({ type: "keyUp", value }));
+    return this.#call("POST", this.#s("/actions"), {
+      actions: [{ type: "key", id: "keyboard", actions: [...down, ...up] }],
+    });
   }
   exec(script, args = []) {
     return this.#call("POST", this.#s("/execute/sync"), { script, args });

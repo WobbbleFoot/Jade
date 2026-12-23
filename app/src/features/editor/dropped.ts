@@ -21,11 +21,34 @@ export function windowPoint(
   return [x / scale, y / scale];
 }
 
+/** Every field on the page that takes files. */
+const targets = new Set<RefObject<HTMLElement | null>>();
+
 /** Calls `onDrop` for the files dropped on `target` (not on something drawn over it). */
 export function useDroppedFiles(
   target: RefObject<HTMLElement | null>,
   onDrop: (drop: FilesDroppedEvent) => void,
 ): void {
+  useEffect(() => {
+    targets.add(target);
+    return () => {
+      targets.delete(target);
+    };
+  }, [target]);
+  useDrops((drop, at) => {
+    if (target.current?.contains(at)) onDrop(drop);
+  });
+}
+
+/** Calls `onDrop` for the files dropped on this window where no field takes them. */
+export function useUntakenDrop(onDrop: (drop: FilesDroppedEvent) => void): void {
+  useDrops((drop, at) => {
+    if (![...targets].some((target) => target.current?.contains(at))) onDrop(drop);
+  });
+}
+
+/** Calls `onDrop` for every drop on this window, with what is drawn at its point. */
+function useDrops(onDrop: (drop: FilesDroppedEvent, at: Element | null) => void): void {
   const latest = useRef(onDrop);
   useEffect(() => {
     latest.current = onDrop;
@@ -36,7 +59,7 @@ export function useDroppedFiles(
       ({ getCurrentWebviewWindow }) => {
         const received = ({ payload }: { payload: FilesDroppedEvent }) => {
           const at = document.elementFromPoint(...windowPoint(payload.x, payload.y));
-          if (live && target.current?.contains(at)) latest.current(payload);
+          if (live) latest.current(payload, at);
         };
         let win: ReturnType<typeof getCurrentWebviewWindow>;
         try {
@@ -55,5 +78,5 @@ export function useDroppedFiles(
         .then((unlisten: () => unknown) => unlisten())
         .catch(() => undefined); // the webview (or a test's IPC mock) is already gone
     };
-  }, [target]);
+  }, []);
 }

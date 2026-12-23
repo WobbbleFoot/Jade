@@ -334,6 +334,29 @@ describe("frame runtime", () => {
       expect(audio.played).toEqual(["a.mp3", "b.mp3"]);
     });
 
+    it("zoom or an edit with the same playlist (keepAudio) keeps it playing too", () => {
+      const { render, rt, audio } = setup();
+      render({ autoplay: true, avTags });
+      render({ seq: 2, html: "edited", fontScale: 2, keepAudio: true, avTags });
+      expect(audio.played).toEqual(["a.mp3"]);
+      audio.finish();
+      rt.receive({ v: 1, type: "audio:ttsDone" });
+      expect(audio.played).toEqual(["a.mp3", "b.mp3"]);
+    });
+
+    it.each(["keepAudio", "lookOnly"] as const)(
+      "a card replaced before it was drawn (%s) still plays, once",
+      (keep) => {
+        const { render, audio } = setup();
+        render({ html: '<img src="slow.png">', autoplay: true, avTags });
+        expect(audio.played).toEqual([]);
+        render({ seq: 2, html: "drawn at once", [keep]: true, avTags });
+        expect(audio.played).toEqual(["a.mp3"]);
+        render({ seq: 3, html: "again", [keep]: true, avTags });
+        expect(audio.played).toEqual(["a.mp3"]);
+      },
+    );
+
     it("a normal render still stops the queue", () => {
       const { render, audio, posted } = setup();
       render({ autoplay: true, avTags });

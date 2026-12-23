@@ -755,6 +755,27 @@ describe("a look-only re-render keeps the card's audio (STUDY-CARD-THEME)", () =
     expect(plays()).toBe(true);
   });
 
+  it("zoom and an edit leave the audio that is playing alone; new audio stops it", () => {
+    const stop = vi.fn<TtsEngine["stop"]>();
+    const tts: TtsEngine = { speak: vi.fn<TtsEngine["speak"]>(), stop };
+    const { sent, fromFrame, rerender } = mount({ cardId: 1, theme: "dark", tts });
+    fromFrame({ v: 1, type: "ready" });
+    stop.mockClear();
+    const base = { side: "question", platform: "mac", theme: "dark", cardId: 1, tts } as const;
+    const last = () => renders(sent).at(-1)?.payload;
+    rerender(<CardFrame card={card} {...base} fontScale={1.5} />);
+    expect(last()).toMatchObject({ keepAudio: true, autoplay: false });
+    const edited = { ...card, questionHtml: "<div>Edited</div>" };
+    rerender(<CardFrame card={edited} {...base} fontScale={1.5} />);
+    expect(last()).toMatchObject({ keepAudio: true, autoplay: false });
+    expect(stop).not.toHaveBeenCalled();
+    const heard = { ...edited, questionAvTags: [{ sound: { filename: "new.mp3" } }] };
+    rerender(<CardFrame card={heard} {...base} fontScale={1.5} />);
+    expect(last()).toMatchObject({ autoplay: true });
+    expect(last()).not.toHaveProperty("keepAudio");
+    expect(stop).toHaveBeenCalled();
+  });
+
   it("a card loaded silently ahead plays when it comes up", () => {
     const { sent, fromFrame, rerender } = mount({ cardId: 1, theme: "dark", autoplay: false });
     fromFrame({ v: 1, type: "ready" });
