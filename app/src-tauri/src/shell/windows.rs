@@ -754,11 +754,7 @@ mod tests {
                 Some(NoteTypes),
                 Quit::Asks(Browse),
             ),
-            (
-                &[Main, Settings, Browse],
-                Some(Browse),
-                Quit::ClosesMain,
-            ),
+            (&[Main, Settings, Browse], Some(Browse), Quit::ClosesMain),
         ];
         for (open, gone, expected) in steps {
             let app = mock_app();
