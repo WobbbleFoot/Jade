@@ -26,7 +26,7 @@ Build of this branch before OPTIONS-WINDOW b's newer commits (3a68e822 is not me
 - **Marks that went:** WINDOW-LINUX (menu), WINDOW-LINUX (growth, two checks), the card's picture and sound. With them the unused `sometimes` option.
 - **Marks that must stay on this build** (still red): rows 2, 3, 4, 5 (twice), 8, 9, 10, 22, 25, 26, 27, S1 (10 checks), S3. Their fixes are not in this branch.
 
-**One undo took more than 15 s (not explained).** In one of three runs of scenario 1-2-6, Ctrl+Z right after a grade reached the page, but the review was still in the collection 15 s later; the next check found it undone. The five failures of that run follow from it. Then 30 grade-and-undo pairs in a row took 37 to 368 ms, and the scenario passed. The machine was busy with builds, so it may be load; the reviewer's undo waits for pending answers and then for the collection, and I did not find which one was slow.
+**The undo that took more than 15 s** is explained in Revision 1.
 
 ## Decisions & assumptions
 Owner answers applied: A-MENUBAR-NATIVE (the bar stays the native GTK one).
@@ -41,3 +41,14 @@ Skills loaded: none in this dispatch (tdd, tauri-debugging and verification-befo
 
 ## Risks noticed
 - Which size a tiled window reports is up to the window manager; it is saved like any other size, as before.
+
+## Revision 1 (review, and the slow undo)
+Merged master/BATCH-249 (4c917602: OPTIONS-WINDOW b r1 and main).
+1. **Full screen from the window manager.** `window_size.rs` reads GTK's own window state together with the size and stores nothing while it holds FULLSCREEN or MAXIMIZED.
+2. **Position.** It moved from the plugin to `window_size.rs`: it is restored when any part of the window, at its real size, shows on a screen. Positions in the plugin's file are not read, so on X11 each window is placed anew once. The rule is unit-tested; on real X11 it is **not measured** (Wayland tells a window no position, and the private desktop has no X11).
+3. **A saved size plus maximized.** REV1_THIRD
+
+REV1_TESTS
+
+**The slow undo.** Not the collection and not Study's own waits: the page stood still. The first sound a user plays makes WebKit scan all GStreamer plugins (264 here) on the page's main thread and write `~/.cache/gstreamer-1.0`. Every walk session has an empty cache, and the card after the first grade has the walk's first sound. Measured on this machine, disk cache warm: empty cache, page frozen 1934 and 1941 ms, undo after 1879 and 1974 ms, the plugin scanner running meanwhile; filled cache, no freeze, undo after 160 and 95 ms. In the slow run even the screenshot waited 7 s, just as the sound started. The 15 s and more itself was not reproduced; the same check took 6.9 and 12.2 s in the runs that passed.
+The walk now fills the cache at the start of each session, and `page.json` lists every time the page stood still for more than a second.

@@ -7,6 +7,7 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { soon } from "./page.mjs";
 import { give, scenario } from "./scenario.mjs";
+import { sleep } from "./webdriver.mjs";
 
 const PICTURE_WIDTH = 48; // gen_walk.py
 
@@ -41,7 +42,6 @@ scenario("1-2-6 import, study, quit", (check, app) => {
   check(
     "1 the promised backup was made",
     () => soon("a new backup file", () => backups(app) > app.backupsBefore, 5000),
-    { knownBug: "audit row 5" },
   );
 
   check(
@@ -50,15 +50,9 @@ scenario("1-2-6 import, study, quit", (check, app) => {
       await app.click("Done");
       await app.sees("Study All", 5000);
     },
-    { knownBug: "audit row 10" },
   );
 
   check("2 Study All opens the first card", async () => {
-    if (!(await app.text()).includes("Study All")) {
-      await app.wd.exec("location.reload()"); // around row 10
-      await app.sees("Study All");
-      await app.watch();
-    }
     await app.click("Study All");
     await app.card("Picture front");
   }, { step: true });
@@ -214,10 +208,9 @@ scenario("3 text file", (check, app) => {
   check(
     "3 each field holds the column that was chosen",
     () => assert.deepEqual(fields("walk"), [["two", "three"], ["dos", "tres"]]),
-    { knownBug: "audit row 4" },
   );
 
-  check("3 the promised backup was made", () => soon("a new backup file", () => backups(app) > app.backupsBefore, 5000), { knownBug: "audit row 5" });
+  check("3 the promised backup was made", () => soon("a new backup file", () => backups(app) > app.backupsBefore, 5000));
 
   check(
     "3 a file that names its note types can be imported as it is",
@@ -226,7 +219,6 @@ scenario("3 text file", (check, app) => {
       await openImport(app, give(app, "typed.csv", "#separator:comma\n#notetype column:1\nBasic,alpha,beta\n"));
       await soon("Import to be offered", () => app.wd.exec("return [...document.querySelectorAll('[role=dialog] button')].some((b) => b.innerText.trim() === 'Import' && !b.disabled)"), 5000);
     },
-    { knownBug: "audit row 25" },
   );
 
   check(
@@ -244,7 +236,6 @@ scenario("3 text file", (check, app) => {
       await soon("the new separator", kept);
       assert.equal(await app.wd.exec("return [...document.querySelectorAll('[role=dialog] input')].find((i) => i.getAttribute('aria-label') === 'Tags for all notes').value"), "keep", id);
     },
-    { knownBug: "audit row 26" },
   );
 });
 
@@ -414,6 +405,8 @@ scenario("4b a window opened again", (check, app) => {
     const add = await app.newWindow(() => app.s.press("ctrl+n"));
     await app.clickCss(".ProseMirror");
     await app.s.type("typed");
+    // The page holds a close from a moment after the first letter on (WINDOW-LINUX r1, finding).
+    await sleep(1000);
     for (let n = 1; n <= 2; n++) {
       await app.s.press("ctrl+w");
       await app.sees("Discard your changes?");
