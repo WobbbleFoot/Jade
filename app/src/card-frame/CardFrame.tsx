@@ -184,7 +184,7 @@ export interface CardFrameProps {
   onDrawn?: (card: RenderedCard) => void;
   /** `submit`: a real ↩ in the box, never one a card script sent. */
   onTypeAnswer?: (value: string, submit: boolean) => void;
-  /** Already scheme-checked; the app must still confirm before opening (ADR-0006). */
+  /** The user (never a card script) opened a link; pass it to `openCardLink`. */
   onLinkOpen?: (url: string) => void;
   onAudio?: (event: Extract<FrameToHost, { type: `audio:${string}` }>) => void;
   /** A key pressed inside the frame (see the protocol's `key`); the host handles shortcuts. */
@@ -316,8 +316,8 @@ export function CardFrame({
       const h = handlers.current;
       switch (msg.type) {
         case "ready":
-          // F4: the first `ready` carries the frame's private key port. Keys are accepted only
-          // from that port.
+          // F4: the first `ready` carries the frame's private key port. Keys and links are
+          // accepted only from that port.
           if (readySeen.current) {
             taintedRef.current = true;
             if (keyPort.current) {
@@ -340,6 +340,7 @@ export function CardFrame({
               // T1: a real ↩ in the type-in box.
               else if (m?.type === "typeAnswer" && m.submit)
                 handlers.current.onTypeAnswer?.(m.value, true);
+              else if (m?.type === "link:open") handlers.current.onLinkOpen?.(m.url);
             };
           }
           setBooted(true);
@@ -361,10 +362,8 @@ export function CardFrame({
           h.onTypeAnswer?.(msg.value, false);
           break;
         case "link:open":
-          h.onLinkOpen?.(msg.url);
-          break;
         case "key":
-          // F4: a `key` posted on the window is forgeable by card JS: never acted on.
+          // F4: posted on the window, these are forgeable by card JS: never acted on.
           break;
         case "audio:tts": {
           h.onAudio?.(msg);

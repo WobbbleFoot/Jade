@@ -193,19 +193,19 @@ describe("CardFrame", () => {
     expect(iframe.style.height).toBe("120px");
   });
 
-  it("surfaces type-in and links, and ignores messages from other sources or invalid ones", () => {
+  it("surfaces type-in, and ignores links, messages from other sources and invalid ones", () => {
     const onTypeAnswer = vi.fn();
     const onLinkOpen = vi.fn();
     const onHeight = vi.fn();
     const { fromFrame } = mount({ onTypeAnswer, onLinkOpen, onHeight });
     fromFrame({ v: 1, type: "typeAnswer", value: "dog", submit: true });
+    // STUDY-WIRE B: card JS can post this on the window, so it never opens anything.
     fromFrame({ v: 1, type: "link:open", url: "https://example.org" });
-    fromFrame({ v: 1, type: "link:open", url: "javascript:alert(1)" });
     fromFrame({ v: 1, type: "resize", height: 10, answerTop: null }, window);
     fromFrame({ v: 1, type: "resize", height: "10" });
     // T1: `submit` on the window is forgeable by card JS: only the text counts.
     expect(onTypeAnswer).toHaveBeenCalledExactlyOnceWith("dog", false);
-    expect(onLinkOpen).toHaveBeenCalledExactlyOnceWith("https://example.org");
+    expect(onLinkOpen).not.toHaveBeenCalled();
     expect(onHeight).not.toHaveBeenCalled();
   });
 
@@ -414,15 +414,21 @@ describe("CardFrame", () => {
       expect(onAudio).not.toHaveBeenCalled();
     });
 
-    it("accepts only validated key messages on the port", () => {
+    it("accepts only validated key and link messages on the port", () => {
       const onKey = vi.fn();
       const onLinkOpen = vi.fn();
       const { iframe } = mount({ onKey, onLinkOpen });
       const port = readyWithPort(iframe);
-      act(() => port.onmessage?.({ data: { v: 1, type: "link:open", url: "https://x.test" } }));
-      act(() => port.onmessage?.({ data: { v: 1, type: "key", key: 1 } }));
+      const send = (data: object) => {
+        act(() => port.onmessage?.({ data: { v: 1, ...data } }));
+      };
+      send({ type: "link:open", url: "javascript:alert(1)" });
+      send({ type: "link:open", url: "file:///etc/passwd" });
+      send({ type: "key", key: 1 });
       expect(onKey).not.toHaveBeenCalled();
       expect(onLinkOpen).not.toHaveBeenCalled();
+      send({ type: "link:open", url: "https://x.test" });
+      expect(onLinkOpen).toHaveBeenCalledExactlyOnceWith("https://x.test");
     });
 
     it("a second ready means the frame reloaded itself: it is blanked and ignored (key port fail-closed)", () => {

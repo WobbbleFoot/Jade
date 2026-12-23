@@ -8,8 +8,7 @@
  * `event.key`, no `instanceof`, no method called on a page object or a string. `isTrusted` is the
  * one exception: the browser puts it on each event itself and it can't be redefined.
  *
- * Import this from the frame's entry, so it runs before the first card. For another kind of event
- * (a click on a link), add its getters here.
+ * Import this from the frame's entry, so it runs before the first card.
  */
 const apply = Reflect.apply;
 const describe = Object.getOwnPropertyDescriptor;
@@ -28,15 +27,23 @@ function getter(proto: object, name: string): (target: unknown) => unknown {
   };
 }
 
-/** Calls `proto`'s native `name` on `target`. */
+/** Calls `proto`'s native `name` on `target`; undefined when `target` is no such object. */
 function method(proto: object, name: string): (target: unknown, ...args: unknown[]) => unknown {
   const fn = describe(proto, name)?.value as (...args: unknown[]) => unknown;
-  return (target, ...args) => apply(fn, target, args);
+  return (target, ...args) => {
+    try {
+      return apply(fn, target, args);
+    } catch {
+      return undefined;
+    }
+  };
 }
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
 export const eventTarget = getter(Event.prototype, "target");
+export const eventPhase = getter(Event.prototype, "eventPhase");
+export const isPrevented = getter(Event.prototype, "defaultPrevented");
 export const preventDefault = method(Event.prototype, "preventDefault");
 
 const key = getter(KeyboardEvent.prototype, "key");
@@ -74,6 +81,10 @@ export const localName = getter(Element.prototype, "localName");
 export const elementId = getter(Element.prototype, "id");
 export const isContentEditable = getter(HTMLElement.prototype, "isContentEditable");
 export const focusElement = method(HTMLElement.prototype, "focus");
+export const closest = method(Element.prototype, "closest");
+export const attribute = method(Element.prototype, "getAttribute");
+/** A link's full address. */
+export const linkAddress = getter(HTMLAnchorElement.prototype, "href");
 export const findIn = method(Element.prototype, "querySelector");
 export const activeElement = getter(Document.prototype, "activeElement");
 export const bodyOf = getter(Document.prototype, "body");

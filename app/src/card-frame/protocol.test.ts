@@ -230,6 +230,17 @@ describe("parseFrameMessage", () => {
       expect(parseFrameMessage({ v: 1, type: "link:open", url })).toBeNull();
   });
 
+  // STUDY-WIRE B, security amendment 1(c): a link cannot carry a whole card away.
+  it("takes a link of 2,048 characters and no longer", () => {
+    const url = "https://x.test/?q=".padEnd(2048, "a");
+    expect(parseFrameMessage({ v: 1, type: "link:open", url })).toEqual({
+      v: 1,
+      type: "link:open",
+      url,
+    });
+    expect(parseFrameMessage({ v: 1, type: "link:open", url: `${url}a` })).toBeNull();
+  });
+
   // SEC-CARD-NET (audit F8): card JS can forge sizes; a huge one must not reach layout.
   it("clamps forged frame heights and answer offsets to MAX_FRAME_HEIGHT", () => {
     expect(MAX_FRAME_HEIGHT).toBe(1_000_000);

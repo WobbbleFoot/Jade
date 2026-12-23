@@ -1,4 +1,5 @@
 // Reviewer UI (P11.04, DESIGN_SYSTEM §5.3).
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import process from "node:process";
@@ -173,6 +174,30 @@ describe("Reviewer", () => {
       expect(t.answers.map((a) => a.rating)).toEqual(["good"]);
     } finally {
       now.mockRestore();
+    }
+  });
+
+  // STUDY-WIRE B
+  it("a link the user opens on the card goes to the browser and neither reveals nor grades", async () => {
+    const t = await mount();
+    const opened: unknown[] = [];
+    mockIPC((cmd, args) => {
+      opened.push([cmd, (args as { url?: string }).url]);
+    });
+    try {
+      connectKeyPort(activeFrame()).link("https://example.org/x");
+      await waitFor(() => {
+        expect(opened).toEqual([["plugin:opener|open_url", "https://example.org/x"]]);
+      });
+      // Only the card on screen may: a prepared card's frame is not one the user can click.
+      const waiting = document.querySelector<HTMLIFrameElement>('[data-slot-role="next"] iframe');
+      connectKeyPort(waiting).link("https://example.org/next");
+      await flush();
+      expect(opened).toHaveLength(1);
+      expect(screen.getByRole("button", { name: /Show Answer/ })).toBeInTheDocument();
+      expect(t.answers).toHaveLength(0);
+    } finally {
+      clearMocks();
     }
   });
 
