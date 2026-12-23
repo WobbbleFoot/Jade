@@ -903,3 +903,87 @@ fn reveals_bug_reordering_or_removing_card_types_deletes_a_card_without_one() {
         assert_eq!(ord_and_reps(&col, nid, cid), Some((3, 7)), "{remove}");
     }
 }
+
+/// Changes a note of "From" (Front, Back; Forward, Reverse) to a type with these names, with the
+/// default mapping: its fields after, and the new ords of the old cards that are left.
+fn change_by_default(new_fields: &[&str], new_templates: &[&str]) -> (Vec<String>, Vec<u16>) {
+    let mut col = col();
+    let make = |name: &str, fields: &[&str], templates: &[&str]| Notetype {
+        name: name.into(),
+        fields: fields.iter().map(|f| field(f)).collect(),
+        templates: templates
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let mut t = template(t, &format!("{i} {{{{{}}}}}", fields[0]));
+                t.config.a_format = "{{FrontSide}}".into();
+                t
+            })
+            .collect(),
+        ..Notetype::default()
+    };
+    let from = col
+        .add_notetype(make("From", &["Front", "Back"], &["Forward", "Reverse"]))
+        .unwrap()
+        .output;
+    let to = col
+        .add_notetype(make("To", new_fields, new_templates))
+        .unwrap()
+        .output;
+    let nid = add(&mut col, from, &["front", "back"]);
+    let before = col.get_cards_of_note(nid).unwrap();
+    let defaults = col.notetype_change_defaults(from, to).unwrap();
+    col.change_notetype(ChangeNotetypeRequest {
+        note_ids: vec![nid],
+        old_notetype_id: from,
+        new_notetype_id: to,
+        new_fields: defaults.new_fields,
+        new_templates: defaults.new_templates,
+    })
+    .unwrap();
+    let after = col.get_cards_of_note(nid).unwrap();
+    // Where the old Forward and Reverse cards are now.
+    let ords = before
+        .iter()
+        .filter_map(|old| after.iter().find(|c| c.id == old.id))
+        .map(|c| c.template_idx)
+        .collect();
+    (fields(&col, nid), ords)
+}
+
+/// Anki rslib/src/notetype/notetypechange.rs:122-210.
+#[test]
+fn change_defaults_match_by_name_then_fill_the_gaps_in_order() {
+    let swapped = change_by_default(&["Back", "Front"], &["Reverse", "Forward"]);
+    assert_eq!(swapped, (vec!["back".into(), "front".into()], vec![1, 0]));
+    // "New" comes first but Back is taken by name, so it gets the unused Front.
+    let gap = change_by_default(&["New", "Back", "Third"], &["New", "Forward"]);
+    assert_eq!(
+        gap,
+        (
+            vec!["front".into(), "back".into(), String::new()],
+            vec![1, 0]
+        )
+    );
+    // Names compare exactly, as Anki's map keys do: "back" isn't "Back".
+    let case = change_by_default(&["back", "x"], &["Forward"]);
+    assert_eq!(case, (vec!["front".into(), "back".into()], vec![0]));
+}
+
+#[test]
+fn change_defaults_leave_card_types_out_when_either_side_is_cloze() {
+    let col = col();
+    let id = |kind| {
+        let name = col.stock_notetype(kind).unwrap().name;
+        col.get_notetype_by_name(&name).unwrap().unwrap().id
+    };
+    let (basic, cloze) = (id(StockNotetypeKind::Basic), id(StockNotetypeKind::Cloze));
+    let to = col.notetype_change_defaults(basic, cloze).unwrap();
+    // Front, Back to Text, Back Extra: no name in common, so in order.
+    assert_eq!(to.new_fields, [Some(0), Some(1)]);
+    assert_eq!(to.new_templates, None);
+    let from = col.notetype_change_defaults(cloze, basic).unwrap();
+    assert_eq!(from.new_templates, None);
+    let same = col.notetype_change_defaults(basic, basic).unwrap();
+    assert_eq!(same.new_templates, Some(vec![Some(0)]));
+}

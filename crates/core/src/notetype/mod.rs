@@ -206,6 +206,17 @@ pub struct ChangeNotetypeRequest {
     pub new_templates: Option<Vec<Option<u32>>>,
 }
 
+/// The mapping Change Note Type starts from, in [`ChangeNotetypeRequest`]'s shape: items with the
+/// same name line up, then the rest in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct NotetypeChangeDefaults {
+    pub new_fields: Vec<Option<u32>>,
+    /// `None` when either note type is cloze: card types can't be mapped then.
+    pub new_templates: Option<Vec<Option<u32>>>,
+}
+
 mod check;
 #[cfg(test)]
 mod check_tests;
@@ -649,6 +660,16 @@ impl Collection {
     /// Deletes a note type and all its notes.
     pub fn remove_notetype(&mut self, id: NotetypeId) -> Result<OpOutput<()>> {
         self.transact(Op::RemoveNotetype, |col| col.remove_notetype_inner(id))
+    }
+
+    /// The mapping to offer first when changing notes of type `old` to `new` (Anki's
+    /// `notetype_change_info`): same names line up, then the rest in order.
+    pub fn notetype_change_defaults(
+        &self,
+        old: NotetypeId,
+        new: NotetypeId,
+    ) -> Result<NotetypeChangeDefaults> {
+        self.change_defaults_inner(old, new)
     }
 
     /// Changes the note type of notes with field/template mapping.

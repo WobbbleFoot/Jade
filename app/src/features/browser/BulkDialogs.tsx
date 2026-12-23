@@ -1,5 +1,5 @@
 /** Dialogs for Browser bulk actions (P11.10). Each one collects input; `BulkActions` runs the op. */
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Checkbox } from "../../design/primitives/Checkbox";
 import { cx } from "../../design/primitives/cx";
@@ -458,16 +458,39 @@ export function NotetypeDialog({
   const [to, setTo] = useState<Notetype | null>(null);
   const [fields, setFields] = useState<(number | null)[]>([]);
   const [templates, setTemplates] = useState<(number | null)[]>([]);
+  /** Counts choices, so a slow answer for an earlier one is dropped. */
+  const request = useRef(0);
+
+  // Each opening, and each other source type, starts over: a kept mapping would name the wrong
+  // fields. Set while rendering, so the old one is never on screen.
+  const session = open ? (from?.id ?? 0) : null;
+  const [lastSession, setLastSession] = useState(session);
+  if (session !== lastSession) {
+    setLastSession(session);
+    if (session !== null) {
+      setToId(null);
+      setTo(null);
+    }
+  }
 
   const choose = async (id: NotetypeId) => {
+    if (!from) return;
+    const mine = ++request.current;
     setToId(id);
-    const r = await api.notetypesGet(id);
-    const nt = r.status === "ok" ? r.data : null;
+    const [r, map] = await Promise.all([
+      api.notetypesGet(id),
+      api.notetypesChangeDefaults(from.id, id),
+    ]);
+    if (request.current !== mine) return;
+    const nt = r.status === "ok" && map.status === "ok" ? r.data : null;
     setTo(nt);
-    if (!nt || !from) return;
-    // Default mapping: same position, as the reference dialog does; the user can change it.
-    setFields(nt.fields.map((_, i) => (i < from.fields.length ? i : null)));
-    setTemplates(nt.templates.map((_, i) => (i < from.templates.length ? i : null)));
+    if (!nt || map.status !== "ok") return;
+    // Core's default mapping, same names first; the user can change it.
+    setFields(map.data.newFields);
+    // Core maps no card types for cloze and refuses any sent (BROWSE-WIRE sends none).
+    setTemplates(
+      map.data.newTemplates ?? nt.templates.map((_, i) => (i < from.templates.length ? i : null)),
+    );
   };
 
   const lostFields = from
@@ -515,7 +538,7 @@ export function NotetypeDialog({
         <Footer
           onCancel={onClose}
           confirm={s.confirm}
-          disabled={!from || !to || toId === null}
+          disabled={!from || to?.id !== toId}
           busy={busy}
           onConfirm={() => {
             if (toId !== null) onConfirm(toId, fields, templates);

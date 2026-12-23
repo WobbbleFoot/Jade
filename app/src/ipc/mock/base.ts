@@ -493,6 +493,13 @@ function checkDraft(original: Notetype, draft: Notetype): NotetypeDraftCheck {
   };
 }
 
+/** Test fixture: core's `default_map` (notetype/schema.rs), same names first, then in order. */
+function defaultMap(from: readonly { name: string }[], to: readonly { name: string }[]) {
+  const map = to.map((t) => from.findIndex((f) => f.name === t.name));
+  const unused = from.map((_, i) => i).filter((i) => !map.includes(i));
+  return map.map((i) => (i >= 0 ? i : (unused.shift() ?? null)));
+}
+
 export function baseHandlers(store: MockStore): MockCommandHandlers {
   const findNote = (id: number) => store.notes.find((n) => n.id === id) ?? null;
   const findCard = (id: number) =>
@@ -865,6 +872,16 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       return op(store, "removeNotetype", null, "notetypes", "notes", "cards", "studyQueues");
     },
     notetypesChange: () => op(store, "changeNotetype", null, "notes", "cards", "notetypes"),
+    notetypesChangeDefaults: ({ oldNotetypeId, newNotetypeId }) => {
+      const type = (id: number) =>
+        store.notetypes.find((n) => n.id === id) ?? fail("NotFound", "note type not found");
+      const [from, to] = [type(oldNotetypeId), type(newNotetypeId)];
+      const cloze = from.config.kind === "cloze" || to.config.kind === "cloze";
+      return {
+        newFields: defaultMap(from.fields, to.fields),
+        newTemplates: cloze ? null : defaultMap(from.templates, to.templates),
+      };
+    },
     notetypesCheckDraft: ({ original, draft }) => checkDraft(original, draft),
 
     // Rendering

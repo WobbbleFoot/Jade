@@ -553,6 +553,7 @@ The three numbers shown on the deck list and study screen are **New (blue)**, **
 
 **Card types removed or reordered on save.** Cards of removed templates go, moved ones get the new ord, but only for ords `0..previous template count` (rslib `notetype/schemachange.rs:35-37`): a card whose ord had no template (an import can leave one, see the orphan cards RULE) is kept, and a template added at its ord takes it over. Jade does the same (NOTETYPE-SAFE).
 **Jade deviation: an out-of-date copy is refused (NOTETYPE-SAFE).** The `ord`s in a saved note type name positions in the stored one, so saving a copy loaded before the stored type changed (undo, another window) would shift or drop fields and cards. The `update_notetype` user op compares the copy's `mtime` with the stored one and answers `Conflict` (`details.code = "notetypeChanged"`). Anki doesn't check; its note type dialogs are modal.
+**Change Note Type, starting map** (rslib `notetype/notetypechange.rs:122-210`): new fields and templates first take the old one with the same name (exact match), then the ones left over take the unused old ones in order. No template map when either type is cloze. Core: `notetype_change_defaults`.
 
 ### 11.4 Stock note types to ship
 Basic; Basic (and reversed card); Basic (optional reversed card) — the reverse template wraps in `{{#Add Reverse}}`; Basic (type in the answer) — `{{type:Back}}`; Cloze — fields `Text`, `Back Extra`; Image Occlusion — fields Occlusions, Image, Header, Back Extra, Comments.

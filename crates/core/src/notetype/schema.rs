@@ -25,7 +25,7 @@ use crate::template::ParsedTemplate;
 use crate::time::TimestampSecs;
 
 use super::check::{OrdChanges, checked_ords, ord_changes, saved_sort_idx};
-use super::{ChangeNotetypeRequest, Notetype};
+use super::{ChangeNotetypeRequest, Notetype, NotetypeChangeDefaults};
 
 /// Who saves a note type through [`Collection::update_notetype_schema`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +34,25 @@ pub(crate) enum SchemaSave {
     UserOp,
     /// An `.apkg` import merging note types: no checks; cards only when a front changed.
     Import,
+}
+
+/// Anki's `default_field_map` / `default_template_map` (rslib/src/notetype/notetypechange.rs:
+/// 122-210): for each new name the old item of the same name (exact, case-sensitive); the new
+/// items left over take the unused old ones in order.
+fn default_map(old: &[&str], new: &[&str]) -> Vec<Option<u32>> {
+    let mut map: Vec<Option<usize>> = new
+        .iter()
+        .map(|name| old.iter().position(|o| o == name))
+        .collect();
+    let unused: Vec<usize> = (0..old.len())
+        .filter(|&i| !map.contains(&Some(i)))
+        .collect();
+    for (gap, i) in map.iter_mut().filter(|o| o.is_none()).zip(unused) {
+        *gap = Some(i);
+    }
+    map.into_iter()
+        .map(|o| o.and_then(|i| u32::try_from(i).ok()))
+        .collect()
 }
 
 /// Old field values rearranged into the new layout (`None` → empty).
@@ -202,6 +221,24 @@ impl Collection {
     fn require_note(&self, id: NoteId) -> Result<Note> {
         self.get_note(id)?
             .ok_or_else(|| AppError::not_found(format!("note {id} not found")))
+    }
+
+    pub(super) fn change_defaults_inner(
+        &self,
+        old: NotetypeId,
+        new: NotetypeId,
+    ) -> Result<NotetypeChangeDefaults> {
+        let (old, new) = (self.require_nt(old)?, self.require_nt(new)?);
+        let old_fields: Vec<&str> = old.fields.iter().map(|f| f.name.as_str()).collect();
+        let new_fields: Vec<&str> = new.fields.iter().map(|f| f.name.as_str()).collect();
+        let old_templates: Vec<&str> = old.templates.iter().map(|t| t.name.as_str()).collect();
+        let new_templates: Vec<&str> = new.templates.iter().map(|t| t.name.as_str()).collect();
+        Ok(NotetypeChangeDefaults {
+            new_fields: default_map(&old_fields, &new_fields),
+            // Cloze ords are cloze numbers: nothing to map (notetypechange.rs:126-130).
+            new_templates: (!old.is_cloze() && !new.is_cloze())
+                .then(|| default_map(&old_templates, &new_templates)),
+        })
     }
 
     /// Template ords of `notetype` that no longer exist after saving (normal note types only).

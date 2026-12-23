@@ -46,6 +46,7 @@ export type BulkApi = Pick<
   | "notetypesNames"
   | "notetypesGet"
   | "notetypesChange"
+  | "notetypesChangeDefaults"
   | "notesFindDuplicates"
 >;
 
