@@ -7,7 +7,7 @@ import { commands, type ExportScope } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { FileBridge, TransferApi } from "./api";
 import { ExportFlow, ExportSheet } from "./ExportSheet";
-import { ImportFlow } from "./ImportSheet";
+import { ImportFlow, ImportSheet } from "./ImportSheet";
 
 function fakeFiles(pick: string | null = "/in/Spanish.apkg", save: string | null = "/out/x.apkg") {
   return {
@@ -652,5 +652,37 @@ describe("Export", () => {
     await userEvent.click(screen.getByRole("button", { name: "Export…" }));
     expect(await screen.findByRole("alert")).toHaveAttribute("data-error-kind", "Internal");
     expect(exportApkg).not.toHaveBeenCalled();
+  });
+});
+
+/** P15.06: the pressed button leaves with its step, so focus goes to the sheet (WCAG 2.4.3). */
+describe("focus stays in the sheet when a step replaces the pressed button", () => {
+  async function pressAndFail(name: string) {
+    const button = screen.getByRole("button", { name });
+    // The sheet takes focus when it opens: let that land first.
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    });
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    const back = await screen.findByRole("button", { name: "Back" });
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    back.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("button", { name })).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+  }
+
+  it("Import", async () => {
+    renderThemed(
+      <ImportSheet open onOpenChange={vi.fn()} initialPath="/x/broken.apkg" files={fakeFiles()} />,
+    );
+    await pressAndFail("Import");
+  });
+
+  it("Export", async () => {
+    const files = fakeFiles(null, "/out/broken.apkg");
+    renderThemed(<ExportSheet open onOpenChange={vi.fn()} files={files} />);
+    await pressAndFail("Export…");
   });
 });

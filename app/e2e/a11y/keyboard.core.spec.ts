@@ -91,6 +91,27 @@ test.describe("core tasks by keyboard", { tag: "@a11y" }, () => {
     await expect(sheet).toBeHidden();
   });
 
+  test("export sheet: focus stays in the sheet through every step (P15.06)", async ({ page }) => {
+    await openSection(page, "import-sheet", { theme: "light" });
+    await expect(page.getByRole("dialog", { name: "Import" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await tabTo(page, page.getByRole("button", { name: "Export", exact: true }), "Export");
+    await page.keyboard.press("Enter");
+    const sheet = page.getByRole("dialog", { name: "Export" });
+    await expect(sheet).toBeVisible();
+    await settleFocus(page, sheet);
+    const start = sheet.getByRole("button", { name: "Export…" });
+    await tabTo(page, start, "Export…");
+    await page.keyboard.press("Enter");
+    const done = sheet.getByRole("button", { name: "Done" });
+    await expect(done).toBeVisible();
+    await expect.poll(() => containsFocus(sheet), "focus in the sheet: result").toBe(true);
+    await tabTo(page, done, "Done");
+    await page.keyboard.press("Enter");
+    await expect(sheet).toBeHidden();
+  });
+
   test("study: keys from anywhere, undo by key and by the chip", async ({ page }) => {
     await openApp(page);
     await startStudy(page);

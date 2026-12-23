@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createContext, use, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Button } from "../../design/primitives/Button";
 import { MODAL_FOOTER } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -42,6 +43,35 @@ export function useLoad<T>(key: string | null, fn: () => Promise<Result<T>>): Lo
   }, [key]);
   if (key === null) return null;
   return entry?.key === key ? entry.value : { state: "loading" };
+}
+
+const StepFocusContext = createContext<RefObject<HTMLDivElement | null> | null>(null);
+
+/** Wraps a sheet's steps, so `useStepFocus` inside them can find the sheet. */
+export function StepFocus({ children }: { children: ReactNode }) {
+  const content = useRef<HTMLDivElement>(null);
+  return (
+    <StepFocusContext value={content}>
+      <div ref={content} className="contents">
+        {children}
+      </div>
+    </StepFocusContext>
+  );
+}
+
+/**
+ * When `step` changes, the pressed button left with its step: focus goes to the sheet, so Tab goes
+ * on inside it, and a held Enter presses nothing in the new step (WCAG 2.4.3).
+ */
+export function useStepFocus(step: string) {
+  const content = use(StepFocusContext);
+  const shown = useRef(step);
+  useLayoutEffect(() => {
+    if (shown.current === step) return;
+    shown.current = step;
+    if (document.activeElement === document.body)
+      content?.current?.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+  }, [step, content]);
 }
 
 /** Sheet footer row. */

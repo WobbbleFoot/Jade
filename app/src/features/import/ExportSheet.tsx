@@ -29,7 +29,7 @@ import { Group, ToggleRow } from "./controls";
 import { type ExportFormat, exportFileName, formatsFor } from "./logic";
 import { Loading } from "../maintenance/shared";
 import { useJob } from "../maintenance/useJob";
-import { Footer, JobProgress, Problem, useLoad } from "./shared";
+import { Footer, JobProgress, Problem, StepFocus, useLoad, useStepFocus } from "./shared";
 import { STRINGS } from "./strings";
 
 const E = STRINGS.export;
@@ -87,13 +87,15 @@ export function ExportSheet({
 }: ExportProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={E.title} size="md">
-      <ExportFlow
-        {...props}
-        open={open}
-        onClose={() => {
-          onOpenChange(false);
-        }}
-      />
+      <StepFocus>
+        <ExportFlow
+          {...props}
+          open={open}
+          onClose={() => {
+            onOpenChange(false);
+          }}
+        />
+      </StepFocus>
     </Sheet>
   );
 }
@@ -136,6 +138,7 @@ function ExportForm({
   const [pkg, setPkg] = useState(DEFAULT_PACKAGE);
   const [csv, setCsv] = useState(DEFAULT_CSV);
   const { job, run: runJob, cancel, reset } = useJob<Done>(api);
+  useStepFocus(job.state);
   // Text export has no job id in the contract, so it can't report progress or be cancelled.
   const [cancellable, setCancellable] = useState(true);
 
