@@ -1296,7 +1296,9 @@ export function Reviewer({
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
             // scroll-padding-top carries --study-answer-margin for the #answer scroll (answerMargin).
-            className="min-h-0 flex-1 scroll-pt-(--study-answer-margin) overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+            // `relative`: the hidden status below is absolute, and must be placed and clipped here;
+            // against the page, a long card stretched the page itself.
+            className="relative min-h-0 flex-1 scroll-pt-(--study-answer-margin) overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
           >
             {/* The card sits a fixed 32 px under the Study bar (owner, STUDY-CARD-RESTYLE: "Near the
                 top after all"), its top edge anchored; it grows downward, so revealing the answer
