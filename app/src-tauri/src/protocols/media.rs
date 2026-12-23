@@ -5,6 +5,8 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use tauri::async_runtime::{Receiver, Sender, channel};
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
@@ -44,6 +46,39 @@ impl ReadSlots {
     /// Waits for a slot. It is free again when the result is dropped.
     pub fn take(&self) -> impl Future<Output = impl Send + use<>> + Send + use<> {
         self.places.clone().reserve_owned()
+    }
+}
+
+/// Bytes that go out without a pause; [`Pace`] slows down what comes on top.
+const FREE_BYTES: u64 = 2 * MAX_BODY;
+
+/// Bytes a second once [`FREE_BYTES`] are used up: less than the engines take. WebKitGTK's web
+/// process took about 65 MiB a second on a busy laptop.
+const STEADY_BYTES: u64 = 32 * 1024 * 1024;
+
+/// How long a request keeps its slot after its answer. An engine queues what its web process has
+/// not taken yet inside this process, where we can't see it, so a card that asks for large files
+/// again and again gets them at a rate the web process keeps up with. A card would have to load
+/// [`FREE_BYTES`] within seconds to notice.
+pub struct Pace(Mutex<(Duration, Instant)>);
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self(Mutex::new((Duration::ZERO, Instant::now())))
+    }
+}
+
+impl Pace {
+    /// Counts `bytes` sent at `now` and returns the pause they cost. The debt is kept as the time
+    /// it takes to pay it off at [`STEADY_BYTES`].
+    pub fn charge(&self, bytes: usize, now: Instant) -> Duration {
+        let cost = |bytes: u64| Duration::from_millis(bytes * 1000 / STEADY_BYTES);
+        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (debt, since) = *state;
+        let left = debt.saturating_sub(now.saturating_duration_since(since));
+        let debt = left + cost(bytes as u64);
+        *state = (debt, now);
+        debt.saturating_sub(cost(FREE_BYTES))
     }
 }
 
@@ -658,6 +693,28 @@ mod tests {
         assert!(next.as_mut().poll(&mut cx).is_pending());
         held.pop();
         assert!(matches!(next.as_mut().poll(&mut cx), Poll::Ready(_)));
+    }
+
+    /// Ordinary cards never wait; asking for huge files without end settles at the steady rate.
+    #[test]
+    fn a_flood_of_large_answers_is_slowed_down() {
+        let pace = Pace::default();
+        let mut now = Instant::now();
+        // Two hundred pictures of 1 MB at once.
+        for _ in 0..200 {
+            assert_eq!(pace.charge(1_000_000, now), Duration::ZERO);
+        }
+        // The allowance comes back.
+        now += Duration::from_secs(10);
+        let full = MAX_BODY as usize;
+        assert_eq!(pace.charge(full, now), Duration::ZERO);
+        assert_eq!(pace.charge(full, now), Duration::ZERO);
+        let start = now;
+        for _ in 0..20 {
+            now += pace.charge(full, now);
+        }
+        let rate = 20 * MAX_BODY / (now - start).as_secs();
+        assert!(rate <= STEADY_BYTES * 11 / 10, "{rate} bytes a second");
     }
 
     #[test]

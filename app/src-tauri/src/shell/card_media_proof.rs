@@ -203,8 +203,9 @@ fn large_wav(name: &str, seconds: u32) -> (&str, Vec<u8>, u64) {
 }
 
 /// MEDIA-RESPONSE-CAP: a large sound that the media protocol still sends whole (92 MB) plays to
-/// its end and seeks. One over the cap of 100 MiB (108 MB, 70 s) plays too: Chromium asks for the
-/// rest, while WebKitGTK takes the first part for the whole file and ends there.
+/// its end and seeks. One over the cap of 100 MiB (108 MB, 70 s) plays too: Chromium
+/// should ask for the rest (not measured yet), while WebKitGTK takes the first part for the whole
+/// file and ends there.
 #[test]
 #[ignore = "opens a real webview"]
 fn a_card_plays_and_seeks_large_sounds() {
@@ -275,5 +276,9 @@ fn a_card_asking_again_and_again_for_a_huge_file_does_not_exhaust_memory() {
     let peak = status.lines().find(|l| l.starts_with("VmHWM")).unwrap();
     println!("SUMMARY 80 requests for a 1 GiB file: {peak}, {seen}");
     let kib: u64 = peak.split_whitespace().nth(1).unwrap().parse().unwrap();
+    assert!(
+        seen["ended"].as_u64() > Some(0),
+        "nothing was answered: {seen}"
+    );
     assert!(kib < 1024 * 1024, "{peak}");
 }
