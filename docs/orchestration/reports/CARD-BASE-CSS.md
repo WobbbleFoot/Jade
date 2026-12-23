@@ -8,7 +8,6 @@ code start at the edge, night colours beat a deck's day colours. A deck's own CS
 1. **Masks over the picture** (frame.html, image-occlusion.ts `fitContainer`). The script gives a block container the
    picture's `aspect-ratio`; the picture and the canvas then fill it.
    *Smaller than the plan:* an `inline-block` container (Jade's note type) and a broken picture are left alone.
-   Jade's own question card is pixel-identical.
 2. **Big pictures, replay icons, lists, rules, buttons** (frame.html, runtime.ts). No `95vh` limits (Q2 = A).
    Q3 fits: a table or code line that would be cut off scrolls sideways (runtime.ts `scrollWide`); others are untouched.
    Type-in box: centred, in the field's font and size, copied from the answer by `CardFrame.buildRenderPayload`.
@@ -22,8 +21,8 @@ code start at the edge, night colours beat a deck's day colours. A deck's own CS
    stays, so a table in a deck's own scrolling box is left alone (new control test).
 4. Missing part: the table test now also runs at text size 1.5. It passed before the fix: no bug there.
 - Red without the fix: 3 failed in each of Chromium and WebKit. Green: card-base.spec 30 of 30 (15 in each). With only
-  the night line taken back: its test fails again in both. Unit: card-frame 208 passed.
-  tsc, eslint and prettier clean.
+  the night line taken back: its test fails again in both.
+- Unit: card-frame 208 passed. tsc, eslint and prettier clean.
 
 ## Evidence (first round)
 - Red on the old code: card-base.spec 14 failed, 10 passed (7 tests in each of Chromium and WebKit). The 10 are controls
@@ -43,8 +42,7 @@ code start at the edge, night colours beat a deck's day colours. A deck's own CS
 ## Not run
 - Fix round: the other browser specs and the gallery pictures were not run again; no new pictures.
 - The proof in the real app's webview (`card_media_proof.rs`): platform's file, needs its OK.
-- The other gallery pictures (only sections matching reviewer, insights-card, notetypes, editor, browser, add-window,
-  occlusion ran). No Rust was touched or run.
+- Gallery sections other than reviewer, insights-card, notetypes, editor, browser, add-window, occlusion. Rust.
 
 ## Known limits
 - In dark mode a card with a user's own `.card` background loses it, as in Anki (Q1). Exception: CSS that sets a
