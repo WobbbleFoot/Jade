@@ -102,8 +102,26 @@ describe("useMutationOp", () => {
     await waitFor(() => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["decks"] });
     });
-    const again = await commands.collectionUndo(null);
+    const again = await commands.collectionUndo(null, null);
     expect(again.status).toBe("error");
+  });
+
+  it("offers no Undo when nothing changed (UNDO-RIGHT)", async () => {
+    const { wrapper } = setup();
+    await commands.configSetJson("k", 1, true);
+    const { result } = renderHook(
+      () =>
+        useMutationOp((v: number) => commands.configSetJson("k", v, true), {
+          undoToast: { title: "Saved k", undoLabel: "Undo" },
+        }),
+      { wrapper },
+    );
+    await act(async () => {
+      await result.current.mutateAsync(1);
+    });
+    const shown = toast.getVisible().find((t) => t.title === "Saved k");
+    expect(shown).toBeDefined();
+    expect(shown?.action).toBeUndefined();
   });
 
   it("surfaces AppErrors without toasting", async () => {

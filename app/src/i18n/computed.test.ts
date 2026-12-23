@@ -260,7 +260,7 @@ describe("selects at every branch", () => {
     expect(ACTIONS.notetypeDialog.fieldLost(["Extra"])).toBe("Content of “Extra” will be lost.");
   });
   it("occlusion add label", () => {
-    expect(OCC_STRINGS.add("Rectangle")).toBe("Add rectangle");
+    expect(OCC_STRINGS.add("Rectangle")).toBe("Add Rectangle");
   });
   it("onboarding slides keep their three-slide shape", () => {
     expect(ONBOARDING.slides).toHaveLength(3);

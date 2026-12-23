@@ -406,7 +406,16 @@ describe("Browse look (AW-WORK-b1, DESIGN_SYSTEM §5.5, §2.2)", { timeout: 20_0
       expect(c).toContain("border-separator");
     }
     expect(classes(status)).toContain("text-fine");
-    expect(classes(screen.getByText(containing("Option-click to narrow")))).toContain("text-fine");
+    expect(classes(screen.getByText(containing("-click to narrow")))).toContain("text-fine");
+  });
+
+  it.each([
+    ["mac", "Option-click to narrow the search (AND), Command-click to widen it (OR)."],
+    ["win", "Alt-click to narrow the search (AND), Ctrl-click to widen it (OR)."],
+    ["linux", "Alt-click to narrow the search (AND), Ctrl-click to widen it (OR)."],
+  ] as const)("the sidebar hint names the keys of %s (BROWSE-MODIFIER-HINT)", (platform, hint) => {
+    renderThemed(<Browser />, { platform });
+    expect(screen.getByText(/-click to narrow/)).toHaveTextContent(hint);
   });
 
   it("sidebar group headers are fine semibold", async () => {

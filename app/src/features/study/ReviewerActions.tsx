@@ -6,6 +6,7 @@
  */
 import { Flag as FlagIcon, MoreHorizontal } from "lucide-react";
 import { memo, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { showUndoRefused } from "../../app-frame/undo-refusal";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import type { CardFrameHandle } from "../../card-frame/CardFrame";
 import { toBcp47, createWebSpeechTts, type TtsEngine } from "../../card-frame/tts";
@@ -18,6 +19,7 @@ import { actionShortcut } from "../../platform/catalogue";
 import { shortcutToString } from "../../platform/shortcuts";
 import {
   type ActionKey,
+  type ActionOutcome,
   FLAG_ACTIONS,
   frameActionForKey,
   flagOf,
@@ -60,20 +62,22 @@ export function useReviewerActions(o: ReviewerActionOptions) {
     return (phase === "question" || phase === "answer") && c ? c.queued.card : null;
   };
 
-  const settle = (outcome: { message: string; reload: boolean; undoable: boolean }) => {
+  const settle = (outcome: ActionOutcome) => {
+    const { undoStep } = outcome;
     if (outcome.reload) void o.session.start();
     toast.show({
       id: "reviewer-action",
       title: outcome.message,
       kind: "success",
-      action: outcome.undoable
-        ? {
-            label: STUDY_STRINGS.actions.undo,
-            onAction: () => {
-              void undo("undo");
+      action:
+        undoStep === null
+          ? undefined
+          : {
+              label: STUDY_STRINGS.actions.undo,
+              onAction: () => {
+                void undo("undo", undoStep);
+              },
             },
-          }
-        : undefined,
     });
   };
 
@@ -81,7 +85,7 @@ export function useReviewerActions(o: ReviewerActionOptions) {
     toast.show({ id: "reviewer-action", title: message, kind: "error" });
   };
 
-  const undo = async (which: "undo" | "redo") => {
+  const undo = async (which: "undo" | "redo", onlyStep: number | null = null) => {
     if (busy.current) return;
     busy.current = true;
     try {
@@ -90,7 +94,7 @@ export function useReviewerActions(o: ReviewerActionOptions) {
       const outcome = await o.session.whileReverting(async () => {
         // Pending answers reach the backend first, so Undo reverts the latest one.
         await o.session.idle();
-        const result = await runUndo(o.api, which);
+        const result = await runUndo(o.api, which, onlyStep);
         // The session bar counts answers from the session's history: keep it in step.
         if (result.answer) {
           if (which === "undo") o.session.undoAnswer();
@@ -99,7 +103,8 @@ export function useReviewerActions(o: ReviewerActionOptions) {
         return result;
       });
       settle(outcome);
-    } catch {
+    } catch (e) {
+      if (e instanceof Error && showUndoRefused(e.cause, "reviewer-action")) return;
       fail(which === "undo" ? STUDY_STRINGS.actions.nothingToUndo : undefined);
     } finally {
       busy.current = false;

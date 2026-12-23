@@ -33,6 +33,8 @@ import { STRINGS as FILTERED } from "../filtered/strings";
 import { estimateOf, renamedFullName } from "../home/model";
 import { SCREEN } from "../home/layout";
 import { applyChanges, CommandError } from "../../ipc/queries";
+import { toastOp } from "../../ipc/undo-offer";
+import { showUndoRefused } from "../../app-frame/undo-refusal";
 import { deckOverviewKey, settleOp, useWarmQuery } from "../home/warm";
 import { defaultApi, type DeckApi } from "./api";
 import { DeckMoreMenu, DescriptionSheet, RenameDeckDialog } from "./DeckMore";
@@ -200,18 +202,23 @@ export function DeckOverview({
     else toast.show({ title: STRINGS.error.title, kind: "error" });
   };
 
+  /** After a toast's Undo: shows the deck as it is now, and why when core refused. */
+  const undone = (u: Awaited<ReturnType<DeckApi["collectionUndo"]>>) => {
+    if (u.status === "ok") return settle(u.data.changes);
+    showUndoRefused(u.error);
+    return reload();
+  };
+
   const unbury = async () => {
     const r = await api.schedulerUnburyDeck(deckId, "all");
     if (r.status === "error") {
       toast.show({ title: STRINGS.done.unburyFailed, kind: "error" });
       return;
     }
-    toast.undoable(STRINGS.done.unburied(r.data.output), {
+    toastOp(r.data, STRINGS.done.unburied(r.data.output), {
       label: STRINGS.done.undo,
-      onUndo: () => {
-        void api
-          .collectionUndo(null)
-          .then((u) => (u.status === "ok" ? settle(u.data.changes) : reload()));
+      onUndo: (step) => {
+        void api.collectionUndo(null, step).then(undone);
       },
     });
     await settle(r.data.changes);
@@ -241,12 +248,10 @@ export function DeckOverview({
       });
       return;
     }
-    toast.undoable(FILTERED.actions.emptied, {
+    toastOp(r.data, FILTERED.actions.emptied, {
       label: FILTERED.actions.undo,
-      onUndo: () => {
-        void filteredApi
-          .collectionUndo(null)
-          .then((u) => (u.status === "ok" ? settle(u.data.changes) : reload()));
+      onUndo: (step) => {
+        void filteredApi.collectionUndo(null, step).then(undone);
       },
     });
     await settle(r.data.changes);

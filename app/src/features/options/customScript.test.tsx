@@ -308,12 +308,12 @@ describe("Custom scheduling section", { timeout: 20_000 }, () => {
     await commands.schedulerCustomScriptSet("old();");
     const set = vi.fn(commands.schedulerCustomScriptSet);
     const { field } = await open(withApi({ schedulerCustomScriptSet: set }));
-    expect(screen.getByRole("button", { name: "Clear script" })).toBeEnabled();
-    await userEvent.click(screen.getByRole("button", { name: "Clear script" }));
+    expect(screen.getByRole("button", { name: "Clear Script" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Clear Script" }));
     expect(field).toHaveValue("");
     expect(field).toHaveFocus();
     expect(unsaved()).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Clear script" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Clear Script" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(set).toHaveBeenCalledWith("");
@@ -334,7 +334,7 @@ describe("Custom scheduling section", { timeout: 20_000 }, () => {
     type(field, "a;");
     field.focus();
     await userEvent.tab();
-    expect(screen.getByRole("button", { name: "Clear script" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Clear Script" })).toHaveFocus();
   });
 
   it("is read-only while saving so the text stays selectable", async () => {
@@ -1230,7 +1230,7 @@ describe("Custom scheduling section, CUSTOM-SCRIPT-UI review round 1", { timeout
       expect(h.reschedule).toHaveBeenCalled();
     });
     expect(field).toHaveAttribute("readonly");
-    expect(screen.getByRole("button", { name: "Clear script" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Clear Script" })).toBeDisabled();
     h.release();
     await waitFor(() => {
       expect(field).not.toHaveAttribute("readonly");

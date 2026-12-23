@@ -3,7 +3,7 @@
  * tests below were on `TodayScreen` until AW-REF-a; their assertions are unchanged (plan 5).
  */
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
@@ -281,7 +281,7 @@ describe("Decks page", () => {
     );
     expect(alert).toHaveTextContent(/Undo can bring them back/);
     expect(store.decks.some((d) => d.name === "Spanish")).toBe(true);
-    await user.click(within(alert).getByRole("button", { name: /Delete deck/ }));
+    await user.click(within(alert).getByRole("button", { name: /Delete Deck/ }));
     await waitFor(() => {
       expect(screen.queryByRole("treeitem", { name: /^Spanish/ })).not.toBeInTheDocument();
     });
@@ -293,6 +293,56 @@ describe("Decks page", () => {
     expect(store.decks.some((d) => d.name === "Spanish")).toBe(true);
   });
 
+  it("Undo of a deletion after a newer change undoes nothing and says why (UNDO-STEP)", async () => {
+    const { user } = setup({ onOpenDeck: vi.fn() });
+    await tree();
+    await user.click(row("Spanish"));
+    await user.keyboard("{Control>}{Backspace}{/Control}");
+    const alert = await screen.findByRole("alertdialog");
+    await user.click(within(alert).getByRole("button", { name: /Delete deck/ }));
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    await commands.decksAdd("Newer");
+    await user.click(undo);
+    expect(
+      (await screen.findAllByText("Something newer was done since. To undo, use Edit > Undo."))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(store.decks.some((d) => d.name === "Newer")).toBe(true);
+    expect(store.decks.some((d) => d.name === "Spanish")).toBe(false);
+    expect(store.undo).toEqual(["removeDecks", "addDeck"]);
+  });
+
+  it("a move that moved nothing offers no Undo (UNDO-RIGHT)", async () => {
+    setup({ onOpenDeck: vi.fn() });
+    await tree();
+    // Another window has already put Spanish there; this list still shows the old tree.
+    const id = (name: string) => store.decks.find((d) => d.name === name)?.id ?? 0;
+    await commands.decksReparent([id("Spanish")], id("Japanese"));
+    // jsdom has no layout: every row is 28 px tall and the pointer is over the target row.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 200, 28));
+    const target = row("Japanese");
+    const from = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => target,
+    });
+    try {
+      fireEvent.pointerDown(row("Spanish"), { button: 0, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(window, { clientX: 5, clientY: 5 });
+      fireEvent.pointerMove(window, { clientX: 10, clientY: 14 });
+      fireEvent.pointerUp(window);
+      expect((await screen.findAllByText(/Moved “Spanish”/)).length).toBeGreaterThan(0);
+      expect(store.undo).toEqual(["reparentDecks"]);
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    } finally {
+      rect.mockRestore();
+      if (from) Object.defineProperty(document, "elementFromPoint", from);
+      else Reflect.deleteProperty(document, "elementFromPoint");
+    }
+  });
+
   it("deletes from the context menu, but never the Default deck", async () => {
     const { user } = setup({ onOpenDeck: vi.fn() });
     await tree();
@@ -302,7 +352,7 @@ describe("Decks page", () => {
     expect(within(menu).getByRole("menuitem", { name: /Export/ })).toBeInTheDocument();
     await user.click(within(menu).getByRole("menuitem", { name: /Delete/ }));
     await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete deck/ }),
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete Deck/ }),
     );
     await waitFor(() => {
       expect(store.decks.some((d) => d.name.startsWith("Japanese"))).toBe(false);
@@ -432,7 +482,7 @@ describe("Decks page", () => {
     await user.click(row("Spanish"));
     await user.keyboard("{Delete}");
     await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete deck/ }),
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete Deck/ }),
     );
     expect(
       (await screen.findAllByText("Couldn’t delete the deck. Try again.")).length,
@@ -445,7 +495,7 @@ describe("Decks page", () => {
     await tree();
     await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
     const menu = await screen.findByRole("menu", { name: "Deck actions" });
-    await user.click(within(menu).getByRole("menuitem", { name: /Add cards/ }));
+    await user.click(within(menu).getByRole("menuitem", { name: /Add Cards/ }));
     await waitFor(() => {
       expect(dispatched).toEqual(["openAdd"]);
     });
@@ -468,8 +518,8 @@ describe("Decks page", () => {
       new Promise((resolve) => {
         answer = resolve;
       });
-    await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(screen.getByRole("button", { name: "Try again" })).toHaveAttribute("aria-busy", "true");
+    await user.click(screen.getByRole("button", { name: "Try Again" }));
+    expect(screen.getByRole("button", { name: "Try Again" })).toHaveAttribute("aria-busy", "true");
     expect(screen.getByText("Couldn’t load your decks")).toBeInTheDocument();
     fail = false;
     await act(async () => {
@@ -602,7 +652,7 @@ describe("warm return visit (SCREEN-DATA-WARM)", () => {
     });
     expect(screen.getByRole("tree", { name: "Decks" })).toBeInTheDocument();
     expect(screen.queryByText("Couldn’t load your decks")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
   });
 });
 
@@ -640,7 +690,7 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
     });
     expect((await screen.findAllByText(REFRESH_FAILED)).length).toBeGreaterThan(0);
     expect(row("Spanish")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
     // Once per failed refresh, not on every render.
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
@@ -663,7 +713,7 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
     await decks.user.click(row("Spanish"));
     await decks.user.keyboard("{Delete}");
     await decks.user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete deck/ }),
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete Deck/ }),
     );
     // The delete is settled (its toast is up) before the user can leave.
     expect((await screen.findAllByText(/Deleted “Spanish”/)).length).toBeGreaterThan(0);

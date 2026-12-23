@@ -24,7 +24,7 @@ const fail = () =>
 beforeEach(async () => {
   installMockIpc("?dataset=typical");
   // The controls below the switch only work once the feature is on; the switch has its own tests.
-  await commands.configSetJson(INSIGHTS_KEYS.enabled, true);
+  await commands.configSetJson(INSIGHTS_KEYS.enabled, true, true);
 });
 afterEach(() => {
   clearMocks();
@@ -119,7 +119,13 @@ describe("InsightsSection", () => {
     });
     const status = await commands.collectionUndoStatus();
     expect(status.status === "ok" && status.data.undo).toBe("updateConfig");
-    expect((await commands.collectionUndo(null)).status).toBe("ok");
+    expect((await commands.collectionUndo(null, null)).status).toBe("ok");
+    // Undo took the saved value back; Redo saves it again for the reload below.
+    expect(await commands.configGetJson(INSIGHTS_KEYS.enabled)).toEqual({
+      status: "ok",
+      data: null,
+    });
+    expect((await commands.collectionRedo(null)).status).toBe("ok");
 
     view.unmount();
     renderThemed(<InsightsSection api={commands} />);
@@ -185,8 +191,10 @@ describe("InsightsSection", () => {
     // The write is an undoable op, not a cleared history.
     const status = await commands.collectionUndoStatus();
     expect(status.status === "ok" && status.data.undo).toBe("updateConfig");
-    const undone = await commands.collectionUndo(null);
+    const undone = await commands.collectionUndo(null, null);
     expect(undone.status).toBe("ok");
+    // Undo took the last change (Average time) back; Redo saves it again for the reload below.
+    expect((await commands.collectionRedo(null)).status).toBe("ok");
 
     // A fresh store of the section reads the saved values.
     view.unmount();
@@ -197,11 +205,15 @@ describe("InsightsSection", () => {
   });
 
   it("reads stored rows with an unknown and a missing id", async () => {
-    await commands.configSetJson(INSIGHTS_KEYS.cardStatRows, [
-      { id: "lapses", visible: true },
-      { id: "mystery", visible: true },
-      { id: "lastReviewed", visible: false },
-    ]);
+    await commands.configSetJson(
+      INSIGHTS_KEYS.cardStatRows,
+      [
+        { id: "lapses", visible: true },
+        { id: "mystery", visible: true },
+        { id: "lastReviewed", visible: false },
+      ],
+      true,
+    );
     renderThemed(<InsightsSection api={commands} />);
     const list = await screen.findByRole("list", { name: "Card statistics" });
     const names = within(list)
@@ -287,8 +299,12 @@ describe("useInsightsSettings", () => {
     };
 
   it("returns the defaults, then normalised stored values", async () => {
-    await commands.configSetJson(INSIGHTS_KEYS.mapTheme, "sideways");
-    await commands.configSetJson(INSIGHTS_KEYS.cardStatRows, [{ id: "avgTime", visible: true }]);
+    await commands.configSetJson(INSIGHTS_KEYS.mapTheme, "sideways", true);
+    await commands.configSetJson(
+      INSIGHTS_KEYS.cardStatRows,
+      [{ id: "avgTime", visible: true }],
+      true,
+    );
     const { result } = renderHook(() => useInsightsSettings(), { wrapper: wrapper() });
     expect(result.current).toEqual(DEFAULT_INSIGHTS_SETTINGS);
     await waitFor(() => {

@@ -45,7 +45,11 @@ export const STRINGS = {
     redoAction: (action: string) => t("frame.menu.redoAction", { action }),
   },
   /** A secondary window won't undo or redo an answer (UNDO-MENU r2, R1). */
-  undo: { answerFromMain: t("frame.undo.answerFromMain") },
+  undo: {
+    answerFromMain: t("frame.undo.answerFromMain"),
+    /** A toast's Undo after a newer change (UNDO-STEP). */
+    notLatest: t("frame.undo.notLatest"),
+  },
   /** A screen that failed to open: its code didn't load, or it threw (SCREEN-ERROR-BOUNDARY). */
   screenError: {
     title: t("frame.screenError.title"),

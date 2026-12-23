@@ -47,13 +47,18 @@
     outline-style: solid;
   }
 
-  /* ── Editor fields (P15.04f): the rich and plain note fields, the LaTeX box and the CodeMirror
-     editors (HTML source, card template) draw their edge and their focus as a ring only, and the
-     element that has focus hides its own outline. ── */
-  :where(.field-editor, div:has(> .cm-editor)) {
+  /* ── Fields (P15.04f, P15.06): the text field frame, text areas, the rich and plain note fields,
+     the LaTeX box and the CodeMirror editors (HTML source, card template) draw their edge and their
+     focus as a ring only, and the element that has focus hides its own outline. The edge is inset
+     like the ring, so a scroller doesn't clip it; the focus ring keeps its own offset. ── */
+  :where(.focus-ring-within, textarea, .field-editor, div:has(> .cm-editor)):not(
+    :focus-visible,
+    :has(:focus-visible)
+  ) {
     outline: var(--hairline) solid ButtonBorder;
+    outline-offset: calc(-1 * var(--hairline));
   }
-  :where(.field-editor, div:has(> .cm-editor)):is(:focus-visible, :has(:focus-visible)) {
+  :where(textarea, .field-editor, div:has(> .cm-editor)):is(:focus-visible, :has(:focus-visible)) {
     outline: var(--focus-ring-width) solid Highlight;
   }
 
@@ -107,10 +112,12 @@
   /* ── Selected and highlighted rows: tree, table, list options, palette results, menu items. ──
      Highlight marks the row Enter acts on (highlighted / active) and a selected tree or table
      row. A selected-only option (Base UI sets aria-selected on the current value) keeps the
-     Canvas fill and gets a CanvasText edge, so it differs from the highlighted one. */
+     Canvas fill and gets a CanvasText edge, so it differs from the highlighted one. Pressed and
+     current buttons are filled too (P15.06); a breadcrumb's or a count's aria-current is no fill. */
   [role="treeitem"][aria-selected="true"],
   [role="row"][aria-selected="true"],
   [role="option"]:is([data-highlighted], [data-active]),
+  button:is([aria-pressed="true"], [aria-current="true"], [aria-current="page"]),
   :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"])[data-highlighted] {
     background-color: Highlight;
     color: HighlightText;
@@ -152,6 +159,7 @@
       forced-color-adjust: auto;
     }
   }
+  li[data-selected],
   [role="option"][aria-selected="true"]:not([data-highlighted], [data-active]) {
     outline: var(--hairline) solid CanvasText;
     outline-offset: calc(-1 * var(--hairline));

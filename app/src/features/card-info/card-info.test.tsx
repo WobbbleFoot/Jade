@@ -150,7 +150,7 @@ describe("Card Info", () => {
     };
     setup({ api: failing, onBrowse });
     expect(screen.queryByRole("button", { name: "Browse" })).not.toBeInTheDocument();
-    await screen.findByRole("button", { name: "Try again" });
+    await screen.findByRole("button", { name: "Try Again" });
     expect(screen.queryByRole("button", { name: "Browse" })).not.toBeInTheDocument();
   });
 
@@ -189,7 +189,7 @@ describe("Card Info", () => {
   it("explains a deleted card, and retries other errors", async () => {
     setup({ cardId: 42 });
     expect(await screen.findByText(/no longer exists/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
   });
 
   it("retries after a failure", async () => {
@@ -201,7 +201,7 @@ describe("Card Info", () => {
           : commands.statsCard(id),
     };
     const { user } = setup({ api });
-    const retry = await screen.findByRole("button", { name: "Try again" });
+    const retry = await screen.findByRole("button", { name: "Try Again" });
     fail = false;
     await user.click(retry);
     expect(await screen.findByRole("heading", { level: 1, name: "Card Info" })).toBeInTheDocument();

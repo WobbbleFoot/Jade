@@ -19,6 +19,7 @@ import { SearchField } from "../../design/primitives/SearchField";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Sidebar } from "../../design/primitives/Sidebar";
 import { SplitView } from "../../design/primitives/SplitView";
+import { useAppearance } from "../../design/theme";
 import type { TableColumn, TableDensity, TableSort } from "../../design/primitives/Table";
 import type { BrowserColumn, BrowserMode, BrowserRow, RowState } from "../../ipc/bindings";
 import { type Result, useAsync } from "../maintenance/api";
@@ -133,6 +134,7 @@ export function Browser({
   /** Export the selection (P11.16 wires this); the menu item is hidden without it. */
   onExport?: (mode: BrowserMode, ids: readonly number[]) => void;
 }) {
+  const { resolved } = useAppearance();
   // The view as the user left it, on this device (view-prefs.ts).
   const [store] = useState(() => (storage === undefined ? defaultViewStorage() : storage));
   const [remembered] = useState(() => loadBrowserView(store));
@@ -682,7 +684,7 @@ export function Browser({
         }}
         className="min-h-0 flex-1 overflow-y-auto"
       />
-      <p className="px-3 py-2 text-fine text-label-2">{STRINGS.sidebar.hint}</p>
+      <p className="px-3 py-2 text-fine text-label-2">{STRINGS.sidebar.hint(resolved.platform)}</p>
     </div>
   );
 

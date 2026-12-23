@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
 import { commands } from "../../ipc/bindings";
+import { NO_CHANGES } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { createCommandBus } from "../../platform";
@@ -91,6 +92,25 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(onSaved).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("offers no Undo when the save changed nothing in the collection (UNDO-RIGHT)", async () => {
+    const notesUpdate = vi.fn(() =>
+      Promise.resolve({
+        status: "ok" as const,
+        data: {
+          output: null,
+          op: "updateNote" as const,
+          changes: { ...NO_CHANGES },
+          undoStep: null,
+        },
+      }),
+    );
+    renderSheet({ api: withApi({ notesUpdate }) });
+    await typeInto("Front", "edited");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findAllByText("Note saved")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("asks before discarding changes and not when nothing changed", async () => {
