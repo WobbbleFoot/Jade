@@ -1,5 +1,5 @@
 // R31: does the real webview draw Inter at the optical size its type size calls for? Measures in
-// the real app (debug jade-app + Vite on :1420 + WebKitWebDriver, throwaway profile), like the
+// the real app (debug jade-app + Vite on :1420) on the private desktop of session.mjs, like the
 // smoke test (README.md). apple-designer's protocol, LOG 2026-11-29T22:31Z.
 //
 //   node tools/smoke/opsz.mjs                    print the widths
@@ -15,11 +15,10 @@
 //             element inside it set to its own size's optical size (!important inline, other axes
 //             kept, restored afterwards). Equal = drawn as intended.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { WebDriver, sleep } from "./webdriver.mjs";
+import { Session } from "./session.mjs";
+import { sleep } from "./webdriver.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
@@ -39,24 +38,9 @@ function cargoTargetDir() {
     return path.join(repo, "target");
   }
 }
-const DRIVER_PORT = Number(process.env.SMOKE_DRIVER_PORT ?? 4455);
 const expectApplied = process.argv.includes("--expect-applied");
 const SIZES = [22, 26, 44, 72]; // the app's large type today (LOG 2026-11-30) and the protocol size
 const TOLERANCE_PX = 0.5;
-
-const children = [];
-const start = (cmd, args, env) => {
-  const c = spawn(cmd, args, { env, stdio: "ignore", cwd: repo, detached: true });
-  children.push(c);
-};
-const root = mkdtempSync(path.join(tmpdir(), "jade-opsz-"));
-const env = {
-  ...process.env,
-  XDG_DATA_HOME: path.join(root, "data"),
-  XDG_CONFIG_HOME: path.join(root, "config"),
-  XDG_CACHE_HOME: path.join(root, "cache"),
-  TAURI_WEBVIEW_AUTOMATION: "true",
-};
 
 const MEASURE = `const [sizes, done] = arguments;
 (async () => {
@@ -109,11 +93,15 @@ const MEASURE = `const [sizes, done] = arguments;
   done({ check: document.fonts.check('600 72px "Inter Variable"'), probe, headings });
 })().catch((e) => done({ err: String(e) }));`;
 
-let wd;
+let vite;
+let session;
 let failed = false;
 try {
-  if (!existsSync(binary)) throw new Error(`${binary} not built (cargo build -p jade-app)`);
-  start("pnpm", ["-C", "app", "exec", "vite", "--port", "1420", "--strictPort"], process.env);
+  vite = spawn("pnpm", ["-C", "app", "exec", "vite", "--port", "1420", "--strictPort"], {
+    stdio: "ignore",
+    cwd: repo,
+    detached: true,
+  });
   for (let end = Date.now() + 60_000; ; ) {
     try {
       if ((await fetch("http://[::1]:1420/", { signal: AbortSignal.timeout(2000) })).ok) break;
@@ -123,10 +111,9 @@ try {
     if (Date.now() > end) throw new Error("vite did not come up on :1420 (is `just dev` running?)");
     await sleep(300);
   }
-  start("WebKitWebDriver", [`--port=${DRIVER_PORT}`], env);
-  wd = new WebDriver(`http://127.0.0.1:${DRIVER_PORT}`);
-  await wd.waitReady();
-  await wd.start(binary);
+  session = await Session.open(binary);
+  const { wd } = session;
+  await session.launch();
   await wd.waitFor("the app frame", async () => !!(await wd.exec("return !!document.querySelector('main h1')")), 60_000);
   const r = await wd.execAsync(MEASURE, [SIZES]);
   if (r.err) throw new Error(r.err);
@@ -149,23 +136,12 @@ try {
     failed = true;
   }
 } finally {
-  await wd?.stop().catch(() => {});
-  for (const c of children) {
-    try {
-      process.kill(-c.pid, "SIGTERM");
-    } catch {
-      /* gone */
-    }
+  await session?.close();
+  try {
+    if (vite) process.kill(-vite.pid, "SIGTERM");
+  } catch {
+    /* gone */
   }
-  await sleep(500);
-  for (const c of children) {
-    try {
-      process.kill(-c.pid, "SIGKILL");
-    } catch {
-      /* gone */
-    }
-  }
-  rmSync(root, { recursive: true, force: true });
 }
 if (expectApplied && failed) {
   console.error("R31: a heading is not drawn at its optical size");

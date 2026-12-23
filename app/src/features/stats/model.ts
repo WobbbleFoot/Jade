@@ -2,7 +2,7 @@
  * Pure helpers for the Statistics screen (P11.14). Every aggregate comes from `stats_graphs`
  * (GraphsData); these only pick ranges, build short axis labels and searches.
  */
-import type { GraphsData, TodayStats } from "../../ipc/bindings";
+import type { DayCount, GraphsData, TodayStats } from "../../ipc/bindings";
 import { CURRENT_DECK } from "./pinned-deck";
 import { STRINGS } from "./strings";
 
@@ -54,6 +54,11 @@ export function futureSpan(range: StatsRange, days: readonly { day: number }[]):
   if (range !== "all") return RANGE_DAYS[range];
   const last = days.reduce((max, d) => Math.max(max, d.day), 0);
   return Math.max(30, last + 1);
+}
+
+/** Overdue cards (days before today) counted under today: the note below Coming up says so. */
+export function overdueAsToday(days: readonly DayCount[]): DayCount[] {
+  return days.map((d) => (d.day < 0 ? { ...d, day: 0 } : d));
 }
 
 /** Short day labels so axes never collide: "Today", "+3d", "−12d". */

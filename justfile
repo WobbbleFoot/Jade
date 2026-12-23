@@ -82,6 +82,11 @@ smoke-dist:
     cargo build -p jade-app --features tauri/custom-protocol --target-dir target/smoke-dist
     SMOKE_MODE=dist SMOKE_BIN=target/smoke-dist/debug/jade-app node --test --test-timeout=240000 tools/smoke/smoke.test.mjs
 
+# WALK_BIN=<jade-app> skips the build (tools/smoke/README.md).
+# Walk through the packaged app on a private desktop: real keys, files and collection.
+walk *args:
+    tools/smoke/walk.sh {{args}}
+
 # Run the UI in a browser against the mock backend (no Rust needed).
 dev-mock:
     pnpm -C app dev:mock

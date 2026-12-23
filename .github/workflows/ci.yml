@@ -219,7 +219,27 @@ jobs:
           grep '^SUMMARY ' motion-self-test.log >> "$GITHUB_STEP_SUMMARY" || true
           grep '^RESULT: ' motion-self-test.log >> "$GITHUB_STEP_SUMMARY" || true
           exit "$code"
-      - name: WebRTC and preconnect in real webviews under xvfb, report-only (SEC-CARD-NET-b1)
+      # Node, pnpm and the built frontend are for the card media proof only (CARD-MEDIA-BASE): it shows
+      # the real card frame. Each step may fail without failing the job; the proof then says so.
+      - name: pnpm for the card media proof, report-only
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+        continue-on-error: true
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: app/package.json
+      - name: Node for the card media proof, report-only
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+        continue-on-error: true
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Frontend for the card media proof, report-only
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+        continue-on-error: true
+        timeout-minutes: 6
+        shell: bash
+        run: pnpm -C app install --frozen-lockfile && pnpm -C app exec vite build
+      - name: WebRTC, preconnect and card media in real webviews under xvfb, report-only (SEC-CARD-NET-b1, CARD-MEDIA-BASE)
         # Cards must not reach the network. The control windows show that this engine has WebRTC
         # and does preconnect; without that, the "off" tests fail instead of passing for nothing.
         if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
@@ -230,8 +250,8 @@ jobs:
           # WebKitGTK's WebRTC needs GStreamer's webrtcbin and libnice plugins.
           sudo timeout 300 apt-get update && sudo timeout 300 apt-get install -y xvfb gstreamer1.0-plugins-bad gstreamer1.0-nice
           code=0
-          xvfb-run -a cargo nextest run -p jade-app --lib --run-ignored only -E 'test(/webrtc_proof/)' -j1 --no-fail-fast --success-output immediate 2>&1 | tee webrtc.log || code=$?
-          echo "WebRTC proof, Linux, exit $code:" >> "$GITHUB_STEP_SUMMARY"
+          xvfb-run -a cargo nextest run -p jade-app --lib --run-ignored only -E 'test(/webrtc_proof|card_media_proof/)' -j1 --no-fail-fast --success-output immediate 2>&1 | tee webrtc.log || code=$?
+          echo "WebRTC and card media proof, Linux, exit $code:" >> "$GITHUB_STEP_SUMMARY"
           grep -E '^ *(SUMMARY|PASS|FAIL) ' webrtc.log >> "$GITHUB_STEP_SUMMARY" || true
           exit "$code"
 
@@ -538,14 +558,33 @@ jobs:
             echo "::error::hidden_ipc_probe x$runs: $pass/$runs PASS (exit codes:$codes)"
             exit 1
           fi
-      - name: WebRTC and preconnect in WebView2, report-only (SEC-CARD-NET-b1)
+      # Node, pnpm and the built frontend are for the card media proof only (CARD-MEDIA-BASE): it shows
+      # the real card frame. Each step may fail without failing the job; the proof then says so.
+      - name: pnpm for the card media proof, report-only
+        if: ${{ runner.os == 'Windows' && !cancelled() }}
+        continue-on-error: true
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: app/package.json
+      - name: Node for the card media proof, report-only
+        if: ${{ runner.os == 'Windows' && !cancelled() }}
+        continue-on-error: true
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Frontend for the card media proof, report-only
+        if: ${{ runner.os == 'Windows' && !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 6
+        run: pnpm -C app install --frozen-lockfile && pnpm -C app exec vite build
+      - name: WebRTC, preconnect and card media in WebView2, report-only (SEC-CARD-NET-b1, CARD-MEDIA-BASE)
         if: ${{ runner.os == 'Windows' && !cancelled() }}
         continue-on-error: true
         timeout-minutes: 8
         run: |
           code=0
-          cargo nextest run -p jade-app --lib --run-ignored only -E 'test(/webrtc_proof/)' -j1 --no-fail-fast --success-output immediate 2>&1 | tee webrtc.log || code=$?
-          echo "WebRTC proof, Windows, exit $code:" >> "$GITHUB_STEP_SUMMARY"
+          cargo nextest run -p jade-app --lib --run-ignored only -E 'test(/webrtc_proof|card_media_proof/)' -j1 --no-fail-fast --success-output immediate 2>&1 | tee webrtc.log || code=$?
+          echo "WebRTC and card media proof, Windows, exit $code:" >> "$GITHUB_STEP_SUMMARY"
           grep -E '^ *(SUMMARY|PASS|FAIL) ' webrtc.log >> "$GITHUB_STEP_SUMMARY" || true
           exit "$code"
       - name: WebRTC and preconnect in WKWebView, report-only (SEC-CARD-NET-b1)

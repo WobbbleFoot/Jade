@@ -120,6 +120,12 @@ describe("InsightsSection", () => {
     const status = await commands.collectionUndoStatus();
     expect(status.status === "ok" && status.data.undo).toBe("updateConfig");
     expect((await commands.collectionUndo(null)).status).toBe("ok");
+    // Undo took the saved value back; Redo saves it again for the reload below.
+    expect(await commands.configGetJson(INSIGHTS_KEYS.enabled)).toEqual({
+      status: "ok",
+      data: null,
+    });
+    expect((await commands.collectionRedo(null)).status).toBe("ok");
 
     view.unmount();
     renderThemed(<InsightsSection api={commands} />);
@@ -187,6 +193,8 @@ describe("InsightsSection", () => {
     expect(status.status === "ok" && status.data.undo).toBe("updateConfig");
     const undone = await commands.collectionUndo(null);
     expect(undone.status).toBe("ok");
+    // Undo took the last change (Average time) back; Redo saves it again for the reload below.
+    expect((await commands.collectionRedo(null)).status).toBe("ok");
 
     // A fresh store of the section reads the saved values.
     view.unmount();

@@ -3,7 +3,7 @@
  * tests below were on `TodayScreen` until AW-REF-a; their assertions are unchanged (plan 5).
  */
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
@@ -291,6 +291,37 @@ describe("Decks page", () => {
     await user.click(undo);
     expect(await screen.findByRole("treeitem", { name: /^Spanish/ })).toBeInTheDocument();
     expect(store.decks.some((d) => d.name === "Spanish")).toBe(true);
+  });
+
+  it("a move that moved nothing offers no Undo (UNDO-RIGHT)", async () => {
+    setup({ onOpenDeck: vi.fn() });
+    await tree();
+    // Another window has already put Spanish there; this list still shows the old tree.
+    const id = (name: string) => store.decks.find((d) => d.name === name)?.id ?? 0;
+    await commands.decksReparent([id("Spanish")], id("Japanese"));
+    // jsdom has no layout: every row is 28 px tall and the pointer is over the target row.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 200, 28));
+    const target = row("Japanese");
+    const from = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => target,
+    });
+    try {
+      fireEvent.pointerDown(row("Spanish"), { button: 0, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(window, { clientX: 5, clientY: 5 });
+      fireEvent.pointerMove(window, { clientX: 10, clientY: 14 });
+      fireEvent.pointerUp(window);
+      expect((await screen.findAllByText(/Moved “Spanish”/)).length).toBeGreaterThan(0);
+      expect(store.undo).toEqual(["reparentDecks"]);
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    } finally {
+      rect.mockRestore();
+      if (from) Object.defineProperty(document, "elementFromPoint", from);
+      else Reflect.deleteProperty(document, "elementFromPoint");
+    }
   });
 
   it("deletes from the context menu, but never the Default deck", async () => {

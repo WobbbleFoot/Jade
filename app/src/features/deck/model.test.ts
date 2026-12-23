@@ -39,6 +39,16 @@ describe("deck overview model", () => {
     expect(comingUp(due)).toEqual([0, 4, 0, 0, 0, 0, 2]);
   });
 
+  it("counts overdue cards under today", () => {
+    const due = [
+      { day: -3, count: 5 },
+      { day: -1, count: 2 },
+      { day: 0, count: 1 },
+      { day: 1, count: 4 },
+    ];
+    expect(comingUp(due)).toEqual([8, 4, 0, 0, 0, 0, 0]);
+  });
+
   it("picks the coarsest unit for a wait", () => {
     expect(waitOf(20)).toEqual({ unit: "seconds", value: 20 });
     expect(waitOf(61)).toEqual({ unit: "minutes", value: 2 });
