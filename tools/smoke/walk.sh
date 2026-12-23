@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the packaged app and walks through it on a private desktop (README.md).
-#   tools/smoke/walk.sh             build, then walk
+#   just walk                       build, then walk
 #   WALK_BIN=<jade-app> tools/smoke/walk.sh   walk a build that is already there
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."

@@ -25,14 +25,10 @@ async function openImport(app, file) {
 }
 
 scenario("1-2-6 import, study, quit", (check, app) => {
-  check("1 importing a deck shows what came in", async () => {
-    await app.welcome("Start empty");
-    await app.sees("Start by importing a deck");
+  check("1 opening a deck file imports it, and shows what came in", async () => {
     app.backupsBefore = backups(app);
-    // Opening the file itself waits for DEEPLINK-WIRE (audit row 1): the Import button until then.
-    await app.click("Import…");
-    await app.click("Choose File…");
-    await app.pickFile(give(app, "walk.apkg"));
+    // The app was started with the file (audit row 1): it waits behind the first-start guide.
+    await app.welcome("Start empty");
     await app.sees("walk.apkg");
     await app.click("Import");
     await app.sees("Browse Imported", 30_000);
@@ -74,7 +70,6 @@ scenario("1-2-6 import, study, quit", (check, app) => {
       const drawn = await soon("the picture", async () => (await picture())?.[0] === PICTURE_WIDTH, 5000).catch(() => false);
       assert.ok(drawn, `the card's picture is empty: ${await picture()}`);
     },
-    { knownBug: "CARD-MEDIA-BASE" },
   );
 
   check("2 a grade is saved, and undo takes it back", async () => {
@@ -108,7 +103,6 @@ scenario("1-2-6 import, study, quit", (check, app) => {
       }, 5000);
       assert.deepEqual(heard, ["audio:start", "audio:end"]);
     },
-    { knownBug: "CARD-MEDIA-BASE" },
   );
 
   check(
@@ -185,8 +179,8 @@ scenario("1-2-6 import, study, quit", (check, app) => {
 
   check("6 the window has the size it had", async () => {
     assert.deepEqual(await app.wd.exec("return [outerWidth, outerHeight]"), app.size);
-  }, { knownBug: "REAL-APP-WALK new finding 2" });
-});
+  }, { knownBug: "WINDOW-LINUX (growth)" });
+}, { opening: ["walk.apkg"] });
 
 scenario("3 text file", (check, app) => {
   const fields = (tag) => app.rows("select flds from notes where tags like ? order by id", `% ${tag} %`).map((r) => r.flds.split("\x1f"));
@@ -376,7 +370,7 @@ scenario("4b a window opened again", (check, app) => {
     const after = await size();
     await app.closeWindow(main);
     assert.deepEqual(after, before);
-  }, { knownBug: "REAL-APP-WALK new finding 2" });
+  }, { knownBug: "WINDOW-LINUX (growth)" });
 
   check("4b it has its menu and shortcuts", async () => {
     // Not in every run, and at the third to ninth window when it happens: the menu library knows a closed window by its
@@ -389,7 +383,7 @@ scenario("4b a window opened again", (check, app) => {
       await app.closeWindow(main);
       assert.ok(came, `window ${n} has no menu: Ctrl+K did nothing`);
     }
-  }, { knownBug: "REAL-APP-WALK new finding 1", sometimes: true });
+  }, { knownBug: "WINDOW-LINUX (menu)", sometimes: true });
 });
 
 scenario("5 first start", (check, app) => {

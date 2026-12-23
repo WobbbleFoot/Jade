@@ -89,9 +89,9 @@ export class App {
     this.wd = session.wd;
   }
 
-  /** Starts the app and waits for its first screen. */
-  async launch() {
-    await this.s.launch();
+  /** Starts the app, with files to open if any, and waits for its first screen. */
+  async launch(files = []) {
+    await this.s.launch(files);
     await soon("the app's window", () => this.wd.exec("return document.querySelector('main, [role=dialog]') !== null"), 30_000);
     await this.watch();
   }

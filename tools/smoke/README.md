@@ -12,7 +12,7 @@ the mock IPC.
 ## Run the walk
 
 ```
-tools/smoke/walk.sh
+just walk
 ```
 
 It builds the packaged app, tests the isolation, then walks. `WALK_BIN=<path>` in front skips the
@@ -82,8 +82,6 @@ from another app, the system clipboard, and how things sound.
 size its type size calls for: a probe headline at 22, 26, 44 and 72 px (auto vs `"opsz"` set to
 the size clamped to 14..32 vs `"opsz" 14`), and every visible h1/h2 on the first screen as drawn
 vs with its own optical size set. `--expect-applied` exits 1 unless every heading above 14 px is
-drawn at its optical size (0.5 px tolerance). It needs the debug binary, a free port 1420 and a
-display, like `just smoke-dev`. WebKitGTK 2.54 does not apply optical sizing on its own (R31), so
+drawn at its optical size (0.5 px tolerance). It needs the debug binary and a free port 1420, like
+`just smoke-dev`, and runs on the same private desktop. WebKitGTK 2.54 does not apply optical sizing on its own (R31), so
 the check is red until the type tokens set `opsz` (AW-PRIM).
-
-It still starts the app on **your** display and session bus; it has not moved to `session.mjs`.

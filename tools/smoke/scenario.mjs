@@ -18,9 +18,10 @@ const results = [];
  * reported as KNOWN, and a green one fails until the mark is taken off. With `step`, the later
  * checks need this one: when it fails, they fail at once. `sometimes` is for a known bug that does
  * not show in every run: a green run is then reported as "unseen" and passes, so someone has to
- * take the mark off when the bug is fixed.
+ * take the mark off when the bug is fixed. `opening` names files of this folder the app is started
+ * with, as a double click in the file manager does.
  */
-export function scenario(title, body) {
+export function scenario(title, body, { opening = [] } = {}) {
   describe(title, { timeout: 240_000 }, () => {
     const app = new App({ wd: null });
     before(async () => {
@@ -28,7 +29,7 @@ export function scenario(title, body) {
       app.s = s;
       app.wd = s.wd;
       try {
-        await app.launch();
+        await app.launch(opening.map((name) => give(app, name)));
       } catch (err) {
         await app.save(title, "start", err).catch(() => {});
         await s.close();
