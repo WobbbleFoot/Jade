@@ -69,14 +69,14 @@ impl Drop for FolderGuard {
 /// A dot-file that is deleted (with its SQLite siblings) on drop unless `keep` is set (only a
 /// test hook simulating a crash sets it).
 #[derive(Debug)]
-struct Scratch {
-    path: PathBuf,
+pub(super) struct Scratch {
+    pub(super) path: PathBuf,
     keep: bool,
 }
 
 impl Scratch {
     /// A new, not yet created name `.athena-backup-<kind>-<random><suffix>` in `dir`.
-    fn named(dir: &Path, kind: &str, suffix: &str) -> Self {
+    pub(super) fn named(dir: &Path, kind: &str, suffix: &str) -> Self {
         let name = format!(
             ".athena-backup-{kind}-{:016x}{suffix}",
             rand::random::<u64>()
@@ -199,7 +199,7 @@ impl Plan {
             build.keep = true;
             return Err(crashed());
         }
-        let published = publish(&build.path, &self.folder, self.stamp)?;
+        let published = publish(&build.path, &self.folder, self.stamp, backup_file_name)?;
         sync_dir(&self.folder);
         if hook(Stage::BeforeThin) == Hook::Crash {
             build.keep = true;
@@ -215,12 +215,17 @@ impl Plan {
     }
 }
 
-/// Links `build` to `backup-<stamp>.colpkg` without ever replacing an existing file (the stamp
-/// moves on by a second if the name is taken). A filesystem without hard links falls back to a
-/// rename; the folder guard keeps this process's own backups from racing.
-fn publish(build: &Path, folder: &Path, mut stamp: TimestampSecs) -> Result<PathBuf> {
+/// Links `build` to `name(stamp)` without ever replacing an existing file (the stamp moves on by a
+/// second if the name is taken). A filesystem without hard links falls back to a rename; the
+/// folder guard keeps this process's own backups from racing (a raw copy: the collection lock).
+pub(super) fn publish(
+    build: &Path,
+    folder: &Path,
+    mut stamp: TimestampSecs,
+    name: fn(TimestampSecs) -> String,
+) -> Result<PathBuf> {
     for _ in 0..64 {
-        let target = folder.join(backup_file_name(stamp));
+        let target = folder.join(name(stamp));
         match std::fs::hard_link(build, &target) {
             Ok(()) => return Ok(target),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => stamp.0 += 1,
@@ -234,14 +239,13 @@ fn publish(build: &Path, folder: &Path, mut stamp: TimestampSecs) -> Result<Path
     Err(AppError::conflict("no free backup file name"))
 }
 
-fn sync_file(path: &Path) -> Result<()> {
+pub(super) fn sync_file(path: &Path) -> std::io::Result<()> {
     // Write access: Windows refuses to flush a read-only handle.
-    OpenOptions::new().write(true).open(path)?.sync_all()?;
-    Ok(())
+    OpenOptions::new().write(true).open(path)?.sync_all()
 }
 
 /// Makes the new directory entry durable (a no-op where directories cannot be opened).
-fn sync_dir(dir: &Path) {
+pub(super) fn sync_dir(dir: &Path) {
     #[cfg(unix)]
     if let Ok(handle) = std::fs::File::open(dir) {
         let _ = handle.sync_all();

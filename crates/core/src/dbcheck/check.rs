@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use rusqlite::ErrorCode;
 use rusqlite::types::Value;
 use serde_json::json;
 
@@ -238,9 +239,10 @@ impl Collection {
         job.report("dbcheck.progress.integrity", 0, None);
         let mut integrity_ok = self.storage.integrity_ok()?;
         if !integrity_ok {
-            // Rebuilding the file and its indexes fixes most index-level corruption.
-            self.storage.db().execute_batch("VACUUM; REINDEX;")?;
-            integrity_ok = self.storage.integrity_ok()?;
+            // Rebuilding the file and its indexes fixes most index-level corruption. When it can't
+            // be rebuilt the file is still damaged, which is what the user must be told.
+            let rebuilt = self.storage.db().execute_batch("VACUUM; REINDEX;");
+            integrity_ok = rebuilt.is_ok() && self.storage.integrity_ok()?;
         }
         if !integrity_ok {
             // Writing to a damaged file risks making it worse: report and stop.
@@ -248,6 +250,7 @@ impl Collection {
                 output: CheckDatabaseOutput {
                     problems: Vec::new(),
                     integrity_ok,
+                    raw_copy_path: None,
                 },
                 changes: OpChanges::none(),
                 op: Op::CheckDatabase,
@@ -287,6 +290,7 @@ impl Collection {
         Ok(out.map(|problems| CheckDatabaseOutput {
             problems,
             integrity_ok,
+            raw_copy_path: None,
         }))
     }
 
@@ -1151,13 +1155,27 @@ impl Collection {
 }
 
 impl crate::storage::SqliteStorage {
-    /// True if `PRAGMA integrity_check` reports `ok`.
+    /// True if `PRAGMA integrity_check` reports `ok`; false too when the file is too damaged for
+    /// the check to finish.
     pub(crate) fn integrity_ok(&self) -> Result<bool> {
-        let mut stmt = self.db().prepare("PRAGMA integrity_check")?;
-        let rows = stmt
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows.len() == 1 && rows.first().is_some_and(|r| r == "ok"))
+        let report = || {
+            self.db()
+                .prepare("PRAGMA integrity_check")?
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        };
+        match report() {
+            Ok(rows) => Ok(rows.len() == 1 && rows.first().is_some_and(|r| r == "ok")),
+            Err(err)
+                if matches!(
+                    err.sqlite_error_code(),
+                    Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(err) => Err(err.into()),
+        }
     }
 }
 
