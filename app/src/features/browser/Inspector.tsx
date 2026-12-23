@@ -2,7 +2,7 @@
  * Browser inspector (Editor | Preview). The editor tab edits the active row's note, saved as you
  * type (`InspectorEditor`, BROWSE-EDIT); Preview renders the card through core inside the
  * sandboxed card frame (ADR-0006). Leaving a note (another row, several rows, Preview) waits for
- * the editor's `saveNow()`: until it lands the note stays on screen, and when it fails the user
+ * the editor's `saveAll()`: until it lands the note stays on screen, and when it fails the user
  * stays on the note with its alert. Leaving again gives the edit up, with one toast.
  */
 import { useEffect, useRef, useState } from "react";
@@ -101,7 +101,7 @@ export function Inspector({
     }
     if (!dirty) return;
     let live = true;
-    void (controlRef.current?.saveNow() ?? Promise.resolve("none")).then((r) => {
+    void (controlRef.current?.saveAll() ?? Promise.resolve("none")).then((r) => {
       // A save that landed clears `dirty`, which lets the note go.
       if (!live || r !== "failed") return;
       if (!refused.current) {
@@ -159,7 +159,7 @@ export function Inspector({
             return;
           }
           // The preview shows the card as saved: the edit is saved first.
-          void (controlRef.current?.saveNow() ?? Promise.resolve("none")).then((r) => {
+          void (controlRef.current?.saveAll() ?? Promise.resolve("none")).then((r) => {
             if (r !== "failed") setTab(next);
           });
         }}

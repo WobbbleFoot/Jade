@@ -13,6 +13,12 @@
  * always listens: if it hangs, its first close is held, and the shell closes the window at a later
  * one (shell/close.rs watches the closes of Deck Options, Add, Note Types and Browse).
  *
+ * Dropping the listener has a gap: Tauri removes the page's handler at once, the shell's entry only
+ * when its command has run, and a close in between is held and reaches nobody. A page that saves
+ * every few words would open that gap after each save, so with `stay` it keeps listening once it had
+ * something to lose, and closes at once when all is saved. Not for main: its close sync takes a
+ * second request as "close now".
+ *
  * Quit closes the windows that can ask one at a time (shell/close.rs). Staying in one of them ends
  * the quit, so the shell is told (`windows_cancel_quit`). So is it when the page goes while a close
  * still waits here (a profile switch loads the screens anew).
@@ -102,6 +108,9 @@ interface Asked {
   closes?: boolean;
 }
 
+/** How long leaving waits for the page's own save (`saveNow`) before the user is asked instead. */
+export const SAVE_LIMIT_MS = 5_000;
+
 export interface LeaveGuardOptions {
   /** A save is on its way: whoever wants to leave waits for its outcome before being asked. */
   busy?: boolean;
@@ -112,8 +121,13 @@ export interface LeaveGuardOptions {
    * hold every request, and commit the field being edited before deciding.
    */
   commitsOnBlur?: boolean;
-  /** Saves now what an autosave still waits to save, so whoever wants to leave waits less. */
+  /**
+   * Saves now what an autosave still waits to save, so whoever wants to leave waits less. A save
+   * that takes longer than `SAVE_LIMIT_MS` asks, so one that never ends can't hold the window.
+   */
   saveNow?: () => void;
+  /** Keeps holding the window's close from the first edit until the page goes (not in main). */
+  stay?: boolean;
 }
 
 export interface LeaveQuestion {
@@ -133,7 +147,7 @@ export interface LeaveQuestion {
 /** Guards this page while `unsaved` (see the file comment). */
 export function useLeaveGuard(
   unsaved: boolean,
-  { busy = false, onDiscard, commitsOnBlur = false, saveNow }: LeaveGuardOptions = {},
+  { busy = false, onDiscard, commitsOnBlur = false, saveNow, stay = false }: LeaveGuardOptions = {},
 ): LeaveQuestion {
   const [asked, setAsked] = useState<Asked | null>(null);
   // `asked` as it is now: the page may be gone before it renders again.
@@ -152,6 +166,13 @@ export function useLeaveGuard(
   const disarm = useRef<() => void>(() => undefined);
   const pending = unsaved || busy;
   const armed = pending || commitsOnBlur;
+  // The same for the window's close, which is let go only to close: a close that failed.
+  const [closeRound, setCloseRound] = useState(0);
+  const [stays, setStays] = useState(false);
+  if (stay && armed && !stays) setStays(true);
+  const holding = armed || stays;
+  /** This page's entry in `guards` while it is armed. */
+  const entry = useRef<((go: Go) => void) | null>(null);
 
   useEffect(() => {
     if (!armed) return;
@@ -161,24 +182,7 @@ export function useLeaveGuard(
       wait({ go });
       autosave.current?.();
     };
-    const close = () => {
-      held
-        .release()
-        .then(async () => (await currentWindow())?.close())
-        .catch((error: unknown) => {
-          console.error("could not close the window", error);
-          setRound((n) => n + 1);
-          cancelQuit();
-        });
-    };
-    const held = holdClose(() => {
-      // A newer page asks first. Agreeing there closes again, and then this one asks.
-      if (guards.length > 0 && guards.at(-1) !== ask) return;
-      if (waiting.current?.closes) return;
-      if (commitsOnBlur) commitField();
-      wait({ go: close, closes: true });
-      autosave.current?.();
-    });
+    entry.current = ask;
     guards.push(ask);
     const off = () => {
       const at = guards.indexOf(ask);
@@ -186,10 +190,41 @@ export function useLeaveGuard(
     };
     disarm.current = off;
     return () => {
+      entry.current = null;
       off();
-      held.release().catch(() => undefined);
     };
   }, [armed, commitsOnBlur, round, wait]);
+
+  useEffect(() => {
+    if (!holding) return;
+    const close = () => {
+      held
+        .release()
+        .then(async () => (await currentWindow())?.close())
+        .catch((error: unknown) => {
+          console.error("could not close the window", error);
+          setRound((n) => n + 1);
+          setCloseRound((n) => n + 1);
+          cancelQuit();
+        });
+    };
+    const held = holdClose(() => {
+      // A newer page asks first. Agreeing there closes again, and then this one asks.
+      if (guards.length > 0 && guards.at(-1) !== entry.current) return;
+      if (waiting.current?.closes) return;
+      if (!entry.current) {
+        // Kept by `stay`: everything is saved.
+        close();
+        return;
+      }
+      if (commitsOnBlur) commitField();
+      wait({ go: close, closes: true });
+      autosave.current?.();
+    });
+    return () => {
+      held.release().catch(() => undefined);
+    };
+  }, [holding, commitsOnBlur, closeRound, wait]);
 
   // Nobody is left to answer a close that waits here; once it was agreed to, or its save worked,
   // nothing waits any more. (StrictMode's extra unmount comes before anything can wait.)
@@ -210,8 +245,21 @@ export function useLeaveGuard(
     asked.go();
   }, [asked, pending, wait]);
 
+  // The page's own save is taking too long.
+  const [late, setLate] = useState<Asked | null>(null);
+  const saves = saveNow !== undefined;
+  useEffect(() => {
+    if (!asked || !saves) return;
+    const limit = setTimeout(() => {
+      setLate(asked);
+    }, SAVE_LIMIT_MS);
+    return () => {
+      clearTimeout(limit);
+    };
+  }, [asked, saves]);
+
   return {
-    open: asked !== null && unsaved && !busy,
+    open: asked !== null && ((unsaved && !busy) || (pending && late === asked)),
     keep: () => {
       // An alert reports that it closed after "Discard" too: nothing waits by then.
       if (!waiting.current) return;
