@@ -1,6 +1,6 @@
 # Report BROWSER-SORT — browser sort keys, states and card properties as Anki
 **Agent:** queues-search · **Branch:** agent/queues-search/BROWSER-SORT · **Base:** lane/base-core@759db5ec5
-**Status:** DONE; the 150 ms budget is not measured on an idle machine (see Speed)
+**Status:** DONE with a fix round on `agent/queues-search/BROWSER-SORT-fix` (on top of 882f3188c); the 150 ms budget is not measured on an idle machine (see Speed)
 
 ## Findings (all six proven red on the base, then green; none dropped)
 Anki paths are under `tools/parity/anki-ref/rslib/src/`. Tests are in `search/column_sort_tests.rs` unless named.
@@ -29,25 +29,27 @@ Red: 174 run, 14 failed (the 12 behaviour tests, plus `keyed_rows_source_compute
 
 ## Speed
 - Plans: `card_value_columns_plan_like_due` pins with EXPLAIN QUERY PLAN that each column has the Due page's plan (one scan, one `TEMP B-TREE FOR ORDER BY`), both modes, both one-pass forms.
-- The machine was at load 10-27, so the bench's absolute times are 3-6 times too high (Due, cards: 300 ms here, 47-50 ms in an earlier quiet report) and **no page is proven under 150 ms**. Compared instead: old and new keys in one process, taking turns, lowest CPU ms of 13, 200k one-card notes, page + total + 50 rows (temporary harness, not committed):
+- **Fix round.** The review was right that the FSRS keys were too dear: a JSON parse per card. `plain_memory_data` (`sqlfuncs.rs`) now reads the form Jade and Anki write directly; any other document still goes to the parser, so no result changes. Red with the reader stubbed out: 10 run, 2 failed (`stored_card_data_takes_the_direct_reader`, `direct_reader_never_differs_from_the_parser`: every one-byte change of a stored document). Green (`search::`, `browser::`): 176 passed; clippy `--all-targets` and fmt clean.
+- Measured in one release process, taking turns, 200k one-card notes, FSRS on, page + total + 50 rows, 2 passes of 30 (temporary harness, not committed). Load was 11-17, so times are upper bounds. "x Due" = median over Due's median, worse pass; "lowest" = fastest wall ms seen:
 
-| Column | cards: old → new (Due 192) | notes: old → new (Due 125) | notes, `deck:Default` (Due 232) |
-|---|---|---|---|
-| Interval | 231 → 229 | 104 → 119 | 178 → 244 |
-| Reps / Lapses | 159 → 176 / 181 → 187 | 121 → 127 / 103 → 100 | 170 → 212 / 147 → 207 |
-| Card Modified | 228 → 226 | 106 → 109 | 146 → 194 |
-| Ease (FSRS) | 267 → 351 | 197 → 271 | 213 → 304 |
-| Retrievability | 284 → 297 | 247 → 286 | 241 → 263 |
-| Stability | 401 → 369 | 274 → 225 | 318 → 310 |
+| Column | notes, no search: x Due, before → after | lowest after | notes, `deck:Default`: x Due (lowest) | cards: x Due (lowest) |
+|---|---|---|---|---|
+| Due | 1 | 124 | 1 (190) | 1 (164) |
+| Ease (FSRS) | 1.61 → 1.28 | 136 | 1.38 → 1.16 (212) | 1.46 → 1.21 (198) |
+| Stability | 1.64 → 1.27 | 135 | 1.39 → 1.17 (237) | 1.48 → 1.27 (226) |
+| Retrievability | 1.73 → 1.43 | 175 | 1.47 → 1.24 (271) | 1.66 → 1.34 (258) |
+| Interval, Reps, Lapses, Card Modified | 0.83-0.93 | 100-113 | 0.90-0.96 (161-193) | 0.94-1.02 (177-205) |
 
-- Finding 31's columns cost about what the Due page costs. **Slower than before:** a notes-mode search that filters cards (it must read the unmatched cards, as Due does) and Ease with FSRS (it reads `cards.data`). `is:learn` pages in cards mode: 39-52 before and after.
-- The notes-mode FSRS averages cost about twice the Due page (70 ms quiet), so they may be near or over 150 ms. Please run `cargo bench -p jade-core --bench browser_first_page -- "sort columns"` in a quiet slot.
+- **Notes, no search:** every changed column but Retrievability ran under 150 ms even on the loaded machine. Retrievability is inferred only: 1.43 x the quiet Due page (91.2 ms, ARCHITECTURE §7) is about 130 ms.
+- **Cards:** inferred: at most 1.34 x the quiet Due page (50.1 ms) is about 67 ms.
+- **Notes with a search that matches every card (`deck:Default`): not shown in budget.** Due alone is 107-138 ms quiet in a similar bench (ARCHITECTURE §7), so Ease comes to 124-160 ms and Retrievability to 132-171 ms. If the quiet bench confirms that, making the FSRS columns unsortable in notes mode as Anki does (`browser_table.rs:237-243`, an IPC change) or accepting the figure is the owner's call.
+- To settle it: `cargo bench -p jade-core --bench browser_first_page -- "sort columns"` in a quiet slot.
 
 ## Not run
-Bench on an idle machine; the full Rust suite; app tests (no app change); the quick gate (told not to).
+Bench on an idle machine; the full Rust suite; app tests (no app change); the quick gate (told not to). In the fix round the neighbour and testkit parity runs were not repeated.
 
 ## Follow-ups
-- Notes mode sorts Deck by the first deck's name; Anki sorts by the number of decks first (`note_decks_order.sql`).
+- **Needs a queued step:** notes mode sorts Deck by the first deck's name among the matched cards, though the cell shows a deck count; Anki sorts by `COUNT(DISTINCT did)`, then the deck (`note_decks_order.sql`). Not in finding 31, so left alone.
 - `prop:r` and the filtered-deck orders could use the faster `fsrs_retrievability`.
 - The parity fixture `search.json` has no suspended or buried learning card; adding one needs a run of Anki.
 
