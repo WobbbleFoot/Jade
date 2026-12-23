@@ -511,6 +511,24 @@ describe("buildRenderPayload: empty cards (RENDER-EMPTY-FRONT-MSG, Anki template
   });
 });
 
+describe("buildRenderPayload: formulas (MATHJAX)", () => {
+  const opts = {
+    theme: "light",
+    platform: "linux",
+    fontScale: 1,
+    autoplay: false,
+    mediaBase: "/media/",
+    seq: 1,
+  } as const;
+  const math = { ...card, answerHtml: "\\(x\\)" };
+
+  it("announces a formula on the answer while the question shows, and only then", () => {
+    expect(buildRenderPayload(math, "question", opts).mathAhead).toBe(true);
+    expect(buildRenderPayload(math, "answer", opts)).not.toHaveProperty("mathAhead");
+    expect(buildRenderPayload(card, "question", opts)).not.toHaveProperty("mathAhead");
+  });
+});
+
 describe("app colours (STUDY-CARD-THEME)", () => {
   const TOKENS = {
     "--label": "fg",

@@ -46,6 +46,11 @@
         color: black;
         text-decoration: underline;
       }
+      /* The page hides its overflow, so a formula wider than the card scrolls by itself (MATHJAX). */
+      mjx-container[display="true"] {
+        overflow-x: auto;
+        overflow-y: hidden;
+      }
     </style>
   </head>
   <body>

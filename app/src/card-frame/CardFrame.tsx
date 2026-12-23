@@ -18,6 +18,7 @@ import {
   type FrameToHost,
   type HostToFrame,
   type RenderPayload,
+  hasMath,
   hasTypeBox,
   parseFrameMessage,
   sanitizeCardColors,
@@ -136,6 +137,7 @@ export function buildRenderPayload(
     side,
     ord: card.ord,
     avTags: toFrameAvTags(side === "question" ? card.questionAvTags : card.answerAvTags),
+    ...(side === "question" && hasMath(answerHtml) && { mathAhead: true }),
     ...opts,
   };
 }

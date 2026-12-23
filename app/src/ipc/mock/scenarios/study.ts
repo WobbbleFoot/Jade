@@ -250,18 +250,31 @@ const CORE_ANSWERS: Readonly<Record<string, { inner: string; tokens: DiffToken[]
   cafe: { inner: "<span class=typeGood>café</span>", tokens: [{ good: "café" }] },
 };
 
-/** `?typeAnswer=1`: adds a "Typing" deck (three typed cards, one ordinary) and makes it current. */
-function addTypeDeck(store: MockStore): void {
+/** `?math=1` (MATHJAX): a formula on the back only, one on both sides, and an ordinary card. */
+const MATH_CARDS = [
+  ["Area of a circle", "\\(A = \\pi r^2\\)"],
+  ["\\(ax^2 + bx + c = 0\\)", "\\[x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\\]"],
+  ["house", "casa"],
+] as const;
+
+/** Adds a deck of new Basic cards, the fields as given, and makes it current. */
+function addDeck(
+  store: MockStore,
+  deckId: number,
+  name: string,
+  firstNote: number,
+  cards: readonly (readonly [front: string, back: string, ...rest: unknown[]])[],
+): void {
   const basic = store.notetypes.find((n) => n.name === "Basic");
   const deck = store.decks.find((d) => d.id === 1004);
   const newCard = store.cards.find((c) => c.queue === "new");
   if (!basic || !deck || !newCard) return;
-  store.decks.push({ ...structuredClone(deck), id: TYPE_DECK, name: "Typing" });
-  TYPE_CARDS.forEach(([front, back], k) => {
-    const noteId = TYPE_NOTE + k * 10;
+  store.decks.push({ ...structuredClone(deck), id: deckId, name });
+  cards.forEach(([front, back], k) => {
+    const noteId = firstNote + k * 10;
     store.notes.push({
       id: noteId,
-      guid: `typeAnswer${String(k)}`,
+      guid: `${name}${String(k)}`,
       notetypeId: basic.id,
       mtime: NOW_SECS,
       usn: -1,
@@ -274,13 +287,13 @@ function addTypeDeck(store: MockStore): void {
       ...structuredClone(newCard),
       id: noteId + 1,
       noteId,
-      deckId: TYPE_DECK,
+      deckId,
       templateIdx: 0,
       due: 1000 + k,
       flags: 0,
     });
   });
-  store.currentDeckId = TYPE_DECK;
+  store.currentDeckId = deckId;
 }
 
 export const studyScenario: Scenario = (store) => {
@@ -289,7 +302,9 @@ export const studyScenario: Scenario = (store) => {
   if (io) addIoDeck(store);
   if (new URLSearchParams(search).get("studyQueue") === "long") addLongQueue(store);
   const typing = search.includes("typeAnswer=1");
-  if (typing) addTypeDeck(store);
+  if (typing) addDeck(store, TYPE_DECK, "Typing", TYPE_NOTE, TYPE_CARDS);
+  const math = search.includes("math=1");
+  if (math) addDeck(store, 1009, "Maths", 1_790_000_970_000, MATH_CARDS);
   const base = baseHandlers(store);
   /** Cards answered Again this session, with the second they are due again, sorted by due. */
   let learning: { id: number; due: number }[] = [];
@@ -360,6 +375,13 @@ export const studyScenario: Scenario = (store) => {
           tokens: core.tokens,
         };
       },
+    }),
+    ...(math && {
+      // The base mock knows no `mid:`, which the template editor's "Real note" searches for.
+      browserSearch: (args: Parameters<typeof base.browserSearch>[0]) =>
+        args.text.startsWith("mid:")
+          ? store.notes.filter((n) => n.guid.startsWith("Maths")).map((n) => n.id)
+          : base.browserSearch(args),
     }),
     studyQueuedCards: ({ fetchLimit }) => {
       const cards = queue();

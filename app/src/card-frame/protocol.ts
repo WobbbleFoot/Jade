@@ -58,7 +58,22 @@ export interface RenderPayload {
    * its caret and its focus (STUDY-WIRE). Otherwise a box starts empty.
    */
   keepTyped?: boolean;
+  /** The other side has a formula: load MathJax once this one is drawn (MATHJAX). */
+  mathAhead?: boolean;
 }
+
+/**
+ * The HTML has a formula, `\(…\)` or `\[…\]`, as the reference's `mathjaxRegex` decides (ts/reviewer/index.ts:43).
+ * Not that regex: on untrusted HTML full of unclosed openers it takes quadratic time.
+ */
+export const hasMath = (html: string): boolean =>
+  [
+    ["\\(", "\\)"],
+    ["\\[", "\\]"],
+  ].some(([open = "", close = ""]) => {
+    const at = html.indexOf(open);
+    return at >= 0 && html.includes(close, at + open.length);
+  });
 
 /** The question has a type-in box: the core writes `<input id="typeans">` (STUDY-WIRE). */
 export const hasTypeBox = (card: { questionHtml: string }): boolean =>
@@ -249,12 +264,13 @@ export function parseHostMessage(data: unknown): HostToFrame | null {
   switch (data.type) {
     case "render": {
       if (!isRenderPayload(data.payload)) return null;
-      // A bad colour, lookOnly or keepTyped is dropped, never the render (STUDY-CARD-THEME).
-      const { colors, lookOnly, keepTyped, ...rest } = data.payload;
+      // A bad colour or flag is dropped, never the render (STUDY-CARD-THEME).
+      const { colors, lookOnly, keepTyped, mathAhead, ...rest } = data.payload;
       const safe = sanitizeCardColors(colors);
       const payload: RenderPayload = safe ? { ...rest, colors: safe } : rest;
       if (typeof lookOnly === "boolean") payload.lookOnly = lookOnly;
       if (typeof keepTyped === "boolean") payload.keepTyped = keepTyped;
+      if (typeof mathAhead === "boolean") payload.mathAhead = mathAhead;
       return { v: 1, type: "render", payload };
     }
     case "audio:replay":
