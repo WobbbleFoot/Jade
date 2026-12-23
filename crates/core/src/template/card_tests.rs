@@ -1,7 +1,7 @@
 //! Card rendering, AV extraction and type-in comparison tests (P02.09; ANALYSIS §12, §14).
 
 use super::av::{extract_av_tags, strip_av_tags};
-use super::typeanswer::opcodes_for_test;
+use super::typeanswer::{TypeAnswerOptions, compare, opcodes_for_test};
 use super::*;
 use crate::ids::{DeckId, NotetypeId};
 use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype, NotetypeConfig};
@@ -235,7 +235,7 @@ fn type_in_placeholders() {
     );
     assert_eq!(
         r.answer_html,
-        "F<code id=\"typeans\" data-expected=\"a &quot;b&quot;\" data-nc></code><hr id=answer>"
+        "F<code id=\"typeans\" data-expected=\"a &quot;b&quot;\" data-nc data-font=\"\" data-size=\"0\"></code><hr id=answer>"
     );
 }
 
@@ -253,21 +253,23 @@ fn type_in_unknown_field_and_cloze() {
     assert!(r.question_html.ends_with("<input type=\"text\" id=\"typeans\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\">"));
     assert_eq!(
         r.answer_html,
-        "<code id=\"typeans\" data-expected=\"x\"></code>"
+        "<code id=\"typeans\" data-expected=\"x\" data-font=\"\" data-size=\"0\"></code>"
     );
 
     let nt = add_notetype(
         &mut col,
         NotetypeKind::Normal,
         &["Front"],
-        &[("{{Front}}", "[[type:Nope]]")],
+        &[("{{Front}}[[type:Nope]]", "[[type:Nope]]")],
     );
     let cards = add(&mut col, nt, &["F"]);
     let r = col.render_card(cards[0], FULL).unwrap();
     assert!(
-        r.answer_html
+        r.question_html
             .contains("data-code=\"typeAnswerUnknownField\"")
     );
+    // Anki warns on the question only (qt/aqt/reviewer.py:733-738, 754-755).
+    assert_eq!(r.answer_html, "");
 }
 
 #[test]
@@ -361,7 +363,7 @@ fn missing_card_is_not_found() {
 // ---- type-in comparison --------------------------------------------------------------------
 
 fn cmp(expected: &str, provided: &str, nc: bool, ci: bool) -> Vec<DiffToken> {
-    compare_typed_answer(
+    compare(
         expected,
         provided,
         TypeAnswerOptions {
@@ -369,6 +371,7 @@ fn cmp(expected: &str, provided: &str, nc: bool, ci: bool) -> Vec<DiffToken> {
             case_insensitive: ci,
         },
     )
+    .tokens
 }
 
 fn g(s: &str) -> DiffToken {

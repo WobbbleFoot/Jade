@@ -8,6 +8,7 @@ import { AudioQueue, type AudioBackend } from "./audio-queue";
 import { FRAME_STRINGS } from "./frame-strings";
 import {
   CARD_COLOR_KEYS,
+  MAX_TYPED,
   type FrameAvTag,
   type FrameToHost,
   type HostToFrame,
@@ -76,6 +77,14 @@ function runScripts(root: Element, doc: Document): void {
     fresh.text = old.text;
     old.replaceWith(fresh);
   }
+}
+
+/** A key that puts text in a field: a character (AltGr's too) or a dead key, not a shortcut. */
+function typesText(e: KeyboardEvent, mac: boolean): boolean {
+  if (e.repeat || e.metaKey) return false;
+  // On macOS ⌥ types characters.
+  if ((e.ctrlKey || (e.altKey && !mac)) && !e.getModifierState("AltGraph")) return false;
+  return Array.from(e.key).length === 1 || e.key === "Dead" || e.key === "Process";
 }
 
 /** How long `drawn` waits for images, fonts and MathJax before giving up on them. */
@@ -154,6 +163,10 @@ export function createFrameRuntime({
   let lastHeight = -1;
   /** The render whose content has settled but whose `drawn` is not sent yet (no width). */
   let awaiting: RenderPayload | null = null;
+  /** The box just took focus: a key still held from the previous card must not type into it. */
+  let heldKey = false;
+  /** The box was to have the focus but the browser refused: the next typing key takes it there. */
+  let refused = false;
 
   // Before the note's CSS, so the note wins (stdHtml puts user stylesheets after the standard one, :722-725).
   const defaultFont = doc.createElement("style");
@@ -307,7 +320,22 @@ export function createFrameRuntime({
     }
   }
 
+  /** The question's type-in box (core writes `<input id="typeans">`), or null. */
+  function typeBox(): HTMLInputElement | null {
+    return current?.side === "question"
+      ? qa.querySelector<HTMLInputElement>("input#typeans")
+      : null;
+  }
+
   function render(p: RenderPayload): void {
+    const oldBox = typeBox();
+    if (!p.keepTyped) refused = false;
+    const typed = oldBox && {
+      value: oldBox.value,
+      start: oldBox.selectionStart,
+      end: oldBox.selectionEnd,
+      focused: doc.activeElement === oldBox,
+    };
     // STUDY-CARD-THEME: a look-only render keeps the playlist (sound and the TTS handshake).
     if (!p.lookOnly) queue.stop();
     endFade?.();
@@ -336,10 +364,20 @@ export function createFrameRuntime({
     const mj = mathJax?.();
     mj?.typesetClear?.([qa]);
     qa.innerHTML = withReplayButtons(p.html);
+    const box = typeBox();
+    if (box) {
+      if (!box.labels?.length && !box.hasAttribute("aria-label"))
+        box.setAttribute("aria-label", FRAME_STRINGS.typeBox);
+      if (typed && p.keepTyped) {
+        // Before the card's scripts, which may read it.
+        box.value = typed.value;
+        // A deck script may have given the box a type with no caret (`number`).
+        if (typed.start !== null) box.setSelectionRange(typed.start, typed.end);
+      } else if (typed?.value) post({ v: 1, type: "typeAnswer", value: "", submit: false });
+      if (typed?.focused) box.focus({ preventScroll: true });
+    }
     runScripts(qa, doc);
     if (reveal) startReveal();
-    const typeans = qa.querySelector<HTMLInputElement>("input#typeans");
-    if (typeans && p.side === "question") typeans.focus();
     const settle = () => {
       // A newer render replaced this one while it was settling: it acks for itself.
       if (current !== p) return;
@@ -419,6 +457,15 @@ export function createFrameRuntime({
     if (!editable) {
       // F4: scripted `dispatchEvent` keys are never forwarded; only real input reaches the host.
       if (!isTrusted(event)) return;
+      const idle = refused && doc.activeElement === doc.body;
+      const box = idle && typesText(event, current?.platform === "mac") ? typeBox() : null;
+      if (box) {
+        // Focused before the key's own default action, so the browser types it into the box.
+        refused = false;
+        heldKey = false;
+        box.focus({ preventScroll: true });
+        return;
+      }
       postKey({
         v: 1,
         type: "key",
@@ -432,19 +479,31 @@ export function createFrameRuntime({
       return;
     }
     if (!(t instanceof HTMLInputElement) || t.id !== "typeans") return;
+    // The Enter that accepts an input method's text is not an answer. WebKit sends it after the
+    // composition has ended, marked only by the legacy key code 229.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- no other mark exists there
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.repeat && (heldKey || event.key === "Enter")) {
+      event.preventDefault();
+      return;
+    }
+    heldKey = false;
     if (event.key === "Enter") {
       event.preventDefault();
-      post({ v: 1, type: "typeAnswer", value: t.value, submit: true });
+      post({ v: 1, type: "typeAnswer", value: t.value.slice(0, MAX_TYPED), submit: true });
     }
   }
 
   function onInput(event: Event): void {
     const t = event.target;
     if (t instanceof HTMLInputElement && t.id === "typeans")
-      post({ v: 1, type: "typeAnswer", value: t.value, submit: false });
+      post({ v: 1, type: "typeAnswer", value: t.value.slice(0, MAX_TYPED), submit: false });
   }
 
   doc.addEventListener("click", onClick);
+  doc.addEventListener("pointerdown", () => {
+    refused = false;
+  });
   doc.addEventListener("keydown", onKey);
   doc.addEventListener("input", onInput);
 
@@ -466,6 +525,15 @@ export function createFrameRuntime({
         case "audio:ttsDone":
           queue.ttsDone();
           break;
+        case "focus": {
+          const box = typeBox();
+          if (!box) break;
+          heldKey = true;
+          box.focus({ preventScroll: true });
+          // WebKit does not let a script focus anything in a frame the user has not acted in.
+          refused = doc.activeElement !== box;
+          break;
+        }
       }
     },
     reportSize,

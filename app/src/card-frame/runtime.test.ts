@@ -2,7 +2,7 @@
 import type { AudioBackend } from "./audio-queue";
 import frameHtml from "./frame.html?raw";
 import { AudioQueue } from "./audio-queue";
-import type { FrameToHost, RenderPayload } from "./protocol";
+import { type FrameToHost, MAX_TYPED, parseFrameMessage, type RenderPayload } from "./protocol";
 import { classesFor, createFrameRuntime, defaultFontFamily, withReplayButtons } from "./runtime";
 
 const base: RenderPayload = {
@@ -352,7 +352,6 @@ describe("frame runtime", () => {
     const { render, posted } = setup();
     render({ html: '<input id="typeans">' });
     const input = document.getElementById("typeans") as HTMLInputElement;
-    expect(document.activeElement).toBe(input);
     input.value = "perro";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
@@ -360,6 +359,231 @@ describe("frame runtime", () => {
       { v: 1, type: "typeAnswer", value: "perro", submit: false },
       { v: 1, type: "typeAnswer", value: "perro", submit: true },
     ]);
+  });
+
+  // STUDY-WIRE A2 (plan §3, §6).
+  describe("type-in box (STUDY-WIRE)", () => {
+    const BOX = 'Dog?<input type="text" id="typeans">';
+    const box = () => document.getElementById("typeans") as HTMLInputElement;
+    const type = (value: string) => {
+      box().value = value;
+      box().dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const press = (init: KeyboardEventInit) => {
+      const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+      box().dispatchEvent(e);
+      return e;
+    };
+    const answers = (posted: FrameToHost[]) => posted.filter((m) => m.type === "typeAnswer");
+
+    it("takes focus only when the host asks, never on a render (a prefetched card must not)", () => {
+      const { rt, render } = setup();
+      render({ html: BOX });
+      expect(document.activeElement).not.toBe(box());
+      rt.receive({ v: 1, type: "focus" });
+      expect(document.activeElement).toBe(box());
+    });
+
+    it("names a box that has no label, and leaves a deck's own name alone", () => {
+      const { render } = setup();
+      render({ html: BOX });
+      expect(box()).toHaveAccessibleName("Type the answer");
+      render({ html: '<input id="typeans" aria-label="Antwort">', seq: 2 });
+      expect(box()).toHaveAccessibleName("Antwort");
+      render({ html: '<label for="typeans">Réponse</label><input id="typeans">', seq: 3 });
+      expect(box()).toHaveAccessibleName("Réponse");
+    });
+
+    it("a focus request does nothing on the answer side or without a box", () => {
+      const { rt, render } = setup();
+      render({ html: "<p>Q</p>" });
+      rt.receive({ v: 1, type: "focus" });
+      expect(document.activeElement).toBe(document.body);
+      render({ side: "answer", html: '<input id="typeans">' });
+      rt.receive({ v: 1, type: "focus" });
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it.each([
+      ["while composing", { isComposing: true }],
+      ["that ends a composition in WebKit (keyCode 229)", { keyCode: 229 }],
+      ["held down from the previous card", { repeat: true }],
+    ])("an Enter %s does not submit", (_name, init) => {
+      const { render, posted } = setup();
+      render({ html: BOX });
+      type("いぬ");
+      press({ key: "Enter", ...init });
+      expect(answers(posted).filter((m) => "submit" in m && m.submit)).toEqual([]);
+      press({ key: "Enter" });
+      expect(answers(posted).at(-1)).toEqual({
+        v: 1,
+        type: "typeAnswer",
+        value: "いぬ",
+        submit: true,
+      });
+    });
+
+    it("a grade key still held when the box takes focus is not typed into it", () => {
+      const { rt, render } = setup();
+      render({ html: BOX });
+      rt.receive({ v: 1, type: "focus" });
+      expect(press({ key: "3", repeat: true }).defaultPrevented).toBe(true);
+      // Once a key has gone down in the box, holding one repeats as in any text field.
+      expect(press({ key: "a" }).defaultPrevented).toBe(false);
+      expect(press({ key: "a", repeat: true }).defaultPrevented).toBe(false);
+    });
+
+    it("a redraw of the same question keeps the text, the caret and the focus", () => {
+      const { rt, render, posted } = setup();
+      render({ html: BOX });
+      rt.receive({ v: 1, type: "focus" });
+      type("perro");
+      box().setSelectionRange(1, 3);
+      const old = box();
+      render({ html: BOX, seq: 2, theme: "dark", lookOnly: true, keepTyped: true });
+      expect(box()).not.toBe(old);
+      expect(box().value).toBe("perro");
+      expect([box().selectionStart, box().selectionEnd]).toEqual([1, 3]);
+      expect(document.activeElement).toBe(box());
+      expect(answers(posted)).toHaveLength(1);
+    });
+
+    it("card scripts see the kept text", () => {
+      const { render } = setup();
+      const html = `${BOX}<script>document.body.dataset.seen = typeans.value</script>`;
+      render({ html });
+      type("perro");
+      render({ html, seq: 2, keepTyped: true });
+      expect(document.body.dataset["seen"]).toBe("perro");
+    });
+
+    it("another question starts empty, and the host is told the text is gone", () => {
+      const { render, posted } = setup();
+      render({ html: BOX });
+      type("perro");
+      box().focus();
+      render({ html: `Edited ${BOX}`, seq: 2 });
+      expect(box().value).toBe("");
+      // The keyboard stays where the user had it (an edit made while typing).
+      expect(document.activeElement).toBe(box());
+      expect(answers(posted).at(-1)).toEqual({
+        v: 1,
+        type: "typeAnswer",
+        value: "",
+        submit: false,
+      });
+    });
+
+    // WebKit refuses script focus in a frame the user has not acted in (seen in the e2e run). A key
+    // press is an act: the first one that types something takes the box and lands in it.
+    describe("where the browser refuses the focus", () => {
+      const refused = () => {
+        const s = setup();
+        s.setTrusted(true);
+        s.render({ html: `<p id="p">x</p>${BOX}` });
+        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        s.rt.receive({ v: 1, type: "focus" });
+        no.mockRestore();
+        expect(document.activeElement).toBe(document.body);
+        return s;
+      };
+      const pressPage = (init: KeyboardEventInit) => {
+        const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+        document.body.dispatchEvent(e);
+        return e;
+      };
+
+      it.each([["a"], ["3"], [" "], ["ñ"], ["Dead"]])(
+        "the first key that types (%j) goes to the box, not to the host",
+        (key) => {
+          const { keys } = refused();
+          // Not prevented: the browser itself then types it into the box that now has the focus.
+          expect(pressPage({ key }).defaultPrevented).toBe(false);
+          expect(document.activeElement).toBe(box());
+          expect(keys).toEqual([]);
+        },
+      );
+
+      it.each<[string, KeyboardEventInit]>([
+        ["↩ (it reveals)", { key: "Enter" }],
+        ["a shortcut", { key: "z", ctrlKey: true }],
+        ["a grade key still held", { key: "3", repeat: true }],
+        ["an arrow", { key: "ArrowDown" }],
+      ])("%s still goes to the host", (_name, init) => {
+        const { keys } = refused();
+        pressPage(init);
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toHaveLength(1);
+      });
+
+      it("⌥ with a letter types on macOS, and is a shortcut elsewhere", () => {
+        const mac = refused();
+        pressPage({ key: "å", altKey: true });
+        expect(document.activeElement).toBe(box());
+        expect(mac.keys).toEqual([]);
+        const { keys, render, rt } = refused();
+        render({ html: BOX, platform: "win", seq: 2 });
+        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        rt.receive({ v: 1, type: "focus" });
+        no.mockRestore();
+        pressPage({ key: "f", altKey: true });
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toHaveLength(1);
+      });
+
+      it("Space on a focused button in the card still presses it", () => {
+        const { render, rt } = refused();
+        render({ html: `<button id="b">Hint</button>${BOX}`, seq: 2 });
+        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        rt.receive({ v: 1, type: "focus" });
+        no.mockRestore();
+        const button = document.getElementById("b") as HTMLButtonElement;
+        button.focus();
+        button.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+        expect(document.activeElement).toBe(button);
+      });
+
+      it("a scripted key moves nothing", () => {
+        const { setTrusted, keys } = refused();
+        setTrusted(false);
+        pressPage({ key: "a" });
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toEqual([]);
+      });
+
+      it("ends with a click elsewhere in the card, and with the next render", () => {
+        const { keys } = refused();
+        document.getElementById("p")?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        pressPage({ key: "a" });
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toHaveLength(1);
+        const again = refused();
+        again.render({ html: "<p>Other</p>", seq: 2 });
+        pressPage({ key: "a" });
+        expect(again.keys).toHaveLength(1);
+      });
+    });
+
+    it("trims a huge text to what the host accepts, so it can still be submitted", () => {
+      const { render, posted } = setup();
+      render({ html: BOX });
+      type("x".repeat(MAX_TYPED + 5));
+      press({ key: "Enter" });
+      const sent = answers(posted);
+      expect(sent).toHaveLength(2);
+      for (const m of sent) {
+        expect(m).toMatchObject({ value: "x".repeat(MAX_TYPED) });
+        expect(parseFrameMessage(m)).toEqual(m);
+      }
+    });
+
+    it("a card without a box posts nothing about typing", () => {
+      const { render, posted } = setup();
+      render({});
+      render({ seq: 2, theme: "dark", keepTyped: true });
+      render({ seq: 3, side: "answer" });
+      expect(answers(posted)).toEqual([]);
+    });
   });
 
   it("drops scripted (untrusted) key events: card JS cannot reveal by dispatching keys (F4)", () => {
@@ -433,6 +657,46 @@ function frameStyles(): HTMLStyleElement {
   document.head.appendChild(el);
   return el;
 }
+
+// STUDY-WIRE A2 (DESIGN_SYSTEM §5.3 "Type-in answer"): the comparison's look is frame.html's own, so
+// it comes before the note's CSS and a deck can override it. Colour is not the only mark.
+describe("typed comparison style (STUDY-WIRE)", () => {
+  afterEach(() => {
+    document.head.innerHTML = "";
+  });
+
+  it("marks right, wrong and missing letters in black on the reference's colours", () => {
+    const { render } = setup();
+    document.head.prepend(frameStyles());
+    render({
+      side: "answer",
+      html: '<code id="typeans"><span class="typeGood">a</span><span class="typeBad">b</span><span class="typeMissed">c</span></code>',
+    });
+    const look = (cls: string) => {
+      const el = document.querySelector(`.${cls}`);
+      if (!el) throw new Error(cls);
+      const { backgroundColor, color, textDecoration } = getComputedStyle(el);
+      return [backgroundColor, color, textDecoration];
+    };
+    expect(look("typeGood").slice(0, 2)).toEqual(["rgb(170, 255, 170)", "rgb(0, 0, 0)"]);
+    expect(look("typeBad")).toEqual(["rgb(255, 170, 170)", "rgb(0, 0, 0)", "line-through"]);
+    expect(look("typeMissed")).toEqual(["rgb(204, 204, 204)", "rgb(0, 0, 0)", "underline"]);
+  });
+
+  it("a deck's own rules win", () => {
+    const { render } = setup();
+    document.head.prepend(frameStyles());
+    render({
+      side: "answer",
+      css: ".typeBad { background: rgb(1, 2, 3); }",
+      html: '<span class="typeBad">b</span>',
+    });
+    const el = document.querySelector(".typeBad");
+    if (!el) throw new Error("no comparison");
+    expect(getComputedStyle(el).backgroundColor).toBe("rgb(1, 2, 3)");
+    expect(/<style>([\s\S]*?)<\/style>/.exec(frameHtml)?.[1]).not.toContain("!important");
+  });
+});
 
 // STUDY-CARD-FILL: the tile has no padding; the inset comes from the card's body margin, 20 px as
 // in Anki (tools/parity/anki-ref/ts/reviewer/reviewer.scss:15-17), and the note's `.card` colour

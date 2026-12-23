@@ -20,6 +20,32 @@
         /* Default text follows the scheme the runtime sets; note type CSS can override. */
         color: CanvasText;
       }
+      /* The type-in answer (DESIGN_SYSTEM §5.3): the reference reviewer's box and colours (tools/parity,
+         reviewer.scss), plus a strike and an underline so colour is not the only mark. Raw colours, because the frame
+         has no app tokens; before the note's CSS, so a deck can override them. */
+      #typeans {
+        width: 100%;
+        box-sizing: border-box;
+        line-height: 1.75;
+      }
+      code#typeans {
+        white-space: pre-wrap;
+        font-variant-ligatures: none;
+      }
+      .typeGood {
+        background: #afa;
+        color: black;
+      }
+      .typeBad {
+        background: #faa;
+        color: black;
+        text-decoration: line-through;
+      }
+      .typeMissed {
+        background: #ccc;
+        color: black;
+        text-decoration: underline;
+      }
     </style>
   </head>
   <body>

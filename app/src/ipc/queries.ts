@@ -56,7 +56,7 @@ export const READ_QUERIES = {
   notetypesCardRemovals: ["notetypes", "cardRemovals"],
   renderCard: ["render", "card"],
   renderNotePreview: ["render", "notePreview"],
-  renderCompareAnswer: ["render", "compareAnswer"],
+  renderTypedAnswer: ["render", "typedAnswer"],
   schedulerStates: ["scheduler", "states"],
   schedulerFilteredGet: ["scheduler", "filtered"],
   schedulerCustomStudyDefaults: ["scheduler", "customStudyDefaults"],
@@ -181,7 +181,7 @@ export const useNotetypesStock = hook("notetypesStock");
 export const useNotetypesCardRemovals = hook("notetypesCardRemovals");
 export const useRenderCard = hook("renderCard");
 export const useRenderNotePreview = hook("renderNotePreview");
-export const useRenderCompareAnswer = hook("renderCompareAnswer");
+export const useRenderTypedAnswer = hook("renderTypedAnswer");
 export const useSchedulerStates = hook("schedulerStates");
 export const useSchedulerFilteredGet = hook("schedulerFilteredGet");
 export const useSchedulerCustomStudyDefaults = hook("schedulerCustomStudyDefaults");
