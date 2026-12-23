@@ -151,7 +151,7 @@ it("a rename elsewhere keeps unsaved edits, and they save on top of it", async (
 });
 
 it("a rename from the list that ends after an edit began doesn't stop that edit's save", async () => {
-  let finish = () => {};
+  let finish: () => void = () => undefined;
   const held = new Promise<void>((resolve) => {
     finish = resolve;
   });
