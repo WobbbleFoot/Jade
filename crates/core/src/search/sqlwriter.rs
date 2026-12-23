@@ -1413,16 +1413,18 @@ impl<'a> SqlWriter<'a> {
             StateKind::New => write!(self.sql, "c.type = 0"),
             StateKind::Review => write!(self.sql, "c.type IN (2, 3)"),
             StateKind::Learning => {
-                write!(self.sql, "c.queue IN ({QUEUE_LEARN}, {QUEUE_DAY_LEARN})")
+                // By type, as Anki (sqlwriter.rs:470-475): suspending or burying changes only the
+                // queue, so such a card is still learning.
+                write!(self.sql, "c.type IN (1, 3)")
             }
             StateKind::Due => {
                 let learn_cutoff = self.timing.now.0 + i64::from(self.col.learn_ahead_secs()?);
+                // The current `due`, also in a filtered deck (Anki, sqlwriter.rs:483-497);
+                // `prop:due` reads the original one.
                 write!(
                     self.sql,
-                    "(c.queue IN ({QUEUE_REVIEW}, {QUEUE_DAY_LEARN}) AND \
-                     (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END) <= {today}) OR \
-                     (c.queue IN ({QUEUE_LEARN}, {QUEUE_PREVIEW}) AND \
-                     (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END) <= {learn_cutoff})"
+                    "(c.queue IN ({QUEUE_REVIEW}, {QUEUE_DAY_LEARN}) AND c.due <= {today}) OR \
+                     (c.queue IN ({QUEUE_LEARN}, {QUEUE_PREVIEW}) AND c.due <= {learn_cutoff})"
                 )
             }
             StateKind::Suspended => write!(self.sql, "c.queue = {QUEUE_SUSPENDED}"),
@@ -1469,7 +1471,7 @@ impl<'a> SqlWriter<'a> {
                 write!(self.sql, "c.factor {o} {factor}").ok();
             }
             PropertyKind::Position(pos) => {
-                write!(self.sql, "(c.type = 0 AND c.due {o} {pos})").ok();
+                write!(self.sql, "(c.type = 0 AND {HOME_DUE} {o} {pos})").ok();
             }
             PropertyKind::Rated(days, ease) => self.write_rated(op, i64::from(*days), *ease),
             PropertyKind::Stability(s) => {
@@ -1480,18 +1482,14 @@ impl<'a> SqlWriter<'a> {
                 let stored = d * 9.0 + 1.0;
                 write!(self.sql, "{} {o} {stored}", data_expr("d")).ok();
             }
-            PropertyKind::Retrievability(r) => {
-                // Anki: `extract_fsrs_retrievability(...)`; NULL (no memory state) never matches.
-                let days = self.arg(self.timing.days_elapsed.to_string());
-                let next_day_at = self.arg(self.timing.next_day_at.0.to_string());
-                let now = self.arg(self.timing.now.0.to_string());
-                let value = self.arg(r.to_string());
+            PropertyKind::Retrievability(value) => {
+                // Anki (sqlwriter.rs:436-447): false for a new card, so `-prop:r` keeps it; NULL
+                // (a studied card with no memory state) never matches, negated or not.
+                let r = retrievability_expr("extract_fsrs_retrievability", &self.timing);
+                let value = self.arg(value.to_string());
                 write!(
                     self.sql,
-                    "extract_fsrs_retrievability(c.data, \
-                     CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END, c.ivl, \
-                     CAST({days} AS INTEGER), CAST({next_day_at} AS INTEGER), \
-                     CAST({now} AS INTEGER)) {o} CAST({value} AS REAL)"
+                    "CASE WHEN c.type = 0 THEN false ELSE {r} {o} CAST({value} AS REAL) END"
                 )
                 .ok();
             }
@@ -1558,6 +1556,19 @@ pub(super) fn term_side(node: &SearchNode) -> TermSide {
 /// A top-level key of `cards.data` (`NULL` when the column is not valid JSON).
 fn data_expr(key: &str) -> String {
     format!("(CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.{key}') END)")
+}
+
+/// The due a card has at home: `odue` while it is in a filtered deck.
+const HOME_DUE: &str = "(CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END)";
+
+/// `function` over the card's data, home due and interval: its retrievability now, `NULL`
+/// without a memory state (Anki, `rslib/src/search/mod.rs:381-388`). The timing values are
+/// integers, so they are inlined.
+fn retrievability_expr(function: &str, timing: &SchedTimingToday) -> String {
+    format!(
+        "{function}(c.data, {HOME_DUE}, c.ivl, {}, {}, {})",
+        timing.days_elapsed, timing.next_day_at.0, timing.now.0
+    )
 }
 
 /// A key of the custom-data object (`cd`, itself JSON text inside `cards.data`); `path` is the

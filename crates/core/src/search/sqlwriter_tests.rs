@@ -481,6 +481,83 @@ fn states_and_flags() {
     assert_eq!(f.cards("flag:0").len(), 5);
 }
 
+/// Sets columns of one card behind the API.
+fn set_card(f: &Fx, id: i64, set: &str) {
+    let sql = format!("UPDATE cards SET {set} WHERE id = {id}");
+    assert_eq!(f.col.storage.db().execute(&sql, []).unwrap(), 1);
+}
+
+/// BROWSER-SORT (finding 32): `is:learn` reads the card type (Learn or Relearn), as Anki
+/// (anki-ref `rslib/src/search/sqlwriter.rs:470-475`), so a suspended or buried learning card is
+/// still one, and `-is:learn` leaves it out.
+#[test]
+fn is_learn_keeps_suspended_and_buried_cards() {
+    let mut f = fixture();
+    let rest: Vec<i64> = f
+        .all_cards()
+        .into_iter()
+        .filter(|id| *id != f.comer_learn)
+        .collect();
+    for queue in [1, 3, -1, -2, -3] {
+        set_card(&f, f.comer_learn, &format!("queue = {queue}"));
+        assert_eq!(f.cards("is:learn"), vec![f.comer_learn], "queue {queue}");
+        assert_eq!(f.cards("-is:learn"), rest, "queue {queue}");
+    }
+    set_card(&f, f.comer_learn, "queue = -1");
+    assert_eq!(f.cards("is:learn is:suspended"), vec![f.comer_learn]);
+    // A relearning card is both learning and review.
+    set_card(&f, f.cafe_susp, "type = 3");
+    let both = sorted(&[f.comer_learn, f.cafe_susp]);
+    assert_eq!(f.cards("is:learn"), both);
+    assert!(f.cards("is:review").contains(&f.cafe_susp));
+}
+
+/// BROWSER-SORT (finding 34): `is:due` compares the card's current due, as Anki (anki-ref
+/// `rslib/src/search/sqlwriter.rs:483-497`). A card gathered ahead into a filtered deck has a
+/// negative due there, so it is due now whatever its original due.
+#[test]
+fn is_due_reads_the_current_due() {
+    let mut f = fixture();
+    let today = f.col.timing_today().unwrap().days_elapsed;
+    let others = sorted(&[f.hola_rev, f.comer_learn]);
+    let with_naive = sorted(&[f.hola_rev, f.comer_learn, f.naive_filtered]);
+    let id = f.naive_filtered;
+    set_card(&f, id, &format!("due = -100000, odue = {}", today + 30));
+    assert_eq!(f.cards("is:due"), with_naive);
+    set_card(&f, id, &format!("due = {}, odue = {today}", today + 1));
+    assert_eq!(f.cards("is:due"), others);
+    // The learning and preview queues compare a timestamp.
+    for (due, want) in [(NOW - 1, &with_naive), (NOW + DAY, &others)] {
+        set_card(&f, id, &format!("queue = 4, due = {due}, odue = {today}"));
+        assert_eq!(&f.cards("is:due"), want, "{due}");
+    }
+}
+
+/// BROWSER-SORT (finding 34): `prop:pos` compares the position a new card had before it moved
+/// into a filtered deck, as Anki (anki-ref `rslib/src/search/sqlwriter.rs:398-405`).
+#[test]
+fn prop_pos_reads_the_original_position() {
+    let mut f = fixture();
+    set_card(&f, f.dupe_new, "odid = did, odue = 6, due = -99999");
+    assert_eq!(f.cards("prop:pos=6"), vec![f.dupe_new]);
+    assert_eq!(f.cards("prop:pos<=5"), vec![f.hola_new]);
+    assert_eq!(f.cards("prop:pos>=5"), sorted(&[f.hola_new, f.dupe_new]));
+}
+
+/// BROWSER-SORT (finding 33): `prop:r` is false for a new card, not unknown, so its negation
+/// keeps new cards, as Anki (anki-ref `rslib/src/search/sqlwriter.rs:436-447`). A studied card
+/// with no memory state is unknown either way, in Anki too.
+#[test]
+fn negated_prop_r_keeps_new_cards() {
+    let mut f = fixture();
+    // hola_rev's retrievability is about 0.92; the other studied cards have no memory state.
+    let new = sorted(&[f.hola_new, f.dupe_new]);
+    assert_eq!(f.cards("prop:r>0.9"), vec![f.hola_rev]);
+    assert_eq!(f.cards("-prop:r>0.9"), new);
+    let with_rev = sorted(&[f.hola_new, f.dupe_new, f.hola_rev]);
+    assert_eq!(f.cards("-prop:r<0.9"), with_rev);
+}
+
 /// added/edited/rated/introduced/resched count days back from the next rollover.
 #[test]
 fn relative_days() {
