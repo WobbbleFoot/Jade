@@ -249,8 +249,9 @@ jobs:
         timeout-minutes: 8
         shell: bash
         run: |
-          # WebKitGTK's WebRTC needs GStreamer's webrtcbin and libnice plugins.
-          sudo timeout 300 apt-get update && sudo timeout 300 apt-get install -y xvfb gstreamer1.0-plugins-bad gstreamer1.0-nice
+          # WebKitGTK's WebRTC needs GStreamer's webrtcbin and libnice plugins. Card sounds need the
+          # base set (ogg, vorbis, opus) and the good set (wav, mp3, the automatic audio output).
+          sudo timeout 300 apt-get update && sudo timeout 300 apt-get install -y xvfb gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice
           code=0
           xvfb-run -a cargo nextest run -p jade-app --lib --run-ignored only -E 'test(/webrtc_proof|card_media_proof|script_sandbox_proof/)' -j1 --no-fail-fast --success-output immediate 2>&1 | tee webrtc.log || code=$?
           echo "WebRTC and card media proof, Linux, exit $code:" >> "$GITHUB_STEP_SUMMARY"
