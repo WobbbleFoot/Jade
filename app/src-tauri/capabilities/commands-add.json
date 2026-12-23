@@ -6,6 +6,7 @@
     "add"
   ],
   "permissions": [
+    "core:window:allow-close",
     "cmds-base",
     "cmds-undo",
     "cmds-catalog-read",

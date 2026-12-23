@@ -1,0 +1,175 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { leaving, useLeaveGuard, wouldLose } from "./leave";
+import { type FakeWindow, fakeWindow } from "./test-window";
+
+let win: FakeWindow;
+vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
+  isTauri: () => true,
+}));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => win.api }));
+
+beforeEach(() => {
+  win = fakeWindow();
+});
+
+function Page({
+  unsaved,
+  busy = false,
+  onDiscard,
+}: {
+  unsaved: boolean;
+  busy?: boolean;
+  onDiscard?: () => void;
+}) {
+  const question = useLeaveGuard(unsaved, { busy, ...(onDiscard && { onDiscard }) });
+  return question.open ? (
+    <div role="alertdialog">
+      <button onClick={question.keep}>Keep</button>
+      <button onClick={question.discard}>Discard</button>
+    </div>
+  ) : (
+    <p>page</p>
+  );
+}
+
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 30; i += 1) await Promise.resolve();
+  });
+const listening = () =>
+  waitFor(() => {
+    expect(win.listeners).toBe(1);
+  });
+const close = async () => {
+  act(() => {
+    win.requestClose();
+  });
+  await settle();
+};
+const press = async (name: string) => {
+  act(() => {
+    screen.getByRole("button", { name }).click();
+  });
+  await settle();
+};
+const question = () => screen.queryAllByRole("alertdialog");
+
+describe("closing the window", () => {
+  it("a page with nothing to lose doesn't hold it", async () => {
+    render(<Page unsaved={false} />);
+    await settle();
+    expect(win.listeners).toBe(0);
+    await close();
+    expect(win.closed).toBe(true);
+  });
+
+  it("asks, stays on Keep, asks again, and closes on Discard without destroying", async () => {
+    render(<Page unsaved />);
+    await listening();
+    await close();
+    expect(question()).toHaveLength(1);
+    await press("Keep");
+    expect(question()).toHaveLength(0);
+    expect(win.closed).toBe(false);
+    await close();
+    await press("Discard");
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+  });
+
+  it("a second request while the question is open adds nothing and closes nothing", async () => {
+    render(<Page unsaved />);
+    await listening();
+    await close();
+    await close();
+    await close();
+    expect(question()).toHaveLength(1);
+    expect(win.closed).toBe(false);
+    await press("Keep");
+    expect(question()).toHaveLength(0);
+    expect(win.closed).toBe(false);
+  });
+
+  it("closes freely again once the work is saved", async () => {
+    const { rerender } = render(<Page unsaved />);
+    await listening();
+    rerender(<Page unsaved={false} />);
+    await settle();
+    expect(win.listeners).toBe(0);
+    await close();
+    expect(win.closed).toBe(true);
+  });
+
+  it("a close during a save waits: it closes if the save worked, asks if it didn't", async () => {
+    const { rerender } = render(<Page unsaved busy />);
+    await listening();
+    await close();
+    expect(question()).toHaveLength(0);
+    expect(win.closed).toBe(false);
+    rerender(<Page unsaved />);
+    expect(question()).toHaveLength(1);
+    await press("Keep");
+    rerender(<Page unsaved busy />);
+    await close();
+    rerender(<Page unsaved={false} />);
+    await settle();
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+  });
+
+  it("a close that fails leaves the page guarded", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    win.refuseClose = true;
+    render(<Page unsaved />);
+    await listening();
+    await close();
+    await press("Discard");
+    await waitFor(() => {
+      expect(error).toHaveBeenCalled();
+    });
+    await listening();
+    await close();
+    expect(question()).toHaveLength(1);
+    expect(win.closed).toBe(false);
+    error.mockRestore();
+  });
+});
+
+describe("leaving inside the window", () => {
+  it("runs at once, in the same tick, when nothing is unsaved", () => {
+    render(<Page unsaved={false} />);
+    const go = vi.fn();
+    expect(wouldLose()).toBe(false);
+    leaving(go);
+    expect(go).toHaveBeenCalledOnce();
+  });
+
+  it("asks first; Discard drops the work, then goes; only the first request counts", async () => {
+    const order: string[] = [];
+    render(<Page unsaved onDiscard={() => order.push("discard")} />);
+    act(() => {
+      leaving(() => order.push("first"));
+      leaving(() => order.push("second"));
+    });
+    expect(order).toEqual([]);
+    await press("Keep");
+    expect(order).toEqual([]);
+    act(() => {
+      leaving(() => order.push("third"));
+    });
+    await press("Discard");
+    expect(order).toEqual(["discard", "third"]);
+  });
+
+  it("a page that is gone guards nothing", async () => {
+    const { unmount } = render(<Page unsaved />);
+    await listening();
+    unmount();
+    await settle();
+    expect(wouldLose()).toBe(false);
+    expect(win.listeners).toBe(0);
+  });
+});

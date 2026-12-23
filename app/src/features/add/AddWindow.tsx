@@ -8,6 +8,7 @@ import type { Editor } from "@tiptap/core";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { CardFrame } from "../../card-frame/CardFrame";
 import { Button } from "../../design/primitives/Button";
+import { Alert } from "../../design/primitives/Dialog";
 import { Combobox } from "../../design/primitives/Combobox";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Menu, MenuItem } from "../../design/primitives/Menu";
@@ -17,12 +18,13 @@ import { useAppearance } from "../../design/theme";
 import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
 import { isRefusedOp, refuseOpFor, showAnswerRefused } from "../../app-frame/undo-refusal";
 import { currentWindowKind } from "../../platform";
+import { useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import { NoteEditor } from "../editor/NoteEditor";
 import { isOcclusionNotetype, storeOcclusionImage } from "../editor/occlusion/host";
 import { OcclusionNoteEditorLazy } from "../editor/occlusion/OcclusionNoteEditorLazy";
-import { type AddApi, defaultApi, useAddNote } from "./api";
+import { type AddApi, defaultApi, typed, useAddNote } from "./api";
 import { STRINGS } from "./strings";
 
 const WARNING_KEYS: Readonly<Partial<Record<NoteFieldsState, keyof typeof STRINGS.warnings>>> = {
@@ -159,6 +161,11 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
   }, [a.layoutRevision]);
 
   const occlusion = a.draft !== null && isOcclusionNotetype(a.draft.notetype);
+  // Closing the window (or quitting) with a note that isn't added yet asks first.
+  const [occlusionEdited, setOcclusionEdited] = useState(false);
+  const leave = useLeaveGuard(occlusion ? occlusionEdited : a.draft !== null && typed(a.draft), {
+    busy: a.adding,
+  });
 
   const add = async () => {
     if (occlusion) return;
@@ -200,6 +207,8 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    // The question about leaving is up: its keys bubble here through React's tree.
+    if (leave.open) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key === "Enter" && occlusion) return;
     if (mod && e.key === "Enter") {
@@ -336,6 +345,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                     },
                   }}
                   onImage={(file) => storeOcclusionImage(file, api)}
+                  onDirtyChange={setOcclusionEdited}
                   onSaved={() => {
                     toast.show({ title: STRINGS.added, kind: "success" });
                     setGeneration((g) => g + 1);
@@ -416,6 +426,18 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
           />
         </aside>
       )}
+      <Alert
+        open={leave.open}
+        onOpenChange={(open) => {
+          if (!open) leave.keep();
+        }}
+        destructive
+        title={STRINGS.leave.title}
+        message={STRINGS.leave.body}
+        confirmLabel={STRINGS.leave.discard}
+        cancelLabel={STRINGS.leave.keep}
+        onConfirm={leave.discard}
+      />
     </div>
   );
 }

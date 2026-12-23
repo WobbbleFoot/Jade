@@ -493,6 +493,8 @@ Look: each slide has a `display` headline, one `lead` sentence and one primary p
 
 Shortcuts are defined once with a `Mod` key abstraction and rendered with the right glyphs (⌘⌥⇧⌃ vs Ctrl+Alt+Shift).
 
+**Unsaved work is never lost silently (ASK-BEFORE-LOSING).** A window or screen that holds unsaved work asks before it closes, or before another screen or item takes its place: "Discard your changes?" with **Discard Changes** and **Keep Editing** (Add, Note Types), or "Save changes?" where saving is one step (Deck Options). One question at a time, and none when nothing was changed. `platform/leave.ts` is the one guard.
+
 ---
 
 ## 7. Accessibility (non-negotiable)

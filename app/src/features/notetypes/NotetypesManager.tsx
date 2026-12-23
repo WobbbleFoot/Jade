@@ -27,6 +27,7 @@ import { useAsync } from "../maintenance/api";
 import { ErrorView, Loading } from "./shared";
 import { defaultApi, type NotetypesApi } from "./api";
 import { CardsTab } from "./CardsTab";
+import { leaving, useLeaveGuard } from "../../platform/leave";
 import { FieldsTab } from "./FieldsTab";
 import { isDirty } from "./logic";
 import { OptionsTab } from "./OptionsTab";
@@ -51,7 +52,7 @@ export function NotetypesManager({
   api?: NotetypesApi;
   initialId?: NotetypeId;
 }) {
-  const [list, reload] = useAsync(() => api.notetypesNames(), true);
+  const [list, reload, , reread] = useAsync(() => api.notetypesNames(), true);
   const [chosen, setChosen] = useState<NotetypeId | null>(initialId ?? null);
   const [pending, setPendingState] = useState<Pending>(null);
   /** Bumped whenever a dialog opens or closes: a call that started under another dialog is stale. */
@@ -69,9 +70,20 @@ export function NotetypesManager({
     void reload();
     setVersion((v) => v + 1);
   };
+  /** After a change to `id`: another note type than the open one only changes the list (#64). */
+  const refreshFor = (id: NotetypeId) => {
+    if (id === selected) {
+      refresh();
+      return;
+    }
+    // Chosen by default as the first in the list, which may be another one now.
+    setChosen(selected);
+    void reread();
+  };
   const after = async (
     p: Promise<{ status: "ok"; data: { output: unknown } } | { status: "error" }>,
     done: string,
+    id: NotetypeId,
   ) => {
     const r = await p;
     toast.show(
@@ -79,7 +91,7 @@ export function NotetypesManager({
         ? { title: done, kind: "success" }
         : { title: STRINGS.common.errorTitle, kind: "error" },
     );
-    refresh();
+    refreshFor(id);
     return r;
   };
 
@@ -118,7 +130,10 @@ export function NotetypesManager({
                       type="button"
                       aria-current={nt.id === selected ? "true" : undefined}
                       onClick={() => {
-                        setChosen(nt.id);
+                        if (nt.id === selected) return;
+                        leaving(() => {
+                          setChosen(nt.id);
+                        });
                       }}
                       className="flex min-w-0 flex-1 flex-col items-start px-2 py-1.5 text-start focus-visible:ring-2 focus-visible:ring-accent"
                     >
@@ -145,14 +160,21 @@ export function NotetypesManager({
                     >
                       <MenuItem
                         onSelect={() => {
-                          setPending({ kind: "rename", nt });
+                          const rename = () => {
+                            setPending({ kind: "rename", nt });
+                          };
+                          // Renaming the open one loads it again; another one stays as it is.
+                          if (nt.id === selected) leaving(rename);
+                          else rename();
                         }}
                       >
                         {STRINGS.list.rename}
                       </MenuItem>
                       <MenuItem
                         onSelect={() => {
-                          setPending({ kind: "add", cloneFrom: nt.id });
+                          leaving(() => {
+                            setPending({ kind: "add", cloneFrom: nt.id });
+                          });
                         }}
                       >
                         {STRINGS.list.clone}
@@ -183,7 +205,9 @@ export function NotetypesManager({
             fullWidth
             disabled={list.state !== "ok"}
             onClick={() => {
-              setPending({ kind: "add", cloneFrom: null });
+              leaving(() => {
+                setPending({ kind: "add", cloneFrom: null });
+              });
             }}
           >
             {STRINGS.list.add}
@@ -265,7 +289,7 @@ export function NotetypesManager({
                   got.data.templates.map((t) => t.name),
                 );
               toast.show({ title: STRINGS.rename.done, kind: "success" });
-              refresh();
+              refreshFor(pending.nt.id);
               if (dialogSeq.current === mine) setPending(null);
               return null;
             }}
@@ -283,7 +307,7 @@ export function NotetypesManager({
           destructive
           onConfirm={() => {
             if (pending?.kind === "delete")
-              void after(api.notetypesRemove(pending.nt.id), STRINGS.remove.done);
+              void after(api.notetypesRemove(pending.nt.id), STRINGS.remove.done, pending.nt.id);
             setPending(null);
           }}
         />
@@ -502,6 +526,12 @@ function Editor({
     setDraft(next);
     setSaveError(null);
   };
+  const leave = useLeaveGuard(dirty, {
+    busy: saving,
+    onDiscard: () => {
+      change(saved);
+    },
+  });
 
   const commit = async () => {
     const mine = ++saveSeq.current;
@@ -634,6 +664,18 @@ function Editor({
           setConfirm(null);
           await commit();
         }}
+      />
+      <Alert
+        open={leave.open}
+        onOpenChange={(open) => {
+          if (!open) leave.keep();
+        }}
+        destructive
+        title={STRINGS.leave.title}
+        message={STRINGS.leave.body}
+        confirmLabel={STRINGS.leave.discard}
+        cancelLabel={STRINGS.leave.keep}
+        onConfirm={leave.discard}
       />
     </Tabs>
   );

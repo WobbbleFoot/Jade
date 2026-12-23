@@ -233,6 +233,10 @@ export interface Draft {
   movedFrom?: CarriedFields["source"];
 }
 
+/** The user typed something in the note: pins' own text and tags kept for the next note don't count. */
+export const typed = (draft: Draft): boolean =>
+  draft.note.fields.some((text, i) => text !== (draft.started[i] ?? ""));
+
 /** A field of a note type: its stable id (null for old note types), name and pin. */
 export interface FieldSlot {
   id: string | null;

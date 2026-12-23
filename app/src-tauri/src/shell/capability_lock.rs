@@ -271,6 +271,33 @@ pub(crate) mod tests {
         assert_eq!(holders, Set::from(["main".to_owned()]));
     }
 
+    /// ASK-BEFORE-LOSING: a page with unsaved work holds its window's close, and asks again to
+    /// close once the user agreed (`app/src/platform/leave.ts`). Exactly the windows whose page
+    /// does that may. Closing is only a request: another window's own guard still sees it, and
+    /// destroying stays main's alone (above).
+    #[test]
+    fn window_close_is_granted_to_the_windows_that_ask_before_losing_work() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut holders = Set::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let cap: Value =
+                serde_json::from_str(&std::fs::read_to_string(entry.unwrap().path()).unwrap())
+                    .unwrap();
+            let grants = cap["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p.as_str() == Some("core:window:allow-close"));
+            if grants {
+                for w in cap["windows"].as_array().unwrap() {
+                    holders.insert(w.as_str().unwrap().to_owned());
+                }
+            }
+        }
+        let expected = ["main", "add", "note-types"].map(str::to_owned);
+        assert_eq!(holders, Set::from(expected));
+    }
+
     /// MENU-ZOOM: View > Zoom sets the zoom of the window's own webview, so every window (main
     /// and each secondary one) holds `core:webview:allow-set-webview-zoom`, and that is the ONLY
     /// `core:webview:` permission any capability grants (no webview creation, no reparenting, no
