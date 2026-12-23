@@ -36,7 +36,7 @@ pub async fn maintenance_check_database(
 /// `raw_copy_path`. The check is refused only when that fails too (`details.reason = "noCopy"`).
 ///
 /// A file that fails SQLite's own integrity check gets the raw copy only: a normal backup might
-/// succeed with rows missing, and thin out a good one. If it can't be copied either, nothing is
+/// succeed with rows missing, and pass for a good one. If it can't be copied either, nothing is
 /// repaired and the answer is still that the file is damaged.
 async fn check_after_backup(
     state: &AppState,

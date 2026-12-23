@@ -240,13 +240,8 @@ fn data_safety_raw_copies_keep_the_first_and_the_newest() {
 
     // Not a backup: never listed (nor offered for restore), thinned or counted.
     assert!(list_backups(&folder).unwrap().is_empty());
-    let none = BackupLimits {
-        daily: 0,
-        weekly: 0,
-        monthly: 0,
-    };
     clock.advance_secs(60);
-    let backup = col.maybe_backup_with(&folder, true, none).unwrap().unwrap();
+    let backup = col.maybe_backup(&folder, true).unwrap().unwrap();
     let listed = list_backups(&folder).unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(Path::new(&listed[0].path), backup);
@@ -264,6 +259,48 @@ fn data_safety_raw_copies_keep_the_first_and_the_newest() {
     let (d, e) = (copy(&col), copy(&col));
     assert_eq!(existing(&[&a, &c, &d, &e]), [false, false, true, true]);
     assert!(backup.exists());
+}
+
+// A copy of a closed file has its `-wal` or `-journal` beside it (DAMAGED-WAY-OUT): one copy,
+// kept or removed whole, counted once and never listed as a backup.
+#[test]
+fn data_safety_raw_copy_siblings_belong_to_their_copy() {
+    let dir = TestDir::new();
+    let folder = dir.file("backups");
+    let clock = clock();
+    let col = seeded(&dir, &clock);
+    let with_siblings = |minute: u32| -> Vec<PathBuf> {
+        std::fs::create_dir_all(&folder).unwrap();
+        ["", "-journal", "-wal"]
+            .map(|sibling| {
+                let name = format!("unrepaired-2026-11-26-12.{minute:02}.00.db{sibling}");
+                std::fs::write(folder.join(&name), "x").unwrap();
+                folder.join(name)
+            })
+            .to_vec()
+    };
+    let all = |files: &[PathBuf], there: bool| files.iter().all(|f| f.exists() == there);
+    let copy = || {
+        clock.advance_secs(60);
+        col.keep_raw_copy(&folder).unwrap()
+    };
+
+    // Two copies with siblings and an unfinished one: siblings whose `.db` never came.
+    let (first, second) = (with_siblings(2), with_siblings(3));
+    let orphans = with_siblings(1);
+    std::fs::remove_file(&orphans[0]).unwrap();
+    assert!(list_backups(&folder).unwrap().is_empty());
+
+    // Now it is 12:01, the stamp of the unfinished copy: the new one must not take its `-wal`.
+    let newest = copy();
+    assert_eq!(
+        newest.file_name().unwrap(),
+        "unrepaired-2026-11-26-12.01.01.db"
+    );
+    assert!(all(&first, true), "the first, whole");
+    assert!(all(&second, false), "the one between, whole");
+    assert!(all(&orphans, false), "no copy, so not the first");
+    assert!(newest.exists());
 }
 
 #[test]

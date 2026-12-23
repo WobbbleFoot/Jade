@@ -4,9 +4,15 @@
 //! Check Database is needed. A raw copy is the collection file itself, copied page by page
 //! through SQLite: nothing is decoded, and rows still in the `-wal` are included.
 //!
-//! The copies are `unrepaired-<stamp>.db` in the backup folder. [`list_backups`], thinning and
-//! restore know only `backup-*.colpkg`, so they never see one. Putting one back is done by hand.
+//! The copies are `unrepaired-<stamp>.db` in the backup folder. A copy of a closed collection
+//! file (DAMAGED-WAY-OUT) also has its `-wal` or `-journal` beside it, which belong to it: they
+//! are kept, counted and removed as one. This file alone knows the names ([`raw_copies`]) and
+//! which copies stay ([`thin_raw_copies`]).
+//!
+//! [`list_backups`], thinning and restore know only `backup-*.colpkg`, so they never see one.
+//! Putting one back is done by hand.
 
+use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -21,8 +27,25 @@ fn raw_copy_name(stamp: TimestampSecs) -> String {
     format!("unrepaired-{}.db", file_stamp(stamp))
 }
 
+/// The copy a file belongs to: the `.db` itself, or what SQLite keeps beside it.
 fn parse_raw_copy_name(name: &str) -> Option<TimestampSecs> {
-    parse_file_stamp(name.strip_prefix("unrepaired-")?.strip_suffix(".db")?)
+    let (stem, sibling) = name.strip_prefix("unrepaired-")?.split_once(".db")?;
+    matches!(sibling, "" | "-wal" | "-journal" | "-shm").then(|| parse_file_stamp(stem))?
+}
+
+/// The files of every raw copy in `folder`, oldest copy first, the `.db` first in each.
+fn raw_copies(folder: &Path) -> std::io::Result<BTreeMap<TimestampSecs, Vec<PathBuf>>> {
+    let mut copies: BTreeMap<_, Vec<PathBuf>> = BTreeMap::new();
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        if let Some(stamp) = entry.file_name().to_str().and_then(parse_raw_copy_name) {
+            copies.entry(stamp).or_default().push(entry.path());
+        }
+    }
+    for files in copies.values_mut() {
+        files.sort_unstable();
+    }
+    Ok(copies)
 }
 
 impl Collection {
@@ -54,30 +77,39 @@ impl Collection {
             .map_err(io_cause)?;
         self.storage.copy_to(&scratch.path)?;
         sync_file(&scratch.path).map_err(io_cause)?;
-        let copy = publish(&scratch.path, folder, self.now_secs(), raw_copy_name)?;
+        // Not a stamp whose siblings are still there: they would be read as this copy's own.
+        let taken = raw_copies(folder).map_err(io_cause)?;
+        let mut stamp = self.now_secs();
+        while taken.contains_key(&stamp) {
+            stamp.0 += 1;
+        }
+        let copy = publish(&scratch.path, folder, stamp, raw_copy_name)?;
         sync_dir(folder);
         Ok(copy)
     }
 }
 
+/// Deletes the raw copies that `new`, just written, makes unnecessary: all but the first since the
+/// last normal backup. A copy goes with its siblings; siblings without their `.db` are no copy
+/// (so a writer of siblings publishes the `.db` last) and always go.
 fn thin_raw_copies(folder: &Path, new: &Path) -> Result<()> {
-    let mut older: Vec<(TimestampSecs, PathBuf)> = Vec::new();
-    for entry in std::fs::read_dir(folder)? {
-        let entry = entry?;
-        let stamp = entry.file_name().to_str().and_then(parse_raw_copy_name);
-        if let Some(stamp) = stamp
-            && entry.path() != new
-        {
-            older.push((stamp, entry.path()));
-        }
-    }
-    older.sort_unstable();
-    let last_backup = list_backups(folder)?.first().map(|b| b.created);
+    let mut older = raw_copies(folder)?;
+    older.retain(|_, files| !files.iter().any(|file| file == new));
     // Copies from before a normal backup belong to damage that is long repaired.
-    let settled = older.partition_point(|(stamp, _)| last_backup.is_some_and(|b| *stamp < b));
-    for (i, (_, path)) in older.iter().enumerate() {
-        if i != settled {
-            let _ = std::fs::remove_file(path);
+    let last_backup = list_backups(folder)?.first().map(|b| b.created);
+    let first = older
+        .iter()
+        .find(|(stamp, files)| {
+            last_backup.is_none_or(|b| **stamp >= b)
+                && files
+                    .iter()
+                    .any(|f| f.extension().is_some_and(|e| e == "db"))
+        })
+        .map(|(stamp, _)| *stamp);
+    for (_, files) in older.iter().filter(|(stamp, _)| Some(**stamp) != first) {
+        // The `.db` first: alone, it would pass for a copy without the rows of its `-wal`.
+        for file in files {
+            let _ = std::fs::remove_file(file);
         }
     }
     Ok(())

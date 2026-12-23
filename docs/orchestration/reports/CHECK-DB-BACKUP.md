@@ -22,6 +22,7 @@ Check Database said "A backup is made first" and made none. Now, in one hold of 
 ## The raw copy (`Collection::keep_raw_copy(&self, folder) -> Result<PathBuf>`)
 - Copied page by page through SQLite (`copy_to`), never decoded; rows still in the `-wal` are included. Written to a dot-file, synced, then published without replacing anything.
 - The first and the newest copy since the last normal backup are kept. Older ones go only after a new copy is safely written.
+- A `-wal`, `-journal` or `-shm` beside a copy belongs to it: kept, counted and removed as one. Siblings without their `.db` are no copy and are cleaned up, so a writer of siblings publishes the `.db` last. The names and the keep rule are only in `backup/raw_copy.rs` (`raw_copies`, `thin_raw_copies`).
 - `list_backups`, thinning and restore never see it. Putting one back is done by hand.
 
 ## Contract changes
