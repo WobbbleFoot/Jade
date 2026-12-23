@@ -122,7 +122,7 @@ describe("Card Detail: the card and the answer toggle", () => {
     for (const action of ["openBrowse", "find", "flagRed", "deleteNote", "undo"] as const)
       bus.register(action, () => void ran.push(action));
     const { onNavigate } = renderDetail({}, undefined, bus);
-    const send = connectKeyPort((await screen.findByTitle("Card, question")) as HTMLIFrameElement);
+    const send = connectKeyPort(await screen.findByTitle<HTMLIFrameElement>("Card, question"));
     send("1", { ctrlKey: true, code: "Digit1" });
     send("Backspace", { ctrlKey: true, code: "Backspace" });
     send("z", { ctrlKey: true, code: "KeyZ" });

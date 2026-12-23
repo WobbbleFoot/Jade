@@ -369,7 +369,7 @@ it("Ctrl+B and Ctrl+F work with the card preview focused, and only they (KEYS-FO
     </CommandBusContext>,
   );
   await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
-  const send = connectKeyPort((await screen.findByTitle("Preview")) as HTMLIFrameElement);
+  const send = connectKeyPort(await screen.findByTitle<HTMLIFrameElement>("Preview"));
   send("1", { ctrlKey: true, code: "Digit1" });
   send("Backspace", { ctrlKey: true, code: "Backspace" });
   send("-");
