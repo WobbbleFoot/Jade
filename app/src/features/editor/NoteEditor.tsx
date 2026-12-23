@@ -3,12 +3,14 @@
  * pins and collapse, the format bar on the active field, and a tag token field with
  * hierarchical suggestions. Used by the Add window (P11.07) and in-context editing (P11.08).
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { SearchField } from "../../design/primitives/SearchField";
+import { useControllableState } from "../../design/primitives/useControllableState";
 import type { MediaApi } from "./engine";
 import type { RecorderEnv } from "./recording/recorder";
 import { FieldEditor } from "./FieldEditor";
 import { STRINGS } from "./strings";
+import { withTypedTags } from "./tags";
 
 export interface FieldSpec {
   name: string;
@@ -26,6 +28,12 @@ export interface NoteEditorProps {
   onValuesChange: (values: string[]) => void;
   tags: readonly string[];
   onTagsChange: (tags: string[]) => void;
+  /**
+   * The tag being typed. It joins `tags` on Space, Enter or blur; a host that saves on a shortcut
+   * holds it here and saves `withTypedTags`, so the last tag is never left out.
+   */
+  tagText?: string | undefined;
+  onTagTextChange?: ((text: string) => void) | undefined;
   /** Every tag in the collection (`a::b` names), for suggestions. */
   allTags?: readonly string[] | undefined;
   /** Sticky flags per field; omit to hide the pins (edit mode). */
@@ -43,8 +51,6 @@ export interface NoteEditorProps {
   focusField?: number | undefined;
   /** Whether a field's dialog (link, formula, recorder) is open. Pass a stable function. */
   onDialogChange?: ((open: boolean) => void) | undefined;
-  /** Whether a tag is half typed: it is in `tags` only once the field is left. Stable function. */
-  onTagDraftChange?: ((draft: boolean) => void) | undefined;
 }
 
 /** `to` is inside the popup (the suggestion list itself included) that `input` controls. */
@@ -81,6 +87,8 @@ export function NoteEditor({
   onValuesChange,
   tags,
   onTagsChange,
+  tagText: tagTextProp,
+  onTagTextChange,
   allTags = [],
   sticky,
   onStickyChange,
@@ -90,17 +98,10 @@ export function NoteEditor({
   fieldsKey,
   focusField,
   onDialogChange,
-  onTagDraftChange,
 }: NoteEditorProps) {
   const [collapsed, setCollapsed] = useState(() => fields.map((f) => f.collapsed === true));
   const [active, setActive] = useState<number | null>(null);
-  const [tagText, setTagText] = useState("");
-  const tagDraft = tagText.trim() !== "";
-  useEffect(() => {
-    if (!tagDraft) return;
-    onTagDraftChange?.(true);
-    return () => onTagDraftChange?.(false);
-  }, [tagDraft, onTagDraftChange]);
+  const [tagText, setTagText] = useControllableState(tagTextProp, "", onTagTextChange);
   const [shownKey, setShownKey] = useState(fieldsKey);
   if (shownKey !== fieldsKey) {
     setShownKey(fieldsKey);
@@ -114,8 +115,8 @@ export function NoteEditor({
   };
 
   const addTags = (text: string) => {
-    const next = text.split(/\s+/).filter((t) => t !== "" && !tags.includes(t));
-    if (next.length > 0) onTagsChange([...tags, ...next]);
+    const next = withTypedTags(tags, text);
+    if (next.length !== tags.length) onTagsChange(next);
     setTagText("");
   };
 

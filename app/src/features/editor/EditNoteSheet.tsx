@@ -23,6 +23,7 @@ import { type Result, useAsync } from "../maintenance/api";
 import { Loading } from "../maintenance/shared";
 import { EDIT_STRINGS as S } from "./edit-strings";
 import { NoteEditor } from "./NoteEditor";
+import { withTypedTags } from "./tags";
 
 export type EditNoteApi = Pick<
   typeof commands,
@@ -148,16 +149,19 @@ function Form({
 }) {
   const [fields, setFields] = useState(initial.note.fields);
   const [tags, setTags] = useState(initial.note.tags);
+  const [tagText, setTagText] = useState("");
   const [status, setStatus] = useState<"idle" | "saving" | "failed" | "conflict">("idle");
   /** What core has: the note as loaded, or as last saved from here. */
   const [stored, setStored] = useState({ fields: initial.note.fields, tags: initial.note.tags });
+  // With the tag still being typed: it is saved too, and closing asks about it.
+  const finalTags = withTypedTags(tags, tagText);
   /** The latest text and tags, for code that runs after a save. */
-  const latest = useRef({ fields, tags });
+  const latest = useRef({ fields, tags: finalTags });
   useLayoutEffect(() => {
-    latest.current = { fields, tags };
-  }, [fields, tags]);
+    latest.current = { fields, tags: withTypedTags(tags, tagText) };
+  }, [fields, tags, tagText]);
 
-  const dirty = differs({ fields, tags }, stored);
+  const dirty = differs({ fields, tags: finalTags }, stored);
   // One question for the sheet (Cancel, Esc) and for its window (close, Quit).
   const leave = useLeaveGuard(dirty, { busy: status === "saving", onDiscard: onClose });
 
@@ -178,7 +182,7 @@ function Form({
       return;
     }
     setStatus("saving");
-    const sent = { fields, tags };
+    const sent = { fields, tags: finalTags };
     // A call that throws failed too: a close would wait for it for ever.
     const r = await api
       .notesUpdate(
@@ -254,6 +258,8 @@ function Form({
         onValuesChange={setFields}
         tags={tags}
         onTagsChange={setTags}
+        tagText={tagText}
+        onTagTextChange={setTagText}
         allTags={initial.tags}
         mediaApi={api}
       />

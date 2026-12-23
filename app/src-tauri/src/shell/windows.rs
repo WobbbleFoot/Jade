@@ -823,33 +823,34 @@ pub(crate) mod tests {
     }
 
     /// OPTIONS-WINDOW b: Quit asks Deck Options, Add, Note Types and Browse, one at a time, then
-    /// main. A mock window never goes away by itself, so each step starts with the windows still open.
+    /// main. A mock window never goes away by itself, so each step starts with the windows still
+    /// open.
     #[test]
     fn quit_asks_the_windows_with_unsaved_work_one_at_a_time_then_main() {
         use super::super::close::{self, Quit};
-        use WindowKind::{Add, Browse, DeckOptions, Main, NoteTypes};
+        use WindowKind::{Add, Browse, DeckOptions, Main, NoteTypes, Settings};
         let steps: [(&[WindowKind], Option<WindowKind>, Quit); 5] = [
             (
-                &[Main, Browse, NoteTypes, Add, DeckOptions],
+                &[Main, Settings, Browse, NoteTypes, Add, DeckOptions],
                 None,
                 Quit::Asks(DeckOptions),
             ),
             (
-                &[Main, Browse, NoteTypes, Add, DeckOptions],
+                &[Main, Settings, Browse, NoteTypes, Add, DeckOptions],
                 Some(DeckOptions),
                 Quit::Asks(Add),
             ),
             (
-                &[Main, Browse, NoteTypes, Add],
+                &[Main, Settings, Browse, NoteTypes, Add],
                 Some(Add),
                 Quit::Asks(NoteTypes),
             ),
             (
-                &[Main, Browse, NoteTypes],
+                &[Main, Settings, Browse, NoteTypes],
                 Some(NoteTypes),
                 Quit::Asks(Browse),
             ),
-            (&[Main, Browse], Some(Browse), Quit::ClosesMain),
+            (&[Main, Settings, Browse], Some(Browse), Quit::ClosesMain),
         ];
         for (open, gone, expected) in steps {
             let app = mock_app();
