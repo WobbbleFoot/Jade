@@ -51,10 +51,11 @@ pub async fn profiles_open(
 }
 
 /// Tells every window that another profile, or a restored collection, is now open so each drops
-/// its cached queries (CCR-15). Emitted by `profiles_open` on a real change; the collection
+/// its cached queries (CCR-15), and forgets which decks windows were opened for. Emitted by `profiles_open` on a real change; the collection
 /// restore (`import_colpkg`, P08.05) calls it after it has reopened the collection.
 pub(crate) fn announce_switched(app: &tauri::AppHandle, profile: String) {
     use tauri_specta::Event;
+    crate::shell::windows::forget_targets(app);
     if let Err(err) = (crate::events::ProfileSwitchedEvent { profile }).emit(app) {
         eprintln!("profile_switched emit failed: {err}");
     }

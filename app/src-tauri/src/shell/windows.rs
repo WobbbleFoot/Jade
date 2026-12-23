@@ -119,11 +119,14 @@ pub(crate) fn on_loop<R: Runtime, T: Send + 'static>(
 pub struct Targets(Mutex<HashMap<WindowKind, DeckId>>);
 
 impl Targets {
+    /// Only Add and Deck Options are opened for a deck; for any other window it means nothing.
     fn set(&self, kind: WindowKind, deck: Option<DeckId>) {
         if let Ok(mut targets) = self.0.lock() {
             match deck {
-                Some(deck) => targets.insert(kind, deck),
-                None => targets.remove(&kind),
+                Some(deck) if matches!(kind, WindowKind::Add | WindowKind::DeckOptions) => {
+                    targets.insert(kind, deck)
+                }
+                _ => targets.remove(&kind),
             };
         }
     }
@@ -151,7 +154,17 @@ pub fn open_for<R: Runtime>(
     Ok(window)
 }
 
-/// The deck the window labelled `caller` was last opened for.
+/// Forgets every target: another collection is open, where the same id is another deck or none.
+pub fn forget_targets<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(targets) = app.try_state::<Targets>()
+        && let Ok(mut targets) = targets.0.lock()
+    {
+        targets.clear();
+    }
+}
+
+/// The deck the window labelled `caller` was last opened for. It may be deleted since: the page
+/// treats an unknown deck as none.
 pub fn target<R: Runtime>(app: &AppHandle<R>, caller: &str) -> Option<DeckId> {
     let kind = WindowKind::ALL.into_iter().find(|k| label(*k) == caller)?;
     app.try_state::<Targets>()?.get(kind)
@@ -704,6 +717,13 @@ mod tests {
         assert_eq!(add.load(SeqCst), 2, "an open page is told each time");
         assert_eq!(options.load(SeqCst), 0, "and no other window is");
         assert_eq!(target(handle, "deck-options"), Some(DeckId(9)));
+
+        // A window that shows no deck stores none.
+        open_for(handle, WindowKind::Browse, Some(DeckId(7))).unwrap();
+        assert_eq!(target(handle, "browse"), None);
+        // Another profile, or a restored collection: the ids mean something else there.
+        forget_targets(handle);
+        assert_eq!(target(handle, "deck-options"), None);
     }
 
     /// OPTIONS-WINDOW b: Quit asks Deck Options, Add and Note Types, one at a time, then main. A

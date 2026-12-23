@@ -168,6 +168,73 @@ describe("Quit (shell/close.rs waits for this window)", () => {
     expect(cancelQuit).not.toHaveBeenCalled();
   });
 
+  // The question is open for a move inside the window when Quit (or the title bar) asks to close.
+  it("a close asked for while the question is open is what Discard then does", async () => {
+    const move = vi.fn();
+    render(<Page unsaved />);
+    await listening();
+    act(() => {
+      leaving(move);
+    });
+    await close();
+    expect(question()).toHaveLength(1);
+    await press("Discard");
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+    expect(move).not.toHaveBeenCalled();
+    expect(cancelQuit).not.toHaveBeenCalled();
+  });
+
+  it("Keep then drops both the move and the quit, and the next close is an ordinary one", async () => {
+    const move = vi.fn();
+    render(<Page unsaved />);
+    await listening();
+    act(() => {
+      leaving(move);
+    });
+    await close();
+    await press("Keep");
+    expect(cancelQuit).toHaveBeenCalledOnce();
+    expect(move).not.toHaveBeenCalled();
+    expect(win.closed).toBe(false);
+    await close();
+    expect(question()).toHaveLength(1);
+    await press("Discard");
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+    expect(cancelQuit).toHaveBeenCalledOnce();
+  });
+
+  it("a move asked for after a close doesn't replace the close", async () => {
+    const move = vi.fn();
+    render(<Page unsaved />);
+    await listening();
+    await close();
+    act(() => {
+      leaving(move);
+    });
+    await press("Discard");
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it("a close that fails after Discard drops the quit: the window is still here", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    win.refuseClose = true;
+    render(<Page unsaved />);
+    await listening();
+    await close();
+    await press("Discard");
+    await waitFor(() => {
+      expect(cancelQuit).toHaveBeenCalledOnce();
+    });
+    error.mockRestore();
+  });
+
   it("a shell that refuses is reported, and the page stays as it is", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     cancelQuit.mockRejectedValueOnce(new Error("no"));

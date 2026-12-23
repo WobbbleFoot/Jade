@@ -3,7 +3,8 @@
  * `useLeaveGuard`; whatever would throw the page away (another screen, another item, closing the
  * window) goes through `leaving`, or, for the window, through the close request held here.
  *
- * The page shows its own question. One is open at a time: what is asked for meanwhile is dropped.
+ * The page shows its own question. One is open at a time: a move asked for meanwhile is dropped,
+ * and a close takes the place of the move it was opened for (Quit waits for this window to go).
  *
  * Closing needs no permission to destroy the window (only main may, capability_lock.rs): the
  * request is prevented, and once the user has agreed the page stops listening and asks to close
@@ -108,16 +109,18 @@ export function useLeaveGuard(
     const ask = (go: Go) => {
       setAsked((already) => already ?? { go });
     };
+    const close = () => {
+      held
+        .release()
+        .then(async () => (await currentWindow())?.close())
+        .catch((error: unknown) => {
+          console.error("could not close the window", error);
+          setRound((n) => n + 1);
+          cancelQuit();
+        });
+    };
     const held = holdClose(() => {
-      ask(() => {
-        held
-          .release()
-          .then(async () => (await currentWindow())?.close())
-          .catch((error: unknown) => {
-            console.error("could not close the window", error);
-            setRound((n) => n + 1);
-          });
-      });
+      setAsked((already) => (already?.go === close ? already : { go: close }));
     });
     guard = ask;
     const off = () => {
