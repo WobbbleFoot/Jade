@@ -24,6 +24,9 @@ import {
 } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
+import { connectKeyPort } from "../../card-frame/test-key-port";
+import { commandBus } from "../../platform";
+import { fakeRendered } from "../study/test-fixtures";
 import { STRINGS } from "../editor/strings";
 import { saveOpenEditors } from "../editor/useAutosave";
 import type { BrowserApi } from "./api";
@@ -817,6 +820,41 @@ describe("bulk keys from the inspector's editor (KEYS-GUARD)", { timeout: 30_000
     await settle();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(w.browserToggleMark).not.toHaveBeenCalled();
+  });
+});
+
+describe("keys from the inspector's card preview (KEYS-FOLLOWUP)", { timeout: 30_000 }, () => {
+  it("Ctrl+F goes to the search box, Ctrl+B to the app, and nothing else does anything", async () => {
+    const dispatch = vi.spyOn(commandBus, "dispatch");
+    const w = world();
+    w.api.renderCard = () => ok(fakeRendered(1));
+    const { inspector } = await mount(w);
+    fireEvent.click(within(inspector).getByRole("tab", { name: "Preview" }));
+    await settle();
+    const send = connectKeyPort(inspector.querySelector("iframe"));
+    const search = screen.getByRole("combobox", { name: "Search cards" });
+    for (const [key, code] of [
+      ["1", "Digit1"],
+      ["Backspace", "Backspace"],
+      ["z", "KeyZ"],
+      ["j", "KeyJ"],
+    ] as const)
+      send(key, { ctrlKey: true, code });
+    for (const key of ["-", "f", " ", "1"]) send(key);
+    expect(dispatch).not.toHaveBeenCalled();
+    // Not behind a dialog.
+    const sheet = document.createElement("div");
+    sheet.setAttribute("role", "dialog");
+    document.body.append(sheet);
+    send("f", { ctrlKey: true, code: "KeyF" });
+    sheet.remove();
+    expect(search).not.toHaveFocus();
+    send("f", { ctrlKey: true, code: "KeyF" });
+    expect(search).toHaveFocus();
+    expect(dispatch).not.toHaveBeenCalled();
+    send("b", { ctrlKey: true, code: "KeyB" });
+    expect(dispatch.mock.calls).toEqual([["openBrowse", "keyboard"]]);
+    dispatch.mockRestore();
   });
 });
 

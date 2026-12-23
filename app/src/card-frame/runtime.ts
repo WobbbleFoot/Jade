@@ -410,11 +410,11 @@ export function createFrameRuntime({
   }
 
   /**
-   * Which of the app's two chords that work even in the type-answer box this is: Mod+B (Browse) or
-   * Mod+F (Find). Letters as in the app's `eventKey` (platform/shortcuts.ts), which the frame may
-   * not import. The host decides again what a key may do (`frameActionForKey`).
+   * Which of the app's chords that work even in the type-answer box this is: Mod+B (Browse), Mod+F
+   * (Find) or a flag's, Mod+1 to Mod+7. Letters as in the app's `eventKey` (platform/shortcuts.ts),
+   * which the frame may not import. The host decides again what a key may do (`frameActionForKey`).
    */
-  function appChord(event: KeyboardEvent): "B" | "F" | null {
+  function appChord(event: KeyboardEvent): "B" | "F" | "flag" | null {
     const mac = current?.platform === "mac";
     const mod = mac ? event.metaKey : event.ctrlKey;
     const other = mac ? event.ctrlKey : event.metaKey;
@@ -422,7 +422,11 @@ export function createFrameRuntime({
     const letter = /^[a-z]$/i.test(event.key)
       ? event.key.toUpperCase()
       : /^Key([A-Z])$/.exec(event.code)?.[1];
-    return letter === "B" || letter === "F" ? letter : null;
+    if (letter) return letter === "B" || letter === "F" ? letter : null;
+    // The digit typed, or its place in the row; never the numpad's place (End without Num Lock).
+    const { key, code } = event;
+    const typed = key.length === 1 && key >= "1" && key <= "7";
+    return typed || (code.length === 6 && code >= "Digit1" && code <= "Digit7") ? "flag" : null;
   }
 
   function onKey(event: KeyboardEvent): void {

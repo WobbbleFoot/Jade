@@ -89,7 +89,7 @@ export type FrameToHost =
   /**
    * A real (trusted) key pressed while the frame has focus and no text field is focused (P11.04),
    * so the reviewer stays keyboard-complete after a click into the card; from the type-answer box
-   * only Mod+B and Mod+F (KEYS-GUARD). F4: sent ONLY over the
+   * only Mod+B, Mod+F and Mod+1 to Mod+7 (KEYS-GUARD). F4: sent ONLY over the
    * frame's private MessagePort (handed over in the first `ready`); a `key` posted on the window
    * is forgeable by card JS and the host ignores it.
    */

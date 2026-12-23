@@ -28,7 +28,10 @@ export function registerDefaultHandlers(
       MenuAction,
       NonNullable<(typeof WINDOW_ACTIONS)[MenuAction]>,
     ][]
-  ).map(([action, kind]) => bus.register(action, () => openWindow(kind)));
+  ).map(([action, kind]) =>
+    // Deck Options shows the current deck, which an open sheet covers.
+    bus.register(action, () => openWindow(kind), { underSheet: action !== "openDeckOptions" }),
+  );
   // View › Zoom in every window, under any screen's own handler.
   cleanups.push(registerZoomHandlers(bus, { platform }));
   return () => {

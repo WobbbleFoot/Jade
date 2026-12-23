@@ -9,6 +9,7 @@
  */
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useFrameChords } from "../../app-frame/useFrameChords";
 import { CardFrame } from "../../card-frame/CardFrame";
 import { Button } from "../../design/primitives/Button";
 import { Disclosure } from "../../design/primitives/Disclosure";
@@ -115,6 +116,7 @@ export function CardDetail({
   const Heading = ({ 1: "h1", 2: "h2", 3: "h3", 4: "h4" } as const)[headingLevel];
   const Inner = ({ 1: "h2", 2: "h3", 3: "h4", 4: "h5" } as const)[headingLevel];
   const { resolved } = useAppearance();
+  const chord = useFrameChords();
   const root = useRef<HTMLDivElement>(null);
   const [answerOf, setAnswerOf] = useState<CardId | null>(null);
   const answer = answerOf === cardId;
@@ -256,6 +258,7 @@ export function CardDetail({
             title={answer ? STRINGS.card.answerTitle : STRINGS.card.questionTitle}
             className="min-h-32"
             onKey={(k) => {
+              chord(k);
               if (!k.ctrlKey && !k.metaKey && !k.altKey && !k.shiftKey) arrow(k.key);
             }}
           />

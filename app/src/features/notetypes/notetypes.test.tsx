@@ -1,10 +1,13 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { CommandBusContext } from "../../app-frame/useActionHandlers";
+import { connectKeyPort } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import { errorSentence } from "../../i18n/errors";
 import { type AppError, commands, type Notetype, type Value } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
+import { createCommandBus } from "../../platform";
 import shipped from "../../platform/features.json";
 import type { NotetypesApi } from "./api";
 import { NotetypesManager } from "./NotetypesManager";
@@ -353,6 +356,27 @@ describe("note type detail", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Couldn’t save the note type")).toBeInTheDocument();
   });
+});
+
+it("Ctrl+B and Ctrl+F work with the card preview focused, and only they (KEYS-FOLLOWUP)", async () => {
+  const bus = createCommandBus();
+  const ran: string[] = [];
+  for (const action of ["openBrowse", "find", "flagRed", "deleteNote", "buryCard"] as const)
+    bus.register(action, () => void ran.push(action));
+  renderThemed(
+    <CommandBusContext value={bus}>
+      <NotetypesManager />
+    </CommandBusContext>,
+  );
+  await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
+  const send = connectKeyPort((await screen.findByTitle("Preview")) as HTMLIFrameElement);
+  send("1", { ctrlKey: true, code: "Digit1" });
+  send("Backspace", { ctrlKey: true, code: "Backspace" });
+  send("-");
+  expect(ran).toEqual([]);
+  send("b", { ctrlKey: true, code: "KeyB" });
+  send("f", { ctrlKey: true, code: "KeyF" });
+  expect(ran).toEqual(["openBrowse", "find"]);
 });
 
 describe("Cards tab preview of blank fields (CARDSTAB-PREVIEW-FILL)", () => {
