@@ -252,6 +252,45 @@ describe("cloze around a whole field", () => {
     );
   });
 
+  // Both markers take only the formats that cover the whole cloze, so none starts or ends inside it.
+  it.each([
+    ["<b>a</b> b", "{{c1::<b>a</b> b}}"],
+    ["a <b>b</b>", "{{c1::a <b>b</b>}}"],
+    ["<b>a</b><div>b</div>", "{{c1::<b>a</b><div>b</div>}}"],
+    ["<b>a</b><div><b>b</b></div>", "{{c1::<b>a</b><div><b>b</b></div>}}"],
+    [
+      '<span style="color: red;">Paris</span> is',
+      '{{c1::<span style="color: red;">Paris</span> is}}',
+    ],
+    ['<a href="https://a.example">a</a> b', '{{c1::<a href="https://a.example">a</a> b}}'],
+    ["<b>a</b> <b>b</b>", "{{c1::<b>a</b> <b>b</b>}}"],
+    ["<b><i>a</i> b</b>", "<b>{{c1::<i>a</i> b}}</b>"],
+    ["<i><b>a</b></i><b> b</b>", "{{c1::<i><b>a</b></i><b> b</b>}}"],
+    ["<b>a</b> b<br>", "{{c1::<b>a</b> b}}<br>"],
+  ])("select all in %j keeps the formatting whole", (html, expected) => {
+    const editor = make(html);
+    selectAll(editor);
+    editor.commands.wrapCloze();
+    expect(getFieldHtml(editor)).toBe(expected);
+  });
+
+  it.each([
+    ["a <b>bold</b>", "bold", "bold", "a <b>{{c1::bold}}</b>"],
+    ["<b>one two</b> three four", "two", "three", "<b>one </b>{{c1::<b>two</b> three}} four"],
+    ["one two <b>three four</b>", "two", "three", "one {{c1::two <b>three</b>}}<b> four</b>"],
+    [
+      "<div><b>ab</b></div><div>cd</div>",
+      "b",
+      "c",
+      "<div><b>a</b>{{c1::<b>b</b></div><div>c}}d</div>",
+    ],
+  ])("a part of %j, from %j to %j, keeps the formatting whole", (html, from, to, expected) => {
+    const editor = make(html);
+    select(editor, from, to);
+    editor.commands.wrapCloze();
+    expect(getFieldHtml(editor)).toBe(expected);
+  });
+
   it("one selected table between two lines of text", () => {
     const editor = make(`a${TABLE}b`);
     const pos = editor.state.doc.firstChild?.nodeSize ?? 0;

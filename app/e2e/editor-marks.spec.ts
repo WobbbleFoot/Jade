@@ -122,6 +122,15 @@ test("select all, then Cloze: one cloze around the text, the caret after it", as
   expect(await stored(page)).toBe("{{c1::Paris}}!");
 });
 
+test("select all, then Cloze: a bold first word stays whole inside the cloze", async ({ page }) => {
+  const mod = await open(page, "<b>Paris</b> is the capital");
+  await move(page, "End");
+  await page.keyboard.press(`${mod}+a`);
+  await page.keyboard.press(`${mod}+Shift+c`);
+  await page.keyboard.type("!");
+  expect(await stored(page)).toBe("{{c1::<b>Paris</b> is the capital}}!");
+});
+
 test("a new cloze counts the one inside a formula", async ({ page }) => {
   const mod = await open(page, "\\({{c1::x}}\\) y");
   await move(page, "End");

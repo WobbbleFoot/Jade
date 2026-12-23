@@ -6,7 +6,7 @@
  * for "new number" (⌘⇧C), or unchanged for "same number" (⌥⌘⇧C); never below 1.
  */
 import { Extension } from "@tiptap/core";
-import type { Node as PMNode, ResolvedPos } from "@tiptap/pm/model";
+import { Mark, type Node as PMNode, type ResolvedPos } from "@tiptap/pm/model";
 import { Selection } from "@tiptap/pm/state";
 import { tagOfItem } from "./schema";
 import { serializeFieldDoc } from "./serialize";
@@ -76,6 +76,22 @@ function trimBreak(doc: PMNode, from: number, to: number): { from: number; to: n
   return { from, to: trailing ? to - 1 : to };
 }
 
+/**
+ * The marks both markers get: those that cover the whole cloze, so that no formatting starts
+ * outside it and ends inside, or the other way round. None when it runs over several blocks.
+ */
+function clozeMarks(doc: PMNode, from: number, to: number): readonly Mark[] {
+  const $from = doc.resolve(from);
+  if (from === to) return $from.marks();
+  if (!$from.parent.inlineContent || !$from.sameParent(doc.resolve(to))) return Mark.none;
+  const inside: PMNode[] = [];
+  doc.nodesBetween(from, to, (node) => {
+    if (node.isInline) inside.push(node);
+  });
+  const covers = (mark: Mark) => inside.every((node) => mark.isInSet(node.marks));
+  return inside[0]?.marks.filter(covers) ?? Mark.none;
+}
+
 export interface FieldClozeOptions {
   /** HTML of the note's *other* fields, so numbering spans the whole note. */
   otherFields: () => readonly string[];
@@ -97,11 +113,11 @@ export const FieldCloze = Extension.create<FieldClozeOptions>({
           const n = nextClozeNumber([own, ...this.options.otherFields()], options?.same === true);
           const { from, to } = clozeRange(state.selection);
           const open = `{{c${String(n)}::`;
-          const marksAt = (pos: number) => state.doc.resolve(pos).marks();
+          const marks = clozeMarks(state.doc, from, to);
           const before = tr.mapping.maps.length;
           // Closing marker first so `from` stays valid.
-          tr.insert(to, state.schema.text("}}", marksAt(to)));
-          tr.insert(from, state.schema.text(open, marksAt(from)));
+          tr.insert(to, state.schema.text("}}", marks));
+          tr.insert(from, state.schema.text(open, marks));
           // Caret: inside an empty cloze, else after the closing braces.
           const caret = from === to ? from + open.length : tr.mapping.slice(before).map(to);
           tr.setSelection(Selection.near(tr.doc.resolve(caret), -1));
