@@ -373,7 +373,7 @@ describe("a filtered deck that would be empty", () => {
     const user = userEvent.setup();
     const forgot = await screen.findByRole("radio", { name: STRINGS.custom.kinds.forgot });
     await user.click(forgot);
-    await user.click(screen.getByRole("button", { name: STRINGS.custom.apply }));
+    await user.click(screen.getByRole("button", { name: STRINGS.custom.applyBuild }));
     return { onOpenChange, forgot };
   };
   const save = async (deckId: number, error: unknown) => {

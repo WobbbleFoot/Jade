@@ -6,7 +6,7 @@
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { Alert } from "../../design/primitives/Dialog";
 import { MenuItem, MenuSeparator, Submenu } from "../../design/primitives/Menu";
-import type { Flag, NoteId, Notetype } from "../../ipc/bindings";
+import type { BrowserMode, Flag, NoteId, Notetype } from "../../ipc/bindings";
 import { isEditableTarget, modalOpen } from "../../platform/bus";
 import { ACTIONS } from "./actions-strings";
 import {
@@ -41,6 +41,7 @@ type DialogKind =
 
 export interface BulkActionsProps {
   api: BulkApi;
+  mode: BrowserMode;
   /** How many rows are selected (the ids are resolved only when an action runs). */
   selectedCount: number;
   /** The search generation the selection was made in (and the actions will be run against). */
@@ -67,6 +68,7 @@ export interface BulkActionsProps {
 
 export function useBulkActions({
   api,
+  mode,
   selectedCount,
   generation,
   resolve,

@@ -345,6 +345,7 @@ export function Browser({
 
   const bulk = useBulkActions({
     api: bulkApi,
+    mode: t.query.mode,
     selectedCount,
     generation: t.generation,
     resolve: resolveSelection,
