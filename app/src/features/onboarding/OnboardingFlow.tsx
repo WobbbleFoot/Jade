@@ -66,6 +66,14 @@ export function OnboardingFlow({
     pressed.current = null;
   }, [step]);
 
+  /**
+   * Each step puts focus on its next button, so a held Return would run through the slides and
+   * into "Import a deck": only its first press counts.
+   */
+  const ignoreHeldReturn = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && e.repeat) e.preventDefault();
+  };
+
   const finish = async (choice: OnboardingChoice) => {
     await api.configSetJson(ONBOARDING_DONE_KEY, true, true).catch(() => null);
     setStep(0);
@@ -102,6 +110,7 @@ export function OnboardingFlow({
       key="back-to-slides"
       variant="plain"
       disabled={busy}
+      onKeyDown={ignoreHeldReturn}
       onClick={(e) => {
         goTo(LAST - 1, e.currentTarget);
       }}
@@ -113,6 +122,7 @@ export function OnboardingFlow({
       <Button
         variant="plain"
         className="me-auto"
+        onKeyDown={ignoreHeldReturn}
         onClick={(e) => {
           goTo(LAST, e.currentTarget);
         }}
@@ -122,6 +132,7 @@ export function OnboardingFlow({
       {step > 0 && (
         <Button
           variant="plain"
+          onKeyDown={ignoreHeldReturn}
           onClick={(e) => {
             goTo(step - 1, e.currentTarget);
           }}
@@ -132,6 +143,7 @@ export function OnboardingFlow({
       <Button
         ref={start}
         variant="primary"
+        onKeyDown={ignoreHeldReturn}
         onClick={(e) => {
           goTo(step + 1, e.currentTarget);
         }}
@@ -145,6 +157,7 @@ export function OnboardingFlow({
   const [active, setActive] = useState(0);
   /** Roving focus over the three choices: Up/Down/Home/End move, Tab leaves the group. */
   const onChoiceKey = (e: React.KeyboardEvent) => {
+    ignoreHeldReturn(e);
     const count = 3;
     let next: number | null = null;
     if (e.key === "ArrowDown" || e.key === "ArrowRight") next = (active + 1) % count;

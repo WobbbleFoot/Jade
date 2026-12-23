@@ -1,5 +1,5 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { ONBOARDING_SECTIONS } from "./gallery";
@@ -325,6 +325,25 @@ describe("Onboarding focus", () => {
     await user.keyboard("{Enter}");
     expect(button("Import a deck")).toHaveFocus();
     expect(button("Import a deck").tabIndex).toBe(0);
+  });
+
+  // Focus waits on the next step's button, so a held Return must not press that one too: it would
+  // run through the slides and into "Import a deck".
+  it("a held Return presses each button once: its repeats do nothing", async () => {
+    const { user } = setup();
+    const repeat = (name: string) =>
+      fireEvent.keyDown(button(name), { key: "Enter", repeat: true });
+    await slide("Remember more, review less");
+    // `false`: the default action, the browser's click, was prevented.
+    expect(fireEvent.keyDown(button("Next"), { key: "Enter" })).toBe(true);
+    expect(repeat("Next")).toBe(false);
+    expect(repeat("Skip")).toBe(false);
+    await user.click(button("Next"));
+    expect(repeat("Back")).toBe(false);
+    await user.click(button("Skip"));
+    for (const name of ["Import a deck", "Try the sample deck", "Start empty", "Back"])
+      expect(repeat(name), name).toBe(false);
+    expect(fireEvent.keyDown(button("Import a deck"), { key: "Enter" })).toBe(true);
   });
 
   it("Skip goes to the first choice", async () => {
