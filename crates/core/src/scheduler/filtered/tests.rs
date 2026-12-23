@@ -531,6 +531,60 @@ fn custom_study_reuses_an_anki_session_deck() {
     );
 }
 
+/// Audit #11, Anki filtered/mod.rs `add_or_update_filtered_deck_inner`: the built deck becomes the
+/// current one, so Study studies it; one undo takes both back. A refused build changes nothing.
+#[test]
+fn a_custom_study_session_becomes_the_current_deck() {
+    let mut f = fixture();
+    let other = f.col.add_deck("Other").unwrap().output;
+    f.col.set_current_deck(other).unwrap();
+
+    let nothing = CustomStudyRequest::ForgotDays(1);
+    f.col.custom_study(f.home, nothing).unwrap_err();
+    assert_eq!(f.col.current_deck_id().unwrap(), other, "no deck was built");
+    f.col
+        .custom_study(f.home, CustomStudyRequest::NewLimitDelta(5))
+        .unwrap();
+    assert_eq!(f.col.current_deck_id().unwrap(), other, "limits only");
+
+    let out = f
+        .col
+        .custom_study(f.home, CustomStudyRequest::PreviewDays(1))
+        .unwrap();
+    let session = f.col.get_deck_by_name("Custom Study Session");
+    let session = session.unwrap().unwrap().id;
+    assert_eq!(f.col.current_deck_id().unwrap(), session);
+    assert!(out.changes.config && out.changes.study_queues);
+    let queued = f.col.get_queued_cards(10, false).unwrap();
+    let ids: Vec<CardId> = queued.cards.iter().map(|q| q.card.id).collect();
+    assert_eq!(ids, vec![f.new.id], "Study studies the session's card");
+
+    f.col.undo().unwrap();
+    assert_eq!(f.col.current_deck_id().unwrap(), other);
+
+    // The next session reuses the deck, and makes it current again.
+    f.col.redo().unwrap();
+    f.col.set_current_deck(other).unwrap();
+    f.col
+        .custom_study(f.home, CustomStudyRequest::PreviewDays(1))
+        .unwrap();
+    assert_eq!(f.col.current_deck_id().unwrap(), session);
+}
+
+/// Anki `custom_study_defaults`: `deck.normal()?`. The sheet reads the reason.
+#[test]
+fn custom_study_has_no_defaults_for_a_filtered_deck() {
+    let mut f = fixture();
+    let cfg = config("deck:Home", 100, FilteredSearchOrder::Added, true);
+    let filtered = create(&mut f.col, "Cram", cfg);
+    let err = f.col.custom_study_defaults(filtered).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    assert_eq!(
+        err.details,
+        Some(serde_json::json!({ "reason": "normalDeckRequired" }))
+    );
+}
+
 /// Anki 26.09.4 search text of a cram: the kind's term, the deck, then the tag terms; groups
 /// only for two or more tags (checked in `tools/parity` `custom_study/kinds`).
 #[test]

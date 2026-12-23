@@ -171,8 +171,8 @@ function refuse(message: string, reason: string): never {
 }
 
 /** Makes a command fail with an `AppError` (resolves to `{ status: "error", error }`). */
-export function fail(kind: AppErrorKind, message: string): never {
-  const error: AppError = { kind, message };
+export function fail(kind: AppErrorKind, message: string, details?: Value): never {
+  const error: AppError = { kind, message, ...(details !== undefined && { details }) };
   // tauri-specta treats non-Error rejections as typed command errors.
   // eslint-disable-next-line @typescript-eslint/only-throw-error
   throw error;
@@ -957,21 +957,59 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
           name: deck.name,
           kind: { filtered: deck.config },
         });
-      return op(store, "buildFilteredDeck", id, "decks", "cards", "studyQueues");
+      store.currentDeckId = id;
+      return op(store, "buildFilteredDeck", id, "decks", "cards", "config", "studyQueues");
     },
     schedulerFilteredRebuild: () => op(store, "buildFilteredDeck", 0, "cards", "studyQueues"),
     schedulerFilteredEmpty: ({ deckId }) =>
       store.cards.some((c) => c.deckId === deckId)
         ? op(store, "emptyFilteredDeck", null, "cards", "studyQueues")
         : unchanged("emptyFilteredDeck", null),
-    schedulerCustomStudyDefaults: () => ({
-      extendNew: 0,
-      extendReview: 0,
-      availableNew: 12,
-      availableReview: 40,
-      tags: store.tags,
-    }),
-    schedulerCustomStudy: () => op(store, "buildFilteredDeck", null, "decks", "studyQueues"),
+    schedulerCustomStudyDefaults: ({ deckId }) => {
+      if ("filtered" in requireDeck(store, deckId).kind)
+        fail("InvalidInput", "custom study needs a normal deck", { reason: "normalDeckRequired" });
+      return {
+        extendNew: 0,
+        extendReview: 0,
+        availableNew: 12,
+        availableReview: 40,
+        tags: store.tags,
+      };
+    },
+    // Like core: a limit change leaves the current deck alone; the other choices move cards (here
+    // the deck's due ones, whatever was asked) into the session deck and make it current.
+    schedulerCustomStudy: ({ deckId, request }) => {
+      if ("newLimitDelta" in request || "reviewLimitDelta" in request)
+        return op(store, "updateDeck", null, "decks", "studyQueues");
+      const name = "Custom Study Session";
+      const home = requireDeck(store, deckId);
+      const cards = dueCards(store, childIds(store, deckId));
+      if (cards.length === 0) fail("InvalidInput", "no cards matched the search");
+      let session = store.decks.find((d) => d.name === name);
+      if (!session) {
+        session = {
+          ...structuredClone(home),
+          id: newId(),
+          name,
+          kind: {
+            filtered: {
+              reschedule: true,
+              searchTerms: [{ search: `deck:"${home.name}"`, limit: 99_999, order: "random" }],
+              previewAgainSecs: 60,
+              previewHardSecs: 600,
+              previewGoodSecs: 0,
+            },
+          },
+        };
+        store.decks.push(session);
+      }
+      for (const card of cards) {
+        card.originalDeckId = card.deckId;
+        card.deckId = session.id;
+      }
+      store.currentDeckId = session.id;
+      return op(store, "buildFilteredDeck", null, "decks", "cards", "config", "studyQueues");
+    },
     schedulerFsrsComputeParams: () => ({ params: [], fsrsItems: 0, notEnoughData: true }),
     schedulerFsrsEvaluate: () => ({ logLoss: 0.31, rmseBins: 0.042 }),
     schedulerFsrsRecompute: () => op(store, "updateMemoryStates", store.cards.length, "cards"),
@@ -1016,14 +1054,14 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       };
     },
     studyDeckTree: () => treeWithCounts(store),
-    studyCongratsInfo: () => ({
+    studyCongratsInfo: ({ deckId }) => ({
       learnRemaining: 0,
       secsUntilNextLearn: 0,
       reviewRemaining: false,
       newRemaining: false,
       haveSchedBuried: false,
       haveUserBuried: false,
-      isFilteredDeck: false,
+      isFilteredDeck: "filtered" in requireDeck(store, deckId ?? store.currentDeckId).kind,
       nextDayAt: NOW_SECS + 6 * 3600,
       nextDayWhen: "tomorrow",
     }),

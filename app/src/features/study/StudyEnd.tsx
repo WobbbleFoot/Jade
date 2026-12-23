@@ -237,7 +237,8 @@ export function StudyEnd({
       {S.backToday}
     </Button>
   );
-  const customStudy = onCustomStudy && (
+  // Custom Study needs a normal deck: a filtered one, its own session included, has no link (Anki).
+  const customStudy = onCustomStudy && congrats?.isFilteredDeck !== true && (
     <Button variant="plain" size="md" onClick={onCustomStudy}>
       {S.customStudy}
     </Button>

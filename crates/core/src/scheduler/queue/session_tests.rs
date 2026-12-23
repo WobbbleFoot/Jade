@@ -1980,6 +1980,8 @@ fn kept_missing_ids_do_not_cross_into_a_filtered_deck() {
         })
         .unwrap()
         .output;
+    // Building it made it current (Anki filtered/mod.rs:182): S is studied first.
+    f.col.set_current_deck(home).unwrap();
     keep_a_missing_answer(&mut f);
     f.col.set_current_deck(filtered).unwrap();
     let fetched = f.col.get_queued_cards(10, false).unwrap();

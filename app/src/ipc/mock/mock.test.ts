@@ -143,6 +143,22 @@ describe("mock backend", () => {
     expect(store.config.get("pins")).toBe(1);
   });
 
+  it("Custom Study makes the deck it builds current, as core does, and refuses a filtered one", async () => {
+    const store = installMockIpc();
+    await commands.schedulerCustomStudy(1002, { newLimitDelta: 5 });
+    expect(store.currentDeckId).toBe(1);
+    await commands.schedulerCustomStudy(1002, { reviewAheadDays: 1 });
+    const session = store.decks.find((d) => d.name === "Custom Study Session");
+    expect(store.currentDeckId).toBe(session?.id);
+    const queued = await commands.studyQueuedCards("currentDeck", 10, false);
+    if (queued.status !== "ok") throw new Error("no queue");
+    expect(queued.data.cards[0]?.card.originalDeckId).toBe(1002);
+    expect(await commands.schedulerCustomStudyDefaults(store.currentDeckId)).toMatchObject({
+      status: "error",
+      error: { details: { reason: "normalDeckRequired" } },
+    });
+  });
+
   it("study queue cards carry states and button intervals", async () => {
     installMockIpc();
     await commands.decksSetCurrent(1002);

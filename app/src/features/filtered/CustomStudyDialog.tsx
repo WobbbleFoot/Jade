@@ -46,6 +46,16 @@ export function CustomStudyDialog(props: CustomStudyDialogProps) {
   return props.open ? <Body {...props} /> : null;
 }
 
+/** Core refuses a filtered deck (as Anki does), such as the session Custom Study built. */
+function needsNormalDeck({ details }: AppError): boolean {
+  return (
+    typeof details === "object" &&
+    details !== null &&
+    !Array.isArray(details) &&
+    details["reason"] === "normalDeckRequired"
+  );
+}
+
 const initialAmount = (kind: StudyKind, d: CustomStudyDefaults): number =>
   kind === "newLimit"
     ? d.extendNew || 10
@@ -118,7 +128,9 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
   };
 
   let body: React.ReactNode;
-  if (load.state === "error") {
+  if (load.state === "error" && needsNormalDeck(load.error)) {
+    body = <EmptyState {...S.normalDeckRequired} />;
+  } else if (load.state === "error") {
     body = (
       <EmptyState
         title={S.loadFailed}

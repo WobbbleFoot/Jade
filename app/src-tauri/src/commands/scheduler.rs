@@ -309,6 +309,14 @@ pub async fn scheduler_custom_study_defaults(
     with_col(&state, move |col| col.custom_study_defaults(deck_id)).await
 }
 
+pub(crate) async fn custom_study_impl(
+    state: &AppState,
+    deck_id: DeckId,
+    request: CustomStudyRequest,
+) -> Result<OpOutput<()>, AppError> {
+    with_col(state, move |col| col.custom_study(deck_id, request)).await
+}
+
 /// Applies Custom Study. (core step P12.01)
 #[tauri::command]
 #[specta::specta]
@@ -318,7 +326,7 @@ pub async fn scheduler_custom_study(
     deck_id: DeckId,
     request: CustomStudyRequest,
 ) -> Result<OpOutput<()>, AppError> {
-    let out = with_col(&state, move |col| col.custom_study(deck_id, request)).await?;
+    let out = custom_study_impl(&state, deck_id, request).await?;
     broadcast(&window, &out);
     Ok(out)
 }
@@ -503,6 +511,7 @@ mod tests {
     use super::*;
     use crate::profile::{ProfileStore, store::tests::TempDir};
     use jade_core::AppErrorKind;
+    use jade_core::scheduler::filtered::{CramKind, CustomStudyCram};
     use jade_core::time::{FixedClock, TimestampMillis};
     use std::sync::Arc;
 
@@ -620,6 +629,40 @@ mod tests {
         deck.name = "Cram".into();
         let err = block(filtered_save_impl(&st, deck)).unwrap_err();
         assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    }
+
+    /// The seam Study crosses after Custom Study: `curDeck` (its heading and scope) and the
+    /// current deck's queue, on a real collection.
+    #[test]
+    fn custom_study_hands_study_the_session_deck() {
+        let dir = TempDir::new("sched-custom");
+        let st = open_state(&dir);
+        let id = first_card(&st);
+        let other = block(with_col(&st, |col| {
+            let other = col.add_deck("Other")?.output;
+            col.set_current_deck(other)?;
+            Ok(other)
+        }))
+        .unwrap();
+        let cram = CustomStudyRequest::Cram(CustomStudyCram {
+            kind: CramKind::New,
+            card_limit: 100,
+            tags_to_include: vec![],
+            tags_to_exclude: vec![],
+        });
+        block(custom_study_impl(&st, DeckId::DEFAULT, cram)).unwrap();
+        let (current, queued) = block(with_col(&st, |col| {
+            let current = col.get_config_json("curDeck")?;
+            let queued = col.get_queued_cards(10, false)?;
+            Ok((current, queued))
+        }))
+        .unwrap();
+        let current = current.and_then(|v| v.as_i64()).map(DeckId).unwrap();
+        assert_ne!(current, other);
+        let name = block(with_col(&st, move |col| col.get_deck(current)));
+        assert_eq!(name.unwrap().unwrap().name, "Custom Study Session");
+        assert_eq!(queued.cards.len(), 1);
+        assert_eq!(queued.cards[0].card.id, id);
     }
 
     #[test]

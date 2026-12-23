@@ -529,6 +529,15 @@ describe("Custom Study at the end (AW-REF-c3)", () => {
     expect(customStudy()).toBeNull();
   });
 
+  it("is absent in a filtered deck, the session Custom Study built included (as Anki)", async () => {
+    await mountEnd("default", {
+      ...nothingDue(),
+      studyCongratsInfo: () => congrats({ isFilteredDeck: true }),
+    });
+    expect(screen.getByRole("button", { name: "Back to Today" })).toBeInTheDocument();
+    expect(customStudy()).toBeNull();
+  });
+
   it("is absent while Keep going is offered", async () => {
     await mountEnd("default");
     expect(screen.getByRole("button", { name: /Keep going/ })).toBeInTheDocument();
