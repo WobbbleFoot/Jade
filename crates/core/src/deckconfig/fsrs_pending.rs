@@ -90,6 +90,22 @@ impl Collection {
         self.write_pending(&pending)
     }
 
+    /// `deck` stops using preset `from`: a recompute still waiting for that preset stays with the
+    /// deck. Its new preset may have equal inputs, so comparing those can't tell. Call inside the
+    /// op that moves the deck.
+    pub(crate) fn keep_fsrs_recompute_of_deck(
+        &mut self,
+        deck: DeckId,
+        from: DeckConfigId,
+    ) -> Result<()> {
+        let mut pending = self.read_pending()?;
+        if !pending.presets.contains(&from.0) || pending.decks.contains(&deck) {
+            return Ok(());
+        }
+        pending.decks.push(deck);
+        self.write_pending(&pending)
+    }
+
     /// True if a recompute is waiting (after enabling FSRS, a parameter change, or a cancel).
     pub fn has_pending_fsrs_recompute(&self) -> Result<bool> {
         Ok(!self.read_pending()?.is_empty())

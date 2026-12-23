@@ -387,6 +387,35 @@ fn saving_a_windows_edits_keeps_settings_changed_meanwhile() {
     assert!(out.changes.is_empty());
 }
 
+/// The Backups panel edits one limit at a time, so one limit is what a save writes.
+#[test]
+fn saving_one_backup_limit_keeps_the_others_changed_meanwhile() {
+    let mut col = col();
+    let base = col.get_preferences().unwrap();
+    let with = |edit: fn(&mut BackupLimits)| {
+        let mut prefs = base.clone();
+        edit(&mut prefs.backups);
+        prefs
+    };
+    col.save_preferences_edits(with(|b| b.daily = 20), &base)
+        .unwrap();
+    col.save_preferences_edits(with(|b| b.weekly = 3), &base)
+        .unwrap();
+    let expected = BackupLimits {
+        daily: 20,
+        weekly: 3,
+        ..base.backups
+    };
+    assert_eq!(col.backup_limits().unwrap(), expected);
+    // Another setting leaves them all alone.
+    let rollover = Preferences {
+        rollover: 6,
+        ..base.clone()
+    };
+    col.save_preferences_edits(rollover, &base).unwrap();
+    assert_eq!(col.backup_limits().unwrap(), expected);
+}
+
 #[test]
 fn invalid_preferences_are_rejected_without_writing() {
     let mut col = col();

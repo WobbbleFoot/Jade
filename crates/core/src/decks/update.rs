@@ -418,6 +418,7 @@ impl Collection {
                 && normal.config_id == from
             {
                 normal.config_id = to;
+                self.keep_fsrs_recompute_of_deck(deck.id, from)?;
                 self.write_deck(&name, deck)?;
                 moved += 1;
             }

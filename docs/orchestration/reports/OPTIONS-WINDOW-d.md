@@ -41,3 +41,14 @@ Playwright, the real app, parity fixtures through `just parity`, the full vitest
 - A preset is still saved whole, so an edit to the same preset in another place meanwhile is overwritten.
 - The mock never changes a deck's counts, so keeping them is proven in core only.
 - Settings waits for the recompute before it says "Saved", with no progress shown (as in Deck Options, #69).
+
+## Fix round 1 (review of 6a55cca6; branch `agent/scheduler/OPTIONS-WINDOW-d-fix1`)
+The three findings were right. No existing test changed.
+1. **Failed save hidden by a later one (`settings/api.ts`).** When every save in flight has answered, the screen shows what was really saved, and "couldn't be saved" if a change was lost. I did not use the last confirmed values as `base`: turning a switch on and off again quickly would then send off with base off, and core would write nothing. "Saved" now appears when all saves are done, not only the newest.
+2. **Backup limits** are merged one by one (`save_preferences_edits`, and the mock).
+3. **Pending recompute lost** when a deck leaves its preset by deletion or switch: the deck now takes it along (`keep_fsrs_recompute_of_deck`).
+
+- **Red:** UI 2 of 35 failed (no alert; weekly 10, not 3). Core 2 of 2 failed (daily 12, not 20; old memory state after "delete"). With only the switch half off, the same test failed at "switch".
+- **Green:** settings, options and ipc 308 of 308; tsc, eslint, prettier. `jade-core --lib` 1942 passed, 6 ignored. `jade-app` config, decks, scheduler 16 of 16. Clippy on both crates, fmt.
+- **Seen, not fixed:** an `.apkg` import that gives an existing deck another preset (`apkg/mod.rs`, `update_deck`) marks no recompute.
+- **Not run:** Playwright, the real app, `just parity`, the full vitest suite, the gate.

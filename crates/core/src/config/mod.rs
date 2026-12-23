@@ -324,10 +324,16 @@ impl Collection {
     /// `prefs` changed from `base` is saved, so a setting changed elsewhere meanwhile stays.
     pub fn save_preferences_edits(
         &mut self,
-        prefs: Preferences,
+        mut prefs: Preferences,
         base: &Preferences,
     ) -> Result<OpOutput<()>> {
         let mut current = self.get_preferences()?;
+        // Each backup limit is a setting of its own.
+        let edited = std::mem::replace(&mut prefs.backups, current.backups);
+        apply_edits!(
+            BackupLimits { daily, weekly, monthly, minimum_interval_mins },
+            edited, base.backups => prefs.backups
+        );
         apply_edits!(
             Preferences {
                 rollover,

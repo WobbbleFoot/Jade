@@ -292,6 +292,11 @@ impl Collection {
         }
         self.transact_reporting(Op::UpdateDeck, |col| {
             let before = col.fsrs_inputs_of_deck(original.id)?;
+            if let (DeckKind::Normal(old), DeckKind::Normal(new)) = (&original.kind, &deck.kind)
+                && old.config_id != new.config_id
+            {
+                col.keep_fsrs_recompute_of_deck(original.id, old.config_id)?;
+            }
             let changed = col.update_deck_inner(&original_name, &original, deck, new_name)?;
             col.mark_fsrs_recompute_if_changed(before.as_slice())?;
             Ok(((), update::deck_changes(changed, true)))
