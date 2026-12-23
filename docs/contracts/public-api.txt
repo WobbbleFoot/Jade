@@ -4,11 +4,13 @@ crates/core/src/backup/job.rs: pub fn start_backup(&mut self, backup_folder: &Pa
 crates/core/src/backup/job.rs: pub fn start_backup_with( &mut self, backup_folder: &Path, force: bool, limits: BackupLimits, ) -> Result<Option<BackupJob>>
 crates/core/src/backup/mod.rs: pub use crate::config::BackupLimits;
 crates/core/src/backup/mod.rs: pub use job::BackupJob;
+crates/core/src/backup/mod.rs: pub use raw_copy::keep_closed_copy;
 crates/core/src/backup/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BackupInfo { pub path: String, pub created: TimestampSecs, pub size_bytes: u64, }
 crates/core/src/backup/mod.rs: pub fn maybe_backup(&mut self, backup_folder: &Path, force: bool) -> Result<Option<PathBuf>>
 crates/core/src/backup/mod.rs: pub fn maybe_backup_with( &mut self, backup_folder: &Path, force: bool, limits: BackupLimits, ) -> Result<Option<PathBuf>>
 crates/core/src/backup/mod.rs: pub fn list_backups(backup_folder: &Path) -> Result<Vec<BackupInfo>>
 crates/core/src/backup/raw_copy.rs: pub fn keep_raw_copy(&self, folder: &Path) -> Result<PathBuf>
+crates/core/src/backup/raw_copy.rs: pub fn keep_closed_copy( col_path: &Path, folder: &Path, now: TimestampSecs, ) -> Result<Option<PathBuf>>
 crates/core/src/brand.rs: pub const APP_NAME: &str = "Jade";
 crates/core/src/brand.rs: pub const APP_ID: &str = "io.github.wobbblefoot.athena";
 crates/core/src/browser/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum BrowserMode { Cards, Notes, }
@@ -70,6 +72,7 @@ crates/core/src/collection/mod.rs: pub fn build(self) -> Result<Collection>
 crates/core/src/collection/mod.rs: #[derive(Debug)] pub struct Collection { }
 crates/core/src/collection/mod.rs: pub fn open(path: impl AsRef<Path>, clock: Arc<dyn Clock>) -> Result<Self>
 crates/core/src/collection/mod.rs: pub fn new_in_memory(clock: FixedClock) -> Result<Self>
+crates/core/src/collection/mod.rs: pub fn close_without_checkpoint(self) -> Result<()>
 crates/core/src/collection/mod.rs: pub fn close(self) -> Result<()>
 crates/core/src/collection/mod.rs: pub fn clock(&self) -> &dyn Clock
 crates/core/src/collection/mod.rs: pub fn now_millis(&self) -> TimestampMillis
@@ -644,8 +647,8 @@ crates/core/src/template/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, De
 crates/core/src/template/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum EmptyCard { EmptyFront, MissingCloze { number: u16 }, }
 crates/core/src/template/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct RenderOptions { pub browser: bool, pub partial: bool, #[serde(default)] #[cfg_attr(feature = "specta", specta(optional))] pub fill_empty: bool, }
 crates/core/src/template/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum DiffToken { Good(String), Bad(String), Missed(String), }
-crates/core/src/template/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct TypeAnswerOptions { pub ignore_combining: bool, pub case_insensitive: bool, }
-crates/core/src/template/mod.rs: pub fn compare_typed_answer( expected: &str, provided: &str, options: TypeAnswerOptions, ) -> Vec<DiffToken>
+crates/core/src/template/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct TypedAnswer { pub html: String, pub tokens: Vec<DiffToken>, }
+crates/core/src/template/mod.rs: pub fn render_typed_answer(answer_html: &str, typed: &str) -> TypedAnswer
 crates/core/src/template/mod.rs: pub fn render_card(&mut self, card_id: CardId, options: RenderOptions) -> Result<RenderedCard>
 crates/core/src/template/mod.rs: pub fn render_note_preview( &mut self, note: &Note, template_idx: u16, options: RenderOptions, ) -> Result<RenderedCard>
 crates/core/src/template/mod.rs: pub fn render_notetype_preview( &mut self, notetype: &crate::notetype::Notetype, note: &Note, template_idx: usize, options: RenderOptions, ) -> Result<RenderedCard>
@@ -819,7 +822,7 @@ app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub 
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_card( state: State<'_, AppState>, card_id: jade_core::ids::CardId, options: jade_core::template::RenderOptions, ) -> Result<jade_core::template::RenderedCard, AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_note_preview( state: State<'_, AppState>, note: jade_core::notes::Note, template_idx: u16, options: jade_core::template::RenderOptions, ) -> Result<jade_core::template::RenderedCard, AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_render_preview( state: State<'_, AppState>, notetype: jade_core::notetype::Notetype, note: jade_core::notes::Note, template_idx: u32, options: jade_core::template::RenderOptions, ) -> Result<jade_core::template::RenderedCard, AppError>
-app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_compare_answer( expected: String, provided: String, options: jade_core::template::TypeAnswerOptions, ) -> Result<Vec<jade_core::template::DiffToken>, AppError>
+app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_typed_answer( answer_html: String, typed: String, ) -> Result<jade_core::template::TypedAnswer, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_answer_card( window: tauri::Window, state: State<'_, AppState>, answer: CardAnswer, ) -> Result<OpOutput<AnswerResult>, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_states( state: State<'_, AppState>, card_id: CardId, ) -> Result<SchedulingStates, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_bury_or_suspend( window: tauri::Window, state: State<'_, AppState>, card_ids: Vec<CardId>, mode: BuryOrSuspendMode, ) -> Result<OpOutput<u32>, AppError>

@@ -151,6 +151,77 @@ describe("StudySession.refreshQueue", () => {
     expect(t.snap().next?.queued.states.good).toEqual(t.goodIn(20));
   });
 
+  // STUDY-JOIN: the options Study acts on (audio, timer) come with the queue, in one path.
+  it("the deck's study options come along, on the shown and the next card, with the side kept", async () => {
+    const t = await setup();
+    t.session.reveal();
+    const before = t.snap();
+    const [queues, options] = [t.calls.queuedCards, t.optionReads.length];
+    t.deckOptions.set(1, { showTimer: true });
+    await t.session.refreshQueue();
+    const after = t.snap();
+    expect(after).toMatchObject({ phase: "answer", shownSeq: before.shownSeq });
+    expect(after.current?.options.showTimer).toBe(true);
+    expect(after.slots[after.active]?.options.showTimer).toBe(true);
+    expect(after.slots[after.active]?.rendered).toBe(before.current?.rendered);
+    expect(after.next?.options.showTimer).toBe(true);
+    // One read of the queue; the options once per card held.
+    expect(t.calls.queuedCards).toBe(queues + 1);
+    expect(t.optionReads).toHaveLength(options + 2);
+  });
+
+  it("options saved while an answer is on its way reach the card it brings up, and it counts once", async () => {
+    const t = await setup();
+    const answer = t.api.answer.bind(t.api);
+    const g = gate();
+    t.api.answer = async (a) => {
+      const written = await answer(a);
+      await g.wait;
+      return written;
+    };
+    t.good();
+    t.deckOptions.set(1, { showTimer: true });
+    void t.session.refreshQueue();
+    // Answered again before anything came back: the refresh leaves the reading to that answer.
+    t.good();
+    g.open();
+    await settle();
+    expect(t.answers.map((a) => a.cardId)).toEqual([1, 2]);
+    expect(t.snap().history).toHaveLength(2);
+    expect(t.snap().current?.queued.card.id).toBe(3);
+    expect(t.snap().current?.options.showTimer).toBe(true);
+  });
+
+  it("a prefetched card with old options is prepared again after the answer", async () => {
+    const t = await setup(4);
+    const g = gate();
+    const read = t.api.queuedCards.bind(t.api);
+    t.api.queuedCards = async (limit) => {
+      await g.wait;
+      return read(limit);
+    };
+    void t.session.refreshQueue();
+    await settle();
+    t.deckOptions.set(1, { disableAutoplay: true });
+    t.good();
+    g.open();
+    await settle();
+    expect(t.snap().current).toMatchObject({
+      queued: { card: { id: 2 } },
+      options: { disableAutoplay: true },
+    });
+    expect(t.snap().next?.options.disableAutoplay).toBe(true);
+  });
+
+  it("options that can't be read again stay as they were", async () => {
+    const t = await setup();
+    t.deckOptions.set(1, { showTimer: true });
+    await t.session.refreshQueue();
+    t.api.deckOptions = () => Promise.reject(new Error("no"));
+    await t.session.refreshQueue();
+    expect(t.snap().current?.options.showTimer).toBe(true);
+  });
+
   it("a restart after the change makes the refresh unnecessary", async () => {
     const t = await setup();
     const reads = t.calls.queuedCards;

@@ -238,9 +238,11 @@ export function sanitizeFileName(name: string): string {
     // eslint-disable-next-line no-control-regex -- control characters are exactly what we strip
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
     .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[. ]+$/, "");
-  return clean.length > 0 ? clean.slice(0, 120) : "Export";
+    .trim();
+  // A loop, not `/[. ]+$/`: that is quadratic in a run of dots inside an imported deck's name.
+  let end = clean.length;
+  while (end > 0 && ". ".includes(clean.charAt(end - 1))) end -= 1;
+  return end > 0 ? clean.slice(0, Math.min(end, 120)) : "Export";
 }
 
 /** Notes in plain text use `.txt`, like the reference exporter. */

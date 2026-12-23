@@ -186,6 +186,17 @@ describe.each(THEMED_MODES)(
             }
           }
 
+          // A table row that is selected but not focused (§3 Table; TABLE_ROW's `/18`).
+          const selected = composite(
+            { ...color("--accent-text"), a: 0.18 },
+            surface("--bg-content"),
+          );
+          for (const fg of LABELS) {
+            const min = hc && fg !== "--label-3" ? AAA_TEXT : AA_TEXT;
+            check(failures, `${fg} on a selected row${tag}`, color(fg), selected, min);
+          }
+          check(failures, `selected row's bar${tag}`, color("--accent-text"), selected, NON_TEXT);
+
           for (const [fg, bg] of ON_FILL) {
             check(
               failures,

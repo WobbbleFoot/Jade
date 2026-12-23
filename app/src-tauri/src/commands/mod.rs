@@ -116,7 +116,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         render::render_card,
         render::render_note_preview,
         render::notetypes_render_preview,
-        render::render_compare_answer,
+        render::render_typed_answer,
         scheduler::scheduler_answer_card,
         scheduler::scheduler_states,
         scheduler::scheduler_bury_or_suspend,

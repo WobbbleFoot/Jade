@@ -17,6 +17,7 @@ use super::package::PackageReader;
 use super::package::error::PackageFailure;
 use super::package::media::PackageMediaEntry;
 use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TempFile, is_restore_media_temp};
+use crate::backup::{has_content_beside, is_raw_copy};
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::config::{BoolKey, ConfigKey};
 use crate::decks::NativeDeckName;
@@ -28,6 +29,7 @@ use crate::media::{
     validate_filename, windows_device_safe_name,
 };
 use crate::progress::JobContext;
+use crate::storage::sidecar;
 use crate::tags::TAG_LEVEL_SEPARATOR;
 use crate::text::rewrite_media_refs;
 use crate::time::{SystemClock, TimestampSecs};
@@ -64,34 +66,61 @@ pub(crate) fn restore_colpkg(
     build_collection(temp.path(), media_folder, &set, &media.renamed, job)?;
     let restored = restore_media(&mut reader, &media.targets, media_folder, job)?;
     job.check_cancelled()?;
-    for sibling in ["-wal", "-shm", "-journal"] {
-        let mut name = col_path.as_os_str().to_owned();
-        name.push(sibling);
-        match std::fs::remove_file(&name) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-            _ => {}
-        }
-    }
-    std::fs::rename(temp.path(), col_path)?;
+    replace_file(temp.path(), col_path)?;
     Ok(restored)
 }
 
-/// A-FIX-IMPORT-1: `backup` must exist, open as a package and be written at or after
-/// `not_before` (an older file is not a backup of the current collection).
+/// Renames `new` over the database `target`. The old file's siblings go first, or SQLite would
+/// read them with the new file. They are only moved aside until the rename has worked, and put
+/// back if it fails: the old `-wal` can hold rows the old file alone doesn't have.
+fn replace_file(new: &Path, target: &Path) -> Result<()> {
+    let mut aside: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let replace = |aside: &mut Vec<(PathBuf, PathBuf)>| {
+        for sibling in ["-wal", "-shm", "-journal"] {
+            let from = sidecar(target, sibling);
+            // Named after the temp file, so the sweep that clears those after a crash knows it.
+            let to = sidecar(new, &format!(".old{sibling}"));
+            match std::fs::rename(&from, &to) {
+                Ok(()) => aside.push((from, to)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        std::fs::rename(new, target)
+    };
+    let replaced = replace(&mut aside);
+    for (from, to) in aside {
+        // Best effort both ways: a file left aside is swept as a stale temporary, and the
+        // caller's safety copy has its rows.
+        let _ = match replaced {
+            Ok(()) => std::fs::remove_file(to),
+            Err(_) => std::fs::rename(to, from),
+        };
+    }
+    Ok(replaced?)
+}
+
+/// A-FIX-IMPORT-1: `backup` must exist and be written at or after `not_before` (an older file is
+/// not a backup of the current collection). It must open as a package, or be a raw copy
+/// (`backup::keep_closed_copy`): the only safety copy a damaged collection can have. A raw copy
+/// can't be judged by its content, so it must be a regular file, and only as empty as the
+/// collection it was made of.
 pub(crate) fn verify_fresh_backup(
     col_path: &Path,
     backup: &Path,
     not_before: TimestampSecs,
 ) -> Result<()> {
-    if !col_path.exists() {
-        return Ok(());
-    }
     let refuse = |why: String| {
         AppError::conflict(format!(
             "refusing to replace the collection: {why}; back it up first"
         ))
         .with_details(serde_json::json!({ "reason": "noVerifiedBackup" }))
     };
+    match col_path.try_exists() {
+        Ok(false) if !has_content_beside(col_path) => return Ok(()),
+        Ok(_) => {}
+        Err(e) => return Err(refuse(format!("the collection can't be read ({e})"))),
+    }
     let written = std::fs::metadata(backup)
         .and_then(|m| m.modified())
         .map_err(|_| refuse("the backup was not written".into()))?;
@@ -100,6 +129,19 @@ pub(crate) fn verify_fresh_backup(
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
     if secs < not_before.0 {
         return Err(refuse("the backup is older than this restore".into()));
+    }
+    if is_raw_copy(backup) {
+        let regular = std::fs::symlink_metadata(backup).is_ok_and(|m| m.is_file());
+        let empty = std::fs::metadata(backup).is_ok_and(|m| m.len() == 0);
+        let was_empty = match std::fs::metadata(col_path) {
+            Ok(m) => m.len() == 0,
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        };
+        return if regular && (!empty || was_empty) {
+            Ok(())
+        } else {
+            Err(refuse("the raw backup copy is empty or not a file".into()))
+        };
     }
     PackageReader::open(backup)
         .map(|_| ())

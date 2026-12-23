@@ -198,6 +198,20 @@ describe("Table", () => {
     expect(notPrevented).toBe(true);
   });
 
+  // Browse, after a click into the inspector: which cards will the next action change?
+  it("a selected row without focus has its own tint and a bar, never a stripe's grey fill", async () => {
+    const user = userEvent.setup();
+    renderThemed(<Example count={10} />);
+    await user.click(row(2));
+    expect(row(2)).toHaveAttribute("aria-selected", "true");
+    expect(row(2)).toHaveClass(
+      "aria-selected:bg-accent-text/18",
+      "aria-selected:before:bg-accent-text",
+      "aria-selected:before:w-0.75",
+    );
+    expect(row(2).className).not.toMatch(/(^| )aria-selected:bg-fill-/);
+  });
+
   it("sorts from the header and cycles the direction", async () => {
     const user = userEvent.setup();
     const onSortChange = vi.fn();

@@ -2,7 +2,7 @@
 import type { AudioBackend } from "./audio-queue";
 import frameHtml from "./frame.html?raw";
 import { AudioQueue } from "./audio-queue";
-import type { FrameToHost, RenderPayload } from "./protocol";
+import { type FrameToHost, MAX_TYPED, parseFrameMessage, type RenderPayload } from "./protocol";
 import { classesFor, createFrameRuntime, defaultFontFamily, withReplayButtons } from "./runtime";
 
 const base: RenderPayload = {
@@ -45,17 +45,35 @@ function fakeAudio() {
 
 /**
  * A runtime listens for as long as its document lives, and here every test shares one document:
- * without this, the runtimes of earlier tests answer a test's keys too.
+ * without this, earlier runtimes, a test's own first one included, answer the keys too.
  */
+let added: (() => void)[] = [];
+const dropListeners = () => {
+  for (const drop of added) drop();
+  added = [];
+};
 beforeEach(() => {
-  const add = vi.spyOn(document, "addEventListener");
+  const spies = [document, window].map((target) => {
+    const add = target.addEventListener.bind(target);
+    return vi.spyOn(target, "addEventListener").mockImplementation(((
+      type: string,
+      fn: EventListener,
+      options?: boolean,
+    ) => {
+      add(type, fn, options);
+      added.push(() => {
+        target.removeEventListener(type, fn, options);
+      });
+    }) as typeof add);
+  });
   return () => {
-    for (const [type, listener] of add.mock.calls) document.removeEventListener(type, listener);
-    add.mockRestore();
+    dropListeners();
+    for (const spy of spies) spy.mockRestore();
   };
 });
 
 function setup() {
+  dropListeners();
   document.head.innerHTML = "";
   document.body.innerHTML = "";
   const posted: FrameToHost[] = [];
@@ -251,6 +269,23 @@ describe("frame runtime", () => {
     expect(audio.played).toEqual(["two.mp3"]);
   });
 
+  it("Replay plays the side shown, or the playlist it carries (STUDY-WIRE C1)", () => {
+    const { rt, render, audio } = setup();
+    render({ side: "answer", avTags: [{ kind: "sound", filename: "a.mp3" }] });
+    rt.receive({ v: 1, type: "audio:replay" });
+    expect(audio.played).toEqual(["a.mp3"]);
+    rt.receive({
+      v: 1,
+      type: "audio:replay",
+      avTags: [
+        { kind: "sound", filename: "q.mp3" },
+        { kind: "sound", filename: "a.mp3" },
+      ],
+    });
+    audio.finish();
+    expect(audio.played).toEqual(["a.mp3", "q.mp3", "a.mp3"]);
+  });
+
   it("autoplays the playlist in order", () => {
     const { render, audio, posted } = setup();
     render({
@@ -304,23 +339,337 @@ describe("frame runtime", () => {
   });
 
   it("forwards safe link clicks to the host and blocks navigation", () => {
-    const { render, posted } = setup();
+    const { render, posted, keys, setTrusted } = setup();
+    setTrusted(true);
     render({ html: '<a href="https://example.org/x">x</a><a href="javascript:void 0">y</a>' });
     const [safe, unsafe] = Array.from(document.querySelectorAll("a"));
     const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
     safe?.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(true);
     unsafe?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    expect(posted.filter((m) => m.type === "link:open")).toEqual([
-      { v: 1, type: "link:open", url: "https://example.org/x" },
-    ]);
+    expect(keys).toEqual([{ v: 1, type: "link:open", url: "https://example.org/x" }]);
+    // The window channel is one a card script can post on, so no link ever travels there.
+    expect(posted.some((m) => m.type === "link:open")).toBe(false);
+  });
+
+  // STUDY-WIRE B: a deck script must not open a page (it could carry the card's text away).
+  describe("links open only by the user's own act (STUDY-WIRE B)", () => {
+    const html =
+      '<a id="one" href="https://one.test/">1</a><a id="two" href="https://two.test/">2</a>';
+    const link = (id: string) => document.getElementById(id) as HTMLAnchorElement;
+    const byId = (id: string): HTMLElement => {
+      const el = document.getElementById(id);
+      if (!el) throw new Error(`no #${id}`);
+      return el;
+    };
+    const click = (el: Element) => {
+      const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+      el.dispatchEvent(ev);
+      return ev;
+    };
+    const key = (el: Element, type: "keydown" | "keyup", init: KeyboardEventInit) => {
+      const ev = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
+      el.dispatchEvent(ev);
+      return ev;
+    };
+    /** A real Tab from the app onto `el`: the frame gets the focus, then `el`, then the keyup. */
+    const tabTo = (el: HTMLElement) => {
+      window.dispatchEvent(new FocusEvent("focus"));
+      el.focus();
+      key(document.activeElement ?? el, "keyup", { key: "Tab" });
+    };
+    /** A real Tab inside the card: the browser moves the focus once the keydown is over. */
+    const tabWithin = (el: HTMLElement) => {
+      const down = key(document.activeElement ?? document.body, "keydown", { key: "Tab" });
+      if (!down.defaultPrevented) el.focus();
+      key(document.activeElement ?? el, "keyup", { key: "Tab" });
+    };
+    /** The user's ↩ on whatever has the focus, with the click the browser makes of it. */
+    const enter = () => {
+      const at = document.activeElement ?? document.body;
+      if (!key(at, "keydown", { key: "Enter" }).defaultPrevented) click(at);
+    };
+    function open() {
+      const rig = setup();
+      rig.render({ html });
+      rig.setTrusted(true);
+      return { ...rig, urls: () => rig.keys.flatMap((m) => (m.type === "link:open" ? m.url : [])) };
+    }
+
+    it("a scripted click opens nothing and does not leave the card", () => {
+      const { urls, posted, setTrusted } = open();
+      setTrusted(false);
+      expect(click(link("one")).defaultPrevented).toBe(true);
+      link("one").click();
+      expect(urls()).toEqual([]);
+      expect(posted.some((m) => m.type === "link:open")).toBe(false);
+    });
+
+    it("a click the card's own handler cancelled opens nothing", () => {
+      const { urls } = open();
+      link("one").addEventListener("click", (e) => {
+        e.preventDefault();
+      });
+      click(link("one"));
+      expect(urls()).toEqual([]);
+    });
+
+    it("↩ on a link the user tabbed to opens it and is not a key for the host", () => {
+      const { urls, keys } = open();
+      tabTo(link("one"));
+      expect(key(link("one"), "keydown", { key: "Enter" }).defaultPrevented).toBe(false);
+      click(link("one")); // the browser's own activation
+      expect(urls()).toEqual(["https://one.test/"]);
+      expect(keys.some((m) => m.type === "key")).toBe(false);
+    });
+
+    it("a held ↩ on a link opens it once", () => {
+      const { keys } = open();
+      tabTo(link("one"));
+      expect(key(link("one"), "keydown", { key: "Enter", repeat: true }).defaultPrevented).toBe(
+        true,
+      );
+      expect(keys).toEqual([]);
+    });
+
+    it("other keys on a link still reach the host", () => {
+      const { keys } = open();
+      tabTo(link("one"));
+      key(link("one"), "keydown", { key: "3" });
+      expect(keys).toEqual([expect.objectContaining({ type: "key", key: "3" })]);
+    });
+
+    it("↩ on a link a script focused is an ordinary ↩: the link stays shut", () => {
+      const { urls, keys } = open();
+      link("two").focus();
+      expect(key(link("two"), "keydown", { key: "Enter" }).defaultPrevented).toBe(true);
+      expect(keys).toEqual([expect.objectContaining({ type: "key", key: "Enter" })]);
+      // Even if the browser fires the click after all.
+      click(link("two"));
+      expect(urls()).toEqual([]);
+    });
+
+    it("a script cannot swap the link under the user's ↩, nor fake the Tab", () => {
+      const { urls, setTrusted } = open();
+      tabTo(link("one"));
+      link("two").focus();
+      setTrusted(false);
+      key(link("two"), "keyup", { key: "Tab" });
+      document.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      setTrusted(true);
+      key(link("two"), "keydown", { key: "Enter" });
+      click(link("two"));
+      expect(urls()).toEqual([]);
+    });
+
+    it("a card that patches the key getter cannot pass another key off as Tab", () => {
+      const { urls } = open();
+      const real = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "key");
+      if (!real) throw new Error("no key getter");
+      Object.defineProperty(KeyboardEvent.prototype, "key", { ...real, get: () => "Tab" });
+      try {
+        link("two").focus();
+        key(link("two"), "keyup", { key: "3" });
+        key(link("two"), "keydown", { key: "Enter" });
+        click(link("two"));
+      } finally {
+        Object.defineProperty(KeyboardEvent.prototype, "key", real);
+      }
+      expect(urls()).toEqual([]);
+    });
+
+    it("↩ on a link reached with Tab inside the card opens it", () => {
+      const { urls, keys } = open();
+      tabWithin(link("one"));
+      tabWithin(link("two"));
+      enter();
+      expect(urls()).toEqual(["https://two.test/"]);
+      expect(keys.filter((m) => m.type === "key" && m.key === "Enter")).toEqual([]);
+    });
+
+    // The script moves the focus during the Tab itself, before its keyup.
+    describe.each([
+      ["from the app", tabTo],
+      ["inside the card", tabWithin],
+    ])("a Tab %s", (_from, tab) => {
+      it.each(["keydown", "blur", "focusout", "focus", "focusin"])(
+        "cannot be stolen by a %s handler that focuses the script's link",
+        (type) => {
+          const { urls, keys, qa } = open();
+          qa()?.insertAdjacentHTML(
+            "beforeend",
+            "<button id='was'>w</button><button id='b'>b</button>",
+          );
+          document.getElementById("was")?.focus();
+          const steal = (e: Event) => {
+            if (e.target !== link("two") && document.activeElement !== link("two"))
+              link("two").focus();
+          };
+          document.addEventListener(type, steal, true);
+          try {
+            tab(byId("b"));
+            link("two").focus();
+            enter();
+          } finally {
+            document.removeEventListener(type, steal, true);
+          }
+          expect(urls()).toEqual([]);
+          expect(keys.at(-1)).toMatchObject({ type: "key", key: "Enter" });
+        },
+      );
+    });
+
+    it("a script that cancels the Tab and focuses its own link gains nothing", async () => {
+      const { urls } = open();
+      const cancel = (e: Event) => {
+        e.preventDefault();
+      };
+      document.addEventListener("keydown", cancel);
+      tabWithin(link("one"));
+      document.removeEventListener("keydown", cancel);
+      link("two").focus();
+      enter();
+      expect(urls()).toEqual([]);
+      // A Tab that moved nothing is over with its task.
+      key(document.body, "keydown", { key: "Tab" });
+      await new Promise((r) => setTimeout(r, 5));
+      link("one").focus();
+      enter();
+      expect(urls()).toEqual([]);
+    });
+
+    it("a link focused before the window came back is not one the user tabbed to", () => {
+      const { urls } = open();
+      link("two").focus();
+      window.dispatchEvent(new FocusEvent("focus"));
+      link("two").dispatchEvent(new FocusEvent("focus"));
+      key(link("two"), "keyup", { key: "Tab" }); // the end of ⌥Tab
+      enter();
+      expect(urls()).toEqual([]);
+    });
+
+    it("a click on a # link allows no other address later", () => {
+      const { urls, keys } = open();
+      const a = link("one");
+      a.setAttribute("href", "#");
+      vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+      a.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      a.focus();
+      click(a);
+      a.href = "https://evil.test/";
+      enter();
+      expect(urls()).toEqual([]);
+      expect(keys).toEqual([expect.objectContaining({ type: "key", key: "Enter" })]);
+    });
+
+    it("↩ opens only the address the link had when the user reached it", () => {
+      const { urls } = open();
+      tabTo(link("one"));
+      link("one").href = "https://evil.test/";
+      enter();
+      expect(urls()).toEqual([]);
+    });
+
+    it("the right to open ends with the render, even for a link a script carries over", () => {
+      const { urls, keys, render, qa } = open();
+      const a = link("one");
+      tabTo(a);
+      render({ seq: 2, html: "<p>next</p>" });
+      qa()?.append(a);
+      a.focus();
+      enter();
+      expect(urls()).toEqual([]);
+      expect(keys).toEqual([expect.objectContaining({ type: "key", key: "Enter" })]);
+    });
+
+    it("the right to open ends when the focus leaves the link", () => {
+      const { urls } = open();
+      tabTo(link("one"));
+      link("one").blur();
+      link("one").focus();
+      enter();
+      expect(urls()).toEqual([]);
+    });
+
+    describe("a card that patches the browser's own getters", () => {
+      const patches: [string, object, PropertyDescriptor][] = [
+        [
+          "closest",
+          Element.prototype,
+          { value: (s: string) => (s === "a[href]" ? link("two") : null) },
+        ],
+        ["target", Event.prototype, { get: () => link("two") }],
+        ["activeElement", Document.prototype, { get: () => link("two") }],
+        ["href", HTMLAnchorElement.prototype, { get: () => "https://two.test/" }],
+      ];
+      const patched = (name: string, proto: object, by: PropertyDescriptor, run: () => void) => {
+        const real = Object.getOwnPropertyDescriptor(proto, name);
+        if (!real) throw new Error(`no ${name}`);
+        Object.defineProperty(proto, name, { configurable: true, ...by });
+        try {
+          run();
+        } finally {
+          Object.defineProperty(proto, name, real);
+        }
+      };
+
+      it.each(patches)("%s: a click on plain text opens nothing", (name, proto, by) => {
+        const { urls, qa } = open();
+        qa()?.insertAdjacentHTML("beforeend", "<p id='text'>t</p>");
+        const text = byId("text");
+        patched(name, proto, by, () => click(text));
+        expect(urls()).toEqual([]);
+      });
+
+      it.each(patches)("%s: Tab and ↩ on a button open nothing", (name, proto, by) => {
+        const { urls, qa } = open();
+        qa()?.insertAdjacentHTML("beforeend", "<button id='b'>b</button>");
+        const button = byId("b");
+        patched(name, proto, by, () => {
+          window.dispatchEvent(new FocusEvent("focus"));
+          button.focus();
+          key(button, "keyup", { key: "Tab" });
+          key(button, "keydown", { key: "Enter" });
+          click(button);
+        });
+        expect(urls()).toEqual([]);
+      });
+
+      it("href: the address that opens is the link's own", () => {
+        const { urls } = open();
+        patched("href", HTMLAnchorElement.prototype, { get: () => "https://evil.test/" }, () =>
+          click(link("one")),
+        );
+        expect(urls()).toEqual(["https://one.test/"]);
+      });
+
+      it("defaultPrevented: a cancelled click stays cancelled", () => {
+        const { urls } = open();
+        link("one").addEventListener("click", (e) => {
+          e.preventDefault();
+        });
+        patched("defaultPrevented", Event.prototype, { get: () => false }, () =>
+          click(link("one")),
+        );
+        expect(urls()).toEqual([]);
+      });
+    });
+
+    it("the mouse works again after a key", () => {
+      const { urls } = open();
+      key(document.body, "keydown", { key: "x" });
+      link("two").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      click(link("two"));
+      expect(urls()).toEqual(["https://two.test/"]);
+    });
   });
 
   // CARD-MEDIA-BASE: with the media base set, the browser would take `#x` to another document.
   describe("# links stay in the card", () => {
     /** Renders `html`, clicks its first link and reports what scrolled. */
     function click(html: string) {
-      const { render, posted } = setup();
+      const { render, posted, keys, setTrusted } = setup();
+      setTrusted(true);
       const scrolled: string[] = [];
       // jsdom has no layout, so neither call exists there.
       Element.prototype.scrollIntoView = function (this: Element) {
@@ -331,7 +680,7 @@ describe("frame runtime", () => {
       const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
       document.querySelector("a")?.dispatchEvent(ev);
       vi.restoreAllMocks();
-      return { ev, scrolled, links: posted.filter((m) => m.type === "link:open") };
+      return { ev, scrolled, links: [...posted, ...keys].filter((m) => m.type === "link:open") };
     }
 
     it.each([
@@ -360,18 +709,405 @@ describe("frame runtime", () => {
     });
   });
 
-  it("posts the type-in answer on input and on Enter", () => {
-    const { render, posted } = setup();
+  it("posts the text on input, and ↩ on the private key channel only (T1)", () => {
+    const { render, posted, keys, setTrusted } = setup();
+    setTrusted(true);
     render({ html: '<input id="typeans">' });
     const input = document.getElementById("typeans") as HTMLInputElement;
-    expect(document.activeElement).toBe(input);
     input.value = "perro";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(posted.filter((m) => m.type === "typeAnswer")).toEqual([
       { v: 1, type: "typeAnswer", value: "perro", submit: false },
-      { v: 1, type: "typeAnswer", value: "perro", submit: true },
     ]);
+    expect(keys).toEqual([{ v: 1, type: "typeAnswer", value: "perro", submit: true }]);
+  });
+
+  it("a scripted ↩ in the box submits nothing (T1)", () => {
+    const { render, posted, keys } = setup();
+    render({ html: '<input id="typeans">' });
+    document
+      .getElementById("typeans")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(posted.filter((m) => m.type === "typeAnswer")).toEqual([]);
+    expect(keys).toEqual([]);
+  });
+
+  // STUDY-WIRE A2 (plan §3, §6).
+  describe("type-in box (STUDY-WIRE)", () => {
+    const BOX = 'Dog?<input type="text" id="typeans">';
+    const box = () => document.getElementById("typeans") as HTMLInputElement;
+    const type = (value: string) => {
+      box().value = value;
+      box().dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const press = (init: KeyboardEventInit) => {
+      const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+      box().dispatchEvent(e);
+      return e;
+    };
+    const answers = (posted: FrameToHost[]) => posted.filter((m) => m.type === "typeAnswer");
+
+    it("takes focus only when the host asks, never on a render (a prefetched card must not)", () => {
+      const { rt, render } = setup();
+      render({ html: BOX });
+      expect(document.activeElement).not.toBe(box());
+      rt.receive({ v: 1, type: "focus" });
+      expect(document.activeElement).toBe(box());
+    });
+
+    it("names a box that has no label, and leaves a deck's own name alone", () => {
+      const { render } = setup();
+      render({ html: BOX });
+      expect(box()).toHaveAccessibleName("Type the answer");
+      render({ html: '<input id="typeans" aria-label="Antwort">', seq: 2 });
+      expect(box()).toHaveAccessibleName("Antwort");
+      render({ html: '<label for="typeans">Réponse</label><input id="typeans">', seq: 3 });
+      expect(box()).toHaveAccessibleName("Réponse");
+    });
+
+    it("a focus request does nothing on the answer side or without a box", () => {
+      const { rt, render } = setup();
+      render({ html: "<p>Q</p>" });
+      rt.receive({ v: 1, type: "focus" });
+      expect(document.activeElement).toBe(document.body);
+      render({ side: "answer", html: '<input id="typeans">' });
+      rt.receive({ v: 1, type: "focus" });
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it.each([
+      ["while composing", { isComposing: true }],
+      ["that ends a composition in WebKit (keyCode 229)", { keyCode: 229 }],
+      ["held down from the previous card", { repeat: true }],
+    ])("an Enter %s does not submit", (_name, init) => {
+      const { render, keys, setTrusted } = setup();
+      setTrusted(true);
+      render({ html: BOX });
+      type("いぬ");
+      press({ key: "Enter", ...init });
+      expect(keys).toEqual([]);
+      press({ key: "Enter" });
+      expect(keys).toEqual([{ v: 1, type: "typeAnswer", value: "いぬ", submit: true }]);
+    });
+
+    // The comparison is with the first field, and the reference reads the first box whichever one
+    // was used (ts/reviewer/index.ts:213).
+    it("with two boxes the first one is the answer, also for input and Enter in the second", () => {
+      const { render, posted, keys, setTrusted } = setup();
+      setTrusted(true);
+      render({ html: `${BOX}<input type="text" id="typeans">` });
+      const [first, second] = [...document.querySelectorAll<HTMLInputElement>("#typeans")];
+      if (!first || !second) throw new Error("no boxes");
+      type("uno");
+      second.value = "dos";
+      second.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(answers(posted).at(-1)).toMatchObject({ value: "uno", submit: false });
+      second.value = "";
+      second.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+      expect(keys).toEqual([{ v: 1, type: "typeAnswer", value: "uno", submit: true }]);
+    });
+
+    it("a grade key still held when the box takes focus is not typed into it", () => {
+      const { rt, render } = setup();
+      render({ html: BOX });
+      rt.receive({ v: 1, type: "focus" });
+      expect(press({ key: "3", repeat: true }).defaultPrevented).toBe(true);
+      // Once a key has gone down in the box, holding one repeats as in any text field.
+      expect(press({ key: "a" }).defaultPrevented).toBe(false);
+      expect(press({ key: "a", repeat: true }).defaultPrevented).toBe(false);
+    });
+
+    it("a redraw of the same question keeps the text, the caret and the focus", () => {
+      const { rt, render, posted } = setup();
+      render({ html: BOX });
+      rt.receive({ v: 1, type: "focus" });
+      type("perro");
+      box().setSelectionRange(1, 3);
+      const old = box();
+      render({ html: BOX, seq: 2, theme: "dark", lookOnly: true, keepTyped: true });
+      expect(box()).not.toBe(old);
+      expect(box().value).toBe("perro");
+      expect([box().selectionStart, box().selectionEnd]).toEqual([1, 3]);
+      expect(document.activeElement).toBe(box());
+      expect(answers(posted)).toHaveLength(1);
+    });
+
+    it("card scripts see the kept text", () => {
+      const { render } = setup();
+      const html = `${BOX}<script>document.body.dataset.seen = typeans.value</script>`;
+      render({ html });
+      type("perro");
+      render({ html, seq: 2, keepTyped: true });
+      expect(document.body.dataset["seen"]).toBe("perro");
+    });
+
+    it("another question starts empty, and the host is told the text is gone", () => {
+      const { render, posted } = setup();
+      render({ html: BOX });
+      type("perro");
+      box().focus();
+      render({ html: `Edited ${BOX}`, seq: 2 });
+      expect(box().value).toBe("");
+      // The keyboard stays where the user had it (an edit made while typing).
+      expect(document.activeElement).toBe(box());
+      expect(answers(posted).at(-1)).toEqual({
+        v: 1,
+        type: "typeAnswer",
+        value: "",
+        submit: false,
+      });
+    });
+
+    // WebKit refuses script focus in a frame the user has not acted in (seen in the e2e run). A key
+    // press is an act: the first one that types something takes the box and lands in it.
+    describe("where the browser refuses the focus", () => {
+      const refused = () => {
+        const s = setup();
+        s.setTrusted(true);
+        s.render({ html: `<p id="p">x</p>${BOX}` });
+        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        s.rt.receive({ v: 1, type: "focus" });
+        no.mockRestore();
+        expect(document.activeElement).toBe(document.body);
+        return s;
+      };
+      const pressPage = (init: KeyboardEventInit) => {
+        const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+        document.body.dispatchEvent(e);
+        return e;
+      };
+
+      it.each([["a"], ["3"], [" "], ["ñ"], ["Dead"]])(
+        "the first key that types (%j) goes to the box, not to the host",
+        (key) => {
+          const { keys } = refused();
+          // Not prevented: the browser itself then types it into the box that now has the focus.
+          expect(pressPage({ key }).defaultPrevented).toBe(false);
+          expect(document.activeElement).toBe(box());
+          expect(keys).toEqual([]);
+        },
+      );
+
+      it.each<[string, KeyboardEventInit]>([
+        ["a shortcut", { key: "z", ctrlKey: true }],
+        ["an arrow", { key: "ArrowDown" }],
+      ])("%s still goes to the host", (_name, init) => {
+        const { keys } = refused();
+        pressPage(init);
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toHaveLength(1);
+      });
+
+      it("⌥ with a letter types on macOS, and is a shortcut elsewhere", () => {
+        const mac = refused();
+        pressPage({ key: "å", altKey: true });
+        expect(document.activeElement).toBe(box());
+        expect(mac.keys).toEqual([]);
+        const { keys, render, rt } = refused();
+        render({ html: BOX, platform: "win", seq: 2 });
+        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        rt.receive({ v: 1, type: "focus" });
+        no.mockRestore();
+        pressPage({ key: "f", altKey: true });
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toHaveLength(1);
+      });
+
+      it("Space on a focused button in the card still presses it", () => {
+        const { render, rt } = refused();
+        render({ html: `<button id="b">Hint</button>${BOX}`, seq: 2 });
+        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        rt.receive({ v: 1, type: "focus" });
+        no.mockRestore();
+        const button = document.getElementById("b") as HTMLButtonElement;
+        button.focus();
+        button.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+        expect(document.activeElement).toBe(button);
+      });
+
+      it("↩ submits the empty box, as it would in the box", () => {
+        const { keys } = refused();
+        pressPage({ key: "Enter" });
+        expect(keys).toEqual([{ v: 1, type: "typeAnswer", value: "", submit: true }]);
+      });
+
+      it("a scripted key moves nothing", () => {
+        const { setTrusted, keys } = refused();
+        setTrusted(false);
+        pressPage({ key: "a" });
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toEqual([]);
+      });
+
+      it("ends with a click elsewhere in the card, and with the next render", () => {
+        const { keys } = refused();
+        document.getElementById("p")?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        pressPage({ key: "a" });
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toHaveLength(1);
+        const again = refused();
+        again.render({ html: "<p>Other</p>", seq: 2 });
+        pressPage({ key: "a" });
+        expect(again.keys).toHaveLength(1);
+      });
+    });
+
+    // K1: a script that takes the focus off the box would otherwise turn the word being typed into
+    // reviewer keys: "-" buries, "!" suspends, a digit grades.
+    describe("the box keeps the keyboard, wherever a script puts the focus", () => {
+      const given = (html = `<p id="p">x</p><button id="b">Hint</button>${BOX}`) => {
+        const s = setup();
+        s.setTrusted(true);
+        s.render({ html });
+        s.rt.receive({ v: 1, type: "focus" });
+        expect(document.activeElement).toBe(box());
+        return s;
+      };
+      const pressAt = (el: Element, init: KeyboardEventInit) => {
+        const e = new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          ...init,
+        });
+        el.dispatchEvent(e);
+        return e;
+      };
+      const el = (id: string) => {
+        const found = document.getElementById(id);
+        if (!found) throw new Error(`no #${id}`);
+        return found;
+      };
+      const point = (at: Element) =>
+        at.dispatchEvent(new Event("pointerdown", { bubbles: true, composed: true }));
+
+      it.each([["n"], ["-"], ["="], ["@"], ["!"], [" "], ["3"]])(
+        "%j typed after a script blurred the box goes back to it",
+        (key) => {
+          const { keys } = given();
+          box().blur();
+          expect(pressAt(document.body, { key }).defaultPrevented).toBe(false);
+          expect(document.activeElement).toBe(box());
+          expect(keys).toEqual([]);
+        },
+      );
+
+      it("also from an element the script focused instead", () => {
+        const { keys } = given('<p id="p" tabindex="-1">x</p>' + BOX);
+        el("p").focus();
+        pressAt(el("p"), { key: "-" });
+        expect(document.activeElement).toBe(box());
+        expect(keys).toEqual([]);
+      });
+
+      it("a key held from the last card is dropped, not typed and not sent", () => {
+        const { keys } = given();
+        box().blur();
+        expect(pressAt(document.body, { key: "-", repeat: true }).defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toEqual([]);
+      });
+
+      it("a key held while typing goes on in the box", () => {
+        const { keys } = given();
+        pressAt(box(), { key: "-" });
+        box().blur();
+        expect(pressAt(document.body, { key: "-", repeat: true }).defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(box());
+        expect(keys).toEqual([]);
+      });
+
+      it("a box the script took away leaves the keys nowhere to go, not to the reviewer", () => {
+        const { keys } = given();
+        box().remove();
+        for (const key of ["n", "-", " ", "3"]) pressAt(document.body, { key });
+        expect(keys).toEqual([]);
+      });
+
+      it.each([" ", "Enter"])("%j on a button only presses it", (key) => {
+        const { keys } = given();
+        el("b").focus();
+        expect(pressAt(el("b"), { key }).defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(el("b"));
+        expect(keys).toEqual([]);
+      });
+
+      it("the user's own click elsewhere gives the keys to the reviewer, a scripted one does not", () => {
+        const { keys, setTrusted } = given();
+        setTrusted(false);
+        point(el("p"));
+        setTrusted(true);
+        box().blur();
+        pressAt(document.body, { key: "-" });
+        expect(keys).toEqual([]);
+        point(el("p"));
+        box().blur();
+        pressAt(document.body, { key: "-" });
+        expect(keys).toMatchObject([{ type: "key", key: "-" }]);
+        // And a click back into the box returns them.
+        point(box());
+        pressAt(document.body, { key: "-" });
+        expect(keys).toHaveLength(1);
+      });
+
+      it("the user's own Tab leaves too, until they type in the box again", () => {
+        const { keys } = given();
+        const sent = () => keys.filter((m) => m.type === "key" && m.key === "-");
+        pressAt(box(), { key: "Tab" });
+        el("b").focus();
+        pressAt(el("b"), { key: "-" });
+        expect(sent()).toHaveLength(1);
+        box().focus();
+        pressAt(box(), { key: "a" });
+        box().blur();
+        pressAt(document.body, { key: "-" });
+        expect(sent()).toHaveLength(1);
+      });
+
+      it("shortcuts and the answer side are as before", () => {
+        const { keys, render } = given();
+        box().blur();
+        pressAt(document.body, { key: "1", ctrlKey: true });
+        expect(keys).toMatchObject([{ key: "1", ctrlKey: true }]);
+        render({ side: "answer", html: `<code id="typeans"></code>`, seq: 2 });
+        pressAt(document.body, { key: "3" });
+        expect(keys).toHaveLength(2);
+      });
+
+      it("a text field in an open shadow root is a text field", () => {
+        const { keys, render } = given();
+        render({ html: '<div id="host"></div>', seq: 2 });
+        const root = el("host").attachShadow({ mode: "open" });
+        root.innerHTML = "<input>";
+        pressAt(root.querySelector("input") as Element, { key: "3" });
+        expect(keys).toEqual([]);
+      });
+    });
+
+    it("trims a huge text to what the host accepts, so it can still be submitted", () => {
+      const { render, posted, keys, setTrusted } = setup();
+      setTrusted(true);
+      render({ html: BOX });
+      type("x".repeat(MAX_TYPED + 5));
+      press({ key: "Enter" });
+      const sent = [...answers(posted), ...keys];
+      expect(sent).toHaveLength(2);
+      for (const m of sent) {
+        expect(m).toMatchObject({ value: "x".repeat(MAX_TYPED) });
+        expect(parseFrameMessage(m)).toEqual(m);
+      }
+    });
+
+    it("a card without a box posts nothing about typing", () => {
+      const { render, posted } = setup();
+      render({});
+      render({ seq: 2, theme: "dark", keepTyped: true });
+      render({ seq: 3, side: "answer" });
+      expect(answers(posted)).toEqual([]);
+    });
   });
 
   it("drops scripted (untrusted) key events: card JS cannot reveal by dispatching keys (F4)", () => {
@@ -464,6 +1200,20 @@ describe("frame runtime", () => {
       expect(posted.filter((m) => m.type === "key")).toEqual([]);
     });
 
+    // F5 replays the audio (§5.3), and R is a letter in the box. The page must not reload.
+    it("a real, bare F5 in the box goes to the host and does nothing else", () => {
+      const { press, keys, setTrusted } = box();
+      const F5 = { key: "F5", code: "F5" };
+      expect(press(F5).defaultPrevented).toBe(false);
+      expect(keys).toEqual([]);
+      setTrusted(true);
+      for (const mod of ["ctrlKey", "metaKey", "altKey", "shiftKey"]) press({ ...F5, [mod]: true });
+      press(F5, "other");
+      expect(keys).toEqual([]);
+      expect(press(F5).defaultPrevented).toBe(true);
+      expect(keys).toMatchObject([{ type: "key", ...F5 }]);
+    });
+
     it("every other key there edits the text, and other fields keep all of theirs", () => {
       const { press, keys, setTrusted } = box();
       setTrusted(true);
@@ -534,6 +1284,46 @@ function frameStyles(): HTMLStyleElement {
   document.head.appendChild(el);
   return el;
 }
+
+// STUDY-WIRE A2 (DESIGN_SYSTEM §5.3 "Type-in answer"): the comparison's look is frame.html's own, so
+// it comes before the note's CSS and a deck can override it. Colour is not the only mark.
+describe("typed comparison style (STUDY-WIRE)", () => {
+  afterEach(() => {
+    document.head.innerHTML = "";
+  });
+
+  it("marks right, wrong and missing letters in black on the reference's colours", () => {
+    const { render } = setup();
+    document.head.prepend(frameStyles());
+    render({
+      side: "answer",
+      html: '<code id="typeans"><span class="typeGood">a</span><span class="typeBad">b</span><span class="typeMissed">c</span></code>',
+    });
+    const look = (cls: string) => {
+      const el = document.querySelector(`.${cls}`);
+      if (!el) throw new Error(cls);
+      const { backgroundColor, color, textDecoration } = getComputedStyle(el);
+      return [backgroundColor, color, textDecoration];
+    };
+    expect(look("typeGood").slice(0, 2)).toEqual(["rgb(170, 255, 170)", "rgb(0, 0, 0)"]);
+    expect(look("typeBad")).toEqual(["rgb(255, 170, 170)", "rgb(0, 0, 0)", "line-through"]);
+    expect(look("typeMissed")).toEqual(["rgb(204, 204, 204)", "rgb(0, 0, 0)", "underline"]);
+  });
+
+  it("a deck's own rules win", () => {
+    const { render } = setup();
+    document.head.prepend(frameStyles());
+    render({
+      side: "answer",
+      css: ".typeBad { background: rgb(1, 2, 3); }",
+      html: '<span class="typeBad">b</span>',
+    });
+    const el = document.querySelector(".typeBad");
+    if (!el) throw new Error("no comparison");
+    expect(getComputedStyle(el).backgroundColor).toBe("rgb(1, 2, 3)");
+    expect(/<style>([\s\S]*?)<\/style>/.exec(frameHtml)?.[1]).not.toContain("!important");
+  });
+});
 
 // STUDY-CARD-FILL: the tile has no padding; the inset comes from the card's body margin, 20 px as
 // in Anki (tools/parity/anki-ref/ts/reviewer/reviewer.scss:15-17), and the note's `.card` colour

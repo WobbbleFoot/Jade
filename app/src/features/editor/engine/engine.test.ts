@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { undo } from "@tiptap/pm/history";
 import { TextSelection } from "@tiptap/pm/state";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { expectLinear, filled, samples } from "../../../test/linear";
 import fixture from "./__fixtures__/round-trip-snippets.json";
 import {
   addMediaFile,
@@ -17,6 +18,7 @@ import {
   setFieldHtml,
   type MediaApi,
 } from "./index";
+import { parseFieldHtml } from "./parse";
 
 const ROUND_TRIP_SNIPPETS: readonly string[] = fixture.snippets;
 
@@ -303,5 +305,46 @@ describe("media insertion", () => {
     const result = await insertMediaFile(editor, "a.png", new Uint8Array(), api);
     expect(result.status).toBe("error");
     expect(getFieldHtml(editor)).toBe("keep");
+  });
+});
+
+describe("long imported fields (DESC-CAP)", () => {
+  it.each([["\\("], ["\\["], ["[sound:"], ["\\[sound:"]])(
+    "reads repeated %s in linear time",
+    (open) => {
+      expectLinear((n) => filled(open, n), parseFieldHtml, 12_000);
+    },
+  );
+
+  it("finds the same formulas and sounds as the simple pattern did", () => {
+    const simple = /\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]|\[sound:([^\]]+?)\]/g;
+    const pieces = ["\\(", "\\)", "\\[", "\\]", "[sound:", "]", "\\", "(", "a", "\n"];
+    for (const text of samples(pieces, 5_000, 12)) {
+      const found = (parseFieldHtml(text).content ?? [])
+        .flatMap((block) => block.content ?? [])
+        .filter((node) => node.type !== "text")
+        .map((node) => node.attrs);
+      const wanted = [...text.matchAll(simple)].map(([, inline, display, filename]) =>
+        filename !== undefined
+          ? { filename }
+          : { latex: inline ?? display, display: inline === undefined },
+      );
+      expect(found, text).toEqual(wanted);
+    }
+  });
+
+  it("replaces the colour of a span with a wide gap in its style in linear time", () => {
+    const wide = (n: number) => `<span style="color:${" ".repeat(n)};x:y">word</span>`;
+    const recolour = (html: string) => {
+      const editor = make(html);
+      editor.commands.selectAll();
+      editor.commands.setTextColor("red");
+      return getFieldHtml(editor);
+    };
+    expect(recolour('<span style=" color : blue ; ">word</span>')).toBe(
+      '<span style="color: red;">word</span>',
+    );
+    expect(recolour(wide(2))).toContain('style="color:  ;x:y"');
+    expectLinear(wide, recolour, 12_000);
   });
 });

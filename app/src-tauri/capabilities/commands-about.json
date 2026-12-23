@@ -1,11 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "commands-about",
-  "description": "App commands for the about window only: the groups its screens call (P15.03 F5). Anything not listed is denied.",
+  "description": "App commands for the about window only: the groups its screens call (P15.03 F5). Its license, source and credit links open in the system browser, web pages only (STUDY-WIRE B). Anything not listed is denied.",
   "windows": [
     "about"
   ],
   "permissions": [
-    "cmds-base"
+    "cmds-base",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "http://*" }, { "url": "https://*" }]
+    }
   ]
 }

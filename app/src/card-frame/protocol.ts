@@ -53,14 +53,26 @@ export interface RenderPayload {
    * does not autoplay again.
    */
   lookOnly?: boolean;
+  /**
+   * The same card and side are drawn again (theme, zoom): the type-in box keeps what was typed,
+   * its caret and its focus (STUDY-WIRE). Otherwise a box starts empty.
+   */
+  keepTyped?: boolean;
 }
+
+/** The question has a type-in box: the core writes `<input id="typeans">` (STUDY-WIRE). */
+export const hasTypeBox = (card: { questionHtml: string }): boolean =>
+  card.questionHtml.includes('id="typeans"');
 
 export type HostToFrame =
   | { v: 1; type: "render"; payload: RenderPayload }
-  | { v: 1; type: "audio:replay" }
+  /** Play the side on screen again, or `avTags` when given (question and answer together). */
+  | { v: 1; type: "audio:replay"; avTags?: FrameAvTag[] }
   | { v: 1; type: "audio:stop" }
   /** The host finished a TTS utterance the frame asked for (P12.05); the queue advances. */
-  | { v: 1; type: "audio:ttsDone" };
+  | { v: 1; type: "audio:ttsDone" }
+  /** Put the keyboard in the question's type-in box, if it has one (STUDY-WIRE). */
+  | { v: 1; type: "focus" };
 
 export type FrameToHost =
   | { v: 1; type: "ready" }
@@ -72,6 +84,10 @@ export type FrameToHost =
    * placeholder for the card in one step. Later size changes arrive as `resize`.
    */
   | { v: 1; type: "drawn"; seq: number; height: number; answerTop: number | null }
+  /**
+   * The text in the type-in box. `submit` (↩ was pressed) counts only on the private MessagePort,
+   * like `key`: on the window card JS can forge it, and it moves focus into the app (T1).
+   */
   | { v: 1; type: "typeAnswer"; value: string; submit: boolean }
   | { v: 1; type: "audio:start"; index: number }
   | { v: 1; type: "audio:end" }
@@ -85,6 +101,7 @@ export type FrameToHost =
       voices: string[];
       speed: number | null;
     }
+  /** The user opened a link. Sent and accepted only on the private port, like `key` (STUDY-WIRE B). */
   | { v: 1; type: "link:open"; url: string }
   /**
    * A real (trusted) key pressed while the frame has focus and no text field is focused (P11.04),
@@ -146,7 +163,15 @@ type Obj = Partial<
   >
 >;
 
+/** The longest link a card may open: one can't carry a whole card's text away. */
+export const MAX_LINK = 2048;
+
 const MAX_STRING = 1_000_000;
+/**
+ * The longest typed answer the host accepts, in UTF-16 units; a longer one is dropped. Card scripts
+ * can forge it, and the core's comparison is quadratic (STUDY-WIRE).
+ */
+export const MAX_TYPED = 10_000;
 const isObj = (x: unknown): x is Obj => typeof x === "object" && x !== null && !Array.isArray(x);
 const isStr = (x: unknown, max = MAX_STRING): x is string =>
   typeof x === "string" && x.length <= max;
@@ -183,7 +208,7 @@ export function sanitizeCardColors(x: unknown): CardColors | undefined {
   return { fg, bg, muted, hairline, accent };
 }
 
-/** Only these schemes may be handed to the app's "open link" confirmation. */
+/** Only these schemes may be handed to the app, which opens http(s) alone (`open-link.ts`). */
 export const LINK_SCHEMES: readonly string[] = ["http:", "https:", "mailto:"];
 
 export function isSafeExternalUrl(url: string): boolean {
@@ -237,16 +262,22 @@ export function parseHostMessage(data: unknown): HostToFrame | null {
   switch (data.type) {
     case "render": {
       if (!isRenderPayload(data.payload)) return null;
-      // A bad colour or lookOnly is dropped, never the render (STUDY-CARD-THEME).
-      const { colors, lookOnly, ...rest } = data.payload;
+      // A bad colour, lookOnly or keepTyped is dropped, never the render (STUDY-CARD-THEME).
+      const { colors, lookOnly, keepTyped, ...rest } = data.payload;
       const safe = sanitizeCardColors(colors);
       const payload: RenderPayload = safe ? { ...rest, colors: safe } : rest;
       if (typeof lookOnly === "boolean") payload.lookOnly = lookOnly;
+      if (typeof keepTyped === "boolean") payload.keepTyped = keepTyped;
       return { v: 1, type: "render", payload };
     }
     case "audio:replay":
+      if (data.avTags === undefined) return { v: 1, type: "audio:replay" };
+      return Array.isArray(data.avTags) && data.avTags.every(isAvTag)
+        ? { v: 1, type: "audio:replay", avTags: data.avTags }
+        : null;
     case "audio:stop":
     case "audio:ttsDone":
+    case "focus":
       return { v: 1, type: data.type };
     default:
       return null;
@@ -288,7 +319,7 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
           }
         : null;
     case "typeAnswer":
-      return isStr(data.value, 10_000) && typeof data.submit === "boolean"
+      return isStr(data.value, MAX_TYPED) && typeof data.submit === "boolean"
         ? { v: 1, type: "typeAnswer", value: data.value, submit: data.submit }
         : null;
     case "audio:start":
@@ -307,7 +338,7 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
           }
         : null;
     case "link:open":
-      return isStr(data.url, 8192) && isSafeExternalUrl(data.url)
+      return isStr(data.url, MAX_LINK) && isSafeExternalUrl(data.url)
         ? { v: 1, type: "link:open", url: data.url }
         : null;
     case "key": {

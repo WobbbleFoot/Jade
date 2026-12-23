@@ -64,8 +64,9 @@ export function tagSuggestions(
 ) {
   const q = typed.trim().toLowerCase();
   if (q === "") return [];
+  const has = new Set(taken);
   return all
-    .filter((t) => !taken.includes(t) && t.toLowerCase().includes(q))
+    .filter((t) => !has.has(t) && t.toLowerCase().includes(q))
     .sort((a, b) => {
       const pa = a.toLowerCase().startsWith(q) ? 0 : 1;
       const pb = b.toLowerCase().startsWith(q) ? 0 : 1;

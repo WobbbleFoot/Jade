@@ -14,6 +14,7 @@ import type {
   DeckConfig,
   DeckTreeNode,
   DeckTreeNodeWithCounts,
+  DiffToken,
   GraphsData,
   InsightsNode,
   MockCommandHandlers,
@@ -28,6 +29,7 @@ import type {
   QueuedCard,
   RenderedCard,
   Value,
+  TypedAnswer,
 } from "../bindings";
 import { SPECIAL_FIELDS as TEMPLATE_KEYWORDS } from "../bindings";
 import { APP_NAME } from "../../config/brand";
@@ -158,7 +160,11 @@ function replay(store: MockStore, depth: number, which: Op): OpOutput<null> {
   const changed = entry?.changes ?? NO_CHANGES;
   return {
     output: null,
-    changes: { ...changed, studyQueues: changed.studyQueues || changed.cards, mtime: true },
+    changes: {
+      ...changed,
+      studyQueues: changed.studyQueues || (changed.cards && which !== "setFlag"),
+      mtime: true,
+    },
     op: which,
     undoStep: null,
   };
@@ -287,6 +293,41 @@ function renderNote(store: MockStore, note: Note, templateIdx: number): Rendered
     templateName: notetype?.templates[templateIdx]?.name ?? "Card 1",
     latexMissing: false,
   };
+}
+
+/** The answer-side type-in placeholder core writes (`template/card.rs`). */
+const TYPE_PLACEHOLDER =
+  /<code id="typeans" data-expected="([^"]*)"[^>]*? data-font="([^"]*)" data-size="(\d+)"><\/code>/g;
+
+/**
+ * Same HTML shape as core's `render_typed_answer`, but whole-text only: a wrong answer is one red
+ * and one grey run (core diffs letter by letter, and handles `nc`/`ci` and field HTML).
+ */
+function typedAnswer(answerHtml: string, typed: string): TypedAnswer {
+  const box = [...answerHtml.matchAll(TYPE_PLACEHOLDER)][0];
+  if (!box) return { html: answerHtml, tokens: [] };
+  const [, expectedHtml = "", font, size] = box;
+  const decoder = document.createElement("textarea");
+  decoder.innerHTML = expectedHtml;
+  const expected = decoder.value;
+  decoder.textContent = typed;
+  const typedHtml = decoder.innerHTML;
+  const tokens: DiffToken[] =
+    typed === expected
+      ? [{ good: expected }]
+      : typed === ""
+        ? [{ missed: expected }]
+        : [{ bad: typed }, { missed: expected }];
+  const inner =
+    typed === expected
+      ? `<span class=typeGood>${expectedHtml}</span>`
+      : typed === ""
+        ? expectedHtml
+        : `<span class=typeBad>${typedHtml}</span><br><span id=typearrow>&darr;</span><br><span class=typeMissed>${expectedHtml}</span>`;
+  const rule = "<hr id=answer>";
+  const html = answerHtml.replaceAll(rule, "");
+  const block = `${html === answerHtml ? "" : rule}\n<div style="font-family: '${font}'; font-size: ${size}px"><code id=typeans>${inner}</code></div>`;
+  return { html: html.replace(TYPE_PLACEHOLDER, () => block), tokens };
 }
 
 /** `answerable`: only the head of the main queue (CCR-STUDY-ANSWERABLE); the base has no learning. */
@@ -934,8 +975,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     renderNotePreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
     // CCR-20: live preview with a (possibly unsaved) note type; the mock renders like a note preview.
     notetypesRenderPreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
-    renderCompareAnswer: ({ expected, provided }) =>
-      expected === provided ? [{ good: provided }] : [{ bad: provided }, { missed: expected }],
+    renderTypedAnswer: ({ answerHtml, typed }) => typedAnswer(answerHtml, typed),
 
     // Scheduler
     schedulerAnswerCard: ({ answer }) => {

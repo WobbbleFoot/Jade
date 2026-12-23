@@ -28,6 +28,8 @@ mod job;
 mod raw_copy;
 pub use job::BackupJob;
 pub(crate) use job::LastBackup;
+pub use raw_copy::keep_closed_copy;
+pub(crate) use raw_copy::{has_content_beside, is_raw_copy};
 
 #[cfg(test)]
 mod data_safety;
