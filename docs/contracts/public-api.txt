@@ -64,6 +64,7 @@ crates/core/src/collection/mod.rs: pub fn in_memory() -> Self
 crates/core/src/collection/mod.rs: #[must_use] pub fn paths(mut self, paths: CollectionPaths) -> Self
 crates/core/src/collection/mod.rs: #[must_use] pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self
 crates/core/src/collection/mod.rs: #[must_use] pub fn fuzz(mut self, fuzz: FuzzMode) -> Self
+crates/core/src/collection/mod.rs: #[must_use] pub fn create(mut self, create: bool) -> Self
 crates/core/src/collection/mod.rs: pub fn build(self) -> Result<Collection>
 crates/core/src/collection/mod.rs: #[derive(Debug)] pub struct Collection { }
 crates/core/src/collection/mod.rs: pub fn open(path: impl AsRef<Path>, clock: Arc<dyn Clock>) -> Result<Self>

@@ -37,7 +37,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `profiles_list` | — | `Vec<ProfileInfo>` | P09.01 | All profiles, last used first. |
 | `profiles_current` | — | `Option<String>` | P09.01 | Name of the open profile. |
-| `profiles_open` | name: String | `()` | P09.01 | Closes the current collection (with backup) and opens this profile. |
+| `profiles_open` | name: String | `()` | P09.01 | Closes the current collection (with backup) and opens this profile. A collection that can't be opened is left as it is, and the error says why in `details.reason`: `missing`, `damaged`, `inUse`, `newer` or `unreadable` (DAMAGED-WAY-OUT). |
 | `profiles_create` | name: String | `()` | P09.01 | Creates an empty profile. |
 | `profiles_rename` | old_name: String, new_name: String | `()` | P09.01 | Renames a profile. |
 | `profiles_remove` | name: String | `()` | P09.01 | Deletes a profile and its data (UI confirms first). |
