@@ -490,15 +490,35 @@ describe("Decks page", () => {
     expect(row("Spanish")).toBeInTheDocument();
   });
 
-  it("offers Add cards on a deck row's menu and opens the Add window", async () => {
-    const { user, dispatched } = setup({ onOpenDeck: vi.fn() });
+  it("offers Add cards on a deck row's menu and opens the Add window for that deck", async () => {
+    const open = vi.spyOn(commands, "windowsOpen");
+    const { user } = setup({ onOpenDeck: vi.fn() });
     await tree();
+    const { id } = store.decks.find((d) => d.name === "Japanese") ?? {};
+    const before = store.currentDeckId;
     await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
     const menu = await screen.findByRole("menu", { name: "Deck actions" });
     await user.click(within(menu).getByRole("menuitem", { name: /Add Cards/ }));
     await waitFor(() => {
-      expect(dispatched).toEqual(["openAdd"]);
+      expect(open.mock.calls).toEqual([["add", id]]);
     });
+    // Study follows the current deck: adding cards elsewhere doesn't change it.
+    expect(store.currentDeckId).toBe(before);
+    expect(before).not.toBe(id);
+    open.mockRestore();
+  });
+
+  it("says so when the Add window can't open", async () => {
+    const open = vi
+      .spyOn(commands, "windowsOpen")
+      .mockResolvedValue({ status: "error", error: { kind: "Internal", message: "x" } });
+    const { user } = setup({ onOpenDeck: vi.fn() });
+    await tree();
+    await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
+    const menu = await screen.findByRole("menu", { name: "Deck actions" });
+    await user.click(within(menu).getByRole("menuitem", { name: /Add Cards/ }));
+    expect((await screen.findAllByText("Couldn’t open the Add window.")).length).toBeGreaterThan(0);
+    open.mockRestore();
   });
 
   it("shows an error with retry", async () => {
