@@ -1,0 +1,185 @@
+{
+  "customStudyDefaults": {
+    "availableNew": 1,
+    "availableReview": 0,
+    "extendNew": 10,
+    "extendReview": 50,
+    "tags": [
+      "a"
+    ]
+  },
+  "filteredDeck": {
+    "common": {
+      "browserCollapsed": false,
+      "lastDayStudied": 0,
+      "learningStudied": 0,
+      "millisecondsStudied": 0,
+      "newStudied": 0,
+      "reviewStudied": 0,
+      "studyCollapsed": false
+    },
+    "id": 1710084600007,
+    "kind": {
+      "filtered": {
+        "previewAgainSecs": 60,
+        "previewGoodSecs": 0,
+        "previewHardSecs": 600,
+        "reschedule": true,
+        "searchTerms": [
+          {
+            "limit": 100,
+            "order": "added",
+            "search": "deck:Home"
+          }
+        ]
+      }
+    },
+    "mtime": 1710084600,
+    "name": "Cram",
+    "usn": -1
+  },
+  "filteredForUpdate": {
+    "config": {
+      "previewAgainSecs": 60,
+      "previewGoodSecs": 0,
+      "previewHardSecs": 600,
+      "reschedule": true,
+      "searchTerms": [
+        {
+          "limit": 100,
+          "order": "added",
+          "search": "deck:Home"
+        }
+      ]
+    },
+    "id": 1710084600007,
+    "name": "Cram"
+  },
+  "normalDeck": {
+    "common": {
+      "browserCollapsed": false,
+      "lastDayStudied": 0,
+      "learningStudied": 0,
+      "millisecondsStudied": 1000,
+      "newStudied": 20,
+      "reviewStudied": 0,
+      "studyCollapsed": false
+    },
+    "id": 1710084600000,
+    "kind": {
+      "normal": {
+        "configId": 1,
+        "description": "",
+        "desiredRetention": null,
+        "extendNew": 0,
+        "extendReview": 0,
+        "markdownDescription": false,
+        "newLimit": null,
+        "newLimitToday": null,
+        "reviewLimit": null,
+        "reviewLimitToday": null
+      }
+    },
+    "mtime": 1710084600,
+    "name": "Home",
+    "usn": -1
+  },
+  "queueAfterRaise": {
+    "cards": [
+      {
+        "answerable": true,
+        "buttonIntervalsSecs": [
+          60,
+          330,
+          600,
+          345600
+        ],
+        "card": {
+          "ctype": "new",
+          "data": {},
+          "deckId": 1710084600000,
+          "due": 2,
+          "easeFactor": 0,
+          "flags": 0,
+          "id": 1710084600006,
+          "interval": 0,
+          "lapses": 0,
+          "mtime": 1710084600,
+          "noteId": 1710084600005,
+          "originalDeckId": 0,
+          "originalDue": 0,
+          "queue": "new",
+          "remainingSteps": 0,
+          "reps": 0,
+          "templateIdx": 0,
+          "usn": -1
+        },
+        "kind": "new",
+        "states": {
+          "again": {
+            "normal": {
+              "learning": {
+                "elapsedSecs": 0,
+                "memoryState": null,
+                "remainingSteps": 2,
+                "scheduledSecs": 60
+              }
+            }
+          },
+          "current": {
+            "normal": {
+              "new": {
+                "position": 2
+              }
+            }
+          },
+          "easy": {
+            "normal": {
+              "review": {
+                "easeFactor": 2.5,
+                "elapsedDays": 0,
+                "lapses": 0,
+                "leeched": false,
+                "memoryState": null,
+                "scheduledDays": 4
+              }
+            }
+          },
+          "good": {
+            "normal": {
+              "learning": {
+                "elapsedSecs": 0,
+                "memoryState": null,
+                "remainingSteps": 1,
+                "scheduledSecs": 600
+              }
+            }
+          },
+          "hard": {
+            "normal": {
+              "learning": {
+                "elapsedSecs": 0,
+                "memoryState": null,
+                "remainingSteps": 2,
+                "scheduledSecs": 330
+              }
+            }
+          }
+        }
+      }
+    ],
+    "counts": {
+      "learning": 0,
+      "new": 1,
+      "review": 0
+    }
+  },
+  "queueAtLimit": {
+    "cards": [],
+    "counts": {
+      "learning": 0,
+      "new": 0,
+      "review": 0
+    }
+  }
+}
