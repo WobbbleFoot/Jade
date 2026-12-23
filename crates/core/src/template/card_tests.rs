@@ -1013,3 +1013,94 @@ fn note_preview_fill_empty_option() {
     .unwrap();
     assert!(opts.fill_empty);
 }
+
+/// The scanner finds exactly what the pattern it replaces finds.
+#[test]
+fn av_tags_are_found_as_the_pattern_does() {
+    let pattern = crate::text::regex(r"(?s)\[sound:(.+?)\]|\[anki:tts([^\]]*)\](.*?)\[/anki:tts\]");
+    let pieces = [
+        "[sound:",
+        "]",
+        "[anki:tts",
+        "[anki:tts en]",
+        "[/anki:tts]",
+        "[",
+        "é",
+    ];
+    for text in crate::text::tests::texts_of(&pieces, 5) {
+        assert_eq!(
+            strip_av_tags(&text),
+            pattern.replace_all(&text, ""),
+            "{text}"
+        );
+        let mut n = 0;
+        let marked = pattern.replace_all(&text, |_: &regex::Captures<'_>| {
+            n += 1;
+            format!("[anki:play:q:{}]", n - 1)
+        });
+        let (html, tags) = extract_av_tags(&text, 'q');
+        assert_eq!((html.as_str(), tags.len()), (marked.as_ref(), n), "{text}");
+        for (tag, caps) in tags.iter().zip(pattern.captures_iter(&text)) {
+            match (tag, caps.get(1)) {
+                (AvTag::Sound { filename }, Some(name)) => assert_eq!(filename, name.as_str()),
+                (AvTag::Tts { text: said, .. }, None) => assert_eq!(said, caps[3].trim()),
+                _ => panic!("{text}: {tags:?}"),
+            }
+        }
+    }
+}
+
+/// SEC-PASS-WAVE1 C11: the time to render a card grows with its size, not with its square.
+/// The bound is far above what one pass takes and far below what a scan to the end of the field
+/// for each repeat takes.
+#[test]
+fn rendering_time_is_linear_in_the_field() {
+    let mut slow = Vec::new();
+    for (what, kind, front, unit) in [
+        (
+            "speech",
+            NotetypeKind::Normal,
+            "{{Front}}",
+            "[anki:tts][sound:a]",
+        ),
+        ("comment", NotetypeKind::Normal, "{{text:Front}}", "<!--a>"),
+        ("style", NotetypeKind::Normal, "{{text:Front}}", "<style>"),
+        ("script", NotetypeKind::Normal, "{{text:Front}}", "<script>"),
+        (
+            "latex",
+            NotetypeKind::Normal,
+            "{{Front}}",
+            "[latex][$]x[/$]",
+        ),
+        ("math", NotetypeKind::Cloze, "{{cloze:Front}}", r"\( \["),
+        (
+            "picture",
+            NotetypeKind::Normal,
+            "{{Front}}",
+            "<img src=\"a>",
+        ),
+        (
+            "quote",
+            NotetypeKind::Normal,
+            "{{Front}}",
+            "<img '\"'><img src=a>",
+        ),
+    ] {
+        let mut col = col();
+        let nt = add_notetype(&mut col, kind, &["Front"], &[(front, "")]);
+        let mut note = col.new_note(nt).unwrap();
+        note.fields[0] = "{{c1::a}}".to_owned();
+        while note.fields[0].len() < 1 << 20 {
+            note.fields[0].push_str(unit);
+            note.fields[0].push_str("0123456789012345678901234567890123456789");
+        }
+        let start = std::time::Instant::now();
+        col.render_note_preview(&note, 0, FULL).unwrap();
+        let took = start.elapsed();
+        println!("{what}: {took:?}");
+        if took.as_secs() >= 3 {
+            slow.push(format!("{what}: {took:?}"));
+        }
+    }
+    assert!(slow.is_empty(), "{slow:?}");
+}

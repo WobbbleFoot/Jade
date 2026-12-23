@@ -320,6 +320,22 @@ fn unterminated_and_mismatched_mathjax() {
     assert_eq!(plain(&a(r"{{c1::\( a \]}} b", 1)), r"\( a \] b");
 }
 
+/// A closer that exists only before an opener, or of the other kind, does not count; one of its
+/// own kind further on does. Written against the code that looked for a closer at each opener.
+#[test]
+fn a_mathjax_opener_looks_for_its_own_closer_further_on() {
+    // `}}` inside a closed expression is text; after an unclosed opener it closes the cloze.
+    for (text, answer) in [
+        (r"{{c1::\(a}}b\)}}", r"\(a}}b\)"),
+        (r"\) {{c1::\(a}}b", r"\(a"),
+        (r"{{c1::\[ \( a}}b\)}}", r"\[ \( a}}b\)"),
+        (r"{{c1::\( \[ a}}b\]}}", r"\( \[ a}}b\]"),
+        (r"\(x\) {{c1::\(a}}b", r"\(a"),
+    ] {
+        assert_eq!(cloze_only(text, 1).unwrap(), answer, "{text}");
+    }
+}
+
 #[test]
 fn clozes_and_mathjax_regions() {
     let text = r"{{c1::\( a {{c2::b}} \frac{1}{\sqrt{2}} \)}} c";

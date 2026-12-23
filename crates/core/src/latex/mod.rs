@@ -33,10 +33,11 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
-use regex::{Captures, Regex};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
@@ -45,6 +46,7 @@ use crate::collection::Collection;
 use crate::error::{AppError, AppErrorKind, Result};
 use crate::ids::NoteId;
 use crate::progress::JobContext;
+use crate::text::spans::{find_from, replace_spans, strip_word};
 use crate::text::{encode_attribute, regex, strip_html_exact};
 
 #[cfg(test)]
@@ -77,17 +79,41 @@ pub(crate) const LATEX_ENABLED_KEY: &str = "latexGenerationEnabled";
 const PROGRESS_SCAN: &str = "latex.progress.scan";
 const PROGRESS_RENDER: &str = "latex.progress.render";
 
-static LATEX: LazyLock<Regex> = LazyLock::new(|| {
-    regex(
-        r"(?xsi)
-            \[latex\](.+?)\[/latex\]     # 1 - standard latex
-            |
-            \[\$\](.+?)\[/\$\]           # 2 - inline math
-            |
-            \[\$\$\](.+?)\[/\$\$\]       # 3 - math environment
-            ",
-    )
-});
+/// `[latex]`, `[$]` (inline math) and `[$$]` (math environment): the opener after its `[`, which
+/// is also the closer after its `[/`.
+const LATEX_TAGS: [&str; 3] = ["latex]", "$]", "$$]"];
+
+/// The LaTeX tags of `text`, each with its kind (an index into [`LATEX_TAGS`]) and what is
+/// between them. Finds what Anki's `LATEX` regex finds (`rslib/src/latex.rs:14-25`), in one pass:
+/// once no closer of a kind follows, its later openers are text without looking again.
+fn latex_spans(text: &str) -> impl Iterator<Item = (Range<usize>, (usize, &str))> {
+    let mut from = 0;
+    let mut closes = [true; LATEX_TAGS.len()];
+    std::iter::from_fn(move || {
+        loop {
+            let start = from + text.get(from..)?.find('[')?;
+            from = start + 1;
+            let opened = LATEX_TAGS.iter().enumerate().find_map(|(kind, tag)| {
+                Some((
+                    kind,
+                    *tag,
+                    strip_word(&text[from..], tag).filter(|_| closes[kind])?,
+                ))
+            });
+            let Some((kind, tag, inside)) = opened else {
+                continue;
+            };
+            let inside = text.len() - inside.len();
+            // At least one character, whatever it is.
+            let first = text[inside..].chars().next()?.len_utf8();
+            if let Some(closer) = find_from(text, inside + first, "[/", tag) {
+                from = closer.end;
+                return Some((start..from, (kind, &text[inside..closer.start])));
+            }
+            closes[kind] = false;
+        }
+    })
+}
 
 static LATEX_NEWLINES: LazyLock<Regex> = LazyLock::new(|| regex(r"(?xi)<br( /)?>|<div>"));
 
@@ -157,26 +183,22 @@ pub(crate) struct ExtractedLatex {
 
 /// Whether `text` contains a LaTeX tag.
 pub(crate) fn contains_latex(text: &str) -> bool {
-    LATEX.is_match(text)
+    latex_spans(text).next().is_some()
 }
 
 /// Replaces LaTeX tags with image links and returns the expressions (Anki's `extract_latex`).
 pub(crate) fn extract_latex(text: &str, svg: bool) -> (Cow<'_, str>, Vec<ExtractedLatex>) {
     let mut extracted = Vec::new();
-    let new_text = LATEX.replace_all(text, |caps: &Captures<'_>| {
-        let latex = match (caps.get(1), caps.get(2), caps.get(3)) {
-            (Some(m), _, _) => m.as_str().to_owned(),
-            (None, Some(m), _) => format!("${}$", m.as_str()),
-            (None, None, m) => format!(
-                r"\begin{{displaymath}}{}\end{{displaymath}}",
-                m.map_or("", |m| m.as_str())
-            ),
+    let new_text = replace_spans(text, latex_spans(text), |(kind, latex), out| {
+        let latex = match kind {
+            0 => Cow::Borrowed(latex),
+            1 => Cow::Owned(format!("${latex}$")),
+            _ => Cow::Owned(format!(r"\begin{{displaymath}}{latex}\end{{displaymath}}")),
         };
         let latex = strip_html_for_latex(&latex).into_owned();
         let fname = fname_for_latex(&latex, svg);
-        let link = image_link(&latex, &fname);
+        out.push_str(&image_link(&latex, &fname));
         extracted.push(ExtractedLatex { fname, latex });
-        link
     });
     (new_text, extracted)
 }

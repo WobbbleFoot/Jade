@@ -574,3 +574,44 @@ fn underscored_references_match_the_reference() {
         assert_eq!(extract_underscored_references(tmpl), want, "{tmpl}");
     }
 }
+
+/// Every text of up to `longest` of these pieces.
+pub(crate) fn texts_of(pieces: &[&str], longest: usize) -> Vec<String> {
+    let mut all = vec![String::new()];
+    let mut from = 0;
+    for _ in 0..longest {
+        let to = all.len();
+        for i in from..to {
+            for piece in pieces {
+                all.push(format!("{}{piece}", all[i]));
+            }
+        }
+        from = to;
+    }
+    all
+}
+
+/// The scanner finds exactly what Anki's pattern finds (`rslib/src/text.rs:81-90`).
+#[test]
+fn html_is_stripped_as_ankis_pattern_does() {
+    let anki =
+        regex(r"(?si)(<!--.*?-->)|(<style.*?>.*?</style>)|(<script.*?>.*?</script>)|(<.*?>)");
+    let pieces = [
+        "<!--",
+        "-->",
+        "<style",
+        "</STYLE>",
+        "<\u{17f}cript>",
+        "</script>",
+        "<",
+        ">",
+        "é",
+    ];
+    for text in texts_of(&pieces, 5) {
+        assert_eq!(
+            strip_html_preserving_entities(&text),
+            anki.replace_all(&text, ""),
+            "{text}"
+        );
+    }
+}
