@@ -181,7 +181,7 @@ pub(crate) fn extract_latex(text: &str, svg: bool) -> (Cow<'_, str>, Vec<Extract
     (new_text, extracted)
 }
 
-/// [`extract_latex`] after revealing every cloze (and hint), as Anki does for cloze fields.
+/// [`extract_latex`] on both sides of every cloze, as Anki does for cloze fields.
 pub(crate) fn extract_latex_expanding_clozes(text: &str, svg: bool) -> Vec<ExtractedLatex> {
     if text.contains("{{c") {
         extract_latex(&expand_clozes_to_reveal_latex(text), svg).1

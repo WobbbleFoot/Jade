@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::check::{CheckStage, list_files};
+use super::files::sha1_hex;
 use crate::collection::{Collection, CollectionBuilder};
 use crate::error::{AppError, Result};
 use crate::ids::{DeckId, NoteId, NotetypeId};
@@ -107,6 +108,103 @@ fn reports_missing_unused_and_keeps_deck_assets() {
     assert_eq!(out.missing_media_notes, vec![n1]);
     assert!(!out.missing_media_notes.contains(&n2));
     assert_eq!(out.trash_count, 0);
+}
+
+/// MEDIA-LATEX-UNUSED: LaTeX pictures are named by a hash of their source, not by the field, and
+/// Jade can't always draw them again, so Delete Unused must never see one that is in use.
+#[test]
+fn latex_pictures_in_use_are_not_unused() {
+    for svg in [false, true] {
+        let dir = TempDir::new("latex");
+        let mut col = open(&dir);
+        let ntid = add_notetype(&mut col);
+        let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+        nt.config.latex_svg = svg;
+        col.update_notetype(nt).unwrap();
+        add_note(&mut col, ntid, "[latex]x[/latex]", "");
+        // A cloze inside the tags has two pictures, one per card side.
+        add_note(&mut col, ntid, "[latex]a {{c1::b}} c[/latex]", "");
+        add_note(&mut col, ntid, "[latex]d {{c1::e::h}} f[/latex]", "");
+        // Two cards: each question hides its own cloze, both answers show the same text.
+        let two = "[latex]{{c1::g}} + {{c2::i::j}}[/latex]";
+        add_note(&mut col, ntid, two, "");
+        // `{{c` with no cloze: the text is shown as it is.
+        add_note(&mut col, ntid, r"[latex]\frac{{c}}{k}[/latex]", "");
+        add_note(&mut col, ntid, "{{c1::[latex]in[/latex]::hint}}", "");
+        let undrawn = add_note(&mut col, ntid, "[$]y[/$]", "");
+        let ext = if svg { "svg" } else { "png" };
+        let name = |source: &str| format!("latex-{}.{ext}", sha1_hex(source.as_bytes()));
+        for source in [
+            "x",
+            "a [...] c",
+            "a b c",
+            "d [h] f",
+            "d e f",
+            "[...] + i",
+            "g + [j]",
+            "g + i",
+            r"\frac{{c}}{k}",
+            "in",
+        ] {
+            write(&col, &name(source), source.as_bytes());
+        }
+        let stale = name("no note has this");
+        write(&col, &stale, b"stale");
+        write(&col, "unused.jpg", b"u");
+
+        let out = col.check_media(&JobContext::none()).unwrap().output;
+        assert_eq!(
+            out.unused,
+            vec![stale, "unused.jpg".to_string()],
+            "svg {svg}"
+        );
+        // As Anki: a picture that was never drawn is a missing file. Nothing else is: no name is
+        // made up from a hint glued to its answer.
+        assert_eq!(out.missing, vec![name("$y$")]);
+        assert_eq!(out.missing_media_notes, vec![undrawn]);
+    }
+}
+
+/// On a case-insensitive folder `Cat.JPG` in a note opens `cat.jpg`, so the file is used (Anki's
+/// `References::Insensitive`, `rslib/src/media/check.rs:66-113`). On a case-sensitive one the
+/// symlink, which no listing shows, makes the folder open both spellings.
+#[test]
+fn a_reference_the_folder_opens_in_another_case_is_used() {
+    let dir = TempDir::new("case");
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    add_note(&mut col, ntid, "<img src=\"Cat.JPG\">", "");
+    write(&col, "cat.jpg", b"cat");
+    write(&col, "dog.jpg", b"dog");
+    #[cfg(unix)]
+    {
+        let folder = col.media_folder().unwrap();
+        if !folder.join("Cat.JPG").exists() {
+            std::os::unix::fs::symlink("cat.jpg", folder.join("Cat.JPG")).unwrap();
+        }
+    }
+
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    assert!(out.missing.is_empty(), "{:?}", out.missing);
+    assert!(out.missing_media_notes.is_empty());
+    assert_eq!(out.unused, vec!["dog.jpg".to_string()]);
+}
+
+/// Two files that differ only in case are two files where the folder says so.
+#[test]
+fn a_reference_in_another_case_is_missing_on_a_case_sensitive_folder() {
+    let dir = TempDir::new("casesens");
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    add_note(&mut col, ntid, "<img src=\"Cat.JPG\">", "");
+    write(&col, "cat.jpg", b"cat");
+    if col.media_folder().unwrap().join("Cat.JPG").exists() {
+        return; // Case-insensitive: covered by the test above.
+    }
+
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    assert_eq!(out.missing, vec!["Cat.JPG".to_string()]);
+    assert_eq!(out.unused, vec!["cat.jpg".to_string()]);
 }
 
 #[test]
