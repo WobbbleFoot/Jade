@@ -166,8 +166,14 @@ export function DeckDescription({
         }}
         className="focus-ring min-h-32 w-full resize-y rounded-sm bg-content p-2 font-mono text-reading text-label ring-1 ring-control-border ring-inset"
       />
-      <p id={`${labelId}-hint`} className="text-fine text-label-2">
-        {s.hint} {value.markdown ? s.markdownNote : s.htmlNote} {s.charCount(value.text.length)}
+      <p
+        id={`${labelId}-hint`}
+        className="flex flex-wrap items-baseline justify-between gap-x-3 text-fine text-label-2"
+      >
+        <span>
+          {s.hint} {value.markdown ? s.markdownNote : s.htmlNote}
+        </span>{" "}
+        <span className="ms-auto tabular-nums">{s.charCount(value.text.length)}</span>
       </p>
       {(error !== null || stale) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

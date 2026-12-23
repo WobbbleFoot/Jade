@@ -532,7 +532,7 @@ export function DeckOverview({
                 {STRINGS.fullNameParts()[1]}
               </p>
             )}
-            {desc && <DescriptionBlock blocks={descriptionBlocks(desc.text, desc.markdown)} />}
+            {desc && <DescriptionBlock {...desc} />}
           </div>
           {!emptyDeck && !done && <Counts node={load.node} />}
         </div>
@@ -598,7 +598,8 @@ export function DeckOverview({
  * The description in the prose width, at most about nine lines until "Show more": a long one
  * (imported decks often carry pages of instructions) must not push Study Now below the fold.
  */
-function DescriptionBlock({ blocks }: { blocks: ReturnType<typeof descriptionBlocks> }) {
+function DescriptionBlock({ text, markdown }: { text: string; markdown: boolean }) {
+  const blocks = useMemo(() => descriptionBlocks(text, markdown), [text, markdown]);
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
