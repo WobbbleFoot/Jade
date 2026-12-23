@@ -260,6 +260,28 @@ fn the_saved_counts_decide_what_is_thinned() {
     }
 }
 
+// A backup made while the clock was ahead must not stop the automatic ones until that date
+// (Anki skips files from the future too, `has_recent_backup`). It is not thinned either.
+#[test]
+fn a_backup_from_the_future_does_not_stop_the_next_one() {
+    let dir = TestDir::new();
+    let folder = dir.file("backups");
+    let clock = Arc::new(FixedClock::at_secs(NOW + 3650 * DAY));
+    let mut col = col_at(&dir, clock.clone());
+    let ahead = col.maybe_backup(&folder, false).unwrap().unwrap();
+    clock.set(TimestampSecs(NOW).as_millis());
+    col.add_deck("Changed").unwrap();
+    assert!(col.start_backup(&folder, false).unwrap().is_some());
+    let made = col.maybe_backup(&folder, false).unwrap().expect("due");
+    assert!(made.exists() && ahead.exists());
+    // From here on the one just made counts, as always: too soon, then due.
+    clock.advance_secs(MINIMUM_BACKUP_INTERVAL_SECS - 1);
+    col.add_deck("Changed again").unwrap();
+    assert!(col.maybe_backup(&folder, false).unwrap().is_none());
+    clock.advance_secs(1);
+    assert!(col.maybe_backup(&folder, false).unwrap().is_some());
+}
+
 // A value that can't be read never stops a backup: the defaults apply.
 #[test]
 fn a_damaged_backup_setting_reads_as_the_defaults() {

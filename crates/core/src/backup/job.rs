@@ -377,7 +377,9 @@ impl Collection {
         };
         let now = self.now_secs();
         let existing = list_backups(folder)?;
-        if !force && let Some(newest) = existing.first() {
+        // One made while the clock was ahead says nothing about now (Anki skips those too).
+        let newest = existing.iter().find(|b| b.created.0 <= now.0);
+        if !force && let Some(newest) = newest {
             let modified_secs = self.storage.modified()?.0.div_euclid(1000);
             let interval = i64::from(limits.minimum_interval_mins) * 60;
             let too_soon = now.0 - newest.created.0 < interval;
