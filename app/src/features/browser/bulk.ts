@@ -17,6 +17,7 @@ import {
   type NoteId,
   type OpOutput,
 } from "../../ipc/bindings";
+import { toastOp } from "../../ipc/undo-offer";
 import type { Result } from "../maintenance/api";
 import { ACTIONS } from "./actions-strings";
 
@@ -88,7 +89,7 @@ type OpResult = Promise<
 >;
 
 /**
- * Runs one bulk op: busy flag, error state, undo toast (`collection_undo`), then `onDone` so the
+ * Runs one bulk op: busy flag, error state, undo toast (`toastOp`), then `onDone` so the
  * Browser can re-run its search. Returns true on success.
  */
 export function useBulkOp(api: BulkApi, onDone: () => void) {
@@ -112,7 +113,7 @@ export function useBulkOp(api: BulkApi, onDone: () => void) {
     }
     const output = r.data.output;
     const count = typeof output === "number" ? output : 0;
-    toast.undoable(title(count), {
+    toastOp(r.data, title(count), {
       label: ACTIONS.undo,
       onUndo: () => {
         void api.collectionUndo(refuseOpFor(currentWindowKind() !== "main")).then((r) => {

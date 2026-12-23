@@ -41,6 +41,8 @@ const C = STRINGS.common;
 export interface ImportProps {
   /** A file to start with (drag-and-drop, File → Import with a path, double-clicked file). */
   initialPath?: string | null;
+  /** Whether `initialPath` can't fill the sheet: the user is choosing a file, or it has one. */
+  onTaken?: (taken: boolean) => void;
   api?: TransferApi;
   files?: FileBridge;
   /** Opens the Browser on these notes. */
@@ -60,8 +62,12 @@ export function ImportSheet({
   ...props
 }: ImportProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
   const content = useRef<HTMLDivElement>(null);
+  // Escape while an import runs would lose its result; the job's own Cancel ends it.
+  const change = (next: boolean) => {
+    if (next || !content.current?.querySelector("[data-job-running]")) onOpenChange(next);
+  };
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={S.title} size="lg">
+    <Sheet open={open} onOpenChange={change} title={S.title} size="lg">
       <div ref={content} className="contents">
         <ImportFlow
           {...props}
@@ -85,13 +91,16 @@ export function ImportSheet({
 /** The sheet's content, usable on its own (tests, gallery). */
 export function ImportFlow({
   initialPath = null,
+  onTaken,
   api = defaultApi,
   files = tauriFiles,
   onBrowse,
   onClose,
   onStep,
 }: ImportProps) {
-  const [path, setPath] = useState<string | null>(initialPath);
+  const [picked, setPath] = useState<string | null>(null);
+  // A file handed over while the sheet waits for one (DEEPLINK-WIRE) fills it as a pick does.
+  const path = picked ?? initialPath;
   const { job, run, cancel, reset } = useJob<ImportOutcome>(api);
   const step = `${job.state} ${path ?? ""}`;
   const shownStep = useRef(step);
@@ -101,12 +110,26 @@ export function ImportFlow({
     onStep?.();
   }, [step, onStep]);
   const kind = path ? detectKind(path) : null;
+  /** A picker can outlive the sheet it was opened from: then its answer is nobody's. */
+  const alive = useRef(true);
+  useLayoutEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   const choose = async () => {
-    const picked = await files.pickImport(S.pickBody);
-    if (picked) {
+    onTaken?.(true);
+    let file: string | null = null;
+    try {
+      file = await files.pickImport(S.pickBody);
+    } finally {
+      if (alive.current) onTaken?.((file ?? path) !== null);
+    }
+    if (file && alive.current) {
       reset();
-      setPath(picked);
+      setPath(file);
     }
   };
   const chooseButton = (primary: boolean) => (

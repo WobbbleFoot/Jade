@@ -23,6 +23,16 @@ import { featureEnabled } from "../platform/features";
 export { announceRestore } from "./restore";
 
 const HeadlessLoaded = lazy(() => import("./HeadlessMounts"));
+/** Where a link from outside goes (`DeepLinkMount`). */
+export interface DeepLinkRoutes {
+  /** What a link has to wait for: the name of the sheet or dialog, null for nothing. */
+  inTheWay: () => string | null;
+  /** Opens the Import sheet at `file`; false when it can't now. */
+  onImportFile: (file: string) => boolean;
+  /** Opens Study on the deck just made current. */
+  onStudy: (deckId: number | null) => void;
+}
+
 /** One entry per hosted feature; `{}` mounts it on its real API, absent leaves it out. */
 export interface FrameMounts {
   onboarding?: { api?: OnboardingApi; onSampleCreated?: (deckId: number) => void } | undefined;
@@ -30,6 +40,8 @@ export interface FrameMounts {
   maintenance?: { api?: MaintenanceApi } | undefined;
   profiles?: { api?: ProfilesApi } | undefined;
   sync?: { api?: SyncApi } | undefined;
+  /** Files opened or dropped from outside and `jade://study` links (DEEPLINK-WIRE). */
+  deepLinks?: boolean | undefined;
   /** Edit › Undo / Redo naming the last change (UNDO-MENU-LABEL). */
   undoLabels?: { api?: UndoLabelsApi } | undefined;
 }
@@ -51,6 +63,7 @@ export const DEFAULT_MOUNTS: FrameMounts = {
   maintenance: {},
   profiles: {},
   undoLabels: {},
+  deepLinks: true,
   ...(featureEnabled("sync") ? { sync: {} } : {}),
 };
 
@@ -75,6 +88,7 @@ export function SyncMount({
 export function HeadlessMounts(props: {
   mounts: FrameMounts;
   onSampleCreated: (deckId: number) => void;
+  links: DeepLinkRoutes;
 }) {
   return (
     <Suspense fallback={null}>

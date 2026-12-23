@@ -25,10 +25,17 @@ import { useCommandBus } from "./useActionHandlers";
  */
 export const UNDO_WINDOWS = ["main", "add", "browse"] as const satisfies readonly WindowKind[];
 
+/** Dialogs, alerts and sheets, without the command palette. */
+const MODAL = '[role="dialog"]:not([data-command-palette]), [role="alertdialog"]';
 /** A dialog, alert or sheet is open (Study's `modalOpen`, Reviewer.tsx). */
-const modalOpen = (): boolean =>
-  document.querySelector('[role="dialog"]:not([data-command-palette]), [role="alertdialog"]') !==
-  null;
+export const modalOpen = (): boolean => document.querySelector(MODAL) !== null;
+
+/** The title of the dialog in front ("" for none). */
+export function dialogName(): string {
+  const dialog = [...document.querySelectorAll(MODAL)].at(-1);
+  const title = document.getElementById(dialog?.getAttribute("aria-labelledby") ?? "");
+  return title?.textContent ?? dialog?.getAttribute("aria-label") ?? "";
+}
 
 /** The press belongs to something else: a text field, a frame, an open dialog. */
 function notOurs(): boolean {

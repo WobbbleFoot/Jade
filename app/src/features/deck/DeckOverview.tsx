@@ -33,6 +33,7 @@ import { STRINGS as FILTERED } from "../filtered/strings";
 import { estimateOf, renamedFullName } from "../home/model";
 import { SCREEN } from "../home/layout";
 import { applyChanges, CommandError } from "../../ipc/queries";
+import { toastOp } from "../../ipc/undo-offer";
 import { deckOverviewKey, settleOp, useWarmQuery } from "../home/warm";
 import { defaultApi, type DeckApi } from "./api";
 import { DeckMoreMenu, DescriptionSheet, RenameDeckDialog } from "./DeckMore";
@@ -206,7 +207,7 @@ export function DeckOverview({
       toast.show({ title: STRINGS.done.unburyFailed, kind: "error" });
       return;
     }
-    toast.undoable(STRINGS.done.unburied(r.data.output), {
+    toastOp(r.data, STRINGS.done.unburied(r.data.output), {
       label: STRINGS.done.undo,
       onUndo: () => {
         void api
@@ -241,7 +242,7 @@ export function DeckOverview({
       });
       return;
     }
-    toast.undoable(FILTERED.actions.emptied, {
+    toastOp(r.data, FILTERED.actions.emptied, {
       label: FILTERED.actions.undo,
       onUndo: () => {
         void filteredApi

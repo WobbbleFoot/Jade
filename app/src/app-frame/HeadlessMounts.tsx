@@ -10,7 +10,8 @@ import {
   ONBOARDING_DONE_KEY,
   type OnboardingApi,
 } from "../features/onboarding/api";
-import type { FrameMounts } from "./FrameMounts";
+import { DeepLinkMount } from "./DeepLinkMount";
+import type { DeepLinkRoutes, FrameMounts } from "./FrameMounts";
 import { UndoMenuLabels } from "./UndoMenuLabels";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
 
@@ -58,9 +59,12 @@ export function ProfilesSheetMount({ api }: { api: ProfilesApi | undefined }) {
 function OnboardingMount({
   api,
   onSampleCreated,
+  onSettled,
 }: {
   api: OnboardingApi | undefined;
   onSampleCreated: (deckId: number) => void;
+  /** The welcome is over, or wasn't needed. */
+  onSettled: () => void;
 }) {
   const bus = useCommandBus();
   const [loaded, setLoaded] = useState(false);
@@ -72,12 +76,16 @@ function OnboardingMount({
     void resolved
       .configGetJson(ONBOARDING_DONE_KEY)
       .then((r) => {
-        if (live && r.status === "ok" && r.data !== true) setLoaded(true);
+        if (!live) return;
+        if (r.status === "ok" && r.data !== true) setLoaded(true);
+        else onSettled();
       })
-      .catch(() => undefined);
+      .catch(onSettled);
     return () => {
       live = false;
     };
+    // `onSettled` is a state setter's wrapper: only the api decides when to ask again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolved]);
 
   useActionHandlers({
@@ -90,7 +98,7 @@ function OnboardingMount({
   if (!loaded) return null;
   return (
     <Suspense fallback={null}>
-      <OnboardingHost api={resolved} onSampleCreated={onSampleCreated} />
+      <OnboardingHost api={resolved} onSampleCreated={onSampleCreated} onClosed={onSettled} />
       {replay && (
         <Replay
           run={() => {
@@ -116,18 +124,26 @@ function Replay({ run }: { run: () => void }) {
 export default function HeadlessMounts({
   mounts,
   onSampleCreated,
+  links,
 }: {
   mounts: FrameMounts;
   onSampleCreated: (deckId: number) => void;
+  links: DeepLinkRoutes;
 }) {
+  // Links stay queued in the shell until the welcome is over: it would cover what they open.
+  const [welcomed, setWelcomed] = useState(!mounts.onboarding);
   return (
     <>
       {mounts.onboarding && (
         <OnboardingMount
           api={mounts.onboarding.api}
           onSampleCreated={mounts.onboarding.onSampleCreated ?? onSampleCreated}
+          onSettled={() => {
+            setWelcomed(true);
+          }}
         />
       )}
+      {mounts.deepLinks && welcomed && <DeepLinkMount {...links} />}
       {mounts.plugins && (
         <Suspense fallback={null}>
           <PluginRuntime {...(mounts.plugins.api ? { api: mounts.plugins.api } : {})} />

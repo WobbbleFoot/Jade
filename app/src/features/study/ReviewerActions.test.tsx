@@ -6,6 +6,7 @@ import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
 import type { commands, OpOutput } from "../../ipc/bindings";
+import { changes, NO_CHANGES } from "../../ipc/mock/base";
 import { createCommandBus } from "../../platform";
 import type { ReviewerActionsApi } from "./actions";
 import { Reviewer } from "./Reviewer";
@@ -16,7 +17,7 @@ import { fakeApi, fakeCard } from "./test-fixtures";
 const out = <T,>(output: T, op: OpOutput<T>["op"] = "bury") =>
   Promise.resolve({
     status: "ok" as const,
-    data: { output, op, changes: {} as OpOutput<T>["changes"] },
+    data: { output, op, changes: changes("cards") },
   });
 
 function fakeActions() {
@@ -105,6 +106,20 @@ describe("Reviewer actions", () => {
       expect(t.calls).toContain("undo");
     });
     expect((await screen.findAllByText("Undid Bury")).length).toBeGreaterThan(0);
+  });
+
+  it("offers no Undo when the action changed nothing (UNDO-RIGHT)", async () => {
+    const t = await mount();
+    t.api.schedulerBuryOrSuspend = () =>
+      Promise.resolve({
+        status: "ok",
+        data: { output: 0, op: "bury", changes: { ...NO_CHANGES } },
+      });
+    act(() => {
+      t.bus.dispatch("buryCard", "keyboard");
+    });
+    expect((await screen.findAllByText("Card buried until tomorrow")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("covers flag, mark, bury/suspend note and delete", async () => {

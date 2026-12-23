@@ -20,7 +20,7 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 import { createElement, useEffect, useState, type ReactNode } from "react";
-import { toast } from "../design/primitives/Toast";
+import { toastOp } from "./undo-offer";
 import { commands, events, type AppError, type OpChanges, type OpOutput } from "./bindings";
 import { invalidateFor, shouldApplyBroadcast, type QueryKeyPrefix } from "./invalidation";
 
@@ -250,7 +250,7 @@ export function useMutationOp<V, T>(
       const spec =
         typeof options.undoToast === "function" ? options.undoToast(variables) : options.undoToast;
       if (!spec) return;
-      toast.undoable(spec.title, {
+      toastOp(out, spec.title, {
         label: spec.undoLabel,
         onUndo: () => {
           void call("collectionUndo", null).then((undone) => applyChanges(client, undone.changes));
