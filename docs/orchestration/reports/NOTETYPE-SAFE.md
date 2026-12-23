@@ -49,6 +49,7 @@ Built on `agent/templates/NOTETYPE-SAFE-fix1`, which starts at 56f17719: the ste
 - **Change Note Type deleted a card without a card type.** Red: `reveals_bug_change_notetype_deletes_a_card_without_a_card_type`. Only ords below the old template count can go now, in both modes (`TemplateMap::new`, `notetypechange.rs:46-70`); such a card isn't rewritten.
 - **Existing tests:** `ChangeNotetypeRequest` literals in `schema_tests.rs` and `merge_tests.rs` got the new field; no expectation about behaviour changed.
 - **After the merge with BROWSE-WIRE:** `crates/core/tests/it/browse_core_answers.rs:69` builds the request too and needs `current_schema: col.schema_modified().unwrap(),`, or the core tests don't compile. The file isn't on this branch.
+- **Integration line (d921d922):** `NotetypesManager.tsx` conflicts, already at 56f17719: that line gave `Editor` a `name` prop where this step has `stored` and `onOutOfDate`. Keep all of them. Everything else, ASK-BEFORE-LOSING and BROWSE-WIRE-bc merge cleanly (`git merge-tree`).
 - **Speed:** one more integer read per change; choosing a type makes two short IPC steps instead of one. Study and the browse list are untouched.
 - **Checks:** core `--lib` for note types, notes, browser and import/export 625 of 625; `jade-app --lib` 365 of 365; bindings regenerated; clippy (both crates, all targets) and `cargo fmt` clean; Vitest for Browse, note types and i18n 348 of 348; tsc, eslint, prettier clean. Not run: parity suite, full suites, gates, Playwright, the merged result.
 
