@@ -2,9 +2,9 @@
 //!
 //! Files are named `backup-YYYY-MM-DD-HH.MM.SS.colpkg` (Anki's pattern; the stamp is UTC here,
 //! so listing needs no time zone). A backup is made when forced, or when at least the saved
-//! minimum interval has passed since the newest one *and* the collection changed after it. Old
-//! backups are then thinned to the saved counts ([`BackupLimits`], Settings › Backups; Anki reads
-//! the same `backups` config key, rslib/src/collection/backup.rs:36). Restoring a backup is
+//! minimum interval has passed since the newest one *and* the collection changed after it; one
+//! that was due then thins the old ones to the saved counts ([`BackupLimits`], Settings › Backups,
+//! the `backups` config key as Anki stores it). Restoring a backup is
 //! [`crate::import_export::import_colpkg`].
 //!
 //! [`Collection::maybe_backup`] is synchronous. The periodic backup uses
@@ -26,6 +26,7 @@ use crate::time::TimestampSecs;
 
 mod job;
 pub use job::BackupJob;
+pub(crate) use job::LastBackup;
 
 #[cfg(test)]
 mod data_safety;
@@ -53,14 +54,18 @@ pub struct BackupInfo {
 
 impl Collection {
     /// Creates a backup in `backup_folder` if forced or ≥ the minimum interval has passed since
-    /// the last one and the collection changed; then thins old backups, both by the saved
-    /// settings. Returns the new file.
+    /// the last one and the collection changed, both by the saved settings. Returns the new file.
+    ///
+    /// Only a backup that was due thins the old ones. A forced one deletes nothing: it is made for
+    /// safety (before a restore, an import, a full download) or because the user asked, and the
+    /// file about to be restored may be one that thinning would take.
     pub fn maybe_backup(&mut self, backup_folder: &Path, force: bool) -> Result<Option<PathBuf>> {
         let limits = self.backup_limits()?;
-        self.maybe_backup_with(backup_folder, force, limits)
+        self.backup_now(backup_folder, force, limits, !force)
     }
 
-    /// [`Collection::maybe_backup`] with custom limits. Media is not included (ADR-0008).
+    /// [`Collection::maybe_backup`] with custom limits, thinning a forced backup's folder too.
+    /// Media is not included (ADR-0008).
     pub fn maybe_backup_with(
         &mut self,
         backup_folder: &Path,
@@ -70,7 +75,7 @@ impl Collection {
         // Synchronous: waits for a backup in flight, then builds the new one inline (the
         // on-close and pre-restore backups need the file when this returns). The periodic
         // backup uses `start_backup` instead (PERF-BACKUP).
-        self.backup_now(backup_folder, force, limits)
+        self.backup_now(backup_folder, force, limits, true)
     }
 }
 

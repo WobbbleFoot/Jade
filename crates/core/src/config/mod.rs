@@ -151,6 +151,40 @@ impl Default for BackupLimits {
     }
 }
 
+/// [`BackupLimits`] as the collection stores them: Anki's field names (checked with 26.09.4, which
+/// ignores the whole value when one is missing). Jade wrote `minimumIntervalMins` at first.
+#[derive(Serialize, Deserialize)]
+struct StoredBackupLimits {
+    daily: u32,
+    weekly: u32,
+    monthly: u32,
+    #[serde(alias = "minimumIntervalMins")]
+    minimum_interval_mins: u32,
+}
+
+impl BackupLimits {
+    /// The `backups` config value. The `Serialize` of this type is the IPC shape.
+    pub(crate) fn to_stored(self) -> serde_json::Value {
+        serde_json::json!(StoredBackupLimits {
+            daily: self.daily,
+            weekly: self.weekly,
+            monthly: self.monthly,
+            minimum_interval_mins: self.minimum_interval_mins,
+        })
+    }
+
+    /// Reads a `backups` config value; `None` when it isn't one.
+    pub(crate) fn from_stored(value: serde_json::Value) -> Option<Self> {
+        let stored: StoredBackupLimits = serde_json::from_value(value).ok()?;
+        Some(Self {
+            daily: stored.daily,
+            weekly: stored.weekly,
+            monthly: stored.monthly,
+            minimum_interval_mins: stored.minimum_interval_mins,
+        })
+    }
+}
+
 /// Settings shown in the Preferences window (P11.15), read and written as one object.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -298,7 +332,10 @@ impl Collection {
 
     /// Backup retention, default 12/10/9/30.
     pub fn backup_limits(&self) -> Result<BackupLimits> {
-        Ok(self.get_config(ConfigKey::Backups)?.unwrap_or_default())
+        Ok(self
+            .get_config_json(ConfigKey::Backups.as_str())?
+            .and_then(BackupLimits::from_stored)
+            .unwrap_or_default())
     }
 
     /// All Preferences-window settings.
@@ -383,7 +420,7 @@ impl Collection {
             (
                 old.backups != prefs.backups,
                 ConfigKey::Backups.as_str(),
-                serde_json::to_value(prefs.backups)?,
+                prefs.backups.to_stored(),
             ),
         ];
         self.config_op(move |col| {

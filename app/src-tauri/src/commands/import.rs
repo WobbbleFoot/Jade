@@ -156,3 +156,59 @@ fn restore_colpkg(
     reopened?;
     Ok(restored)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile::{ProfileStore, store::tests::TempDir};
+    use jade_core::backup::list_backups;
+    use std::sync::Arc;
+
+    /// BACKUP-SETTINGS r1: with every count at 0, restoring an old backup works and leaves it, and
+    /// every other file, in the folder. Its two safety backups delete nothing: neither the one the
+    /// Backups tab asks for first (`export_backup_now`) nor the command's own.
+    #[test]
+    fn restoring_an_old_backup_never_thins_it_away() {
+        let dir = TempDir::new("restore-old-backup");
+        let st = AppState::new(
+            ProfileStore::new(dir.path()).unwrap(),
+            Arc::new(jade_core::time::SystemClock),
+        );
+        st.open_on_launch().unwrap();
+        let decks = |st: &AppState| {
+            st.with_col_blocking(|c| Ok(c.get_all_decks()?.len()))
+                .unwrap()
+        };
+        let before = decks(&st);
+        let (folder, made) = st
+            .with_profile_blocking(|_, backups, col| {
+                std::fs::create_dir_all(backups)?;
+                let made = col.maybe_backup(backups, true)?.expect("forced");
+                Ok((backups.to_path_buf(), made))
+            })
+            .unwrap();
+        // The same backup, as if made on two old days.
+        let old = folder.join("backup-2020-01-02-03.04.05.colpkg");
+        let older = folder.join("backup-2019-01-02-03.04.05.colpkg");
+        std::fs::copy(&made, &old).unwrap();
+        std::fs::copy(&made, &older).unwrap();
+        st.with_col_blocking(|c| {
+            c.add_deck("Later")?;
+            let mut prefs = c.get_preferences()?;
+            prefs.backups.daily = 0;
+            prefs.backups.weekly = 0;
+            prefs.backups.monthly = 0;
+            c.set_preferences(prefs).map(|_| ())
+        })
+        .unwrap();
+        assert_eq!(decks(&st), before + 1);
+
+        st.with_profile_blocking(|_, backups, col| col.maybe_backup(backups, true).map(|_| ()))
+            .unwrap();
+        restore_colpkg(&st, &old, &jade_core::progress::JobContext::none()).unwrap();
+
+        assert_eq!(decks(&st), before, "the old collection is back");
+        assert!(old.exists() && older.exists() && made.exists());
+        assert!(list_backups(&folder).unwrap().len() >= 5);
+    }
+}

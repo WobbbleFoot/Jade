@@ -221,8 +221,8 @@ fn daily_backups(col: &mut Collection, clock: &FixedClock, folder: &Path, days: 
     assert_eq!(list_backups(folder).unwrap().len(), days as usize);
 }
 
-// BACKUP-SETTINGS: the counts under Settings › Backups › Keep decide what is thinned; a forced
-// backup ignores the interval, not the counts, and never thins the file it made.
+// BACKUP-SETTINGS: the counts under Settings › Backups › Keep decide what a backup that was due
+// thins. A forced one deletes nothing: before a restore, the file to restore may be among them.
 #[test]
 fn the_saved_counts_decide_what_is_thinned() {
     for periodic in [false, true] {
@@ -241,23 +241,85 @@ fn the_saved_counts_decide_what_is_thinned() {
                     ..BackupLimits::default()
                 },
             );
-            let made = if periodic {
-                let job = col.start_backup(&folder, true).unwrap().unwrap();
-                job.run(&JobContext::none()).unwrap()
-            } else {
-                col.maybe_backup(&folder, true).unwrap().unwrap()
+            // The automatic one needs a change since the forced one.
+            let mut run = |force: bool| {
+                if !force {
+                    col.add_deck("Changed").unwrap();
+                }
+                if periodic {
+                    let job = col.start_backup(&folder, force).unwrap().unwrap();
+                    job.run(&JobContext::none()).unwrap()
+                } else {
+                    col.maybe_backup(&folder, force).unwrap().unwrap()
+                }
             };
-            assert!(made.exists());
+            assert!(run(true).exists());
+            assert_eq!(list_backups(&folder).unwrap().len(), 11, "forced: all stay");
+            clock.advance_secs(3600);
+            assert!(run(false).exists());
             let kept: Vec<i64> = list_backups(&folder)
                 .unwrap()
                 .iter()
                 .map(|b| b.created.0)
                 .collect();
-            let mut expected = vec![NOW + 1];
+            let mut expected = vec![NOW + 3600, NOW + 1];
             expected.extend((0..kept_days).map(|ago| NOW - ago * DAY));
             assert_eq!(kept, expected, "daily {daily}, periodic {periodic}");
         }
     }
+}
+
+// The clock was a year ahead, the user edited and closed, then set it right. The collection's
+// stamp stays in the future until the next edit: that is no change since the last backup.
+#[test]
+fn a_collection_stamped_in_the_future_is_backed_up_once() {
+    let dir = TestDir::new();
+    let folder = dir.file("backups");
+    let clock = Arc::new(FixedClock::at_secs(NOW + 365 * DAY));
+    let mut col = col_at(&dir, clock.clone());
+    col.add_deck("From the future").unwrap();
+    col.maybe_backup(&folder, false).unwrap().unwrap();
+    col.close().unwrap();
+    clock.set(TimestampSecs(NOW).as_millis());
+    let mut col = col_at(&dir, clock.clone());
+    assert!(col.maybe_backup(&folder, false).unwrap().is_some());
+    for _ in 0..5 {
+        clock.advance_secs(MINIMUM_BACKUP_INTERVAL_SECS);
+        assert!(col.maybe_backup(&folder, false).unwrap().is_none());
+        assert!(col.start_backup(&folder, false).unwrap().is_none());
+    }
+    col.add_deck("Now").unwrap();
+    assert!(col.maybe_backup(&folder, false).unwrap().is_some());
+}
+
+// The clock was ten minutes ahead at the backup and is right again: an edit stamped before that
+// backup is still a change.
+#[test]
+fn an_edit_stamped_before_the_last_backup_is_a_change() {
+    let dir = TestDir::new();
+    let folder = dir.file("backups");
+    let clock = Arc::new(FixedClock::at_secs(NOW + 600));
+    let mut col = col_at(&dir, clock.clone());
+    col.maybe_backup(&folder, false).unwrap().unwrap();
+    clock.set(TimestampSecs(NOW).as_millis());
+    col.add_deck("Edited at noon").unwrap();
+    clock.advance_secs(600 + MINIMUM_BACKUP_INTERVAL_SECS);
+    assert!(col.maybe_backup(&folder, false).unwrap().is_some());
+}
+
+// A started job that never publishes (a crash, a full disk) is no backup: the next check is due.
+#[test]
+fn a_backup_that_was_never_published_does_not_count() {
+    let dir = TestDir::new();
+    let folder = dir.file("backups");
+    let clock = Arc::new(FixedClock::at_secs(NOW));
+    let mut col = col_at(&dir, clock.clone());
+    col.maybe_backup(&folder, false).unwrap().unwrap();
+    clock.advance_secs(3600);
+    col.add_deck("Changed").unwrap();
+    drop(col.start_backup(&folder, false).unwrap().expect("due"));
+    clock.advance_secs(300);
+    assert!(col.maybe_backup(&folder, false).unwrap().is_some());
 }
 
 // A backup made while the clock was ahead must not stop the automatic ones until that date
