@@ -260,6 +260,8 @@ CRAFTED = {
     "relearning": {"type": 3, "queue": 1, "ivl": 5, "factor": 2300, "reps": 6, "lapses": 1, "left": 1, "dueSecs": 0},
 }
 FSRS_MEM = {"stability": 12.5, "difficulty": 5.2}
+SHORT_TERM_STATES = ["new", "learning_last_step", "review_due_today", "relearning"]
+SHORT_TERM_MEM = {"stability": 0.3, "difficulty": 8.0}
 
 
 def scenario_next_states(tmp: str) -> list:
@@ -298,6 +300,34 @@ def scenario_next_states(tmp: str) -> list:
                 {
                     "name": f"{pname}/{sname}",
                     "input": {"cardId": cid, "fsrs": changes is None, "preset": preset_summary(cfg), "card": st},
+                    "output": states_dict(ctx, cid),
+                }
+            )
+        ctx.close()
+    # Short-term scheduling without steps (rslib answering/mod.rs:523-534): on with positive w17
+    # and w18, off when either is 0, also for a 21-parameter set. Low stabilities, so FSRS's
+    # intervals are under half a day.
+    for pname, zeroed in (("fsrs_no_steps", None), ("fsrs_no_steps_w17_zero", 17), ("fsrs_no_steps_w18_zero", 18)):
+        ctx = Ctx(tmp, f"ns_{pname}")
+        ctx.col.set_config("fsrs", True)
+        params = [0.0 if i == zeroed else w for i, w in enumerate(FSRS_PARAMS)]
+        cfg = preset(ctx, "Default", pname, fsrsParams6=params, new__delays=[], lapse__delays=[])
+        # With short-term scheduling on, a relearning card's own next states still differ in two
+        # bookkeeping fields (report SCHED-ANSWER, follow-ups), so that pair isn't recorded yet.
+        states = [n for n in SHORT_TERM_STATES if zeroed is not None or n != "relearning"]
+        for sname in states:
+            ctx.add("Basic", [f"{pname}-{sname}", "b"])
+        ctx.renumber()
+        for i, sname in enumerate(states):
+            st = dict(CRAFTED[sname])
+            if st["type"] != 0:
+                st["memory"] = SHORT_TERM_MEM
+            cid = ctx.cid(f"guid{i + 1:04d}")
+            craft(ctx, cid, st)
+            out.append(
+                {
+                    "name": f"{pname}/{sname}",
+                    "input": {"cardId": cid, "fsrs": True, "preset": preset_summary(cfg), "card": st},
                     "output": states_dict(ctx, cid),
                 }
             )
@@ -701,6 +731,37 @@ def scenario_manual_ops(tmp: str) -> list:
             out.append({"name": f"{name}/{start}", "input": {"cardId": cid, "card": review if start == "review" else "new pos 2"},
                         "output": card_state(ctx, cid)})
             ctx.close()
+    # Set due date depends on whether FSRS is on, not on the card's data (rslib
+    # scheduler/reviews.rs:38-68); a new card keeps interval 0, so its first answer starts from
+    # the initial stability (fsrs/memory_state.rs:417).
+    memory = {"memory": FSRS_MEM}
+    starts = {
+        "fsrs_new": (True, None),
+        "fsrs_learning": (True, {"type": 1, "queue": 1, "left": 2, "reps": 1, "dueSecs": 600}),
+        "fsrs_review": (True, review),
+        "fsrs_review_memory": (True, {**review, **memory}),
+        "sm2_review_memory": (False, {**review, **memory}),
+    }
+    for start, (fsrs, card) in starts.items():
+        for days in (["0"], ["5"], ["5!"], ["30", "0"]):
+            ctx = Ctx(tmp, f"due_{start}_{'_'.join(days)}")
+            ctx.col.set_config("fsrs", fsrs)
+            ctx.add("Basic", ["o", "b"])
+            ctx.renumber()
+            cid = ctx.cid("guid0001")
+            if card:
+                craft(ctx, cid, card)
+            for d in days:
+                ctx.col.sched.set_due_date([cid], d)
+                time.sleep(0.002)  # one revlog row per millisecond
+            output = {"card": card_state(ctx, cid)}
+            if days[-1] == "0":
+                answer(ctx, cid, "good")
+                output["afterGood"] = card_state(ctx, cid)
+            output["revlog"] = revlog(ctx, cid)
+            out.append({"name": f"set_due_date_{'_then_'.join(days)}/{start}",
+                        "input": {"cardId": cid, "fsrs": fsrs, "card": card, "days": days}, "output": output})
+            ctx.close()
     # Reposition new cards.
     for shift_existing in (False, True):
         ctx = Ctx(tmp, f"repos_{shift_existing}")
@@ -712,6 +773,70 @@ def scenario_manual_ops(tmp: str) -> list:
         dues = ctx.col.db.all("select id, due from cards order by id")
         out.append({"name": f"reposition/shift={shift_existing}", "input": {"cards": ids, "start": 2, "step": 1},
                     "output": [{"id": i, "due": d} for i, d in dues]})
+        ctx.close()
+    return out
+
+
+# What else an answer changes: the siblings it buries and the deck's "studied today" counters.
+EFFECT_CARDS = {
+    "new": {"type": 0, "queue": 0},
+    "learn": {"type": 1, "queue": 1, "left": 1, "reps": 2, "dueSecs": 0},
+    "dayLearn": {"type": 1, "queue": 3, "left": 1, "reps": 2, "daysOverdue": 0},
+    "review": {"type": 2, "queue": 2, "ivl": 10, "factor": 2500, "reps": 5, "daysOverdue": 0},
+}
+BURY_OPTIONS = {
+    "bury_new": {"new__bury": True},
+    "bury_reviews": {"rev__bury": True},
+    "bury_interday": {"buryInterdayLearning": True},
+    "bury_all": {"new__bury": True, "rev__bury": True, "buryInterdayLearning": True},
+}
+
+
+def studied_today(ctx: Ctx, deck: str) -> dict:
+    d = ctx.col.decks.by_name(deck)
+    return {"new": d["newToday"][1], "review": d["revToday"][1]}
+
+
+def scenario_answer_effects(tmp: str) -> list:
+    """Sibling burying by the answered card's queue (rslib scheduler/bury_and_suspend.rs:132-165)
+    and the studied counters (scheduler/answering/mod.rs:417-446)."""
+    out = []
+    for answered, st in EFFECT_CARDS.items():
+        for option, changes in BURY_OPTIONS.items():
+            ctx = Ctx(tmp, f"bury_{answered}_{option}")
+            preset(ctx, "Default", option, **changes)
+            # Card 1 is answered; its siblings are one card per queue, in EFFECT_CARDS order.
+            siblings = [st, *EFFECT_CARDS.values()]
+            ctx.add("Cloze", ["".join(f"{{{{c{n + 1}::x}}}} " for n in range(len(siblings))), ""])
+            ctx.renumber()
+            for n, card in enumerate(siblings):
+                if card["type"] != 0:
+                    craft(ctx, ctx.cid("guid0001", n), card)
+            answer(ctx, ctx.cid("guid0001"), "good")
+            queues = [ctx.col.get_card(ctx.cid("guid0001", n)).queue for n in range(len(siblings))]
+            out.append({"name": f"{option}/{answered}_answered",
+                        "input": {"noteId": 1001, "bury": option, "cards": siblings},
+                        "output": {"queues": queues, "studied": studied_today(ctx, "Default")}})
+            ctx.close()
+    # The review limit after an answer: 2 interday-learning, 4 review and 5 new cards in P::C.
+    for answered, first in (("dayLearn", 1), ("review", 3), ("new", 7)):
+        ctx = Ctx(tmp, f"limit_{answered}")
+        for n in range(11):
+            ctx.add("Basic", [f"l{n}", "b"], "P::C")
+        limits = {"new__perDay": 5, "rev__perDay": 3}
+        preset(ctx, "P", "parent", **limits)
+        preset(ctx, "P::C", "child", **limits)
+        ctx.renumber()
+        cards = [EFFECT_CARDS["dayLearn"]] * 2 + [EFFECT_CARDS["review"]] * 4 + [EFFECT_CARDS["new"]] * 5
+        for n, card in enumerate(cards):
+            if card["type"] != 0:
+                craft(ctx, ctx.cid(f"guid{n + 1:04d}"), card)
+        before = tree(ctx.col.sched.deck_due_tree())
+        answer(ctx, ctx.cid(f"guid{first:04d}"), "easy")
+        out.append({"name": f"limit/{answered}_answered",
+                    "input": {"cards": cards, "limits": limits, "answered": ctx.cid(f"guid{first:04d}")},
+                    "output": {"before": before, "after": tree(ctx.col.sched.deck_due_tree()),
+                               "studied": {d: studied_today(ctx, d) for d in ("P", "P::C")}}})
         ctx.close()
     return out
 
@@ -1071,6 +1196,7 @@ KINDS = [
     ("cardgen", scenario_cardgen),
     ("manual_ops", scenario_manual_ops),
     ("filtered_custom_study", scenario_filtered),
+    ("answer_effects", scenario_answer_effects),
 ]
 
 
@@ -1090,15 +1216,26 @@ def lb_load(spread: dict) -> list:
 
 
 def lb_run(tmp: str, name: str, *, target=None, load=(), easy_days=None, sibling_day=None,
-           filtered=False, rollover=None) -> dict:
+           filtered=False, rollover=None, bury_reviews=False, balancer=True, fsrs=False,
+           relearn_steps=None) -> dict:
     """One balancer scenario: a target review card plus same-preset load cards due on given
     days; records the four next states and the card after answering Good."""
     target = target or LB_REVIEW
     ctx = Ctx(tmp, "lb_" + name.replace("/", "_"))
     col = ctx.col
-    col._set_load_balancer_enabled(True)
+    col._set_load_balancer_enabled(balancer)
+    changes = {}
     if easy_days is not None:
-        preset(ctx, "Default", "Easy", easyDaysPercentages=easy_days)
+        changes["easyDaysPercentages"] = easy_days
+    if bury_reviews:
+        changes["rev__bury"] = True
+    if relearn_steps is not None:
+        changes["lapse__delays"] = relearn_steps
+    if fsrs:
+        col.set_config("fsrs", True)
+        changes["fsrsParams6"] = FSRS_PARAMS
+    if changes:
+        preset(ctx, "Default", "Easy", **changes)
     notetype = "Basic (and reversed card)" if sibling_day is not None else "Basic"
     ctx.add(notetype, ["target", "t"])
     for n in range(len(load)):
@@ -1139,6 +1276,10 @@ def lb_run(tmp: str, name: str, *, target=None, load=(), easy_days=None, sibling
             "easyDays": easy_days,
             "siblingDueDaysFromToday": sibling_day,
             "filteredResched": filtered,
+            "buryReviews": bury_reviews,
+            "loadBalancer": balancer,
+            "fsrsParams": FSRS_PARAMS if fsrs else [],
+            "relearnSteps": [10.0] if relearn_steps is None else relearn_steps,
             "timeZone": os.environ.get("TZ", "UTC"),
             "utcOffsetMins": -time.localtime(now).tm_gmtoff // 60,
             "todayWeekday": weekday,
@@ -1171,6 +1312,33 @@ def lb_scenarios_for_zone(tmp: str) -> list:
                               target={**LB_REVIEW, "ivl": 36, "factor": factor},
                               load=lb_load({84: 2, 88: 3, 90: 3, 91: 3, 94: 2, 97: 2})))
         out.append(lb_run(tmp, "filtered_resched", load=lb_load(spread5), filtered=True))
+        # Two cards due on every candidate day, so no day has the full weight 1.0 (which ignores
+        # the modifiers) and the seeds below land on different days with and without them.
+        busy = lb_load({d: 2 for d in range(9, 40)})
+        for reps in (6, 7):
+            target = {**LB_REVIEW, "reps": reps}
+            # Sibling days only count when the preset buries review siblings (answering/mod.rs:249-256).
+            for bury in (False, True):
+                out.append(lb_run(tmp, f"busy_sibling_on_day25/bury_{'on' if bury else 'off'}_reps{reps}",
+                                  target=target, load=busy, sibling_day=25, bury_reviews=bury))
+        for reps in (7, 10):
+            target = {**LB_REVIEW, "reps": reps}
+            # A card in a rescheduling filtered deck is balanced with its home preset (:243-262).
+            out.append(lb_run(tmp, f"busy_filtered_resched/reps{reps}", target=target, load=busy, filtered=True))
+            out.append(lb_run(tmp, f"busy_filtered_resched/easy_days_reps{reps}", target=target, load=busy,
+                              filtered=True, easy_days=EASY_DAYS))
+        # FSRS leaving relearning: the interval is rounded, then fuzzed (states/relearning.rs:59,
+        # 108, 159, 193). These stabilities give other fuzz ranges and other days unrounded.
+        relearning = {"type": 3, "queue": 1, "ivl": 5, "factor": 2300, "lapses": 1, "left": 1, "dueSecs": 0}
+        for balancer in (False, True):
+            for stability, reps in ((3.6, 5), (5.4, 7), (12.45, 11), (28.65, 10)):
+                target = {**relearning, "reps": reps, "memory": {"stability": stability, "difficulty": 6.0}}
+                out.append(lb_run(tmp, f"fsrs_relearning/{'balanced' if balancer else 'plain'}_s{stability}",
+                                  target=target, load=busy if balancer else (), balancer=balancer, fsrs=True))
+        for reps in (5, 11):
+            target = {**relearning, "reps": reps, "memory": {"stability": 60.0, "difficulty": 6.0}}
+            out.append(lb_run(tmp, f"fsrs_relearning/no_steps_reps{reps}", target=target, balancer=False,
+                              fsrs=True, relearn_steps=[]))
     tag = zone.replace("/", "_")
     out.append(lb_run(tmp, f"easy_days/{tag}", load=lb_load(spread5), easy_days=EASY_DAYS))
     # A late rollover moves the study day back a calendar day: another weekday.
@@ -1187,8 +1355,11 @@ def scenario_load_balancer(tmp: str) -> list:
     for zone in LB_TIME_ZONES:
         env = {k: v for k, v in os.environ.items() if k != "ANKI_TEST_MODE"}
         env.update({"PARITY_FUZZ_ON": "1", "TZ": zone})
+        # The child must import the same `anki` as this process: `-I` would drop a PYTHONPATH
+        # (an unpacked 26.09.4) and could pick up another installed version.
+        flags = ["-I"] if sys.flags.isolated else ["-P", "-s"]
         child = subprocess.run(
-            [sys.executable, "-I", os.path.abspath(__file__), "--lb-child"],
+            [sys.executable, *flags, os.path.abspath(__file__), "--lb-child"],
             env=env, capture_output=True, text=True, check=True,
         )
         out.extend(json.loads(child.stdout))
@@ -1406,13 +1577,13 @@ def write(out_dir: str, kind: str, scenarios: list) -> None:
 
 
 def main() -> None:
+    if anki_version != PINNED:
+        sys.exit(f"anki {anki_version} installed; fixtures must come from {PINNED} (pip install -r requirements.txt)")
     if sys.argv[1:] == ["--lb-child"]:
         assert "ANKI_TEST_MODE" not in os.environ, "load balancer scenarios need fuzz on"
         with tempfile.TemporaryDirectory() as tmp:
             print(json.dumps(lb_scenarios_for_zone(tmp)))
         return
-    if anki_version != PINNED:
-        sys.exit(f"anki {anki_version} installed; fixtures must come from {PINNED} (pip install -r requirements.txt)")
     out_dir = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "crates/testkit/fixtures/parity")
     only = set(sys.argv[2:])
     os.makedirs(out_dir, exist_ok=True)

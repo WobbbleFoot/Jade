@@ -13,6 +13,10 @@ ANKI_TEST_MODE=1 tools/parity/.venv/bin/python -I tools/parity/generate.py crate
 # one kind only:   ... generate.py crates/testkit/fixtures/parity search renders
 ```
 
+An unpacked 26.09.4 works too, without a venv: run the script with a Python whose `PYTHONPATH`
+points at it (`python3 -P -s`, not `-I`, which would drop the path). The load balancer's child
+processes keep the parent's flags and check the version themselves.
+
 The script refuses to run against any other `anki` version. To check reproducibility, generate
 into a second directory and diff:
 `generate.py target/parity-run2 && diff -r -x packages crates/testkit/fixtures/parity target/parity-run2`
@@ -24,16 +28,17 @@ Each `<kind>.json` is `{kind, ankiVersion, generator, scenarios: [{name, input, 
 
 | File | What Anki computed |
 |---|---|
-| `next_states.json` | `SchedulingStates` (again/hard/good/easy) for 11 crafted card states x 5 presets (3 SM-2, 2 FSRS); the two `*_answered_in_future` states have negative elapsed time, where Anki's `elapsedSecs` wraps and Jade clamps (A-Q22, ANKI_ANALYSIS §18.1) |
+| `next_states.json` | `SchedulingStates` (again/hard/good/easy) for 11 crafted card states x 5 presets (3 SM-2, 2 FSRS); the two `*_answered_in_future` states have negative elapsed time, where Anki's `elapsedSecs` wraps and Jade clamps (A-Q22, ANKI_ANALYSIS §18.1); plus short-term scheduling without steps for parameter sets with w17 and w18 positive, w17 = 0 and w18 = 0 |
 | `answer_sequences.json` | card after every answer + revlog rows, with explicit elapsed days/secs between answers (SM-2 and FSRS) |
 | `queue_order.json` | `get_queued_cards` order and counts for each gather/sort/mix/review-order option |
 | `deck_counts.json` | `deck_due_tree` with parent/child limits |
 | `renders.json` | question/answer HTML for basic, reversed, cloze (incl. nested), filters, conditionals, type-in |
 | `search.json` | first scenario is the corpus; then query -> sorted card and note ids (or error kind) |
 | `cardgen.json` | generated ords and due positions, edit-time generation, `nextPos` (OPEN_QUESTIONS Q15, P02.05) |
-| `manual_ops.json` | set due date, forget, suspend/bury/unbury, reposition (P03.08) |
+| `manual_ops.json` | set due date, forget, suspend/bury/unbury, reposition (P03.08); set due date with FSRS on (new, learning, review with and without a memory state) and off with a stored state, the revlog rows and the Good answer after it (SCHED-ANSWER) |
+| `answer_effects.json` | what an answer changes besides its card (SCHED-ANSWER): the sibling queues for each answered queue x bury option, the deck's "studied today" counters, and the deck tree's limits before and after an answer |
 | `filtered_custom_study.json` | filtered build/empty, empty-search save error, new filtered defaults, custom study limit bump and cram, every custom study request kind (terms, order, reschedule), limit bump on a three-level tree (P12.01, P15.07). All 16 scenarios are replayed |
-| `load_balancer.json` | **fuzz on** (the balancer chooses within the fuzz range): next states and the card after Good for a review card (ivl 10, ease 2.5) with 0 / 5 / 50 same-preset cards due across its fuzz days (one spike day), Easy Days `[1,1,1,1,1,0.5,0]` on several weekdays (time zones `Etc/GMT+11`, `UTC`, `Etc/GMT-13`, each also with rollover 23), a sibling due on a candidate day, Good of 90 and 91 days, and a rescheduling filtered deck. Inputs record each card's fuzz seed (`cardId` + `reps`), the time zone, UTC offset, rollover and today's weekday (P04.05) |
+| `load_balancer.json` | **fuzz on** (the balancer chooses within the fuzz range): next states and the card after Good for a review card (ivl 10, ease 2.5) with 0 / 5 / 50 same-preset cards due across its fuzz days (one spike day), Easy Days `[1,1,1,1,1,0.5,0]` on several weekdays (time zones `Etc/GMT+11`, `UTC`, `Etc/GMT-13`, each also with rollover 23), a sibling due on a candidate day, Good of 90 and 91 days, and a rescheduling filtered deck. `busy_*` have two cards due on every candidate day (an empty day ignores the modifiers), on seeds where Anki picks another day: a sibling with Bury review siblings on and off, a filtered deck with and without Easy Days. `fsrs_relearning/*` leave relearning under FSRS, with and without the balancer, on stabilities and seeds where fuzzing the unrounded interval gives another day (SCHED-ANSWER). Inputs record each card's fuzz seed (`cardId` + `reps`), the time zone, UTC offset, rollover and today's weekday (P04.05) |
 | `learning_session.json` | the intraday learning queue under the wall clock (LEARN-QUEUE-PARITY): 13 scenarios of `fetch` / `answer` operations at `T0 + k` seconds. The learning cutoff set at build and moved by answers (not by time): the nudge bound at `cutoff - 2 .. cutoff + 1`, the requeue seeing the cutoff before the answer, counts and presentation anchored at the last answer, the all-zero refresh, the window edge, requeue order by `(reps == 0, due)`, "now" and "ahead" as filters, a 12-answer session, and `intraday_learning_only` ignoring `fetch_limit` (LEARN-FETCH-LIMIT; fetch ops may carry a limit and the flag). Each step records the fetched order (labels), Anki queue numbers and counts, or the answered card's queue and due relative to `T0`. All 13 are replayed (`queues.rs::learning_session`) |
 | `packages.json` + `packages/*` | `.apkg` latest / legacy / no-scheduling and `.colpkg` latest / legacy, with the source collection as `expected` (P08.01/P08.02) |
 
