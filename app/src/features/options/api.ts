@@ -540,7 +540,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
         // Every write's outcome is kept here and handled after: a write that landed before a
         // later one failed is saved, so its draft goes and it is not sent twice.
         out.writeError = await attempt(async () => {
-          // Today-only limits are for the day they are saved on, as in Anki (update.rs
+          // Today-only limits are for the day they are saved on, as in the reference (update.rs
           // `update_day_limit`), and it may be another day by now.
           if (deckDirty && loaded.today !== null && limitedOn(deck, loaded.today)) {
             const day = await today();
