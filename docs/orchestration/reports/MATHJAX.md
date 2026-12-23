@@ -55,7 +55,6 @@ The new G7 lines were run alone: pass on the real file, fail on a missing one an
 - Screen readers. Full gates, G7 as a whole, `@visual`, Rust tests (no Rust changed).
 
 ## Known limits
-- Deck CSS for Anki's CHTML internals (`mjx-c`) does not match the SVG output. `\href` links do nothing.
+- Deck CSS for Anki's CHTML internals (`mjx-c`) does not match the SVG output. `\href` links do nothing. A wide formula gets its tab stop when typeset, not on a resize.
 - `\newcommand` on one card stays defined only in that frame; the reviewer has three, so a deck that relies on it can vary.
-- The tab stop on a wide formula is set at typeset time, not when the window is resized later.
 - The notices also pick up version bumps that were already stale (serde, serde_json, pin-project-lite).
