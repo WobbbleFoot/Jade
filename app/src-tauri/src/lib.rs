@@ -88,11 +88,15 @@ pub fn run() {
     #[allow(unused_mut)]
     let mut app = tauri::Builder::default();
 
-    #[cfg(desktop)]
+    #[cfg(all(desktop, not(target_os = "macos")))]
     {
         // The single-instance plugin's documentation wants it registered first. A second launch
         // focuses the first window and forwards its packages and links as `deep_link` events
         // (P09.06).
+        // Not on macOS (MEDIA-RESPONSE-CAP): there the plugin listens on a fixed path in `/tmp`
+        // without checking who owns it, so another user could take it first, receive our file
+        // paths and stop the app from starting. The system keeps one instance itself and hands
+        // files and links to it as `RunEvent::Opened` (below); the profile lock covers the rest.
         app = app.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             let _ = shell::windows::open_or_focus(app, commands::windows::WindowKind::Main);
             shell::open::deliver(app, shell::open::links_from_args(argv.into_iter().skip(1)));
@@ -278,6 +282,29 @@ mod tests {
             let over: Value = serde_json::from_str(text).unwrap();
             assert_eq!(over["app"]["windows"][0]["title"], name, "{os} title");
         }
+    }
+
+    /// MEDIA-RESPONSE-CAP: on macOS the plugin listens on a fixed path in `/tmp` and doesn't check
+    /// who owns it, so another user could take it first. A source check, because building an app
+    /// with the plugin would talk to a Jade that is running on this machine.
+    #[test]
+    fn single_instance_is_not_registered_on_macos() {
+        let lib = include_str!("lib.rs");
+        let run = lib.split("\npub fn run()").nth(1).unwrap_or_default();
+        let run = run.split("\n#[cfg(test)]").next().unwrap_or_default();
+        let (before, after) = run
+            .split_once("tauri_plugin_single_instance::init")
+            .expect("run() registers single-instance");
+        assert!(!after.contains("tauri_plugin_single_instance"));
+        let block = before.rfind("\n    #[cfg(").expect("inside a cfg block");
+        assert!(
+            before[block..]
+                .starts_with("\n    #[cfg(all(desktop, not(target_os = \"macos\")))]\n    {"),
+            "{}",
+            &before[block..]
+        );
+        // What takes its place there: files opened while the app runs.
+        assert!(run.contains("tauri::RunEvent::Opened { urls }"));
     }
 
     /// The macOS microphone prompt names the product; no other name may appear in it.
