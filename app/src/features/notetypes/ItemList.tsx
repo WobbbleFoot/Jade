@@ -2,6 +2,7 @@
  * Reorderable, renamable list used for fields and card types: drag to reorder (pointer), move
  * up/down buttons (keyboard and assistive tech), inline rename with validation, delete.
  */
+import { ArrowDown, ArrowUp, GripVertical, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { IconButton } from "../../design/primitives/IconButton";
 import { Tile } from "../../design/primitives/Tile";
@@ -74,9 +75,7 @@ export function ItemList(props: ItemListProps) {
           }`}
         >
           {props.canReorder && (
-            <span aria-hidden className="cursor-grab px-1 text-label-3 select-none">
-              ⠿
-            </span>
+            <GripVertical aria-hidden className="size-4 shrink-0 cursor-grab text-label-3" />
           )}
           <Row
             name={name}
@@ -101,7 +100,7 @@ export function ItemList(props: ItemListProps) {
                   props.onMove(idx, idx - 1);
                 }}
               >
-                <span aria-hidden>↑</span>
+                <ArrowUp aria-hidden />
               </IconButton>
               <IconButton
                 label={props.moveDownLabel(name)}
@@ -111,7 +110,7 @@ export function ItemList(props: ItemListProps) {
                   props.onMove(idx, idx + 1);
                 }}
               >
-                <span aria-hidden>↓</span>
+                <ArrowDown aria-hidden />
               </IconButton>
             </>
           )}
@@ -123,7 +122,7 @@ export function ItemList(props: ItemListProps) {
               props.onRemove(idx);
             }}
           >
-            <span aria-hidden>✕</span>
+            <X aria-hidden />
           </IconButton>
         </li>
       ))}
