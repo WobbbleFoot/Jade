@@ -22,6 +22,7 @@ import {
 import { createElement, useEffect, useState, type ReactNode } from "react";
 import { toastOp } from "./undo-offer";
 import { showUndoRefused } from "../app-frame/undo-refusal";
+import { nextCollection } from "./collection-epoch";
 import { commands, events, type AppError, type OpChanges, type OpOutput } from "./bindings";
 import { invalidateFor, shouldApplyBroadcast, type QueryKeyPrefix } from "./invalidation";
 
@@ -266,9 +267,20 @@ export function useMutationOp<V, T>(
   });
 }
 
-/** Drops every cached query (all windows on `profile_switched`). */
+/**
+ * Another collection is open (all windows on `profile_switched`: a profile switch or a restore).
+ * Every cached answer goes, and screens start again (`useCollectionEpoch`). `clear` tells no
+ * mounted observer, so the ones that outlive their screens (the app's settings) are moved to the
+ * new cache, where each reads the new collection.
+ */
 export function applyProfileSwitch(client: QueryClient): void {
+  const mounted = client
+    .getQueryCache()
+    .getAll()
+    .flatMap((query) => query.observers);
   client.clear();
+  nextCollection();
+  for (const observer of mounted) observer.setOptions(observer.options);
 }
 
 /** Queries made stale by a new study day (P09.07): counts, queues, due columns, stats. */
