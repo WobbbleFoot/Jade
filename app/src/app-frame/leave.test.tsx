@@ -6,6 +6,7 @@ import { renderThemed } from "../design/testing";
 import { type CommandBus, createCommandBus } from "../platform";
 import { useLeaveGuard } from "../platform/leave";
 import { AppFrame } from "./AppFrame";
+import type { OverlayRegistry } from "./screens";
 import { CommandBusContext } from "./useActionHandlers";
 
 let bus: CommandBus;
@@ -33,7 +34,10 @@ function Notetypes() {
   );
 }
 
-function renderFrame() {
+/** The sheet on show, or one with a note being edited in it (Card Info, opened from Insights). */
+const sheet = (name: string) => () => <p>{`${name} sheet`}</p>;
+
+function renderFrame(overlays: OverlayRegistry = {}) {
   bus = createCommandBus();
   renderThemed(
     <CommandBusContext value={bus}>
@@ -41,7 +45,7 @@ function renderFrame() {
         platform="linux"
         tauri={false}
         storage={null}
-        overlays={{}}
+        overlays={overlays}
         screens={{
           today: () => <p>today</p>,
           decks: () => <p>decks</p>,
@@ -114,5 +118,35 @@ it("with nothing unsaved the change starts in the same tick", async () => {
   run("goDecks");
   await waitFor(() => {
     expect(screen.getByText("decks")).toBeInTheDocument();
+  });
+});
+
+describe("a sheet with unsaved text in it", () => {
+  const overlays: OverlayRegistry = {
+    cardInfo: Notetypes,
+    import: sheet("import"),
+    export: sheet("export"),
+    newFilteredDeck: sheet("filtered deck"),
+  };
+  it.each([
+    ["import", "import sheet"],
+    ["export", "export sheet"],
+    ["newFilteredDeck", "filtered deck sheet"],
+  ] as const)("%s asks before it takes the sheet's place", async (action, text) => {
+    renderFrame(overlays);
+    run("openCardInfo");
+    await screen.findByText("note types");
+    // Nothing unsaved: the other sheet just opens.
+    run(action);
+    await screen.findByText(text);
+    run("openCardInfo");
+    await screen.findByText("note types");
+    await press("Edit");
+    run(action);
+    await press("Keep");
+    expect(screen.getByText("note types, unsaved")).toBeInTheDocument();
+    run(action);
+    await press("Discard");
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 });

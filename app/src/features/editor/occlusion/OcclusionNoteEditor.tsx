@@ -131,43 +131,46 @@ function Form({
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
-      <OcclusionEditor
-        imageSrc={note.image === "" ? null : imageUrl(note.image)}
-        imageError={imageError}
-        initial={note.occlusions}
-        occludeInactive={note.occludeInactive}
-        onOccludeInactiveChange={(v) => {
-          setNote((n) => ({ ...n, occludeInactive: v }));
-        }}
-        onChange={(occlusions) => {
-          setNote((n) => ({ ...n, occlusions }));
-          // Drawing on during a save doesn't end the save.
-          setBusy((b) => (b === "saving" ? b : "idle"));
-        }}
-        onImage={(file) => {
-          void (async () => {
-            const name = onImage ? await onImage(file) : null;
-            setImageError(name === null);
-            if (name !== null) setNote((n) => ({ ...n, image: name }));
-          })();
-        }}
-      />
-      <TextField
-        aria-label={S.header}
-        placeholder={S.header}
-        value={note.header}
-        onValueChange={(v) => {
-          setNote({ ...note, header: v });
-        }}
-      />
-      <TextField
-        aria-label={S.backExtra}
-        placeholder={S.backExtra}
-        value={note.backExtra}
-        onValueChange={(v) => {
-          setNote({ ...note, backExtra: v });
-        }}
-      />
+      {/* Read-only during a save: what is drawn then would be in neither note. */}
+      <div className="flex min-h-0 flex-col gap-3" inert={saving}>
+        <OcclusionEditor
+          imageSrc={note.image === "" ? null : imageUrl(note.image)}
+          imageError={imageError}
+          initial={note.occlusions}
+          occludeInactive={note.occludeInactive}
+          onOccludeInactiveChange={(v) => {
+            setNote((n) => ({ ...n, occludeInactive: v }));
+          }}
+          onChange={(occlusions) => {
+            setNote((n) => ({ ...n, occlusions }));
+            // A change that still arrives during a save doesn't end the save.
+            setBusy((b) => (b === "saving" ? b : "idle"));
+          }}
+          onImage={(file) => {
+            void (async () => {
+              const name = onImage ? await onImage(file) : null;
+              setImageError(name === null);
+              if (name !== null) setNote((n) => ({ ...n, image: name }));
+            })();
+          }}
+        />
+        <TextField
+          aria-label={S.header}
+          placeholder={S.header}
+          value={note.header}
+          onValueChange={(v) => {
+            setNote({ ...note, header: v });
+          }}
+        />
+        <TextField
+          aria-label={S.backExtra}
+          placeholder={S.backExtra}
+          value={note.backExtra}
+          onValueChange={(v) => {
+            setNote({ ...note, backExtra: v });
+          }}
+        />
+      </div>
       <div className="flex items-center gap-3">
         <Button
           variant="primary"

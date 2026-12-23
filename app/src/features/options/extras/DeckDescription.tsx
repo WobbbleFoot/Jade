@@ -30,12 +30,15 @@ export function DeckDescription({
   deckId,
   api = commands,
   onDirtyChange,
+  onSavingChange,
   titled = true,
 }: {
   deckId: DeckId;
   api?: DescriptionApi;
   /** Told when the draft starts or stops differing from the saved text (a host's close guard). */
   onDirtyChange?: ((dirty: boolean) => void) | undefined;
+  /** Told when a save starts and ends. */
+  onSavingChange?: ((saving: boolean) => void) | undefined;
   /**
    * Show the "Description" heading (default). A host that titles the editor itself (the deck
    * page's sheet) passes `false`: no heading, the section keeps its name through `aria-label`.
@@ -55,6 +58,11 @@ export function DeckDescription({
   useEffect(() => {
     onDirtyChange?.(dirtyNow);
   }, [dirtyNow, onDirtyChange]);
+  const saving = busy === "saving";
+  useEffect(() => {
+    onSavingChange?.(saving);
+    return () => onSavingChange?.(false);
+  }, [saving, onSavingChange]);
 
   if (state.state === "error") {
     return (

@@ -257,6 +257,15 @@ export function AppFrame({
     overlayNow.current = next;
     setOverlayState(next);
   };
+  /** `setOverlay` for an action: a sheet it takes the place of asks first if something is unsaved. */
+  const replaceOverlay = (next: OverlayId, before?: () => void) => {
+    const go = () => {
+      before?.();
+      setOverlay(next);
+    };
+    if (overlayNow.current === null) go();
+    else leaving(go);
+  };
   /** The file the Import sheet was opened at from outside; `importTaken`: it can't take another. */
   const [importFile, setImportFile] = useState<string | null>(null);
   const importTaken = useRef(false);
@@ -692,21 +701,23 @@ export function AppFrame({
     ...(overlayRegistry.import && {
       import: () => {
         if (overlayNow.current === "import") return; // on show already, maybe with a file
-        importTaken.current = false;
-        setImportFile(null);
-        setOverlay("import");
+        replaceOverlay("import", () => {
+          importTaken.current = false;
+          setImportFile(null);
+        });
       },
     }),
     ...(overlayRegistry.export && {
       export: () => {
         if (overlayNow.current === "export") return; // on show already, maybe on notes or running
-        setExportNotes(undefined);
-        setOverlay("export");
+        replaceOverlay("export", () => {
+          setExportNotes(undefined);
+        });
       },
     }),
     ...(overlayRegistry.newFilteredDeck && {
       newFilteredDeck: () => {
-        setOverlay("newFilteredDeck");
+        replaceOverlay("newFilteredDeck");
       },
     }),
     // Custom study applies to the open deck or the one being studied; elsewhere it says to open one.
@@ -715,7 +726,7 @@ export function AppFrame({
         const needsDeck = () => {
           toast.show({ id: "custom-study-needs-deck", title: STRINGS.toast.openDeckFirst });
         };
-        if (routeDeck !== undefined) setOverlay("customStudy");
+        if (routeDeck !== undefined) replaceOverlay("customStudy");
         else if (!studying) needsDeck();
         else {
           const read = studyDeckRead.current;
@@ -739,8 +750,9 @@ export function AppFrame({
     }),
     ...(overlayRegistry.cardInfo && {
       openCardInfo: () => {
-        setCardInfoId(undefined);
-        setOverlay("cardInfo");
+        replaceOverlay("cardInfo", () => {
+          setCardInfoId(undefined);
+        });
       },
     }),
     // Window-wide search opens the palette; screens with their own search (Browse) override it.

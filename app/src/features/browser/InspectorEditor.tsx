@@ -11,6 +11,7 @@ import { QueryClientContext, QueryObserver } from "@tanstack/react-query";
 import { useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "../../design/primitives/Button";
+import { Alert } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { toast } from "../../design/primitives/toast-store";
 import type { BrowserMode, Note, NoteId, Notetype } from "../../ipc/bindings";
@@ -21,6 +22,7 @@ import { getFieldHtml, parseFieldHtml } from "../editor/engine";
 import { NoteEditor } from "../editor/NoteEditor";
 import { type Autosave, type SaveNowResult, useAutosave } from "../editor/useAutosave";
 import { type Result, useAsync } from "../maintenance/api";
+import { commitField, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import type { BrowserApi } from "./api";
 import { selectionIds } from "./bulk";
@@ -237,6 +239,9 @@ function Form({
   const [fields, setFields] = useState(initial.note.fields);
   const [tags, setTags] = useState(initial.note.tags);
   const [status, setStatus] = useState<Status>("idle");
+  /** A save is on its way. `status` still says "failed" while a failed one is tried again. */
+  const [writing, setWriting] = useState(false);
+  const [tagDraft, setTagDraft] = useState(false);
   /** The latest values, for handlers that run in the same event as a change. */
   const latest = useRef<Content>({ fields, tags });
   /** What core has: the note as loaded, then each landed save. */
@@ -294,12 +299,14 @@ function Form({
       return "none";
     }
     setStatus((s) => (s === "failed" ? s : "saving"));
+    setWriting(true);
     const r = await api
       .notesUpdate(
         { ...initial.note, fields: value.fields, tags: value.tags },
         initial.notetype.fields.map((f) => f.name),
       )
       .catch(() => null);
+    setWriting(false);
     const kind = r?.status === "error" ? r.error.kind : null;
     if (kind === "NotFound" || kind === "InvalidInput" || kind === "Conflict") {
       // It can never land (the note is gone, or its note type or field layout changed
@@ -318,12 +325,24 @@ function Form({
     return "saved";
   };
   const autosave = useAutosave(save);
+  // Another screen, closing the window and Quit wait for the save, the retry of a failed one too;
+  // only one that failed asks. A half-typed tag is saved with the rest.
+  const leave = useLeaveGuard(status === "failed" || tagDraft, {
+    busy: status === "pending" || status === "saving" || writing,
+    saveNow: () => {
+      commitField();
+      void autosave.saveNow();
+    },
+    onDiscard: autosave.discard,
+  });
   /** Drops what is waiting, says so once, and starts the form again from core. */
   const giveUp = () => {
     gaveUp.current = true;
     autosave.discard();
     warnLost();
     setStatus("idle");
+    // Whoever wanted to leave stays, to see what became of the edit.
+    leave.keep();
     lock(true);
     void host.current.onReload(true);
   };
@@ -401,60 +420,76 @@ function Form({
   }, [revision, firstRevision]);
 
   return (
-    // Leaving a field (or the tags) saves at once; focusout bubbles from the fields.
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
-    <div
-      ref={formRef}
-      className="flex flex-col gap-3 p-3"
-      inert={locked}
-      onBlur={() => {
-        void autosave.saveNow();
-      }}
-    >
-      <NoteEditor
-        fields={initial.notetype.fields.map((f) => ({
-          name: f.name,
-          description: f.config.description === "" ? undefined : f.config.description,
-          plainText: f.config.plainText,
-          rtl: f.config.rtl,
-          font: f.config.fontName === "" ? undefined : f.config.fontName,
-          collapsed: f.config.collapsed,
-        }))}
-        values={fields}
-        onValuesChange={(v) => {
-          edit({ fields: v });
+    <>
+      {/* Leaving a field (or the tags) saves at once; focusout bubbles from the fields. */}
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
+      <div
+        ref={formRef}
+        className="flex flex-col gap-3 p-3"
+        inert={locked}
+        onBlur={() => {
+          // Not as focus goes to the question about a failed save: trying again would close it.
+          if (!leave.open) void autosave.saveNow();
         }}
-        tags={tags}
-        onTagsChange={(t) => {
-          edit({ tags: t });
-        }}
-        allTags={initial.tags}
-        mediaApi={api}
-      />
-      {status === "failed" && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 text-ui text-danger-text"
-        >
-          <span>{EDIT_STRINGS.saveFailed}</span>
-          <Button
-            size="sm"
-            onClick={() => {
-              autosave.schedule(latest.current);
-              void autosave.saveNow();
-            }}
+      >
+        <NoteEditor
+          fields={initial.notetype.fields.map((f) => ({
+            name: f.name,
+            description: f.config.description === "" ? undefined : f.config.description,
+            plainText: f.config.plainText,
+            rtl: f.config.rtl,
+            font: f.config.fontName === "" ? undefined : f.config.fontName,
+            collapsed: f.config.collapsed,
+          }))}
+          values={fields}
+          onValuesChange={(v) => {
+            edit({ fields: v });
+          }}
+          tags={tags}
+          onTagsChange={(t) => {
+            edit({ tags: t });
+          }}
+          onTagDraftChange={setTagDraft}
+          allTags={initial.tags}
+          mediaApi={api}
+        />
+        {status === "failed" && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 text-ui text-danger-text"
           >
-            {EDIT_STRINGS.retry}
-          </Button>
-        </div>
-      )}
-      <p role="status" className="min-h-4 text-fine text-label-2">
-        {status === "saving"
-          ? EDIT_STRINGS.savingIndicator
-          : status === "saved"
-            ? STRINGS.inspector.saved
-            : ""}
-      </p>
-    </div>
+            <span>{EDIT_STRINGS.saveFailed}</span>
+            <Button
+              size="sm"
+              onClick={() => {
+                autosave.schedule(latest.current);
+                void autosave.saveNow();
+              }}
+            >
+              {EDIT_STRINGS.retry}
+            </Button>
+          </div>
+        )}
+        <p role="status" className="min-h-4 text-fine text-label-2">
+          {status === "saving"
+            ? EDIT_STRINGS.savingIndicator
+            : status === "saved"
+              ? STRINGS.inspector.saved
+              : ""}
+        </p>
+      </div>
+      <Alert
+        open={leave.open}
+        onOpenChange={(open) => {
+          if (!open) leave.keep();
+        }}
+        destructive
+        title={EDIT_STRINGS.discardTitle}
+        message={EDIT_STRINGS.discardBody}
+        confirmLabel={EDIT_STRINGS.discard}
+        cancelLabel={EDIT_STRINGS.keepEditing}
+        onConfirm={leave.discard}
+      />
+    </>
   );
 }

@@ -20,7 +20,7 @@ import { toastOp } from "../../ipc/undo-offer";
 import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
 import { useActionHandlers } from "../../app-frame/useActionHandlers";
 import { currentWindowKind, openBrowseOn } from "../../platform";
-import { leaving, useLeaveGuard } from "../../platform/leave";
+import { commitField, leaving, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import { NoteEditor } from "../editor/NoteEditor";
@@ -261,6 +261,8 @@ export function AddWindow({
         { kind: "success" },
       );
     }
+    // A half-typed tag would go with the old fields: it becomes one of the next note's.
+    commitField();
     // Focus returns to the first non-sticky field (DESIGN_SYSTEM §5.4).
     const next = sticky.findIndex((s) => !s);
     setFocusField(next < 0 ? 0 : next);

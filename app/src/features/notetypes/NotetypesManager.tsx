@@ -650,22 +650,26 @@ function Editor({
           className="shrink-0 border-b border-separator px-5 py-2"
         />
       )}
-      <TabPanel value="fields" className={PANEL}>
-        <FieldsTab draft={draft} onChange={change} checkName={nameCheck} />
-      </TabPanel>
-      <TabPanel value="cards" className={PANEL}>
-        <CardsTab
-          api={api}
-          saved={saved}
-          draft={draft}
-          onChange={change}
-          checkName={nameCheck}
-          templateIssues={check.templateIssues ?? []}
-        />
-      </TabPanel>
-      <TabPanel value="options" className={PANEL}>
-        <OptionsTab draft={draft} onChange={change} />
-      </TabPanel>
+      {/* Read-only during a save: core matches fields and card types by the place they had when
+          loaded (`ord`), so a draft from before the save can't be saved on top of it. */}
+      <div className="contents" inert={saving}>
+        <TabPanel value="fields" className={PANEL}>
+          <FieldsTab draft={draft} onChange={change} checkName={nameCheck} />
+        </TabPanel>
+        <TabPanel value="cards" className={PANEL}>
+          <CardsTab
+            api={api}
+            saved={saved}
+            draft={draft}
+            onChange={change}
+            checkName={nameCheck}
+            templateIssues={check.templateIssues ?? []}
+          />
+        </TabPanel>
+        <TabPanel value="options" className={PANEL}>
+          <OptionsTab draft={draft} onChange={change} />
+        </TabPanel>
+      </div>
       <Alert
         open={confirm !== null}
         onOpenChange={(open) => {

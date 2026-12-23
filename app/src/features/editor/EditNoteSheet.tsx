@@ -10,7 +10,7 @@
  * the result.
  */
 import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
-import { type KeyboardEvent, useEffect, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { cx } from "../../design/primitives/cx";
 import { Alert, Sheet } from "../../design/primitives/Dialog";
@@ -125,6 +125,9 @@ export function EditNoteSheet({
   );
 }
 
+const differs = (a: Pick<Note, "fields" | "tags">, b: Pick<Note, "fields" | "tags">): boolean =>
+  a.fields.some((f, i) => f !== b.fields[i]) || a.tags.join(" ") !== b.tags.join(" ");
+
 function Form({
   initial,
   api,
@@ -146,10 +149,15 @@ function Form({
   const [fields, setFields] = useState(initial.note.fields);
   const [tags, setTags] = useState(initial.note.tags);
   const [status, setStatus] = useState<"idle" | "saving" | "failed" | "conflict">("idle");
+  /** What core has: the note as loaded, or as last saved from here. */
+  const [stored, setStored] = useState({ fields: initial.note.fields, tags: initial.note.tags });
+  /** The latest text and tags, for code that runs after a save. */
+  const latest = useRef({ fields, tags });
+  useLayoutEffect(() => {
+    latest.current = { fields, tags };
+  }, [fields, tags]);
 
-  const dirty =
-    fields.some((f, i) => f !== initial.note.fields[i]) ||
-    tags.join(" ") !== initial.note.tags.join(" ");
+  const dirty = differs({ fields, tags }, stored);
   // One question for the sheet (Cancel, Esc) and for its window (close, Quit).
   const leave = useLeaveGuard(dirty, { busy: status === "saving", onDiscard: onClose });
 
@@ -170,10 +178,11 @@ function Form({
       return;
     }
     setStatus("saving");
+    const sent = { fields, tags };
     // A call that throws failed too: a close would wait for it for ever.
     const r = await api
       .notesUpdate(
-        { ...initial.note, fields, tags },
+        { ...initial.note, ...sent },
         initial.notetype.fields.map((f) => f.name),
       )
       .catch(() => null);
@@ -193,6 +202,12 @@ function Form({
       },
       { id: "edit-note", kind: "success" },
     );
+    if (differs(latest.current, sent)) {
+      // Typed on during the save: that text isn't saved, so the sheet stays (and asks) with it.
+      setStored(sent);
+      setStatus("idle");
+      return;
+    }
     onClose();
     leave.saved();
   };
@@ -214,6 +229,8 @@ function Form({
   });
 
   const onKeyDown = (e: KeyboardEvent) => {
+    // The question about leaving is up: its keys bubble here through React's tree.
+    if (leave.open) return;
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       void save();
