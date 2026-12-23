@@ -28,6 +28,7 @@ NAMED = {
     "Down": 0xFF54,
     "Up": 0xFF52,
     "space": 0x20,
+    "F4": 0xFFC1,
 }
 
 

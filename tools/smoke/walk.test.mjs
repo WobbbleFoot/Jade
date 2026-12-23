@@ -40,7 +40,7 @@ scenario("1-2-6 import, study, quit", (check, app) => {
     assert.deepEqual(groups, { Added: "5", Updated: "0", Duplicates: "0", Skipped: "0" });
     assert.equal(app.count("notes"), 5);
     assert.equal(app.count("cards"), 5);
-  });
+  }, { step: true });
 
   check(
     "1 the promised backup was made",
@@ -65,11 +65,15 @@ scenario("1-2-6 import, study, quit", (check, app) => {
     }
     await app.click("Study All");
     await app.card("Picture front");
-  });
+  }, { step: true });
 
   check(
     "2 the card's picture is drawn",
-    () => soon("a loaded picture", async () => (await app.inCard("return document.querySelector('#qa img').naturalWidth")) === PICTURE_WIDTH, 5000),
+    async () => {
+      const picture = () => app.inCard("const i = document.querySelector('#qa img'); return [i.naturalWidth, i.src]");
+      const drawn = await soon("the picture", async () => (await picture())?.[0] === PICTURE_WIDTH, 5000).catch(() => false);
+      assert.ok(drawn, `the card's picture is empty: ${await picture()}`);
+    },
     { knownBug: "CARD-MEDIA-BASE" },
   );
 
@@ -87,6 +91,7 @@ scenario("1-2-6 import, study, quit", (check, app) => {
     assert.deepEqual(row(), before);
     await app.card("Picture front");
     await app.showAnswer();
+    await app.seen("audio"); // the next card's sound, from before the undo
     await app.grade("easy");
     await soon("one review", () => app.count("revlog") === 1);
     assert.deepEqual(app.rows("select cid, ease from revlog"), [{ cid: id, ease: 4 }]);
@@ -96,7 +101,6 @@ scenario("1-2-6 import, study, quit", (check, app) => {
     "2 the card's sound plays",
     async () => {
       await app.card("Sound front");
-      // Played by itself, or on its button when the first try is over.
       const heard = [...(await app.seen("audio"))];
       await soon("the sound to end", async () => {
         heard.push(...(await app.seen("audio")));
@@ -136,8 +140,9 @@ scenario("1-2-6 import, study, quit", (check, app) => {
       const typed = await app.inCard("return !!document.querySelector('input#typeans')");
       if (!typed) throw new Error("no field to type the answer in");
       await app.s.type("typed wurd"); // the card gives the field the focus
-      const value = await app.inCard("return document.getElementById('typeans').value");
-      if (value !== "typed wurd") throw new Error(`the answer field has "${value}"`);
+      let value;
+      const arrived = async () => (value = await app.inCard("return document.getElementById('typeans').value")) === "typed wurd";
+      if (!(await soon("the typing", arrived, 3000).catch(() => false))) throw new Error(`the answer field has "${value}"`);
       await app.showAnswer();
       await soon("the comparison", async () => (await app.inCard("return document.getElementById('typeans').innerText"))?.includes("typed word"), 5000);
     },
@@ -152,16 +157,20 @@ scenario("1-2-6 import, study, quit", (check, app) => {
     assert.deepEqual(app.rows("select distinct type, queue from cards"), [{ type: 2, queue: 2 }]);
   });
 
-  check("2 nothing failed in the page", () => noErrors(app), { knownBug: "CARD-MEDIA-BASE" });
+  check("2 nothing failed in the page", () => noErrors(app));
 
   check("6 Ctrl+Q ends the app cleanly", async () => {
     const s = app.s;
     s.assertIsolated(); // while it still runs
     app.db = s.collection();
+    app.size = await app.wd.exec("return [outerWidth, outerHeight]");
     app.tables = Object.fromEntries(["notes", "cards", "revlog"].map((t) => [t, app.rows(`select * from ${t} order by id`)]));
     await s.press("ctrl+q");
     await soon("the app to end", () => s.appPid() === null);
-    assert.doesNotMatch(s.log(), /panicked|could not|failed to/i);
+    // GTK's and WebKit's own lines start with "(" or "**"; the rest is the app's.
+    const said = s.log("driver").split("\n").filter((l) => !/^(\(|\*\*|---|$)/.test(l) && !/a11y/.test(l));
+    assert.deepEqual(said, []);
+    assert.ok(!existsSync(`${app.db}-wal`), "the collection was not closed");
     assert.equal(app.integrity(), "ok");
   });
 
@@ -172,6 +181,10 @@ scenario("1-2-6 import, study, quit", (check, app) => {
     assert.ok(!(await app.text()).includes("Welcome to"), "the first-start guide came back");
     assert.equal(app.s.collection(), app.db);
     for (const [table, rows] of Object.entries(app.tables)) assert.deepEqual(app.rows(`select * from ${table} order by id`), rows, table);
+  });
+
+  check("6 the window has the size it had", async () => {
+    assert.deepEqual(await app.wd.exec("return [outerWidth, outerHeight]"), app.size);
   });
 });
 
@@ -194,7 +207,7 @@ scenario("3 text file", (check, app) => {
     await app.click("Import");
     await app.sees("Browse Imported", 30_000);
     await soon("two notes", () => fields("walk").length === 2);
-  });
+  }, { step: true });
 
   check(
     "3 each field holds the column that was chosen",
@@ -233,35 +246,8 @@ scenario("3 text file", (check, app) => {
   );
 });
 
-/** `newPerDay` of each preset, read from its stored message (DeckConfig.Config field 9). */
-function newPerDay(app) {
-  return app.rows("select id, config from deck_config order by id").map(({ config }) => {
-    let at = 0;
-    const varint = () => {
-      let value = 0;
-      for (let shift = 0; ; shift += 7) {
-        const byte = config[at++];
-        value += (byte & 127) * 2 ** shift;
-        if (byte < 128) return value;
-      }
-    };
-    let found = 0;
-    while (at < config.length) {
-      const tag = varint();
-      const kind = tag & 7;
-      if (kind === 0) {
-        const value = varint();
-        if (tag >> 3 === 9) found = value;
-      } else if (kind === 5) at += 4;
-      else if (kind === 1) at += 8;
-      else {
-        const length = varint();
-        at += length;
-      }
-    }
-    return found;
-  });
-}
+/** `newPerDay` of each preset, as stored. */
+const newPerDay = (app) => app.rows("select config from deck_config order by id").map((r) => JSON.parse(r.config).newPerDay);
 
 scenario("4 deck options", (check, app) => {
   let main;
@@ -270,16 +256,17 @@ scenario("4 deck options", (check, app) => {
     await app.click(`More actions for ${deck}`);
     await app.click("Options…");
   };
-  const title = () => app.text("h1");
+  // The window has a hidden heading of its own before the one with the deck.
+  const title = () => app.wd.exec("return [...document.querySelectorAll('h1')].map((h) => h.textContent).find((t) => t.startsWith('Options for')) || ''");
 
   check("4 Options opens for the deck that was asked", async () => {
     await app.welcome("Try the sample deck");
-    await app.sees("Study All");
+    await app.sees("Study Now"); // the first sample deck's page
     [main] = await app.wd.windows();
     await app.click("Decks");
     app.options = await app.newWindow(() => optionsFor("World capitals"));
     await soon("its title", async () => (await title()).includes("World capitals"));
-  });
+  }, { step: true });
 
   check("4 a saved change is in the collection", async () => {
     const [before] = newPerDay(app);
@@ -327,7 +314,9 @@ scenario("4 deck options", (check, app) => {
       await app.click("Don’t Save");
     }
     // Make another deck the current one, then study the whole collection.
-    await app.wd.switchTo(main);
+    await app.newWindow(() => optionsFor("World capitals"));
+    await soon("a title", async () => (await title()) !== "");
+    await app.closeWindow(main);
     await app.click("Today");
     await app.click("Study All");
     const front = await app.card("?");
@@ -335,26 +324,88 @@ scenario("4 deck options", (check, app) => {
       "select replace(d.name, char(31), '::') as name from cards c join notes n on n.id = c.nid join decks d on d.id = c.did where n.flds like ? || char(31) || '%'",
       front.trim(),
     )[0].name;
+    if (deck.endsWith("World capitals")) throw new Error("the first card is in the current deck: this proves nothing");
     app.options = await app.newWindow(() => app.s.press("o"));
-    await soon("a title", async () => (await title()).startsWith("Options for"));
+    await soon("a title", async () => (await title()) !== "");
     assert.ok((await title()).endsWith(deck), `the card is in ${deck}; the window says: ${await title()}`);
-  });
+  }, { knownBug: "audit S3" });
+
+  let filtered;
+  check("4 a filtered deck can be built", async () => {
+    await app.closeWindow(main);
+    await app.s.press("ctrl+alt+n");
+    await app.click("Search", { kinds: "[role=dialog] input, [role=dialog] textarea", within: "body" });
+    await app.s.press("ctrl+a");
+    await app.s.type("is:new");
+    await app.click("Build");
+    const deck = () => app.rows("select replace(name, char(31), '::') as name from decks where id in (select did from cards where odid != 0)");
+    filtered = (await soon("cards in a filtered deck", () => deck()[0])).name;
+  }, { step: true });
+
+  check("4 Options of a filtered deck opens its settings", async () => {
+    await app.click("Decks");
+    await optionsFor(filtered);
+    await soon("its settings", async () => {
+      const windows = await app.wd.windows();
+      if (windows.length > 1) {
+        await app.wd.switchTo(windows.find((w) => w !== main));
+        const text = await app.text();
+        if (text.includes("Options couldn’t be loaded")) assert.fail("the window says: Options couldn’t be loaded");
+      }
+      return (await app.text()).includes("Edit Filtered Deck");
+    }, 5000);
+  }, { knownBug: "audit row 22" });
+});
+
+scenario("4b a window opened again", (check, app) => {
+  let main;
+  const open = async () => {
+    await app.newWindow(() => app.click("Options"));
+    await app.sees("Options for");
+  };
+
+  check("4b it has the size it had", async () => {
+    await app.welcome("Try the sample deck");
+    await app.sees("Study Now");
+    [main] = await app.wd.windows();
+    const size = () => app.wd.exec("return [outerWidth, outerHeight]");
+    await open();
+    const before = await size();
+    await app.closeWindow(main);
+    await open();
+    const after = await size();
+    await app.closeWindow(main);
+    assert.deepEqual(after, before);
+  }, { knownBug: "REAL-APP-WALK new finding 2" });
+
+  check("4b it has its menu and shortcuts", async () => {
+    // One of the first few has lost them in every run: the menu library knows a closed window by its
+    // address, and a new window can get the same address (muda gtk/mod.rs:125-139).
+    for (let n = 3; n <= 12; n++) {
+      await open();
+      await app.seen("menu");
+      await app.s.press("ctrl+k");
+      const came = await soon("the menu's answer", async () => (await app.seen("menu")).includes("commandPalette"), 2000).catch(() => false);
+      await app.closeWindow(main);
+      assert.ok(came, `window ${n} has no menu: Ctrl+K did nothing`);
+    }
+  }, { knownBug: "REAL-APP-WALK new finding 1" });
 });
 
 scenario("5 first start", (check, app) => {
   check("5 the sample decks are there and can be studied", async () => {
-    await app.sees("Welcome to");
+    await app.sees("Remember more, review less");
     await app.click("Next");
     await app.click("Next");
     await app.click("Next");
     await app.click("Try the sample deck");
-    await app.sees("Study All");
+    await app.sees("Study Now"); // the first sample deck's page
     assert.deepEqual(
       app.rows("select replace(name, char(31), '::') as name from decks where name like 'Sample%' order by name collate binary").map((d) => d.name),
       ["Sample", "Sample::Learn the app", "Sample::World capitals"],
     );
     assert.equal(app.count("cards"), 19);
-    await app.click("Study All");
+    await app.click("Study Now");
     await app.card("?");
     await app.showAnswer();
     await app.grade("good");

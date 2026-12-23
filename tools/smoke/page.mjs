@@ -117,15 +117,22 @@ export class App {
   async click(name, options) {
     await soon(`a control named "${name}"`, async () => {
       const id = await this.find(name, options);
-      if (!id) return false;
+      if (!id || !(await this.#still(id))) return false;
       await this.wd.click(id);
       return true;
     });
   }
+  /** Whether an element stays where it is: a click on a moving one lands beside it. */
+  async #still(id) {
+    const place = () => this.wd.exec("const b = arguments[0].getBoundingClientRect(); return [b.x, b.y, b.width].join()", [ref(id)]);
+    const before = await place();
+    await sleep(80);
+    return (await place()) === before;
+  }
   async clickCss(css) {
     await soon(css, async () => {
       const [id] = await this.wd.find(css);
-      if (!id) return false;
+      if (!id || !(await this.#still(id))) return false;
       await this.wd.click(id);
       return true;
     });
@@ -151,6 +158,15 @@ export class App {
     await soon("the window's page", () => this.wd.exec("return !!window.__TAURI_INTERNALS__ && document.readyState === 'complete'"));
     await this.watch();
     return handle;
+  }
+
+  /** Closes the window in use from outside, as its title bar would, and goes to the window `next`. */
+  async closeWindow(next) {
+    const closing = await this.wd.windows();
+    await soon("the window to have the keyboard", () => this.wd.exec("return document.hasFocus()"));
+    await this.s.press("alt+F4");
+    await soon("the window to close", async () => (await this.wd.windows()).length < closing.length);
+    await this.wd.switchTo(next);
   }
 
   /** Types a path into the open GTK file dialog with real keys. */
@@ -201,7 +217,7 @@ export class App {
   rows(sql, ...args) {
     const db = new DatabaseSync(this.db ?? (this.db = this.s.collection()), { readOnly: true });
     try {
-      return db.prepare(sql).all(...args);
+      return db.prepare(sql).all(...args).map((row) => ({ ...row }));
     } finally {
       db.close();
     }

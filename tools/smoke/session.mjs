@@ -391,8 +391,9 @@ export class Session {
     return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n") : [];
   }
 
-  log() {
-    return this.#children.map((c) => `--- ${c.label}\n${c.tail.join("")}`).join("\n");
+  /** What the processes printed; the app's output is in the "driver" part. */
+  log(label = null) {
+    return this.#children.filter((c) => !label || c.label === label).map((c) => `--- ${c.label}\n${c.tail.join("")}`).join("\n");
   }
 
   #spawn(label, cmd, args) {
