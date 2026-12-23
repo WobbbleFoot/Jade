@@ -41,6 +41,8 @@ export interface NoteEditorProps {
   fieldsKey?: number | undefined;
   /** Field to focus on mount (e.g. the first non-sticky field after Add). */
   focusField?: number | undefined;
+  /** Whether a field's dialog (link, formula, recorder) is open. Pass a stable function. */
+  onDialogChange?: ((open: boolean) => void) | undefined;
 }
 
 /** `to` is inside the popup (the suggestion list itself included) that `input` controls. */
@@ -84,6 +86,7 @@ export function NoteEditor({
   recorderEnv,
   fieldsKey,
   focusField,
+  onDialogChange,
 }: NoteEditorProps) {
   const [collapsed, setCollapsed] = useState(() => fields.map((f) => f.collapsed === true));
   const [active, setActive] = useState<number | null>(null);
@@ -146,6 +149,7 @@ export function NoteEditor({
               mediaApi={mediaApi}
               recorderEnv={recorderEnv}
               focusOnMount={focusField === i}
+              onDialogChange={onDialogChange}
               active={active === i}
               onActivate={() => {
                 setActive(i);

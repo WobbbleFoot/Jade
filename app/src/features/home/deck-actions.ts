@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { toast } from "../../design/primitives/toast-store";
 import type { DeckId, OpChanges } from "../../ipc/bindings";
+import { openWindow } from "../../platform/windows";
 import { requestStudyScope } from "../study/scope";
 import type { HomeApi } from "./api";
 import { STRINGS } from "./strings";
@@ -40,6 +41,21 @@ export function useStudyDeck(
       go(null);
     },
   };
+}
+
+/**
+ * "Add Cards" on a deck: Add opens for it. The deck is made current first, so a plain Add later
+ * goes to it too; Add opens for it even when that fails. `failed` is said when no window opens.
+ */
+export async function addCardsTo(
+  api: Pick<HomeApi, "decksSetCurrent">,
+  id: DeckId,
+  failed: string,
+): Promise<void> {
+  await api.decksSetCurrent(id).catch(() => null);
+  await openWindow("add", id).catch(() => {
+    toast.show({ title: failed, kind: "error" });
+  });
 }
 
 /**

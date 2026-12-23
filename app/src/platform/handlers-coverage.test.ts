@@ -179,7 +179,7 @@ describe("handler coverage ratchet", () => {
     expect(handled.has("flagRed")).toBe(true);
     expect(handled.has("studyNow")).toBe(true);
     const literals = Object.values(APP_SOURCES).flatMap(dispatchedLiterals);
-    expect(literals).toContain("openAdd");
+    expect(literals).toContain("openStats");
     expect(literals).toContain("studyNow");
   });
 

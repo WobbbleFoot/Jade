@@ -30,7 +30,7 @@ import { showUndoRefused } from "../../app-frame/undo-refusal";
 import { defaultApi, type HomeApi } from "./api";
 import { decksKey, settleOp, useWarmQuery } from "./warm";
 import { COUNT_COLUMN, DeckList } from "./DeckList";
-import { useNewDeck, useStudyDeck } from "./deck-actions";
+import { addCardsTo, useNewDeck, useStudyDeck } from "./deck-actions";
 import {
   dueCount,
   type DeckIndexEntry,
@@ -258,7 +258,7 @@ export function DecksScreen({
             else void study.deck(id);
           }}
           onStudy={(id) => void study.deck(id)}
-          onAddCards={(id) => void withCurrent(id, "openAdd")}
+          onAddCards={(id) => void addCardsTo(api, id, STRINGS.toast.addFailed)}
           onOptions={(id) => void withCurrent(id, "openDeckOptions")}
           onExport={setExporting}
           onStats={(id) => {
