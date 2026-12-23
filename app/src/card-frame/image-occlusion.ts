@@ -241,7 +241,10 @@ export function setupImageOcclusion(doc: Document, side?: "question" | "answer")
       inactive: lookOf(canvas, "inactive"),
       highlight: lookOf(canvas, "highlight"),
     };
-    for (const m of masks) paint(ctx, m, looks[m.kind], w, h);
+    // One kind over the other, whatever order they are stored in: another card's mask covers a
+    // label, and the revealed outline lies on top.
+    for (const kind of ["active", "inactive", "highlight"] as const)
+      for (const m of masks) if (m.kind === kind) paint(ctx, m, looks[kind], w, h);
   };
   if (img.complete) draw();
   else img.addEventListener("load", draw, { once: true });

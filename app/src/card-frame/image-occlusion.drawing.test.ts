@@ -190,6 +190,29 @@ describe("mask colours", () => {
   });
 });
 
+describe("which mask lies on top", () => {
+  // Stored the other way round than it is painted, so document order fails.
+  const oval = `data-shape="ellipse" data-left=".5" data-top=".5" data-rx=".1" data-ry=".1"`;
+  const hidden = div("cloze-inactive", `${RECT} data-occludeInactive="1"`);
+  const order = (...names: string[]) => calls.map((c) => c[0]).filter((c) => names.includes(c));
+
+  it("another card's mask covers a label and an active shape stored after it", () => {
+    // A c0 label has the class `cloze` on both sides (rslib/src/cloze.rs, render_image_occlusion).
+    draw(hidden + div("cloze", TEXT) + div("cloze", oval));
+    expect(order("rect", "ellipse", "fillText")).toEqual(["fillText", "ellipse", "rect"]);
+  });
+
+  it("the revealed outline lies over another card's mask stored after it", () => {
+    draw(`${div("cloze-highlight", oval)}${hidden}<i id="toggle"></i>`);
+    expect(order("rect", "ellipse")).toEqual(["rect", "ellipse"]);
+  });
+
+  it("masks of one kind keep the order they are stored in", () => {
+    draw(div("cloze", oval) + div("cloze", RECT) + div("cloze", TEXT));
+    expect(order("rect", "ellipse", "fillText")).toEqual(["ellipse", "rect", "fillText"]);
+  });
+});
+
 describe("text labels", () => {
   it("are black Arial on a white box, scaled, their size a part of the picture's height", () => {
     draw(div("cloze", `${TEXT} data-scale="2." data-font-size=".1"`), ANKI);
