@@ -659,6 +659,18 @@ describe("the app's card changes", () => {
     expect(ladder.card).toBe(1);
   });
 
+  it("reveals bug: a fade that ended before a second frame is a miss of at least its length", () => {
+    for (let i = 0; i < 3; i++) {
+      const clock = fakeFrames();
+      const stop = probeCard();
+      // WebKit under load: the fade starts and ends within the change's first frame.
+      clock.frame(5);
+      stop(true, 100);
+    }
+    expect(info).toHaveBeenCalledWith("[motion] card worst 100 ms median 100 ms level 1");
+    expect(motionState().cardLevel).toBe(0);
+  });
+
   it("prints nothing in production", () => {
     vi.stubEnv("DEV", false);
     cardChange([0, 16, 32]);

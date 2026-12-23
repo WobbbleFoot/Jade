@@ -228,13 +228,15 @@ function useCardProbe(
     let started = false;
     let ended = false;
     const drawnNow = () => shown.current.active === active && shown.current.showing;
+    // The fade's length, for one that ran with no frame gap to time (`probeCard`).
+    const fadeMs = cap / FADE_CAP_FACTOR;
     const finish = (ran: boolean) => {
       if (running.current !== finish) return;
       running.current = null;
       listening.abort();
       cancelAnimationFrame(frame);
       clearTimeout(timer);
-      stop(ran);
+      stop(ran, fadeMs);
     };
     // The cap: a fade whose events never come must not keep the probe's frame loop going. A fade
     // that started is timed (its frames were real, only slow); one that never started is not.

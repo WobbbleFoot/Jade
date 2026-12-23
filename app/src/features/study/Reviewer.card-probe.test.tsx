@@ -12,8 +12,11 @@ const fake = vi.hoisted(() => {
   let state = { cardLevel: 1 };
   /** Each probe started, with the `ran` of every call to its stop. */
   const probes: boolean[][] = [];
+  /** The fade length (ms) each stop was given. */
+  const fades: (number | undefined)[] = [];
   return {
     probes,
+    fades,
     setCardLevel(cardLevel: number) {
       state = { cardLevel };
       for (const listener of listeners) listener();
@@ -22,8 +25,9 @@ const fake = vi.hoisted(() => {
       probeCard: () => {
         const calls: boolean[] = [];
         probes.push(calls);
-        return (ran: boolean) => {
+        return (ran: boolean, fadeMs?: number) => {
           calls.push(ran);
+          fades.push(fadeMs);
         };
       },
       motionState: () => state,
@@ -135,6 +139,7 @@ function computedDuration(pick: (el: Element) => string | null) {
 
 beforeEach(() => {
   fake.probes.splice(0);
+  fake.fades.splice(0);
   fake.setCardLevel(1);
   // jsdom has no stylesheet, so every element computes "0s": a slot with the fade class computes
   // the card duration (`--motion-dur-card`, 100 ms) as the browser does.
@@ -178,6 +183,17 @@ describe("Study's card changes and the frame probe", () => {
     transition("transitionend");
     frames.frame();
     expect(fake.probes).toEqual([[true]]);
+  });
+
+  it("a fade that ended gives the probe its length, for one no frame showed", async () => {
+    await mount();
+    draw("active");
+    draw("next");
+    await answerGood();
+    const frames = fakeFrames();
+    transition("transitionend");
+    frames.frame();
+    expect(fake.fades).toEqual([100]);
   });
 
   it("a second switch before the fade ends stops the first uncounted and times the new card", async () => {
@@ -320,6 +336,8 @@ describe("Study's card changes and the frame probe", () => {
         vi.advanceTimersByTime(1000);
       });
       expect(fake.probes).toEqual([[true]]);
+      // With its length: a whole second may have had no second frame to time.
+      expect(fake.fades).toEqual([100]);
     });
 
     it("the cap is 10 × the slot's longest computed duration", async () => {
