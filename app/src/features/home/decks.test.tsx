@@ -281,7 +281,7 @@ describe("Decks page", () => {
     );
     expect(alert).toHaveTextContent(/Undo can bring them back/);
     expect(store.decks.some((d) => d.name === "Spanish")).toBe(true);
-    await user.click(within(alert).getByRole("button", { name: /Delete deck/ }));
+    await user.click(within(alert).getByRole("button", { name: /Delete Deck/ }));
     await waitFor(() => {
       expect(screen.queryByRole("treeitem", { name: /^Spanish/ })).not.toBeInTheDocument();
     });
@@ -333,7 +333,7 @@ describe("Decks page", () => {
     expect(within(menu).getByRole("menuitem", { name: /Export/ })).toBeInTheDocument();
     await user.click(within(menu).getByRole("menuitem", { name: /Delete/ }));
     await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete deck/ }),
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete Deck/ }),
     );
     await waitFor(() => {
       expect(store.decks.some((d) => d.name.startsWith("Japanese"))).toBe(false);
@@ -463,7 +463,7 @@ describe("Decks page", () => {
     await user.click(row("Spanish"));
     await user.keyboard("{Delete}");
     await user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete deck/ }),
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete Deck/ }),
     );
     expect(
       (await screen.findAllByText("Couldn’t delete the deck. Try again.")).length,
@@ -476,7 +476,7 @@ describe("Decks page", () => {
     await tree();
     await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
     const menu = await screen.findByRole("menu", { name: "Deck actions" });
-    await user.click(within(menu).getByRole("menuitem", { name: /Add cards/ }));
+    await user.click(within(menu).getByRole("menuitem", { name: /Add Cards/ }));
     await waitFor(() => {
       expect(dispatched).toEqual(["openAdd"]);
     });
@@ -499,8 +499,8 @@ describe("Decks page", () => {
       new Promise((resolve) => {
         answer = resolve;
       });
-    await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(screen.getByRole("button", { name: "Try again" })).toHaveAttribute("aria-busy", "true");
+    await user.click(screen.getByRole("button", { name: "Try Again" }));
+    expect(screen.getByRole("button", { name: "Try Again" })).toHaveAttribute("aria-busy", "true");
     expect(screen.getByText("Couldn’t load your decks")).toBeInTheDocument();
     fail = false;
     await act(async () => {
@@ -633,7 +633,7 @@ describe("warm return visit (SCREEN-DATA-WARM)", () => {
     });
     expect(screen.getByRole("tree", { name: "Decks" })).toBeInTheDocument();
     expect(screen.queryByText("Couldn’t load your decks")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
   });
 });
 
@@ -671,7 +671,7 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
     });
     expect((await screen.findAllByText(REFRESH_FAILED)).length).toBeGreaterThan(0);
     expect(row("Spanish")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
     // Once per failed refresh, not on every render.
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
@@ -694,7 +694,7 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
     await decks.user.click(row("Spanish"));
     await decks.user.keyboard("{Delete}");
     await decks.user.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete deck/ }),
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Delete Deck/ }),
     );
     // The delete is settled (its toast is up) before the user can leave.
     expect((await screen.findAllByText(/Deleted “Spanish”/)).length).toBeGreaterThan(0);

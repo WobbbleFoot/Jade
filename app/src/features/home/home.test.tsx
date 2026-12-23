@@ -427,8 +427,8 @@ describe("Today screen", () => {
       new Promise((resolve) => {
         answer = resolve;
       });
-    await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(screen.getByRole("button", { name: "Try again" })).toHaveAttribute("aria-busy", "true");
+    await user.click(screen.getByRole("button", { name: "Try Again" }));
+    expect(screen.getByRole("button", { name: "Try Again" })).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("heading", { level: 1 })).toBe(title);
     expect(screen.getByText("Couldn’t load your decks")).toBeInTheDocument();
     await act(async () => {
@@ -437,12 +437,12 @@ describe("Today screen", () => {
     });
     expect(screen.getByRole("heading", { level: 1 })).toBe(title);
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Try again" })).not.toHaveAttribute("aria-busy");
+      expect(screen.getByRole("button", { name: "Try Again" })).not.toHaveAttribute("aria-busy");
     });
     // Then it loads.
     api.studyDeckTree = () => commands.studyDeckTree();
     fail = false;
-    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Try Again" }));
     await tiles();
   });
 });
@@ -586,7 +586,7 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
     });
     expect((await screen.findAllByText(REFRESH_FAILED)).length).toBeGreaterThan(0);
     expect(screen.getByRole("list", { name: "Decks with cards due" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
     // Once per failed refresh, not on every render.
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));

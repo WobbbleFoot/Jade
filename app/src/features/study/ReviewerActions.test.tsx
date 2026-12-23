@@ -411,7 +411,7 @@ describe("the undo chip (§5.3 Undo)", () => {
     await wait(0);
     expect(t.session.getSnapshot().phase).toBe("error");
     await focusChipAndExpire();
-    expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Try Again" })).toHaveFocus();
   });
 
   it("an Undo of an answer is no longer counted by the session bar; Redo counts it again", async () => {
@@ -673,7 +673,7 @@ describe("the undo chip (§5.3 Undo)", () => {
     t.studyApi.fail.answer = true;
     await answer(t.session);
     await wait(0);
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeInTheDocument();
     expectGone();
   });
 

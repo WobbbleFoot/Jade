@@ -315,7 +315,7 @@ test.describe("core tasks by keyboard", { tag: "@a11y" }, () => {
     await page.keyboard.press("Enter");
     await expect(page.getByTitle("Card, question")).toBeVisible();
     await expectFocusKept(page, "the card opened");
-    await tabTo(page, page.getByRole("button", { name: "Show answer" }), "Show answer");
+    await tabTo(page, page.getByRole("button", { name: "Show Answer" }), "Show Answer");
     await page.keyboard.press("Space");
     await expect(page.getByTitle("Card, answer")).toBeVisible();
     await expectFocusKept(page, "Show answer");

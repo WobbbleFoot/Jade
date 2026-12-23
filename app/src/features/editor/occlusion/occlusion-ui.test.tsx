@@ -41,7 +41,7 @@ describe("OcclusionEditor", () => {
     const onImage = vi.fn();
     setup([], { imageSrc: null, onImage });
     expect(screen.getByText("Add an image to start")).toBeInTheDocument();
-    const input = screen.getByLabelText("Choose image…", { selector: "input" });
+    const input = screen.getByLabelText("Choose Image…", { selector: "input" });
     const file = new File(["x"], "a.png", { type: "image/png" });
     await userEvent.upload(input, file);
     expect(onImage).toHaveBeenCalledWith(file);
@@ -114,7 +114,7 @@ describe("OcclusionEditor", () => {
 
   it("zooms with the buttons", async () => {
     setup();
-    await userEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    await userEvent.click(screen.getByRole("button", { name: "Zoom In" }));
     expect(screen.getByText("150%")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Fit" }));
     expect(screen.getByText("100%")).toBeInTheDocument();
@@ -202,7 +202,7 @@ describe("OcclusionNoteEditor", () => {
     expect(await screen.findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent(
       "Couldn’t load",
     );
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeInTheDocument();
   });
 
   it("keeps the editor and says so when saving fails", async () => {

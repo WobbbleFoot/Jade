@@ -352,7 +352,7 @@ describe("Insights Deck screen: states", () => {
     expect(within(alert).getByText("Details")).toBeInTheDocument();
     expect(alert).toHaveTextContent("SQLITE_BUSY");
     failing = false;
-    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try Again" }));
     expect(
       await screen.findByRole("group", { name: "How often you remember" }),
     ).toBeInTheDocument();

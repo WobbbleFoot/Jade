@@ -293,7 +293,7 @@ describe("Insights Dashboard states", () => {
     expect(alert).toHaveTextContent("boom: SQLITE_BUSY");
     expect(within(alert).getByText("Details")).toBeInTheDocument();
     failing = false;
-    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Try Again" }));
     expect(await screen.findByRole("treegrid")).toBeInTheDocument();
   });
 

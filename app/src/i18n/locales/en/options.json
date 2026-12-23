@@ -207,7 +207,7 @@
   "options.preset.saveSubdecks": "Save to All Subdecks",
   "options.preset.usedBy": "Used by {n, plural, one{# deck} other{# decks}}",
   "options.script.changedElsewhere": "The saved script was changed somewhere else. Your text is still here. Saving replaces the newer script.",
-  "options.script.clear": "Clear script",
+  "options.script.clear": "Clear Script",
   "options.script.counter": "{used} of {limit} KB",
   "options.script.explain": "A short JavaScript snippet that can adjust the next intervals and custom data of a card just before you answer it. A saved change applies right away, also in a study session that is already open.",
   "options.script.footer": "Saved with the other options. Changing it applies to every deck.",

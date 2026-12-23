@@ -48,7 +48,7 @@ for (const theme of APP_THEMES) {
     await expect(position).toHaveText(/^Card 2 of \d+$/);
 
     // Show answer swaps the frame; the stats block starts with the tally.
-    await page.getByRole("button", { name: "Show answer" }).click();
+    await page.getByRole("button", { name: "Show Answer" }).click();
     await expect(page.getByTitle("Card, answer")).toBeVisible();
     const stats = page.getByRole("group", { name: "Card statistics" });
     await expect(stats.locator("dt").first()).toHaveText("Right");
@@ -58,14 +58,14 @@ for (const theme of APP_THEMES) {
     expect(await axeViolations(page), "card").toEqual([]);
 
     // Next, then previous (Right and Left arrow keys), staying out of the frame's keys.
-    await page.getByRole("button", { name: "Show question" }).focus();
+    await page.getByRole("button", { name: "Show Question" }).focus();
     await page.keyboard.press("ArrowRight");
     await expect(position).toHaveText(/^Card 3 of \d+$/);
     await page.keyboard.press("ArrowLeft");
     await expect(position).toHaveText(/^Card 2 of \d+$/);
-    await page.getByRole("button", { name: "Next card" }).click();
+    await page.getByRole("button", { name: "Next Card" }).click();
     await expect(position).toHaveText(/^Card 3 of \d+$/);
-    await page.getByRole("button", { name: "Previous card" }).click();
+    await page.getByRole("button", { name: "Previous Card" }).click();
     await expect(position).toHaveText(/^Card 2 of \d+$/);
 
     // Back to the map: same tile focused, map still there.
