@@ -46,6 +46,30 @@
         color: black;
         text-decoration: underline;
       }
+      /* The reference's rules under every card (CARD-BASE-CSS; tools/parity, ts/reviewer/reviewer.scss and
+         ts/routes/image-occlusion/review.scss). Same selectors, so a deck's own CSS wins as it does there. Its 95vh
+         limits are left out: this frame is as tall as its content, so vh would measure the card itself. */
+      #image-occlusion-container {
+        position: relative;
+        margin: 0 auto;
+      }
+      /* Only once image-occlusion.ts has given the container the picture's shape; `:where` adds no weight. */
+      #image-occlusion-container:where([data-jade-fit]) img {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        max-width: unset;
+        max-height: unset;
+      }
+      #image-occlusion-canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+      }
     </style>
   </head>
   <body>

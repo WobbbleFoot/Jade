@@ -131,6 +131,20 @@ function paint(ctx: CanvasRenderingContext2D, m: Mask, w: number, h: number, doc
   ctx.restore();
 }
 
+/**
+ * Gives the container the picture's shape; frame.html then stretches the picture over it, as the
+ * reference does (tools/parity, ts/routes/image-occlusion/review.ts:142-149). Left alone: a broken
+ * picture, whose text must show, and an inline-block container (Jade's note type), which already
+ * has the picture's own size.
+ */
+function fitContainer(img: HTMLImageElement): void {
+  const box = img.closest<HTMLElement>("#image-occlusion-container");
+  if (!box || !img.naturalWidth || !img.naturalHeight) return;
+  if (img.ownerDocument.defaultView?.getComputedStyle(box).display === "inline-block") return;
+  box.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+  box.dataset["jadeFit"] = "";
+}
+
 /** Wires the canvas, toggle button and resize handling; returns a redraw function. */
 export function setupImageOcclusion(doc: Document, side?: "question" | "answer"): () => void {
   const canvas = doc.getElementById("image-occlusion-canvas");
@@ -156,8 +170,12 @@ export function setupImageOcclusion(doc: Document, side?: "question" | "answer")
     if (!ctx || hidden) return;
     for (const m of masks) paint(ctx, m, w, h, doc);
   };
-  if (img.complete) draw();
-  else img.addEventListener("load", draw, { once: true });
+  const start = () => {
+    fitContainer(img);
+    draw();
+  };
+  if (img.complete) start();
+  else img.addEventListener("load", start, { once: true });
   doc.defaultView?.addEventListener("resize", draw);
   const toggle = doc.getElementById("toggle");
   toggle?.setAttribute("aria-pressed", "false");
