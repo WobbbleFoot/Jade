@@ -53,7 +53,7 @@ check_tree() {
     found="$(find "$tree" -path "*/legal/$f" -print -quit)"
     if [ -n "$found" ] && [ "$(wc -c < "$found")" -gt 1000 ]; then pass "legal/$f bundled"; else fail "$label: legal/$f missing"; fi
   done
-  if find "$tree" -path '*/legal/LICENSE' -exec grep -q "GNU AFFERO GENERAL PUBLIC LICENSE" {} \; -print | grep -q .; then
+  if [ -n "$(find "$tree" -path '*/legal/LICENSE' -exec grep -q "GNU AFFERO GENERAL PUBLIC LICENSE" {} \; -print)" ]; then
     pass "bundled LICENSE is the AGPL"
   else
     fail "$label: bundled LICENSE is not the AGPL"
