@@ -492,11 +492,9 @@ describe("CardFrame", () => {
   });
 });
 
-// CARD-BASE-CSS: the reference centres the box and gives it the field's font and size
-// (qt/aqt/reviewer.py:742-751). The core writes them on the answer's placeholder (template/card.rs type_field).
-describe("buildRenderPayload: the type-in box's look", () => {
-  const box =
-    '<input type="text" id="typeans" autocomplete="off" autocapitalize="off" spellcheck="false">';
+// The core writes the type-in box centred, in its field's font and size (TYPED-PARITY; its
+// typed_answer_tests.rs). The payload adds nothing, and reads no deck's HTML with a pattern (G1).
+describe("buildRenderPayload: a card's own HTML", () => {
   const opts = {
     theme: "light",
     platform: "mac",
@@ -505,32 +503,24 @@ describe("buildRenderPayload: the type-in box's look", () => {
     mediaBase: "/media/",
     seq: 1,
   } as const;
-  const question = (font: string, size: string) =>
-    buildRenderPayload(
-      {
-        ...card,
-        questionHtml: `Dog?${box}`,
-        answerHtml: `<code id="typeans" data-expected="perro" data-nc data-font="${font}" data-size="${size}"></code>`,
-      },
-      "question",
-      opts,
-    ).html;
-  const styled = (html: string) => {
-    document.body.innerHTML = html;
-    return document.querySelector<HTMLInputElement>("center > input#typeans");
-  };
 
-  it("is centred, in the field's font and size", () => {
-    const input = styled(question("Noto &#91;Serif&quot;", "28"));
-    expect(input?.style.fontFamily).toContain("Noto [Serif");
-    expect(input?.style.fontSize).toBe("28px");
-    expect(input?.getAttribute("spellcheck")).toBe("false");
+  it("goes out as the core wrote it", () => {
+    const questionHtml =
+      'Dog?<center><input type="text" id="typeans" style="font-size: 20px;"></center>';
+    const answerHtml =
+      '<code id="typeans" data-expected="x" data-font="Arial" data-size="28"></code>';
+    const typed = { ...card, questionHtml, answerHtml };
+    expect(buildRenderPayload(typed, "question", opts).html).toBe(questionHtml);
+    expect(buildRenderPayload(typed, "answer", opts).html).toBe(answerHtml);
   });
 
-  it("falls back to the comparison's 20 px for a field with no font", () => {
-    const input = styled(question("", "0"));
-    expect(input?.style.fontFamily).toBe("");
-    expect(input?.style.fontSize).toBe("20px");
+  it("a hostile 1 MB answer costs next to nothing, on either side", () => {
+    const part = '<code id="typeans" data-font="';
+    const hostile = { ...card, answerHtml: part.repeat(Math.ceil(1_000_000 / part.length)) };
+    const from = performance.now();
+    buildRenderPayload(hostile, "question", opts);
+    buildRenderPayload(hostile, "answer", opts);
+    expect(performance.now() - from).toBeLessThan(250);
   });
 });
 
