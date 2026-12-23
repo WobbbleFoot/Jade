@@ -3,8 +3,10 @@
  * served from `jade-card://` with a strict CSP instead of the Vite dev server.
  */
 import { createAudioBackend } from "./audio-player";
+import * as native from "./native";
 import type { FrameToHost } from "./protocol";
-import { createFrameRuntime, type MathJaxLike } from "./runtime";
+import { createFrameRuntime } from "./runtime";
+import { createMathLoader } from "./mathjax";
 import { mediaUrl } from "./media-url";
 import { installImageOcclusion } from "./image-occlusion";
 
@@ -15,7 +17,7 @@ const post = (msg: FrameToHost) => {
   parent.postMessage(msg, "*");
 };
 
-// F4: real key presses travel over a private MessageChannel. `port1` lives only in this module's
+// F4: real key presses and opened links travel over a private MessageChannel. `port1` lives only in this module's
 // closure (the bootstrap runs before any card script), so card JS cannot post on it; `port2` is
 // handed to the host once, in the first `ready`. Methods are captured now so later prototype
 // patching by card scripts has no effect.
@@ -37,12 +39,14 @@ const runtime = createFrameRuntime({
   post,
   postKey: sendOnKeyPort,
   audio,
-  mathJax: () => (window as unknown as { MathJax?: MathJaxLike }).MathJax,
+  math: createMathLoader(document),
 });
 
 window.addEventListener("message", (event) => {
-  if (event.source !== parent) return;
-  runtime.receive(event.data);
+  // A card script can make an event with any `source`, but not a trusted one; and it can redefine the
+  // getters, but not the captured ones (K1).
+  if (!event.isTrusted || native.messageSource(event) !== parent) return;
+  runtime.receive(native.messageData(event));
 });
 
 if (typeof ResizeObserver !== "undefined") {

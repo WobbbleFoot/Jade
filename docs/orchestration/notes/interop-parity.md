@@ -110,3 +110,15 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Replay can't set `usn` (public API); the core test `mtime_tests.rs` sets/reads mod and usn by SQL. Replay edits the note twice (away and back) at a `FixedClock` set to T to get identical content with mtime T.
 - The shared scratchpad dir is shared with other agents: use unique file names there, never run a script you did not write (an `edit1.py` of someone else appeared under my name).
 - Sandbox: a `cat >> file <<EOF` heredoc and `python - <<EOF && git ...` compounds are refused in a worktree; use the Write tool and plain single commands.
+
+## CHECK-DB-BACKUP
+- `Collection::keep_raw_copy` (`backup/raw_copy.rs`): `backups/unrepaired-<stamp>.db`, through SQLite only (never `std::fs` on the open file). To read one with a plain `rusqlite` connection, register a `unicase` collation first.
+- `in_one_hold` (`commands/import.rs`) is the shared job wrapper; `after_backup` and Check Database are built on it.
+- `slot.sh rust`: put red, green and clippy in one script, the queue is long. A waiting command can be killed (exit 147): start it again.
+
+## OLD-PACKAGES
+- `tools/parity/gen_old_packages.py <fixtures>` (run with `.claude/tmp/anki-26.09.4/python`; the system `anki` is 26.11 now) builds schema 11 packages by editing `collection.anki21` of a real legacy export and zipping it as Legacy 1. `old_packages.json` is deterministic. `new_filtered` moves `curDeck`: reset it when the deck is dropped.
+- r1: SM-2/v1 leftovers live on in collections restored by older Jade builds: check what a change to the restore does to Jade's own old backups (`PackageReader::written_by_jade`; test helper `repacked`).
+- Upgrade steps on an `ImportSet` live in `foreign/upgrade.rs`; the edited-package test helper is `old_packages_tests::edited`.
+- A colpkg restore through the backend needs the collection closed: `backend.import_collection_package(...)`.
+- One slot for red and green: keep the fix as a patch, `patch -R`, run, `patch`, run. `lane_check.py` handles files changed during a run.

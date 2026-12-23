@@ -8,6 +8,7 @@ import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "./b
 import { WINDOW_ACTIONS, openWindow } from "./windows";
 import { registerZoomHandlers } from "./zoom";
 
+export * from "./browse-search";
 export * from "./bus";
 export * from "./catalogue";
 export * from "./features";
@@ -28,7 +29,10 @@ export function registerDefaultHandlers(
       MenuAction,
       NonNullable<(typeof WINDOW_ACTIONS)[MenuAction]>,
     ][]
-  ).map(([action, kind]) => bus.register(action, () => openWindow(kind)));
+  ).map(([action, kind]) =>
+    // Deck Options shows the current deck, which an open sheet covers.
+    bus.register(action, () => openWindow(kind), { underSheet: action !== "openDeckOptions" }),
+  );
   // View › Zoom in every window, under any screen's own handler.
   cleanups.push(registerZoomHandlers(bus, { platform }));
   return () => {
@@ -39,11 +43,16 @@ export function registerDefaultHandlers(
 /**
  * Forwards this window's `menu_action` events to the bus. It must listen on the current window:
  * a global (`Any`-target) listener would also receive actions sent to other windows.
+ * `onUnavailable` hears of an action nothing here handles; one that was refused stays silent.
  */
-export async function connectMenuEvents(bus: CommandBus): Promise<() => void> {
+export async function connectMenuEvents(
+  bus: CommandBus,
+  onUnavailable?: (action: MenuAction) => void,
+): Promise<() => void> {
   const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
   return events.menuAction(getCurrentWebviewWindow()).listen(({ payload }) => {
-    bus.dispatch(payload.action, "menu");
+    if (!bus.dispatch(payload.action, "menu") && !bus.handles(payload.action))
+      onUnavailable?.(payload.action);
   });
 }
 
@@ -51,12 +60,14 @@ export interface InstallOptions {
   platform?: Platform;
   /** True inside Tauri (default: detected). The browser mock has no native menu. */
   tauri?: boolean;
+  /** Told of a native menu item that nothing in this window handles (`connectMenuEvents`). */
+  onUnavailable?: (action: MenuAction) => void;
 }
 
 /** Wires the bus to defaults, the keyboard and (in Tauri) the native menu. Returns the cleanup. */
 export function installCommandBus(
   bus: CommandBus = commandBus,
-  { platform = detectPlatform(), tauri = isTauriRuntime() }: InstallOptions = {},
+  { platform = detectPlatform(), tauri = isTauriRuntime(), onUnavailable }: InstallOptions = {},
 ): () => void {
   const nativeMenu = tauri && platform !== "win";
   const cleanups = [
@@ -65,7 +76,7 @@ export function installCommandBus(
   ];
   let disposed = false;
   if (tauri) {
-    connectMenuEvents(bus).then(
+    connectMenuEvents(bus, onUnavailable).then(
       (unlisten) => {
         if (disposed) unlisten();
         else cleanups.push(unlisten);

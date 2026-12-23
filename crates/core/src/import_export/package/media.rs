@@ -8,11 +8,12 @@ use std::collections::HashMap;
 use std::io::Write;
 
 use prost::Message;
+use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, Visitor};
 use serde_json::json;
 use sha1::{Digest, Sha1};
 
 use super::error::{PackageFailure, corrupt};
-use super::proto::MediaEntries;
+use super::proto::{MediaEntries, MediaEntryCount};
 use super::reader::{MEDIA_MAP, PackageReader};
 use crate::error::Result;
 
@@ -40,18 +41,23 @@ impl PackageReader {
         let Some(raw) = self.read_metadata_entry(MEDIA_MAP, zstd)? else {
             return Ok(Vec::new());
         };
-        let entries = if zstd {
-            parse_latest_media_map(&raw)?
+        // Counted first: an entry takes a few bytes here but far more once decoded.
+        let count = if zstd {
+            count_latest_entries(&raw)?
         } else {
-            parse_legacy_media_map(&raw)?
+            count_legacy_entries(&raw)?
         };
-        if entries.len() > self.limits().max_entries {
+        if count > self.limits().max_entries {
             return Err(PackageFailure::TooManyEntries.error_with(
                 "media map lists too many files",
                 json!({ "limit": self.limits().max_entries }),
             ));
         }
-        Ok(entries)
+        if zstd {
+            parse_latest_media_map(&raw)
+        } else {
+            parse_legacy_media_map(&raw)
+        }
     }
 
     /// Streams one media file into `out` (zstd-decoded for Latest), verifying the recorded size
@@ -98,9 +104,50 @@ impl PackageReader {
     }
 }
 
+/// The number of entries in a Latest map, without storing them.
+fn count_latest_entries(raw: &[u8]) -> Result<usize> {
+    MediaEntryCount::decode(raw)
+        .map(|map| map.entries.len())
+        .map_err(|err| corrupt("decoding the media map", err))
+}
+
+/// The number of entries in a legacy (JSON) map, without storing them.
+fn count_legacy_entries(raw: &[u8]) -> Result<usize> {
+    struct EntryCount(usize);
+    impl<'de> Deserialize<'de> for EntryCount {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            struct Counter;
+            impl<'de> Visitor<'de> for Counter {
+                type Value = EntryCount;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("a map of media files")
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<EntryCount, A::Error> {
+                    let mut count = 0;
+                    while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {
+                        count += 1;
+                    }
+                    Ok(EntryCount(count))
+                }
+            }
+            deserializer.deserialize_map(Counter)
+        }
+    }
+    if is_blank(raw) {
+        return Ok(0);
+    }
+    serde_json::from_slice(raw)
+        .map(|EntryCount(count)| count)
+        .map_err(|err| corrupt("decoding the media map", err))
+}
+
+fn is_blank(raw: &[u8]) -> bool {
+    raw.iter().all(u8::is_ascii_whitespace)
+}
+
 /// `{"0": "a.jpg", "3": "b.mp3"}`, sorted by index; gaps are allowed. Empty input = no media.
 fn parse_legacy_media_map(raw: &[u8]) -> Result<Vec<PackageMediaEntry>> {
-    if raw.iter().all(u8::is_ascii_whitespace) {
+    if is_blank(raw) {
         return Ok(Vec::new());
     }
     let map: HashMap<String, String> =

@@ -49,6 +49,14 @@ export function yScale(
     .range([height - margins.bottom, margins.top]);
 }
 
+/** Ticks for a y scale. Whole data is a count, so its axis never shows a fraction of a card. */
+export function yTicks(y: ScaleLinear<number, number>, data: readonly ChartDatum[]): number[] {
+  const ticks = y.ticks(Y_TICKS);
+  return data.every((d) => d.values.every(Number.isInteger))
+    ? ticks.filter(Number.isInteger)
+    : ticks;
+}
+
 /** Band x scale over the data keys. `padding` 0 gives touching histogram bars. */
 export function xBand(
   data: readonly ChartDatum[],

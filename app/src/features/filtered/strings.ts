@@ -23,6 +23,7 @@ export const STRINGS = {
   sheet: {
     createTitle: t("filtered.sheet.createTitle"),
     editTitle: t("filtered.sheet.editTitle"),
+    emptyEdit: t("filtered.sheet.emptyEdit"),
     description: t("filtered.sheet.description"),
     name: t("filtered.sheet.name"),
     search: t("filtered.sheet.search"),
@@ -36,6 +37,7 @@ export const STRINGS = {
     reschedule: t("filtered.sheet.reschedule"),
     rescheduleHint: t("filtered.sheet.rescheduleHint"),
     previewDelays: t("filtered.sheet.previewDelays"),
+    previewDelaysHint: t("filtered.sheet.previewDelaysHint"),
     again: t("filtered.sheet.again"),
     hard: t("filtered.sheet.hard"),
     good: t("filtered.sheet.good"),
@@ -74,6 +76,10 @@ export const STRINGS = {
     title: t("filtered.custom.title"),
     description: t("filtered.custom.description"),
     loadFailed: t("filtered.custom.loadFailed"),
+    normalDeckRequired: {
+      title: t("filtered.custom.normalDeckRequired.title"),
+      description: t("filtered.custom.normalDeckRequired.description"),
+    },
     kinds: {
       newLimit: t("filtered.custom.kinds.newLimit"),
       reviewLimit: t("filtered.custom.kinds.reviewLimit"),

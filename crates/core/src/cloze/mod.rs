@@ -27,6 +27,7 @@ use regex::{Captures, Regex};
 
 use crate::error::Result;
 use crate::latex::contains_latex;
+use crate::limits::MAX_RENDERED_BYTES;
 use crate::text::{encode_attribute, regex, strip_html_preserving_entities};
 
 pub(crate) mod image;
@@ -134,6 +135,9 @@ struct MathJaxState {
     next_id: u32,
     /// For each open cloze, the expression it was opened in.
     cloze_regions: Vec<Option<u32>>,
+    /// For `\(` and `\[`: no closer follows, so later openers are plain text without looking
+    /// for one again.
+    unclosed: [bool; 2],
 }
 
 impl MathJaxState {
@@ -155,17 +159,20 @@ impl MathJaxState {
     fn consume_delimiter(&mut self, text: &str) -> Option<usize> {
         match self.current {
             None => {
-                for (open, close) in [(r"\(", r"\)"), (r"\[", r"\]")] {
+                for (kind, (open, close)) in
+                    [(r"\(", r"\)"), (r"\[", r"\]")].into_iter().enumerate()
+                {
+                    let Some(rest) = text.strip_prefix(open) else {
+                        continue;
+                    };
                     // An unterminated delimiter is plain text, so it can't swallow the
                     // cloze's closing marker.
-                    if text
-                        .strip_prefix(open)
-                        .is_some_and(|rest| rest.contains(close))
-                    {
+                    if !self.unclosed[kind] && rest.contains(close) {
                         self.current = Some((close, self.next_id));
                         self.next_id += 1;
                         return Some(open.len());
                     }
+                    self.unclosed[kind] = true;
                 }
                 None
             }
@@ -301,6 +308,8 @@ fn ordinals_str(ordinals: &[u16]) -> String {
     out
 }
 
+/// The hidden content is escaped once more on every level of nesting, so the output has a limit:
+/// past [`MAX_RENDERED_BYTES`] nothing more is built, and the template renderer refuses `buf`.
 fn reveal_cloze(
     cloze: &ExtractedCloze,
     cloze_ord: u16,
@@ -310,6 +319,9 @@ fn reveal_cloze(
 ) {
     let active = cloze.contains_ordinal(cloze_ord);
     *active_found |= active;
+    if buf.len() > MAX_RENDERED_BYTES {
+        return;
+    }
 
     if let Some(shape) = cloze.image_occlusion() {
         buf.push_str(&image::render_image_occlusion(
@@ -332,6 +344,10 @@ fn reveal_cloze(
                     reveal_cloze(inner, cloze_ord, question, active_found, &mut content);
                 }
             }
+        }
+        if content.len() > MAX_RENDERED_BYTES {
+            buf.push_str(&content);
+            return;
         }
         let _ = write!(
             buf,
@@ -367,7 +383,12 @@ pub(crate) fn reveal_cloze_text(text: &str, cloze_ord: u16, question: bool) -> S
             }
         }
     }
-    if active_found { buf } else { String::new() }
+    // Past the limit the rest wasn't looked at, so the caller has to see the size.
+    if active_found || buf.len() > MAX_RENDERED_BYTES {
+        buf
+    } else {
+        String::new()
+    }
 }
 
 /// Hints (question) or texts (answer) of every cloze containing `cloze_ord`, outer before

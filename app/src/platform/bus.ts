@@ -8,7 +8,7 @@
  */
 import type { Platform } from "../design/theme";
 import type { MenuAction } from "../ipc/bindings";
-import { MENU_ACTIONS, actionShortcut } from "./catalogue";
+import { MENU_ACTIONS, actionShortcut, isPageKey } from "./catalogue";
 import { actionShipped } from "./features";
 import { type KeyLike, hasCommandModifier, matchesShortcut } from "./shortcuts";
 
@@ -36,12 +36,20 @@ export interface RegisterOptions {
    * frame's collection Undo stays under Study's own, even when Study mounted first.
    */
   fallback?: boolean;
+  /**
+   * The handler acts on nothing an open sheet covers (it opens another window), so it runs under one
+   * even for an action that isn't in `UNDER_A_SHEET`: the same action may be a screen's elsewhere.
+   */
+  underSheet?: boolean;
 }
 
 export interface CommandBus {
   /** Registers a handler; returns its unregister function. */
   register(action: MenuAction, handler: ActionHandler, options?: RegisterOptions): () => void;
-  /** Runs the active handler. Returns false when nothing handled (or the handler DECLINED) it. */
+  /**
+   * Runs the active handler. Returns false when nothing handled (or the handler DECLINED) it, and
+   * when an open sheet covers what it would act on (`UNDER_A_SHEET`; never for "program").
+   */
   dispatch(action: MenuAction, source?: ActionSource): boolean;
   /** Whether a handler is registered (menus/palette can grey out the rest). */
   handles(action: MenuAction): boolean;
@@ -67,6 +75,52 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   return false;
 }
 
+/**
+ * Open dialogs, alerts and sheets, without the command palette and without popovers, which cover
+ * nothing (`data-popover`: Popover and InfoHover; Base UI gives them the same role). One that is
+ * closing (Base UI marks it `data-closed` until its exit animation ends) no longer counts.
+ */
+const MODAL =
+  '[role="dialog"]:not([data-command-palette], [data-popover], [data-closed]), [role="alertdialog"]:not([data-closed])';
+
+/** A dialog, alert or sheet is open in this window (`MODAL`). */
+export const modalOpen = (): boolean => document.querySelector(MODAL) !== null;
+
+/** The title of the dialog in front ("" for none). */
+export function dialogName(): string {
+  const dialog = [...document.querySelectorAll(MODAL)].at(-1);
+  const title = document.getElementById(dialog?.getAttribute("aria-labelledby") ?? "");
+  return title?.textContent ?? dialog?.getAttribute("aria-label") ?? "";
+}
+
+/**
+ * What a key, menu item or palette entry may still do under an open sheet (KEYS-GUARD): zoom, open
+ * another window, and Custom Study, whose handler says which sheet to close first. Everything else
+ * would act on what the sheet covers, so a new action is refused until it is listed here.
+ */
+const UNDER_A_SHEET: ReadonlySet<MenuAction> = new Set<MenuAction>([
+  "about",
+  "openAdd",
+  "openMain",
+  "openBrowseWindow",
+  "zoomIn",
+  "zoomOut",
+  "zoomReset",
+  "customStudy",
+]);
+
+/** Card actions whose key has Mod: in a text field that key edits the text (Mod+Backspace). */
+const CARD_CHORDS: ReadonlySet<MenuAction> = new Set<MenuAction>([
+  "deleteNote",
+  "flagRed",
+  "flagOrange",
+  "flagGreen",
+  "flagBlue",
+  "flagPink",
+  "flagTurquoise",
+  "flagPurple",
+]);
+
 export interface CommandBusOptions {
   /**
    * Text undo/redo for a focused field. Native menus own ⌘Z, so without this a menu Undo inside a
@@ -90,6 +144,7 @@ function nativeEditUndo(action: "undo" | "redo"): boolean {
 
 export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
   const handlers = new Map<MenuAction, ActionHandler[]>();
+  const sheetSafe = new WeakSet<ActionHandler>();
   const listeners = new Set<(context: ActionContext) => void>();
   const watchers = new Set<() => void>();
   const editUndo = options.editUndo ?? nativeEditUndo;
@@ -112,7 +167,8 @@ export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
   };
 
   return {
-    register(action, handler, { fallback = false } = {}) {
+    register(action, handler, { fallback = false, underSheet = false } = {}) {
+      if (underSheet) sheetSafe.add(handler);
       const stack = handlers.get(action) ?? [];
       if (fallback) stack.unshift(handler);
       else stack.push(handler);
@@ -131,11 +187,18 @@ export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
       // A-V1-GAPS: an action this build does not ship reaches nothing, whoever sends it.
       if (!actionShipped(action)) return false;
       const context: ActionContext = { action, source };
-      for (const listener of listeners) listener(context);
+      const handler = handlers.get(action)?.at(-1);
+      const covered =
+        source !== "program" &&
+        !UNDER_A_SHEET.has(action) &&
+        !(handler && sheetSafe.has(handler)) &&
+        modalOpen();
+      if (!covered) for (const listener of listeners) listener(context);
+      // A field's own undo works in a sheet too.
       if ((action === "undo" || action === "redo") && isEditableTarget(activeElement())) {
         if (editUndo(action)) return true;
       }
-      const handler = handlers.get(action)?.at(-1);
+      if (covered) return false;
       if (!handler) return false;
       try {
         const result = handler(context);
@@ -168,8 +231,8 @@ export interface KeyboardOptions {
   platform: Platform;
   /**
    * The native menu bar exists (Tauri on macOS/Linux): it delivers ⌘/Ctrl/⌥ shortcuts as
-   * `menu_action` events, so the keyboard layer only handles bare keys. On Windows and in the
-   * browser mock it handles everything.
+   * `menu_action` events, so the keyboard layer only handles bare keys and the keys the page owns
+   * (`isPageKey`). On Windows and in the browser mock it handles everything.
    */
   nativeMenu: boolean;
 }
@@ -222,10 +285,12 @@ export function installKeyboardShortcuts(
     for (const { action, shortcut } of bindings) {
       if (!matchesShortcut(shortcut, event, platform)) continue;
       const commandKey = hasCommandModifier(shortcut);
-      if (commandKey && nativeMenu) return;
-      if (!commandKey && isEditableTarget(event.target)) return;
+      if (commandKey && nativeMenu && !isPageKey(action)) return;
+      if ((!commandKey || CARD_CHORDS.has(action)) && isEditableTarget(event.target)) return;
       if (!bus.handles(action) && action !== "undo" && action !== "redo") return;
-      if (bus.dispatch(action, "keyboard")) event.preventDefault();
+      // Find is taken when a sheet stops it too, or WebView2 opens its own Find bar.
+      if (bus.dispatch(action, "keyboard") || (action === "find" && modalOpen()))
+        event.preventDefault();
       return;
     }
   };

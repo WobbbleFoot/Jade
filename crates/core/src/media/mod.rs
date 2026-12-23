@@ -50,6 +50,13 @@ impl Collection {
         files::add_data_to_folder_uniquely(&folder, desired_name, data)
     }
 
+    /// [`Self::add_media_file`] for a file the user picked, pasted, dropped or recorded: its name is
+    /// also cleaned as Anki cleans it, so the tag written for it (`[sound:name]`) reads back as
+    /// this name. Files from a package keep the lenient rule (ANALYSIS §15).
+    pub fn add_user_media_file(&mut self, desired_name: &str, data: &[u8]) -> Result<String> {
+        self.add_media_file(&files::readable_in_a_tag(desired_name), data)
+    }
+
     /// Moves files to the media trash.
     pub fn trash_media_files(&mut self, names: &[String]) -> Result<()> {
         let folder = self.media_folder()?;

@@ -35,16 +35,21 @@ import { Toolbar, type ToolbarAction } from "../design/primitives/Toolbar";
 import { cx } from "../design/primitives/cx";
 import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
-import { commands, type MenuAction } from "../ipc/bindings";
+import { commands, type MenuAction, type NoteId } from "../ipc/bindings";
 import { useCollectionEpoch } from "../ipc/collection-epoch";
+import { call } from "../ipc/queries";
 import { NARROW_QUERY } from "../design/breakpoints";
+import type { ImportLink } from "../platform/deeplinks";
 import { leaving, wouldLose } from "../platform/leave";
 import { useNarrowWindow } from "./useNarrowWindow";
 import {
   MENU_ACTIONS,
   actionShortcut,
   actionTitle,
+  dialogName,
   featureEnabled,
+  modalOpen,
+  openWindow,
   shortcutToString,
 } from "../platform";
 import menuTable from "../platform/actions.json";
@@ -93,7 +98,8 @@ import { useAppSettings } from "../features/settings/AppSettings";
 import { markStartup } from "./startup-marks";
 import { STRINGS } from "./strings";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
-import { dialogName, modalOpen, useCollectionUndoFallback } from "./undo-fallback";
+import { useCollectionUndoFallback } from "./undo-fallback";
+import { announceUnavailable, sentenceName } from "./unavailable";
 import { useUndoMenuLabels } from "./undo-menu-store";
 import { type MenuEntry, windowsMenu } from "./windows-menu";
 
@@ -131,11 +137,10 @@ const OVERLAY_ACTIONS: Readonly<Record<OverlayId, MenuAction>> = {
   export: "export",
   cardInfo: "openCardInfo",
   newFilteredDeck: "newFilteredDeck",
+  filteredDeckOptions: "openDeckOptions",
   customStudy: "customStudy",
 };
 
-/** A menu title in a sentence: without the trailing "…" (or "...") that says a sheet opens. */
-export const sentenceName = (title: string) => title.replace(/\s*(…|\.\.\.)$/u, "");
 /** A sheet's name in a sentence: its action's title, as `sentenceName` gives it. */
 export const overlayName = (id: OverlayId) => sentenceName(actionTitle(OVERLAY_ACTIONS[id]));
 
@@ -256,15 +261,24 @@ export function AppFrame({
     overlayNow.current = next;
     setOverlayState(next);
   };
-  /** The file the Import sheet was opened at from outside; `importTaken`: it can't take another. */
-  const [importFile, setImportFile] = useState<string | null>(null);
+  /** `setOverlay` for an action: a sheet it takes the place of asks first if something is unsaved. */
+  const replaceOverlay = (next: OverlayId, before?: () => void) => {
+    const go = () => {
+      before?.();
+      setOverlay(next);
+    };
+    if (overlayNow.current === null) go();
+    else leaving(go);
+  };
+  /** What the Import sheet was opened at from outside; `importTaken`: it can't take another. */
+  const [importLink, setImportLink] = useState<ImportLink | null>(null);
   const importTaken = useRef(false);
-  /** Import at `file` (DEEPLINK-WIRE): an open sheet with no file yet takes it, nothing else gives way. */
-  const openImportAt = (file: string): boolean => {
+  /** Import at `link` (DEEPLINK-WIRE): an open sheet with no file yet takes it, nothing else gives way. */
+  const openImportAt = (link: ImportLink): boolean => {
     const onShow = overlayNow.current === "import";
     if (onShow ? importTaken.current : inTheWay() !== null) return false;
     importTaken.current = true;
-    setImportFile(file);
+    setImportLink(link);
     if (!onShow) {
       setPaletteOpen(false);
       setOverlay("import");
@@ -273,6 +287,12 @@ export function AppFrame({
   };
   /** The card the Card Info sheet was opened on (from Insights), if any. */
   const [cardInfoId, setCardInfoId] = useState<number | undefined>(undefined);
+  /** The notes the Export sheet was opened on (Browse's Export Selection), if any. */
+  const [exportNotes, setExportNotes] = useState<NoteId[] | undefined>(undefined);
+  /** The filtered deck Deck Options was opened on (OPTIONS-WINDOW-a). */
+  const [filteredDeckId, setFilteredDeckId] = useState<number | undefined>(undefined);
+  /** Counts Custom Study's raises of today's limits, for Study's end screen. */
+  const [limitsRaised, setLimitsRaised] = useState(0);
   const bus = useCommandBus();
   const appearance = useOptionalAppearance();
   const os = platform ?? appearance?.resolved.platform ?? detectPlatform();
@@ -581,8 +601,7 @@ export function AppFrame({
   /** A study link: from Study it is a new session in place of the one on show, on its deck. */
   const studyFromLink = (deckId: number | null) => {
     setPaletteOpen(false);
-    const inStudy = pending.current === null && currentRoute(navNow.current).screen === "study";
-    study(deckId, inStudy ? entryKey(navNow.current) : null);
+    study(deckId, studyOnShow());
   };
   /**
    * Opens Study on `param`; with `replaceKey`, in place of that entry while it is on show and no
@@ -592,6 +611,24 @@ export function AppFrame({
     if (replaceKey === null) go("study", param);
     else if (pending.current === null && entryKey(navNow.current) === replaceKey)
       move((state) => replace(state, { screen: "study", param }), "forward");
+  };
+  /** The Study entry on show with no change waiting, else null. */
+  const studyOnShow = () =>
+    pending.current === null && currentRoute(navNow.current).screen === "study"
+      ? entryKey(navNow.current)
+      : null;
+  /** Studies core's current deck in place of the Study entry `studyEntry`. */
+  const restudy = (studyEntry: number) => {
+    const studyParam = currentRoute(navNow.current).param;
+    // An unreadable deck is never Study All (null): it, or its unreadable name, keeps Study's
+    // own heading.
+    void readCurrentDeck().then((id) => {
+      if (id === null) openStudy(studyParam, studyEntry);
+      else
+        void deckName(id).then((name) => {
+          openStudy(name === "" ? studyParam : name, studyEntry);
+        });
+    });
   };
   // The window's width as it is now, not as of the last change event: an action in the ~50 ms
   // after a resize across the fold must not save a peek as the wide window's choice.
@@ -621,10 +658,7 @@ export function AppFrame({
   /** Runs an action from a frame control; says so when nothing handles it yet. */
   const run = (action: MenuAction) => {
     if (!bus.dispatch(action, "program")) {
-      toast.show({
-        id: `unavailable-${action}`,
-        title: STRINGS.toast.unavailable(actionTitle(action)),
-      });
+      announceUnavailable(action);
     }
   };
 
@@ -675,19 +709,51 @@ export function AppFrame({
     ...(overlayRegistry.import && {
       import: () => {
         if (overlayNow.current === "import") return; // on show already, maybe with a file
-        importTaken.current = false;
-        setImportFile(null);
-        setOverlay("import");
+        replaceOverlay("import", () => {
+          importTaken.current = false;
+          setImportLink(null);
+        });
       },
     }),
     ...(overlayRegistry.export && {
       export: () => {
-        setOverlay("export");
+        if (overlayNow.current === "export") return; // on show already, maybe on notes or running
+        replaceOverlay("export", () => {
+          setExportNotes(undefined);
+        });
       },
     }),
     ...(overlayRegistry.newFilteredDeck && {
       newFilteredDeck: () => {
-        setOverlay("newFilteredDeck");
+        replaceOverlay("newFilteredDeck");
+      },
+    }),
+    // Deck Options is a window for a normal deck; a filtered deck has no such options but its own
+    // sheet (the reference's `display_options_for_deck`, qt/aqt/deckoptions.py).
+    ...(overlayRegistry.filteredDeckOptions && {
+      openDeckOptions: () => {
+        void filteredCurrentDeck()
+          .then((deck) => {
+            if (deck === null) return openWindow("deckOptions");
+            if (overlayNow.current === "filteredDeckOptions") return;
+            const open = inTheWay();
+            if (open !== null) {
+              toast.show({
+                id: "unavailable-openDeckOptions",
+                title: STRINGS.toast.closeFirst(open, overlayName("filteredDeckOptions")),
+              });
+              return;
+            }
+            setFilteredDeckId(deck);
+            setOverlay("filteredDeckOptions");
+          })
+          .catch(() => {
+            toast.show({
+              id: "deck-options-failed",
+              title: STRINGS.toast.deckOptionsFailed,
+              kind: "error",
+            });
+          });
       },
     }),
     // Custom study applies to the open deck or the one being studied; elsewhere it says to open one.
@@ -696,7 +762,7 @@ export function AppFrame({
         const needsDeck = () => {
           toast.show({ id: "custom-study-needs-deck", title: STRINGS.toast.openDeckFirst });
         };
-        if (routeDeck !== undefined) setOverlay("customStudy");
+        if (routeDeck !== undefined) replaceOverlay("customStudy");
         else if (!studying) needsDeck();
         else {
           const read = studyDeckRead.current;
@@ -720,8 +786,9 @@ export function AppFrame({
     }),
     ...(overlayRegistry.cardInfo && {
       openCardInfo: () => {
-        setCardInfoId(undefined);
-        setOverlay("cardInfo");
+        replaceOverlay("cardInfo", () => {
+          setCardInfoId(undefined);
+        });
       },
     }),
     // Window-wide search opens the palette; screens with their own search (Browse) override it.
@@ -960,6 +1027,11 @@ export function AppFrame({
           }}
           onStudy={study}
           onStudyDeck={reportStudyDeck}
+          onCurrentDeckChanged={() => {
+            const entry = studyOnShow();
+            if (entry !== null) restudy(entry);
+          }}
+          limitsRaised={limitsRaised}
           onOpenStats={(deckId) => {
             // The deck is handed to Statistics in the route, as its search. Only its name is read;
             // nothing is written, so no undo entry and "Study" still starts where it did. An
@@ -972,6 +1044,13 @@ export function AppFrame({
             setCardInfoId(cardId);
             setOverlay("cardInfo");
           }}
+          onExportNotes={
+            overlayRegistry.export &&
+            ((noteIds) => {
+              setExportNotes(noteIds);
+              setOverlay("export");
+            })
+          }
         />
       </main>
     </div>
@@ -1016,15 +1095,27 @@ export function AppFrame({
         <Suspense fallback={null}>
           <Overlay
             open
-            deckId={overlay === "customStudy" ? customStudyDeck : routeDeck}
+            deckId={
+              overlay === "customStudy"
+                ? customStudyDeck
+                : overlay === "filteredDeckOptions"
+                  ? filteredDeckId
+                  : routeDeck
+            }
+            onLimitsRaised={() => {
+              setLimitsRaised((n) => n + 1);
+            }}
             cardId={cardInfoId}
+            {...(overlay === "export" &&
+              exportNotes && { target: { kind: "notes", noteIds: exportNotes } })}
             {...(overlay === "import" && {
-              initialPath: importFile,
+              initialPath: importLink?.kind === "import" ? importLink.file : null,
+              refused: importLink?.kind === "refused" ? importLink.name : null,
               onTaken: (taken: boolean) => {
                 importTaken.current = taken;
                 // The sheet has no file: the one it was opened at is done with, so the same file
                 // can be handed over again.
-                if (!taken) setImportFile(null);
+                if (!taken) setImportLink(null);
                 // The picker was cancelled: a file that arrived meanwhile fills the sheet.
                 if (!taken)
                   void import("../platform/deeplinks").then((m) => {
@@ -1033,23 +1124,21 @@ export function AppFrame({
               },
             })}
             onOpenDeck={(id) => {
-              go("deck", String(id));
+              // A new filtered deck is current now, so the Study entry it was made from would
+              // resume on it: the deck's page takes that entry's place.
+              if (overlay === "newFilteredDeck" && studyOnShow() !== null)
+                move((state) => replace(state, { screen: "deck", param: String(id) }), "forward");
+              else go("deck", String(id));
             }}
             // Custom study built a deck and made it current: study it. From inside Study this
             // replaces the Study entry, so End Session does not land in the old one.
             onStudy={() => {
-              const studyEntry = studying ? entryKey(navNow.current) : null;
-              const studyParam = route.param;
-              // An unreadable deck is never Study All (null): inside Study it, or its unreadable
-              // name, keeps Study's own heading; elsewhere it falls back to the usual one.
-              void readCurrentDeck().then((id) => {
-                if (studyEntry === null) study(id ?? undefined);
-                else if (id === null) openStudy(studyParam, studyEntry);
-                else
-                  void deckName(id).then((name) => {
-                    openStudy(name === "" ? studyParam : name, studyEntry);
-                  });
-              });
+              if (studying) restudy(entryKey(navNow.current));
+              // Elsewhere an unreadable deck falls back to the usual one.
+              else
+                void readCurrentDeck().then((id) => {
+                  study(id ?? undefined);
+                });
             }}
             onBrowse={(search) => {
               setOverlay(null);
@@ -1066,7 +1155,7 @@ export function AppFrame({
         onSampleCreated={(deckId) => {
           go("deck", String(deckId));
         }}
-        links={{ inTheWay, onImportFile: openImportAt, onStudy: studyFromLink }}
+        links={{ inTheWay, onImport: openImportAt, onStudy: studyFromLink }}
       />
       <ToastViewport label={STRINGS.toast.region} closeLabel={STRINGS.toast.close} />
     </div>
@@ -1123,6 +1212,17 @@ function MenuEntries({
  */
 function screenKey(state: NavigationState, route: Route): string {
   return route.screen === "study" ? `${routeKey(route)}#${entryKey(state)}` : routeKey(route);
+}
+
+/**
+ * The current deck's id if it is a filtered deck, else null (the options window shows the current
+ * deck, or Default when none is stored). Throws when it can't be read.
+ */
+async function filteredCurrentDeck(): Promise<number | null> {
+  const current = await call("configGetJson", "curDeck");
+  if (typeof current !== "number") return null;
+  const deck = await call("decksGet", current);
+  return deck?.kind.filtered ? deck.id : null;
 }
 
 /** The full "A::B" name of a deck, or "" when it is unreadable. */

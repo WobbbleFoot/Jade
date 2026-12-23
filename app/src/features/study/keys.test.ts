@@ -63,6 +63,38 @@ describe("isButtonTarget", () => {
 
 // AW-REF-c1 r3: the Space/↩ button guard holds for keyboard focus only (like :focus-visible).
 describe("trackKeyboardFocus", () => {
+  it("tells what Tab reached from focus any other key or a pointer moved", () => {
+    const a = document.createElement("button");
+    const b = document.createElement("button");
+    document.body.append(a, b);
+    const t = trackKeyboardFocus(window);
+    const key = (name: string) =>
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+    try {
+      a.focus();
+      expect(t.reachedWithTab(a)).toBe(false);
+      key("Tab");
+      b.focus();
+      expect(t.reachedWithTab(b)).toBe(true);
+      expect(t.reachedWithTab(a)).toBe(false);
+      // Other keys leave it reached until the focus moves; a menu then hands the focus back.
+      key("Enter");
+      expect(t.reachedWithTab(b)).toBe(true);
+      a.focus();
+      b.focus();
+      expect(t.reachedWithTab(b)).toBe(false);
+      key("Tab");
+      a.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      a.focus();
+      expect(t.reachedWithTab(a)).toBe(false);
+      expect(t.reachedWithTab(null)).toBe(false);
+    } finally {
+      t.dispose();
+      a.remove();
+      b.remove();
+    }
+  });
+
   it("tells keyboard focus from pointer focus", () => {
     const a = document.createElement("button");
     const b = document.createElement("button");

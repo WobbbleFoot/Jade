@@ -1,13 +1,13 @@
 /**
  * Mock overrides for the `study` feature. Owner: ui-study.
- * Typical commands: studyQueuedCards, studyCounts, schedulerAnswerCard, schedulerStates, renderCard, renderCompareAnswer, scheduler bury, suspend, flag. Base behaviour lives in `../base.ts` (master);
+ * Typical commands: studyQueuedCards, studyCounts, schedulerAnswerCard, schedulerStates, renderCard, renderTypedAnswer, scheduler bury, suspend, flag. Base behaviour lives in `../base.ts` (master);
  * override here to add richer data, error cases or latency for this feature's screens.
  *
  * Reviewer loop (P11.04): Again puts the card into intraday learning (it comes back after the
  * other due cards, kind "learning", with learning-step intervals); other ratings remove it from
  * today's queue. Counts follow the queue, so the reviewer's counts and underline are realistic.
  */
-import type { Card, Note, QueuedCard, QueueCounts, RenderedCard } from "../../bindings";
+import type { Card, DiffToken, Note, QueuedCard, QueueCounts, RenderedCard } from "../../bindings";
 import { baseHandlers, fail, type MockStore, op } from "../base";
 import { NOW_SECS, statesFor, TODAY } from "../fixtures";
 import type { Scenario } from "./types";
@@ -57,7 +57,7 @@ const IO_NOTE = 1_790_000_900_000;
 /** Occlusion field: c1 = rect (left), c2 = ellipse (right), both hide-all-guess-one (`oi=1`). */
 const IO_OCCLUSION =
   "{{c1::image-occlusion:rect:left=.1:top=.25:width=.3:height=.2:oi=1}}" +
-  "{{c2::image-occlusion:ellipse:left=.7:top=.5:rx=.12:ry=.15:oi=1}}";
+  "{{c2::image-occlusion:ellipse:left=.58:top=.35:rx=.12:ry=.15:oi=1}}";
 /** A 400x300 picture with a red and a blue area under the two shapes (pixel-checkable). */
 const IO_IMAGE = `<img src="data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#e8f0ff"/><rect x="40" y="75" width="120" height="60" fill="#d00000"/><ellipse cx="280" cy="150" rx="48" ry="45" fill="#0000d0"/></svg>',
@@ -191,11 +191,120 @@ function addLongQueue(store: MockStore): void {
   });
 }
 
+const TYPE_DECK = 1008;
+const TYPE_NOTE = 1_790_000_950_000;
+const TYPE_INPUT =
+  '<center><input type="text" id="typeans" autocomplete="off" autocapitalize="off" spellcheck="false" style="font-family: \'Arial\'; font-size: 20px;"></center>';
+/**
+ * `?typeAnswer=1`: front, expected answer and the back template's shape. `stock` is the built-in
+ * "Basic (type in the answer)"; `imported` is the usual shared-deck back, `{{FrontSide}}`, a rule
+ * and `{{type:nc:Back}}`. The last card is ordinary.
+ */
+const TYPE_CARDS: [front: string, back: string, shape: "stock" | "imported" | "plain"][] = [
+  ["And what do we do now?", "¿Y ahora qué vamos a hacer?", "stock"],
+  ["coffee", "café", "imported"],
+  ["dog", "perro", "stock"],
+  ["house", "casa", "plain"],
+];
+
+function renderTypeCard([front, back, shape]: (typeof TYPE_CARDS)[number]) {
+  if (shape === "plain")
+    return { questionHtml: front, answerHtml: `${front}<hr id=answer>${back}` };
+  const nc = shape === "imported" ? " data-nc" : "";
+  const place = `<code id="typeans" data-expected="${back}"${nc} data-font="Arial" data-size="20"></code>`;
+  return {
+    questionHtml: `${front}\n\n${TYPE_INPUT}`,
+    answerHtml: `${front}\n\n<hr id=answer>\n\n${place}`,
+  };
+}
+
+/**
+ * Comparisons as the core gives them, letter by letter, which the base mock can't (it compares
+ * whole texts): the HTML is from `crates/core/src/template/typed_answer_tests.rs`
+ * (`dashes_only_for_pure_insertions`, `nc_ignores_marks_and_shows_them_as_expected`), and the
+ * tokens are the same runs in the core's order. Keyed by the typed text.
+ */
+const CORE_ANSWERS: Readonly<Record<string, { inner: string; tokens: DiffToken[] }>> = {
+  "y ahora qe vamosa hacer": {
+    inner:
+      "<span class=typeBad>y</span><span class=typeGood> ahora q</span>" +
+      "<span class=typeBad>e</span><span class=typeGood> vamos</span>" +
+      "<span class=typeMissed>-</span><span class=typeGood>a hacer</span>" +
+      "<span class=typeMissed>-</span><br><span id=typearrow>&darr;</span><br>" +
+      "<span class=typeMissed>¿Y</span><span class=typeGood> ahora q</span>" +
+      "<span class=typeMissed>ué</span><span class=typeGood> vamos</span>" +
+      "<span class=typeMissed> </span><span class=typeGood>a hacer</span>" +
+      "<span class=typeMissed>?</span>",
+    tokens: [
+      { bad: "y" },
+      { missed: "¿Y" },
+      { good: " ahora q" },
+      { bad: "e" },
+      { missed: "ué" },
+      { good: " vamos" },
+      { missed: " " },
+      { good: "a hacer" },
+      { missed: "?" },
+    ],
+  },
+  cafe: { inner: "<span class=typeGood>café</span>", tokens: [{ good: "café" }] },
+};
+
+/** `?math=1` (MATHJAX): a formula on the back only, one on both sides, and an ordinary card. */
+const MATH_CARDS = [
+  ["Area of a circle", "\\(A = \\pi r^2\\)"],
+  ["\\(ax^2 + bx + c = 0\\)", "\\[x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\\]"],
+  ["house", "casa"],
+] as const;
+
+/** Adds a deck of new Basic cards, the fields as given, and makes it current. */
+function addDeck(
+  store: MockStore,
+  deckId: number,
+  name: string,
+  firstNote: number,
+  cards: readonly (readonly [front: string, back: string, ...rest: unknown[]])[],
+): void {
+  const basic = store.notetypes.find((n) => n.name === "Basic");
+  const deck = store.decks.find((d) => d.id === 1004);
+  const newCard = store.cards.find((c) => c.queue === "new");
+  if (!basic || !deck || !newCard) return;
+  store.decks.push({ ...structuredClone(deck), id: deckId, name });
+  cards.forEach(([front, back], k) => {
+    const noteId = firstNote + k * 10;
+    store.notes.push({
+      id: noteId,
+      guid: `${name}${String(k)}`,
+      notetypeId: basic.id,
+      mtime: NOW_SECS,
+      usn: -1,
+      tags: [],
+      fields: [front, back],
+      sortField: front,
+      checksum: null,
+    });
+    store.cards.push({
+      ...structuredClone(newCard),
+      id: noteId + 1,
+      noteId,
+      deckId,
+      templateIdx: 0,
+      due: 1000 + k,
+      flags: 0,
+    });
+  });
+  store.currentDeckId = deckId;
+}
+
 export const studyScenario: Scenario = (store) => {
   const search = "location" in globalThis ? globalThis.location.search : "";
   const io = search.includes("io=1");
   if (io) addIoDeck(store);
   if (new URLSearchParams(search).get("studyQueue") === "long") addLongQueue(store);
+  const typing = search.includes("typeAnswer=1");
+  if (typing) addDeck(store, TYPE_DECK, "Typing", TYPE_NOTE, TYPE_CARDS);
+  const math = search.includes("math=1");
+  if (math) addDeck(store, 1009, "Maths", 1_790_000_970_000, MATH_CARDS);
   const base = baseHandlers(store);
   /** Cards answered Again this session, with the second they are due again, sorted by due. */
   let learning: { id: number; due: number }[] = [];
@@ -247,6 +356,32 @@ export const studyScenario: Scenario = (store) => {
         const nt = store.notetypes.find((n) => n.id === IO_NOTETYPE);
         return ioCard(card.templateIdx, nt?.config.css ?? "");
       },
+    }),
+    ...(typing && {
+      renderCard: (args: Parameters<typeof base.renderCard>[0]) => {
+        const card = store.cards.find((c) => c.id === args.cardId);
+        const note = store.notes.find((n) => n.id === card?.noteId);
+        const typed = TYPE_CARDS.find(([front]) => front === note?.fields[0]);
+        const plain = base.renderCard(args) as RenderedCard;
+        return typed && card?.deckId === TYPE_DECK ? { ...plain, ...renderTypeCard(typed) } : plain;
+      },
+      renderTypedAnswer: async (args: Parameters<typeof base.renderTypedAnswer>[0]) => {
+        const out = await base.renderTypedAnswer(args);
+        const core = CORE_ANSWERS[args.typed];
+        if (!core) return out;
+        const code = `<code id=typeans>${core.inner}</code>`;
+        return {
+          html: out.html.replace(/<code id=typeans>.*?<\/code>/, () => code),
+          tokens: core.tokens,
+        };
+      },
+    }),
+    ...(math && {
+      // The base mock knows no `mid:`, which the template editor's "Real note" searches for.
+      browserSearch: (args: Parameters<typeof base.browserSearch>[0]) =>
+        args.text.startsWith("mid:")
+          ? store.notes.filter((n) => n.guid.startsWith("Maths")).map((n) => n.id)
+          : base.browserSearch(args),
     }),
     studyQueuedCards: ({ fetchLimit }) => {
       const cards = queue();

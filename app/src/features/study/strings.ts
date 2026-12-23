@@ -64,6 +64,11 @@ export const STUDY_STRINGS = {
   /** Spoken politely when the answer is revealed and when the next card is shown (§7). */
   announce: {
     answer: t("study.announce.answer"),
+    /** The same for a typed answer (STUDY-WIRE): the comparison in words, as plain text. */
+    answerCorrect: t("study.announce.answerCorrect"),
+    answerTyped: (typed: string, answer: string) =>
+      t("study.announce.answerTyped", { typed, answer }),
+    answerBlank: (answer: string) => t("study.announce.answerBlank", { answer }),
     /** "Good. Next card" after an answer, "Next card" after a bury, suspend or undo. */
     next: (rating: string | null) => t("study.announce.next", { rating: rating ?? "none" }),
   },
@@ -144,6 +149,7 @@ export const STUDY_STRINGS = {
     nothingToUndo: t("study.actions.nothingToUndo"),
     notYet: (what: string) => t("study.actions.notYet", { what }),
     windowFailed: t("study.actions.windowFailed"),
+    optionsNeedDeck: t("study.actions.optionsNeedDeck"),
     noVoice: (lang: string) => t("study.actions.noVoice", { lang }),
   },
   ops: {

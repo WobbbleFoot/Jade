@@ -25,8 +25,12 @@ import {
 export interface StepperProps {
   value?: number | null | undefined;
   defaultValue?: number | undefined;
-  /** Every change (typing, keys, buttons). `null` while the field is empty. */
-  onValueChange?: ((value: number | null) => void) | undefined;
+  /**
+   * Every change (typing, keys, buttons). `null` while the field is empty. `reason` tells what
+   * changed it; "input-blur" is the field's own rounding and clamping as focus leaves.
+   */
+  onValueChange?:
+    ((value: number | null, reason: NumberField.Root.ChangeEventReason) => void) | undefined;
   /** Once per gesture: on blur, Enter, button release. Persist here. */
   onValueCommitted?: ((value: number | null) => void) | undefined;
   min?: number | undefined;
@@ -105,8 +109,8 @@ export function Stepper({
       defaultValue={defaultValue}
       onValueChange={
         onValueChange
-          ? (next) => {
-              onValueChange(next);
+          ? (next, { reason }) => {
+              onValueChange(next, reason);
             }
           : undefined
       }

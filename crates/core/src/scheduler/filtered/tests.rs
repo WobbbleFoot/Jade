@@ -8,6 +8,7 @@ use crate::ids::{CardId, NotetypeId};
 use crate::notes::Note;
 use crate::notetype::{CardTemplate, NoteField, Notetype};
 use crate::scheduler::answering::CardAnswer;
+use crate::scheduler::queue::StudyScope;
 use crate::scheduler::states::{CardState, Rating, SchedulingStates};
 use crate::time::FixedClock;
 
@@ -531,6 +532,60 @@ fn custom_study_reuses_an_anki_session_deck() {
     );
 }
 
+/// Audit #11, Anki filtered/mod.rs `add_or_update_filtered_deck_inner`: the built deck becomes the
+/// current one, so Study studies it; one undo takes both back. A refused build changes nothing.
+#[test]
+fn a_custom_study_session_becomes_the_current_deck() {
+    let mut f = fixture();
+    let other = f.col.add_deck("Other").unwrap().output;
+    f.col.set_current_deck(other).unwrap();
+
+    let nothing = CustomStudyRequest::ForgotDays(1);
+    f.col.custom_study(f.home, nothing).unwrap_err();
+    assert_eq!(f.col.current_deck_id().unwrap(), other, "no deck was built");
+    f.col
+        .custom_study(f.home, CustomStudyRequest::NewLimitDelta(5))
+        .unwrap();
+    assert_eq!(f.col.current_deck_id().unwrap(), other, "limits only");
+
+    let out = f
+        .col
+        .custom_study(f.home, CustomStudyRequest::PreviewDays(1))
+        .unwrap();
+    let session = f.col.get_deck_by_name("Custom Study Session");
+    let session = session.unwrap().unwrap().id;
+    assert_eq!(f.col.current_deck_id().unwrap(), session);
+    assert!(out.changes.config && out.changes.study_queues);
+    let queued = f.col.get_queued_cards(10, false).unwrap();
+    let ids: Vec<CardId> = queued.cards.iter().map(|q| q.card.id).collect();
+    assert_eq!(ids, vec![f.new.id], "Study studies the session's card");
+
+    f.col.undo().unwrap();
+    assert_eq!(f.col.current_deck_id().unwrap(), other);
+
+    // The next session reuses the deck, and makes it current again.
+    f.col.redo().unwrap();
+    f.col.set_current_deck(other).unwrap();
+    f.col
+        .custom_study(f.home, CustomStudyRequest::PreviewDays(1))
+        .unwrap();
+    assert_eq!(f.col.current_deck_id().unwrap(), session);
+}
+
+/// Anki `custom_study_defaults`: `deck.normal()?`. The sheet reads the reason.
+#[test]
+fn custom_study_has_no_defaults_for_a_filtered_deck() {
+    let mut f = fixture();
+    let cfg = config("deck:Home", 100, FilteredSearchOrder::Added, true);
+    let filtered = create(&mut f.col, "Cram", cfg);
+    let err = f.col.custom_study_defaults(filtered).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    assert_eq!(
+        err.details,
+        Some(serde_json::json!({ "reason": "normalDeckRequired" }))
+    );
+}
+
 /// Anki 26.09.4 search text of a cram: the kind's term, the deck, then the tag terms; groups
 /// only for two or more tags (checked in `tools/parity` `custom_study/kinds`).
 #[test]
@@ -580,4 +635,163 @@ fn due_order_mixes_learning_and_review_like_anki() {
     // card is overdue by a minute (before now), the review is due today (= now), the new card
     // (position 7) sorts days ahead.
     assert_eq!(ids, vec![f.learn.id, f.review.id, f.new.id]);
+}
+
+/// QUEUE-ORDER (findings 13, 27, 69): a rescheduling filtered deck keeps the order it was built
+/// in for its new cards; they are not regrouped by card type (Anki
+/// rslib/src/scheduler/queue/builder/mod.rs:241-247, "filtered decks do not space siblings").
+#[test]
+fn new_cards_in_a_filtered_deck_keep_the_chosen_order() {
+    let mut col = col();
+    let home = col.add_deck("Home").unwrap().output;
+    let ntid = add_notetype(&mut col);
+    let mut added = Vec::new();
+    for position in 1..=3 {
+        let mut note = Note {
+            notetype_id: ntid,
+            fields: vec!["front".into(), "back".into()],
+            ..Note::default()
+        };
+        col.transact(Op::AddNote, |col| {
+            col.add_note_only(&mut note)?;
+            for template_idx in 0..2 {
+                let mut card = Card {
+                    note_id: note.id,
+                    deck_id: home,
+                    template_idx,
+                    due: position,
+                    ..Card::default()
+                };
+                col.add_card(&mut card)?;
+                added.push(card.id);
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+    let studied = |col: &mut Collection, deck: DeckId| -> Vec<CardId> {
+        col.set_current_deck(deck).unwrap();
+        let queued = col.get_queued_cards(100, false).unwrap();
+        queued.cards.iter().map(|c| c.card.id).collect()
+    };
+    // The home deck's preset does sort by card type.
+    let by_type: Vec<CardId> = [0, 2, 4, 1, 3, 5].map(|i| added[i]).to_vec();
+    assert_eq!(studied(&mut col, home), by_type);
+
+    let filtered = create(
+        &mut col,
+        "F",
+        config("is:new", 100, FilteredSearchOrder::Added, true),
+    );
+    assert_eq!(studied(&mut col, filtered), added);
+}
+
+/// QUEUE-ORDER (finding 25): with "apply all parent limits" on, raising a subdeck's limit also
+/// raises its parents' for today (Anki rslib/src/decks/stats.rs:46-69); only the chosen deck
+/// remembers the amount, and other subdecks stay as they were. One undo takes it all back.
+#[test]
+fn custom_study_extends_the_parents_when_their_limits_apply() {
+    let mut col = col();
+    let child = col.add_deck("P::Q::C").unwrap().output;
+    let sibling = col.add_deck("P::Other").unwrap().output;
+    let by_name = |col: &Collection, name: &str| col.get_deck_by_name(name).unwrap().unwrap().id;
+    let (p, q) = (by_name(&col, "P"), by_name(&col, "P::Q"));
+    for i in 0..5 {
+        add_card(&mut col, child, CardType::New, CardQueue::New, i + 1, "a");
+    }
+    // Today's 20 new cards (the default preset's limit) are used up in the whole branch.
+    let day = col.timing_today().unwrap().days_elapsed;
+    col.transact(Op::AnswerCard, |col| {
+        col.update_deck_studied_counts(
+            child,
+            day,
+            crate::decks::StudiedDelta {
+                new: 20,
+                ..Default::default()
+            },
+        )
+    })
+    .unwrap();
+    col.set_bool(crate::config::BoolKey::ApplyAllParentLimits, true)
+        .unwrap();
+    col.set_current_deck(child).unwrap();
+    assert_eq!(col.queue_counts().unwrap().new, 0);
+
+    let counters = |col: &Collection, id: DeckId| {
+        let common = col.get_deck(id).unwrap().unwrap().common;
+        (common.new_studied, common.review_studied)
+    };
+    col.custom_study(child, CustomStudyRequest::NewLimitDelta(3))
+        .unwrap();
+    assert_eq!(col.queue_counts().unwrap().new, 3);
+    for id in [child, q, p] {
+        assert_eq!(counters(&col, id), (17, 0));
+    }
+    assert_eq!(counters(&col, sibling), (0, 0));
+    assert_eq!(col.custom_study_defaults(child).unwrap().extend_new, 3);
+    assert_eq!(col.custom_study_defaults(p).unwrap().extend_new, 10);
+
+    col.custom_study(child, CustomStudyRequest::ReviewLimitDelta(7))
+        .unwrap();
+    for id in [child, q, p] {
+        assert_eq!(counters(&col, id), (17, -7));
+    }
+    col.undo().unwrap();
+    col.undo().unwrap();
+    for id in [child, q, p] {
+        assert_eq!(counters(&col, id), (20, 0));
+    }
+}
+
+/// OPTIONS-WINDOW-a: what the app reads around two of its paths, from a real collection. The UI
+/// test (`app/src/app-frame/options-window-core.test.tsx`) plays this file back as its backend, so
+/// it runs on core's answers, not on the mock's. If core's answers change, this fails and prints
+/// the new file.
+#[test]
+fn the_app_fixture_is_cores_own_answers() {
+    let mut col = col();
+    let home = col.add_deck("Home").unwrap().output;
+    let first = add_card(&mut col, home, CardType::New, CardQueue::New, 1, "a");
+    let second = add_card(&mut col, home, CardType::New, CardQueue::New, 2, "a");
+    col.set_current_deck(home).unwrap();
+    let queue = |col: &mut Collection| {
+        col.get_queued_cards_in(StudyScope::CurrentDeck, 3, false)
+            .unwrap()
+    };
+    // The default preset gives 20 new cards a day: leave room for one, then study it.
+    col.custom_study(home, CustomStudyRequest::NewLimitDelta(-19))
+        .unwrap();
+    assert_eq!(queue(&mut col).cards[0].card.id, first.id);
+    answer(&mut col, first.id, Rating::Easy);
+    let at_limit = queue(&mut col);
+    assert!(at_limit.cards.is_empty(), "today's limit is reached");
+    let defaults = col.custom_study_defaults(home).unwrap();
+    let normal_deck = col.get_deck(home).unwrap().unwrap();
+
+    col.custom_study(home, CustomStudyRequest::NewLimitDelta(10))
+        .unwrap();
+    let raised = queue(&mut col);
+    assert_eq!(raised.cards.len(), 1);
+    assert_eq!(raised.cards[0].card.id, second.id);
+
+    let cram = create(
+        &mut col,
+        "Cram",
+        config("deck:Home", 100, FilteredSearchOrder::Added, true),
+    );
+    let answers = serde_json::json!({
+        "normalDeck": normal_deck,
+        "customStudyDefaults": defaults,
+        "queueAtLimit": at_limit,
+        "queueAfterRaise": raised,
+        "filteredDeck": col.get_deck(cram).unwrap().unwrap(),
+        "filteredForUpdate": col.get_or_create_filtered_deck(cram).unwrap(),
+    });
+    let committed: serde_json::Value =
+        serde_json::from_str(include_str!("app_fixture.json")).unwrap();
+    assert!(
+        committed == answers,
+        "app_fixture.json is stale; core now answers:\n{}",
+        serde_json::to_string_pretty(&answers).unwrap()
+    );
 }

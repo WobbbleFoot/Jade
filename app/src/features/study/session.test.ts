@@ -1,5 +1,6 @@
 // Reviewer core loop (P11.04, DESIGN_SYSTEM §5.3): question → answer → answer_card → next card,
 // with the next card prefetched while the user reads.
+import { errorSentence } from "../../i18n/errors";
 import { CommandError } from "../../ipc/queries";
 import { StudySession } from "./session";
 import { fakeApi, fakeCard } from "./test-fixtures";
@@ -490,6 +491,8 @@ describe("StudySession", () => {
     t.session.answer("good");
     await settle();
     expect(t.snap().phase).toBe("error");
+    // Not "Something you entered isn't valid": there is nothing to correct.
+    expect(t.snap().error).toBe(errorSentence("Internal"));
     expect(t.calls.queuedCards).toBe(fetches);
   });
 
@@ -665,7 +668,7 @@ describe("StudySession", () => {
     t.session.answer("good");
     await settle();
     expect(t.snap().phase).toBe("error");
-    expect(t.snap().error).toMatch(/answer failed/);
+    expect(t.snap().error).toBe(errorSentence("Internal"));
     t.api.fail.answer = false;
     await t.session.start();
     await settle();
@@ -678,6 +681,26 @@ describe("StudySession", () => {
     t.api.fail.queue = true;
     await t.session.start();
     expect(t.snap().phase).toBe("error");
+  });
+
+  // PASS-B A8: the study screen prints `error`, so it is never the core's own words.
+  it("an error is the app's sentence for its kind; the raw one goes to the console", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const t = setup(3);
+    const raw = new CommandError({ kind: "Db", message: "SQLITE_BUSY: database is locked" });
+    t.api.queuedCards = () => Promise.reject(raw);
+    await t.session.start();
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().error).toBe(errorSentence("Db"));
+    expect(warn).toHaveBeenCalledWith(expect.any(String), raw);
+  });
+
+  it("an error without a kind gets the general sentence", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const t = setup(3);
+    t.api.fail.queue = true;
+    await t.session.start();
+    expect(t.snap().error).toBe(errorSentence("Internal"));
   });
 
   it("notifies subscribers and calls the answer hook", async () => {

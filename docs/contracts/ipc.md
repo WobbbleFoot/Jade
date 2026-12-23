@@ -20,8 +20,9 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `op_changes` | `OpChangesEvent { changes, op, originWindow }` | platform command layer after every mutation (P09.02) |
 | `day_rolled_over` | `DayRolledOverEvent { daysElapsed }` | platform timer (P09.07) |
 | `sync_state` | `SyncStateEvent { status }` | sync (P13.06/P13.07) |
-| `deep_link` | `DeepLinkEvent { url }` | platform (P09.06) |
+| `deep_link` | `DeepLinkEvent { url }` | platform (P09.06); `shell/open.rs`. Import links name importable files only. While no main page listens, or a window is being built, every file and the newest study link wait for `app_take_deep_links` (START-LINKS) |
 | `media_changed` | `MediaChangedEvent { changed }` | sync media tracking (P07.03) |
+| `files_dropped` | `FilesDroppedEvent { dropId, names, x, y }`: names only, never paths | platform `shell/dropped.rs`, to the window a drop landed on, for every dropped path Import can't open (Import opens packages, `.csv`, `.tsv` and `.txt`; the page says so when no field takes the drop); `x`, `y` from the webview's top left, physical pixels on Windows and logical ones elsewhere (DROP-MEDIA, START-LINKS) |
 | `close_sync_reopened` | `CloseSyncReopenedEvent` (no payload: `null`) — to main only | platform `shell/close.rs`, when main is shown again (second launch, Dock, menu, a new main) while it is hidden for a background close sync; the page cancels the close and keeps the window (SYNC-CLOSE-BG-b-r1 D1, CCR-SYNC-CLOSE-BG-1) |
 | `window_target_changed` | no payload (`null`) — to that window only | platform `windows_open` on an open window (OPTIONS-WINDOW b) |
 | `menu_action` | `MenuActionEvent { action: MenuAction }` (57 actions, `app/src/platform/actions.json`) — to the focused window only | platform native menu (P09.05, CCR-1) |
@@ -36,7 +37,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `profiles_list` | — | `Vec<ProfileInfo>` | P09.01 | All profiles, last used first. |
 | `profiles_current` | — | `Option<String>` | P09.01 | Name of the open profile. |
-| `profiles_open` | name: String | `()` | P09.01 | Closes the current collection (with backup) and opens this profile. |
+| `profiles_open` | name: String | `()` | P09.01 | Closes the current collection (with backup) and opens this profile. A collection that can't be opened is left as it is, and the error says why in `details.reason`: `missing`, `damaged`, `inUse`, `newer` or `unreadable` (DAMAGED-WAY-OUT). |
 | `profiles_create` | name: String | `()` | P09.01 | Creates an empty profile. |
 | `profiles_rename` | old_name: String, new_name: String | `()` | P09.01 | Renames a profile. |
 | `profiles_remove` | name: String | `()` | P09.01 | Deletes a profile and its data (UI confirms first). |
@@ -63,9 +64,9 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `decks_get` | id: DeckId | `Option<Deck>` | P01.04 | A deck. |
 | `decks_get_all` | — | `Vec<Deck>` | P01.04 | All decks. |
-| `decks_tree` | — | `DeckTreeNode` | P01.04 | Hierarchy without counts (pickers). |
+| `decks_tree` | — | `DeckTreeNode` | P01.04 | Hierarchy without counts (pickers). Joining `name` along the tree with `::` gives the full name, also for a deck past the nesting limit, whose `name` has several levels (IMPORT-LIMITS). |
 | `decks_add` | name: String | `OpOutput<DeckId>` | P01.04 | Adds a deck (parents created). |
-| `decks_update` | deck: Deck | `OpOutput<()>` | P01.04 | Saves deck settings. |
+| `decks_update` | deck: Deck, base: Deck | `OpOutput<()>` | P01.04 | Saves the deck settings that differ from `base` (the deck as the screen read it), then runs a pending FSRS recompute. |
 | `decks_rename` | id: DeckId, new_name: String | `OpOutput<()>` | P01.04 | Renames a deck (children move). |
 | `decks_reparent` | ids: Vec<DeckId>, new_parent: Option<DeckId> | `OpOutput<u32>` | P01.04 | Drag & drop in the deck list. |
 | `decks_remove` | ids: Vec<DeckId>, cards: RemoveDeckCards | `OpOutput<u32>` | P01.04 | Removes decks. |
@@ -74,15 +75,15 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `decks_config_all` | — | `Vec<DeckConfigWithUse>` | P01.05 | All presets with use counts. |
 | `decks_config_for_deck` | deck_id: DeckId | `DeckConfig` | P01.05 | The preset governing a deck. |
 | `decks_config_add` | name: String | `OpOutput<DeckConfigId>` | P01.05 | Adds a preset with defaults. |
-| `decks_config_update` | config: DeckConfig | `OpOutput<()>` | P01.05 | Saves a preset. |
-| `decks_config_remove` | id: DeckConfigId | `OpOutput<()>` | P01.05 | Removes a preset (decks fall back to Default). |
+| `decks_config_update` | config: DeckConfig, base: DeckConfig | `OpOutput<()>` | P01.05 | Saves the preset options that differ from `base` (the preset as the screen read it), then runs a pending FSRS recompute. |
+| `decks_config_remove` | id: DeckConfigId | `OpOutput<()>` | P01.05 | Removes a preset (decks fall back to Default), then runs a pending FSRS recompute. |
 
 ### `config_*` — `commands/config.rs` — owner: core-storage
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `config_get_preferences` | — | `Preferences` | P01.03 | Settings window values. |
-| `config_set_preferences` | prefs: Preferences | `OpOutput<()>` | P01.03 | Saves settings window values. |
+| `config_set_preferences` | prefs: Preferences, base: Preferences | `OpOutput<()>` | P01.03 | Saves the settings window values that differ from `base` (what the window showed), then runs a pending FSRS recompute. |
 | `config_get_bool` | key: BoolKey | `bool` | P01.03 | A boolean setting. |
 | `config_set_bool` | key: BoolKey, value: bool | `OpOutput<()>` | P01.03 | Sets a boolean setting. |
 | `config_get_json` | key: String | `Option<Json>` | P01.03 | A raw JSON value (UI-only keys like savedSearches). |
@@ -105,6 +106,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `media_add_file` | desired_name: String, data: Vec<u8> | `String` | P07.01 | Adds a file (paste/drop); returns the final name. |
+| `editor_add_dropped_media` (`shell/dropped.rs`) | drop_id: u32, indexes: Vec<u32> | `Vec<DroppedMedia>` | DROP-MEDIA; DROP-WORDS | Main, Add and Browse only. Stores files of the calling window's last drop (`files_dropped`), by index, once. One answer per index: `{ kind: "stored", name }`, `{ kind: "tooLarge" }` (over `MAX_MEDIA_FILE_BYTES`) or `{ kind: "failed" }`. |
 | `media_check` | job_id: u32 | `OpOutput<MediaCheckOutput>` | P07.02, MEDIA-CHECK-OPCHANGES | Check Media; a rewrite or an undo clear broadcasts `op_changes`. |
 | `media_trash_unused` | names: Vec<String> | `OpOutput<u32>` | P07.02 | Moves unused files to the trash. |
 | `media_restore_trash` | — | `u32` | P07.02 | Restores trashed files. |
@@ -115,7 +117,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `maintenance_check_database` | job_id: u32 | `OpOutput<CheckDatabaseOutput>` | P12.07a | Check Database. |
+| `maintenance_check_database` | job_id: u32 | `OpOutput<CheckDatabaseOutput>` | P12.07a; CHECK-DB-BACKUP | Check Database. Makes a normal backup first, or a raw copy of the file when that fails (`rawCopyPath`). A damaged file that can't be copied is left alone, and `noCopyCause` says why (`diskFull`, `notWritable`, `other`). After a rebuild, Cancel no longer stops it. |
 | `maintenance_empty_cards_report` | — | `Vec<EmptyCardsNote>` | P12.07a | Cards whose question is now empty. |
 | `maintenance_remove_empty_cards` | card_ids: Vec<CardId> | `OpOutput<u32>` | P12.07a | Deletes empty cards. |
 
@@ -146,12 +148,13 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `notetypes_names` | — | `Vec<NotetypeNameIdUse>` | P01.06 | Note types with use counts. |
 | `notetypes_stock` | kind: StockNotetypeKind | `Notetype` | P02.06 | A fresh stock note type (for Add Note Type). |
 | `notetypes_add` | notetype: Notetype | `OpOutput<NotetypeId>` | P02.08 | Adds a note type. |
-| `notetypes_update` | notetype: Notetype | `OpOutput<()>` | P02.08 | Saves fields/templates/CSS. |
+| `notetypes_update` | notetype: Notetype | `OpOutput<()>` | P02.08; NOTETYPE-SAFE | Saves fields/templates/CSS. `Conflict` (`details.code = "notetypeChanged"`) when the stored note type's `mtime` differs from the one sent: load it again. |
 | `notetypes_card_removals` | notetype: Notetype | `u32` | P02.08 | Cards a save would delete. |
 | `notetypes_clone` | id: NotetypeId, new_name: String | `OpOutput<NotetypeId>` | P02.08 | Clones a note type. |
 | `notetypes_remove` | id: NotetypeId | `OpOutput<()>` | P02.08 | Deletes a note type and its notes. |
-| `notetypes_change` | request: ChangeNotetypeRequest | `OpOutput<()>` | P02.08 | Change Note Type with mapping. |
-| `notetypes_check_draft` | original: Notetype, draft: Notetype | `NotetypeDraftCheck` | SCHEMA-CHECK-CORE (CCR-SCHEMA-1); NOTETYPE-LINT-CORE (CCR-LINT-1); LINT-INVERTED-SIGIL (CCR-LINT-SIGIL) | Schema change, per-item name problems and the template lint for an unsaved draft (pure, no collection lock). `NameProblem` = `"empty"\|"characters"\|"reserved"\|"duplicate"`. `templateIssues: CardTypeIssues[]` is index-aligned with `draft.templates` (a cloze draft's card types past the first get none); `CardTypeIssues = { front: TemplateIssue[], back: TemplateIssue[] }`; `TemplateIssue` is tagged by `kind`: `unknownField {name}`, `unclosedSection {name, sigil: "#"\|"^"}` (the opener as written; LINT-INVERTED-SIGIL, CCR-LINT-SIGIL), `unexpectedClose {name, expected: string\|null}`, `unclosedTag`, `noFrontField`, `noCloze`, `duplicateFront {other}` (0-based card type index). Advisory: save still runs Anki's checks (ANALYSIS §11.7). The bindings also export the constant `SPECIAL_FIELDS` (the 8 template keywords that aren't note fields). |
+| `notetypes_change` | request: ChangeNotetypeRequest | `OpOutput<()>` | P02.08; NOTETYPE-SAFE | Change Note Type with mapping. `request.currentSchema` is the one from `notetypes_change_defaults`; `Conflict` (`details.code = "notetypeChanged"`) once the schema has changed since: load the mapping again. |
+| `notetypes_change_defaults` | old_notetype_id: NotetypeId, new_notetype_id: NotetypeId | `NotetypeChangeDefaults` | NOTETYPE-SAFE | The mapping Change Note Type starts from (`{ currentSchema, newFields, newTemplates }`, as in the request): same names, then the rest in order. `newTemplates` is `null` when either type is cloze. |
+| `notetypes_check_draft` | original: Notetype, draft: Notetype | `NotetypeDraftCheck` | SCHEMA-CHECK-CORE (CCR-SCHEMA-1); NOTETYPE-LINT-CORE (CCR-LINT-1); LINT-INVERTED-SIGIL (CCR-LINT-SIGIL) | Schema change, per-item name problems and the template lint for an unsaved draft (pure, no collection lock). `NameProblem` = `"empty"\|"characters"\|"reserved"\|"duplicate"`. `templateIssues: CardTypeIssues[]` is index-aligned with `draft.templates` (a cloze draft's card types past the first get none); `CardTypeIssues = { front: TemplateIssue[], back: TemplateIssue[] }`; `TemplateIssue` is tagged by `kind`: `unknownField {name}`, `unclosedSection {name, sigil: "#"\|"^"}` (the opener as written; LINT-INVERTED-SIGIL, CCR-LINT-SIGIL), `unexpectedClose {name, expected: string\|null}`, `sectionsTooDeep {limit}` (IMPORT-LIMITS), `unclosedTag`, `noFrontField`, `noCloze`, `duplicateFront {other}` (0-based card type index). Advisory: save still runs Anki's checks (ANALYSIS §11.7). The bindings also export the constant `SPECIAL_FIELDS` (the 8 template keywords that aren't note fields). |
 
 ### `render_*` — `commands/render.rs` — owner: templates
 
@@ -160,7 +163,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `render_card` | card_id: CardId, options: RenderOptions | `RenderedCard` | P02.09 | Renders a card for the card frame. |
 | `render_note_preview` | note: Note, template_idx: u16, options: RenderOptions | `RenderedCard` | P02.09 | Renders an unsaved note. |
 | `notetypes_render_preview` | notetype: Notetype, note: Note, template_idx: u32, options: RenderOptions | `RenderedCard` | CCR-20 | Renders a card from an unsaved note type (no writes). |
-| `render_compare_answer` | expected: String, provided: String, options: TypeAnswerOptions | `Vec<DiffToken>` | P02.09 | Type-in answer diff. |
+| `render_typed_answer` | answer_html: String, typed: String | `TypedAnswer` | P02.09; STUDY-WIRE (CCR-TYPED-ANSWER, replaces `render_compare_answer`); TYPED-CAP | Fills the type-in comparison into a rendered card's answer HTML (card frame only) and returns it as plain text runs too. `typed` is untrusted text. Over 2,000 characters on either side: both texts whole, not letter by letter. |
 
 ### `scheduler_*` — `commands/scheduler.rs` — owner: scheduler
 
@@ -182,10 +185,11 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `scheduler_filtered_empty` | deck_id: DeckId | `OpOutput<()>` | P12.01 | Empties a filtered deck. |
 | `scheduler_custom_study_defaults` | deck_id: DeckId | `CustomStudyDefaults` | P12.01 | Custom Study sheet defaults. |
 | `scheduler_custom_study` | deck_id: DeckId, request: CustomStudyRequest | `OpOutput<()>` | P12.01 | Applies Custom Study. |
-| `scheduler_fsrs_compute_params` | scope: FsrsScope, ignore_before: Option<String>, job_id: u32 | `ComputeParamsResponse` | P04.03 | Optimise FSRS parameters (not saved). |
-| `scheduler_fsrs_evaluate` | scope: FsrsScope, params: Vec<f32>, job_id: u32 | `FsrsEvaluation` | P04.03 | Evaluate parameters. |
+| `scheduler_fsrs_compute_params` | request: FsrsTrainingRequest, job_id: u32 | `ComputeParamsResponse` | P04.03 | Optimise FSRS parameters from what the options screen shows (not saved). |
+| `scheduler_fsrs_evaluate` | request: FsrsTrainingRequest, params: Vec<f32>, job_id: u32 | `FsrsEvaluation` | P04.03 | Evaluate parameters on the same history. |
+| `scheduler_fsrs_inputs` | — | `Vec<DeckFsrsInputs>` | OPTIONS-WINDOW C4 | What FSRS reads for each normal deck; read before a save, handed to `scheduler_fsrs_reschedule` after. |
 | `scheduler_fsrs_recompute` | scope: FsrsScope, job_id: u32 | `OpOutput<u32>` | P04.02 | Recompute memory states. |
-| `scheduler_fsrs_reschedule` | preset_id: DeckConfigId, job_id: u32 | `OpOutput<u32>` | P04.04 | Reschedule after a parameter change. |
+| `scheduler_fsrs_reschedule` | before: Vec<DeckFsrsInputs>, job_id: u32 | `OpOutput<u32>` | P04.04 | Reschedule the decks whose FSRS inputs are no longer `before`. |
 | `scheduler_fsrs_simulate` | request: SimulateWorkloadRequest, job_id: u32 | `Vec<WorkloadPoint>` | P04.04 | Workload simulation. |
 | `scheduler_custom_script_get` | — | `String` | P14.02 | Custom scheduling script. |
 | `scheduler_custom_script_set` | script: String | `OpOutput<()>` | P14.02 | Saves the custom scheduling script. |
@@ -257,7 +261,7 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `export_apkg` | out_path: String, options: ExportAnkiPackageOptions, job_id: u32 | `u32` | P08.04 | Exports an .apkg. |
-| `export_colpkg` | out_path: String, include_media: bool, legacy: bool, job_id: u32 | `()` | P08.05 | Exports a .colpkg. |
+| `export_colpkg` | out_path: String, include_media: bool, legacy: bool, job_id: u32 | `Vec<String>` | P08.05; OLD-PACKAGES r1 | Exports a .colpkg; returns the media files left out because a package can't carry their names. |
 | `export_note_csv` | out_path: String, options: ExportNoteCsvOptions, job_id: Option<u32> | `u32` | P08.06 | Exports notes as TSV (progress + cancel with a job id, CCR-17). |
 | `export_backup_now` | — | `Option<String>` | P08.05 | Forces a backup; returns its path. |
 | `export_list_backups` | — | `Vec<BackupInfo>` | P08.05 | Backups of the open profile. |
@@ -280,8 +284,8 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `windows_open` | window: WindowKind, deck: Option<DeckId> | `()` | P09.05; OPTIONS-WINDOW b (CCR-WINDOW-TARGET) | Opens or focuses main/add/browse/note-types/settings/card-info/deck-options/stats (`index.html?window=<label>`). `deck` is the deck Add and Deck Options open for; other windows ignore it, and it is forgotten when another collection opens. |
-| `windows_target` | — | `Option<DeckId>` | OPTIONS-WINDOW b (CCR-WINDOW-TARGET) | The deck this window was last opened for, or null. Listen for `window_target_changed` before the first call. |
+| `windows_open` | window: WindowKind, deck: Option<DeckId>, suggested: bool | `()` | P09.05; OPTIONS-WINDOW b (CCR-WINDOW-TARGET, CCR-WINDOW-TARGET-2) | Opens or focuses main/add/browse/note-types/settings/card-info/deck-options/stats (`index.html?window=<label>`). `deck` is the deck Add and Deck Options open for; other windows ignore it, and it is forgotten when another collection opens. `suggested` says the deck is only the one on show (a plain Add), not one the user named: it stands in for the current deck, and nothing typed moves to it. |
+| `windows_target` | — | `Option<WindowTarget>` | OPTIONS-WINDOW b (CCR-WINDOW-TARGET-2) | The deck this window was last opened for and whether it was only suggested (`{ deck, suggested }`), or null. Listen for `window_target_changed` before the first call. |
 | `windows_cancel_quit` | — | `()` | ASK-BEFORE-LOSING (CCR-CANCEL-QUIT) | "Keep Editing": a quit that waits for this window's close is dropped. |
 | `windows_close_sync_background` | background: bool | `bool` | SYNC-CLOSE-BG-b (CCR-SYNC-CLOSE-BG-1) | Main window only (`cmds-main-shell`). `true`: hide main (window-level hide only) so its incremental close sync finishes in the background; returns `true` only when main is now hidden (false off main, on an OS that keeps the overlay, or if hiding failed). Main is destroyed 45 s later if still hidden (no job cancel). `false`: show main again (a full sync started, or destroy failed); returns `false`. |
 

@@ -157,8 +157,10 @@ impl Collection {
     /// Moves the preset's decks to preset 1, deletes it and bumps `col.scm`.
     /// Returns how many decks moved.
     pub(super) fn remove_deck_config_inner(&mut self, id: DeckConfigId) -> Result<usize> {
+        let before = self.deck_fsrs_inputs()?;
         let moved = self.reassign_deck_config_inner(id, DeckConfigId::DEFAULT)?;
         self.storage.remove_deck_config(id)?;
+        self.mark_fsrs_recompute_if_changed(&before)?;
         self.set_schema_modified()?;
         Ok(moved)
     }

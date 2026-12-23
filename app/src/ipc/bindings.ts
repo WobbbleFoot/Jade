@@ -75,8 +75,8 @@ export const commands = {
 	decksTree: (options?: InvokeOptions) => typedError<DeckTreeNode, AppError>(__TAURI_INVOKE("decks_tree", undefined, options)),
 	/**  Adds a deck (parents created). (core step P01.04) */
 	decksAdd: (name: string, options?: InvokeOptions) => typedError<OpOutput<DeckId>, AppError>(__TAURI_INVOKE("decks_add", { name }, options)),
-	/**  Saves deck settings. (core step P01.04) */
-	decksUpdate: (deck: Deck, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_update", { deck }, options)),
+	/**  Saves the deck settings that differ from `base`, the deck as the screen read it. (core step P01.04) */
+	decksUpdate: (deck: Deck, base: Deck, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_update", { deck, base }, options)),
 	/**  Renames a deck (children move). (core step P01.04) */
 	decksRename: (id: DeckId, newName: string, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_rename", { id, newName }, options)),
 	/**  Drag & drop in the deck list. (core step P01.04) */
@@ -93,14 +93,14 @@ export const commands = {
 	decksConfigForDeck: (deckId: DeckId, options?: InvokeOptions) => typedError<DeckConfig, AppError>(__TAURI_INVOKE("decks_config_for_deck", { deckId }, options)),
 	/**  Adds a preset with defaults. (core step P01.05) */
 	decksConfigAdd: (name: string, options?: InvokeOptions) => typedError<OpOutput<DeckConfigId>, AppError>(__TAURI_INVOKE("decks_config_add", { name }, options)),
-	/**  Saves a preset. (core step P01.05) */
-	decksConfigUpdate: (config: DeckConfig, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_config_update", { config }, options)),
+	/**  Saves the preset options that differ from `base`, the preset as the screen read it. (core step P01.05) */
+	decksConfigUpdate: (config: DeckConfig, base: DeckConfig, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_config_update", { config, base }, options)),
 	/**  Removes a preset (decks fall back to Default). (core step P01.05) */
 	decksConfigRemove: (id: DeckConfigId, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_config_remove", { id }, options)),
 	/**  Settings window values. (core step P01.03) */
 	configGetPreferences: (options?: InvokeOptions) => typedError<Preferences, AppError>(__TAURI_INVOKE("config_get_preferences", undefined, options)),
-	/**  Saves settings window values. (core step P01.03) */
-	configSetPreferences: (prefs: Preferences, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("config_set_preferences", { prefs }, options)),
+	/**  Saves the settings window values that differ from `base`, what the window showed. (core step P01.03) */
+	configSetPreferences: (prefs: Preferences, base: Preferences, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("config_set_preferences", { prefs, base }, options)),
 	/**  A boolean setting. (core step P01.03) */
 	configGetBool: (key: BoolKey, options?: InvokeOptions) => typedError<boolean, AppError>(__TAURI_INVOKE("config_get_bool", { key }, options)),
 	/**  Sets a boolean setting. (core step P01.03) */
@@ -142,6 +142,11 @@ export const commands = {
 	editorCarriersRemember: (carriers: string[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("editor_carriers_remember", { carriers }, options)),
 	/**  For each pasted carrier, whether a field editor of this process put it on the clipboard. */
 	editorCarriersKnown: (carriers: string[], options?: InvokeOptions) => typedError<boolean[], AppError>(__TAURI_INVOKE("editor_carriers_known", { carriers }, options)),
+	/**
+	 *  Adds files of the calling window's last drop to the media folder: the ones at `indexes` of
+	 *  `files_dropped`'s names. One answer per index.
+	 */
+	editorAddDroppedMedia: (dropId: number, indexes: number[], options?: InvokeOptions) => typedError<DroppedMedia[], AppError>(__TAURI_INVOKE("editor_add_dropped_media", { dropId, indexes }, options)),
 	/**  Check Database. (core step P12.07a) */
 	maintenanceCheckDatabase: (jobId: number, options?: InvokeOptions) => typedError<OpOutput<CheckDatabaseOutput>, AppError>(__TAURI_INVOKE("maintenance_check_database", { jobId }, options)),
 	/**  Cards whose question is now empty. (core step P12.07a) */
@@ -200,6 +205,8 @@ export const commands = {
 	notetypesRemove: (id: NotetypeId, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notetypes_remove", { id }, options)),
 	/**  Change Note Type with mapping. (core step P02.08) */
 	notetypesChange: (request: ChangeNotetypeRequest, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notetypes_change", { request }, options)),
+	/**  The mapping Change Note Type starts from. (NOTETYPE-SAFE) */
+	notetypesChangeDefaults: (oldNotetypeId: NotetypeId, newNotetypeId: NotetypeId, options?: InvokeOptions) => typedError<NotetypeChangeDefaults, AppError>(__TAURI_INVOKE("notetypes_change_defaults", { oldNotetypeId, newNotetypeId }, options)),
 	/**
 	 *  Schema change and per-item name problems for an unsaved draft (pure, no collection lock).
 	 *  (SCHEMA-CHECK-CORE, CCR-SCHEMA-1)
@@ -211,8 +218,8 @@ export const commands = {
 	renderNotePreview: (note: Note, templateIdx: number, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("render_note_preview", { note, templateIdx, options }, _options)),
 	/**  Renders a card from an unsaved note type (note type manager preview). (CCR-20) */
 	notetypesRenderPreview: (notetype: Notetype, note: Note, templateIdx: number, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("notetypes_render_preview", { notetype, note, templateIdx, options }, _options)),
-	/**  Type-in answer diff. (core step P02.09) */
-	renderCompareAnswer: (expected: string, provided: string, options: TypeAnswerOptions, _options?: InvokeOptions) => typedError<DiffToken[], AppError>(__TAURI_INVOKE("render_compare_answer", { expected, provided, options }, _options)),
+	/**  Fills the type-in comparison into a rendered card's answer HTML. (STUDY-WIRE A1) */
+	renderTypedAnswer: (answerHtml: string, typed: string, options?: InvokeOptions) => typedError<TypedAnswer, AppError>(__TAURI_INVOKE("render_typed_answer", { answerHtml, typed }, options)),
 	/**  Answers a card. (core step P03.07) */
 	schedulerAnswerCard: (answer: CardAnswer, options?: InvokeOptions) => typedError<OpOutput<AnswerResult>, AppError>(__TAURI_INVOKE("scheduler_answer_card", { answer }, options)),
 	/**  Current state and outcomes. (core step P03.06) */
@@ -245,14 +252,19 @@ export const commands = {
 	schedulerCustomStudyDefaults: (deckId: DeckId, options?: InvokeOptions) => typedError<CustomStudyDefaults, AppError>(__TAURI_INVOKE("scheduler_custom_study_defaults", { deckId }, options)),
 	/**  Applies Custom Study. (core step P12.01) */
 	schedulerCustomStudy: (deckId: DeckId, request: CustomStudyRequest, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("scheduler_custom_study", { deckId, request }, options)),
-	/**  Optimise FSRS parameters (not saved). (core step P04.03) */
-	schedulerFsrsComputeParams: (scope: FsrsScope, ignoreBefore: string | null, jobId: number, options?: InvokeOptions) => typedError<ComputeParamsResponse, AppError>(__TAURI_INVOKE("scheduler_fsrs_compute_params", { scope, ignoreBefore, jobId }, options)),
-	/**  Evaluate parameters. (core step P04.03) */
-	schedulerFsrsEvaluate: (scope: FsrsScope, params: (number | null)[], jobId: number, options?: InvokeOptions) => typedError<FsrsEvaluation, AppError>(__TAURI_INVOKE("scheduler_fsrs_evaluate", { scope, params, jobId }, options)),
+	/**  Optimise FSRS parameters from what the options screen shows (not saved). (core step P04.03) */
+	schedulerFsrsComputeParams: (request: FsrsTrainingRequest, jobId: number, options?: InvokeOptions) => typedError<ComputeParamsResponse, AppError>(__TAURI_INVOKE("scheduler_fsrs_compute_params", { request, jobId }, options)),
+	/**  Evaluate parameters on the same history. (core step P04.03) */
+	schedulerFsrsEvaluate: (request: FsrsTrainingRequest, params: (number | null)[], jobId: number, options?: InvokeOptions) => typedError<FsrsEvaluation, AppError>(__TAURI_INVOKE("scheduler_fsrs_evaluate", { request, params, jobId }, options)),
+	/**
+	 *  What FSRS reads for each normal deck; read it before a save and hand it to
+	 *  `scheduler_fsrs_reschedule` after. (OPTIONS-WINDOW C4)
+	 */
+	schedulerFsrsInputs: (options?: InvokeOptions) => typedError<DeckFsrsInputs[], AppError>(__TAURI_INVOKE("scheduler_fsrs_inputs", undefined, options)),
 	/**  Recompute memory states. (core step P04.02) */
 	schedulerFsrsRecompute: (scope: FsrsScope, jobId: number, options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("scheduler_fsrs_recompute", { scope, jobId }, options)),
-	/**  Reschedule after a parameter change. (core step P04.04) */
-	schedulerFsrsReschedule: (presetId: DeckConfigId, jobId: number, options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("scheduler_fsrs_reschedule", { presetId, jobId }, options)),
+	/**  Reschedule the decks whose FSRS inputs are no longer `before`. (core step P04.04) */
+	schedulerFsrsReschedule: (before: DeckFsrsInputs[], jobId: number, options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("scheduler_fsrs_reschedule", { before, jobId }, options)),
 	/**  Workload simulation. (core step P04.04) */
 	schedulerFsrsSimulate: (request: SimulateWorkloadRequest, jobId: number, options?: InvokeOptions) => typedError<WorkloadPoint[], AppError>(__TAURI_INVOKE("scheduler_fsrs_simulate", { request, jobId }, options)),
 	/**  Custom scheduling script. (core step P14.02) */
@@ -351,8 +363,8 @@ export const commands = {
 	importColpkg: (path: string, jobId: number, options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("import_colpkg", { path, jobId }, options)),
 	/**  Exports an .apkg. (core step P08.04) */
 	exportApkg: (outPath: string, options: ExportAnkiPackageOptions, jobId: number, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_apkg", { outPath, options, jobId }, _options)),
-	/**  Exports a .colpkg. (core step P08.05) */
-	exportColpkg: (outPath: string, includeMedia: boolean, legacy: boolean, jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("export_colpkg", { outPath, includeMedia, legacy, jobId }, options)),
+	/**  Exports a .colpkg; returns the media files left out for their names. (core step P08.05) */
+	exportColpkg: (outPath: string, includeMedia: boolean, legacy: boolean, jobId: number, options?: InvokeOptions) => typedError<string[], AppError>(__TAURI_INVOKE("export_colpkg", { outPath, includeMedia, legacy, jobId }, options)),
 	/**  Exports notes as TSV; `job_id` gives progress and cancel (CCR-17). (core step P08.06) */
 	exportNoteCsv: (outPath: string, options: ExportNoteCsvOptions, jobId: number | null, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_note_csv", { outPath, options, jobId }, _options)),
 	/**  Forces a backup; returns its path. (core step P08.05) */
@@ -379,10 +391,10 @@ export const commands = {
 	syncFullSyncSummary: (options?: InvokeOptions) => typedError<FullSyncSummary, AppError>(__TAURI_INVOKE("sync_full_sync_summary", undefined, options)),
 	/**
 	 *  Opens the window, or focuses it (unminimising and showing it) if it is already open. `deck` is
-	 *  the deck it is opened for (Add, Deck Options), if one was named: its page reads it with
-	 *  `windows_target`, again at each `window_target_changed` event.
+	 *  the deck it is opened for (Add, Deck Options), if one was named, or only `suggested`: its page
+	 *  reads both with `windows_target`, again at each `window_target_changed` event.
 	 */
-	windowsOpen: (window: WindowKind, deck: DeckId | null, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_open", { window, deck }, options)),
+	windowsOpen: (window: WindowKind, deck: DeckId | null, suggested: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_open", { window, deck, suggested }, options)),
 	/**
 	 *  Sync on close (SYNC-CLOSE-BG-b): the main page asks to run its incremental close sync behind a
 	 *  hidden window (`background`), or to be shown again (a full sync started, or destroying failed).
@@ -400,7 +412,7 @@ export const commands = {
 	 *  The deck this window was last opened for (`windows_open`), or null when none was named. Listen
 	 *  for `window_target_changed` before the first call, so no change is missed.
 	 */
-	windowsTarget: (options?: InvokeOptions) => typedError<DeckId | null, AppError>(__TAURI_INVOKE("windows_target", undefined, options)),
+	windowsTarget: (options?: InvokeOptions) => typedError<WindowTarget | null, AppError>(__TAURI_INVOKE("windows_target", undefined, options)),
 };
 
 /** Events */
@@ -408,6 +420,7 @@ export const events = {
 	closeSyncReopened: makeEvent<CloseSyncReopenedEvent, CloseSyncReopenedEvent>("close_sync_reopened"),
 	dayRolledOver: makeEvent<DayRolledOverEvent, DayRolledOverEvent>("day_rolled_over"),
 	deepLink: makeEvent<DeepLinkEvent, DeepLinkEvent>("deep_link"),
+	filesDropped: makeEvent<FilesDroppedEvent, FilesDroppedEvent>("files_dropped"),
 	mediaChanged: makeEvent<MediaChangedEvent, MediaChangedEvent>("media_changed"),
 	menuAction: makeEvent<MenuActionEvent, MenuActionEvent>("menu_action"),
 	opChanges: makeEvent<OpChangesEvent, OpChangesEvent>("op_changes"),
@@ -421,6 +434,8 @@ export const events = {
 export const APP_ID = "io.github.wobbblefoot.athena" as const;
 
 export const APP_NAME = "Jade" as const;
+
+export const MAX_MEDIA_FILE_BYTES = 104857600 as const;
 
 export const SPECIAL_FIELDS = ["FrontSide","Card","CardFlag","Deck","Subdeck","Tags","Type","CardID"] as const;
 
@@ -850,6 +865,8 @@ export type CellValue =
 
 /**  Mapping for "Change Note Type" (P02.08): for each new field/template, the old index or `None`. */
 export type ChangeNotetypeRequest = {
+	/**  `schema_modified()` when the mapping was made ([`NotetypeChangeDefaults::current_schema`]). */
+	currentSchema: TimestampMillis,
 	noteIds: NoteId[],
 	oldNotetypeId: NotetypeId,
 	newNotetypeId: NotetypeId,
@@ -863,6 +880,13 @@ export type CheckDatabaseOutput = {
 	problems: ([string, number])[],
 	/**  `PRAGMA integrity_check` passed. */
 	integrityOk: boolean,
+	/**  The copy of the collection from before the check, when no normal backup could be made. */
+	rawCopyPath: string | null,
+	/**
+	 *  Why a damaged file was left alone: it could not be copied first (`diskFull`, `notWritable`
+	 *  or `other`).
+	 */
+	noCopyCause: string | null,
 };
 
 /**
@@ -1121,6 +1145,20 @@ export type DeckConfigWithUse = {
 	useCount: number,
 };
 
+/**
+ *  What FSRS reads for a normal deck's cards: Anki compares these before and after a Deck
+ *  Options save (rslib/src/deckconfig/update.rs:235-240, 254-262).
+ */
+export type DeckFsrsInputs = {
+	deckId: DeckId,
+	/**  The preset's parameters (its newest non-empty set). */
+	params: (number | null)[],
+	/**  The deck's own desired retention, else its preset's. */
+	desiredRetention: number | null,
+	/**  The preset's Easy Days. */
+	easyDaysPercentages: (number | null)[],
+};
+
 /**  `decks.id`. Id `1` is the Default deck. */
 export type DeckId = number;
 
@@ -1159,7 +1197,7 @@ export type DeckMap = {
 /**  A node of the deck hierarchy (no counts; see `scheduler::queue::DeckTreeNodeWithCounts`). */
 export type DeckTreeNode = {
 	deckId: DeckId,
-	/**  Last name component. */
+	/**  Last name component. A deck past the nesting limit has all the levels below its parent node. */
 	name: string,
 	/**  Depth from the root (top-level decks are 0). */
 	level: number,
@@ -1197,6 +1235,15 @@ export type DeepLinkEvent = {
 
 /**  Type-in comparison token. */
 export type DiffToken = ({ good: string }) & { bad?: never; missed?: never } | ({ bad: string }) & { good?: never; missed?: never } | ({ missed: string }) & { bad?: never; good?: never };
+
+/**  What became of one dropped file. */
+export type DroppedMedia = 
+/**  In the media folder, under this name. */
+{ kind: "stored"; name: string } | 
+/**  Over `MAX_MEDIA_FILE_BYTES`. */
+{ kind: "tooLarge" } | 
+/**  Not a file, unreadable, or not stored. */
+{ kind: "failed" };
 
 /**  A group of duplicate notes (browser "Find Duplicates"). */
 export type DuplicateGroup = {
@@ -1247,6 +1294,18 @@ export type ExportNoteCsvOptions = {
 export type ExportScope = "wholeCollection" | 
 /**  A deck and its children. */
 ({ deck: DeckId }) & { notes?: never } | ({ notes: NoteId[] }) & { deck?: never };
+
+/**
+ *  Files other than packages were dropped on this window (DROP-MEDIA). The page adds them to the
+ *  field at the point with `editor_add_dropped_media`; it is told names, never paths.
+ */
+export type FilesDroppedEvent = {
+	dropId: number,
+	names: string[],
+	/**  Where, from the webview's top left: physical pixels on Windows, logical ones elsewhere. */
+	x: number,
+	y: number,
+};
 
 /**  Settings of a filtered deck (ANALYSIS §18). */
 export type FilteredDeck = {
@@ -1319,12 +1378,27 @@ export type FsrsMemoryState = {
 	difficulty: number | null,
 };
 
-/**  Which cards to train on / recompute. */
+/**  Which cards to recompute. */
 export type FsrsScope = 
 /**  Cards in decks using this preset. */
 ({ preset: DeckConfigId }) & { search?: never } | 
 /**  Cards matching a search. */
 ({ search: string }) & { preset?: never };
+
+/**
+ *  What Optimize and Evaluate read, as the options screen shows it, saved or not (Anki
+ *  ts/routes/deck-options/FsrsOptions.svelte:192-233, :283-300).
+ */
+export type FsrsTrainingRequest = {
+	/**  The preset on screen. */
+	presetId: DeckConfigId,
+	/**  Its custom search; empty = the preset's cards that aren't suspended. */
+	search: string,
+	/**  "YYYY-MM-DD": leave out cards learnt before it; empty = use every review. */
+	ignoreBefore: string,
+	/**  Its relearning steps, in minutes. */
+	relearnSteps: (number | null)[],
+};
 
 export type FullSyncDirection = "upload" | "download";
 
@@ -1422,7 +1496,7 @@ export type ImportLog = {
 	foundNotes: number,
 	/**
 	 *  Values normalised while reading, so nothing changes silently (A-P08.02, CCR-17):
-	 *  negative counters clamped, Easy Days lists reset, deck names cleaned up (A-Q20), note
+	 *  negative counters clamped, fractional and out-of-range values replaced, Easy Days lists reset, deck names cleaned up (A-Q20), note
 	 *  field counts fixed.
 	 */
 	fixedValues: number,
@@ -1700,6 +1774,18 @@ export type Notetype = {
 	config: NotetypeConfig,
 	fields: NoteField[],
 	templates: CardTemplate[],
+};
+
+/**
+ *  The mapping Change Note Type starts from, in [`ChangeNotetypeRequest`]'s shape: items with the
+ *  same name line up, then the rest in order.
+ */
+export type NotetypeChangeDefaults = {
+	/**  The schema the mapping belongs to; send it back with the request. */
+	currentSchema: TimestampMillis,
+	newFields: (number | null)[],
+	/**  `None` when either note type is cloze: card types can't be mapped then. */
+	newTemplates: (number | null)[] | null,
 };
 
 /**  Note type options (ANALYSIS §11.3). */
@@ -2275,6 +2361,8 @@ export type TemplateIssue =
  *  (`expected` = its name). The side doesn't parse (`templateParse`).
  */
 { kind: "unexpectedClose"; name: string; expected: string | null } | 
+/**  Sections are nested more than `limit` deep. The side doesn't parse (`templateParse`). */
+{ kind: "sectionsTooDeep"; limit: number } | 
 /**  A `{{` that is never closed (renders as text). A Jade hint: save allows it. */
 { kind: "unclosedTag" } | 
 /**  The front names no field (special fields and `{{}}` count). Save: `noFrontField`. */
@@ -2339,11 +2427,17 @@ export type TrueRetentionTable = {
 	allTime: TrueRetentionRow,
 };
 
-export type TypeAnswerOptions = {
-	/**  `nc`: ignore combining characters. */
-	ignoreCombining: boolean,
-	/**  `ci`: case-insensitive. */
-	caseInsensitive: boolean,
+/**  The answer side with the type-in comparison filled in (STUDY-WIRE A1). */
+export type TypedAnswer = {
+	/**  Card HTML for the card frame only (ADR-0006). */
+	html: string,
+	/**
+	 *  The same comparison as plain text. Correct: exactly one `Good`. Expected text: `Good` +
+	 *  `Missed`. Typed text: `Good` + `Bad`, except that with `nc`/`ci` a `Good` run has the
+	 *  expected answer's marks and case. Nothing typed: one `Missed`. No comparison on this card
+	 *  (or nothing expected and nothing typed): empty.
+	 */
+	tokens: DiffToken[],
 };
 
 export type UnburyDeckMode = "all" | "schedOnly" | "userOnly";
@@ -2370,6 +2464,16 @@ export type Value = null | boolean | number | string | Value[] | { [key in strin
 export type WindowKind = "main" | "add" | "browse" | "noteTypes" | "settings" | "cardInfo" | "deckOptions" | "stats" | 
 /**  The About window: version, licence, source offer, credits, notices (P16.01). */
 "about";
+
+/**  The deck a window was opened for (CCR-WINDOW-TARGET-2). */
+export type WindowTarget = {
+	deck: DeckId,
+	/**
+	 *  Only the deck the user was looking at (a plain Add on a deck's page), not one they asked
+	 *  for: it stands in for the current deck, and nothing typed moves to it.
+	 */
+	suggested: boolean,
+};
 
 /**
  *  An open window was opened again and should read what to show (`windows_target`), OPTIONS-WINDOW
@@ -2451,7 +2555,7 @@ export type MockCommandHandlers = {
     decksGetAll: () => Deck[] | Promise<Deck[]>,
     decksTree: () => DeckTreeNode | Promise<DeckTreeNode>,
     decksAdd: (args: { name: string }) => OpOutput<DeckId> | Promise<OpOutput<DeckId>>,
-    decksUpdate: (args: { deck: Deck }) => OpOutput<null> | Promise<OpOutput<null>>,
+    decksUpdate: (args: { deck: Deck; base: Deck }) => OpOutput<null> | Promise<OpOutput<null>>,
     decksRename: (args: { id: DeckId; newName: string }) => OpOutput<null> | Promise<OpOutput<null>>,
     decksReparent: (args: { ids: DeckId[]; newParent: DeckId | null }) => OpOutput<number> | Promise<OpOutput<number>>,
     decksRemove: (args: { ids: DeckId[]; cards: RemoveDeckCards }) => OpOutput<number> | Promise<OpOutput<number>>,
@@ -2460,10 +2564,10 @@ export type MockCommandHandlers = {
     decksConfigAll: () => DeckConfigWithUse[] | Promise<DeckConfigWithUse[]>,
     decksConfigForDeck: (args: { deckId: DeckId }) => DeckConfig | Promise<DeckConfig>,
     decksConfigAdd: (args: { name: string }) => OpOutput<DeckConfigId> | Promise<OpOutput<DeckConfigId>>,
-    decksConfigUpdate: (args: { config: DeckConfig }) => OpOutput<null> | Promise<OpOutput<null>>,
+    decksConfigUpdate: (args: { config: DeckConfig; base: DeckConfig }) => OpOutput<null> | Promise<OpOutput<null>>,
     decksConfigRemove: (args: { id: DeckConfigId }) => OpOutput<null> | Promise<OpOutput<null>>,
     configGetPreferences: () => Preferences | Promise<Preferences>,
-    configSetPreferences: (args: { prefs: Preferences }) => OpOutput<null> | Promise<OpOutput<null>>,
+    configSetPreferences: (args: { prefs: Preferences; base: Preferences }) => OpOutput<null> | Promise<OpOutput<null>>,
     configGetBool: (args: { key: BoolKey }) => boolean | Promise<boolean>,
     configSetBool: (args: { key: BoolKey; value: boolean }) => OpOutput<null> | Promise<OpOutput<null>>,
     configGetJson: (args: { key: string }) => Value | null | Promise<Value | null>,
@@ -2483,6 +2587,7 @@ export type MockCommandHandlers = {
     mediaTagMissing: (args: { output: MediaCheckOutput }) => OpOutput<number> | Promise<OpOutput<number>>,
     editorCarriersRemember: (args: { carriers: string[] }) => null | Promise<null>,
     editorCarriersKnown: (args: { carriers: string[] }) => boolean[] | Promise<boolean[]>,
+    editorAddDroppedMedia: (args: { dropId: number; indexes: number[] }) => DroppedMedia[] | Promise<DroppedMedia[]>,
     maintenanceCheckDatabase: (args: { jobId: number }) => OpOutput<CheckDatabaseOutput> | Promise<OpOutput<CheckDatabaseOutput>>,
     maintenanceEmptyCardsReport: () => EmptyCardsNote[] | Promise<EmptyCardsNote[]>,
     maintenanceRemoveEmptyCards: (args: { cardIds: CardId[] }) => OpOutput<number> | Promise<OpOutput<number>>,
@@ -2509,11 +2614,12 @@ export type MockCommandHandlers = {
     notetypesClone: (args: { id: NotetypeId; newName: string }) => OpOutput<NotetypeId> | Promise<OpOutput<NotetypeId>>,
     notetypesRemove: (args: { id: NotetypeId }) => OpOutput<null> | Promise<OpOutput<null>>,
     notetypesChange: (args: { request: ChangeNotetypeRequest }) => OpOutput<null> | Promise<OpOutput<null>>,
+    notetypesChangeDefaults: (args: { oldNotetypeId: NotetypeId; newNotetypeId: NotetypeId }) => NotetypeChangeDefaults | Promise<NotetypeChangeDefaults>,
     notetypesCheckDraft: (args: { original: Notetype; draft: Notetype }) => NotetypeDraftCheck | Promise<NotetypeDraftCheck>,
     renderCard: (args: { cardId: CardId; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     renderNotePreview: (args: { note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     notetypesRenderPreview: (args: { notetype: Notetype; note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
-    renderCompareAnswer: (args: { expected: string; provided: string; options: TypeAnswerOptions }) => DiffToken[] | Promise<DiffToken[]>,
+    renderTypedAnswer: (args: { answerHtml: string; typed: string }) => TypedAnswer | Promise<TypedAnswer>,
     schedulerAnswerCard: (args: { answer: CardAnswer }) => OpOutput<AnswerResult> | Promise<OpOutput<AnswerResult>>,
     schedulerStates: (args: { cardId: CardId }) => SchedulingStates | Promise<SchedulingStates>,
     schedulerBuryOrSuspend: (args: { cardIds: CardId[]; mode: BuryOrSuspendMode }) => OpOutput<number> | Promise<OpOutput<number>>,
@@ -2530,10 +2636,11 @@ export type MockCommandHandlers = {
     schedulerFilteredEmpty: (args: { deckId: DeckId }) => OpOutput<null> | Promise<OpOutput<null>>,
     schedulerCustomStudyDefaults: (args: { deckId: DeckId }) => CustomStudyDefaults | Promise<CustomStudyDefaults>,
     schedulerCustomStudy: (args: { deckId: DeckId; request: CustomStudyRequest }) => OpOutput<null> | Promise<OpOutput<null>>,
-    schedulerFsrsComputeParams: (args: { scope: FsrsScope; ignoreBefore: string | null; jobId: number }) => ComputeParamsResponse | Promise<ComputeParamsResponse>,
-    schedulerFsrsEvaluate: (args: { scope: FsrsScope; params: (number | null)[]; jobId: number }) => FsrsEvaluation | Promise<FsrsEvaluation>,
+    schedulerFsrsComputeParams: (args: { request: FsrsTrainingRequest; jobId: number }) => ComputeParamsResponse | Promise<ComputeParamsResponse>,
+    schedulerFsrsEvaluate: (args: { request: FsrsTrainingRequest; params: (number | null)[]; jobId: number }) => FsrsEvaluation | Promise<FsrsEvaluation>,
+    schedulerFsrsInputs: () => DeckFsrsInputs[] | Promise<DeckFsrsInputs[]>,
     schedulerFsrsRecompute: (args: { scope: FsrsScope; jobId: number }) => OpOutput<number> | Promise<OpOutput<number>>,
-    schedulerFsrsReschedule: (args: { presetId: DeckConfigId; jobId: number }) => OpOutput<number> | Promise<OpOutput<number>>,
+    schedulerFsrsReschedule: (args: { before: DeckFsrsInputs[]; jobId: number }) => OpOutput<number> | Promise<OpOutput<number>>,
     schedulerFsrsSimulate: (args: { request: SimulateWorkloadRequest; jobId: number }) => WorkloadPoint[] | Promise<WorkloadPoint[]>,
     schedulerCustomScriptGet: () => string | Promise<string>,
     schedulerCustomScriptSet: (args: { script: string }) => OpOutput<null> | Promise<OpOutput<null>>,
@@ -2575,7 +2682,7 @@ export type MockCommandHandlers = {
     importCsv: (args: { path: string; metadata: CsvMetadata; jobId: number }) => OpOutput<ImportLog> | Promise<OpOutput<ImportLog>>,
     importColpkg: (args: { path: string; jobId: number }) => number | Promise<number>,
     exportApkg: (args: { outPath: string; options: ExportAnkiPackageOptions; jobId: number }) => number | Promise<number>,
-    exportColpkg: (args: { outPath: string; includeMedia: boolean; legacy: boolean; jobId: number }) => null | Promise<null>,
+    exportColpkg: (args: { outPath: string; includeMedia: boolean; legacy: boolean; jobId: number }) => string[] | Promise<string[]>,
     exportNoteCsv: (args: { outPath: string; options: ExportNoteCsvOptions; jobId: number | null }) => number | Promise<number>,
     exportBackupNow: () => string | null | Promise<string | null>,
     exportListBackups: () => BackupInfo[] | Promise<BackupInfo[]>,
@@ -2588,10 +2695,10 @@ export type MockCommandHandlers = {
     syncRegister: (args: { serverUrl: string; username: string; password: string }) => null | Promise<null>,
     syncWhoami: () => SyncIdentity | null | Promise<SyncIdentity | null>,
     syncFullSyncSummary: () => FullSyncSummary | Promise<FullSyncSummary>,
-    windowsOpen: (args: { window: WindowKind; deck: DeckId | null }) => null | Promise<null>,
+    windowsOpen: (args: { window: WindowKind; deck: DeckId | null; suggested: boolean }) => null | Promise<null>,
     windowsCloseSyncBackground: (args: { background: boolean }) => boolean | Promise<boolean>,
     windowsCancelQuit: () => null | Promise<null>,
-    windowsTarget: () => DeckId | null | Promise<DeckId | null>,
+    windowsTarget: () => WindowTarget | null | Promise<WindowTarget | null>,
 };
 
 /**
@@ -2675,6 +2782,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "media_tag_missing": return mockCommandHandler(mockHandlers.mediaTagMissing, "media_tag_missing", args);
             case "editor_carriers_remember": return mockCommandHandler(mockHandlers.editorCarriersRemember, "editor_carriers_remember", args);
             case "editor_carriers_known": return mockCommandHandler(mockHandlers.editorCarriersKnown, "editor_carriers_known", args);
+            case "editor_add_dropped_media": return mockCommandHandler(mockHandlers.editorAddDroppedMedia, "editor_add_dropped_media", args);
             case "maintenance_check_database": return mockCommandHandler(mockHandlers.maintenanceCheckDatabase, "maintenance_check_database", args);
             case "maintenance_empty_cards_report": return mockCommandHandler(mockHandlers.maintenanceEmptyCardsReport, "maintenance_empty_cards_report", args);
             case "maintenance_remove_empty_cards": return mockCommandHandler(mockHandlers.maintenanceRemoveEmptyCards, "maintenance_remove_empty_cards", args);
@@ -2701,11 +2809,12 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "notetypes_clone": return mockCommandHandler(mockHandlers.notetypesClone, "notetypes_clone", args);
             case "notetypes_remove": return mockCommandHandler(mockHandlers.notetypesRemove, "notetypes_remove", args);
             case "notetypes_change": return mockCommandHandler(mockHandlers.notetypesChange, "notetypes_change", args);
+            case "notetypes_change_defaults": return mockCommandHandler(mockHandlers.notetypesChangeDefaults, "notetypes_change_defaults", args);
             case "notetypes_check_draft": return mockCommandHandler(mockHandlers.notetypesCheckDraft, "notetypes_check_draft", args);
             case "render_card": return mockCommandHandler(mockHandlers.renderCard, "render_card", args);
             case "render_note_preview": return mockCommandHandler(mockHandlers.renderNotePreview, "render_note_preview", args);
             case "notetypes_render_preview": return mockCommandHandler(mockHandlers.notetypesRenderPreview, "notetypes_render_preview", args);
-            case "render_compare_answer": return mockCommandHandler(mockHandlers.renderCompareAnswer, "render_compare_answer", args);
+            case "render_typed_answer": return mockCommandHandler(mockHandlers.renderTypedAnswer, "render_typed_answer", args);
             case "scheduler_answer_card": return mockCommandHandler(mockHandlers.schedulerAnswerCard, "scheduler_answer_card", args);
             case "scheduler_states": return mockCommandHandler(mockHandlers.schedulerStates, "scheduler_states", args);
             case "scheduler_bury_or_suspend": return mockCommandHandler(mockHandlers.schedulerBuryOrSuspend, "scheduler_bury_or_suspend", args);
@@ -2724,6 +2833,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "scheduler_custom_study": return mockCommandHandler(mockHandlers.schedulerCustomStudy, "scheduler_custom_study", args);
             case "scheduler_fsrs_compute_params": return mockCommandHandler(mockHandlers.schedulerFsrsComputeParams, "scheduler_fsrs_compute_params", args);
             case "scheduler_fsrs_evaluate": return mockCommandHandler(mockHandlers.schedulerFsrsEvaluate, "scheduler_fsrs_evaluate", args);
+            case "scheduler_fsrs_inputs": return mockCommandHandler(mockHandlers.schedulerFsrsInputs, "scheduler_fsrs_inputs", args);
             case "scheduler_fsrs_recompute": return mockCommandHandler(mockHandlers.schedulerFsrsRecompute, "scheduler_fsrs_recompute", args);
             case "scheduler_fsrs_reschedule": return mockCommandHandler(mockHandlers.schedulerFsrsReschedule, "scheduler_fsrs_reschedule", args);
             case "scheduler_fsrs_simulate": return mockCommandHandler(mockHandlers.schedulerFsrsSimulate, "scheduler_fsrs_simulate", args);

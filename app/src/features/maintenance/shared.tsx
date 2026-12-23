@@ -67,16 +67,45 @@ export function Loading({ label, textClass = "text-fine" }: { label: string; tex
 }
 
 /** Error state; the developer message isn't shown (it's English-only and technical). */
-export function ErrorView({ error, onRetry }: { error: AppError; onRetry: () => void }) {
+export function ErrorView({
+  error,
+  body = STRINGS.common.errorBody,
+  onRetry,
+}: {
+  error: AppError;
+  /** What went wrong, when the tool can say more than the general sentence. */
+  body?: string | undefined;
+  onRetry: () => void;
+}) {
   return (
     <div role="alert" data-error-kind={error.kind}>
       <EmptyState
         size="inline"
         title={STRINGS.common.errorTitle}
-        description={STRINGS.common.errorBody}
+        description={body}
         action={<Button onClick={onRetry}>{STRINGS.common.retry}</Button>}
       />
     </div>
+  );
+}
+
+const MAX_FILES = 200;
+
+/** File names in a list box, the first 200. */
+export function FileNames({ label, files }: { label: string; files: readonly string[] }) {
+  return (
+    <ListBox label={label}>
+      {files.slice(0, MAX_FILES).map((f, i) => (
+        <li key={i} className="truncate px-3 py-1.5 font-mono text-reading text-label">
+          {f}
+        </li>
+      ))}
+      {files.length > MAX_FILES && (
+        <li className="px-3 py-1.5 text-fine text-label-2">
+          {STRINGS.checkMedia.more(files.length - MAX_FILES)}
+        </li>
+      )}
+    </ListBox>
   );
 }
 

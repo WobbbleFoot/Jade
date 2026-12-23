@@ -168,8 +168,14 @@ export const TABLE_HEADER_BUTTON =
 export const TABLE_RESIZE_HANDLE =
   "absolute inset-y-0 -end-1 z-10 w-2 cursor-col-resize touch-none after:absolute after:inset-y-1.5 after:start-1 after:w-(--hairline) after:bg-separator";
 
+/**
+ * A selected row without keyboard focus must not pass for a stripe (§3 Table): it takes the accent
+ * tint and a 3 px bar at its leading edge, which says it without colour too. 18 % is about the most
+ * the faintest labels can take in every theme (tokens.test.ts); on a grey accent the bar alone tells.
+ * The row is the bar's containing block (`contain-content`). Forced colours fill the row instead.
+ */
 export const TABLE_ROW =
-  "flex w-max min-w-full cursor-default data-alt:not-aria-selected:bg-fill-3 aria-selected:bg-fill-2 group-focus-within/table:aria-selected:bg-accent group-focus-within/table:aria-selected:text-accent-fg group-focus-visible/table:data-active:outline-2 group-focus-visible/table:data-active:-outline-offset-2 group-focus-visible/table:data-active:outline-focus-ring group-focus-visible/table:data-active:aria-selected:outline-accent-fg contain-content";
+  "flex w-max min-w-full cursor-default data-alt:not-aria-selected:bg-fill-3 aria-selected:bg-accent-text/18 aria-selected:before:absolute aria-selected:before:inset-y-0 aria-selected:before:start-0 aria-selected:before:w-0.75 aria-selected:before:bg-accent-text group-focus-within/table:aria-selected:before:hidden forced-colors:aria-selected:before:hidden group-focus-within/table:aria-selected:bg-accent group-focus-within/table:aria-selected:text-accent-fg group-focus-visible/table:data-active:outline-2 group-focus-visible/table:data-active:-outline-offset-2 group-focus-visible/table:data-active:outline-focus-ring group-focus-visible/table:data-active:aria-selected:outline-accent-fg contain-content";
 
 export const TABLE_ROW_DENSITY: Readonly<Record<TableDensity, string>> = {
   regular: "h-(--table-row-regular)",

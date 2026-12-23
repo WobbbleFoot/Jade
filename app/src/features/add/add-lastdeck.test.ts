@@ -116,6 +116,34 @@ describe("Add defaults from core's last-deck keys (ADD-LASTDECK-APP)", () => {
     expect(second.result.current.draft?.deckId).toBe(d1);
   });
 
+  it("a filtered current deck (after Custom Study): core's default deck, not the first by name", async () => {
+    const { nt1, prefs } = await fixture();
+    const added = await commands.decksAdd("Arabic");
+    if (added.status !== "ok") throw new Error("deck not added");
+    const arabic = added.data.output;
+    const session = await commands.schedulerCustomStudy(1004, { previewDays: 1 });
+    expect(session.status).toBe("ok");
+    const api: AddApi = {
+      ...commands,
+      // Core lists decks by name (storage/deck.rs): "Arabic" comes first.
+      decksGetAll: async () => {
+        const decks = await commands.decksGetAll();
+        return decks.status === "ok"
+          ? { ...decks, data: decks.data.toSorted((a, b) => a.name.localeCompare(b.name)) }
+          : decks;
+      },
+      configGetPreferences: () => ok({ ...prefs, addToCurrentDeck: true }),
+      notesFieldsCheck: () => ok("normal" as const),
+    };
+    const { result } = await mount(api);
+    const base = result.current.base;
+    if (base.state !== "ok") throw new Error("not loaded");
+    expect(base.data.decks[0]?.id).toBe(arabic);
+    await act(() => result.current.start(nt1));
+    // No reviewed card's home deck reaches this window: Default (rslib/src/adding.rs:55-71).
+    expect(result.current.draft?.deckId).toBe(1);
+  });
+
   it("adding writes no deck memory of its own (core records the last deck)", async () => {
     const { d1, nt1, prefs } = await fixture();
     const configSetJson = vi.fn(commands.configSetJson);

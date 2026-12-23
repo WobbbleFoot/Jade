@@ -1,11 +1,18 @@
 import { errorSentence } from "../../i18n/errors";
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import core from "../../../../crates/testkit/fixtures/browse/core_answers.json";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ToastViewport } from "../../design/primitives";
+import { toast } from "../../design/primitives/toast-store";
 import { renderThemed } from "../../design/testing";
-import { commands, type CustomStudyRequest, type FilteredDeckForUpdate } from "../../ipc/bindings";
+import {
+  type AppError,
+  commands,
+  type CustomStudyRequest,
+  type FilteredDeckForUpdate,
+} from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { FilteredApi } from "./api";
 import { CustomStudyDialog } from "./CustomStudyDialog";
@@ -57,7 +64,7 @@ describe("FilteredDeckSheet", () => {
     expect(saved).toEqual([]);
 
     await user.type(search, "is:due");
-    expect(await within(dialog).findByText("3 cards match")).toBeInTheDocument();
+    expect(await within(dialog).findByText("3 cards match.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Build" }));
     await waitFor(() => {
       expect(onSaved).toHaveBeenCalledWith(77);
@@ -102,6 +109,155 @@ describe("FilteredDeckSheet", () => {
     // CCR-32: the plain sentence is the description; the raw message sits under Details.
     expect(screen.getByText(errorSentence("Internal"))).toBeInTheDocument();
     expect(screen.getByText("Busy").closest("details")).not.toBeNull();
+  });
+});
+
+// PASS-B A3: Cancel used to be the only control while the form loaded, so it took the focus.
+describe("where the keyboard starts (Name, or the selected study type)", () => {
+  const cancel = () => screen.getByRole("button", { name: STRINGS.cancel });
+  /** Every element that gets the focus from here on. */
+  const focusLog = () => {
+    const seen: EventTarget[] = [];
+    const log = (e: FocusEvent) => {
+      if (e.target) seen.push(e.target);
+    };
+    document.addEventListener("focusin", log);
+    onTestFinished(() => {
+      document.removeEventListener("focusin", log);
+    });
+    return seen;
+  };
+  /** A sheet whose form waits for `arrive()`. */
+  const slowSheet = () => {
+    let arrive: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    const api: FilteredApi = {
+      ...commands,
+      schedulerFilteredGet: async (id) => {
+        await gate;
+        return commands.schedulerFilteredGet(id);
+      },
+    };
+    const onOpenChange = vi.fn();
+    renderThemed(<FilteredDeckSheet open onOpenChange={onOpenChange} deckId={0} api={api} />);
+    return { arrive, onOpenChange, user: userEvent.setup() };
+  };
+  const name = () => screen.findByRole("textbox", { name: STRINGS.sheet.name });
+
+  it("the filtered deck sheet starts on Name, and Cancel never has the focus", async () => {
+    const seen = focusLog();
+    renderThemed(<FilteredDeckSheet open onOpenChange={() => undefined} deckId={0} />);
+    const field = await name();
+    await waitFor(() => {
+      expect(field).toHaveFocus();
+    });
+    expect(seen).not.toContain(cancel());
+  });
+
+  it("a slow form: the sheet itself has the focus, then Name", async () => {
+    const seen = focusLog();
+    const { arrive } = slowSheet();
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => {
+      expect(dialog).toHaveFocus();
+    });
+    arrive();
+    const field = await name();
+    await waitFor(() => {
+      expect(field).toHaveFocus();
+    });
+    expect(seen).not.toContain(cancel());
+  });
+
+  it("a slow form leaves the focus where the user moved it", async () => {
+    const { arrive, user } = slowSheet();
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => {
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    });
+    if (document.activeElement !== cancel()) await user.tab();
+    expect(cancel()).toHaveFocus();
+    arrive();
+    await name();
+    expect(cancel()).toHaveFocus();
+  });
+
+  it("Escape and Cancel close the sheet while the form loads", async () => {
+    const { onOpenChange, user } = slowSheet();
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+    await user.click(cancel());
+    expect(onOpenChange).toHaveBeenCalledTimes(2);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("Retry after a failed load goes to Name", async () => {
+    let fail = true;
+    const api: FilteredApi = {
+      ...commands,
+      schedulerFilteredGet: (id) =>
+        fail
+          ? Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } })
+          : commands.schedulerFilteredGet(id),
+    };
+    renderThemed(<FilteredDeckSheet open onOpenChange={() => undefined} deckId={0} api={api} />);
+    const retry = await screen.findByRole("button", { name: STRINGS.common.retry });
+    fail = false;
+    await userEvent.click(retry);
+    const field = await name();
+    await waitFor(() => {
+      expect(field).toHaveFocus();
+    });
+  });
+
+  it("Custom Study starts on the selected study type, and Cancel never has the focus", async () => {
+    const seen = focusLog();
+    renderThemed(<CustomStudyDialog open onOpenChange={() => undefined} deckId={1} />);
+    const radio = await screen.findByRole("radio", { name: STRINGS.custom.kinds.newLimit });
+    expect(radio).toBeChecked();
+    await waitFor(() => {
+      expect(radio).toHaveFocus();
+    });
+    expect(seen).not.toContain(cancel());
+  });
+});
+
+describe("FilteredDeckSheet wording", () => {
+  // PASS-B A9: "After Good 0 min" read as "straight away".
+  it("says what a delay of 0 does, on each of the three fields", async () => {
+    const user = userEvent.setup();
+    renderThemed(<FilteredDeckSheet open onOpenChange={() => undefined} deckId={0} />);
+    await user.click(
+      await screen.findByRole("switch", { name: new RegExp(STRINGS.sheet.reschedule) }),
+    );
+    for (const label of [STRINGS.sheet.again, STRINGS.sheet.hard, STRINGS.sheet.good])
+      expect(screen.getByRole("textbox", { name: label })).toHaveAccessibleDescription(
+        "0 sends the card back to its own deck.",
+      );
+    expect(screen.getAllByText("0 sends the card back to its own deck.")).toHaveLength(1);
+  });
+
+  // PASS-B A10.
+  it("writes the match count and the limit as two sentences", async () => {
+    const api: FilteredApi = {
+      ...commands,
+      searchCards: () => ok(Array.from({ length: 214 }, (_, i) => i + 1)),
+    };
+    renderThemed(
+      <FilteredDeckSheet
+        open
+        onOpenChange={() => undefined}
+        deckId={0}
+        initialSearch="is:due"
+        api={api}
+      />,
+    );
+    expect(
+      await screen.findByText("214 cards match. Only the first 100 will be used."),
+    ).toBeInTheDocument();
   });
 });
 
@@ -246,6 +402,26 @@ describe("CustomStudyDialog", () => {
     ]);
   });
 
+  it("on a filtered deck it says to open a normal one, with nothing to retry", async () => {
+    setup({
+      schedulerCustomStudyDefaults: () =>
+        Promise.resolve({
+          status: "error",
+          error: {
+            kind: "InvalidInput",
+            message: "custom study needs a normal deck",
+            details: { reason: "normalDeckRequired" },
+          },
+        }),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
+    expect(
+      await within(dialog).findByText("Custom Study doesn’t work in a filtered deck"),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: STRINGS.common.retry })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "OK" })).toBeNull();
+  });
+
   it("keeps the dialog usable when core refuses", async () => {
     const { user, onApplied } = setup({
       schedulerCustomStudy: () =>
@@ -336,5 +512,84 @@ describe("CustomStudyDialog", () => {
       const { dialog } = await openCram();
       expect(dialog.querySelectorAll('[data-variant="primary"]')).toHaveLength(1);
     });
+  });
+});
+
+// BROWSE-WIRE #80. Core's replies, recorded from a real collection by
+// crates/core/tests/it/browse_core_answers.rs.
+describe("a filtered deck that would be empty", () => {
+  // Toasts live outside React, so one test's message would still show in the next.
+  afterEach(() => {
+    act(() => {
+      toast.dismiss();
+    });
+  });
+  const refuse = (error: unknown) => () =>
+    Promise.resolve({ status: "error" as const, error: error as AppError });
+  const viewport = <ToastViewport label="Notifications" closeLabel="Close" />;
+  const NO_DECK = "No cards matched, so no deck was built.";
+  const NOT_SAVED = "No cards matched, so nothing was saved.";
+
+  const customStudy = async (error: unknown) => {
+    const onOpenChange = vi.fn();
+    const api: FilteredApi = { ...commands, schedulerCustomStudy: refuse(error) };
+    renderThemed(
+      <>
+        <CustomStudyDialog open onOpenChange={onOpenChange} deckId={1} api={api} />
+        {viewport}
+      </>,
+    );
+    const user = userEvent.setup();
+    const forgot = await screen.findByRole("radio", { name: STRINGS.custom.kinds.forgot });
+    await user.click(forgot);
+    await user.click(screen.getByRole("button", { name: STRINGS.custom.applyBuild }));
+    return { onOpenChange, forgot };
+  };
+  const save = async (deckId: number, error: unknown) => {
+    const onOpenChange = vi.fn();
+    const got = await commands.schedulerFilteredGet(0);
+    if (got.status !== "ok") throw new Error("no filtered deck defaults in the mock");
+    const deck = { ...got.data, id: deckId };
+    const first = deck.config.searchTerms[0];
+    if (first) first.search = "is:suspended";
+    const api: FilteredApi = {
+      ...commands,
+      schedulerFilteredGet: () => ok(deck),
+      schedulerFilteredSave: refuse(error),
+    };
+    renderThemed(
+      <>
+        <FilteredDeckSheet open onOpenChange={onOpenChange} deckId={deckId} api={api} />
+        {viewport}
+      </>,
+    );
+    const label = deckId === 0 ? STRINGS.sheet.save : STRINGS.sheet.saveEdit;
+    await userEvent.click(await screen.findByRole("button", { name: label }));
+    return { onOpenChange };
+  };
+
+  it("Custom Study says no card matched and keeps the user's choice", async () => {
+    const { onOpenChange, forgot } = await customStudy(core.emptyCustomStudy.error);
+    expect((await screen.findAllByText(NO_DECK)).length).toBeGreaterThan(0);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(forgot).toBeChecked();
+  });
+
+  it("Custom Study keeps the general sentence for another refusal", async () => {
+    await customStudy(core.customStudyNameTaken.error);
+    expect((await screen.findAllByText(errorSentence("InvalidInput"))).length).toBeGreaterThan(0);
+    expect(screen.queryByText(NO_DECK)).toBeNull();
+  });
+
+  it("a new filtered deck: no deck was built", async () => {
+    const { onOpenChange } = await save(0, core.emptyFilteredSave.error);
+    expect((await screen.findAllByText(NO_DECK)).length).toBeGreaterThan(0);
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("an existing filtered deck: nothing was saved", async () => {
+    await save(5, core.emptyFilteredSave.error);
+    expect((await screen.findAllByText(NOT_SAVED)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(NO_DECK)).toBeNull();
   });
 });

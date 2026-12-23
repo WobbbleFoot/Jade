@@ -39,7 +39,7 @@ export interface RetentionTableProps {
 }
 
 const GROUPS = ["young", "mature", "total"] as const;
-const CELL = "px-2 py-1 text-end tabular-nums";
+const CELL = "px-1.5 py-1 text-end tabular-nums";
 /** A label with a tooltip hint: dotted underline in the tertiary label colour, help cursor. */
 const HINT =
   "cursor-help rounded-xs underline decoration-label-3 decoration-dotted underline-offset-4";

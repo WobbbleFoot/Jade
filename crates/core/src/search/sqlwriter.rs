@@ -175,8 +175,8 @@ pub(crate) fn build_query(
 }
 
 /// [`build_query`]; `notes_driven: false` turns off the notes-driven form (R53), so the
-/// differential tests can compare it with the join. It does not turn off the one-pass Due form
-/// ([`due_one_pass`]), which is needed for the order, not for speed; `one_pass_matches_join_rows`
+/// differential tests can compare it with the join. It does not turn off the one-pass form
+/// ([`is_one_pass`]), which is needed for the order, not for speed; `one_pass_matches_join_rows`
 /// compares its rows with the join's.
 pub(super) fn build_query_with(
     col: &Collection,
@@ -213,7 +213,7 @@ pub(super) fn build_query_with(
         from_clause(mode, order)
     );
     // NOTES-DUE-SORT-EXACT: in the one-pass forms the group holds every card of a matching
-    // note, so a note's Due key reads all its cards as in Anki.
+    // note, so a note's sort key reads all its cards as in Anki.
     match one_pass {
         Some(OnePassForm::Having) => {}
         Some(OnePassForm::MatchingNotes) => {
@@ -233,7 +233,6 @@ pub(super) fn build_query_with(
             sql.push_str(&any_card_matches(&writer));
         }
     }
-    let ranks = name_ranks(col, order)?;
     let order_sql = match order {
         SearchOrder::Filtered(filtered)
             if mode == SearchMode::Cards
@@ -245,12 +244,7 @@ pub(super) fn build_query_with(
                 .map_or(0.9, |c| c.inner.desired_retention);
             fsrs_filtered_order(&mut writer, *filtered, default_dr)
         }
-        _ => order_clause(
-            order,
-            mode,
-            (writer.timing.days_elapsed, writer.timing.now.0),
-            ranks.as_deref(),
-        ),
+        _ => order_clause(order, mode, &SortContext::new(col, order, writer.timing)?),
     };
     if !order_sql.is_empty() {
         sql.push_str(" ORDER BY ");
@@ -278,15 +272,34 @@ fn notes_driven_order(order: &SearchOrder) -> Option<&'static str> {
     }
 }
 
-/// Notes mode sorted by Due over a search that filters cards: the one-pass form
-/// (NOTES-DUE-SORT-EXACT). The joined form groups only the matched cards, so its Due key
-/// would miss a note's unmatched due cards; with no card filter (the empty search, `deck:*`,
-/// notes-only terms) every card of a matching note is in its group and the join is exact.
-fn due_one_pass(mode: SearchMode, column: BrowserColumn, writer: &SqlWriter<'_>) -> bool {
-    mode == SearchMode::Notes && column == BrowserColumn::Due && writer.cards_filtered
+/// Whether notes mode sorts `column` by a value over all the note's cards, as its cell shows and
+/// as Anki's `note_*_order.sql` tables do (anki-ref `rslib/src/search/mod.rs:417-433`): the
+/// earliest due, a sum, an average, the latest change, the number of decks or the card count.
+fn whole_note_key(column: BrowserColumn) -> bool {
+    matches!(
+        column,
+        BrowserColumn::Deck
+            | BrowserColumn::Due
+            | BrowserColumn::Interval
+            | BrowserColumn::Ease
+            | BrowserColumn::Stability
+            | BrowserColumn::Retrievability
+            | BrowserColumn::Reps
+            | BrowserColumn::Lapses
+            | BrowserColumn::CardModified
+            | BrowserColumn::CardCount
+    )
 }
 
-/// How a one-pass Due search keeps the notes with a matching card. Both forms give the same
+/// Notes mode sorted by a [`whole_note_key`] over a search that filters cards: the one-pass form
+/// (NOTES-DUE-SORT-EXACT, BROWSER-SORT). The joined form groups only the matched cards, so the
+/// key would miss a note's unmatched cards; with no card filter (the empty search, `deck:*`,
+/// notes-only terms) every card of a matching note is in its group and the join is exact.
+fn is_one_pass(mode: SearchMode, column: BrowserColumn, writer: &SqlWriter<'_>) -> bool {
+    mode == SearchMode::Notes && whole_note_key(column) && writer.cards_filtered
+}
+
+/// How a one-pass search keeps the notes with a matching card. Both forms give the same
 /// rows; they differ in cost (NOTES-DUE-SORT-EXACT r2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OnePassForm {
@@ -392,7 +405,7 @@ fn template_pairs_forced() -> bool {
     false
 }
 
-/// The one-pass form for this search, `None` when it is not one-pass ([`due_one_pass`]).
+/// The one-pass form for this search, `None` when it is not one-pass ([`is_one_pass`]).
 /// Counts the matching cards up to the dense threshold. It counts only the matched cards, not
 /// every card of their notes that the `IN` form reads: on multi-card notes `IN` can read more
 /// (`card:1` on 2-card notes reads them all), but an exact count of those cost more than the
@@ -406,7 +419,7 @@ fn one_pass_form(
     column: BrowserColumn,
     writer: &SqlWriter<'_>,
 ) -> Result<Option<OnePassForm>> {
-    if !due_one_pass(mode, column, writer) {
+    if !is_one_pass(mode, column, writer) {
         return Ok(None);
     }
     #[cfg(test)]
@@ -465,7 +478,7 @@ fn notes_with_matching_card(writer: &SqlWriter<'_>) -> String {
 }
 
 /// `deck:*`: every deck, written as `true` ([`SqlWriter::write_deck`]), so it filters no
-/// card ([`due_one_pass`]).
+/// card ([`is_one_pass`]).
 fn is_every_deck(deck: &str) -> bool {
     deck == "*"
 }
@@ -504,14 +517,15 @@ pub(crate) struct OrderTerm {
     pub(crate) expr: String,
     /// Compared `COLLATE NOCASE` (the sort field, as Anki).
     pub(crate) nocase: bool,
-    /// May be `NULL` (the `cards.data` keys, the notes-mode Due key); SQLite sorts `NULL`
-    /// first ascending.
+    /// May be `NULL` (the `cards.data` keys, the notes-mode Due and average keys); SQLite sorts
+    /// `NULL` first ascending.
     pub(crate) nullable: bool,
     /// Descending only: on the rows whose first term (`terms[0]`, nullable) is `NULL`, this
     /// integer term is negated, so those rows sort by it ascending. Set only on the notes-mode
-    /// Due id tie-break (NOTES-DUE-SORT-EXACT): Anki leaves the order of the notes with no due
-    /// card to SQLite's sorter, which on the bundled SQLite lists them in ascending id order
-    /// (checked against a port of Anki's query on that build only; ANALYSIS §17).
+    /// id tie-break of a nullable [`whole_note_key`] (NOTES-DUE-SORT-EXACT, BROWSER-SORT): Anki
+    /// leaves the order of the notes with no such card to SQLite's sorter, which on the bundled
+    /// SQLite lists them in ascending id order (checked against a port of Anki's query on that
+    /// build only; ANALYSIS §17).
     pub(crate) flip_desc_when_null: bool,
 }
 
@@ -602,13 +616,8 @@ pub(crate) fn build_keyed_query(
         column,
         reverse: false,
     };
-    let ranks = name_ranks(col, &order)?;
-    let terms = column_order_terms(
-        column,
-        mode,
-        (writer.timing.days_elapsed, writer.timing.now.0),
-        ranks.as_deref(),
-    );
+    let ctx = SortContext::new(col, &order, writer.timing)?;
+    let terms = column_order_terms(column, mode, &ctx);
     let mut head = format!("SELECT {} AS id", id_column(mode));
     for (i, term) in terms.iter().enumerate() {
         let _ = write!(head, ", {} AS k{i}", term.expr);
@@ -631,7 +640,7 @@ pub(crate) fn build_keyed_query(
         having,
         group_key: writer.notes_group_key(),
         args: writer.args,
-        computed_keys: ranks.is_some() || terms.iter().any(|t| t.nullable),
+        computed_keys: ctx.rank.is_some() || terms.iter().any(|t| t.nullable),
         terms,
     })
 }
@@ -647,7 +656,7 @@ struct SqlWriter<'a> {
     /// Some term reads a cards column, or is `true` ([`term_side`]).
     cards_referenced: bool,
     /// Some term reads a cards column and is not the whole collection, so it may match only
-    /// some of a note's cards ([`due_one_pass`]).
+    /// some of a note's cards ([`is_one_pass`]).
     cards_filtered: bool,
     /// `ignoreAccentsInSearch` (read once per query): unqualified text, `sc:` and `w:` compare
     /// with combining marks stripped from both sides (anki-ref `rslib/src/search/sqlwriter.rs:
@@ -1413,16 +1422,18 @@ impl<'a> SqlWriter<'a> {
             StateKind::New => write!(self.sql, "c.type = 0"),
             StateKind::Review => write!(self.sql, "c.type IN (2, 3)"),
             StateKind::Learning => {
-                write!(self.sql, "c.queue IN ({QUEUE_LEARN}, {QUEUE_DAY_LEARN})")
+                // By type, as Anki (sqlwriter.rs:470-475): suspending or burying changes only the
+                // queue, so such a card is still learning.
+                write!(self.sql, "c.type IN (1, 3)")
             }
             StateKind::Due => {
                 let learn_cutoff = self.timing.now.0 + i64::from(self.col.learn_ahead_secs()?);
+                // The current `due`, also in a filtered deck (Anki, sqlwriter.rs:483-497);
+                // `prop:due` reads the original one.
                 write!(
                     self.sql,
-                    "(c.queue IN ({QUEUE_REVIEW}, {QUEUE_DAY_LEARN}) AND \
-                     (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END) <= {today}) OR \
-                     (c.queue IN ({QUEUE_LEARN}, {QUEUE_PREVIEW}) AND \
-                     (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END) <= {learn_cutoff})"
+                    "(c.queue IN ({QUEUE_REVIEW}, {QUEUE_DAY_LEARN}) AND c.due <= {today}) OR \
+                     (c.queue IN ({QUEUE_LEARN}, {QUEUE_PREVIEW}) AND c.due <= {learn_cutoff})"
                 )
             }
             StateKind::Suspended => write!(self.sql, "c.queue = {QUEUE_SUSPENDED}"),
@@ -1469,7 +1480,7 @@ impl<'a> SqlWriter<'a> {
                 write!(self.sql, "c.factor {o} {factor}").ok();
             }
             PropertyKind::Position(pos) => {
-                write!(self.sql, "(c.type = 0 AND c.due {o} {pos})").ok();
+                write!(self.sql, "(c.type = 0 AND {HOME_DUE} {o} {pos})").ok();
             }
             PropertyKind::Rated(days, ease) => self.write_rated(op, i64::from(*days), *ease),
             PropertyKind::Stability(s) => {
@@ -1480,18 +1491,14 @@ impl<'a> SqlWriter<'a> {
                 let stored = d * 9.0 + 1.0;
                 write!(self.sql, "{} {o} {stored}", data_expr("d")).ok();
             }
-            PropertyKind::Retrievability(r) => {
-                // Anki: `extract_fsrs_retrievability(...)`; NULL (no memory state) never matches.
-                let days = self.arg(self.timing.days_elapsed.to_string());
-                let next_day_at = self.arg(self.timing.next_day_at.0.to_string());
-                let now = self.arg(self.timing.now.0.to_string());
-                let value = self.arg(r.to_string());
+            PropertyKind::Retrievability(value) => {
+                // Anki (sqlwriter.rs:436-447): false for a new card, so `-prop:r` keeps it; NULL
+                // (a studied card with no memory state) never matches, negated or not.
+                let r = retrievability_expr("extract_fsrs_retrievability", &self.timing);
+                let value = self.arg(value.to_string());
                 write!(
                     self.sql,
-                    "extract_fsrs_retrievability(c.data, \
-                     CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END, c.ivl, \
-                     CAST({days} AS INTEGER), CAST({next_day_at} AS INTEGER), \
-                     CAST({now} AS INTEGER)) {o} CAST({value} AS REAL)"
+                    "CASE WHEN c.type = 0 THEN false ELSE {r} {o} CAST({value} AS REAL) END"
                 )
                 .ok();
             }
@@ -1558,6 +1565,19 @@ pub(super) fn term_side(node: &SearchNode) -> TermSide {
 /// A top-level key of `cards.data` (`NULL` when the column is not valid JSON).
 fn data_expr(key: &str) -> String {
     format!("(CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.{key}') END)")
+}
+
+/// The due a card has at home: `odue` while it is in a filtered deck.
+const HOME_DUE: &str = "(CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END)";
+
+/// `function` over the card's data, home due and interval: its retrievability now, `NULL`
+/// without a memory state (Anki, `rslib/src/search/mod.rs:381-388`). The timing values are
+/// integers, so they are inlined.
+fn retrievability_expr(function: &str, timing: &SchedTimingToday) -> String {
+    format!(
+        "{function}(c.data, {HOME_DUE}, c.ivl, {}, {}, {})",
+        timing.days_elapsed, timing.next_day_at.0, timing.now.0
+    )
 }
 
 /// A key of the custom-data object (`cd`, itself JSON text inside `cards.data`); `path` is the
@@ -1659,17 +1679,31 @@ fn case_insensitive_regex(body: &str) -> Regex {
     Regex::new(&format!("(?is){body}")).unwrap_or_else(|_| crate::text::regex(r"[^\s\S]"))
 }
 
+/// What the sort keys read besides the row, loaded once per query.
+pub(super) struct SortContext {
+    pub(super) timing: SchedTimingToday,
+    /// FSRS is on, so the Ease column shows the difficulty.
+    pub(super) fsrs: bool,
+    /// The Deck / Notetype rank expression ([`name_ranks`]).
+    pub(super) rank: Option<String>,
+}
+
+impl SortContext {
+    fn new(col: &Collection, order: &SearchOrder, timing: SchedTimingToday) -> Result<Self> {
+        Ok(Self {
+            timing,
+            fsrs: col.get_bool(crate::config::BoolKey::Fsrs)?,
+            rank: name_ranks(col, order)?,
+        })
+    }
+}
+
 /// The `ORDER BY` body for `order` (empty: database order).
-pub(super) fn order_clause(
-    order: &SearchOrder,
-    mode: SearchMode,
-    (today, now): (u32, i64),
-    rank: Option<&str>,
-) -> String {
+pub(super) fn order_clause(order: &SearchOrder, mode: SearchMode, ctx: &SortContext) -> String {
     match order {
         SearchOrder::None => String::new(),
         SearchOrder::Column { column, reverse } => {
-            let terms = column_order_terms(*column, mode, (today, now), rank);
+            let terms = column_order_terms(*column, mode, ctx);
             let dir = if *reverse { " DESC" } else { " ASC" };
             terms
                 .iter()
@@ -1689,13 +1723,12 @@ pub(super) fn order_clause(
                 .join(", ")
         }
         SearchOrder::Filtered(order) => match mode {
-            SearchMode::Cards => filtered_order(*order, today, now),
+            SearchMode::Cards => filtered_order(*order, ctx.timing.days_elapsed, ctx.timing.now.0),
             SearchMode::Notes => "n.id".to_string(),
         },
     }
 }
 
-/// Per-column sort terms (cards mode as Anki; notes mode aggregates card columns).
 /// For the Deck / Notetype columns: a `CASE id WHEN … THEN rank` expression ranking ids by
 /// unicase name, computed once in Rust (a per-row `COLLATE unicase` subquery made a 200k-card
 /// sort take seconds). Ids are integers from the collection, so inlining them is safe.
@@ -1739,7 +1772,7 @@ fn name_ranks(col: &Collection, order: &SearchOrder) -> Result<Option<String>> {
 /// Notes mode: the earliest key over all the note's cards that are not new, filtered or
 /// suspended/buried, `NULL` when none is (Anki note_due_order.sql, mod.rs:430-433). The MIN
 /// reads the grouped cards, so a search that filters cards takes the one-pass form
-/// ([`due_one_pass`]), which groups every card of the notes with a matching card: the key is
+/// ([`is_one_pass`]), which groups every card of the notes with a matching card: the key is
 /// Anki's exactly (NOTES-DUE-SORT-EXACT). Descending, the notes with no key come last in
 /// ascending id order (the id tie-break's `flip_desc_when_null`): Anki leaves their order to
 /// SQLite's sorter, and that is the order a port of its query gives on the bundled SQLite
@@ -1764,23 +1797,41 @@ fn due_order_term(mode: SearchMode, today: u32, now: i64) -> OrderTerm {
     }
 }
 
+/// Per-column sort terms: the value the column's cell shows. Cards mode as Anki
+/// (`card_order_from_sort_column`, anki-ref `rslib/src/search/mod.rs:355-391`). Notes mode
+/// aggregates over the note's cards as Anki's `note_*_order.sql` (BROWSER-SORT): the sum of reps
+/// and lapses, the average interval of its review and relearning cards, the average ease of its
+/// studied cards, the latest change; Deck by the number of decks, then by name. Anki has no notes-mode sort for the FSRS columns; Jade
+/// shows their average over the studied cards and sorts by it. The FSRS keys use the Rust
+/// functions of `sqlfuncs.rs`, which cost less per card than SQLite's JSON functions or a full
+/// `CardData` parse.
 fn column_order_terms(
     column: BrowserColumn,
     mode: SearchMode,
-    (today, now): (u32, i64),
-    rank: Option<&str>,
+    ctx: &SortContext,
 ) -> Vec<OrderTerm> {
-    let card = |expr: &str| -> OrderTerm {
+    let timing = &ctx.timing;
+    let rank = ctx.rank.as_deref();
+    // `func` over the note's cards in notes mode, the card's own value in cards mode.
+    let over = |func: &str, expr: &str| -> OrderTerm {
         OrderTerm::new(match mode {
             SearchMode::Cards => expr.to_string(),
-            SearchMode::Notes => format!("MIN({expr})"),
+            SearchMode::Notes => format!("{func}({expr})"),
         })
     };
-    let nullable_card = |key: &str| -> OrderTerm {
-        OrderTerm {
+    let card = |expr: &str| over("MIN", expr);
+    // The average over the note's cards of the given types, `NULL` when it has none.
+    let average = |types: &str, expr: &str| OrderTerm {
+        nullable: true,
+        ..OrderTerm::new(format!("AVG(CASE WHEN {types} THEN {expr} END)"))
+    };
+    // A key that may be `NULL`: the card's own, or the average over the studied cards.
+    let memory = |expr: &str| match mode {
+        SearchMode::Cards => OrderTerm {
             nullable: true,
-            ..card(&data_expr(key))
-        }
+            ..OrderTerm::new(expr)
+        },
+        SearchMode::Notes => average("c.type != 0", expr),
     };
     let mut terms: Vec<OrderTerm> = match column {
         // Anki's browser sorts the sort field `collate nocase` (ASCII case folding).
@@ -1792,31 +1843,54 @@ fn column_order_terms(
             card("c.ord"),
         ],
         BrowserColumn::Question | BrowserColumn::Answer => vec![],
-        BrowserColumn::Deck => vec![card(rank.unwrap_or("c.did"))],
-        BrowserColumn::Due => vec![due_order_term(mode, today, now)],
-        BrowserColumn::Interval => vec![card("c.ivl")],
-        BrowserColumn::Ease => vec![card("(c.type = 0)"), card("c.factor")],
-        BrowserColumn::Stability | BrowserColumn::Retrievability => vec![nullable_card("s")],
-        BrowserColumn::Reps => vec![card("c.reps")],
-        BrowserColumn::Lapses => vec![card("c.lapses")],
+        BrowserColumn::Deck => {
+            let name = card(rank.unwrap_or("c.did"));
+            match mode {
+                SearchMode::Cards => vec![name],
+                // As the cell: "(2)" for two decks, else the name (Anki note_decks_order.sql).
+                SearchMode::Notes => vec![OrderTerm::new("COUNT(DISTINCT c.did)"), name],
+            }
+        }
+        BrowserColumn::Due => vec![due_order_term(mode, timing.days_elapsed, timing.now.0)],
+        BrowserColumn::Interval => vec![match mode {
+            SearchMode::Cards => OrderTerm::new("c.ivl"),
+            SearchMode::Notes => average("c.type IN (2, 3)", "c.ivl"),
+        }],
+        // Anki's Difficulty column with FSRS on, its Ease column otherwise.
+        BrowserColumn::Ease if ctx.fsrs => vec![memory("fsrs_variable(c.data, 'd')")],
+        BrowserColumn::Ease => match mode {
+            SearchMode::Cards => vec![card("(c.type = 0)"), card("c.factor")],
+            SearchMode::Notes => vec![average("c.type != 0", "c.factor")],
+        },
+        BrowserColumn::Stability => vec![memory("fsrs_variable(c.data, 's')")],
+        BrowserColumn::Retrievability => {
+            vec![memory(&retrievability_expr("fsrs_retrievability", timing))]
+        }
+        BrowserColumn::Reps => vec![over("SUM", "c.reps")],
+        BrowserColumn::Lapses => vec![over("SUM", "c.lapses")],
         BrowserColumn::CardCreated => vec![OrderTerm::new("n.id"), card("c.ord")],
-        BrowserColumn::CardModified => vec![card("c.mod")],
+        BrowserColumn::CardModified => vec![over("MAX", "c.mod")],
         BrowserColumn::NoteModified => vec![OrderTerm::new("n.mod")],
         BrowserColumn::Notetype => vec![OrderTerm::new(rank.unwrap_or("n.mid"))],
         BrowserColumn::Template => vec![OrderTerm::new("n.mid"), card("c.ord")],
         BrowserColumn::Tags => vec![OrderTerm::new("n.tags")],
         BrowserColumn::Position => vec![card("(c.type != 0)"), card("c.due")],
         BrowserColumn::Flag => vec![card("(c.flags & 7)")],
-        BrowserColumn::OriginalPosition => vec![nullable_card("pos")],
+        BrowserColumn::OriginalPosition => vec![OrderTerm {
+            nullable: true,
+            ..card(&data_expr("pos"))
+        }],
         BrowserColumn::CardCount => match mode {
             SearchMode::Cards => vec![],
             SearchMode::Notes => vec![OrderTerm::new("COUNT(c.id)")],
         },
     };
-    // Stable tie-break. Notes by Due, descending: the notes with no due card (key `NULL`) keep
-    // ascending id order, the order Anki's query gives on the bundled SQLite (ANALYSIS §17).
-    let flip = column == BrowserColumn::Due && mode == SearchMode::Notes;
-    debug_assert!(!flip || terms.get(FLIP_KEY).is_some_and(|t| t.nullable));
+    // Stable tie-break. Notes mode, descending: the notes with no card that has the value (key
+    // `NULL`) keep ascending id order, the order Anki's query gives on the bundled SQLite
+    // (ANALYSIS §17).
+    let flip = mode == SearchMode::Notes
+        && whole_note_key(column)
+        && terms.get(FLIP_KEY).is_some_and(|t| t.nullable);
     terms.push(OrderTerm {
         flip_desc_when_null: flip,
         ..OrderTerm::new(id_column(mode))

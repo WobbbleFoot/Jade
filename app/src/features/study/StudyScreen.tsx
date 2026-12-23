@@ -7,7 +7,8 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { toast } from "../../design/primitives/toast-store";
-import { type CardId, commands } from "../../ipc/bindings";
+import { type CardId, commands, type DeckId, type QueuedCard } from "../../ipc/bindings";
+import { useOpApplied } from "../../ipc/queries";
 import { openWindow } from "../../platform/windows";
 import { useAppSettings } from "../settings/AppSettings";
 import type { EditNoteApi } from "../editor/EditNoteSheet";
@@ -43,6 +44,27 @@ export interface StudyScreenProps {
    * or once Study goes.
    */
   onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
+  /** An undo or redo made another deck current (it undid a Custom Study build): study that one. */
+  onCurrentDeckChanged?: (() => void) | undefined;
+  /**
+   * How many times Custom Study has raised today's limits. When it goes up on the end screen the
+   * session asks for cards again; mid-session the card on show stays.
+   */
+  limitsRaised?: number | undefined;
+}
+
+/** The deck a card belongs to: its original deck while a filtered deck borrows it. */
+function homeDeck(queued: QueuedCard | undefined): DeckId | null {
+  if (!queued) return null;
+  const { originalDeckId, deckId } = queued.card;
+  return originalDeckId === 0 ? deckId : originalDeckId;
+}
+
+/** `id` when it is a normal deck; null for a filtered, missing or unreadable one. */
+async function normalDeck(id: DeckId | null): Promise<DeckId | null> {
+  if (id === null) return null;
+  const deck = await commands.decksGet(id);
+  return deck.status === "ok" && deck.data?.kind.normal ? id : null;
 }
 
 export function StudyScreen({
@@ -53,6 +75,8 @@ export function StudyScreen({
   makeSandbox,
   endApi = commands,
   onStudyDeck,
+  onCurrentDeckChanged,
+  limitsRaised = 0,
 }: StudyScreenProps) {
   const [{ session, customizer, scope: firstScope, setScope, reread, editApi }] = useState(() => {
     let scope = peekStudyScope();
@@ -115,6 +139,12 @@ export function StudyScreen({
   });
   const [scope, showScope] = useState(firstScope);
   useConfigChanged(reread);
+  // Deck Options (its own window) or an Undo in another window: the queue is stale, and the deck's
+  // options with it (another preset chosen for the deck says `studyQueues` as well). This window's
+  // answers say `studyQueues` too, and its other changes restart the session themselves.
+  useOpApplied((changes, _op, own) => {
+    if (!own && (changes.deckConfig || changes.studyQueues)) void session.refreshQueue();
+  });
   // The sitting's start, asked once as Study opens (before the first queue read, never waited
   // for); Keep going keeps it, so the end screen counts the whole sitting.
   const mark = useRef<Promise<number | null>>(Promise.resolve(null));
@@ -146,6 +176,11 @@ export function StudyScreen({
     },
     [onStudyDeck],
   );
+  const followCurrentDeck = async () => {
+    if (scope === "collection") return;
+    const [studied, now] = await Promise.all([deckRead.current, readCurrentDeck(endApi)]);
+    if (now !== null && now !== studied) onCurrentDeckChanged?.();
+  };
   useEffect(() => {
     resetStudyScope();
     void session.start();
@@ -168,8 +203,19 @@ export function StudyScreen({
   // Kept after it closes (`open: false`) so the sheet can play its exit and Base UI puts focus back
   // where it was; the next open replaces the card.
   const [info, setInfo] = useState<{ cardId: CardId; open: boolean } | null>(null);
+  // Options is for the card's own deck. With no card on screen: the studied deck, or the last
+  // answered card's when that is the whole collection or a filtered deck (it has no options).
   const openDeckOptions = () => {
-    openWindow("deckOptions").catch(() => {
+    const open = async () => {
+      const { current, history } = session.getSnapshot();
+      const target =
+        homeDeck(current?.queued) ??
+        (await normalDeck(scope === "collection" ? null : await deckRead.current)) ??
+        homeDeck(history.at(-1));
+      if (target === null) toast.show({ title: STUDY_STRINGS.actions.optionsNeedDeck });
+      else await openWindow("deckOptions", target);
+    };
+    open().catch(() => {
       toast.show({ title: STUDY_STRINGS.actions.windowFailed, kind: "error" });
     });
   };
@@ -196,6 +242,12 @@ export function StudyScreen({
     void session.start();
     return true;
   };
+  const raisesSeen = useRef(limitsRaised);
+  useEffect(() => {
+    if (raisesSeen.current === limitsRaised) return;
+    raisesSeen.current = limitsRaised;
+    if (session.getSnapshot().phase === "done") void session.start();
+  }, [session, limitsRaised]);
   // Settings › Study, as saved in the collection (this session or an earlier one).
   const { ui, prefs } = useAppSettings();
   return (
@@ -209,6 +261,7 @@ export function StudyScreen({
           setInfo({ cardId, open: true });
         }}
         onDeckOptions={openDeckOptions}
+        onReverted={() => void followCurrentDeck()}
         {...(onExit ? { onExit } : {})}
         twoButton={ui.twoButtonMode}
         showTimer={ui.showTimer}

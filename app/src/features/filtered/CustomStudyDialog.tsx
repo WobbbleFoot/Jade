@@ -19,7 +19,15 @@ import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import type { AppError, CramKind, CustomStudyDefaults, DeckId } from "../../ipc/bindings";
 import { defaultApi, type FilteredApi } from "./api";
-import { amountRange, buildsDeck, requestOf, type CustomForm, type StudyKind } from "./model";
+import { FormBody } from "./FormBody";
+import {
+  amountRange,
+  buildsDeck,
+  isEmptyBuild,
+  requestOf,
+  type CustomForm,
+  type StudyKind,
+} from "./model";
 import { errorSentence } from "../../i18n/errors";
 import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { STRINGS } from "./strings";
@@ -44,6 +52,16 @@ type Load =
 
 export function CustomStudyDialog(props: CustomStudyDialogProps) {
   return props.open ? <Body {...props} /> : null;
+}
+
+/** Core refuses a filtered deck (as the reference does), such as the session Custom Study built. */
+function needsNormalDeck({ details }: AppError): boolean {
+  return (
+    typeof details === "object" &&
+    details !== null &&
+    !Array.isArray(details) &&
+    details["reason"] === "normalDeckRequired"
+  );
 }
 
 const initialAmount = (kind: StudyKind, d: CustomStudyDefaults): number =>
@@ -103,7 +121,11 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
     try {
       const r = await api.schedulerCustomStudy(deckId, requestOf(form));
       if (r.status === "error") {
-        toast.show({ title: S.failed, description: errorSentence(r.error.kind), kind: "error" });
+        toast.show({
+          title: S.failed,
+          description: isEmptyBuild(r.error) ? S.emptyResult : errorSentence(r.error.kind),
+          kind: "error",
+        });
         return;
       }
       onOpenChange(false);
@@ -118,7 +140,9 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
   };
 
   let body: React.ReactNode;
-  if (load.state === "error") {
+  if (load.state === "error" && needsNormalDeck(load.error)) {
+    body = <EmptyState {...S.normalDeckRequired} />;
+  } else if (load.state === "error") {
     body = (
       <EmptyState
         title={S.loadFailed}
@@ -154,7 +178,7 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
       form.kind === "newLimit" ? defaults.availableNew : defaults.availableReview,
     );
     body = (
-      <div className="flex flex-col gap-4">
+      <FormBody first='[role="radio"][aria-checked="true"]'>
         <RadioGroup<StudyKind>
           value={form.kind}
           label={S.studyType}
@@ -212,7 +236,7 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
             />
           </>
         )}
-      </div>
+      </FormBody>
     );
   }
 
@@ -222,6 +246,7 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
       onOpenChange={onOpenChange}
       title={S.title}
       description={S.description}
+      initialFocus="surface"
       footer={
         <>
           <DialogClose>

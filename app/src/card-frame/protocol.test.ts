@@ -1,6 +1,7 @@
 // ADR-0006: the postMessage protocol is versioned and schema-validated on both sides.
 import {
   MAX_FRAME_HEIGHT,
+  hasMath,
   parseFrameMessage,
   parseHostMessage,
   sanitizeCardColors,
@@ -56,6 +57,22 @@ describe("parseHostMessage", () => {
     expect(
       parseHostMessage({ v: 1, type: "render", payload: { ...payload, ...patch } }),
     ).toBeNull();
+  });
+
+  // STUDY-WIRE C1: Replay may carry the question's and the answer's audio together.
+  it("audio:replay takes a valid playlist or none; a bad one drops the message", () => {
+    const avTags = [{ kind: "sound", filename: "a.mp3" }];
+    expect(parseHostMessage({ v: 1, type: "audio:replay" })).toEqual({
+      v: 1,
+      type: "audio:replay",
+    });
+    expect(parseHostMessage({ v: 1, type: "audio:replay", avTags, extra: 1 })).toEqual({
+      v: 1,
+      type: "audio:replay",
+      avTags,
+    });
+    for (const bad of ["a.mp3", [{ kind: "sound" }], [{ kind: "video", filename: "a" }]])
+      expect(parseHostMessage({ v: 1, type: "audio:replay", avTags: bad })).toBeNull();
   });
 
   it("strips extra fields from control messages", () => {
@@ -134,6 +151,53 @@ describe("render colours (STUDY-CARD-THEME)", () => {
   });
 });
 
+describe("type-in box (STUDY-WIRE)", () => {
+  it("accepts a focus request and keeps nothing else from it", () => {
+    expect(parseHostMessage({ v: 1, type: "focus", extra: "x" })).toEqual({ v: 1, type: "focus" });
+  });
+
+  it("is host to frame only: a card cannot ask the host for it", () => {
+    expect(parseFrameMessage({ v: 1, type: "focus" })).toBeNull();
+  });
+
+  it("keeps a boolean keepTyped and drops anything else, never the render", () => {
+    const keep = parseHostMessage({
+      v: 1,
+      type: "render",
+      payload: { ...payload, keepTyped: true },
+    });
+    expect(keep).toEqual({ v: 1, type: "render", payload: { ...payload, keepTyped: true } });
+    const bad = parseHostMessage({ v: 1, type: "render", payload: { ...payload, keepTyped: 1 } });
+    expect(bad).toEqual({ v: 1, type: "render", payload });
+  });
+});
+
+describe("formulas (MATHJAX)", () => {
+  it.each([
+    ["a \\(x^2\\) b", true],
+    ["\\[x\ny\\]", true],
+    ["\\) then \\(", false],
+    ["\\(x\\]", false],
+    ["f(x) [y] $z$", false],
+    ["", false],
+  ])("hasMath(%j) is %s", (html, expected) => {
+    expect(hasMath(html)).toBe(expected);
+  });
+
+  it("stays fast on a card full of unclosed openers", () => {
+    const start = performance.now();
+    expect(hasMath("\\(\\[".repeat(250_000))).toBe(false);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  it("keeps a boolean mathAhead and drops anything else, never the render", () => {
+    const read = (mathAhead: unknown) =>
+      parseHostMessage({ v: 1, type: "render", payload: { ...payload, mathAhead } });
+    expect(read(true)).toEqual({ v: 1, type: "render", payload: { ...payload, mathAhead: true } });
+    expect(read("yes")).toEqual({ v: 1, type: "render", payload });
+  });
+});
+
 describe("lookOnly (STUDY-CARD-THEME)", () => {
   it("keeps a real boolean", () => {
     expect(
@@ -209,6 +273,17 @@ describe("parseFrameMessage", () => {
       expect(parseFrameMessage({ v: 1, type: "link:open", url })).toBeNull();
   });
 
+  // STUDY-WIRE B, security amendment 1(c): a link cannot carry a whole card away.
+  it("takes a link of 2,048 characters and no longer", () => {
+    const url = "https://x.test/?q=".padEnd(2048, "a");
+    expect(parseFrameMessage({ v: 1, type: "link:open", url })).toEqual({
+      v: 1,
+      type: "link:open",
+      url,
+    });
+    expect(parseFrameMessage({ v: 1, type: "link:open", url: `${url}a` })).toBeNull();
+  });
+
   // SEC-CARD-NET (audit F8): card JS can forge sizes; a huge one must not reach layout.
   it("clamps forged frame heights and answer offsets to MAX_FRAME_HEIGHT", () => {
     expect(MAX_FRAME_HEIGHT).toBe(1_000_000);
@@ -254,5 +329,9 @@ describe("parseFrameMessage", () => {
     expect(parseFrameMessage({ ...key, key: "x".repeat(33) })).toBeNull();
     expect(parseFrameMessage({ ...key, metaKey: "yes" })).toBeNull();
     expect(parseFrameMessage({ ...key, extra: 1 })).toEqual(key);
+    // KEYS-GUARD: the physical key, optional within v1 and bounded like the rest.
+    expect(parseFrameMessage({ ...key, code: "Digit3" })).toEqual({ ...key, code: "Digit3" });
+    expect(parseFrameMessage({ ...key, code: "x".repeat(33) })).toBeNull();
+    for (const code of [3, null, {}]) expect(parseFrameMessage({ ...key, code })).toBeNull();
   });
 });

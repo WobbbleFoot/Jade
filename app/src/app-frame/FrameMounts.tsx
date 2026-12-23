@@ -18,6 +18,7 @@ import type { OnboardingApi } from "../features/onboarding/api";
 import type { PluginsApi } from "../features/plugins/api";
 import type { SyncApi } from "../features/sync/api";
 import type { UndoLabelsApi } from "./undo-menu-store";
+import type { ImportLink } from "../platform/deeplinks";
 import { featureEnabled } from "../platform/features";
 
 export { announceRestore } from "./restore";
@@ -27,8 +28,8 @@ const HeadlessLoaded = lazy(() => import("./HeadlessMounts"));
 export interface DeepLinkRoutes {
   /** What a link has to wait for: the name of the sheet or dialog, null for nothing. */
   inTheWay: () => string | null;
-  /** Opens the Import sheet at `file`; false when it can't now. */
-  onImportFile: (file: string) => boolean;
+  /** Opens the Import sheet at a file, or saying that one can't be imported; false: not now. */
+  onImport: (link: ImportLink) => boolean;
   /** Opens Study on the deck just made current. */
   onStudy: (deckId: number | null) => void;
 }

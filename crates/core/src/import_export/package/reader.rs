@@ -31,6 +31,12 @@ pub(crate) fn collection_file_name(version: PackageVersion) -> &'static str {
 const META: &str = "meta";
 pub(super) const MEDIA_MAP: &str = "media";
 const SQLITE_HEADER: &[u8; 16] = b"SQLite format 3\0";
+/// SQLite keeps a table's `CREATE` text as written. This is how every Jade version so far wrote
+/// this one (`SCHEMA_11` in `export/mod.rs`); Anki's spreads over several lines
+/// (`storage/schema11.sql`, `schema18_downgrade.sql`). It recognises backups that already exist,
+/// so it must not change.
+const JADE_DUMMY_TABLE: &[u8] =
+    b"CREATE TABLE graves (usn integer NOT NULL, oid integer NOT NULL, type integer NOT NULL)";
 const COPY_BUFFER: usize = 64 * 1024;
 
 /// A validated, version-detected package. Reading methods take `&mut self` because the zip
@@ -121,6 +127,20 @@ impl PackageReader {
             return Err(PackageFailure::Corrupt.error(format!("{name} is not an SQLite database")));
         }
         Ok(temp)
+    }
+
+    /// Whether Jade wrote this package: its stand-in `collection.anki2` holds Jade's own table
+    /// text ([`JADE_DUMMY_TABLE`]). A package Anki made has Anki's there, also when the collection
+    /// in it once came from Jade. An unreadable stand-in is not Jade's.
+    pub(crate) fn written_by_jade(&mut self) -> bool {
+        // Without a newer collection file, `collection.anki2` is the collection itself.
+        self.version != PackageVersion::Legacy1
+            && matches!(
+                self.read_metadata_entry(collection_file_name(PackageVersion::Legacy1), false),
+                Ok(Some(db)) if db
+                    .windows(JADE_DUMMY_TABLE.len())
+                    .any(|part| part == JADE_DUMMY_TABLE)
+            )
     }
 
     /// Reads a small entry (`meta`, media map) fully into memory, zstd-decoding it if asked.

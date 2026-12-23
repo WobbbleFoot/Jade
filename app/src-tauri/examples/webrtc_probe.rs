@@ -23,17 +23,17 @@
 mod webrtc_harness;
 
 use jade_app_lib::protocols;
-use webrtc_harness::{DOCS, Observed, run};
+use webrtc_harness::{CHANNELS, DOCS, Observed, run};
 
 /// Why the numbers of a run can't be trusted, if they can't.
 fn not_measured(seen: &Observed, with_defaults: bool) -> Option<String> {
     if let Some(doc) = DOCS.into_iter().find(|doc| seen.ctor(doc).is_none()) {
         return Some(format!("the {doc} document did not report"));
     }
-    if seen.received("link-top") == 0 {
+    if seen.connections("link-top") == 0 {
         return Some("the control preconnect link did not connect".to_owned());
     }
-    if !with_defaults && seen.received("stun-top") == 0 {
+    if !with_defaults && seen.bytes("stun-top") == 0 {
         return Some("the top page's WebRTC reached no listener".to_owned());
     }
     None
@@ -63,6 +63,14 @@ fn main() {
             match not_measured(&seen, with_defaults) {
                 None => {
                     println!("RESULT: MEASURED");
+                    for channel in CHANNELS {
+                        if seen.bytes(&format!("{channel}-top")) == 0 {
+                            let why = seen.untried("top", channel).unwrap_or("no error");
+                            println!(
+                                "RESULT: {channel} NOT MEASURED, the top page sent nothing ({why})"
+                            );
+                        }
+                    }
                     0
                 }
                 Some(why) => {

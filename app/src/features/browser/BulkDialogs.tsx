@@ -1,5 +1,5 @@
 /** Dialogs for Browser bulk actions (P11.10). Each one collects input; `BulkActions` runs the op. */
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Checkbox } from "../../design/primitives/Checkbox";
 import { cx } from "../../design/primitives/cx";
@@ -12,7 +12,13 @@ import {
 import { Select } from "../../design/primitives/Select";
 import { Stepper } from "../../design/primitives/Stepper";
 import { TextField } from "../../design/primitives/TextField";
-import type { DuplicateGroup, Notetype, NotetypeId, RepositionOptions } from "../../ipc/bindings";
+import type {
+  DuplicateGroup,
+  Notetype,
+  NotetypeId,
+  RepositionOptions,
+  TimestampMillis,
+} from "../../ipc/bindings";
 import { featureEnabled } from "../../platform/features";
 import { useAsync } from "../maintenance/api";
 import { ACTIONS } from "./actions-strings";
@@ -124,7 +130,7 @@ export function DeckDialog({
 }: Base & { api: BulkApi; onConfirm: (deckName: string) => void }) {
   const s = ACTIONS.deckDialog;
   const [tree] = useAsync(() => api.decksTree(), open);
-  const names = tree.state === "ok" ? deckNames(tree.data) : [];
+  const names = tree.state === "ok" ? deckNames(tree.data, true) : [];
   const [deck, setDeck] = useState<string | null>(null);
   return (
     <Dialog
@@ -441,15 +447,17 @@ export function NotetypeDialog({
   open,
   onClose,
   busy,
-  from,
-  onConfirm,
+  from: opened,
+  onConfirm: confirm,
 }: Base & {
   api: BulkApi;
+  /** The source type; a new object (it was read again) starts the dialog over. */
   from: Notetype | null;
   onConfirm: (
     to: NotetypeId,
     fields: (number | null)[],
     templates: (number | null)[] | null,
+    currentSchema: TimestampMillis,
   ) => void;
 }) {
   const s = ACTIONS.notetypeDialog;
@@ -458,18 +466,59 @@ export function NotetypeDialog({
   const [to, setTo] = useState<Notetype | null>(null);
   const [fields, setFields] = useState<(number | null)[]>([]);
   const [templates, setTemplates] = useState<(number | null)[]>([]);
+  /** The source type as read with the mapping, whose positions name its fields. */
+  const [source, setSource] = useState<Notetype | null>(null);
+  const from = source ?? opened;
+  /** The schema the mapping was made for: core refuses it once that has moved on. */
+  const [schema, setSchema] = useState<TimestampMillis>(0);
+  const onConfirm = (id: NotetypeId, f: typeof fields, t: typeof templates | null) => {
+    confirm(id, f, t, schema);
+  };
+  /** Counts choices, so a slow answer for an earlier one is dropped. */
+  const request = useRef(0);
+
+  // Each opening, and each reading of the source type, starts over: a kept mapping would name the
+  // wrong fields. Set while rendering, so the old one is never on screen.
+  const session = open ? (opened ?? "none") : null;
+  const [lastSession, setLastSession] = useState(session);
+  if (session !== lastSession) {
+    setLastSession(session);
+    if (session !== null) {
+      setToId(null);
+      setTo(null);
+      setSource(null);
+    }
+  }
+  useEffect(() => {
+    request.current += 1;
+  }, [session]);
 
   const choose = async (id: NotetypeId) => {
+    if (!opened) return;
+    const mine = ++request.current;
     setToId(id);
-    const r = await api.notetypesGet(id);
-    const nt = r.status === "ok" ? r.data : null;
+    // The mapping and its schema first, then the names to show with it: whatever changes from
+    // here on moves the schema, so what is shown is what core will do.
+    const map = await api.notetypesChangeDefaults(opened.id, id);
+    const [was, r] = await Promise.all([api.notetypesGet(opened.id), api.notetypesGet(id)]);
+    if (request.current !== mine) return;
+    const old = was.status === "ok" ? was.data : null;
+    const nt = r.status === "ok" && map.status === "ok" && old ? r.data : null;
     setTo(nt);
-    if (!nt || !from) return;
-    // Default mapping: same position, as the reference dialog does; the user can change it.
-    setFields(nt.fields.map((_, i) => (i < from.fields.length ? i : null)));
-    setTemplates(nt.templates.map((_, i) => (i < from.templates.length ? i : null)));
+    if (!nt || !old || map.status !== "ok") return;
+    setSource(old);
+    setSchema(map.data.currentSchema);
+    // Core's default mapping, same names first; the user can change it.
+    setFields(map.data.newFields);
+    // Core maps no card types for cloze and refuses any sent (BROWSE-WIRE sends none).
+    setTemplates(
+      map.data.newTemplates ?? nt.templates.map((_, i) => (i < old.templates.length ? i : null)),
+    );
   };
 
+  // Core maps card types only between two normal note types. With cloze on either side the cards
+  // keep their numbers, and a normal target deletes the ones it has no card type for.
+  const cloze = [from, to].some((nt) => nt?.config.kind === "cloze");
   const lostFields = from
     ? from.fields.filter((_, i) => !fields.includes(i)).map((f) => f.name)
     : [];
@@ -515,10 +564,10 @@ export function NotetypeDialog({
         <Footer
           onCancel={onClose}
           confirm={s.confirm}
-          disabled={!from || !to || toId === null}
+          disabled={!from || to?.id !== toId}
           busy={busy}
           onConfirm={() => {
-            if (toId !== null) onConfirm(toId, fields, templates);
+            if (toId !== null) onConfirm(toId, fields, cloze ? null : templates);
           }}
         />
       }
@@ -555,28 +604,36 @@ export function NotetypeDialog({
                   )}
                 </SheetGroup>
               </section>
-              <section aria-labelledby="bulk-nt-templates" className="flex flex-col">
-                <h3 id="bulk-nt-templates" className={FORM_SECTION_HEADER}>
-                  {s.templates}
-                </h3>
-                <SheetGroup>
-                  {to.templates.map((t, i) =>
-                    mapRow(
-                      `bulk-nt-t${String(i)}`,
-                      t.name,
-                      templates[i] ?? null,
-                      from.templates,
-                      (v) => {
-                        setTemplates((a) => a.map((x, j) => (j === i ? v : x)));
-                      },
-                    ),
-                  )}
-                </SheetGroup>
-              </section>
+              {!cloze && (
+                <section aria-labelledby="bulk-nt-templates" className="flex flex-col">
+                  <h3 id="bulk-nt-templates" className={FORM_SECTION_HEADER}>
+                    {s.templates}
+                  </h3>
+                  <SheetGroup>
+                    {to.templates.map((t, i) =>
+                      mapRow(
+                        `bulk-nt-t${String(i)}`,
+                        t.name,
+                        templates[i] ?? null,
+                        from.templates,
+                        (v) => {
+                          setTemplates((a) => a.map((x, j) => (j === i ? v : x)));
+                        },
+                      ),
+                    )}
+                  </SheetGroup>
+                </section>
+              )}
               <div role="status" className="flex flex-col gap-1 text-reading text-label-2">
-                <p className={lostTemplates.length > 0 ? "text-warning-text" : undefined}>
-                  {s.willDelete(lostTemplates)}
-                </p>
+                {cloze && to.config.kind !== "cloze" ? (
+                  <p className="text-warning-text">{s.clozeAbove(to.templates.length)}</p>
+                ) : (
+                  <p
+                    className={!cloze && lostTemplates.length > 0 ? "text-warning-text" : undefined}
+                  >
+                    {s.willDelete(cloze ? [] : lostTemplates)}
+                  </p>
+                )}
                 {lostFields.length > 0 && (
                   <p className="text-warning-text">{s.fieldLost(lostFields)}</p>
                 )}

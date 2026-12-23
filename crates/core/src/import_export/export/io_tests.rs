@@ -252,6 +252,121 @@ fn real_anki_io_package_imports() {
     assert_eq!(got3, got);
 }
 
+/// Every kind of mask from a deck exported by real Anki 26.09.4 (IO-PARITY): read as Anki reads
+/// it, unchanged by a save, and rendered to the HTML that the browser test
+/// (app/e2e/card-media.security.spec.ts) draws in the card frame. After a wanted change, run with
+/// `JADE_EXPORT_DIR=<dir>` and copy `io_shapes_cards.json` from there.
+#[test]
+fn real_anki_io_shapes_import_and_render() {
+    let pkgs = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../testkit/fixtures/parity/packages");
+    let json = |name: &str| -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(pkgs.join(name)).unwrap()).unwrap()
+    };
+    let expected = json("io_shapes.json");
+    let dir = TestDir::new();
+    let mut dst = col(&dir, "dst.anki2");
+    dst.import_apkg(
+        &pkgs.join("io_shapes.apkg"),
+        ImportAnkiPackageOptions::default(),
+        &JobContext::none(),
+    )
+    .unwrap();
+    let guid = expected["guid"].as_str().unwrap();
+    let nid = dst
+        .storage
+        .db()
+        .query_row("SELECT id FROM notes WHERE guid = ?1", [guid], |r| r.get(0))
+        .map(NoteId)
+        .unwrap();
+
+    let got = dst.get_image_occlusion_note(nid).unwrap();
+    let shapes: Vec<(u16, OcclusionShape)> = got
+        .occlusions
+        .iter()
+        .flat_map(|o| o.shapes.iter().map(|s| (o.ordinal, s.clone())))
+        .collect();
+    let plain_rect = |left, top, angle: Option<&str>, width| OcclusionShape::Rect {
+        left,
+        top,
+        width,
+        height: 0.1,
+        angle: angle.map(Into::into),
+        fill: None,
+    };
+    let want = [
+        (
+            0,
+            OcclusionShape::Text {
+                left: 0.75,
+                top: 0.1,
+                text: "Vein".into(),
+                scale: 2.0,
+                angle: None,
+                fs: Some(0.05),
+                fill: None,
+            },
+        ),
+        (1, plain_rect(0.5, 0.1, Some("1250"), 0.2)),
+        (
+            2,
+            OcclusionShape::Ellipse {
+                left: 0.1,
+                top: 0.1,
+                rx: 0.1,
+                ry: 0.1,
+                angle: None,
+                fill: Some("#00ff00".into()),
+            },
+        ),
+    ];
+    assert_eq!(shapes[..3], want);
+    // The polygon's points are stale in the package; it lies at its left/top, .6 and .6.
+    let OcclusionShape::Polygon { points, .. } = &shapes[3].1 else {
+        panic!("a polygon")
+    };
+    for (got, want) in points.iter().zip([(0.6, 0.6), (0.8, 0.6), (0.8, 0.8)]) {
+        assert!((got.0 - want.0).abs() + (got.1 - want.1).abs() < 1e-5);
+    }
+    assert_eq!(shapes[4], (4, plain_rect(0.1, 0.8, None, 0.1)));
+
+    let cards = dst.card_ids_of_note(nid).unwrap();
+    let rendered = {
+        let cards: Vec<_> = cards
+            .iter()
+            .map(|&id| dst.render_card(id, Default::default()).unwrap())
+            .collect();
+        serde_json::json!({
+            "css": cards[0].css,
+            "cards": cards
+                .iter()
+                .map(|c| serde_json::json!({"question": c.question_html, "answer": c.answer_html}))
+                .collect::<Vec<_>>(),
+        })
+    };
+    if let Ok(d) = std::env::var("JADE_EXPORT_DIR") {
+        let text = serde_json::to_string_pretty(&rendered).unwrap() + "\n";
+        std::fs::write(std::path::Path::new(&d).join("io_shapes_cards.json"), text).unwrap();
+    }
+    assert_eq!(rendered, json("io_shapes_cards.json"));
+
+    // Saving what was read changes no shape.
+    dst.update_image_occlusion_note(nid, got.clone()).unwrap();
+    assert_eq!(dst.get_image_occlusion_note(nid).unwrap(), got);
+    // `tools/parity/check_io_import.py` feeds this to real Anki.
+    if let Ok(d) = std::env::var("JADE_EXPORT_DIR") {
+        let opts = ExportAnkiPackageOptions {
+            scope: ExportScope::WholeCollection,
+            with_scheduling: true,
+            with_deck_configs: true,
+            with_media: true,
+            legacy: false,
+        };
+        let out = std::path::Path::new(&d).join("shapes.apkg");
+        dst.export_apkg(&out, opts, &JobContext::none()).unwrap();
+    }
+}
+
 /// Round 1: the realistic case, a target that has its own stock note types (a different clock,
 /// so no id collides). The package's Image Occlusion doesn't match the target's (its random
 /// field ids differ, as between two real collections), so the import copies it as

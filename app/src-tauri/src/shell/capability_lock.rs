@@ -246,6 +246,20 @@ pub(crate) mod tests {
         assert!(!groups()["cmds-notes"].contains("notes_generate_latex"));
     }
 
+    /// DROP-MEDIA: adding dropped files belongs to the windows with a note editor, and the others
+    /// (Settings, Stats, ...) cannot ask for a file dropped on them.
+    #[test]
+    fn dropped_files_only_reach_the_windows_that_edit_notes() {
+        for (w, cmds) in per_window() {
+            let edits_notes = ["main", "add", "browse"].contains(&w.as_str());
+            assert_eq!(
+                cmds.contains("editor_add_dropped_media"),
+                edits_notes,
+                "{w}"
+            );
+        }
+    }
+
     /// SYNC-ON-CLOSE-P: the main window destroys itself after its close sync (the JS side holds
     /// every close), so main holds `core:window:allow-destroy`. No other capability may: a
     /// secondary window has no close sync and needs no way around its own close request.
@@ -294,7 +308,7 @@ pub(crate) mod tests {
                 }
             }
         }
-        let expected = ["main", "add", "note-types"].map(str::to_owned);
+        let expected = ["main", "add", "browse", "deck-options", "note-types"].map(str::to_owned);
         assert_eq!(holders, Set::from(expected));
     }
 

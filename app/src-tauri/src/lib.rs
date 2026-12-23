@@ -41,6 +41,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .constant("APP_ID", jade_core::brand::APP_ID)
         // Template keywords that aren't note fields (field-name completion; NOTETYPE-LINT-CORE).
         .constant("SPECIAL_FIELDS", jade_core::notetype::SPECIAL_FIELDS)
+        // One limit for a media file, picked or dropped (DROP-WORDS).
+        .constant("MAX_MEDIA_FILE_BYTES", shell::dropped::MAX_MEDIA_FILE_BYTES)
         .error_handling(ErrorHandlingMode::Result)
         // One TS type per Rust type (no _Serialize/_Deserialize split); optional fields become `?:`.
         .disable_serde_phases()
@@ -69,12 +71,14 @@ fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {
 /// (SEC-S01b, `shell/ipc_bootstrap.rs`). Generic over the runtime so a test can build the same
 /// composition on the mock runtime. Only the protocols of shipped features are registered
 /// (V1-HIDE-a: no `jade-plugin://` while plugins are off). WebRTC is turned off in every webview
-/// (SEC-CARD-NET, `shell/webrtc.rs`).
+/// (SEC-CARD-NET, `shell/webrtc.rs`); the recorder's windows may use the microphone (P12.06,
+/// `shell/media_permission.rs`).
 pub(crate) fn shell_builder<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     protocols::register_only(
         builder
             .plugin(shell::navigation::guard())
-            .plugin(shell::webrtc::plugin()),
+            .plugin(shell::webrtc::plugin())
+            .plugin(shell::media_permission::plugin()),
         &features::shipped().schemes(),
     )
     .invoke_system(shell::ipc_bootstrap::script())
@@ -105,16 +109,22 @@ pub(crate) fn window_memory<R: tauri::Runtime>(builder: tauri::Builder<R>) -> ta
 pub fn run() {
     let builder = specta_builder();
     #[allow(unused_mut)]
-    let mut app = tauri::Builder::default();
+    let mut app = tauri::Builder::default()
+        // Files and links given to the app wait here until the UI asks for them (P09.06). Before
+        // any plugin: single-instance can call back while the first window is still being built.
+        .manage(shell::open::PendingLinks::default());
 
-    #[cfg(desktop)]
+    #[cfg(all(desktop, not(target_os = "macos")))]
     {
         // The single-instance plugin's documentation wants it registered first. A second launch
         // focuses the first window and forwards its packages and links as `deep_link` events
         // (P09.06).
+        // Not on macOS (MEDIA-RESPONSE-CAP): there the plugin listens on a fixed path in `/tmp`
+        // without checking who owns it, so another user could take it first, receive our file
+        // paths and stop the app from starting. The system keeps one instance itself and hands
+        // files and links to it as `RunEvent::Opened` (below); the profile lock covers the rest.
         app = app.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            let _ = shell::windows::open_or_focus(app, commands::windows::WindowKind::Main);
-            shell::open::deliver(app, shell::open::links_from_args(argv.into_iter().skip(1)));
+            shell::open::second_launch(app, argv.into_iter().skip(1));
         }));
     }
 
@@ -140,6 +150,8 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         // Carriers copied out of a field editor in this process (SEC-UNSAFE-ATTR-b1).
         .manage(shell::carriers::CarrierLedger::new())
+        // The files last dropped on each window (DROP-MEDIA).
+        .manage(shell::dropped::DroppedFiles::default())
         // A switched-off feature's commands are refused before their handler (V1-HIDE-a).
         .invoke_handler(features::guard(features::shipped(), builder.invoke_handler()))
         .setup(move |app| {
@@ -150,6 +162,8 @@ pub fn run() {
             }
             let root = app.path().app_data_dir()?;
             let store = profile::ProfileStore::new(root).map_err(|err| err.message)?;
+            let removed = store.clone();
+            tauri::async_runtime::spawn_blocking(move || removed.delete_removed());
             let state = profile::AppState::new(store, Arc::new(jade_core::time::SystemClock));
             // A failed open (e.g. locked by another process) leaves no collection open; the
             // profile UI can still list, create and switch.
@@ -157,17 +171,10 @@ pub fn run() {
                 eprintln!("could not open the last profile: {}", err.message);
             }
             app.manage(state);
-            // Packages/links given on the first launch wait until the UI asks for them (P09.06).
-            app.manage(shell::open::PendingLinks::default());
             // Installers register the scheme from tauri.conf.json; this also covers dev runs and
-            // the AppImage on Linux/Windows.
+            // the AppImage.
             #[cfg(any(target_os = "linux", target_os = "windows"))]
-            {
-                use tauri_plugin_deep_link::DeepLinkExt;
-                if let Err(err) = app.deep_link().register_all() {
-                    eprintln!("could not register the jade:// scheme: {err}");
-                }
-            }
+            shell::open::register_scheme(app.handle());
             shell::open::deliver(
                 app.handle(),
                 shell::open::links_from_args(std::env::args().skip(1)),
@@ -179,22 +186,23 @@ pub fn run() {
             // The deck each window was opened for (OPTIONS-WINDOW b).
             app.manage(shell::windows::Targets::default());
             commands::config::resume_pending_fsrs_on_open(app.handle());
-            // Linux: let the main window's recorder use the microphone (P12.06).
-            shell::media_permission::install(app.handle());
             // Day rollover + automatic backups (P09.07).
             profile::periodic::spawn(app.handle().clone());
+            // Last: from here on another launch may open or focus a window.
+            shell::open::setup_finished(app.handle());
             Ok(())
+        })
+        .on_page_load(|webview, load| {
+            shell::open::on_page_load(webview.app_handle(), webview.label(), load.event());
         })
         .on_window_event(|window, event| {
             // Main window closes and quits (SYNC-ON-CLOSE-P).
             shell::close::on_window_event(window, event);
-            // Drag & drop of packages onto any window → Import (P09.06).
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
-                shell::open::deliver(
-                    window.app_handle(),
-                    shell::open::links_from_drop(paths.iter().map(|p| p.as_path())),
-                );
-            }
+            // Tauri's handler takes every file drop, so the page gets none of its own. What Import
+            // can open goes there, from any window; links wait while main is closed (P09.06).
+            shell::open::on_window_event(window, event);
+            // Every other file goes to the page it was dropped on (DROP-MEDIA).
+            shell::dropped::on_window_event(window, event);
         })
         .build(app_context())
         .map(|app| {
@@ -202,13 +210,7 @@ pub fn run() {
                 // macOS hands opened files and URLs to the running app (P09.06).
                 #[cfg(any(target_os = "macos", target_os = "ios"))]
                 if let tauri::RunEvent::Opened { urls } = &event {
-                    let links = urls
-                        .iter()
-                        .filter_map(|url| match url.to_file_path() {
-                            Ok(path) => shell::open::links_from_drop([path.as_path()]).pop(),
-                            Err(()) => shell::open::accept_external(url.as_str()),
-                        })
-                        .collect();
+                    let links = shell::open::links_from_opened(urls);
                     shell::open::deliver(handle, links);
                 }
                 // macOS Dock icon: bring main back when no window is visible, including main
@@ -280,6 +282,29 @@ mod tests {
             let over: Value = serde_json::from_str(text).unwrap();
             assert_eq!(over["app"]["windows"][0]["title"], name, "{os} title");
         }
+    }
+
+    /// MEDIA-RESPONSE-CAP: on macOS the plugin listens on a fixed path in `/tmp` and doesn't check
+    /// who owns it, so another user could take it first. A source check, because building an app
+    /// with the plugin would talk to a Jade that is running on this machine.
+    #[test]
+    fn single_instance_is_not_registered_on_macos() {
+        let lib = include_str!("lib.rs");
+        let run = lib.split("\npub fn run()").nth(1).unwrap_or_default();
+        let run = run.split("\n#[cfg(test)]").next().unwrap_or_default();
+        let (before, after) = run
+            .split_once("tauri_plugin_single_instance::init")
+            .expect("run() registers single-instance");
+        assert!(!after.contains("tauri_plugin_single_instance"));
+        let block = before.rfind("\n    #[cfg(").expect("inside a cfg block");
+        assert!(
+            before[block..]
+                .starts_with("\n    #[cfg(all(desktop, not(target_os = \"macos\")))]\n    {"),
+            "{}",
+            &before[block..]
+        );
+        // What takes its place there: files opened while the app runs.
+        assert!(run.contains("tauri::RunEvent::Opened { urls }"));
     }
 
     /// The macOS microphone prompt names the product; no other name may appear in it.

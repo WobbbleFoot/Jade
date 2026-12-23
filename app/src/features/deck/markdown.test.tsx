@@ -1,5 +1,13 @@
 import { render, screen } from "@testing-library/react";
-import { Description, descriptionBlocks, parseMarkdown } from "./markdown";
+import { expectLinear, filled, samples } from "../../test/linear";
+import {
+  DESCRIPTION_LIMIT,
+  Description,
+  descriptionBlocks,
+  linksAsText,
+  parseInline,
+  parseMarkdown,
+} from "./markdown";
 
 describe("deck description", () => {
   it("parses headings, lists, emphasis and code", () => {
@@ -38,5 +46,81 @@ describe("deck description", () => {
     const { container } = render(<Description blocks={blocks} />);
     expect(container.querySelector("script,[style]")).toBeNull();
     expect(container.textContent).toBe("One & two threeFour");
+  });
+});
+
+describe("a long imported description (DESC-CAP)", () => {
+  it.each([
+    ["open brackets", (n: number) => filled("[", n)],
+    ["links without an end", (n: number) => filled("[a](", n)],
+    ["closing brackets", (n: number) => filled("]", n)],
+    ["stars", (n: number) => filled("*a", n)],
+    ["backticks", (n: number) => filled("`*", n)],
+  ])("reads %s in linear time", (_, text) => {
+    expectLinear(text, parseInline);
+  });
+
+  it.each([
+    ["heading", "#"],
+    ["list item", "-"],
+  ])("reads a %s with a wide gap in linear time", (_, mark) => {
+    expectLinear((n) => `${mark}${" ".repeat(n)}x\u2028y`, parseMarkdown);
+  });
+
+  it("reads plain text with a wide gap in linear time", () => {
+    expectLinear(
+      (n) => `a${" ".repeat(n)}b`,
+      (text) => descriptionBlocks(text, false),
+      // Below the limit at both sizes, so this times the pattern and not the cut.
+      DESCRIPTION_LIMIT / 10,
+    );
+  });
+
+  it("reads formatting that is never closed in linear time", () => {
+    const text = (n: number) => {
+      let html = "";
+      for (let i = 0; html.length < n; i += 1) html += `<b id=${String(i)}><p>`;
+      return html;
+    };
+    expectLinear(text, (html) => descriptionBlocks(html, false), 1_000);
+  });
+
+  it("shows the same text of formatted HTML as a plain parse does", () => {
+    const pieces = ["<b>", "</b>", '<a href="x>y">', "</a>", "<I class=c>", "</I>", "<p>", "</p>"];
+    pieces.push("<div>", "</div>", "<br>", "<strong>", "</strong>", "<font color=red>", "</font>");
+    pieces.push("one", " two ", "&amp;", "a < b", "<li>", "<ul>", "</ul>", "\n", " \n ", "<h2>");
+    for (const html of samples(pieces, 2_000, 14)) {
+      // What `htmlToPlainBlocks` did before, without the safe names and the linear gap pattern.
+      const breaks = html
+        .replace(/<\s*br\s*\/?>/gi, "\n")
+        .replace(/<\/\s*(p|div|li|h[1-6])\s*>/gi, "\n\n");
+      const plain = new DOMParser().parseFromString(breaks, "text/html").body.textContent;
+      const wanted = plain
+        .split(/\n{2,}/)
+        .map((p) => p.replace(/\s*\n\s*/g, " ").trim())
+        .filter((p) => p !== "");
+      const shown = descriptionBlocks(html, false).flatMap((b) =>
+        b.kind === "p" ? b.inline.map((i) => i.text) : [],
+      );
+      expect(shown, html).toEqual(wanted);
+    }
+  });
+
+  it("shows links exactly as the simple pattern did", () => {
+    const simple = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+    for (const text of samples(["[", "]", "(", ")", "](", " ", "a", "b"], 20_000, 16)) {
+      expect(linksAsText(text), text).toBe(text.replace(simple, "$1 ($2)"));
+    }
+  });
+
+  it.each([true, false])("shows the start of an endless description (Markdown: %s)", (markdown) => {
+    const shown = (text: string) =>
+      descriptionBlocks(text, markdown)
+        .flatMap((b) => (b.kind === "ul" ? b.items.flat() : b.inline))
+        .map((i) => i.text)
+        .join("");
+    const full = filled("word ", DESCRIPTION_LIMIT - 1) + ".";
+    expect(shown(full)).toBe(full);
+    expect(shown(`${full}more`)).toBe(`${full}…`);
   });
 });

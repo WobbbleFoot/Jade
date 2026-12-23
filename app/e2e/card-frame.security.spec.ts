@@ -396,6 +396,25 @@ async function measure(page: Page): Promise<Measurement> {
   }
 }
 
+/**
+ * Measures in a full Chromium of its own (new headless mode), the code path Edge and WebView2 use.
+ * Headless shell, Playwright's default, reads the WebRTC policy under another switch name
+ * (`--force-webrtc-ip-handling-policy`): with it this check passed on arguments that stopped no UDP
+ * in WebView2 (SEC-WIN-STUN). `playwright install chromium` installs both browsers.
+ */
+async function measureInFullBrowser(
+  playwright: PlaywrightWorkerArgs["playwright"],
+  baseURL: string | undefined,
+  args: string[],
+): Promise<Measurement> {
+  const browser = await playwright.chromium.launch({ channel: "chromium", args });
+  try {
+    return await measure(await browser.newPage({ baseURL }));
+  } finally {
+    await browser.close();
+  }
+}
+
 /** The non-loopback address standing in for a public TURN server. */
 function lanHost(m: Measurement): string {
   const lan = m.hosts.find((h) => h !== "127.0.0.1");
@@ -422,18 +441,19 @@ function expectEveryProbeRan(m: Measurement): void {
 
 // Chromium only (WebView2's engine): the `webkit` project's testMatch leaves this spec out.
 test("control: without the WebView2 arguments, WebRTC reaches the LAN host @security", async ({
-  page,
+  playwright,
+  baseURL,
 }) => {
   // Proves this environment can observe ICE to the LAN host, so the zeros below mean something.
   // It also shows that the CSP alone doesn't stop the framed probes (Chromium ignores
   // `webrtc 'block'`); that is not asserted, so a future engine that honours it stays green.
-  const m = await measure(page);
+  const m = await measureInFullBrowser(playwright, baseURL, []);
   expectEveryProbeRan(m);
   expect(m.bytes.control[lanHost(m)], m.text).toBeGreaterThan(0);
 });
 
 /**
- * The proof: Chromium launched with the shipped WebView2 arguments
+ * The proof: full Chromium launched with the shipped WebView2 arguments
  * (`fixtures/webview2-browser-args.txt`, pinned to `shell/webrtc.rs` WEBVIEW2_BROWSER_ARGS). No
  * probe, the unrestricted control included (an engine switch covers the whole webview), sends a
  * byte to the LAN host. Nothing is asserted about loopback: Chromium never sends loopback through
@@ -445,11 +465,7 @@ test.describe("with the shipped WebView2 arguments", () => {
     playwright,
     baseURL,
   }) => {
-    // Its own browser: Playwright allows `launchOptions` only at the top of a file or in the
-    // config, and the control above must run without the arguments.
-    const browser = await playwright.chromium.launch({ args: WEBVIEW2_ARGS });
-    const page = await browser.newPage({ baseURL });
-    const m = await measure(page).finally(() => browser.close());
+    const m = await measureInFullBrowser(playwright, baseURL, WEBVIEW2_ARGS);
     // The frame really carries the CSP: its blocked img raised an img-src violation.
     expect(m.violations, m.text).toContain("img-src");
     expectEveryProbeRan(m);

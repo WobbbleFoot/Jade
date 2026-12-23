@@ -1,10 +1,13 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { CommandBusContext } from "../../app-frame/useActionHandlers";
+import { connectKeyPort } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import { errorSentence } from "../../i18n/errors";
 import { type AppError, commands, type Notetype, type Value } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
+import { createCommandBus } from "../../platform";
 import shipped from "../../platform/features.json";
 import type { NotetypesApi } from "./api";
 import { NotetypesManager } from "./NotetypesManager";
@@ -44,6 +47,34 @@ beforeEach(() => {
 });
 afterEach(() => {
   clearMocks();
+});
+
+it("a field's options have no size, which nothing reads; saving keeps the stored one (HOST-WIRE)", async () => {
+  const update = vi.fn(commands.notetypesUpdate);
+  const stored = await commands.notetypesGet(1_700_000_000_001);
+  if (stored.status !== "ok" || !stored.data) throw new Error("no Basic note type in the mock");
+  const nt = structuredClone(stored.data);
+  for (const f of nt.fields) f.config.fontSize = 33;
+  renderThemed(
+    <NotetypesManager
+      api={withApi({
+        notetypesUpdate: update,
+        notetypesGet: () => Promise.resolve({ status: "ok", data: nt }),
+      })}
+    />,
+  );
+  const font = await screen.findByRole("textbox", { name: "Editor font" }, { timeout: 10_000 });
+  expect(screen.queryByText("Font size")).not.toBeInTheDocument();
+  expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+  await userEvent.clear(font);
+  await userEvent.type(font, "Georgia");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(update).toHaveBeenCalled();
+  });
+  const first = savedArg(update).fields[0]?.config;
+  expect(first?.fontName).toBe("Georgia");
+  expect(first?.fontSize).toBe(33);
 });
 
 /** The note type passed to the first `notetypesUpdate` call. */
@@ -322,6 +353,28 @@ describe("note type detail", () => {
     expect(screen.getByRole("radiogroup", { name: "Preview theme" })).toBeInTheDocument();
   });
 
+  // STUDY-WIRE C1: the preview is drawn again at every edit, so it must not play each time.
+  it("the preview never plays the card's audio by itself", async () => {
+    renderThemed(<NotetypesManager />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
+    const frame = await screen.findByTitle<HTMLIFrameElement>("Preview", {}, { timeout: 5000 });
+    const win = frame.contentWindow;
+    if (!win) throw new Error("no frame");
+    const post = vi.spyOn(win, "postMessage");
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", { source: win, data: { v: 1, type: "ready" } }),
+      );
+    });
+    expect(post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "render",
+        payload: expect.objectContaining({ autoplay: false }) as unknown,
+      }),
+      "*",
+    );
+  });
+
   it("keeps the cloze note type to one card type", async () => {
     renderThemed(<NotetypesManager initialId={1_700_000_000_003} />);
     await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
@@ -353,6 +406,27 @@ describe("note type detail", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Couldn’t save the note type")).toBeInTheDocument();
   });
+});
+
+it("Ctrl+B and Ctrl+F work with the card preview focused, and only they (KEYS-FOLLOWUP)", async () => {
+  const bus = createCommandBus();
+  const ran: string[] = [];
+  for (const action of ["openBrowse", "find", "flagRed", "deleteNote", "buryCard"] as const)
+    bus.register(action, () => void ran.push(action));
+  renderThemed(
+    <CommandBusContext value={bus}>
+      <NotetypesManager />
+    </CommandBusContext>,
+  );
+  await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
+  const send = connectKeyPort(await screen.findByTitle<HTMLIFrameElement>("Preview"));
+  send("1", { ctrlKey: true, code: "Digit1" });
+  send("Backspace", { ctrlKey: true, code: "Backspace" });
+  send("-");
+  expect(ran).toEqual([]);
+  send("b", { ctrlKey: true, code: "KeyB" });
+  send("f", { ctrlKey: true, code: "KeyF" });
+  expect(ran).toEqual(["openBrowse", "find"]);
 });
 
 describe("Cards tab preview of blank fields (CARDSTAB-PREVIEW-FILL)", () => {

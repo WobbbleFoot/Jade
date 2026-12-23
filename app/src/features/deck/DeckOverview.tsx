@@ -8,7 +8,7 @@
  */
 import { Check, ChevronLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useCommandBus } from "../../app-frame/useActionHandlers";
+import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
@@ -30,11 +30,13 @@ import { defaultApi as defaultFilteredApi, type FilteredApi } from "../filtered/
 import { errorSentence } from "../../i18n/errors";
 import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { STRINGS as FILTERED } from "../filtered/strings";
+import { addCardsTo, openAddFor } from "../home/deck-actions";
 import { estimateOf, renamedFullName } from "../home/model";
 import { SCREEN } from "../home/layout";
-import { applyChanges, CommandError } from "../../ipc/queries";
+import { CommandError } from "../../ipc/queries";
 import { toastOp } from "../../ipc/undo-offer";
 import { showUndoRefused } from "../../app-frame/undo-refusal";
+import { openWindow } from "../../platform/windows";
 import { deckOverviewKey, settleOp, useWarmQuery } from "../home/warm";
 import { defaultApi, type DeckApi } from "./api";
 import { DeckMoreMenu, DescriptionSheet, RenameDeckDialog } from "./DeckMore";
@@ -52,6 +54,7 @@ import {
   waitOf,
 } from "./model";
 import { STRINGS } from "./strings";
+import { readCurrentDeck } from "../../app-frame/current-deck";
 import { useScreenReady } from "../../app-frame/ScreenReady";
 
 export interface DeckOverviewProps {
@@ -59,8 +62,11 @@ export interface DeckOverviewProps {
   api?: DeckApi | undefined;
   /** Filtered-deck and Custom Study commands (tests, gallery). */
   filteredApi?: FilteredApi | undefined;
-  /** Start studying the deck (it is already current). Default: dispatch `studyNow`. */
-  onStudy?: ((id: DeckId) => void) | undefined;
+  /**
+   * Start studying the current deck: its id (this deck, or the session Custom Study built), nothing
+   * when it can't be read. Default: dispatch `studyNow`.
+   */
+  onStudy?: ((id?: DeckId) => void) | undefined;
   /** Go back (history). Default: dispatch `goDecks`. */
   onBack?: (() => void) | undefined;
   /** Where `onBack` returns, for its label: Today, Decks (default; also with nothing to go back
@@ -106,7 +112,7 @@ export function DeckOverview({
 }: DeckOverviewProps) {
   const bus = useCommandBus();
   // The last page shows at once on a return visit and refreshes behind it (SCREEN-DATA-WARM).
-  // The read only reads: making the deck current is the visit's own step, below.
+  // Opening the page writes nothing: Study, Options and Add name or select the deck themselves.
   const key = deckOverviewKey(deckId, api);
   const query = useWarmQuery(
     key,
@@ -156,24 +162,6 @@ export function DeckOverview({
   /** After an op here: this page, and the other screens' kept answers, refresh (r1 item 7). */
   const settle = (changes: OpChanges) => settleOp(client, changes, key);
 
-  // A finished deck becomes the current one, once per visit (as before SCREEN-DATA-WARM; not in
-  // the read, which every invalidation re-runs). Its changes refresh what they make stale. Only a
-  // page read during this visit counts: a kept one may be from a day the deck was finished.
-  const finished =
-    query.fresh && query.data ? isDone(query.data.node) && !isEmptyDeck(query.data.node) : false;
-  const madeCurrent = useRef<DeckId | null>(null);
-  useEffect(() => {
-    if (!finished || madeCurrent.current === deckId) return;
-    madeCurrent.current = deckId;
-    api
-      .decksSetCurrent(deckId)
-      // Returned, so a failed refresh lands in the catch below too.
-      .then((r) => (r.status === "ok" ? applyChanges(client, r.data.changes) : undefined))
-      // Nothing for the user to do (Study sets it again); keep a trace for debugging.
-      .catch((e: unknown) => {
-        console.warn("decks_set_current failed", e);
-      });
-  }, [finished, deckId, api, client]);
   const showSkeleton = useDelayedFlag(load.state === "loading");
   // The screen change waits for this (within its hold) before showing the screen (AW-MOTION).
   useScreenReady(load.state !== "loading");
@@ -185,16 +173,23 @@ export function DeckOverview({
 
   const dispatch = useCallback((a: MenuAction) => bus.dispatch(a, "program"), [bus]);
 
+  const startStudy = useCallback(
+    (id?: DeckId) => {
+      requestStudyScope("currentDeck");
+      if (onStudy) onStudy(id);
+      else dispatch("studyNow");
+    },
+    [onStudy, dispatch],
+  );
+
   const study = useCallback(async () => {
     const r = await api.decksSetCurrent(deckId);
     if (r.status === "error") {
       toast.show({ title: STRINGS.studyFailed, kind: "error" });
       return;
     }
-    requestStudyScope("currentDeck");
-    if (onStudy) onStudy(deckId);
-    else dispatch("studyNow");
-  }, [api, deckId, onStudy, dispatch]);
+    startStudy(deckId);
+  }, [api, deckId, startStudy]);
 
   const current = async (action: MenuAction) => {
     const r = await api.decksSetCurrent(deckId);
@@ -260,7 +255,7 @@ export function DeckOverview({
   /** Renames the deck's own name, keeping its parent (as the Decks page's inline rename). */
   const rename = async (leaf: string): Promise<boolean> => {
     if (load.state !== "ok") return false;
-    const r = await api.decksRename(deckId, renamedFullName(load.fullName, leaf));
+    const r = await api.decksRename(deckId, renamedFullName(load.fullName, leaf, load.node.name));
     if (r.status === "error") return false;
     await settle(r.data.changes);
     return true;
@@ -270,18 +265,21 @@ export function DeckOverview({
   const done = load.state === "ok" && !emptyDeck && isDone(load.node);
   const okId = load.state === "ok";
 
-  /**
-   * Opens the Add window for this deck. The deck is made current first: the Add window starts on
-   * the current deck (its "add to current deck" preference), so this is the preselection.
-   */
-  const addCards = useCallback(async () => {
-    const r = await api.decksSetCurrent(deckId);
-    if (r.status === "error") {
-      toast.show({ title: STRINGS.empty.addFailed, kind: "error" });
-      return;
-    }
-    dispatch("openAdd");
-  }, [api, deckId, dispatch]);
+  const addCards = useCallback(() => {
+    addCardsTo(api, deckId, STRINGS.empty.addFailed);
+  }, [api, deckId]);
+  // While this page is on show, loaded or not, a plain Add (⌘N, the toolbar, the menu) suggests its
+  // deck: used for a blank note, as in the reference, where opening a deck makes it current. It writes
+  // nothing. A filtered deck holds no notes of its own.
+  const suggestAdd = () => {
+    openAddFor(deckId, STRINGS.empty.addFailed, true);
+  };
+  // Deck Options (O, the menu, the palette) is this deck's too, not the one studied last.
+  useActionHandlers(
+    load.state === "ok" && load.node.filtered
+      ? {}
+      : { openAdd: suggestAdd, openDeckOptions: () => openWindow("deckOptions", deckId) },
+  );
   // ↩ studies (DESIGN_SYSTEM §5.2) unless focus is on something that uses Enter itself.
   useEffect(() => {
     if (!okId || done) return;
@@ -294,7 +292,7 @@ export function DeckOverview({
       )
         return;
       e.preventDefault();
-      if (emptyDeck) void addCards();
+      if (emptyDeck) addCards();
       else void study();
     };
     window.addEventListener("keydown", onKey);
@@ -465,7 +463,7 @@ export function DeckOverview({
             title={STRINGS.empty.title}
             description={STRINGS.empty.body}
             action={
-              <Button variant="primary" size="lg" onClick={() => void addCards()}>
+              <Button variant="primary" size="lg" onClick={addCards}>
                 {STRINGS.empty.addCards}
               </Button>
             }
@@ -534,7 +532,7 @@ export function DeckOverview({
                 {STRINGS.fullNameParts()[1]}
               </p>
             )}
-            {desc && <DescriptionBlock blocks={descriptionBlocks(desc.text, desc.markdown)} />}
+            {desc && <DescriptionBlock {...desc} />}
           </div>
           {!emptyDeck && !done && <Counts node={load.node} />}
         </div>
@@ -561,7 +559,11 @@ export function DeckOverview({
         deckId={deckId}
         api={filteredApi}
         onApplied={(built) => {
-          if (built) dispatch("studyNow");
+          // Core made the session deck it built the current one: study that, not this page's deck.
+          if (built)
+            void readCurrentDeck().then((id) => {
+              startStudy(id ?? undefined);
+            });
           else void reload();
         }}
       />
@@ -596,7 +598,8 @@ export function DeckOverview({
  * The description in the prose width, at most about nine lines until "Show more": a long one
  * (imported decks often carry pages of instructions) must not push Study Now below the fold.
  */
-function DescriptionBlock({ blocks }: { blocks: ReturnType<typeof descriptionBlocks> }) {
+function DescriptionBlock({ text, markdown }: { text: string; markdown: boolean }) {
+  const blocks = useMemo(() => descriptionBlocks(text, markdown), [text, markdown]);
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);

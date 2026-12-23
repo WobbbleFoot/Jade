@@ -9,7 +9,9 @@
  */
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useFrameChords } from "../../app-frame/useFrameChords";
 import { CardFrame } from "../../card-frame/CardFrame";
+import { openCardLink } from "../../card-frame/open-link";
 import { Button } from "../../design/primitives/Button";
 import { Disclosure } from "../../design/primitives/Disclosure";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -57,6 +59,9 @@ const LINK =
 const TERM = "text-ui text-label-2";
 const VALUE = "text-reading text-label [overflow-wrap:anywhere]";
 const DIMMED = "aria-disabled:bg-fill-3 aria-disabled:text-label-disabled";
+/** The question tile's inset and its frame's least height; the placeholder adds up the same two. */
+const QUESTION_INSET = "py-3";
+const QUESTION_MIN = "min-h-32";
 /** One stat row inside the statistics tile; inset hairlines between rows (§2.3), no boxes. */
 const ROW = "py-3";
 
@@ -115,6 +120,7 @@ export function CardDetail({
   const Heading = ({ 1: "h1", 2: "h2", 3: "h3", 4: "h4" } as const)[headingLevel];
   const Inner = ({ 1: "h2", 2: "h3", 3: "h4", 4: "h5" } as const)[headingLevel];
   const { resolved } = useAppearance();
+  const chord = useFrameChords();
   const root = useRef<HTMLDivElement>(null);
   const [answerOf, setAnswerOf] = useState<CardId | null>(null);
   const answer = answerOf === cardId;
@@ -185,7 +191,7 @@ export function CardDetail({
       // Same shape as the loaded fragment, so the button keeps its place (and focus) between cards.
       <>
         <div role="status" aria-label={STRINGS.card.loading}>
-          <Skeleton className="h-40 w-full rounded-xl" />
+          <Skeleton className={`box-content w-full rounded-xl ${QUESTION_INSET} ${QUESTION_MIN}`} />
         </div>
         <div>
           <Button variant="primary" aria-disabled className={DIMMED}>
@@ -246,7 +252,7 @@ export function CardDetail({
     });
     body = (
       <>
-        <Tile padding="none" className="overflow-hidden py-3">
+        <Tile padding="none" className={`overflow-hidden ${QUESTION_INSET}`}>
           <CardFrame
             card={rendered.load.data}
             side={answer ? "answer" : "question"}
@@ -254,8 +260,12 @@ export function CardDetail({
             platform={resolved.platform}
             autoplay={false}
             title={answer ? STRINGS.card.answerTitle : STRINGS.card.questionTitle}
-            className="min-h-32"
+            className={QUESTION_MIN}
+            onLinkOpen={(url) => {
+              void openCardLink(url);
+            }}
             onKey={(k) => {
+              chord(k);
               if (!k.ctrlKey && !k.metaKey && !k.altKey && !k.shiftKey) arrow(k.key);
             }}
           />

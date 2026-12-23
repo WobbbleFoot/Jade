@@ -44,6 +44,8 @@ const C = STRINGS.common;
 export interface ImportProps {
   /** A file to start with (drag-and-drop, File → Import with a path, double-clicked file). */
   initialPath?: string | null;
+  /** The name of something dropped that can't be imported (a photo, a folder): the sheet says so. */
+  refused?: string | null;
   /** Whether `initialPath` can't fill the sheet: the user is choosing a file, or it has one. */
   onTaken?: (taken: boolean) => void;
   api?: TransferApi;
@@ -83,6 +85,7 @@ export function ImportSheet({
 /** The sheet's content, usable on its own (tests, gallery). */
 export function ImportFlow({
   initialPath = null,
+  refused = null,
   onTaken,
   api = defaultApi,
   files = tauriFiles,
@@ -93,7 +96,7 @@ export function ImportFlow({
   // A file handed over while the sheet waits for one (DEEPLINK-WIRE) fills it as a pick does.
   const path = picked ?? initialPath;
   const { job, run, cancel, reset } = useJob<ImportOutcome>(api);
-  useStepFocus(`${job.state} ${path ?? ""}`);
+  useStepFocus(`${job.state} ${path ?? refused ?? ""}`);
   const kind = path ? detectKind(path) : null;
   /** A picker can outlive the sheet it was opened from: then its answer is nobody's. */
   const alive = useRef(true);
@@ -136,7 +139,7 @@ export function ImportFlow({
     try {
       file = await files.pickImport(S.pickBody);
     } finally {
-      if (alive.current) onTaken?.((file ?? path) !== null);
+      if (alive.current) onTaken?.((file ?? path ?? refused) !== null);
     }
     if (file && alive.current) {
       reset();
@@ -189,7 +192,7 @@ export function ImportFlow({
     );
   }
 
-  if (path === null) {
+  if (path === null && refused === null) {
     return (
       <div className="flex flex-col gap-2">
         <EmptyState
@@ -208,11 +211,11 @@ export function ImportFlow({
     );
   }
 
-  if (kind === null) {
+  if (path === null || kind === null) {
     return (
       <Problem
         title={S.pickTitle}
-        body={S.unsupported(baseName(path))}
+        body={path === null ? S.refused(refused ?? "") : S.unsupported(baseName(path))}
         kind="InvalidInput"
         actions={
           <>

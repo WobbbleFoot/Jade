@@ -6,7 +6,9 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { commands, events } from "../ipc/bindings";
 
 /** A study link's `deck` is null when its name can't be decoded (never from `parseDeepLink`). */
-export type DeepLink = { kind: "import"; file: string } | { kind: "study"; deck: string | null };
+export type DeepLink = ImportLink | { kind: "study"; deck: string | null };
+/** `refused` never comes from the shell: a dropped file or folder that Import can't open, by name. */
+export type ImportLink = { kind: "import"; file: string } | { kind: "refused"; name: string };
 
 const STUDY_PREFIX = "jade://study/";
 
@@ -38,12 +40,22 @@ let opener: LinkOpener | null = null;
 let opening = false;
 let waiting: DeepLink[] = [];
 
+/**
+ * Opens a link after the ones that already wait. A web page can send any number of study links,
+ * so only the newest of them waits (as in the shell's own queue, `shell/open.rs`); files keep
+ * their order.
+ */
+export function openLink(link: DeepLink): void {
+  if (link.kind === "study") waiting = waiting.filter((w) => w.kind !== "study");
+  waiting.push(link);
+  openWaitingLinks();
+}
+
 function receive(url: string): void {
   const link = parseDeepLink(url);
-  if (link) waiting.push(link);
+  if (link) openLink(link);
   // The shell passes a study link on without decoding it, so its name can be unreadable.
-  else if (url.startsWith(STUDY_PREFIX)) waiting.push({ kind: "study", deck: null });
-  openWaitingLinks();
+  else if (url.startsWith(STUDY_PREFIX)) openLink({ kind: "study", deck: null });
 }
 
 /** Opens the links that wait, in order, one at a time, until the opener leaves one waiting. */

@@ -6,6 +6,7 @@
  * from fixed lists and presentational attributes only (`engine/display.ts`), links that go
  * nowhere, and nothing a field shows can paint outside the field's own box.
  */
+import { Toolbar } from "@base-ui/react/toolbar";
 import type { Editor } from "@tiptap/core";
 import {
   Bold,
@@ -17,6 +18,7 @@ import {
   List,
   ListOrdered,
   Palette,
+  Paperclip,
   Pin,
   RemoveFormatting,
   Sigma,
@@ -40,17 +42,24 @@ import {
 import { Button } from "../../design/primitives/Button";
 import { cx } from "../../design/primitives/cx";
 import { Dialog } from "../../design/primitives/Dialog";
-import { IconButton } from "../../design/primitives/IconButton";
+import { IconButton, type IconButtonProps } from "../../design/primitives/IconButton";
 import { Popover, PopoverClose } from "../../design/primitives/Popover";
 import { TextField } from "../../design/primitives/TextField";
+import { toast } from "../../design/primitives/toast-store";
 import {
+  addMediaFile,
   createFieldEditor,
   getFieldHtml,
+  insertFieldHtml,
   insertMediaFile,
+  mediaKind,
+  mediaReferenceHtml,
   type MediaApi,
   setFieldHtml,
 } from "./engine";
 import { useAppSettings } from "../settings/AppSettings";
+import { commands, type FilesDroppedEvent, MAX_MEDIA_FILE_BYTES } from "../../ipc/bindings";
+import { useDroppedFiles } from "./dropped";
 import { editorMediaUrl } from "./media";
 import { pasteMode } from "./paste";
 import { RecorderDialog } from "./recording/RecorderDialog";
@@ -84,6 +93,8 @@ export interface FieldEditorProps {
   /** Test/gallery override of the microphone environment (P12.06). */
   recorderEnv?: RecorderEnv | undefined;
   focusOnMount?: boolean | undefined;
+  /** Whether a dialog of this field (link, formula, recorder) is open. Pass a stable function. */
+  onDialogChange?: ((open: boolean) => void) | undefined;
   /**
    * Whether this field shows the format bar. The bar stays while its popovers and dialogs have
    * focus, so it follows "last focused field" rather than DOM focus. Uncontrolled by default.
@@ -105,6 +116,20 @@ function useEditorTick(editor: Editor | null) {
       editor.off("transaction", bump);
     };
   }, [editor]);
+}
+
+/**
+ * One button of a field's toolbars: the toolbar is one Tab stop, and arrow keys move inside it.
+ * `tabStop` false takes the toolbar out of the Tab order (see `FieldEditor`'s `tabStop`).
+ */
+function BarButton({ tabStop, ...props }: IconButtonProps & { tabStop: boolean }) {
+  return (
+    <Toolbar.Button
+      // Only set when leaving the Tab order: otherwise the toolbar picks its one stop.
+      {...(tabStop ? {} : { tabIndex: -1 })}
+      render={<IconButton size="sm" {...props} />}
+    />
+  );
 }
 
 const COLORS = Object.keys(STRINGS.format.colors) as (keyof typeof STRINGS.format.colors)[];
@@ -152,9 +177,11 @@ function FormatBar({
   name,
   onLink,
   onMath,
+  tabStop,
 }: {
   editor: Editor;
   name: string;
+  tabStop: boolean;
   onLink: () => void;
   onMath: (display: boolean) => void;
 }) {
@@ -169,9 +196,9 @@ function FormatBar({
     pressed?: boolean,
     shortcut?: string,
   ) => (
-    <IconButton
+    <BarButton
+      tabStop={tabStop}
       label={label}
-      size="sm"
       pressed={pressed}
       shortcut={shortcut}
       // Keep the text selection: don't move focus out of the field on press.
@@ -181,12 +208,11 @@ function FormatBar({
       onClick={onClick}
     >
       {icon}
-    </IconButton>
+    </BarButton>
   );
   const c = editor.commands;
   return (
-    <div
-      role="toolbar"
+    <Toolbar.Root
       aria-label={f.toolbar(name)}
       className="flex flex-wrap items-center gap-0.5 rounded-full bg-fill-3 p-0.5"
     >
@@ -228,9 +254,9 @@ function FormatBar({
       <Popover
         label={f.color}
         trigger={
-          <IconButton label={f.color} size="sm">
+          <BarButton tabStop={tabStop} label={f.color}>
             <Palette aria-hidden />
-          </IconButton>
+          </BarButton>
         }
       >
         <Swatches
@@ -243,9 +269,9 @@ function FormatBar({
       <Popover
         label={f.highlight}
         trigger={
-          <IconButton label={f.highlight} size="sm">
+          <BarButton tabStop={tabStop} label={f.highlight}>
             <Highlighter aria-hidden />
-          </IconButton>
+          </BarButton>
         }
       >
         <Swatches
@@ -295,7 +321,7 @@ function FormatBar({
       {btn(f.mathBlock, <SquareFunction aria-hidden />, () => {
         onMath(true);
       })}
-    </div>
+    </Toolbar.Root>
   );
 }
 
@@ -446,6 +472,7 @@ export function FieldEditor({
   mediaApi,
   recorderEnv,
   focusOnMount,
+  onDialogChange,
   active,
   onActivate,
 }: FieldEditorProps) {
@@ -461,13 +488,36 @@ export function FieldEditor({
   const [source, setSource] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [math, setMath] = useState<boolean | null>(null);
-  const [mediaError, setMediaError] = useState(false);
+  const [mediaError, setMediaError] = useState<string | null>(null);
   const [recordOpen, setRecordOpen] = useState(false);
+  const dialogOpen = linkOpen || math !== null || recordOpen;
+  useEffect(() => {
+    if (!dialogOpen) return;
+    onDialogChange?.(true);
+    return () => onDialogChange?.(false);
+  }, [dialogOpen, onDialogChange]);
   const latest = useRef({ onChange, otherFields, html, onActivate });
   useEffect(() => {
     latest.current = { onChange, otherFields, html, onActivate };
   });
   const showBar = active ?? focused;
+  // The buttons before a field are Tab stops only while focus is in that field, so Tab goes from
+  // one field's text to the next and Shift+Tab goes from the text to its own buttons. A collapsed
+  // field has nothing else to stop on.
+  const [within, setWithin] = useState(false);
+  const tabStop = within || collapsed;
+  const fileInput = useRef<HTMLInputElement>(null);
+  // What a dropped file may land on: the text, the HTML view or a plain-text field's box.
+  const dropTarget = useRef<HTMLDivElement>(null);
+  // Whether the field has had focus, so its caret is one the user placed.
+  const visited = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // Pressed states in the format bar follow the selection.
   useEditorTick(editor);
 
@@ -489,7 +539,9 @@ export function FieldEditor({
     ed.view.dom.setAttribute("role", "textbox");
     if (description) ed.view.dom.setAttribute("aria-placeholder", description);
     ed.view.dom.setAttribute("dir", rtl ? "rtl" : "auto");
+    visited.current = false;
     const onFocus = () => {
+      visited.current = true;
       setFocused(true);
       latest.current.onActivate?.();
     };
@@ -520,20 +572,82 @@ export function FieldEditor({
     editor?.view.dom.setAttribute("dir", rtl ? "rtl" : "auto");
   }, [editor, rtl]);
 
-  const onFiles = async (files: FileList) => {
+  /** Says why a file was not added: at the field, or in a toast when the field is gone. */
+  const failed = (message: string) => {
+    if (mounted.current) setMediaError(message);
+    else toast.show({ title: message, kind: "error" });
+  };
+  /** Puts references to stored files in the field, or says that the field is gone by now. */
+  const insertStored = (refs: string) => {
+    if (!mounted.current || editor?.isDestroyed) {
+      toast.show({ title: s.mediaLate, kind: "error" });
+    } else if (editor) {
+      insertFieldHtml(editor, refs);
+    } else {
+      latest.current.html += refs;
+      latest.current.onChange(latest.current.html);
+    }
+  };
+  const onFiles = async (files: readonly File[]) => {
     if (!editor) return;
-    setMediaError(false);
-    for (const file of Array.from(files)) {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const r = await insertMediaFile(editor, file.name, bytes, mediaApi);
-      if (r.status === "error") setMediaError(true);
+    setMediaError(null);
+    for (const file of files) {
+      if (file.size > MAX_MEDIA_FILE_BYTES) {
+        setMediaError(s.mediaTooLarge);
+        continue;
+      }
+      try {
+        const r = await addMediaFile(file.name, new Uint8Array(await file.arrayBuffer()), mediaApi);
+        if (r.status === "ok") insertStored(r.html);
+        else failed(s.mediaFailed);
+      } catch {
+        failed(s.mediaFailed); // unreadable, or the call itself failed: go on with the rest
+      }
     }
   };
   const onDrop = (e: DragEvent) => {
     if (e.dataTransfer.files.length === 0) return;
     e.preventDefault();
-    void onFiles(e.dataTransfer.files);
+    editor?.commands.focus("end");
+    void onFiles(Array.from(e.dataTransfer.files));
   };
+  // In the app the shell takes the drop and stores the files; the names say which ones to ask for.
+  // They go after the field's content, in the rich text, as in the reference editor (focusIfField,
+  // ts/routes/editor/NoteEditor.svelte:639-643; refocus, RichTextInput.svelte:125-130).
+  const onDropped = async ({ dropId, names }: FilesDroppedEvent) => {
+    const indexes = names.flatMap((n, i) => (mediaKind(n) === null ? [] : [i]));
+    const unsupported = indexes.length < names.length;
+    setMediaError(unsupported ? s.mediaFailed : null);
+    setSource(false);
+    editor?.commands.focus("end");
+    if (indexes.length === 0) return;
+    const r = await commands
+      .editorAddDroppedMedia(dropId, indexes)
+      .catch(() => ({ status: "error" as const }));
+    if (r.status === "error") {
+      failed(s.mediaFailed);
+      return;
+    }
+    const tooLarge = r.data.flatMap((file, i) => {
+      const name = names[indexes[i] ?? -1];
+      return file.kind === "tooLarge" && name !== undefined ? [name] : [];
+    });
+    const problems = [
+      ...(tooLarge.length > 0 ? [s.dropTooLarge(tooLarge)] : []),
+      ...(unsupported || r.data.some((file) => file.kind === "failed") ? [s.mediaFailed] : []),
+    ];
+    if (problems.length > 0) failed(problems.join(" "));
+    const refs = r.data.flatMap((file) =>
+      file.kind === "stored" ? [mediaReferenceHtml(file.name)] : [],
+    );
+    if (refs.length === 0) return;
+    // Text selected while the files were stored is not replaced either.
+    if (editor && !editor.isDestroyed) {
+      editor.commands.setTextSelection(editor.state.selection.to);
+    }
+    insertStored(refs.join(""));
+  };
+  useDroppedFiles(dropTarget, (drop) => void onDropped(drop));
 
   const toggleSource = () => {
     setSource((v) => !v);
@@ -544,6 +658,12 @@ export function FieldEditor({
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
       className="flex flex-col gap-1"
+      onFocus={() => {
+        setWithin(true);
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setWithin(false);
+      }}
       onKeyDown={(e) => {
         if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "x") {
           e.preventDefault();
@@ -551,64 +671,91 @@ export function FieldEditor({
         }
       }}
     >
-      <div className="flex min-h-7 items-center gap-1">
-        <IconButton
+      <Toolbar.Root aria-label={s.toolbar(name)} className="flex min-h-7 items-center gap-1">
+        <BarButton
           label={collapsed ? s.expand(name) : s.collapse(name)}
-          size="sm"
+          tabStop={tabStop}
           tooltip={false}
           onClick={() => onCollapsedChange?.(!collapsed)}
         >
           <ChevronDown aria-hidden className={collapsed ? "-rotate-90 rtl:rotate-90" : undefined} />
-        </IconButton>
+        </BarButton>
         <span id={labelId} className="min-w-0 flex-1 truncate text-ui text-label-2">
           {name}
         </span>
         {!plainText && (
-          <IconButton
+          <>
+            <BarButton
+              label={s.addMedia(name)}
+              tabStop={tabStop}
+              onClick={() => fileInput.current?.click()}
+            >
+              <Paperclip aria-hidden />
+            </BarButton>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/*,audio/*,video/*"
+              hidden
+              tabIndex={-1}
+              aria-label={s.addMedia(name)}
+              onChange={(e) => {
+                const files = Array.from(e.currentTarget.files ?? []);
+                e.currentTarget.value = "";
+                // At the user's caret; a field never visited has none, so after its content.
+                editor?.commands.focus(visited.current ? null : "end");
+                void onFiles(files);
+              }}
+            />
+          </>
+        )}
+        {!plainText && (
+          <BarButton
             label={RECORDING_STRINGS.record(name)}
-            size="sm"
+            tabStop={tabStop}
             onClick={() => {
               setRecordOpen(true);
             }}
           >
             <Mic aria-hidden />
-          </IconButton>
+          </BarButton>
         )}
         {!plainText && (
-          <IconButton
+          <BarButton
             label={s.html(name)}
-            size="sm"
+            tabStop={tabStop}
             pressed={source}
             shortcut="Mod+Shift+X"
             onClick={toggleSource}
           >
             <Code aria-hidden />
-          </IconButton>
+          </BarButton>
         )}
         {onStickyChange && (
-          <IconButton
+          <BarButton
             label={s.pin(name)}
-            size="sm"
+            tabStop={tabStop}
             pressed={sticky}
             onClick={() => {
               onStickyChange(!sticky);
             }}
           >
             <Pin aria-hidden className={sticky ? "fill-current" : undefined} />
-          </IconButton>
+          </BarButton>
         )}
-      </div>
+      </Toolbar.Root>
       {showBar && editor && !collapsed && !source && (
         <FormatBar
           editor={editor}
           name={name}
+          tabStop={tabStop}
           onLink={() => {
             setLinkOpen(true);
           }}
           onMath={setMath}
         />
       )}
-      <div className={cx(collapsed && "hidden")}>
+      <div ref={dropTarget} className={cx(collapsed && "hidden")}>
         {plainText ? (
           <textarea
             aria-labelledby={labelId}
@@ -641,7 +788,7 @@ export function FieldEditor({
                 if (e.clipboardData.files.length > 0) {
                   e.preventDefault();
                   e.stopPropagation();
-                  void onFiles(e.clipboardData.files);
+                  void onFiles(Array.from(e.clipboardData.files));
                   return;
                 }
                 const mode = pasteMode(pasteBehavior, shiftHeld.current);
@@ -689,15 +836,15 @@ export function FieldEditor({
           onOpenChange={setRecordOpen}
           env={recorderEnv}
           onInsert={async (rec) => {
-            setMediaError(false);
+            setMediaError(null);
             const r = await insertMediaFile(editor, rec.filename, rec.bytes, mediaApi);
             return r.status === "ok";
           }}
         />
       )}
-      {mediaError && (
-        <p role="alert" className="text-ui text-danger-text">
-          {s.mediaFailed}
+      {mediaError !== null && (
+        <p role="alert" className="text-ui break-words text-danger-text">
+          {mediaError}
         </p>
       )}
       {editor && (

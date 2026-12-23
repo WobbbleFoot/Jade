@@ -1,4 +1,5 @@
 import type { CsvMetadata, ImportLog } from "../../ipc/bindings";
+import { expectLinear } from "../../test/linear";
 import {
   baseName,
   csvReady,
@@ -169,6 +170,11 @@ describe("file names", () => {
     expect(sanitizeFileName('a/b:c*?"<>|')).toBe("a_b_c______");
     expect(sanitizeFileName("  ... ")).toBe("Export");
     expect(sanitizeFileName("x".repeat(300))).toHaveLength(120);
+  });
+
+  it("drops dots and spaces at the end only, in linear time (DESC-CAP)", () => {
+    expect(sanitizeFileName("a. .b. . ")).toBe("a. .b");
+    expectLinear((n) => `a${".".repeat(n)}b`, sanitizeFileName, 12_000);
   });
 
   it("adds the format extension", () => {

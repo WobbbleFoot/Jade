@@ -1,12 +1,16 @@
 import { act, render } from "@testing-library/react";
+import { createRef } from "react";
 import type { RenderedCard } from "../ipc/bindings";
 import {
   CARD_SANDBOX,
   CardFrame,
+  type CardFrameHandle,
   buildRenderPayload,
   cardFrameUrl,
   toFrameAvTags,
 } from "./CardFrame";
+import type { RenderPayload } from "./protocol";
+import { connectKeyPort } from "./test-key-port";
 import type { TtsEngine } from "./tts";
 import {
   createMemoryAppearanceStorage,
@@ -141,6 +145,23 @@ describe("CardFrame", () => {
       expect(iframe.style.opacity).toBe("");
     });
 
+    it("with keepPrevious the card before stays on screen until the new one is drawn", () => {
+      const { iframe, sent, fromFrame, rerender } = mount();
+      fromFrame({ v: 1, type: "ready" });
+      const show = (html: string) => {
+        const next = { ...card, questionHtml: html };
+        rerender(
+          <CardFrame card={next} side="question" theme="light" platform="mac" keepPrevious />,
+        );
+      };
+      show("one");
+      expect(iframe.style.opacity).toBe("0");
+      fromFrame({ v: 1, type: "drawn", seq: seqOf(sent), height: 100, answerTop: null });
+      show("two");
+      expect(iframe.style.opacity).toBe("");
+      expect(iframe).toHaveAttribute("data-ready", "false");
+    });
+
     it("a card with the same content in a new object stays visible", () => {
       const { iframe, sent, fromFrame, rerender } = mount();
       fromFrame({ v: 1, type: "ready" });
@@ -189,19 +210,119 @@ describe("CardFrame", () => {
     expect(iframe.style.height).toBe("120px");
   });
 
-  it("surfaces type-in and links, and ignores messages from other sources or invalid ones", () => {
+  it("surfaces type-in, and ignores links, messages from other sources and invalid ones", () => {
     const onTypeAnswer = vi.fn();
     const onLinkOpen = vi.fn();
     const onHeight = vi.fn();
     const { fromFrame } = mount({ onTypeAnswer, onLinkOpen, onHeight });
     fromFrame({ v: 1, type: "typeAnswer", value: "dog", submit: true });
+    // STUDY-WIRE B: card JS can post this on the window, so it never opens anything.
     fromFrame({ v: 1, type: "link:open", url: "https://example.org" });
-    fromFrame({ v: 1, type: "link:open", url: "javascript:alert(1)" });
     fromFrame({ v: 1, type: "resize", height: 10, answerTop: null }, window);
     fromFrame({ v: 1, type: "resize", height: "10" });
-    expect(onTypeAnswer).toHaveBeenCalledWith("dog", true);
-    expect(onLinkOpen).toHaveBeenCalledExactlyOnceWith("https://example.org");
+    // T1: `submit` on the window is forgeable by card JS: only the text counts.
+    expect(onTypeAnswer).toHaveBeenCalledExactlyOnceWith("dog", false);
+    expect(onLinkOpen).not.toHaveBeenCalled();
     expect(onHeight).not.toHaveBeenCalled();
+  });
+
+  it("takes ↩ in the type-in box from the private key port, and no plain text there (T1)", () => {
+    const onTypeAnswer = vi.fn();
+    const { container } = render(
+      <CardFrame
+        card={card}
+        side="question"
+        theme="light"
+        platform="mac"
+        onTypeAnswer={onTypeAnswer}
+      />,
+    );
+    connectKeyPort(container.querySelector("iframe")).submit("dog");
+    expect(onTypeAnswer).toHaveBeenCalledExactlyOnceWith("dog", true);
+  });
+
+  // STUDY-WIRE A2: the filled-in answer comes beside the card, so the card's identity (and with it
+  // the frame's "is this still the same card") never changes at the reveal.
+  describe("type in the answer (STUDY-WIRE)", () => {
+    interface Sent {
+      type: string;
+      payload?: RenderPayload;
+    }
+    const renders = (sent: { mock: { calls: unknown[][] } }) =>
+      sent.mock.calls
+        .map((c) => c[0] as Sent)
+        .flatMap((m) => (m.type === "render" && m.payload ? [m.payload] : []));
+    const filled = '<div>Q</div><hr id="answer"><code id="typeans">dog</code>';
+
+    it("shows answerHtml on the answer side in one render, with the frame kept visible", () => {
+      const { iframe, sent, fromFrame, rerender } = mount();
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame({
+        v: 1,
+        type: "drawn",
+        seq: renders(sent).at(-1)?.seq,
+        height: 100,
+        answerTop: null,
+      });
+      const before = renders(sent).length;
+      rerender(
+        <CardFrame card={card} answerHtml={filled} side="answer" theme="light" platform="mac" />,
+      );
+      expect(renders(sent)).toHaveLength(before + 1);
+      expect(renders(sent).at(-1)).toMatchObject({ side: "answer", html: filled });
+      expect(iframe.style.opacity).toBe("");
+    });
+
+    it("never puts answerHtml on the question side", () => {
+      const { sent, fromFrame } = mount({ answerHtml: filled });
+      fromFrame({ v: 1, type: "ready" });
+      expect(renders(sent).at(-1)?.html).toBe(card.questionHtml);
+    });
+
+    it("tells the frame to keep the typed text only for the same card and side", () => {
+      const typed = { ...card, questionHtml: '<div>Q</div><input id="typeans">' };
+      const same = { side: "question", platform: "mac", autoplay: false } as const;
+      const { sent, fromFrame, rerender } = mount({ card: typed, autoplay: false });
+      const keep = () => renders(sent).at(-1)?.keepTyped;
+      fromFrame({ v: 1, type: "ready" });
+      expect(keep()).toBeUndefined();
+      rerender(<CardFrame card={typed} theme="dark" {...same} />);
+      expect(keep()).toBe(true);
+      rerender(<CardFrame card={{ ...typed }} theme="dark" fontScale={1.5} {...same} />);
+      expect(keep()).toBe(true);
+      const edited = { ...typed, questionHtml: '<div>Q2</div><input id="typeans">' };
+      rerender(<CardFrame card={edited} theme="dark" fontScale={1.5} {...same} />);
+      expect(keep()).toBeUndefined();
+    });
+
+    it("sends an ordinary card exactly what it always did", () => {
+      const { sent, fromFrame, rerender } = mount({ autoplay: false });
+      fromFrame({ v: 1, type: "ready" });
+      rerender(
+        <CardFrame card={card} side="question" theme="dark" platform="mac" autoplay={false} />,
+      );
+      rerender(
+        <CardFrame card={card} side="answer" theme="dark" platform="mac" autoplay={false} />,
+      );
+      expect(renders(sent)).toHaveLength(3);
+      const known = "html css side ord theme platform fontScale avTags autoplay mediaBase seq";
+      for (const p of renders(sent))
+        expect(
+          Object.keys(p)
+            .filter((k) => k !== "colors" && k !== "lookOnly")
+            .sort(),
+        ).toEqual(known.split(" ").sort());
+      expect(renders(sent).at(-1)?.html).toBe(card.answerHtml);
+    });
+
+    it("focusTypeBox moves focus to the frame, then asks it to focus the box", () => {
+      const handle = createRef<CardFrameHandle>();
+      const { iframe, sent, fromFrame } = mount({ ref: handle });
+      fromFrame({ v: 1, type: "ready" });
+      act(() => handle.current?.focusTypeBox());
+      expect(document.activeElement).toBe(iframe);
+      expect(sent).toHaveBeenLastCalledWith({ v: 1, type: "focus" }, "*");
+    });
   });
 
   it("speaks {{tts}} on the host and answers ttsDone to the frame (P12.05)", () => {
@@ -310,15 +431,21 @@ describe("CardFrame", () => {
       expect(onAudio).not.toHaveBeenCalled();
     });
 
-    it("accepts only validated key messages on the port", () => {
+    it("accepts only validated key and link messages on the port", () => {
       const onKey = vi.fn();
       const onLinkOpen = vi.fn();
       const { iframe } = mount({ onKey, onLinkOpen });
       const port = readyWithPort(iframe);
-      act(() => port.onmessage?.({ data: { v: 1, type: "link:open", url: "https://x.test" } }));
-      act(() => port.onmessage?.({ data: { v: 1, type: "key", key: 1 } }));
+      const send = (data: object) => {
+        act(() => port.onmessage?.({ data: { v: 1, ...data } }));
+      };
+      send({ type: "link:open", url: "javascript:alert(1)" });
+      send({ type: "link:open", url: "file:///etc/passwd" });
+      send({ type: "key", key: 1 });
       expect(onKey).not.toHaveBeenCalled();
       expect(onLinkOpen).not.toHaveBeenCalled();
+      send({ type: "link:open", url: "https://x.test" });
+      expect(onLinkOpen).toHaveBeenCalledExactlyOnceWith("https://x.test");
     });
 
     it("a second ready means the frame reloaded itself: it is blanked and ignored (key port fail-closed)", () => {
@@ -362,6 +489,48 @@ describe("CardFrame", () => {
       act(() => port.onmessage?.({ data: { v: 1, type: "key", ...key } }));
       expect(onKey).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+// CARD-BASE-CSS: the reference centres the box and gives it the field's font and size
+// (qt/aqt/reviewer.py:742-751). The core writes them on the answer's placeholder (template/card.rs type_field).
+describe("buildRenderPayload: the type-in box's look", () => {
+  const box =
+    '<input type="text" id="typeans" autocomplete="off" autocapitalize="off" spellcheck="false">';
+  const opts = {
+    theme: "light",
+    platform: "mac",
+    fontScale: 1,
+    autoplay: true,
+    mediaBase: "/media/",
+    seq: 1,
+  } as const;
+  const question = (font: string, size: string) =>
+    buildRenderPayload(
+      {
+        ...card,
+        questionHtml: `Dog?${box}`,
+        answerHtml: `<code id="typeans" data-expected="perro" data-nc data-font="${font}" data-size="${size}"></code>`,
+      },
+      "question",
+      opts,
+    ).html;
+  const styled = (html: string) => {
+    document.body.innerHTML = html;
+    return document.querySelector<HTMLInputElement>("center > input#typeans");
+  };
+
+  it("is centred, in the field's font and size", () => {
+    const input = styled(question("Noto &#91;Serif&quot;", "28"));
+    expect(input?.style.fontFamily).toContain("Noto [Serif");
+    expect(input?.style.fontSize).toBe("28px");
+    expect(input?.getAttribute("spellcheck")).toBe("false");
+  });
+
+  it("falls back to the comparison's 20 px for a field with no font", () => {
+    const input = styled(question("", "0"));
+    expect(input?.style.fontFamily).toBe("");
+    expect(input?.style.fontSize).toBe("20px");
   });
 });
 
@@ -421,6 +590,24 @@ describe("buildRenderPayload: empty cards (RENDER-EMPTY-FRONT-MSG, Anki template
     expect(buildRenderPayload(card, "question", opts).html).toBe(card.questionHtml);
     expect(buildRenderPayload(card, "answer", opts).html).toBe(card.answerHtml);
     expect(buildRenderPayload({ ...card, empty: null }, "answer", opts).html).toBe(card.answerHtml);
+  });
+});
+
+describe("buildRenderPayload: formulas (MATHJAX)", () => {
+  const opts = {
+    theme: "light",
+    platform: "linux",
+    fontScale: 1,
+    autoplay: false,
+    mediaBase: "/media/",
+    seq: 1,
+  } as const;
+  const math = { ...card, answerHtml: "\\(x\\)" };
+
+  it("announces a formula on the answer while the question shows, and only then", () => {
+    expect(buildRenderPayload(math, "question", opts).mathAhead).toBe(true);
+    expect(buildRenderPayload(math, "answer", opts)).not.toHaveProperty("mathAhead");
+    expect(buildRenderPayload(card, "question", opts)).not.toHaveProperty("mathAhead");
   });
 });
 

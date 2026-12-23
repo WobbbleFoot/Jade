@@ -2,8 +2,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { BUTTON_VARIANTS } from "../../design/primitives/Button";
 import { renderThemed } from "../../design/testing";
-import { commands, type AppError } from "../../ipc/bindings";
+import { commands, type AppError, type CheckDatabaseOutput } from "../../ipc/bindings";
 import { changes, NO_CHANGES } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createQueryClient } from "../../ipc/queries";
@@ -52,7 +53,7 @@ describe("Check Database", () => {
         Promise.resolve({
           status: "ok" as const,
           data: {
-            output: { problems: [], integrityOk: false },
+            output: { problems: [], integrityOk: false, rawCopyPath: null, noCopyCause: null },
             op: "checkDatabase" as const,
             undoStep: null,
             changes: {} as never,
@@ -61,6 +62,99 @@ describe("Check Database", () => {
     });
     renderThemed(<CheckDatabasePanel api={api} autoStart />);
     expect(await screen.findByRole("alert")).toHaveTextContent("damaged");
+  });
+
+  describe("when a normal backup can't be made (CHECK-DB-BACKUP)", () => {
+    const answer = (output: CheckDatabaseOutput) =>
+      withApi({
+        maintenanceCheckDatabase: () =>
+          Promise.resolve({
+            status: "ok",
+            data: { output, op: "checkDatabase", changes: NO_CHANGES, undoStep: null },
+          }),
+      });
+    const COPY = "/backups/unrepaired-2026-12-23-10.00.00.db";
+
+    it("says where the copy from before the repairs is", async () => {
+      const reveal = vi.fn(() => Promise.resolve());
+      const api = answer({
+        problems: [["dbcheck.presetsFixed", 1]],
+        integrityOk: true,
+        rawCopyPath: COPY,
+        noCopyCause: null,
+      });
+      renderThemed(<CheckDatabasePanel api={api} reveal={reveal} autoStart />);
+      expect(
+        await screen.findByText(
+          "A normal backup couldn’t be made, so a copy of your collection from before the repairs was saved.",
+        ),
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Show in Folder" }));
+      expect(reveal).toHaveBeenCalledWith(COPY);
+    });
+
+    it("names the copy of a damaged file without speaking of repairs", async () => {
+      const api = answer({
+        problems: [],
+        integrityOk: false,
+        rawCopyPath: COPY,
+        noCopyCause: null,
+      });
+      renderThemed(<CheckDatabasePanel api={api} autoStart />);
+      expect(await screen.findByRole("alert")).toHaveTextContent("The database file is damaged");
+      expect(
+        screen.getByText("A copy of your collection from before the check was saved."),
+      ).toBeInTheDocument();
+    });
+
+    it("says that a damaged file was rebuilt, not that a backup failed or all was well", async () => {
+      const api = answer({
+        problems: [["dbcheck.fileRebuilt", 1]],
+        integrityOk: true,
+        rawCopyPath: COPY,
+        noCopyCause: null,
+      });
+      renderThemed(<CheckDatabasePanel api={api} autoStart />);
+      expect(
+        await screen.findByText("The database file was damaged and has been rebuilt."),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("A copy of your collection from before the check was saved."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/normal backup/)).not.toBeInTheDocument();
+      expect(screen.queryByText("No problems found")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["diskFull", /isn’t enough disk space.*Free some space, then check again/],
+      ["notWritable", /in the backups folder first.*permissions/],
+      ["other", /no copy could be saved first/],
+    ])("says why a damaged file was left alone: %s", async (noCopyCause, text) => {
+      const api = answer({ problems: [], integrityOk: false, rawCopyPath: null, noCopyCause });
+      renderThemed(<CheckDatabasePanel api={api} autoStart />);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("The database file is damaged. It wasn’t repaired");
+      expect(alert).toHaveTextContent(text);
+    });
+
+    it("says nothing of a copy when there is none", async () => {
+      renderThemed(<CheckDatabasePanel autoStart />);
+      await screen.findByText("Fixed 4 problems");
+      expect(screen.queryByRole("button", { name: "Show in Folder" })).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["diskFull", /enough disk space .* nothing was checked or repaired/],
+      ["notWritable", /can’t be written to.* nothing was checked or repaired/],
+      ["other", /couldn’t be backed up, so nothing was checked or repaired/],
+    ])("says why the check was refused: %s", async (cause, text) => {
+      const error: AppError = { kind: "Io", message: "x", details: { reason: "noCopy", cause } };
+      const api = withApi({
+        maintenanceCheckDatabase: () => Promise.resolve({ status: "error", error }),
+      });
+      renderThemed(<CheckDatabasePanel api={api} autoStart />);
+      expect(await screen.findByRole("alert")).toHaveTextContent(text);
+    });
   });
 
   it("shows an error with retry", async () => {
@@ -192,6 +286,46 @@ describe("Check Media", () => {
       STRINGS.checkMedia.okTitle,
     );
     expect(stale()).toBe(false);
+  });
+
+  it("Empty Trash… is a secondary button that asks before it deletes anything", async () => {
+    const mediaEmptyTrash = vi.fn(() => Promise.resolve({ status: "ok" as const, data: 3 }));
+    const mediaCheck = () =>
+      Promise.resolve({
+        status: "ok" as const,
+        data: {
+          output: { ...report, unused: ["a.png"], trashCount: 3 },
+          changes: NO_CHANGES,
+          op: "checkMedia" as const,
+          undoStep: null,
+        },
+      });
+    const user = userEvent.setup();
+    renderThemed(<CheckMediaPanel api={withApi({ mediaCheck, mediaEmptyTrash })} />);
+    const open = await screen.findByRole("button", { name: "Empty Trash…" });
+    // DESIGN_SYSTEM §3: filled red only on the button that confirms, inside the dialog.
+    expect(open).toHaveClass(...BUTTON_VARIANTS.secondary.split(" "));
+
+    await user.click(open);
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Permanently delete trashed media?",
+    });
+    expect(mediaEmptyTrash).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    expect(mediaEmptyTrash).not.toHaveBeenCalled();
+
+    await user.click(open);
+    const confirm = within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: "Empty Trash",
+    });
+    expect(confirm).toHaveClass(...BUTTON_VARIANTS.destructive.split(" "));
+    await user.click(confirm);
+    await waitFor(() => {
+      expect(mediaEmptyTrash).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

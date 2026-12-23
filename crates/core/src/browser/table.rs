@@ -332,7 +332,7 @@ impl Collection {
 
     /// Question and answer text of a card (browser templates when present).
     fn qa_text(&mut self, card: CardId) -> Result<(String, String)> {
-        let rendered = self.render_card(
+        let rendered = self.render_card_text(
             card,
             RenderOptions {
                 browser: true,
@@ -474,8 +474,8 @@ impl Collection {
     }
 
     /// Notes mode: card columns aggregate over the note's cards (Anki's notes mode): due =
-    /// earliest, interval/ease = average of non-new cards, reps/lapses = sum, modified =
-    /// latest; question/answer/deck come from the first card.
+    /// earliest, interval = average of review and relearning cards, ease and the memory state =
+    /// average of non-new cards, reps/lapses = sum, modified = latest; question/answer/deck come from the first card.
     fn note_row(
         &mut self,
         ctx: &mut PageContext,
@@ -521,12 +521,22 @@ impl Collection {
                     }
                 }
                 C::Due => value(ctx.note_due_value(self, &cards)),
+                // Learning cards have no interval yet, so they don't count (Anki
+                // `interval_str`, anki-ref rslib/src/browser_table.rs:593-610).
                 C::Interval => value(if reviewed.is_empty() {
                     CellValue::NotStudied
                 } else {
-                    let total: f32 = reviewed.iter().map(|c| c.interval as f32).sum();
-                    CellValue::Interval {
-                        days: round_u32(total / reviewed.len() as f32),
+                    let days: Vec<f32> = reviewed
+                        .iter()
+                        .filter(|c| c.ctype != CardType::Learn)
+                        .map(|c| c.interval as f32)
+                        .collect();
+                    if days.is_empty() {
+                        CellValue::Empty
+                    } else {
+                        CellValue::Interval {
+                            days: round_u32(days.iter().sum::<f32>() / days.len() as f32),
+                        }
                     }
                 }),
                 C::Ease => value(if reviewed.is_empty() {

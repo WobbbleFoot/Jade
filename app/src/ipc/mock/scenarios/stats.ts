@@ -402,6 +402,21 @@ const series = (len: number, f: (i: number) => number | null): DailySeries => ({
   values: Array.from({ length: len }, (_, i) => f(i)),
 });
 
+/** `total` split over seven days, in whole numbers that add up to it. */
+function sevenDays(total: number, seed: number): number[] {
+  const weights = Array.from({ length: 7 }, (_, i) => 0.1 + hash(seed + i, 35));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  let seen = 0;
+  let given = 0;
+  return weights.map((w, i) => {
+    seen += w;
+    const upTo = i === 6 ? total : Math.round((total * seen) / sum);
+    const day = upTo - given;
+    given = upTo;
+    return day;
+  });
+}
+
 /** One deck's KPIs and daily series, derived from its Dashboard row (so the two always agree). */
 export function deckInsightsFor(
   node: InsightsNode,
@@ -419,7 +434,7 @@ export function deckInsightsFor(
     time30dMs: Math.round(hash(seed, 32) * 36_000_000),
     reviewsPerActiveDay: sparse ? null : 20 + Math.round(hash(seed, 33) * 60),
     forecast30: Math.round(hash(seed, 34) * 900),
-    forecastNext7: Array.from({ length: 7 }, (_, i) => Math.round(hash(seed + i, 35) * 80)),
+    forecastNext7: sevenDays(node.forecast7, seed),
     streakDays: includeStreak && !sparse ? 12 : null,
     longestStreakDays: includeStreak && !sparse ? 31 : null,
     retentionDaily: series(len, (i) =>
@@ -479,7 +494,8 @@ export function worstCaseDeckInsights(
     reviewsPerActiveDay: null,
     time7dMs: 0,
     time30dMs: 3_000_000_000_000,
-    forecastNext7: [0, 0, 9_876_543, 0, 1, 0, 0],
+    // One tall bar and one card: the flattest and the fullest day side by side.
+    forecastNext7: [0, 0, node.forecast7 - 1, 0, 1, 0, 0],
   };
 }
 

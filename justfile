@@ -87,6 +87,12 @@ smoke-dist:
 walk *args:
     tools/smoke/walk.sh {{args}}
 
+# Speed budgets on the finished app (tools/perf/README.md): build once, then measure on a quiet machine.
+perf-build:
+    tools/perf/pass.sh build
+perf-pass *args:
+    tools/perf/pass.sh {{args}}
+
 # Run the UI in a browser against the mock backend (no Rust needed).
 dev-mock:
     pnpm -C app dev:mock

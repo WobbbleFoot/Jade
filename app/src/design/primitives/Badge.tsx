@@ -9,6 +9,8 @@
  * filled (`accent`, `danger`), outlined coloured text (`warning`, `success`) or neutral.
  */
 import type { ReactNode } from "react";
+import { currentLocale } from "../../i18n";
+import { format } from "../../i18n/format";
 import { cx } from "./cx";
 
 export type BadgeTone = "neutral" | "accent" | "danger" | "warning" | "success";
@@ -44,7 +46,7 @@ export interface CountPillProps {
   count: number;
   /** `neutral` is a grey pill (sidebar badges); `new`/`learn`/`review` are coloured numerals. */
   kind?: CountKind | undefined;
-  /** Larger counts show as "{max}+". Default 9999. */
+  /** Larger counts show as "{max}+". Default 9999; `Infinity` always shows the whole number. */
   max?: number | undefined;
   /** What screen readers hear instead of the number ("12 new cards"), already translated. */
   label?: string | undefined;
@@ -66,10 +68,14 @@ export const COUNT_KINDS: Readonly<Record<CountKind, string>> = {
  */
 export const COUNT_ZERO = "px-0.5 text-label-3";
 
-/** "12", or "9999+" above `max`. */
+/**
+ * "12", "1,234", or "9,999+" above `max`, grouped by the app's locale. `format` keeps one number
+ * format per locale, so a long list builds none per row.
+ */
 export function formatCount(count: number, max = 9999): string {
   const whole = Math.max(0, Math.trunc(count));
-  return whole > max ? `${String(max)}+` : String(whole);
+  const shown = format("{n, number}", { n: Math.min(whole, max) }, currentLocale());
+  return whole > max ? `${shown}+` : shown;
 }
 
 export function CountPill({

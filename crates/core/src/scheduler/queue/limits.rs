@@ -111,7 +111,7 @@ impl RemainingLimits {
     }
 
     /// Lowers both limits to at most `other`'s.
-    fn cap_to(&mut self, other: RemainingLimits) {
+    pub(super) fn cap_to(&mut self, other: RemainingLimits) {
         self.review = self.review.min(other.review);
         self.new = self.new.min(other.new);
     }
@@ -195,7 +195,7 @@ impl LimitTreeMap {
             .filter(|d| d.name.starts_with(&prefix))
             .collect();
         // Parents before children.
-        descendants.sort_by_key(|d| d.name.matches(DECK_NAME_SEPARATOR).count());
+        descendants.sort_by_cached_key(|d| d.name.matches(DECK_NAME_SEPARATOR).count());
         for deck in descendants {
             let parent = deck
                 .name
@@ -240,7 +240,7 @@ impl LimitTreeMap {
         );
         let mut sorted: Vec<&Deck> = decks.iter().collect();
         // Parents before children.
-        sorted.sort_by_key(|d| d.name.matches(DECK_NAME_SEPARATOR).count());
+        sorted.sort_by_cached_key(|d| d.name.matches(DECK_NAME_SEPARATOR).count());
         for deck in sorted {
             let config = match &deck.kind {
                 DeckKind::Normal(n) => presets

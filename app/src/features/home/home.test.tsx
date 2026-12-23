@@ -92,6 +92,10 @@ const ringCentre = () => {
   return centre;
 };
 
+/** The labels of the filled buttons on the screen (§3: one per view). */
+const primaries = () =>
+  [...document.querySelectorAll('[data-variant="primary"]')].map((el) => el.textContent);
+
 beforeEach(() => {
   store = installMockIpc("?dataset=typical");
 });
@@ -174,6 +178,37 @@ describe("Today screen", () => {
     await tiles();
     expect(late()).toEqual([]);
     expect(enterStep(1), "the same hero node, not a remount").toBe(hero);
+  });
+
+  it("holds the streak's and the map's place in the hero while loading (§3 Skeleton)", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    setup({
+      api: {
+        ...commands,
+        studyDeckTree: async () => {
+          await gate;
+          return commands.studyDeckTree();
+        },
+      },
+    });
+    const hero = screen.getByRole("region", { name: "Today’s summary" });
+    // From the first frame, before the placeholders are painted.
+    const held = hero.querySelector("[data-long-view]");
+    expect(held).not.toBeNull();
+    expect(held).toHaveAttribute("aria-hidden", "true");
+    const heldMap = held?.querySelector(".h-28");
+    expect(heldMap).not.toBeNull();
+    act(() => {
+      release();
+    });
+    await tiles();
+    // h-28 is 28 × 4 px: the map's own height. If the map's squares change, this fails.
+    const plot = within(hero).getByRole("group", { name: "Last 12 weeks" });
+    expect(plot).toHaveStyle({ height: `${String(28 * 4)}px` });
+    expect(hero.querySelectorAll("[data-long-view]")).toHaveLength(1);
   });
 
   it("greets in the hero tile with the ring, one sentence and Study All", async () => {
@@ -321,6 +356,14 @@ describe("Today screen", () => {
     setup({ api: { ...commands, statsStudyStreak: () => ok({ days: 0 }) } });
     await tiles();
     expect(screen.queryByText("day streak")).not.toBeInTheDocument();
+    // Its line stays, empty and unseen, so the map lands where the loading screen held it.
+    const hero = screen.getByRole("region", { name: "Today’s summary" });
+    const line = hero.querySelector("[data-long-view]")?.firstElementChild;
+    expect(line).toHaveAttribute("aria-hidden", "true");
+    expect(line).toHaveClass("invisible", "text-display");
+    expect(line?.nextElementSibling).toContainElement(
+      within(hero).getByRole("group", { name: "Last 12 weeks" }),
+    );
   });
 
   it("says everything is studied, with no Study All, when nothing is due", async () => {
@@ -421,6 +464,8 @@ describe("Today screen", () => {
     const { user } = setup({ api });
     expect(await screen.findByText("Couldn’t load your decks")).toBeInTheDocument();
     const title = screen.getByRole("heading", { level: 1 });
+    // The one filled button: the next step (§3).
+    expect(primaries()).toEqual(["Try Again"]);
     // A second failure: the title stays where it is, and the button says it is working.
     let answer: (v: Awaited<ReturnType<HomeApi["studyDeckTree"]>>) => void = () => undefined;
     api.studyDeckTree = () =>

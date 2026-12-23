@@ -272,7 +272,8 @@ pub(super) fn deck_json(deck: &Deck, other: Option<&[u8]>) -> Value {
             "reviewLimit": n.review_limit, "newLimit": n.new_limit,
             "reviewLimitToday": n.review_limit_today.map(|l| json!({"limit": l.limit, "today": l.today})),
             "newLimitToday": n.new_limit_today.map(|l| json!({"limit": l.limit, "today": l.today})),
-            "desiredRetention": n.desired_retention.map(|r| (r * 100.0).round()),
+            // An integer: Anki drops anything else (`decks/schema11.rs:138-139`).
+            "desiredRetention": n.desired_retention.map(|r| (r * 100.0).round() as u32),
         }),
         DeckKind::Filtered(f) => json!({
             "dyn": 1, "desc": "", "resched": f.reschedule,

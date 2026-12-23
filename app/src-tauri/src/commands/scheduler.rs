@@ -10,7 +10,8 @@ use jade_core::scheduler::filtered::{
     CustomStudyDefaults, CustomStudyRequest, FilteredDeckForUpdate,
 };
 use jade_core::scheduler::fsrs::{
-    ComputeParamsResponse, FsrsEvaluation, FsrsScope, SimulateWorkloadRequest, WorkloadPoint,
+    ComputeParamsResponse, DeckFsrsInputs, FsrsEvaluation, FsrsScope, FsrsTrainingRequest,
+    SimulateWorkloadRequest, WorkloadPoint,
 };
 use jade_core::scheduler::manual::{
     BuryOrSuspendMode, ForgetOptions, RepositionOptions, UnburyDeckMode,
@@ -21,7 +22,7 @@ use jade_core::{
     AppError, OpOutput,
     cards::Flag,
     deckconfig::DeckConfigInner,
-    ids::{CardId, DeckConfigId, DeckId, NoteId},
+    ids::{CardId, DeckId, NoteId},
 };
 use tauri::State;
 use tauri_specta::Event;
@@ -309,6 +310,14 @@ pub async fn scheduler_custom_study_defaults(
     with_col(&state, move |col| col.custom_study_defaults(deck_id)).await
 }
 
+pub(crate) async fn custom_study_impl(
+    state: &AppState,
+    deck_id: DeckId,
+    request: CustomStudyRequest,
+) -> Result<OpOutput<()>, AppError> {
+    with_col(state, move |col| col.custom_study(deck_id, request)).await
+}
+
 /// Applies Custom Study. (core step P12.01)
 #[tauri::command]
 #[specta::specta]
@@ -318,7 +327,7 @@ pub async fn scheduler_custom_study(
     deck_id: DeckId,
     request: CustomStudyRequest,
 ) -> Result<OpOutput<()>, AppError> {
-    let out = with_col(&state, move |col| col.custom_study(deck_id, request)).await?;
+    let out = custom_study_impl(&state, deck_id, request).await?;
     broadcast(&window, &out);
     Ok(out)
 }
@@ -330,28 +339,26 @@ pub(crate) async fn fsrs_compute_params_impl(
     jobs: &JobRegistry,
     job_id: u32,
     send: impl Fn(&Progress) + Send + Sync + 'static,
-    scope: FsrsScope,
-    ignore_before: Option<String>,
+    request: FsrsTrainingRequest,
 ) -> Result<ComputeParamsResponse, AppError> {
     run_job(state, jobs, job_id, send, move |col, job| {
-        col.compute_fsrs_params(scope, ignore_before, job)
+        col.compute_fsrs_params(&request, job)
     })
     .await
 }
 
-/// Optimise FSRS parameters (not saved). (core step P04.03)
+/// Optimise FSRS parameters from what the options screen shows (not saved). (core step P04.03)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_fsrs_compute_params(
     window: tauri::Window,
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
-    scope: FsrsScope,
-    ignore_before: Option<String>,
+    request: FsrsTrainingRequest,
     job_id: u32,
 ) -> Result<ComputeParamsResponse, AppError> {
     let send = progress_sender(&window, job_id);
-    fsrs_compute_params_impl(&state, &jobs, job_id, send, scope, ignore_before).await
+    fsrs_compute_params_impl(&state, &jobs, job_id, send, request).await
 }
 
 pub(crate) async fn fsrs_evaluate_impl(
@@ -359,28 +366,28 @@ pub(crate) async fn fsrs_evaluate_impl(
     jobs: &JobRegistry,
     job_id: u32,
     send: impl Fn(&Progress) + Send + Sync + 'static,
-    scope: FsrsScope,
+    request: FsrsTrainingRequest,
     params: Vec<f32>,
 ) -> Result<FsrsEvaluation, AppError> {
     run_job(state, jobs, job_id, send, move |col, job| {
-        col.evaluate_fsrs_params(scope, params, job)
+        col.evaluate_fsrs_params(&request, &params, job)
     })
     .await
 }
 
-/// Evaluate parameters. (core step P04.03)
+/// Evaluate parameters on the same history. (core step P04.03)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_fsrs_evaluate(
     window: tauri::Window,
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
-    scope: FsrsScope,
+    request: FsrsTrainingRequest,
     params: Vec<f32>,
     job_id: u32,
 ) -> Result<FsrsEvaluation, AppError> {
     let send = progress_sender(&window, job_id);
-    fsrs_evaluate_impl(&state, &jobs, job_id, send, scope, params).await
+    fsrs_evaluate_impl(&state, &jobs, job_id, send, request, params).await
 }
 
 pub(crate) async fn fsrs_recompute_impl(
@@ -412,19 +419,29 @@ pub async fn scheduler_fsrs_recompute(
     Ok(out)
 }
 
-/// Reschedule after a parameter change. (core step P04.04)
+/// What FSRS reads for each normal deck; read it before a save and hand it to
+/// `scheduler_fsrs_reschedule` after. (OPTIONS-WINDOW C4)
+#[tauri::command]
+#[specta::specta]
+pub async fn scheduler_fsrs_inputs(
+    state: State<'_, AppState>,
+) -> Result<Vec<DeckFsrsInputs>, AppError> {
+    with_col(&state, |col| col.deck_fsrs_inputs()).await
+}
+
+/// Reschedule the decks whose FSRS inputs are no longer `before`. (core step P04.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_fsrs_reschedule(
     window: tauri::Window,
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
-    preset_id: DeckConfigId,
+    before: Vec<DeckFsrsInputs>,
     job_id: u32,
 ) -> Result<OpOutput<u32>, AppError> {
     let send = progress_sender(&window, job_id);
     let out = run_job(&state, &jobs, job_id, send, move |col, job| {
-        col.reschedule_cards_on_change(preset_id, job)
+        col.reschedule_changed_decks(&before, job)
     })
     .await?;
     broadcast(&window, &out);
@@ -503,6 +520,7 @@ mod tests {
     use super::*;
     use crate::profile::{ProfileStore, store::tests::TempDir};
     use jade_core::AppErrorKind;
+    use jade_core::scheduler::filtered::{CramKind, CustomStudyCram};
     use jade_core::time::{FixedClock, TimestampMillis};
     use std::sync::Arc;
 
@@ -622,6 +640,91 @@ mod tests {
         assert_eq!(err.kind, AppErrorKind::InvalidInput);
     }
 
+    /// What the options screen does, with real data: read the inputs, save, hand them back. The
+    /// inputs travel as JSON text both ways, and a number that came back changed would
+    /// reschedule every deck.
+    #[test]
+    fn fsrs_inputs_survive_the_trip_to_the_screen_and_back() {
+        let dir = TempDir::new("sched-inputs");
+        let st = open_state(&dir);
+        let preset = block(with_col(&st, |col| {
+            let mut config = col.config_for_deck(DeckId::DEFAULT)?;
+            config.inner.desired_retention = 0.87;
+            config.inner.fsrs_params_6 = jade_core::scheduler::fsrs::DEFAULT_PARAMS
+                .iter()
+                .map(|p| p * 1.001)
+                .collect();
+            config.inner.easy_days_percentages = vec![1.0, 0.3, 1.0, 1.0, 1.0, 0.7, 0.0];
+            let id = config.id;
+            col.update_deck_config(config)?;
+            Ok(id)
+        }))
+        .unwrap();
+        let sent = block(with_col(&st, |col| col.deck_fsrs_inputs())).unwrap();
+        assert_eq!(sent.len(), 1);
+        // JavaScript holds each number as a 64-bit float.
+        let screen: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&sent).unwrap()).unwrap();
+        assert_eq!(screen[0]["deckId"], 1);
+        assert_eq!(screen[0]["desiredRetention"], 0.87);
+        let before: Vec<DeckFsrsInputs> = serde_json::from_str(&screen.to_string()).unwrap();
+        assert_eq!(before, sent);
+
+        let jobs = JobRegistry::new();
+        let run = |before: Vec<DeckFsrsInputs>| {
+            block(run_job(
+                &st,
+                &jobs,
+                11,
+                |_| {},
+                move |col, job| col.reschedule_changed_decks(&before, job),
+            ))
+            .unwrap()
+        };
+        let undo = block(with_col(&st, |col| Ok(col.undo_status()))).unwrap();
+        assert!(run(before.clone()).changes.is_empty());
+        assert_eq!(
+            block(with_col(&st, |col| Ok(col.undo_status()))).unwrap(),
+            undo,
+            "nothing changed: no undo entry"
+        );
+        assert_eq!(preset, jade_core::ids::DeckConfigId::DEFAULT);
+    }
+
+    /// The seam Study crosses after Custom Study: `curDeck` (its heading and scope) and the
+    /// current deck's queue, on a real collection.
+    #[test]
+    fn custom_study_hands_study_the_session_deck() {
+        let dir = TempDir::new("sched-custom");
+        let st = open_state(&dir);
+        let id = first_card(&st);
+        let other = block(with_col(&st, |col| {
+            let other = col.add_deck("Other")?.output;
+            col.set_current_deck(other)?;
+            Ok(other)
+        }))
+        .unwrap();
+        let cram = CustomStudyRequest::Cram(CustomStudyCram {
+            kind: CramKind::New,
+            card_limit: 100,
+            tags_to_include: vec![],
+            tags_to_exclude: vec![],
+        });
+        block(custom_study_impl(&st, DeckId::DEFAULT, cram)).unwrap();
+        let (current, queued) = block(with_col(&st, |col| {
+            let current = col.get_config_json("curDeck")?;
+            let queued = col.get_queued_cards(10, false)?;
+            Ok((current, queued))
+        }))
+        .unwrap();
+        let current = current.and_then(|v| v.as_i64()).map(DeckId).unwrap();
+        assert_ne!(current, other);
+        let name = block(with_col(&st, move |col| col.get_deck(current)));
+        assert_eq!(name.unwrap().unwrap().name, "Custom Study Session");
+        assert_eq!(queued.cards.len(), 1);
+        assert_eq!(queued.cards[0].card.id, id);
+    }
+
     #[test]
     fn fsrs_job_group_registers_and_releases_job_ids() {
         let dir = TempDir::new("sched-fsrs");
@@ -629,17 +732,22 @@ mod tests {
         let jobs = JobRegistry::new();
         let scope = FsrsScope::Search("deck:*".into());
         // Recompute on an empty scope succeeds and touches no cards.
-        let out = block(fsrs_recompute_impl(&st, &jobs, 7, |_| {}, scope.clone())).unwrap();
+        let out = block(fsrs_recompute_impl(&st, &jobs, 7, |_| {}, scope)).unwrap();
         assert_eq!(out.output, 0);
         assert!(!jobs.is_running(7), "job id released after completion");
         // Compute with no history returns the documented defaults (FSRS-6: 21 parameters).
+        let request = FsrsTrainingRequest {
+            preset_id: jade_core::ids::DeckConfigId::DEFAULT,
+            search: String::new(),
+            ignore_before: String::new(),
+            relearn_steps: vec![10.0],
+        };
         let computed = block(fsrs_compute_params_impl(
             &st,
             &jobs,
             8,
             |_| {},
-            scope.clone(),
-            None,
+            request.clone(),
         ))
         .unwrap();
         assert!(computed.not_enough_data);
@@ -652,7 +760,7 @@ mod tests {
             &jobs,
             9,
             |_| {},
-            scope,
+            request,
             computed.params,
         ))
         .unwrap_err();

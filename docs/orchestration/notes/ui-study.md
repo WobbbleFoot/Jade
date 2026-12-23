@@ -206,8 +206,46 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Unit-proving "nothing awaits X": give the fake `finished`/`ready` getters that count reads.
 - Bash guard refused `python3 - <<EOF` and chained commands again: use Edit.
 
+## STUDY-WIRE A2 (type in the answer)
+- `session.type(text)` keeps the box's text outside the snapshot (typing redraws nothing); `reveal()` is synchronous unless the question has a box and the answer has a `data-expected` place. `snapshot.typedAnswer` = `{html, tokens, typed}`; the card object never changes, `CardFrame` takes `answerHtml` beside it.
+- The frame never focuses the box by itself: host `focusTypeBox()` focuses the iframe, then sends `focus`. A frame redraw of the same question carries `keepTyped`; otherwise the box empties and the frame posts `typeAnswer ""`.
+- Focus waits for an open layer (`OPEN_LAYER`, `:not([data-closed])`): the palette that ran Study Now still holds the focus when the first card is drawn.
+- The comparison has 2 s (`COMPARE_LIMIT_MS`), then the reveal goes on without it.
+- Known gap (after v1): text a card's script writes into the box without an `input` event is not seen (Anki reads the value at reveal).
+- Mock: `?typeAnswer=1` (deck "Typing"), `mockTypedAnswer` in `ipc/mock/scenarios/study.ts`. `Reviewer.typed.test.tsx` has a `wire()` helper that plays the frame (records messages, acks renders).
+- `.sr-only` is `position: absolute`: inside a scroller it needs a positioned parent there, or it stretches the page (`study/status-region.spec.ts`).
+- `card-frames.spec.ts` in WebKit loses a probe line under load on main too (4 of 6 runs, 2026-12-22).
+- Playwright's `evaluate` is a user gesture in WebKit, and `postMessage` passes it on: never prove focus or autoplay in WebKit by driving it from `evaluate`. Use the app's own flow.
+- After navigation the focus is on the screen's `h1[tabindex=-1]`, not on body.
+- T1: anything from the card that reveals or moves focus must come on the private key port (`postKey`, trusted events only). Window messages are forgeable: data only. Tests: `connectKeyPort(el).submit(text)`.
+- The undo chip uses `session.lastAnswerStep()` as `onlyStep`; the fixture's n-th answer has step 100 + n.
+- Anything in the frame between a real event and `postKey` is read through `card-frame/native.ts`; card scripts can replace every built-in. Test attacks with real keys (`page.keyboard`), `trace: "off"` (the recorder runs inside the frame).
+- A card can move focus to the app with `parent.focus()` or a forged second `ready`; on type-in cards `useCardKeepsKeys` sends the keys back.
+- jsdom ignores `iframe.blur()`.
+
 ## TEST-FLAKES
 
 - `type-ahead.ts` is a document-level key recorder: whoever closes the palette must disarm it (AppFrame's layout effect does). A swallowed Escape in one test can come from the test before.
 - A testing-library DOM dump in a CI log is cut at a fixed length: compare where it is cut with local dumps of known states to learn the page's state.
 - Under load WebKit can run a whole fade with 0 or 1 frames: `probeCard` counts it as a miss of the fade's length.
+
+## MATHJAX
+
+- MATHJAX: in `card-frame/`, name an asset with `new URL("pkg/file.js", import.meta.url)`, not `?url`: a `?url` module lives in node_modules, so the `startup` chunk group would take it and tie the frame to the app's chunk.
+- A Playwright page that loads the card frame under a CSP needs the `local-network-access` permission in Chromium, or the frame never says `ready`.
+- MATHJAX fix: a host that shows a changing card keeps one `CardFrame` and passes the new `card`; a `key` per card reloads MathJax each time. For re-reads use `useAsync(fn, false)` with `refresh` in an effect.
+
+## IO-PARITY
+
+- Stored occlusion shapes: ANKI_ANALYSIS §19. Drawing is unit-tested with a recording 2D context (`image-occlusion.drawing.test.ts`); pixels in `card-media.security.spec.ts` (Chromium and WebKit, shipped CSP).
+- Reference app for fixtures: `<main checkout>/.claude/tmp/anki-26.09.4/python tools/parity/gen_io_package.py <out> shapes`. After a wanted rendering change, run the io_tests with `JADE_EXPORT_DIR` and copy `io_shapes_cards.json`.
+- The brand gate also reads comments in `app/src` (tests exempt): write "the reference app".
+- `slot.sh rust` mounts the worktree at a fixed path: no absolute `cd` in a script run through it.
+
+## STUDY-JOIN
+
+- `session.refreshQueue()` is the only way to read queue and options again; `optionsVersion`/`optionsRead` mark a held card's options as old. `session.test.ts` waits exactly 10 microtasks: a `Promise.all` or an extra `await` on the answer path fails it.
+- `boxOwnsKeys` in `runtime.ts` (K1): a new way for the user to leave the box must end it there too.
+- `trackKeyboardFocus().reachedWithTab(el)`: only Tab counts, not a menu handing the focus back.
+- Real-webview proofs run locally with a display: `vite build`, then `nextest -p jade-app --lib --run-ignored only -E 'test(/card_media_proof/)'`. The built frame's CSS is reordered: match rules, not text.
+- Gallery pictures are `@visual`: `PW_VISUAL=1 … --update-snapshots -g <section>`.

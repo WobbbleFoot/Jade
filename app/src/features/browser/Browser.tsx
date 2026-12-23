@@ -21,7 +21,7 @@ import { Sidebar } from "../../design/primitives/Sidebar";
 import { SplitView } from "../../design/primitives/SplitView";
 import { useAppearance } from "../../design/theme";
 import type { TableColumn, TableDensity, TableSort } from "../../design/primitives/Table";
-import type { BrowserColumn, BrowserMode, BrowserRow, RowState } from "../../ipc/bindings";
+import type { BrowserColumn, BrowserMode, BrowserRow, NoteId, RowState } from "../../ipc/bindings";
 import { type Result, useAsync } from "../maintenance/api";
 import { selectionIds } from "./bulk";
 import type { ResultPages, Stale } from "./pages";
@@ -52,7 +52,13 @@ import {
   type ViewStorage,
 } from "./view-prefs";
 import { AppWindow, SlidersHorizontal } from "lucide-react";
-import { commandBus, currentWindowKind } from "../../platform";
+import {
+  actionShortcut,
+  commandBus,
+  currentWindowKind,
+  matchesShortcut,
+  modalOpen,
+} from "../../platform";
 
 /** Flag colour classes (static strings so the CSS build sees them). */
 const FLAG_DOT: Readonly<Record<string, string>> = {
@@ -123,6 +129,7 @@ export function Browser({
   initialSearch = "",
   initialMode,
   onExport,
+  searches,
   storage,
 }: {
   api?: BrowserApi;
@@ -131,8 +138,10 @@ export function Browser({
   initialMode?: BrowserMode;
   /** Where the view (density, mode, sort, columns) is remembered. Default localStorage. */
   storage?: ViewStorage | null;
-  /** Export the selection (P11.16 wires this); the menu item is hidden without it. */
-  onExport?: (mode: BrowserMode, ids: readonly number[]) => void;
+  /** Export the selected notes; hidden without it (Browse's own window may not write files). */
+  onExport?: ((noteIds: NoteId[]) => void) | undefined;
+  /** Subscribes to searches asked for from outside; each one runs as if typed. */
+  searches?: ((run: (search: string) => void) => () => void) | undefined;
 }) {
   const { resolved } = useAppearance();
   // The view as the user left it, on this device (view-prefs.ts).
@@ -346,7 +355,7 @@ export function Browser({
     selectedCount,
     generation: t.generation,
     resolve: resolveSelection,
-    activeState: active.row?.state ?? null,
+    activeId: active.id,
     // The active card's cells failed to load: its state is unknown, so Toggle Suspend is off.
     activeUnknown: active.failed,
     onChanged: () => {
@@ -365,6 +374,17 @@ export function Browser({
     if (next.trim() !== "") setRecents((r) => [next, ...r.filter((x) => x !== next)].slice(0, 10));
     t.apply({ ...t.query, text: next });
   };
+  const latestRun = useRef(runText);
+  useEffect(() => {
+    latestRun.current = runText;
+  });
+  useEffect(
+    () =>
+      searches?.((search) => {
+        latestRun.current(search);
+      }),
+    [searches],
+  );
 
   const onSidebarSelect = async (id: string) => {
     const term = termOf(id);
@@ -424,10 +444,14 @@ export function Browser({
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (bulk.onKeyDown(e)) return;
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && !e.altKey && e.key.toLowerCase() === "f") {
+    // Not behind a dialog: its keys bubble here through React's tree (KEYS-GUARD).
+    const covered = modalOpen();
+    const mod = (e.metaKey || e.ctrlKey) && !covered;
+    const find = actionShortcut("find", resolved.platform);
+    if (find && matchesShortcut(find, e, resolved.platform)) {
+      // Taken behind a dialog too, or WebView2 opens its own Find bar.
       e.preventDefault();
-      searchInput.current?.focus();
+      if (!covered) searchInput.current?.focus();
     } else if (mod && e.altKey && (e.key.toLowerCase() === "t" || e.code === "KeyT")) {
       e.preventDefault();
       setMode(notes ? "cards" : "notes");
@@ -723,6 +747,9 @@ export function Browser({
                 onSaved={() => {
                   editedSinceOp.mark();
                   setSaves((n) => n + 1);
+                }}
+                onFind={() => {
+                  searchInput.current?.focus();
                 }}
               />
             }

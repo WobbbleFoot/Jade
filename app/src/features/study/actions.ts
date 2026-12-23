@@ -1,7 +1,8 @@
 /**
  * Reviewer actions (P11.05, DESIGN_SYSTEM §5.3): bury, suspend, flag, mark, delete, undo/redo.
  * Each one is a single backend command (the core does the work, records undo and reports what
- * changed); the reviewer then reloads its queue and shows a toast, with Undo where it applies.
+ * changed); the reviewer then shows a toast, with Undo where it applies, and reloads its queue if
+ * the card left it (a flag or a mark leaves the card and its side on screen).
  * No scheduling here.
  */
 import type { CardId, Flag, MenuAction, NoteId, Op } from "../../ipc/bindings";
@@ -64,6 +65,8 @@ const ALIASES: Readonly<Record<string, MenuAction>> = { z: "undo", Z: "undo", F5
 
 export interface ActionKey {
   key: string;
+  /** The physical key (`KeyboardEvent.code`): digits and non-Latin layouts are matched by it. */
+  code?: string;
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
@@ -84,7 +87,7 @@ export function reviewerActionForKey(
     if (alias && (e.key !== "Z" || e.shiftKey)) return alias;
   }
   if (aliasesOnly) return null;
-  const event = { ...e, code: "" };
+  const event = { ...e, code: e.code ?? "" };
   for (const action of MENU_ACTIONS) {
     const shortcut = actionShortcut(action, platform);
     if (shortcut && matchesShortcut(shortcut, event, platform)) return action;
@@ -109,14 +112,25 @@ const FRAME_FORBIDDEN: readonly MenuAction[] = [
 ];
 
 /**
- * The menu action for a key that arrived from the card frame. Card JS can forge these (ADR-0006),
- * so: no Ctrl/Meta/Alt chords at all (those belong to the app's own keyboard layer) and never
- * undo, redo or delete, which reach beyond the card on screen.
+ * The Ctrl/Meta/Alt chords the frame may send: the seven flags, which can be undone, and Browse and
+ * Find, which change nothing. No native menu takes these from a focused card (KEYS-GUARD).
+ */
+const FRAME_CHORDS: ReadonlySet<MenuAction> = new Set<MenuAction>([
+  ...(Object.keys(FLAG_ACTIONS) as MenuAction[]),
+  "openBrowse",
+  "find",
+]);
+
+/**
+ * The menu action for a key that arrived from the card frame. Treated as if card JS could forge
+ * these (ADR-0006), so: never undo, redo or delete, which reach beyond the card on screen, and no
+ * Ctrl/Meta/Alt chord (those belong to the app's own keyboard layer) but `FRAME_CHORDS`.
  */
 export function frameActionForKey(e: ActionKey, platform: Platform): MenuAction | null {
-  if (e.ctrlKey || e.metaKey || e.altKey) return null;
   const action = reviewerActionForKey(e, platform);
-  return action && !FRAME_FORBIDDEN.includes(action) ? action : null;
+  if (action === null) return null;
+  if (e.ctrlKey || e.metaKey || e.altKey) return FRAME_CHORDS.has(action) ? action : null;
+  return FRAME_FORBIDDEN.includes(action) ? null : action;
 }
 
 export interface ActionTarget {
@@ -128,8 +142,10 @@ export interface ActionTarget {
 export interface ActionOutcome {
   /** Toast text. */
   message: string;
-  /** The queue changed (the reviewer reloads). */
+  /** The card left the queue or the queue changed: the reviewer reloads from its head. */
   reload: boolean;
+  /** The card's new `cards.flags`, when a flag was set (the card stays on screen). */
+  flags?: number;
   /** The action's own undo entry, for the toast's Undo; null offers none. */
   undoStep: number | null;
 }
@@ -175,7 +191,8 @@ export async function runCardAction(
     const done = await write(api.schedulerSetFlag([target.cardId], next));
     return {
       message: next === "none" ? s.flagCleared : s.flagged(STUDY_STRINGS.flags[next]),
-      reload: true,
+      reload: false,
+      flags: (target.flags & ~0b111) | FLAGS.indexOf(next),
       undoStep: done.undoStep,
     };
   }
@@ -231,7 +248,8 @@ export async function runUndo(
   return {
     message:
       which === "undo" ? STUDY_STRINGS.actions.undid(label) : STUDY_STRINGS.actions.redid(label),
-    reload: true,
+    // Undoing a flag leaves the queue alone, as setting one does; the card's flags are read again.
+    reload: out.op !== "setFlag",
     undoStep: null,
     /** The change undone or redone was an answer (the session bar counts it again or not). */
     answer: out.op === "answerCard",

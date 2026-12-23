@@ -241,6 +241,12 @@ fn parameter_sets() {
     let mut five_zero = five.clone();
     five_zero[17] = 0.0;
     assert!(!Fsrs::allows_short_term(&five_zero));
+    // The same test for a 21-parameter set (Anki answering/mod.rs:525-527).
+    for weight in [17, 18] {
+        let mut six_zero = DEFAULT_PARAMS;
+        six_zero[weight] = 0.0;
+        assert!(!Fsrs::allows_short_term(&six_zero), "w{weight} = 0");
+    }
 }
 
 /// ANALYSIS §8.3: the revlog factor stores difficulty as 100–1100.

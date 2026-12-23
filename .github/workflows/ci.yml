@@ -146,6 +146,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/linux-setup
+        timeout-minutes: 12 # it once hung for 30 minutes before any test ran
         with:
           # Without Rust changes G0 runs only the rename check here, which needs no Rust.
           tauri-deps: ${{ needs.plan.outputs.rust }}
@@ -169,6 +170,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/linux-setup
+        timeout-minutes: 12 # it once hung for 30 minutes before any test ran
         with:
           tauri-deps: "true"
           rust: "true"
@@ -268,6 +270,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/linux-setup
+        timeout-minutes: 12 # it once hung for 30 minutes before any test ran
         with:
           node: "true"
       - name: G0 app half, G1 Vitest, G7
@@ -291,6 +294,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/linux-setup
+        timeout-minutes: 12 # it once hung for 30 minutes before any test ran
         with:
           node: "true"
           playwright: "true"
@@ -349,6 +353,7 @@ jobs:
         with:
           fetch-depth: 0 # the shadow report diffs against an earlier map's commit
       - uses: ./.github/actions/linux-setup
+        timeout-minutes: 12 # it once hung for 30 minutes before any test ran
         with:
           node: "true"
       - uses: actions/download-artifact@v8
@@ -423,6 +428,7 @@ jobs:
         with:
           fetch-depth: 0 # gitleaks scans the whole history
       - uses: ./.github/actions/linux-setup
+        timeout-minutes: 12 # it once hung for 30 minutes before any test ran
         with:
           rust: "true"
           cargo-tools: cargo-deny
@@ -586,15 +592,34 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: pnpm -C app install --frozen-lockfile && pnpm -C app exec vite build
-      - name: WebRTC, preconnect and card media in WebView2, report-only (SEC-CARD-NET-b1, CARD-MEDIA-BASE)
+      - name: the app with its page in it, for the double start, Windows (START-LINKS)
+        id: app-with-page
         if: ${{ runner.os == 'Windows' && !cancelled() }}
-        continue-on-error: true
+        timeout-minutes: 20
+        run: pnpm -C app tauri build --debug --no-bundle
+      - name: two launches at once leave one working window with both files, Windows (START-LINKS)
+        if: ${{ runner.os == 'Windows' && !cancelled() && steps.app-with-page.outcome == 'success' }}
+        timeout-minutes: 20
+        shell: powershell
+        run: packaging/smoke/double-start.ps1 -Exe target/debug/jade-app.exe
+      - name: WebRTC, preconnect and card media in WebView2 (SEC-WIN-STUN, SEC-CARD-NET-b1, CARD-MEDIA-BASE)
+        # The only proof on real WebView2 that a card can't send over WebRTC: STUN, TURN (UDP, TCP)
+        # and forged ICE candidates (UDP, TCP). Required since 2026-12-23: a leak fails the run.
+        if: ${{ runner.os == 'Windows' && !cancelled() }}
         timeout-minutes: 8
         run: |
           code=0
           cargo nextest run -p jade-app --lib --run-ignored only -E 'test(/webrtc_proof|card_media_proof|script_sandbox_proof/)' -j1 --no-fail-fast --success-output immediate 2>&1 | tee webrtc.log || code=$?
-          echo "WebRTC and card media proof, Windows, exit $code:" >> "$GITHUB_STEP_SUMMARY"
-          grep -E '^ *(SUMMARY|PASS|FAIL) ' webrtc.log >> "$GITHUB_STEP_SUMMARY" || true
+          {
+            echo "WebRTC and card media proof, Windows, exit $code. Per channel and document, in each shell window: ok = 0 bytes, LEAK = bytes sent, NOT MEASURED = the control sent nothing either."
+            echo '```text'
+            grep -E '^ *SUMMARY RESULT ' webrtc.log || echo "NOT MEASURED: no result lines"
+            echo '```'
+            echo "Details:"
+            echo '```text'
+            grep -E '^ *(SUMMARY|PASS|FAIL) ' webrtc.log | grep -vE '^ *SUMMARY RESULT ' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
       - name: WebRTC and preconnect in WKWebView, report-only (SEC-CARD-NET-b1)
         # Measures only: nothing blocks either on macOS yet. The second run sets a WebKit user

@@ -15,7 +15,7 @@ use crate::deckconfig::{DeckConfigInner, LeechAction};
 use crate::decks::StudiedDelta;
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckId, NoteId, RevlogId, Usn};
-use crate::ops::{Op, OpChanges, OpOutput};
+use crate::ops::{Op, OpOutput};
 use crate::revlog::{RevlogEntry, RevlogReviewKind};
 use crate::scheduler::fsrs::model::difficulty_revlog_factor;
 use crate::scheduler::fuzz::{fuzz_seed, learning_ivl_with_fuzz};
@@ -76,20 +76,26 @@ impl Collection {
             "answer_card must not run inside an open transaction"
         );
         self.check_answer_at_top(answer.card_id)?;
-        let output = self.transact(Op::AnswerCard, |col| col.answer_card_inner(answer))?;
+        let out = self.transact(Op::AnswerCard, |col| col.answer_card_inner(answer))?;
+        let (output, buried) = out.output;
         // Anki answering/mod.rs:379-389: a finished preview is not requeued.
         let finished_preview = matches!(
             answer.new_state,
             CardState::Filtered(FilteredState::Preview(PreviewState { finished: true, .. }))
         );
-        self.record_committed_answer(answer.card_id, finished_preview);
-        Ok(output)
+        self.record_committed_answer(answer.card_id, finished_preview, &buried);
+        Ok(OpOutput {
+            output,
+            changes: out.changes,
+            op: out.op,
+            undo_step: out.undo_step,
+        })
     }
 }
 
 impl Collection {
-    /// Anki's `answer_card_inner`.
-    fn answer_card_inner(&mut self, answer: &CardAnswer) -> Result<AnswerResult> {
+    /// Anki's `answer_card_inner`. Also returns the siblings it buried.
+    fn answer_card_inner(&mut self, answer: &CardAnswer) -> Result<(AnswerResult, Vec<CardId>)> {
         let original = self
             .get_card(answer.card_id)?
             .ok_or_else(|| AppError::not_found(format!("card {} not found", answer.card_id)))?;
@@ -155,7 +161,11 @@ impl Collection {
             timing.days_elapsed,
             StudiedDelta {
                 new: i32::from(original.queue == CardQueue::New),
-                review: i32::from(original.queue == CardQueue::Review),
+                // Interday learning uses the review limit (ANALYSIS §9.1; Anki :432).
+                review: i32::from(matches!(
+                    original.queue,
+                    CardQueue::Review | CardQueue::DayLearn
+                )),
                 learning: 0,
                 millis: i32::try_from(taken_millis).unwrap_or(i32::MAX),
             },
@@ -169,36 +179,39 @@ impl Collection {
         if leeched {
             self.add_leech_tag(card.note_id)?;
         }
-        // The session engine updates its queue in place after an answer; only cards leaving
-        // the queues for another reason need a rebuild.
-        if buried || card.queue == CardQueue::Suspended {
-            self.mark_changes(&OpChanges {
-                study_queues: true,
-                ..OpChanges::none()
-            });
-        }
-        Ok(AnswerResult { leeched })
+        // No `study_queues` mark, even with siblings buried or a leech suspended: an answer never
+        // rebuilds the queues (Anki `scheduler/queue/mod.rs:210-214`). A rebuild would mix the
+        // remaining new cards and reviews afresh and push the new ones back (QUEUE-ORDER).
+        Ok((AnswerResult { leeched }, buried))
     }
 
     /// Buries (queue −2) the note's other new / review / interday-learning cards as the
-    /// preset's bury options say (ANALYSIS §10). Returns whether any card was buried.
-    fn bury_siblings(&mut self, card: &Card, config: &DeckConfigInner) -> Result<bool> {
-        if !(config.bury_new || config.bury_reviews || config.bury_interday_learning) {
-            return Ok(false);
+    /// preset's bury options say (ANALYSIS §10), except those in queues gathered before the
+    /// queue `card` was answered from: they are still to be shown today (Anki
+    /// `exclude_earlier_gathered_queues`, scheduler/bury_and_suspend.rs:146-165). Returns the
+    /// buried cards.
+    fn bury_siblings(&mut self, card: &Card, config: &DeckConfigInner) -> Result<Vec<CardId>> {
+        let answered = gather_order(card.queue);
+        let bury_new = config.bury_new;
+        let bury_reviews = config.bury_reviews && answered <= gather_order(CardQueue::Review);
+        let bury_interday_learning =
+            config.bury_interday_learning && answered <= gather_order(CardQueue::DayLearn);
+        if !(bury_new || bury_reviews || bury_interday_learning) {
+            return Ok(Vec::new());
         }
-        let mut buried = false;
+        let mut buried = Vec::new();
         for mut sibling in self.get_cards_of_note(card.note_id)? {
             let bury = sibling.id != card.id
                 && match sibling.queue {
-                    CardQueue::New => config.bury_new,
-                    CardQueue::Review => config.bury_reviews,
-                    CardQueue::DayLearn => config.bury_interday_learning,
+                    CardQueue::New => bury_new,
+                    CardQueue::Review => bury_reviews,
+                    CardQueue::DayLearn => bury_interday_learning,
                     _ => false,
                 };
             if bury {
                 sibling.queue = CardQueue::SchedBuried;
                 self.update_card(&sibling)?;
-                buried = true;
+                buried.push(sibling.id);
             }
         }
         Ok(buried)
@@ -223,6 +236,18 @@ impl Collection {
         note.mtime = self.now_secs();
         note.usn = Usn::PENDING;
         self.update_note_only(&note)
+    }
+}
+
+/// The order the queue builder gathers in (Anki `CardQueue::gather_ord`, ANALYSIS §9.1).
+fn gather_order(queue: CardQueue) -> u8 {
+    match queue {
+        CardQueue::Learn | CardQueue::PreviewRepeat => 0,
+        CardQueue::DayLearn => 1,
+        CardQueue::Review => 2,
+        CardQueue::New => 3,
+        // Not gathered.
+        CardQueue::Suspended | CardQueue::SchedBuried | CardQueue::UserBuried => u8::MAX,
     }
 }
 

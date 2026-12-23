@@ -89,8 +89,13 @@ export type KeyLike = Pick<
   "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
 >;
 
-/** The table key an event produced, judged by physical key for letters/digits (⌥ changes `key`). */
+/**
+ * The table key an event produced. A letter is the one typed (Dvorak's Ctrl+X is not Ctrl+B,
+ * KEYS-GUARD); the physical key decides under Alt (⌥ changes `key`), where the layout types no
+ * Latin letter, and for digits.
+ */
 function eventKey(event: KeyLike): string {
+  if (!event.altKey && /^[a-z]$/i.test(event.key)) return event.key.toUpperCase();
   const letter = /^Key([A-Z])$/.exec(event.code);
   if (letter?.[1]) return letter[1];
   const digit = /^(?:Digit|Numpad)([0-9])$/.exec(event.code);

@@ -143,7 +143,7 @@ impl Collection {
         })
     }
 
-    /// Saves and rebuilds a filtered deck. Returns its id.
+    /// Saves and rebuilds a filtered deck and makes it the current one. Returns its id.
     ///
     /// Like Anki, a build that pulls in no cards fails (`InvalidInput`) and nothing is saved.
     pub fn add_or_update_filtered_deck(
@@ -173,12 +173,14 @@ impl Collection {
         })
     }
 
-    /// Defaults for the Custom Study sheet.
+    /// Defaults for the Custom Study sheet. A filtered deck has none: `InvalidInput` with
+    /// `details.reason = "normalDeckRequired"`.
     pub fn custom_study_defaults(&self, deck_id: DeckId) -> Result<CustomStudyDefaults> {
         self.custom_study_defaults_inner(deck_id)
     }
 
-    /// Applies a Custom Study choice (limit change or a "Custom Study Session" filtered deck).
+    /// Applies a Custom Study choice (limit change or a "Custom Study Session" filtered deck,
+    /// which becomes the current deck).
     pub fn custom_study(
         &mut self,
         deck_id: DeckId,
@@ -226,8 +228,9 @@ impl Collection {
         Ok(moved)
     }
 
-    /// Saves the deck row, then builds it; an empty build is an error (Anki
-    /// `SearchReturnedNoCards`). Call inside `transact`.
+    /// Saves the deck row, then builds it and makes it the current deck, so Study studies it (Anki
+    /// filtered/mod.rs:179-184); an empty build is an error (Anki `SearchReturnedNoCards`).
+    /// Call inside `transact`.
     pub(crate) fn save_and_build_filtered_deck(
         &mut self,
         id: DeckId,
@@ -239,6 +242,7 @@ impl Collection {
             return Err(AppError::invalid_input("no cards matched the search")
                 .with_details(serde_json::json!({ "field": "search" })));
         }
+        self.set_current_deck(id)?;
         Ok(id)
     }
 
@@ -263,6 +267,7 @@ impl Collection {
         name: NativeDeckName,
         config: FilteredDeck,
     ) -> Result<DeckId> {
+        let name = name.limit_levels();
         if let Some(parent) = name.parent() {
             match self.storage.get_deck_id(&parent)? {
                 Some(pid) => {

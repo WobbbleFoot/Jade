@@ -14,6 +14,7 @@ import type {
   DeckConfig,
   DeckTreeNode,
   DeckTreeNodeWithCounts,
+  DiffToken,
   GraphsData,
   InsightsNode,
   MockCommandHandlers,
@@ -28,6 +29,7 @@ import type {
   QueuedCard,
   RenderedCard,
   Value,
+  TypedAnswer,
 } from "../bindings";
 import { SPECIAL_FIELDS as TEMPLATE_KEYWORDS } from "../bindings";
 import { APP_NAME } from "../../config/brand";
@@ -57,7 +59,7 @@ export interface MockStore extends Dataset {
 }
 
 /** The store data an undo puts back (the ops run through `undoing`). */
-type UndoData = Pick<MockStore, "decks" | "cards" | "notes" | "tags" | "config">;
+type UndoData = Pick<MockStore, "decks" | "cards" | "notes" | "tags" | "config" | "currentDeckId">;
 
 interface UndoEntry {
   changes: OpChanges;
@@ -69,12 +71,13 @@ interface UndoEntry {
 
 let lastUndoStep = 0;
 
-const undoData = ({ decks, cards, notes, tags, config }: MockStore): UndoData => ({
+const undoData = ({ decks, cards, notes, tags, config, currentDeckId }: MockStore): UndoData => ({
   decks,
   cards,
   notes,
   tags,
   config,
+  currentDeckId,
 });
 
 export function createStore(dataset: DatasetName): MockStore {
@@ -157,7 +160,11 @@ function replay(store: MockStore, depth: number, which: Op): OpOutput<null> {
   const changed = entry?.changes ?? NO_CHANGES;
   return {
     output: null,
-    changes: { ...changed, studyQueues: changed.studyQueues || changed.cards, mtime: true },
+    changes: {
+      ...changed,
+      studyQueues: changed.studyQueues || (changed.cards && which !== "setFlag"),
+      mtime: true,
+    },
     op: which,
     undoStep: null,
   };
@@ -171,8 +178,8 @@ function refuse(message: string, reason: string): never {
 }
 
 /** Makes a command fail with an `AppError` (resolves to `{ status: "error", error }`). */
-export function fail(kind: AppErrorKind, message: string): never {
-  const error: AppError = { kind, message };
+export function fail(kind: AppErrorKind, message: string, details?: Value): never {
+  const error: AppError = { kind, message, ...(details !== undefined && { details }) };
   // tauri-specta treats non-Error rejections as typed command errors.
   // eslint-disable-next-line @typescript-eslint/only-throw-error
   throw error;
@@ -286,6 +293,41 @@ function renderNote(store: MockStore, note: Note, templateIdx: number): Rendered
     templateName: notetype?.templates[templateIdx]?.name ?? "Card 1",
     latexMissing: false,
   };
+}
+
+/** The answer-side type-in placeholder core writes (`template/card.rs`). */
+const TYPE_PLACEHOLDER =
+  /<code id="typeans" data-expected="([^"]*)"[^>]*? data-font="([^"]*)" data-size="(\d+)"><\/code>/g;
+
+/**
+ * Same HTML shape as core's `render_typed_answer`, but whole-text only: a wrong answer is one red
+ * and one grey run (core diffs letter by letter, and handles `nc`/`ci` and field HTML).
+ */
+function typedAnswer(answerHtml: string, typed: string): TypedAnswer {
+  const box = [...answerHtml.matchAll(TYPE_PLACEHOLDER)][0];
+  if (!box) return { html: answerHtml, tokens: [] };
+  const [, expectedHtml = "", font, size] = box;
+  const decoder = document.createElement("textarea");
+  decoder.innerHTML = expectedHtml;
+  const expected = decoder.value;
+  decoder.textContent = typed;
+  const typedHtml = decoder.innerHTML;
+  const tokens: DiffToken[] =
+    typed === expected
+      ? [{ good: expected }]
+      : typed === ""
+        ? [{ missed: expected }]
+        : [{ bad: typed }, { missed: expected }];
+  const inner =
+    typed === expected
+      ? `<span class=typeGood>${expectedHtml}</span>`
+      : typed === ""
+        ? expectedHtml
+        : `<span class=typeBad>${typedHtml}</span><br><span id=typearrow>&darr;</span><br><span class=typeMissed>${expectedHtml}</span>`;
+  const rule = "<hr id=answer>";
+  const html = answerHtml.replaceAll(rule, "");
+  const block = `${html === answerHtml ? "" : rule}\n<div style="font-family: '${font}'; font-size: ${size}px"><code id=typeans>${inner}</code></div>`;
+  return { html: html.replace(TYPE_PLACEHOLDER, () => block), tokens };
 }
 
 /** `answerable`: only the head of the main queue (CCR-STUDY-ANSWERABLE); the base has no learning. */
@@ -417,6 +459,15 @@ function graphs(store: MockStore, days: number): GraphsData {
   };
 }
 
+/** `now` with the fields of `edited` that differ from `base` (the core's `apply_edits!`). */
+function withEdits<T extends object>(edited: T, base: T, now: T): T {
+  const next = { ...now };
+  for (const key of Object.keys(edited) as (keyof T)[]) {
+    if (JSON.stringify(edited[key]) !== JSON.stringify(base[key])) next[key] = edited[key];
+  }
+  return next;
+}
+
 /** Where the mock keeps what Settings saved (the real core stores each field in the collection). */
 const SAVED_PREFERENCES = "mock:preferences";
 
@@ -491,6 +542,13 @@ function checkDraft(original: Notetype, draft: Notetype): NotetypeDraftCheck {
     // through overrides.
     templateIssues: draft.templates.map(() => ({ front: [], back: [] })),
   };
+}
+
+/** Test fixture: core's `default_map` (notetype/schema.rs), same names first, then in order. */
+function defaultMap(from: readonly { name: string }[], to: readonly { name: string }[]) {
+  const map = to.map((t) => from.findIndex((f) => f.name === t.name));
+  const unused = from.map((_, i) => i).filter((i) => !map.includes(i));
+  return map.map((i) => (i >= 0 ? i : (unused.shift() ?? null)));
 }
 
 export function baseHandlers(store: MockStore): MockCommandHandlers {
@@ -583,9 +641,15 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       store.decks.push({ ...structuredClone(template), id, name: trimmed });
       return op(store, "addDeck", id, "decks", "studyQueues");
     },
-    decksUpdate: ({ deck }) => {
-      requireDeck(store, deck.id);
-      store.decks = store.decks.map((d) => (d.id === deck.id ? deck : d));
+    decksUpdate: ({ deck, base }) => {
+      const now = requireDeck(store, deck.id);
+      // As in the core: only what the screen changed is written, never the day's counts.
+      const kind =
+        "normal" in deck.kind && "normal" in base.kind && "normal" in now.kind
+          ? { normal: withEdits(deck.kind.normal, base.kind.normal, now.kind.normal) }
+          : deck.kind;
+      const name = deck.name === base.name ? now.name : deck.name;
+      store.decks = store.decks.map((d) => (d.id === deck.id ? { ...now, name, kind } : d));
       return op(store, "updateDeck", null, "decks", "studyQueues");
     },
     decksRename: ({ id, newName }) => {
@@ -647,8 +711,17 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       });
       return op(store, "addDeckConfig", id, "deckConfig");
     },
-    decksConfigUpdate: ({ config }) => {
-      store.deckConfigs = store.deckConfigs.map((c) => (c.id === config.id ? config : c));
+    decksConfigUpdate: ({ config, base }) => {
+      // As in the core: only what the screen changed is written.
+      store.deckConfigs = store.deckConfigs.map((c) =>
+        c.id === config.id
+          ? {
+              ...c,
+              name: config.name === base.name ? c.name : config.name,
+              inner: withEdits(config.inner, base.inner, c.inner),
+            }
+          : c,
+      );
       return op(store, "updateDeckConfig", null, "deckConfig", "studyQueues");
     },
     decksConfigRemove: ({ id }) => {
@@ -659,7 +732,12 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
 
     // Config
     configGetPreferences: () => preferences(store),
-    configSetPreferences: ({ prefs }) => {
+    configSetPreferences: ({ prefs: edited, base }) => {
+      const now = preferences(store);
+      const prefs = {
+        ...withEdits(edited, base, now),
+        backups: withEdits(edited.backups, base.backups, now.backups),
+      };
       store.bools.set("fsrs", prefs.fsrs);
       // Every field is kept, as in the core: a saved setting reads back the same.
       store.config.set(SAVED_PREFERENCES, prefs);
@@ -701,6 +779,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
 
     // Media & maintenance
     mediaAddFile: ({ desiredName }) => desiredName,
+    // A browser has no native file drops (DROP-MEDIA), so nothing is ever waiting.
+    editorAddDroppedMedia: ({ indexes }) => indexes.map(() => ({ kind: "failed" })),
     // The carrier ledger knows nothing here; the editor scenario keeps one (SEC-UNSAFE-ATTR-b1).
     editorCarriersRemember: () => null,
     editorCarriersKnown: ({ carriers }) => carriers.map(() => false),
@@ -723,7 +803,13 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     mediaEmptyTrash: () => 0,
     mediaTagMissing: () => op(store, "checkMedia", 0, "notes", "tags"),
     maintenanceCheckDatabase: () =>
-      op(store, "checkDatabase", { problems: [], integrityOk: true }, "cards", "notes"),
+      op(
+        store,
+        "checkDatabase",
+        { problems: [], integrityOk: true, rawCopyPath: null, noCopyCause: null },
+        "cards",
+        "notes",
+      ),
     maintenanceEmptyCardsReport: () => [],
     maintenanceRemoveEmptyCards: ({ cardIds }) =>
       op(store, "emptyCards", cardIds.length, "cards", "browserTable"),
@@ -867,6 +953,17 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       return op(store, "removeNotetype", null, "notetypes", "notes", "cards", "studyQueues");
     },
     notetypesChange: () => op(store, "changeNotetype", null, "notes", "cards", "notetypes"),
+    notetypesChangeDefaults: ({ oldNotetypeId, newNotetypeId }) => {
+      const type = (id: number) =>
+        store.notetypes.find((n) => n.id === id) ?? fail("NotFound", "note type not found");
+      const [from, to] = [type(oldNotetypeId), type(newNotetypeId)];
+      const cloze = from.config.kind === "cloze" || to.config.kind === "cloze";
+      return {
+        currentSchema: 1_700_000_000_000,
+        newFields: defaultMap(from.fields, to.fields),
+        newTemplates: cloze ? null : defaultMap(from.templates, to.templates),
+      };
+    },
     notetypesCheckDraft: ({ original, draft }) => checkDraft(original, draft),
 
     // Rendering
@@ -878,8 +975,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     renderNotePreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
     // CCR-20: live preview with a (possibly unsaved) note type; the mock renders like a note preview.
     notetypesRenderPreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
-    renderCompareAnswer: ({ expected, provided }) =>
-      expected === provided ? [{ good: provided }] : [{ bad: provided }, { missed: expected }],
+    renderTypedAnswer: ({ answerHtml, typed }) => typedAnswer(answerHtml, typed),
 
     // Scheduler
     schedulerAnswerCard: ({ answer }) => {
@@ -951,32 +1047,90 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       },
     }),
     schedulerFilteredSave: ({ deck }) => {
-      const id = deck.id || newId();
-      if (!deck.id)
-        store.decks.push({
-          ...structuredClone(requireDeck(store, 1)),
-          id,
-          name: deck.name,
-          kind: { filtered: deck.config },
-        });
-      return op(store, "buildFilteredDeck", id, "decks", "cards", "studyQueues");
+      return undoing(store, () => {
+        const id = deck.id || newId();
+        if (!deck.id)
+          store.decks.push({
+            ...structuredClone(requireDeck(store, 1)),
+            id,
+            name: deck.name,
+            kind: { filtered: deck.config },
+          });
+        store.currentDeckId = id;
+        return op(store, "buildFilteredDeck", id, "decks", "cards", "config", "studyQueues");
+      });
     },
     schedulerFilteredRebuild: () => op(store, "buildFilteredDeck", 0, "cards", "studyQueues"),
     schedulerFilteredEmpty: ({ deckId }) =>
       store.cards.some((c) => c.deckId === deckId)
         ? op(store, "emptyFilteredDeck", null, "cards", "studyQueues")
         : unchanged("emptyFilteredDeck", null),
-    schedulerCustomStudyDefaults: () => ({
-      extendNew: 0,
-      extendReview: 0,
-      availableNew: 12,
-      availableReview: 40,
-      tags: store.tags,
-    }),
-    schedulerCustomStudy: () => op(store, "buildFilteredDeck", null, "decks", "studyQueues"),
+    schedulerCustomStudyDefaults: ({ deckId }) => {
+      if ("filtered" in requireDeck(store, deckId).kind)
+        fail("InvalidInput", "custom study needs a normal deck", { reason: "normalDeckRequired" });
+      return {
+        extendNew: 0,
+        extendReview: 0,
+        availableNew: 12,
+        availableReview: 40,
+        tags: store.tags,
+      };
+    },
+    // Like core: a limit change leaves the current deck alone; the other choices move cards (here
+    // the deck's due ones, whatever was asked) into the session deck and make it current.
+    schedulerCustomStudy: ({ deckId, request }) => {
+      if ("newLimitDelta" in request || "reviewLimitDelta" in request)
+        return op(store, "updateDeck", null, "decks", "studyQueues");
+      const name = "Custom Study Session";
+      const home = requireDeck(store, deckId);
+      const cards = dueCards(store, childIds(store, deckId));
+      if (cards.length === 0) fail("InvalidInput", "no cards matched the search");
+      return undoing(store, () => {
+        let session = store.decks.find((d) => d.name === name);
+        if (!session) {
+          session = {
+            ...structuredClone(home),
+            id: newId(),
+            name,
+            kind: {
+              filtered: {
+                reschedule: true,
+                searchTerms: [{ search: `deck:"${home.name}"`, limit: 99_999, order: "random" }],
+                previewAgainSecs: 60,
+                previewHardSecs: 600,
+                previewGoodSecs: 0,
+              },
+            },
+          };
+          store.decks.push(session);
+        }
+        for (const card of cards) {
+          card.originalDeckId = card.deckId;
+          card.deckId = session.id;
+        }
+        store.currentDeckId = session.id;
+        return op(store, "buildFilteredDeck", null, "decks", "cards", "config", "studyQueues");
+      });
+    },
     schedulerFsrsComputeParams: () => ({ params: [], fsrsItems: 0, notEnoughData: true }),
     schedulerFsrsEvaluate: () => ({ logLoss: 0.31, rmseBins: 0.042 }),
     schedulerFsrsRecompute: () => op(store, "updateMemoryStates", store.cards.length, "cards"),
+    schedulerFsrsInputs: () =>
+      store.decks.flatMap((d) => {
+        if (!("normal" in d.kind)) return [];
+        const { configId, desiredRetention } = d.kind.normal;
+        const inner = store.deckConfigs.find((c) => c.id === configId)?.inner;
+        return inner
+          ? [
+              {
+                deckId: d.id,
+                params: inner.fsrsParams6,
+                desiredRetention: desiredRetention ?? inner.desiredRetention,
+                easyDaysPercentages: inner.easyDaysPercentages,
+              },
+            ]
+          : [];
+      }),
     schedulerFsrsReschedule: () => op(store, "rescheduleCards", 0, "cards", "studyQueues"),
     schedulerFsrsSimulate: ({ request }) =>
       request.desiredRetentions.map((r) => {
@@ -1019,14 +1173,14 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       };
     },
     studyDeckTree: () => treeWithCounts(store),
-    studyCongratsInfo: () => ({
+    studyCongratsInfo: ({ deckId }) => ({
       learnRemaining: 0,
       secsUntilNextLearn: 0,
       reviewRemaining: false,
       newRemaining: false,
       haveSchedBuried: false,
       haveUserBuried: false,
-      isFilteredDeck: false,
+      isFilteredDeck: "filtered" in requireDeck(store, deckId ?? store.currentDeckId).kind,
       nextDayAt: NOW_SECS + 6 * 3600,
       nextDayWhen: "tomorrow",
     }),
@@ -1338,7 +1492,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       ),
     importColpkg: () => 0,
     exportApkg: () => store.notes.length,
-    exportColpkg: () => null,
+    exportColpkg: () => [],
     exportNoteCsv: () => store.notes.length,
     exportBackupNow: () => "/backups/backup-2026-11-18.colpkg",
     exportListBackups: () => [

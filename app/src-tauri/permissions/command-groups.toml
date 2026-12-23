@@ -14,7 +14,7 @@ permissions = ["allow-app-take-deep-links", "allow-menu-set-undo-labels", "allow
 
 [[set]]
 identifier = "cmds-quit"
-description = "The windows that ask before unsaved work is lost (main, Add, Note Types, Deck Options): drop a quit when the user keeps editing."
+description = "The windows that ask before unsaved work is lost (main, Add, Note Types, Deck Options, Browse): drop a quit when the user keeps editing."
 permissions = ["allow-windows-cancel-quit"]
 
 [[set]]
@@ -45,7 +45,7 @@ permissions = ["allow-config-set-bool", "allow-config-set-json", "allow-config-s
 [[set]]
 identifier = "cmds-render"
 description = "Card and note rendering for previews."
-permissions = ["allow-notetypes-render-preview", "allow-render-card", "allow-render-compare-answer", "allow-render-note-preview"]
+permissions = ["allow-notetypes-render-preview", "allow-render-card", "allow-render-note-preview", "allow-render-typed-answer"]
 
 [[set]]
 identifier = "cmds-notes"
@@ -59,8 +59,8 @@ permissions = ["allow-notes-generate-latex"]
 
 [[set]]
 identifier = "cmds-editor-carriers"
-description = "Field editors: remember carriers they copy, and ask whether a pasted one was copied in this process (SEC-UNSAFE-ATTR-b1). Main, Add and Browse only, never a card or plugin frame."
-permissions = ["allow-editor-carriers-known", "allow-editor-carriers-remember"]
+description = "Field editors: remember carriers they copy, and ask whether a pasted one was copied in this process (SEC-UNSAFE-ATTR-b1); add the media files last dropped on the calling window (DROP-MEDIA). Main, Add and Browse only, never a card or plugin frame."
+permissions = ["allow-editor-add-dropped-media", "allow-editor-carriers-known", "allow-editor-carriers-remember"]
 
 [[set]]
 identifier = "cmds-search"
@@ -70,7 +70,7 @@ permissions = ["allow-browser-card-ids-of-notes", "allow-browser-columns", "allo
 [[set]]
 identifier = "cmds-browse-actions"
 description = "Bulk edits and card actions from Browse."
-permissions = ["allow-browser-add-tags", "allow-browser-clear-tags", "allow-browser-find-and-replace", "allow-browser-find-replace-tag", "allow-browser-remove-tags", "allow-browser-set-deck", "allow-browser-toggle-mark", "allow-notetypes-change", "allow-scheduler-bury-notes", "allow-scheduler-bury-or-suspend", "allow-scheduler-forget", "allow-scheduler-reposition", "allow-scheduler-set-due-date", "allow-scheduler-set-flag", "allow-scheduler-unsuspend"]
+permissions = ["allow-browser-add-tags", "allow-browser-clear-tags", "allow-browser-find-and-replace", "allow-browser-find-replace-tag", "allow-browser-remove-tags", "allow-browser-set-deck", "allow-browser-toggle-mark", "allow-notetypes-change", "allow-notetypes-change-defaults", "allow-scheduler-bury-notes", "allow-scheduler-bury-or-suspend", "allow-scheduler-forget", "allow-scheduler-reposition", "allow-scheduler-set-due-date", "allow-scheduler-set-flag", "allow-scheduler-unsuspend"]
 
 [[set]]
 identifier = "cmds-deck-admin"
@@ -105,7 +105,7 @@ permissions = ["allow-scheduler-custom-study", "allow-scheduler-custom-study-def
 [[set]]
 identifier = "cmds-fsrs"
 description = "FSRS parameter tools."
-permissions = ["allow-scheduler-fsrs-compute-params", "allow-scheduler-fsrs-evaluate", "allow-scheduler-fsrs-recompute", "allow-scheduler-fsrs-reschedule", "allow-scheduler-fsrs-simulate"]
+permissions = ["allow-scheduler-fsrs-compute-params", "allow-scheduler-fsrs-evaluate", "allow-scheduler-fsrs-inputs", "allow-scheduler-fsrs-recompute", "allow-scheduler-fsrs-reschedule", "allow-scheduler-fsrs-simulate"]
 
 [[set]]
 identifier = "cmds-stats"

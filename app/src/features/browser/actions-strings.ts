@@ -14,6 +14,7 @@ export const ACTIONS = {
   undo: t("browser.actions.undo"),
   cancel: t("browser.actions.cancel"),
   failed: t("browser.actions.failed"),
+  outOfDate: t("browser.actions.outOfDate"),
   stale: t("browser.actions.stale"),
   noSelection: t("browser.actions.noSelection"),
 
@@ -112,6 +113,7 @@ export const ACTIONS = {
       names.length === 0
         ? t("browser.actions.notetypeDialog.willDeleteNone")
         : t("browser.actions.notetypeDialog.willDelete", { names: quoted(names) }),
+    clozeAbove: (n: number) => t("browser.actions.notetypeDialog.clozeAbove", { n }),
     fieldLost: (names: readonly string[]) =>
       names.length === 0
         ? ""

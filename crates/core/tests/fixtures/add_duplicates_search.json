@@ -1,0 +1,8 @@
+[
+  { "firstField": "casa", "search": "\"dupe:$NTID,casa\"" },
+  { "firstField": "el perro", "search": "\"dupe:$NTID,el perro\"" },
+  { "firstField": "say \"hola\" (now) or -later", "search": "\"dupe:$NTID,say \\\"hola\\\" (now) or -later\"" },
+  { "firstField": "\\frac{a}{b}: 100%_*", "search": "\"dupe:$NTID,\\\\frac{a}{b}: 100%_*\"" },
+  { "firstField": "back\\\"slash quote\\", "search": "\"dupe:$NTID,back\\\\\\\"slash quote\\\\\"" },
+  { "firstField": "<b>la <i>casa</i></b><br><img src=\"casa.png\">", "search": "\"dupe:$NTID,<b>la <i>casa</i></b><br><img src=\\\"casa.png\\\">\"" }
+]

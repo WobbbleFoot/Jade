@@ -470,6 +470,39 @@ fn notes_mode_aggregates() {
     assert_eq!(ids[0], f.notes[0].0);
 }
 
+/// BROWSER-SORT (finding 31): notes mode shows the average interval of the review and relearning
+/// cards only (Anki `interval_str`, anki-ref `rslib/src/browser_table.rs:593-619`), the average
+/// it sorts by (note_interval_order.sql). A learning card, whose interval is 0, does not pull it
+/// down, and a note with studied cards but no review card shows nothing.
+#[test]
+fn notes_mode_interval_leaves_learning_cards_out() {
+    let mut f = Fixture::new();
+    let interval = |f: &mut Fixture| {
+        let columns = [BrowserColumn::Interval];
+        let rows = f
+            .col
+            .browser_rows(&[f.notes[0].0], BrowserMode::Notes, &columns)
+            .unwrap();
+        rows[0].cells[0].value.clone()
+    };
+    sibling(&mut f.col, f.a, CardType::Learn, CardQueue::Learn, NOW);
+    let second = f.col.card_ids_of_note(f.notes[0]).unwrap()[1];
+    edit(&mut f.col, second, |card| card.interval = 0);
+    assert_eq!(interval(&mut f), CellValue::Interval { days: 10 });
+    edit(&mut f.col, second, |card| {
+        card.ctype = CardType::Relearn;
+        card.interval = 4;
+    });
+    assert_eq!(interval(&mut f), CellValue::Interval { days: 7 });
+    for id in [f.a, second] {
+        edit(&mut f.col, id, |card| {
+            card.ctype = CardType::Learn;
+            card.interval = 0;
+        });
+    }
+    assert_eq!(interval(&mut f), CellValue::Empty);
+}
+
 /// Budget (P06.03): 200k cards, search sorted by sort field + first page of rows < 150 ms.
 /// The time is asserted in release builds only (`cargo test -p jade-core --release
 /// browser_first_page_budget`); debug runs check the result.
@@ -1285,4 +1318,19 @@ fn browser_notes_due_ignores_hidden_new_and_filtered_cards() {
         .browser_rows(&[f.notes[1].0], BrowserMode::Notes, &[BrowserColumn::Due])
         .unwrap();
     assert_eq!(rows[0].cells[0].value, CellValue::Empty);
+}
+
+/// A cell shows the file's name, not the encoded path a web view needs (Anki encodes only in
+/// `prepare_card_text_for_display`, qt/aqt/main.py:640-643).
+#[test]
+fn question_cell_shows_media_names_as_written() {
+    let mut f = Fixture::new();
+    let nt = f.col.get_note(f.notes[0]).unwrap().unwrap().notetype_id;
+    let note = add(&mut f.col, nt, r#"<img src="Q #1 50%.png">"#, "x", &[]);
+    let card = f.col.card_ids_of_note(note).unwrap()[0];
+    let rows = f
+        .col
+        .browser_rows(&[card.0], BrowserMode::Cards, &[BrowserColumn::Question])
+        .unwrap();
+    assert_eq!(rows[0].cells[0].value, t("Q #1 50%.png"));
 }

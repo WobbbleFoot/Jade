@@ -5,22 +5,50 @@
 //! that the card frame (P11.03, `card-frame/runtime.ts`) turns into a replay button.
 
 use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::LazyLock;
 
-use regex::{Captures, Regex};
+use regex::Regex;
 
 use super::AvTag;
+use crate::text::spans::replace_spans;
 use crate::text::{decode_entities, regex, strip_html_exact};
 
-/// Group 1: sound filename. Group 2: tts arguments. Group 3: tts text.
-static AV_TAGS: LazyLock<Regex> = LazyLock::new(|| {
-    regex(
-        r"(?xs)
-        \[sound:(.+?)\]
-        |
-        \[anki:tts([^\]]*)\](.*?)\[/anki:tts\]",
-    )
-});
+/// An AV tag as written.
+enum Found<'t> {
+    Sound(&'t str),
+    Tts { args: &'t str, text: &'t str },
+}
+
+/// The AV tags of `html`, in document order: `[sound:name]` and
+/// `[anki:tts args]text[/anki:tts]`. One pass: once no `[/anki:tts]` follows, later openers are
+/// text without looking again.
+fn av_tags(html: &str) -> impl Iterator<Item = (Range<usize>, Found<'_>)> {
+    let mut from = 0;
+    let mut tts_closes = true;
+    std::iter::from_fn(move || {
+        loop {
+            let start = from + html.get(from..)?.find('[')?;
+            let rest = &html[start..];
+            from = start + 1;
+            if let Some(name) = rest.strip_prefix("[sound:") {
+                // At least one character, which may be `]`.
+                let first = name.chars().next()?.len_utf8();
+                let len = first + name[first..].find(']')?;
+                from = html.len() - name.len() + len + 1;
+                return Some((start..from, Found::Sound(&name[..len])));
+            }
+            if tts_closes && let Some(tag) = rest.strip_prefix("[anki:tts") {
+                let (args, content) = tag.split_once(']')?;
+                if let Some((text, after)) = content.split_once("[/anki:tts]") {
+                    from = html.len() - after.len();
+                    return Some((start..from, Found::Tts { args, text }));
+                }
+                tts_closes = false;
+            }
+        }
+    })
+}
 
 /// `<br>` and block tags read as a pause, i.e. a space (Anki `HTML_LINEBREAK_TAGS`).
 static TTS_LINEBREAKS: LazyLock<Regex> =
@@ -29,26 +57,27 @@ static TTS_LINEBREAKS: LazyLock<Regex> =
 /// Replaces AV tags with play markers for `side` (`'q'` or `'a'`) and returns the playlist.
 pub(super) fn extract_av_tags(html: &str, side: char) -> (String, Vec<AvTag>) {
     let mut tags = Vec::new();
-    let out = AV_TAGS.replace_all(html, |caps: &Captures<'_>| {
-        tags.push(tag_from(caps));
-        format!("[anki:play:{side}:{}]", tags.len() - 1)
+    let out = replace_spans(html, av_tags(html), |found, out| {
+        out.push_str(&format!("[anki:play:{side}:{}]", tags.len()));
+        tags.push(tag_from(&found));
     });
     (out.into_owned(), tags)
 }
 
 /// Removes AV tags (the answer side's `{{FrontSide}}` must not replay question audio).
 pub(super) fn strip_av_tags(html: &str) -> Cow<'_, str> {
-    AV_TAGS.replace_all(html, "")
+    replace_spans(html, av_tags(html), |_, _| {})
 }
 
-fn tag_from(caps: &Captures<'_>) -> AvTag {
-    if let Some(file) = caps.get(1) {
-        return AvTag::Sound {
-            filename: decode_entities(file.as_str()).into_owned(),
-        };
-    }
-    let args = caps.get(2).map_or("", |m| m.as_str());
-    let text = caps.get(3).map_or("", |m| m.as_str());
+fn tag_from(found: &Found<'_>) -> AvTag {
+    let (args, text) = match *found {
+        Found::Sound(name) => {
+            return AvTag::Sound {
+                filename: decode_entities(name).into_owned(),
+            };
+        }
+        Found::Tts { args, text } => (args, text),
+    };
     let mut parts = args.split_ascii_whitespace();
     let first = parts.next().unwrap_or_default();
     let lang = first.strip_prefix("lang=").unwrap_or(first);

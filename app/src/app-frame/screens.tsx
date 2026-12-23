@@ -27,9 +27,20 @@ import {
   Settings,
   SquareStack,
 } from "lucide-react";
-import { type ComponentType, createElement, lazy, type ReactNode, Suspense } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import {
+  type ComponentType,
+  createElement,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useContext,
+} from "react";
+import type { ExportTarget } from "../features/import/target";
 import { pinnedDeck } from "../features/stats/pinned-deck";
+import type { NoteId } from "../ipc/bindings";
 import { EmptyState } from "../design/primitives/EmptyState";
+import { SCREEN_AGGREGATES } from "../ipc/invalidation";
 import { type ScreenId, routeKey } from "./navigation";
 import { STRINGS } from "./strings";
 import { ScreenErrorBoundary } from "./ScreenErrorBoundary";
@@ -72,10 +83,19 @@ export interface ScreenContext {
    * this, and waits for the read (AW-REF-c3 r2).
    */
   onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
+  /** Study's undo or redo made another deck current: its entry gives way to one on that deck. */
+  onCurrentDeckChanged?: (() => void) | undefined;
+  /**
+   * How many times Custom Study has raised today's limits (OPTIONS-WINDOW-a): when it goes up while
+   * the end screen shows, Study asks for cards again.
+   */
+  limitsRaised?: number | undefined;
   /** Open Statistics for a deck (Insights "Detailed charts"). */
   onOpenStats: (deckId: number) => void;
   /** Open the Card Info sheet on a card (Insights "Full card info"). */
   onOpenCardInfo: (cardId: number) => void;
+  /** Open the Export sheet on these notes (Browse's Export Selection). */
+  onExportNotes?: ((noteIds: NoteId[]) => void) | undefined;
 }
 
 /**
@@ -116,6 +136,8 @@ interface FeatureProps {
     onExit?: () => void;
     onBrowse?: (search: string) => void;
     onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
+    onCurrentDeckChanged?: (() => void) | undefined;
+    limitsRaised?: number | undefined;
   };
   stats: {
     onBrowse?: (search: string) => void;
@@ -127,7 +149,7 @@ interface FeatureProps {
     onOpenCharts?: (deckId: number) => void;
     onOpenCardInfo?: (cardId: number) => void;
   };
-  browse: { initialSearch?: string };
+  browse: { initialSearch?: string; onExport?: ScreenContext["onExportNotes"] };
 }
 
 type Loader = () => Promise<Record<string, unknown>>;
@@ -333,8 +355,22 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
   ...(Notetypes && { notetypes: () => <Notetypes /> }),
   ...(Settings_ && { settings: () => <Settings_ /> }),
   ...(Study && {
-    study: ({ param, onExit, onBrowse, onStudyDeck }: ScreenContext) => (
-      <Study deckName={param ?? ""} onExit={onExit} onBrowse={onBrowse} onStudyDeck={onStudyDeck} />
+    study: ({
+      param,
+      onExit,
+      onBrowse,
+      onStudyDeck,
+      onCurrentDeckChanged,
+      limitsRaised,
+    }: ScreenContext) => (
+      <Study
+        deckName={param ?? ""}
+        onExit={onExit}
+        onBrowse={onBrowse}
+        onStudyDeck={onStudyDeck}
+        onCurrentDeckChanged={onCurrentDeckChanged}
+        limitsRaised={limitsRaised}
+      />
     ),
   }),
   // Param: a `deck:"Name"` search (from Insights' "Detailed charts") scopes Statistics to that
@@ -361,7 +397,9 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
     ),
   }),
   ...(Browse && {
-    browse: ({ param }: ScreenContext) => <Browse initialSearch={param ?? ""} />,
+    browse: ({ param, onExportNotes }: ScreenContext) => (
+      <Browse initialSearch={param ?? ""} onExport={onExportNotes} />
+    ),
   }),
 };
 
@@ -369,22 +407,32 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
 export interface OverlayProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The deck of the current route (`deck/<id>`), when there is one. */
+  /**
+   * The deck of the current route (`deck/<id>`), when there is one; for `filteredDeckOptions` the
+   * filtered deck to edit.
+   */
   deckId?: number | undefined;
   /** Opens a deck screen (after a filtered deck was saved). */
   onOpenDeck?: ((id: number) => void) | undefined;
   /** Goes to Study (after custom study built a deck). */
   onStudy?: (() => void) | undefined;
+  /** Custom study raised today's limits and built no deck: Study's end screen can go on. */
+  onLimitsRaised?: (() => void) | undefined;
   /** The card the Card Info sheet shows (handed over by Insights); none = the "no card" state. */
   cardId?: number | undefined;
+  /** What the Export sheet offers next to all decks; none = the deck of the route, if any. */
+  target?: ExportTarget | undefined;
   /** Opens Browse on a search and closes the overlay (Card Info's Browse: `cid:<id>`). */
   onBrowse?: ((search: string) => void) | undefined;
   /** The file the Import sheet starts with, or takes while it has none (DEEPLINK-WIRE). */
   initialPath?: string | null | undefined;
+  /** What the Import sheet says it can't import, by name, until a file is chosen. */
+  refused?: string | null | undefined;
   /** The Import sheet can't take a file now: its user is choosing one, or it has one. */
   onTaken?: ((taken: boolean) => void) | undefined;
 }
-export type OverlayId = "import" | "export" | "cardInfo" | "newFilteredDeck" | "customStudy";
+export type OverlayId =
+  "import" | "export" | "cardInfo" | "newFilteredDeck" | "filteredDeckOptions" | "customStudy";
 export type OverlayRegistry = Partial<Record<OverlayId, ComponentType<OverlayProps>>>;
 
 const ImportSheet = feature<OverlayProps>("../features/import/ImportSheet.tsx", "ImportSheet");
@@ -409,6 +457,25 @@ const CustomStudyDialog = feature<{
   onApplied?: (builtDeck: boolean) => void;
 }>("../features/filtered/CustomStudyDialog.tsx", "CustomStudyDialog");
 
+/** Deck Options for a filtered deck: the same sheet as New Filtered Deck, on that deck. */
+function FilteredDeckOptions({ open, onOpenChange, deckId, onOpenDeck }: OverlayProps) {
+  const client = useContext(QueryClientContext);
+  return (
+    FilteredDeckSheet && (
+      <FilteredDeckSheet
+        open={open && deckId !== undefined}
+        onOpenChange={onOpenChange}
+        deckId={deckId ?? 0}
+        onSaved={(id) => {
+          // Its page may be the screen behind the sheet: going there again reads nothing anew.
+          void client?.invalidateQueries({ queryKey: [...SCREEN_AGGREGATES.deckOverview.key, id] });
+          onOpenDeck?.(id);
+        }}
+      />
+    )
+  );
+}
+
 /** The overlays found in the tree. Card Info shows the "no card" state until a card is selected. */
 export const DEFAULT_OVERLAYS: OverlayRegistry = {
   ...(ImportSheet && { import: ImportSheet }),
@@ -425,15 +492,17 @@ export const DEFAULT_OVERLAYS: OverlayRegistry = {
         }}
       />
     ),
+    filteredDeckOptions: FilteredDeckOptions,
   }),
   ...(CustomStudyDialog && {
-    customStudy: ({ open, onOpenChange, deckId, onStudy }: OverlayProps) => (
+    customStudy: ({ open, onOpenChange, deckId, onStudy, onLimitsRaised }: OverlayProps) => (
       <CustomStudyDialog
         open={open && deckId !== undefined}
         onOpenChange={onOpenChange}
         deckId={deckId ?? 0}
         onApplied={(built) => {
           if (built) onStudy?.();
+          else onLimitsRaised?.();
         }}
       />
     ),

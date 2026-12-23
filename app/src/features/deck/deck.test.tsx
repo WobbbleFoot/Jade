@@ -1,5 +1,5 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
@@ -15,9 +15,10 @@ import {
 import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
 import { changes, type MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
-import { createCommandBus } from "../../platform";
+import { createCommandBus, installKeyboardShortcuts } from "../../platform";
 import { enterStep, watchLateEnterMarks } from "../../test/enter-marks";
 import type { FilteredApi } from "../filtered/api";
+import { peekStudyScope, requestStudyScope, resetStudyScope } from "../study/scope";
 import type { DeckApi } from "./api";
 import { DeckOverview } from "./DeckOverview";
 
@@ -69,6 +70,9 @@ function setup(
   const bus = createCommandBus();
   const dispatched: MenuAction[] = [];
   bus.subscribe((c) => dispatched.push(c.action));
+  /** What the window itself does for Add, under the page's own handler. */
+  const plainAdd = vi.fn();
+  bus.register("openAdd", plainAdd);
   const user = userEvent.setup();
   const ui = (
     <CommandBusContext.Provider value={bus}>
@@ -79,7 +83,7 @@ function setup(
   const { unmount } = renderThemed(
     client ? <IpcQueryProvider client={client}>{ui}</IpcQueryProvider> : ui,
   );
-  return { dispatched, user, unmount };
+  return { bus, plainAdd, dispatched, user, unmount };
 }
 
 beforeEach(() => {
@@ -263,6 +267,118 @@ describe("Deck overview", () => {
     expect(dispatched).toEqual([]);
   });
 
+  describe("Deck Options from anywhere on the page is this deck's, not the one studied last", () => {
+    it.each([
+      ["a finished deck", 1, () => doneApi(info()), "Done for today"],
+      ["a deck with cards due", 1004, () => commands, "Cards due today"],
+    ] as const)("%s: the O key and the menu", async (_, id, apiOf, region) => {
+      store.currentDeckId = 1001;
+      const open = vi.spyOn(commands, "windowsOpen");
+      const { bus } = setup(id, { api: apiOf() });
+      const offKeys = installKeyboardShortcuts(bus, window, {
+        platform: "linux",
+        nativeMenu: false,
+      });
+      await screen.findByRole("region", { name: region });
+      fireEvent.keyDown(document.body, { key: "o", code: "KeyO" });
+      await waitFor(() => {
+        expect(open.mock.calls).toEqual([["deckOptions", id, false]]);
+      });
+      act(() => {
+        bus.dispatch("openDeckOptions", "menu");
+      });
+      await waitFor(() => {
+        expect(open.mock.calls).toEqual([
+          ["deckOptions", id, false],
+          ["deckOptions", id, false],
+        ]);
+      });
+      expect([store.currentDeckId, store.undo]).toEqual([1001, []]);
+      offKeys();
+      open.mockRestore();
+    });
+  });
+
+  it("opening a deck's page writes nothing, and leaves Study's scope alone", async () => {
+    const setCurrent = vi.fn(commands.decksSetCurrent);
+    requestStudyScope("collection");
+    setup(dueDeck().id, { api: { ...commands, decksSetCurrent: setCurrent } });
+    await screen.findByRole("region", { name: "Cards due today" });
+    expect(setCurrent).not.toHaveBeenCalled();
+    expect([store.currentDeckId, store.undo]).toEqual([1, []]);
+    expect(peekStudyScope()).toBe("collection");
+    resetStudyScope();
+  });
+
+  it("a plain Add only suggests this deck, and writes nothing, while its page is on show", async () => {
+    const open = vi.spyOn(commands, "windowsOpen");
+    // A toast with Undo is up, and there is something to redo: both have to survive a plain Add.
+    const toasted = await commands.decksAdd("Chemistry");
+    if (toasted.status !== "ok") throw new Error("deck not added");
+    await commands.decksAdd("Physics");
+    await commands.collectionUndo(null, null);
+    const before = [[...store.undo], [...store.redo]];
+    expect(store.redo).toHaveLength(1);
+    const { bus, plainAdd, unmount } = setup(1004);
+    await screen.findByRole("region", { name: "Cards due today" });
+    act(() => {
+      bus.dispatch("openAdd", "keyboard");
+    });
+    await waitFor(() => {
+      expect(open.mock.calls).toEqual([["add", 1004, true]]);
+    });
+    expect(store.currentDeckId).toBe(1);
+    expect(plainAdd).not.toHaveBeenCalled();
+    expect([store.undo, store.redo]).toEqual(before);
+    expect((await commands.collectionUndo(null, toasted.data.undoStep)).status).toBe("ok");
+    unmount();
+    bus.dispatch("openAdd", "keyboard");
+    expect(plainAdd).toHaveBeenCalledTimes(1);
+    open.mockRestore();
+  });
+
+  it.each(["loading", "failed"])(
+    "a plain Add suggests this deck while its page is %s",
+    async (how) => {
+      const open = vi.spyOn(commands, "windowsOpen");
+      const studyDeckTree: DeckApi["studyDeckTree"] = () =>
+        how === "loading"
+          ? new Promise(() => undefined)
+          : Promise.resolve({ status: "error", error: { kind: "Db", message: "locked" } });
+      const { bus, plainAdd } = setup(1004, { api: { ...commands, studyDeckTree } });
+      if (how === "failed") await screen.findByRole("button", { name: "Try Again" });
+      act(() => {
+        bus.dispatch("openAdd", "keyboard");
+      });
+      await waitFor(() => {
+        expect(open.mock.calls).toEqual([["add", 1004, true]]);
+      });
+      expect(plainAdd).not.toHaveBeenCalled();
+      open.mockRestore();
+    },
+  );
+
+  it("a plain Add stays the plain one on a filtered deck's page", async () => {
+    const api: DeckApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        const r = await commands.studyDeckTree();
+        if (r.status === "error") return r;
+        const mark = (n: typeof r.data): typeof r.data => ({
+          ...n,
+          filtered: n.deckId === 1004,
+          children: n.children.map(mark),
+        });
+        return { status: "ok", data: mark(r.data) };
+      },
+    };
+    const { bus, plainAdd } = setup(1004, { api });
+    await screen.findByRole("button", { name: "Rebuild" });
+    bus.dispatch("openAdd", "keyboard");
+    expect(plainAdd).toHaveBeenCalledTimes(1);
+    expect(store.currentDeckId).toBe(1);
+  });
+
   it("opens the Custom Study dialog from the Custom Study button (P12.02)", async () => {
     const { user, dispatched } = setup(dueDeck().id);
     await screen.findByRole("heading", { level: 1 });
@@ -332,7 +448,7 @@ describe("Deck overview", () => {
   it("shows the completion state with the next study day", async () => {
     setup(1, { api: doneApi(info()) });
     const done = await screen.findByRole("region", { name: "Done for today" });
-    expect(within(done).getByText(/New cards arrive tomorrow at/)).toBeInTheDocument();
+    expect(within(done).getByText(/The next study day starts tomorrow at/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Study Now" })).not.toBeInTheDocument();
     expect(within(done).getByRole("button", { name: "Custom Study…" })).toBeInTheDocument();
   });
@@ -345,7 +461,7 @@ describe("Deck overview", () => {
     try {
       setup(1, { api: doneApi(info({ nextDayWhen: "today" })) });
       const done = await screen.findByRole("region", { name: "Done for today" });
-      expect(within(done).getByText(/New cards arrive today at/)).toBeInTheDocument();
+      expect(within(done).getByText(/The next study day starts today at/)).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
@@ -493,17 +609,30 @@ describe("Deck overview", () => {
       expect(screen.queryByRole("button", { name: "Add Cards" })).not.toBeInTheDocument();
     });
 
-    it("Add cards makes this deck current, then opens the Add window", async () => {
-      const setCurrent = vi.fn(commands.decksSetCurrent);
-      const { user, dispatched } = setup(1, {
-        api: treeApi(() => 0, { decksSetCurrent: setCurrent }),
-      });
-      await user.click(await screen.findByRole("button", { name: "Add Cards" }));
-      await waitFor(() => {
-        expect(dispatched).toEqual(["openAdd"]);
-      });
-      expect(setCurrent).toHaveBeenCalledWith(1);
-    });
+    it.each(["works", "fails", "never answers"])(
+      "Add cards opens the Add window for this deck at once and makes it current beside it (%s)",
+      async (how) => {
+        const open = vi.spyOn(commands, "windowsOpen");
+        const setCurrent = vi.fn<DeckApi["decksSetCurrent"]>((id) =>
+          how === "works"
+            ? commands.decksSetCurrent(id)
+            : how === "fails"
+              ? Promise.reject(new Error("locked"))
+              : new Promise(() => undefined),
+        );
+        const { user } = setup(1004, {
+          api: treeApi(() => 0, { decksSetCurrent: setCurrent }),
+        });
+        await user.click(await screen.findByRole("button", { name: "Add Cards" }));
+        expect(open.mock.calls).toEqual([["add", 1004, false]]);
+        expect(setCurrent.mock.calls).toEqual([[1004]]);
+        if (how === "works")
+          await waitFor(() => {
+            expect(store.currentDeckId).toBe(1004);
+          });
+        open.mockRestore();
+      },
+    );
 
     it("Import… opens the import flow", async () => {
       const { user, dispatched } = setup(1, { api: treeApi(() => 0) });
@@ -512,15 +641,17 @@ describe("Deck overview", () => {
     });
 
     it("Add cards is the first tab stop of the state and Return activates it", async () => {
-      const { user, dispatched } = setup(1, { api: treeApi(() => 0) });
+      const open = vi.spyOn(commands, "windowsOpen");
+      const { user } = setup(1, { api: treeApi(() => 0) });
       await screen.findByRole("button", { name: "Add Cards" });
       await user.tab(); // Back to Decks
       await user.tab();
       expect(screen.getByRole("button", { name: "Add Cards" })).toHaveFocus();
       await user.keyboard("{Enter}");
       await waitFor(() => {
-        expect(dispatched).toEqual(["openAdd"]);
+        expect(open.mock.calls).toEqual([["add", 1, false]]);
       });
+      open.mockRestore();
     });
   });
 });
@@ -644,12 +775,20 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
       schedulerCustomStudy: () => op(null, "buildFilteredDeck"),
     });
 
-    it("when it built a deck, dispatches studyNow (not onStudy) and does not reload", async () => {
+    it("when it built a deck, studies that deck (not the page's) and does not reload", async () => {
       const { api, studyDeckTree } = trackedApi(null);
       const onStudy = vi.fn();
+      const session = 7001;
       const { user, dispatched } = setup(dueDeck().id, {
         api,
-        filteredApi: customApi(),
+        filteredApi: {
+          ...customApi(),
+          schedulerCustomStudy: () => {
+            // Core builds the session deck and makes it the current one.
+            store.currentDeckId = session;
+            return op(null, "buildFilteredDeck");
+          },
+        },
         onStudy,
       });
       const before = await loaded(studyDeckTree);
@@ -660,10 +799,11 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
       );
       await user.click(within(dialog).getByRole("button", { name: "Build and Study" }));
       await waitFor(() => {
-        expect(dispatched).toEqual(["studyNow"]);
+        expect(onStudy).toHaveBeenCalledTimes(1);
       });
-      // Today the page dispatches on the bus directly; the onStudy prop is bypassed.
-      expect(onStudy).not.toHaveBeenCalled();
+      expect(onStudy).toHaveBeenCalledWith(session);
+      // `studyNow` would open Study under the page's own deck name.
+      expect(dispatched).toEqual([]);
       expect(studyDeckTree.mock.calls.length).toBe(before);
     });
 
@@ -757,6 +897,35 @@ describe("More actions (•••)", () => {
     await user.click(within(sheet).getByRole("button", { name: "Rename" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Nihongo" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Rename Deck" })).not.toBeInTheDocument();
+  });
+
+  /** IMPORT-LIMITS: a deck past the limit is named with every level below its parent's row. */
+  it("renames a deck shown with several levels, keeping its parent", async () => {
+    const deck = dueDeck();
+    const decksRename = vi.fn<typeof commands.decksRename>(() =>
+      Promise.resolve({ status: "error", error: { kind: "InvalidInput", message: "stop here" } }),
+    );
+    const api: DeckApi = {
+      ...commands,
+      decksRename,
+      studyDeckTree: async () => {
+        const r = await commands.studyDeckTree();
+        const own = r.status === "ok" && r.data.children.find((n) => n.deckId === deck.id);
+        if (!own) return r;
+        const parent = { ...own, deckId: 1, name: "P", children: [{ ...own, name: "B::A" }] };
+        return { status: "ok", data: { ...r.data, children: [parent] } };
+      },
+    };
+    const { user } = setup(deck.id, { api });
+    await screen.findByRole("heading", { level: 1, name: "B::A" });
+    await user.click(screen.getByRole("button", { name: "More actions for B::A" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    const sheet = await screen.findByRole("dialog", { name: "Rename Deck" });
+    const field = within(sheet).getByRole("textbox", { name: "Name" });
+    await user.clear(field);
+    await user.type(field, "B::Z");
+    await user.click(within(sheet).getByRole("button", { name: "Rename" }));
+    expect(decksRename).toHaveBeenCalledWith(deck.id, "P::B::Z");
   });
 
   it("keeps the rename sheet open and says why when the rename fails", async () => {
@@ -1005,7 +1174,7 @@ describe("warm return visit (SCREEN-DATA-WARM)", () => {
     await waitFor(() => {
       expect(log.slice(2).sort()).toEqual(["congrats", "statsGraphs"]);
     });
-    // The read only reads: making the deck current is the visit's own step (r1 item 2).
+    // The read only reads.
     expect(log).not.toContain("setCurrent");
   });
 
@@ -1029,9 +1198,6 @@ describe("warm return visit (SCREEN-DATA-WARM)", () => {
     const base = doneApi(info({ haveSchedBuried: true }), {
       schedulerUnburyDeck: () =>
         ok({ output: 4, changes: changes("cards"), op: "unbury" as const, undoStep: 1 }),
-      // Already current: core reports no changes (r1: the visit's set-current refreshes nothing).
-      decksSetCurrent: () =>
-        ok({ output: null, changes: NO_CHANGES, op: "setCurrentDeck" as const, undoStep: null }),
     });
     const api: DeckApi = {
       ...base,
@@ -1162,20 +1328,13 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
     return { api, calls, setCurrent, rename };
   }
 
-  it("makes a finished deck current once per visit, not on every refresh", async () => {
+  it("opening a finished deck's page writes nothing, nor does a refresh", async () => {
     const client = createQueryClient();
     const { api, calls, setCurrent, rename } = countedDoneApi();
     setup(1, { api }, client);
     await screen.findByRole("region", { name: "Done for today" });
-    await waitFor(() => {
-      expect(setCurrent).toHaveBeenCalledTimes(1);
-    });
-    // Let set-current's own refresh land first, so the barrier below is the op's re-read.
-    await waitFor(() => {
-      expect(calls.trees).toBe(2);
-    });
     const before = calls.trees;
-    // Another window's op makes the page stale: it reads again, but sets nothing.
+    // Another window's op makes the page stale: it reads again.
     rename.to = "Renamed elsewhere";
     await act(async () => {
       await applyChanges(client, { ...NONE, cards: true, studyQueues: true });
@@ -1183,21 +1342,8 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
     expect(calls.trees).toBeGreaterThan(before);
     // The page shows the re-read's answer: it rendered, and its effects ran.
     await screen.findByRole("heading", { level: 1, name: "Renamed elsewhere" });
-    expect(setCurrent).toHaveBeenCalledTimes(1);
-  });
-
-  it("applies the changes of making the deck current, so stale pages refresh", async () => {
-    const client = createQueryClient();
-    const { api, calls, setCurrent } = countedDoneApi();
-    setup(1, { api }, client);
-    await screen.findByRole("region", { name: "Done for today" });
-    await waitFor(() => {
-      expect(setCurrent).toHaveBeenCalledTimes(1);
-    });
-    // Its changes (config, study queues) reach the cache: the page reads once more.
-    await waitFor(() => {
-      expect(calls.trees).toBe(2);
-    });
+    expect(setCurrent).not.toHaveBeenCalled();
+    expect(store.undo).toEqual([]);
   });
 
   it("refreshes when settings change, since Coming up and the next day depend on them", async () => {
@@ -1296,65 +1442,6 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
       expect(await screen.findByRole("button", { name: "Try Again" })).toBeInTheDocument();
       expect(screen.queryByText(MISSING)).not.toBeInTheDocument();
       expect(notices(show, REFRESH_FAILED)).toBe(0);
-    });
-
-    it("never makes a deck current from the kept page of an earlier day", async () => {
-      const client = createQueryClient();
-      const deck = dueDeck();
-      const state = { done: true };
-      const finished = doneApi(info());
-      const setCurrent = vi.fn(commands.decksSetCurrent);
-      const api: DeckApi = {
-        ...commands,
-        decksSetCurrent: setCurrent,
-        studyCongratsInfo: finished.studyCongratsInfo,
-        studyDeckTree: () => (state.done ? finished.studyDeckTree() : commands.studyDeckTree()),
-      };
-      const first = setup(deck.id, { api }, client);
-      await screen.findByRole("region", { name: "Done for today" });
-      await waitFor(() => {
-        expect(setCurrent).toHaveBeenCalledTimes(1);
-      });
-      first.unmount();
-      setCurrent.mockClear();
-      // A new day: cards are due again. The kept page still says done until its refresh lands.
-      state.done = false;
-      setup(deck.id, { api }, client);
-      // The kept done page was committed and its effects ran (the only place set-current is
-      // called), inside setup's act.
-      expect(screen.getByRole("region", { name: "Done for today" })).toBeInTheDocument();
-      await screen.findByRole("region", { name: "Cards due today" });
-      expect(setCurrent).not.toHaveBeenCalled();
-    });
-
-    it("logs, and shows nothing, when refreshing after making the deck current fails (WARM-TIDY)", async () => {
-      const client = createQueryClient();
-      const { api, setCurrent } = countedDoneApi();
-      vi.spyOn(client, "invalidateQueries").mockRejectedValue(new Error("x"));
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-      const show = vi.spyOn(toast, "show");
-      setup(1, { api }, client);
-      await screen.findByRole("region", { name: "Done for today" });
-      await waitFor(() => {
-        expect(warn).toHaveBeenCalled();
-      });
-      expect(setCurrent).toHaveBeenCalledTimes(1);
-      expect(show).not.toHaveBeenCalled();
-    });
-
-    it("logs, and shows nothing, when making a finished deck current fails", async () => {
-      const client = createQueryClient();
-      const base = doneApi(info());
-      const setCurrent = vi.fn(() => Promise.reject(new Error("socket closed")));
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-      const show = vi.spyOn(toast, "show");
-      setup(1, { api: { ...base, decksSetCurrent: setCurrent } }, client);
-      await screen.findByRole("region", { name: "Done for today" });
-      await waitFor(() => {
-        expect(warn).toHaveBeenCalled();
-      });
-      expect(setCurrent).toHaveBeenCalledTimes(1);
-      expect(show).not.toHaveBeenCalled();
     });
   });
 });

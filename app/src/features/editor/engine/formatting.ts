@@ -39,7 +39,7 @@ declare module "@tiptap/core" {
 }
 
 function styleProperty(property: string) {
-  const re = new RegExp(`^\\s*${property}\\s*:[^;]*;?\\s*$`, "i");
+  const re = new RegExp(`^\\s*${property}\\s*:[^;]*(?:;\\s*)?$`, "i");
   return (mark: PMMark): boolean => {
     if (mark.type.name !== "span") return false;
     const attrs = htmlAttrsOf(mark);

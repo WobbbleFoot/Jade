@@ -3,6 +3,7 @@
 //! Owner: templates (P02.02 parser, P02.03 renderer, P02.09 card rendering + type-in).
 //! Contract: master. The parse tree (`ParsedTemplate`) is the owner's to design.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ use crate::error::{AppError, Result};
 use crate::ids::CardId;
 use crate::notes::Note;
 use crate::notetype::NotetypeKind;
+use crate::text::encode_media_paths;
 
 mod av;
 mod card;
@@ -25,6 +27,8 @@ mod render;
 #[cfg(test)]
 mod render_tests;
 mod typeanswer;
+#[cfg(test)]
+mod typed_answer_tests;
 
 pub use parser::SectionSigil;
 pub(crate) use parser::{ParsedNode, ParsedTemplate, TemplateError, has_unclosed_handle};
@@ -148,28 +152,39 @@ pub enum DiffToken {
     Missed(String),
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The answer side with the type-in comparison filled in (STUDY-WIRE A1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
-pub struct TypeAnswerOptions {
-    /// `nc`: ignore combining characters.
-    pub ignore_combining: bool,
-    /// `ci`: case-insensitive.
-    pub case_insensitive: bool,
+pub struct TypedAnswer {
+    /// Card HTML for the card frame only (ADR-0006).
+    pub html: String,
+    /// The same comparison as plain text. Correct: exactly one `Good`. Expected text: `Good` +
+    /// `Missed`. Typed text: `Good` + `Bad`, except that with `nc`/`ci` a `Good` run has the
+    /// expected answer's marks and case. Nothing typed: one `Missed`. No comparison on this card
+    /// (or nothing expected and nothing typed): empty.
+    pub tokens: Vec<DiffToken>,
 }
 
-/// Compares typed text with the expected answer (`typeGood/typeBad/typeMissed`).
-pub fn compare_typed_answer(
-    expected: &str,
-    provided: &str,
-    options: TypeAnswerOptions,
-) -> Vec<DiffToken> {
-    typeanswer::compare(expected, provided, options)
+/// Fills the type-in comparison into a rendered card's `answer_html` as Anki's reviewer does
+/// (ANALYSIS §14). `typed` is untrusted plain text. HTML without a type-in field is unchanged.
+pub fn render_typed_answer(answer_html: &str, typed: &str) -> TypedAnswer {
+    card::fill_typed_answer(answer_html, typed)
 }
 
 impl Collection {
     /// Renders an existing card.
     pub fn render_card(&mut self, card_id: CardId, options: RenderOptions) -> Result<RenderedCard> {
+        self.render_card_text(card_id, options).map(for_display)
+    }
+
+    /// [`Self::render_card`] with media names as the note has them, for text made from the card
+    /// (browser cells).
+    pub(crate) fn render_card_text(
+        &mut self,
+        card_id: CardId,
+        options: RenderOptions,
+    ) -> Result<RenderedCard> {
         let card = self
             .get_card(card_id)?
             .ok_or_else(|| AppError::not_found(format!("card {} not found", card_id.0)))?;
@@ -221,7 +236,7 @@ impl Collection {
         };
         let (mut card, latex) = card::render(&notetype, note, info, options)?;
         card.latex_missing = self.latex_images_missing(&latex);
-        Ok(card)
+        Ok(for_display(card))
     }
 
     /// Renders card `template_idx` of `note` with a (possibly unsaved) `notetype`: templates,
@@ -269,7 +284,7 @@ impl Collection {
         // Same as the other previews: flag LaTeX images that still need generating (P12.04).
         let (mut card, latex) = card::render(notetype, &note, info, options)?;
         card.latex_missing = self.latex_images_missing(&latex);
-        Ok(card)
+        Ok(for_display(card))
     }
 
     fn require_notetype_for_render(
@@ -279,6 +294,17 @@ impl Collection {
         self.get_notetype(id)?
             .ok_or_else(|| AppError::not_found(format!("note type {} not found", id.0)))
     }
+}
+
+/// `card` as a web view shows it: its media paths encoded, on every surface (Study, the previews,
+/// the browser and Insights).
+fn for_display(mut card: RenderedCard) -> RenderedCard {
+    for html in [&mut card.question_html, &mut card.answer_html] {
+        if let Cow::Owned(encoded) = encode_media_paths(html) {
+            *html = encoded;
+        }
+    }
+    card
 }
 
 /// `{{Deck}}` (and `{{Subdeck}}`) when the deck is missing: Anki's add_special_fields uses

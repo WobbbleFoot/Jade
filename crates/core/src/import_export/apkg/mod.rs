@@ -73,7 +73,11 @@ impl Collection {
         job: &JobContext,
     ) -> Result<OpOutput<ImportLog>> {
         let mut reader = PackageReader::open(path)?;
-        let set = ImportSet::read_package(&mut reader, job)?;
+        let mut set = ImportSet::read_package(&mut reader, job)?;
+        // Anki `maybe_upgrade_scheduler` (apkg/import/mod.rs:161-176).
+        if set.cards.iter().any(|c| c.queue != CardQueue::New) {
+            set.upgrade_to_v2_scheduler();
+        }
         job.check_cancelled()?;
         if options.merge_notetypes {
             // Before any media is copied, so a refused merge leaves no files behind.
@@ -515,6 +519,7 @@ impl<'a> Merger<'a> {
         job: &JobContext,
     ) -> Result<()> {
         let request = ChangeNotetypeRequest {
+            current_schema: col.schema_modified()?,
             note_ids,
             old_notetype_id: from.id,
             new_notetype_id: to,
@@ -647,8 +652,10 @@ impl<'a> Merger<'a> {
         // Parents before children.
         decks.sort_by_key(|d| d.name.matches("::").count());
         for foreign in decks {
+            // Levels are limited before the lookup, so importing again finds the same deck.
             let mut name = NativeDeckName::from_human_name(&foreign.name)
-                .or_else(|_| NativeDeckName::from_human_name("Imported"))?;
+                .or_else(|_| NativeDeckName::from_human_name("Imported"))?
+                .limit_levels();
             // A-Q20: `A::::B` becomes `A::B` (empty parts dropped, parts trimmed).
             if name.human_name() != foreign.name {
                 self.fix(ImportFixKind::DeckNameNormalized);

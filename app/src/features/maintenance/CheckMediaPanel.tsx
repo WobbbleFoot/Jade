@@ -9,12 +9,11 @@ import type { MediaCheckOutput } from "../../ipc/bindings";
 import { applyChanges } from "../../ipc/queries";
 import { defaultApi, type MaintenanceApi } from "./api";
 import { JobBody, useAutoStart } from "./job";
-import { ListBox, Panel } from "./shared";
+import { FileNames, Panel } from "./shared";
 import { phaseMessage, STRINGS } from "./strings";
 import { useJob } from "./useJob";
 
 const S = STRINGS.checkMedia;
-const MAX_ROWS = 200;
 
 /**
  * Check Media: scans when it opens. The scan is a core job, so the live phase shows. It has no
@@ -73,7 +72,6 @@ export function CheckMediaPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
             {S.restoreTrash}
           </Button>
           <Button
-            variant="destructive"
             onClick={() => {
               setConfirmEmpty(true);
             }}
@@ -120,7 +118,7 @@ export function CheckMediaPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
         onOpenChange={setConfirmEmpty}
         title={S.emptyTrashTitle}
         message={S.emptyTrashBody}
-        confirmLabel={S.emptyTrash}
+        confirmLabel={S.emptyTrashConfirm}
         cancelLabel={STRINGS.common.cancel}
         destructive
         onConfirm={() => act("empty", () => api.mediaEmptyTrash(), S.emptied)}
@@ -132,16 +130,7 @@ export function CheckMediaPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
 function FileList({ title, files }: { title: string; files: readonly string[] }) {
   return (
     <Disclosure title={title} defaultOpen>
-      <ListBox label={title}>
-        {files.slice(0, MAX_ROWS).map((f) => (
-          <li key={f} className="truncate px-3 py-1.5 font-mono text-reading text-label">
-            {f}
-          </li>
-        ))}
-        {files.length > MAX_ROWS && (
-          <li className="px-3 py-1.5 text-fine text-label-2">{S.more(files.length - MAX_ROWS)}</li>
-        )}
-      </ListBox>
+      <FileNames label={title} files={files} />
     </Disclosure>
   );
 }

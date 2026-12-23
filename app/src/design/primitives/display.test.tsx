@@ -2,6 +2,7 @@
  * Kbd / shortcut formatting (DESIGN_SYSTEM §6), Badge and CountPill (§3, §7).
  */
 import { render, screen } from "@testing-library/react";
+import { setLocale } from "../../i18n";
 import { renderThemed } from "../testing";
 import { Badge, CountPill, formatCount, formatShortcut, Kbd, parseShortcut, shortcutText } from ".";
 
@@ -85,7 +86,7 @@ describe("Badge", () => {
 describe("CountPill", () => {
   it("caps large counts and gives screen readers the label instead of the number", () => {
     render(<CountPill count={12345} kind="review" label="12,345 to review" />);
-    expect(screen.getByText("9999+")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("9,999+")).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByText("12,345 to review")).toHaveClass("sr-only");
   });
 
@@ -101,5 +102,22 @@ describe("CountPill", () => {
     expect(formatCount(3.7)).toBe("3");
     expect(formatCount(-2)).toBe("0");
     expect(formatCount(1000, 999)).toBe("999+");
+  });
+
+  it("formatCount groups by the app's locale, with one number format for all rows", () => {
+    expect(formatCount(9999)).toBe("9,999");
+    expect(formatCount(18_204)).toBe("9,999+");
+    expect(formatCount(188_204, Infinity)).toBe("188,204");
+    setLocale("de");
+    try {
+      expect(formatCount(18_204)).toBe("9.999+");
+      // The Decks list formats three counts for every row: no new format per call.
+      const built = vi.spyOn(Intl, "NumberFormat");
+      expect(formatCount(1234)).toBe("1.234");
+      expect(built).not.toHaveBeenCalled();
+      built.mockRestore();
+    } finally {
+      setLocale("en");
+    }
   });
 });

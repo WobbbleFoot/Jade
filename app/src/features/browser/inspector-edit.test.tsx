@@ -24,6 +24,10 @@ import {
 } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
+import { connectKeyPort } from "../../card-frame/test-key-port";
+import { commandBus } from "../../platform";
+import { fakeRendered } from "../study/test-fixtures";
+import { STRINGS } from "../editor/strings";
 import { saveOpenEditors } from "../editor/useAutosave";
 import type { BrowserApi } from "./api";
 import { Browser } from "./Browser";
@@ -534,6 +538,40 @@ describe("R3: leaving a note waits for saveNow", { timeout: 30_000 }, () => {
     expect(renderCard).toHaveBeenCalled();
   });
 
+  // MATHJAX: a new frame loads the 2.3 MB MathJax file again when the card has a formula.
+  it("the preview keeps its frame from row to row, and shows no old card when one fails", async () => {
+    const w = world();
+    const card = {
+      questionHtml: "q",
+      answerHtml: "a",
+      css: "",
+      questionAvTags: [],
+      answerAvTags: [],
+      notetypeKind: "normal" as const,
+      ord: 0,
+      templateName: "Card 1",
+      latexMissing: false,
+    };
+    const renderCard = vi.fn<BrowserApi["renderCard"]>((id) =>
+      id === 3 ? Promise.resolve(FAILED) : ok({ ...card, answerHtml: `a${String(id)}` }),
+    );
+    w.api.renderCard = renderCard;
+    const { grid, inspector } = await mount(w);
+    fireEvent.click(within(inspector).getByRole("tab", { name: "Preview" }));
+    await settle();
+    const frame = inspector.querySelector("iframe");
+    expect(frame).not.toBeNull();
+    grid.focus();
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    await settle();
+    expect(renderCard.mock.lastCall?.[0]).toBe(2);
+    expect(inspector.querySelector("iframe")).toBe(frame);
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    await settle();
+    expect(renderCard.mock.lastCall?.[0]).toBe(3);
+    expect(inspector.querySelector("iframe")).toBeNull();
+  });
+
   it("hiding the window saves what is waiting", async () => {
     const w = world();
     await mount(w);
@@ -755,6 +793,102 @@ describe("Escape in the inspector (P15.04f)", { timeout: 30_000 }, () => {
     // WebKit on macOS sends it after compositionend: isComposing is false, the key code is 229.
     fireEvent.keyDown(box, { key: "Escape", keyCode: 229 });
     expect(box).toHaveFocus();
+  });
+});
+
+describe("bulk keys from the inspector's editor (KEYS-GUARD)", { timeout: 30_000 }, () => {
+  // jsdom has no `isContentEditable`. This is the browser's rule (an editing host and everything
+  // in it; checked in Chrome on a focused `contenteditable="true"` element), so these tests prove
+  // that the guard asks the real field, not that a webview answers.
+  const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "isContentEditable");
+  beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, "isContentEditable", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.closest('[contenteditable="true"]') !== null;
+      },
+    });
+  });
+  afterEach(() => {
+    if (own) Object.defineProperty(HTMLElement.prototype, "isContentEditable", own);
+    else Reflect.deleteProperty(HTMLElement.prototype, "isContentEditable");
+  });
+  const DELETE = { key: "Backspace", code: "Backspace", ctrlKey: true };
+  const MARK = { key: "K", code: "KeyK", ctrlKey: true, shiftKey: true };
+
+  it("Ctrl+Backspace and Ctrl+Shift+K in the rich field open and mark nothing", async () => {
+    const w = world();
+    const { grid } = await mount(w);
+    const { box } = field(front());
+    act(() => {
+      box.focus();
+    });
+    fireEvent.keyDown(box, DELETE);
+    fireEvent.keyDown(box, MARK);
+    await settle();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(w.browserToggleMark).not.toHaveBeenCalled();
+    // The same keys on the list.
+    fireEvent.keyDown(grid, MARK);
+    await settle();
+    expect(w.browserToggleMark).toHaveBeenCalledOnce();
+    fireEvent.keyDown(grid, DELETE);
+    await settle();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("nor from the format bar's colour popover, which is not a sheet", async () => {
+    const w = world();
+    await mount(w);
+    const { box } = field(front());
+    act(() => {
+      box.focus();
+    });
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: STRINGS.format.color }));
+    await settle();
+    const popover = screen.getByRole("dialog", { name: STRINGS.format.color });
+    const swatch = within(popover).getByRole("button", { name: STRINGS.format.none });
+    fireEvent.keyDown(swatch, DELETE);
+    fireEvent.keyDown(swatch, MARK);
+    await settle();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(w.browserToggleMark).not.toHaveBeenCalled();
+  });
+});
+
+describe("keys from the inspector's card preview (KEYS-FOLLOWUP)", { timeout: 30_000 }, () => {
+  it("Ctrl+F goes to the search box, Ctrl+B to the app, and nothing else does anything", async () => {
+    const dispatch = vi.spyOn(commandBus, "dispatch");
+    const w = world();
+    w.api.renderCard = () => ok(fakeRendered(1));
+    const { inspector } = await mount(w);
+    fireEvent.click(within(inspector).getByRole("tab", { name: "Preview" }));
+    await settle();
+    const send = connectKeyPort(inspector.querySelector("iframe"));
+    const search = screen.getByRole("combobox", { name: "Search cards" });
+    for (const [key, code] of [
+      ["1", "Digit1"],
+      ["Backspace", "Backspace"],
+      ["z", "KeyZ"],
+      ["j", "KeyJ"],
+    ] as const)
+      send(key, { ctrlKey: true, code });
+    for (const key of ["-", "f", " ", "1"]) send(key);
+    expect(dispatch).not.toHaveBeenCalled();
+    // Not behind a dialog.
+    const sheet = document.createElement("div");
+    sheet.setAttribute("role", "dialog");
+    document.body.append(sheet);
+    send("f", { ctrlKey: true, code: "KeyF" });
+    sheet.remove();
+    expect(search).not.toHaveFocus();
+    send("f", { ctrlKey: true, code: "KeyF" });
+    expect(search).toHaveFocus();
+    expect(dispatch).not.toHaveBeenCalled();
+    send("b", { ctrlKey: true, code: "KeyB" });
+    expect(dispatch.mock.calls).toEqual([["openBrowse", "keyboard"]]);
+    dispatch.mockRestore();
   });
 });
 
@@ -1243,6 +1377,20 @@ describe("BROWSE-EDIT v3 review round 2", { timeout: 30_000 }, () => {
   it("a: an open Math dialog keeps its draft through an unlock (failed reload read)", async () => {
     const w = world();
     const { grid } = await mount(w);
+    // The op starts before the dialog opens and lands under it: with the dialog open no key
+    // reaches the list any more (KEYS-GUARD).
+    const mark = w.browserToggleMark.getMockImplementation();
+    let land: () => void = () => undefined;
+    w.browserToggleMark.mockImplementationOnce(async () => {
+      await new Promise<void>((r) => {
+        land = r;
+      });
+      if (!mark) throw new Error("no fake");
+      return mark();
+    });
+    fireEvent.keyDown(grid, { key: "K", ctrlKey: true, shiftKey: true });
+    await settle();
+    expect(w.browserToggleMark).toHaveBeenCalledTimes(1);
     act(() => {
       field(front()).box.focus();
     });
@@ -1252,10 +1400,12 @@ describe("BROWSE-EDIT v3 review round 2", { timeout: 30_000 }, () => {
     fireEvent.change(within(dialog).getByRole("textbox", { name: "LaTeX" }), {
       target: { value: "x^2" },
     });
-    w.notesGet.mockResolvedValue(FAILED as never);
-    fireEvent.keyDown(grid, { key: "K", ctrlKey: true, shiftKey: true });
+    const release = failReadsLater(w);
+    land();
     await settle();
-    expect(w.browserToggleMark).toHaveBeenCalledTimes(1);
+    expect(formLocked()).toBe(true);
+    release();
+    await settle();
     expect(formLocked()).toBe(false);
     const still = screen.getByRole("dialog", { name: "MathJax" });
     expect(within(still).getByRole("textbox", { name: "LaTeX" })).toHaveValue("x^2");

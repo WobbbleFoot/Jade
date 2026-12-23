@@ -3,7 +3,7 @@
  * pins and collapse, the format bar on the active field, and a tag token field with
  * hierarchical suggestions. Used by the Add window (P11.07) and in-context editing (P11.08).
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { SearchField } from "../../design/primitives/SearchField";
 import type { MediaApi } from "./engine";
 import type { RecorderEnv } from "./recording/recorder";
@@ -41,6 +41,10 @@ export interface NoteEditorProps {
   fieldsKey?: number | undefined;
   /** Field to focus on mount (e.g. the first non-sticky field after Add). */
   focusField?: number | undefined;
+  /** Whether a field's dialog (link, formula, recorder) is open. Pass a stable function. */
+  onDialogChange?: ((open: boolean) => void) | undefined;
+  /** Whether a tag is half typed: it is in `tags` only once the field is left. Stable function. */
+  onTagDraftChange?: ((draft: boolean) => void) | undefined;
 }
 
 /** `to` is inside the popup (the suggestion list itself included) that `input` controls. */
@@ -60,8 +64,9 @@ export function tagSuggestions(
 ) {
   const q = typed.trim().toLowerCase();
   if (q === "") return [];
+  const has = new Set(taken);
   return all
-    .filter((t) => !taken.includes(t) && t.toLowerCase().includes(q))
+    .filter((t) => !has.has(t) && t.toLowerCase().includes(q))
     .sort((a, b) => {
       const pa = a.toLowerCase().startsWith(q) ? 0 : 1;
       const pb = b.toLowerCase().startsWith(q) ? 0 : 1;
@@ -84,10 +89,18 @@ export function NoteEditor({
   recorderEnv,
   fieldsKey,
   focusField,
+  onDialogChange,
+  onTagDraftChange,
 }: NoteEditorProps) {
   const [collapsed, setCollapsed] = useState(() => fields.map((f) => f.collapsed === true));
   const [active, setActive] = useState<number | null>(null);
   const [tagText, setTagText] = useState("");
+  const tagDraft = tagText.trim() !== "";
+  useEffect(() => {
+    if (!tagDraft) return;
+    onTagDraftChange?.(true);
+    return () => onTagDraftChange?.(false);
+  }, [tagDraft, onTagDraftChange]);
   const [shownKey, setShownKey] = useState(fieldsKey);
   if (shownKey !== fieldsKey) {
     setShownKey(fieldsKey);
@@ -146,6 +159,7 @@ export function NoteEditor({
               mediaApi={mediaApi}
               recorderEnv={recorderEnv}
               focusOnMount={focusField === i}
+              onDialogChange={onDialogChange}
               active={active === i}
               onActivate={() => {
                 setActive(i);

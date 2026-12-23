@@ -8,12 +8,11 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use jade_core::ids::DeckId;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_specta::Event;
 
 use super::actions::catalogue;
-use crate::commands::windows::WindowKind;
+use crate::commands::windows::{WindowKind, WindowTarget};
 use crate::events::{MenuAction, WindowTargetChangedEvent};
 
 /// Fixed geometry of a window kind (logical pixels).
@@ -116,35 +115,35 @@ pub(crate) fn on_loop<R: Runtime, T: Send + 'static>(
 /// nothing. Tauri-managed. Not `curDeck`: Study's queue follows that, and a plain "Add Note" has to
 /// differ from "Add cards to this deck".
 #[derive(Debug, Default)]
-pub struct Targets(Mutex<HashMap<WindowKind, DeckId>>);
+pub struct Targets(Mutex<HashMap<WindowKind, WindowTarget>>);
 
 impl Targets {
     /// Only Add and Deck Options are opened for a deck; for any other window it means nothing.
-    fn set(&self, kind: WindowKind, deck: Option<DeckId>) {
+    fn set(&self, kind: WindowKind, target: Option<WindowTarget>) {
         if let Ok(mut targets) = self.0.lock() {
-            match deck {
-                Some(deck) if matches!(kind, WindowKind::Add | WindowKind::DeckOptions) => {
-                    targets.insert(kind, deck)
+            match target {
+                Some(target) if matches!(kind, WindowKind::Add | WindowKind::DeckOptions) => {
+                    targets.insert(kind, target)
                 }
                 _ => targets.remove(&kind),
             };
         }
     }
 
-    fn get(&self, kind: WindowKind) -> Option<DeckId> {
+    fn get(&self, kind: WindowKind) -> Option<WindowTarget> {
         self.0.lock().ok()?.get(&kind).copied()
     }
 }
 
-/// Opens or focuses the window of `kind` for `deck` (`None`: no deck was named). The target is
+/// Opens or focuses the window of `kind` for `target` (`None`: no deck was named). The target is
 /// stored first, so a new page finds it; a page already open is told to read it again.
 pub fn open_for<R: Runtime>(
     app: &AppHandle<R>,
     kind: WindowKind,
-    deck: Option<DeckId>,
+    target: Option<WindowTarget>,
 ) -> tauri::Result<WebviewWindow<R>> {
     if let Some(targets) = app.try_state::<Targets>() {
-        targets.set(kind, deck);
+        targets.set(kind, target);
     }
     let already_open = app.get_webview_window(label(kind)).is_some();
     let window = open_or_focus(app, kind)?;
@@ -165,7 +164,7 @@ pub fn forget_targets<R: Runtime>(app: &AppHandle<R>) {
 
 /// The deck the window labelled `caller` was last opened for. It may be deleted since: the page
 /// treats an unknown deck as none.
-pub fn target<R: Runtime>(app: &AppHandle<R>, caller: &str) -> Option<DeckId> {
+pub fn target<R: Runtime>(app: &AppHandle<R>, caller: &str) -> Option<WindowTarget> {
     let kind = WindowKind::ALL.into_iter().find(|k| label(*k) == caller)?;
     app.try_state::<Targets>()?.get(kind)
 }
@@ -211,7 +210,7 @@ fn open_or_focus_here<R: Runtime>(
         .title(title)
         .inner_size(geometry.width, geometry.height)
         .min_inner_size(geometry.min_width, geometry.min_height);
-    let window = chrome(builder).build()?;
+    let window = super::open::building(app, || chrome(builder).build())?;
     #[cfg(target_os = "linux")]
     attach_menu(app, &window)?;
     if kind == WindowKind::Main {
@@ -301,7 +300,7 @@ fn effects(effect: tauri::window::Effect) -> tauri::utils::config::WindowEffects
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::Value;
 
@@ -405,6 +404,14 @@ mod tests {
         assert_eq!(body.matches(".background_color(").count(), 1, "{body}");
     }
 
+    /// A permission entry's identifier: a plain string, or an object that adds a scope to one.
+    fn permission_id(entry: &Value) -> &str {
+        entry
+            .as_str()
+            .or_else(|| entry["identifier"].as_str())
+            .unwrap()
+    }
+
     /// Least privilege: every window has exactly one capability file, and secondary windows get
     /// only `core:default` + dragging (no fs/dialog/opener until a step needs them).
     #[test]
@@ -435,7 +442,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .map(|p| p.as_str().unwrap().to_owned())
+            .map(|p| permission_id(p).to_owned())
             .collect();
         for needed in [
             "dialog:allow-open",
@@ -468,7 +475,7 @@ mod tests {
                 assert!(!w.contains('*'), "{path:?} targets a wildcard window");
             }
             for p in cap["permissions"].as_array().unwrap() {
-                let p = p.as_str().unwrap();
+                let p = permission_id(p);
                 for banned in ["fs:", "shell:", "http:", "process:", "global-shortcut:"] {
                     assert!(!p.starts_with(banned), "{path:?} grants {p}");
                 }
@@ -481,6 +488,71 @@ mod tests {
             }
         }
         assert!(seen >= 3, "capability files not found");
+    }
+
+    /// STUDY-WIRE B: card links (main) and the About window's links open in the system browser, web
+    /// pages only. It is the one scoped entry anywhere, so no other permission can hide in an
+    /// object, and never the bare permission, which has no scope in the file to read.
+    #[test]
+    fn security_only_main_and_about_open_web_links_and_nothing_else() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut holders = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let cap: Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            for p in cap["permissions"].as_array().unwrap() {
+                if let Some(name) = p.as_str() {
+                    assert!(
+                        !name.starts_with("opener:") || name == "opener:allow-reveal-item-in-dir",
+                        "{path:?} grants {name} without a scope"
+                    );
+                    continue;
+                }
+                assert_eq!(
+                    *p,
+                    serde_json::json!({
+                        "identifier": "opener:allow-open-url",
+                        "allow": [{ "url": "http://*" }, { "url": "https://*" }]
+                    }),
+                    "{path:?}"
+                );
+                holders.push(cap["windows"].clone());
+            }
+        }
+        holders.sort_by_key(Value::to_string);
+        assert_eq!(
+            holders,
+            [serde_json::json!(["about"]), serde_json::json!(["main"])]
+        );
+    }
+
+    /// The same through the real plugin and the real capability files: in main and About a call
+    /// reaches the plugin, whose scope refuses everything but a web page; in the other windows the
+    /// access control refuses it. (An allowed URL would start a browser, so none is opened here.)
+    #[test]
+    fn security_open_url_refuses_other_schemes_and_other_windows() {
+        use crate::shell::frame_ipc::{app_origin, open_url_error, window};
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_opener::init())
+            .build(effect_free(crate::app_context()))
+            .unwrap();
+        let origin = app_origin(crate::protocols::csp::UrlForm::current());
+        for kind in WindowKind::ALL {
+            let w = window(&app, label(kind));
+            for url in [
+                "mailto:a@example.org",
+                "file:///etc/passwd",
+                "tel:1",
+                "jade://deck/1",
+                "javascript:alert(1)",
+            ] {
+                let err = open_url_error(&w, url, &origin);
+                let by_scope = err.starts_with("Not allowed to open url");
+                let may_open = matches!(kind, WindowKind::Main | WindowKind::About);
+                assert_eq!(by_scope, may_open, "{url} in {}: {err}", label(kind));
+            }
+        }
     }
 
     #[test]
@@ -580,7 +652,7 @@ mod tests {
         assert_eq!(body.matches(".effects(").count(), 1, "{body}");
     }
 
-    fn mock_app() -> tauri::App<tauri::test::MockRuntime> {
+    pub(crate) fn mock_app() -> tauri::App<tauri::test::MockRuntime> {
         let app = tauri::test::mock_builder()
             .build(effect_free(crate::app_context()))
             .unwrap();
@@ -605,7 +677,7 @@ mod tests {
         seen
     }
 
-    fn mock_window(app: &tauri::App<tauri::test::MockRuntime>, kind: WindowKind) {
+    pub(crate) fn mock_window(app: &tauri::App<tauri::test::MockRuntime>, kind: WindowKind) {
         WebviewWindowBuilder::new(app, label(kind), Default::default())
             .build()
             .unwrap();
@@ -704,11 +776,17 @@ mod tests {
     /// already open is told, it alone; "no deck named" clears the last one.
     #[test]
     fn a_window_reads_the_deck_it_was_opened_for() {
+        use jade_core::ids::DeckId;
         use std::sync::Arc;
         use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
         use tauri::Listener;
         let app = mock_app();
         let handle = app.handle();
+        let for_deck = |deck, suggested| {
+            let deck = DeckId(deck);
+            Some(WindowTarget { deck, suggested })
+        };
+        let named = |deck| for_deck(deck, false);
         assert_eq!(target(handle, "add"), None);
         let count = |window: WebviewWindow<tauri::test::MockRuntime>| {
             let seen = Arc::new(AtomicUsize::new(0));
@@ -718,37 +796,39 @@ mod tests {
             });
             seen
         };
-        let add = count(open_for(handle, WindowKind::Add, Some(DeckId(7))).unwrap());
-        let options = count(open_for(handle, WindowKind::DeckOptions, Some(DeckId(9))).unwrap());
-        assert_eq!(target(handle, "add"), Some(DeckId(7)));
-        assert_eq!(target(handle, "deck-options"), Some(DeckId(9)));
+        let add = count(open_for(handle, WindowKind::Add, named(7)).unwrap());
+        let options = count(open_for(handle, WindowKind::DeckOptions, named(9)).unwrap());
+        assert_eq!(target(handle, "add"), named(7));
+        assert_eq!(target(handle, "deck-options"), named(9));
         assert_eq!(target(handle, "browse"), None);
         assert_eq!(target(handle, "nowhere"), None);
         assert_eq!(add.load(SeqCst), 0, "a new page reads it when it loads");
 
-        open_for(handle, WindowKind::Add, Some(DeckId(8))).unwrap();
-        assert_eq!(target(handle, "add"), Some(DeckId(8)));
+        open_for(handle, WindowKind::Add, named(8)).unwrap();
+        assert_eq!(target(handle, "add"), named(8));
         open_for(handle, WindowKind::Add, None).unwrap();
         assert_eq!(target(handle, "add"), None);
         assert_eq!(add.load(SeqCst), 2, "an open page is told each time");
         assert_eq!(options.load(SeqCst), 0, "and no other window is");
-        assert_eq!(target(handle, "deck-options"), Some(DeckId(9)));
+        open_for(handle, WindowKind::Add, for_deck(6, true)).unwrap();
+        assert_eq!(target(handle, "add"), for_deck(6, true), "only suggested");
+        assert_eq!(target(handle, "deck-options"), named(9));
 
         // A window that shows no deck stores none.
-        open_for(handle, WindowKind::Browse, Some(DeckId(7))).unwrap();
+        open_for(handle, WindowKind::Browse, named(7)).unwrap();
         assert_eq!(target(handle, "browse"), None);
         // Another profile, or a restored collection: the ids mean something else there.
         forget_targets(handle);
         assert_eq!(target(handle, "deck-options"), None);
     }
 
-    /// OPTIONS-WINDOW b: Quit asks Deck Options, Add and Note Types, one at a time, then main. A
-    /// mock window never goes away by itself, so each step starts with the windows still open.
+    /// OPTIONS-WINDOW b: Quit asks Deck Options, Add, Note Types and Browse, one at a time, then
+    /// main. A mock window never goes away by itself, so each step starts with the windows still open.
     #[test]
     fn quit_asks_the_windows_with_unsaved_work_one_at_a_time_then_main() {
         use super::super::close::{self, Quit};
         use WindowKind::{Add, Browse, DeckOptions, Main, NoteTypes};
-        let steps: [(&[WindowKind], Option<WindowKind>, Quit); 4] = [
+        let steps: [(&[WindowKind], Option<WindowKind>, Quit); 5] = [
             (
                 &[Main, Browse, NoteTypes, Add, DeckOptions],
                 None,
@@ -767,8 +847,9 @@ mod tests {
             (
                 &[Main, Browse, NoteTypes],
                 Some(NoteTypes),
-                Quit::ClosesMain,
+                Quit::Asks(Browse),
             ),
+            (&[Main, Browse], Some(Browse), Quit::ClosesMain),
         ];
         for (open, gone, expected) in steps {
             let app = mock_app();
@@ -814,7 +895,7 @@ mod tests {
         mock_window(&app, WindowKind::Add);
         let handle = app.handle();
         close::request_quit(handle).unwrap();
-        close::cancel_quit(handle, "browse");
+        close::cancel_quit(handle, "settings");
         assert!(close::quit_pending(handle));
         close::cancel_quit(handle, "add");
         assert!(!close::quit_pending(handle));

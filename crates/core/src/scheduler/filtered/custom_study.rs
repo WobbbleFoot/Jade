@@ -8,6 +8,7 @@ use unicase::UniCase;
 
 use super::{CramKind, CustomStudyDefaults, CustomStudyRequest};
 use crate::collection::Collection;
+use crate::config::BoolKey;
 use crate::decks::{
     DeckCommon, DeckKind, FilteredDeck, FilteredSearchOrder, FilteredSearchTerm, NativeDeckName,
 };
@@ -32,7 +33,8 @@ impl Collection {
         let deck = self.require_deck_row(deck_id)?;
         let (extend_new, extend_review) = match &deck.kind {
             DeckKind::Normal(normal) => (normal.extend_new, normal.extend_review),
-            DeckKind::Filtered(_) => (0, 0),
+            // Anki: `deck.normal()?`.
+            DeckKind::Filtered(_) => return Err(needs_normal_deck()),
         };
         let today = self.timing_today()?.days_elapsed;
         let dids = self.deck_and_child_ids(deck_id)?;
@@ -93,7 +95,7 @@ impl Collection {
             }
             other => {
                 if deck.is_filtered() {
-                    return Err(AppError::invalid_input("custom study needs a normal deck"));
+                    return Err(needs_normal_deck());
                 }
                 let config = session_config(&deck.name, other)?;
                 let name = NativeDeckName::from_human_name(CUSTOM_STUDY_DECK)?;
@@ -117,15 +119,23 @@ impl Collection {
     }
 
     /// Raises today's limits of `deck_id` by lowering its studied counters (which may go
-    /// negative). Only that deck changes: Anki's custom study leaves ancestors and subdecks
-    /// alone (checked against anki 26.09.4, P15.07). A positive delta is remembered as the
-    /// deck's next default.
+    /// negative). Subdecks stay as they are, and so do the parents unless "apply all parent
+    /// limits" is on: their limits then hold the deck back too, so they get the same change
+    /// (Anki `decks/stats.rs:46-69`). A positive delta is remembered as the deck's next default.
     fn extend_limits(&mut self, deck_id: DeckId, new_delta: i32, review_delta: i32) -> Result<()> {
         let today = self.timing_today()?.days_elapsed;
-        self.storage
+        let (name, _) = self
+            .storage
             .get_deck(deck_id)?
             .ok_or_else(|| AppError::not_found(format!("deck {deck_id} not found")))?;
-        let ids = [deck_id];
+        let mut ids = vec![deck_id];
+        if self.get_bool(BoolKey::ApplyAllParentLimits)? {
+            let mut parent = name.parent();
+            while let Some(parent_name) = parent {
+                ids.extend(self.storage.get_deck_id(&parent_name)?);
+                parent = parent_name.parent();
+            }
+        }
         for id in ids {
             let Some((native, mut deck)) = self.storage.get_deck(id)? else {
                 continue;
@@ -157,6 +167,11 @@ impl Collection {
         }
         Ok(())
     }
+}
+
+fn needs_normal_deck() -> AppError {
+    AppError::invalid_input("custom study needs a normal deck")
+        .with_details(serde_json::json!({ "reason": "normalDeckRequired" }))
 }
 
 /// `a b` / `a OR b`, in parentheses when there are two or more terms.

@@ -6,7 +6,8 @@
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { Alert } from "../../design/primitives/Dialog";
 import { MenuItem, MenuSeparator, Submenu } from "../../design/primitives/Menu";
-import type { BrowserMode, Flag, Notetype, RowState } from "../../ipc/bindings";
+import type { BrowserMode, Flag, NoteId, Notetype } from "../../ipc/bindings";
+import { isEditableTarget, modalOpen } from "../../platform/bus";
 import { ACTIONS } from "./actions-strings";
 import {
   DeckDialog,
@@ -19,6 +20,7 @@ import {
   TagsDialog,
 } from "./BulkDialogs";
 import { toast } from "../../design/primitives/toast-store";
+import { isOutOfDate } from "../notetypes/outOfDate";
 import type { Result } from "../maintenance/api";
 import { type BulkApi, useBulkOp } from "./bulk";
 import { FLAGS } from "./model";
@@ -50,8 +52,8 @@ export interface BulkActionsProps {
    * moved since (the action must then do nothing).
    */
   resolve: (generation: number, want: "cards" | "notes") => Promise<Result<number[]> | Stale>;
-  /** State of the active row, for Toggle Suspend. */
-  activeState: RowState | null;
+  /** The active row's card or note (by `mode`): Toggle Suspend follows whether it is suspended. */
+  activeId: number | null;
   /**
    * The active row's state is unknown (its cells failed to load): Toggle Suspend is disabled and
    * its shortcut does nothing, rather than guessing a direction.
@@ -61,8 +63,8 @@ export interface BulkActionsProps {
   onChanged: () => void;
   /** Replace the search text (Find Duplicates → Show). */
   onSearch: (text: string) => void;
-  /** Export the selection (P11.16); hidden when absent. */
-  onExport?: ((mode: BrowserMode, ids: readonly number[]) => void) | undefined;
+  /** Export the selected notes (P11.16); hidden when absent. */
+  onExport?: ((noteIds: NoteId[]) => void) | undefined;
 }
 
 export function useBulkActions({
@@ -71,7 +73,7 @@ export function useBulkActions({
   selectedCount,
   generation,
   resolve,
-  activeState,
+  activeId,
   activeUnknown = false,
   onChanged,
   onSearch,
@@ -137,16 +139,32 @@ export function useBulkActions({
       flag === "none" ? ACTIONS.done.unflag : ACTIONS.done.flag,
     );
   };
+  /**
+   * The active row decides the direction, and core says whether it is suspended: the row's tint
+   * can't, since a flag or a mark hides it. A note is suspended when all its cards are. A row that
+   * another window deleted has no cards either way, so it is stale and nothing changes.
+   */
   const toggleSuspend = () => {
-    if (activeState === "suspended") {
-      void withIds("cards", (ids) => api.schedulerUnsuspend(ids), ACTIONS.done.unsuspend);
-    } else {
-      void withIds(
-        "cards",
-        (ids) => api.schedulerBuryOrSuspend(ids, "suspend"),
-        ACTIONS.done.suspend,
-      );
-    }
+    let suspended = false;
+    void withIds(
+      "cards",
+      async (ids) => {
+        if (activeId !== null) {
+          const key = mode === "cards" ? "cid" : "nid";
+          const row = `${key}:${String(activeId)}`;
+          const live = await api.searchCards(`${row} -is:suspended`, "none");
+          if (live.status === "error") return live;
+          if (live.data.length === 0) {
+            const held = await api.searchCards(`${row} is:suspended`, "none");
+            if (held.status === "error") return held;
+            if (held.data.length === 0) return { status: "stale" };
+            suspended = true;
+          }
+        }
+        return suspended ? api.schedulerUnsuspend(ids) : api.schedulerBuryOrSuspend(ids, "suspend");
+      },
+      (n) => (suspended ? ACTIONS.done.unsuspend(n) : ACTIONS.done.suspend(n)),
+    );
   };
   const toggleMark = () => {
     void withIds("notes", (ids) => api.browserToggleMark(ids), ACTIONS.done.mark);
@@ -277,8 +295,8 @@ export function useBulkActions({
         <MenuItem
           disabled={none}
           onSelect={() => {
-            void resolveIds(mode).then((r) => {
-              if (r.status === "ok") onExport(mode, r.data);
+            void notes().then((r) => {
+              if (r.status === "ok" && r.data.length > 0) onExport(r.data);
             });
           }}
         >
@@ -303,6 +321,11 @@ export function useBulkActions({
   const onKeyDown = (e: KeyboardEvent): boolean => {
     const mod = e.metaKey || e.ctrlKey;
     if (!mod || none) return false;
+    // Text being edited, or a dialog over the list, has its own use for the key (KEYS-GUARD). Keys
+    // pressed in this component's dialogs get here too, and those from the inspector's popovers:
+    // React bubbles them out of the portal.
+    if (e.defaultPrevented || isEditableTarget(e.target) || modalOpen()) return false;
+    if (!e.currentTarget.contains(e.target as Node)) return false;
     const key = e.key.toLowerCase();
     const code = e.code;
     const run = (fn: () => void) => {
@@ -448,19 +471,24 @@ export function useBulkActions({
         onClose={close}
         busy={op.busy}
         from={notetype}
-        onConfirm={(to, fields, templates) => {
+        onConfirm={(to, fields, templates, currentSchema) => {
           const from = notetype;
           if (!from) return;
           void withIds(
             "notes",
-            (ids) =>
-              api.notetypesChange({
+            async (ids) => {
+              const r = await api.notetypesChange({
+                currentSchema,
                 noteIds: ids,
                 oldNotetypeId: from.id,
                 newNotetypeId: to,
                 newFields: fields,
                 newTemplates: templates,
-              }),
+              });
+              // Made for a layout that is gone: the dialog starts over from the stored one.
+              if (r.status === "error" && isOutOfDate(r.error)) void loadNotetype();
+              return r;
+            },
             () => ACTIONS.done.notetype(selectedCount),
           );
         }}

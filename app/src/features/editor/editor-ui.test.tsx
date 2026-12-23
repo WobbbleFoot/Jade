@@ -4,6 +4,7 @@ import type { Editor } from "@tiptap/core";
 import { EditorView } from "@codemirror/view";
 import { useState } from "react";
 import { renderThemed } from "../../design/testing";
+import { expectLinear } from "../../test/linear";
 import type { MediaApi } from "./engine";
 import type { RecorderEnv } from "./recording/recorder";
 import { FieldEditor } from "./FieldEditor";
@@ -95,6 +96,16 @@ describe("tagSuggestions", () => {
       tagSuggestions(["lang::spanish::verbs", "lang", "lang::spanish", "leech"], "lang", ["lang"]),
     ).toEqual(["lang::spanish", "lang::spanish::verbs"]);
     expect(tagSuggestions(["a"], " ", [])).toEqual([]);
+  });
+
+  it("stays linear when the collection and the note have many tags (DESC-CAP)", () => {
+    const tags = (text: string, last: string) =>
+      Array.from({ length: text.length / 4 }, (_, i) => `t${String(i).padStart(6, "0")}${last}`);
+    expectLinear(
+      (n) => "x".repeat(n),
+      (text) => tagSuggestions(tags(text, "a"), "zz", tags(text, "b")),
+      8_000,
+    );
   });
 });
 

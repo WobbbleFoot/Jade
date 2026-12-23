@@ -401,7 +401,8 @@ fn learning_due_fuzz_is_replayed_by_the_next_current_state() {
 }
 
 /// ANALYSIS §6.4, §10: reaching the leech threshold tags the note `leech` and, with
-/// LeechAction::Suspend, suspends the card (queues must be rebuilt).
+/// LeechAction::Suspend, suspends the card. The queues are not rebuilt: the answered card only
+/// leaves them, as in Anki (scheduler/queue/mod.rs:210-229).
 #[test]
 fn leech_is_tagged_and_suspended() {
     let clock = FixedClock::at_secs(NOW);
@@ -416,7 +417,7 @@ fn leech_is_tagged_and_suspended() {
 
     let out = answer(&mut col, rev.id, Rating::Again);
     assert_eq!(out.output, AnswerResult { leeched: true });
-    assert!(out.changes.study_queues);
+    assert!(!out.changes.study_queues);
     assert!(out.changes.notes);
     let card = card(&col, rev.id);
     assert_eq!(
@@ -492,8 +493,33 @@ fn answer_result_reports_leeches_at_threshold_and_halfway_repeats() {
     assert!(!answer(&mut col, id, Rating::Again).output.leeched);
 }
 
+/// ANALYSIS §9.1, §9.2 (RULE): an interday learning answer uses the review limit, so a rebuilt
+/// queue holds one review less (Anki answering/mod.rs:432; fixture `answer_effects`).
+#[test]
+fn interday_learning_answer_uses_the_review_limit() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    set_preset(&mut col, |c| c.reviews_per_day = 2);
+    let day = today(&col);
+    let learning = add_card(&mut col, CardType::Learn, CardQueue::DayLearn, day);
+    for _ in 0..3 {
+        add_card(&mut col, CardType::Review, CardQueue::Review, day);
+    }
+    let counts = col.get_queued_cards(10, false).unwrap().counts;
+    assert_eq!((counts.learning, counts.review), (1, 1));
+    col.clear_study_queues();
+
+    answer(&mut col, learning.id, Rating::Good);
+    let common = deck_common(&col, DeckId(1));
+    assert_eq!((common.new_studied, common.review_studied), (0, 1));
+    let counts = col.get_queued_cards(10, false).unwrap().counts;
+    assert_eq!((counts.learning, counts.review), (0, 1));
+}
+
 /// ANALYSIS §10: siblings that are new / review / interday learning are buried (queue −2)
-/// per the preset's bury options; others are left alone.
+/// per the preset's bury options, except in the queues gathered before the answered card's
+/// (Anki bury_and_suspend.rs:132-165; fixture `answer_effects`): a new card never buries
+/// reviews or interday learning.
 #[test]
 fn siblings_are_buried_per_preset() {
     let clock = FixedClock::at_secs(NOW);
@@ -514,14 +540,15 @@ fn siblings_are_buried_per_preset() {
         ],
     );
     let out = answer(&mut col, cards[0].id, Rating::Good);
-    assert!(out.changes.study_queues);
+    // Anki never rebuilds the queues for an answer (scheduler/queue/mod.rs:210-214).
+    assert!(!out.changes.study_queues);
     let queues: Vec<CardQueue> = cards.iter().map(|c| card(&col, c.id).queue).collect();
     assert_eq!(
         queues,
         [
             CardQueue::Learn,
             CardQueue::SchedBuried,
-            CardQueue::SchedBuried,
+            CardQueue::Review,
             CardQueue::DayLearn,
             CardQueue::Learn,
         ]
@@ -540,7 +567,46 @@ fn siblings_are_buried_per_preset() {
     );
     answer(&mut col, cards[0].id, Rating::Good);
     assert_eq!(card(&col, cards[1].id).queue, CardQueue::New);
-    assert_eq!(card(&col, cards[2].id).queue, CardQueue::SchedBuried);
+    assert_eq!(card(&col, cards[2].id).queue, CardQueue::DayLearn);
+}
+
+/// Every bury option on, one sibling per queue: what survives depends on the answered card's
+/// queue (learning 0, interday learning 1, review 2, new 3; Anki bury_and_suspend.rs:146-165).
+#[test]
+fn earlier_gathered_siblings_are_not_buried() {
+    use CardQueue::{DayLearn, Learn, New, Review, SchedBuried};
+    let clock = FixedClock::at_secs(NOW);
+    for (ctype, queue, day_learn, review) in [
+        (CardType::Learn, Learn, SchedBuried, SchedBuried),
+        (CardType::Learn, DayLearn, SchedBuried, SchedBuried),
+        (CardType::Review, Review, DayLearn, SchedBuried),
+        (CardType::New, New, DayLearn, Review),
+    ] {
+        let mut col = col_at(&clock);
+        set_preset(&mut col, |c| {
+            c.bury_new = true;
+            c.bury_reviews = true;
+            c.bury_interday_learning = true;
+        });
+        let day = today(&col);
+        let due = if queue == Learn { NOW as i32 } else { day };
+        let (_, cards) = add_note(
+            &mut col,
+            &[
+                (ctype, queue, due),
+                (CardType::New, New, 1),
+                (CardType::Learn, DayLearn, day),
+                (CardType::Review, Review, day),
+            ],
+        );
+        answer(&mut col, cards[0].id, Rating::Good);
+        let queues: Vec<CardQueue> = cards[1..].iter().map(|c| card(&col, c.id).queue).collect();
+        assert_eq!(
+            queues,
+            [SchedBuried, day_learn, review],
+            "{queue:?} answered"
+        );
+    }
 }
 
 /// ADR-0003, ANALYSIS §6.6: one undo restores the card, siblings, note tags, revlog and
@@ -623,6 +689,50 @@ fn stale_state_conflicts_but_elapsed_learning_time_is_fine() {
         })
         .unwrap_err();
     assert_eq!(err.kind, AppErrorKind::NotFound);
+}
+
+/// STUDY-OPTIONS-LIVE: the learning steps change while a learning card is on screen. The answer
+/// with the states from before is refused and writes nothing; the states read again from the queue
+/// are accepted. The study screen's re-read after a save depends on both.
+#[test]
+fn learning_steps_changed_under_a_shown_card_need_its_states_read_again() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    set_preset(&mut col, |inner| inner.learn_steps = vec![1.0, 10.0]);
+    let id = add_card(&mut col, CardType::New, CardQueue::New, 1).id;
+    answer(&mut col, id, Rating::Again);
+    clock.advance_secs(120);
+    let good = |states: &SchedulingStates| CardAnswer {
+        card_id: id,
+        current_state: states.current,
+        new_state: states.good,
+        rating: Rating::Good,
+        answered_at: TimestampMillis((NOW + 120) * 1000),
+        milliseconds_taken: TAKEN,
+        custom_data: None,
+    };
+    let shown = col.get_queued_cards(1, false).unwrap().cards.remove(0);
+    assert_eq!(shown.card.id, id);
+    let old = shown.states;
+    assert_eq!(old.current.learn_state().unwrap().scheduled_secs, 60);
+
+    set_preset(&mut col, |inner| inner.learn_steps = vec![5.0, 20.0]);
+    let before = card(&col, id);
+    let err = col.answer_card(&good(&old)).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Conflict);
+    assert_eq!(card(&col, id), before);
+    assert_eq!(col.get_revlog_for_card(id).unwrap().len(), 1);
+    assert_eq!(col.undo_status().undo, Some(Op::UpdateDeckConfig));
+
+    let head = col.get_queued_cards(1, false).unwrap().cards.remove(0);
+    assert_eq!(head.card.id, id);
+    assert!(head.answerable);
+    let fresh = head.states;
+    assert_eq!(fresh.current.learn_state().unwrap().scheduled_secs, 300);
+    col.answer_card(&good(&fresh)).unwrap();
+    // On to the new second step: 20 minutes.
+    assert_eq!(last_revlog(&col, id).interval, -1200);
+    assert_eq!(col.get_revlog_for_card(id).unwrap().len(), 2);
 }
 
 /// P14.02 / Anki `validate_custom_data`: custom data must be a small JSON object.

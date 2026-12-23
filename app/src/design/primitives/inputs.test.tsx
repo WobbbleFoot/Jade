@@ -212,7 +212,7 @@ describe("Stepper", () => {
     expect(decrease).toHaveAttribute("tabindex", "-1");
     await user.click(decrease);
     expect(input).toHaveValue("9");
-    expect(onChange).toHaveBeenLastCalledWith(9);
+    expect(onChange).toHaveBeenLastCalledWith(9, "decrement-press");
   });
 
   it("does not look disabled at its min or max (only a disabled input greys the frame)", () => {

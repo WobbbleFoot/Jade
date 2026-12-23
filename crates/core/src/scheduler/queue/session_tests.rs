@@ -341,6 +341,43 @@ fn flagging_does_not_rebuild() {
 }
 
 #[test]
+fn undoing_or_redoing_a_flag_does_not_rebuild() {
+    let mut f = Fx::new(2, 0);
+    let c = f.next().unwrap();
+    let built = f.col.state.card_queues.as_ref().unwrap().build_time;
+    f.clock.advance_secs(5);
+    f.col.set_card_flag(&[c.card.id], Flag::Red).unwrap();
+    for flags in [0, 1] {
+        let out = if flags == 0 {
+            f.col.undo().unwrap()
+        } else {
+            f.col.redo().unwrap()
+        };
+        assert!(out.changes.cards && !out.changes.study_queues);
+        let head = f.next().unwrap();
+        assert_eq!((head.card.id, head.card.flags), (c.card.id, flags));
+        assert_eq!(f.col.state.card_queues.as_ref().unwrap().build_time, built);
+    }
+}
+
+#[test]
+fn undoing_a_flag_older_than_the_day_rollover_rebuilds() {
+    // The rollover unburies without an undo entry and keeps the mtime, so undoing a flag set
+    // while the card was buried buries it again: a kept queue would go on offering it.
+    let mut f = Fx::new(0, 1);
+    let id = f.next().unwrap().card.id;
+    f.col
+        .bury_or_suspend_cards(&[id], crate::scheduler::manual::BuryOrSuspendMode::BuryUser)
+        .unwrap();
+    assert!(f.next().is_none());
+    f.col.set_card_flag(&[id], Flag::Red).unwrap();
+    f.clock.advance_days(1);
+    assert_eq!(f.next().unwrap().card.id, id);
+    assert!(f.col.undo().unwrap().changes.study_queues);
+    assert!(f.next().is_none());
+}
+
+#[test]
 fn scheduler_slot_lives_with_the_queues() {
     let mut f = Fx::new(1, 0);
     f.next().unwrap();
@@ -1980,6 +2017,8 @@ fn kept_missing_ids_do_not_cross_into_a_filtered_deck() {
         })
         .unwrap()
         .output;
+    // Building it made it current (Anki filtered/mod.rs:182): S is studied first.
+    f.col.set_current_deck(home).unwrap();
     keep_a_missing_answer(&mut f);
     f.col.set_current_deck(filtered).unwrap();
     let fetched = f.col.get_queued_cards(10, false).unwrap();
@@ -2009,4 +2048,273 @@ fn a_study_all_card_answered_after_a_current_deck_counts_rebuild_is_refused_then
     assert_eq!(again.card.id, head.card.id);
     answer_now(&mut f.col, head.card.id).unwrap();
     assert_eq!(revlog_rows(&f.col), 1);
+}
+
+// --- Sibling burying during a session (QUEUE-ORDER, finding 23) ---------------------------
+
+/// Adds a note of `f`'s notetype with one card per `(deck, queue, due)`, template 0, 1, ….
+fn add_siblings(f: &mut Fx, cards: &[(DeckId, CardQueue, i32)]) -> Vec<CardId> {
+    let notetype_id = f.col.get_notetype_names().unwrap().last().unwrap().id;
+    let mut note = Note {
+        notetype_id,
+        fields: vec!["s".into()],
+        ..Note::default()
+    };
+    let mut ids = Vec::new();
+    f.col
+        .transact(Op::AddNote, |col| {
+            col.add_note_only(&mut note)?;
+            for (ord, &(deck_id, queue, due)) in cards.iter().enumerate() {
+                let review = queue == CardQueue::Review;
+                let mut card = Card {
+                    note_id: note.id,
+                    deck_id,
+                    template_idx: u16::try_from(ord).unwrap(),
+                    ctype: if review {
+                        CardType::Review
+                    } else {
+                        CardType::New
+                    },
+                    queue,
+                    due,
+                    interval: if review { 5 } else { 0 },
+                    ease_factor: if review { 2500 } else { 0 },
+                    reps: u32::from(review) * 3,
+                    ..Card::default()
+                };
+                col.add_card(&mut card)?;
+                ids.push(card.id);
+            }
+            Ok(())
+        })
+        .unwrap();
+    ids
+}
+
+/// Every review has a sibling to bury, so nearly every answer buries one. The queue built at the
+/// start is still the one studied to the end: Anki never rebuilds for an answer
+/// (rslib/src/scheduler/queue/mod.rs:210-214), it only pops the entry (:216-229). A rebuild
+/// restarted "Mix with reviews" each time and pushed the new cards to the end.
+#[test]
+fn burying_siblings_keeps_new_cards_mixed_with_reviews() {
+    let mut f = Fx::new(0, 0);
+    let deck = f.deck;
+    let today = i32::try_from(f.col.timing_today().unwrap().days_elapsed).unwrap();
+    let mut config = f.col.config_for_deck(deck).unwrap();
+    config.inner.bury_new = true;
+    config.inner.bury_reviews = true;
+    f.col.update_deck_config(config).unwrap();
+    for i in 0..20 {
+        add_siblings(
+            &mut f,
+            &[
+                (deck, CardQueue::Review, today - i),
+                (deck, CardQueue::Review, today + 3),
+            ],
+        );
+    }
+    for i in 0..4 {
+        add_siblings(
+            &mut f,
+            &[(deck, CardQueue::New, i + 1), (deck, CardQueue::New, i + 1)],
+        );
+    }
+    let planned: Vec<(CardId, QueueEntryKind)> = f
+        .col
+        .get_queued_cards(100, false)
+        .unwrap()
+        .cards
+        .iter()
+        .map(|c| (c.card.id, c.kind))
+        .collect();
+    assert_eq!(planned.len(), 24);
+    let mut studied = Vec::new();
+    while let Some(c) = f.next() {
+        f.clock.advance_secs(1);
+        f.answer(&c, Rating::Easy);
+        studied.push((c.card.id, c.kind));
+    }
+    assert_eq!(studied, planned);
+    let new_at: Vec<usize> = (0..studied.len())
+        .filter(|&i| studied[i].1 == QueueEntryKind::New)
+        .collect();
+    assert_eq!(new_at, [4, 9, 14, 19]);
+}
+
+/// Two siblings can both be queued when their presets differ (the first gathered one doesn't
+/// bury, the other does) and the new-card sort swaps them. Answering the burying one takes the
+/// buried one out of the queues in place. Anki leaves it and its next fetch fails ("card
+/// modified without updating queue", queue/mod.rs:113-118).
+#[test]
+fn a_queued_sibling_buried_by_an_answer_leaves_the_queues_in_place() {
+    let mut f = Fx::new(3, 0);
+    let first = f.col.add_deck("S::A").unwrap().output;
+    let second = f.col.add_deck("S::B").unwrap().output;
+    let burying = f
+        .col
+        .add_deck_config(
+            "burying",
+            Some(DeckConfigInner {
+                bury_new: true,
+                ..DeckConfigInner::default()
+            }),
+        )
+        .unwrap()
+        .output;
+    let mut deck = f.col.get_deck(second).unwrap().unwrap();
+    if let crate::decks::DeckKind::Normal(normal) = &mut deck.kind {
+        normal.config_id = burying;
+    }
+    f.col.update_deck(deck).unwrap();
+    // Gathered deck by deck (S::A's second card first), sorted by card type (S::B's first).
+    let ids = add_siblings(
+        &mut f,
+        &[(second, CardQueue::New, 0), (first, CardQueue::New, 0)],
+    );
+    let queued = |f: &mut Fx| -> Vec<CardId> {
+        let queued = f.col.get_queued_cards(100, false).unwrap();
+        queued.cards.iter().map(|c| c.card.id).collect()
+    };
+    let before = queued(&mut f);
+    assert!(
+        before.contains(&ids[0]) && before.contains(&ids[1]),
+        "{before:?}"
+    );
+    while let Some(c) = f.next() {
+        f.answer(&c, Rating::Easy);
+        if c.card.id == ids[0] {
+            break;
+        }
+    }
+    let sibling = f.col.get_card(ids[1]).unwrap().unwrap();
+    assert_eq!(sibling.queue, CardQueue::SchedBuried);
+    assert_eq!(f.counts(), (0, 0, 0));
+    assert!(queued(&mut f).is_empty());
+    // Undo brings both back.
+    f.col.undo().unwrap();
+    assert_eq!(f.counts(), (2, 0, 0));
+}
+
+/// One preset is enough for a queued sibling to be buried: with `bury_reviews` on and `bury_new`
+/// off, a due review and its new sibling are both queued (the gatherer checks the flag for the
+/// later card's own kind, Anki queue/builder/gathering.rs:134-170). Answering the new card again
+/// from learning buries the review (Anki bury_and_suspend.rs:132-165 excludes nothing there), and
+/// it leaves the queues in place, the rest keeping its order. Nothing is said about the first
+/// answer, from new: Anki leaves the review alone there.
+#[test]
+fn a_queued_review_buried_from_learning_leaves_the_queues_with_one_preset() {
+    let mut f = Fx::new(0, 3);
+    let deck = f.deck;
+    let today = i32::try_from(f.col.timing_today().unwrap().days_elapsed).unwrap();
+    let mut config = f.col.config_for_deck(deck).unwrap();
+    config.inner.bury_new = false;
+    config.inner.bury_reviews = true;
+    config.inner.new_mix = crate::deckconfig::ReviewMix::BeforeReviews;
+    f.col.update_deck_config(config).unwrap();
+    let ids = add_siblings(
+        &mut f,
+        &[(deck, CardQueue::Review, today), (deck, CardQueue::New, 1)],
+    );
+    let (review, new) = (ids[0], ids[1]);
+    let queued = |f: &mut Fx| -> Vec<CardId> {
+        let queued = f.col.get_queued_cards(100, false).unwrap();
+        queued.cards.iter().map(|c| c.card.id).collect()
+    };
+    let before = queued(&mut f);
+    assert_eq!(before.len(), 5);
+    assert_eq!(before[0], new);
+    assert!(before.contains(&review));
+
+    let c = f.next().unwrap();
+    f.answer(&c, Rating::Again);
+    // Past the 1-minute step; the next answer moves the learning cutoff.
+    f.clock.advance_secs(120);
+    let other = f.next().unwrap();
+    assert_eq!(other.card.id, before[1]);
+    assert_ne!(other.card.id, review);
+    f.answer(&other, Rating::Easy);
+    let c = f.next().unwrap();
+    assert_eq!((c.card.id, c.kind), (new, QueueEntryKind::Learning));
+    f.answer(&c, Rating::Again);
+
+    let sibling = f.col.get_card(review).unwrap().unwrap();
+    assert_eq!(sibling.queue, CardQueue::SchedBuried);
+    let mut left: Vec<CardId> = before[2..].to_vec();
+    left.retain(|&id| id != review);
+    left.push(new);
+    assert_eq!(queued(&mut f), left);
+    assert_eq!(f.counts(), (0, 1, 2));
+}
+
+/// STUDY-WIRE C1: what Study reads for its deck options and flags, as the app gets it over IPC.
+/// The fixture is also the input of the app's own test (`Reviewer.options.test.tsx`), so the two
+/// sides can't drift: a filtered deck's card names its home deck, that deck's preset has the four
+/// study options, and a flag changes the queued card's `flags` and nothing else in the queue.
+#[test]
+fn deck_options_and_flags_for_study() {
+    // Through text, as over IPC: an f32 prints short, but widens to other digits as a `Value`.
+    fn wire(value: &impl serde::Serialize) -> serde_json::Value {
+        serde_json::from_str(&serde_json::to_string(value).unwrap()).unwrap()
+    }
+    let mut f = Fx::new(0, 1);
+    let home = f.deck;
+    let preset = f.col.add_deck_config("Quiet", None).unwrap().output;
+    let mut config = f.col.get_deck_config(preset).unwrap().unwrap();
+    config.inner.disable_autoplay = true;
+    config.inner.skip_question_when_replaying_answer = true;
+    config.inner.show_timer = true;
+    config.inner.stop_timer_on_answer = true;
+    f.col.update_deck_config(config).unwrap();
+    let mut deck = f.col.get_deck(home).unwrap().unwrap();
+    match &mut deck.kind {
+        crate::decks::DeckKind::Normal(normal) => normal.config_id = preset,
+        crate::decks::DeckKind::Filtered(_) => panic!("filtered"),
+    }
+    f.col.update_deck(deck).unwrap();
+    let filtered = f
+        .col
+        .add_or_update_filtered_deck(crate::scheduler::filtered::FilteredDeckForUpdate {
+            id: DeckId(0),
+            name: "Cram".into(),
+            config: crate::decks::FilteredDeck {
+                reschedule: true,
+                search_terms: vec![crate::decks::FilteredSearchTerm {
+                    search: "deck:S".into(),
+                    limit: 100,
+                    order: crate::decks::FilteredSearchOrder::Added,
+                }],
+                preview_again_secs: 60,
+                preview_hard_secs: 600,
+                preview_good_secs: 0,
+            },
+        })
+        .unwrap()
+        .output;
+    f.col.set_current_deck(filtered).unwrap();
+
+    let queued = f.col.get_queued_cards(3, false).unwrap().cards[0].clone();
+    assert_eq!(
+        (queued.card.deck_id, queued.card.original_deck_id),
+        (filtered, home)
+    );
+    let flagged = f.col.set_card_flag(&[queued.card.id], Flag::Green).unwrap();
+    let after = f.col.get_queued_cards(3, false).unwrap().cards[0].clone();
+    let undone = f.col.undo().unwrap();
+    assert_eq!(f.col.get_queued_cards(3, false).unwrap().cards[0], queued);
+
+    let actual = serde_json::json!({
+        "queued": wire(&queued),
+        "homeConfig": wire(&f.col.config_for_deck(home).unwrap()),
+        "flagChanges": wire(&flagged.changes),
+        "queuedAfterFlag": wire(&after),
+        "flagUndone": wire(&undone),
+    });
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../testkit/fixtures/study/deck-options.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        actual, fixture,
+        "crates/testkit/fixtures/study/deck-options.json should be:\n{actual:#}"
+    );
 }

@@ -24,6 +24,12 @@ if app_changed || [ "$LEVEL" = checkpoint ]; then
     fi
     notes+=("bundle $name ${now}B (baseline ${base:-none})")
   done
+  # MATHJAX (master, 2026-12-23): one file that only cards with formulas load, so it is outside both budgets
+  # above and has its own cap, 2.3 MB raw. A missing or second copy fails too.
+  mathjax=$(find "$LOGDIR/dist/assets" -name 'tex-svg-full-*.js' -printf '%s\n')
+  [[ "$mathjax" =~ ^[0-9]+$ ]] || fail "expected one tex-svg-full-*.js in the bundle, sizes: ${mathjax:-none}"
+  [ "$mathjax" -le 2300000 ] || fail "MathJax ${mathjax}B > 2300000B"
+  notes+=("mathjax ${mathjax}B (cap 2300000)")
 fi
 if [ -d crates/core/benches ] && ls crates/core/benches/*.rs >/dev/null 2>&1; then
   load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)

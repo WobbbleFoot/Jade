@@ -9,7 +9,12 @@ import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
 import type { QueryClient } from "@tanstack/react-query";
-import { commands, type MenuAction, type OpChanges } from "../../ipc/bindings";
+import {
+  commands,
+  type DeckTreeNodeWithCounts,
+  type MenuAction,
+  type OpChanges,
+} from "../../ipc/bindings";
 import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
@@ -38,6 +43,20 @@ function setup(props: Parameters<typeof DecksScreen>[0] = {}, client?: QueryClie
   );
   return { bus, dispatched, user, unmount };
 }
+
+const EMPTY_DECK: DeckTreeNodeWithCounts = {
+  deckId: 0,
+  name: "",
+  level: 0,
+  collapsed: false,
+  filtered: false,
+  newCount: 0,
+  learnCount: 0,
+  reviewCount: 0,
+  estimatedSecs: null,
+  totalCards: 0,
+  children: [],
+};
 
 const tree = () => screen.findByRole("tree", { name: "Decks" });
 const row = (name: string) => screen.getByRole("treeitem", { name: new RegExp(`^${name}`) });
@@ -118,6 +137,32 @@ describe("Decks page", () => {
     for (const label of ["New", "Learning", "To review"]) {
       expect(screen.getByText(label, { exact: true })).toBeInTheDocument();
     }
+  });
+
+  it("writes large counts whole, grouped by the locale as on Today", async () => {
+    const big = {
+      deckId: 5,
+      name: "Spanish",
+      level: 1,
+      collapsed: false,
+      filtered: false,
+      newCount: 9999,
+      learnCount: 0,
+      reviewCount: 188_204,
+      estimatedSecs: null,
+      totalCards: 0,
+      children: [],
+    };
+    const root = { ...big, deckId: 0, name: "", level: 0, children: [big] };
+    setup({
+      api: {
+        ...commands,
+        studyDeckTree: () => Promise.resolve({ status: "ok" as const, data: root }),
+      },
+    });
+    await tree();
+    expect(within(row("Spanish")).getByText("9,999")).toBeInTheDocument();
+    expect(within(row("Spanish")).getByText("188,204")).toBeInTheDocument();
   });
 
   it("leads with the top-level decks only: the rows the list shows (DECK-COUNT-TOPLEVEL)", async () => {
@@ -490,15 +535,44 @@ describe("Decks page", () => {
     expect(row("Spanish")).toBeInTheDocument();
   });
 
-  it("offers Add cards on a deck row's menu and opens the Add window", async () => {
-    const { user, dispatched } = setup({ onOpenDeck: vi.fn() });
+  it.each(["works", "never answers"])(
+    "Add cards on a deck row's menu: the Add window opens for that deck at once, and it becomes current (%s)",
+    async (how) => {
+      const open = vi.spyOn(commands, "windowsOpen");
+      const setCurrent = vi.fn<HomeApi["decksSetCurrent"]>((id) =>
+        how === "works" ? commands.decksSetCurrent(id) : new Promise(() => undefined),
+      );
+      const { user } = setup({
+        api: { ...commands, decksSetCurrent: setCurrent },
+        onOpenDeck: vi.fn(),
+      });
+      await tree();
+      await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
+      const menu = await screen.findByRole("menu", { name: "Deck actions" });
+      await user.click(within(menu).getByRole("menuitem", { name: /Add Cards/ }));
+      await waitFor(() => {
+        expect(open.mock.calls).toEqual([["add", 1001, false]]);
+      });
+      expect(setCurrent.mock.calls).toEqual([[1001]]);
+      if (how === "works")
+        await waitFor(() => {
+          expect(store.currentDeckId).toBe(1001);
+        });
+      open.mockRestore();
+    },
+  );
+
+  it("says so when the Add window can't open", async () => {
+    const open = vi
+      .spyOn(commands, "windowsOpen")
+      .mockResolvedValue({ status: "error", error: { kind: "Internal", message: "x" } });
+    const { user } = setup({ onOpenDeck: vi.fn() });
     await tree();
     await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
     const menu = await screen.findByRole("menu", { name: "Deck actions" });
     await user.click(within(menu).getByRole("menuitem", { name: /Add Cards/ }));
-    await waitFor(() => {
-      expect(dispatched).toEqual(["openAdd"]);
-    });
+    expect((await screen.findAllByText("Couldn’t open the Add window.")).length).toBeGreaterThan(0);
+    open.mockRestore();
   });
 
   it("shows an error with retry", async () => {
@@ -512,6 +586,10 @@ describe("Decks page", () => {
     };
     const { user } = setup({ api });
     expect(await screen.findByText("Couldn’t load your decks")).toBeInTheDocument();
+    // The one filled button: New Deck in the header stays quiet (§3).
+    expect(
+      [...document.querySelectorAll('[data-variant="primary"]')].map((el) => el.textContent),
+    ).toEqual(["Try Again"]);
     // While it tries again, the error stays (nothing blinks) and the button says it is working.
     let answer: (v: Awaited<ReturnType<HomeApi["studyDeckTree"]>>) => void = () => undefined;
     api.studyDeckTree = () =>
@@ -696,6 +774,52 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(show.mock.calls.filter(([o]) => o.title === REFRESH_FAILED)).toHaveLength(1);
+  });
+
+  /** IMPORT-LIMITS: 99 levels is the deepest tree the core sends (`MAX_NESTING`). */
+  it("shows every level of the deepest tree the core sends", async () => {
+    let deck: DeckTreeNodeWithCounts[] = [];
+    for (let level = 98; level >= 0; level--) {
+      const name = `Level ${String(level + 1)}`;
+      deck = [{ ...EMPTY_DECK, deckId: 5000 + level, name, level, children: deck }];
+    }
+    const root = { ...EMPTY_DECK, children: deck };
+    setup({
+      api: { ...commands, studyDeckTree: () => Promise.resolve({ status: "ok", data: root }) },
+    });
+    await tree();
+    expect(screen.getAllByRole("treeitem")).toHaveLength(99);
+    expect(row("Level 99")).toHaveAttribute("aria-level", "99");
+  });
+
+  /** IMPORT-LIMITS: a deck past the limit is shown with every level below its parent's row. */
+  it("renames a deck shown with several levels, keeping its parent", async () => {
+    const deck = (deckId: number, name: string, children: DeckTreeNodeWithCounts[] = []) => ({
+      ...EMPTY_DECK,
+      deckId,
+      name,
+      children,
+    });
+    const root = deck(0, "", [deck(1, "P", [deck(2, "B"), deck(3, "B::A")])]);
+    const decksRename = vi.fn<typeof commands.decksRename>(() =>
+      Promise.resolve({ status: "error", error: { kind: "InvalidInput", message: "stop here" } }),
+    );
+    const { user } = setup({
+      api: {
+        ...commands,
+        decksRename,
+        studyDeckTree: () => Promise.resolve({ status: "ok", data: root }),
+      },
+    });
+    await tree();
+    await user.click(row("B::A"));
+    await user.keyboard("{Enter}");
+    const field = screen.getByRole("textbox", { name: "Deck name" });
+    await user.clear(field);
+    await user.type(field, "B::Z{Enter}");
+    await waitFor(() => {
+      expect(decksRename).toHaveBeenCalledWith(3, "P::B::Z");
+    });
   });
 
   it("refreshes Today's kept page after a delete here, so its next visit never shows the deck", async () => {

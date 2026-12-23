@@ -4,10 +4,13 @@ crates/core/src/backup/job.rs: pub fn start_backup(&mut self, backup_folder: &Pa
 crates/core/src/backup/job.rs: pub fn start_backup_with( &mut self, backup_folder: &Path, force: bool, limits: BackupLimits, ) -> Result<Option<BackupJob>>
 crates/core/src/backup/mod.rs: pub use crate::config::BackupLimits;
 crates/core/src/backup/mod.rs: pub use job::BackupJob;
+crates/core/src/backup/mod.rs: pub use raw_copy::keep_closed_copy;
 crates/core/src/backup/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BackupInfo { pub path: String, pub created: TimestampSecs, pub size_bytes: u64, }
 crates/core/src/backup/mod.rs: pub fn maybe_backup(&mut self, backup_folder: &Path, force: bool) -> Result<Option<PathBuf>>
 crates/core/src/backup/mod.rs: pub fn maybe_backup_with( &mut self, backup_folder: &Path, force: bool, limits: BackupLimits, ) -> Result<Option<PathBuf>>
 crates/core/src/backup/mod.rs: pub fn list_backups(backup_folder: &Path) -> Result<Vec<BackupInfo>>
+crates/core/src/backup/raw_copy.rs: pub fn keep_raw_copy(&self, folder: &Path) -> Result<PathBuf>
+crates/core/src/backup/raw_copy.rs: pub fn keep_closed_copy( col_path: &Path, folder: &Path, now: TimestampSecs, ) -> Result<Option<PathBuf>>
 crates/core/src/brand.rs: pub const APP_NAME: &str = "Jade";
 crates/core/src/brand.rs: pub const APP_ID: &str = "io.github.wobbblefoot.athena";
 crates/core/src/browser/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum BrowserMode { Cards, Notes, }
@@ -64,10 +67,12 @@ crates/core/src/collection/mod.rs: pub fn in_memory() -> Self
 crates/core/src/collection/mod.rs: #[must_use] pub fn paths(mut self, paths: CollectionPaths) -> Self
 crates/core/src/collection/mod.rs: #[must_use] pub fn clock(mut self, clock: Arc<dyn Clock>) -> Self
 crates/core/src/collection/mod.rs: #[must_use] pub fn fuzz(mut self, fuzz: FuzzMode) -> Self
+crates/core/src/collection/mod.rs: #[must_use] pub fn create(mut self, create: bool) -> Self
 crates/core/src/collection/mod.rs: pub fn build(self) -> Result<Collection>
 crates/core/src/collection/mod.rs: #[derive(Debug)] pub struct Collection { }
 crates/core/src/collection/mod.rs: pub fn open(path: impl AsRef<Path>, clock: Arc<dyn Clock>) -> Result<Self>
 crates/core/src/collection/mod.rs: pub fn new_in_memory(clock: FixedClock) -> Result<Self>
+crates/core/src/collection/mod.rs: pub fn close_without_checkpoint(self) -> Result<()>
 crates/core/src/collection/mod.rs: pub fn close(self) -> Result<()>
 crates/core/src/collection/mod.rs: pub fn clock(&self) -> &dyn Clock
 crates/core/src/collection/mod.rs: pub fn now_millis(&self) -> TimestampMillis
@@ -99,10 +104,13 @@ crates/core/src/config/mod.rs: pub fn current_notetype_id(&self) -> Result<Optio
 crates/core/src/config/mod.rs: pub fn next_new_card_position(&mut self) -> Result<u32>
 crates/core/src/config/mod.rs: pub fn backup_limits(&self) -> Result<BackupLimits>
 crates/core/src/config/mod.rs: pub fn get_preferences(&self) -> Result<Preferences>
+crates/core/src/config/mod.rs: pub fn save_preferences_edits( &mut self, prefs: Preferences, base: &Preferences, ) -> Result<OpOutput<()>>
 crates/core/src/config/mod.rs: pub fn set_preferences(&mut self, prefs: Preferences) -> Result<OpOutput<()>>
-crates/core/src/dbcheck/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CheckDatabaseOutput { pub problems: Vec<(String, u32)>, pub integrity_ok: bool, }
+crates/core/src/dbcheck/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CheckDatabaseOutput { pub problems: Vec<(String, u32)>, pub integrity_ok: bool, pub raw_copy_path: Option<String>, pub no_copy_cause: Option<String>, }
 crates/core/src/dbcheck/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct EmptyCardsNote { pub note_id: NoteId, pub card_ids: Vec<CardId>, pub will_delete_note: bool, }
 crates/core/src/dbcheck/mod.rs: pub fn check_database(&mut self, job: &JobContext) -> Result<OpOutput<CheckDatabaseOutput>>
+crates/core/src/dbcheck/mod.rs: pub fn file_is_intact(&self) -> Result<bool>
+crates/core/src/dbcheck/mod.rs: pub fn repair_database( &mut self, intact: bool, job: &JobContext, ) -> Result<OpOutput<CheckDatabaseOutput>>
 crates/core/src/dbcheck/mod.rs: pub fn empty_cards_report(&self) -> Result<Vec<EmptyCardsNote>>
 crates/core/src/dbcheck/mod.rs: pub fn remove_empty_cards(&mut self, card_ids: &[CardId]) -> Result<OpOutput<u32>>
 crates/core/src/deckconfig/fsrs_pending.rs: pub fn has_pending_fsrs_recompute(&self) -> Result<bool>
@@ -122,6 +130,7 @@ crates/core/src/deckconfig/mod.rs: pub fn get_deck_config(&self, id: DeckConfigI
 crates/core/src/deckconfig/mod.rs: pub fn get_deck_configs(&self) -> Result<Vec<DeckConfigWithUse>>
 crates/core/src/deckconfig/mod.rs: pub fn add_deck_config( &mut self, name: &str, inner: Option<DeckConfigInner>, ) -> Result<OpOutput<DeckConfigId>>
 crates/core/src/deckconfig/mod.rs: pub fn update_deck_config(&mut self, config: DeckConfig) -> Result<OpOutput<()>>
+crates/core/src/deckconfig/mod.rs: pub fn save_deck_config_edits( &mut self, config: DeckConfig, base: &DeckConfig, ) -> Result<OpOutput<()>>
 crates/core/src/deckconfig/mod.rs: pub fn remove_deck_config(&mut self, id: DeckConfigId) -> Result<OpOutput<()>>
 crates/core/src/deckconfig/mod.rs: pub fn config_for_deck(&self, deck_id: DeckId) -> Result<DeckConfig>
 crates/core/src/decks/mod.rs: pub const DECK_NAME_SEPARATOR: &str = "::";
@@ -148,6 +157,7 @@ crates/core/src/decks/mod.rs: pub fn get_all_decks(&self) -> Result<Vec<Deck>>
 crates/core/src/decks/mod.rs: pub fn add_deck(&mut self, name: &str) -> Result<OpOutput<DeckId>>
 crates/core/src/decks/mod.rs: pub fn get_or_create_normal_deck(&mut self, name: &str) -> Result<DeckId>
 crates/core/src/decks/mod.rs: pub fn update_deck(&mut self, deck: Deck) -> Result<OpOutput<()>>
+crates/core/src/decks/mod.rs: pub fn save_deck_edits(&mut self, deck: Deck, base: &Deck) -> Result<OpOutput<()>>
 crates/core/src/decks/mod.rs: pub fn rename_deck(&mut self, id: DeckId, new_name: &str) -> Result<OpOutput<()>>
 crates/core/src/decks/mod.rs: pub fn reparent_decks( &mut self, ids: &[DeckId], new_parent: Option<DeckId>, ) -> Result<OpOutput<u32>>
 crates/core/src/decks/mod.rs: pub fn remove_decks( &mut self, ids: &[DeckId], cards: RemoveDeckCards, ) -> Result<OpOutput<u32>>
@@ -206,7 +216,7 @@ crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Seri
 crates/core/src/import_export/mod.rs: pub fn inspect_package(path: &Path) -> Result<PackageVersion>
 crates/core/src/import_export/mod.rs: pub fn import_apkg( &mut self, path: &Path, options: ImportAnkiPackageOptions, job: &JobContext, ) -> Result<OpOutput<ImportLog>>
 crates/core/src/import_export/mod.rs: pub fn export_apkg( &mut self, out_path: &Path, options: ExportAnkiPackageOptions, job: &JobContext, ) -> Result<u32>
-crates/core/src/import_export/mod.rs: pub fn export_colpkg( &mut self, out_path: &Path, include_media: bool, legacy: bool, job: &JobContext, ) -> Result<()>
+crates/core/src/import_export/mod.rs: pub fn export_colpkg( &mut self, out_path: &Path, include_media: bool, legacy: bool, job: &JobContext, ) -> Result<Vec<String>>
 crates/core/src/import_export/mod.rs: pub fn get_csv_metadata( &mut self, path: &Path, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId>, columns: Option<CsvRoleColumns>, ) -> Result<CsvMetadata>
 crates/core/src/import_export/mod.rs: pub fn import_csv( &mut self, path: &Path, metadata: CsvMetadata, job: &JobContext, ) -> Result<OpOutput<ImportLog>>
 crates/core/src/import_export/mod.rs: pub fn export_note_csv( &mut self, out_path: &Path, options: ExportNoteCsvOptions, job: &JobContext, ) -> Result<u32>
@@ -260,6 +270,7 @@ crates/core/src/lib.rs: pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION")
 crates/core/src/media/mod.rs: pub const DECK_ASSET_PREFIX: char = '_';
 crates/core/src/media/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct MediaCheckOutput { pub missing: Vec<String>, pub unused: Vec<String>, pub renamed: Vec<(String, String)>, pub missing_media_notes: Vec<crate::ids::NoteId>, pub trash_count: u32, }
 crates/core/src/media/mod.rs: pub fn add_media_file(&mut self, desired_name: &str, data: &[u8]) -> Result<String>
+crates/core/src/media/mod.rs: pub fn add_user_media_file(&mut self, desired_name: &str, data: &[u8]) -> Result<String>
 crates/core/src/media/mod.rs: pub fn trash_media_files(&mut self, names: &[String]) -> Result<()>
 crates/core/src/media/mod.rs: pub fn media_file_path(&self, name: &str) -> Result<PathBuf>
 crates/core/src/media/mod.rs: pub fn check_media(&mut self, job: &JobContext) -> Result<OpOutput<MediaCheckOutput>>
@@ -321,7 +332,7 @@ crates/core/src/notetype/check.rs: #[derive(Debug, Clone, PartialEq, Eq, Seriali
 crates/core/src/notetype/check.rs: pub fn check_notetype_draft(original: &Notetype, draft: &Notetype) -> Result<NotetypeDraftCheck>
 crates/core/src/notetype/check.rs: pub fn schema_change(&self) -> bool
 crates/core/src/notetype/lint.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CardTypeIssues { pub front: Vec<TemplateIssue>, pub back: Vec<TemplateIssue>, }
-crates/core/src/notetype/lint.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(tag = "kind", rename_all = "camelCase")] pub enum TemplateIssue { UnknownField { name: String }, UnclosedSection { name: String, sigil: SectionSigil }, UnexpectedClose { name: String, expected: Option<String>, }, UnclosedTag, NoFrontField, NoCloze, DuplicateFront { other: u32 }, }
+crates/core/src/notetype/lint.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(tag = "kind", rename_all = "camelCase")] pub enum TemplateIssue { UnknownField { name: String }, UnclosedSection { name: String, sigil: SectionSigil }, UnexpectedClose { name: String, expected: Option<String>, }, SectionsTooDeep { limit: u32 }, UnclosedTag, NoFrontField, NoCloze, DuplicateFront { other: u32 }, }
 crates/core/src/notetype/mod.rs: pub fn serialize<S: Serializer>(id: &Option<i64>, s: S) -> Result<S::Ok, S::Error>
 crates/core/src/notetype/mod.rs: pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error>
 crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NotetypeKind { #[default] Normal, Cloze, }
@@ -338,7 +349,8 @@ crates/core/src/notetype/mod.rs: pub use check::{NameProblem, NotetypeDraftCheck
 crates/core/src/notetype/mod.rs: pub use lint::{CardTypeIssues, TemplateIssue};
 crates/core/src/notetype/mod.rs: pub use validate::SPECIAL_FIELDS;
 crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct NotetypeNameIdUse { pub id: NotetypeId, pub name: String, pub use_count: u32, }
-crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ChangeNotetypeRequest { pub note_ids: Vec<NoteId>, pub old_notetype_id: NotetypeId, pub new_notetype_id: NotetypeId, pub new_fields: Vec<Option<u32>>, pub new_templates: Option<Vec<Option<u32>>>, }
+crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ChangeNotetypeRequest { pub current_schema: TimestampMillis, pub note_ids: Vec<NoteId>, pub old_notetype_id: NotetypeId, pub new_notetype_id: NotetypeId, pub new_fields: Vec<Option<u32>>, pub new_templates: Option<Vec<Option<u32>>>, }
+crates/core/src/notetype/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct NotetypeChangeDefaults { pub current_schema: TimestampMillis, pub new_fields: Vec<Option<u32>>, pub new_templates: Option<Vec<Option<u32>>>, }
 crates/core/src/notetype/mod.rs: pub fn get_notetype(&self, id: NotetypeId) -> Result<Option<Notetype>>
 crates/core/src/notetype/mod.rs: pub fn get_notetype_by_name(&self, name: &str) -> Result<Option<Notetype>>
 crates/core/src/notetype/mod.rs: pub fn get_notetype_names(&self) -> Result<Vec<NotetypeNameIdUse>>
@@ -351,6 +363,7 @@ crates/core/src/notetype/mod.rs: pub fn update_notetype(&mut self, notetype: Not
 crates/core/src/notetype/mod.rs: pub fn notetype_update_card_removals(&self, notetype: &Notetype) -> Result<u32>
 crates/core/src/notetype/mod.rs: pub fn clone_notetype( &mut self, id: NotetypeId, new_name: &str, ) -> Result<OpOutput<NotetypeId>>
 crates/core/src/notetype/mod.rs: pub fn remove_notetype(&mut self, id: NotetypeId) -> Result<OpOutput<()>>
+crates/core/src/notetype/mod.rs: pub fn notetype_change_defaults( &self, old: NotetypeId, new: NotetypeId, ) -> Result<NotetypeChangeDefaults>
 crates/core/src/notetype/mod.rs: pub fn change_notetype(&mut self, request: ChangeNotetypeRequest) -> Result<OpOutput<()>>
 crates/core/src/notetype/validate.rs: pub const SPECIAL_FIELDS: [&str; 8] = [
 crates/core/src/ops.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum Op { AddDeck, RenameDeck, ReparentDecks, RemoveDecks, UpdateDeck, SetCurrentDeck, AddDeckConfig, UpdateDeckConfig, RemoveDeckConfig, UpdateConfig, RenameTag, ReparentTags, RemoveTags, ClearUnusedTags, SetTagCollapsed, CheckDatabase, CheckMedia, EmptyCards, AddNote, UpdateNote, RemoveNotes, AddNotetype, UpdateNotetype, RemoveNotetype, ChangeNotetype, ImageOcclusion, AnswerCard, Bury, Unbury, Suspend, Unsuspend, SetDueDate, Forget, RepositionNew, SetFlag, BuildFilteredDeck, EmptyFilteredDeck, UpdateMemoryStates, RescheduleCards, SetDeck, AddTags, RemoveTagsFromNotes, ClearTags, ReplaceTags, ToggleMark, FindAndReplace, Import, SkipUndo, Custom(String), }
@@ -399,17 +412,20 @@ crates/core/src/scheduler/filtered/mod.rs: pub fn custom_study( &mut self, deck_
 crates/core/src/scheduler/fsrs/mod.rs: pub mod progress_label { pub const RECOMPUTING: &str = "progress.fsrsRecomputing"; pub const OPTIMIZING: &str = "progress.fsrsOptimizing"; pub const EVALUATING: &str = "progress.fsrsEvaluating"; pub const GATHERING: &str = "progress.fsrsGathering"; pub const SIMULATING: &str = "progress.fsrsSimulating"; pub const RESCHEDULING: &str = "progress.fsrsRescheduling"; }
 crates/core/src/scheduler/fsrs/mod.rs: pub const DEFAULT_PARAMS: [f32; 21] = [
 crates/core/src/scheduler/fsrs/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum FsrsScope { Preset(DeckConfigId), Search(String), }
+crates/core/src/scheduler/fsrs/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DeckFsrsInputs { pub deck_id: DeckId, pub params: Vec<f32>, pub desired_retention: f32, pub easy_days_percentages: Vec<f32>, }
 crates/core/src/scheduler/fsrs/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ComputeParamsResponse { pub params: Vec<f32>, pub fsrs_items: u32, pub not_enough_data: bool, }
+crates/core/src/scheduler/fsrs/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct FsrsTrainingRequest { pub preset_id: DeckConfigId, pub search: String, pub ignore_before: String, pub relearn_steps: Vec<f32>, }
 crates/core/src/scheduler/fsrs/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct FsrsEvaluation { pub log_loss: f32, pub rmse_bins: f32, }
 crates/core/src/scheduler/fsrs/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct SimulateWorkloadRequest { pub preset_id: DeckConfigId, pub params: Vec<f32>, pub desired_retentions: Vec<f32>, pub days_to_simulate: u32, }
 crates/core/src/scheduler/fsrs/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct WorkloadPoint { pub desired_retention: f32, pub reviews_per_day: f32, pub minutes_per_day: f32, pub memorized: f32, }
 crates/core/src/scheduler/fsrs/mod.rs: pub fn memory_state_for_card(&mut self, card: &Card) -> Result<Option<FsrsMemoryState>>
 crates/core/src/scheduler/fsrs/mod.rs: pub fn current_retrievability(&self, card: &Card) -> Result<Option<f32>>
 crates/core/src/scheduler/fsrs/mod.rs: pub fn recompute_memory_states( &mut self, scope: FsrsScope, job: &JobContext, ) -> Result<OpOutput<u32>>
-crates/core/src/scheduler/fsrs/mod.rs: pub fn compute_fsrs_params( &mut self, scope: FsrsScope, ignore_before: Option<String>, job: &JobContext, ) -> Result<ComputeParamsResponse>
-crates/core/src/scheduler/fsrs/mod.rs: pub fn evaluate_fsrs_params( &mut self, scope: FsrsScope, params: Vec<f32>, job: &JobContext, ) -> Result<FsrsEvaluation>
-crates/core/src/scheduler/fsrs/mod.rs: pub fn evaluate_fsrs_params_with_cutoff( &mut self, scope: FsrsScope, params: Vec<f32>, ignore_before: Option<String>, job: &JobContext, ) -> Result<FsrsEvaluation>
+crates/core/src/scheduler/fsrs/mod.rs: pub fn compute_fsrs_params( &mut self, request: &FsrsTrainingRequest, job: &JobContext, ) -> Result<ComputeParamsResponse>
+crates/core/src/scheduler/fsrs/mod.rs: pub fn evaluate_fsrs_params( &mut self, request: &FsrsTrainingRequest, params: &[f32], job: &JobContext, ) -> Result<FsrsEvaluation>
 crates/core/src/scheduler/fsrs/mod.rs: pub fn reschedule_cards_on_change( &mut self, preset_id: DeckConfigId, job: &JobContext, ) -> Result<OpOutput<u32>>
+crates/core/src/scheduler/fsrs/mod.rs: pub fn deck_fsrs_inputs(&self) -> Result<Vec<DeckFsrsInputs>>
+crates/core/src/scheduler/fsrs/mod.rs: pub fn reschedule_changed_decks( &mut self, before: &[DeckFsrsInputs], job: &JobContext, ) -> Result<OpOutput<u32>>
 crates/core/src/scheduler/fsrs/mod.rs: pub fn simulate_workload( &mut self, request: SimulateWorkloadRequest, job: &JobContext, ) -> Result<Vec<WorkloadPoint>>
 crates/core/src/scheduler/fuzz.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)] pub enum FuzzMode { #[default] On, Off, }
 crates/core/src/scheduler/manual.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum BuryOrSuspendMode { BurySched, BuryUser, Suspend, }
@@ -632,8 +648,8 @@ crates/core/src/template/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, De
 crates/core/src/template/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum EmptyCard { EmptyFront, MissingCloze { number: u16 }, }
 crates/core/src/template/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct RenderOptions { pub browser: bool, pub partial: bool, #[serde(default)] #[cfg_attr(feature = "specta", specta(optional))] pub fill_empty: bool, }
 crates/core/src/template/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum DiffToken { Good(String), Bad(String), Missed(String), }
-crates/core/src/template/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct TypeAnswerOptions { pub ignore_combining: bool, pub case_insensitive: bool, }
-crates/core/src/template/mod.rs: pub fn compare_typed_answer( expected: &str, provided: &str, options: TypeAnswerOptions, ) -> Vec<DiffToken>
+crates/core/src/template/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct TypedAnswer { pub html: String, pub tokens: Vec<DiffToken>, }
+crates/core/src/template/mod.rs: pub fn render_typed_answer(answer_html: &str, typed: &str) -> TypedAnswer
 crates/core/src/template/mod.rs: pub fn render_card(&mut self, card_id: CardId, options: RenderOptions) -> Result<RenderedCard>
 crates/core/src/template/mod.rs: pub fn render_note_preview( &mut self, note: &Note, template_idx: u16, options: RenderOptions, ) -> Result<RenderedCard>
 crates/core/src/template/mod.rs: pub fn render_notetype_preview( &mut self, notetype: &crate::notetype::Notetype, note: &Note, template_idx: usize, options: RenderOptions, ) -> Result<RenderedCard>
@@ -707,7 +723,7 @@ app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pu
 app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_undo_status( state: State<'_, AppState>, ) -> Result<jade_core::ops::UndoStatus, AppError>
 app/src-tauri/src/commands/config.rs: pub const FSRS_RECOMPUTE_JOB_ID: u32 = u32::MAX - 1;
 app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_get_preferences( state: State<'_, AppState>, ) -> Result<jade_core::config::Preferences, AppError>
-app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_set_preferences( window: tauri::Window, state: State<'_, AppState>, prefs: jade_core::config::Preferences, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_set_preferences( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, prefs: jade_core::config::Preferences, base: jade_core::config::Preferences, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_get_bool( state: State<'_, AppState>, key: jade_core::config::BoolKey, ) -> Result<bool, AppError>
 app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_set_bool( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, key: jade_core::config::BoolKey, value: bool, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_get_json( state: State<'_, AppState>, key: String, ) -> Result<Option<serde_json::Value>, AppError>
@@ -716,7 +732,7 @@ app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub asy
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_get_all( state: State<'_, AppState>, ) -> Result<Vec<jade_core::decks::Deck>, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_tree( state: State<'_, AppState>, ) -> Result<jade_core::decks::DeckTreeNode, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_add( window: tauri::Window, state: State<'_, AppState>, name: String, ) -> Result<jade_core::ops::OpOutput<jade_core::ids::DeckId>, AppError>
-app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_update( window: tauri::Window, state: State<'_, AppState>, deck: jade_core::decks::Deck, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_update( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, deck: jade_core::decks::Deck, base: jade_core::decks::Deck, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_rename( window: tauri::Window, state: State<'_, AppState>, id: jade_core::ids::DeckId, new_name: String, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_reparent( window: tauri::Window, state: State<'_, AppState>, ids: Vec<jade_core::ids::DeckId>, new_parent: Option<jade_core::ids::DeckId>, ) -> Result<jade_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_remove( window: tauri::Window, state: State<'_, AppState>, ids: Vec<jade_core::ids::DeckId>, cards: jade_core::decks::RemoveDeckCards, ) -> Result<jade_core::ops::OpOutput<u32>, AppError>
@@ -725,10 +741,10 @@ app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub asy
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_all( state: State<'_, AppState>, ) -> Result<Vec<jade_core::deckconfig::DeckConfigWithUse>, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_for_deck( state: State<'_, AppState>, deck_id: jade_core::ids::DeckId, ) -> Result<jade_core::deckconfig::DeckConfig, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_add( window: tauri::Window, state: State<'_, AppState>, name: String, ) -> Result<jade_core::ops::OpOutput<jade_core::ids::DeckConfigId>, AppError>
-app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_update( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, config: jade_core::deckconfig::DeckConfig, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
-app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_remove( window: tauri::Window, state: State<'_, AppState>, id: jade_core::ids::DeckConfigId, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_update( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, config: jade_core::deckconfig::DeckConfig, base: jade_core::deckconfig::DeckConfig, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_remove( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, id: jade_core::ids::DeckConfigId, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_apkg( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, out_path: String, options: jade_core::import_export::ExportAnkiPackageOptions, job_id: u32, ) -> Result<u32, AppError>
-app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_colpkg( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, out_path: String, include_media: bool, legacy: bool, job_id: u32, ) -> Result<(), AppError>
+app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_colpkg( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, out_path: String, include_media: bool, legacy: bool, job_id: u32, ) -> Result<Vec<String>, AppError>
 app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_note_csv( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, out_path: String, options: jade_core::import_export::ExportNoteCsvOptions, job_id: Option<u32>, ) -> Result<u32, AppError>
 app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_backup_now(state: State<'_, AppState>) -> Result<Option<String>, AppError>
 app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_list_backups( state: State<'_, AppState>, ) -> Result<Vec<jade_core::backup::BackupInfo>, AppError>
@@ -795,6 +811,7 @@ app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub
 app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_clone( window: tauri::Window, state: State<'_, AppState>, id: jade_core::ids::NotetypeId, new_name: String, ) -> Result<jade_core::ops::OpOutput<jade_core::ids::NotetypeId>, AppError>
 app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_remove( window: tauri::Window, state: State<'_, AppState>, id: jade_core::ids::NotetypeId, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_change( window: tauri::Window, state: State<'_, AppState>, request: jade_core::notetype::ChangeNotetypeRequest, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_change_defaults( state: State<'_, AppState>, old_notetype_id: jade_core::ids::NotetypeId, new_notetype_id: jade_core::ids::NotetypeId, ) -> Result<jade_core::notetype::NotetypeChangeDefaults, AppError>
 app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_check_draft( original: jade_core::notetype::Notetype, draft: jade_core::notetype::Notetype, ) -> Result<jade_core::notetype::NotetypeDraftCheck, AppError>
 app/src-tauri/src/commands/profiles.rs: #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)] #[serde(rename_all = "camelCase")] pub struct ProfileInfo { pub name: String, pub last_opened: Option<i64>, }
 app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_list(state: State<'_, AppState>) -> Result<Vec<ProfileInfo>, AppError>
@@ -806,7 +823,7 @@ app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub 
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_card( state: State<'_, AppState>, card_id: jade_core::ids::CardId, options: jade_core::template::RenderOptions, ) -> Result<jade_core::template::RenderedCard, AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_note_preview( state: State<'_, AppState>, note: jade_core::notes::Note, template_idx: u16, options: jade_core::template::RenderOptions, ) -> Result<jade_core::template::RenderedCard, AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_render_preview( state: State<'_, AppState>, notetype: jade_core::notetype::Notetype, note: jade_core::notes::Note, template_idx: u32, options: jade_core::template::RenderOptions, ) -> Result<jade_core::template::RenderedCard, AppError>
-app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_compare_answer( expected: String, provided: String, options: jade_core::template::TypeAnswerOptions, ) -> Result<Vec<jade_core::template::DiffToken>, AppError>
+app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_typed_answer( answer_html: String, typed: String, ) -> Result<jade_core::template::TypedAnswer, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_answer_card( window: tauri::Window, state: State<'_, AppState>, answer: CardAnswer, ) -> Result<OpOutput<AnswerResult>, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_states( state: State<'_, AppState>, card_id: CardId, ) -> Result<SchedulingStates, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_bury_or_suspend( window: tauri::Window, state: State<'_, AppState>, card_ids: Vec<CardId>, mode: BuryOrSuspendMode, ) -> Result<OpOutput<u32>, AppError>
@@ -823,10 +840,11 @@ app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_filtered_empty( window: tauri::Window, state: State<'_, AppState>, deck_id: DeckId, ) -> Result<OpOutput<()>, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_custom_study_defaults( state: State<'_, AppState>, deck_id: DeckId, ) -> Result<CustomStudyDefaults, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_custom_study( window: tauri::Window, state: State<'_, AppState>, deck_id: DeckId, request: CustomStudyRequest, ) -> Result<OpOutput<()>, AppError>
-app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_compute_params( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, scope: FsrsScope, ignore_before: Option<String>, job_id: u32, ) -> Result<ComputeParamsResponse, AppError>
-app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_evaluate( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, scope: FsrsScope, params: Vec<f32>, job_id: u32, ) -> Result<FsrsEvaluation, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_compute_params( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, request: FsrsTrainingRequest, job_id: u32, ) -> Result<ComputeParamsResponse, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_evaluate( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, request: FsrsTrainingRequest, params: Vec<f32>, job_id: u32, ) -> Result<FsrsEvaluation, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_recompute( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, scope: FsrsScope, job_id: u32, ) -> Result<OpOutput<u32>, AppError>
-app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_reschedule( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, preset_id: DeckConfigId, job_id: u32, ) -> Result<OpOutput<u32>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_inputs( state: State<'_, AppState>, ) -> Result<Vec<DeckFsrsInputs>, AppError>
+app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_reschedule( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, before: Vec<DeckFsrsInputs>, job_id: u32, ) -> Result<OpOutput<u32>, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_fsrs_simulate( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, request: SimulateWorkloadRequest, job_id: u32, ) -> Result<Vec<WorkloadPoint>, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_custom_script_get(state: State<'_, AppState>) -> Result<String, AppError>
 app/src-tauri/src/commands/scheduler.rs: #[tauri::command] #[specta::specta] pub async fn scheduler_custom_script_set( window: tauri::Window, state: State<'_, AppState>, script: String, ) -> Result<OpOutput<()>, AppError>
@@ -868,10 +886,11 @@ app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub asyn
 app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_set_collapsed( window: tauri::Window, state: State<'_, AppState>, tag: String, collapsed: bool, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/windows.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)] #[serde(rename_all = "camelCase")] pub enum WindowKind { Main, Add, Browse, NoteTypes, Settings, CardInfo, DeckOptions, Stats, About, }
 app/src-tauri/src/commands/windows.rs: pub const ALL: [WindowKind; 9] = [
-app/src-tauri/src/commands/windows.rs: #[tauri::command] #[specta::specta] pub async fn windows_open( app: tauri::AppHandle, window: WindowKind, deck: Option<DeckId>, ) -> Result<(), AppError>
+app/src-tauri/src/commands/windows.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)] #[serde(rename_all = "camelCase")] pub struct WindowTarget { pub deck: DeckId, pub suggested: bool, }
+app/src-tauri/src/commands/windows.rs: #[tauri::command] #[specta::specta] pub async fn windows_open( app: tauri::AppHandle, window: WindowKind, deck: Option<DeckId>, suggested: bool, ) -> Result<(), AppError>
 app/src-tauri/src/commands/windows.rs: #[tauri::command] #[specta::specta] pub async fn windows_close_sync_background( window: tauri::Window, background: bool, ) -> Result<bool, AppError>
 app/src-tauri/src/commands/windows.rs: #[tauri::command] #[specta::specta] pub async fn windows_cancel_quit(window: tauri::Window) -> Result<(), AppError>
-app/src-tauri/src/commands/windows.rs: #[tauri::command] #[specta::specta] pub async fn windows_target(window: tauri::Window) -> Result<Option<DeckId>, AppError>
+app/src-tauri/src/commands/windows.rs: #[tauri::command] #[specta::specta] pub async fn windows_target(window: tauri::Window) -> Result<Option<WindowTarget>, AppError>
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "progress")] pub struct ProgressEvent { pub job_id: u32, pub progress: jade_core::progress::Progress, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "op_changes")] pub struct OpChangesEvent { pub changes: jade_core::OpChanges, pub op: jade_core::Op, pub origin_window: String, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "day_rolled_over")] pub struct DayRolledOverEvent { pub days_elapsed: u32, }
@@ -883,4 +902,5 @@ app/src-tauri/src/events.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, S
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "profile_switched")] pub struct ProfileSwitchedEvent { pub profile: String, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "close_sync_reopened")] pub struct CloseSyncReopenedEvent;
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "window_target_changed")] pub struct WindowTargetChangedEvent;
+app/src-tauri/src/events.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "files_dropped")] pub struct FilesDroppedEvent { pub drop_id: u32, pub names: Vec<String>, pub x: i32, pub y: i32, }
 app/src-tauri/src/events.rs: pub fn all() -> tauri_specta::Events

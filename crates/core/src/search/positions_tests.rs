@@ -22,8 +22,9 @@ const NOW: i64 = 1_710_084_600;
 /// as INTEGER / REAL next to TEXT, an empty field and a space.
 const SFLD: [&str; 10] = ["", "a", "A", "10", "9", "007", "1.5", "é", "É", "z z"];
 const TAGS: [&str; 4] = ["t1", "t2", "T1", "x"];
-/// `cards.data`: no memory state, stability (REAL, INTEGER, TEXT), original position, bad JSON.
-const DATA: [&str; 7] = [
+/// `cards.data`: no memory state, stability (REAL, INTEGER, TEXT), original position, bad JSON,
+/// whole memory states (BROWSER-SORT: Retrievability, and Ease as difficulty).
+const DATA: [&str; 10] = [
     "",
     "{}",
     r#"{"s":1.5}"#,
@@ -31,6 +32,9 @@ const DATA: [&str; 7] = [
     r#"{"pos":1}"#,
     "not json",
     r#"{"s":"txt"}"#,
+    r#"{"s":1.5,"d":5.25,"lrt":1710000000}"#,
+    r#"{"s":30,"d":9,"decay":0.2,"lrt":1700000000}"#,
+    r#"{"s":4.75,"d":5.25}"#,
 ];
 /// `-is:new` filters cards, so notes mode sorted by Due takes the one-pass keyed form
 /// (NOTES-DUE-SORT-EXACT).
@@ -67,7 +71,12 @@ struct World {
     notes: Vec<i64>,
 }
 
-fn notetype(col: &mut Collection, name: &str, fields: &[&str], templates: &[&str]) -> NotetypeId {
+pub(super) fn notetype(
+    col: &mut Collection,
+    name: &str,
+    fields: &[&str],
+    templates: &[&str],
+) -> NotetypeId {
     let mut nt = Notetype {
         name: name.into(),
         fields: fields
@@ -91,7 +100,7 @@ fn notetype(col: &mut Collection, name: &str, fields: &[&str], templates: &[&str
     nt.id
 }
 
-fn add_note(
+pub(super) fn add_note(
     col: &mut Collection,
     ntid: NotetypeId,
     fields: Vec<String>,
@@ -125,7 +134,7 @@ fn add_note(
     (note.id.0, ids)
 }
 
-fn pick<'a, T>(rng: &mut StdRng, items: &'a [T]) -> &'a T {
+pub(super) fn pick<'a, T>(rng: &mut StdRng, items: &'a [T]) -> &'a T {
     &items[rng.random_range(0..items.len())]
 }
 
@@ -218,45 +227,88 @@ fn targets(rng: &mut StdRng, full: &[i64], all: &[i64]) -> Vec<i64> {
     out
 }
 
-#[test]
-fn index_of_agrees_with_full_search() {
-    for seed in 0..6_u64 {
-        let mut w = world(seed);
-        let mut rng = StdRng::seed_from_u64(seed ^ 0x00B1_D30F);
-        for mode in [BrowserMode::Cards, BrowserMode::Notes] {
-            let all = match mode {
-                BrowserMode::Cards => w.cards.clone(),
-                BrowserMode::Notes => w.notes.clone(),
-            };
-            for column in EVERY_COLUMN {
-                for reverse in [false, true] {
-                    for search in SEARCHES {
-                        let full = w.col.browser_search(search, mode, column, reverse).unwrap();
-                        let ids = targets(&mut rng, &full, &all);
-                        let want = expected(&full, &ids);
-                        for strategy in [PositionPath::Rank, PositionPath::Walk] {
-                            let ctx = format!(
-                                "seed {seed} {mode:?} {column:?} reverse {reverse} \
-                                 search {search:?} {strategy:?} ids {ids:?}"
-                            );
-                            let (got, total) = w
-                                .col
-                                .search_positions(
-                                    search,
-                                    SearchMode::from(mode),
-                                    column,
-                                    reverse,
-                                    &ids,
-                                    Some(strategy),
-                                )
-                                .unwrap_or_else(|e| panic!("{ctx}: {e:?}"));
-                            assert_eq!(got, want, "{ctx}");
-                            assert_eq!(total as usize, full.len(), "{ctx}");
-                        }
+/// The positions of random targets in the full sorted search, on both paths, for the random
+/// collection of `seed`: every mode, column, direction and search.
+/// [`index_of_agrees_with_full_search`] has one test per seed, so nextest runs them side by side
+/// (SLOW-TESTS).
+fn check_index_of(seed: u64) {
+    let (mut compared, mut found) = (0, 0);
+    let mut w = world(seed);
+    let mut rng = StdRng::seed_from_u64(seed ^ 0x00B1_D30F);
+    for mode in [BrowserMode::Cards, BrowserMode::Notes] {
+        let all = match mode {
+            BrowserMode::Cards => w.cards.clone(),
+            BrowserMode::Notes => w.notes.clone(),
+        };
+        for column in EVERY_COLUMN {
+            for reverse in [false, true] {
+                for search in SEARCHES {
+                    let full = w.col.browser_search(search, mode, column, reverse).unwrap();
+                    let ids = targets(&mut rng, &full, &all);
+                    let want = expected(&full, &ids);
+                    for strategy in [PositionPath::Rank, PositionPath::Walk] {
+                        let ctx = format!(
+                            "seed {seed} {mode:?} {column:?} reverse {reverse} \
+                             search {search:?} {strategy:?} ids {ids:?}"
+                        );
+                        let (got, total) = w
+                            .col
+                            .search_positions(
+                                search,
+                                SearchMode::from(mode),
+                                column,
+                                reverse,
+                                &ids,
+                                Some(strategy),
+                            )
+                            .unwrap_or_else(|e| panic!("{ctx}: {e:?}"));
+                        assert_eq!(got, want, "{ctx}");
+                        assert_eq!(total as usize, full.len(), "{ctx}");
+                        compared += 1;
+                        found += usize::from(want.iter().any(Option::is_some));
                     }
                 }
             }
         }
+    }
+    eprintln!("seed {seed}: compared={compared} found={found}");
+    assert_eq!(compared, 2 * EVERY_COLUMN.len() * 2 * SEARCHES.len() * 2);
+    // Not vacuous: most comparisons find a target (738 to 764 of 1008).
+    assert!(found >= 700, "{found}");
+}
+
+/// [`check_index_of`] for the seeds 0 to 5.
+mod index_of_agrees_with_full_search {
+    use super::check_index_of;
+
+    #[test]
+    fn seed_0() {
+        check_index_of(0);
+    }
+
+    #[test]
+    fn seed_1() {
+        check_index_of(1);
+    }
+
+    #[test]
+    fn seed_2() {
+        check_index_of(2);
+    }
+
+    #[test]
+    fn seed_3() {
+        check_index_of(3);
+    }
+
+    #[test]
+    fn seed_4() {
+        check_index_of(4);
+    }
+
+    #[test]
+    fn seed_5() {
+        check_index_of(5);
     }
 }
 

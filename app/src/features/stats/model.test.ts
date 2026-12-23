@@ -44,6 +44,15 @@ describe("stats model", () => {
     for (const day of [-3650, 3650]) expect(dayLabel(day).length).toBeLessThanOrEqual(6);
   });
 
+  it("gives months one decimal, so neighbouring buckets differ (R4-5)", () => {
+    expect([30, 45, 60, 75, 90].map(spanLabel)).toEqual(["1mo", "1.5mo", "2mo", "2.5mo", "3mo"]);
+    for (const step of [5, 10, 90]) {
+      const labels = Array.from({ length: 40 }, (_, i) => spanLabel(i * step));
+      const upToAYear = labels.slice(0, Math.ceil(365 / step) + 1);
+      expect(new Set(upToAYear).size).toBe(upToAYear.length);
+    }
+  });
+
   it("bins long day ranges into at most MAX_BARS bars, keeping totals", () => {
     const data = Array.from({ length: 3650 }, (_, i) => ({
       key: String(i),

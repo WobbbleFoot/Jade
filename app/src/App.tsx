@@ -18,7 +18,9 @@ type ScreenKind = Exclude<WindowKind, "main" | "about" | "stats">;
 
 const SCREENS: Readonly<Record<ScreenKind, LazyExoticComponent<ComponentType>>> = {
   add: lazy(() => import("./features/add/AddWindow").then((m) => ({ default: m.AddWindow }))),
-  browse: lazy(() => import("./features/browser/Browser").then((m) => ({ default: m.Browser }))),
+  browse: lazy(() =>
+    import("./features/browser/BrowseWindow").then((m) => ({ default: m.BrowseWindow })),
+  ),
   noteTypes: lazy(() =>
     import("./features/notetypes/NotetypesManager").then((m) => ({ default: m.NotetypesManager })),
   ),

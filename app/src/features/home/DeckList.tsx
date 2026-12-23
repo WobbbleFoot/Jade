@@ -47,7 +47,10 @@ export interface DeckListProps extends DeckActions {
  */
 export const COUNT_COLUMN = "w-[6em] shrink-0 justify-end text-end";
 
-/** The three counts; zero values are dimmed by `CountPill`. One spoken summary for the row. */
+/**
+ * The three counts, whole as on Today (the column has room for eight digits); zero values are
+ * dimmed by `CountPill`. One spoken summary for the row.
+ */
 function Counts({ node }: { node: DeckTreeNodeWithCounts }) {
   return (
     <span className="flex items-center tabular-nums">
@@ -55,9 +58,9 @@ function Counts({ node }: { node: DeckTreeNodeWithCounts }) {
         {STRINGS.decks.counts(node.newCount, node.learnCount, node.reviewCount)}
       </span>
       <span aria-hidden className="flex items-center">
-        <CountPill kind="new" count={node.newCount} className={COUNT_COLUMN} />
-        <CountPill kind="learn" count={node.learnCount} className={COUNT_COLUMN} />
-        <CountPill kind="review" count={node.reviewCount} className={COUNT_COLUMN} />
+        <CountPill kind="new" count={node.newCount} max={Infinity} className={COUNT_COLUMN} />
+        <CountPill kind="learn" count={node.learnCount} max={Infinity} className={COUNT_COLUMN} />
+        <CountPill kind="review" count={node.reviewCount} max={Infinity} className={COUNT_COLUMN} />
       </span>
     </span>
   );

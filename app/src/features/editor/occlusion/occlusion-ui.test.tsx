@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { commands, type ImageOcclusionNote, type Occlusion } from "../../../ipc/bindings";
@@ -70,6 +70,14 @@ describe("OcclusionEditor", () => {
       }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Ellipse 2, group 2/ })).toBeInTheDocument();
+  });
+
+  it("draws an ellipse inside the box whose corner is stored (IO-PARITY)", () => {
+    const shape = { ellipse: { left: 0.5, top: 0.25, rx: 0.125, ry: 0.25 } };
+    setup([{ ordinal: 1, shapes: [shape] }]);
+    const oval = document.querySelector("ellipse");
+    expect(oval?.getAttribute("cx")).toBe("0.625");
+    expect(oval?.getAttribute("cy")).toBe("0.5");
   });
 
   it("moves a mask with the arrow keys and resizes with Alt", async () => {
@@ -203,6 +211,35 @@ describe("OcclusionNoteEditor", () => {
       "Couldn’t load",
     );
     expect(screen.getByRole("button", { name: "Try Again" })).toBeInTheDocument();
+  });
+
+  it("nothing can be drawn or typed during a save; a failed one gives the note back", async () => {
+    let finish: () => void = () => undefined;
+    const update = () =>
+      new Promise((resolve) => {
+        finish = () => {
+          resolve({ status: "error", error: { kind: "Db", message: "x" } });
+        };
+      });
+    renderThemed(
+      <OcclusionNoteEditor
+        target={{ kind: "edit", noteId: 5 }}
+        api={api({ notesUpdateImageOcclusion: update as never })}
+      />,
+    );
+    const mask = await screen.findByRole(
+      "button",
+      { name: /^Rectangle 1, group/ },
+      { timeout: 10_000 },
+    );
+    const header = screen.getByRole("textbox", { name: "Header" });
+    expect(mask.closest("[inert]")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(mask.closest("[inert]")).not.toBeNull();
+    expect(header.closest("[inert]")).not.toBeNull();
+    act(finish);
+    expect(await screen.findByText(/Couldn’t save/)).toBeInTheDocument();
+    expect(mask.closest("[inert]")).toBeNull();
   });
 
   it("keeps the editor and says so when saving fails", async () => {

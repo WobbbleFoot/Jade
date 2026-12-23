@@ -1,10 +1,10 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import { commands, events, type AppError, type Progress } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
-import type { OptionsApi } from "./api";
+import { type OptionsApi, useDeckOptions } from "./api";
 import { DeckOptions } from "./DeckOptions";
 import {
   formatParams,
@@ -14,6 +14,7 @@ import {
   parseParams,
   SIM_RETENTIONS,
 } from "./fsrsLogic";
+import { normalOf } from "./logic";
 import { MOCK_OPTIMISED_PARAMS } from "../../ipc/mock/scenarios/options";
 
 const withApi = (over: Partial<OptionsApi>): OptionsApi => ({ ...commands, ...over });
@@ -212,9 +213,127 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     await waitFor(() => {
       expect(compute).toHaveBeenCalled();
     });
-    const call = compute.mock.calls[0] as unknown as [unknown, unknown, number];
-    expect(call[0]).toEqual({ search: "deck:Med" });
-    expect(call[1]).toBeNull();
+    const call = compute.mock.calls[0] as unknown as [unknown, number];
+    expect(call[0]).toEqual({
+      presetId: 1,
+      search: "deck:Med",
+      ignoreBefore: "",
+      relearnSteps: [10],
+    });
+  });
+
+  it("tunes and checks on what the screen shows, before any Save (FSRS-MEMORY)", async () => {
+    const user = userEvent.setup();
+    const compute = vi.fn<OptionsApi["schedulerFsrsComputeParams"]>(
+      commands.schedulerFsrsComputeParams,
+    );
+    const evaluate = vi.fn<OptionsApi["schedulerFsrsEvaluate"]>(commands.schedulerFsrsEvaluate);
+    const api = withApi({
+      schedulerFsrsComputeParams: compute,
+      schedulerFsrsEvaluate: evaluate,
+    });
+    renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+    await user.type(
+      await screen.findByRole("textbox", { name: "Ignore reviews before" }),
+      "2023-02-20",
+    );
+    await user.click(screen.getByRole("button", { name: "Tune to My Reviews" }));
+    expect(await screen.findByText("Result")).toBeVisible();
+    const shown: unknown = expect.objectContaining({
+      presetId: 1,
+      search: "",
+      ignoreBefore: "2023-02-20",
+    });
+    expect(compute).toHaveBeenCalledWith(shown, expect.any(Number));
+    // Both checks read the history the training read.
+    expect(evaluate).toHaveBeenCalledTimes(2);
+    for (const call of evaluate.mock.calls) expect(call[0]).toEqual(shown);
+  });
+
+  it("waits for a Save when another preset was picked: core still reads the old one's cards (FSRS-MEMORY)", async () => {
+    const user = userEvent.setup();
+    const added = await commands.decksConfigAdd("Second");
+    const second = added.status === "ok" ? added.data.output : -1;
+    const compute = vi.fn<OptionsApi["schedulerFsrsComputeParams"]>(
+      commands.schedulerFsrsComputeParams,
+    );
+    const api = withApi({ schedulerFsrsComputeParams: compute });
+    renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+    const tune = () => screen.getByRole("button", { name: "Tune to My Reviews" });
+    const check = () => screen.getByRole("button", { name: "Check How Well It Fits" });
+    const note = /Save your changes first/;
+    const pick = async (name: string) => {
+      await user.click(screen.getByRole("combobox", { name: "Preset" }));
+      await user.click(await screen.findByRole("option", { name }));
+    };
+
+    expect(await screen.findByRole("button", { name: "Tune to My Reviews" })).toBeEnabled();
+    expect(screen.queryByText(note)).toBeNull();
+    await pick("Second");
+    expect(tune()).toBeDisabled();
+    expect(check()).toBeDisabled();
+    expect(screen.getByText(note)).toBeVisible();
+    expect(tune()).toHaveAccessibleDescription(note);
+    // Back on the deck's own preset there is nothing to wait for.
+    await pick("Default");
+    expect(tune()).toBeEnabled();
+    expect(screen.queryByText(note)).toBeNull();
+
+    await pick("Second");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(tune()).toBeEnabled();
+    });
+    expect(check()).toBeEnabled();
+    expect(screen.queryByText(note)).toBeNull();
+    await user.click(tune());
+    expect(await screen.findByText("Result")).toBeVisible();
+    expect(compute).toHaveBeenCalledWith(
+      expect.objectContaining({ presetId: second }),
+      expect.any(Number),
+    );
+  });
+
+  /** An Evaluate that answers `before` for every parameter set but the trained one. */
+  const evaluateWith = (before: AppError): OptionsApi["schedulerFsrsEvaluate"] =>
+    vi.fn<OptionsApi["schedulerFsrsEvaluate"]>((history, params, id) =>
+      params[0] === MOCK_OPTIMISED_PARAMS[0]
+        ? commands.schedulerFsrsEvaluate(history, params, id)
+        : Promise.resolve({ status: "error", error: before }),
+    );
+
+  it("offers the tuned settings when the current ones can't be checked (FSRS-MEMORY)", async () => {
+    const user = userEvent.setup();
+    const evaluate = evaluateWith({ kind: "InvalidInput", message: "got 5" });
+    renderThemed(
+      <DeckOptions deckId={1} api={withApi({ schedulerFsrsEvaluate: evaluate })} today={TODAY} />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Tune to My Reviews" }));
+    expect(await screen.findByText("Result")).toBeVisible();
+    // Nothing to compare with, so no verdict: a missing value is not a perfect fit.
+    expect(screen.getByText(/can’t be compared/)).toBeVisible();
+    expect(screen.queryByText(/fit your history (better|about|slightly)/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(screen.getByText("Details"));
+    expect(screen.getByText("0.310")).toBeVisible();
+    expect(screen.getAllByText("—")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Use These Settings" }));
+    const box = screen.getByRole("textbox", { name: "Memory settings (FSRS parameters)" });
+    await waitFor(() => {
+      expect((box as HTMLTextAreaElement).value).toContain(String(MOCK_OPTIMISED_PARAMS[0]));
+    });
+  });
+
+  it("cancelling the check of the current settings shows no result (FSRS-MEMORY)", async () => {
+    const user = userEvent.setup();
+    const evaluate = evaluateWith({ kind: "Interrupted", message: "cancelled" });
+    renderThemed(
+      <DeckOptions deckId={1} api={withApi({ schedulerFsrsEvaluate: evaluate })} today={TODAY} />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Tune to My Reviews" }));
+    expect(await screen.findByText(/Cancelled\. Nothing was changed/)).toBeVisible();
+    expect(screen.queryByText("Result")).toBeNull();
+    expect(evaluate).toHaveBeenCalledTimes(1);
   });
 
   it("reschedules after Save only when the toggle is on and FSRS inputs changed", async () => {
@@ -247,6 +366,112 @@ describe("FSRS section", { timeout: 20_000 }, () => {
       expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     });
     expect(reschedule).not.toHaveBeenCalled();
+  });
+});
+
+describe("Update due dates to match, and what a Save writes (OPTIONS-WINDOW-d)", () => {
+  /** The loaded controller of deck 1 with due dates on, plus the order its commands ran in. */
+  async function controller(over: Partial<OptionsApi> = {}) {
+    const order: string[] = [];
+    const traced = <A extends unknown[], R>(name: string, fn: (...args: A) => R) =>
+      vi.fn((...args: A) => {
+        order.push(name);
+        return fn(...args);
+      });
+    const inputs = traced("inputs", over.schedulerFsrsInputs ?? commands.schedulerFsrsInputs);
+    const deckSave = traced("deck", commands.decksUpdate);
+    const reschedule = traced("reschedule", commands.schedulerFsrsReschedule);
+    const api = withApi({
+      ...over,
+      schedulerFsrsInputs: inputs,
+      decksUpdate: deckSave,
+      schedulerFsrsReschedule: reschedule,
+    });
+    const { result } = renderHook(() => useDeckOptions(api, 1, TODAY));
+    await waitFor(() => {
+      expect(result.current.loaded).not.toBeNull();
+    });
+    act(() => {
+      result.current.setRescheduleOnSave(true);
+    });
+    return { result, order, reschedule };
+  }
+  const readInputs = async () => {
+    const r = await commands.schedulerFsrsInputs();
+    return r.status === "ok" ? r.data : [];
+  };
+  const deckOne = async () => {
+    const r = await commands.decksGet(1);
+    if (r.status !== "ok" || r.data === null) throw new Error("mock");
+    return r.data;
+  };
+
+  it("a deck's own retention, with no preset edited, reschedules from what was read first", async () => {
+    const before = await readInputs();
+    const { result, order, reschedule } = await controller();
+    act(() => {
+      result.current.editDeck({ desiredRetention: 0.81 });
+    });
+    await act(async () => {
+      expect(await result.current.save()).toBe(true);
+    });
+    expect(order).toEqual(["inputs", "deck", "reschedule"]);
+    expect(reschedule).toHaveBeenCalledWith(before, expect.any(Number));
+    expect(await readInputs()).not.toEqual(before);
+  });
+
+  it("writes nothing and keeps the edits when the inputs can't be read", async () => {
+    const { result, order } = await controller({
+      schedulerFsrsInputs: () => Promise.resolve({ status: "error", error: ERR }),
+    });
+    act(() => {
+      result.current.editDeck({ desiredRetention: 0.81 });
+    });
+    await act(async () => {
+      expect(await result.current.save()).toBe(false);
+    });
+    expect(order).toEqual(["inputs"]);
+    expect(result.current.dirty).toBe(true);
+    expect(result.current.error).toEqual(ERR);
+  });
+
+  it("a Save keeps a rename made while the options were open", async () => {
+    const { result } = await controller();
+    act(() => {
+      result.current.editDeck({ newLimit: 7 });
+    });
+    await commands.decksRename(1, "Renamed");
+    // A re-read in between (Add Preset) must not leave the old name in the draft either.
+    await act(async () => {
+      await result.current.add("Exam");
+    });
+    await act(async () => {
+      expect(await result.current.save()).toBe(true);
+    });
+    const now = await deckOne();
+    expect(now.name).toBe("Renamed");
+    expect(normalOf(now)?.newLimit).toBe(7);
+    expect(normalOf(now)?.configId).toBe(result.current.preset?.id);
+    expect(result.current.preset?.name).toBe("Exam");
+  });
+
+  it("a description written elsewhere survives a re-read and a Save", async () => {
+    const { result } = await controller();
+    act(() => {
+      result.current.editDeck({ newLimit: 7 });
+    });
+    const base = await deckOne();
+    const normal = normalOf(base);
+    if (!normal) throw new Error("mock");
+    const other = { ...base, kind: { normal: { ...normal, description: "Elsewhere" } } };
+    await commands.decksUpdate(other, base);
+    await act(async () => {
+      await result.current.add("Exam");
+    });
+    await act(async () => {
+      expect(await result.current.save()).toBe(true);
+    });
+    expect(normalOf(await deckOne())).toMatchObject({ description: "Elsewhere", newLimit: 7 });
   });
 });
 
@@ -492,7 +717,7 @@ describe("FSRS job ids come from the core (JOBID-UI)", { timeout: 20_000 }, () =
     await waitFor(() => {
       expect(compute).toHaveBeenCalledTimes(1);
     });
-    const id = compute.mock.calls[0]?.[2];
+    const id = compute.mock.calls[0]?.[1];
     expect([1_048_801, 1_048_802]).toContain(id);
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
     expect(cancel).toHaveBeenCalledWith(id);

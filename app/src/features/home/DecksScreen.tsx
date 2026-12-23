@@ -30,7 +30,7 @@ import { showUndoRefused } from "../../app-frame/undo-refusal";
 import { defaultApi, type HomeApi } from "./api";
 import { decksKey, settleOp, useWarmQuery } from "./warm";
 import { COUNT_COLUMN, DeckList } from "./DeckList";
-import { useNewDeck, useStudyDeck } from "./deck-actions";
+import { addCardsTo, useNewDeck, useStudyDeck } from "./deck-actions";
 import {
   dueCount,
   type DeckIndexEntry,
@@ -140,9 +140,9 @@ export function DecksScreen({
   };
 
   const rename = async (id: DeckId, leaf: string) => {
-    const full = index.get(id)?.fullName;
-    if (full === undefined) return;
-    const r = await api.decksRename(id, renamedFullName(full, leaf));
+    const deck = index.get(id);
+    if (deck === undefined) return;
+    const r = await api.decksRename(id, renamedFullName(deck.fullName, leaf, deck.node.name));
     if (r.status === "ok") {
       await settle(r.data.changes);
       return;
@@ -199,6 +199,7 @@ export function DecksScreen({
           description={STRINGS.error.body}
           action={
             <Button
+              variant="primary"
               loading={retrying}
               onClick={() => {
                 setRetrying(true);
@@ -258,7 +259,9 @@ export function DecksScreen({
             else void study.deck(id);
           }}
           onStudy={(id) => void study.deck(id)}
-          onAddCards={(id) => void withCurrent(id, "openAdd")}
+          onAddCards={(id) => {
+            addCardsTo(api, id, STRINGS.toast.addFailed);
+          }}
           onOptions={(id) => void withCurrent(id, "openDeckOptions")}
           onExport={setExporting}
           onStats={(id) => {
