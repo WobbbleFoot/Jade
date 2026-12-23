@@ -6,6 +6,7 @@
  */
 import { AudioQueue, type AudioBackend } from "./audio-queue";
 import { FRAME_STRINGS } from "./frame-strings";
+import * as native from "./native";
 import {
   CARD_COLOR_KEYS,
   MAX_TYPED,
@@ -79,12 +80,16 @@ function runScripts(root: Element, doc: Document): void {
   }
 }
 
+type NativeKey = ReturnType<typeof native.readKey>;
+
 /** A key that puts text in a field: a character (AltGr's too) or a dead key, not a shortcut. */
-function typesText(e: KeyboardEvent, mac: boolean): boolean {
-  if (e.repeat || e.metaKey) return false;
+function typesText(k: NativeKey, mac: boolean): boolean {
+  if (k.repeat || k.metaKey) return false;
   // On macOS ⌥ types characters.
-  if ((e.ctrlKey || (e.altKey && !mac)) && !e.getModifierState("AltGraph")) return false;
-  return Array.from(e.key).length === 1 || e.key === "Dead" || e.key === "Process";
+  if ((k.ctrlKey || (k.altKey && !mac)) && !k.altGraph) return false;
+  // One character (two code units from U+D800 up); the named keys are longer, and ASCII.
+  const one = k.key.length === 1 || (k.key.length === 2 && k.key >= "\ud800");
+  return one || k.key === "Dead" || k.key === "Process";
 }
 
 /** How long `drawn` waits for images, fonts and MathJax before giving up on them. */
@@ -449,6 +454,8 @@ export function createFrameRuntime({
 
   function onKey(event: KeyboardEvent): void {
     const t = event.target;
+    // What a key says is read through ./native.ts: a card's script can replace the page's getters.
+    const k = native.readKey(event);
     const editable =
       t instanceof HTMLInputElement ||
       t instanceof HTMLTextAreaElement ||
@@ -458,7 +465,7 @@ export function createFrameRuntime({
       // F4: scripted `dispatchEvent` keys are never forwarded; only real input reaches the host.
       if (!isTrusted(event)) return;
       const idle = refused && doc.activeElement === doc.body;
-      const box = idle && typesText(event, current?.platform === "mac") ? typeBox() : null;
+      const box = idle && typesText(k, current?.platform === "mac") ? typeBox() : null;
       if (box) {
         // Focused before the key's own default action, so the browser types it into the box.
         refused = false;
@@ -469,12 +476,12 @@ export function createFrameRuntime({
       postKey({
         v: 1,
         type: "key",
-        key: event.key,
-        ctrlKey: event.ctrlKey,
-        metaKey: event.metaKey,
-        altKey: event.altKey,
-        shiftKey: event.shiftKey,
-        repeat: event.repeat,
+        key: k.key,
+        ctrlKey: k.ctrlKey,
+        metaKey: k.metaKey,
+        altKey: k.altKey,
+        shiftKey: k.shiftKey,
+        repeat: k.repeat,
       });
       return;
     }
