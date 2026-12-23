@@ -130,7 +130,13 @@ export const FieldParagraph = Node.create({
   content: "inline*",
   priority: 1000,
   addAttributes: () => blockAttrs("paragraph", null),
-  parseHTML: () => [carrierRule("paragraph"), { tag: "p" }, { tag: "div" }],
+  // `pre` comes from a paste (its attributes are cleaned): its lines are text, not layout.
+  parseHTML: () => [
+    carrierRule("paragraph"),
+    { tag: "p" },
+    { tag: "div" },
+    { tag: "pre", preserveWhitespace: "full" as const },
+  ],
   renderHTML({ node }) {
     const tag = tagOfItem(node);
     if (tag === null) return ["div", { "data-implicit": "", ...carrierOf(node) }, 0];
@@ -280,11 +286,23 @@ export const FieldMathjax = Node.create({
   },
 });
 
+/** A table's text with its cells and rows apart. */
+function tableText(table: HTMLTableElement): string {
+  return Array.from(table.rows, (row) =>
+    Array.from(row.cells, (cell) => cell.textContent.trim()).join(" | "),
+  ).join("\n");
+}
+
 function rawLabel(html: string): { tag: string; text: string } {
   const first = parseFragment(html).firstChild;
   const tag = first === null ? "" : first.nodeType === 8 ? "!--" : first.nodeName.toLowerCase();
-  const text = (first?.nodeType === 8 ? "" : (first?.textContent ?? "")).slice(0, 200);
-  return { tag, text };
+  const text =
+    first?.nodeType === 8
+      ? ""
+      : first instanceof HTMLTableElement
+        ? tableText(first)
+        : (first?.textContent ?? "");
+  return { tag, text: text.slice(0, 200) };
 }
 
 const rawHtmlSpec = (type: string) => ({
@@ -292,7 +310,8 @@ const rawHtmlSpec = (type: string) => ({
     default: "",
     rendered: false,
     parseHTML: (el: HTMLElement) =>
-      carried(el, type, "html", isString) ?? el.getAttribute("data-html") ?? "",
+      carried(el, type, "html", isString) ??
+      (el.localName === "table" ? el.outerHTML : (el.getAttribute("data-html") ?? "")),
   },
 });
 
@@ -326,7 +345,8 @@ export const FieldRawBlock = Node.create({
     wsBefore: wsSpec("rawBlock", "wsBefore"),
     wsAfter: wsSpec("rawBlock", "wsAfter"),
   }),
-  parseHTML: () => [carrierRule("rawBlock"), { tag: "div[data-jade-raw]" }],
+  // A bare `table` comes from a paste, which cleaned it (`paste.ts`).
+  parseHTML: () => [carrierRule("rawBlock"), { tag: "div[data-jade-raw]" }, { tag: "table" }],
   renderHTML({ node }) {
     return rawChip("div", node);
   },
