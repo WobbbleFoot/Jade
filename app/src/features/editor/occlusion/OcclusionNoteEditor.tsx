@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { commands, type ImageOcclusionNote, type NoteId, type DeckId } from "../../../ipc/bindings";
 import { editorMediaUrl } from "../media";
 import { Button } from "../../../design/primitives/Button";
+import { FormField } from "../../../design/primitives/Field";
 import { Spinner } from "../../../design/primitives/Spinner";
 import { TextField } from "../../../design/primitives/TextField";
 import { useLoad } from "../../import/shared";
@@ -154,22 +155,22 @@ function Form({
             })();
           }}
         />
-        <TextField
-          aria-label={S.header}
-          placeholder={S.header}
-          value={note.header}
-          onValueChange={(v) => {
-            setNote({ ...note, header: v });
-          }}
-        />
-        <TextField
-          aria-label={S.backExtra}
-          placeholder={S.backExtra}
-          value={note.backExtra}
-          onValueChange={(v) => {
-            setNote({ ...note, backExtra: v });
-          }}
-        />
+        <FormField label={S.header}>
+          <TextField
+            value={note.header}
+            onValueChange={(v) => {
+              setNote({ ...note, header: v });
+            }}
+          />
+        </FormField>
+        <FormField label={S.backExtra}>
+          <TextField
+            value={note.backExtra}
+            onValueChange={(v) => {
+              setNote({ ...note, backExtra: v });
+            }}
+          />
+        </FormField>
       </div>
       <div className="flex items-center gap-3">
         <Button

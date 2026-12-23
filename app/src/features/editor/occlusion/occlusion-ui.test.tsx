@@ -271,6 +271,16 @@ describe("OcclusionNoteEditor", () => {
     );
   });
 
+  it("names Header and Back extra with visible labels", async () => {
+    renderThemed(<OcclusionNoteEditor target={{ kind: "edit", noteId: 5 }} api={api()} />);
+    for (const name of ["Header", "Back extra"]) {
+      const field = await screen.findByRole("textbox", { name }, { timeout: 10_000 });
+      expect(screen.getByText(name, { selector: "label" })).toBeVisible();
+      expect(field).not.toHaveAttribute("placeholder");
+      expect(field).not.toHaveAttribute("aria-label");
+    }
+  });
+
   it("shows an error and a retry when loading fails", async () => {
     renderThemed(
       <OcclusionNoteEditor
