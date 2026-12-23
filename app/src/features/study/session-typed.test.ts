@@ -81,6 +81,59 @@ describe("type in the answer (STUDY-WIRE)", () => {
     expect(t.snap().error).toBeNull();
   });
 
+  describe("a comparison that doesn't answer", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("reveals without it after 2 s; a late answer changes nothing, on this card or the next", async () => {
+      const t = await setup();
+      let late: (html: string) => void = () => undefined;
+      t.api.typedAnswer = () =>
+        new Promise((resolve) => {
+          late = (html) => {
+            resolve({ html, tokens: [{ good: "late" }] });
+          };
+        });
+      t.session.type("x");
+      t.session.reveal();
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(t.snap().phase).toBe("question");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(t.snap().phase).toBe("answer");
+      expect(t.snap().typedAnswer).toBeNull();
+
+      t.session.answer("good");
+      await settle();
+      expect(t.snap().current?.queued.card.id).toBe(2);
+      const redraws = vi.fn();
+      t.session.subscribe(redraws);
+      late("<p>late</p>");
+      await settle();
+      expect(redraws).not.toHaveBeenCalled();
+      expect(t.snap().phase).toBe("question");
+      expect(t.snap().typedAnswer).toBeNull();
+    });
+
+    it("leaves no timer behind when the comparison answers or fails in time", async () => {
+      const t = await setup();
+      t.session.reveal();
+      await settle();
+      expect(t.snap().typedAnswer).not.toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+      t.session.answer("good");
+      await settle();
+      t.api.typedAnswer = () => Promise.reject(new Error("no"));
+      t.session.reveal();
+      await settle();
+      expect(t.snap().phase).toBe("answer");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   it("a second reveal while the comparison runs asks once", async () => {
     const t = await setup();
     t.session.reveal();

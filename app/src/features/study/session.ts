@@ -138,6 +138,9 @@ export interface StudySessionOptions {
 /** A-P11.04: grading keys from the card frame need the answer shown this long. */
 export const FRAME_GRADE_DELAY_MS = 250;
 
+/** How long a reveal waits for the typed answer's comparison before it goes on without it. */
+export const COMPARE_LIMIT_MS = 2000;
+
 const EMPTY_COUNTS: QueueCounts = { new: 0, learning: 0, review: 0 };
 
 const rotate = (i: SlotIndex, by: 1 | 2): SlotIndex => ((i + by) % 3) as SlotIndex;
@@ -546,15 +549,24 @@ export class StudySession {
     }
   }
 
-  /** The comparison of what was typed with `card`'s answer; null when it failed. */
+  /**
+   * The comparison of what was typed with `card`'s answer; null when it failed or took longer than
+   * `COMPARE_LIMIT_MS` (its late answer then goes nowhere).
+   */
   private async compare(card: RenderedCard): Promise<StudySnapshot["typedAnswer"]> {
     const typed = this.typed;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<undefined>((resolve) => {
+      timer = setTimeout(resolve, COMPARE_LIMIT_MS, undefined);
+    });
     try {
-      const result = await this.api.typedAnswer?.(card.answerHtml, typed);
+      const result = await Promise.race([this.api.typedAnswer?.(card.answerHtml, typed), limit]);
       return result ? { ...result, typed } : null;
     } catch {
       // The answer matters more than its comparison: it is shown without one.
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   }
 

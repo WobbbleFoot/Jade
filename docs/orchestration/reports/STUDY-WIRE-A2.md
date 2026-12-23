@@ -32,8 +32,8 @@ Owner answers applied: A-P11.04 (the 250 ms frame grade gate is untouched).
 Skills loaded: tdd, accessibility-compliance, verification-before-completion.
 1. Designer's message replaces answer 5: strike and underline marks, plus the reference's two `#typeans` rules.
 2. `typeAnswer` counts only from the active slot, on the question side, for a card with a box. A script on such a card can still post one: it can reveal its own answer, never grade.
-3. The box's text is what its `input` events reported. Text a card script writes without that event (an on-screen keyboard deck) is missed; Anki reads the value at reveal.
-4. No time limit on the comparison: a call that never returns would hold the reveal. A failed one does not.
+3. **Known difference from Anki, after v1 (master):** text a card's own script puts in the box without an `input` event (an on-screen keyboard deck) is not compared; Anki reads the box at reveal.
+4. A comparison that hasn't answered within 2 s (`COMPARE_LIMIT_MS`) counts as failed: the answer shows without it and a late result is dropped (master).
 5. "Type the answer" is an English string in `frame-strings.ts`, like the frame's other labels.
 
 ## Requests to master
