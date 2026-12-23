@@ -58,7 +58,12 @@ impl RelearnState {
                 review,
             }),
             None if ctx.fsrs_next_states.is_some() => {
-                self.leave_or_short_term(ctx, 1, ctx.relearn_steps.remaining_for_failed())
+                let restarted = LearnState {
+                    remaining_steps: ctx.relearn_steps.remaining_for_failed(),
+                    elapsed_secs: 0,
+                    ..self.learning
+                };
+                self.leave_or_short_term(ctx, 1, restarted)
             }
             None => review_card_state(self.review),
         }
@@ -80,7 +85,7 @@ impl RelearnState {
                 },
                 review: self.review_restarted(memory_state),
             }),
-            None => self.leave_or_short_term(ctx, 2, self.learning.remaining_steps),
+            None => self.leave_or_short_term(ctx, 2, self.learning),
         }
     }
 
@@ -102,22 +107,31 @@ impl RelearnState {
                 },
                 review: self.review_restarted(memory_state),
             }),
-            None => self.leave_or_short_term(ctx, 3, self.learning.remaining_steps),
+            None => {
+                let finished = LearnState {
+                    remaining_steps: ctx
+                        .relearn_steps
+                        .remaining_for_good(self.learning.remaining_steps),
+                    ..self.learning
+                };
+                self.leave_or_short_term(ctx, 3, finished)
+            }
         }
     }
 
     /// Leaving the relearning steps with button `rating`. SM-2: the stored review state.
     /// FSRS: its interval for `rating`, fuzzed; under half a day the card stays relearning for
-    /// `interval × 86 400` s (ANALYSIS §8.3 short-term rule).
+    /// `interval × 86 400` s (ANALYSIS §8.3 short-term rule), with `learning`'s step and elapsed
+    /// seconds.
     fn leave_or_short_term(
         self,
         ctx: &StateContext<'_>,
         rating: u8,
-        remaining_steps: u32,
+        learning: LearnState,
     ) -> CardState {
         let memory_state = ctx.fsrs_memory(rating);
-        // Leaving keeps the stored review state, `elapsed_days` included (Anki
-        // `self.review.into()`; parity fixture P05.06a).
+        // Both outcomes keep the stored review state, `elapsed_days` included (Anki
+        // `..self.review`, states/relearning.rs:58-62, 107-111, 158-162).
         let kept = ReviewState {
             memory_state,
             ..self.review
@@ -125,28 +139,25 @@ impl RelearnState {
         let Some(item) = ctx.fsrs_item(rating) else {
             return review_card_state(kept);
         };
-        if ctx.fsrs_short_term(item.interval, ctx.relearn_steps) {
-            return relearn_card_state(RelearnState {
-                learning: LearnState {
-                    remaining_steps,
-                    // `as` saturates; interval < 0.5 so this is < 43 200.
-                    scheduled_secs: (item.interval * 86_400.0) as u32,
-                    elapsed_secs: 0,
-                    memory_state,
-                },
-                review: ReviewState {
-                    scheduled_days: item.interval.round().max(1.0) as u32,
-                    ..self.review_restarted(memory_state)
-                },
-            });
-        }
         let (minimum, maximum) = ctx.min_and_max_review_intervals(1);
         // The fuzz range is the rounded interval's (Anki states/relearning.rs:59, 108, 159).
         let interval = item.interval.round().max(1.0);
-        review_card_state(ReviewState {
+        let review = ReviewState {
             scheduled_days: ctx.review_fuzz(ctx.fuzz_factor, interval, minimum, maximum),
             ..kept
-        })
+        };
+        if ctx.fsrs_short_term(item.interval, ctx.relearn_steps) {
+            return relearn_card_state(RelearnState {
+                learning: LearnState {
+                    // `as` saturates; interval < 0.5 so this is < 43 200.
+                    scheduled_secs: (item.interval * 86_400.0) as u32,
+                    memory_state,
+                    ..learning
+                },
+                review,
+            });
+        }
+        review_card_state(review)
     }
 
     /// Easy: back to Review. SM-2: the stored interval + 1 day (no fuzz, no clamp, as Anki).
