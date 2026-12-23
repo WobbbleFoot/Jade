@@ -30,7 +30,7 @@ import { type BrowserApi, buildSearch, defaultApi, loadSidebar, useBrowserTable 
 import { ACTIONS } from "./actions-strings";
 import { useBulkActions } from "./BulkActions";
 import { Inspector } from "./Inspector";
-import { ResultsTable } from "./ResultsTable";
+import { ResultsTable, type TableView } from "./ResultsTable";
 import { claimOps, movesRows, OwnOps, touchesRows } from "./own-ops";
 import { EditedSinceOp, saveFirst } from "./save-first";
 import { saveOpenEditors } from "../editor/useAutosave";
@@ -55,6 +55,10 @@ import {
 } from "./view-prefs";
 import { AppWindow, SlidersHorizontal } from "lucide-react";
 import { commandBus, currentWindowKind, modalOpen } from "../../platform";
+
+/** How many rows from the top of the view a refresh tries to keep in place, until one is still there. */
+const ANCHOR_ROWS = 20;
+const hidden = () => document.visibilityState === "hidden";
 
 /** Flag colour classes (static strings so the CSS build sees them). */
 const FLAG_DOT: Readonly<Record<string, string>> = {
@@ -98,8 +102,34 @@ interface Picked {
   generation: number;
   keys: ReadonlySet<number | string>;
   held: readonly number[] | null;
+  /** The id of each row that was selected before a refresh and carried here: it stays that id. */
+  known: ReadonlyMap<number, number>;
 }
-const NO_PICKED: Picked = { generation: -1, keys: NO_SELECTION, held: null };
+const NONE_KNOWN: ReadonlyMap<number, number> = new Map();
+const NO_PICKED: Picked = { generation: -1, keys: NO_SELECTION, held: null, known: NONE_KNOWN };
+const indicesOf = (sel: Picked): number[] =>
+  [...sel.keys].filter((k): k is number => typeof k === "number").sort((a, b) => a - b);
+/** The selected ids in table order, or null while a selected row's page isn't loaded. */
+function idsOf(sel: Picked, pages: ResultPages | null): number[] | null {
+  if (sel.held) return [...sel.held];
+  const ids: number[] = [];
+  for (const index of indicesOf(sel)) {
+    const id = sel.known.get(index) ?? pages?.idAt(index);
+    if (id === undefined) return null;
+    ids.push(id);
+  }
+  return ids;
+}
+/** As `idsOf`, reading what isn't loaded; `stale` when the rows moved since they were selected. */
+async function readIds(sel: Picked, pages: ResultPages): Promise<Result<number[]> | Stale> {
+  const ids = idsOf(sel, pages);
+  if (ids) return { status: "ok", data: ids };
+  const indices = indicesOf(sel);
+  const r = await pages.resolve(new Set(indices));
+  if (r.status !== "ok") return r;
+  const same = indices.every((index, i) => (sel.known.get(index) ?? r.data[i]) === r.data[i]);
+  return same ? r : { status: "stale" };
+}
 /** The cursor's card for the inspector and Toggle Suspend; `failed`: its cells could not load. */
 interface Active {
   id: number | null;
@@ -172,7 +202,16 @@ export function Browser({
   const current = picked.generation === t.generation;
   const selection = current ? picked.keys : NO_SELECTION;
   const setSelection = (keys: ReadonlySet<number | string>) => {
-    setPicked({ generation: t.generationRef.current, keys, held: null });
+    const generation = t.generationRef.current;
+    setPicked((p) => ({
+      generation,
+      keys,
+      held: null,
+      known:
+        p.generation === generation && p.known.size > 0
+          ? new Map([...p.known].filter(([index]) => keys.has(index)))
+          : NONE_KNOWN,
+    }));
   };
   const [active, setActive] = useState<Active>(NO_ACTIVE);
   const [cursor, setCursor] = useState<Cursor>(NO_CURSOR);
@@ -225,8 +264,7 @@ export function Browser({
     if (sel.held) ids = [...sel.held];
     else {
       if (p?.generation !== generation) return { status: "stale" };
-      const indices = new Set([...sel.keys].filter((k): k is number => typeof k === "number"));
-      const r = await p.resolve(indices);
+      const r = await readIds(sel, p);
       if (r.status !== "ok") return r;
       ids = r.data;
     }
@@ -244,6 +282,8 @@ export function Browser({
     generation: number;
     ids: Promise<number[]>;
     cursorId: number | null;
+    /** Its outcome is in: what isn't in the new generation by now is not coming. */
+    done?: boolean;
   } | null>(null);
 
   /**
@@ -270,9 +310,8 @@ export function Browser({
       if (sel.held) {
         if (sel.held.length > 0) ids = Promise.resolve([...sel.held]);
       } else if (sel.keys.size > 0) {
-        const indices = new Set([...sel.keys].filter((k): k is number => typeof k === "number"));
         ids = oldPages
-          ? oldPages.resolve(indices).then((r) => (r.status === "ok" ? r.data : []))
+          ? readIds(sel, oldPages).then((r) => (r.status === "ok" ? r.data : []))
           : Promise.resolve([]);
       }
     } else if (pending) ids = pending.ids;
@@ -284,7 +323,12 @@ export function Browser({
     carrying.current = carry;
     const settle = (kept: number[], cursorKept: number | null) => {
       if (carrying.current === carry)
-        carrying.current = { ...carry, ids: Promise.resolve(kept), cursorId: cursorKept };
+        carrying.current = {
+          ...carry,
+          ids: Promise.resolve(kept),
+          cursorId: cursorKept,
+          done: true,
+        };
     };
     void carry.ids.then(async (kept) => {
       const alive = () => t.generationRef.current === next.generation;
@@ -299,7 +343,7 @@ export function Browser({
         setPicked((p) =>
           p.generation === next.generation
             ? p
-            : { generation: next.generation, keys: NO_SELECTION, held: kept },
+            : { ...NO_PICKED, generation: next.generation, held: kept },
         );
       const q = next.query;
       const [all] = await Promise.all([
@@ -307,16 +351,16 @@ export function Browser({
         next.loadPage(0),
       ]);
       if (!alive()) return;
-      // Only trust the order if it is the one page 0 reported (the collection did not move).
-      const trusted = all.status === "ok" && all.data.length === next.total;
+      // Only trust the order if it is the one the pages have (the collection did not move).
+      const trusted = all.status === "ok" && next.isIn(all.data);
       const order = trusted ? all.data : [];
       if (trusted && kept.length > 0) {
         const want = new Set(kept);
-        const keys = new Set<number>();
-        for (const [i, id] of order.entries()) if (want.has(id)) keys.add(i);
+        const known = new Map<number, number>();
+        for (const [i, id] of order.entries()) if (want.has(id)) known.set(i, id);
         setPicked((p) =>
           p.generation === next.generation && p.held === kept
-            ? { generation: next.generation, keys, held: null }
+            ? { generation: next.generation, keys: new Set(known.keys()), held: null, known }
             : p,
         );
       }
@@ -341,78 +385,153 @@ export function Browser({
   useSearchConfigRefresh(refreshKeepingSelection);
 
   /**
-   * Runs the search again behind the table after a change made elsewhere, and swaps the results in
-   * one commit: no "Loading", no empty table, and the selection, the cursor and the scroll stay on
-   * their cards (`browserIndexOf` finds the new rows). When that can't be told in one step (a carry
-   * still under way, a selection past the loaded pages, the user moved on meanwhile), `carryOver`
-   * finishes it as after an own op.
+   * The search run again behind the table after a change made elsewhere, and its results swapped in
+   * one commit: no "Loading", no empty table. The selection and the cursor stay on their cards, and
+   * the row at the top of the view stays there; `browserIndexOf` says where they are now. Its answer
+   * is from another moment than the pages, so it counts only if it fits them: a selection never
+   * moves to a card the user didn't choose. True: it didn't fit (or the user moved on meanwhile), so
+   * try again; the `last` try hands over to `carryOver`, which holds the ids until it can tell.
    */
   const rowsShown = useRef({ start: 0, end: 40 });
-  const refreshQuietly = async () => {
+  const view = useRef<TableView>(null);
+  const refreshOnce = async (last: boolean): Promise<boolean> => {
     const next = await t.prepare(rowsShown.current);
-    if (!next) return;
+    if (!next) return false;
     const at = latest.current;
     const now = next.generation - 1;
     const old = at.pages?.generation === now ? at.pages : null;
-    const carried = carrying.current?.generation === now;
-    const indices = new Set([...at.picked.keys].filter((k): k is number => typeof k === "number"));
-    const kept =
-      at.picked.generation !== now
-        ? carried
-          ? null
-          : []
-        : at.picked.held
-          ? null
-          : (old?.knownIds(indices) ?? null);
+    // An unfinished carry knows more than this does.
+    const carried = carrying.current?.generation === now && carrying.current.done !== true;
+    const kept = at.picked.generation === now ? idsOf(at.picked, old) : carried ? null : [];
     const hasCursor = at.cursor.generation === now && at.cursor.index >= 0;
     const cursorId = hasCursor ? (at.cursor.id ?? old?.idAt(at.cursor.index) ?? null) : null;
-    const known = kept !== null && (hasCursor ? cursorId !== null : !carried);
-    const wanted = known ? [...kept, ...(cursorId === null ? [] : [cursorId])] : [];
+    if (kept === null || (hasCursor ? cursorId === null : carried)) {
+      if (t.commit(next)) carryOver(next);
+      return false;
+    }
+    // The first rows in view, in case the very first is one that went. At the top it stays there.
+    const top = Math.floor(view.current?.topRow() ?? 0);
+    const anchors = Array.from({ length: top > 0 ? ANCHOR_ROWS : 0 }, (_, i) => ({
+      index: top + i,
+      id: old?.idAt(top + i),
+    })).filter((a): a is { index: number; id: number } => a.id !== undefined);
+    const wanted = [...kept, ...(cursorId === null ? [] : [cursorId]), ...anchors.map((a) => a.id)];
     const q = next.query;
     const found =
       wanted.length === 0
         ? null
         : await api.browserIndexOf(q.text, q.mode, q.column, q.reverse, wanted).catch(() => null);
-    const moved = latest.current.picked !== at.picked || latest.current.cursor !== at.cursor;
-    if (!t.commit(next)) return;
-    const trusted =
-      known &&
-      !moved &&
-      (wanted.length === 0 || (found?.status === "ok" && found.data.total === next.total));
-    if (!trusted) {
-      carryOver(next);
-      return;
-    }
     const positions = found?.status === "ok" ? found.data.positions : [];
-    carrying.current = null;
-    setPicked({
-      generation: next.generation,
-      keys: new Set(positions.slice(0, kept.length).filter((i) => i !== null)),
-      held: null,
+    const placed = (i: number): number | null => positions[i] ?? null;
+    const firstAnchor = wanted.length - anchors.length;
+    // The first that is still there and went with the others: one that was sorted elsewhere alone
+    // (its text was edited) must not take the view with it.
+    const shifts = anchors.flatMap((a, i) => {
+      const index = placed(firstAnchor + i);
+      return index === null ? [] : [index - a.index];
     });
-    const index = cursorId === null ? null : (positions[kept.length] ?? null);
+    const usual = [...shifts].sort((a, b) => a - b)[Math.floor(shifts.length / 2)] ?? 0;
+    const rows = shifts.find((shift) => Math.abs(shift - usual) <= ANCHOR_ROWS) ?? 0;
+    if (rows !== 0) {
+      const { start, end } = rowsShown.current;
+      await next.loadRows({ start: Math.max(0, start + rows), end: Math.max(0, end + rows) });
+    }
+    const trusted =
+      latest.current.picked === at.picked &&
+      latest.current.cursor === at.cursor &&
+      (wanted.length === 0 ||
+        (found?.status === "ok" &&
+          found.data.total === next.total &&
+          wanted.every((id, i) => next.fits(id, placed(i)))));
+    if (!trusted) {
+      if (!last) return true;
+      if (t.commit(next)) carryOver(next);
+      return false;
+    }
+    next.movedBy = rows;
+    if (!t.commit(next)) return false;
+    carrying.current = null;
+    const known = new Map<number, number>();
+    kept.forEach((id, i) => {
+      const index = placed(i);
+      if (index !== null) known.set(index, id);
+    });
+    setPicked({ generation: next.generation, keys: new Set(known.keys()), held: null, known });
+    const index = cursorId === null ? null : placed(kept.length);
     if (index !== null) setCursor({ generation: next.generation, index, id: cursorId });
     else {
       setCursor(NO_CURSOR);
       setActive(NO_ACTIVE);
     }
+    return false;
   };
+
+  /**
+   * One refresh at a time: a change that comes during one is read by another right after it, and
+   * many changes by one. While the window is hidden they only mark the results (and the sidebar)
+   * stale; it catches up when it is seen again.
+   */
+  const stale = useRef({ running: false, results: false, sidebar: false });
+  const catchUp = async () => {
+    const s = stale.current;
+    if (s.sidebar && !hidden()) {
+      s.sidebar = false;
+      void refreshSidebar();
+    }
+    if (s.running) return;
+    s.running = true;
+    let tries = 0;
+    try {
+      while (s.results && !hidden()) {
+        s.results = false;
+        const again = await refresh.current(tries >= 2);
+        tries = again ? tries + 1 : 0;
+        if (again) s.results = true;
+      }
+    } catch (error) {
+      // The backend went away mid-call: the rows on show stay, the next change asks again.
+      console.warn("Browse could not refresh", error);
+    } finally {
+      s.running = false;
+    }
+  };
+  const refresh = useRef(refreshOnce);
+  const seen = useRef(catchUp);
+  useEffect(() => {
+    refresh.current = refreshOnce;
+    seen.current = catchUp;
+  });
+  useEffect(() => {
+    const onSeen = () => void seen.current();
+    document.addEventListener("visibilitychange", onSeen);
+    return () => {
+      document.removeEventListener("visibilitychange", onSeen);
+    };
+  }, []);
 
   // A change made elsewhere: another window, or this one outside the Browser (Edit > Undo, an
   // import, maintenance). An answer or an edit in another window only re-reads the rows on screen,
   // as an inspector save does; the rest runs the search again. Another window's edit of the open
   // note reaches the editor by itself (`useNoteWatch`), which leaves out this window's own.
   useOpApplied((changes, op, own) => {
-    if (changes.decks || changes.tags || changes.notetypes) void refreshSidebar();
+    // An answer changes its deck's counters, which the sidebar doesn't show.
+    if ((changes.decks || changes.tags || changes.notetypes) && op !== "answerCard") {
+      stale.current.sidebar = true;
+      void catchUp();
+    }
     if (!touchesRows(changes)) return;
+    const searchAgain = () => {
+      stale.current.results = true;
+      void catchUp();
+    };
     if (!own) {
-      if (movesRows(changes, op)) void refreshQuietly();
+      if (movesRows(changes, op) || hidden()) searchAgain();
       else setSaves((n) => n + 1);
       return;
     }
     ownOps.heard(changes, op, () => {
       if (changes.notes || changes.notetypes) setNoteRevision((n) => n + 1);
-      void refreshQuietly();
+      searchAgain();
     });
   });
   /** A different set of results (new search, mode, retry): nothing carries over. */
@@ -621,6 +740,7 @@ export function Browser({
         retry={rowRetry}
         refetch={saves}
         rowsShownRef={rowsShown}
+        viewRef={view}
         sort={sort}
         onSortChange={(next) => {
           // The same results in another order: the selection and the cursor follow their cards.

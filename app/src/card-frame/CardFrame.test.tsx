@@ -278,6 +278,18 @@ describe("CardFrame", () => {
       expect(keep()).toBeUndefined();
     });
 
+    it("keeps the typed text on the same card with other text, never on another card", () => {
+      const typed = { ...card, questionHtml: '<div>Q</div><input id="typeans">' };
+      const same = { side: "question", platform: "mac", theme: "dark" } as const;
+      const { sent, fromFrame, rerender } = mount({ card: typed, cardId: 1 });
+      fromFrame({ v: 1, type: "ready" });
+      const edited = { ...typed, questionHtml: '<div>Q2</div><input id="typeans">' };
+      rerender(<CardFrame card={edited} cardId={1} {...same} />);
+      expect(renders(sent).at(-1)?.keepTyped).toBe(true);
+      rerender(<CardFrame card={{ ...typed }} cardId={2} {...same} />);
+      expect(renders(sent).at(-1)?.keepTyped).toBeUndefined();
+    });
+
     it("sends an ordinary card exactly what it always did", () => {
       const { sent, fromFrame, rerender } = mount({ autoplay: false });
       fromFrame({ v: 1, type: "ready" });
@@ -640,6 +652,31 @@ describe("a look-only re-render keeps the card's audio (STUDY-CARD-THEME)", () =
     expect(renders(sent).at(-1)?.payload?.lookOnly).toBe(true);
     expect(renders(sent)[0]?.payload?.lookOnly).toBeUndefined();
     expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("an edited card plays again only when its audio on this side changed", () => {
+    const { sent, fromFrame, rerender } = mount({ cardId: 1, theme: "dark" });
+    fromFrame({ v: 1, type: "ready" });
+    const plays = () => renders(sent).at(-1)?.payload?.autoplay;
+    expect(plays()).toBe(true);
+    const base = { side: "question", platform: "mac", theme: "dark", cardId: 1 } as const;
+    const edited = { ...card, questionHtml: "<div>Edited</div>" };
+    rerender(<CardFrame card={edited} {...base} />);
+    expect(renders(sent)).toHaveLength(2);
+    expect(plays()).toBe(false);
+    const heard = { ...edited, questionAvTags: [{ sound: { filename: "new.mp3" } }] };
+    rerender(<CardFrame card={heard} {...base} />);
+    expect(plays()).toBe(true);
+    // The answer side has not been heard yet.
+    rerender(<CardFrame card={heard} {...base} side="answer" />);
+    expect(plays()).toBe(true);
+  });
+
+  it("a card loaded silently ahead plays when it comes up", () => {
+    const { sent, fromFrame, rerender } = mount({ cardId: 1, theme: "dark", autoplay: false });
+    fromFrame({ v: 1, type: "ready" });
+    rerender(<CardFrame card={card} cardId={1} side="question" theme="dark" platform="mac" />);
+    expect(renders(sent).at(-1)?.payload?.autoplay).toBe(true);
   });
 
   it("a new card after a look change autoplays and stops the old speech", () => {

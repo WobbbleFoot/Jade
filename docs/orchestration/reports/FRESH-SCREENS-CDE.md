@@ -53,3 +53,20 @@ The Browse ones ran before a last change to how the table reports its rows on sc
 ## Not run
 The full suites, Playwright, the gates, the real app: GitHub. No Rust changed.
 Skills used from earlier in this session: tdd, react-best-practices.
+
+## Revision 1 (review: seven findings, all right)
+Base: master/BATCH-266 merged. One conflict, `session.ts` `refreshCurrent`: both rules kept, so only what changed is redrawn and a changed card's typed answer is compared with the new text.
+
+1. **Lost update.** One refresh at a time; a change during it is read by one more right after.
+2. **Selection on another card.** Positions count only if they fit every loaded page of the new results; if not, it tries again, twice, then keeps the selection as ids without showing it on rows until it can tell. A row carried through a refresh also keeps the id it was selected with, and every action uses that id, whatever row it is drawn on. If the two ever disagree, the action says the results changed and does nothing. `carryOver` (sorts and own ops), which had the same weakness before this branch, follows the same rules.
+3. **Scroll.** The row at the top of the view stays there and the cursor moves without scrolling. If that row went, the next one left takes its place; if it alone was sorted elsewhere, the view doesn't follow it. Scrolled to the very top, the table stays at the top, so a new first row shows. Done in `ResultsTable`; the shared Table is untouched.
+4. **Study.** While the window has no focus, the redraw waits and happens once when it is back (`study/useOnceFocused.ts`; it also looks every 250 ms, since focus that lands straight in the card's frame sends the window no event). `CardFrame` gets a `cardId`: the same card with other text keeps what was typed in its box and plays its audio again only if that side's audio changed. `session.ts` changed only in the merge; `StudyScreen.tsx` by two lines, `Reviewer.tsx` by one.
+5. `updateNote` and `findAndReplace` count as adding rows when they changed cards.
+6. Many changes make one refresh; while the page is hidden nothing is read, and it catches up once when shown.
+7. No sidebar read for an answer or its undo.
+
+**Also different now:** zooming the card no longer plays its audio again, by the same rule.
+**Not done, from "Missing parts":** a sync still sends no `op_changes` (needs Rust and its own row; sync isn't in v1), and no test runs a long `nid:` list through core's search.
+
+**Evidence, revision 1.** Green: 918 tests (all of `features/browser` and `features/study`, `CardFrame.test.tsx`, `platform/leave.test.tsx`), `tsc` and ESLint clean. Red: eleven things broken one at a time, each turned its own test red (two refreshes at once, positions trusted by the total, the same in `carryOver`, view not following its row, cursor scrolling to itself, reading while hidden, sidebar after an answer, an edit never adding rows, redraw behind the user, audio again, typed text lost). New tests: 10 in `browser/refresh.test.tsx` (4 of them on the scroll position, the plan's missing test), 3 in `CardFrame.test.tsx`; the Study one now covers focus. No existing assertion got weaker.
+Not run: the full suites, Playwright, the gates, the real app (focus between two real windows, and scrolling, which jsdom only imitates).

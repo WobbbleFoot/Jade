@@ -106,6 +106,9 @@ export function claimOps<A extends object>(api: A, own: OwnOps): A {
 /** Ops that can add or remove rows; `cards` says whether this one did. */
 const ROW_OPS: ReadonlySet<unknown> = new Set<Op>([
   "addNote",
+  // An edit can make cards (a new cloze number, a new mask).
+  "updateNote",
+  "findAndReplace",
   "removeNotes",
   "imageOcclusion",
   "import",

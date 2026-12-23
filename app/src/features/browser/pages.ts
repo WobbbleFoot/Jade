@@ -52,6 +52,14 @@ export class ResultPages {
   /** Which cell cache these results use: their own, or the one of the results they replace. */
   readonly cells: number;
 
+  /** These quietly replaced other results (see the constructor). */
+  get quiet(): boolean {
+    return this.cells !== this.generation;
+  }
+
+  /** How many rows further down the row at the top of the view is than in the results before. */
+  movedBy = 0;
+
   /** The pages of rows `start..end`, so replacing the results leaves no gap in the ones on show. */
   async loadRows({ start, end }: RowRange): Promise<void> {
     const last = Math.min(this.pageCount() - 1, Math.floor((end - 1) / PAGE_SIZE));
@@ -104,6 +112,26 @@ export class ResultPages {
       out.push(id);
     }
     return out;
+  }
+
+  /**
+   * Whether `id` at `index` (null: not in the results) fits the pages loaded here. An index asked
+   * for in another command can be from another moment, with the rows in another order.
+   */
+  fits(id: number, index: number | null): boolean {
+    if (index === null) return ![...this.pages.values()].some((ids) => ids.includes(id));
+    const there = this.idAt(index);
+    return there === undefined ? index < (this.total ?? 0) : there === id;
+  }
+
+  /** Whether `order` (every id, unpaged) is the order these pages were loaded in. */
+  isIn(order: readonly number[]): boolean {
+    return (
+      order.length === this.total &&
+      [...this.pages].every(([page, ids]) =>
+        ids.every((id, i) => order[page * PAGE_SIZE + i] === id),
+      )
+    );
   }
 
   /**

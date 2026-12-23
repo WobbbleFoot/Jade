@@ -145,21 +145,18 @@ export function useBrowserTable(
   useEffect(() => {
     shownPages.current = search.state === "ok" ? search.pages : null;
   });
-  const quiet = useRef(0);
   /**
    * The current search run again behind the results on show (a change made elsewhere): the first
    * page and the rows `onShow` are loaded, nothing changes yet. Null when it failed (the results
-   * on show stay) or when a newer search or refresh, which read the change too, overtook it.
+   * on show stay) or when a new search, begun after this and so after the change, came first. One
+   * at a time: two at once would drop the later one's result (`refreshQuietly` sees to it).
    */
   const prepare = async (onShow: RowRange): Promise<ResultPages | null> => {
-    const turn = ++quiet.current;
     const from = generationRef.current;
     const next = new ResultPages(api, queryRef.current, from + 1, shownPages.current);
     const first = await next.loadPage(0);
     if (first.status === "ok") await next.loadRows(onShow);
-    return first.status === "ok" && turn === quiet.current && generationRef.current === from
-      ? next
-      : null;
+    return first.status === "ok" && generationRef.current === from ? next : null;
   };
   /** Shows prepared results as the next generation; false when another search came first. */
   const commit = (next: ResultPages): boolean => {
@@ -371,7 +368,12 @@ export function useRowCache(
   useEffect(() => {
     const before = filled.current;
     filled.current = { key, pages };
-    if (before.key === key && before.pages !== pages) loadRef.current.renew();
+    if (before.key === key && before.pages !== pages) {
+      const { start, end } = lastRange.current;
+      const by = pages?.movedBy ?? 0;
+      lastRange.current = { start: Math.max(0, start + by), end: Math.max(0, end + by) };
+      loadRef.current.renew();
+    }
     loadRef.current.loadRange(lastRange.current);
   }, [key, pages]);
 

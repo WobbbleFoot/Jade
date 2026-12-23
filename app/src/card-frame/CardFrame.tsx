@@ -151,6 +151,9 @@ export function sameRenderedCard(a: RenderedCard, b: RenderedCard): boolean {
   );
 }
 
+const sideAudio = (card: RenderedCard, side: CardSide): string =>
+  JSON.stringify(side === "question" ? card.questionAvTags : card.answerAvTags);
+
 export interface CardFrameHandle {
   replayAudio(): void;
   stopAudio(): void;
@@ -162,6 +165,11 @@ export interface CardFrameHandle {
 
 export interface CardFrameProps {
   card: RenderedCard;
+  /**
+   * Which card this is. The same one drawn with other text (its note was edited) keeps what is typed
+   * in its box, and plays its audio again only if that changed.
+   */
+  cardId?: number | undefined;
   /**
    * Shown on the answer side instead of `card.answerHtml`: the same answer with the typed-answer
    * comparison filled in (STUDY-WIRE). Kept apart so `card` stays the same card at the reveal.
@@ -199,6 +207,7 @@ export interface CardFrameProps {
 
 export function CardFrame({
   card,
+  cardId,
   answerHtml,
   side,
   theme,
@@ -244,6 +253,7 @@ export function CardFrame({
     look,
     userTheme,
     side === "answer" ? answerHtml : undefined,
+    cardId,
   ] as const;
   const [rendering, setRendering] = useState({ seq: 1, inputs });
   if (rendering.inputs.some((v, i) => !Object.is(v, inputs[i])))
@@ -397,13 +407,18 @@ export function CardFrame({
       lastSent.current = null;
       return;
     }
-    const [c, s, t, p, f, a, m, , , filled] = rendering.inputs;
+    const [c, s, t, p, f, a, m, , , filled, id] = rendering.inputs;
     // STUDY-CARD-THEME: a change of look only (theme, accent, contrast, user theme) redraws the
     // same card: its speech keeps going and its audio does not play again.
-    const content = [c, s, p, f, a, m, filled] as const;
+    const content = [c, s, p, f, a, m, filled, id] as const;
     const prev = lastSent.current;
     const lookOnly = prev !== null && content.every((v, i) => Object.is(v, prev[i]));
-    const sameSide = prev !== null && prev[1] === s && sameRenderedCard(prev[0], c);
+    const sameSide =
+      prev !== null &&
+      prev[1] === s &&
+      (sameRenderedCard(prev[0], c) || (id !== undefined && prev[7] === id));
+    // It played when this side came up (`prev[4]`), and nothing about its audio is new.
+    const played = sameSide && prev[4] === true && sideAudio(prev[0], s) === sideAudio(c, s);
     lastSent.current = content;
     // A new card or side silences the previous one's speech.
     if (!lookOnly) handlers.current.engine?.stop();
@@ -414,7 +429,7 @@ export function CardFrame({
         theme: t,
         platform: p,
         fontScale: f,
-        autoplay: a && !lookOnly,
+        autoplay: a && !lookOnly && !played,
         mediaBase: m,
         seq: rendering.seq,
       },
