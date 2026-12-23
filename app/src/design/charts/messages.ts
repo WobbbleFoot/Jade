@@ -43,6 +43,8 @@ export interface ChartMessages {
   noData: string;
   notAvailable: string;
   formatNumber: (n: number) => string;
+  /** Short form for the ticks of an axis of large numbers ("10K", "1.5M"). */
+  formatCompact: (n: number) => string;
   formatPercent: (ratio: number) => string;
   formatDate: (d: Date) => string;
   seriesSummary: (title: string, s: SeriesSummary) => string;
@@ -105,7 +107,14 @@ export function formatTag(app: string, system: string): string {
  */
 const formatters = new Map<
   string,
-  { number: Intl.NumberFormat; percent: Intl.NumberFormat; date: Intl.DateTimeFormat }
+  {
+    tag: string;
+    number: Intl.NumberFormat;
+    /** Made on first use: most charts never need it. */
+    compact?: Intl.NumberFormat;
+    percent: Intl.NumberFormat;
+    date: Intl.DateTimeFormat;
+  }
 >();
 /** Test hook: forgets the cached formatters and the resolved system locale. */
 export function resetFormatCache(): void {
@@ -120,6 +129,7 @@ function intl() {
   if (!f) {
     const tag = formatTag(app, system);
     f = {
+      tag,
       number: new Intl.NumberFormat(tag, { maximumFractionDigits: 1 }),
       percent: new Intl.NumberFormat(tag, { style: "percent", maximumFractionDigits: 1 }),
       date: new Intl.DateTimeFormat(tag, {
@@ -134,6 +144,13 @@ function intl() {
   return f;
 }
 const NUMBER = { format: (n: number) => intl().number.format(n) };
+const COMPACT = {
+  format: (n: number) => {
+    const f = intl();
+    f.compact ??= new Intl.NumberFormat(f.tag, { notation: "compact" });
+    return f.compact.format(n);
+  },
+};
 const PERCENT = { format: (n: number) => intl().percent.format(n) };
 const DATE = { format: (d: Date) => intl().date.format(d) };
 
@@ -145,6 +162,7 @@ export const DEFAULT_CHART_MESSAGES: ChartMessages = {
   noData: "No data",
   notAvailable: "—",
   formatNumber: (n) => NUMBER.format(n),
+  formatCompact: (n) => COMPACT.format(n),
   formatPercent: (r) => PERCENT.format(r),
   formatDate: (d) => DATE.format(d),
   seriesSummary: (title, s) =>

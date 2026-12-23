@@ -132,6 +132,49 @@ describe("BarChart", () => {
   });
 });
 
+describe("y axis tick labels", () => {
+  const ticks = (container: HTMLElement) =>
+    [...(container.querySelector("svg > g")?.querySelectorAll("text") ?? [])].map(
+      (t) => t.textContent,
+    );
+  const one = (value: number): ChartDatum[] => [{ key: "a", label: "Mon", values: [value] }];
+
+  it("shows whole cards on a small or empty count chart (R4-6)", () => {
+    const { container, rerender } = render(<BarChart title="Added" data={[]} />);
+    expect(ticks(container)).toEqual(["0", "1"]);
+    rerender(<Histogram title="Added" data={one(2)} />);
+    expect(ticks(container)).toEqual(["0", "1", "2"]);
+    // An average or a time is a fraction: its axis keeps the steps between.
+    rerender(<LineChart title="Average" data={one(0.9)} />);
+    expect(ticks(container)).toEqual(["0", "0.2", "0.4", "0.6", "0.8", "1"]);
+  });
+
+  it("shortens an axis that reaches 10,000; tooltip, table and summary stay full (R4-2)", async () => {
+    const user = userEvent.setup();
+    const { container, rerender } = render(<BarChart title="Answers" data={one(1_340_000)} />);
+    expect(ticks(container)).toEqual(["0", "500K", "1M", "1.5M"]);
+    expect(screen.getByRole("figure")).toHaveAccessibleDescription(
+      "Answers: 1,340,000 in total across 1 points. Highest: Mon, 1,340,000.",
+    );
+    expect(screen.getByRole("cell")).toHaveTextContent(/^1,340,000$/);
+    focusPlot("Answers");
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByTestId("chart-tooltip")).toHaveTextContent("1,340,000");
+
+    rerender(<BarChart title="Answers" data={one(10_000)} />);
+    expect(ticks(container)).toEqual(["0", "2K", "4K", "6K", "8K", "10K"]);
+    rerender(<BarChart title="Answers" data={one(8_000)} />);
+    expect(ticks(container)).toEqual(["0", "2,000", "4,000", "6,000", "8,000"]);
+  });
+
+  it("leaves a caller's own value format alone (R4-2)", () => {
+    const { container } = render(
+      <BarChart title="Time" data={one(20_000)} formatValue={(n) => `${String(n)} min`} />,
+    );
+    expect(ticks(container).at(-1)).toBe("20000 min");
+  });
+});
+
 describe("Histogram and LineChart", () => {
   it("histogram has one series, no legend and no total column", () => {
     render(
