@@ -172,4 +172,70 @@ describe("the Edit Note sheet", { timeout: 30_000 }, () => {
       }
     },
   );
+
+  /** Saves are held until `finish`; `sent` lists the first field of each. */
+  function gatedSaves() {
+    const waiting: (() => void)[] = [];
+    const sent: string[] = [];
+    const notesUpdate: EditNoteApi["notesUpdate"] = async (...args) => {
+      sent.push(args[0].fields[0] ?? "");
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      return commands.notesUpdate(...args);
+    };
+    const finish = () =>
+      act(async () => {
+        waiting.shift()?.();
+        for (let i = 0; i < 30; i += 1) await Promise.resolve();
+      });
+    return { notesUpdate, sent, finish };
+  }
+
+  it("text typed during a save stays in the sheet, unsaved, and the next Save saves it", async () => {
+    const g = gatedSaves();
+    const onClose = renderSheet({ notesUpdate: g.notesUpdate });
+    await type("first");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const box = screen.getByRole<HTMLElement & { editor?: Editor }>("textbox", { name: "Front" });
+    act(() => {
+      box.editor?.chain().focus().selectAll().insertContent("second").run();
+    });
+    await g.finish();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Front" })).toHaveTextContent("second");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await g.finish();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(g.sent.map((html) => html.replace(/<[^>]*>/g, ""))).toEqual(["first", "second"]);
+  });
+
+  it("a close that waited for the save asks about the text typed during it", async () => {
+    const g = gatedSaves();
+    renderSheet({ notesUpdate: g.notesUpdate });
+    await type("first");
+    await held();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const box = screen.getByRole<HTMLElement & { editor?: Editor }>("textbox", { name: "Front" });
+    act(() => {
+      box.editor?.chain().focus().selectAll().insertContent("second").run();
+    });
+    await closeWindow();
+    await g.finish();
+    await question();
+    expect(win.closed).toBe(false);
+    await answer("Keep Editing");
+    expect(screen.getByRole("textbox", { name: "Front" })).toHaveTextContent("second");
+  });
+
+  it("Ctrl+Enter in the question doesn't save the note behind it", async () => {
+    const notesUpdate = vi.fn(commands.notesUpdate);
+    renderSheet({ notesUpdate });
+    await type("mine");
+    await held();
+    await closeWindow();
+    await question();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(notesUpdate).not.toHaveBeenCalled();
+    expect(win.closed).toBe(false);
+  });
 });

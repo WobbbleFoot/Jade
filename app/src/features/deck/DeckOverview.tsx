@@ -54,6 +54,7 @@ import {
   waitOf,
 } from "./model";
 import { STRINGS } from "./strings";
+import { readCurrentDeck } from "../../app-frame/current-deck";
 import { useScreenReady } from "../../app-frame/ScreenReady";
 
 export interface DeckOverviewProps {
@@ -61,8 +62,11 @@ export interface DeckOverviewProps {
   api?: DeckApi | undefined;
   /** Filtered-deck and Custom Study commands (tests, gallery). */
   filteredApi?: FilteredApi | undefined;
-  /** Start studying the deck (it is already current). Default: dispatch `studyNow`. */
-  onStudy?: ((id: DeckId) => void) | undefined;
+  /**
+   * Start studying the current deck: its id (this deck, or the session Custom Study built), nothing
+   * when it can't be read. Default: dispatch `studyNow`.
+   */
+  onStudy?: ((id?: DeckId) => void) | undefined;
   /** Go back (history). Default: dispatch `goDecks`. */
   onBack?: (() => void) | undefined;
   /** Where `onBack` returns, for its label: Today, Decks (default; also with nothing to go back
@@ -169,16 +173,23 @@ export function DeckOverview({
 
   const dispatch = useCallback((a: MenuAction) => bus.dispatch(a, "program"), [bus]);
 
+  const startStudy = useCallback(
+    (id?: DeckId) => {
+      requestStudyScope("currentDeck");
+      if (onStudy) onStudy(id);
+      else dispatch("studyNow");
+    },
+    [onStudy, dispatch],
+  );
+
   const study = useCallback(async () => {
     const r = await api.decksSetCurrent(deckId);
     if (r.status === "error") {
       toast.show({ title: STRINGS.studyFailed, kind: "error" });
       return;
     }
-    requestStudyScope("currentDeck");
-    if (onStudy) onStudy(deckId);
-    else dispatch("studyNow");
-  }, [api, deckId, onStudy, dispatch]);
+    startStudy(deckId);
+  }, [api, deckId, startStudy]);
 
   const current = async (action: MenuAction) => {
     const r = await api.decksSetCurrent(deckId);
@@ -548,7 +559,11 @@ export function DeckOverview({
         deckId={deckId}
         api={filteredApi}
         onApplied={(built) => {
-          if (built) dispatch("studyNow");
+          // Core made the session deck it built the current one: study that, not this page's deck.
+          if (built)
+            void readCurrentDeck().then((id) => {
+              startStudy(id ?? undefined);
+            });
           else void reload();
         }}
       />

@@ -6,6 +6,7 @@
  */
 import { type ReactNode, useEffect, useRef } from "react";
 import { Button } from "../../design/primitives/Button";
+import type { AppError } from "../../ipc/bindings";
 import { JobProgress, Problem } from "../import/shared";
 import { ErrorView } from "./shared";
 import { STRINGS } from "./strings";
@@ -33,6 +34,7 @@ export function JobBody({
   phase,
   onCancel,
   onRetry,
+  errorBody,
   cancelled,
 }: {
   job: JobState<unknown>;
@@ -43,6 +45,8 @@ export function JobBody({
   /** Omitted when a cancel could leave the work half done. */
   onCancel?: (() => void) | undefined;
   onRetry: () => void;
+  /** A sentence for an error the tool knows; `undefined` for the general one. */
+  errorBody?: (error: AppError) => string | undefined;
   cancelled: { title: string; body: string };
 }): ReactNode {
   if (job.state === "running" || (job.state === "idle" && auto)) {
@@ -56,7 +60,9 @@ export function JobBody({
       />
     );
   }
-  if (job.state === "error") return <ErrorView error={job.error} onRetry={onRetry} />;
+  if (job.state === "error") {
+    return <ErrorView error={job.error} body={errorBody?.(job.error)} onRetry={onRetry} />;
+  }
   if (job.state === "cancelled") {
     return (
       <Problem

@@ -75,6 +75,10 @@ export const STRINGS = {
     title: t("filtered.custom.title"),
     description: t("filtered.custom.description"),
     loadFailed: t("filtered.custom.loadFailed"),
+    normalDeckRequired: {
+      title: t("filtered.custom.normalDeckRequired.title"),
+      description: t("filtered.custom.normalDeckRequired.description"),
+    },
     kinds: {
       newLimit: t("filtered.custom.kinds.newLimit"),
       reviewLimit: t("filtered.custom.kinds.reviewLimit"),

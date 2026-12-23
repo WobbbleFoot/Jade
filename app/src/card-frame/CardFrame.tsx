@@ -18,6 +18,7 @@ import {
   type FrameToHost,
   type HostToFrame,
   type RenderPayload,
+  hasTypeBox,
   parseFrameMessage,
   sanitizeCardColors,
 } from "./protocol";
@@ -125,10 +126,11 @@ export function buildRenderPayload(
     mediaBase: string;
     seq: number;
   },
+  answerHtml = card.answerHtml,
 ): RenderPayload {
   return {
     html:
-      (side === "question" ? card.questionHtml : card.answerHtml) +
+      (side === "question" ? card.questionHtml : answerHtml) +
       (card.empty ? emptyCardHtml(card.empty) : ""),
     css: card.css,
     side,
@@ -154,10 +156,17 @@ export interface CardFrameHandle {
   stopAudio(): void;
   /** Tell the frame a host-side TTS utterance finished (P12.05). */
   ttsDone(): void;
+  /** Move focus into the frame and onto the question's type-in box (STUDY-WIRE). */
+  focusTypeBox(): void;
 }
 
 export interface CardFrameProps {
   card: RenderedCard;
+  /**
+   * Shown on the answer side instead of `card.answerHtml`: the same answer with the typed-answer
+   * comparison filled in (STUDY-WIRE). Kept apart so `card` stays the same card at the reveal.
+   */
+  answerHtml?: string | undefined;
   side: CardSide;
   theme: CardTheme;
   platform: CardPlatform;
@@ -173,6 +182,7 @@ export interface CardFrameProps {
    * size). Until then the frame shows nothing of a previous card: hosts keep their placeholder.
    */
   onDrawn?: (card: RenderedCard) => void;
+  /** `submit`: a real ↩ in the box, never one a card script sent. */
   onTypeAnswer?: (value: string, submit: boolean) => void;
   /** Already scheme-checked; the app must still confirm before opening (ADR-0006). */
   onLinkOpen?: (url: string) => void;
@@ -189,6 +199,7 @@ export interface CardFrameProps {
 
 export function CardFrame({
   card,
+  answerHtml,
   side,
   theme,
   platform,
@@ -232,13 +243,14 @@ export function CardFrame({
     mediaBase,
     look,
     userTheme,
+    side === "answer" ? answerHtml : undefined,
   ] as const;
   const [rendering, setRendering] = useState({ seq: 1, inputs });
   if (rendering.inputs.some((v, i) => !Object.is(v, inputs[i])))
     setRendering({ seq: rendering.seq + 1, inputs });
   const seqRef = useRef(rendering.seq);
   // What the frame was last sent apart from its look (card, side, platform, zoom, autoplay, media).
-  const lastSent = useRef<readonly unknown[] | null>(null);
+  const lastSent = useRef<readonly [RenderedCard, CardSide, ...unknown[]] | null>(null);
   const keyPort = useRef<MessagePort | null>(null);
   // F4 hardening: the frame sends `ready` exactly once per load. A second one means card JS
   // reloaded or navigated the frame, so it is treated as compromised: blanked, ignored, and the
@@ -281,6 +293,11 @@ export function CardFrame({
     ttsDone: () => {
       send({ v: 1, type: "audio:ttsDone" });
     },
+    focusTypeBox: () => {
+      // The element first: a frame may not take the focus from its host by itself.
+      iframe.current?.focus({ preventScroll: true });
+      send({ v: 1, type: "focus" });
+    },
   }));
 
   useEffect(() => {
@@ -320,6 +337,9 @@ export function CardFrame({
             port.onmessage = (e: MessageEvent) => {
               const m = parseFrameMessage(e.data);
               if (m?.type === "key") handlers.current.onKey?.(m);
+              // T1: a real ↩ in the type-in box.
+              else if (m?.type === "typeAnswer" && m.submit)
+                handlers.current.onTypeAnswer?.(m.value, true);
             };
           }
           setBooted(true);
@@ -337,7 +357,8 @@ export function CardFrame({
           h.onHeight?.(msg.height, msg.answerTop);
           break;
         case "typeAnswer":
-          h.onTypeAnswer?.(msg.value, msg.submit);
+          // T1: `submit` here is forgeable by card JS, like `key`: only the text is taken.
+          h.onTypeAnswer?.(msg.value, false);
           break;
         case "link:open":
           h.onLinkOpen?.(msg.url);
@@ -376,27 +397,35 @@ export function CardFrame({
       lastSent.current = null;
       return;
     }
-    const [c, s, t, p, f, a, m] = rendering.inputs;
+    const [c, s, t, p, f, a, m, , , filled] = rendering.inputs;
     // STUDY-CARD-THEME: a change of look only (theme, accent, contrast, user theme) redraws the
     // same card: its speech keeps going and its audio does not play again.
-    const content = [c, s, p, f, a, m] as const;
+    const content = [c, s, p, f, a, m, filled] as const;
     const prev = lastSent.current;
     const lookOnly = prev !== null && content.every((v, i) => Object.is(v, prev[i]));
+    const sameSide = prev !== null && prev[1] === s && sameRenderedCard(prev[0], c);
     lastSent.current = content;
     // A new card or side silences the previous one's speech.
     if (!lookOnly) handlers.current.engine?.stop();
-    const payload = buildRenderPayload(c, s, {
-      theme: t,
-      platform: p,
-      fontScale: f,
-      autoplay: a && !lookOnly,
-      mediaBase: m,
-      seq: rendering.seq,
-    });
+    const payload = buildRenderPayload(
+      c,
+      s,
+      {
+        theme: t,
+        platform: p,
+        fontScale: f,
+        autoplay: a && !lookOnly,
+        mediaBase: m,
+        seq: rendering.seq,
+      },
+      filled,
+    );
     // Read here, after ThemeProvider's layout effect has put the new theme on <html>.
     const colors = appCardColors();
     if (colors) payload.colors = colors;
     if (lookOnly) payload.lookOnly = true;
+    // Only a question with a box has something to keep (STUDY-WIRE).
+    if (sameSide && s === "question" && hasTypeBox(c)) payload.keepTyped = true;
     iframe.current?.contentWindow?.postMessage({ v: 1, type: "render", payload }, "*");
   }, [booted, rendering]);
 

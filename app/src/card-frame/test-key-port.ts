@@ -19,7 +19,7 @@ export function connectKeyPort(iframe: HTMLIFrameElement | null | undefined) {
   act(() => {
     window.dispatchEvent(ready);
   });
-  return (key: string, mods: { ctrlKey?: boolean; code?: string } = {}) => {
+  const press = (key: string, mods: { ctrlKey?: boolean; code?: string } = {}) => {
     act(() => {
       port.onmessage?.({
         data: {
@@ -36,6 +36,13 @@ export function connectKeyPort(iframe: HTMLIFrameElement | null | undefined) {
       });
     });
   };
+  /** A real ↩ in the type-in box (T1): it comes on the port as well. */
+  const submit = (value: string) => {
+    act(() => {
+      port.onmessage?.({ data: { v: 1, type: "typeAnswer", value, submit: true } });
+    });
+  };
+  return Object.assign(press, { submit });
 }
 
 /** What card JS can do: post a `key` message on the window, which the host must ignore. */

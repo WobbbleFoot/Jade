@@ -459,6 +459,7 @@ impl Collection {
         let invalid = || AppError::io("the downloaded collection is damaged");
         let mut col = crate::collection::CollectionBuilder::new(tmp)
             .clock(self.clock.clone())
+            .create(false)
             .build()
             .map_err(|_| invalid())?;
         if !col.sync_integrity_ok()? {
@@ -578,6 +579,19 @@ mod tests {
             })
             .is_ok()
         );
+    }
+
+    // DAMAGED-WAY-OUT: it would replace the user's collection with an empty one.
+    #[test]
+    fn an_empty_download_is_damaged_not_a_new_collection() {
+        let col = Collection::new_in_memory(crate::time::FixedClock::at_secs(1_000_000)).unwrap();
+        let tmp = std::env::temp_dir().join(format!("jade-download-{}.tmp", std::process::id()));
+        std::fs::write(&tmp, "").unwrap();
+        let checked = col.prepare_download(&tmp);
+        let size = std::fs::metadata(&tmp).unwrap().len();
+        std::fs::remove_file(&tmp).unwrap();
+        assert!(checked.is_err_and(|err| err.message.contains("damaged")));
+        assert_eq!(size, 0);
     }
 
     #[test]

@@ -1,0 +1,462 @@
+//! A damaged or missing collection is never touched or replaced (DAMAGED-WAY-OUT A), and
+//! switching, renaming and quitting survive failures (C). Each kind of damage at the SQLite level
+//! is in core's `storage/open_data_safety.rs`; here it is what a launch and the user meet.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use jade_core::backup::list_backups;
+use jade_core::notetype::StockNotetypeKind;
+use jade_core::time::{FixedClock, TimestampMillis};
+use jade_core::{AppError, AppErrorKind};
+
+use super::store::{BACKUP_DIR, INDEX_FILE, tests::TempDir};
+use super::{AppState, DEFAULT_PROFILE, ProfileStore};
+
+/// Starts the app over `dir` (nothing opened yet).
+fn launch(dir: &TempDir) -> AppState {
+    let clock = FixedClock::new(TimestampMillis(1_700_000_000_000));
+    AppState::new(ProfileStore::new(dir.path()).unwrap(), Arc::new(clock))
+}
+
+fn folder(dir: &TempDir, name: &str) -> PathBuf {
+    dir.path().join("profiles").join(name)
+}
+
+fn add_notes(st: &AppState, count: usize) {
+    st.with_col_blocking(|col| {
+        let basic = col.stock_notetype(StockNotetypeKind::Basic)?.name;
+        let id = col.get_notetype_by_name(&basic)?.unwrap().id;
+        let deck = col.add_deck("Mine")?.output;
+        for i in 0..count {
+            let mut note = col.new_note(id)?;
+            note.fields = vec![format!("Front {i}"), "The answer".repeat(20)];
+            col.add_note(&mut note, deck)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn has_deck(st: &AppState) -> bool {
+    st.with_col_blocking(|col| Ok(col.get_deck_by_name("Mine")?.is_some()))
+        .unwrap()
+}
+
+/// A profile that was used and closed: notes, one backup, listed in `profiles.json`.
+fn used_profile(tag: &str) -> TempDir {
+    let dir = TempDir::new(tag);
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    add_notes(&st, 200);
+    st.close().unwrap();
+    let backups = folder(&dir, DEFAULT_PROFILE).join(BACKUP_DIR);
+    assert_eq!(list_backups(&backups).unwrap().len(), 1);
+    dir
+}
+
+/// Every file of a profile and its bytes, except `-shm` (no data) and our lock file.
+fn files(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            out.extend(files(&path));
+        } else if !name.ends_with("-shm") && name != super::lock::LOCK_FILE {
+            out.insert(path.clone(), std::fs::read(&path).unwrap());
+        }
+    }
+    out
+}
+
+fn reason(err: &AppError) -> &str {
+    let details = err.details.as_ref();
+    details
+        .and_then(|d| d["reason"].as_str())
+        .unwrap_or("none given")
+}
+
+#[test]
+fn a_used_profile_is_never_replaced_by_a_new_collection() {
+    type Damage = (&'static str, &'static str, fn(&Path));
+    let cases: [Damage; 6] = [
+        ("missing", "missing", |db| {
+            std::fs::remove_file(db).unwrap();
+        }),
+        ("0 bytes", "missing", |db| std::fs::write(db, "").unwrap()),
+        ("0 bytes with a -wal", "missing", |db| {
+            std::fs::write(db, "").unwrap();
+            std::fs::write(db.with_file_name("collection.db-wal"), "rows").unwrap();
+        }),
+        ("zeroed header", "damaged", |db| {
+            let mut bytes = std::fs::read(db).unwrap();
+            bytes[..100].fill(0);
+            std::fs::write(db, bytes).unwrap();
+        }),
+        ("truncated to half", "damaged", |db| {
+            let bytes = std::fs::read(db).unwrap();
+            std::fs::write(db, &bytes[..bytes.len() / 2]).unwrap();
+        }),
+        ("text file", "damaged", |db| {
+            std::fs::write(db, "Not a database.").unwrap();
+        }),
+    ];
+    let mut found = Vec::new();
+    for (name, expected, damage) in cases {
+        let dir = used_profile("damaged");
+        let profile = folder(&dir, DEFAULT_PROFILE);
+        let db = profile.join("collection.db");
+        let good = std::fs::read(&db).unwrap();
+        damage(&db);
+        let before = files(&profile);
+
+        let st = launch(&dir);
+        // The launch, and "Open" pressed again in the Profiles sheet.
+        for attempt in [st.open_on_launch().map(|_| ()), st.open(DEFAULT_PROFILE)] {
+            match attempt {
+                Ok(()) => found.push(format!("{name}: opened")),
+                Err(err) if reason(&err) != expected => {
+                    found.push(format!("{name}: {} ({})", reason(&err), err.message));
+                }
+                Err(_) => {}
+            }
+        }
+        // Quit, which backs up whatever is open.
+        st.close().unwrap();
+        if files(&profile) != before {
+            let now: Vec<_> = files(&profile)
+                .into_iter()
+                .map(|(path, bytes)| (path.file_name().unwrap().to_owned(), bytes.len()))
+                .collect();
+            found.push(format!("{name}: the profile's files changed: {now:?}"));
+        }
+
+        // Putting the good file back by hand is all it takes.
+        let _ = std::fs::remove_file(profile.join("collection.db-wal"));
+        std::fs::write(&db, good).unwrap();
+        let st = launch(&dir);
+        st.open_on_launch().unwrap();
+        if !has_deck(&st) {
+            found.push(format!("{name}: the notes are gone"));
+        }
+    }
+    assert!(found.is_empty(), "\n{}", found.join("\n"));
+}
+
+// One sign of use is enough: the index can be lost, and backups can be deleted.
+#[test]
+fn either_the_index_or_the_backups_show_a_profile_was_used() {
+    for gone in [BACKUP_DIR, INDEX_FILE] {
+        let dir = used_profile("evidence");
+        let profile = folder(&dir, DEFAULT_PROFILE);
+        std::fs::remove_file(profile.join("collection.db")).unwrap();
+        if gone == BACKUP_DIR {
+            std::fs::remove_dir_all(profile.join(BACKUP_DIR)).unwrap();
+        } else {
+            std::fs::remove_file(dir.path().join(INDEX_FILE)).unwrap();
+        }
+        let err = launch(&dir).open_on_launch().expect_err(gone);
+        assert_eq!(reason(&err), "missing", "without {gone}");
+        assert!(!profile.join("collection.db").exists());
+    }
+}
+
+#[test]
+fn a_new_profile_still_opens() {
+    // A clean machine.
+    let dir = TempDir::new("new-profile");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    // A profile made in the sheet.
+    st.create("Second").unwrap();
+    st.open("Second").unwrap();
+    st.close().unwrap();
+    drop(st);
+
+    // Both folders thrown away by hand, and the user makes them again: the index still lists
+    // them as opened.
+    std::fs::remove_dir_all(dir.path().join("profiles")).unwrap();
+    let st = launch(&dir);
+    st.create(DEFAULT_PROFILE).unwrap();
+    st.open(DEFAULT_PROFILE).unwrap();
+    st.create("Third").unwrap();
+    st.rename("Third", "Second").unwrap();
+    st.open("Second").unwrap();
+    st.close().unwrap();
+
+    // A first launch that stopped right after SQLite made the file.
+    let dir = TempDir::new("new-profile");
+    let st = launch(&dir);
+    st.create(DEFAULT_PROFILE).unwrap();
+    std::fs::write(folder(&dir, DEFAULT_PROFILE).join("collection.db"), "").unwrap();
+    st.open_on_launch().unwrap();
+}
+
+#[test]
+fn a_profile_open_elsewhere_says_so() {
+    let dir = used_profile("elsewhere");
+    let first = launch(&dir);
+    first.open_on_launch().unwrap();
+    let err = launch(&dir).open_on_launch().unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Conflict);
+    assert_eq!(reason(&err), "inUse");
+}
+
+// A restore will look for the damaged file, and its backups, where they are.
+#[test]
+fn the_profile_that_failed_to_open_is_not_moved_or_deleted() {
+    let dir = used_profile("failed");
+    let profile = folder(&dir, DEFAULT_PROFILE);
+    std::fs::write(profile.join("collection.db"), "Not a database.").unwrap();
+    let before = files(&profile);
+    let st = launch(&dir);
+    st.open_on_launch().unwrap_err();
+    for refused in [
+        st.remove(DEFAULT_PROFILE),
+        st.rename(DEFAULT_PROFILE, "Elsewhere"),
+    ] {
+        assert_eq!(refused.unwrap_err().kind, AppErrorKind::Conflict);
+    }
+    assert_eq!(files(&profile), before);
+    // With another profile open it is one like any other.
+    st.create("Fresh").unwrap();
+    st.open("Fresh").unwrap();
+    st.remove(DEFAULT_PROFILE).unwrap();
+}
+
+/// Makes every backup of `name` fail: its folder can't be created.
+fn block_backups(dir: &TempDir, name: &str) {
+    let backups = folder(dir, name).join(BACKUP_DIR);
+    let _ = std::fs::remove_dir_all(&backups);
+    std::fs::write(backups, "in the way").unwrap();
+}
+
+fn undo_is_there(st: &AppState) -> bool {
+    st.with_col_blocking(|col| Ok(col.undo_status().undo.is_some()))
+        .unwrap()
+}
+
+#[test]
+fn a_failed_backup_does_not_stop_a_quit() {
+    let dir = TempDir::new("quit");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    add_notes(&st, 5);
+    block_backups(&dir, DEFAULT_PROFILE);
+    st.close().unwrap();
+    // The final checkpoint ran, the lock is free and the notes are there.
+    let wal = folder(&dir, DEFAULT_PROFILE).join("collection.db-wal");
+    assert!(!wal.exists());
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    assert!(has_deck(&st));
+}
+
+#[test]
+fn a_failed_backup_does_not_stop_a_switch_or_a_rename() {
+    let dir = TempDir::new("switch");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Second").unwrap();
+    add_notes(&st, 5);
+    block_backups(&dir, DEFAULT_PROFILE);
+
+    st.rename(DEFAULT_PROFILE, "Main").unwrap();
+    assert_eq!(st.current().unwrap().as_deref(), Some("Main"));
+    assert!(has_deck(&st));
+
+    st.open("Second").unwrap();
+    assert_eq!(st.current().unwrap().as_deref(), Some("Second"));
+    // The first one was closed: its lock is free and its notes are saved.
+    let other = launch(&dir);
+    other.open("Main").unwrap();
+    assert!(has_deck(&other));
+}
+
+// A page of notes nobody has read yet is damaged: the collection opens, its backup fails.
+#[test]
+fn an_open_collection_that_cannot_be_backed_up_keeps_its_old_backups() {
+    let dir = used_profile("broken-notes");
+    let profile = folder(&dir, DEFAULT_PROFILE);
+    let db = profile.join("collection.db");
+    let mut bytes = std::fs::read(&db).unwrap();
+    let text = b"The answerThe answer";
+    let at = bytes.windows(text.len()).position(|w| w == text).unwrap();
+    let page = at / 4096 * 4096;
+    bytes[page..page + 4096].fill(0xA5);
+    std::fs::write(&db, bytes).unwrap();
+    let backups = files(&profile.join(BACKUP_DIR));
+
+    let clock = FixedClock::new(TimestampMillis(1_700_100_000_000));
+    let st = AppState::new(ProfileStore::new(dir.path()).unwrap(), Arc::new(clock));
+    st.open_on_launch().unwrap();
+    st.with_col_blocking(|col| col.add_deck("Later").map(|_| ()))
+        .unwrap();
+    st.with_profile_blocking(|_, folder, col| col.maybe_backup(folder, false))
+        .expect_err("the page can't be read");
+    st.create("Second").unwrap();
+    st.open("Second").unwrap();
+    assert_eq!(files(&profile.join(BACKUP_DIR)), backups);
+}
+
+#[test]
+fn a_profile_that_cannot_be_opened_leaves_the_current_one_open() {
+    let dir = used_profile("switch-damaged");
+    let st = launch(&dir);
+    st.create("Second").unwrap();
+    st.open("Second").unwrap();
+    add_notes(&st, 5);
+    let damaged = folder(&dir, DEFAULT_PROFILE);
+    std::fs::write(damaged.join("collection.db"), "Not a database.").unwrap();
+    let before = files(&damaged);
+
+    let err = st.open(DEFAULT_PROFILE).unwrap_err();
+    assert_eq!(reason(&err), "damaged");
+    assert_eq!(st.current().unwrap().as_deref(), Some("Second"));
+    // It was never closed: Undo still has its history.
+    assert!(undo_is_there(&st));
+    assert_eq!(files(&damaged), before);
+    // Next time the app opens the one that worked.
+    st.close().unwrap();
+    assert_eq!(launch(&dir).open_on_launch().unwrap(), "Second");
+}
+
+#[test]
+fn a_refused_rename_leaves_the_profile_open() {
+    let dir = TempDir::new("rename");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Taken").unwrap();
+    add_notes(&st, 5);
+    for bad in ["Taken", "a/b", ""] {
+        st.rename(DEFAULT_PROFILE, bad).unwrap_err();
+        assert_eq!(st.current().unwrap().as_deref(), Some(DEFAULT_PROFILE));
+        assert!(undo_is_there(&st), "closed and reopened for {bad:?}");
+    }
+}
+
+// A folder that was only moved, or a disk that isn't mounted: a launch is not the user starting over.
+#[test]
+fn a_used_profile_whose_folder_is_gone_is_not_made_anew() {
+    for others in [false, true] {
+        let dir = used_profile("folder-gone");
+        if others {
+            launch(&dir).create("Other").unwrap();
+        }
+        let away = dir.path().join("moved away");
+        std::fs::rename(folder(&dir, DEFAULT_PROFILE), &away).unwrap();
+        let index = std::fs::read(dir.path().join(INDEX_FILE)).unwrap();
+
+        for _ in 0..2 {
+            let st = launch(&dir);
+            let err = st.open_on_launch().unwrap_err();
+            assert_eq!(reason(&err), "missing", "{}", err.message);
+            assert_eq!(st.current().unwrap(), None);
+        }
+        assert!(!folder(&dir, DEFAULT_PROFILE).exists());
+        assert_eq!(std::fs::read(dir.path().join(INDEX_FILE)).unwrap(), index);
+
+        std::fs::rename(&away, folder(&dir, DEFAULT_PROFILE)).unwrap();
+        let st = launch(&dir);
+        assert_eq!(st.open_on_launch().unwrap(), DEFAULT_PROFILE);
+        assert!(has_deck(&st));
+    }
+}
+
+#[test]
+fn a_profile_is_removed_whole_or_not_at_all() {
+    let dir = used_profile("removed");
+    let st = launch(&dir);
+    st.create("Second").unwrap();
+    st.open("Second").unwrap();
+    let profiles = dir.path().join("profiles");
+    let entries = || {
+        let mut names: Vec<_> = std::fs::read_dir(&profiles)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+
+    // Nothing is half removed: with an index that can't be written the profile stays.
+    let blocker = dir.path().join(format!("{INDEX_FILE}.tmp"));
+    std::fs::create_dir(&blocker).unwrap();
+    st.remove(DEFAULT_PROFILE).unwrap_err();
+    assert_eq!(entries(), ["Second", DEFAULT_PROFILE]);
+    std::fs::remove_dir(&blocker).unwrap();
+
+    st.remove(DEFAULT_PROFILE).unwrap();
+    assert_eq!(entries(), ["Second"]);
+}
+
+// Core tries a file with a `-journal` on a copy first; a killed start leaves that copy.
+#[test]
+fn an_old_trial_copy_is_deleted() {
+    let dir = used_profile("trial-copy");
+    let profile = folder(&dir, DEFAULT_PROFILE);
+    let old = profile.join("collection.db.check-123");
+    std::fs::create_dir(&old).unwrap();
+    std::fs::write(old.join("collection.db"), "a copy").unwrap();
+    std::fs::write(profile.join("collection.db.check-list.txt"), "not ours").unwrap();
+    launch(&dir).open_on_launch().unwrap();
+    assert!(!old.exists());
+    assert!(profile.join("collection.db.check-list.txt").exists());
+}
+
+// Failing to write `profiles.json` never closes the profile. A rename it can't record is undone:
+// the next start would look for the old name.
+#[test]
+fn an_unwritable_index_does_not_close_the_profile() {
+    let dir = TempDir::new("index");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Second").unwrap();
+    add_notes(&st, 5);
+    std::fs::create_dir(dir.path().join(format!("{INDEX_FILE}.tmp"))).unwrap();
+
+    st.rename(DEFAULT_PROFILE, "Main").unwrap_err();
+    assert_eq!(st.current().unwrap().as_deref(), Some(DEFAULT_PROFILE));
+    assert!(has_deck(&st));
+    assert!(!folder(&dir, "Main").exists());
+    st.open("Second").unwrap();
+    assert_eq!(st.current().unwrap().as_deref(), Some("Second"));
+}
+
+// "user" → "User" goes through a temporary name, which the profile list hides.
+#[test]
+fn a_failed_case_rename_puts_the_folder_back() {
+    let dir = TempDir::new("case");
+    let st = launch(&dir);
+    st.create("user").unwrap();
+    st.open("user").unwrap();
+    add_notes(&st, 5);
+    // A file, so not a profile. On macOS and Windows this is the same name and nothing is written.
+    let _ = std::fs::write(folder(&dir, "User"), "in the way");
+    if folder(&dir, "user").is_dir() && folder(&dir, "User").is_file() {
+        st.rename("user", "User").unwrap_err();
+        assert_eq!(st.current().unwrap().as_deref(), Some("user"));
+        assert!(has_deck(&st));
+    }
+}
+
+#[test]
+fn a_delete_that_was_cut_off_is_finished_at_the_next_start() {
+    let dir = used_profile("cut-off");
+    let store = ProfileStore::new(dir.path()).unwrap();
+    store.create("Second").unwrap();
+    let hidden = store.remove(DEFAULT_PROFILE).unwrap();
+    assert!(hidden.join("collection.db").exists());
+    let names: Vec<_> = store.list().unwrap().into_iter().map(|p| p.name).collect();
+    assert_eq!(names, ["Second"]);
+    // A second one, while the first is still there.
+    store.create("Third").unwrap();
+    assert_ne!(store.remove("Third").unwrap(), hidden);
+
+    store.delete_removed();
+    assert!(!hidden.exists());
+    let left = std::fs::read_dir(dir.path().join("profiles")).unwrap();
+    assert_eq!(left.count(), 1);
+}

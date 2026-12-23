@@ -11,7 +11,7 @@
  * again. Nothing holds that request, so the window closes by itself. A page with nothing to lose
  * doesn't listen at all, so its window closes even if the page hangs. A page with `commitsOnBlur`
  * always listens: if it hangs, its first close is held, and the shell closes the window at a later
- * one (shell/close.rs watches the closes of Deck Options, Add and Note Types).
+ * one (shell/close.rs watches the closes of Deck Options, Add, Note Types and Browse).
  *
  * Quit closes the windows that can ask one at a time (shell/close.rs). Staying in one of them ends
  * the quit, so the shell is told (`windows_cancel_quit`). So is it when the page goes while a close
@@ -112,6 +112,8 @@ export interface LeaveGuardOptions {
    * hold every request, and commit the field being edited before deciding.
    */
   commitsOnBlur?: boolean;
+  /** Saves now what an autosave still waits to save, so whoever wants to leave waits less. */
+  saveNow?: () => void;
 }
 
 export interface LeaveQuestion {
@@ -131,7 +133,7 @@ export interface LeaveQuestion {
 /** Guards this page while `unsaved` (see the file comment). */
 export function useLeaveGuard(
   unsaved: boolean,
-  { busy = false, onDiscard, commitsOnBlur = false }: LeaveGuardOptions = {},
+  { busy = false, onDiscard, commitsOnBlur = false, saveNow }: LeaveGuardOptions = {},
 ): LeaveQuestion {
   const [asked, setAsked] = useState<Asked | null>(null);
   // `asked` as it is now: the page may be gone before it renders again.
@@ -143,6 +145,10 @@ export function useLeaveGuard(
   // Bumped when the page is still here after "Discard" (closing failed, or only a move was asked
   // for): what is unsaved then is guarded again.
   const [round, setRound] = useState(0);
+  const autosave = useRef(saveNow);
+  useEffect(() => {
+    autosave.current = saveNow;
+  });
   const disarm = useRef<() => void>(() => undefined);
   const pending = unsaved || busy;
   const armed = pending || commitsOnBlur;
@@ -153,6 +159,7 @@ export function useLeaveGuard(
       if (waiting.current) return;
       if (commitsOnBlur) commitField();
       wait({ go });
+      autosave.current?.();
     };
     const close = () => {
       held
@@ -170,6 +177,7 @@ export function useLeaveGuard(
       if (waiting.current?.closes) return;
       if (commitsOnBlur) commitField();
       wait({ go: close, closes: true });
+      autosave.current?.();
     });
     guards.push(ask);
     const off = () => {

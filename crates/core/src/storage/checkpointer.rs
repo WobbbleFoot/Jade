@@ -344,6 +344,11 @@ fn wal_checkpoint(conn: &Connection, mode: CheckpointMode) -> rusqlite::Result<P
     })
 }
 
+/// Committed frames in the `-wal` (`mxFrame`), -1 outside WAL mode. Copies nothing.
+pub(super) fn committed_frames(conn: &Connection) -> rusqlite::Result<i64> {
+    wal_checkpoint(conn, CheckpointMode::Noop).map(|pass| pass.log)
+}
+
 /// When to run a pass: the pure part of the policy, driven by (signature, `Instant`) so it is
 /// testable without a clock or a file.
 #[derive(Debug)]

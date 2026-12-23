@@ -52,6 +52,8 @@
   "filtered.custom.loadFailed": "Couldn’t load the Custom Study options",
   "filtered.custom.noTagMatch": "No tags match.",
   "filtered.custom.noTags": "No tags",
+  "filtered.custom.normalDeckRequired.description": "Open the deck you want to study and choose Custom Study there.",
+  "filtered.custom.normalDeckRequired.title": "Custom Study doesn’t work in a filtered deck",
   "filtered.custom.sessionName": "Custom Study Session",
   "filtered.custom.studyType": "What to study",
   "filtered.custom.tagFilter": "Filter tags",

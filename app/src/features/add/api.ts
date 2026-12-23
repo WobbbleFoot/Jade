@@ -30,6 +30,7 @@ export type AddApi = Pick<
   | "notesNew"
   | "notesGet"
   | "notesUpdate"
+  | "notesDefaultsForAdding"
   | "notesAdd"
   | "notesFieldsCheck"
   | "renderNotePreview"
@@ -47,6 +48,8 @@ export const defaultApi: AddApi = commands;
 /** Config keys: the reference collection's current deck / note type. */
 export const CUR_DECK_KEY = "curDeck";
 export const CUR_NOTETYPE_KEY = "curModel";
+/** How long after a composition ends its text is surely in the draft. */
+const COMPOSED_MS = 50;
 /** The Default deck: where notes go when the current deck is filtered or gone (core's rule too). */
 const DEFAULT_DECK: DeckId = 1;
 /** Per note type: the deck its notes were last added to (core writes it on every add). */
@@ -83,7 +86,10 @@ interface Base {
   decks: Deck[];
   tags: string[];
   addToCurrent: boolean;
-  /** The current deck, or the one suggested for this window. */
+  /**
+   * The deck for new notes: the current one, or the one suggested for this window; core's choice
+   * while that one is filtered.
+   */
   curDeck: DeckId | null;
   /** The deck the window was opened for ("Add Cards" on a deck), if it is one notes can go to. */
   target: DeckId | null;
@@ -169,6 +175,12 @@ async function loadBase(api: AddApi): Promise<Result<Base>> {
     lastDecks: last.status === "ok" ? record(last.data) : {},
     stickyMemory: stickyCfg.status === "ok" ? stickyRecord(stickyCfg.data) : {},
   };
+  // A filtered current deck (a Custom Study session) takes no notes: core picks the deck. No home
+  // deck to pass: this window doesn't know the card being studied, so that is usually Default.
+  if (!data.decks.some((d) => d.id === data.curDeck)) {
+    const r = await api.notesDefaultsForAdding(null);
+    if (r.status === "ok") data.curDeck = r.data.deckId;
+  }
   // With a deck named, or add-to-current on, the note type is the one last added to the opening
   // deck, else the current one (reference: rslib/src/adding.rs defaults_for_adding,
   // default_notetype_for_deck).
@@ -261,6 +273,26 @@ export interface Draft {
 /** The user typed something in the note: pins' own text and tags kept for the next note don't count. */
 export const typed = (draft: Draft): boolean =>
   draft.note.fields.some((text, i) => text !== (draft.started[i] ?? ""));
+
+/**
+ * What was typed in a field since its note was sent: the text after the sent one, or the whole
+ * field when that text itself was changed. Null when nothing was.
+ */
+const typedSince = (sent: string, now: string): string | null =>
+  now === sent ? null : now.startsWith(sent) ? now.slice(sent.length) : now;
+
+/** `next`, the draft after `sent`, with what was typed on screen (`now`) while `sent` was added. */
+function withTypedSince(next: Draft, sent: Draft, now: Draft): Draft {
+  const fields = next.notetype.fields.map((f, i) => {
+    const own = next.note.fields[i] ?? "";
+    const at = sent.notetype.fields.findIndex((x) => x.name === f.name);
+    const text = now.note.fields[at] ?? "";
+    // A pinned field starts with its text, so it goes on from there.
+    if (next.sticky[i] && own === sent.note.fields[at]) return text;
+    return typedSince(sent.note.fields[at] ?? "", text) ?? own;
+  });
+  return { ...next, note: { ...next.note, fields } };
+}
 
 /** A field of a note type: its stable id (null for old note types), name and pin. */
 export interface FieldSlot {
@@ -374,6 +406,13 @@ function toOtherType(draft: Draft, to: readonly FilledField[]) {
   };
 }
 
+/** The next note on the fields of `sent`, without asking core: pinned text stays. */
+function blankAfter(sent: Draft): Draft {
+  const fields = sent.note.fields.map((text, i) => (sent.sticky[i] ? text : ""));
+  // Core gives a note without a guid a new one as it adds it.
+  return { ...sent, note: { ...sent.note, id: 0, guid: "", fields }, started: fields };
+}
+
 /** A call that threw, as the error result the callers already handle. */
 const thrown = (e: unknown): { status: "error"; error: AppError } => ({
   status: "error",
@@ -422,6 +461,34 @@ export function useAddNote(api: AddApi) {
     [],
   );
   const stickyMemory = useRef<Record<string, StickyMemory>>({});
+  /** An input method is composing text (Japanese, Chinese, dead keys). */
+  const composing = useRef(false);
+  useEffect(() => {
+    const on = () => {
+      composing.current = true;
+    };
+    const off = () => {
+      composing.current = false;
+    };
+    window.addEventListener("compositionstart", on, true);
+    window.addEventListener("compositionend", off, true);
+    return () => {
+      window.removeEventListener("compositionstart", on, true);
+      window.removeEventListener("compositionend", off, true);
+    };
+  }, []);
+  /**
+   * Waits until no text is being composed: a field replaced under it would lose or split it. Then
+   * a moment more, for the field editor to take the text over (ProseMirror: 20 ms after the end).
+   */
+  const composed = async () => {
+    while (composing.current) {
+      await new Promise((resolve) => {
+        window.addEventListener("compositionend", resolve, { once: true });
+      });
+      await new Promise((resolve) => setTimeout(resolve, COMPOSED_MS));
+    }
+  };
   /** Counts starts, picks and adds: an answer for an older one is dropped. */
   const startRun = useRef(0);
   /** From sending a note until it is refused or the next one is on screen: no note type pick. */
@@ -461,8 +528,9 @@ export function useAddNote(api: AddApi) {
 
   /**
    * Starts a note of `notetypeId` with its remembered pins, keeping tags and deck of `keep`, and
-   * its text too when it is of another note type. Nothing changes if `drop` says so once it has
-   * loaded, or when it can't be read: then the error is returned.
+   * its text too when it is of another note type. After an add `keep` is the note that was sent:
+   * what was typed since goes along. Nothing changes if `drop` says so once it has loaded, or when
+   * it can't be read: then the error is returned.
    */
   const start = async (
     notetypeId: NotetypeId,
@@ -478,6 +546,8 @@ export function useAddNote(api: AddApi) {
       api.notesNew(notetypeId).catch(thrown),
       wantsLastDeck ? api.configGetJson(lastDeckKey(notetypeId)).catch(thrown) : null,
     ]);
+    // The next note after an add takes the place of fields the user may be typing in.
+    if (keep?.notetype.id === notetypeId) await composed();
     // A newer start, pick or add came first.
     if (run !== startRun.current || drop?.()) return null;
     if (nt.status === "error" || note.status === "error" || !nt.data) {
@@ -522,8 +592,10 @@ export function useAddNote(api: AddApi) {
       started,
     };
     setDraftError(null);
-    setDraft(next);
-    runCheck(next.note, 0);
+    const shown =
+      keep && from?.notetype.id === notetypeId ? withTypedSince(next, keep, from) : next;
+    setDraft(shown);
+    runCheck(shown.note, 0);
     return null;
   };
 
@@ -617,7 +689,8 @@ export function useAddNote(api: AddApi) {
     runCheck(note);
   };
   const setTags = (tags: string[]) => {
-    if (draft) setDraft({ ...draft, note: { ...draft.note, tags } });
+    // On the draft as it is by then: leaving the tag field can commit a tag as the next note starts.
+    setDraft((d) => d && { ...d, note: { ...d.note, tags } });
   };
   const setDeck = (deckId: DeckId) => {
     if (draft) setDraft({ ...draft, deckId });
@@ -671,7 +744,14 @@ export function useAddNote(api: AddApi) {
       remember(draft);
       // Stored: when the next note can't load, the window says so and this add still succeeded.
       const error = await start(draft.notetype.id, draft);
-      if (error) showDraftError(error);
+      if (error) {
+        // Only what was typed since is still to be added: that stays, on the fields it is in.
+        const now = latestDraft.current;
+        const blank = blankAfter(draft);
+        const next = now && withTypedSince(blank, draft, now);
+        if (next && typed(next)) setDraft({ ...next, note: { ...next.note, tags: now.note.tags } });
+        else showDraftError(error);
+      }
       return r;
     } finally {
       // Not before the next note: the added text is still on screen, and could be added twice.

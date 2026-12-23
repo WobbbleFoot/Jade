@@ -775,12 +775,20 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
       schedulerCustomStudy: () => op(null, "buildFilteredDeck"),
     });
 
-    it("when it built a deck, dispatches studyNow (not onStudy) and does not reload", async () => {
+    it("when it built a deck, studies that deck (not the page's) and does not reload", async () => {
       const { api, studyDeckTree } = trackedApi(null);
       const onStudy = vi.fn();
+      const session = 7001;
       const { user, dispatched } = setup(dueDeck().id, {
         api,
-        filteredApi: customApi(),
+        filteredApi: {
+          ...customApi(),
+          schedulerCustomStudy: () => {
+            // Core builds the session deck and makes it the current one.
+            store.currentDeckId = session;
+            return op(null, "buildFilteredDeck");
+          },
+        },
         onStudy,
       });
       const before = await loaded(studyDeckTree);
@@ -791,10 +799,11 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
       );
       await user.click(within(dialog).getByRole("button", { name: "Build and Study" }));
       await waitFor(() => {
-        expect(dispatched).toEqual(["studyNow"]);
+        expect(onStudy).toHaveBeenCalledTimes(1);
       });
-      // Today the page dispatches on the bus directly; the onStudy prop is bypassed.
-      expect(onStudy).not.toHaveBeenCalled();
+      expect(onStudy).toHaveBeenCalledWith(session);
+      // `studyNow` would open Study under the page's own deck name.
+      expect(dispatched).toEqual([]);
       expect(studyDeckTree.mock.calls.length).toBe(before);
     });
 

@@ -28,6 +28,32 @@ describe("mock backend", () => {
     expect(tree.data.reviewCount + tree.data.newCount).toBeGreaterThan(0);
   });
 
+  it("fills the type-in placeholder like core's render_typed_answer", async () => {
+    installMockIpc();
+    const box = (html: string) =>
+      `<hr id=answer>\n<div style="font-family: 'Arial'; font-size: 20px"><code id=typeans>${html}</code></div>`;
+    const answer =
+      'F<hr id=answer><code id="typeans" data-expected="a &lt; b" data-nc data-font="Arial" data-size="20"></code>';
+    expect(await commands.renderTypedAnswer(answer, "a < b")).toEqual({
+      status: "ok",
+      data: {
+        html: `F${box("<span class=typeGood>a &lt; b</span>")}`,
+        tokens: [{ good: "a < b" }],
+      },
+    });
+    expect(await commands.renderTypedAnswer(answer, "<i>")).toEqual({
+      status: "ok",
+      data: {
+        html: `F${box("<span class=typeBad>&lt;i&gt;</span><br><span id=typearrow>&darr;</span><br><span class=typeMissed>a &lt; b</span>")}`,
+        tokens: [{ bad: "<i>" }, { missed: "a < b" }],
+      },
+    });
+    expect(await commands.renderTypedAnswer("F<hr id=answer>B", "x")).toEqual({
+      status: "ok",
+      data: { html: "F<hr id=answer>B", tokens: [] },
+    });
+  });
+
   it("supports the empty dataset", async () => {
     installMockIpc("?dataset=empty");
     const tree = await commands.studyDeckTree();
@@ -141,6 +167,22 @@ describe("mock backend", () => {
     await commands.collectionRedo(null);
     await commands.collectionRedo(null);
     expect(store.config.get("pins")).toBe(1);
+  });
+
+  it("Custom Study makes the deck it builds current, as core does, and refuses a filtered one", async () => {
+    const store = installMockIpc();
+    await commands.schedulerCustomStudy(1002, { newLimitDelta: 5 });
+    expect(store.currentDeckId).toBe(1);
+    await commands.schedulerCustomStudy(1002, { reviewAheadDays: 1 });
+    const session = store.decks.find((d) => d.name === "Custom Study Session");
+    expect(store.currentDeckId).toBe(session?.id);
+    const queued = await commands.studyQueuedCards("currentDeck", 10, false);
+    if (queued.status !== "ok") throw new Error("no queue");
+    expect(queued.data.cards[0]?.card.originalDeckId).toBe(1002);
+    expect(await commands.schedulerCustomStudyDefaults(store.currentDeckId)).toMatchObject({
+      status: "error",
+      error: { details: { reason: "normalDeckRequired" } },
+    });
   });
 
   it("study queue cards carry states and button intervals", async () => {

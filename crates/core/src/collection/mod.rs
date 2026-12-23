@@ -12,7 +12,7 @@ use crate::error::Result;
 use crate::ids::IdGenerator;
 use crate::ops::{Op, OpChanges, OpOutput};
 use crate::scheduler::fuzz::FuzzMode;
-use crate::storage::SqliteStorage;
+use crate::storage::{SqliteStorage, with_reason};
 use crate::time::{Clock, FixedClock, SystemClock, TimestampMillis, TimestampSecs};
 use crate::undo::UndoManager;
 
@@ -47,24 +47,25 @@ pub struct CollectionBuilder {
     clock: Arc<dyn Clock>,
     fuzz: FuzzMode,
     in_memory: bool,
+    create: bool,
 }
 
 impl CollectionBuilder {
     /// A builder for the collection at `path` (created if missing) using the system clock.
+    /// `:memory:` is no file, and on Windows not even a name one could have.
     pub fn new(path: impl AsRef<Path>) -> Self {
         Self {
             paths: CollectionPaths::beside(path.as_ref()),
             clock: Arc::new(SystemClock),
             fuzz: FuzzMode::On,
-            in_memory: false,
+            in_memory: path.as_ref() == Path::new(":memory:"),
+            create: true,
         }
     }
 
     /// An in-memory collection (tests). Media paths point to a non-existent folder.
     pub fn in_memory() -> Self {
-        let mut builder = Self::new(":memory:");
-        builder.in_memory = true;
-        builder
+        Self::new(":memory:")
     }
 
     /// Overrides the media folder / media db locations.
@@ -88,15 +89,31 @@ impl CollectionBuilder {
         self
     }
 
+    /// Whether a missing or empty file becomes a new collection (default). With `false` it is
+    /// refused (`details.reason = "missing"`): the caller knows there was one.
+    #[must_use]
+    pub fn create(mut self, create: bool) -> Self {
+        self.create = create;
+        self
+    }
+
     /// Opens the collection, creating it (schema 18 mirror, `crt` = now, stock note types,
     /// Default deck and preset) if it does not exist, and running pending migrations.
+    ///
+    /// A file that can't be opened is left exactly as it was, `-wal` and `-journal` included. One
+    /// exception: a file another program took out of WAL mode, which passes the first checks and
+    /// fails later (in a migration, or reading the decks), is back in WAL mode: a few bytes of its
+    /// header change. The error says why in `details.reason`: `missing`, `damaged`, `inUse`,
+    /// `newer`, `unreadable`.
     pub fn build(self) -> Result<Collection> {
-        let storage = if self.in_memory {
-            SqliteStorage::open_in_memory()?
+        let clock = self.clock.as_ref();
+        let (storage, created) = if self.in_memory {
+            let storage = SqliteStorage::open_in_memory()?;
+            let created = storage.upgrade_or_create(clock)?;
+            (storage, created)
         } else {
-            SqliteStorage::open_file(&self.paths.collection)?
+            SqliteStorage::open_collection(&self.paths.collection, self.create, clock)?
         };
-        let created = storage.upgrade_or_create(self.clock.as_ref())?;
         // SQLITE-ANALYZE (R54): planner statistics at 10k cards and up. They are advisory, so a
         // failure (read-only or locked file, full disk) must never fail the open: ignore it.
         let _ = storage.refresh_planner_stats(false);
@@ -110,15 +127,9 @@ impl CollectionBuilder {
             },
         };
         if created {
-            // P02.06: stock note types (ANALYSIS §11.4), in one transaction.
-            col.storage.begin_trx()?;
-            match col.add_stock_notetypes() {
-                Ok(()) => col.storage.commit_trx()?,
-                Err(err) => {
-                    col.storage.rollback_trx()?;
-                    return Err(err);
-                }
-            }
+            // Nothing of the user's is in there yet: only the disk can be to blame.
+            col.finish_new()
+                .map_err(|err| with_reason(err, "unreadable"))?;
         }
         Ok(col)
     }
@@ -159,6 +170,18 @@ impl Collection {
             .clock(Arc::new(clock))
             .fuzz(FuzzMode::Off)
             .build()
+    }
+
+    /// The stock note types (P02.06, ANALYSIS §11.4), in one transaction. Then everything goes to
+    /// the disk: a caller that sees this collection open takes a missing one for a lost one.
+    fn finish_new(&mut self) -> Result<()> {
+        self.storage.begin_trx()?;
+        if let Err(err) = self.add_stock_notetypes() {
+            self.storage.rollback_trx()?;
+            return Err(err);
+        }
+        self.storage.commit_trx()?;
+        self.storage.checkpoint_truncate()
     }
 
     /// Flushes and closes, running a `FULL` WAL checkpoint (ADR-0008). The file stays at schema 18.

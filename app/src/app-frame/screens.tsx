@@ -74,6 +74,8 @@ export interface ScreenContext {
    * this, and waits for the read (AW-REF-c3 r2).
    */
   onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
+  /** Study's undo or redo made another deck current: its entry gives way to one on that deck. */
+  onCurrentDeckChanged?: (() => void) | undefined;
   /** Open Statistics for a deck (Insights "Detailed charts"). */
   onOpenStats: (deckId: number) => void;
   /** Open the Card Info sheet on a card (Insights "Full card info"). */
@@ -120,6 +122,7 @@ interface FeatureProps {
     onExit?: () => void;
     onBrowse?: (search: string) => void;
     onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
+    onCurrentDeckChanged?: (() => void) | undefined;
   };
   stats: {
     onBrowse?: (search: string) => void;
@@ -337,8 +340,14 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
   ...(Notetypes && { notetypes: () => <Notetypes /> }),
   ...(Settings_ && { settings: () => <Settings_ /> }),
   ...(Study && {
-    study: ({ param, onExit, onBrowse, onStudyDeck }: ScreenContext) => (
-      <Study deckName={param ?? ""} onExit={onExit} onBrowse={onBrowse} onStudyDeck={onStudyDeck} />
+    study: ({ param, onExit, onBrowse, onStudyDeck, onCurrentDeckChanged }: ScreenContext) => (
+      <Study
+        deckName={param ?? ""}
+        onExit={onExit}
+        onBrowse={onBrowse}
+        onStudyDeck={onStudyDeck}
+        onCurrentDeckChanged={onCurrentDeckChanged}
+      />
     ),
   }),
   // Param: a `deck:"Name"` search (from Insights' "Detailed charts") scopes Statistics to that

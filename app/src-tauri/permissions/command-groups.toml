@@ -14,7 +14,7 @@ permissions = ["allow-app-take-deep-links", "allow-menu-set-undo-labels", "allow
 
 [[set]]
 identifier = "cmds-quit"
-description = "The windows that ask before unsaved work is lost (main, Add, Note Types, Deck Options): drop a quit when the user keeps editing."
+description = "The windows that ask before unsaved work is lost (main, Add, Note Types, Deck Options, Browse): drop a quit when the user keeps editing."
 permissions = ["allow-windows-cancel-quit"]
 
 [[set]]
@@ -45,7 +45,7 @@ permissions = ["allow-config-set-bool", "allow-config-set-json", "allow-config-s
 [[set]]
 identifier = "cmds-render"
 description = "Card and note rendering for previews."
-permissions = ["allow-notetypes-render-preview", "allow-render-card", "allow-render-compare-answer", "allow-render-note-preview"]
+permissions = ["allow-notetypes-render-preview", "allow-render-card", "allow-render-note-preview", "allow-render-typed-answer"]
 
 [[set]]
 identifier = "cmds-notes"

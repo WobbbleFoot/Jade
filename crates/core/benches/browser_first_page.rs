@@ -668,6 +668,143 @@ fn two_card_notes(c: &mut Criterion, swapped: bool) {
     }
 }
 
+/// BROWSER-SORT: the paged first page by each column that shows a card value, on `n` one-card
+/// notes (the most rows either mode sorts) whose studied cards have a full `cards.data`, with
+/// FSRS on. Stability and Due are the references. In notes mode a search that filters cards
+/// (`deck:Default`, every card; `is:learn`, 1 in 50) reads all the cards of the matching notes.
+fn browser_sort_columns(c: &mut Criterion) {
+    let n: i64 = std::env::var("JADE_BENCH_N")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(DEFAULT_N);
+    let path = std::env::temp_dir().join(format!("jade-bench-sort-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
+    let mut template = CardTemplate {
+        name: "Card 1".into(),
+        ..CardTemplate::default()
+    };
+    template.config.q_format = "{{Front}}".into();
+    let nt = Notetype {
+        name: "Sort columns".into(),
+        fields: vec![NoteField {
+            name: "Front".into(),
+            ..NoteField::default()
+        }],
+        templates: vec![template],
+        ..Notetype::default()
+    };
+    let ntid = col.add_notetype(nt).unwrap().output;
+    col.close().unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("BEGIN").unwrap();
+    {
+        let mut note = db
+            .prepare(
+                "INSERT INTO notes (id, guid, mid, mod, usn, tags, flds, sfld, csum, flags, data) \
+                 VALUES (?1, ?1, ?2, 0, 0, '', ?3, ?3, 0, 0, '')",
+            )
+            .unwrap();
+        let mut card = db
+            .prepare(
+                "INSERT INTO cards (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, \
+                 reps, lapses, left, odue, odid, flags, data) \
+                 VALUES (?1, ?1, 1, 0, ?2, 0, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, 0, 0, 0, ?10)",
+            )
+            .unwrap();
+        for i in 1..=n {
+            let mix = (i * 7919) % n;
+            note.execute(rusqlite::params![i, ntid.0, format!("word{mix}")])
+                .unwrap();
+            // The state mix of `browser_first_page`.
+            let (ctype, due) = if i % 50 == 0 {
+                (1, NOW + mix % 7_200)
+            } else if i % 4 == 0 {
+                (0, i)
+            } else {
+                (2, mix % 400)
+            };
+            let studied = i64::from(ctype != 0);
+            let data = if studied == 0 {
+                String::new()
+            } else {
+                format!(
+                    r#"{{"pos":{i},"s":{}.{:04},"d":{}.{:03},"dr":0.9,"decay":0.154,"lrt":{}}}"#,
+                    mix % 300,
+                    i % 10_000,
+                    1 + mix % 9,
+                    i % 1000,
+                    NOW - (mix % 500) * 86_400
+                )
+            };
+            card.execute(rusqlite::params![
+                i,
+                NOW - mix,
+                ctype,
+                ctype,
+                due,
+                (mix % 300) * i64::from(ctype == 2),
+                (1300 + mix % 1500) * studied,
+                (mix % 40) * studied,
+                (mix % 9) * studied,
+                data
+            ])
+            .unwrap();
+        }
+    }
+    db.execute_batch("COMMIT").unwrap();
+    settle(db, &path);
+
+    let mut col = Collection::open(&path, Arc::new(FixedClock::at_secs(NOW))).unwrap();
+    let columns = [
+        BrowserColumn::Due,
+        BrowserColumn::Stability,
+        BrowserColumn::Interval,
+        BrowserColumn::Ease,
+        BrowserColumn::Retrievability,
+        BrowserColumn::Reps,
+        BrowserColumn::Lapses,
+        BrowserColumn::CardModified,
+    ];
+    let searches: [(BrowserMode, &[&str]); 2] = [
+        (BrowserMode::Cards, &["", "is:learn"]),
+        (BrowserMode::Notes, &["", "deck:Default", "is:learn"]),
+    ];
+    for (mode, searches) in searches {
+        for search in searches {
+            for column in columns {
+                c.bench_function(
+                    &format!("sort columns: {mode:?} by {column:?} DESC, {search:?} + 50 rows"),
+                    |b| {
+                        b.iter(|| {
+                            let page = col
+                                .browser_search_page(search, mode, column, true, 0, 50)
+                                .unwrap();
+                            col.browser_rows(&page.ids, mode, &columns).unwrap()
+                        });
+                    },
+                );
+            }
+        }
+    }
+    let one = [n / 2];
+    for (mode, column) in [
+        (BrowserMode::Cards, BrowserColumn::Retrievability),
+        (BrowserMode::Cards, BrowserColumn::Ease),
+        (BrowserMode::Notes, BrowserColumn::Retrievability),
+        (BrowserMode::Notes, BrowserColumn::Reps),
+    ] {
+        c.bench_function(
+            &format!("sort columns: index_of 1 id, {mode:?} by {column:?}"),
+            |b| {
+                b.iter(|| col.browser_index_of("", mode, column, true, &one).unwrap());
+            },
+        );
+    }
+    col.close().unwrap();
+    let _ = std::fs::remove_file(&path);
+}
+
 /// Closes the fixture writer after folding the WAL into the database file and syncing it
 /// (NOTES-TOTAL-REUSE), so the first timed case does not pay for the checkpoint or the dirty
 /// pages of the bulk insert.
@@ -695,6 +832,6 @@ fn settle(db: rusqlite::Connection, path: &std::path::Path) {
 criterion_group! {
     name = benches;
     config = Criterion::default().sample_size(10);
-    targets = browser_first_page, browser_two_card_notes, browser_two_card_notes_pairs
+    targets = browser_sort_columns, browser_first_page, browser_two_card_notes, browser_two_card_notes_pairs
 }
 criterion_main!(benches);

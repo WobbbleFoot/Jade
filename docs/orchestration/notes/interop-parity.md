@@ -110,3 +110,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Replay can't set `usn` (public API); the core test `mtime_tests.rs` sets/reads mod and usn by SQL. Replay edits the note twice (away and back) at a `FixedClock` set to T to get identical content with mtime T.
 - The shared scratchpad dir is shared with other agents: use unique file names there, never run a script you did not write (an `edit1.py` of someone else appeared under my name).
 - Sandbox: a `cat >> file <<EOF` heredoc and `python - <<EOF && git ...` compounds are refused in a worktree; use the Write tool and plain single commands.
+
+## CHECK-DB-BACKUP
+- `Collection::keep_raw_copy` (`backup/raw_copy.rs`): `backups/unrepaired-<stamp>.db`, through SQLite only (never `std::fs` on the open file). To read one with a plain `rusqlite` connection, register a `unicase` collation first.
+- `in_one_hold` (`commands/import.rs`) is the shared job wrapper; `after_backup` and Check Database are built on it.
+- `slot.sh rust`: put red, green and clippy in one script, the queue is long. A waiting command can be killed (exit 147): start it again.

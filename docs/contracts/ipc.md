@@ -37,7 +37,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `profiles_list` | — | `Vec<ProfileInfo>` | P09.01 | All profiles, last used first. |
 | `profiles_current` | — | `Option<String>` | P09.01 | Name of the open profile. |
-| `profiles_open` | name: String | `()` | P09.01 | Closes the current collection (with backup) and opens this profile. |
+| `profiles_open` | name: String | `()` | P09.01 | Closes the current collection (with backup) and opens this profile. A collection that can't be opened is left as it is, and the error says why in `details.reason`: `missing`, `damaged`, `inUse`, `newer` or `unreadable` (DAMAGED-WAY-OUT). |
 | `profiles_create` | name: String | `()` | P09.01 | Creates an empty profile. |
 | `profiles_rename` | old_name: String, new_name: String | `()` | P09.01 | Renames a profile. |
 | `profiles_remove` | name: String | `()` | P09.01 | Deletes a profile and its data (UI confirms first). |
@@ -117,7 +117,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `maintenance_check_database` | job_id: u32 | `OpOutput<CheckDatabaseOutput>` | P12.07a | Check Database. |
+| `maintenance_check_database` | job_id: u32 | `OpOutput<CheckDatabaseOutput>` | P12.07a; CHECK-DB-BACKUP | Check Database. Makes a normal backup first, or a raw copy of the file when that fails (`rawCopyPath`). A damaged file that can't be copied is left alone, and `noCopyCause` says why (`diskFull`, `notWritable`, `other`). After a rebuild, Cancel no longer stops it. |
 | `maintenance_empty_cards_report` | — | `Vec<EmptyCardsNote>` | P12.07a | Cards whose question is now empty. |
 | `maintenance_remove_empty_cards` | card_ids: Vec<CardId> | `OpOutput<u32>` | P12.07a | Deletes empty cards. |
 
@@ -162,7 +162,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `render_card` | card_id: CardId, options: RenderOptions | `RenderedCard` | P02.09 | Renders a card for the card frame. |
 | `render_note_preview` | note: Note, template_idx: u16, options: RenderOptions | `RenderedCard` | P02.09 | Renders an unsaved note. |
 | `notetypes_render_preview` | notetype: Notetype, note: Note, template_idx: u32, options: RenderOptions | `RenderedCard` | CCR-20 | Renders a card from an unsaved note type (no writes). |
-| `render_compare_answer` | expected: String, provided: String, options: TypeAnswerOptions | `Vec<DiffToken>` | P02.09 | Type-in answer diff. |
+| `render_typed_answer` | answer_html: String, typed: String | `TypedAnswer` | P02.09; STUDY-WIRE (CCR-TYPED-ANSWER, replaces `render_compare_answer`); TYPED-CAP | Fills the type-in comparison into a rendered card's answer HTML (card frame only) and returns it as plain text runs too. `typed` is untrusted text. Over 2,000 characters on either side: both texts whole, not letter by letter. |
 
 ### `scheduler_*` — `commands/scheduler.rs` — owner: scheduler
 

@@ -26,7 +26,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { CardPlatform } from "../../card-frame/protocol";
+import { type CardPlatform, hasTypeBox } from "../../card-frame/protocol";
 import type * as FrameProbe from "../../design/frame-probe";
 import { CardFrame, type CardFrameHandle, sameRenderedCard } from "../../card-frame/CardFrame";
 import type { TtsEngine } from "../../card-frame/tts";
@@ -281,6 +281,11 @@ function useCardProbe(
   );
   return fade;
 }
+
+/** A dialog, sheet, alert or the palette, until it starts to close (Base UI's `data-closed`). */
+const OPEN_LAYER = ["dialog", "alertdialog"]
+  .map((role) => `[role="${role}"]:not([data-closed])`)
+  .join();
 
 type SlotRole = "active" | "next" | "outgoing";
 
@@ -635,6 +640,8 @@ function CardStage({
   fontScale,
   onKey,
   onAnswerTop,
+  onTypeAnswer,
+  sheetOpen,
   frameRef,
   hostRef,
   tts,
@@ -650,6 +657,10 @@ function CardStage({
   onKey: (key: StudyKey & { shiftKey: boolean; code?: string }) => void;
   /** The active card's `#answer` offset on the answer side. */
   onAnswerTop: (top: number) => void;
+  /** The active question's type-in box changed, or ↩ was pressed in it (`submit`). */
+  onTypeAnswer: (text: string, submit: boolean) => void;
+  /** A sheet over the reviewer has the focus (its dialog may not be in the page yet). */
+  sheetOpen: boolean;
 }) {
   const [heights, setHeights] = useState<[number, number, number]>([0, 0, 0]);
   // The card each slot's frame last reported drawn (fonts, images and size included).
@@ -683,6 +694,42 @@ function CardStage({
     if (host)
       host.style.height = showing ? `${String(reported.current[snap.active] ?? height)}px` : "";
   });
+  // STUDY-WIRE: a question with a type-in box gets the keyboard once it is drawn, one time per
+  // card, unless the user is on another control. While a sheet or the palette is open (the palette
+  // that ran Study Now may still hold the focus) it waits: closing moves the focus, then it looks
+  // again, after the event, when the focus has landed.
+  const wantsTyping = snap.phase === "question" && showing && hasTypeBox(activeCard);
+  const typingAsked = useRef(-1);
+  useEffect(() => {
+    if (!wantsTyping || sheetOpen || typingAsked.current === snap.shownSeq) return;
+    const listening = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      if (document.querySelector(OPEN_LAYER)) return;
+      listening.abort();
+      typingAsked.current = snap.shownSeq;
+      const at = document.activeElement;
+      const free =
+        focusIsLost() ||
+        // The screen's heading: where opening Study puts focus, not a control anyone is using.
+        at?.matches('h1[tabindex="-1"]') === true ||
+        at?.closest("[data-answer-bar]") != null ||
+        hostRef.current?.closest("[data-screen-scroller]")?.contains(at);
+      if (free) frameRef.current?.focusTypeBox();
+    };
+    const later = () => {
+      clearTimeout(timer);
+      timer = setTimeout(look);
+    };
+    const { signal } = listening;
+    document.addEventListener("focusin", later, { signal });
+    document.addEventListener("focusout", later, { signal });
+    look();
+    return () => {
+      listening.abort();
+      clearTimeout(timer);
+    };
+  }, [wantsTyping, snap.shownSeq, sheetOpen, frameRef, hostRef]);
 
   return (
     <div data-tile="" className={CARD_FRAME}>
@@ -730,7 +777,14 @@ function CardStage({
                 autoplay={role === "active"}
                 title={STUDY_STRINGS.card}
                 tts={tts}
-                {...(role === "active" ? { onKey, ref: frameRef } : {})}
+                {...(role === "active"
+                  ? { onKey, ref: frameRef, answerHtml: snap.typedAnswer?.html }
+                  : {})}
+                onTypeAnswer={(text, submit) => {
+                  // Only the card on screen: a card's script can post this from any slot, and a
+                  // leaving frame's handlers are refreshed late (see `committed`).
+                  if (committed.current.active === slot) onTypeAnswer(text, submit);
+                }}
                 onDrawn={(c) => {
                   setDrawn((prev) => {
                     if (prev[slot] === c) return prev;
@@ -784,6 +838,10 @@ function dropHandOffTabIndex(this: HTMLElement): void {
   this.removeAttribute("tabindex");
 }
 
+/** The card on screen has a type-in box (STUDY-WIRE). */
+const typeCardShown = (snap: StudySnapshot): boolean =>
+  snap.current !== null && hasTypeBox(snap.current.rendered);
+
 /** Applies a key to the session; true when it was a reviewer key. */
 function handleStudyKey(
   session: StudySession,
@@ -806,6 +864,78 @@ function handleStudyKey(
   return true;
 }
 
+/** The reveal in words: right, or what was typed and the answer. Plain text from the tokens. */
+function revealText(typedAnswer: StudySnapshot["typedAnswer"]): string {
+  const say = STUDY_STRINGS.announce;
+  const tokens = typedAnswer?.tokens ?? [];
+  const expected = tokens.map((token) => token.good ?? token.missed ?? "").join("");
+  // Nothing was compared, or the field has no text to say (only a picture).
+  if (!typedAnswer || expected.trim() === "") return say.answer;
+  const [only] = tokens.length === 1 ? tokens : [];
+  if (only?.good !== undefined) return say.answerCorrect;
+  // The whole answer is missing: nothing usable was typed.
+  if (only) return say.answerBlank(expected);
+  return say.answerTyped(typedAnswer.typed, expected);
+}
+
+/**
+ * On a type-in card, what the user types belongs to the card (T1). A card script can still push the
+ * focus out to the app (`parent.focus()`, or making the host replace the frame), and the rest of the
+ * word would then grade, bury or delete. So while the focus was last put in the card and nothing
+ * here moved it (a press on the page, focus on a control), a key that arrives here does nothing but
+ * take the focus back. Tab may always leave.
+ */
+function useCardKeepsKeys(
+  on: boolean,
+  host: RefObject<HTMLDivElement | null>,
+  frame: RefObject<CardFrameHandle | null>,
+): void {
+  useEffect(() => {
+    if (!on) return;
+    const inCard = (el: EventTarget | null) =>
+      el instanceof HTMLIFrameElement && host.current?.contains(el) === true;
+    let typing = inCard(document.activeElement);
+    const listening = new AbortController();
+    const opts = { capture: true, signal: listening.signal };
+    document.addEventListener(
+      "focusin",
+      (e) => {
+        typing = inCard(e.target);
+      },
+      opts,
+    );
+    document.addEventListener(
+      "pointerdown",
+      () => {
+        typing = false;
+      },
+      opts,
+    );
+    // A click into the frame gives the page no `focusin`, only this, with the frame active.
+    window.addEventListener(
+      "blur",
+      () => {
+        if (inCard(document.activeElement)) typing = true;
+      },
+      opts,
+    );
+    // Capture on the window: before the reviewer's own keys and the app's shortcuts.
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (!typing || e.key === "Tab") return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        frame.current?.focusTypeBox();
+      },
+      opts,
+    );
+    return () => {
+      listening.abort();
+    };
+  }, [on, host, frame]);
+}
+
 /**
  * What the reviewer's live region says (§7, P15.04g): loading, the reveal, and each card after the
  * first, naming the answer that brought it ("Good. Next card"; the session bar shows it by colour
@@ -824,7 +954,7 @@ function useAnnouncement(snap: StudySnapshot): { key: string; text: string } | n
   }
   const seq = String(snap.shownSeq);
   if (snap.phase === "loading") return { key: `l${seq}`, text: STUDY_STRINGS.loading };
-  if (snap.phase === "answer") return { key: `a${seq}`, text: STUDY_STRINGS.announce.answer };
+  if (snap.phase === "answer") return { key: `a${seq}`, text: revealText(snap.typedAnswer) };
   if (snap.phase !== "question" || snap.shownSeq <= 1 || seen.shown !== snap.shownSeq) return null;
   const rating = seen.rating === null ? null : STUDY_STRINGS.ratings[seen.rating];
   return { key: `q${seq}`, text: STUDY_STRINGS.announce.next(rating) };
@@ -845,6 +975,8 @@ export interface ReviewerProps {
   onCardInfo?: (cardId: CardId) => void;
   /** Opens the deck's options (O). */
   onDeckOptions?: () => void;
+  /** An undo or redo ran: it may have changed the current deck. */
+  onReverted?: () => void;
   /** Show the time spent on the current card (deck option "show answer timer"). */
   showTimer?: boolean;
   /** P11.05b: the deck preset's auto-advance settings (off when seconds are null/0). */
@@ -888,6 +1020,7 @@ export function Reviewer({
   onEditNote,
   onCardInfo,
   onDeckOptions,
+  onReverted,
   showTimer = false,
   autoAdvance,
   twoButton = false,
@@ -923,7 +1056,11 @@ export function Reviewer({
   const limit = useTimeLimit(snap, timeLimitMins, now);
   const fullScreen = useFullScreen();
   const tts = useReviewerTts();
-  const runActionKey = useReviewerActions({
+  const {
+    run: runActionKey,
+    voiceDialog,
+    undoAnswer,
+  } = useReviewerActions({
     session,
     api: actionsApi,
     frame: frameRef,
@@ -938,6 +1075,7 @@ export function Reviewer({
         onCardInfo(id);
       }),
     onDeckOptions,
+    onReverted,
   });
   // The Study menu's Show Answer and Again–Easy items, and the same entries in the command
   // palette. Menu and palette only: Space and 1–4 stay on this component's own key path (above),
@@ -983,6 +1121,17 @@ export function Reviewer({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || isEditableTarget(e.target)) return;
+      // ↩ in a type-in box moves focus to Good while the key may still be down (STUDY-WIRE).
+      if (
+        e.key === "Enter" &&
+        e.repeat &&
+        typeCardShown(session.getSnapshot()) &&
+        e.target instanceof Element &&
+        e.target.closest("[data-answer-bar]")
+      ) {
+        e.preventDefault();
+        return;
+      }
       // Space/↩ on a button the keyboard focused press it (Tab to "Undo Good", ↩ undoes). After a
       // click, or a mouse pick in the ••• menu that hands focus back to its trigger, they still
       // reveal and grade. 1–4 grade from anywhere.
@@ -1069,6 +1218,22 @@ export function Reviewer({
     markNextShown();
   }, [snap.shownSeq]);
 
+  // STUDY-WIRE: revealed from the type-in box, focus is still in the card's frame. It goes to Good,
+  // as from Show Answer (`useAnswerBarFocus`). Cards without a box keep it where it is.
+  // Only for a real ↩ in the box (T1): after any other key in the card's frame the user may still be
+  // typing, and what they type must not reach the app.
+  const submitted = useRef(-1);
+  const { phase, shownSeq } = snap;
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    const handOff = phase === "answer" && submitted.current === shownSeq;
+    if (handOff && at instanceof HTMLIFrameElement && hostRef.current?.contains(at))
+      root.current
+        ?.querySelector<HTMLElement>('[data-answer-bar] [data-rating="good"]')
+        ?.focus({ preventScroll: true });
+  }, [phase, shownSeq]);
+  useCardKeepsKeys(typeCardShown(snap), hostRef, frameRef);
+
   const current = snap.current;
   const studying = snap.phase === "question" || snap.phase === "answer";
   // No counts before the first queue answer or after an error (they would read "0 0 0").
@@ -1104,7 +1269,7 @@ export function Reviewer({
       // No fill of its own: the window paints the page colour and the tint behind it (§2.1).
       className="flex h-full min-h-0 w-full flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
     >
-      {runActionKey.voiceDialog}
+      {voiceDialog}
       {/* One row that never wraps: the path truncates first (it gives way a hundred times faster),
           then the session bar shrinks to its minimum; the rest keeps its size. */}
       <header
@@ -1152,7 +1317,7 @@ export function Reviewer({
             live={undoLive}
             last={snap.lastRating}
             onUndo={() => {
-              bus.dispatch("undo", "program");
+              void undoAnswer();
             }}
             focusAway={focusAway}
           />
@@ -1216,7 +1381,9 @@ export function Reviewer({
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
             // scroll-padding-top carries --study-answer-margin for the #answer scroll (answerMargin).
-            className="min-h-0 flex-1 scroll-pt-(--study-answer-margin) overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
+            // `relative`: the hidden status below is absolute, and must be placed and clipped here;
+            // against the page, a long card stretched the page itself.
+            className="relative min-h-0 flex-1 scroll-pt-(--study-answer-margin) overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
           >
             {/* The card sits a fixed 32 px under the Study bar (owner, STUDY-CARD-RESTYLE: "Near the
                 top after all"), its top edge anchored; it grows downward, so revealing the answer
@@ -1231,6 +1398,14 @@ export function Reviewer({
                 platform={platform}
                 fontScale={fontScale}
                 onAnswerTop={onAnswerTop}
+                onTypeAnswer={(text, submit) => {
+                  if (!typeCardShown(session.getSnapshot())) return;
+                  session.type(text);
+                  if (!submit || limit.open || sheetOpen || modalOpen()) return;
+                  submitted.current = session.getSnapshot().shownSeq;
+                  session.reveal();
+                }}
+                sheetOpen={limit.open || sheetOpen}
                 frameRef={frameRef}
                 hostRef={hostRef}
                 tts={tts}

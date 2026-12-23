@@ -55,6 +55,7 @@ pub(crate) use notetype::{fixed_field_name, normalize_notetype_for_save, same_co
 #[cfg(test)]
 pub(crate) use revlog::{revlog_kind_from_i64, revlog_kind_to_i64};
 pub(crate) use rows::{RowChange, Table};
+pub(crate) use sqlite::with_reason;
 
 /// Anki schema version we mirror (`col.ver`).
 pub const SCHEMA_VERSION: u8 = 18;
@@ -101,5 +102,7 @@ pub(crate) mod lock_observer;
 mod note_card_tests;
 #[cfg(test)]
 mod notetype_tests;
+#[cfg(test)]
+mod open_data_safety;
 #[cfg(test)]
 mod perf_bench;

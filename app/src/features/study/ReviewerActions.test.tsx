@@ -358,6 +358,66 @@ describe("the undo chip (§5.3 Undo)", () => {
     expect(t.calls).toEqual(["undo"]);
   });
 
+  // T3: the chip names one answer, so it undoes that one or nothing.
+  it("undoes only its own answer: a newer mark stays, and a toast says why", async () => {
+    const t = await mount();
+    let latest = 0;
+    const answerCard = t.studyApi.answer.bind(t.studyApi);
+    t.studyApi.answer = async (a) => {
+      const result = await answerCard(a);
+      latest = result?.undoStep ?? 0;
+      return result;
+    };
+    const asked: (number | null)[] = [];
+    t.api.collectionUndo = (_refuse, onlyStep) => {
+      asked.push(onlyStep);
+      if (onlyStep !== null && onlyStep !== latest)
+        return Promise.resolve({
+          status: "error",
+          error: { kind: "Conflict", message: "x", details: { reason: "notLatest" } },
+        });
+      t.calls.push("undo");
+      return out(null, "answerCard");
+    };
+    const click = async () => {
+      const offered = chip();
+      if (!offered) throw new Error("no undo chip");
+      fireEvent.click(offered);
+      await wait(0);
+      await wait(0);
+    };
+    await answer(t.session);
+    act(() => {
+      t.bus.dispatch("toggleMark", "keyboard");
+    });
+    await wait(0);
+    latest = 7; // the mark's own step (`out`)
+    await click();
+    expect(asked).toEqual([101]);
+    expect(t.calls).toEqual(["addTags:marked:2"]);
+    expect(screen.getAllByText(NOT_LATEST).length).toBeGreaterThan(0);
+    expect(t.session.getSnapshot().history).toHaveLength(1);
+
+    // With nothing newer, it undoes its answer.
+    await answer(t.session);
+    await click();
+    expect(asked).toEqual([101, 102]);
+    expect(t.calls).toContain("undo");
+  });
+
+  it("undoes nothing when its answer has no undo step", async () => {
+    const t = await mount();
+    t.studyApi.answer = () => Promise.resolve({ leeched: false });
+    await answer(t.session);
+    const offered = chip();
+    if (!offered) throw new Error("no undo chip");
+    fireEvent.click(offered);
+    await wait(0);
+    await wait(0);
+    expect(t.calls).toEqual([]);
+    expect(screen.getAllByText("Nothing to undo").length).toBeGreaterThan(0);
+  });
+
   // The bar's end shows the last answer by colour only; the chip says it in words (WCAG 1.4.1).
   it("names the answer it undoes: Undo Good, then Undo Again", async () => {
     const t = await mount();

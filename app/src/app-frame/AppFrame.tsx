@@ -257,6 +257,15 @@ export function AppFrame({
     overlayNow.current = next;
     setOverlayState(next);
   };
+  /** `setOverlay` for an action: a sheet it takes the place of asks first if something is unsaved. */
+  const replaceOverlay = (next: OverlayId, before?: () => void) => {
+    const go = () => {
+      before?.();
+      setOverlay(next);
+    };
+    if (overlayNow.current === null) go();
+    else leaving(go);
+  };
   /** The file the Import sheet was opened at from outside; `importTaken`: it can't take another. */
   const [importFile, setImportFile] = useState<string | null>(null);
   const importTaken = useRef(false);
@@ -584,8 +593,7 @@ export function AppFrame({
   /** A study link: from Study it is a new session in place of the one on show, on its deck. */
   const studyFromLink = (deckId: number | null) => {
     setPaletteOpen(false);
-    const inStudy = pending.current === null && currentRoute(navNow.current).screen === "study";
-    study(deckId, inStudy ? entryKey(navNow.current) : null);
+    study(deckId, studyOnShow());
   };
   /**
    * Opens Study on `param`; with `replaceKey`, in place of that entry while it is on show and no
@@ -595,6 +603,24 @@ export function AppFrame({
     if (replaceKey === null) go("study", param);
     else if (pending.current === null && entryKey(navNow.current) === replaceKey)
       move((state) => replace(state, { screen: "study", param }), "forward");
+  };
+  /** The Study entry on show with no change waiting, else null. */
+  const studyOnShow = () =>
+    pending.current === null && currentRoute(navNow.current).screen === "study"
+      ? entryKey(navNow.current)
+      : null;
+  /** Studies core's current deck in place of the Study entry `studyEntry`. */
+  const restudy = (studyEntry: number) => {
+    const studyParam = currentRoute(navNow.current).param;
+    // An unreadable deck is never Study All (null): it, or its unreadable name, keeps Study's
+    // own heading.
+    void readCurrentDeck().then((id) => {
+      if (id === null) openStudy(studyParam, studyEntry);
+      else
+        void deckName(id).then((name) => {
+          openStudy(name === "" ? studyParam : name, studyEntry);
+        });
+    });
   };
   // The window's width as it is now, not as of the last change event: an action in the ~50 ms
   // after a resize across the fold must not save a peek as the wide window's choice.
@@ -675,21 +701,23 @@ export function AppFrame({
     ...(overlayRegistry.import && {
       import: () => {
         if (overlayNow.current === "import") return; // on show already, maybe with a file
-        importTaken.current = false;
-        setImportFile(null);
-        setOverlay("import");
+        replaceOverlay("import", () => {
+          importTaken.current = false;
+          setImportFile(null);
+        });
       },
     }),
     ...(overlayRegistry.export && {
       export: () => {
         if (overlayNow.current === "export") return; // on show already, maybe on notes or running
-        setExportNotes(undefined);
-        setOverlay("export");
+        replaceOverlay("export", () => {
+          setExportNotes(undefined);
+        });
       },
     }),
     ...(overlayRegistry.newFilteredDeck && {
       newFilteredDeck: () => {
-        setOverlay("newFilteredDeck");
+        replaceOverlay("newFilteredDeck");
       },
     }),
     // Custom study applies to the open deck or the one being studied; elsewhere it says to open one.
@@ -698,7 +726,7 @@ export function AppFrame({
         const needsDeck = () => {
           toast.show({ id: "custom-study-needs-deck", title: STRINGS.toast.openDeckFirst });
         };
-        if (routeDeck !== undefined) setOverlay("customStudy");
+        if (routeDeck !== undefined) replaceOverlay("customStudy");
         else if (!studying) needsDeck();
         else {
           const read = studyDeckRead.current;
@@ -722,8 +750,9 @@ export function AppFrame({
     }),
     ...(overlayRegistry.cardInfo && {
       openCardInfo: () => {
-        setCardInfoId(undefined);
-        setOverlay("cardInfo");
+        replaceOverlay("cardInfo", () => {
+          setCardInfoId(undefined);
+        });
       },
     }),
     // Window-wide search opens the palette; screens with their own search (Browse) override it.
@@ -962,6 +991,10 @@ export function AppFrame({
           }}
           onStudy={study}
           onStudyDeck={reportStudyDeck}
+          onCurrentDeckChanged={() => {
+            const entry = studyOnShow();
+            if (entry !== null) restudy(entry);
+          }}
           onOpenStats={(deckId) => {
             // The deck is handed to Statistics in the route, as its search. Only its name is read;
             // nothing is written, so no undo entry and "Study" still starts where it did. An
@@ -1044,23 +1077,21 @@ export function AppFrame({
               },
             })}
             onOpenDeck={(id) => {
-              go("deck", String(id));
+              // A new filtered deck is current now, so the Study entry it was made from would
+              // resume on it: the deck's page takes that entry's place.
+              if (overlay === "newFilteredDeck" && studyOnShow() !== null)
+                move((state) => replace(state, { screen: "deck", param: String(id) }), "forward");
+              else go("deck", String(id));
             }}
             // Custom study built a deck and made it current: study it. From inside Study this
             // replaces the Study entry, so End Session does not land in the old one.
             onStudy={() => {
-              const studyEntry = studying ? entryKey(navNow.current) : null;
-              const studyParam = route.param;
-              // An unreadable deck is never Study All (null): inside Study it, or its unreadable
-              // name, keeps Study's own heading; elsewhere it falls back to the usual one.
-              void readCurrentDeck().then((id) => {
-                if (studyEntry === null) study(id ?? undefined);
-                else if (id === null) openStudy(studyParam, studyEntry);
-                else
-                  void deckName(id).then((name) => {
-                    openStudy(name === "" ? studyParam : name, studyEntry);
-                  });
-              });
+              if (studying) restudy(entryKey(navNow.current));
+              // Elsewhere an unreadable deck falls back to the usual one.
+              else
+                void readCurrentDeck().then((id) => {
+                  study(id ?? undefined);
+                });
             }}
             onBrowse={(search) => {
               setOverlay(null);
