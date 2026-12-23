@@ -6,8 +6,10 @@
  */
 import { AudioQueue, type AudioBackend } from "./audio-queue";
 import { FRAME_STRINGS } from "./frame-strings";
+import * as native from "./native";
 import {
   CARD_COLOR_KEYS,
+  MAX_TYPED,
   type FrameAvTag,
   type FrameToHost,
   type HostToFrame,
@@ -29,7 +31,7 @@ export interface MathJaxLike {
 export interface FrameRuntimeDeps {
   doc: Document;
   post: (msg: FrameToHost) => void;
-  /** Private channel to the host used only for real key presses (F4); `post` is forgeable. */
+  /** Private channel to the host used only for real key presses (F4, T1); `post` is forgeable. */
   postKey: (msg: FrameToHost) => void;
   /** Test seam; defaults to `event.isTrusted` (true only for real user input). */
   isTrusted?: (event: Event) => boolean;
@@ -76,6 +78,18 @@ function runScripts(root: Element, doc: Document): void {
     fresh.text = old.text;
     old.replaceWith(fresh);
   }
+}
+
+type NativeKey = ReturnType<typeof native.readKey>;
+
+/** A key that puts text in a field: a character (AltGr's too) or a dead key, not a shortcut. */
+function typesText(k: NativeKey, mac: boolean): boolean {
+  if (k.repeat || k.metaKey) return false;
+  // On macOS ⌥ types characters.
+  if ((k.ctrlKey || (k.altKey && !mac)) && !k.altGraph) return false;
+  // One character (two code units from U+D800 up); the named keys are longer, and ASCII.
+  const one = k.key.length === 1 || (k.key.length === 2 && k.key >= "\ud800");
+  return one || k.key === "Dead" || k.key === "Process";
 }
 
 /** How long `drawn` waits for images, fonts and MathJax before giving up on them. */
@@ -154,6 +168,10 @@ export function createFrameRuntime({
   let lastHeight = -1;
   /** The render whose content has settled but whose `drawn` is not sent yet (no width). */
   let awaiting: RenderPayload | null = null;
+  /** The box just took focus: a key still held from the previous card must not type into it. */
+  let heldKey = false;
+  /** The box was to have the focus but the browser refused: the next typing key takes it there. */
+  let refused = false;
 
   // Before the note's CSS, so the note wins (stdHtml puts user stylesheets after the standard one, :722-725).
   const defaultFont = doc.createElement("style");
@@ -307,7 +325,22 @@ export function createFrameRuntime({
     }
   }
 
+  /** The question's type-in box (core writes `<input id="typeans">`), or null. */
+  function typeBox(): HTMLInputElement | null {
+    return current?.side === "question"
+      ? qa.querySelector<HTMLInputElement>("input#typeans")
+      : null;
+  }
+
   function render(p: RenderPayload): void {
+    const oldBox = typeBox();
+    if (!p.keepTyped) refused = false;
+    const typed = oldBox && {
+      value: oldBox.value,
+      start: oldBox.selectionStart,
+      end: oldBox.selectionEnd,
+      focused: doc.activeElement === oldBox,
+    };
     // STUDY-CARD-THEME: a look-only render keeps the playlist (sound and the TTS handshake).
     if (!p.lookOnly) queue.stop();
     endFade?.();
@@ -336,10 +369,20 @@ export function createFrameRuntime({
     const mj = mathJax?.();
     mj?.typesetClear?.([qa]);
     qa.innerHTML = withReplayButtons(p.html);
+    const box = typeBox();
+    if (box) {
+      if (!box.labels?.length && !box.hasAttribute("aria-label"))
+        box.setAttribute("aria-label", FRAME_STRINGS.typeBox);
+      if (typed && p.keepTyped) {
+        // Before the card's scripts, which may read it.
+        box.value = typed.value;
+        // A deck script may have given the box a type with no caret (`number`).
+        if (typed.start !== null) box.setSelectionRange(typed.start, typed.end);
+      } else if (typed?.value) post({ v: 1, type: "typeAnswer", value: "", submit: false });
+      if (typed?.focused) box.focus({ preventScroll: true });
+    }
     runScripts(qa, doc);
     if (reveal) startReveal();
-    const typeans = qa.querySelector<HTMLInputElement>("input#typeans");
-    if (typeans && p.side === "question") typeans.focus();
     const settle = () => {
       // A newer render replaced this one while it was settling: it acks for itself.
       if (current !== p) return;
@@ -409,63 +452,100 @@ export function createFrameRuntime({
     if (isSafeExternalUrl(link.href)) post({ v: 1, type: "link:open", url: link.href });
   }
 
+  /** `el` is the type-in box: read natively, as a card script may redefine everything else (T1). */
+  const isTypeBox = (el: unknown): boolean =>
+    native.localName(el) === "input" && native.elementId(el) === "typeans";
+
+  /** Sends what is in the box as the answer; only for a real ↩, on the private channel (T1). */
+  function submit(box: unknown): void {
+    postKey({ v: 1, type: "typeAnswer", value: native.inputText(box, MAX_TYPED), submit: true });
+  }
+
   /**
    * Which of the app's two chords that work even in the type-answer box this is: Mod+B (Browse) or
    * Mod+F (Find). Letters as in the app's `eventKey` (platform/shortcuts.ts), which the frame may
-   * not import. The host decides again what a key may do (`frameActionForKey`).
+   * not import: a Latin letter counts as itself, anything else by its place on the keyboard. The
+   * host decides again what a key may do (`frameActionForKey`). Comparisons only: a card script may
+   * have replaced the methods of strings and regular expressions (T1).
    */
-  function appChord(event: KeyboardEvent): "B" | "F" | null {
+  function appChord(k: NativeKey): "B" | "F" | null {
     const mac = current?.platform === "mac";
-    const mod = mac ? event.metaKey : event.ctrlKey;
-    const other = mac ? event.ctrlKey : event.metaKey;
-    if (!mod || other || event.altKey || event.shiftKey || event.isComposing) return null;
-    const letter = /^[a-z]$/i.test(event.key)
-      ? event.key.toUpperCase()
-      : /^Key([A-Z])$/.exec(event.code)?.[1];
-    return letter === "B" || letter === "F" ? letter : null;
+    const mod = mac ? k.metaKey : k.ctrlKey;
+    const other = mac ? k.ctrlKey : k.metaKey;
+    if (!mod || other || k.altKey || k.shiftKey || k.composing) return null;
+    const latin =
+      k.key.length === 1 && ((k.key >= "a" && k.key <= "z") || (k.key >= "A" && k.key <= "Z"));
+    const is = (lower: string, upper: string, code: string) =>
+      latin ? k.key === lower || k.key === upper : k.code === code;
+    return is("b", "B", "KeyB") ? "B" : is("f", "F", "KeyF") ? "F" : null;
   }
 
+  // T1: everything here is read through ./native.ts. Keep it so: a card script can replace any
+  // built-in looked up on the page, and what is sent on `postKey` acts on the app.
   function onKey(event: KeyboardEvent): void {
-    const t = event.target;
+    const target = native.eventTarget(event);
+    const k = native.readKey(event);
+    const name = native.localName(target);
     const editable =
-      t instanceof HTMLInputElement ||
-      t instanceof HTMLTextAreaElement ||
-      t instanceof HTMLSelectElement ||
-      (t instanceof HTMLElement && t.isContentEditable);
-    const typeBox = t instanceof HTMLInputElement && t.id === "typeans";
-    const chord = appChord(event);
-    if (!editable || (typeBox && chord)) {
+      name === "input" ||
+      name === "textarea" ||
+      name === "select" ||
+      native.isContentEditable(target) === true;
+    const chord = appChord(k);
+    if (!editable || (chord !== null && isTypeBox(target))) {
       // F4: scripted `dispatchEvent` keys are never forwarded; only real input reaches the host.
       if (!isTrusted(event)) return;
+      const idle = refused && native.activeElement(doc) === native.bodyOf(doc);
+      const box = idle && current?.side === "question" ? native.findIn(qa, "input#typeans") : null;
+      if (box && typesText(k, current?.platform === "mac")) {
+        // Focused before the key's own default action, so the browser types it into the box.
+        refused = false;
+        heldKey = false;
+        native.focusElement(box, { preventScroll: true });
+        return;
+      }
+      if (box && k.key === "Enter" && !k.repeat) {
+        submit(box);
+        return;
+      }
       // WebView2 opens its own Find bar on Ctrl+F unless the page takes the key (KEYS-GUARD).
-      if (chord === "F") event.preventDefault();
+      if (chord === "F") native.preventDefault(event);
       postKey({
         v: 1,
         type: "key",
-        key: event.key,
-        code: event.code,
-        ctrlKey: event.ctrlKey,
-        metaKey: event.metaKey,
-        altKey: event.altKey,
-        shiftKey: event.shiftKey,
-        repeat: event.repeat,
+        key: k.key,
+        code: k.code,
+        ctrlKey: k.ctrlKey,
+        metaKey: k.metaKey,
+        altKey: k.altKey,
+        shiftKey: k.shiftKey,
+        repeat: k.repeat,
       });
       return;
     }
-    if (!typeBox) return;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      post({ v: 1, type: "typeAnswer", value: t.value, submit: true });
+    // The Enter that accepts an input method's text is not an answer.
+    if (!isTypeBox(target) || k.composing) return;
+    if (k.repeat && (heldKey || k.key === "Enter")) {
+      native.preventDefault(event);
+      return;
+    }
+    heldKey = false;
+    if (k.key === "Enter") {
+      native.preventDefault(event);
+      if (isTrusted(event)) submit(target);
     }
   }
 
   function onInput(event: Event): void {
-    const t = event.target;
-    if (t instanceof HTMLInputElement && t.id === "typeans")
-      post({ v: 1, type: "typeAnswer", value: t.value, submit: false });
+    const target = native.eventTarget(event);
+    if (!isTypeBox(target)) return;
+    post({ v: 1, type: "typeAnswer", value: native.inputText(target, MAX_TYPED), submit: false });
   }
 
   doc.addEventListener("click", onClick);
+  doc.addEventListener("pointerdown", () => {
+    refused = false;
+  });
   doc.addEventListener("keydown", onKey);
   doc.addEventListener("input", onInput);
 
@@ -487,6 +567,15 @@ export function createFrameRuntime({
         case "audio:ttsDone":
           queue.ttsDone();
           break;
+        case "focus": {
+          const box = typeBox();
+          if (!box) break;
+          heldKey = true;
+          box.focus({ preventScroll: true });
+          // WebKit does not let a script focus anything in a frame the user has not acted in.
+          refused = doc.activeElement !== box;
+          break;
+        }
       }
     },
     reportSize,
