@@ -19,7 +19,14 @@
 import { Extension } from "@tiptap/core";
 import { DOMSerializer, Slice } from "@tiptap/pm/model";
 import type { Fragment, Node as PMNode, Schema } from "@tiptap/pm/model";
-import { NodeSelection, Plugin, TextSelection } from "@tiptap/pm/state";
+import {
+  type EditorState,
+  NodeSelection,
+  Plugin,
+  Selection,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { commands } from "../../../ipc/bindings";
 import { CARRIER, CARRIER_MAX_LENGTH, carrierOf } from "./display";
@@ -144,6 +151,34 @@ function withEdges(slice: Slice): Slice {
   return new Slice(slice.content, start, end);
 }
 
+/** `slice` with its blocks of text at the edges open, so that they join the one it goes into. */
+function openEdges(slice: Slice): Slice {
+  const open = (node: PMNode | null, depth: number) =>
+    node?.type.name === "paragraph" ? Math.max(depth, 1) : depth;
+  const start = open(slice.content.firstChild, slice.openStart);
+  const end = open(slice.content.lastChild, slice.openEnd);
+  if (start === slice.openStart && end === slice.openEnd) return slice;
+  return new Slice(slice.content, start, end);
+}
+
+const inCodeBlock = ({ selection }: EditorState): boolean =>
+  [selection.$from, selection.$to].every(({ parent }) => tagOfItem(parent) === "pre");
+
+/** Where the content the last paste among `transactions` put in ends now; `null` without one. */
+function pasteEnd(transactions: readonly Transaction[]): number | null {
+  let end: number | null = null;
+  for (const tr of transactions) {
+    if (end !== null) end = tr.mapping.map(end);
+    const map = tr.mapping.maps.at(-1);
+    if (tr.getMeta("paste") !== true || !map) continue;
+    // The first range, as ProseMirror takes it: a second one is text moved behind the paste.
+    const ends: number[] = [];
+    map.forEach((_from, _to, _newFrom, newTo) => ends.push(newTo));
+    end = ends[0] ?? end;
+  }
+  return end;
+}
+
 /** A waiting paste and the slice ProseMirror made of it (what its paste or drop handler gets). */
 interface Parsed extends Waiting {
   slice: Slice;
@@ -207,15 +242,21 @@ function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
   };
 
   return new Plugin({
-    // A block that is all there is (a pasted table) leaves no line to type on, and typing would
-    // replace it: a paste that ends on one gets an empty line after it, which stores nothing.
+    // After a paste ProseMirror selects a table or a line if that is what it finds next: the pasted
+    // one, or an older one right after it. Typing would replace it, so the caret goes to the end of
+    // the pasted text instead, or after a pasted table to an empty line, which stores nothing
+    // there: what follows it is no text (the caret would be in that text).
     appendTransaction(transactions, _before, state) {
-      const { selection, schema: types, tr } = state;
+      const { doc, selection, schema: types, tr } = state;
+      const isBlock = (s: Selection) => s instanceof NodeSelection && s.node.isBlock;
+      const end = isBlock(selection) ? pasteEnd(transactions) : null;
+      if (end === null) return null;
+      const last = Selection.near(doc.resolve(end), -1);
+      if (!isBlock(last)) return tr.setSelection(last);
       const line = types.nodes["paragraph"]?.create();
-      if (!line || !transactions.some((t) => t.getMeta("paste") === true)) return null;
-      if (!(selection instanceof NodeSelection) || !selection.node.isBlock) return null;
-      tr.insert(selection.to, line);
-      return tr.setSelection(TextSelection.create(tr.doc, selection.to + 1));
+      if (!line) return null;
+      if (!doc.resolve(last.to).nodeAfter?.isTextblock) tr.insert(last.to, line);
+      return tr.setSelection(TextSelection.create(tr.doc, last.to + 1));
     },
     state: {
       init: () => null,
@@ -258,8 +299,15 @@ function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
       },
       handlePaste(view, event, slice) {
         const paste = take(slice);
-        if (!paste) return false;
-        void check(view, paste, event);
+        if (paste) {
+          void check(view, paste, event);
+          return true;
+        }
+        // Inside a code block, pasted code joins it: a block of its own would cut it in two.
+        const joined = inCodeBlock(view.state) ? openEdges(slice) : slice;
+        if (joined === slice) return false;
+        const tr = view.state.tr.replaceSelection(joined).scrollIntoView();
+        view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste"));
         return true;
       },
       handleDrop(view, event, slice) {

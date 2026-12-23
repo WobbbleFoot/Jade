@@ -87,6 +87,11 @@ describe("a field's content moved to another field is unchanged", () => {
     ["a comment", "text<!-- a comment -->more"],
     ["a styled block", '<div style="text-align: center;">c</div>'],
     ["neighbouring keys", "<kbd>Ctrl</kbd><kbd>C</kbd>"],
+    ["a one-line code block", "<pre>x = 1</pre>"],
+    ["neighbouring inline code", "<code>Ctrl</code><code>C</code>"],
+    ["neighbouring links", '<a href="x">a</a><a href="x">b</a>'],
+    ["neighbouring superscripts", "x<sup>2</sup><sup>3</sup>"],
+    ["a superscript in a superscript", "x<sup><sup>2</sup></sup>"],
     ["a formula on two lines", "\\(a\n  b\\)"],
     [
       "a table larger than one ledger entry",
@@ -125,6 +130,45 @@ describe("a field's content moved to another field is unchanged", () => {
     to.view.dispatch(to.state.tr.insertText("z"));
     expect(getFieldHtml(to)).toBe(`${TABLE}z`);
   });
+});
+
+describe("a line moved within a code block", () => {
+  async function moveLine(ledger: CarrierLedger): Promise<string> {
+    const editor = make("<pre>a\nb\nc\nd\n</pre>", ledger);
+    const select = (from: number, to: number) => {
+      const { tr, doc } = editor.state;
+      editor.view.dispatch(tr.setSelection(TextSelection.create(doc, from, to)));
+    };
+    select(3, 5);
+    const clip = editor.view.serializeForClipboard(editor.state.selection.content()).dom.innerHTML;
+    editor.view.dispatch(editor.state.tr.deleteSelection());
+    select(5, 5);
+    editor.view.pasteHTML(clip, pasteEvent());
+    await settle();
+    return getFieldHtml(editor);
+  }
+
+  it("leaves one block", async () => {
+    expect(await moveLine(memoryLedger())).toBe("<pre>a\nc\nb\nd\n</pre>");
+  });
+
+  it("leaves one block when the ledger cannot answer", async () => {
+    const ledger = memoryLedger();
+    ledger.known = () => Promise.reject(new Error("IPC down"));
+    expect(await moveLine(ledger)).toBe("<pre>a\nc\nb\nd\n</pre>");
+  });
+});
+
+it("a line moved to before another line and text adds no line break", async () => {
+  const ledger = memoryLedger();
+  const clip = copyAll(make("<hr>", ledger));
+  const to = make("a<hr>b", ledger);
+  to.view.dispatch(to.state.tr.setSelection(TextSelection.create(to.state.doc, 2)));
+  to.view.pasteHTML(clip, pasteEvent());
+  await settle();
+  expect(getFieldHtml(to)).toBe("a<hr><hr>b");
+  to.view.dispatch(to.state.tr.insertText("z"));
+  expect(getFieldHtml(to)).toBe("a<hr>z<hr>b");
 });
 
 describe("what a moved copy may not bring", () => {

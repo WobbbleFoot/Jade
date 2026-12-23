@@ -177,7 +177,7 @@ function cleanNodes(nodes: Iterable<Node>, run: Cleaning): string {
 
 /**
  * The content of a code block, whose lines are line ends in its text: a `<br>` becomes one, and so
- * does each end of a block (pages that put every line in its own `<div>`).
+ * does each end of a block (pages that put every line in its own `<div>`) and each table row.
  */
 function cleanCode(nodes: Iterable<Node>, run: Cleaning): string {
   let out = "";
@@ -191,13 +191,43 @@ function cleanCode(nodes: Iterable<Node>, run: Cleaning): string {
   };
   for (const node of nodes) {
     if (node.nodeName === "BR") add("\n");
-    else if (isBlockElement(node)) {
+    else if (node instanceof HTMLTableElement) {
+      endLine();
+      for (const row of codeRows(node, run)) add(`${row}\n`);
+    } else if (isBlockElement(node)) {
       endLine();
       add(cleanCode(node.childNodes, run));
       endLine();
     } else add(cleanNode(node, run, cleanCode));
   }
   return out;
+}
+
+/**
+ * The lines of code a table lays out, one per row, without the cells before the code that only
+ * number the lines (empty, or each number greater than the one above). Other cells stay apart.
+ */
+function codeRows(table: HTMLTableElement, run: Cleaning): string[] {
+  const rows = Array.from(table.rows, (row) => Array.from(row.cells));
+  const texts = rows.map((row) => row.slice(0, -1).map((cell) => cell.textContent.trim()));
+  let skip = 0;
+  const numbers = (column: number): boolean => {
+    let above = -1;
+    return texts.every((row) => {
+      const text = row[column] ?? "";
+      if (text === "") return true;
+      const more = /^\d{1,9}$/.test(text) && Number(text) > above;
+      above = Number(text);
+      return more;
+    });
+  };
+  while (texts.some((row) => row.length > skip) && numbers(skip)) skip += 1;
+  const caption = table.caption ? [[table.caption]] : [];
+  return [...caption, ...rows.map((row) => row.slice(Math.min(skip, row.length - 1)))].map((row) =>
+    row
+      .map((cell) => cleanCode(cell.childNodes, run).replace(/\n((?:<\/[a-z]+>)*)$/, "$1"))
+      .join("\t"),
+  );
 }
 
 /**
@@ -307,13 +337,11 @@ function cleanNode(node: Node, run: Cleaning, cleanInner = cleanNodes): string {
   if (DROP_TAGS.has(source)) return "";
   if (el instanceof HTMLTableElement) return cleanTable(el, run);
   const tag = RENAME[source] ?? source;
-  // A code block around a table (one with line numbers) can't hold it: only the table stays.
-  const code = tag === "pre" && el.querySelector("table") === null;
   const inner = VOID.has(tag)
     ? ""
-    : (code ? cleanCode : cleanInner)(Array.from(el.childNodes), run);
+    : (tag === "pre" ? cleanCode : cleanInner)(Array.from(el.childNodes), run);
   // A cell only means something in its table (`cleanTable`).
-  if (!(tag in KEEP) || tag === "td" || tag === "th" || (tag === "pre" && !code)) return inner;
+  if (!(tag in KEEP) || tag === "td" || tag === "th") return inner;
   const attrs = cleanAttrs(el, tag, run);
   // A picture whose source is refused (a word processor's temporary file, a blob) keeps its
   // description as text.

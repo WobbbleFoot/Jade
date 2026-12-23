@@ -7,7 +7,7 @@
  * so text another program edited is never replaced by what was copied before the edit.
  * Script URLs, handlers and scripts stay out even then, as in every paste.
  */
-import { DOMSerializer, type Schema, Slice } from "@tiptap/pm/model";
+import { DOMSerializer, type Mark as PMMark, type Schema, Slice } from "@tiptap/pm/model";
 import { CARRIER_MAX_LENGTH, decodeJson, encodeJson, isHtmlAttrs } from "./display";
 import { isScriptAttr, parseFragment } from "./html";
 import { LEDGER_CARRIER_MAX, pasteKeeps } from "./paste";
@@ -24,6 +24,16 @@ const TAGS: Readonly<Record<string, string>> = {
   image: "img",
 };
 
+const element = (mark: PMMark): PMMark => mark.type.create({ ...mark.attrs, depth: 0, run: 0 });
+
+/** Whether a web paste could merge `mark` with an identical element beside or around it. */
+function hasTwin(mark: PMMark, marks: readonly PMMark[]): boolean {
+  return (
+    mark.attrs["run"] !== 0 ||
+    marks.some((other) => other !== mark && element(other).eq(element(mark)))
+  );
+}
+
 /** Whether `slice` holds anything the web paste rules would drop or change. */
 export function needsFieldCopy(slice: Slice): boolean {
   let found = false;
@@ -33,8 +43,12 @@ export function needsFieldCopy(slice: Slice): boolean {
     const tag = TAGS[name] ?? tagOfItem(node);
     const implicit = name === "paragraph" && tag === null;
     found =
+      tag === "pre" || // One line of code would join the text it is pasted into.
       (!node.isText && !implicit && !pasteKeeps(tag ?? name, htmlAttrsOf(node))) ||
-      node.marks.some((mark) => !pasteKeeps(tagOfItem(mark) ?? "", htmlAttrsOf(mark)));
+      node.marks.some(
+        (mark) =>
+          !pasteKeeps(tagOfItem(mark) ?? "", htmlAttrsOf(mark)) || hasTwin(mark, node.marks),
+      );
     return !found;
   });
   return found;
