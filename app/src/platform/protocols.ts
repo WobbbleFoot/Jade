@@ -13,6 +13,8 @@ export const PLUGIN_SCHEME = "jade-plugin";
 /** Dev-server fallbacks (Vite serves the frame; media is mocked). */
 export const DEV_CARD_FRAME_URL = "/src/card-frame/frame.html";
 export const DEV_MEDIA_BASE = "/media/";
+/** Written into the build and served in dev by `scriptSandbox()` in vite.config.ts. */
+export const DEV_SCRIPT_SANDBOX_URL = "/script-sandbox.html";
 
 export interface ProtocolEnv {
   /** Running inside the Tauri webview. */
@@ -46,6 +48,16 @@ export function cardFrameUrl(env: ProtocolEnv = currentEnv()): string {
   return env.tauri && env.production
     ? `${schemeBase(CARD_SCHEME, env.userAgent)}frame.html`
     : DEV_CARD_FRAME_URL;
+}
+
+/**
+ * Where the custom scheduling script's sandbox page lives (SCRIPT-SANDBOX-CSP): on the card
+ * protocol in production builds, with a CSP of its own (csp.rs `SCRIPT_SANDBOX_CSP`).
+ */
+export function scriptSandboxUrl(env: ProtocolEnv = currentEnv()): string {
+  return env.tauri && env.production
+    ? `${schemeBase(CARD_SCHEME, env.userAgent)}script-sandbox.html`
+    : DEV_SCRIPT_SANDBOX_URL;
 }
 
 /** Where a plugin's sandbox frame document lives (P14.01). `id` must be a valid plugin id. */

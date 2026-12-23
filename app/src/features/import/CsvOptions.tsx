@@ -1,7 +1,8 @@
 /**
  * CSV/TSV import options (P08.06): delimiter, HTML, note type, deck, duplicate handling, global
  * tags, a column → field mapping table and a preview of the first rows. Changing the delimiter
- * or note type asks core for fresh metadata (it re-guesses the mapping); other edits are local.
+ * or note type asks core for fresh metadata (it re-guesses the mapping) and keeps the choices
+ * made so far; other edits are local.
  */
 import { type ReactNode, useState } from "react";
 import { Button } from "../../design/primitives/Button";
@@ -11,10 +12,27 @@ import { Skeleton } from "../../design/primitives/Skeleton";
 import { TextField } from "../../design/primitives/TextField";
 import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { cx } from "../../design/primitives/cx";
-import type { CsvDelimiter, CsvDupeResolution, CsvMetadata, NotetypeId } from "../../ipc/bindings";
+import type {
+  CsvDelimiter,
+  CsvDupeResolution,
+  CsvMetadata,
+  CsvRoleColumns,
+  NotetypeId,
+} from "../../ipc/bindings";
 import type { TransferApi } from "./api";
 import { Group, SelectRow, ToggleRow } from "./controls";
-import { CSV_ROLES, type CsvRole, csvReady, mapField, mapRole } from "./logic";
+import {
+  columnNumber,
+  CSV_ROLES,
+  type CsvChoices,
+  type CsvRole,
+  csvReady,
+  isNotUtf8,
+  keepChoices,
+  keptColumns,
+  mapField,
+  mapRole,
+} from "./logic";
 import { useLoad } from "./shared";
 import { STRINGS } from "./strings";
 
@@ -39,10 +57,13 @@ export function CsvOptions({
 }) {
   const [delimiter, setDelimiter] = useState<CsvDelimiter | null>(null);
   const [notetypeId, setNotetypeId] = useState<NotetypeId | null>(null);
+  /** The special columns kept for another note type; `null` leaves them to the file's header. */
+  const [columns, setColumns] = useState<CsvRoleColumns | null>(null);
   const [retry, setRetry] = useState(0);
-  const key = `${path}|${delimiter ?? ""}|${notetypeId ?? ""}|${retry}`;
-  const loaded = useLoad(key, () => api.importCsvMetadata(path, delimiter, notetypeId));
+  const key = JSON.stringify([path, delimiter, notetypeId, columns, retry]);
+  const loaded = useLoad(key, () => api.importCsvMetadata(path, delimiter, notetypeId, columns));
   const [edited, setEdited] = useState<{ key: string; meta: CsvMetadata } | null>(null);
+  const [choices, setChoices] = useState<CsvChoices | null>(null);
 
   const decks = useLoad("decks", () => api.decksGetAll());
   const notetypes = useLoad("notetypes", () => api.notetypesNames());
@@ -65,7 +86,9 @@ export function CsvOptions({
           <EmptyState
             size="inline"
             title={STRINGS.common.errorTitle}
-            description={STRINGS.import.errorBody}
+            description={
+              isNotUtf8(loaded.error) ? STRINGS.import.notUtf8 : STRINGS.import.errorBody
+            }
             action={
               <Button
                 onClick={() => {
@@ -82,9 +105,17 @@ export function CsvOptions({
     );
   }
 
-  const meta = edited?.key === key ? edited.meta : loaded.data;
+  const offered = loaded.data;
+  const fresh = choices ? keepChoices(offered, choices) : offered;
+  const meta = edited?.key === key ? edited.meta : fresh;
   const update = (next: CsvMetadata) => {
     setEdited({ key, meta: next });
+  };
+  /** The metadata is about to be asked for again: remember what was chosen. */
+  const keep = (chosen: CsvMetadata, kept: CsvRoleColumns | null) => {
+    setChoices({ offered, chosen });
+    setColumns(kept);
+    setEdited(null);
   };
 
   const deckOptions =
@@ -106,13 +137,25 @@ export function CsvOptions({
             label={T.delimiter}
             value={meta.delimiter}
             options={DELIMITERS.map((d) => ({ value: d, label: T.delimiters[d] }))}
-            onChange={setDelimiter}
+            onChange={(v) => {
+              if (v === meta.delimiter) return;
+              // The file splits differently: the special columns no longer mean anything.
+              keep(meta, null);
+              setDelimiter(v);
+            }}
           />
           <SelectRow
             label={T.notetype}
             value={meta.notetypeId === null ? null : String(meta.notetypeId)}
             options={notetypeOptions}
             onChange={(v) => {
+              // One note type for every row: a column naming each row's no longer applies.
+              const chosen = { ...meta, notetypeColumn: null };
+              if (Number(v) === meta.notetypeId) {
+                update(chosen);
+                return;
+              }
+              keep(chosen, keptColumns({ offered, chosen }));
               setNotetypeId(Number(v));
             }}
           />
@@ -191,17 +234,22 @@ function Mapping({
       : meta.fieldColumns.map((_, i) => `${T.target} ${i + 1}`);
   const columns = [
     { value: NONE, label: T.nothing },
-    ...meta.columnLabels.map((l, i) => ({ value: String(i), label: T.column(i, l) })),
+    ...meta.columnLabels.map((l, i) => ({
+      value: String(columnNumber(i)),
+      label: T.column(i, l),
+    })),
   ];
   // Without labels (no header row), still offer one entry per previewed column.
   const width = Math.max(meta.columnLabels.length, ...meta.preview.map((r) => r.length));
   for (let i = meta.columnLabels.length; i < width; i++) {
-    columns.push({ value: String(i), label: T.column(i, "") });
+    columns.push({ value: String(columnNumber(i)), label: T.column(i, "") });
   }
+  // Core maps the fields itself while a column names each row's note type (see `csvReady`).
+  const mapped = meta.notetypeColumn === null ? meta.fieldColumns : [];
 
   return (
     <Group title={T.mapping} footer={T.mappingHint}>
-      {meta.fieldColumns.map((c, i) => (
+      {mapped.map((c, i) => (
         <SelectRow
           key={`f${i}`}
           label={fieldNames[i] ?? `${T.target} ${i + 1}`}

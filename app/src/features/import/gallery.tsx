@@ -36,7 +36,7 @@ const hugeLog: ImportLog = {
   foundNotes: 19_556,
   fixedValues: 0,
   droppedOther: 0,
-  backupPath: null,
+  backupPath: "/backups/backup-2026-11-18.colpkg",
 };
 const worstCase: TransferApi = {
   ...commands,

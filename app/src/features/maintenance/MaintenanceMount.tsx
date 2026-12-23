@@ -6,6 +6,7 @@
  */
 import { lazy, Suspense, useRef, useState } from "react";
 import { useActionHandlers } from "../../app-frame/useActionHandlers";
+import { useCollectionEpoch } from "../../ipc/collection-epoch";
 import type { MaintenanceApi } from "./api";
 import type { MaintenanceTool } from "./MaintenanceWindow";
 
@@ -13,6 +14,13 @@ const MaintenanceSheet = lazy(() => import("./MaintenanceSheet"));
 
 export default function MaintenanceMount({ api }: { api?: MaintenanceApi | undefined }) {
   const [open, setOpen] = useState<{ tool: MaintenanceTool; nonce: number } | null>(null);
+  // Another profile or a restore closes the tool: its report names cards of the closed collection.
+  const epoch = useCollectionEpoch();
+  const [seenEpoch, setSeenEpoch] = useState(epoch);
+  if (seenEpoch !== epoch) {
+    setSeenEpoch(epoch);
+    setOpen(null);
+  }
   const counter = useRef(0);
   const show = (tool: MaintenanceTool) => {
     setOpen({ tool, nonce: ++counter.current });

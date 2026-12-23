@@ -463,3 +463,20 @@ fn image_cloze_parsing() {
     }
     assert_eq!(image::parse_image_cloze("rect"), None);
 }
+
+/// Anki's `expand_clozes_to_reveal_latex` cases (`rslib/src/cloze.rs:542-552`), then Jade's
+/// deviation: `{{c` with no numbered cloze keeps its text, so its picture isn't lost.
+#[test]
+fn latex_expansion_has_both_sides_of_every_cloze() {
+    assert_eq!(
+        expand_clozes_to_reveal_latex("{{c1::foo}} {{c2::bar::baz}}"),
+        ""
+    );
+    let text = "[latex]{{c1::foo}} {{c2::bar::baz}}[/latex]";
+    assert_eq!(
+        plain(&expand_clozes_to_reveal_latex(text)),
+        "[latex][...] bar[/latex][latex]foo bar[/latex][latex]foo [baz][/latex][latex]foo bar[/latex]"
+    );
+    let text = r"[latex]\frac{{c}}{d}[/latex]";
+    assert_eq!(expand_clozes_to_reveal_latex(text), text);
+}

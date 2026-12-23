@@ -4,10 +4,11 @@
  * headings below it), and the toast viewport so actions run in it can report back.
  * `data-window` is the window label, a stable hook for tests that load the real entry point.
  */
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { PageTint } from "../design/primitives/PageTint";
 import { ToastViewport } from "../design/primitives/Toast";
 import type { WindowKind } from "../ipc/bindings";
+import { useCollectionEpoch } from "../ipc/collection-epoch";
 import { windowLabel, windowTitle } from "../platform";
 import { STRINGS } from "./strings";
 import { useCollectionUndoFallback } from "./undo-fallback";
@@ -16,6 +17,9 @@ export function SecondaryWindow({ kind, children }: { kind: WindowKind; children
   // Edit › Undo / Redo undo the last collection change from Browse and Add too, as from the main
   // window; the other windows can't undo (no cmds-undo), so nothing registers there.
   useCollectionUndoFallback(kind);
+  // Another profile or a restore: the screen starts again on the new collection, so nothing read
+  // from the closed one can be saved into it. No question first: there is nowhere left to save to.
+  const epoch = useCollectionEpoch();
   return (
     <main
       data-window={windowLabel(kind)}
@@ -23,7 +27,7 @@ export function SecondaryWindow({ kind, children }: { kind: WindowKind; children
     >
       <PageTint />
       <h1 className="sr-only">{windowTitle(kind)}</h1>
-      {children}
+      <Fragment key={epoch}>{children}</Fragment>
       <ToastViewport label={STRINGS.toast.region} closeLabel={STRINGS.toast.close} />
     </main>
   );

@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OpChanges } from "./bindings";
-import {
-  invalidateFor,
-  matchesPrefix,
-  SCREEN_AGGREGATES,
-  shouldApplyBroadcast,
-} from "./invalidation";
+import { broadcastFrom, invalidateFor, matchesPrefix, SCREEN_AGGREGATES } from "./invalidation";
 
 const none: OpChanges = {
   cards: false,
@@ -119,9 +114,9 @@ describe("matchesPrefix", () => {
   });
 });
 
-describe("shouldApplyBroadcast", () => {
-  it("skips the window's own echo", () => {
-    expect(shouldApplyBroadcast("main", "main")).toBe(false);
-    expect(shouldApplyBroadcast("browse", "main")).toBe(true);
+describe("broadcastFrom", () => {
+  it("applies the window's own broadcasts and another window's, each its own way", () => {
+    expect(broadcastFrom("main", "main")).toBe("own");
+    expect(broadcastFrom("browse", "main")).toBe("other");
   });
 });

@@ -4,8 +4,9 @@
  * for it (rules R1-R7 in docs/orchestration/notes/BROWSE-EDIT-build-brief.md, "RE-PLAN").
  */
 import { QueryClientProvider } from "@tanstack/react-query";
-import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import { undo } from "@tiptap/pm/history";
 import { ToastViewport } from "../../design/primitives";
@@ -22,7 +23,7 @@ import {
   type OpOutput,
 } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
-import { applyChanges, createQueryClient } from "../../ipc/queries";
+import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
 import { STRINGS } from "../editor/strings";
 import { saveOpenEditors } from "../editor/useAutosave";
 import type { BrowserApi } from "./api";
@@ -212,7 +213,14 @@ function holdNextSave(w: World) {
   };
 }
 
-async function mount(w: World, opts: { mode?: BrowserMode; client?: boolean } = {}) {
+async function mount(
+  w: World,
+  opts: {
+    mode?: BrowserMode;
+    client?: boolean;
+    /** The provider with its op_changes bridge. */ bridge?: boolean;
+  } = {},
+) {
   const client = createQueryClient();
   const browser = (
     <>
@@ -221,7 +229,13 @@ async function mount(w: World, opts: { mode?: BrowserMode; client?: boolean } = 
     </>
   );
   renderThemed(
-    opts.client ? <QueryClientProvider client={client}>{browser}</QueryClientProvider> : browser,
+    opts.bridge ? (
+      <IpcQueryProvider client={client}>{browser}</IpcQueryProvider>
+    ) : opts.client ? (
+      <QueryClientProvider client={client}>{browser}</QueryClientProvider>
+    ) : (
+      browser
+    ),
   );
   const grid = await screen.findByRole("grid", { name: opts.mode === "notes" ? "Notes" : "Cards" });
   await within(grid).findAllByText("front 1");
@@ -609,6 +623,43 @@ describe(
       expect(w.notesUpdate).toHaveBeenCalledTimes(2);
       expect(w.order.filter((e) => e.startsWith("get"))).toEqual([]);
       expect(field(front()).box).toHaveTextContent("saved once and more");
+    });
+
+    it("typing goes on through its own saves' op_changes (FRESH-SCREENS a)", async () => {
+      // As in the app: core tells every window of each save, the one that made it included.
+      mockWindows("main");
+      const w = world();
+      const save = w.notesUpdate.getMockImplementation();
+      if (!save) throw new Error("notesUpdate has no implementation");
+      let told = 0;
+      w.notesUpdate.mockImplementation(async (...args) => {
+        const out = await save(...args);
+        told += 1;
+        await emit("op_changes", { changes: NOTE_CHANGES, op: "updateNote", originWindow: "main" });
+        return out;
+      });
+      const { client } = await mount(w, { client: true, bridge: true });
+      const refreshed = vi.spyOn(client, "invalidateQueries");
+      const box = field(front()).box;
+      box.focus();
+      typeInto(front(), "saved once");
+      await tick(600);
+      await settle();
+      typeInto(front(), "saved once and more");
+      await tick(600);
+      await settle();
+      typeInto(front(), "saved once and more, unsaved");
+      await tick(200);
+      expect(told).toBe(2);
+      // The window did hear of its saves; the editor alone is left out.
+      expect(refreshed).toHaveBeenCalled();
+      expect(w.order.filter((e) => e.startsWith("get"))).toEqual([]);
+      expect(field(front()).box).toBe(box);
+      expect(box).toHaveTextContent("saved once and more, unsaved");
+      expect(box).toHaveFocus();
+      // The bridge unsubscribes while the mocked events are still there.
+      cleanup();
+      await settle();
     });
 
     it("a change from elsewhere saves the waiting edit first, then reloads", async () => {

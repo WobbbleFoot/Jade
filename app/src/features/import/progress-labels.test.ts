@@ -4,10 +4,12 @@ import { progressLabel } from "./strings";
 /**
  * IMPORT-PROGRESS-LABELS: the labels core reports during imports and exports, copied from
  * crates/core/src/import_export/mod.rs `progress_label::{IMPORTING_NOTES, IMPORTING_MEDIA,
- * EXPORTING_NOTES, EXPORTING_MEDIA}` and crates/core/src/notetype/mod.rs `IMPORTING_CARDS`.
+ * EXPORTING_NOTES, EXPORTING_MEDIA}` and crates/core/src/notetype/mod.rs `IMPORTING_CARDS`,
+ * and the backup label of app/src-tauri/src/commands/import.rs (`BACKUP_LABEL`).
  * Keep in step with those consts.
  */
 const CORE_LABELS = [
+  "progress.backup",
   "progress.importingNotes",
   "progress.importingMedia",
   "progress.exportingNotes",

@@ -12,7 +12,15 @@ import {
   type ScriptSandbox,
 } from "./runner";
 import { toProtoJson } from "./proto-json";
-import { HIDDEN_GLOBALS, sandboxDocument, SANDBOX_CSP, workerSource } from "./sandbox-source";
+import sandboxCspFixture from "../../../../e2e/fixtures/script-sandbox-csp.txt?raw";
+import {
+  HIDDEN_GLOBALS,
+  SANDBOX_PATH,
+  sandboxDocument,
+  SANDBOX_CSP,
+  SANDBOX_RESPONSE_CSP,
+  workerSource,
+} from "./sandbox-source";
 
 /** A `Blob` stand-in that keeps its text, for the fake blob store below. */
 class FakeBlob {
@@ -227,6 +235,12 @@ describe("worker source (P14.02b)", () => {
     // connect-src doesn't cover WebRTC (SEC-CUSTOM-SCRIPT-WEBRTC).
     expect(SANDBOX_CSP.split("; ")).toContain("webrtc 'block'");
     expect(sandboxDocument()).toContain(SANDBOX_CSP);
+  });
+
+  // SCRIPT-SANDBOX-CSP: a Rust test pins the header the app sends to the same file.
+  it("the response header is the document's own policy plus the sandbox", () => {
+    expect(SANDBOX_RESPONSE_CSP).toBe(`${SANDBOX_CSP}; sandbox allow-scripts`);
+    expect(sandboxCspFixture.trimEnd()).toBe(SANDBOX_RESPONSE_CSP);
   });
 });
 
@@ -726,6 +740,21 @@ describe("sandbox frame on a WebKit-like engine (model)", () => {
 });
 
 describe("iframe sandbox host (createIframeSandbox)", () => {
+  // SCRIPT-SANDBOX-CSP: a srcdoc frame inherits the app's CSP, which refuses its inline script.
+  it("loads the sandbox from its own URL, never as srcdoc", () => {
+    const sb = createIframeSandbox(document);
+    onTestFinished(() => {
+      sb.reset();
+    });
+    void sb.ready?.();
+    const iframe = [...document.querySelectorAll("iframe")].at(-1);
+    expect(iframe?.getAttribute("src")).toBe("/script-sandbox.html");
+    // The path vite.config.ts writes and serves the page under.
+    expect(SANDBOX_PATH).toBe("/script-sandbox.html");
+    expect(iframe?.hasAttribute("srcdoc")).toBe(false);
+    expect(iframe?.getAttribute("sandbox")).toBe("allow-scripts");
+  });
+
   /** A sandbox whose frame said "ready" and got run 1 (jsdom runs no frame script). */
   async function host() {
     const sb = createIframeSandbox(document);

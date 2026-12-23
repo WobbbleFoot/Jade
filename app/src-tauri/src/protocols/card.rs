@@ -1,12 +1,13 @@
-//! `jade-card://localhost/frame.html`: the sandboxed card-frame bundle (P09.04, ADR-0006).
+//! `jade-card://localhost/frame.html`: the sandboxed card-frame bundle (P09.04, ADR-0006), and
+//! `/script-sandbox.html`, the custom scheduling script's sandbox page (SCRIPT-SANDBOX-CSP).
 //!
-//! Serves only the frame document and Vite's hashed `/assets/*` files from the app's embedded
-//! assets. The document carries the strict card CSP; every served file allows any origin because
+//! Serves only those two documents and Vite's hashed `/assets/*` files from the app's embedded
+//! assets. Each document carries its own strict CSP; every served file allows any origin because
 //! the sandboxed frame has an opaque (`null`) origin and loads its module scripts in CORS mode.
 
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 
-use super::csp::{UrlForm, card_frame_csp};
+use super::csp::{SCRIPT_SANDBOX_CSP, UrlForm, card_frame_csp};
 use super::http_util::{allow_any_origin, refuse_other_hosts, status};
 use super::media::filename_from_path;
 
@@ -14,6 +15,9 @@ use super::media::filename_from_path;
 pub const FRAME_ASSET: &str = "/src/card-frame/frame.html";
 /// The URL path the host loads.
 pub const FRAME_PATH: &str = "/frame.html";
+/// The script sandbox page: its URL path and its path inside the built frontend (vite.config.ts
+/// `scriptSandbox`).
+pub const SCRIPT_SANDBOX_PATH: &str = "/script-sandbox.html";
 
 /// An embedded asset: bytes and MIME type.
 pub struct Asset {
@@ -25,6 +29,9 @@ pub struct Asset {
 pub fn asset_path(url_path: &str) -> Option<String> {
     if url_path == FRAME_PATH {
         return Some(FRAME_ASSET.to_owned());
+    }
+    if url_path == SCRIPT_SANDBOX_PATH {
+        return Some(SCRIPT_SANDBOX_PATH.to_owned());
     }
     let file = url_path.strip_prefix("/assets/")?;
     let name = filename_from_path(file)?;
@@ -65,11 +72,16 @@ fn serve_any_host(
     let Some(asset) = lookup(&path) else {
         return status(StatusCode::NOT_FOUND);
     };
-    let is_frame = path == FRAME_ASSET;
+    // The CSP of a document; `None` for an asset.
+    let csp = match path.as_str() {
+        FRAME_ASSET => Some(card_frame_csp()),
+        SCRIPT_SANDBOX_PATH => Some(SCRIPT_SANDBOX_CSP.to_owned()),
+        _ => None,
+    };
     let mut res = status(StatusCode::OK);
     allow_any_origin(&mut res);
     let headers = res.headers_mut();
-    let mime = if is_frame {
+    let mime = if csp.is_some() {
         "text/html; charset=utf-8".to_owned()
     } else {
         asset.mime
@@ -77,8 +89,8 @@ fn serve_any_host(
     if let Ok(v) = HeaderValue::from_str(&mime) {
         headers.insert(header::CONTENT_TYPE, v);
     }
-    if is_frame {
-        if let Ok(v) = HeaderValue::from_str(&card_frame_csp()) {
+    if let Some(csp) = csp {
+        if let Ok(v) = HeaderValue::from_str(&csp) {
             headers.insert(header::CONTENT_SECURITY_POLICY, v);
         }
         // SEC-CARD-NET (audit F1): turns off automatic DNS prefetch of the hosts in card links
@@ -110,6 +122,10 @@ mod tests {
         match path {
             FRAME_ASSET => Some(Asset {
                 bytes: b"<!doctype html>".to_vec(),
+                mime: "text/html".into(),
+            }),
+            SCRIPT_SANDBOX_PATH => Some(Asset {
+                bytes: b"<!doctype html><script></script>".to_vec(),
                 mime: "text/html".into(),
             }),
             "/assets/cardFrame-abc.js" => Some(Asset {
@@ -152,6 +168,24 @@ mod tests {
         }
     }
 
+    /// SCRIPT-SANDBOX-CSP: the sandbox page has its own policy, never the card's.
+    #[test]
+    fn the_script_sandbox_carries_its_own_csp() {
+        for (form, base) in [
+            (UrlForm::Scheme, "jade-card://localhost"),
+            (UrlForm::HttpLocalhost, "jade-card://frame.localhost"),
+        ] {
+            let req = Request::builder()
+                .uri(format!("{base}/script-sandbox.html"))
+                .body(Vec::new())
+                .unwrap();
+            let res = serve_on(form, &req, lookup);
+            assert_eq!(res.status(), StatusCode::OK);
+            assert_eq!(res.headers()["content-security-policy"], SCRIPT_SANDBOX_CSP);
+            assert_eq!(res.headers()["content-type"], "text/html; charset=utf-8");
+        }
+    }
+
     /// SEC-CARD-NET (audit F1 amplifier 2): a refusal grants no CORS read; only served files do.
     #[test]
     fn refusals_grant_no_cors() {
@@ -179,6 +213,9 @@ mod tests {
             "/assets/sub/x.js",
             "/assets/",
             "/frame.html/../index.html",
+            "/script-sandbox.htm",
+            "/script-sandbox.html/",
+            "/assets/script-sandbox.html",
         ] {
             let res = get(&format!("jade-card://localhost{path}"));
             assert_eq!(res.status(), StatusCode::NOT_FOUND, "{path}");
@@ -198,7 +235,11 @@ mod tests {
             serve_on(form, &req, lookup)
         };
         let win = UrlForm::HttpLocalhost;
-        for path in ["frame.html", "assets/cardFrame-abc.js"] {
+        for path in [
+            "frame.html",
+            "script-sandbox.html",
+            "assets/cardFrame-abc.js",
+        ] {
             assert_eq!(
                 serve_at(win, &format!("jade-card://frame.localhost/{path}")).status(),
                 StatusCode::OK,
