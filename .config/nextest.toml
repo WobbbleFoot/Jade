@@ -26,3 +26,9 @@ junit = { store-success-output = true }
 filter = 'package(jade-core) & test(=storage::checkpoint_data_safety::an_in_place_commit_is_flushed_whether_or_not_it_changes_the_signature)'
 success-output = "final"
 junit = { store-success-output = true }
+
+# SLOW-TESTS: the slowest core tests start first, so a full run doesn't end with one of them
+# running almost alone. Every profile and every caller (local, gate, CI) uses the default profile.
+[[profile.default.overrides]]
+filter = 'package(jade-core) & test(/^search::(sqlwriter_tests::(card_name_ords_match_pairs|page_total_matches_two_queries)|positions_tests::index_of_agrees_with_full_search)/)'
+priority = 100
