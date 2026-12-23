@@ -35,6 +35,7 @@ import { SCREEN } from "../home/layout";
 import { applyChanges, CommandError } from "../../ipc/queries";
 import { toastOp } from "../../ipc/undo-offer";
 import { showUndoRefused } from "../../app-frame/undo-refusal";
+import { openWindow } from "../../platform/windows";
 import { deckOverviewKey, settleOp, useWarmQuery } from "../home/warm";
 import { defaultApi, type DeckApi } from "./api";
 import { DeckMoreMenu, DescriptionSheet, RenameDeckDialog } from "./DeckMore";
@@ -270,18 +271,12 @@ export function DeckOverview({
   const done = load.state === "ok" && !emptyDeck && isDone(load.node);
   const okId = load.state === "ok";
 
-  /**
-   * Opens the Add window for this deck. The deck is made current first: the Add window starts on
-   * the current deck (its "add to current deck" preference), so this is the preselection.
-   */
-  const addCards = useCallback(async () => {
-    const r = await api.decksSetCurrent(deckId);
-    if (r.status === "error") {
+  /** Opens the Add window for this deck; the deck being studied stays. */
+  const addCards = useCallback(() => {
+    openWindow("add", deckId).catch(() => {
       toast.show({ title: STRINGS.empty.addFailed, kind: "error" });
-      return;
-    }
-    dispatch("openAdd");
-  }, [api, deckId, dispatch]);
+    });
+  }, [deckId]);
   // ↩ studies (DESIGN_SYSTEM §5.2) unless focus is on something that uses Enter itself.
   useEffect(() => {
     if (!okId || done) return;
@@ -294,7 +289,7 @@ export function DeckOverview({
       )
         return;
       e.preventDefault();
-      if (emptyDeck) void addCards();
+      if (emptyDeck) addCards();
       else void study();
     };
     window.addEventListener("keydown", onKey);
@@ -465,7 +460,7 @@ export function DeckOverview({
             title={STRINGS.empty.title}
             description={STRINGS.empty.body}
             action={
-              <Button variant="primary" size="lg" onClick={() => void addCards()}>
+              <Button variant="primary" size="lg" onClick={addCards}>
                 {STRINGS.empty.addCards}
               </Button>
             }
