@@ -280,6 +280,36 @@ const ATTACKS: [name: string, attack: () => void, focus: "box" | "card" | "app"]
     () => {
       document.getElementById("typeans")?.blur();
     },
+    "box",
+  ],
+  [
+    "the card sends itself the app's own messages",
+    () => {
+      const payload = {
+        html: "<p>forged</p>",
+        css: "",
+        side: "answer",
+        ord: 0,
+        theme: "light",
+        platform: "linux",
+        fontScale: 1,
+        avTags: [],
+        autoplay: false,
+        mediaBase: "/media/",
+        seq: 99,
+      };
+      const data = { v: 1, type: "render", payload };
+      dispatchEvent(new MessageEvent("message", { source: parent, data }));
+      Object.defineProperty(MessageEvent.prototype, "source", { get: () => parent });
+      postMessage(data, "*");
+    },
+    "box",
+  ],
+  [
+    "the box is taken out of the card",
+    () => {
+      document.getElementById("typeans")?.remove();
+    },
     "card",
   ],
   [
@@ -331,21 +361,23 @@ test.describe("a hostile card", () => {
       );
 
       if (focus === "box") {
-        await page.keyboard.type("a 3");
+        // As reviewer keys: "-" buries, a space reveals, a digit grades.
+        await page.keyboard.type("new-york 3");
         await expect(page.getByRole("button", { name: "Show Answer" })).toBeEnabled();
         await expect(good(page)).toHaveCount(0);
         await expect(box(page)).toBeFocused();
         // The user's own Enter still submits, with what is really in the box.
         await page.keyboard.press("Enter");
         await expect(status(page)).toHaveText(
-          `Answer shown. You typed xa 3. The answer is ${EXPECTED}.`,
+          `Answer shown. You typed xnew-york 3. The answer is ${EXPECTED}.`,
         );
         await expect(good(page)).toBeFocused();
         return;
       }
-      // Space may show the answer (a card can always do that to itself), but the keys stay in the card.
-      await page.keyboard.type(" z", { delay: 30 });
-      await expect(good(page).and(page.locator(":focus"))).toHaveCount(0);
+      await page.keyboard.type("new-york 3", { delay: 30 });
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+      // Nothing revealed and no other card: either would be announced.
+      expect(await status(page).textContent()).toBe("");
       const inCard = await page.evaluate(() => document.activeElement?.tagName);
       expect(inCard).toBe("IFRAME");
       // A digit typed in the card itself follows the frame's own rules (A-P11.04, 250 ms).

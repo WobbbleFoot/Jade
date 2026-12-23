@@ -289,6 +289,15 @@ describe("type in the answer (STUDY-WIRE)", () => {
       expect(t.session.getSnapshot().phase).toBe("answer");
     });
 
+    it("work after a press with no pointer, as some screen readers make", async () => {
+      const t = await mount();
+      cardHasFocus();
+      document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      pressPage(" ");
+      await flush();
+      expect(t.session.getSnapshot().phase).toBe("answer");
+    });
+
     it("Tab still leaves the card", async () => {
       await mount();
       cardHasFocus();

@@ -857,7 +857,6 @@ describe("frame runtime", () => {
 
       it.each<[string, KeyboardEventInit]>([
         ["a shortcut", { key: "z", ctrlKey: true }],
-        ["a grade key still held", { key: "3", repeat: true }],
         ["an arrow", { key: "ArrowDown" }],
       ])("%s still goes to the host", (_name, init) => {
         const { keys } = refused();
@@ -917,6 +916,134 @@ describe("frame runtime", () => {
         again.render({ html: "<p>Other</p>", seq: 2 });
         pressPage({ key: "a" });
         expect(again.keys).toHaveLength(1);
+      });
+    });
+
+    // K1: a script that takes the focus off the box would otherwise turn the word being typed into
+    // reviewer keys: "-" buries, "!" suspends, a digit grades.
+    describe("the box keeps the keyboard, wherever a script puts the focus", () => {
+      const given = (html = `<p id="p">x</p><button id="b">Hint</button>${BOX}`) => {
+        const s = setup();
+        s.setTrusted(true);
+        s.render({ html });
+        s.rt.receive({ v: 1, type: "focus" });
+        expect(document.activeElement).toBe(box());
+        return s;
+      };
+      const pressAt = (el: Element, init: KeyboardEventInit) => {
+        const e = new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          ...init,
+        });
+        el.dispatchEvent(e);
+        return e;
+      };
+      const el = (id: string) => document.getElementById(id) as HTMLElement;
+      const point = (at: Element) =>
+        at.dispatchEvent(new Event("pointerdown", { bubbles: true, composed: true }));
+
+      it.each([["n"], ["-"], ["="], ["@"], ["!"], [" "], ["3"]])(
+        "%j typed after a script blurred the box goes back to it",
+        (key) => {
+          const { keys } = given();
+          box().blur();
+          expect(pressAt(document.body, { key }).defaultPrevented).toBe(false);
+          expect(document.activeElement).toBe(box());
+          expect(keys).toEqual([]);
+        },
+      );
+
+      it("also from an element the script focused instead", () => {
+        const { keys } = given('<p id="p" tabindex="-1">x</p>' + BOX);
+        el("p").focus();
+        pressAt(el("p"), { key: "-" });
+        expect(document.activeElement).toBe(box());
+        expect(keys).toEqual([]);
+      });
+
+      it("a key held from the last card is dropped, not typed and not sent", () => {
+        const { keys } = given();
+        box().blur();
+        expect(pressAt(document.body, { key: "-", repeat: true }).defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toEqual([]);
+      });
+
+      it("a key held while typing goes on in the box", () => {
+        const { keys } = given();
+        pressAt(box(), { key: "-" });
+        box().blur();
+        expect(pressAt(document.body, { key: "-", repeat: true }).defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(box());
+        expect(keys).toEqual([]);
+      });
+
+      it("a box the script took away leaves the keys nowhere to go, not to the reviewer", () => {
+        const { keys } = given();
+        box().remove();
+        for (const key of ["n", "-", " ", "3"]) pressAt(document.body, { key });
+        expect(keys).toEqual([]);
+      });
+
+      it.each([" ", "Enter"])("%j on a button only presses it", (key) => {
+        const { keys } = given();
+        el("b").focus();
+        expect(pressAt(el("b"), { key }).defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(el("b"));
+        expect(keys).toEqual([]);
+      });
+
+      it("the user's own click elsewhere gives the keys to the reviewer, a scripted one does not", () => {
+        const { keys, setTrusted } = given();
+        setTrusted(false);
+        point(el("p"));
+        setTrusted(true);
+        box().blur();
+        pressAt(document.body, { key: "-" });
+        expect(keys).toEqual([]);
+        point(el("p"));
+        box().blur();
+        pressAt(document.body, { key: "-" });
+        expect(keys).toMatchObject([{ type: "key", key: "-" }]);
+        // And a click back into the box returns them.
+        point(box());
+        pressAt(document.body, { key: "-" });
+        expect(keys).toHaveLength(1);
+      });
+
+      it("the user's own Tab leaves too, until they type in the box again", () => {
+        const { keys } = given();
+        const sent = () => keys.filter((m) => m.type === "key" && m.key === "-");
+        pressAt(box(), { key: "Tab" });
+        el("b").focus();
+        pressAt(el("b"), { key: "-" });
+        expect(sent()).toHaveLength(1);
+        box().focus();
+        pressAt(box(), { key: "a" });
+        box().blur();
+        pressAt(document.body, { key: "-" });
+        expect(sent()).toHaveLength(1);
+      });
+
+      it("shortcuts and the answer side are as before", () => {
+        const { keys, render } = given();
+        box().blur();
+        pressAt(document.body, { key: "1", ctrlKey: true });
+        expect(keys).toMatchObject([{ key: "1", ctrlKey: true }]);
+        render({ side: "answer", html: `<code id="typeans"></code>`, seq: 2 });
+        pressAt(document.body, { key: "3" });
+        expect(keys).toHaveLength(2);
+      });
+
+      it("a text field in an open shadow root is a text field", () => {
+        const { keys, render } = given();
+        render({ html: '<div id="host"></div>', seq: 2 });
+        const root = el("host").attachShadow({ mode: "open" });
+        root.innerHTML = "<input>";
+        pressAt(root.querySelector("input") as Element, { key: "3" });
+        expect(keys).toEqual([]);
       });
     });
 
