@@ -175,6 +175,18 @@ async function editor(id: number) {
     { timeout: 10_000 },
   );
 }
+/** Ctrl+1 in the table: the red flag for the selected cards. */
+const flagSelected = async () => {
+  screen.getByRole("grid", { name: "Cards" }).focus();
+  await userEvent.keyboard("{Control>}1{/Control}");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+};
+const shiftClick = async (id: number) => {
+  const user = userEvent.setup();
+  await user.keyboard("{Shift>}");
+  await user.click(shown(id));
+  await user.keyboard("{/Shift}");
+};
 const heard = (change: { op: Op; changes: OpChanges }, origin: string) =>
   act(async () => {
     await tell(change, origin);
@@ -295,6 +307,18 @@ describe("Browse after a change made elsewhere", { timeout: 30_000 }, () => {
     expect(w.search).toHaveBeenCalledTimes(1);
   });
 
+  it("an answer that made the first leech shows its new tag in the sidebar", async () => {
+    const w = await world([1, 2]);
+    const tags = vi.fn(commands.tagsTree);
+    w.api.tagsTree = tags;
+    await mount(w, 1);
+    tags.mockClear();
+    await heard(real("answer"), "add");
+    expect(tags).not.toHaveBeenCalled();
+    await heard(real("answerLeech"), "add");
+    expect(tags).toHaveBeenCalledTimes(1);
+  });
+
   it("the sidebar shows a deck added elsewhere, and keeps its other rows", async () => {
     const w = await world([1, 2]);
     await mount(w, 1);
@@ -381,7 +405,7 @@ describe("changes that come close together (review of c)", { timeout: 30_000 }, 
     expect(vi.mocked(w.api.schedulerSetFlag).mock.calls[0]?.[0]).toEqual([3]);
   });
 
-  it("an order that never settles: the selection stays by id, and acts on that card", async () => {
+  it("an order that never settles: the selection goes, and no action reaches a guessed card", async () => {
     const w = await world([1, 2, 3, 4]);
     await mount(w, 3);
     // Every answer about positions is one reorder ahead of the pages.
@@ -389,20 +413,19 @@ describe("changes that come close together (review of c)", { timeout: 30_000 }, 
       const found = want.map((id) => (w.ids.indexOf(id) + 1) % w.ids.length);
       return ok({ positions: found, total: w.ids.length });
     };
-    w.api.browserSearch = () => ok([...w.ids].reverse());
     w.ids = [1, 2, 3, 4, 5];
     await heard(real("addNote"), "add");
     await waitFor(() => {
       expect(row(5)).not.toBeNull();
     });
-    expect(screen.getByText("1 selected")).toBeInTheDocument();
+    expect(screen.queryByText(/ selected$/)).toBeNull();
     expect(screen.queryAllByRole("row", { selected: true })).toEqual([]);
-    screen.getByRole("grid", { name: "Cards" }).focus();
-    await userEvent.keyboard("{Control>}1{/Control}");
-    await waitFor(() => {
-      expect(w.api.schedulerSetFlag).toHaveBeenCalledTimes(1);
-    });
-    expect(vi.mocked(w.api.schedulerSetFlag).mock.calls[0]?.[0]).toEqual([3]);
+    await flagSelected();
+    expect(w.api.schedulerSetFlag).not.toHaveBeenCalled();
+    // A click takes the card on show.
+    await userEvent.click(shown(4));
+    await flagSelected();
+    expect(vi.mocked(w.api.schedulerSetFlag).mock.calls.map(([ids]) => ids)).toEqual([[4]]);
   });
 
   it("while the window is hidden nothing is read; it catches up once when it shows", async () => {
@@ -439,20 +462,22 @@ describe("changes that come close together (review of c)", { timeout: 30_000 }, 
   });
 });
 
-describe("the scroll position", { timeout: 30_000 }, () => {
-  const ROW = 44;
-  const many = Array.from({ length: 90 }, (_, i) => i + 1);
-  const grid = () => screen.getByRole("grid", { name: "Cards" });
-  /** jsdom has no layout: a view 10 rows high, scrolled so that row `top` (from 0) is the first. */
-  const scrollTo = async (top: number) => {
-    Object.defineProperty(grid(), "clientHeight", { configurable: true, value: 10 * ROW });
-    await act(async () => {
-      grid().scrollTop = top * ROW;
-      grid().dispatchEvent(new Event("scroll"));
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-  };
+const ROW = 44;
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const many = Array.from({ length: 90 }, (_, i) => i + 1);
+const grid = () => screen.getByRole("grid", { name: "Cards" });
+/** jsdom has no layout: a view 10 rows high, scrolled so that row `top` (from 0) is the first. */
+const scrollTo = async (top: number) => {
+  Object.defineProperty(grid(), "clientHeight", { configurable: true, value: 10 * ROW });
+  await act(async () => {
+    grid().scrollTop = top * ROW;
+    grid().dispatchEvent(new Event("scroll"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+};
 
+describe("the scroll position", { timeout: 30_000 }, () => {
   it("stays on the same rows when one is added above, the cursor's far away included", async () => {
     const w = await world(many);
     await mount(w, 3);
@@ -513,6 +538,129 @@ describe("the scroll position", { timeout: 30_000 }, () => {
       expect(row(999)).not.toBeNull();
     });
     expect(grid().scrollTop).toBe(0);
+  });
+
+  it("everything selected, the cursor far above: the selection goes, the view stays", async () => {
+    const all = range(1, 500);
+    const w = await world(all);
+    await mount(w, 5);
+    grid().focus();
+    await userEvent.keyboard("{Control>}a{/Control}");
+    expect(screen.getByText("500 selected")).toBeInTheDocument();
+    await scrollTo(300);
+    w.ids = [999, ...all];
+    await heard(real("addNote"), "add");
+    await waitFor(() => {
+      expect(grid()).toHaveAttribute("aria-rowcount", String(1 + 501));
+    });
+    expect(grid().scrollTop).toBe(301 * ROW);
+    expect(screen.queryByText(/ selected$/)).toBeNull();
+  });
+
+  it("at the end of the list it moves once, though the browser moves it too", async () => {
+    const w = await world(many);
+    await mount(w, 3);
+    await scrollTo(80);
+    // As a browser does: never past the last screen of rows, on reading as on writing.
+    let top = 80 * ROW;
+    const last = () => {
+      const area = grid().querySelector("[data-row-index]")?.closest<HTMLElement>("[role=rowgroup]");
+      return Number.parseFloat(area?.style.height ?? "0") - 10 * ROW;
+    };
+    Object.defineProperty(grid(), "scrollTop", {
+      configurable: true,
+      get: () => (top = Math.min(top, last())),
+      set: (to: number) => {
+        top = Math.max(0, Math.min(to, last()));
+      },
+    });
+    w.ids = many.filter((id) => ![10, 20, 30].includes(id));
+    await heard(real("deleteNote"), "add");
+    await waitFor(() => {
+      expect(grid()).toHaveAttribute("aria-rowcount", String(1 + 87));
+    });
+    expect(grid().scrollTop).toBe(77 * ROW);
+  });
+});
+
+describe("a selection that can't be followed for sure (second review)", { timeout: 30_000 }, () => {
+  /** Rows 200 to 450 selected by hand, then the view back at the top. */
+  async function longRange() {
+    const w = await world(range(1, 500));
+    await mount(w, 1);
+    await scrollTo(199);
+    await userEvent.click(shown(200));
+    await scrollTo(445);
+    await shiftClick(450);
+    expect(screen.getByText("251 selected")).toBeInTheDocument();
+    await scrollTo(0);
+    return w;
+  }
+  const flagged = (w: World) => vi.mocked(w.api.schedulerSetFlag).mock.calls.map(([ids]) => ids);
+
+  it("a page that loads later in another order: a click there acts on the card on show", async () => {
+    const w = await longRange();
+    w.ids = [...w.ids, 501];
+    await heard(real("addNote"), "add");
+    await waitFor(() => {
+      expect(grid()).toHaveAttribute("aria-rowcount", String(1 + 501));
+    });
+    // Pages in between aren't loaded: nothing says those rows are still the same cards.
+    expect(screen.queryByText(/ selected$/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    // An edit elsewhere sorts card 1 to the end; rows are read again, the search isn't.
+    w.ids = [...w.ids.filter((id) => id !== 1), 1];
+    await heard(real("editNote"), "add");
+    await scrollTo(249);
+    await waitFor(() => {
+      expect(row(251)).not.toBeNull();
+    });
+    await userEvent.click(shown(251));
+    await flagSelected();
+    expect(flagged(w)).toEqual([[251]]);
+  });
+
+  it("after the Browser's own action the rows on show stay the cards that were selected", async () => {
+    const w = await longRange();
+    await flagSelected();
+    await waitFor(() => {
+      expect(screen.getByText("251 selected")).toBeInTheDocument();
+    });
+    w.ids = [...w.ids.filter((id) => id !== 1), 1];
+    await heard(real("editNote"), "add");
+    await scrollTo(249);
+    await waitFor(() => {
+      expect(row(250)).toHaveAttribute("aria-selected", "true");
+    });
+    await flagSelected();
+    expect(flagged(w)).toEqual([range(200, 450), range(200, 450)]);
+  });
+
+  it("a Shift range goes on from where it began", async () => {
+    const w = await world(range(1, 20));
+    await mount(w, 5);
+    await shiftClick(10);
+    w.ids = [999, ...w.ids];
+    await heard(real("addNote"), "add");
+    await waitFor(() => {
+      expect(row(999)).not.toBeNull();
+    });
+    expect(screen.getByText("6 selected")).toBeInTheDocument();
+    grid().focus();
+    await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    expect(screen.getAllByRole("row", { selected: true })).toEqual(range(5, 11).map(shown));
+  });
+
+  it("the row the range began at is gone: the selection goes too, not a part of it later", async () => {
+    const w = await world(range(1, 20));
+    await mount(w, 5);
+    await shiftClick(10);
+    w.ids = w.ids.filter((id) => id !== 5);
+    await heard(real("deleteNote"), "add");
+    await waitFor(() => {
+      expect(row(5)).toBeNull();
+    });
+    expect(screen.queryAllByRole("row", { selected: true })).toEqual([]);
   });
 });
 

@@ -198,6 +198,13 @@ describe("formulas (MATHJAX)", () => {
   });
 });
 
+it("keepAudio: a real boolean is kept, anything else dropped", () => {
+  const read = (keepAudio: unknown) =>
+    parseHostMessage({ v: 1, type: "render", payload: { ...payload, keepAudio } });
+  expect(read(true)).toEqual({ v: 1, type: "render", payload: { ...payload, keepAudio: true } });
+  expect(read("yes")).toEqual({ v: 1, type: "render", payload });
+});
+
 describe("lookOnly (STUDY-CARD-THEME)", () => {
   it("keeps a real boolean", () => {
     expect(
