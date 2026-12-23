@@ -380,8 +380,6 @@ test.describe("a hostile card", () => {
       expect(await status(page).textContent()).toBe("");
       const inCard = await page.evaluate(() => document.activeElement?.tagName);
       expect(inCard).toBe("IFRAME");
-      // A digit typed in the card itself follows the frame's own rules (A-P11.04, 250 ms).
-      if (focus === "card") return;
       await page.keyboard.type("4");
       await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
       expect(

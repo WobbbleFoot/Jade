@@ -908,13 +908,15 @@ function useCardKeepsKeys(
       },
       opts,
     );
-    document.addEventListener(
-      "pointerdown",
-      () => {
-        typing = false;
-      },
-      opts,
-    );
+    // A press on the page. Some screen readers press with a click alone, no pointer before it.
+    for (const press of ["pointerdown", "click"])
+      document.addEventListener(
+        press,
+        () => {
+          typing = false;
+        },
+        opts,
+      );
     // A click into the frame gives the page no `focusin`, only this, with the frame active.
     window.addEventListener(
       "blur",

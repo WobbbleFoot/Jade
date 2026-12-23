@@ -84,7 +84,7 @@ type NativeKey = ReturnType<typeof native.readKey>;
 
 /** A key that puts text in a field: a character (AltGr's too) or a dead key, not a shortcut. */
 function typesText(k: NativeKey, mac: boolean): boolean {
-  if (k.repeat || k.metaKey) return false;
+  if (k.metaKey) return false;
   // On macOS ⌥ types characters.
   if ((k.ctrlKey || (k.altKey && !mac)) && !k.altGraph) return false;
   // One character (two code units from U+D800 up); the named keys are longer, and ASCII.
@@ -189,8 +189,13 @@ export function createFrameRuntime({
   let awaiting: RenderPayload | null = null;
   /** The box just took focus: a key still held from the previous card must not type into it. */
   let heldKey = false;
-  /** The box was to have the focus but the browser refused: the next typing key takes it there. */
-  let refused = false;
+  /**
+   * The question's type-in box has the keyboard (K1): the app gave it the focus, or the user clicked
+   * or typed in it. Then what the user types goes there, wherever the focus is: a script can move
+   * it, and WebKit gives it to no box in a frame the user has not acted in. It ends when the user
+   * clicks elsewhere or presses Tab, and with the question.
+   */
+  let boxOwnsKeys = false;
   /**
    * STUDY-WIRE B: a click the browser makes from a key (↩ on a focused link) is as trusted as a
    * mouse click, and a card script can move the focus. So after a key only `chosen`, the link the
@@ -372,7 +377,7 @@ export function createFrameRuntime({
   function render(p: RenderPayload): void {
     chosen = entering = tab = null;
     const oldBox = typeBox();
-    if (!p.keepTyped) refused = false;
+    const oldSide = current?.side;
     const typed = oldBox && {
       value: oldBox.value,
       start: oldBox.selectionStart,
@@ -408,6 +413,8 @@ export function createFrameRuntime({
     mj?.typesetClear?.([qa]);
     qa.innerHTML = withReplayButtons(p.html);
     const box = typeBox();
+    // Kept while one question replaces another (the card was edited): the user is still typing.
+    boxOwnsKeys &&= oldSide === "question" && box !== null;
     if (box) {
       if (!box.labels?.length && !box.hasAttribute("aria-label"))
         box.setAttribute("aria-label", FRAME_STRINGS.typeBox);
@@ -522,10 +529,32 @@ export function createFrameRuntime({
     return is("b", "B", "KeyB") ? "B" : is("f", "F", "KeyF") ? "F" : null;
   }
 
+  /**
+   * A key pressed outside the type-in box while the box has the keyboard (K1): true when it is the
+   * box's, or a button's, and so not the reviewer's. `on`: the element it was pressed on.
+   */
+  function keyForBox(event: KeyboardEvent, k: NativeKey, on: unknown): boolean {
+    const text = typesText(k, current?.platform === "mac");
+    if (!text && k.key !== "Enter") return false;
+    // The browser presses a focused button itself.
+    const presses = k.key === " " || k.key === "Enter";
+    if (presses && (on === "button" || on === "summary")) return true;
+    // Null when a script has taken the box out: then the text has nowhere to go.
+    const box = native.findIn(qa, "input#typeans") ?? null;
+    if (k.repeat && (heldKey || !text)) native.preventDefault(event);
+    else if (text) {
+      // Focused before the key's own default action, so the browser types it into the box.
+      heldKey = false;
+      if (box) native.focusElement(box, { preventScroll: true });
+    } else if (box) submit(box);
+    else return false;
+    return true;
+  }
+
   // T1: everything here is read through ./native.ts. Keep it so: a card script can replace any
   // built-in looked up on the page, and what is sent on `postKey` acts on the app.
   function onKey(event: KeyboardEvent): void {
-    const target = native.eventTarget(event);
+    const target = native.innerTarget(event);
     const k = native.readKey(event);
     const name = native.localName(target);
     const editable =
@@ -537,16 +566,7 @@ export function createFrameRuntime({
     if (!editable || (chord !== null && isTypeBox(target))) {
       // F4: scripted `dispatchEvent` keys are never forwarded; only real input reaches the host.
       if (!isTrusted(event)) return;
-      const idle = refused && native.activeElement(doc) === native.bodyOf(doc);
-      const box = idle && current?.side === "question" ? native.findIn(qa, "input#typeans") : null;
-      if (box && typesText(k, current?.platform === "mac")) {
-        // Focused before the key's own default action, so the browser types it into the box.
-        refused = false;
-        heldKey = false;
-        native.focusElement(box, { preventScroll: true });
-        return;
-      }
-      const link = k.key === "Enter" ? linkAt(target) : null;
+      const link = k.key === "Enter" ? linkAt(native.eventTarget(event)) : null;
       if (link) {
         // ↩ on the user's own link opens it (once), and is not also a reveal or a grade. On a link
         // a script focused it is an ordinary ↩.
@@ -554,10 +574,7 @@ export function createFrameRuntime({
         if (!own || k.repeat) native.preventDefault(event);
         if (own) return;
       }
-      if (box && k.key === "Enter" && !k.repeat) {
-        submit(box);
-        return;
-      }
+      if (boxOwnsKeys && current?.side === "question" && keyForBox(event, k, name)) return;
       // WebView2 opens its own Find bar on Ctrl+F unless the page takes the key (KEYS-GUARD).
       if (chord === "F") native.preventDefault(event);
       postKey({
@@ -574,7 +591,9 @@ export function createFrameRuntime({
       return;
     }
     // The Enter that accepts an input method's text is not an answer.
-    if (!isTypeBox(target) || k.composing) return;
+    if (!isTypeBox(target)) return;
+    if (k.key !== "Tab" && isTrusted(event)) boxOwnsKeys = current?.side === "question";
+    if (k.composing) return;
     if (k.repeat && (heldKey || k.key === "Enter")) {
       native.preventDefault(event);
       return;
@@ -623,12 +642,14 @@ export function createFrameRuntime({
     if (!isTrusted(event)) return;
     byKey = false;
     tab = null;
+    boxOwnsKeys = current?.side === "question" && isTypeBox(native.innerTarget(event));
   };
   const onAnyKey = (event: KeyboardEvent) => {
     if (!isTrusted(event)) return;
     byKey = true;
     tab = null;
     if (native.readKey(event).key !== "Tab") return;
+    boxOwnsKeys = false;
     fromApp = false;
     awaitTab(event);
   };
@@ -673,9 +694,6 @@ export function createFrameRuntime({
   win?.addEventListener("blur", onLeave, true);
   win?.addEventListener("focusout", onLeave, true);
   doc.addEventListener("click", onClick);
-  doc.addEventListener("pointerdown", () => {
-    refused = false;
-  });
   doc.addEventListener("keydown", onKey);
   doc.addEventListener("input", onInput);
 
@@ -701,9 +719,8 @@ export function createFrameRuntime({
           const box = typeBox();
           if (!box) break;
           heldKey = true;
+          boxOwnsKeys = true;
           box.focus({ preventScroll: true });
-          // WebKit does not let a script focus anything in a frame the user has not acted in.
-          refused = doc.activeElement !== box;
           break;
         }
       }

@@ -42,6 +42,10 @@ function method(proto: object, name: string): (target: unknown, ...args: unknown
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
 export const eventTarget = getter(Event.prototype, "target");
+const path = method(Event.prototype, "composedPath");
+/** The target, or the element inside an open shadow root that the event really came from. */
+export const innerTarget = (event: Event): unknown =>
+  (path(event) as unknown[] | undefined)?.[0] ?? eventTarget(event);
 export const eventPhase = getter(Event.prototype, "eventPhase");
 export const isPrevented = getter(Event.prototype, "defaultPrevented");
 export const preventDefault = method(Event.prototype, "preventDefault");
@@ -88,6 +92,10 @@ export const linkAddress = getter(HTMLAnchorElement.prototype, "href");
 export const findIn = method(Element.prototype, "querySelector");
 export const activeElement = getter(Document.prototype, "activeElement");
 export const bodyOf = getter(Document.prototype, "body");
+
+/** Who sent a message, and what: a card script can redefine both. */
+export const messageSource = getter(MessageEvent.prototype, "source");
+export const messageData = getter(MessageEvent.prototype, "data");
 
 const value = getter(HTMLInputElement.prototype, "value");
 const slice = method(String.prototype, "slice");

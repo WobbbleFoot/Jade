@@ -3,6 +3,7 @@
  * served from `jade-card://` with a strict CSP instead of the Vite dev server.
  */
 import { createAudioBackend } from "./audio-player";
+import * as native from "./native";
 import type { FrameToHost } from "./protocol";
 import { createFrameRuntime, type MathJaxLike } from "./runtime";
 import { mediaUrl } from "./media-url";
@@ -41,8 +42,10 @@ const runtime = createFrameRuntime({
 });
 
 window.addEventListener("message", (event) => {
-  if (event.source !== parent) return;
-  runtime.receive(event.data);
+  // A card script can make an event with any `source`, but not a trusted one; and it can redefine the
+  // getters, but not the captured ones (K1).
+  if (!event.isTrusted || native.messageSource(event) !== parent) return;
+  runtime.receive(native.messageData(event));
 });
 
 if (typeof ResizeObserver !== "undefined") {
