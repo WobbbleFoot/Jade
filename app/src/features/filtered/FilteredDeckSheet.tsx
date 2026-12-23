@@ -16,6 +16,7 @@ import { toast } from "../../design/primitives/toast-store";
 import { Toggle } from "../../design/primitives/Toggle";
 import type { AppError, DeckId, FilteredDeck, FilteredSearchTerm } from "../../ipc/bindings";
 import { defaultApi, type FilteredApi } from "./api";
+import { FormBody } from "./FormBody";
 import {
   isEmptyBuild,
   MAX_DELAY_MINUTES,
@@ -199,7 +200,7 @@ function SheetBody({
       </FormField>
     );
     body = (
-      <div className="flex flex-col gap-4">
+      <FormBody first="input">
         <FormField
           label={STRINGS.sheet.name}
           error={shown("name") ? STRINGS.sheet.errors.name : undefined}
@@ -266,7 +267,7 @@ function SheetBody({
             </div>
           </fieldset>
         )}
-      </div>
+      </FormBody>
     );
   }
 
@@ -277,6 +278,7 @@ function SheetBody({
       title={title}
       description={STRINGS.sheet.description}
       size="lg"
+      initialFocus="surface"
       footer={
         <>
           <DialogClose>

@@ -3,7 +3,7 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import core from "../../../../crates/testkit/fixtures/browse/core_answers.json";
 import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ToastViewport } from "../../design/primitives";
 import { toast } from "../../design/primitives/toast-store";
 import { renderThemed } from "../../design/testing";
@@ -109,6 +109,119 @@ describe("FilteredDeckSheet", () => {
     // CCR-32: the plain sentence is the description; the raw message sits under Details.
     expect(screen.getByText(errorSentence("Internal"))).toBeInTheDocument();
     expect(screen.getByText("Busy").closest("details")).not.toBeNull();
+  });
+});
+
+// PASS-B A3: Cancel used to be the only control while the form loaded, so it took the focus.
+describe("where the keyboard starts (Name, or the selected study type)", () => {
+  const cancel = () => screen.getByRole("button", { name: STRINGS.cancel });
+  /** Every element that gets the focus from here on. */
+  const focusLog = () => {
+    const seen: EventTarget[] = [];
+    const log = (e: FocusEvent) => {
+      if (e.target) seen.push(e.target);
+    };
+    document.addEventListener("focusin", log);
+    onTestFinished(() => {
+      document.removeEventListener("focusin", log);
+    });
+    return seen;
+  };
+  /** A sheet whose form waits for `arrive()`. */
+  const slowSheet = () => {
+    let arrive: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    const api: FilteredApi = {
+      ...commands,
+      schedulerFilteredGet: async (id) => {
+        await gate;
+        return commands.schedulerFilteredGet(id);
+      },
+    };
+    const onOpenChange = vi.fn();
+    renderThemed(<FilteredDeckSheet open onOpenChange={onOpenChange} deckId={0} api={api} />);
+    return { arrive, onOpenChange, user: userEvent.setup() };
+  };
+  const name = () => screen.findByRole("textbox", { name: STRINGS.sheet.name });
+
+  it("the filtered deck sheet starts on Name, and Cancel never has the focus", async () => {
+    const seen = focusLog();
+    renderThemed(<FilteredDeckSheet open onOpenChange={() => undefined} deckId={0} />);
+    const field = await name();
+    await waitFor(() => {
+      expect(field).toHaveFocus();
+    });
+    expect(seen).not.toContain(cancel());
+  });
+
+  it("a slow form: the sheet itself has the focus, then Name", async () => {
+    const seen = focusLog();
+    const { arrive } = slowSheet();
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => {
+      expect(dialog).toHaveFocus();
+    });
+    arrive();
+    const field = await name();
+    await waitFor(() => {
+      expect(field).toHaveFocus();
+    });
+    expect(seen).not.toContain(cancel());
+  });
+
+  it("a slow form leaves the focus where the user moved it", async () => {
+    const { arrive, user } = slowSheet();
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => {
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    });
+    if (document.activeElement !== cancel()) await user.tab();
+    expect(cancel()).toHaveFocus();
+    arrive();
+    await name();
+    expect(cancel()).toHaveFocus();
+  });
+
+  it("Escape and Cancel close the sheet while the form loads", async () => {
+    const { onOpenChange, user } = slowSheet();
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+    await user.click(cancel());
+    expect(onOpenChange).toHaveBeenCalledTimes(2);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("Retry after a failed load goes to Name", async () => {
+    let fail = true;
+    const api: FilteredApi = {
+      ...commands,
+      schedulerFilteredGet: (id) =>
+        fail
+          ? Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } })
+          : commands.schedulerFilteredGet(id),
+    };
+    renderThemed(<FilteredDeckSheet open onOpenChange={() => undefined} deckId={0} api={api} />);
+    const retry = await screen.findByRole("button", { name: STRINGS.common.retry });
+    fail = false;
+    await userEvent.click(retry);
+    const field = await name();
+    await waitFor(() => {
+      expect(field).toHaveFocus();
+    });
+  });
+
+  it("Custom Study starts on the selected study type, and Cancel never has the focus", async () => {
+    const seen = focusLog();
+    renderThemed(<CustomStudyDialog open onOpenChange={() => undefined} deckId={1} />);
+    const radio = await screen.findByRole("radio", { name: STRINGS.custom.kinds.newLimit });
+    expect(radio).toBeChecked();
+    await waitFor(() => {
+      expect(radio).toHaveFocus();
+    });
+    expect(seen).not.toContain(cancel());
   });
 });
 
