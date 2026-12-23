@@ -64,6 +64,7 @@ export const STRINGS = {
     droppedExtra: (n: number) => t("import.import.droppedExtra", { n }),
     idOutOfRange: (what: string) => t("import.import.idOutOfRange", { what }),
     kindMergeConflict: t("import.import.kindMergeConflict"),
+    notUtf8: t("import.import.notUtf8"),
     idObjects: {
       note: t("import.import.idObjects.note"),
       card: t("import.import.idObjects.card"),

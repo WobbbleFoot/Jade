@@ -27,6 +27,7 @@ import {
   idOutOfRange,
   isBackupFailure,
   isKindMergeConflict,
+  isNotUtf8,
   DEFAULT_APKG_OPTIONS,
   detectKind,
   type ImportKind,
@@ -238,6 +239,7 @@ export function ImportFlow({
 
 function errorBody(error: AppError): string {
   if (isBackupFailure(error)) return S.backupFailed;
+  if (isNotUtf8(error)) return S.notUtf8;
   if (isKindMergeConflict(error)) return S.kindMergeConflict;
   const object = idOutOfRange(error);
   if (object === null) return S.errorBody;

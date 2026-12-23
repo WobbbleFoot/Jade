@@ -36,7 +36,9 @@ describe("Import", () => {
     await userEvent.click(screen.getByRole("button", { name: "Choose File…" }));
     expect(await screen.findByText("Deck package")).toBeInTheDocument();
     expect(screen.getByText("Spanish.apkg")).toBeInTheDocument();
-    expect(screen.getByText(/backed up automatically before importing/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/backed up automatically before importing.*Switch Profile… › Backups/),
+    ).toBeInTheDocument();
   });
 
   it("rejects unsupported files with a clear message", () => {
@@ -420,6 +422,31 @@ describe("Import", () => {
       expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
     });
 
+    it("says so when the file is not UTF-8, and Try Again reads it again", async () => {
+      let calls = 0;
+      const importCsvMetadata: TransferApi["importCsvMetadata"] = (...args) => {
+        calls++;
+        return calls === 1
+          ? Promise.resolve({
+              status: "error",
+              error: { kind: "ImportFailed", message: "x", details: { reason: "notUtf8" } },
+            })
+          : commands.importCsvMetadata(...args);
+      };
+      renderThemed(
+        <ImportFlow
+          initialPath="/x/words.csv"
+          api={withApi({ importCsvMetadata })}
+          files={fakeFiles()}
+        />,
+      );
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("isn’t saved as UTF-8");
+      expect(alert).not.toHaveTextContent("damaged");
+      await userEvent.click(screen.getByRole("button", { name: "Try Again" }));
+      expect(await screen.findByRole("table", { name: "Preview" })).toBeInTheDocument();
+    });
+
     it("shows a retryable error when the file can't be read", async () => {
       let calls = 0;
       const importCsvMetadata: TransferApi["importCsvMetadata"] = (...args) => {
@@ -455,6 +482,7 @@ describe("Export", () => {
     expect(screen.getByRole("radio", { name: "Selected 3 notes" })).toBeChecked();
     // A collection package can't hold a subset.
     expect(screen.queryByRole("radio", { name: /Collection package/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/opens in Anki versions before 2\.1\.50/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("switch", { name: "Support older versions" }));
     await userEvent.click(screen.getByRole("button", { name: "Export…" }));
     expect(files.pickSave).toHaveBeenCalledWith("Export to", "Selected 3 notes.apkg", "apkg");

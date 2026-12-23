@@ -220,7 +220,7 @@ describe("CustomStudyDialog", () => {
     const { user, requests, onApplied } = setup();
     const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
     expect(await within(dialog).findByText("12 new cards available")).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "OK" }));
+    await user.click(within(dialog).getByRole("button", { name: "Change Limit" }));
     await waitFor(() => {
       expect(onApplied).toHaveBeenCalledWith(false);
     });
@@ -237,7 +237,7 @@ describe("CustomStudyDialog", () => {
       name: "Include only cards with these tags",
     });
     await user.click(within(include).getByRole("checkbox", { name: "verbs" }));
-    await user.click(within(dialog).getByRole("button", { name: "OK" }));
+    await user.click(within(dialog).getByRole("button", { name: "Build and Study" }));
     await waitFor(() => {
       expect(onApplied).toHaveBeenCalledWith(true);
     });
@@ -252,9 +252,9 @@ describe("CustomStudyDialog", () => {
         Promise.resolve({ status: "error", error: { kind: "Internal", message: "No." } }),
     });
     const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
-    await user.click(await within(dialog).findByRole("button", { name: "OK" }));
+    await user.click(await within(dialog).findByRole("button", { name: "Change Limit" }));
     await waitFor(() => {
-      expect(within(dialog).getByRole("button", { name: "OK" })).toBeEnabled();
+      expect(within(dialog).getByRole("button", { name: "Change Limit" })).toBeEnabled();
     });
     expect(onApplied).not.toHaveBeenCalled();
   });

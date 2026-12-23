@@ -27,6 +27,7 @@ import {
   type CsvChoices,
   type CsvRole,
   csvReady,
+  isNotUtf8,
   keepChoices,
   keptColumns,
   mapField,
@@ -85,7 +86,9 @@ export function CsvOptions({
           <EmptyState
             size="inline"
             title={STRINGS.common.errorTitle}
-            description={STRINGS.import.errorBody}
+            description={
+              isNotUtf8(loaded.error) ? STRINGS.import.notUtf8 : STRINGS.import.errorBody
+            }
             action={
               <Button
                 onClick={() => {

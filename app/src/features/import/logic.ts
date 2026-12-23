@@ -208,6 +208,13 @@ export function isKindMergeConflict(error: AppError): boolean {
   return d["reason"] === "notetypeKindMergeConflict";
 }
 
+/** A text file in another encoding (the core's `notUtf8`): readable once saved as UTF-8. */
+export function isNotUtf8(error: AppError): boolean {
+  const d = error.details;
+  if (d === null || d === undefined || typeof d !== "object" || Array.isArray(d)) return false;
+  return d["reason"] === "notUtf8";
+}
+
 /** Notes worth opening in the Browser after an import (added and updated). */
 export function importedNoteIds(log: ImportLog): NoteId[] {
   return [...log.new, ...log.updated].map((n) => n.id);
