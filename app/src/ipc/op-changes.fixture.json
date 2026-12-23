@@ -1,0 +1,172 @@
+[
+  {
+    "name": "addNote",
+    "op": "addNote",
+    "changes": {
+      "cards": true,
+      "notes": true,
+      "decks": false,
+      "tags": false,
+      "notetypes": false,
+      "config": true,
+      "deckConfig": false,
+      "studyQueues": true,
+      "browserTable": true,
+      "noteText": true,
+      "mtime": true
+    }
+  },
+  {
+    "name": "answer",
+    "op": "answerCard",
+    "changes": {
+      "cards": true,
+      "notes": false,
+      "decks": true,
+      "tags": false,
+      "notetypes": false,
+      "config": false,
+      "deckConfig": false,
+      "studyQueues": false,
+      "browserTable": true,
+      "noteText": false,
+      "mtime": true
+    }
+  },
+  {
+    "name": "undoAnswer",
+    "op": "answerCard",
+    "changes": {
+      "cards": true,
+      "notes": false,
+      "decks": true,
+      "tags": false,
+      "notetypes": false,
+      "config": false,
+      "deckConfig": false,
+      "studyQueues": true,
+      "browserTable": true,
+      "noteText": false,
+      "mtime": true
+    }
+  },
+  {
+    "name": "flag",
+    "op": "setFlag",
+    "changes": {
+      "cards": true,
+      "notes": false,
+      "decks": false,
+      "tags": false,
+      "notetypes": false,
+      "config": false,
+      "deckConfig": false,
+      "studyQueues": false,
+      "browserTable": true,
+      "noteText": false,
+      "mtime": true
+    }
+  },
+  {
+    "name": "editNote",
+    "op": "updateNote",
+    "changes": {
+      "cards": false,
+      "notes": true,
+      "decks": false,
+      "tags": false,
+      "notetypes": false,
+      "config": false,
+      "deckConfig": false,
+      "studyQueues": false,
+      "browserTable": true,
+      "noteText": true,
+      "mtime": true
+    }
+  },
+  {
+    "name": "emptyCards",
+    "op": "emptyCards",
+    "changes": {
+      "cards": true,
+      "notes": false,
+      "decks": false,
+      "tags": false,
+      "notetypes": false,
+      "config": false,
+      "deckConfig": false,
+      "studyQueues": true,
+      "browserTable": true,
+      "noteText": false,
+      "mtime": true
+    }
+  },
+  {
+    "name": "deleteNote",
+    "op": "removeNotes",
+    "changes": {
+      "cards": true,
+      "notes": true,
+      "decks": false,
+      "tags": false,
+      "notetypes": false,
+      "config": false,
+      "deckConfig": false,
+      "studyQueues": true,
+      "browserTable": true,
+      "noteText": true,
+      "mtime": true
+    }
+  },
+  {
+    "name": "undoDeleteNote",
+    "op": "removeNotes",
+    "changes": {
+      "cards": true,
+      "notes": true,
+      "decks": false,
+      "tags": false,
+      "notetypes": false,
+      "config": false,
+      "deckConfig": false,
+      "studyQueues": true,
+      "browserTable": true,
+      "noteText": true,
+      "mtime": true
+    }
+  },
+  {
+    "name": "import",
+    "op": "import",
+    "changes": {
+      "cards": true,
+      "notes": true,
+      "decks": true,
+      "tags": false,
+      "notetypes": true,
+      "config": false,
+      "deckConfig": false,
+      "studyQueues": true,
+      "browserTable": true,
+      "noteText": true,
+      "mtime": true
+    }
+  },
+  {
+    "name": "undoImport",
+    "op": "import",
+    "changes": {
+      "cards": true,
+      "notes": true,
+      "decks": true,
+      "tags": false,
+      "notetypes": true,
+      "config": false,
+      "deckConfig": false,
+      "studyQueues": true,
+      "browserTable": true,
+      "noteText": true,
+      "mtime": true
+    }
+  }
+]
