@@ -162,6 +162,30 @@ describe("Statistics screen", () => {
     expect(onBrowse).toHaveBeenCalledWith("prop:due=1");
   });
 
+  it("counts overdue cards in Today's bar, as the note under Coming up says", async () => {
+    const api: StatsApi = {
+      statsGraphs: async (s, d) => {
+        const r = await commands.statsGraphs(s, d);
+        if (r.status !== "ok") return r;
+        const futureDue = [
+          { day: -3, count: 500 },
+          { day: -1, count: 20 },
+          { day: 0, count: 1 },
+          { day: 1, count: 4 },
+        ];
+        return { status: "ok", data: { ...r.data, futureDue, futureDueHasBacklog: true } };
+      },
+    };
+    setup({ api });
+    const section = (await heading("Coming up")).closest("section");
+    if (!section) throw new Error("no section");
+    expect(within(section).getByText("Includes overdue cards in “Today”.")).toBeInTheDocument();
+    const row = (name: string) =>
+      within(section).getByRole("rowheader", { name, hidden: true }).closest("tr");
+    expect(row("Today")).toHaveTextContent(/521$/);
+    expect(row("+1d")).toHaveTextContent(/4$/);
+  });
+
   it("dispatches openBrowse without a handler", async () => {
     const { user, dispatched } = setup();
     await user.click(await screen.findByRole("button", { name: "Browse cards due today" }));

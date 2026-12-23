@@ -407,6 +407,21 @@ export function createFrameRuntime({
     });
   }
 
+  /** What the browser does for `#fragment`: an id, then a name, then the top for "" and "top". */
+  function scrollToFragment(fragment: string): void {
+    let decoded = fragment;
+    try {
+      decoded = decodeURIComponent(fragment);
+    } catch {
+      // Not percent-encoded ("100%"): the raw text is the name.
+    }
+    const target = decoded
+      ? (doc.getElementById(decoded) ?? doc.getElementsByName(decoded)[0])
+      : undefined;
+    if (target) target.scrollIntoView();
+    else if (decoded === "" || decoded.toLowerCase() === "top") doc.defaultView?.scrollTo(0, 0);
+  }
+
   function onClick(event: MouseEvent): void {
     const target = event.target instanceof Element ? event.target : null;
     const play = target?.closest<HTMLElement>("[data-jade-play]");
@@ -419,7 +434,15 @@ export function createFrameRuntime({
     const link = target?.closest<HTMLAnchorElement>("a[href]");
     if (!link) return;
     const href = link.getAttribute("href") ?? "";
-    if (href.startsWith("#")) return;
+    if (href.startsWith("#")) {
+      // `<base>` makes `#x` a URL in the media folder, so the browser would leave the card. This
+      // listener is on the document, after the card's own handlers: one that cancelled the click
+      // keeps it (CARD-MEDIA-BASE).
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      scrollToFragment(href.slice(1));
+      return;
+    }
     event.preventDefault();
     if (isSafeExternalUrl(link.href)) post({ v: 1, type: "link:open", url: link.href });
   }
