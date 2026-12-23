@@ -138,6 +138,8 @@ for (const look of ["light", "dark", "forced"] as const)
   }) => {
     // Playwright's WebKit ignores the emulation: its pictures came out identical to the light ones.
     test.skip(look === "forced" && test.info().project.name === "webkit", "no forced colours");
+    // Three cards and three axe scans: 21 s in WebKit on a free machine, past 30 s on a busy one.
+    test.slow();
     if (look === "forced") await page.emulateMedia({ forcedColors: "active" });
     await openTyping(page, look === "dark" ? "dark" : "light");
     const answers = [
