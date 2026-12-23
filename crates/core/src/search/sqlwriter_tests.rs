@@ -12,6 +12,7 @@ use crate::notes::Note;
 use crate::notetype::{CardTemplate, NoteField, Notetype};
 use crate::ops::Op;
 use crate::revlog::{RevlogEntry, RevlogReviewKind};
+use crate::scheduler::timing::SchedTimingToday;
 use crate::time::{FixedClock, TimestampSecs};
 
 /// 2024-03-10 15:30 UTC.
@@ -479,6 +480,83 @@ fn states_and_flags() {
     assert_eq!(f.cards("is:buried-sibling"), vec![f.dupe_new]);
     assert_eq!(f.cards("flag:2"), vec![f.comer_learn]);
     assert_eq!(f.cards("flag:0").len(), 5);
+}
+
+/// Sets columns of one card behind the API.
+fn set_card(f: &Fx, id: i64, set: &str) {
+    let sql = format!("UPDATE cards SET {set} WHERE id = {id}");
+    assert_eq!(f.col.storage.db().execute(&sql, []).unwrap(), 1);
+}
+
+/// BROWSER-SORT (finding 32): `is:learn` reads the card type (Learn or Relearn), as Anki
+/// (anki-ref `rslib/src/search/sqlwriter.rs:470-475`), so a suspended or buried learning card is
+/// still one, and `-is:learn` leaves it out.
+#[test]
+fn is_learn_keeps_suspended_and_buried_cards() {
+    let mut f = fixture();
+    let rest: Vec<i64> = f
+        .all_cards()
+        .into_iter()
+        .filter(|id| *id != f.comer_learn)
+        .collect();
+    for queue in [1, 3, -1, -2, -3] {
+        set_card(&f, f.comer_learn, &format!("queue = {queue}"));
+        assert_eq!(f.cards("is:learn"), vec![f.comer_learn], "queue {queue}");
+        assert_eq!(f.cards("-is:learn"), rest, "queue {queue}");
+    }
+    set_card(&f, f.comer_learn, "queue = -1");
+    assert_eq!(f.cards("is:learn is:suspended"), vec![f.comer_learn]);
+    // A relearning card is both learning and review.
+    set_card(&f, f.cafe_susp, "type = 3");
+    let both = sorted(&[f.comer_learn, f.cafe_susp]);
+    assert_eq!(f.cards("is:learn"), both);
+    assert!(f.cards("is:review").contains(&f.cafe_susp));
+}
+
+/// BROWSER-SORT (finding 34): `is:due` compares the card's current due, as Anki (anki-ref
+/// `rslib/src/search/sqlwriter.rs:483-497`). A card gathered ahead into a filtered deck has a
+/// negative due there, so it is due now whatever its original due.
+#[test]
+fn is_due_reads_the_current_due() {
+    let mut f = fixture();
+    let today = f.col.timing_today().unwrap().days_elapsed;
+    let others = sorted(&[f.hola_rev, f.comer_learn]);
+    let with_naive = sorted(&[f.hola_rev, f.comer_learn, f.naive_filtered]);
+    let id = f.naive_filtered;
+    set_card(&f, id, &format!("due = -100000, odue = {}", today + 30));
+    assert_eq!(f.cards("is:due"), with_naive);
+    set_card(&f, id, &format!("due = {}, odue = {today}", today + 1));
+    assert_eq!(f.cards("is:due"), others);
+    // The learning and preview queues compare a timestamp.
+    for (due, want) in [(NOW - 1, &with_naive), (NOW + DAY, &others)] {
+        set_card(&f, id, &format!("queue = 4, due = {due}, odue = {today}"));
+        assert_eq!(&f.cards("is:due"), want, "{due}");
+    }
+}
+
+/// BROWSER-SORT (finding 34): `prop:pos` compares the position a new card had before it moved
+/// into a filtered deck, as Anki (anki-ref `rslib/src/search/sqlwriter.rs:398-405`).
+#[test]
+fn prop_pos_reads_the_original_position() {
+    let mut f = fixture();
+    set_card(&f, f.dupe_new, "odid = did, odue = 6, due = -99999");
+    assert_eq!(f.cards("prop:pos=6"), vec![f.dupe_new]);
+    assert_eq!(f.cards("prop:pos<=5"), vec![f.hola_new]);
+    assert_eq!(f.cards("prop:pos>=5"), sorted(&[f.hola_new, f.dupe_new]));
+}
+
+/// BROWSER-SORT (finding 33): `prop:r` is false for a new card, not unknown, so its negation
+/// keeps new cards, as Anki (anki-ref `rslib/src/search/sqlwriter.rs:436-447`). A studied card
+/// with no memory state is unknown either way, in Anki too.
+#[test]
+fn negated_prop_r_keeps_new_cards() {
+    let mut f = fixture();
+    // hola_rev's retrievability is about 0.92; the other studied cards have no memory state.
+    let new = sorted(&[f.hola_new, f.dupe_new]);
+    assert_eq!(f.cards("prop:r>0.9"), vec![f.hola_rev]);
+    assert_eq!(f.cards("-prop:r>0.9"), new);
+    let with_rev = sorted(&[f.hola_new, f.dupe_new, f.hola_rev]);
+    assert_eq!(f.cards("-prop:r<0.9"), with_rev);
 }
 
 /// added/edited/rated/introduced/resched count days back from the next rollover.
@@ -1024,16 +1102,29 @@ const EVERY_COLUMN: [BrowserColumn; 21] = [
 /// before the `OrderTerm` refactor, which must not change a byte. The Due lines changed on
 /// purpose in BROWSER-DUE-SORT-PARITY (Anki's one-timeline key, ANALYSIS §17), and the Notes Due
 /// DESC tie-break in NOTES-DUE-SORT-EXACT (no-due notes in ascending id order, the order a port
-/// of Anki's query gives on the bundled SQLite; ANALYSIS §17).
+/// of Anki's query gives on the bundled SQLite; ANALYSIS §17). BROWSER-SORT: Retrievability by the
+/// retrievability (it pinned the stability; Anki `rslib/src/search/mod.rs:381-388`), and Notes
+/// Interval, Ease, Stability, Retrievability, Reps, Lapses and CardModified by the aggregate the
+/// cell shows, with the FSRS values read by `fsrs_variable` (they pinned `MIN`; Anki `note_{interval,ease,reps,lapses}_order.sql`,
+/// `card_mod_order.sql`). This one has FSRS off; `build_query_snapshot_every_column` has it on.
 #[test]
 fn order_clause_snapshot_every_column() {
-    use super::sqlwriter::{SearchMode, order_clause};
+    use super::sqlwriter::{SearchMode, SortContext, order_clause};
+    let ctx = SortContext {
+        timing: SchedTimingToday {
+            now: TimestampSecs(0),
+            days_elapsed: 0,
+            next_day_at: TimestampSecs(0),
+        },
+        fsrs: false,
+        rank: Some("RANK".into()),
+    };
     let mut out = String::new();
     for mode in [SearchMode::Cards, SearchMode::Notes] {
         for column in EVERY_COLUMN {
             for reverse in [false, true] {
                 let order = SearchOrder::Column { column, reverse };
-                let clause = order_clause(&order, mode, (0, 0), Some("RANK"));
+                let clause = order_clause(&order, mode, &ctx);
                 out.push_str(&format!("{mode:?} {column:?} {reverse}: {clause}\n"));
             }
         }
@@ -1056,10 +1147,10 @@ Cards Interval false: c.ivl ASC, c.id ASC\n\
 Cards Interval true: c.ivl DESC, c.id DESC\n\
 Cards Ease false: (c.type = 0) ASC, c.factor ASC, c.id ASC\n\
 Cards Ease true: (c.type = 0) DESC, c.factor DESC, c.id DESC\n\
-Cards Stability false: (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END) ASC, c.id ASC\n\
-Cards Stability true: (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END) DESC, c.id DESC\n\
-Cards Retrievability false: (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END) ASC, c.id ASC\n\
-Cards Retrievability true: (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END) DESC, c.id DESC\n\
+Cards Stability false: fsrs_variable(c.data, 's') ASC, c.id ASC\n\
+Cards Stability true: fsrs_variable(c.data, 's') DESC, c.id DESC\n\
+Cards Retrievability false: fsrs_retrievability(c.data, (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END), c.ivl, 0, 0, 0) ASC, c.id ASC\n\
+Cards Retrievability true: fsrs_retrievability(c.data, (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END), c.ivl, 0, 0, 0) DESC, c.id DESC\n\
 Cards Reps false: c.reps ASC, c.id ASC\n\
 Cards Reps true: c.reps DESC, c.id DESC\n\
 Cards Lapses false: c.lapses ASC, c.id ASC\n\
@@ -1094,22 +1185,22 @@ Notes Deck false: MIN(RANK) ASC, n.id ASC\n\
 Notes Deck true: MIN(RANK) DESC, n.id DESC\n\
 Notes Due false: MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) END) ASC, n.id ASC\n\
 Notes Due true: MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) END) DESC, (CASE WHEN MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) END) IS NULL THEN -n.id ELSE n.id END) DESC\n\
-Notes Interval false: MIN(c.ivl) ASC, n.id ASC\n\
-Notes Interval true: MIN(c.ivl) DESC, n.id DESC\n\
-Notes Ease false: MIN((c.type = 0)) ASC, MIN(c.factor) ASC, n.id ASC\n\
-Notes Ease true: MIN((c.type = 0)) DESC, MIN(c.factor) DESC, n.id DESC\n\
-Notes Stability false: MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) ASC, n.id ASC\n\
-Notes Stability true: MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) DESC, n.id DESC\n\
-Notes Retrievability false: MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) ASC, n.id ASC\n\
-Notes Retrievability true: MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) DESC, n.id DESC\n\
-Notes Reps false: MIN(c.reps) ASC, n.id ASC\n\
-Notes Reps true: MIN(c.reps) DESC, n.id DESC\n\
-Notes Lapses false: MIN(c.lapses) ASC, n.id ASC\n\
-Notes Lapses true: MIN(c.lapses) DESC, n.id DESC\n\
+Notes Interval false: AVG(CASE WHEN c.type IN (2, 3) THEN c.ivl END) ASC, n.id ASC\n\
+Notes Interval true: AVG(CASE WHEN c.type IN (2, 3) THEN c.ivl END) DESC, (CASE WHEN AVG(CASE WHEN c.type IN (2, 3) THEN c.ivl END) IS NULL THEN -n.id ELSE n.id END) DESC\n\
+Notes Ease false: AVG(CASE WHEN c.type != 0 THEN c.factor END) ASC, n.id ASC\n\
+Notes Ease true: AVG(CASE WHEN c.type != 0 THEN c.factor END) DESC, (CASE WHEN AVG(CASE WHEN c.type != 0 THEN c.factor END) IS NULL THEN -n.id ELSE n.id END) DESC\n\
+Notes Stability false: AVG(CASE WHEN c.type != 0 THEN fsrs_variable(c.data, 's') END) ASC, n.id ASC\n\
+Notes Stability true: AVG(CASE WHEN c.type != 0 THEN fsrs_variable(c.data, 's') END) DESC, (CASE WHEN AVG(CASE WHEN c.type != 0 THEN fsrs_variable(c.data, 's') END) IS NULL THEN -n.id ELSE n.id END) DESC\n\
+Notes Retrievability false: AVG(CASE WHEN c.type != 0 THEN fsrs_retrievability(c.data, (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END), c.ivl, 0, 0, 0) END) ASC, n.id ASC\n\
+Notes Retrievability true: AVG(CASE WHEN c.type != 0 THEN fsrs_retrievability(c.data, (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END), c.ivl, 0, 0, 0) END) DESC, (CASE WHEN AVG(CASE WHEN c.type != 0 THEN fsrs_retrievability(c.data, (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END), c.ivl, 0, 0, 0) END) IS NULL THEN -n.id ELSE n.id END) DESC\n\
+Notes Reps false: SUM(c.reps) ASC, n.id ASC\n\
+Notes Reps true: SUM(c.reps) DESC, n.id DESC\n\
+Notes Lapses false: SUM(c.lapses) ASC, n.id ASC\n\
+Notes Lapses true: SUM(c.lapses) DESC, n.id DESC\n\
 Notes CardCreated false: n.id ASC, MIN(c.ord) ASC, n.id ASC\n\
 Notes CardCreated true: n.id DESC, MIN(c.ord) DESC, n.id DESC\n\
-Notes CardModified false: MIN(c.mod) ASC, n.id ASC\n\
-Notes CardModified true: MIN(c.mod) DESC, n.id DESC\n\
+Notes CardModified false: MAX(c.mod) ASC, n.id ASC\n\
+Notes CardModified true: MAX(c.mod) DESC, n.id DESC\n\
 Notes NoteModified false: n.mod ASC, n.id ASC\n\
 Notes NoteModified true: n.mod DESC, n.id DESC\n\
 Notes Notetype false: RANK ASC, n.id ASC\n\
@@ -1132,7 +1223,9 @@ Notes CardCount true: COUNT(c.id) DESC, n.id DESC\n";
 /// changes, which touch only the positions pass: the browser's own query must not change. The
 /// Due lines changed on purpose in BROWSER-DUE-SORT-PARITY (ANALYSIS §17). The Notes lines'
 /// group key changed on purpose in NOTES-FIRSTPAGE-BUDGET (`GROUP BY c.nid` for a search with no
-/// note-side term; same groups, see `notes_group_by_cnid_matches_nid`).
+/// note-side term; same groups, see `notes_group_by_cnid_matches_nid`). BROWSER-SORT changed the
+/// same columns as in `order_clause_snapshot_every_column`, plus Ease, which is the difficulty
+/// here: the fixture has FSRS on (Anki's Difficulty column, `rslib/src/search/mod.rs:380`).
 #[test]
 fn build_query_snapshot_every_column() {
     use super::sqlwriter::{SearchMode, build_query};
@@ -1160,9 +1253,9 @@ Cards Answer: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true)
 Cards Deck: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (CASE c.did WHEN 1710084600005 THEN 0 WHEN 1 THEN 1 WHEN 1710084600004 THEN 2 WHEN 1710084600002 THEN 3 WHEN 1710084600003 THEN 4 ELSE 5 END) ASC, c.id ASC\n\
 Cards Due: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 1710084600 END) ASC, c.id ASC\n\
 Cards Interval: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.ivl ASC, c.id ASC\n\
-Cards Ease: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (c.type = 0) ASC, c.factor ASC, c.id ASC\n\
-Cards Stability: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END) ASC, c.id ASC\n\
-Cards Retrievability: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY (CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END) ASC, c.id ASC\n\
+Cards Ease: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY fsrs_variable(c.data, 'd') ASC, c.id ASC\n\
+Cards Stability: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY fsrs_variable(c.data, 's') ASC, c.id ASC\n\
+Cards Retrievability: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY fsrs_retrievability(c.data, (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END), c.ivl, 0, 1710129600, 1710084600) ASC, c.id ASC\n\
 Cards Reps: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.reps ASC, c.id ASC\n\
 Cards Lapses: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY c.lapses ASC, c.id ASC\n\
 Cards CardCreated: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) ORDER BY n.id ASC, c.ord ASC, c.id ASC\n\
@@ -1180,14 +1273,14 @@ Notes Question: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (tru
 Notes Answer: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.id ASC\n\
 Notes Deck: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN((CASE c.did WHEN 1710084600005 THEN 0 WHEN 1 THEN 1 WHEN 1710084600004 THEN 2 WHEN 1710084600002 THEN 3 WHEN 1710084600003 THEN 4 ELSE 5 END)) ASC, n.id ASC\n\
 Notes Due: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 1710084600 END) END) ASC, n.id ASC\n\
-Notes Interval: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN(c.ivl) ASC, n.id ASC\n\
-Notes Ease: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN((c.type = 0)) ASC, MIN(c.factor) ASC, n.id ASC\n\
-Notes Stability: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) ASC, n.id ASC\n\
-Notes Retrievability: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN((CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.s') END)) ASC, n.id ASC\n\
-Notes Reps: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN(c.reps) ASC, n.id ASC\n\
-Notes Lapses: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN(c.lapses) ASC, n.id ASC\n\
+Notes Interval: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY AVG(CASE WHEN c.type IN (2, 3) THEN c.ivl END) ASC, n.id ASC\n\
+Notes Ease: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY AVG(CASE WHEN c.type != 0 THEN fsrs_variable(c.data, 'd') END) ASC, n.id ASC\n\
+Notes Stability: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY AVG(CASE WHEN c.type != 0 THEN fsrs_variable(c.data, 's') END) ASC, n.id ASC\n\
+Notes Retrievability: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY AVG(CASE WHEN c.type != 0 THEN fsrs_retrievability(c.data, (CASE WHEN c.odue != 0 THEN c.odue ELSE c.due END), c.ivl, 0, 1710129600, 1710084600) END) ASC, n.id ASC\n\
+Notes Reps: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY SUM(c.reps) ASC, n.id ASC\n\
+Notes Lapses: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY SUM(c.lapses) ASC, n.id ASC\n\
 Notes CardCreated: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.id ASC, MIN(c.ord) ASC, n.id ASC\n\
-Notes CardModified: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN(c.mod) ASC, n.id ASC\n\
+Notes CardModified: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MAX(c.mod) ASC, n.id ASC\n\
 Notes NoteModified: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.mod ASC, n.id ASC\n\
 Notes Notetype: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY (CASE n.mid WHEN 1710084600000 THEN 0 WHEN 1710084600001 THEN 1 ELSE 2 END) ASC, n.id ASC\n\
 Notes Template: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.mid ASC, MIN(c.ord) ASC, n.id ASC\n\
@@ -1210,6 +1303,9 @@ fn keyed_rows_source_computes_costly_keys_once() {
         (SearchMode::Cards, BrowserColumn::Deck, true),
         (SearchMode::Cards, BrowserColumn::Notetype, true),
         (SearchMode::Cards, BrowserColumn::Stability, true),
+        (SearchMode::Cards, BrowserColumn::Retrievability, true),
+        // FSRS is on in a new collection: the difficulty.
+        (SearchMode::Cards, BrowserColumn::Ease, true),
         (SearchMode::Cards, BrowserColumn::OriginalPosition, true),
         (SearchMode::Cards, BrowserColumn::SortField, false),
         (SearchMode::Cards, BrowserColumn::Due, false),

@@ -22,8 +22,9 @@ const NOW: i64 = 1_710_084_600;
 /// as INTEGER / REAL next to TEXT, an empty field and a space.
 const SFLD: [&str; 10] = ["", "a", "A", "10", "9", "007", "1.5", "é", "É", "z z"];
 const TAGS: [&str; 4] = ["t1", "t2", "T1", "x"];
-/// `cards.data`: no memory state, stability (REAL, INTEGER, TEXT), original position, bad JSON.
-const DATA: [&str; 7] = [
+/// `cards.data`: no memory state, stability (REAL, INTEGER, TEXT), original position, bad JSON,
+/// whole memory states (BROWSER-SORT: Retrievability, and Ease as difficulty).
+const DATA: [&str; 10] = [
     "",
     "{}",
     r#"{"s":1.5}"#,
@@ -31,6 +32,9 @@ const DATA: [&str; 7] = [
     r#"{"pos":1}"#,
     "not json",
     r#"{"s":"txt"}"#,
+    r#"{"s":1.5,"d":5.25,"lrt":1710000000}"#,
+    r#"{"s":30,"d":9,"decay":0.2,"lrt":1700000000}"#,
+    r#"{"s":4.75,"d":5.25}"#,
 ];
 /// `-is:new` filters cards, so notes mode sorted by Due takes the one-pass keyed form
 /// (NOTES-DUE-SORT-EXACT).
@@ -67,7 +71,12 @@ struct World {
     notes: Vec<i64>,
 }
 
-fn notetype(col: &mut Collection, name: &str, fields: &[&str], templates: &[&str]) -> NotetypeId {
+pub(super) fn notetype(
+    col: &mut Collection,
+    name: &str,
+    fields: &[&str],
+    templates: &[&str],
+) -> NotetypeId {
     let mut nt = Notetype {
         name: name.into(),
         fields: fields
@@ -91,7 +100,7 @@ fn notetype(col: &mut Collection, name: &str, fields: &[&str], templates: &[&str
     nt.id
 }
 
-fn add_note(
+pub(super) fn add_note(
     col: &mut Collection,
     ntid: NotetypeId,
     fields: Vec<String>,
@@ -125,7 +134,7 @@ fn add_note(
     (note.id.0, ids)
 }
 
-fn pick<'a, T>(rng: &mut StdRng, items: &'a [T]) -> &'a T {
+pub(super) fn pick<'a, T>(rng: &mut StdRng, items: &'a [T]) -> &'a T {
     &items[rng.random_range(0..items.len())]
 }
 

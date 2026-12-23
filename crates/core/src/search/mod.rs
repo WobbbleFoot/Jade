@@ -6,6 +6,8 @@
 
 mod builder;
 #[cfg(test)]
+mod column_sort_tests;
+#[cfg(test)]
 mod excluded_fields_tests;
 #[cfg(test)]
 mod ignore_accents_tests;
