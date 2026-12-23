@@ -100,6 +100,8 @@ export function useReviewerActions(o: ReviewerActionOptions) {
           if (which === "undo") o.session.undoAnswer();
           else o.session.redoAnswer();
         }
+        // A flag undone or redone: the shown card stays, unless its flags can't be read again.
+        if (!result.reload) result.reload = !(await o.session.refreshFlags());
         return result;
       });
       settle(outcome);

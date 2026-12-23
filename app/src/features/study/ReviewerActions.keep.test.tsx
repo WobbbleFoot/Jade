@@ -46,7 +46,11 @@ async function mount(phase: "question" | "answer") {
     notesCardIds: (id) => Promise.resolve({ status: "ok", data: [id] }),
     notesRemove: () => gone("removeNotes"),
     collectionUndo: () => out(null, "setFlag"),
-    collectionRedo: () => out(null, "setFlag"),
+    collectionRedo: () => {
+      const [head] = f.queue;
+      if (head) f.queue[0] = { ...head, card: { ...head.card, flags: 3 } };
+      return out(null, "setFlag");
+    },
   };
   const session = new StudySession(f.api, { now: () => now });
   const bus = createCommandBus();
@@ -118,6 +122,51 @@ describe.each(["question", "answer"] as const)("on the %s", (phase) => {
       expect(t.snap().current?.queued.card.id).toBe(2);
     },
   );
+});
+
+it.each(["question", "answer"] as const)(
+  "undoing and redoing a flag on the %s keeps the card, its side and its time",
+  async (phase) => {
+    const t = await mount(phase);
+    const before = t.snap();
+    const shownIn = frame();
+    await t.run("flagGreen");
+    for (const [action, flags] of [
+      ["undo", 0],
+      ["redo", 3],
+    ] as const) {
+      await t.run(action);
+      const after = t.snap();
+      expect(after.phase).toBe(phase);
+      expect(after.shownSeq).toBe(before.shownSeq);
+      expect(after.current?.queued.card).toMatchObject({ id: 1, flags });
+      expect(after.next?.queued.card.id).toBe(2);
+      expect(frame()).toBe(shownIn);
+    }
+    t.tick(3000);
+    act(() => {
+      t.session.reveal();
+      t.session.answer("good");
+    });
+    await flush();
+    expect(t.answers).toMatchObject([{ cardId: 1, rating: "good", millisecondsTaken: 7000 }]);
+  },
+);
+
+it("undoing a flag goes to the queue's head when the shown card has left the queue", async () => {
+  const t = await mount("answer");
+  await t.run("flagGreen");
+  t.queue.shift();
+  await t.run("undo");
+  expect(t.snap()).toMatchObject({ phase: "question", current: { queued: { card: { id: 2 } } } });
+});
+
+it("undoing a flag reloads when the queue can't be read, so the error is shown", async () => {
+  const t = await mount("answer");
+  await t.run("flagGreen");
+  t.api.fail.queue = true;
+  await t.run("undo");
+  expect(t.snap().phase).toBe("error");
 });
 
 it("the flag just set is known at once: the same flag again clears it, another replaces it", async () => {

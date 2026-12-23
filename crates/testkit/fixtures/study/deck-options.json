@@ -12,6 +12,24 @@
     "studyQueues": false,
     "tags": false
   },
+  "flagUndone": {
+    "changes": {
+      "browserTable": true,
+      "cards": true,
+      "config": false,
+      "deckConfig": false,
+      "decks": false,
+      "mtime": true,
+      "noteText": false,
+      "notes": false,
+      "notetypes": false,
+      "studyQueues": false,
+      "tags": false
+    },
+    "op": "setFlag",
+    "output": null,
+    "undoStep": null
+  },
   "homeConfig": {
     "id": 1710084600004,
     "inner": {

@@ -341,6 +341,43 @@ fn flagging_does_not_rebuild() {
 }
 
 #[test]
+fn undoing_or_redoing_a_flag_does_not_rebuild() {
+    let mut f = Fx::new(2, 0);
+    let c = f.next().unwrap();
+    let built = f.col.state.card_queues.as_ref().unwrap().build_time;
+    f.clock.advance_secs(5);
+    f.col.set_card_flag(&[c.card.id], Flag::Red).unwrap();
+    for flags in [0, 1] {
+        let out = if flags == 0 {
+            f.col.undo().unwrap()
+        } else {
+            f.col.redo().unwrap()
+        };
+        assert!(out.changes.cards && !out.changes.study_queues);
+        let head = f.next().unwrap();
+        assert_eq!((head.card.id, head.card.flags), (c.card.id, flags));
+        assert_eq!(f.col.state.card_queues.as_ref().unwrap().build_time, built);
+    }
+}
+
+#[test]
+fn undoing_a_flag_older_than_the_day_rollover_rebuilds() {
+    // The rollover unburies without an undo entry and keeps the mtime, so undoing a flag set
+    // while the card was buried buries it again: a kept queue would go on offering it.
+    let mut f = Fx::new(0, 1);
+    let id = f.next().unwrap().card.id;
+    f.col
+        .bury_or_suspend_cards(&[id], crate::scheduler::manual::BuryOrSuspendMode::BuryUser)
+        .unwrap();
+    assert!(f.next().is_none());
+    f.col.set_card_flag(&[id], Flag::Red).unwrap();
+    f.clock.advance_days(1);
+    assert_eq!(f.next().unwrap().card.id, id);
+    assert!(f.col.undo().unwrap().changes.study_queues);
+    assert!(f.next().is_none());
+}
+
+#[test]
 fn scheduler_slot_lives_with_the_queues() {
     let mut f = Fx::new(1, 0);
     f.next().unwrap();
@@ -2064,12 +2101,15 @@ fn deck_options_and_flags_for_study() {
     );
     let flagged = f.col.set_card_flag(&[queued.card.id], Flag::Green).unwrap();
     let after = f.col.get_queued_cards(3, false).unwrap().cards[0].clone();
+    let undone = f.col.undo().unwrap();
+    assert_eq!(f.col.get_queued_cards(3, false).unwrap().cards[0], queued);
 
     let actual = serde_json::json!({
         "queued": wire(&queued),
         "homeConfig": wire(&f.col.config_for_deck(home).unwrap()),
         "flagChanges": wire(&flagged.changes),
         "queuedAfterFlag": wire(&after),
+        "flagUndone": wire(&undone),
     });
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../testkit/fixtures/study/deck-options.json"

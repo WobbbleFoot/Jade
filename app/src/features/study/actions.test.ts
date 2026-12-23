@@ -117,6 +117,16 @@ describe("runCardAction over the mock backend", () => {
     expect(flagOf(t.card.flags)).toBe("none");
   });
 
+  it("undoing a flag keeps the queue; undoing a bury reloads it", async () => {
+    const t = target();
+    await runCardAction(ipcReviewerActions, "flagGreen", t);
+    expect((await runUndo(ipcReviewerActions, "undo")).reload).toBe(false);
+    const redone = await commands.collectionRedo(null);
+    expect(redone).toMatchObject({ data: { op: "setFlag", changes: { studyQueues: false } } });
+    await runCardAction(ipcReviewerActions, "buryCard", t);
+    expect((await runUndo(ipcReviewerActions, "undo")).reload).toBe(true);
+  });
+
   it("deletes the note and undo reports the op", async () => {
     const t = target();
     await runCardAction(ipcReviewerActions, "deleteNote", t);

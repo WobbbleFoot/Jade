@@ -235,7 +235,8 @@ export async function runUndo(
   return {
     message:
       which === "undo" ? STUDY_STRINGS.actions.undid(label) : STUDY_STRINGS.actions.redid(label),
-    reload: true,
+    // Undoing a flag leaves the queue alone, as setting one does; the card's flags are read again.
+    reload: out.op !== "setFlag",
     undoStep: null,
     /** The change undone or redone was an answer (the session bar counts it again or not). */
     answer: out.op === "answerCard",

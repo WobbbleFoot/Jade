@@ -13,8 +13,8 @@ import { createCommandBus } from "../../platform";
 import { type AppSettings, AppSettingsContext } from "../settings/AppSettings";
 import { DEFAULT_UI_PREFS } from "../settings/model";
 import core from "../../../../crates/testkit/fixtures/study/deck-options.json";
-import { flagOf, runCardAction, ipcReviewerActions } from "./actions";
-import type { StudyOptions } from "./session";
+import { flagOf, runCardAction, runUndo, ipcReviewerActions } from "./actions";
+import { type StudyOptions, StudySession } from "./session";
 import { StudyScreen } from "./StudyScreen";
 import { fakeApi, fakeCard, fakeRendered } from "./test-fixtures";
 
@@ -299,5 +299,34 @@ describe("with the core's own cards and presets", () => {
     expect(core.flagChanges.studyQueues).toBe(false);
     // Nothing else the reviewer holds about the card is stale after a flag.
     expect({ ...core.queuedAfterFlag, card: null }).toEqual({ ...core.queued, card: null });
+  });
+
+  it("undoing that flag keeps the answer on screen, and the core's queue as it was", async () => {
+    const f = fakeApi(0);
+    f.queue.push(core.queuedAfterFlag as unknown as QueuedCard);
+    const session = new StudySession(f.api);
+    await session.start();
+    session.reveal();
+    const { shownSeq } = session.getSnapshot();
+    f.queue[0] = card;
+    const out = await runUndo(
+      {
+        ...ipcReviewerActions,
+        collectionUndo: () =>
+          Promise.resolve({
+            status: "ok" as const,
+            data: { ...core.flagUndone, op: "setFlag" as const },
+          }),
+      },
+      "undo",
+    );
+    expect(out.reload).toBe(false);
+    expect(core.flagUndone.changes.studyQueues).toBe(false);
+    expect(await session.refreshFlags()).toBe(true);
+    expect(session.getSnapshot()).toMatchObject({
+      phase: "answer",
+      shownSeq,
+      current: { queued: { card: core.queued.card } },
+    });
   });
 });

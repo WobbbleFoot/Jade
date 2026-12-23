@@ -395,6 +395,29 @@ export class StudySession {
     });
   }
 
+  /**
+   * A flag was undone or redone, on any card: reads the flags of the cards held from the queue
+   * again, the view staying as it is. False when the shown card can't stay (none is shown, it is
+   * no longer answerable, or the queue can't be read): the caller starts from the queue's head.
+   */
+  async refreshFlags(): Promise<boolean> {
+    const gen = this.generation;
+    const { current, phase } = this.snapshot;
+    if (!current || (phase !== "question" && phase !== "answer")) return false;
+    const shown = current.queued.card.id;
+    let cards: QueuedCard[];
+    try {
+      ({ cards } = await this.api.queuedCards(this.fetchLimit));
+    } catch {
+      return false;
+    }
+    // A restart meanwhile read the queue itself.
+    if (gen !== this.generation) return true;
+    if (!cards.some((c) => c.answerable && c.card.id === shown)) return false;
+    for (const { card } of cards) this.setFlags(card.id, card.flags);
+    return true;
+  }
+
   reveal(): void {
     this.hurryPaint?.();
     const { phase, current, shownSeq } = this.snapshot;

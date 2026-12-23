@@ -159,7 +159,11 @@ function replay(store: MockStore, depth: number, which: Op): OpOutput<null> {
   const changed = entry?.changes ?? NO_CHANGES;
   return {
     output: null,
-    changes: { ...changed, studyQueues: changed.studyQueues || changed.cards, mtime: true },
+    changes: {
+      ...changed,
+      studyQueues: changed.studyQueues || (changed.cards && which !== "setFlag"),
+      mtime: true,
+    },
     op: which,
     undoStep: null,
   };
