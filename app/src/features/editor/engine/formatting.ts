@@ -2,7 +2,7 @@
  * Editing commands and shortcuts with Anki-compatible output (DESIGN_SYSTEM §5.4):
  * `<b>/<i>/<u>/<sub>/<sup>`, colour and highlight spans, links, lists, `<br>` on Enter.
  */
-import { Extension } from "@tiptap/core";
+import { type CommandProps, Extension, isMarkActive } from "@tiptap/core";
 import type { Mark as PMMark, MarkType } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { getAttr, isCssColor, isUnsafeAttr } from "./html";
@@ -83,11 +83,19 @@ export const FieldFormatting = Extension.create({
   priority: 1000,
 
   addCommands() {
+    // On or off is decided by the mark's type alone, as the format bar shows it: `<strong>` or a
+    // `<b>` with attributes is bold too (TipTap's `toggleMark` compares attributes by identity).
     const toggle =
       (name: string, tag: string) =>
       () =>
-      ({ commands }: { commands: { toggleMark: (n: string, a: object) => boolean } }) =>
-        commands.toggleMark(name, { tag, htmlAttrs: [] });
+      ({ state, tr, dispatch }: Pick<CommandProps, "state" | "tr" | "dispatch">) => {
+        const type = state.schema.marks[name];
+        if (!type) return false;
+        if (!dispatch) return true;
+        const add = isMarkActive(state, type) ? null : type.create({ tag });
+        replaceMarks(state, tr, (mark) => mark.type === type, add);
+        return true;
+      };
     return {
       toggleBold: toggle("bold", "b"),
       toggleItalic: toggle("italic", "i"),
