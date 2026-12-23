@@ -8,6 +8,7 @@ import { t } from "../../i18n/ns/maintenance";
 
 /** `dbcheck.*` problem keys from core (P12.07a) → "count" sentence. */
 const PROBLEMS: Readonly<Record<string, (n: number) => string>> = {
+  "dbcheck.fileRebuilt": () => t("maintenance.PROBLEMS.dbcheck.fileRebuilt"),
   "dbcheck.configFixed": (n) => t("maintenance.PROBLEMS.dbcheck.configFixed", { n }),
   "dbcheck.presetsFixed": (n) => t("maintenance.PROBLEMS.dbcheck.presetsFixed", { n }),
   "dbcheck.decksFixed": (n) => t("maintenance.PROBLEMS.dbcheck.decksFixed", { n }),
@@ -37,6 +38,8 @@ const PROBLEMS: Readonly<Record<string, (n: number) => string>> = {
 
 /** `dbcheck.progress.*` phase keys → label. */
 const PHASES: Readonly<Record<string, string>> = {
+  // Reported by the command before core's own phases (`BACKUP_LABEL`, commands/import.rs).
+  "progress.backup": t("maintenance.PHASES.progress.backup"),
   "dbcheck.progress.integrity": t("maintenance.PHASES.dbcheck.progress.integrity"),
   "dbcheck.progress.optimize": t("maintenance.PHASES.dbcheck.progress.optimize"),
   "dbcheck.progress.config": t("maintenance.PHASES.dbcheck.progress.config"),
@@ -84,6 +87,19 @@ export const STRINGS = {
     okBody: t("maintenance.checkDatabase.okBody"),
     fixedTitle: (n: number) => t("maintenance.checkDatabase.fixedTitle", { n }),
     integrityFailed: t("maintenance.checkDatabase.integrityFailed"),
+    rawCopy: t("maintenance.checkDatabase.rawCopy"),
+    rawCopyDamaged: t("maintenance.checkDatabase.rawCopyDamaged"),
+    showCopy: t("maintenance.checkDatabase.showCopy"),
+    noCopy: {
+      diskFull: t("maintenance.checkDatabase.noCopy.diskFull"),
+      notWritable: t("maintenance.checkDatabase.noCopy.notWritable"),
+      other: t("maintenance.checkDatabase.noCopy.other"),
+    },
+    leftAlone: {
+      diskFull: t("maintenance.checkDatabase.leftAlone.diskFull"),
+      notWritable: t("maintenance.checkDatabase.leftAlone.notWritable"),
+      other: t("maintenance.checkDatabase.leftAlone.other"),
+    },
     cancelledTitle: t("maintenance.checkDatabase.cancelledTitle"),
     cancelledBody: t("maintenance.checkDatabase.cancelledBody"),
   },

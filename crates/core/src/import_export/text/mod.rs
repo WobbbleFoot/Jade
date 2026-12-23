@@ -262,7 +262,7 @@ impl Collection {
                 None => self.default_notetype_id()?,
             },
         };
-        let deck_id = match (&header.deck, header.deck_column) {
+        let deck_id = match (&header.deck, columns.deck_column) {
             (Some(value), _) => self.deck_id_by_name_or_id(value)?,
             (None, Some(_)) => None,
             // Never a filtered deck, which takes no new cards (csv/metadata.rs:222-229).

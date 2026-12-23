@@ -117,7 +117,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `maintenance_check_database` | job_id: u32 | `OpOutput<CheckDatabaseOutput>` | P12.07a | Check Database. |
+| `maintenance_check_database` | job_id: u32 | `OpOutput<CheckDatabaseOutput>` | P12.07a; CHECK-DB-BACKUP | Check Database. Makes a normal backup first, or a raw copy of the file when that fails (`rawCopyPath`). A damaged file that can't be copied is left alone, and `noCopyCause` says why (`diskFull`, `notWritable`, `other`). After a rebuild, Cancel no longer stops it. |
 | `maintenance_empty_cards_report` | — | `Vec<EmptyCardsNote>` | P12.07a | Cards whose question is now empty. |
 | `maintenance_remove_empty_cards` | card_ids: Vec<CardId> | `OpOutput<u32>` | P12.07a | Deletes empty cards. |
 

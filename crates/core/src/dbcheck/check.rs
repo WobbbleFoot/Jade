@@ -9,8 +9,10 @@
 //! → tags. Each phase can rely on the ones before it (e.g. cards are checked against repaired
 //! note types and decks).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use rusqlite::ErrorCode;
 use rusqlite::types::Value;
 use serde_json::json;
 
@@ -26,7 +28,7 @@ use crate::ids::{CardId, DeckConfigId, DeckId, NoteId, NotetypeId, Usn};
 use crate::notes::split_tags;
 use crate::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype, NotetypeKind};
 use crate::ops::{Op, OpChanges, OpOutput};
-use crate::progress::JobContext;
+use crate::progress::{CancellationToken, JobContext};
 use crate::revlog::RevlogReviewKind;
 use crate::storage::Table;
 use crate::time::TimestampSecs;
@@ -65,6 +67,8 @@ const C_DATA: usize = 17;
 
 /// i18n keys of the problems Check Database reports (`dbcheck.*`).
 pub(crate) mod keys {
+    /// The file failed SQLite's integrity check and was rebuilt (`VACUUM; REINDEX`).
+    pub(crate) const FILE_REBUILT: &str = "dbcheck.fileRebuilt";
     pub(crate) const CONFIG_FIXED: &str = "dbcheck.configFixed";
     pub(crate) const PRESETS_FIXED: &str = "dbcheck.presetsFixed";
     pub(crate) const DECKS_FIXED: &str = "dbcheck.decksFixed";
@@ -225,22 +229,59 @@ fn value_f64(value: &Value) -> Option<f64> {
     }
 }
 
+/// What a rewritten file changed: it can have lost rows of any table, so nothing a window has
+/// loaded can be trusted.
+fn file_changes(rewritten: bool) -> OpChanges {
+    OpChanges {
+        cards: rewritten,
+        notes: rewritten,
+        decks: rewritten,
+        tags: rewritten,
+        notetypes: rewritten,
+        config: rewritten,
+        deck_config: rewritten,
+        study_queues: rewritten,
+        browser_table: rewritten,
+        note_text: rewritten,
+        ..OpChanges::none()
+    }
+}
+
+/// The two errors that mean the file itself is damaged. Any other (I/O, memory, busy, a full disk)
+/// says nothing about it.
+fn means_damage(err: &rusqlite::Error) -> bool {
+    matches!(
+        err.sqlite_error_code(),
+        Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+    )
+}
+
 fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 impl Collection {
-    /// Body of [`Collection::check_database`].
-    pub(crate) fn check_database_inner(
+    /// Body of [`Collection::repair_database`].
+    pub(crate) fn repair_database_inner(
         &mut self,
+        intact: bool,
         job: &JobContext,
     ) -> Result<OpOutput<CheckDatabaseOutput>> {
-        job.report("dbcheck.progress.integrity", 0, None);
-        let mut integrity_ok = self.storage.integrity_ok()?;
-        if !integrity_ok {
-            // Rebuilding the file and its indexes fixes most index-level corruption.
-            self.storage.db().execute_batch("VACUUM; REINDEX;")?;
-            integrity_ok = self.storage.integrity_ok()?;
+        job.check_cancelled()?;
+        let mut integrity_ok = intact;
+        let mut job = Cow::Borrowed(job);
+        let mut rewritten = false;
+        if !intact {
+            // Rebuilding the file and its indexes fixes most index-level corruption. When it can't
+            // be rebuilt the file is still damaged, which is what the user must be told.
+            rewritten = self.storage.db().execute_batch("VACUUM; REINDEX;").is_ok();
+            integrity_ok = rewritten && self.storage.integrity_ok()?;
+            // The file is another one now. A cancel means "nothing was changed", so from here on
+            // it is too late for one.
+            let progress = job.into_owned();
+            job = Cow::Owned(JobContext::new(CancellationToken::new(), move |p| {
+                progress.report(&p.label, p.current, p.total);
+            }));
         }
         if !integrity_ok {
             // Writing to a damaged file risks making it worse: report and stop.
@@ -248,16 +289,17 @@ impl Collection {
                 output: CheckDatabaseOutput {
                     problems: Vec::new(),
                     integrity_ok,
+                    ..CheckDatabaseOutput::default()
                 },
-                changes: OpChanges::none(),
+                changes: file_changes(rewritten),
                 op: Op::CheckDatabase,
                 undo_step: None,
             });
         }
         job.check_cancelled()?;
-        let out = self.transact_reporting(Op::CheckDatabase, |col| {
+        let mut out = self.transact_reporting(Op::CheckDatabase, |col| {
             let mut tally = Tally::default();
-            let generated = col.repair_all(job, &mut tally)?;
+            let generated = col.repair_all(&job, &mut tally)?;
             // Generated cards are not in the tally (Anki reports none), but they change cards,
             // the queues and the browser all the same. Any reported repair may have touched
             // cards or notes (deletions, duplicate ords, field counts, recreated decks).
@@ -280,14 +322,26 @@ impl Collection {
             };
             Ok((tally.0, changes))
         })?;
+        if rewritten {
+            // Not a row repair, so not in the transaction.
+            out.output.insert(0, (keys::FILE_REBUILT.to_owned(), 1));
+            out.changes = file_changes(true);
+        }
         job.report("dbcheck.progress.optimize", 0, None);
-        self.storage.db().execute_batch("VACUUM; ANALYZE;")?;
-        // SQLITE-ANALYZE (R54): keep the `noskipscan` mark the open-time refresh sets, at any size.
-        self.storage.refresh_planner_stats(true)?;
+        // The repairs are committed: a file that can't be made smaller or faster now (a full disk)
+        // must not hide them. The next check tries again.
+        let _ = self.optimise();
         Ok(out.map(|problems| CheckDatabaseOutput {
             problems,
             integrity_ok,
+            ..CheckDatabaseOutput::default()
         }))
+    }
+
+    fn optimise(&self) -> Result<()> {
+        self.storage.db().execute_batch("VACUUM; ANALYZE;")?;
+        // SQLITE-ANALYZE (R54): keep the `noskipscan` mark the open-time refresh sets, at any size.
+        self.storage.refresh_planner_stats(true).map(|_| ())
     }
 
     /// Runs every repair; returns the number of cards generated (silent, as in Anki).
@@ -1151,13 +1205,20 @@ impl Collection {
 }
 
 impl crate::storage::SqliteStorage {
-    /// True if `PRAGMA integrity_check` reports `ok`.
+    /// True if `PRAGMA integrity_check` reports `ok`; false too when the file is too damaged for
+    /// the check to finish.
     pub(crate) fn integrity_ok(&self) -> Result<bool> {
-        let mut stmt = self.db().prepare("PRAGMA integrity_check")?;
-        let rows = stmt
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows.len() == 1 && rows.first().is_some_and(|r| r == "ok"))
+        let report = || {
+            self.db()
+                .prepare("PRAGMA integrity_check")?
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        };
+        match report() {
+            Ok(rows) => Ok(rows.len() == 1 && rows.first().is_some_and(|r| r == "ok")),
+            Err(err) if means_damage(&err) => Ok(false),
+            Err(err) => Err(err.into()),
+        }
     }
 }
 
@@ -1271,5 +1332,28 @@ fn same_json_kind(value: &serde_json::Value, default: &serde_json::Value, key: &
         }
         (J::Number(n), J::Number(_)) => n.is_i64() || n.is_u64(),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod damage_tests {
+    use rusqlite::ffi;
+
+    use super::means_damage;
+
+    #[test]
+    fn only_a_corrupt_file_counts_as_damaged() {
+        let damage =
+            |code| means_damage(&rusqlite::Error::SqliteFailure(ffi::Error::new(code), None));
+        assert!(damage(ffi::SQLITE_CORRUPT) && damage(ffi::SQLITE_NOTADB));
+        for other in [
+            ffi::SQLITE_IOERR,
+            ffi::SQLITE_NOMEM,
+            ffi::SQLITE_BUSY,
+            ffi::SQLITE_FULL,
+            ffi::SQLITE_CANTOPEN,
+        ] {
+            assert!(!damage(other), "{other}");
+        }
     }
 }

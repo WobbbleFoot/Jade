@@ -53,7 +53,7 @@ export function CustomStudyDialog(props: CustomStudyDialogProps) {
   return props.open ? <Body {...props} /> : null;
 }
 
-/** Core refuses a filtered deck (as Anki does), such as the session Custom Study built. */
+/** Core refuses a filtered deck (as the reference does), such as the session Custom Study built. */
 function needsNormalDeck({ details }: AppError): boolean {
   return (
     typeof details === "object" &&

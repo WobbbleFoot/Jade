@@ -434,7 +434,8 @@ impl SqliteStorage {
     /// so another process could then checkpoint and delete `-wal`/`-shm` under us
     /// (sqlite.org/howtocorrupt.html §2.2). Refused inside a transaction (`Conflict`,
     /// `transactionOpen`: the copy would carry uncommitted rows); `Conflict`, `checkpointBusy`
-    /// when SQLite cannot take the locks it needs now.
+    /// when SQLite cannot take the locks it needs now. A full disk or an unwritable `dst` is named
+    /// in `details.cause` (`diskFull`, `notWritable`).
     pub(crate) fn copy_to(&self, dst: &Path) -> Result<()> {
         if !self.db.is_autocommit() {
             return Err(AppError::conflict(
@@ -449,14 +450,16 @@ impl SqliteStorage {
         )?;
         // A scratch copy: if we crash mid-copy nobody reads it, so skip the fsyncs.
         target.pragma_update(None, "synchronous", "OFF")?;
-        let step = rusqlite::backup::Backup::new(&self.db, &mut target)?.step(-1)?;
+        let step = rusqlite::backup::Backup::new(&self.db, &mut target)
+            .and_then(|backup| backup.step(-1))
+            .map_err(copy_failed)?;
         if step != rusqlite::backup::StepResult::Done {
             return Err(
                 AppError::conflict("the collection is busy; it could not be copied")
                     .with_details(serde_json::json!({ "reason": "checkpointBusy" })),
             );
         }
-        target.close().map_err(|(_, err)| AppError::from(err))
+        target.close().map_err(|(_, err)| copy_failed(err))
     }
 
     /// Flushes the WAL into the main file (`FULL` checkpoint, ADR-0008) and closes.
@@ -477,6 +480,18 @@ impl SqliteStorage {
         }
         self.db.close().map_err(|(_, err)| AppError::from(err))
     }
+}
+
+/// An error of [`SqliteStorage::copy_to`], with the causes the user can do something about.
+fn copy_failed(err: rusqlite::Error) -> AppError {
+    let cause = match err.sqlite_error_code() {
+        Some(ErrorCode::DiskFull) => "diskFull",
+        Some(ErrorCode::ReadOnly | ErrorCode::CannotOpen | ErrorCode::PermissionDenied) => {
+            "notWritable"
+        }
+        _ => return err.into(),
+    };
+    AppError::from(err).with_details(serde_json::json!({ "cause": cause }))
 }
 
 impl From<rusqlite::Error> for AppError {
@@ -524,6 +539,24 @@ mod tests {
 
     use super::*;
     use crate::error::AppErrorKind;
+
+    /// A copy that runs out of disk space says so (CHECK-DB-BACKUP).
+    #[test]
+    fn a_failed_copy_names_a_full_disk() {
+        let failure = |code| {
+            copy_failed(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(code),
+                None,
+            ))
+        };
+        let full = failure(rusqlite::ffi::SQLITE_FULL);
+        assert_eq!(full.kind, AppErrorKind::Db);
+        assert_eq!(
+            full.details,
+            Some(serde_json::json!({ "cause": "diskFull" }))
+        );
+        assert_eq!(failure(rusqlite::ffi::SQLITE_IOERR).details, None);
+    }
 
     fn conn() -> SqliteStorage {
         SqliteStorage::open_in_memory().unwrap()

@@ -670,3 +670,47 @@ fn perf_bench_answer_latency_wal_and_backup_lock() {
     print_stats(&before);
     print_stats(&after);
 }
+
+// CHECK-DB-BACKUP: how long Check Database holds the collection, part by part. Same command as
+// above, filter `perf_bench_check_database_hold`.
+#[test]
+#[ignore = "benchmark: run with --release --ignored --nocapture (see the module doc)"]
+fn perf_bench_check_database_hold() {
+    let cards = crate::heavy_cases::scale(FULL_CARDS, 2_000);
+    let dir = TestDir::new();
+    let mut col = CollectionBuilder::new(dir.file("col.anki2"))
+        .clock(std::sync::Arc::new(FixedClock::at_secs(1_795_694_400)))
+        .build()
+        .unwrap();
+    fill(&col, cards);
+    let folder = dir.file("backups");
+    let job = JobContext::none();
+    let time = |what: &str, started: Instant| {
+        println!(
+            "perf_bench hold cards={cards} {what}_ms={:.0}",
+            ms(started.elapsed())
+        );
+    };
+    println!("perf_bench hold before: {}", sys_snapshot());
+    let started = Instant::now();
+    assert!(col.file_is_intact().unwrap());
+    time("integrity", started);
+    let started = Instant::now();
+    col.maybe_backup(&folder, true).unwrap().unwrap();
+    time("backup", started);
+    let started = Instant::now();
+    col.keep_raw_copy(&folder).unwrap();
+    time("raw_copy", started);
+    let started = Instant::now();
+    let out = col.repair_database(true, &job).unwrap().output;
+    time("repairs_and_vacuum", started);
+    let started = Instant::now();
+    col.storage.db().execute_batch("VACUUM; REINDEX;").unwrap();
+    time("rebuild", started);
+    let mib = std::fs::metadata(dir.file("col.anki2")).unwrap().len() / (1024 * 1024);
+    println!(
+        "perf_bench hold file_mib={mib} problems={:?} after: {}",
+        out.problems,
+        sys_snapshot()
+    );
+}
