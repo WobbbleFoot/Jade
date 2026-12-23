@@ -45,7 +45,7 @@
     | Learning steps | "When you'll see it again" with plain times | the raw steps |
     | Log loss / RMSE | "Your settings now fit your history better / about the same" | the numbers under "Details" |
     | Parameters (FSRS) | "Memory settings" | the 17/19/21 numbers under "Advanced" |
-    | Optimise | "Tune to my reviews" | — |
+    | Optimise | "Tune to My Reviews" | — |
     | Reschedule cards on change | "Update due dates to match" | — |
     | Filtered-deck sort orders | "Most overdue first", "Least likely remembered first", "Shortest wait first" | — |
     | Errors | what happened and what to do next, never codes | technical details (copyable) |
@@ -341,7 +341,7 @@ Decks                                                + New Deck    section-title
 - **New Deck** is a plain link beside the "Decks" heading (⌘⇧N).
 - Empty state (new user): the Empty state of §3: "Start by importing a deck or creating your first one", primary pill Import…, New Deck as a secondary pill and Try a Sample Deck as a link. "Empty" means no decks, or only an untouched Default deck with no cards (core's `totalCards`); a Default that holds cards with nothing due shows the day, so it stays reachable.
 - When today's stats cannot be read, the ring is left out (its number is unknown, not 0) and the sentence never says "Nothing is due today."
-- Error: the message and Try again. While it tries again the error stays and the button shows it is working, so nothing blinks and the title moves at most once.
+- Error: the message and Try Again. While it tries again the error stays and the button shows it is working, so nothing blinks and the title moves at most once.
 - States in the gallery: empty, loading, error, done, nothing due and nothing studied (`today-none`), worst case (long, CJK and right-to-left names, a count of 1, counts in the thousands, a dozen subdecks, 200 decks).
 
 ### 5.1a Decks
@@ -350,7 +350,7 @@ Approved by the owner on 2026-11-30 with the Today rule of §5.1: the deck list 
 
 The whole deck tree, for finding and managing. A screen that opens with a title (§4): `screen-title` "Decks", one `lead` sentence with the totals, then **the deck list in one tile**: 44 px rows with the name, three plain coloured counts under labelled column headers (zero values dimmed, A-Q19), disclosure for subdecks; hovering or focusing a row reveals a small Study pill and the ••• menu (Study, Add Cards, Statistics, Options, Rename, Export, Delete; the same menu opens on right-click and the context-menu key). Drag a deck onto another to move it inside (decks are kept in name order, as in Anki, so a drag never reorders); ⌘⌫ deletes (undoable). Inline rename on Return. With 200 decks the list is measured; it becomes virtualised only if that shows a cost.
 
-The lead counts the top-level decks, the rows the list shows ("4 decks, nothing due today."); subdecks are neither counted nor mentioned, so the number does not change when a deck is expanded (owner, 2026-12-05: "Top-level only"; DECK-COUNT-TOPLEVEL). An empty collection shows the welcome of §5.1 inside the tile (primary Import…, Try a Sample Deck as a link); New Deck stays in the header, and the lead line keeps its height. Error and Try again as on Today. Gallery: `decks`, `decks-worst`, `decks-loading`, `decks-error`, `decks-empty`.
+The lead counts the top-level decks, the rows the list shows ("4 decks, nothing due today."); subdecks are neither counted nor mentioned, so the number does not change when a deck is expanded (owner, 2026-12-05: "Top-level only"; DECK-COUNT-TOPLEVEL). An empty collection shows the welcome of §5.1 inside the tile (primary Import…, Try a Sample Deck as a link); New Deck stays in the header, and the lead line keeps its height. Error and Try Again as on Today. Gallery: `decks`, `decks-worst`, `decks-loading`, `decks-error`, `decks-empty`.
 
 ### 5.2 Deck overview
 
@@ -360,7 +360,7 @@ The lead counts the top-level decks, the rows the list shows ("4 decks, nothing 
 │ Japanese                                   2      0      4   │  screen-title · display
 │ The N4 list from the textbook, plus…     ● New ● Learning    │  reading (680 px) · ui + dot
 │                                           ● To Review        │
-│ ( Study Now · 1 min )  Custom Study…  Options ›  Browse deck › •••
+│ ( Study Now · 1 min )  Custom Study…  Options ›  Browse Deck › •••
 └──────────────────────────────────────────────────────────────┘
 ┌─ Coming up ──────────────────────────────────────────────────┐
 │  12    4    0    7    3    9    1                            │  fine, tabular, above each bar
@@ -371,12 +371,12 @@ The lead counts the top-level decks, the rows the list shows ("4 decks, nothing 
 
 - **Since the owner's choice (2026-11-30) the opening is one hero tile**, not text on the page: the sketch above shows the parts, and they sit together in a tile with 32 px padding. The deck name is the `screen-title` (a long name wraps; only a word too long for a line breaks inside itself), the description (markdown) is `reading` text under it in the prose width, the actions come under that, and the three numbers stand at the tile's end side. When the tile is narrow the numbers go below and may wrap.
 - **Back** is a small plain link above the name. With history it always goes back, and says where: "‹ Today", "‹ Decks", or "‹ Back" for any other screen (a deck opened from Browse's filtered-deck sheet, say). With nothing to go back to (the app opened on this deck) it reads "‹ Decks" and goes there.
-- The one primary pill is **Study Now** (↩) and carries the time estimate ("Study Now · 1 min"; "Study Now" when core has none). Custom Study… (it asks, so "…"), Options › and Browse deck › (they go somewhere, so a chevron) are plain links beside it. A filtered deck shows Rebuild, Empty, Edit filtered deck… and Browse deck › there.
+- The one primary pill is **Study Now** (↩) and carries the time estimate ("Study Now · 1 min"; "Study Now" when core has none). Custom Study… (it asks, so "…"), Options › and Browse Deck › (they go somewhere, so a chevron) are plain links beside it. A filtered deck shows Rebuild, Empty, Edit Filtered Deck… and Browse Deck › there.
 - **•••** ends the row (owner, 2026-12-03): **Statistics** (Statistics pinned to this deck), **Edit Description…** (a sheet with the description editor; not on filtered decks), **Export…** (the app's export sheet, scoped to this deck), then **Rename…** (a small sheet that opens on the deck's own name every time; renames the deck's own name, keeping its parent, as the Decks page's inline rename does; "::" nests it). Edit Description… asks "Discard your changes?" before Done, Escape or a click outside closes it over unsaved text. The ••• is there in every state with a deck, the empty state included.
 - **Big tabular numerals** (`display`, label colour) for New / Learning / To review, each label with its data-colour dot; a zero is dimmed (`label-3`, A-Q19).
 - "Coming up" tile: the next 7 days of due cards as bars scaled to the largest day, each with its number above it and its day under it ("Today", then the locale's short weekday, counted from the scheduler's day start, so between midnight and the rollover hour "Today" is still yesterday's date); today's bar is `--success`, the others a quiet fill (the numbers carry the values). Today includes overdue cards. One spoken sentence for the chart. With nothing due in the week, one line says so.
-- When nothing is due: a calm completion state inside the hero tile, in place of the numerals: a check mark, "Done for today", when the next card is due (a live countdown while learning cards are pending), the reasons when a limit or burying holds cards back, then the links (Unbury cards as the pill when cards are buried). Coming up stays below.
-- An empty deck (no cards, not filtered): the hero tile holds the empty state (primary Add cards, Import… as a link, •••); no Coming up. Loading: the hero's shape with its Back link real from the first frame. Error: inside the hero tile, Try again (busy while retrying, so nothing jumps) and Back to Decks.
+- When nothing is due: a calm completion state inside the hero tile, in place of the numerals: a check mark, "Done for today", when the next card is due (a live countdown while learning cards are pending), the reasons when a limit or burying holds cards back, then the links (Unbury Cards as the pill when cards are buried). Coming up stays below.
+- An empty deck (no cards, not filtered): the hero tile holds the empty state (primary Add Cards, Import… as a link, •••); no Coming up. Loading: the hero's shape with its Back link real from the first frame. Error: inside the hero tile, Try Again (busy while retrying, so nothing jumps) and Back to Decks.
 - States in the gallery: `deck-overview`, `deck-filtered`, `deck-done`, `deck-done-learning`, `deck-done-limits`, `deck-empty`, `deck-loading`, `deck-error`, `deck-worst`.
 
 ### 5.3 Study (the reviewer) — the most important screen
@@ -513,7 +513,7 @@ Shortcuts are defined once with a `Mod` key abstraction and rendered with the ri
 ## 8. Voice & microcopy
 
 - Short, warm, plain: "To review", "Learning", "New" (not "due", "lrn", "rev"). "Again / Hard / Good / Easy" stay as is.
-- Buttons and menu items use Title Case, as on macOS ("Try Again", "New Deck", "Export…"); everything else (window and page titles, headings, labels, body text) uses sentence case (A-BUTTON-TITLE-CASE, owner 2026-12-03). The answer changed no shipping string; some older button labels are still in sentence case. No exclamation marks except completion ("You're done for today!").
+- Buttons and menu items use Title Case, as on macOS ("Try Again", "New Deck", "Export…"); everything else (window and page titles, headings, labels, body text) uses sentence case (A-BUTTON-TITLE-CASE, owner 2026-12-03). An action drawn as a plain link is still a button here ("Browse Deck ›", "Custom Study…"). These stay in sentence case: "Keep going" (the owner's wording), links that only lead to more detail ("Full card info"), segments, filter chips, switches, tooltips, and the onboarding choice cards ("Start empty"), whose label is a title with a hint below. No exclamation marks except completion ("You're done for today!").
 - Errors say what happened and what to do: "Couldn't import 'Spanish.apkg' — the file is damaged. Try downloading it again."
 - Explain consequences before destructive actions, and offer Undo afterwards instead of confirming when possible.
 
