@@ -136,7 +136,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - macOS/Windows are covered by root derivation tests only; first real runs are the CI fork-builds and b2.
 - Plain-command rule: a python heredoc and a `git status; just ...` compound were both refused by the worktree guard; use Edit/Write and one command per call.
 ## MEDIA-RESPONSE-CAP (2026-12-23)
-- WebKitGTK reads a custom-protocol answer in small pieces on the main loop, and its web process takes them more slowly; both queues sit in our process. Limiting reads alone doesn't bound memory: `ReadSlots` + `drop_when_taken` + `Pace` do. Measure with `card_media_proof` (VmHWM).
+- WebKitGTK reads a custom-protocol answer in small pieces on the main loop, and its web process takes them more slowly; both queues sit in our process. Limiting reads alone doesn't bound memory: `Lanes` (`ReadSlots` + bounded waiting) + `drop_when_taken` + `Pace` do. Keep one `Pace` count for all lanes: a separate allowance per lane adds up when a card floods them all (1.4 GB). Measure with `card_media_proof` (VmHWM).
 - WebKitGTK sends the first media request without a Range and takes that answer's length for the whole file, so a short 206 cuts a sound or video there.
 - Run a hostile-memory proof with a watchdog on MemAvailable: `systemd-run --user --scope` failed in one of the lane runs.
 - Don't run `pnpm exec` inside `slot.sh rust`: the lane mount makes pnpm reinstall `node_modules` from the network.
