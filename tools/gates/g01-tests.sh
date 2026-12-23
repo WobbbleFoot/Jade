@@ -94,7 +94,8 @@ if in_lane app && { $every || app_tests_changed; }; then
     if stamp_begin "${vitest[@]}"; then
       summary+=("vitest ${STAMP_NOTE:+$STAMP_NOTE }(reused)")
     else
-      run_logged g1-vitest "${vitest[@]}" || fail "vitest"
+      # The log is too long to show whole: name every failed test, so one CI run tells all.
+      run_logged g1-vitest "${vitest[@]}" || { python3 -I tools/gates/vitest_failures.py "$LOGDIR/vitest.json" >&2; fail "vitest"; }
       vitest=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["numTotalTests"])' "$LOGDIR/vitest.json")
       echo "VITEST_TESTS=$vitest" >>"$COUNTS"; summary+=("vitest $vitest")
       stamp_pass "$vitest"
