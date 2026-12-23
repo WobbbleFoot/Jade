@@ -66,6 +66,12 @@ Follow-ups:
 - The comparison is quadratic at worst and typed text has no length limit (Anki has none either). A deck script can forge a very long `typeAnswer`; A2 may want a cap where it accepts the message.
 - The mock compares whole texts only: a wrong answer is one red and one grey run, with no dashes, `nc` or `ci`. E2e checks of those need core or a study-scenario override.
 
+## Revision 1
+1. **Size 0 hid the comparison** (review, high): fixed in `fill_typed_answer`. Size 0 becomes 20, an empty font name leaves `font-family` out; `data-size` and every other value are unchanged. ANALYSIS "Parity departures" records it.
+   Test `missing_field_size_and_font_stay_visible`: red before the fix (21 passed, 1 failed), then `cargo test -p jade-core --lib template::` gives 87 passed, 0 failed.
+2. **Stored 0 elsewhere:** it hides no text found by searching `app/src` and `crates/core/src`. The editors (`AddWindow.tsx:353`, `InspectorEditor.tsx:418`, `EditNoteSheet.tsx:225`) use only the font name and skip an empty one; the size is only shown as a number in `FieldsTab.tsx:114`. Exports write the 0 as stored (`export/encode.rs:64`, `:224`), so in real Anki the same field would get `font-size: 0px` in its comparison (reviewer.py:779-785). Not changed.
+3. No second quick gate, as asked.
+
 ## Gates
 Code commit gated: d8428ddb (this report is the only later change).
 `tools/gates/run.sh --level quick --ccr STUDY-WIRE-A1 --paths <changed>`, three runs on the same code:
