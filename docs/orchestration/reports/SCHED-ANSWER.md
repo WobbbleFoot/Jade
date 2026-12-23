@@ -34,11 +34,26 @@ ANKI_ANALYSIS §7, §8.3, §9.2, §10 and §17 (new Set Due Date paragraph); `to
 ## Not run
 Full Rust suite, app checks (nothing in `app/` changed), gates, Playwright. The commits were tested together, not one by one.
 
-## Follow-ups (other bugs, not fixed)
-1. With Bury review siblings on, Anki also counts the card's own entry (due today) as a sibling day (states/load_balancer.rs `has_sibling`); Jade's `view` leaves it out. Real Anki: 7 of 25 seeds gave another day at 2 to 9 day intervals.
-2. After an answer Anki only adds the card to the balancer, and only if it is now in the review queue (answering/mod.rs:365-376). Jade removes it from its old day and also adds relearning cards. Fix 1 and 2 together: with 1 alone, a card would avoid its own lapse day.
-3. Short-term relearning without steps: Anki keeps `elapsedDays`, and Good sets `remainingSteps` to 0 (states/relearning.rs:116-186); Jade writes 0 and keeps 1. Seen in Anki's output; left out of the fixture, with a comment in the generator.
-4. By reading only: intervals between 90 and 91 days are balanced in Anki (`interval as usize > 90`) and not in Jade (`interval > 90.0`).
-5. Finding 20, part 2 (learning card without history, interval 0) is fixed by the same line as 9 and 66. Part 1 is still open.
+## Revision 1 (review of 782b3321)
+Branch `agent/scheduler/SCHED-ANSWER-FIX`, on top of 782b3321: the builder's worktree still held the step branch and the worktree guard refused to detach it. The step branch can be fast-forwarded to it.
+
+| Review point | Answer | Anki lines | Red on 782b3321 |
+|---|---|---|---|
+| Balancing and Easy Days when no card of the preset is due | Right, fixed: plain fuzz, and an answer never adds the entry | states/load_balancer.rs:228, 267-273 | `load_balancer_session` (new kind) 4 of 6: 23 of 30 intervals differ (48 days, Anki 51, for example) for a filtered deck holding the whole preset, with and without Easy Days, and for a normal deck whose cards are all overdue. With one other card due both match before and after. `a_preset_without_a_due_card_stays_on_plain_fuzz_after_answers` |
+| Old follow-up 1: the card's own entry is a sibling day | Right, fixed | :88-90 | `busy_own_entry/*` 2 of 2 (Good 4, Anki 5); `due_range_counting_matches_anki_quirks` |
+| Old follow-up 2: relearning cards counted | Right, fixed: only cards in the review queue are added, nothing is removed | answering/mod.rs:365-376 | `lapses_are_not_counted`; `a_lapse_is_not_added_to_the_balancer`; `session_balancer_is_kept_...` |
+| Old follow-up 4: 90 to 91 days | Right, fixed | states/load_balancer.rs:220 | `good_90.5_days/*` 2 of 2 (Good 86, Anki 85); `falls_back_without_seed_or_far_out` |
+| Old follow-up 3: relearning without steps | Right, fixed. By reading, it also changes `cards.left` after Good when "short-term with steps" is on; the fixture has no such case | states/relearning.rs:58-71, 107-119, 158-173 | `next_states` 2 of 70 (`fsrs_no_steps/relearning`, `relearning_late`) |
+| Set Due Date with a stored last review time | No difference: now 4 fixture scenarios, green before and after | reviews.rs:44-47 | none |
+
+- Red, then green, with the same tests: core scheduler tests 347 of 354, then 354 of 354; parity replay 29 of 32, then 32 of 32. Clippy for both crates and `cargo fmt --check` clean.
+- Tests corrected: `load_balancer_is_opt_in` needs a due card on the preset first (:228); `due_range_counting_matches_anki_quirks` expects the own day 0 too (:88-90); `session_balancer_is_kept_in_the_queue_slot_and_updated_after_answers` expects the card to stay on day 0 (answering/mod.rs:365-376). Counts: core `next_states` 66 to 70, `load_balancer` 31 to 35.
+- Fixtures: made twice with real Anki 26.09.4, identical, and no old scenario changed. `lb_run` now crafts its target last: under load the elapsed second in `fsrs_relearning/*` moved between runs.
+- Speed (reasoned, not measured): an answer no longer searches every day of every preset for the card, and a lapse skips the update. The rest does the same work.
+
+## Follow-ups (other bugs, by reading only, not fixed)
+1. Undo, and an answer that buries siblings or suspends the card, rebuild Jade's queues and so the balancer; Anki keeps it (queue/mod.rs:210-214, queue/undo.rs:42-54). A preset without an entry can then get one early. Needs a place outside `CardQueues` to keep the balancer (`collection/`, `scheduler/queue/`). Noted in ANKI_ANALYSIS section 7.
+2. With FSRS off, a relearning card that still has a memory state loses it when it leaves relearning on Hard or Good; Anki keeps it (`self.review.into()`, states/relearning.rs:129, 183).
+3. Finding 20, part 2 (learning card without history, interval 0) is fixed by the same line as 9 and 66. Part 1 is still open.
 
 Skills loaded: red-green-proof. Owner answers applied: A-Q14, A-ANSWER-NOT-QUEUED, A-ANKI-REF.

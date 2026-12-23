@@ -117,7 +117,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Harness: heredocs with `cat >>` and complex pipelines are refused by the worktree guard; use python3 -I - or the Write tool.
 
 ## Load balancer (P04.05)
-- `scheduler/load_balancer.rs`: `find_interval` weighted pick (seed = fuzz seed), `day_weight`, `easy_days_modifiers`, `load_balancer_for` (rebuilt per get_scheduling_states; off by default; none in filtered decks). `StateContext::review_fuzz` = Anki ctx.with_review_fuzz; use it for all review fuzz. FORMULAS FROM MEMORY: verify vs Anki / LB fixtures.
+- `scheduler/load_balancer.rs`: `find_interval` weighted pick (seed = fuzz seed), `day_weight`, `easy_days_modifiers`, `load_balancer_for` (on by default). `StateContext::review_fuzz` = Anki ctx.with_review_fuzz; use it for all review fuzz.
 - r3: LB acts only when `state.card_queues` is Some (Anki lifecycle). PARITY-LB replay in fsrs/parity_tests.rs (fuzz ON, clock at recorded weekday/offset/rollover) passes 13/13. Rescheduling filtered decks wrap only (re)learning outcomes. Parity fixtures now read from crates/testkit/fixtures/parity.
 - r4/r5: counting = exact Anki due-range SQL (no queue/type/odid filter). Session balancer = Mutex<SessionLoadBalancer> in CardQueues.scheduler_slot (P05.04), built on first use, updated after each answer; testkit load_balancer REPLAYED 13/13 via get_queued_cards.
 ## Deck-options queries (CCR-8/9)
@@ -146,5 +146,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Studied counters: New -> new; Review **and DayLearn** -> review; Learn / PreviewRepeat -> nothing (`answering.rs`).
 - `bury_siblings` skips queues gathered before the answered card's (`gather_order`, Anki bury_and_suspend.rs:146-165). Pass the card as it was *before* the answer.
 - Set due date branches on config `fsrs`, never on `data.memory_state()`. FSRS + new queue or interval 0 -> interval 0, no `max(1)`. `memory_state_with_sm2_fallback` gives `None` for interval 0. Manual tests that pin SM-2 use `sm2_col_at` (new collections have FSRS on).
-- Load balancer: preset of `home_deck_id()`; sibling days only when that preset has `bury_reviews`. An empty day weighs 1.0 and ignores every modifier, so a fixture needs loads on **every** candidate day to see siblings or Easy Days.
+- Load balancer: preset of `home_deck_id()`; sibling days only when that preset has `bury_reviews`, the card's own entry included. An empty day weighs 1.0 and ignores every modifier, so a fixture needs loads on **every** candidate day to see siblings or Easy Days.
+- No due card of the preset in `[today, today + 99)` -> no entry -> plain fuzz, and answers never create one (`SessionLoadBalancer::add_card` = `get_mut`; only `insert_due`, while building, creates). Answers only add, and only cards in queue Review. One-answer fixtures can't show any of this: use `load_balancer_session` (whole sessions, `lb_session` in generate.py).
+- Session fixtures need every card overdue by another number of days: ties are ordered by `fnvhash(id, mod)`, so by the clock. In a fresh collection today is day 0, and a due of 0 or less is kept by a filtered deck.
+- Open: undo, and an answer that buries siblings or suspends, rebuild Jade's queues and so the balancer; Anki keeps it.
 - Fixtures: `answer_effects.json` (new), `manual_ops` `set_due_date_*/fsrs_*`, `next_states` `fsrs_no_steps*`, `load_balancer` `busy_*` and `fsrs_relearning/*` (fuzz on). Regenerate with the main checkout's `.claude/tmp/anki-26.09.4/python tools/parity/generate.py ...`; with `-I` the child processes would have used the system's Anki 26.11.
