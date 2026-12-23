@@ -7,12 +7,14 @@ use rand::{Rng, SeedableRng};
 
 use super::SearchOrder;
 use super::positions_tests::{add_note, notetype, pick};
+use super::sqlfuncs::plain_memory_data;
 use super::sqlwriter::{OnePassForm, SearchMode, build_query, force_one_pass_form};
 use crate::browser::{BrowserColumn, BrowserMode, CellValue};
+use crate::cards::CardData;
 use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::ids::DeckId;
-use crate::time::FixedClock;
+use crate::time::{FixedClock, TimestampSecs};
 
 /// 2024-03-10 15:30 UTC.
 const NOW: i64 = 1_710_084_600;
@@ -519,7 +521,7 @@ fn sort_functions_agree_with_card_data() {
     };
     let mut states = 0;
     for doc in docs {
-        let data = crate::cards::CardData::from_json(doc);
+        let data = CardData::from_json(doc);
         let s = get("SELECT fsrs_variable(?1, 's')", doc);
         assert_eq!(s, data.fsrs_stability.map(f64::from), "{doc}");
         let d = get("SELECT fsrs_variable(?1, 'd')", doc);
@@ -537,4 +539,88 @@ fn sort_functions_agree_with_card_data() {
         .query_row("SELECT fsrs_variable(NULL, 's')", [], |row| row.get(0))
         .unwrap();
     assert_eq!(null, None);
+}
+
+/// The four values the sort functions read.
+fn memory_values(data: &CardData) -> (Option<f32>, Option<f32>, Option<f32>, Option<i64>) {
+    let lrt = data.last_review_time.map(|t| t.0);
+    (
+        data.fsrs_stability,
+        data.fsrs_difficulty,
+        data.fsrs_decay,
+        lrt,
+    )
+}
+
+/// The FSRS sort keys read `cards.data` for every card of a page, so the form Jade and Anki
+/// write takes the direct reader, not the JSON parser, with the same values.
+#[test]
+fn stored_card_data_takes_the_direct_reader() {
+    let mut rng = StdRng::seed_from_u64(11);
+    for _ in 0..5_000 {
+        let data = CardData {
+            original_position: rng.random_bool(0.5).then(|| rng.random_range(0..300_000)),
+            fsrs_stability: Some(rng.random_range(0.01..36_500.0_f32)),
+            fsrs_difficulty: Some(rng.random_range(1.0..=10.0_f32)),
+            fsrs_desired_retention: rng.random_bool(0.5).then_some(0.9),
+            fsrs_decay: rng.random_bool(0.8).then(|| rng.random_range(0.1..0.8_f32)),
+            last_review_time: rng
+                .random_bool(0.8)
+                .then(|| TimestampSecs(NOW - rng.random_range(0..500 * DAY))),
+            // The custom data an add-on stores is JSON text inside the JSON.
+            custom_data: rng
+                .random_bool(0.3)
+                .then(|| r#"{"v":"reschedule","x":"\\"}"#.to_string()),
+        };
+        let doc = data.to_json();
+        let direct = plain_memory_data(&doc).map(|d| memory_values(&d));
+        assert_eq!(
+            direct,
+            Some(memory_values(&CardData::from_json(&doc))),
+            "{doc}"
+        );
+    }
+}
+
+/// The direct reader gives the parser's values or steps aside, for every one-byte change of a
+/// stored document and for numbers outside its range.
+#[test]
+fn direct_reader_never_differs_from_the_parser() {
+    let docs = [
+        r#"{"pos":3,"s":12.3457,"d":5.123,"dr":0.9,"decay":0.154,"lrt":1709000000,"cd":"{\"a\":1}"}"#,
+        r#"{"s":0.0001,"d":10}"#,
+        r#"{"s":123456789012345,"d":0.12345678901234,"decay":1.23456789012345}"#,
+        r#"{"s":1234567890123456,"d":0.1234567890123456789}"#,
+        r#"{"s":1e2,"d":-5,"lrt":-1}"#,
+        r#"{"s":3,"d":4,"s":"x"}"#,
+    ];
+    let mut compared = 0;
+    let mut check = |doc: &str| {
+        if let Some(direct) = plain_memory_data(doc) {
+            compared += 1;
+            let parsed = memory_values(&CardData::from_json(doc));
+            assert_eq!(memory_values(&direct), parsed, "{doc}");
+            // An unreadable document has no values; the reader must not take it for a valid one.
+            assert!(
+                serde_json::from_str::<serde_json::Value>(doc).is_ok(),
+                "{doc}"
+            );
+        }
+    };
+    for doc in docs {
+        check(doc);
+        for at in 0..doc.len() {
+            let (head, tail) = (&doc[..at], &doc[at..]);
+            check(head);
+            check(&format!("{head}{}", &tail[1..]));
+            for c in "\"\\{}[],:. 0159-+eEsdnu\n".chars() {
+                check(&format!("{head}{c}{tail}"));
+                check(&format!("{head}{c}{}", &tail[1..]));
+            }
+        }
+    }
+    assert!(
+        compared > 500,
+        "{compared} documents took the direct reader"
+    );
 }

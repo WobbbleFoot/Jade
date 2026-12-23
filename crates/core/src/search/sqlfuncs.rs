@@ -91,16 +91,137 @@ pub(crate) fn register_search_functions(db: &Connection) -> rusqlite::Result<()>
 
 /// The memory state in `cards.data` (argument 0): stability, difficulty, decay and last review
 /// time by the rules of [`CardData::from_json`], the other keys left unset. A browser sort reads
-/// it for every card, so it skips the other keys instead of building the document, and copies
-/// nothing.
+/// it for every card, so it reads the usual form directly ([`plain_memory_data`]) and lets the
+/// JSON parser skip the other keys in the rest; neither copies anything.
 fn memory_data(ctx: &Context<'_>) -> CardData {
     ctx.get_raw(0)
         .as_str()
         .ok()
         .filter(|text| !text.is_empty())
-        .and_then(|text| serde_json::from_str::<MemoryData>(text).ok())
-        .map(|data| data.0)
+        .and_then(|text| {
+            plain_memory_data(text)
+                .or_else(|| serde_json::from_str::<MemoryData>(text).ok().map(|d| d.0))
+        })
         .unwrap_or_default()
+}
+
+/// [`memory_data`] for a document as Jade and Anki write it: one flat object, no spaces, plain
+/// decimal numbers. `None` for any other form (also a broken one), which the JSON parser then
+/// decides, so the result never differs. Reading these few bytes directly is what keeps a notes
+/// page sorted by an FSRS column close to one sorted by Due.
+pub(super) fn plain_memory_data(text: &str) -> Option<CardData> {
+    let bytes = text.as_bytes();
+    let mut data = CardData::default();
+    if *bytes.first()? != b'{' {
+        return None;
+    }
+    let mut at = 1;
+    loop {
+        if *bytes.get(at)? != b'"' {
+            return None;
+        }
+        let key_end = plain_string_end(bytes, at + 1)?;
+        let key = bytes.get(at + 1..key_end)?;
+        if *bytes.get(key_end + 1)? != b':' {
+            return None;
+        }
+        at = key_end + 2;
+        if *bytes.get(at)? == b'"' {
+            if matches!(key, b"s" | b"d" | b"decay" | b"lrt") {
+                return None;
+            }
+            at = plain_string_end(bytes, at + 1)? + 1;
+        } else {
+            let number = PlainNumber::read(bytes, at)?;
+            at = number.end;
+            match key {
+                b"s" => data.fsrs_stability = Some(number.float()?),
+                b"d" => data.fsrs_difficulty = Some(number.float()?),
+                b"decay" => data.fsrs_decay = Some(number.float()?),
+                b"lrt" if number.decimals == 0 => {
+                    data.last_review_time = Some(TimestampSecs(number.digits));
+                }
+                b"lrt" => return None,
+                _ => {}
+            }
+        }
+        match *bytes.get(at)? {
+            b',' => at += 1,
+            b'}' => return (at + 1 == bytes.len()).then_some(data),
+            _ => return None,
+        }
+    }
+}
+
+/// The index of the quote that ends the JSON string whose text starts at `at`; `None` for an
+/// escape other than `\"` and `\\`, or a control character.
+fn plain_string_end(bytes: &[u8], mut at: usize) -> Option<usize> {
+    loop {
+        match *bytes.get(at)? {
+            b'"' => return Some(at),
+            b'\\' => match *bytes.get(at + 1)? {
+                b'"' | b'\\' => at += 2,
+                _ => return None,
+            },
+            0..=0x1f => return None,
+            _ => at += 1,
+        }
+    }
+}
+
+/// `digits / 10^decimals`: a JSON number without sign or exponent, of at most 15 digits, so
+/// that one division gives the exact nearest `f64`.
+struct PlainNumber {
+    digits: i64,
+    decimals: usize,
+    end: usize,
+}
+
+impl PlainNumber {
+    fn read(bytes: &[u8], start: usize) -> Option<Self> {
+        let digit = |at: usize| bytes.get(at).copied().filter(u8::is_ascii_digit);
+        let (mut digits, mut at) = (0, start);
+        while let Some(d) = digit(at) {
+            digits = digits * 10 + i64::from(d - b'0');
+            at += 1;
+            if at - start > 15 {
+                return None;
+            }
+        }
+        // JSON has no empty number and no leading zero.
+        if at == start || (at - start > 1 && bytes.get(start) == Some(&b'0')) {
+            return None;
+        }
+        let mut decimals = 0;
+        if bytes.get(at) == Some(&b'.') {
+            let point = at;
+            at += 1;
+            while let Some(d) = digit(at) {
+                digits = digits * 10 + i64::from(d - b'0');
+                at += 1;
+                // The point is not a digit.
+                if at - start > 16 {
+                    return None;
+                }
+            }
+            decimals = at - point - 1;
+            if decimals == 0 {
+                return None;
+            }
+        }
+        Some(Self {
+            digits,
+            decimals,
+            end: at,
+        })
+    }
+
+    fn float(&self) -> Option<f32> {
+        const POW10: [f64; 16] = [
+            1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+        ];
+        Some((self.digits as f64 / POW10.get(self.decimals)?) as f32)
+    }
 }
 
 struct MemoryData(CardData);
