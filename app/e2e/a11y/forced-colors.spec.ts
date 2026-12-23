@@ -460,17 +460,18 @@ for (const scheme of ["light", "dark"] as const) {
     });
 
     test("text fields: edge and focus ring (P15.06)", async ({ page }) => {
-      const frameOf = (field: Locator) => page.locator(".focus-ring-within", { has: field });
+      const frameOf = (field: Locator) =>
+        page.locator(".focus-ring-within", { has: field }).first();
       await openForced(page, "text-field", scheme);
       const field = page.getByRole("textbox", { name: "Deck name" });
       await expectEditorFrame(page, frameOf(field), field, "text field");
       const area = page.getByRole("textbox", { name: "Comment" });
       await expectEditorFrame(page, area, area, "text area");
       await openForced(page, "search-field", scheme);
-      const search = page.locator('input[type="search"]').first();
-      await expectEditorFrame(page, frameOf(search), search, "search field");
+      const search = page.locator('input[type="search"]');
+      await expectEditorFrame(page, frameOf(search), search.first(), "search field");
       await openForced(page, "stepper-slider", scheme);
-      const stepper = page.getByRole("textbox").first();
+      const stepper = page.getByRole("textbox", { name: "New cards" });
       await expectEditorFrame(page, frameOf(stepper), stepper, "stepper");
     });
 
@@ -493,13 +494,20 @@ for (const scheme of ["light", "dark"] as const) {
       const colours = (el: Locator) =>
         el.evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]);
       await openForced(page, "icon-button", scheme);
-      const on = [await systemColour(page, "Highlight"), await systemColour(page, "HighlightText")];
+      // Read per section: Chromium can resolve the emulated palette anew after a navigation.
+      const filled = async () => [
+        await systemColour(page, "Highlight"),
+        await systemColour(page, "HighlightText"),
+      ];
+      let on = await filled();
       const bold = page.getByRole("button", { name: "Bold" });
       expect(await colours(bold.and(page.locator('[aria-pressed="true"]')))).toEqual(on);
       expect((await colours(bold.and(page.locator('[aria-pressed="false"]'))))[0]).not.toBe(on[0]);
       await openForced(page, "toolbar", scheme);
+      on = await filled();
       expect(await colours(page.getByRole("button", { name: "Filter" }).first())).toEqual(on);
       await openForced(page, "sidebar-button", scheme);
+      on = await filled();
       const settings = page.getByRole("button", { name: "Settings" });
       expect(await colours(settings.nth(1))).toEqual(on);
       expect((await colours(settings.nth(0)))[0], "at rest").not.toBe(on[0]);
@@ -507,7 +515,7 @@ for (const scheme of ["light", "dark"] as const) {
       await openForced(page, "insights-deck", scheme);
       const crumb = page.locator('li[aria-current="page"]').first();
       await expect(crumb).toBeVisible();
-      expect((await colours(crumb))[0], "breadcrumb").not.toBe(on[0]);
+      expect((await colours(crumb))[0], "breadcrumb").not.toBe((await filled())[0]);
     });
 
     test("card template editor: edge and focus ring (P15.04f)", async ({ page }) => {

@@ -49,9 +49,14 @@
 
   /* ── Fields (P15.04f, P15.06): the text field frame, text areas, the rich and plain note fields,
      the LaTeX box and the CodeMirror editors (HTML source, card template) draw their edge and their
-     focus as a ring only, and the element that has focus hides its own outline. ── */
-  :where(.focus-ring-within, textarea, .field-editor, div:has(> .cm-editor)) {
+     focus as a ring only, and the element that has focus hides its own outline. The edge is inset
+     like the ring, so a scroller doesn't clip it; the focus ring keeps its own offset. ── */
+  :where(.focus-ring-within, textarea, .field-editor, div:has(> .cm-editor)):not(
+    :focus-visible,
+    :has(:focus-visible)
+  ) {
     outline: var(--hairline) solid ButtonBorder;
+    outline-offset: calc(-1 * var(--hairline));
   }
   :where(textarea, .field-editor, div:has(> .cm-editor)):is(:focus-visible, :has(:focus-visible)) {
     outline: var(--focus-ring-width) solid Highlight;
