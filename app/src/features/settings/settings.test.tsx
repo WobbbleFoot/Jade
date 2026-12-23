@@ -319,6 +319,95 @@ describe("Settings window", () => {
     expect(toggle.getAttribute("aria-checked")).toBe(before);
   });
 
+  // Core writes only what one save changed, so a later save doesn't repair an earlier one.
+  describe("two changes in flight", () => {
+    type Saved = Awaited<ReturnType<SettingsApi["configSetPreferences"]>>;
+    /** Settings whose preference saves wait for `answer`: `fail` or the mock's own save. */
+    async function twoSwitches() {
+      const waiting: ((save?: typeof fail) => Promise<void>)[] = [];
+      const api = withApi({
+        configSetPreferences: (prefs, base) =>
+          new Promise<Saved>((resolve) => {
+            waiting.push(async (save) => {
+              const r = await (save ?? (() => commands.configSetPreferences(prefs, base)))();
+              await act(async () => {
+                resolve(r);
+                await Promise.resolve();
+              });
+            });
+          }),
+      });
+      renderThemed(<SettingsWindow api={api} initialTab="advanced" />);
+      const fsrs = await screen.findByRole("switch", { name: "FSRS" });
+      const balancer = screen.getByRole("switch", { name: /load/i });
+      return { waiting, fsrs, balancer };
+    }
+    const checked = (el: HTMLElement) => el.getAttribute("aria-checked") === "true";
+    const stored = async () => {
+      const r = await commands.configGetPreferences();
+      if (r.status !== "ok") throw new Error("mock");
+      return r.data;
+    };
+
+    it("rolls back the first when it fails while the second is saved", async () => {
+      const { waiting, fsrs, balancer } = await twoSwitches();
+      const was = { fsrs: checked(fsrs), loadBalancer: checked(balancer) };
+      await userEvent.click(fsrs);
+      await userEvent.click(balancer);
+      expect(waiting).toHaveLength(2);
+      await waiting[0]?.(fail);
+      await waiting[1]?.();
+      expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be saved");
+      expect(await stored()).toMatchObject({ fsrs: was.fsrs, loadBalancer: !was.loadBalancer });
+      expect(checked(fsrs)).toBe(was.fsrs);
+      expect(checked(balancer)).toBe(!was.loadBalancer);
+    });
+
+    it("keeps the first when only the second fails, whichever answers first", async () => {
+      const { waiting, fsrs, balancer } = await twoSwitches();
+      const was = { fsrs: checked(fsrs), loadBalancer: checked(balancer) };
+      await userEvent.click(fsrs);
+      await userEvent.click(balancer);
+      await waiting[1]?.(fail);
+      await waiting[0]?.();
+      expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be saved");
+      expect(await stored()).toMatchObject({ fsrs: !was.fsrs, loadBalancer: was.loadBalancer });
+      expect(checked(fsrs)).toBe(!was.fsrs);
+      expect(checked(balancer)).toBe(was.loadBalancer);
+    });
+
+    it("turns a switch off again while turning it on is still being saved", async () => {
+      const { waiting, fsrs } = await twoSwitches();
+      const was = checked(fsrs);
+      await userEvent.click(fsrs);
+      await userEvent.click(fsrs);
+      await waiting[0]?.();
+      await waiting[1]?.();
+      expect(await screen.findByText("Saved")).toBeInTheDocument();
+      expect((await stored()).fsrs).toBe(was);
+      expect(checked(fsrs)).toBe(was);
+    });
+  });
+
+  it("keeps a backup limit changed in another window meanwhile", async () => {
+    renderThemed(<SettingsWindow api={withApi({})} initialTab="backups" />);
+    const daily = await screen.findByRole("textbox", { name: /daily/i });
+    const read = await commands.configGetPreferences();
+    if (read.status !== "ok") throw new Error("mock");
+    const { backups } = read.data;
+    await commands.configSetPreferences(
+      { ...read.data, backups: { ...backups, weekly: 3 } },
+      read.data,
+    );
+    await userEvent.clear(daily);
+    await userEvent.type(daily, "20");
+    await userEvent.tab();
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await commands.configGetPreferences()).toMatchObject({
+      data: { backups: { ...backups, daily: 20, weekly: 3 } },
+    });
+  });
+
   it("Appearance works without the collection and applies live", async () => {
     let scheme = "";
     function Probe() {

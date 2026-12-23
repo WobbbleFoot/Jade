@@ -684,7 +684,11 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     // Config
     configGetPreferences: () => preferences(store),
     configSetPreferences: ({ prefs: edited, base }) => {
-      const prefs = withEdits(edited, base, preferences(store));
+      const now = preferences(store);
+      const prefs = {
+        ...withEdits(edited, base, now),
+        backups: withEdits(edited.backups, base.backups, now.backups),
+      };
       store.bools.set("fsrs", prefs.fsrs);
       // Every field is kept, as in the core: a saved setting reads back the same.
       store.config.set(SAVED_PREFERENCES, prefs);
