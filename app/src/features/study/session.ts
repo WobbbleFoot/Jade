@@ -715,10 +715,9 @@ export class StudySession {
     // Both at once; the read never fails.
     const reading = this.readOptions(queued);
     const rendered = await this.api.render(queued.card.id);
-    let options = await reading;
-    // Saved options overtook this read.
-    while (options && this.optionsRead.get(queued.card.id) !== this.optionsVersion)
-      options = await this.readOptions(queued);
+    const options = await reading;
+    // Not read again when a save overtook this read: the card would wait for it. The refresh that
+    // comes with the save, or the next answer, finds the version old and brings the new ones.
     return { queued, rendered, options: options ?? DEFAULT_STUDY_OPTIONS };
   }
 
