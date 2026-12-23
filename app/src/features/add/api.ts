@@ -49,9 +49,13 @@ export const LAST_DECKS_KEY = "athenaAddDecks";
 /** Per note type: which fields are pinned and their values, kept across restarts (A-Q25). */
 export const STICKY_KEY = "athenaAddSticky";
 
-/** One note type's pins, matched to its fields by `names`: the order can change (sync, editing). */
+/**
+ * One note type's pins, matched to its fields by `ids` or `names`: names and order can change
+ * (sync, editing). Entries saved before `names` existed go by position (see `start`).
+ */
 export interface StickyMemory {
-  names: string[];
+  ids?: (string | null)[];
+  names?: string[];
   sticky: boolean[];
   values: string[];
 }
@@ -81,28 +85,36 @@ interface Base {
 const strings = (v: Value | undefined): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string");
 
-/** Entries saved before `names` existed are ignored: their pins could belong to another field. */
 function stickyRecord(v: Value | null): Record<string, StickyMemory> {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
   const out: Record<string, StickyMemory> = {};
   for (const [k, x] of Object.entries(v)) {
     if (typeof x !== "object" || x === null || Array.isArray(x)) continue;
-    const { names, sticky, values } = x as Record<string, Value>;
-    if (
-      strings(names) &&
-      strings(values) &&
-      Array.isArray(sticky) &&
-      sticky.every((b) => typeof b === "boolean")
-    ) {
-      out[k] = { names, sticky, values };
+    const { ids, names, sticky, values } = x as Record<string, Value>;
+    if (strings(values) && Array.isArray(sticky) && sticky.every((b) => typeof b === "boolean")) {
+      out[k] = { sticky, values };
+      if (strings(names)) out[k].names = names;
+      if (Array.isArray(ids)) out[k].ids = ids.map((id) => (typeof id === "string" ? id : null));
     }
   }
   return out;
 }
 
-/** What is saved for the field called `name`; undefined when nothing is saved under that name. */
-function savedPin(saved: StickyMemory | undefined, name: string) {
-  const i = saved?.names.indexOf(name) ?? -1;
+/**
+ * What is saved for `field`, one of `fields`: by its id, else by its name unless the pin of that
+ * name belongs to another field by id (one that was renamed). Undefined when nothing is saved.
+ */
+function savedPin(
+  saved: StickyMemory | undefined,
+  field: FieldSlot,
+  fields: readonly FieldSlot[],
+): { sticky: boolean | undefined; value: string | undefined } | undefined {
+  const byId = field.id === null ? -1 : (saved?.ids?.indexOf(field.id) ?? -1);
+  const taken = (id: string | null | undefined) => id != null && fields.some((f) => f.id === id);
+  const i =
+    byId >= 0
+      ? byId
+      : (saved?.names?.findIndex((n, k) => n === field.name && !taken(saved.ids?.[k])) ?? -1);
   return saved && i >= 0 ? { sticky: saved.sticky[i], value: saved.values[i] } : undefined;
 }
 
@@ -215,6 +227,8 @@ export interface Draft {
   note: Note;
   deckId: DeckId | null;
   sticky: boolean[];
+  /** The text each field was pre-filled with ("" for none): what the user did not type here. */
+  started: string[];
   /** After a move to changed fields: the old index of each field (`CarriedFields.source`). */
   movedFrom?: CarriedFields["source"];
 }
@@ -292,14 +306,60 @@ const slot = (f: Notetype["fields"][number]): FieldSlot => ({
   sticky: f.config.sticky,
 });
 
+const filledFields = (draft: Draft): FilledField[] =>
+  draft.notetype.fields.map((f, i) => ({
+    ...slot(f),
+    value: draft.note.fields[i] ?? "",
+    sticky: draft.sticky[i] ?? false,
+  }));
+
+/**
+ * The typed text of `draft` on the fields `to` of another note type (reference: NoteEditor.svelte
+ * loadNote, copyFromNote). Text the draft started with was not typed for this note, so it stays
+ * behind. A field of the same name takes a text; the others go to the free unpinned fields in
+ * order, and what is left is appended to the last unpinned field. `to` keeps its pins and their
+ * text; only when every field is pinned does the last one take what is left, and lose its pin.
+ */
+function toOtherType(draft: Draft, to: readonly FilledField[]) {
+  const left = filledFields(draft).filter((f, i) => f.value !== "" && f.value !== draft.started[i]);
+  const moved = to.map((t) => {
+    const i = left.findIndex((f) => f.name === t.name);
+    return i < 0 ? undefined : left.splice(i, 1)[0]?.value;
+  });
+  const sticky = to.map((t) => t.sticky);
+  sticky.forEach((pinned, i) => {
+    if (!pinned) moved[i] ??= left.shift()?.value;
+  });
+  if (left.length > 0) {
+    const unpinned = sticky.lastIndexOf(false);
+    const at = unpinned < 0 ? to.length - 1 : unpinned;
+    const parts = [moved[at], ...left.map((f) => f.value)];
+    moved[at] = parts.filter((v) => v !== undefined).join("<br>");
+    sticky[at] = false;
+  }
+  return {
+    fields: to.map((t, i) => moved[i] ?? t.value),
+    sticky,
+    // Moved text is typed text, whatever the field would have shown.
+    started: to.map((t, i) => (moved[i] === undefined ? t.value : "")),
+  };
+}
+
+/** A call that threw, as the error result the callers already handle. */
+const thrown = (e: unknown): { status: "error"; error: AppError } => ({
+  status: "error",
+  error: { kind: "Internal", message: String(e) },
+});
+
+const idsAndNames = ({ fields }: Notetype) => ({
+  ids: fields.map((f) => f.config.id ?? null),
+  names: fields.map((f) => f.name),
+});
+
 /** `draft` on its note type as it is now; deck and tags stay. */
 function onLayout(draft: Draft, notetype: Notetype): Draft {
   const { values, sticky, source } = carryOver(
-    draft.notetype.fields.map((f, i) => ({
-      ...slot(f),
-      value: draft.note.fields[i] ?? "",
-      sticky: draft.sticky[i] ?? false,
-    })),
+    filledFields(draft),
     notetype.fields.map(slot),
     true,
   );
@@ -308,6 +368,7 @@ function onLayout(draft: Draft, notetype: Notetype): Draft {
     notetype,
     note: { ...draft.note, fields: values },
     sticky,
+    started: source.map((i) => (i === undefined ? "" : (draft.started[i] ?? ""))),
     movedFrom: source,
   };
 }
@@ -324,22 +385,32 @@ export function useAddNote(api: AddApi) {
   const checkSeq = useRef(0);
   const checkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stickyMemory = useRef<Record<string, StickyMemory>>({});
+  /** Counts starts, picks and adds: an answer for an older one is dropped. */
+  const startRun = useRef(0);
+  /** From sending a note until it is refused or the next one is on screen: no note type pick. */
+  const sending = useRef(false);
   /** The draft on screen, for code that runs after a wait. */
   const latestDraft = useRef(draft);
   useLayoutEffect(() => {
     latestDraft.current = draft;
   }, [draft]);
 
-  /** Starts a blank note of `notetypeId` with its remembered pins, keeping tags and deck of `keep`. */
+  /**
+   * Starts a note of `notetypeId` with its remembered pins, keeping tags and deck of `keep`, and
+   * its text too when it is of another note type.
+   */
   const start = async (notetypeId: NotetypeId, keep?: Draft) => {
     if (base.state !== "ok") return;
+    const run = ++startRun.current;
     // Only a fresh note type with add-to-current off needs its remembered deck.
     const wantsLastDeck = keep?.notetype.id !== notetypeId && !base.data.addToCurrent;
     const [nt, note, lastCfg] = await Promise.all([
-      api.notetypesGet(notetypeId),
-      api.notesNew(notetypeId),
-      wantsLastDeck ? api.configGetJson(lastDeckKey(notetypeId)) : Promise.resolve(null),
+      api.notetypesGet(notetypeId).catch(thrown),
+      api.notesNew(notetypeId).catch(thrown),
+      wantsLastDeck ? api.configGetJson(lastDeckKey(notetypeId)).catch(thrown) : null,
     ]);
+    // A newer start, pick or add came first.
+    if (run !== startRun.current) return;
     if (nt.status === "error" || note.status === "error" || !nt.data) {
       setDraftError(
         nt.status === "error"
@@ -350,21 +421,45 @@ export function useAddNote(api: AddApi) {
       );
       return;
     }
+    const slots = nt.data.fields.map(slot);
     const key = String(notetypeId);
-    const saved = stickyMemory.current[key] ?? base.data.stickyMemory[key];
-    const pins = nt.data.fields.map((f) => savedPin(saved, f.name));
-    const sticky = nt.data.fields.map((f, i) => pins[i]?.sticky ?? f.config.sticky);
-    const fields = note.data.fields.map((f, i) => (sticky[i] ? (pins[i]?.value ?? f) : f));
-    const tags = keep ? keep.note.tags : note.data.tags;
+    let saved = stickyMemory.current[key] ?? base.data.stickyMemory[key];
+    if (saved && !saved.names && saved.sticky.length === slots.length) {
+      // Saved without names: restored by position this once, then by id and name (A-Q25).
+      saved = { ...saved, ...idsAndNames(nt.data) };
+      savePins(notetypeId, saved);
+    }
+    const own = slots.map((f, i) => {
+      const pin = savedPin(saved, f, slots);
+      const sticky = pin?.sticky ?? f.sticky;
+      const blank = note.data.fields[i] ?? "";
+      return { ...f, sticky, value: sticky ? (pin?.value ?? blank) : blank };
+    });
+    const values = own.map((f) => f.value);
+    // As it is now, not when this load began: the user may have typed, or set tags or the deck.
+    const from = keep && (latestDraft.current ?? keep);
+    const { fields, sticky, started } =
+      from && from.notetype.id !== notetypeId
+        ? toOtherType(from, own)
+        : { fields: values, sticky: own.map((f) => f.sticky), started: values };
+    const tags = from ? from.note.tags : note.data.tags;
     const next: Draft = {
       notetype: nt.data,
       note: { ...note.data, fields, tags },
-      deckId: deckFor(base.data, notetypeId, keep, lastCfg),
+      deckId: deckFor(base.data, notetypeId, from, lastCfg),
       sticky,
+      started,
     };
     setDraftError(null);
     setDraft(next);
     runCheck(next.note, 0);
+  };
+
+  /** The user picked a note type. The last pick wins; picking the one on screen stays on it. */
+  const pickNotetype = (id: NotetypeId) => {
+    if (!draft || sending.current) return;
+    if (id === draft.notetype.id) startRun.current++;
+    else void start(id, draft);
   };
 
   /** Debounced `notes_fields_check`; stale answers are dropped. */
@@ -413,17 +508,19 @@ export function useAddNote(api: AddApi) {
   const setDeck = (deckId: DeckId) => {
     if (draft) setDraft({ ...draft, deckId });
   };
-  /** Pins and values survive restarts (A-Q25): written to config whenever they can change. */
-  const remember = (d: Draft) => {
+  const savePins = (id: NotetypeId, pins: StickyMemory) => {
     if (base.state !== "ok") return;
-    const all = { ...base.data.stickyMemory, ...stickyMemory.current };
-    all[String(d.notetype.id)] = {
-      names: d.notetype.fields.map((f) => f.name),
-      sticky: d.sticky,
-      values: d.note.fields.map((f, i) => (d.sticky[i] ? f : "")),
-    };
+    const all = { ...base.data.stickyMemory, ...stickyMemory.current, [String(id)]: pins };
     stickyMemory.current = all;
     void api.configSetJson(STICKY_KEY, all as unknown as Value);
+  };
+  /** Pins and values survive restarts (A-Q25): written to config whenever they can change. */
+  const remember = (d: Draft) => {
+    savePins(d.notetype.id, {
+      ...idsAndNames(d.notetype),
+      sticky: d.sticky,
+      values: d.note.fields.map((f, i) => (d.sticky[i] ? f : "")),
+    });
   };
   const setSticky = (i: number, v: boolean) => {
     if (!draft) return;
@@ -440,26 +537,30 @@ export function useAddNote(api: AddApi) {
   const add = async (): Promise<Result<NoteId> | "layoutChanged" | null> => {
     if (draft?.deckId == null || adding) return null;
     setAdding(true);
-    const r = await api.notesAdd(
-      draft.note,
-      draft.deckId,
-      draft.notetype.fields.map((f) => f.name),
-    );
-    const layoutChanged =
-      r.status === "error" &&
-      r.error.kind === "Conflict" &&
-      (await reloadLayout(draft.notetype.id));
-    setAdding(false);
-    if (layoutChanged) return "layoutChanged";
-    if (r.status === "error") return r;
-    const id = r.data.output;
-    setHistory((h) =>
-      [{ id, label: plainLabel(draft.note.fields[0] ?? "") }, ...h].slice(0, HISTORY_LIMIT),
-    );
-    // Core's notes_add records the type's last deck and the deck's last note type.
-    remember(draft);
-    await start(draft.notetype.id, draft);
-    return { status: "ok", data: id };
+    sending.current = true;
+    startRun.current++;
+    try {
+      const names = draft.notetype.fields.map((f) => f.name);
+      const r = await api.notesAdd(draft.note, draft.deckId, names).catch(thrown);
+      if (r.status === "error") {
+        sending.current = false;
+        const moved = r.error.kind === "Conflict" && (await reloadLayout(draft.notetype.id));
+        return moved ? "layoutChanged" : r;
+      }
+      const id = r.data.output;
+      setHistory((h) =>
+        [{ id, label: plainLabel(draft.note.fields[0] ?? "") }, ...h].slice(0, HISTORY_LIMIT),
+      );
+      // Core's notes_add records the type's last deck and the deck's last note type.
+      remember(draft);
+      // Stored: when the next note can't load, `start` says so and this add still succeeded.
+      await start(draft.notetype.id, draft);
+      return { status: "ok", data: id };
+    } finally {
+      // Not before the next note: the added text is still on screen, and could be added twice.
+      sending.current = false;
+      setAdding(false);
+    }
   };
 
   return {
@@ -472,6 +573,7 @@ export function useAddNote(api: AddApi) {
     adding,
     layoutRevision,
     start,
+    pickNotetype,
     setFields,
     setTags,
     setDeck,

@@ -223,6 +223,44 @@ describe("Add window", { timeout: 30_000 }, () => {
     expect(await screen.findByText(/needs at least one cloze deletion/)).toBeInTheDocument();
   });
 
+  it("switching to Cloze keeps the typed text (ADD-SWITCH-KEEPS-TEXT)", async () => {
+    renderAdd();
+    await typeInto("Front", "la casa");
+    await typeInto("Back", "the house");
+    await userEvent.click(screen.getByRole("combobox", { name: "Note type" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Cloze" }));
+    expect((await findField("Text")).textContent).toBe("la casa");
+    expect((await findField("Back Extra")).textContent).toBe("the house");
+  });
+
+  it("switching the note type keeps a half-typed tag (ADD-SWITCH-KEEPS-TEXT)", async () => {
+    renderAdd();
+    await focusLanded(await findField("Front"));
+    await userEvent.type(screen.getByRole("combobox", { name: "Tags" }), "viaje");
+    await userEvent.click(screen.getByRole("combobox", { name: "Note type" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Cloze" }));
+    await findField("Text");
+    expect(screen.getByRole("button", { name: /\bviaje$/ })).toBeInTheDocument();
+  });
+
+  it("picking the note type that is already chosen changes nothing (ADD-SWITCH-KEEPS-TEXT)", async () => {
+    const notesNew = vi.fn(commands.notesNew);
+    renderAdd({ api: withApi({ notesNew }) });
+    await typeInto("Front", "la casa");
+    await typeInto("Back", "the house");
+    const started = notesNew.mock.calls.length;
+    await userEvent.click(screen.getByRole("combobox", { name: "Note type" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Basic" }));
+    // A restart would have asked for a blank note by now; let its answer land before looking.
+    await act(async () => {
+      await Promise.all(notesNew.mock.results.map((r) => r.value as Promise<unknown>));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect((await findField("Front")).textContent).toBe("la casa");
+    expect((await findField("Back")).textContent).toBe("the house");
+    expect(notesNew).toHaveBeenCalledTimes(started);
+  });
+
   it("explains a failed add and keeps the fields", async () => {
     renderAdd({
       api: withApi({
@@ -949,5 +987,312 @@ describe("a note type changed while adding (NOTE-ADD-LAYOUT-GUARD)", { timeout: 
     // Nothing moved, so the field the user is in was not rebuilt under them.
     expect(screen.getByRole("textbox", { name: "Text" })).toBe(text);
     expect(text).toHaveFocus();
+  });
+});
+
+describe("switching the note type (ADD-SWITCH-KEEPS-TEXT)", { timeout: 30_000 }, () => {
+  const BASIC = 1_700_000_000_001;
+  const CLOZE = 1_700_000_000_003;
+
+  /** A wait the test ends itself. */
+  function hold() {
+    let release: () => void = () => undefined;
+    const until = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { until, release };
+  }
+  /** Lets every answer that is not held back arrive and render. */
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+  async function pick(name: string) {
+    await userEvent.click(screen.getByRole("combobox", { name: "Note type" }));
+    await userEvent.click(await screen.findByRole("option", { name }));
+    await settle();
+  }
+  const shown = () =>
+    within(screen.getByRole("group", { name: "Fields" }))
+      .getAllByRole("textbox")
+      .map((el) => [
+        document.getElementById(el.getAttribute("aria-labelledby") ?? "")?.textContent,
+        el.textContent,
+      ]);
+  async function typeBoth() {
+    await typeInto("Front", "la casa");
+    await typeInto("Back", "the house");
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    });
+  }
+  const BLANK = [
+    ["Front", ""],
+    ["Back", ""],
+  ];
+
+  it.each(["before", "after"])(
+    "a pick right after Ctrl+Enter does not bring the added text back (its load lands %s the add)",
+    async (lands) => {
+      const answer = hold();
+      const load = hold();
+      if (lands === "before") load.release();
+      renderAdd({
+        api: withApi({
+          notesAdd: async (...args) => {
+            await answer.until;
+            return commands.notesAdd(...args);
+          },
+          notetypesGet: async (id) => {
+            if (id === CLOZE) await load.until;
+            return commands.notetypesGet(id);
+          },
+        }),
+      });
+      await typeBoth();
+      const before = store.notes.length;
+      await userEvent.keyboard("{Control>}{Enter}{/Control}");
+      await pick("Cloze");
+      expect(shown()).toEqual([
+        ["Front", "la casa"],
+        ["Back", "the house"],
+      ]);
+      answer.release();
+      await settle();
+      load.release();
+      await settle();
+      expect(store.notes.slice(before).map((n) => n.fields)).toEqual([["la casa", "the house"]]);
+      expect(shown()).toEqual(BLANK);
+    },
+  );
+
+  it("a pick still loading when the note is added does not bring the added text back", async () => {
+    const load = hold();
+    renderAdd({
+      api: withApi({
+        notetypesGet: async (id) => {
+          if (id === CLOZE) await load.until;
+          return commands.notetypesGet(id);
+        },
+      }),
+    });
+    await typeBoth();
+    await pick("Cloze");
+    const before = store.notes.length;
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await settle();
+    load.release();
+    await settle();
+    expect(store.notes.slice(before).map((n) => n.fields)).toEqual([["la casa", "the house"]]);
+    expect(shown()).toEqual(BLANK);
+  });
+
+  it("a pick while the next note loads after an add does not bring the added text back", async () => {
+    const load = hold();
+    let reads = 0;
+    renderAdd({
+      api: withApi({
+        notetypesGet: async (id) => {
+          if (id === BASIC && ++reads > 1) await load.until;
+          return commands.notetypesGet(id);
+        },
+      }),
+    });
+    await typeBoth();
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    await pick("Cloze");
+    expect(screen.queryByRole("textbox", { name: "Text" })).toBeNull();
+    load.release();
+    await settle();
+    expect(shown()).toEqual(BLANK);
+  });
+
+  it("Ctrl+Enter again while the next note loads does not add the note twice", async () => {
+    const load = hold();
+    let reads = 0;
+    renderAdd({
+      api: withApi({
+        notetypesGet: async (id) => {
+          if (++reads > 1) await load.until;
+          return commands.notetypesGet(id);
+        },
+      }),
+    });
+    await typeBoth();
+    const before = store.notes.length;
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    await settle();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await settle();
+    load.release();
+    await settle();
+    expect(store.notes.slice(before).map((n) => n.fields)).toEqual([["la casa", "the house"]]);
+    expect(shown()).toEqual(BLANK);
+  });
+
+  it.each([
+    { second: "Basic", fields: ["Front", "Back"] },
+    { second: "Basic (and reversed card)", fields: ["Front", "Back"] },
+  ])("the last pick wins while an earlier one loads: $second", async ({ second, fields }) => {
+    const load = hold();
+    renderAdd({
+      api: withApi({
+        notetypesGet: async (id) => {
+          if (id === CLOZE) await load.until;
+          return commands.notetypesGet(id);
+        },
+      }),
+    });
+    await typeBoth();
+    await pick("Cloze");
+    await pick(second);
+    load.release();
+    await settle();
+    expect(screen.getByRole("combobox", { name: "Note type" })).toHaveValue(second);
+    expect(shown()).toEqual([
+      [fields[0], "la casa"],
+      [fields[1], "the house"],
+    ]);
+  });
+
+  it("keeps text, tags and the deck changed while the new note type loads", async () => {
+    const load = hold();
+    renderAdd({
+      api: withApi({
+        notetypesGet: async (id) => {
+          if (id === CLOZE) await load.until;
+          return commands.notetypesGet(id);
+        },
+      }),
+    });
+    await typeBoth();
+    await pick("Cloze");
+    await typeInto("Front", "el perro");
+    await userEvent.type(screen.getByRole("combobox", { name: "Tags" }), "viaje ");
+    const deckBox = () => screen.getByRole("combobox", { name: "Deck" });
+    const [deck] = store.decks
+      .filter((d) => "normal" in d.kind)
+      .map((d) => d.name)
+      .filter((name) => name !== (deckBox() as HTMLInputElement).value);
+    if (deck === undefined) throw new Error("mock collection needs two decks");
+    await userEvent.click(deckBox());
+    await userEvent.click(await screen.findByRole("option", { name: deck }));
+    load.release();
+    await settle();
+    expect(shown()).toEqual([
+      ["Text", "el perro"],
+      ["Back Extra", "the house"],
+    ]);
+    expect(screen.getByRole("button", { name: /\bviaje$/ })).toBeInTheDocument();
+    expect(deckBox()).toHaveValue(deck);
+  });
+
+  it("an add that throws is reported as failed, keeps the text, and can be tried again", async () => {
+    let calls = 0;
+    renderAdd({
+      api: withApi({
+        notesAdd: (...args) =>
+          ++calls === 1 ? Promise.reject(new Error("x")) : commands.notesAdd(...args),
+      }),
+    });
+    await typeBoth();
+    const before = store.notes.length;
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect((await screen.findAllByText(/couldn’t be added/)).length).toBeGreaterThan(0);
+    expect(shown()).toEqual([
+      ["Front", "la casa"],
+      ["Back", "the house"],
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(store.notes.slice(before).map((n) => n.fields)).toEqual([["la casa", "the house"]]);
+    });
+    await settle();
+    // Both flags are clear: the next pick is taken.
+    await pick("Cloze");
+    expect(screen.getByRole("textbox", { name: "Text" })).toBeInTheDocument();
+  });
+
+  it.each(["error", "throw"])(
+    "a note that was stored is not reported as failed when the next one can't load (%s)",
+    async (how) => {
+      let reads = 0;
+      renderAdd({
+        api: withApi({
+          notetypesGet: (id) => {
+            if (++reads !== 2) return commands.notetypesGet(id);
+            return how === "throw"
+              ? Promise.reject(new Error("x"))
+              : Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } });
+          },
+        }),
+      });
+      await typeBoth();
+      const before = store.notes.length;
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      expect((await screen.findAllByText("Added")).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/couldn’t be added/)).toBeNull();
+      await userEvent.click(await screen.findByRole("button", { name: "Try Again" }));
+      await findField("Front");
+      expect(shown()).toEqual(BLANK);
+      expect(store.notes.slice(before).map((n) => n.fields)).toEqual([["la casa", "the house"]]);
+      await pick("Cloze");
+      expect(screen.getByRole("textbox", { name: "Text" })).toBeInTheDocument();
+    },
+  );
+
+  it("a pinned field that is collapsed by default stays collapsed with its pre-filled text", async () => {
+    store.notetypes = store.notetypes.map((nt) =>
+      nt.id === BASIC
+        ? {
+            ...nt,
+            fields: nt.fields.map((f) => ({
+              ...f,
+              config: { ...f.config, collapsed: f.name === "Back" },
+            })),
+          }
+        : nt,
+    );
+    await commands.configSetJson(STICKY_KEY, {
+      [String(BASIC)]: { names: ["Front", "Back"], sticky: [false, true], values: ["", "p. 12"] },
+    });
+    renderAdd();
+    await findField("Front");
+    expect(screen.getByRole("button", { name: "Expand Back" })).toBeInTheDocument();
+  });
+
+  it("shows moved text in a field that is collapsed by default; an empty one stays collapsed", async () => {
+    store.notetypes = store.notetypes.map((nt) =>
+      nt.id === CLOZE
+        ? {
+            ...nt,
+            fields: nt.fields.map((f) => ({ ...f, config: { ...f.config, collapsed: true } })),
+          }
+        : nt,
+    );
+    renderAdd();
+    await typeInto("Front", "la casa");
+    await pick("Cloze");
+    expect(screen.getByRole("button", { name: "Collapse Text" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Expand Back Extra" })).toBeInTheDocument();
+  });
+
+  it("renders the preview again for the new note type when the text is the same", async () => {
+    const render = vi.fn(commands.renderNotePreview);
+    renderAdd({ api: withApi({ renderNotePreview: render }) });
+    await typeBoth();
+    await userEvent.keyboard("{Control>}p{/Control}");
+    await screen.findByRole("complementary", { name: "Preview" });
+    await pick("Basic (and reversed card)");
+    expect(render.mock.lastCall?.[0]).toMatchObject({
+      notetypeId: 1_700_000_000_002,
+      fields: ["la casa", "the house"],
+    });
   });
 });

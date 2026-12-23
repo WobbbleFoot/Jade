@@ -196,6 +196,14 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
     expect(screen.getByText("Collapsed")).toBeInTheDocument();
   });
 
+  it("collapses a field by default even with text, unless the host asks to expand it", () => {
+    renderThemed(
+      <Harness fields={FIELDS.map((f) => ({ ...f, collapsed: true }))} initial={["la casa", ""]} />,
+    );
+    expect(screen.getByRole("button", { name: "Expand Front" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Expand Back" })).toBeInTheDocument();
+  });
+
   it("when the fields change, collapses by default only the fields without text", async () => {
     function Changing() {
       const [changed, setChanged] = useState(false);

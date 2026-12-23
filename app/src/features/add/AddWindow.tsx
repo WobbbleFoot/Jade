@@ -257,7 +257,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
               options={base.notetypes.map((n) => ({ value: String(n.id), label: n.name }))}
               value={String(d.notetype.id)}
               onValueChange={(v) => {
-                if (v !== null) void a.start(Number(v), d);
+                if (v !== null) a.pickNotetype(Number(v));
               }}
             />
           </div>
@@ -345,13 +345,14 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
             ) : (
               <NoteEditor
                 key={`${String(d.notetype.id)}-${String(generation)}`}
-                fields={d.notetype.fields.map((f) => ({
+                fields={d.notetype.fields.map((f, i) => ({
                   name: f.name,
                   description: f.config.description === "" ? undefined : f.config.description,
                   plainText: f.config.plainText,
                   rtl: f.config.rtl,
                   font: f.config.fontName === "" ? undefined : f.config.fontName,
-                  collapsed: f.config.collapsed,
+                  // Read when the fields are built: text that just moved in is never hidden.
+                  collapsed: f.config.collapsed && d.note.fields[i] === d.started[i],
                 }))}
                 values={d.note.fields}
                 onValuesChange={a.setFields}
@@ -408,7 +409,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
           className="flex min-h-0 w-[clamp(18rem,40%,32rem)] shrink-0 flex-col border-s border-separator bg-content"
         >
           <Preview
-            key={d.note.fields.join("\u001f")}
+            key={[d.notetype.id, a.layoutRevision, ...d.note.fields].join("\u001f")}
             api={api}
             notetype={d.notetype}
             note={d.note}
