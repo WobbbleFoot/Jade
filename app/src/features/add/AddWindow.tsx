@@ -18,6 +18,7 @@ import { useAppearance } from "../../design/theme";
 import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
 import { toastOp } from "../../ipc/undo-offer";
 import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
+import { useActionHandlers } from "../../app-frame/useActionHandlers";
 import { currentWindowKind } from "../../platform";
 import { leaving, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
@@ -135,6 +136,8 @@ interface Held {
 
 export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWindowProps) {
   const a = useAddNote(api);
+  // Already here. The current deck needn't be the one on show, so a blank note stays where it is.
+  useActionHandlers({ openAdd: () => undefined });
   const [preview, setPreview] = useState(false);
   const [focusField, setFocusField] = useState<number | undefined>(0);
   const [generation, setGeneration] = useState(0);

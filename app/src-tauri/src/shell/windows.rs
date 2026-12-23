@@ -8,12 +8,11 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use jade_core::ids::DeckId;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_specta::Event;
 
 use super::actions::catalogue;
-use crate::commands::windows::WindowKind;
+use crate::commands::windows::{WindowKind, WindowTarget};
 use crate::events::{MenuAction, WindowTargetChangedEvent};
 
 /// Fixed geometry of a window kind (logical pixels).
@@ -116,35 +115,35 @@ pub(crate) fn on_loop<R: Runtime, T: Send + 'static>(
 /// nothing. Tauri-managed. Not `curDeck`: Study's queue follows that, and a plain "Add Note" has to
 /// differ from "Add cards to this deck".
 #[derive(Debug, Default)]
-pub struct Targets(Mutex<HashMap<WindowKind, DeckId>>);
+pub struct Targets(Mutex<HashMap<WindowKind, WindowTarget>>);
 
 impl Targets {
     /// Only Add and Deck Options are opened for a deck; for any other window it means nothing.
-    fn set(&self, kind: WindowKind, deck: Option<DeckId>) {
+    fn set(&self, kind: WindowKind, target: Option<WindowTarget>) {
         if let Ok(mut targets) = self.0.lock() {
-            match deck {
-                Some(deck) if matches!(kind, WindowKind::Add | WindowKind::DeckOptions) => {
-                    targets.insert(kind, deck)
+            match target {
+                Some(target) if matches!(kind, WindowKind::Add | WindowKind::DeckOptions) => {
+                    targets.insert(kind, target)
                 }
                 _ => targets.remove(&kind),
             };
         }
     }
 
-    fn get(&self, kind: WindowKind) -> Option<DeckId> {
+    fn get(&self, kind: WindowKind) -> Option<WindowTarget> {
         self.0.lock().ok()?.get(&kind).copied()
     }
 }
 
-/// Opens or focuses the window of `kind` for `deck` (`None`: no deck was named). The target is
+/// Opens or focuses the window of `kind` for `target` (`None`: no deck was named). The target is
 /// stored first, so a new page finds it; a page already open is told to read it again.
 pub fn open_for<R: Runtime>(
     app: &AppHandle<R>,
     kind: WindowKind,
-    deck: Option<DeckId>,
+    target: Option<WindowTarget>,
 ) -> tauri::Result<WebviewWindow<R>> {
     if let Some(targets) = app.try_state::<Targets>() {
-        targets.set(kind, deck);
+        targets.set(kind, target);
     }
     let already_open = app.get_webview_window(label(kind)).is_some();
     let window = open_or_focus(app, kind)?;
@@ -165,7 +164,7 @@ pub fn forget_targets<R: Runtime>(app: &AppHandle<R>) {
 
 /// The deck the window labelled `caller` was last opened for. It may be deleted since: the page
 /// treats an unknown deck as none.
-pub fn target<R: Runtime>(app: &AppHandle<R>, caller: &str) -> Option<DeckId> {
+pub fn target<R: Runtime>(app: &AppHandle<R>, caller: &str) -> Option<WindowTarget> {
     let kind = WindowKind::ALL.into_iter().find(|k| label(*k) == caller)?;
     app.try_state::<Targets>()?.get(kind)
 }
@@ -688,11 +687,17 @@ mod tests {
     /// already open is told, it alone; "no deck named" clears the last one.
     #[test]
     fn a_window_reads_the_deck_it_was_opened_for() {
+        use jade_core::ids::DeckId;
         use std::sync::Arc;
         use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
         use tauri::Listener;
         let app = mock_app();
         let handle = app.handle();
+        let for_deck = |deck, suggested| {
+            let deck = DeckId(deck);
+            Some(WindowTarget { deck, suggested })
+        };
+        let named = |deck| for_deck(deck, false);
         assert_eq!(target(handle, "add"), None);
         let count = |window: WebviewWindow<tauri::test::MockRuntime>| {
             let seen = Arc::new(AtomicUsize::new(0));
@@ -702,24 +707,26 @@ mod tests {
             });
             seen
         };
-        let add = count(open_for(handle, WindowKind::Add, Some(DeckId(7))).unwrap());
-        let options = count(open_for(handle, WindowKind::DeckOptions, Some(DeckId(9))).unwrap());
-        assert_eq!(target(handle, "add"), Some(DeckId(7)));
-        assert_eq!(target(handle, "deck-options"), Some(DeckId(9)));
+        let add = count(open_for(handle, WindowKind::Add, named(7)).unwrap());
+        let options = count(open_for(handle, WindowKind::DeckOptions, named(9)).unwrap());
+        assert_eq!(target(handle, "add"), named(7));
+        assert_eq!(target(handle, "deck-options"), named(9));
         assert_eq!(target(handle, "browse"), None);
         assert_eq!(target(handle, "nowhere"), None);
         assert_eq!(add.load(SeqCst), 0, "a new page reads it when it loads");
 
-        open_for(handle, WindowKind::Add, Some(DeckId(8))).unwrap();
-        assert_eq!(target(handle, "add"), Some(DeckId(8)));
+        open_for(handle, WindowKind::Add, named(8)).unwrap();
+        assert_eq!(target(handle, "add"), named(8));
         open_for(handle, WindowKind::Add, None).unwrap();
         assert_eq!(target(handle, "add"), None);
         assert_eq!(add.load(SeqCst), 2, "an open page is told each time");
         assert_eq!(options.load(SeqCst), 0, "and no other window is");
-        assert_eq!(target(handle, "deck-options"), Some(DeckId(9)));
+        open_for(handle, WindowKind::Add, for_deck(6, true)).unwrap();
+        assert_eq!(target(handle, "add"), for_deck(6, true), "only suggested");
+        assert_eq!(target(handle, "deck-options"), named(9));
 
         // A window that shows no deck stores none.
-        open_for(handle, WindowKind::Browse, Some(DeckId(7))).unwrap();
+        open_for(handle, WindowKind::Browse, named(7)).unwrap();
         assert_eq!(target(handle, "browse"), None);
         // Another profile, or a restored collection: the ids mean something else there.
         forget_targets(handle);

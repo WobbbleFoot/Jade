@@ -63,9 +63,11 @@ const closed = () =>
   waitFor(() => {
     expect(win.closed).toBe(true);
   });
+/** What `windowsTarget` answers for a window opened for `deck`. */
+const named = (deck: DeckId | null) => ok(deck === null ? null : { deck, suggested: false });
 /** The window is asked for again, for `deck`. */
 const openFor = async (deck: DeckId | null) => {
-  vi.spyOn(commands, "windowsTarget").mockResolvedValue(ok(deck));
+  vi.spyOn(commands, "windowsTarget").mockResolvedValue(named(deck));
   act(() => {
     win.emit("window_target_changed");
   });
@@ -274,6 +276,158 @@ describe("closing the Deck Options window", { timeout: 30_000 }, () => {
   });
 });
 
+describe("a Save whose due dates fail", { timeout: 30_000 }, () => {
+  /** Rescheduling is on and the retention changed; the reschedule fails until `works` is set. */
+  async function retentionChanged() {
+    const state = { works: false };
+    const real = commands.schedulerFsrsReschedule;
+    const reschedule = vi
+      .spyOn(commands, "schedulerFsrsReschedule")
+      .mockImplementation((...args) => (state.works ? real(...args) : Promise.resolve(failed)));
+    await openWindow();
+    const read = await commands.schedulerFsrsInputs();
+    await userEvent.click(await screen.findByRole("switch", { name: "Update due dates to match" }));
+    (await screen.findByRole("slider", { name: "How much you want to remember" })).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    return { state, reschedule, before: read.status === "ok" ? read.data : [] };
+  }
+  const message = () => screen.findByText(/the due dates couldn’t be updated to match/);
+
+  it("from the question: stays and says so; the next Save tries again, then it closes", async () => {
+    const { state, reschedule, before } = await retentionChanged();
+    const update = vi.spyOn(commands, "decksConfigUpdate");
+    await close();
+    await answer("Save");
+    expect(await message()).toBeInTheDocument();
+    await settle();
+    expect(asking()).toBeNull();
+    expect(win.closed).toBe(false);
+    // The options are saved; only the due dates are left.
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+    state.works = true;
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(reschedule).toHaveBeenCalledTimes(2);
+    });
+    expect(reschedule.mock.calls.map(([inputs]) => inputs)).toEqual([before, before]);
+    expect(update).toHaveBeenCalledOnce();
+    await close();
+    await closed();
+  });
+
+  it("a close that waited for the Save doesn't go on", async () => {
+    let finish: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { reschedule } = await retentionChanged();
+    reschedule.mockImplementation(async () => {
+      await gate;
+      return failed;
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(reschedule).toHaveBeenCalled();
+    });
+    await close();
+    act(finish);
+    expect(await message()).toBeInTheDocument();
+    expect(await question()).toBeInTheDocument();
+    expect(win.closed).toBe(false);
+  });
+
+  it("turning the update off again leaves nothing to save", async () => {
+    await retentionChanged();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await message();
+    await userEvent.click(screen.getByRole("switch", { name: "Update due dates to match" }));
+    await close();
+    await closed();
+  });
+});
+
+describe("text that can't be read", { timeout: 30_000 }, () => {
+  it("steps: closing asks; Save stays and says why; Don't Save closes", async () => {
+    const update = vi.spyOn(commands, "decksConfigUpdate");
+    await openWindow();
+    await userEvent.clear(await steps());
+    await userEvent.type(await steps(), "1m 15m 1 h");
+    await close();
+    await answer("Save");
+    expect(await screen.findByText(/A field below has text that can’t be read/)).toBeVisible();
+    await settle();
+    expect(asking()).toBeNull();
+    expect(win.closed).toBe(false);
+    expect(update).not.toHaveBeenCalled();
+    expect(await steps()).toHaveValue("1m 15m 1 h");
+    await close();
+    await answer("Don’t Save");
+    await closed();
+  });
+
+  it("another edit is saved, the text stays and still counts", async () => {
+    const update = vi.spyOn(commands, "decksConfigUpdate");
+    await openWindow();
+    await userEvent.type(await steps(), " h");
+    await userEvent.click(await timer());
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/A field below has text that can’t be read/)).toBeVisible();
+    expect(update).toHaveBeenCalledOnce();
+    expect(await steps()).toHaveValue("1m 10m h");
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+  });
+
+  it("FSRS parameters: opening another deck asks", async () => {
+    await openWindow();
+    const name = "Memory settings (FSRS parameters)";
+    await userEvent.type(await screen.findByRole("textbox", { name }), "0.4, 0.9");
+    await openFor(B);
+    expect(await question()).toBeInTheDocument();
+  });
+});
+
+describe("leaving a number field", { timeout: 30_000 }, () => {
+  const modifier = () => screen.findByRole("textbox", { name: "Interval modifier" });
+  beforeEach(() => {
+    store.deckConfigs = store.deckConfigs.map((p) => ({
+      ...p,
+      inner: { ...p.inner, intervalMultiplier: 1.125 },
+    }));
+  });
+
+  it("doesn't round a number nobody typed", async () => {
+    await openWindow();
+    await userEvent.click(await modifier());
+    await close();
+    await closed();
+  });
+
+  it("rounds a typed one", async () => {
+    const update = vi.spyOn(commands, "decksConfigUpdate");
+    await openWindow();
+    await userEvent.clear(await modifier());
+    await userEvent.type(await modifier(), "1.238");
+    await close();
+    await answer("Save");
+    await closed();
+    expect(update.mock.calls[0]?.[0].inner.intervalMultiplier).toBe(1.24);
+  });
+});
+
+describe("Ctrl+S with the caret still in the field", { timeout: 30_000 }, () => {
+  it("saves the steps just typed, and the caret stays", async () => {
+    const update = vi.spyOn(commands, "decksConfigUpdate");
+    await openWindow();
+    await userEvent.type(await steps(), " 2d");
+    await userEvent.keyboard("{Control>}s{/Control}");
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledOnce();
+    });
+    expect(update.mock.calls[0]?.[0].inner.learnSteps).toEqual([1, 10, 2880]);
+    expect(await steps()).toHaveFocus();
+  });
+});
+
 describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
   const overrideDeck = async () => {
     await userEvent.click(await screen.findByRole("radio", { name: "This deck" }));
@@ -281,12 +435,12 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
   };
 
   it("shows the deck it was opened for, else the current deck", async () => {
-    vi.spyOn(commands, "windowsTarget").mockResolvedValue(ok(B));
+    vi.spyOn(commands, "windowsTarget").mockResolvedValue(named(B));
     await openWindow("Biology");
   });
 
   it.each([
-    ["is gone", () => vi.spyOn(commands, "windowsTarget").mockResolvedValue(ok(999))],
+    ["is gone", () => vi.spyOn(commands, "windowsTarget").mockResolvedValue(named(999))],
     ["can't be asked for", () => vi.spyOn(commands, "windowsTarget").mockResolvedValue(failed)],
     [
       "can't be asked for (thrown)",
@@ -295,7 +449,7 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
     [
       "can't be read",
       () => {
-        vi.spyOn(commands, "windowsTarget").mockResolvedValue(ok(B));
+        vi.spyOn(commands, "windowsTarget").mockResolvedValue(named(B));
         const real = commands.decksGet;
         vi.spyOn(commands, "decksGet").mockImplementation((id) =>
           id === B ? Promise.resolve(failed) : real(id),
@@ -405,6 +559,18 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
     await heading("Spanish");
   });
 
+  it("the deck on screen, changed meanwhile: read again when nothing is unsaved", async () => {
+    await openWindow();
+    store.deckConfigs = store.deckConfigs.map((p) => ({
+      ...p,
+      inner: { ...p.inner, learnSteps: [3, 30] },
+    }));
+    await openFor(A);
+    await waitFor(async () => {
+      expect(await steps()).toHaveValue("3m 30m");
+    });
+  });
+
   it("asked for a third deck while the question is open: goes to the last one", async () => {
     await openWindow();
     await overrideDeck();
@@ -424,10 +590,10 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
       });
       return real(event, handler);
     };
-    const target = vi.spyOn(commands, "windowsTarget").mockResolvedValue(ok(A));
+    const target = vi.spyOn(commands, "windowsTarget").mockResolvedValue(named(A));
     renderThemed(<DeckOptionsWindow />);
     await settle();
-    target.mockResolvedValue(ok(B));
+    target.mockResolvedValue(named(B));
     act(() => {
       listening();
     });
@@ -440,7 +606,7 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
       await new Promise<void>((resolve) => {
         first = resolve;
       });
-      return ok(A);
+      return named(A);
     });
     renderThemed(<DeckOptionsWindow />);
     await settle();

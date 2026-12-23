@@ -43,10 +43,15 @@ export const WINDOW_ACTIONS: Readonly<Partial<Record<MenuAction, WindowKind>>> =
 
 /**
  * Opens or focuses a window, for `deck` if one is named (its page reads it: `windowsTarget`).
- * Rejects with the `AppError` message on failure.
+ * `suggested`: the user looks at `deck` but didn't ask for it, so it only stands in for the current
+ * deck. Rejects with the `AppError` message on failure.
  */
-export async function openWindow(kind: WindowKind, deck: DeckId | null = null): Promise<void> {
-  const result = await commands.windowsOpen(kind, deck);
+export async function openWindow(
+  kind: WindowKind,
+  deck: DeckId | null = null,
+  suggested = false,
+): Promise<void> {
+  const result = await commands.windowsOpen(kind, deck, suggested);
   if (result.status === "error") throw new Error(result.error.message);
 }
 

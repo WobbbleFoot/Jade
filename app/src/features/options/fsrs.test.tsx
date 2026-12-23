@@ -1,10 +1,10 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import { commands, events, type AppError, type Progress } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
-import type { OptionsApi } from "./api";
+import { type OptionsApi, useDeckOptions } from "./api";
 import { DeckOptions } from "./DeckOptions";
 import {
   formatParams,
@@ -14,6 +14,7 @@ import {
   parseParams,
   SIM_RETENTIONS,
 } from "./fsrsLogic";
+import { normalOf } from "./logic";
 import { MOCK_OPTIMISED_PARAMS } from "../../ipc/mock/scenarios/options";
 
 const withApi = (over: Partial<OptionsApi>): OptionsApi => ({ ...commands, ...over });
@@ -247,6 +248,112 @@ describe("FSRS section", { timeout: 20_000 }, () => {
       expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     });
     expect(reschedule).not.toHaveBeenCalled();
+  });
+});
+
+describe("Update due dates to match, and what a Save writes (OPTIONS-WINDOW-d)", () => {
+  /** The loaded controller of deck 1 with due dates on, plus the order its commands ran in. */
+  async function controller(over: Partial<OptionsApi> = {}) {
+    const order: string[] = [];
+    const traced = <A extends unknown[], R>(name: string, fn: (...args: A) => R) =>
+      vi.fn((...args: A) => {
+        order.push(name);
+        return fn(...args);
+      });
+    const inputs = traced("inputs", over.schedulerFsrsInputs ?? commands.schedulerFsrsInputs);
+    const deckSave = traced("deck", commands.decksUpdate);
+    const reschedule = traced("reschedule", commands.schedulerFsrsReschedule);
+    const api = withApi({
+      ...over,
+      schedulerFsrsInputs: inputs,
+      decksUpdate: deckSave,
+      schedulerFsrsReschedule: reschedule,
+    });
+    const { result } = renderHook(() => useDeckOptions(api, 1, TODAY));
+    await waitFor(() => {
+      expect(result.current.loaded).not.toBeNull();
+    });
+    act(() => {
+      result.current.setRescheduleOnSave(true);
+    });
+    return { result, order, reschedule };
+  }
+  const readInputs = async () => {
+    const r = await commands.schedulerFsrsInputs();
+    return r.status === "ok" ? r.data : [];
+  };
+  const deckOne = async () => {
+    const r = await commands.decksGet(1);
+    if (r.status !== "ok" || r.data === null) throw new Error("mock");
+    return r.data;
+  };
+
+  it("a deck's own retention, with no preset edited, reschedules from what was read first", async () => {
+    const before = await readInputs();
+    const { result, order, reschedule } = await controller();
+    act(() => {
+      result.current.editDeck({ desiredRetention: 0.81 });
+    });
+    await act(async () => {
+      expect(await result.current.save()).toBe(true);
+    });
+    expect(order).toEqual(["inputs", "deck", "reschedule"]);
+    expect(reschedule).toHaveBeenCalledWith(before, expect.any(Number));
+    expect(await readInputs()).not.toEqual(before);
+  });
+
+  it("writes nothing and keeps the edits when the inputs can't be read", async () => {
+    const { result, order } = await controller({
+      schedulerFsrsInputs: () => Promise.resolve({ status: "error", error: ERR }),
+    });
+    act(() => {
+      result.current.editDeck({ desiredRetention: 0.81 });
+    });
+    await act(async () => {
+      expect(await result.current.save()).toBe(false);
+    });
+    expect(order).toEqual(["inputs"]);
+    expect(result.current.dirty).toBe(true);
+    expect(result.current.error).toEqual(ERR);
+  });
+
+  it("a Save keeps a rename made while the options were open", async () => {
+    const { result } = await controller();
+    act(() => {
+      result.current.editDeck({ newLimit: 7 });
+    });
+    await commands.decksRename(1, "Renamed");
+    // A re-read in between (Add Preset) must not leave the old name in the draft either.
+    await act(async () => {
+      await result.current.add("Exam");
+    });
+    await act(async () => {
+      expect(await result.current.save()).toBe(true);
+    });
+    const now = await deckOne();
+    expect(now.name).toBe("Renamed");
+    expect(normalOf(now)?.newLimit).toBe(7);
+    expect(normalOf(now)?.configId).toBe(result.current.preset?.id);
+    expect(result.current.preset?.name).toBe("Exam");
+  });
+
+  it("a description written elsewhere survives a re-read and a Save", async () => {
+    const { result } = await controller();
+    act(() => {
+      result.current.editDeck({ newLimit: 7 });
+    });
+    const base = await deckOne();
+    const normal = normalOf(base);
+    if (!normal) throw new Error("mock");
+    const other = { ...base, kind: { normal: { ...normal, description: "Elsewhere" } } };
+    await commands.decksUpdate(other, base);
+    await act(async () => {
+      await result.current.add("Exam");
+    });
+    await act(async () => {
+      expect(await result.current.save()).toBe(true);
+    });
+    expect(normalOf(await deckOne())).toMatchObject({ description: "Elsewhere", newLimit: 7 });
   });
 });
 

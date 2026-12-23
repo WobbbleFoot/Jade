@@ -478,6 +478,87 @@ fn update_deck_can_rename() {
     assert_eq!(names(&col), ["B", "B::kid", "Default"]);
 }
 
+/// #59: a screen that read the deck before a review, a rename and another setting's change saves
+/// only its own edit (Anki rslib/src/deckconfig/update.rs:243-250 edits the deck as stored).
+#[test]
+fn saving_a_screens_edits_keeps_what_changed_meanwhile() {
+    let mut col = col();
+    let id = add(&mut col, "A");
+    add(&mut col, "A::kid");
+    let base = col.get_deck(id).unwrap().unwrap();
+
+    let delta = StudiedDelta {
+        new: 2,
+        review: 7,
+        learning: 1,
+        millis: 9000,
+    };
+    col.transact(Op::AnswerCard, |col| {
+        col.update_deck_studied_counts(id, 12, delta)
+    })
+    .unwrap();
+    col.set_deck_collapsed(id, true, false).unwrap();
+    col.rename_deck(id, "B").unwrap();
+    let mut other = col.get_deck(id).unwrap().unwrap();
+    if let DeckKind::Normal(normal) = &mut other.kind {
+        normal.description = "Written elsewhere".into();
+    }
+    col.update_deck(other).unwrap();
+    let common = col.get_deck(id).unwrap().unwrap().common;
+    assert_eq!((common.new_studied, common.review_studied), (2, 7));
+
+    let mut edited = base.clone();
+    if let DeckKind::Normal(normal) = &mut edited.kind {
+        normal.new_limit = Some(5);
+        normal.desired_retention = Some(0.8);
+    }
+    let out = col.save_deck_edits(edited, &base).unwrap();
+    assert_eq!(out.op, Op::UpdateDeck);
+    let now = col.get_deck(id).unwrap().unwrap();
+    assert_eq!(now.common, common, "today's counts and collapsing stay");
+    assert_eq!(names(&col), ["B", "B::kid", "Default"]);
+    let DeckKind::Normal(normal) = &now.kind else {
+        panic!("normal deck expected")
+    };
+    assert_eq!(normal.description, "Written elsewhere");
+    assert_eq!(
+        (normal.new_limit, normal.desired_retention),
+        (Some(5), Some(0.8))
+    );
+
+    // Taking a value back to "none" is an edit too; an unchanged screen writes nothing.
+    let base = now.clone();
+    let mut edited = now;
+    if let DeckKind::Normal(normal) = &mut edited.kind {
+        normal.new_limit = None;
+    }
+    col.save_deck_edits(edited, &base).unwrap();
+    let now = col.get_deck(id).unwrap().unwrap();
+    assert!(matches!(&now.kind, DeckKind::Normal(n) if n.new_limit.is_none()));
+    assert!(
+        col.save_deck_edits(base.clone(), &base)
+            .unwrap()
+            .changes
+            .is_empty()
+    );
+}
+
+#[test]
+fn saving_edits_renames_when_the_screen_did_and_checks_the_deck() {
+    let mut col = col();
+    let id = add(&mut col, "A");
+    let base = col.get_deck(id).unwrap().unwrap();
+    let mut edited = base.clone();
+    edited.name = "C".into();
+    col.save_deck_edits(edited.clone(), &base).unwrap();
+    assert_eq!(names(&col), ["C", "Default"]);
+    edited.id = DeckId::DEFAULT;
+    assert_eq!(
+        col.save_deck_edits(edited, &base).unwrap_err().kind,
+        AppErrorKind::InvalidInput
+    );
+}
+
 #[test]
 fn set_deck_collapsed_targets_study_or_browser_tree() {
     let mut col = col();

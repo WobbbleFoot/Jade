@@ -302,3 +302,109 @@ fn enabling_fsrs_overwrites_a_stale_stored_state() {
     assert!(s.is_some());
     assert_ne!(s, Some(123.0));
 }
+
+/// Runs `edit` on the deck's normal settings and saves it.
+fn edit_deck(col: &mut Collection, id: DeckId, edit: impl FnOnce(&mut crate::decks::NormalDeck)) {
+    let mut deck = col.get_deck(id).unwrap().unwrap();
+    if let DeckKind::Normal(normal) = &mut deck.kind {
+        edit(normal);
+    }
+    col.update_deck(deck).unwrap();
+}
+
+/// Default parameters with another difficulty scale (w8), so a recompute is visible.
+fn other_params() -> Vec<f32> {
+    let mut params = crate::scheduler::fsrs::DEFAULT_PARAMS.to_vec();
+    params[8] = 1.2;
+    params
+}
+
+fn memory(col: &Collection, id: CardId) -> Option<crate::cards::FsrsMemoryState> {
+    col.get_card(id).unwrap().unwrap().data.memory_state()
+}
+
+/// #68: the FSRS switch of the Settings window saves whole preferences, not one key. Anki has
+/// one FSRS switch and recomputes every deck when it is toggled
+/// (`fsrs_toggled`, rslib/src/deckconfig/update.rs:221-224, 260).
+#[test]
+fn the_settings_switch_recomputes_like_the_deck_options_one() {
+    let mut col = col();
+    let card = add_review_card(&mut col, DeckId(1));
+    let mut prefs = col.get_preferences().unwrap();
+    prefs.fsrs = !prefs.fsrs;
+    col.set_preferences(prefs.clone()).unwrap();
+    assert!(col.has_pending_fsrs_recompute().unwrap());
+    settle(&mut col);
+    assert_eq!(has_state(&col, card), prefs.fsrs);
+
+    prefs.fsrs = !prefs.fsrs;
+    col.set_preferences(prefs.clone()).unwrap();
+    settle(&mut col);
+    assert_eq!(has_state(&col, card), prefs.fsrs);
+
+    // Another setting leaves the memory states alone.
+    prefs.rollover = 5;
+    col.set_preferences(prefs).unwrap();
+    assert!(!col.has_pending_fsrs_recompute().unwrap());
+}
+
+/// Anki rslib/src/deckconfig/update.rs:254-267: a deck whose parameters or effective retention
+/// differ after the save gets its memory states recomputed; that deck only.
+#[test]
+fn a_deck_preset_switch_or_own_retention_recomputes_that_deck_only() {
+    let mut col = col();
+    let preset = col.add_deck_config("Tuned", None).unwrap().output;
+    let mut config = col.get_deck_config(preset).unwrap().unwrap();
+    config.inner.fsrs_params_6 = other_params();
+    col.update_deck_config(config).unwrap();
+    let moved = col.add_deck("Moved").unwrap().output;
+    let sibling = add_review_card(&mut col, DeckId(1));
+    let card = add_review_card(&mut col, moved);
+    settle(&mut col);
+    assert!(!col.has_pending_fsrs_recompute().unwrap());
+
+    edit_deck(&mut col, moved, |d| d.config_id = preset);
+    settle(&mut col);
+    assert!(!has_state(&col, sibling), "the other deck is not touched");
+    let tuned = memory(&col, card).expect("recomputed");
+
+    edit_deck(&mut col, moved, |d| d.config_id = DeckConfigId::DEFAULT);
+    settle(&mut col);
+    let default = memory(&col, card).expect("recomputed");
+    assert_ne!(tuned, default, "each preset's own parameters were used");
+
+    edit_deck(&mut col, moved, |d| d.desired_retention = Some(0.8));
+    settle(&mut col);
+    let data = col.get_card(card).unwrap().unwrap().data;
+    assert_eq!(data.fsrs_desired_retention, Some(0.8));
+
+    // The preset's own value written out, and other settings, change nothing FSRS reads.
+    edit_deck(&mut col, moved, |d| {
+        d.desired_retention = Some(0.8);
+        d.new_limit = Some(3);
+    });
+    assert!(!col.has_pending_fsrs_recompute().unwrap());
+}
+
+/// Anki deletes presets in the same pass (rslib/src/deckconfig/update.rs:173-176, 243-246):
+/// their decks move to another preset and are recomputed if that changes their parameters.
+#[test]
+fn deleting_a_preset_recomputes_the_decks_that_fall_back_to_default() {
+    let mut col = col();
+    let (other, preset) = other_deck(&mut col);
+    let mut config = col.get_deck_config(preset).unwrap().unwrap();
+    config.inner.fsrs_params_6 = other_params();
+    let card = add_review_card(&mut col, other);
+    col.update_deck_config(config).unwrap();
+    settle(&mut col);
+    let tuned = memory(&col, card).expect("state");
+    col.remove_deck_config(preset).unwrap();
+    settle(&mut col);
+    assert_ne!(memory(&col, card), Some(tuned));
+
+    // A preset whose inputs equal Default's: nothing to do.
+    let same = col.add_deck_config("Same", None).unwrap().output;
+    edit_deck(&mut col, other, |d| d.config_id = same);
+    col.remove_deck_config(same).unwrap();
+    assert!(!col.has_pending_fsrs_recompute().unwrap());
+}

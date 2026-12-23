@@ -258,7 +258,9 @@ export function DecksScreen({
             else void study.deck(id);
           }}
           onStudy={(id) => void study.deck(id)}
-          onAddCards={(id) => void addCardsTo(api, id, STRINGS.toast.addFailed)}
+          onAddCards={(id) => {
+            addCardsTo(api, id, STRINGS.toast.addFailed);
+          }}
           onOptions={(id) => void withCurrent(id, "openDeckOptions")}
           onExport={setExporting}
           onStats={(id) => {

@@ -253,6 +253,80 @@ fn update_of_a_missing_preset_is_not_found() {
     assert_eq!(col.get_deck_config(DeckConfigId(99)).unwrap(), None);
 }
 
+// ---- saving a screen's edits (CCR-SAVE-BASE) ----
+
+fn default_preset(col: &Collection) -> DeckConfig {
+    col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap()
+}
+
+#[test]
+fn saving_a_screens_edits_keeps_an_option_undone_meanwhile() {
+    let mut col = col();
+    let mut edited = default_preset(&col);
+    edited.inner.new_per_day = 50;
+    col.update_deck_config(edited).unwrap();
+    let base = default_preset(&col);
+    col.undo().unwrap();
+
+    let mut edited = base.clone();
+    edited.inner.leech_threshold = 5;
+    let out = col.save_deck_config_edits(edited, &base).unwrap();
+    assert_eq!(out.op, Op::UpdateDeckConfig);
+    let now = default_preset(&col).inner;
+    assert_eq!((now.new_per_day, now.leech_threshold), (20, 5));
+}
+
+#[test]
+fn saving_a_screens_edits_keeps_a_name_and_fsrs_values_from_elsewhere() {
+    let mut col = col();
+    let base = default_preset(&col);
+    let mut other = base.clone();
+    other.name = "Synced".into();
+    other.inner.fsrs_params_6 = vec![0.5; 21];
+    other.inner.desired_retention = 0.85;
+    col.update_deck_config(other.clone()).unwrap();
+
+    let mut edited = base.clone();
+    edited.inner.learn_steps = vec![5.0];
+    col.save_deck_config_edits(edited.clone(), &base).unwrap();
+    let now = default_preset(&col);
+    assert_eq!(now.name, "Synced");
+    assert_eq!(
+        now.inner,
+        DeckConfigInner {
+            learn_steps: vec![5.0],
+            ..other.inner
+        }
+    );
+
+    // The screen's own rename is an edit; a screen without edits writes nothing.
+    edited.name = "Mine".into();
+    col.save_deck_config_edits(edited, &base).unwrap();
+    assert_eq!(default_preset(&col).name, "Mine");
+    let out = col.save_deck_config_edits(base.clone(), &base).unwrap();
+    assert!(out.changes.is_empty());
+}
+
+#[test]
+fn saving_a_screens_edits_checks_the_preset_and_its_values() {
+    let mut col = col();
+    let base = default_preset(&col);
+    let mut other = base.clone();
+    other.id = DeckConfigId(99);
+    let err = col
+        .save_deck_config_edits(other.clone(), &base)
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    let err = col
+        .save_deck_config_edits(other.clone(), &other)
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::NotFound);
+    let mut nan = base.clone();
+    nan.inner.interval_multiplier = f32::NAN;
+    let err = col.save_deck_config_edits(nan, &base).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::InvalidInput);
+}
+
 // ---- remove (preset 1 undeletable; decks fall back to preset 1) ----
 
 #[test]

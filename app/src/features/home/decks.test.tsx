@@ -490,33 +490,29 @@ describe("Decks page", () => {
     expect(row("Spanish")).toBeInTheDocument();
   });
 
-  it.each([true, false])(
-    "Add cards on a deck row's menu: that deck is current before the Add window opens for it (works: %s)",
-    async (works) => {
-      const order: string[] = [];
-      const open = vi.spyOn(commands, "windowsOpen").mockImplementation((kind, id) => {
-        order.push(`open ${kind} ${String(id)}`);
-        return Promise.resolve({ status: "ok", data: null });
+  it.each(["works", "never answers"])(
+    "Add cards on a deck row's menu: the Add window opens for that deck at once, and it becomes current (%s)",
+    async (how) => {
+      const open = vi.spyOn(commands, "windowsOpen");
+      const setCurrent = vi.fn<HomeApi["decksSetCurrent"]>((id) =>
+        how === "works" ? commands.decksSetCurrent(id) : new Promise(() => undefined),
+      );
+      const { user } = setup({
+        api: { ...commands, decksSetCurrent: setCurrent },
+        onOpenDeck: vi.fn(),
       });
-      const api: HomeApi = {
-        ...commands,
-        decksSetCurrent: async (id) => {
-          const r = works
-            ? await commands.decksSetCurrent(id)
-            : { status: "error" as const, error: { kind: "Db" as const, message: "locked" } };
-          order.push(`current ${String(id)}`);
-          return r;
-        },
-      };
-      const { user } = setup({ api, onOpenDeck: vi.fn() });
       await tree();
       await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
       const menu = await screen.findByRole("menu", { name: "Deck actions" });
       await user.click(within(menu).getByRole("menuitem", { name: /Add Cards/ }));
       await waitFor(() => {
-        expect(order).toEqual(["current 1001", "open add 1001"]);
+        expect(open.mock.calls).toEqual([["add", 1001, false]]);
       });
-      expect(store.currentDeckId).toBe(works ? 1001 : 1);
+      expect(setCurrent.mock.calls).toEqual([[1001]]);
+      if (how === "works")
+        await waitFor(() => {
+          expect(store.currentDeckId).toBe(1001);
+        });
       open.mockRestore();
     },
   );

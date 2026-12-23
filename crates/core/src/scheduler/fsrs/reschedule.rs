@@ -12,7 +12,7 @@ use super::{FsrsScope, SimulateWorkloadRequest, WorkloadPoint, progress_label};
 use crate::cards::{Card, CardQueue, CardType};
 use crate::collection::Collection;
 use crate::config::BoolKey;
-use crate::deckconfig::{DeckConfigInner, LeechAction, ReviewCardOrder};
+use crate::deckconfig::{DeckConfig, DeckConfigInner, LeechAction, ReviewCardOrder};
 use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
 use crate::ids::DeckConfigId;
@@ -105,11 +105,23 @@ impl Collection {
         }
         let config = self
             .get_deck_config(preset)?
-            .ok_or_else(|| AppError::not_found(format!("preset {preset} not found")))?
-            .inner;
+            .ok_or_else(|| AppError::not_found(format!("preset {preset} not found")))?;
+        self.reschedule_scope(config, &FsrsScope::Preset(preset), job)
+    }
+
+    /// [`Self::reschedule_cards_on_change_inner`] for cards of `scope`, all in decks of preset
+    /// `config`. FSRS must be on.
+    pub(super) fn reschedule_scope(
+        &mut self,
+        config: DeckConfig,
+        scope: &FsrsScope,
+        job: &JobContext,
+    ) -> Result<u32> {
+        let preset = config.id;
+        let config = config.inner;
         let fsrs = Fsrs::new(Fsrs::preset_params(&config))?;
         let timing = self.timing_today()?;
-        let mut ids = self.fsrs_scope_card_ids(&FsrsScope::Preset(preset))?;
+        let mut ids = self.fsrs_scope_card_ids(scope)?;
         // Anki walks the cards in card id order (its revlog query is grouped by card id), and
         // with the load balancer each card sees the earlier cards' new dues.
         ids.sort_unstable();

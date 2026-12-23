@@ -38,17 +38,29 @@ impl WindowKind {
     ];
 }
 
+/// The deck a window was opened for (CCR-WINDOW-TARGET-2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowTarget {
+    pub deck: DeckId,
+    /// Only the deck the user was looking at (a plain Add on a deck's page), not one they asked
+    /// for: it stands in for the current deck, and nothing typed moves to it.
+    pub suggested: bool,
+}
+
 /// Opens the window, or focuses it (unminimising and showing it) if it is already open. `deck` is
-/// the deck it is opened for (Add, Deck Options), if one was named: its page reads it with
-/// `windows_target`, again at each `window_target_changed` event.
+/// the deck it is opened for (Add, Deck Options), if one was named, or only `suggested`: its page
+/// reads both with `windows_target`, again at each `window_target_changed` event.
 #[tauri::command]
 #[specta::specta]
 pub async fn windows_open(
     app: tauri::AppHandle,
     window: WindowKind,
     deck: Option<DeckId>,
+    suggested: bool,
 ) -> Result<(), AppError> {
-    crate::shell::windows::open_for(&app, window, deck)
+    let target = deck.map(|deck| WindowTarget { deck, suggested });
+    crate::shell::windows::open_for(&app, window, target)
         .map(|_| ())
         .map_err(|err| AppError::internal(format!("could not open the {window:?} window: {err}")))
 }
@@ -83,7 +95,7 @@ pub async fn windows_cancel_quit(window: tauri::Window) -> Result<(), AppError> 
 /// for `window_target_changed` before the first call, so no change is missed.
 #[tauri::command]
 #[specta::specta]
-pub async fn windows_target(window: tauri::Window) -> Result<Option<DeckId>, AppError> {
+pub async fn windows_target(window: tauri::Window) -> Result<Option<WindowTarget>, AppError> {
     use tauri::Manager;
     Ok(crate::shell::windows::target(
         window.app_handle(),

@@ -24,8 +24,13 @@ import type { AddApi } from "./api";
 
 let win: FakeWindow;
 let store: MockStore;
-/** What `windows_target` answers. */
+/** What `windows_target` answers: the deck, and whether it is only suggested. */
 let target: DeckId | null;
+let suggested: boolean;
+const answer = () => ({
+  status: "ok" as const,
+  data: target === null ? null : { deck: target, suggested },
+});
 let addToCurrentDeck: boolean;
 
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
@@ -50,6 +55,7 @@ beforeEach(() => {
   store = installMockIpc("?dataset=typical");
   win = fakeWindow();
   target = null;
+  suggested = false;
   addToCurrentDeck = true;
   store.config.set("curModel", BASIC);
   store.config.set(`_deck_${BIOLOGY}_lastNotetype`, CLOZE);
@@ -64,7 +70,7 @@ afterEach(() => {
 function apiFor(over: Partial<AddApi> = {}): AddApi {
   return {
     ...commands,
-    windowsTarget: () => Promise.resolve({ status: "ok", data: target }),
+    windowsTarget: () => Promise.resolve(answer()),
     configGetPreferences: async () => {
       const r = await commands.configGetPreferences();
       return r.status === "ok" ? { status: "ok", data: { ...r.data, addToCurrentDeck } } : r;
@@ -103,9 +109,10 @@ async function pick(box: HTMLElement, name: string) {
   await userEvent.click(await screen.findByRole("option", { name }));
   await settle();
 }
-/** The window is opened again: for `deck`, or with none named (Ctrl+N). */
-async function openAgain(deck: DeckId | null) {
+/** The window is opened again: for `deck` (or only `hint`ing at it), or with none named (Ctrl+N). */
+async function openAgain(deck: DeckId | null, hint = false) {
   target = deck;
+  suggested = hint;
   act(() => {
     win.emit("window_target_changed");
   });
@@ -162,7 +169,7 @@ describe("opening Add for a deck", { timeout: 30_000 }, () => {
     renderAdd({
       windowsTarget: () => {
         listening = win.targetListeners;
-        return Promise.resolve({ status: "ok", data: target });
+        return Promise.resolve(answer());
       },
     });
     await field("Front");
@@ -294,7 +301,10 @@ describe("opening Add again while it is open", { timeout: 30_000 }, () => {
   ])("an open dialog counts as something typed: %s", async (button, title) => {
     renderAdd();
     // The format bar shows on the field the user is in.
-    await userEvent.click(await field("Front"));
+    const front = await field("Front");
+    act(() => {
+      front.focus();
+    });
     await userEvent.click(await screen.findByRole("button", { name: button }));
     const dialog = await screen.findByRole("dialog", { name: title });
     await openAgain(BIOLOGY);
@@ -318,8 +328,9 @@ describe("opening Add again while it is open", { timeout: 30_000 }, () => {
     const added = await commands.decksAdd("Chemistry");
     const id = store.decks.find((d) => d.name === "Chemistry")?.id;
     if (added.status !== "ok" || id === undefined) throw new Error("deck not added");
-    const open = vi.spyOn(commands, "windowsOpen").mockImplementation((_kind, deck) => {
+    const open = vi.spyOn(commands, "windowsOpen").mockImplementation((_kind, deck, hint) => {
       target = deck;
+      suggested = hint;
       return Promise.resolve({ status: "ok", data: null });
     });
     // The main window, on the deck's page, with its usual handlers.
@@ -332,7 +343,7 @@ describe("opening Add again while it is open", { timeout: 30_000 }, () => {
     );
     await userEvent.click(await screen.findByRole("button", { name: "Add Cards" }));
     await waitFor(() => {
-      expect(open).toHaveBeenLastCalledWith("add", id);
+      expect(open).toHaveBeenLastCalledWith("add", id, false);
     });
     renderAdd();
     await type("Front", "el agua");
@@ -346,21 +357,89 @@ describe("opening Add again while it is open", { timeout: 30_000 }, () => {
       await waitFor(() => {
         expect(open).toHaveBeenCalledTimes(calls);
       });
-      expect(open).toHaveBeenLastCalledWith("add", deck);
-      await openAgain(target);
+      expect(open).toHaveBeenLastCalledWith("add", deck, deck !== null);
+      await openAgain(target, suggested);
       expect(deckBox()).toHaveValue("Chemistry");
     };
     await plainAdd(2, id);
     page.unmount();
     await plainAdd(3, null);
-    // From the Add window itself: no deck is named there either.
-    await openAgain(null);
-    expect(deckBox()).toHaveValue("Chemistry");
     off();
     open.mockRestore();
   });
 
-  it("Add in the native menu, on a deck's page, opens Add for that deck", async () => {
+  // A plain Add on a deck's page: the deck is only suggested (OPTIONS-WINDOW f, review 2).
+  describe("with a deck only suggested", () => {
+    beforeEach(() => {
+      store.currentDeckId = SPANISH;
+      store.config.set(`_nt_${BASIC}_lastDeck`, 1001);
+    });
+
+    it("a first note goes to that deck, with its usual note type", async () => {
+      [target, suggested] = [BIOLOGY, true];
+      renderAdd();
+      await field("Text");
+      expect([typeBox(), deckBox()].map((b) => (b as HTMLInputElement).value)).toEqual([
+        "Cloze",
+        "Biology",
+      ]);
+    });
+
+    it("nothing typed: that deck", async () => {
+      renderAdd();
+      await field("Front");
+      await openAgain(BIOLOGY, true);
+      await field("Text");
+      expect(deckBox()).toHaveValue("Biology");
+    });
+
+    it("something typed: nothing changes", async () => {
+      renderAdd();
+      await type("Front", "la casa");
+      await pick(deckBox(), "Japanese");
+      await openAgain(BIOLOGY, true);
+      expect(deckBox()).toHaveValue("Japanese");
+      expect(typeBox()).toHaveValue("Basic");
+      expect(await field("Front")).toHaveTextContent("la casa");
+    });
+
+    it("“Add cards to the current deck” off: the note type's last deck", async () => {
+      addToCurrentDeck = false;
+      [target, suggested] = [BIOLOGY, true];
+      renderAdd();
+      await field("Front");
+      expect(typeBox()).toHaveValue("Basic");
+      expect(deckBox()).toHaveValue("Japanese");
+    });
+
+    it("a filtered deck suggests nothing", async () => {
+      [target, suggested] = [filteredDeck(), true];
+      renderAdd();
+      await field("Front");
+      expect(deckBox()).toHaveValue("Spanish");
+    });
+
+    it("Add pressed in the Add window itself keeps the note on that deck", async () => {
+      const bus = createCommandBus();
+      const plain = vi.fn();
+      bus.register("openAdd", plain);
+      [target, suggested] = [BIOLOGY, true];
+      renderThemed(
+        <CommandBusContext.Provider value={bus}>
+          <AddWindow api={apiFor()} />
+        </CommandBusContext.Provider>,
+      );
+      await field("Text");
+      act(() => {
+        bus.dispatch("openAdd", "keyboard");
+      });
+      await settle();
+      expect(plain).not.toHaveBeenCalled();
+      expect(deckBox()).toHaveValue("Biology");
+    });
+  });
+
+  it("Add in the native menu, on a deck's page, opens Add with that deck suggested", async () => {
     store.currentDeckId = SPANISH;
     const open = vi.spyOn(commands, "windowsOpen");
     const bus = createCommandBus();
@@ -377,13 +456,13 @@ describe("opening Add again while it is open", { timeout: 30_000 }, () => {
       win.emit("menu_action", { action: "openAdd" });
     });
     await waitFor(() => {
-      expect(open.mock.calls).toEqual([["add", BIOLOGY]]);
+      expect(open.mock.calls).toEqual([["add", BIOLOGY, true]]);
     });
     // The page is gone: another screen is on show.
     page.unmount();
     win.emit("menu_action", { action: "openAdd" });
     await waitFor(() => {
-      expect(open).toHaveBeenLastCalledWith("add", null);
+      expect(open).toHaveBeenLastCalledWith("add", null, false);
     });
     disconnect();
     off();

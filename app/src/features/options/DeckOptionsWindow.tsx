@@ -7,7 +7,7 @@
  * Opened again for another deck while it is on screen, it switches to that deck, and asks first
  * if there are unsaved edits (`leaving`; the question is in DeckOptions).
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { commands, type DeckId } from "../../ipc/bindings";
@@ -28,8 +28,8 @@ async function targetDeck(): Promise<DeckId | null> {
   try {
     const target = await commands.windowsTarget();
     if (target.status === "error" || target.data === null) return null;
-    const deck = await commands.decksGet(target.data);
-    return deck.status === "ok" && deck.data ? target.data : null;
+    const deck = await commands.decksGet(target.data.deck);
+    return deck.status === "ok" && deck.data ? target.data.deck : null;
   } catch {
     return null;
   }
@@ -51,6 +51,7 @@ const schedulerToday: TodaySource = async () => {
 
 export function DeckOptionsWindow() {
   const [deck, reload] = useAsync(deckToShow, false);
+  const [reopened, setReopened] = useState(0);
   const w = STRINGS.window;
   const shown = useRef(deck);
   useEffect(() => {
@@ -67,12 +68,13 @@ export function DeckOptionsWindow() {
       if (!live || mine !== newest) return;
       const now = shown.current;
       if (now.state !== "ok") void reload();
-      // Reloading reads the target again: the last deck asked for wins.
+      // Reloading reads the target again: the last deck asked for wins. The deck on screen is
+      // read again too, once nothing in it is unsaved.
       else if (wanted?.status === "ok" && wanted.data !== now.data) {
         leaving(() => {
           void reload();
         });
-      }
+      } else setReopened((n) => n + 1);
     };
     const listening = onWindowTarget(() => void openedAgain());
     const read = () => {
@@ -111,5 +113,7 @@ export function DeckOptionsWindow() {
       </div>
     );
   }
-  return <DeckOptions key={deck.data} deckId={deck.data} today={schedulerToday} />;
+  return (
+    <DeckOptions key={deck.data} deckId={deck.data} today={schedulerToday} reopened={reopened} />
+  );
 }

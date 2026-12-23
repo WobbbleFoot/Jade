@@ -625,6 +625,50 @@ fn stale_state_conflicts_but_elapsed_learning_time_is_fine() {
     assert_eq!(err.kind, AppErrorKind::NotFound);
 }
 
+/// STUDY-OPTIONS-LIVE: the learning steps change while a learning card is on screen. The answer
+/// with the states from before is refused and writes nothing; the states read again from the queue
+/// are accepted. The study screen's re-read after a save depends on both.
+#[test]
+fn learning_steps_changed_under_a_shown_card_need_its_states_read_again() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    set_preset(&mut col, |inner| inner.learn_steps = vec![1.0, 10.0]);
+    let id = add_card(&mut col, CardType::New, CardQueue::New, 1).id;
+    answer(&mut col, id, Rating::Again);
+    clock.advance_secs(120);
+    let good = |states: &SchedulingStates| CardAnswer {
+        card_id: id,
+        current_state: states.current,
+        new_state: states.good,
+        rating: Rating::Good,
+        answered_at: TimestampMillis((NOW + 120) * 1000),
+        milliseconds_taken: TAKEN,
+        custom_data: None,
+    };
+    let shown = col.get_queued_cards(1, false).unwrap().cards.remove(0);
+    assert_eq!(shown.card.id, id);
+    let old = shown.states;
+    assert_eq!(old.current.learn_state().unwrap().scheduled_secs, 60);
+
+    set_preset(&mut col, |inner| inner.learn_steps = vec![5.0, 20.0]);
+    let before = card(&col, id);
+    let err = col.answer_card(&good(&old)).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Conflict);
+    assert_eq!(card(&col, id), before);
+    assert_eq!(col.get_revlog_for_card(id).unwrap().len(), 1);
+    assert_eq!(col.undo_status().undo, Some(Op::UpdateDeckConfig));
+
+    let head = col.get_queued_cards(1, false).unwrap().cards.remove(0);
+    assert_eq!(head.card.id, id);
+    assert!(head.answerable);
+    let fresh = head.states;
+    assert_eq!(fresh.current.learn_state().unwrap().scheduled_secs, 300);
+    col.answer_card(&good(&fresh)).unwrap();
+    // On to the new second step: 20 minutes.
+    assert_eq!(last_revlog(&col, id).interval, -1200);
+    assert_eq!(col.get_revlog_for_card(id).unwrap().len(), 2);
+}
+
 /// P14.02 / Anki `validate_custom_data`: custom data must be a small JSON object.
 #[test]
 fn custom_data_is_validated_and_stored() {

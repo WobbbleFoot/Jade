@@ -1,0 +1,169 @@
+// STUDY-OPTIONS-LIVE: deck options saved in their own window reach the running session through the
+// `op_changes` event, and so does the end screen's raised limit. This window's own changes and
+// changes that don't touch the queue start nothing.
+import { emit } from "@tauri-apps/api/event";
+import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { Editor } from "@tiptap/core";
+import { CommandBusContext } from "../../app-frame/useActionHandlers";
+import { renderThemed } from "../../design/testing";
+import { mockCommands, type OpChanges, type OpChangesEvent } from "../../ipc/bindings";
+import { NO_CHANGES } from "../../ipc/mock/base";
+import { buildMockHandlers } from "../../ipc/mock/install";
+import { IpcQueryProvider, useOpApplied } from "../../ipc/queries";
+import { createCommandBus, installCommandBus } from "../../platform";
+import { StudyScreen } from "./StudyScreen";
+import { fakeApi, fakeCard, withDeckOptions } from "./test-fixtures";
+
+const REAL_CARD = 1_790_000_001_001;
+const OPTIONS = { deckConfig: true, studyQueues: true, mtime: true };
+
+let off: () => void = () => undefined;
+
+const settled = () =>
+  act(async () => {
+    for (let i = 0; i < 40; i += 1) await Promise.resolve();
+  });
+
+const tell = async (over: Partial<OpChanges>, originWindow = "deck-options") => {
+  await act(() =>
+    emit("op_changes", {
+      changes: { ...NO_CHANGES, ...over },
+      op: "updateDeckConfig",
+      originWindow,
+    } satisfies OpChangesEvent),
+  );
+  await settled();
+};
+
+async function mount(count = 3) {
+  mockWindows("main");
+  const { handlers } = buildMockHandlers("typical");
+  mockCommands({
+    ...handlers,
+    // The fake queue's cards and notes are not in the mock collection: show a real one's.
+    statsCard: () => handlers.statsCard({ cardId: REAL_CARD }),
+    notesGet: async () =>
+      handlers.notesGet({ id: (await handlers.statsCard({ cardId: REAL_CARD })).noteId }),
+  });
+  const f = withDeckOptions(fakeApi(count));
+  const reads = vi.spyOn(f.api, "queuedCards");
+  let heard = 0;
+  function Heard() {
+    useOpApplied(() => {
+      heard += 1;
+    });
+    return null;
+  }
+  const bus = createCommandBus();
+  off = installCommandBus(bus, { platform: "linux", tauri: false });
+  renderThemed(
+    <IpcQueryProvider>
+      <Heard />
+      <CommandBusContext.Provider value={bus}>
+        <StudyScreen deckName="Spanish" api={f.api} />
+      </CommandBusContext.Provider>
+    </IpcQueryProvider>,
+  );
+  await settled();
+  // The window's event listeners load on demand.
+  await waitFor(async () => {
+    await tell({});
+    expect(heard).toBeGreaterThan(0);
+  });
+  reads.mockClear();
+  return { ...f, reads, user: userEvent.setup() };
+}
+
+const good = (days: number) =>
+  screen.findByRole("button", { name: `Good, in ${String(days)} days` });
+
+beforeAll(async () => {
+  const empty = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] });
+  Range.prototype.getClientRects = empty;
+  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+  await import("../editor/EditNoteSheet");
+  await import("../card-info/CardInfoSheet");
+});
+afterEach(async () => {
+  off();
+  // The bridge unsubscribes while the mocked events are still there.
+  cleanup();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  clearMocks();
+});
+
+describe("Deck options saved while studying", { timeout: 30_000 }, () => {
+  it("after Show Answer: the answer stays, Good shows the new interval and is taken", async () => {
+    const t = await mount();
+    await t.user.keyboard(" ");
+    const button = await good(8);
+    t.save(20);
+    await tell(OPTIONS);
+    expect(await good(20)).toBe(button);
+    await t.user.keyboard("3");
+    await settled();
+    expect(t.sent).toHaveLength(1);
+    expect(t.answers.map((a) => [a.cardId, a.newState])).toEqual([[1, t.goodIn(20)]]);
+    expect(screen.getByRole("button", { name: /Show Answer/ })).toBeEnabled();
+  });
+
+  it("this window's own changes and changes without a queue flag read nothing", async () => {
+    const t = await mount();
+    await t.user.keyboard(" ");
+    await good(8);
+    t.save(20);
+    await tell(OPTIONS, "main");
+    const all = Object.fromEntries(Object.keys(NO_CHANGES).map((k) => [k, true]));
+    await tell({ ...all, deckConfig: false, studyQueues: false });
+    expect(t.reads).not.toHaveBeenCalled();
+    expect(await good(8)).toBeInTheDocument();
+  });
+
+  it("on the end screen: a raised limit brings the new cards, anything else leaves it", async () => {
+    const t = await mount(1);
+    await t.user.keyboard(" ");
+    await t.user.keyboard("3");
+    const today = await screen.findByRole("button", { name: "Back to Today" });
+    await tell(OPTIONS);
+    expect(screen.getByRole("button", { name: "Back to Today" })).toBe(today);
+    t.queue.push(fakeCard(9, "new"));
+    await tell(OPTIONS);
+    expect(await screen.findByRole("button", { name: /Show Answer/ })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Back to Today" })).not.toBeInTheDocument();
+  });
+
+  it("with Card Info open: the sheet stays, the card behind has the new interval", async () => {
+    const t = await mount();
+    await t.user.keyboard(" ");
+    await t.user.keyboard("i");
+    const info = await screen.findByRole("dialog", { name: "Card Info" });
+    t.save(20);
+    await tell(OPTIONS);
+    expect(screen.getByRole("dialog", { name: "Card Info" })).toBe(info);
+    await t.user.keyboard("{Escape}");
+    expect(await good(20)).toBeInTheDocument();
+    expect(t.sent).toHaveLength(0);
+  });
+
+  it("with the question about unsaved edits open: the question and the text stay", async () => {
+    const t = await mount();
+    await t.user.keyboard("e");
+    const sheet = await screen.findByRole("dialog", { name: "Edit Note" });
+    const box = await within(sheet).findByRole("textbox", { name: "Front" }, { timeout: 10_000 });
+    const editor = (box as HTMLElement & { editor?: Editor }).editor;
+    if (!editor) throw new Error("no editor");
+    await act(async () => {
+      editor.chain().focus().selectAll().insertContent("half-written").run();
+      await Promise.resolve();
+    });
+    await t.user.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    const question = await screen.findByRole("alertdialog");
+    // Even when the card leaves the queue behind it.
+    t.queue.shift();
+    await tell(OPTIONS);
+    expect(screen.getByRole("alertdialog")).toBe(question);
+    expect(box).toHaveTextContent("half-written");
+  });
+});
