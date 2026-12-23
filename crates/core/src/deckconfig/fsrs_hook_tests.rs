@@ -408,3 +408,51 @@ fn deleting_a_preset_recomputes_the_decks_that_fall_back_to_default() {
     col.remove_deck_config(same).unwrap();
     assert!(!col.has_pending_fsrs_recompute().unwrap());
 }
+
+/// Default's inputs again on `preset`, after its cards were computed with other parameters; the
+/// recompute this asks for is cancelled, so the marker stays.
+fn pending_return_to_default_inputs(col: &mut Collection, preset: DeckConfigId) {
+    let mut config = col.get_deck_config(preset).unwrap().unwrap();
+    config.inner.fsrs_params_6 = other_params();
+    col.update_deck_config(config.clone()).unwrap();
+    settle(col);
+    config.inner.fsrs_params_6 = DeckConfigInner::default().fsrs_params_6;
+    col.update_deck_config(config).unwrap();
+    let token = CancellationToken::new();
+    token.cancel();
+    let job = JobContext::new(token, |_| {});
+    let err = col.run_pending_fsrs_recompute(&job).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Interrupted);
+}
+
+/// A deck that leaves a preset whose recompute still waits takes that recompute with it, also
+/// when the preset it lands on has equal inputs.
+#[test]
+fn a_deck_leaving_a_preset_keeps_its_pending_recompute() {
+    for name in ["delete", "switch"] {
+        let mut col = col();
+        col.set_bool(BoolKey::Fsrs, true).unwrap();
+        let (deck, preset) = other_deck(&mut col);
+        let card = add_review_card(&mut col, deck);
+        let untouched = add_review_card(&mut col, DeckId(1));
+        pending_return_to_default_inputs(&mut col, preset);
+        let tuned = memory(&col, card).expect("state");
+
+        if name == "delete" {
+            col.remove_deck_config(preset).unwrap();
+        } else {
+            edit_deck(&mut col, deck, |d| d.config_id = DeckConfigId::DEFAULT);
+        }
+        settle(&mut col);
+        let now = memory(&col, card).expect("state");
+        assert_ne!(now, tuned, "{name}: still the old parameters' state");
+        assert!(!has_state(&col, untouched), "{name}: that deck only");
+        // What Default's parameters give.
+        col.recompute_memory_states(
+            crate::scheduler::fsrs::FsrsScope::of_decks(&[deck]),
+            &JobContext::none(),
+        )
+        .unwrap();
+        assert_eq!(memory(&col, card), Some(now), "{name}");
+    }
+}

@@ -146,3 +146,4 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `fsrs/inputs.rs`: `deck_fsrs_inputs()` before a save, `reschedule_changed_decks(before, job)` after. Compares as Anki update.rs:226-316. Rescheduling runs per scope (`reschedule_scope`), not only per preset.
 - Any new op that changes a deck's preset or retention must take the inputs first and call `mark_fsrs_recompute_if_changed`; its command must run `run_pending_fsrs_job`.
 - Screens save through `save_deck_edits` / `save_preferences_edits` (`edits::apply_edits!`): the macro names every field, so a new struct field fails to compile until it is listed.
+- Pending recompute: an op that takes a deck off a preset must also call `keep_fsrs_recompute_of_deck(deck, old_preset)`; the marker for a preset covers only the decks on it when the job runs.
