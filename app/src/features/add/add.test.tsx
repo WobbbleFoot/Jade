@@ -9,7 +9,7 @@ import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { untrustedFields } from "../editor/engine/__fixtures__/display-corpus";
 import { AddWindow, previewOrdinals } from "./AddWindow";
-import { type AddApi, STICKY_KEY, carryOver, pickDeck, plainLabel } from "./api";
+import { type AddApi, STICKY_KEY, type StickyMemory, carryOver, pickDeck, plainLabel } from "./api";
 
 // jsdom has no layout: ProseMirror's scroll-into-view asks for rects.
 beforeAll(() => {
@@ -189,6 +189,67 @@ describe("Add window", { timeout: 30_000 }, () => {
       "aria-pressed",
       "true",
     );
+  });
+
+  describe("a failed add with a pinned field (UNDO-RIGHT)", () => {
+    const pins = () => {
+      const all = store.config.get(STICKY_KEY) as Record<string, StickyMemory> | undefined;
+      return all?.["1700000000001"];
+    };
+    async function fillWithBackPinned() {
+      await findField("Front");
+      await userEvent.click(screen.getByRole("button", { name: "Keep Back after adding" }));
+      await waitFor(() => {
+        expect(pins()?.sticky).toEqual([false, true]);
+      });
+      await typeInto("Front", "la casa");
+      await typeInto("Back", "the house");
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+      });
+    }
+
+    it.each(["error", "throw"])(
+      "a failed add leaves the saved pins as they were (%s)",
+      async (how) => {
+        renderAdd({
+          api: withApi({
+            notesAdd: () =>
+              how === "throw"
+                ? Promise.reject(new Error("x"))
+                : Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } }),
+          }),
+        });
+        await fillWithBackPinned();
+        const before = structuredClone(pins());
+        await userEvent.click(screen.getByRole("button", { name: "Add" }));
+        await screen.findAllByText(/couldn’t be added/);
+        expect(pins()).toEqual(before);
+      },
+    );
+
+    it("a pin changed while a failing add is on its way stays changed", async () => {
+      let refuse = (): void => undefined;
+      renderAdd({
+        api: withApi({
+          notesAdd: () =>
+            new Promise((resolve) => {
+              refuse = () => {
+                resolve({ status: "error", error: { kind: "Db", message: "x" } });
+              };
+            }),
+        }),
+      });
+      await fillWithBackPinned();
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      await userEvent.click(screen.getByRole("button", { name: "Keep Front after adding" }));
+      await act(async () => {
+        refuse();
+        await Promise.resolve();
+      });
+      await screen.findAllByText(/couldn’t be added/);
+      expect(pins()?.sticky).toEqual([true, true]);
+    });
   });
 
   it("warns about duplicates with Show Duplicates", async () => {

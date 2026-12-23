@@ -5,6 +5,7 @@ import { ToastViewport } from "../../design/primitives";
 import { toast } from "../../design/primitives/toast-store";
 import { renderThemed } from "../../design/testing";
 import { commands, type OpOutput } from "../../ipc/bindings";
+import { changes, type MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import shipped from "../../platform/features.json";
 import type { BrowserApi } from "./api";
@@ -34,7 +35,7 @@ const containing = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]
 const op = <T,>(output: T) =>
   Promise.resolve({
     status: "ok" as const,
-    data: { output, changes: {}, op: "updateCard" } as unknown as OpOutput<T>,
+    data: { output, changes: changes("cards"), op: "updateCard" } as unknown as OpOutput<T>,
   });
 
 /** Mock backend with spies on every bulk command. */
@@ -88,8 +89,9 @@ async function withSelection(api: BrowserApi) {
   return grid;
 }
 
+let store: MockStore;
 beforeEach(() => {
-  installMockIpc("?dataset=typical");
+  store = installMockIpc("?dataset=typical");
   flags.sync = shipped.sync;
   flags.plugins = shipped.plugins;
 });
@@ -274,6 +276,43 @@ describe("bulk actions", { timeout: 30_000 }, () => {
       expect(s.collectionUndo).toHaveBeenCalled();
     });
     expect(screen.queryByText("Answers are undone from the main window.")).toBeNull();
+  });
+
+  describe("Find and Replace after another change (UNDO-RIGHT)", () => {
+    /** Flags the selection (the earlier change), then replaces `find` with "zz" in it. */
+    async function flagThenReplace(find: string) {
+      const grid = await withSelection(commands);
+      fireEvent.keyDown(grid, { key: "1", code: "Digit1", ctrlKey: true });
+      await screen.findByRole("button", { name: "Undo" });
+      act(() => {
+        toast.dismiss();
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Actions" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: /Find and Replace/ }));
+      const dialog = await screen.findByRole("dialog", { name: "Find and Replace" });
+      await userEvent.type(within(dialog).getByRole("textbox", { name: "Find" }), find);
+      await userEvent.type(within(dialog).getByRole("textbox", { name: "Replace with" }), "zz");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
+      return screen.findAllByText(/^Updated \d+ notes?$/);
+    }
+
+    it("offers no Undo when nothing matched: it would undo the flag", async () => {
+      const [said] = await flagThenReplace("no such text");
+      expect(said).toHaveTextContent("Updated 0 notes");
+      expect(store.undo.at(-1)).toBe("setFlag");
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    });
+
+    it("offers Undo when something was replaced, and it puts the text back", async () => {
+      const before = structuredClone(store.notes);
+      await flagThenReplace("a");
+      expect(store.notes).not.toEqual(before);
+      await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+      await waitFor(() => {
+        expect(store.notes).toEqual(before);
+      });
+      expect(store.undo.at(-1)).toBe("setFlag");
+    });
   });
 
   it("suspends with ⌘J and toggles mark with ⌘⇧K (notes via core conversion)", async () => {

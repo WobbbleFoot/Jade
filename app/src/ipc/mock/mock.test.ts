@@ -54,6 +54,49 @@ describe("mock backend", () => {
     expect(undone.status === "ok" && undone.data.op).toBe("addDeck");
   });
 
+  it("undo and redo put notes, cards and config back, as core does (UNDO-RIGHT)", async () => {
+    const store = installMockIpc();
+    const { notes, cards } = structuredClone({ notes: store.notes, cards: store.cards });
+    const first = notes[0];
+    if (!first) throw new Error("no notes in the mock");
+    await commands.configSetJson("k", 1);
+    await commands.notesAdd({ ...first, id: 0, fields: ["a", "b"] }, 1, ["Front", "Back"]);
+    expect(store.notes).toHaveLength(notes.length + 1);
+    const undone = await commands.collectionUndo(null);
+    expect(undone.status === "ok" && undone.data.op).toBe("addNote");
+    expect(store.notes).toEqual(notes);
+    expect(store.cards).toEqual(cards);
+    expect(store.config.get("k")).toBe(1);
+    await commands.collectionUndo(null);
+    expect(store.config.has("k")).toBe(false);
+    await commands.collectionRedo(null);
+    await commands.collectionRedo(null);
+    expect(store.config.get("k")).toBe(1);
+    expect(store.notes.at(-1)?.fields).toEqual(["a", "b"]);
+  });
+
+  it("an op that changes nothing adds no undo entry, as core does (UNDO-RIGHT)", async () => {
+    const store = installMockIpc();
+    await commands.configSetJson("k", 1);
+    const [note] = store.notes;
+    if (!note) throw new Error("no notes in the mock");
+    const names = store.notetypes.find((n) => n.id === note.notetypeId)?.fields ?? [];
+    const find = { search: "no such text", replacement: "", regex: false, matchCase: false };
+    const results = [
+      await commands.configSetJson("k", 1),
+      await commands.notesUpdate(
+        note,
+        names.map((f) => f.name),
+      ),
+      await commands.browserFindAndReplace({ ...find, noteIds: [note.id], fieldName: null }),
+      await commands.schedulerFilteredEmpty(999),
+      await commands.decksReparent([1], null),
+    ];
+    for (const r of results)
+      expect(r.status === "ok" && Object.values(r.data.changes).some(Boolean)).toBe(false);
+    expect(store.undo).toEqual(["updateConfig"]);
+  });
+
   it("study queue cards carry states and button intervals", async () => {
     installMockIpc();
     await commands.decksSetCurrent(1002);
