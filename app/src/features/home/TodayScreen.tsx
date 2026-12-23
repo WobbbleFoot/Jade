@@ -327,12 +327,18 @@ export function TodayScreen({
           ),
           side: longView && (
             <div data-long-view="" className={LONG_VIEW}>
-              {load.streak > 0 && (
+              {load.streak > 0 ? (
                 <p className="flex flex-wrap items-baseline gap-x-2">
                   <span className="text-display text-label tabular-nums">
                     {STRINGS.count(load.streak)}
                   </span>
                   <span className="text-ui text-label-2">{STRINGS.streak.label}</span>
+                </p>
+              ) : (
+                // No streak, no words (§5.1). Its line stays, so the map lands where the loading
+                // screen held it and the tiles below don't move.
+                <p aria-hidden="true" className="invisible text-display">
+                  {"\u00a0"}
                 </p>
               )}
               {load.graphs && (

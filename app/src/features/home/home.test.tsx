@@ -356,6 +356,14 @@ describe("Today screen", () => {
     setup({ api: { ...commands, statsStudyStreak: () => ok({ days: 0 }) } });
     await tiles();
     expect(screen.queryByText("day streak")).not.toBeInTheDocument();
+    // Its line stays, empty and unseen, so the map lands where the loading screen held it.
+    const hero = screen.getByRole("region", { name: "Today’s summary" });
+    const line = hero.querySelector("[data-long-view]")?.firstElementChild;
+    expect(line).toHaveAttribute("aria-hidden", "true");
+    expect(line).toHaveClass("invisible", "text-display");
+    expect(line?.nextElementSibling).toContainElement(
+      within(hero).getByRole("group", { name: "Last 12 weeks" }),
+    );
   });
 
   it("says everything is studied, with no Study All, when nothing is due", async () => {
