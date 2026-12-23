@@ -167,7 +167,11 @@ export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]
       const i = queue.findIndex((c) => c.card.id === answer.cardId);
       const [card] = i >= 0 ? queue.splice(i, 1) : [];
       if (card && answer.rating === "again") queue.push({ ...card, kind: "learning" });
-      return Promise.resolve({ leeched: leeches.has(answer.cardId) });
+      // Undo steps never repeat; the n-th saved answer's is 100 + n.
+      return Promise.resolve({
+        leeched: leeches.has(answer.cardId),
+        undoStep: 100 + answers.length,
+      });
     },
   };
   return { api, queue, answers, calls, leeches, edited, dayLearning, typeCards, compared };
