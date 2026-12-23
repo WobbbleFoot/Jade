@@ -954,7 +954,7 @@ function useCardKeepsKeys(
         if (!typing || e.key === "Tab" || !frame.current) return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        frame.current?.focusTypeBox();
+        frame.current.focusTypeBox();
       },
       opts,
     );

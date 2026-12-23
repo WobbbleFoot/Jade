@@ -519,10 +519,10 @@ export function createFrameRuntime({
 
   /**
    * Which of the app's keys that work even in the type-answer box this is: Mod+B (Browse), Mod+F
-   * (Find) or a bare F5 (Replay Audio). Letters as in the app's `eventKey` (platform/shortcuts.ts), which the frame may
-   * not import: a Latin letter counts as itself, anything else by its place on the keyboard. The
-   * host decides again what a key may do (`frameActionForKey`). Comparisons only: a card script may
-   * have replaced the methods of strings and regular expressions (T1).
+   * (Find) or a bare F5 (Replay Audio). Letters as in the app's `eventKey` (platform/shortcuts.ts),
+   * which the frame may not import: a Latin letter counts as itself, anything else by its place on
+   * the keyboard. The host decides again what a key may do (`frameActionForKey`). Comparisons only:
+   * a card script may have replaced the methods of strings and regular expressions (T1).
    */
   function appChord(k: NativeKey): "B" | "F" | "F5" | null {
     const mac = current?.platform === "mac";

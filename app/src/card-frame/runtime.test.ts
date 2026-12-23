@@ -976,7 +976,11 @@ describe("frame runtime", () => {
         el.dispatchEvent(e);
         return e;
       };
-      const el = (id: string) => document.getElementById(id) as HTMLElement;
+      const el = (id: string) => {
+        const found = document.getElementById(id);
+        if (!found) throw new Error(`no #${id}`);
+        return found;
+      };
       const point = (at: Element) =>
         at.dispatchEvent(new Event("pointerdown", { bubbles: true, composed: true }));
 
