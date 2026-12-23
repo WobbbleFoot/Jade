@@ -581,7 +581,15 @@ mod tests {
         let basic = col.stock_notetype(StockNotetypeKind::Basic).unwrap().name;
         let basic = col.get_notetype_by_name(&basic).unwrap().unwrap().id;
         let mut note = col.new_note(basic).unwrap();
-        for name in ["Q#1.png", "50%.png", "a b.png", "é #2 100%.png", "it's.png"] {
+        for name in [
+            "Q#1.png",
+            "50%.png",
+            "5%é.png",
+            "100%",
+            "a b.png",
+            "é #2 100%.png",
+            "it's.png",
+        ] {
             note.fields[0] = format!("<img src=\"{name}\">");
             let html = col
                 .render_note_preview(&note, 0, RenderOptions::default())

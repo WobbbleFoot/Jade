@@ -14,9 +14,12 @@ const MEDIA_TAGS: [&str; 5] = ["img", "audio", "video", "object", "source"];
 /// applies (`qt/aqt/main.py:640-643`). Fields keep the plain name.
 ///
 /// Attributes are read as a browser reads them, in one pass, instead of with Anki's pattern.
-/// Three differences, each a name that would otherwise not show or a text that would change: a
-/// `%` that starts no escape is encoded too (`50%.png`), the `#` of a character reference
-/// (`&#39;`) is not, and the same text elsewhere in the tag (a description) stays.
+/// Three differences, each a name that would otherwise not show or a text that would change: the
+/// `#` of a character reference (`&#39;`) stays, so does the same text elsewhere in the tag (a
+/// description), and the tag's own `src` counts also after a `data-src`.
+///
+/// Scripts that build tags pass through here as in Anki, so nothing more may be encoded: a `%`
+/// is an operator there. The media protocol takes a `%` that starts no escape as written.
 pub(crate) fn encode_media_paths(html: &str) -> Cow<'_, str> {
     replace_spans(html, unencoded_paths(html), encode)
 }
@@ -26,6 +29,8 @@ fn unencoded_paths(html: &str) -> impl Iterator<Item = (Range<usize>, &str)> {
     let mut at = 0;
     // Whether `at` is inside a media tag, between two attributes.
     let mut in_tag = false;
+    // Whether the tag has had an attribute that Anki's pattern matches: it stops at the first.
+    let mut had_path = false;
     std::iter::from_fn(move || {
         loop {
             if !in_tag {
@@ -38,23 +43,51 @@ fn unencoded_paths(html: &str) -> impl Iterator<Item = (Range<usize>, &str)> {
                 }
                 at = html.len() - rest.len();
                 in_tag = true;
+                had_path = false;
             }
             let Some(attribute) = next_attribute(html, at)? else {
                 in_tag = false;
                 continue;
             };
             at = attribute.end;
+            let names_a_file = match attribute.name {
+                Name::Path => true,
+                Name::CustomPath => !had_path,
+                Name::Other => continue,
+            };
+            had_path = true;
             let path = &html[attribute.value.clone()];
-            if attribute.names_a_file && !is_remote(path) && needs_encoding(path) {
+            if names_a_file && !is_remote(path) && needs_encoding(path) {
                 return Some((attribute.value, path));
             }
         }
     })
 }
 
+enum Name {
+    /// `src` or `data`.
+    Path,
+    /// A name that ends in one of them as a word, such as `data-src`, which a script may read.
+    CustomPath,
+    Other,
+}
+
+/// What Anki's `\b(?:src|data)\b=` makes of an attribute name.
+fn kind_of(name: &str) -> Name {
+    let before = ["src", "data"].iter().find_map(|word| {
+        let (before, last) = name.split_at_checked(name.len().checked_sub(word.len())?)?;
+        last.eq_ignore_ascii_case(word).then_some(before)
+    });
+    match before.map(|before| before.chars().next_back()) {
+        Some(None) => Name::Path,
+        Some(Some(c)) if !c.is_alphanumeric() && c != '_' => Name::CustomPath,
+        _ => Name::Other,
+    }
+}
+
 struct Attribute {
-    /// The name is `src` or `data`.
-    names_a_file: bool,
+    /// [`Name::Other`] if it has no value.
+    name: Name,
     value: Range<usize>,
     /// Just after the value and its closing quote.
     end: usize,
@@ -76,11 +109,10 @@ fn next_attribute(html: &str, at: usize) -> Option<Option<Attribute>> {
     let first = html[start..].chars().next()?.len_utf8();
     let name_end = start + first + html[start + first..].find(|c: char| !in_name(c))?;
     let name = &html[start..name_end];
-    let names_a_file = name.eq_ignore_ascii_case("src") || name.eq_ignore_ascii_case("data");
     let equals = skip_space(name_end)?;
     if !html[equals..].starts_with('=') {
         return Some(Some(Attribute {
-            names_a_file: false,
+            name: Name::Other,
             value: name_end..name_end,
             end: name_end,
         }));
@@ -101,7 +133,7 @@ fn next_attribute(html: &str, at: usize) -> Option<Option<Attribute>> {
         }
     };
     Some(Some(Attribute {
-        names_a_file,
+        name: kind_of(name),
         value,
         end,
     }))
@@ -114,15 +146,12 @@ fn is_remote(path: &str) -> bool {
         .any(|scheme| strip_word(path, scheme).is_some())
 }
 
-/// Whether the ASCII byte at `i` is encoded. Anki's `FRAGMENT_QUERY_UNION` and the two rules of
-/// [`encode_media_paths`]. Other characters stay: the web view encodes them itself.
+/// Whether the ASCII byte at `i` is encoded. Anki's `FRAGMENT_QUERY_UNION`, except the `#` of a
+/// character reference. Other characters stay: the web view encodes them itself.
 fn is_encoded(path: &[u8], i: usize) -> bool {
     match path[i] {
         b' ' | b'"' | b'<' | b'>' | b'`' => true,
         b'#' => !(i > 0 && path[i - 1] == b'&' && is_numeric_reference(&path[i + 1..])),
-        b'%' => !path
-            .get(i + 1..i + 3)
-            .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit)),
         c => c.is_ascii_control(),
     }
 }
@@ -140,7 +169,7 @@ fn needs_encoding(path: &str) -> bool {
     let bytes = path.as_bytes();
     // An embedded picture (`data:`) is a long value with nothing to encode: rule out whole blocks
     // first, without a branch per byte.
-    const MAY_NEED: [u8; 7] = [b'"', b'#', b'%', b'<', b'>', b'`', 0x7f];
+    const MAY_NEED: [u8; 6] = [b'"', b'#', b'<', b'>', b'`', 0x7f];
     let may_need = |&b: &u8| {
         MAY_NEED
             .iter()

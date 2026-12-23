@@ -17,6 +17,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Gate run (quick) can take >3 min on a cold build; run it in the background.
 - `text/spans.rs` (MEDIA-NAMES): linear scanners for `opener … closer` spans (HTML, AV, LaTeX); a regex with a lazy `.*?closer` next to other alternatives is quadratic on unclosed openers, so don't add one on a render path. Tests compare each scanner with Anki's pattern over all short texts (`text::tests::texts_of`).
 - `text::encode_media_paths` runs only in the public render functions (`template::for_display`). Text made from a card (browser cells) uses `render_card_text`; `RenderOptions.browser` is no signal for that, because the browser's preview pane sets it too.
+- `encode_media_paths` also runs over card scripts that build tags, as in Anki: never encode a character Anki doesn't (a `%` is JavaScript's modulo). Make the media protocol lenient instead.
 - New `pub` items fail gate G5 without a CCR — keep helpers pub(crate)/private.
 
 - Parser quirks are Anki's on purpose: unclosed `{{`/`<!--` = text; `{{#}}` = field `#`; parts around `:` not trimmed (`{{ text : F }}` key is " F"). Empty keys always parse (`{{}}`, `{{ }}`, `{{tts en_US:}}`), as in Anki; the parser never returns EmptyKey (master, P02.02 rev 1).

@@ -1,11 +1,11 @@
 # Report MEDIA-NAMES: media names on cards, and linear scans
-**Agent:** templates · **Branch:** agent/templates/MEDIA-NAMES · **Base:** lane/base-study cbb2dfa1 · **Status:** DONE
+**Agent:** templates · **Branch:** agent/templates/MEDIA-NAMES, fix round on agent/templates/MEDIA-NAMES-FIX1 · **Base:** lane/base-study cbb2dfa1 · **Status:** DONE
 
 ## Findings
 | Finding | Verdict | Red (before) | Green (after) | Anki |
 |---|---|---|---|---|
 | 56: a sound with `]` (or NBSP) in its name | proven | `song[1].mp3` was stored as is, so its tag read back as `song[1` | stored as `song1.mp3`; the tag reads back as the stored file | `rslib/src/media/files.rs:74-81, 105-113` |
-| 57: pictures with `#` or `%` | proven, on all four render paths | `<img src="Q#1.png">` reached the web view as written | `Q%231.png`, `50%25.png`; the resolved URL names the stored file | `rslib/src/text.rs:546-600`, `qt/aqt/main.py:640-643` |
+| 57: pictures with `#` or `%` | proven, on all four render paths | `<img src="Q#1.png">` reached the web view as written | `Q%231.png`; `50%.png` as written, read by the media protocol; the resolved URL names the stored file | `rslib/src/text.rs:546-600`, `qt/aqt/main.py:640-643` |
 | C11 and the LaTeX scan | proven at 1 MB (debug build) | speech 38 s, comment 37 s, style 36 s, script 30 s, LaTeX 27 s, math 91 s | all under 1 s (0.03 s to 0.8 s) | same results on normal input: `rslib/src/text.rs:81-90`, `rslib/src/latex.rs:14-25` |
 
 ## What changed
@@ -14,11 +14,19 @@
 - C11: scanners in `text/spans.rs` replace the HTML, AV and LaTeX patterns; the MathJax tokenizer remembers a missing closer.
 
 ## Differences from Anki in 57 (ANALYSIS §15)
-- A `%` that starts no escape becomes `%25`. Jade's media protocol refuses a broken escape; Anki's server file is not in anki-ref.
+- A tag's own `src` is encoded also after a `data-src`; Anki stops at the first of them.
 - The `#` of a character reference (`&#39;`) is left alone, and only the attribute value changes; Anki also rewrites the same text in `alt`.
 - As in Anki, a file whose real name holds an escape (`a%20b.png`) is asked for as `a b.png` and does not show.
 
+## Fix round (review of c9773e90): both findings right
+- `%` in card scripts: `pics[n%3]` in a built tag became `pics[n%253]`. The `%` rule is gone (Anki's set has none, `rslib/src/text.rs:550-556`), which covers inline handlers as well as `<script>`. `http_util::percent_decode` (also used by the plugin protocol, whose path check still refuses `%`) keeps a `%` that starts no escape, as Anki's decoder does (`text.rs:565-570`).
+- `data-src`: encoded when it is the first `src`/`data` of the tag (`text.rs:122-123`). The new tests compare with Anki's own pattern.
+- Red: `text::tests::{a_script_that_builds_…, a_media_path_in_a_custom_attribute_…, media_paths_are_encoded_as_anki_does}`, `card_tests::media_paths_are_encoded_wherever_…`, `http_util::tests::decodes_percent_escapes`; with only the core fixed, `a_card_picture_is_served_whatever_its_name` as well. Green: 768 `jade-core` unit tests (the same modules), 80 `jade-app` tests (protocols, media, render), clippy on both crates (all targets), `cargo fmt --check`.
+- Not timed: the pass now does one check less per byte, plus one comparison of the last letters of each attribute name in a media tag.
+- Not checked on a real web view: how WebKit on macOS hands over a URL with a bare `%`. By the URL standard and in the `url` crate it stays.
+
 ## Existing tests changed
+- `http_util::tests::decodes_percent_escapes`: `bad%2` and `bad%zz` decode to themselves (was `None`). Anki `rslib/src/text.rs:565-570`: `percent_decode_str` keeps a `%` that starts no escape.
 - `image_occlusion::tests::rendering_snapshot_has_frame_data_attributes`: expects `heart%20&amp;%20lungs.png` (was unencoded). Anki `rslib/src/text.rs:546-563` encodes the space.
 
 ## Tests added
