@@ -434,7 +434,8 @@ describe("bulk actions", { timeout: 30_000 }, () => {
     const dialog = await screen.findByRole("dialog", { name: "Add Tags" });
     const box = within(dialog).getByRole("textbox", { name: /Tags/ });
     await userEvent.type(box, "verb");
-    expect(fireEvent.keyDown(box, { key: "f", code: "KeyF", ctrlKey: true })).toBe(true);
+    // Taken all the same, or WebView2 opens its own Find bar (KEYS-FOLLOWUP).
+    expect(fireEvent.keyDown(box, { key: "f", code: "KeyF", ctrlKey: true })).toBe(false);
     expect(box).toHaveFocus();
     expect(fireEvent.keyDown(box, { key: "t", code: "KeyT", ctrlKey: true, altKey: true })).toBe(
       true,
@@ -451,6 +452,21 @@ describe("bulk actions", { timeout: 30_000 }, () => {
     expect(screen.getByRole("combobox", { name: "Search cards" })).toHaveFocus();
     fireEvent.keyDown(grid, { key: "t", code: "KeyT", ctrlKey: true, altKey: true });
     expect(await screen.findByRole("grid", { name: "Notes" })).toBeInTheDocument();
+  });
+
+  it("Ctrl+F reaches the search box where the layout types no Latin letter (KEYS-FOLLOWUP)", async () => {
+    const { api } = spies();
+    const grid = await withSelection(api);
+    const search = screen.getByRole("combobox", { name: "Search cards" });
+    // Dvorak's F key types u: another chord.
+    expect(fireEvent.keyDown(grid, { key: "u", code: "KeyF", ctrlKey: true })).toBe(true);
+    expect(search).not.toHaveFocus();
+    // Russian, then Greek.
+    for (const key of ["а", "φ"]) {
+      grid.focus();
+      expect(fireEvent.keyDown(grid, { key, code: "KeyF", ctrlKey: true })).toBe(false);
+      expect(search).toHaveFocus();
+    }
   });
 
   it("a key something in the window already took is not a bulk action too (KEYS-GUARD)", async () => {

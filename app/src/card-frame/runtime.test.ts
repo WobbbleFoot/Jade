@@ -1242,7 +1242,14 @@ describe("frame runtime", () => {
       setTrusted(true);
       const others: KeyboardEventInit[] = [
         { key: "b", code: "KeyB" },
-        { key: "1", code: "Digit1", ctrlKey: true },
+        { key: "1", code: "Digit1" },
+        { key: "8", code: "Digit8", ctrlKey: true },
+        { key: "0", code: "Digit0", ctrlKey: true },
+        { key: "!", code: "Digit1", ctrlKey: true, shiftKey: true },
+        { key: "1", code: "Digit1", ctrlKey: true, altKey: true },
+        // The numpad's 1 without Num Lock: to the end of the text.
+        { key: "End", code: "Numpad1", ctrlKey: true },
+        { key: "y", code: "KeyY", ctrlKey: true },
         { key: "Backspace", code: "Backspace", ctrlKey: true },
         { key: "z", code: "KeyZ", ctrlKey: true },
         { key: "x", code: "KeyB", ctrlKey: true },
@@ -1258,6 +1265,27 @@ describe("frame runtime", () => {
       expect(keys).toEqual([]);
       press({ key: "и", code: "KeyB", ctrlKey: true });
       expect(keys).toHaveLength(1);
+    });
+
+    it("a real flag chord leaves the box too, a scripted one does not (KEYS-FOLLOWUP)", () => {
+      const { press, keys, posted, setTrusted } = box();
+      const flags = ["1", "2", "3", "4", "5", "6", "7"].map((key) => ({
+        key,
+        code: `Digit${key}`,
+        ctrlKey: true,
+      }));
+      for (const init of flags) press(init);
+      expect(keys).toEqual([]);
+      setTrusted(true);
+      for (const init of flags) expect(press(init).defaultPrevented).toBe(false);
+      expect(keys).toMatchObject(flags);
+      // French AZERTY, and the numpad with Num Lock.
+      press({ key: "&", code: "Digit1", ctrlKey: true });
+      press({ key: "1", code: "Numpad1", ctrlKey: true });
+      expect(keys).toHaveLength(9);
+      press(flags[0] ?? {}, "other");
+      expect(keys).toHaveLength(9);
+      expect(posted.filter((m) => m.type === "key")).toEqual([]);
     });
 
     it("macOS: Command, not Control (that moves the caret)", () => {

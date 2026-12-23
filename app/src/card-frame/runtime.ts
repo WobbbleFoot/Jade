@@ -594,12 +594,13 @@ export function createFrameRuntime({
 
   /**
    * Which of the app's keys that work even in the type-answer box this is: Mod+B (Browse), Mod+F
-   * (Find) or a bare F5 (Replay Audio). Letters as in the app's `eventKey` (platform/shortcuts.ts),
-   * which the frame may not import: a Latin letter counts as itself, anything else by its place on
-   * the keyboard. The host decides again what a key may do (`frameActionForKey`). Comparisons only:
-   * a card script may have replaced the methods of strings and regular expressions (T1).
+   * (Find), a flag's (Mod+1 to Mod+7) or a bare F5 (Replay Audio). Letters as in the app's
+   * `eventKey` (platform/shortcuts.ts), which the frame may not import: a Latin letter counts as
+   * itself, anything else by its place on the keyboard. The host decides again what a key may do
+   * (`frameActionForKey`). Comparisons only: a card script may have replaced the methods of strings
+   * and regular expressions (T1).
    */
-  function appChord(k: NativeKey): "B" | "F" | "F5" | null {
+  function appChord(k: NativeKey): "B" | "F" | "F5" | "flag" | null {
     const mac = current?.platform === "mac";
     const mod = mac ? k.metaKey : k.ctrlKey;
     const other = mac ? k.ctrlKey : k.metaKey;
@@ -609,7 +610,13 @@ export function createFrameRuntime({
       k.key.length === 1 && ((k.key >= "a" && k.key <= "z") || (k.key >= "A" && k.key <= "Z"));
     const is = (lower: string, upper: string, code: string) =>
       latin ? k.key === lower || k.key === upper : k.code === code;
-    return is("b", "B", "KeyB") ? "B" : is("f", "F", "KeyF") ? "F" : null;
+    if (is("b", "B", "KeyB")) return "B";
+    if (is("f", "F", "KeyF")) return "F";
+    if (latin) return null;
+    // The digit typed, or its place in the row; never the numpad's place (End without Num Lock).
+    const typed = k.key.length === 1 && k.key >= "1" && k.key <= "7";
+    const placed = k.code.length === 6 && k.code >= "Digit1" && k.code <= "Digit7";
+    return typed || placed ? "flag" : null;
   }
 
   /**
