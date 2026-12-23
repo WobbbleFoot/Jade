@@ -81,6 +81,30 @@ describe("detail tabs look (AW-WORK-d2)", () => {
     ).toBeNull();
   });
 
+  it("Fields: only the selected row carries the hook forced colours draw its edge on (P15.06)", async () => {
+    renderThemed(<NotetypesManager />);
+    const list = await screen.findByRole("list", { name: "Fields" });
+    const marked = () =>
+      within(list)
+        .getAllByRole("listitem")
+        .map((row) => row.hasAttribute("data-selected"));
+    expect(marked().slice(0, 2)).toEqual([true, false]);
+    const [, second] = within(list).getAllByRole("textbox");
+    if (!second) throw new Error("no second field");
+    await userEvent.click(second);
+    await waitFor(() => {
+      expect(marked().slice(0, 2)).toEqual([false, true]);
+    });
+  });
+
+  it("Fields: the row's grip and buttons are icons, not typed characters (§2.6, P15.06)", async () => {
+    renderThemed(<NotetypesManager />);
+    const list = await screen.findByRole("list", { name: "Fields" });
+    expect(list.textContent).not.toMatch(/[⠿↑↓✕]/);
+    for (const button of within(list).getAllByRole("button"))
+      expect(button.querySelector("svg")).not.toBeNull();
+  });
+
   it("Options uses the new type only", async () => {
     renderThemed(<NotetypesManager />);
     await userEvent.click(await screen.findByRole("tab", { name: "Options" }));

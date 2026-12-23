@@ -77,6 +77,7 @@ impl Collection {
                 output: 0,
                 changes: Default::default(),
                 op: Op::UpdateMemoryStates,
+                undo_step: None,
             });
         }
         self.transact(Op::UpdateMemoryStates, |col| {

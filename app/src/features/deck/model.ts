@@ -49,11 +49,15 @@ export function isEmptyDeck(node: DeckTreeNodeWithCounts): boolean {
   return node.totalCards === 0;
 }
 
-/** The next `days` days of the forecast as a dense array (missing days are 0). */
+/**
+ * The next `days` days of the forecast as a dense array (missing days are 0). Overdue cards (days
+ * before today) are part of today's work, so they count under today.
+ */
 export function comingUp(futureDue: readonly DayCount[], days = 7): number[] {
   const out = Array.from({ length: days }, () => 0);
   for (const d of futureDue) {
-    if (d.day >= 0 && d.day < days) out[d.day] = (out[d.day] ?? 0) + d.count;
+    const day = Math.max(0, d.day);
+    if (day < days) out[day] = (out[day] ?? 0) + d.count;
   }
   return out;
 }

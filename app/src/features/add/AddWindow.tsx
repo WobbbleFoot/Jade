@@ -15,7 +15,8 @@ import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { toast } from "../../design/primitives/toast-store";
 import { useAppearance } from "../../design/theme";
 import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
-import { isRefusedOp, refuseOpFor, showAnswerRefused } from "../../app-frame/undo-refusal";
+import { toastOp } from "../../ipc/undo-offer";
+import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
 import { currentWindowKind } from "../../platform";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
@@ -173,26 +174,33 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
       toast.show({ title: STRINGS.addFailed, kind: "error" });
       return;
     }
-    const id = r.data;
-    toast.show({
-      title: STRINGS.added,
-      kind: "success",
-      action: onEdit
-        ? {
-            label: STRINGS.edit,
-            onAction: () => {
-              onEdit(id);
-            },
-          }
-        : {
-            label: STRINGS.undo,
-            onAction: () => {
-              void api.collectionUndo(refuseOpFor(currentWindowKind() !== "main")).then((r) => {
-                if (r.status === "error" && isRefusedOp(r.error)) showAnswerRefused();
-              });
-            },
+    if (onEdit) {
+      const id = r.data.output;
+      toast.show({
+        title: STRINGS.added,
+        kind: "success",
+        action: {
+          label: STRINGS.edit,
+          onAction: () => {
+            onEdit(id);
           },
-    });
+        },
+      });
+    } else {
+      toastOp(
+        r.data,
+        STRINGS.added,
+        {
+          label: STRINGS.undo,
+          onUndo: (step) => {
+            void api.collectionUndo(refuseOpFor(currentWindowKind() !== "main"), step).then((r) => {
+              if (r.status === "error") showUndoRefused(r.error);
+            });
+          },
+        },
+        { kind: "success" },
+      );
+    }
     // Focus returns to the first non-sticky field (DESIGN_SYSTEM §5.4).
     const next = sticky.findIndex((s) => !s);
     setFocusField(next < 0 ? 0 : next);

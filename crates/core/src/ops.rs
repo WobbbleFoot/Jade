@@ -164,6 +164,9 @@ pub struct OpOutput<T> {
     pub changes: OpChanges,
     /// The op that ran (for undo toasts).
     pub op: Op,
+    /// The number of the undo entry this op left, or `None` when it left none of its own (nothing
+    /// changed, not undoable, an undo, or part of an outer op). See `Collection::undo_refusing`.
+    pub undo_step: Option<u32>,
 }
 
 impl<T> OpOutput<T> {
@@ -173,6 +176,7 @@ impl<T> OpOutput<T> {
             output: f(self.output),
             changes: self.changes,
             op: self.op,
+            undo_step: self.undo_step,
         }
     }
 }

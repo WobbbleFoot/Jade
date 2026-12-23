@@ -74,7 +74,7 @@ describe("Add window with the Image Occlusion note type", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
 
-    const input = screen.getByLabelText("Choose image…", { selector: "input" });
+    const input = screen.getByLabelText("Choose Image…", { selector: "input" });
     await userEvent.upload(
       input,
       new File([new Uint8Array([1, 2, 3])], "cat.png", { type: "image/png" }),

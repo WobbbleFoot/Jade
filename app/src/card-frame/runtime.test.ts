@@ -304,6 +304,50 @@ describe("frame runtime", () => {
     ]);
   });
 
+  // CARD-MEDIA-BASE: with the media base set, the browser would take `#x` to another document.
+  describe("# links stay in the card", () => {
+    /** Renders `html`, clicks its first link and reports what scrolled. */
+    function click(html: string) {
+      const { render, posted } = setup();
+      const scrolled: string[] = [];
+      // jsdom has no layout, so neither call exists there.
+      Element.prototype.scrollIntoView = function (this: Element) {
+        scrolled.push(this.id || (this.getAttribute("name") ?? ""));
+      };
+      vi.spyOn(window, "scrollTo").mockImplementation(() => scrolled.push("(top)"));
+      render({ html });
+      const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+      document.querySelector("a")?.dispatchEvent(ev);
+      vi.restoreAllMocks();
+      return { ev, scrolled, links: posted.filter((m) => m.type === "link:open") };
+    }
+
+    it.each([
+      ["#notes", '<p id="notes">n</p>', ["notes"]],
+      ["#old", '<a name="old">n</a>', ["old"]],
+      ["#caf%C3%A9", '<p id="café">n</p>', ["café"]],
+      ["#100%", '<p id="100%">n</p>', ["100%"]],
+      ["#", "", ["(top)"]],
+      ["#top", "", ["(top)"]],
+      ["#top", '<p id="top">n</p>', ["top"]],
+      ["#missing", "", []],
+    ])("%s with %s scrolls to %j", (href, rest, expected) => {
+      const { ev, scrolled, links } = click(`<a href="${href}"><b>go</b></a>${rest}`);
+      expect(ev.defaultPrevented).toBe(true);
+      expect(scrolled).toEqual(expected);
+      expect(links).toEqual([]);
+    });
+
+    it("runs the card's own onclick first, and leaves a click it cancelled alone", () => {
+      const { ev, scrolled } = click(
+        `<a href="#n" onclick="this.id = 'ran'; return false">go</a><p id="n">n</p>`,
+      );
+      expect(document.querySelector("a")?.id).toBe("ran");
+      expect(ev.defaultPrevented).toBe(true);
+      expect(scrolled).toEqual([]);
+    });
+  });
+
   it("posts the type-in answer on input and on Enter", () => {
     const { render, posted } = setup();
     render({ html: '<input id="typeans">' });

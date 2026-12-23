@@ -141,6 +141,61 @@ describe("Deck options", { timeout: 20_000 }, () => {
     });
   });
 
+  it("a held Enter on Save opens nothing: focus goes to the heading (P15.06)", async () => {
+    const deck = await firstDeck();
+    renderThemed(<DeckOptions deckId={deck.id} />);
+    await userEvent.click(
+      await screen.findByRole("switch", { name: /Hide other new cards of the same note/ }),
+    );
+    const save = screen.getByRole("button", { name: "Save" });
+    save.focus();
+    await userEvent.keyboard("{Enter>4}");
+    await waitFor(() => {
+      expect(save).toHaveAttribute("disabled");
+    });
+    // The key is still down when the save has landed.
+    await userEvent.keyboard("{Enter>4/}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  });
+
+  it("Save keeps focus while the due dates update, then hands it on once (P15.06)", async () => {
+    let finish: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const reschedule = vi.fn(async (...args: Parameters<OptionsApi["schedulerFsrsReschedule"]>) => {
+      await held;
+      return commands.schedulerFsrsReschedule(...args);
+    });
+    const deck = await firstDeck();
+    renderThemed(
+      <DeckOptions
+        deckId={deck.id}
+        today={TODAY}
+        api={withApi({ schedulerFsrsReschedule: reschedule })}
+      />,
+    );
+    await userEvent.click(await screen.findByRole("switch", { name: "Update due dates to match" }));
+    (await screen.findByRole("slider", { name: "How much you want to remember" })).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    const save = screen.getByRole("button", { name: "Save" });
+    save.focus();
+    await userEvent.keyboard("{Enter>4}");
+    await waitFor(() => {
+      expect(reschedule).toHaveBeenCalled();
+    });
+    expect(save).toHaveFocus();
+    // Still focusable: a really disabled button would lose focus in a browser.
+    expect(save).not.toHaveAttribute("disabled");
+    await userEvent.keyboard("{Enter>4/}");
+    finish();
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+    });
+    expect(reschedule).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps edits and explains a failed save", async () => {
     const deck = await firstDeck();
     renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksConfigUpdate: fail })} />);

@@ -8,7 +8,7 @@
   "cardInfo.chart.xLabel": "Review",
   "cardInfo.error.body": "Try again. Your collection wasn’t changed.",
   "cardInfo.error.notFound": "This card no longer exists. It may have been deleted.",
-  "cardInfo.error.retry": "Try again",
+  "cardInfo.error.retry": "Try Again",
   "cardInfo.error.title": "Couldn’t load this card",
   "cardInfo.facts.added": "Added",
   "cardInfo.facts.averageTime": "Average time",

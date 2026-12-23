@@ -6,6 +6,7 @@ import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
 import type { commands, OpOutput } from "../../ipc/bindings";
+import { changes, NO_CHANGES } from "../../ipc/mock/base";
 import { createCommandBus } from "../../platform";
 import type { ReviewerActionsApi } from "./actions";
 import { Reviewer } from "./Reviewer";
@@ -13,10 +14,12 @@ import { CardTimer } from "./ReviewerActions";
 import { StudySession } from "./session";
 import { fakeApi, fakeCard } from "./test-fixtures";
 
+const NOT_LATEST = "Something newer was done since. To undo, use Edit > Undo.";
+
 const out = <T,>(output: T, op: OpOutput<T>["op"] = "bury") =>
   Promise.resolve({
     status: "ok" as const,
-    data: { output, op, changes: {} as OpOutput<T>["changes"] },
+    data: { output, op, changes: changes("cards"), undoStep: 7 },
   });
 
 function fakeActions() {
@@ -105,6 +108,44 @@ describe("Reviewer actions", () => {
       expect(t.calls).toContain("undo");
     });
     expect((await screen.findAllByText("Undid Bury")).length).toBeGreaterThan(0);
+  });
+
+  it("offers no Undo when the action changed nothing (UNDO-RIGHT)", async () => {
+    const t = await mount();
+    t.api.schedulerBuryOrSuspend = () =>
+      Promise.resolve({
+        status: "ok",
+        data: { output: 0, op: "bury", changes: { ...NO_CHANGES }, undoStep: null },
+      });
+    act(() => {
+      t.bus.dispatch("buryCard", "keyboard");
+    });
+    expect((await screen.findAllByText("Card buried until tomorrow")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("the toast's Undo asks for its own entry and says so when something newer was done (UNDO-STEP)", async () => {
+    const t = await mount();
+    const undo = vi.fn<ReviewerActionsApi["collectionUndo"]>(() =>
+      Promise.resolve({
+        status: "error",
+        error: { kind: "Conflict", message: "x", details: { reason: "notLatest" } },
+      }),
+    );
+    t.api.collectionUndo = undo;
+    act(() => {
+      t.bus.dispatch("flagRed", "keyboard");
+    });
+    await t.user.click(await screen.findByRole("button", { name: "Undo" }));
+    expect((await screen.findAllByText(NOT_LATEST)).length).toBeGreaterThan(0);
+    expect(undo).toHaveBeenCalledExactlyOnceWith(null, 7);
+    // The reviewer's own Undo (Z, Edit > Undo, the chip) takes the newest change, whatever it is.
+    act(() => {
+      t.bus.dispatch("undo", "keyboard");
+    });
+    await waitFor(() => {
+      expect(undo).toHaveBeenLastCalledWith(null, null);
+    });
   });
 
   it("covers flag, mark, bury/suspend note and delete", async () => {
@@ -396,7 +437,7 @@ describe("the undo chip (§5.3 Undo)", () => {
     await wait(0);
     expect(t.session.getSnapshot().phase).toBe("error");
     await focusChipAndExpire();
-    expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Try Again" })).toHaveFocus();
   });
 
   it("an Undo of an answer is no longer counted by the session bar; Redo counts it again", async () => {
@@ -658,7 +699,7 @@ describe("the undo chip (§5.3 Undo)", () => {
     t.studyApi.fail.answer = true;
     await answer(t.session);
     await wait(0);
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeInTheDocument();
     expectGone();
   });
 

@@ -40,9 +40,9 @@ function makeApi(): AddApi {
   return {
     ...commands,
     configGetJson: (key) => ok(config[key] ?? null),
-    configSetJson: (key, value) => {
+    configSetJson: (key, value, undoable) => {
       if (value !== null) config[key] = value;
-      return commands.configSetJson(key, value);
+      return commands.configSetJson(key, value, undoable);
     },
     notetypesGet: async (id) => {
       const r = await commands.notetypesGet(id);
