@@ -104,7 +104,10 @@ export function matchesPrefix(queryKey: readonly unknown[], prefix: QueryKeyPref
   return prefix.every((part, i) => queryKey[i] === part);
 }
 
-/** Whether a window should handle an `op_changes` broadcast (it already handled its own). */
-export function shouldApplyBroadcast(originWindow: string, currentWindow: string): boolean {
-  return originWindow !== currentWindow;
+/**
+ * How a window handles an `op_changes` broadcast. Both kinds are applied (FRESH-SCREENS a): one of
+ * its own reaches the screens that didn't make the change, which nobody else would tell.
+ */
+export function broadcastFrom(originWindow: string, currentWindow: string): "own" | "other" {
+  return originWindow === currentWindow ? "own" : "other";
 }
