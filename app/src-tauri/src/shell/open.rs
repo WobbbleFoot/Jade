@@ -112,7 +112,7 @@ fn has_our_scheme(arg: &str) -> bool {
 /// install a handler of their own, so only an AppImage does, and a dev run. The plugin registers
 /// the program `APPIMAGE` names, and a program started from another AppImage inherits that
 /// variable: it counts only when this executable is inside that image's `APPDIR`.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn registers_scheme(
     is_dev: bool,
     appimage: Option<&Path>,
@@ -816,6 +816,7 @@ mod tests {
     /// Only a real AppImage or a dev run registers `jade://` on Linux; a package's program does
     /// not, and neither does one that inherited another AppImage's variables.
     #[test]
+    #[cfg(unix)] // Windows calls no path absolute that has no drive.
     fn only_an_appimage_or_a_dev_run_registers_the_scheme() {
         fn path(s: &str) -> Option<&Path> {
             (!s.is_empty()).then(|| Path::new(s))
