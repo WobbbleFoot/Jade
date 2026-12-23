@@ -269,6 +269,23 @@ describe("frame runtime", () => {
     expect(audio.played).toEqual(["two.mp3"]);
   });
 
+  it("Replay plays the side shown, or the playlist it carries (STUDY-WIRE C1)", () => {
+    const { rt, render, audio } = setup();
+    render({ side: "answer", avTags: [{ kind: "sound", filename: "a.mp3" }] });
+    rt.receive({ v: 1, type: "audio:replay" });
+    expect(audio.played).toEqual(["a.mp3"]);
+    rt.receive({
+      v: 1,
+      type: "audio:replay",
+      avTags: [
+        { kind: "sound", filename: "q.mp3" },
+        { kind: "sound", filename: "a.mp3" },
+      ],
+    });
+    audio.finish();
+    expect(audio.played).toEqual(["a.mp3", "q.mp3", "a.mp3"]);
+  });
+
   it("autoplays the playlist in order", () => {
     const { render, audio, posted } = setup();
     render({

@@ -58,6 +58,22 @@ describe("parseHostMessage", () => {
     ).toBeNull();
   });
 
+  // STUDY-WIRE C1: Replay may carry the question's and the answer's audio together.
+  it("audio:replay takes a valid playlist or none; a bad one drops the message", () => {
+    const avTags = [{ kind: "sound", filename: "a.mp3" }];
+    expect(parseHostMessage({ v: 1, type: "audio:replay" })).toEqual({
+      v: 1,
+      type: "audio:replay",
+    });
+    expect(parseHostMessage({ v: 1, type: "audio:replay", avTags, extra: 1 })).toEqual({
+      v: 1,
+      type: "audio:replay",
+      avTags,
+    });
+    for (const bad of ["a.mp3", [{ kind: "sound" }], [{ kind: "video", filename: "a" }]])
+      expect(parseHostMessage({ v: 1, type: "audio:replay", avTags: bad })).toBeNull();
+  });
+
   it("strips extra fields from control messages", () => {
     expect(parseHostMessage({ v: 1, type: "audio:stop", extra: 1 })).toEqual({
       v: 1,

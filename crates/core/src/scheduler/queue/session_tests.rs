@@ -341,6 +341,43 @@ fn flagging_does_not_rebuild() {
 }
 
 #[test]
+fn undoing_or_redoing_a_flag_does_not_rebuild() {
+    let mut f = Fx::new(2, 0);
+    let c = f.next().unwrap();
+    let built = f.col.state.card_queues.as_ref().unwrap().build_time;
+    f.clock.advance_secs(5);
+    f.col.set_card_flag(&[c.card.id], Flag::Red).unwrap();
+    for flags in [0, 1] {
+        let out = if flags == 0 {
+            f.col.undo().unwrap()
+        } else {
+            f.col.redo().unwrap()
+        };
+        assert!(out.changes.cards && !out.changes.study_queues);
+        let head = f.next().unwrap();
+        assert_eq!((head.card.id, head.card.flags), (c.card.id, flags));
+        assert_eq!(f.col.state.card_queues.as_ref().unwrap().build_time, built);
+    }
+}
+
+#[test]
+fn undoing_a_flag_older_than_the_day_rollover_rebuilds() {
+    // The rollover unburies without an undo entry and keeps the mtime, so undoing a flag set
+    // while the card was buried buries it again: a kept queue would go on offering it.
+    let mut f = Fx::new(0, 1);
+    let id = f.next().unwrap().card.id;
+    f.col
+        .bury_or_suspend_cards(&[id], crate::scheduler::manual::BuryOrSuspendMode::BuryUser)
+        .unwrap();
+    assert!(f.next().is_none());
+    f.col.set_card_flag(&[id], Flag::Red).unwrap();
+    f.clock.advance_days(1);
+    assert_eq!(f.next().unwrap().card.id, id);
+    assert!(f.col.undo().unwrap().changes.study_queues);
+    assert!(f.next().is_none());
+}
+
+#[test]
 fn scheduler_slot_lives_with_the_queues() {
     let mut f = Fx::new(1, 0);
     f.next().unwrap();
@@ -2207,4 +2244,77 @@ fn a_queued_review_buried_from_learning_leaves_the_queues_with_one_preset() {
     left.push(new);
     assert_eq!(queued(&mut f), left);
     assert_eq!(f.counts(), (0, 1, 2));
+}
+
+/// STUDY-WIRE C1: what Study reads for its deck options and flags, as the app gets it over IPC.
+/// The fixture is also the input of the app's own test (`Reviewer.options.test.tsx`), so the two
+/// sides can't drift: a filtered deck's card names its home deck, that deck's preset has the four
+/// study options, and a flag changes the queued card's `flags` and nothing else in the queue.
+#[test]
+fn deck_options_and_flags_for_study() {
+    // Through text, as over IPC: an f32 prints short, but widens to other digits as a `Value`.
+    fn wire(value: &impl serde::Serialize) -> serde_json::Value {
+        serde_json::from_str(&serde_json::to_string(value).unwrap()).unwrap()
+    }
+    let mut f = Fx::new(0, 1);
+    let home = f.deck;
+    let preset = f.col.add_deck_config("Quiet", None).unwrap().output;
+    let mut config = f.col.get_deck_config(preset).unwrap().unwrap();
+    config.inner.disable_autoplay = true;
+    config.inner.skip_question_when_replaying_answer = true;
+    config.inner.show_timer = true;
+    config.inner.stop_timer_on_answer = true;
+    f.col.update_deck_config(config).unwrap();
+    let mut deck = f.col.get_deck(home).unwrap().unwrap();
+    match &mut deck.kind {
+        crate::decks::DeckKind::Normal(normal) => normal.config_id = preset,
+        crate::decks::DeckKind::Filtered(_) => panic!("filtered"),
+    }
+    f.col.update_deck(deck).unwrap();
+    let filtered = f
+        .col
+        .add_or_update_filtered_deck(crate::scheduler::filtered::FilteredDeckForUpdate {
+            id: DeckId(0),
+            name: "Cram".into(),
+            config: crate::decks::FilteredDeck {
+                reschedule: true,
+                search_terms: vec![crate::decks::FilteredSearchTerm {
+                    search: "deck:S".into(),
+                    limit: 100,
+                    order: crate::decks::FilteredSearchOrder::Added,
+                }],
+                preview_again_secs: 60,
+                preview_hard_secs: 600,
+                preview_good_secs: 0,
+            },
+        })
+        .unwrap()
+        .output;
+    f.col.set_current_deck(filtered).unwrap();
+
+    let queued = f.col.get_queued_cards(3, false).unwrap().cards[0].clone();
+    assert_eq!(
+        (queued.card.deck_id, queued.card.original_deck_id),
+        (filtered, home)
+    );
+    let flagged = f.col.set_card_flag(&[queued.card.id], Flag::Green).unwrap();
+    let after = f.col.get_queued_cards(3, false).unwrap().cards[0].clone();
+    let undone = f.col.undo().unwrap();
+    assert_eq!(f.col.get_queued_cards(3, false).unwrap().cards[0], queued);
+
+    let actual = serde_json::json!({
+        "queued": wire(&queued),
+        "homeConfig": wire(&f.col.config_for_deck(home).unwrap()),
+        "flagChanges": wire(&flagged.changes),
+        "queuedAfterFlag": wire(&after),
+        "flagUndone": wire(&undone),
+    });
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../testkit/fixtures/study/deck-options.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        actual, fixture,
+        "crates/testkit/fixtures/study/deck-options.json should be:\n{actual:#}"
+    );
 }

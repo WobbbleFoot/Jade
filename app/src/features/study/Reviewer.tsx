@@ -670,6 +670,20 @@ function CardStage({
   >([null, null, null]);
   const height = heights[snap.active];
   const showAnswer = snap.phase === "answer";
+  // STUDY-WIRE C1: the deck's "Don't play audio automatically", read as a side is shown and kept
+  // for it. Changing a frame's `autoplay` draws it again and plays, so an option saved while a
+  // side is being read counts from the next one.
+  const options = snap.slots[snap.active]?.options;
+  const read = `${String(snap.shownSeq)} ${snap.phase}`;
+  const autoplay = !options?.disableAutoplay;
+  const [audio, setAudio] = useState({ read, autoplay });
+  if (audio.read !== read) setAudio({ read, autoplay });
+  // The card that leaves takes its sound with it. With autoplay its frame is drawn again, which
+  // stops it; without, nothing about that frame changes.
+  useEffect(() => {
+    const leaving = frameRef.current;
+    return () => leaving?.stopAudio();
+  }, [snap.active, frameRef]);
   // The placeholder stays until the frame says the active card is really drawn; a frame at zero
   // height or still showing the previous card is never visible.
   const activeCard = snap.slots[snap.active]?.rendered;
@@ -775,7 +789,8 @@ function CardStage({
                 theme={scheme}
                 platform={platform}
                 fontScale={fontScale}
-                autoplay={role === "active"}
+                autoplay={role === "active" && audio.autoplay}
+                replayQuestion={options?.skipQuestionWhenReplayingAnswer === false}
                 title={STUDY_STRINGS.card}
                 tts={tts}
                 {...(role === "active"
@@ -983,7 +998,7 @@ export interface ReviewerProps {
   onDeckOptions?: () => void;
   /** An undo or redo ran: it may have changed the current deck. */
   onReverted?: () => void;
-  /** Show the time spent on the current card (deck option "show answer timer"). */
+  /** Settings › Study: show the time spent on the current card, whatever its deck says. */
   showTimer?: boolean;
   /** P11.05b: the deck preset's auto-advance settings (off when seconds are null/0). */
   autoAdvance?: AutoAdvanceConfig;
@@ -1327,7 +1342,14 @@ export function Reviewer({
             }}
             focusAway={focusAway}
           />
-          {showTimer && studying && <CardTimer seq={snap.shownSeq} />}
+          {studying && (
+            <CardTimer
+              seq={snap.shownSeq}
+              shown={showTimer || current?.options.showTimer === true}
+              answered={snap.phase === "answer"}
+              stopOnAnswer={current?.options.stopTimerOnAnswer === true}
+            />
+          )}
           {showCounts && countsKnown && (
             <StudyCounts
               counts={snap.counts}

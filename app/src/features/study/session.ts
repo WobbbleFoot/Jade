@@ -20,6 +20,8 @@ import type {
   AppError,
   CardAnswer,
   CardId,
+  DeckConfigInner,
+  DeckId,
   QueueCounts,
   QueuedCard,
   QueuedCards,
@@ -33,10 +35,32 @@ import { chosenAnswer, type CustomizedStates } from "./custom-scheduling/runner"
 import { markAnswer } from "./perf";
 import type { StudyScope } from "./scope";
 
+/** The deck options the reviewer acts on (STUDY-WIRE C1). */
+export type StudyOptions = Pick<
+  DeckConfigInner,
+  "disableAutoplay" | "skipQuestionWhenReplayingAnswer" | "showTimer" | "stopTimerOnAnswer"
+>;
+
+/** The core's defaults, for a card whose options could not be read. */
+export const DEFAULT_STUDY_OPTIONS: StudyOptions = {
+  disableAutoplay: false,
+  skipQuestionWhenReplayingAnswer: false,
+  showTimer: false,
+  stopTimerOnAnswer: false,
+};
+
+const sameOptions = (a: StudyOptions, b: StudyOptions): boolean =>
+  a.disableAutoplay === b.disableAutoplay &&
+  a.skipQuestionWhenReplayingAnswer === b.skipQuestionWhenReplayingAnswer &&
+  a.showTimer === b.showTimer &&
+  a.stopTimerOnAnswer === b.stopTimerOnAnswer;
+
 /** What the session needs from the backend (`commands.*` in the app, fakes in tests). */
 export interface StudyApi {
   queuedCards(limit: number, scope?: StudyScope): Promise<QueuedCards>;
   render(cardId: CardId): Promise<RenderedCard>;
+  /** STUDY-WIRE C1: the options of the preset that governs `deckId`. */
+  deckOptions?(deckId: DeckId): Promise<StudyOptions>;
   /** `leeched` (CCR-12) says the answer turned the card into a leech. */
   answer(answer: CardAnswer): Promise<AnswerResult | undefined>;
   /**
@@ -63,6 +87,8 @@ const hasComparison = (card: RenderedCard): boolean =>
 export interface PreparedCard {
   queued: QueuedCard;
   rendered: RenderedCard;
+  /** Its home deck's options. */
+  options: StudyOptions;
 }
 
 export type StudyPhase = "loading" | "question" | "answer" | "done" | "error";
@@ -220,6 +246,10 @@ export class StudySession {
   private revealedAt: number | null = null;
   /** What is in the shown question's type-in box. Not in the snapshot: typing redraws nothing. */
   private typed = "";
+  /** Counts the changes that may have touched deck options (`refreshQueue`). */
+  private optionsVersion = 0;
+  /** The `optionsVersion` each held card's options were read at; older ones are read again. */
+  private readonly optionsRead = new Map<CardId, number>();
   /** The `shownSeq` whose reveal waits for its comparison. */
   private comparing: number | null = null;
 
@@ -293,14 +323,17 @@ export class StudySession {
   }
 
   /**
-   * Another window changed what the queue is built from (deck options, an Undo, a card moved):
-   * reads it again behind the answers on their way and reconciles the view as after an answer.
-   * The shown card stays, on the side and with the audio it has, with its new states and
-   * intervals, unless the core would no longer take its answer: then the head shows. A finished
-   * session goes on when there are cards again.
+   * Another window changed what the queue is built from (deck options, an Undo, a card moved), or
+   * a flag was undone here: reads it again behind the answers on their way, with the held cards'
+   * deck options, and reconciles the view as after an answer. The one path for both (STUDY-JOIN).
+   * The shown card stays, on the side and with the audio and the time it has, with its new states,
+   * intervals, flags and options, unless the core would no longer take its answer: then the head
+   * shows. A finished session goes on when there are cards again.
    */
   refreshQueue(): Promise<void> {
     const gen = this.generation;
+    // At once: an answer given before this read brings the options along with its own.
+    this.optionsVersion += 1;
     // A later restart read the queue after the change, and so will an answer given meanwhile. The
     // error screen's Retry does too.
     const superseded = () =>
@@ -311,14 +344,14 @@ export class StudySession {
       await this.loading;
       if (superseded()) return;
       try {
-        const queue = await this.api.queuedCards(this.fetchLimit);
+        const [queue, options] = await this.readQueue();
         if (superseded()) return;
         // The prefetched card may have old states or have left the queue: `reconcile` fetches it
         // anew. The collection's last change is no longer the answer, so its undo chip goes.
         const slots: Slots = [...this.snapshot.slots];
         slots[rotate(this.snapshot.active, 1)] = null;
         this.set({ next: null, slots, lastRating: null });
-        await this.reconcile(queue, gen);
+        await this.reconcile(queue, options, gen);
       } catch (error) {
         if (!superseded()) this.fail(error);
       }
@@ -352,15 +385,16 @@ export class StudySession {
       const now = this.snapshot;
       if (!now.current) return;
       const slots: Slots = [...now.slots];
-      slots[now.active] = { queued: now.current.queued, rendered: cur.rendered };
+      const shown = { ...now.current, rendered: cur.rendered };
+      slots[now.active] = shown;
       const patch: Partial<StudySnapshot> = {
-        current: { queued: now.current.queued, rendered: cur.rendered },
+        current: shown,
         typedAnswer,
         slots,
       };
       const slot = rotate(now.active, 1);
       if (nxt && now.next?.queued.card.id === nxt.queued.card.id) {
-        const fresh = { queued: now.next.queued, rendered: nxt.rendered };
+        const fresh = { ...now.next, rendered: nxt.rendered };
         slots[slot] = fresh;
         patch.next = fresh;
       }
@@ -384,6 +418,18 @@ export class StudySession {
     const { current, next } = this.snapshot;
     if (current) this.runCustomizer(current.queued);
     if (next) this.runCustomizer(next.queued);
+  }
+
+  /**
+   * The user flagged a card: its new `cards.flags`. A flag changes nothing else about the card or
+   * the queue, so the view, the side and the timer stay as they are.
+   */
+  setFlags(cardId: CardId, flags: number): void {
+    this.updateCards((card) => {
+      const { queued } = card;
+      if (queued.card.id !== cardId) return card;
+      return { ...card, queued: { ...queued, card: { ...queued.card, flags } } };
+    });
   }
 
   reveal(): void {
@@ -428,6 +474,7 @@ export class StudySession {
     this.revealedAt = null;
     const { newState, customData } = chosenAnswer(queued.states, this.customFor(queued), rating);
     this.custom.delete(queued.card.id);
+    this.optionsRead.delete(queued.card.id);
     const answer: CardAnswer = {
       cardId: queued.card.id,
       currentState: queued.states.current,
@@ -485,9 +532,9 @@ export class StudySession {
           this.hurryPaint = null;
           if (this.pendingAnswers > 0 || gen !== this.generation) return;
         }
-        const queue = await this.api.queuedCards(this.fetchLimit);
+        const [queue, options] = await this.readQueue();
         if (gen !== this.generation || this.pendingAnswers > 0) return;
-        await this.reconcile(queue, gen);
+        await this.reconcile(queue, options, gen);
       } catch (error) {
         if (gen !== this.generation) return;
         // The answers queued after this one are never sent; if this one failed, it wasn't written
@@ -647,9 +694,51 @@ export class StudySession {
     this.set({ phase: "error", error: message(error) });
   }
 
+  /** The queue, and beside it the shown card's deck options when a change may have made them old. */
+  private readQueue(): Promise<[QueuedCards, StudyOptions | null]> {
+    const shown = this.snapshot.current?.queued;
+    const stale = shown && this.optionsRead.get(shown.card.id) !== this.optionsVersion;
+    return Promise.all([
+      this.api.queuedCards(this.fetchLimit),
+      stale ? this.readOptions(shown) : Promise.resolve(null),
+    ]);
+  }
+
   private async prepare(queued: QueuedCard): Promise<PreparedCard> {
     this.runCustomizer(queued);
-    return { queued, rendered: await this.api.render(queued.card.id) };
+    const [rendered, first] = await Promise.all([
+      this.api.render(queued.card.id),
+      this.readOptions(queued),
+    ]);
+    let options = first;
+    // Saved options overtook this read.
+    while (options && this.optionsRead.get(queued.card.id) !== this.optionsVersion)
+      options = await this.readOptions(queued);
+    return { queued, rendered, options: options ?? DEFAULT_STUDY_OPTIONS };
+  }
+
+  /** The options for `queued`; null when they can't be read (the card is studied all the same). */
+  private async readOptions({ card }: QueuedCard): Promise<StudyOptions | null> {
+    const version = this.optionsVersion;
+    try {
+      // A filtered deck has no preset of its own: its cards keep their home deck's.
+      const options = await this.api.deckOptions?.(card.originalDeckId || card.deckId);
+      if (!options) return null;
+      this.optionsRead.set(card.id, version);
+      return options;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Changes what is known about the cards held, in place: nothing new is shown. */
+  private updateCards(update: (card: PreparedCard) => PreparedCard): void {
+    const { current, next, slots } = this.snapshot;
+    this.set({
+      current: current && update(current),
+      next: next && update(next),
+      slots: slots.map((card) => card && update(card)) as Slots,
+    });
   }
 
   /**
@@ -729,7 +818,11 @@ export class StudySession {
   private async prefetch(queued: QueuedCard | undefined, gen: number): Promise<void> {
     if (!queued) return;
     const slot = rotate(this.snapshot.active, 1);
-    if (this.snapshot.slots[slot]?.queued.card.id === queued.card.id) return;
+    const id = queued.card.id;
+    const held = this.snapshot.slots[slot]?.queued.card.id === id;
+    const read = this.optionsRead.get(id);
+    // No version: its options couldn't be read, and it keeps the defaults.
+    if (held && (read === undefined || read === this.optionsVersion)) return;
     try {
       const prepared = await this.prepare(queued);
       if (gen !== this.generation || rotate(this.snapshot.active, 1) !== slot) return;
@@ -743,7 +836,12 @@ export class StudySession {
     }
   }
 
-  private async reconcile(queue: QueuedCards, gen: number): Promise<void> {
+  /** `options`: the shown card's, when they were read again. */
+  private async reconcile(
+    queue: QueuedCards,
+    options: StudyOptions | null,
+    gen: number,
+  ): Promise<void> {
     const shown = this.snapshot.current;
     if (!shown) {
       await this.showFromQueue(queue, gen);
@@ -761,7 +859,11 @@ export class StudySession {
     }
     // New states for the shown card get their own script run (a no-op when unchanged).
     this.runCustomizer(fresh);
-    this.set({ counts: queue.counts, current: { queued: fresh, rendered: shown.rendered } });
+    this.set({ counts: queue.counts, current: { ...shown, queued: fresh } });
+    if (options && !sameOptions(options, shown.options))
+      this.updateCards((card) =>
+        card.queued.card.id === fresh.card.id ? { ...card, options } : card,
+      );
     await this.prefetch(queue.cards[index + 1], gen);
   }
 }

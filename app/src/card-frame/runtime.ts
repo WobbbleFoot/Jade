@@ -707,7 +707,7 @@ export function createFrameRuntime({
           render(msg.payload);
           break;
         case "audio:replay":
-          if (current) queue.play(current.avTags);
+          if (current) queue.play(msg.avTags ?? current.avTags);
           break;
         case "audio:stop":
           queue.stop();
