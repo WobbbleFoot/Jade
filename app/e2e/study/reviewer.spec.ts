@@ -429,13 +429,33 @@ function barPositions(page: Page) {
     });
 }
 
+/** The box of the header and of each part of the bar, the undo chip's own included. */
+function headerBoxes(page: Page) {
+  return study(page)
+    .locator("header")
+    .evaluate((header) => {
+      const box = (el: Element) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return { x, y, width, height };
+      };
+      const chip = header.querySelector("[data-undo-chip]");
+      return {
+        header: box(header),
+        parts: [...header.children].map(box),
+        chip: chip && box(chip),
+      };
+    });
+}
+
 test("rule 4: no layout shift while the undo chip comes and goes", async ({ page }) => {
   // The chip lives 5 s on the app's own timer (real clock).
   test.setTimeout(30_000);
   await openStudy(page);
   const chip = study(page).locator("[data-undo-chip]");
+  const lastName = study(page).locator("[data-last-rating]");
   await expect(chip).toHaveAttribute("inert");
   const before = await barPositions(page);
+  const boxesBefore = await headerBoxes(page);
   await resetShifts(page);
   const from = await page.evaluate(() => performance.now());
 
@@ -448,8 +468,13 @@ test("rule 4: no layout shift while the undo chip comes and goes", async ({ page
 
   await expect(chip).toHaveAttribute("inert", "", { timeout: 10_000 });
   await expect(chip).toHaveCSS("opacity", "0");
+  // The answer's name takes the chip's place in its slot (PROGRESS-LAST-RATING-TEXT).
+  await expect.soft(lastName, "the last answer's name after the chip left").toHaveText("Good");
+  await expect.soft(lastName).toBeVisible();
+  await expect.soft(lastName).toHaveCSS("opacity", "1");
   await waitUntilSettled(page);
   const gone = await barPositions(page);
+  const boxesGone = await headerBoxes(page);
   // Input-flagged shifts count too: the rule is no shift at all.
   const all = await readShifts(page, { includeInput: true, from });
   const expiry = await readShifts(page, { includeInput: true, from: chipIn });
@@ -466,6 +491,9 @@ test("rule 4: no layout shift while the undo chip comes and goes", async ({ page
   expect(before.menu, "a menu button in the bar").not.toBeNull();
   expect.soft(live, "bar positions while the chip is live").toEqual(before);
   expect.soft(gone, "bar positions after the chip left").toEqual(before);
+  expect
+    .soft(boxesGone, "the header's boxes with the name in the chip's slot")
+    .toEqual(boxesBefore);
   expect.soft(expiry.sum, "layout shift sum while the chip expires").toBe(0);
   expect.soft(all.sum, "layout shift sum (reveal + answer + chip in + chip out)").toBe(0);
 });
