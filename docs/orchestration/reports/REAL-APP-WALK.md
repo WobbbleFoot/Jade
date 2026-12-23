@@ -86,3 +86,11 @@ Skills loaded: tdd, tauri-debugging, verification-before-completion.
 ## Risks noticed
 - Steps that fix a KNOWN row must remove its `knownBug` mark, or the walk fails.
 - Finding 1 does not show in every run, so its check is marked `sometimes`: a run without it says "unseen" and passes. Nobody is told by the walk when it is fixed; take the mark off by hand.
+
+## Revision 1 (master, after acceptance)
+- Merged main c7b81ebb. The picture and sound checks have no `knownBug` mark any more (CARD-MEDIA-BASE). Finding 3 had no check in the walk, so there was no mark to remove; `audio-player.test.ts` covers it.
+- DEEPLINK-WIRE: scenario 1 now starts the app with `walk.apkg` as its argument (audit row 1). UNDO-RIGHT: nothing in the walk depends on it.
+- `just walk`; `opsz.mjs` runs on the private desktop. The marks for findings 1 and 2 now name WINDOW-LINUX.
+- **None of this has run against a build of c7b81ebb.** Quick gate: PASS G0 G8, SKIP G1.
+- Finding 1's cause is proven on the ba2f941a build, with a scratch library that logs GTK calls (nothing of it is in the repo). Two runs that logged each window's address, 23 Deck Options openings: the 4 at the address of a closed window got no menu bar and no shortcuts, the 19 at a new address got both.
+- Finding 2's cause is proven the same way: the saved size is the whole GDK window with shadow and title bar (812x769 for a 760x680 window) and is restored as the size without them, so it grows 52x89 each time; near the screen's size mutter maximizes the window.
