@@ -8,6 +8,7 @@
  * background.
  */
 import { useEffect, useState } from "react";
+import { collectionEpoch } from "../../ipc/collection-epoch";
 
 export const AUTOSAVE_DELAY_MS = 600;
 
@@ -39,7 +40,8 @@ export async function saveOpenEditors(): Promise<SaveNowResult> {
 /**
  * One editor's autosave. `save` writes a value (and says whether anything was written). The
  * editor is registered for `saveOpenEditors`; hiding the window, unloading the page or
- * unmounting saves what is waiting.
+ * unmounting saves what is waiting, unless another collection has opened since (a profile switch,
+ * a restore): the edit belongs to the closed one and is dropped.
  */
 export function useAutosave<T>(
   save: (value: T) => Promise<SaveNowResult>,
@@ -50,6 +52,7 @@ export function useAutosave<T>(
     saveRef.current = save;
   });
   const [autosave] = useState(() => {
+    const collection = collectionEpoch();
     let pending: { value: T } | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let inflight: Promise<SaveNowResult> | null = null;
@@ -63,6 +66,7 @@ export function useAutosave<T>(
       const next = pending;
       if (next === null) return "none";
       pending = null;
+      if (collectionEpoch() !== collection) return "none";
       const r = await saveRef.current(next.value).catch((): SaveNowResult => "failed");
       // Kept for the next saveNow, unless a newer value replaced it meanwhile.
       if (r === "failed" && idle()) pending = next;
