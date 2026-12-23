@@ -7,6 +7,7 @@ import { commands, type ExportScope } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { FileBridge, TransferApi } from "./api";
 import { ExportFlow, ExportSheet } from "./ExportSheet";
+import { IMPORT_SECTIONS } from "./gallery";
 import { ImportFlow, ImportSheet } from "./ImportSheet";
 
 function fakeFiles(pick: string | null = "/in/Spanish.apkg", save: string | null = "/out/x.apkg") {
@@ -405,6 +406,16 @@ describe("Export", () => {
     expect(screen.queryByRole("radio", { name: /Deck “/ })).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Collection package/ })).toBeInTheDocument();
   });
+
+  it.each(["Collection package (.colpkg)", "Notes in plain text (.txt)"])(
+    "the gallery's fake save dialog ends in an export as %s (P15.06)",
+    async (format) => {
+      renderThemed(<>{IMPORT_SECTIONS.find((s) => s.id === "export-collection")?.render()}</>);
+      await userEvent.click(screen.getByRole("radio", { name: new RegExp(format.slice(0, 15)) }));
+      await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+      expect(await screen.findByText("Export complete")).toBeInTheDocument();
+    },
+  );
 
   it("does nothing when the save dialog is cancelled", async () => {
     const exportApkg = vi.fn(commands.exportApkg);

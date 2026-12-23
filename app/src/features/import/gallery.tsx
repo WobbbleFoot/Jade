@@ -12,9 +12,10 @@ import { ImportFlow, ImportSheet } from "./ImportSheet";
 import { STRINGS } from "./strings";
 import type { GallerySection } from "../dev-gallery/layout";
 
-const files = (pick: string, save = "/Users/me/Exports/Collection.apkg"): FileBridge => ({
+const files = (pick: string): FileBridge => ({
   pickImport: () => Promise.resolve(pick),
-  pickSave: () => Promise.resolve(save),
+  // The suggested name: a wrong extension would open the save dialog again, forever.
+  pickSave: (_title, name) => Promise.resolve(`/Users/me/Exports/${name}`),
   reveal: () => Promise.resolve(),
 });
 

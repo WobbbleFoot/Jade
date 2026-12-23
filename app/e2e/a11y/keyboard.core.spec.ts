@@ -242,8 +242,14 @@ test.describe("core tasks by keyboard", { tag: "@a11y" }, () => {
     await expect(unsaved).toBeVisible();
     const save = page.getByRole("button", { name: "Save", exact: true });
     await tabTo(page, save, "Save", { key: "Shift+Tab" });
-    await page.keyboard.press("Enter");
+    // Held a little past the save: the repeats must not open or press what took focus.
+    await page.keyboard.down("Enter");
     await expect(unsaved).toBeHidden();
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await expect(page.getByRole("heading", { name: /^Options for / })).toBeFocused();
+    await expect(page.getByRole("listbox")).toHaveCount(0);
     await expect(limit).toHaveValue(String(before + 1));
     await expectFocusKept(page, "Save");
     // The shortcut route, from inside the field.
