@@ -621,16 +621,21 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
-      - name: WebRTC and preconnect in WKWebView, report-only (SEC-CARD-NET-b1)
-        # Measures only: nothing blocks either on macOS yet. The second run sets a WebKit user
-        # default for that process alone, to see whether the key does anything.
+      - name: web traffic goes to the dead proxy in WKWebView, report-only (MAC-PROXY)
+        # The probe runs itself without the proxy (the control), then with it: no preconnect link may
+        # connect, and the page, the card, its image and its sound must load. WebRTC and DNS are
+        # printed only. The resolver file sends one made-up zone to the probe's own DNS listener.
+        # The last run sets a WebKit user default for that process alone, to see what the key does.
         if: ${{ runner.os == 'macOS' && !cancelled() }}
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 10
         run: |
           code=0
-          cargo run -p jade-app --example webrtc_probe 2>&1 | tee webrtc.log || code=$?
-          cargo run -p jade-app --example webrtc_probe -- -WebKitDebugPeerConnectionEnabled NO 2>&1 | tee -a webrtc.log || code=$?
+          sudo mkdir -p /etc/resolver
+          printf 'nameserver 127.0.0.1\nport 53535\n' | sudo tee /etc/resolver/webview-probe.test
+          cargo run -p jade-app --example webrtc_probe -- --dead-proxy --dns-port 53535 2>&1 | tee webrtc.log || code=$?
+          sudo rm -f /etc/resolver/webview-probe.test
+          cargo run -p jade-app --example webrtc_probe -- -WebKitDebugPeerConnectionEnabled NO 2>&1 | tee -a webrtc.log || true
           grep -E '^(SUMMARY|RESULT)' webrtc.log >> "$GITHUB_STEP_SUMMARY" || true
           exit "$code"
       - name: webview motion probe, report-only (WEBVIEW-MOTION-PROBE)
