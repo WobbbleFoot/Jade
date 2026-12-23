@@ -136,6 +136,19 @@ test("Show Answer reads the box, and a theme change keeps what was typed", async
   );
 });
 
+// The menu hands the focus back to its button, where these letters are Edit, Options and Card Info.
+test("after Bury from the ••• menu, the next card's box has the keyboard", async ({ page }) => {
+  await openTyping(page);
+  await expectReady(page);
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: /^Bury Card/ }).click();
+  await nextBox(page, "coffee");
+  await page.keyboard.type("eoi");
+  await expect(box(page)).toHaveValue("eoi");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show Answer" })).toBeEnabled();
+});
+
 // T1: a reveal moves focus from the card into the app, where the next key would grade, bury or
 // delete. Only a real ↩ may cause it: a card's script can post the message or fake the key, and gets
 // no further than changing the text.
