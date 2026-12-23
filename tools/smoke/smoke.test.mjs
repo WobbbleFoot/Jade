@@ -4,16 +4,16 @@
 //   SMOKE_MODE=dev   (default) debug binary + Vite dev server on :1420, like `just dev`  (R23)
 //   SMOKE_MODE=dist  binary built with tauri/custom-protocol + `pnpm -C app build` dist  (packaged)
 //
-// Everything runs against a throwaway XDG tree; the owner's profile is never touched.
+// Everything runs on the private desktop of session.mjs; the owner's profile and screen are never touched.
 
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { WebDriver, sleep } from "./webdriver.mjs";
+import { Session } from "./session.mjs";
+import { sleep } from "./webdriver.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
@@ -35,12 +35,12 @@ function cargoTargetDir() {
   }
 }
 const fixture = path.join(repo, "crates/testkit/fixtures/parity/packages/latest-noscheduling.apkg");
-const DRIVER_PORT = Number(process.env.SMOKE_DRIVER_PORT ?? 4455);
 const PLACEHOLDER = "This window is coming soon.";
 
 /** @type {import("node:child_process").ChildProcess[]} */
 const children = [];
-let root;
+/** @type {Session} */
+let session;
 let wd;
 
 function startProcess(cmd, args, env, label) {
@@ -107,14 +107,6 @@ const bodyText = () => wd.exec("return document.body ? document.body.innerText :
 
 before(async () => {
   assert.ok(existsSync(binary), `${binary} not built (run \`just smoke\`)`);
-  root = mkdtempSync(path.join(tmpdir(), "jade-smoke-"));
-  const env = {
-    ...process.env,
-    XDG_DATA_HOME: path.join(root, "data"),
-    XDG_CONFIG_HOME: path.join(root, "config"),
-    XDG_CACHE_HOME: path.join(root, "cache"),
-    TAURI_WEBVIEW_AUTOMATION: "true",
-  };
   const log = (m) => process.env.SMOKE_DEBUG && console.error(`[smoke] ${m}`);
   log("start");
   if (mode === "dev") {
@@ -122,28 +114,29 @@ before(async () => {
     await waitHttp("http://[::1]:1420/", 60_000);
   }
   log("vite up");
-  startProcess("WebKitWebDriver", [`--port=${DRIVER_PORT}`], env, "driver");
-  wd = new WebDriver(`http://127.0.0.1:${DRIVER_PORT}`);
-  await wd.waitReady();
+  session = await Session.open(binary);
+  wd = session.wd;
   log("driver up");
-  await wd.start(binary);
+  await session.launch();
   log("session up");
   // The first window is the main window.
   await wd.waitFor("the app frame", async () => (await bodyText()).includes("Today"), 60_000);
 });
 
 after(async () => {
-  await wd?.stop();
+  await session?.close();
   for (const child of children) killGroup(child, "SIGTERM");
   await sleep(500);
   for (const child of children) if (child.exitCode === null) killGroup(child, "SIGKILL");
-  if (root) rmSync(root, { recursive: true, force: true });
 });
 
 describe(`real webview (${mode})`, () => {
   it("(a) draws a card inside the sandboxed card frame", async () => {
+    // The sandbox hides the repo from the app.
+    const shown = path.join(session.root, "home/deck.apkg");
+    cpSync(fixture, shown);
     await invoke("import_apkg", {
-      path: fixture,
+      path: shown,
       options: {
         mergeNotetypes: true,
         updateNotes: "never",
