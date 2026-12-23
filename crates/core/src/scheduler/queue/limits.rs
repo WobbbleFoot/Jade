@@ -111,7 +111,7 @@ impl RemainingLimits {
     }
 
     /// Lowers both limits to at most `other`'s.
-    fn cap_to(&mut self, other: RemainingLimits) {
+    pub(super) fn cap_to(&mut self, other: RemainingLimits) {
         self.review = self.review.min(other.review);
         self.new = self.new.min(other.new);
     }

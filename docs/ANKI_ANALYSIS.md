@@ -485,6 +485,8 @@ When a deck is selected for study:
 
 **RULE.** Each deck has new/review limits from its preset, possibly overridden for this deck or for today, minus what was already studied today (counters in `decks.common`). When studying deck X, a card can be taken only if **its own deck and every ancestor up to X** still have room; taking it decrements all of them. Limits of X's *parents* are ignored unless "apply all parent limits" is enabled. The limit counters reset when `last_day_studied != today`.
 
+The deck list follows the same option (QUEUE-ORDER): with it on, each deck's remaining limits are first capped by its parent's, from the top down (`decks/tree.rs:145-154`, `274-276`), so a subdeck's row shows what studying it gives. With it off, a subdeck's row uses its own and its subdecks' limits only.
+
 ### 9.3 Sorting
 
 - New cards: gathered by priority (deck order → position, or random by note/card with a day-based salt), then sorted by `new_card_sort_order` (by template index, random, etc.).
@@ -527,8 +529,8 @@ The three numbers shown on the deck list and study screen are **New (blue)**, **
 ## 10. Burying, suspending, flags, marks, leeches
 
 - **Suspend** (`queue = −1`): hidden until manually unsuspended. Unsuspending restores `queue` from `type` (new→0, learn→1 or 3 depending on whether `due` looks like a timestamp, review→2).
-- **Bury** (`queue = −2` sibling, `−3` manual): hidden until the next study day. Unbury happens at day rollover (Anki tracks `lastUnburied`).
-- **Sibling burying**: when a card is answered, its siblings that are new / review / interday learning are buried if `bury_new` / `bury_reviews` / `bury_interday_learning` is on. While *gathering*, the builder also skips a sibling if one of the same note is already queued and the bury mode says so.
+- **Bury** (`queue = −2` sibling, `−3` manual): hidden until the next study day. Unbury happens at day rollover (Anki tracks `lastUnburied`): before the queues are built **and before the deck list is counted** (`decks/tree.rs:264-267`), because after a night with the app closed the deck list is read first. Jade also does it before the completion screen's facts, which the deck page reads next to the tree (QUEUE-ORDER).
+- **Sibling burying**: when a card is answered, its siblings that are new / review / interday learning are buried if `bury_new` / `bury_reviews` / `bury_interday_learning` is on. While *gathering*, the builder also skips a sibling if one of the same note is already queued and the bury mode says so. A buried sibling can therefore still be queued only when the siblings' presets differ; Jade takes it out of the queues in place, where Anki leaves it and its next fetch fails with "card modified without updating queue" (`scheduler/queue/mod.rs:113-118`) (QUEUE-ORDER).
 - **Flags**: low 3 bits of `cards.flags`, settable in the reviewer (Ctrl/⌘+1..7) and the browser; searchable (`flag:1`).
 - **Mark**: toggles the `marked` tag on the *note*.
 - **Leeches**: §6.4.

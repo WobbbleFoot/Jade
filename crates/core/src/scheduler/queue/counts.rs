@@ -8,13 +8,16 @@
 //! - interday learning ≤ review limit; reviews ≤ review limit − interday learning;
 //! - new ≤ new limit, and ≤ what is left of the review limit unless "new cards ignore review
 //!   limit" is on;
-//! - learn = intraday learning (no limit) + limited interday learning.
+//! - learn = intraday learning (no limit) + limited interday learning;
+//! - with "apply all parent limits", a node's limits are first capped by its parent's, from the
+//!   top down, as the study queue's limit tree does for the deck being studied.
 
 use std::collections::HashMap;
 
 use super::limits::{LimitTreeMap, RemainingLimits};
 use super::{CongratsInfo, DeckTreeNodeWithCounts};
 use crate::collection::Collection;
+use crate::config::BoolKey;
 use crate::decks::DeckTreeNode;
 use crate::error::Result;
 use crate::ids::{DeckConfigId, DeckId};
@@ -88,15 +91,36 @@ fn cap(sum: Capped, limits: RemainingLimits) -> Capped {
     }
 }
 
+/// The root pseudo-deck (and a deck missing from the map) adds no limit.
+const NO_LIMIT: RemainingLimits = RemainingLimits {
+    review: u32::MAX,
+    new: u32::MAX,
+    cap_new_to_review: false,
+};
+
 struct Walk<'a> {
     raw: &'a HashMap<DeckId, RawCounts>,
     limits: &'a HashMap<DeckId, RemainingLimits>,
+    apply_all_parent_limits: bool,
     /// `None` without answers in the last 30 days.
     secs: Option<SecsPerCard>,
 }
 
 impl Walk<'_> {
-    fn node(&self, node: &DeckTreeNode) -> (DeckTreeNodeWithCounts, Capped) {
+    /// `parent` caps this node's limits: `NO_LIMIT` unless "apply all parent limits" is on
+    /// (Anki `decks/tree.rs:145-154`).
+    fn node(
+        &self,
+        node: &DeckTreeNode,
+        parent: RemainingLimits,
+    ) -> (DeckTreeNodeWithCounts, Capped) {
+        let mut limits = self.limits.get(&node.deck_id).copied().unwrap_or(NO_LIMIT);
+        limits.cap_to(parent);
+        let for_children = if self.apply_all_parent_limits {
+            limits
+        } else {
+            NO_LIMIT
+        };
         let own = self.raw.get(&node.deck_id).copied().unwrap_or_default();
         let mut sum = Capped {
             new: own.new,
@@ -107,7 +131,7 @@ impl Walk<'_> {
         };
         let mut children = Vec::with_capacity(node.children.len());
         for child in &node.children {
-            let (with_counts, capped) = self.node(child);
+            let (with_counts, capped) = self.node(child, for_children);
             sum.new = sum.new.saturating_add(capped.new);
             sum.review = sum.review.saturating_add(capped.review);
             sum.intraday_learning = sum
@@ -119,16 +143,6 @@ impl Walk<'_> {
             sum.total = sum.total.saturating_add(capped.total);
             children.push(with_counts);
         }
-        let limits = self
-            .limits
-            .get(&node.deck_id)
-            .copied()
-            .unwrap_or(RemainingLimits {
-                // The root pseudo-deck (and a deck missing from the map) adds no limit.
-                review: u32::MAX,
-                new: u32::MAX,
-                cap_new_to_review: false,
-            });
         let capped = cap(sum, limits);
         let learn = capped
             .intraday_learning
@@ -161,12 +175,14 @@ impl Collection {
         let walk = Walk {
             raw: &raw,
             limits: &limits,
+            apply_all_parent_limits: self.get_bool(BoolKey::ApplyAllParentLimits)?,
             secs: self.secs_per_card()?,
         };
-        Ok(walk.node(&tree).0)
+        Ok(walk.node(&tree, NO_LIMIT).0)
     }
 
-    /// Each deck's own remaining limits, from one limit tree per top-level deck.
+    /// Each deck's own remaining limits, from one limit tree per top-level deck. Parents' limits
+    /// are not applied here (`Walk::node` does that on the way down).
     fn own_limits_of_all_decks(
         &self,
         tree: &DeckTreeNode,
