@@ -141,3 +141,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `get_queued_cards_inner`: `truncate(fetch_limit)` only when `!intraday_learning_only` (Anki `queue/mod.rs:104`; branch 97-102 has no `take`). Intraday-only = every now entry, then every ahead entry, no main, no cap. Counts unaffected (computed before).
 - Fixture ops for `learning_session` may be `["fetch", at, limit, intraday_only]`; the 2-item form means limit 100, flag false, so old scenarios are unchanged. New scenario goes at the END of `LS_SCENARIOS`.
 - Tool traps: the worktree guard refuses `cp`/`git show` chains mixed with cargo in one command; save the fix as a patch in the scratchpad and use `git apply -R` / `git apply` for the revert-red.
+
+## SCHED-ANSWER (2026-12-23)
+- Studied counters: New -> new; Review **and DayLearn** -> review; Learn / PreviewRepeat -> nothing (`answering.rs`).
+- `bury_siblings` skips queues gathered before the answered card's (`gather_order`, Anki bury_and_suspend.rs:146-165). Pass the card as it was *before* the answer.
+- Set due date branches on config `fsrs`, never on `data.memory_state()`. FSRS + new queue or interval 0 -> interval 0, no `max(1)`. `memory_state_with_sm2_fallback` gives `None` for interval 0. Manual tests that pin SM-2 use `sm2_col_at` (new collections have FSRS on).
+- Load balancer: preset of `home_deck_id()`; sibling days only when that preset has `bury_reviews`. An empty day weighs 1.0 and ignores every modifier, so a fixture needs loads on **every** candidate day to see siblings or Easy Days.
+- Fixtures: `answer_effects.json` (new), `manual_ops` `set_due_date_*/fsrs_*`, `next_states` `fsrs_no_steps*`, `load_balancer` `busy_*` and `fsrs_relearning/*` (fuzz on). Regenerate with the main checkout's `.claude/tmp/anki-26.09.4/python tools/parity/generate.py ...`; with `-I` the child processes would have used the system's Anki 26.11.
