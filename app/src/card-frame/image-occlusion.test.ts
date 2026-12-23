@@ -76,6 +76,39 @@ describe("image occlusion card script", () => {
     );
   });
 
+  // CARD-BASE-CSS: the reference's review.ts:142-149 gives the container the picture's shape; the frame's own
+  // CSS then stretches the picture over it. Jade's note type sizes its container to the picture itself.
+  describe("the container takes the picture's shape", () => {
+    function set(width: number, height: number, display: string) {
+      page(RECT);
+      const box = document.getElementById("image-occlusion-container") as HTMLElement;
+      const img = box.querySelector("img") as HTMLImageElement;
+      box.style.display = display;
+      Object.defineProperties(img, {
+        complete: { value: true },
+        naturalWidth: { value: width },
+        naturalHeight: { value: height },
+      });
+      setupImageOcclusion(document);
+      return box;
+    }
+
+    it("in a block container, as the reference's note type has", () => {
+      const box = set(400, 300, "block");
+      expect(box.style.aspectRatio).toBe("400 / 300");
+      expect(box.hasAttribute("data-jade-fit")).toBe(true);
+    });
+
+    it.each([
+      ["an inline-block container (Jade's note type)", 400, 300, "inline-block"],
+      ["a broken picture, whose text must show", 0, 0, "block"],
+    ])("not for %s", (_name, width, height, display) => {
+      const box = set(width, height, display);
+      expect(box.style.aspectRatio).toBe("");
+      expect(box.hasAttribute("data-jade-fit")).toBe(false);
+    });
+  });
+
   it("throws a readable error when the image is missing (template shows it)", () => {
     document.body.innerHTML = "";
     expect(() => setupImageOcclusion(document)).toThrow(/image occlusion/);

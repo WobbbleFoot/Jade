@@ -452,6 +452,48 @@ describe("CardFrame", () => {
   });
 });
 
+// CARD-BASE-CSS: the reference centres the box and gives it the field's font and size
+// (qt/aqt/reviewer.py:742-751). The core writes them on the answer's placeholder (template/card.rs type_field).
+describe("buildRenderPayload: the type-in box's look", () => {
+  const box =
+    '<input type="text" id="typeans" autocomplete="off" autocapitalize="off" spellcheck="false">';
+  const opts = {
+    theme: "light",
+    platform: "mac",
+    fontScale: 1,
+    autoplay: true,
+    mediaBase: "/media/",
+    seq: 1,
+  } as const;
+  const question = (font: string, size: string) =>
+    buildRenderPayload(
+      {
+        ...card,
+        questionHtml: `Dog?${box}`,
+        answerHtml: `<code id="typeans" data-expected="perro" data-nc data-font="${font}" data-size="${size}"></code>`,
+      },
+      "question",
+      opts,
+    ).html;
+  const styled = (html: string) => {
+    document.body.innerHTML = html;
+    return document.querySelector<HTMLInputElement>("center > input#typeans");
+  };
+
+  it("is centred, in the field's font and size", () => {
+    const input = styled(question("Noto &#91;Serif&quot;", "28"));
+    expect(input?.style.fontFamily).toContain("Noto [Serif");
+    expect(input?.style.fontSize).toBe("28px");
+    expect(input?.getAttribute("spellcheck")).toBe("false");
+  });
+
+  it("falls back to the comparison's 20 px for a field with no font", () => {
+    const input = styled(question("", "0"));
+    expect(input?.style.fontFamily).toBe("");
+    expect(input?.style.fontSize).toBe("20px");
+  });
+});
+
 describe("buildRenderPayload: empty cards (RENDER-EMPTY-FRONT-MSG, Anki template.rs:623-647)", () => {
   const opts = {
     theme: "light" as const,

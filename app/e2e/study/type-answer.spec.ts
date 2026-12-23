@@ -75,6 +75,17 @@ test("the first typed card has the keyboard: digits and spaces are typed, ↩ co
   await expect(good(page)).toBeFocused();
 });
 
+test("the box is centred, in its field's font and size (CARD-BASE-CSS)", async ({ page }) => {
+  await openTyping(page);
+  await expect(frame(page).locator("center > input#typeans")).toHaveCSS("font-size", "20px");
+  await expect(box(page)).toHaveCSS("font-family", "Arial");
+  const dir = process.env.TYPE_SHOTS;
+  if (dir)
+    await page.locator("[data-tile]").screenshot({
+      path: join(dir, `type-box-${test.info().project.name}.png`),
+    });
+});
+
 test("a session on the keyboard: type, ↩, 3, and the next card's box is ready", async ({
   page,
 }) => {

@@ -239,6 +239,12 @@ describe("frame runtime", () => {
     expect(audio.played).toEqual(["two.mp3"]);
   });
 
+  it("draws the replay icon's triangle on a disc, so it shows on a dark card", () => {
+    const { render, qa } = setup();
+    render({ html: "[anki:play:q:0]" });
+    expect(qa()?.querySelector(".replay-button svg > circle + path")).not.toBeNull();
+  });
+
   it("autoplays the playlist in order", () => {
     const { render, audio, posted } = setup();
     render({
