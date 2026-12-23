@@ -15,6 +15,8 @@ pub mod menu;
 pub mod navigation;
 pub mod open;
 pub mod webrtc;
+#[cfg(target_os = "linux")]
+pub mod window_size;
 // Not on macOS: only `examples/webrtc_probe.rs` runs it there.
 #[cfg(test)]
 mod card_media_proof;
@@ -26,6 +28,8 @@ mod webrtc_harness;
 mod webrtc_proof;
 #[cfg(test)]
 mod webview_proof;
+#[cfg(test)]
+mod window_proof;
 pub mod windows;
 
 #[cfg(all(test, any(windows, target_os = "linux")))]
