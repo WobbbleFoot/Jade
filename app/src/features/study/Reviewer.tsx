@@ -76,6 +76,7 @@ import { markNextShown } from "./perf";
 import { RATING_FILL } from "./rating-fill";
 import type { SlotIndex, StudySession, StudySnapshot } from "./session";
 import { STUDY_STRINGS } from "./strings";
+import { keepToastsClear } from "./toast-room";
 
 const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
 
@@ -1464,6 +1465,7 @@ export function Reviewer({
             </div>
           </div>
           <footer
+            ref={keepToastsClear}
             className={cx(
               "shrink-0 border-t border-separator bg-material-bar px-6 py-3 material-bar",
               edgeBarClass(fullScreen.full, fullScreen.edge === "bottom"),
