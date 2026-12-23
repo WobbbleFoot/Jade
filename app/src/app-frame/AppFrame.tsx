@@ -36,6 +36,7 @@ import { cx } from "../design/primitives/cx";
 import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
 import { commands, type MenuAction } from "../ipc/bindings";
+import { call } from "../ipc/queries";
 import { NARROW_QUERY } from "../design/breakpoints";
 import { useNarrowWindow } from "./useNarrowWindow";
 import {
@@ -43,6 +44,7 @@ import {
   actionShortcut,
   actionTitle,
   featureEnabled,
+  openWindow,
   shortcutToString,
 } from "../platform";
 import menuTable from "../platform/actions.json";
@@ -128,6 +130,7 @@ const OVERLAY_ACTIONS: Readonly<Record<OverlayId, MenuAction>> = {
   export: "export",
   cardInfo: "openCardInfo",
   newFilteredDeck: "newFilteredDeck",
+  filteredDeckOptions: "openDeckOptions",
   customStudy: "customStudy",
 };
 
@@ -270,6 +273,10 @@ export function AppFrame({
   };
   /** The card the Card Info sheet was opened on (from Insights), if any. */
   const [cardInfoId, setCardInfoId] = useState<number | undefined>(undefined);
+  /** The filtered deck Deck Options was opened on (OPTIONS-WINDOW-a). */
+  const [filteredDeckId, setFilteredDeckId] = useState<number | undefined>(undefined);
+  /** Counts Custom Study's raises of today's limits, for Study's end screen. */
+  const [limitsRaised, setLimitsRaised] = useState(0);
   const bus = useCommandBus();
   const appearance = useOptionalAppearance();
   const os = platform ?? appearance?.resolved.platform ?? detectPlatform();
@@ -652,6 +659,34 @@ export function AppFrame({
         setOverlay("newFilteredDeck");
       },
     }),
+    // Deck Options is a window for a normal deck; a filtered deck has no such options but its own
+    // sheet (Anki's `display_options_for_deck`, qt/aqt/deckoptions.py).
+    ...(overlayRegistry.filteredDeckOptions && {
+      openDeckOptions: () => {
+        void filteredCurrentDeck()
+          .then((deck) => {
+            if (deck === null) return openWindow("deckOptions");
+            if (overlayNow.current === "filteredDeckOptions") return;
+            const open = inTheWay();
+            if (open !== null) {
+              toast.show({
+                id: "unavailable-openDeckOptions",
+                title: STRINGS.toast.closeFirst(open, overlayName("filteredDeckOptions")),
+              });
+              return;
+            }
+            setFilteredDeckId(deck);
+            setOverlay("filteredDeckOptions");
+          })
+          .catch(() => {
+            toast.show({
+              id: "deck-options-failed",
+              title: STRINGS.toast.deckOptionsFailed,
+              kind: "error",
+            });
+          });
+      },
+    }),
     // Custom study applies to the open deck or the one being studied; elsewhere it says to open one.
     ...(overlayRegistry.customStudy && {
       customStudy: () => {
@@ -922,6 +957,7 @@ export function AppFrame({
           }}
           onStudy={study}
           onStudyDeck={reportStudyDeck}
+          limitsRaised={limitsRaised}
           onOpenStats={(deckId) => {
             // The deck is handed to Statistics in the route, as its search. Only its name is read;
             // nothing is written, so no undo entry and "Study" still starts where it did. An
@@ -978,7 +1014,16 @@ export function AppFrame({
         <Suspense fallback={null}>
           <Overlay
             open
-            deckId={overlay === "customStudy" ? customStudyDeck : routeDeck}
+            deckId={
+              overlay === "customStudy"
+                ? customStudyDeck
+                : overlay === "filteredDeckOptions"
+                  ? filteredDeckId
+                  : routeDeck
+            }
+            onLimitsRaised={() => {
+              setLimitsRaised((n) => n + 1);
+            }}
             cardId={cardInfoId}
             {...(overlay === "import" && {
               initialPath: importFile,
@@ -1082,6 +1127,17 @@ function MenuEntries({
  */
 function screenKey(state: NavigationState, route: Route): string {
   return route.screen === "study" ? `${routeKey(route)}#${entryKey(state)}` : routeKey(route);
+}
+
+/**
+ * The current deck's id if it is a filtered deck, else null (the options window shows the current
+ * deck, or Default when none is stored). Throws when it can't be read.
+ */
+async function filteredCurrentDeck(): Promise<number | null> {
+  const current = await call("configGetJson", "curDeck");
+  if (typeof current !== "number") return null;
+  const deck = await call("decksGet", current);
+  return deck?.kind.filtered ? deck.id : null;
 }
 
 /** The full "A::B" name of a deck, or "" when it is unreadable. */

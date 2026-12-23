@@ -43,6 +43,11 @@ export interface StudyScreenProps {
    * or once Study goes.
    */
   onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
+  /**
+   * How many times Custom Study has raised today's limits. When it goes up on the end screen the
+   * session asks for cards again; mid-session the card on show stays.
+   */
+  limitsRaised?: number | undefined;
 }
 
 export function StudyScreen({
@@ -53,6 +58,7 @@ export function StudyScreen({
   makeSandbox,
   endApi = commands,
   onStudyDeck,
+  limitsRaised = 0,
 }: StudyScreenProps) {
   const [{ session, customizer, scope: firstScope, setScope, reread, editApi }] = useState(() => {
     let scope = peekStudyScope();
@@ -196,6 +202,12 @@ export function StudyScreen({
     void session.start();
     return true;
   };
+  const raisesSeen = useRef(limitsRaised);
+  useEffect(() => {
+    if (raisesSeen.current === limitsRaised) return;
+    raisesSeen.current = limitsRaised;
+    if (session.getSnapshot().phase === "done") void session.start();
+  }, [session, limitsRaised]);
   // Settings › Study, as saved in the collection (this session or an earlier one).
   const { ui, prefs } = useAppSettings();
   return (

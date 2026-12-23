@@ -72,6 +72,11 @@ export interface ScreenContext {
    * this, and waits for the read (AW-REF-c3 r2).
    */
   onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
+  /**
+   * How many times Custom Study has raised today's limits (OPTIONS-WINDOW-a): when it goes up while
+   * the end screen shows, Study asks for cards again.
+   */
+  limitsRaised?: number | undefined;
   /** Open Statistics for a deck (Insights "Detailed charts"). */
   onOpenStats: (deckId: number) => void;
   /** Open the Card Info sheet on a card (Insights "Full card info"). */
@@ -116,6 +121,7 @@ interface FeatureProps {
     onExit?: () => void;
     onBrowse?: (search: string) => void;
     onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
+    limitsRaised?: number | undefined;
   };
   stats: {
     onBrowse?: (search: string) => void;
@@ -333,8 +339,14 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
   ...(Notetypes && { notetypes: () => <Notetypes /> }),
   ...(Settings_ && { settings: () => <Settings_ /> }),
   ...(Study && {
-    study: ({ param, onExit, onBrowse, onStudyDeck }: ScreenContext) => (
-      <Study deckName={param ?? ""} onExit={onExit} onBrowse={onBrowse} onStudyDeck={onStudyDeck} />
+    study: ({ param, onExit, onBrowse, onStudyDeck, limitsRaised }: ScreenContext) => (
+      <Study
+        deckName={param ?? ""}
+        onExit={onExit}
+        onBrowse={onBrowse}
+        onStudyDeck={onStudyDeck}
+        limitsRaised={limitsRaised}
+      />
     ),
   }),
   // Param: a `deck:"Name"` search (from Insights' "Detailed charts") scopes Statistics to that
@@ -369,12 +381,17 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
 export interface OverlayProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The deck of the current route (`deck/<id>`), when there is one. */
+  /**
+   * The deck of the current route (`deck/<id>`), when there is one; for `filteredDeckOptions` the
+   * filtered deck to edit.
+   */
   deckId?: number | undefined;
   /** Opens a deck screen (after a filtered deck was saved). */
   onOpenDeck?: ((id: number) => void) | undefined;
   /** Goes to Study (after custom study built a deck). */
   onStudy?: (() => void) | undefined;
+  /** Custom study raised today's limits and built no deck: Study's end screen can go on. */
+  onLimitsRaised?: (() => void) | undefined;
   /** The card the Card Info sheet shows (handed over by Insights); none = the "no card" state. */
   cardId?: number | undefined;
   /** Opens Browse on a search and closes the overlay (Card Info's Browse: `cid:<id>`). */
@@ -384,7 +401,8 @@ export interface OverlayProps {
   /** The Import sheet can't take a file now: its user is choosing one, or it has one. */
   onTaken?: ((taken: boolean) => void) | undefined;
 }
-export type OverlayId = "import" | "export" | "cardInfo" | "newFilteredDeck" | "customStudy";
+export type OverlayId =
+  "import" | "export" | "cardInfo" | "newFilteredDeck" | "filteredDeckOptions" | "customStudy";
 export type OverlayRegistry = Partial<Record<OverlayId, ComponentType<OverlayProps>>>;
 
 const ImportSheet = feature<OverlayProps>("../features/import/ImportSheet.tsx", "ImportSheet");
@@ -425,15 +443,27 @@ export const DEFAULT_OVERLAYS: OverlayRegistry = {
         }}
       />
     ),
+    // Deck Options for a filtered deck: the same sheet, on that deck.
+    filteredDeckOptions: ({ open, onOpenChange, deckId, onOpenDeck }: OverlayProps) => (
+      <FilteredDeckSheet
+        open={open && deckId !== undefined}
+        onOpenChange={onOpenChange}
+        deckId={deckId ?? 0}
+        onSaved={(id) => {
+          onOpenDeck?.(id);
+        }}
+      />
+    ),
   }),
   ...(CustomStudyDialog && {
-    customStudy: ({ open, onOpenChange, deckId, onStudy }: OverlayProps) => (
+    customStudy: ({ open, onOpenChange, deckId, onStudy, onLimitsRaised }: OverlayProps) => (
       <CustomStudyDialog
         open={open && deckId !== undefined}
         onOpenChange={onOpenChange}
         deckId={deckId ?? 0}
         onApplied={(built) => {
           if (built) onStudy?.();
+          else onLimitsRaised?.();
         }}
       />
     ),
