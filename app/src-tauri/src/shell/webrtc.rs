@@ -7,7 +7,13 @@
 //! srcdoc child of the card frame gets fresh constructors, so a JS shim isn't a boundary either.
 //! Jade has no WebRTC use (the recorder needs `getUserMedia` only), so each engine turns it off:
 //! - WebView2 (Windows): [`WEBVIEW2_BROWSER_ARGS`] on every window: no UDP that bypasses a
-//!   proxy, and a proxy that nothing answers, so TURN over TCP to any non-loopback host fails.
+//!   proxy, and a proxy that nothing answers, so TURN and ICE over TCP to any non-loopback host
+//!   fail. Both are needed: the policy leaves TCP open, the proxy leaves UDP open. The policy's
+//!   switch has two names (SEC-WIN-STUN): full browsers (Chrome, Edge) read
+//!   `--webrtc-ip-handling-policy`; headless shell reads only the `--force-` form, which Jade
+//!   shipped before and which stopped no UDP in WebView2. Measured in full Chromium
+//!   (`card-frame.security.spec.ts`); in WebView2 itself only the Windows CI run of
+//!   `webrtc_proof.rs` can show it. A runtime too old for the switch ignores it silently.
 //!   Residual: Chromium never proxies loopback, so a TURN-over-TCP connection to a service on
 //!   127.0.0.1 still opens (measured, 113 bytes). Side effect: nothing in the webview can reach
 //!   the internet, so online speech voices can't speak (`card-frame/tts.ts` skips them).
@@ -38,7 +44,7 @@ use tauri::plugin::{Builder, TauriPlugin};
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub const WEBVIEW2_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
 --autoplay-policy=no-user-gesture-required \
---force-webrtc-ip-handling-policy=disable_non_proxied_udp --proxy-server=http://127.0.0.1:9";
+--webrtc-ip-handling-policy=disable_non_proxied_udp --proxy-server=http://127.0.0.1:9";
 
 /// WebKitGTK's proxy for every web request: nothing answers there (the discard port), as in
 /// [`WEBVIEW2_BROWSER_ARGS`].
@@ -116,7 +122,7 @@ mod tests {
             [
                 "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
                 "--autoplay-policy=no-user-gesture-required",
-                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                "--webrtc-ip-handling-policy=disable_non_proxied_udp",
                 "--proxy-server=http://127.0.0.1:9",
             ]
         );
