@@ -429,6 +429,28 @@ describe("Card Detail inside Insights", () => {
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(await screen.findByRole("treegrid")).toBeInTheDocument();
   });
+
+  it("a held Enter stays on the level it opened, and the arrows walk the cards at once (P15.04f)", async () => {
+    installAll();
+    const user = userEvent.setup();
+    renderThemed(
+      <IpcQueryProvider client={createQueryClient()}>
+        <InsightsScreen />
+      </IpcQueryProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Expand Languages" }));
+    screen.getByRole("button", { name: "Open Insights for Spanish" }).focus();
+    await user.keyboard("{Enter>4/}");
+    expect(screen.getByRole("heading", { level: 1, name: "Spanish" })).toHaveFocus();
+    await screen.findByRole("grid", { name: "Card map" });
+
+    screen.getAllByRole("gridcell")[0]?.focus();
+    await user.keyboard("{Enter>4/}");
+    expect(screen.getByRole("heading", { level: 1, name: "Card" })).toHaveFocus();
+    expect(screen.getByText(/^Card \d of 4$/)).toHaveTextContent("Card 1 of 4");
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByText(/^Card \d of 4$/)).toHaveTextContent("Card 2 of 4");
+  });
 });
 
 /** Type tokens retired by the new look (DESIGN_SYSTEM §2.2 "Old tokens") and the resting shadow. */

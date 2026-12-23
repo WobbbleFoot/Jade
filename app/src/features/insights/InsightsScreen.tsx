@@ -104,6 +104,23 @@ export function InsightsScreen({
     }
   }, [inCard]);
 
+  // A deck or a card opened: what was pressed is gone, or inert behind the card. Focus goes to the
+  // opened level's heading, as after a screen change (`followHeading`), so it never drops to the
+  // page (WCAG 2.4.3). The heading does nothing on Enter, so a held key opens one level only, and
+  // it is inside Card Detail, whose arrow keys work at once.
+  const levels = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (view.kind === "dashboard") return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && !active.closest("[inert]")) return;
+    const heading = Array.from(
+      levels.current?.querySelectorAll<HTMLElement>(`h${String(headingLevel)}`) ?? [],
+    ).find((h) => !h.closest("[inert]"));
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }, [view.kind, headingLevel]);
+
   const deckNode =
     deckId !== null && load.state === "ok"
       ? load.tree.nodes.find((n) => n.deckId === deckId)
@@ -154,7 +171,7 @@ export function InsightsScreen({
           </div>
         )}
       </header>
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={levels} className="relative flex min-h-0 flex-1 flex-col">
         {view.kind === "dashboard" && (
           // The tile is the same element in every state (loading, tree, empty, error), so it
           // carries its mark from the first render and data landing never replays the rise.

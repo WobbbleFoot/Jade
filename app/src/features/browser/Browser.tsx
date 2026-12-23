@@ -429,6 +429,18 @@ export function Browser({
     } else if (mod && e.altKey && (e.key.toLowerCase() === "t" || e.code === "KeyT")) {
       e.preventDefault();
       setMode(notes ? "cards" : "notes");
+    } else if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+      // Out of the inspector, back to the row it shows (leaving a field saves it). An open list
+      // in the inspector (tag suggestions) closes first. A rich field prevents every Escape's
+      // default whether it used it or not, so there that says nothing.
+      const from = e.target instanceof Element ? e.target : null;
+      if (e.defaultPrevented && !from?.closest(".ProseMirror")) return;
+      // WebKit on macOS sends the key that ends a composition after compositionend: isComposing is
+      // false by then, and only the key code (229, "the input method has it") tells.
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- nothing else marks this key
+      if (e.keyCode === 229) return;
+      if (from?.closest("aside") && from.getAttribute("aria-expanded") !== "true")
+        e.currentTarget.querySelector<HTMLElement>('[role="grid"]')?.focus({ preventScroll: true });
     }
   };
 

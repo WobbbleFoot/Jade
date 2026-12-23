@@ -100,19 +100,40 @@ export async function axeViolations(page: Page): Promise<string[]> {
   );
 }
 
-/** True when the focused element (or its focus-within wrapper) draws an outline or a ring. */
+/**
+ * True when the focused element (or its focus-within wrapper) draws an outline or a ring. A
+ * box-shadow counts only if focus draws it (P15.04f): a card's or a popup's resting shadow is no
+ * focus indicator. The resting shadow is read from an empty copy put beside the element for a
+ * moment: same classes, no focus in it, and never painted.
+ */
 export async function focusIsVisible(page: Page): Promise<boolean> {
   return page.evaluate(() => {
+    const restingShadow = (el: Element) => {
+      const copy = el.cloneNode(false) as Element;
+      el.after(copy);
+      const shadow = getComputedStyle(copy).boxShadow;
+      copy.remove();
+      return shadow;
+    };
     const drawn = (el: Element) => {
       const s = getComputedStyle(el);
       return (
-        (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || s.boxShadow !== "none"
+        (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) ||
+        (s.boxShadow !== "none" && s.boxShadow !== restingShadow(el))
       );
     };
     const el = document.activeElement;
     if (!el || el === document.body) return false;
     if (drawn(el) || (el.parentElement !== null && drawn(el.parentElement))) return true;
     // By design: a grid draws its ring on the active row; a splitter thickens its line (1 px to 2 px).
+    // An Insights deck button draws its ring on its stretched ::after (the whole row).
+    const after = getComputedStyle(el, "::after");
+    if (
+      after.content !== "none" &&
+      after.outlineStyle !== "none" &&
+      parseFloat(after.outlineWidth) > 0
+    )
+      return true;
     const active = el.querySelector("[data-active]");
     if (active && drawn(active)) return true;
     if (el.getAttribute("role") === "separator") {

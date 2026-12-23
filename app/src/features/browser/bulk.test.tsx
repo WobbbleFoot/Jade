@@ -442,6 +442,13 @@ describe("bulk dialogs in the new look (AW-WORK-b2)", () => {
     ).not.toBeNull();
   });
 
+  it("Reposition: each number field is named by its visible label (P15.04e)", () => {
+    renderThemed(<RepositionDialog {...base} onConfirm={noop} />);
+    for (const name of [ACTIONS.repositionDialog.start, ACTIONS.repositionDialog.step]) {
+      expect(screen.getByRole("textbox", { name })).toBeInTheDocument();
+    }
+  });
+
   it("Find and Replace: the match options are a sheet group", async () => {
     renderThemed(<ReplaceDialog {...base} noteCount={2} fieldNames={["Front"]} onConfirm={noop} />);
     const dialog = await screen.findByRole("dialog", { name: ACTIONS.replaceDialog.title });

@@ -681,6 +681,32 @@ describe("R6: a failed save while the user stays", { timeout: 30_000 }, () => {
   });
 });
 
+describe("Escape in the inspector (P15.04f)", { timeout: 30_000 }, () => {
+  it("goes back to the results, on the same row", async () => {
+    const { grid } = await mount(world());
+    const { box } = field(front());
+    act(() => {
+      box.focus();
+    });
+    fireEvent.keyDown(box, { key: "Escape", keyCode: 27 });
+    expect(grid).toHaveFocus();
+    expect(rowAt(grid, 0)).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("stays in the field when the key ends an input-method composition", async () => {
+    await mount(world());
+    const { box } = field(front());
+    act(() => {
+      box.focus();
+    });
+    fireEvent.keyDown(box, { key: "Escape", keyCode: 27, isComposing: true });
+    expect(box).toHaveFocus();
+    // WebKit on macOS sends it after compositionend: isComposing is false, the key code is 229.
+    fireEvent.keyDown(box, { key: "Escape", keyCode: 229 });
+    expect(box).toHaveFocus();
+  });
+});
+
 describe("R7: rows refresh in place after a save", { timeout: 30_000 }, () => {
   it("the edited row updates without a new search; selection and cursor stay", async () => {
     const w = world();

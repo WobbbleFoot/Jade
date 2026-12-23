@@ -418,7 +418,7 @@ function MathDialog({
           onChange={(e) => {
             setLatex(e.target.value);
           }}
-          className="rounded-sm bg-content p-2 font-mono text-reading text-label ring-1 ring-control-border focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+          className="field-editor rounded-sm bg-content p-2 font-mono text-reading text-label ring-1 ring-control-border focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
         />
       </label>
       {/* Source preview; typeset rendering happens in the card frame (MathJax is not in the app DOM). */}

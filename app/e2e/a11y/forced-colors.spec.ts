@@ -425,5 +425,68 @@ for (const scheme of ["light", "dark"] as const) {
         expect(ring.colour, `${what}: focus outline colour`).toBe(highlightText);
       }
     });
+
+    /** An editor frame: an edge at rest, the Highlight ring once the keyboard is in it. */
+    async function expectEditorFrame(page: Page, frame: Locator, focus: Locator, what: string) {
+      await page.evaluate(() => {
+        (document.activeElement as HTMLElement | null)?.blur();
+      });
+      expect((await outlineOf(frame)).style, `${what}: edge at rest`).toBe("solid");
+      await page.keyboard.press("Shift");
+      await focus.focus();
+      await expect(focus).toBeFocused();
+      await expectFocusRing(page, frame, what);
+    }
+
+    test("editor fields: edge and focus ring (P15.04f)", async ({ page }) => {
+      await openForced(page, "note-editor", scheme);
+      const front = page.getByRole("textbox", { name: "Front", exact: true });
+      const frame = page.locator(".field-editor", { has: front });
+      await expectEditorFrame(page, frame, front, "rich field");
+
+      await page.getByRole("button", { name: "MathJax Inline" }).first().click();
+      const latex = page.getByRole("dialog", { name: "MathJax" }).getByRole("textbox");
+      await expectEditorFrame(page, latex, latex, "LaTeX box");
+      await page.keyboard.press("Escape");
+      await expect(latex).toBeHidden();
+
+      await page.getByRole("button", { name: "Edit HTML of Front" }).click();
+      const html = page.getByRole("textbox", { name: "Front HTML" });
+      await expectEditorFrame(page, page.getByTestId("html-source"), html, "HTML source");
+
+      await openForced(page, "note-editor-worst", scheme);
+      const plain = page.locator("textarea.field-editor").first();
+      await expectEditorFrame(page, plain, plain, "plain field");
+    });
+
+    test("card template editor: edge and focus ring (P15.04f)", async ({ page }) => {
+      await openForced(page, "notetypes", scheme);
+      await page.getByRole("tab", { name: "Cards" }).click();
+      const frame = page.getByTestId("template-source").first();
+      const code = frame.getByRole("textbox");
+      await expectEditorFrame(page, frame, code, "card template");
+    });
+
+    test("note type rows and field-name chips keep the global focus ring (P15.04f)", async ({
+      page,
+    }) => {
+      await openForced(page, "notetypes", scheme);
+      const row = page.getByRole("list", { name: "Note types" }).getByRole("button").first();
+      await page.keyboard.press("Shift");
+      await row.focus();
+      expect((await outlineOf(row)).style, "note type row").toBe("solid");
+      await page.getByRole("tab", { name: "Cards" }).click();
+      const code = page.getByTestId("template-source").first().getByRole("textbox");
+      await code.focus();
+      await page.keyboard.press("End");
+      await page.keyboard.type("{{");
+      const chip = page
+        .getByRole("group", { name: "Field suggestions" })
+        .getByRole("button")
+        .first();
+      await expect(chip).toBeVisible();
+      await chip.focus();
+      expect((await outlineOf(chip)).style, "field-name chip").toBe("solid");
+    });
   });
 }

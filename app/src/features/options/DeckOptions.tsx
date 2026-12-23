@@ -4,7 +4,7 @@
  * Subdecks) and every option section. Values come from the backend; nothing is computed here.
  */
 import { Ellipsis } from "lucide-react";
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Alert, Dialog } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -54,6 +54,16 @@ function PresetBar({
   const [dialog, setDialog] = useState<NameDialog>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [guard, setGuard] = useState(false);
+  const bar = useRef<HTMLDivElement>(null);
+  // Save turns disabled once everything is saved. If it has focus, the bar's preset picker takes
+  // it, before the browser drops it to the page (WCAG 2.4.3).
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLButtonElement && active.disabled && bar.current?.contains(active))
+      bar.current
+        .querySelector<HTMLElement>('[aria-labelledby="deck-options-preset"]')
+        ?.focus({ preventScroll: true });
+  }, [c.dirty, c.busy]);
   const presets = c.loaded?.presets ?? [];
   const preset = c.preset;
   if (!preset) return null;
@@ -81,7 +91,10 @@ function PresetBar({
   // re-read failed (a second Add would duplicate the one that landed).
   const locked = c.busy !== null || c.stale;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-separator px-5 py-3">
+    <div
+      ref={bar}
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-separator px-5 py-3"
+    >
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         <span id="deck-options-preset" className="text-ui text-label">
           {s.label}

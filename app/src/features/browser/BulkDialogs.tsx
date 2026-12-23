@@ -1,5 +1,5 @@
 /** Dialogs for Browser bulk actions (P11.10). Each one collects input; `BulkActions` runs the op. */
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Checkbox } from "../../design/primitives/Checkbox";
 import { cx } from "../../design/primitives/cx";
@@ -293,13 +293,22 @@ export function RepositionDialog({
   const [step, setStep] = useState(1);
   const [randomize, setRandomize] = useState(false);
   const [shiftExisting, setShift] = useState(false);
-  const stepper = (label: string, value: number, set: (n: number) => void, min: number) => (
+  // Ids come from the field, not its label: a space in an id ("Start position") splits
+  // `aria-labelledby` into two ids that don't exist, and the field loses its name.
+  const id = useId();
+  const stepper = (
+    field: "start" | "step",
+    label: string,
+    value: number,
+    set: (n: number) => void,
+    min: number,
+  ) => (
     <div className={ROW}>
-      <span id={`repos-${label}`} className="text-reading text-label">
+      <span id={`${id}-${field}`} className="text-reading text-label">
         {label}
       </span>
       <Stepper
-        aria-labelledby={`repos-${label}`}
+        aria-labelledby={`${id}-${field}`}
         value={value}
         min={min}
         max={9_999_999}
@@ -331,8 +340,8 @@ export function RepositionDialog({
       }
     >
       <SheetGroup>
-        {stepper(s.start, start, setStart, 0)}
-        {stepper(s.step, step, setStep, 1)}
+        {stepper("start", s.start, start, setStart, 0)}
+        {stepper("step", s.step, step, setStep, 1)}
         <CheckRow label={s.randomize} checked={randomize} onCheckedChange={setRandomize} />
         <CheckRow label={s.shift} checked={shiftExisting} onCheckedChange={setShift} />
       </SheetGroup>

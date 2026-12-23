@@ -4,7 +4,7 @@
  * (added / updated / duplicates / skipped) with "Browse Imported" and the pre-import backup.
  */
 import { FileUp, ShieldCheck, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Badge } from "../../design/primitives/Badge";
 import { Button } from "../../design/primitives/Button";
 import { Sheet } from "../../design/primitives/Dialog";
@@ -47,6 +47,8 @@ export interface ImportProps {
   onBrowse?: (noteIds: NoteId[]) => void;
   /** Closes the surrounding sheet. */
   onClose?: () => void;
+  /** Called after another step replaced the one on screen, before paint. */
+  onStep?: () => void;
 }
 
 /** What a finished import produced. */
@@ -57,14 +59,25 @@ export function ImportSheet({
   onOpenChange,
   ...props
 }: ImportProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const content = useRef<HTMLDivElement>(null);
   return (
     <Sheet open={open} onOpenChange={onOpenChange} title={S.title} size="lg">
-      <ImportFlow
-        {...props}
-        onClose={() => {
-          onOpenChange(false);
-        }}
-      />
+      <div ref={content} className="contents">
+        <ImportFlow
+          {...props}
+          onClose={() => {
+            onOpenChange(false);
+          }}
+          // The pressed button left with its step: focus goes to the sheet, so Tab goes on inside
+          // it, and a held Enter presses nothing in the new step (WCAG 2.4.3).
+          onStep={() => {
+            if (document.activeElement === document.body)
+              content.current
+                ?.closest<HTMLElement>('[role="dialog"]')
+                ?.focus({ preventScroll: true });
+          }}
+        />
+      </div>
     </Sheet>
   );
 }
@@ -76,9 +89,17 @@ export function ImportFlow({
   files = tauriFiles,
   onBrowse,
   onClose,
+  onStep,
 }: ImportProps) {
   const [path, setPath] = useState<string | null>(initialPath);
   const { job, run, cancel, reset } = useJob<ImportOutcome>(api);
+  const step = `${job.state} ${path ?? ""}`;
+  const shownStep = useRef(step);
+  useLayoutEffect(() => {
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    onStep?.();
+  }, [step, onStep]);
   const kind = path ? detectKind(path) : null;
 
   const choose = async () => {
