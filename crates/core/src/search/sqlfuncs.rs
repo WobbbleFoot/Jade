@@ -11,6 +11,11 @@
 //! - `field_range(flds, start, end)`: fields `start..end`, `\x1f`-joined (unqualified search
 //!   with excluded fields).
 //! - `strip_clozes(text)`: cloze markup replaced by its text (`sc:` searches).
+//! - `fsrs_variable(data, 's' | 'd')`: the card's stability or difficulty, `NULL` when unset
+//!   (Anki `extract_fsrs_variable`; the browser's sort keys).
+//! - `fsrs_retrievability(data, due, ivl, days_elapsed, next_day_at, now)`: the value of
+//!   `extract_fsrs_retrievability` (scheduler/fsrs/retrievability.rs), read from only the keys
+//!   it needs, for the browser's sort over every card.
 //! - `fnvhash(int, …)`: FNV-1a over the integer arguments (study-queue random orders).
 
 use std::borrow::Cow;
@@ -19,8 +24,14 @@ use std::sync::Arc;
 use regex::Regex;
 use rusqlite::Connection;
 use rusqlite::functions::{Context, FunctionFlags};
+use serde::Deserialize;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfkd_quick};
+
+use crate::cards::CardData;
+use crate::scheduler::fsrs::retrievability::data_retrievability;
+use crate::time::TimestampSecs;
 
 /// Registers all search functions on `db`.
 pub(crate) fn register_search_functions(db: &Connection) -> rusqlite::Result<()> {
@@ -48,6 +59,26 @@ pub(crate) fn register_search_functions(db: &Connection) -> rusqlite::Result<()>
         let (start, end): (i64, i64) = (ctx.get(1)?, ctx.get(2)?);
         Ok(field_range(&flds, start, end))
     })?;
+    db.create_scalar_function("fsrs_variable", 2, flags, |ctx| {
+        let data = memory_data(ctx);
+        let value = match ctx.get_raw(1).as_str()? {
+            "s" => data.fsrs_stability,
+            "d" => data.fsrs_difficulty,
+            _ => None,
+        };
+        Ok(value.map(f64::from))
+    })?;
+    db.create_scalar_function("fsrs_retrievability", 6, flags, |ctx| {
+        Ok(data_retrievability(
+            &memory_data(ctx),
+            ctx.get(1)?,
+            ctx.get(2)?,
+            ctx.get(3)?,
+            TimestampSecs(ctx.get(4)?),
+            TimestampSecs(ctx.get(5)?),
+        )
+        .map(f64::from))
+    })?;
     db.create_scalar_function("fnvhash", -1, flags, |ctx| {
         let mut args = Vec::with_capacity(ctx.len());
         for idx in 0..ctx.len() {
@@ -56,6 +87,70 @@ pub(crate) fn register_search_functions(db: &Connection) -> rusqlite::Result<()>
         Ok(fnvhash(&args))
     })?;
     Ok(())
+}
+
+/// The memory state in `cards.data` (argument 0): stability, difficulty, decay and last review
+/// time by the rules of [`CardData::from_json`], the other keys left unset. A browser sort reads
+/// it for every card, so it skips the other keys instead of building the document, and copies
+/// nothing.
+fn memory_data(ctx: &Context<'_>) -> CardData {
+    ctx.get_raw(0)
+        .as_str()
+        .ok()
+        .filter(|text| !text.is_empty())
+        .and_then(|text| serde_json::from_str::<MemoryData>(text).ok())
+        .map(|data| data.0)
+        .unwrap_or_default()
+}
+
+struct MemoryData(CardData);
+
+#[derive(Deserialize)]
+#[serde(field_identifier, rename_all = "lowercase")]
+enum MemoryKey {
+    S,
+    D,
+    Decay,
+    Lrt,
+    #[serde(other)]
+    Other,
+}
+
+impl<'de> Deserialize<'de> for MemoryData {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Keys;
+        impl<'de> Visitor<'de> for Keys {
+            type Value = MemoryData;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a card data object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<MemoryData, A::Error> {
+                // A `Value` holding a number allocates nothing; other types are dropped.
+                let float = |value: serde_json::Value| {
+                    value.as_f64().map(|v| v as f32).filter(|v| v.is_finite())
+                };
+                let mut data = CardData::default();
+                while let Some(key) = map.next_key()? {
+                    match key {
+                        MemoryKey::S => data.fsrs_stability = float(map.next_value()?),
+                        MemoryKey::D => data.fsrs_difficulty = float(map.next_value()?),
+                        MemoryKey::Decay => data.fsrs_decay = float(map.next_value()?),
+                        MemoryKey::Lrt => {
+                            let value: serde_json::Value = map.next_value()?;
+                            data.last_review_time = value.as_i64().map(TimestampSecs);
+                        }
+                        MemoryKey::Other => {
+                            map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(MemoryData(data))
+            }
+        }
+        deserializer.deserialize_map(Keys)
+    }
 }
 
 /// Fields `start..end` of `flds`, joined by `\x1f` ('' when out of range): the included run a
