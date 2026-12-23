@@ -8,6 +8,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } 
 import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { toast } from "../../design/primitives/toast-store";
 import { type CardId, commands, type DeckId, type QueuedCard } from "../../ipc/bindings";
+import { useOpApplied } from "../../ipc/queries";
 import { openWindow } from "../../platform/windows";
 import { useAppSettings } from "../settings/AppSettings";
 import type { EditNoteApi } from "../editor/EditNoteSheet";
@@ -129,6 +130,11 @@ export function StudyScreen({
   });
   const [scope, showScope] = useState(firstScope);
   useConfigChanged(reread);
+  // Deck Options (its own window) or an Undo in another window: the queue is stale. This window's
+  // answers say `studyQueues` too, and its other changes restart the session themselves.
+  useOpApplied((changes, _op, own) => {
+    if (!own && (changes.deckConfig || changes.studyQueues)) void session.refreshQueue();
+  });
   // The sitting's start, asked once as Study opens (before the first queue read, never waited
   // for); Keep going keeps it, so the end screen counts the whole sitting.
   const mark = useRef<Promise<number | null>>(Promise.resolve(null));
