@@ -148,11 +148,12 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `notetypes_names` | — | `Vec<NotetypeNameIdUse>` | P01.06 | Note types with use counts. |
 | `notetypes_stock` | kind: StockNotetypeKind | `Notetype` | P02.06 | A fresh stock note type (for Add Note Type). |
 | `notetypes_add` | notetype: Notetype | `OpOutput<NotetypeId>` | P02.08 | Adds a note type. |
-| `notetypes_update` | notetype: Notetype | `OpOutput<()>` | P02.08 | Saves fields/templates/CSS. |
+| `notetypes_update` | notetype: Notetype | `OpOutput<()>` | P02.08; NOTETYPE-SAFE | Saves fields/templates/CSS. `Conflict` (`details.code = "notetypeChanged"`) when the stored note type's `mtime` differs from the one sent: load it again. |
 | `notetypes_card_removals` | notetype: Notetype | `u32` | P02.08 | Cards a save would delete. |
 | `notetypes_clone` | id: NotetypeId, new_name: String | `OpOutput<NotetypeId>` | P02.08 | Clones a note type. |
 | `notetypes_remove` | id: NotetypeId | `OpOutput<()>` | P02.08 | Deletes a note type and its notes. |
-| `notetypes_change` | request: ChangeNotetypeRequest | `OpOutput<()>` | P02.08 | Change Note Type with mapping. |
+| `notetypes_change` | request: ChangeNotetypeRequest | `OpOutput<()>` | P02.08; NOTETYPE-SAFE | Change Note Type with mapping. `request.currentSchema` is the one from `notetypes_change_defaults`; `Conflict` (`details.code = "notetypeChanged"`) once the schema has changed since: load the mapping again. |
+| `notetypes_change_defaults` | old_notetype_id: NotetypeId, new_notetype_id: NotetypeId | `NotetypeChangeDefaults` | NOTETYPE-SAFE | The mapping Change Note Type starts from (`{ currentSchema, newFields, newTemplates }`, as in the request): same names, then the rest in order. `newTemplates` is `null` when either type is cloze. |
 | `notetypes_check_draft` | original: Notetype, draft: Notetype | `NotetypeDraftCheck` | SCHEMA-CHECK-CORE (CCR-SCHEMA-1); NOTETYPE-LINT-CORE (CCR-LINT-1); LINT-INVERTED-SIGIL (CCR-LINT-SIGIL) | Schema change, per-item name problems and the template lint for an unsaved draft (pure, no collection lock). `NameProblem` = `"empty"\|"characters"\|"reserved"\|"duplicate"`. `templateIssues: CardTypeIssues[]` is index-aligned with `draft.templates` (a cloze draft's card types past the first get none); `CardTypeIssues = { front: TemplateIssue[], back: TemplateIssue[] }`; `TemplateIssue` is tagged by `kind`: `unknownField {name}`, `unclosedSection {name, sigil: "#"\|"^"}` (the opener as written; LINT-INVERTED-SIGIL, CCR-LINT-SIGIL), `unexpectedClose {name, expected: string\|null}`, `sectionsTooDeep {limit}` (IMPORT-LIMITS), `unclosedTag`, `noFrontField`, `noCloze`, `duplicateFront {other}` (0-based card type index). Advisory: save still runs Anki's checks (ANALYSIS §11.7). The bindings also export the constant `SPECIAL_FIELDS` (the 8 template keywords that aren't note fields). |
 
 ### `render_*` — `commands/render.rs` — owner: templates

@@ -519,6 +519,7 @@ impl<'a> Merger<'a> {
         job: &JobContext,
     ) -> Result<()> {
         let request = ChangeNotetypeRequest {
+            current_schema: col.schema_modified()?,
             note_ids,
             old_notetype_id: from.id,
             new_notetype_id: to,

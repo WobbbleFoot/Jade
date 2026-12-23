@@ -1,7 +1,7 @@
 //! Schema operation tests (P02.08, ANALYSIS §11, §23).
 
 use super::*;
-use crate::ids::DeckId;
+use crate::ids::{CardId, DeckId};
 use crate::notes::Note;
 use crate::time::FixedClock;
 
@@ -489,6 +489,7 @@ fn change_notetype_maps_fields_and_templates() {
 
     // A ← Back, B ← nothing (Front dropped), C ← nothing; T1 ← Card 2, T2 ← nothing.
     col.change_notetype(ChangeNotetypeRequest {
+        current_schema: col.schema_modified().unwrap(),
         note_ids: vec![nid],
         old_notetype_id: from,
         new_notetype_id: to,
@@ -517,6 +518,7 @@ fn change_notetype_rejects_notes_of_another_type() {
     let b = basic_reversed(&mut col);
     let nid = add(&mut col, b, &["x", "y"]);
     let err = col.change_notetype(ChangeNotetypeRequest {
+        current_schema: col.schema_modified().unwrap(),
         note_ids: vec![nid],
         old_notetype_id: a,
         new_notetype_id: b,
@@ -754,6 +756,7 @@ fn change_to_basic_reversed(col: &mut Collection) -> (NotetypeId, NotetypeId, No
 
 fn change(col: &mut Collection, from: NotetypeId, to: NotetypeId, nid: NoteId) {
     col.change_notetype(ChangeNotetypeRequest {
+        current_schema: col.schema_modified().unwrap(),
         note_ids: vec![nid],
         old_notetype_id: from,
         new_notetype_id: to,
@@ -786,4 +789,315 @@ fn changing_the_notetype_without_a_last_deck_puts_new_cards_in_default() {
     assert_eq!(ords(&col, nid), [0, 1]);
     assert_eq!(card_deck(&col, nid, 0), DeckId::DEFAULT);
     assert_eq!(card_deck(&col, nid, 1), DeckId::DEFAULT);
+}
+
+// NOTETYPE-SAFE: a draft loaded before the stored note type changed (undo, another window) must
+// not be saved over it, and cards without a card type outlive card type edits.
+
+/// "ABC": fields A, B, C, card types per field; one note a/b/c.
+fn abc(col: &mut Collection, clock: &FixedClock) -> (NotetypeId, NoteId) {
+    let mut nt = Notetype {
+        name: "ABC".into(),
+        fields: vec![field("A"), field("B"), field("C")],
+        templates: ["A", "B", "C"]
+            .map(|f| template(&format!("Card {f}"), &format!("{f}: {{{{{f}}}}}")))
+            .into(),
+        ..Notetype::default()
+    };
+    for t in &mut nt.templates {
+        t.config.a_format = "{{FrontSide}}".into();
+    }
+    let ntid = col.add_notetype(nt).unwrap().output;
+    let nid = add(col, ntid, &["a", "b", "c"]);
+    clock.advance_secs(10);
+    (ntid, nid)
+}
+
+/// Saves `edit`, loads the note type again as the manager does, undoes the save, then saves a
+/// CSS tweak made on that loaded copy.
+fn save_css_after_undo(edit: impl FnOnce(&mut Notetype)) {
+    let (mut col, clock) = col_with_clock();
+    let (ntid, nid) = abc(&mut col, &clock);
+    let before = col.get_notetype(ntid).unwrap().unwrap();
+    let mut nt = before.clone();
+    edit(&mut nt);
+    col.update_notetype(nt).unwrap();
+    let mut loaded = col.get_notetype(ntid).unwrap().unwrap();
+    clock.advance_secs(10);
+    col.undo().unwrap();
+
+    loaded.config.css.push_str("/* tweak */");
+    let saved = col.update_notetype(loaded);
+    assert_eq!(
+        (fields(&col, nid).join(" "), ords(&col, nid)),
+        ("a b c".into(), vec![0, 1, 2])
+    );
+    let err = saved.unwrap_err();
+    assert_eq!(err.kind, crate::error::AppErrorKind::Conflict);
+    assert_eq!(err.details.unwrap()["code"], "notetypeChanged");
+    assert_eq!(col.get_notetype(ntid).unwrap().unwrap(), before);
+}
+
+#[test]
+fn reveals_bug_a_draft_loaded_before_undo_shifts_the_fields() {
+    save_css_after_undo(|nt| drop(nt.fields.remove(0)));
+}
+
+/// The stored fields the draft still names line up here; only the last one would go.
+#[test]
+fn reveals_bug_a_draft_loaded_before_undo_drops_the_last_field() {
+    save_css_after_undo(|nt| drop(nt.fields.pop()));
+}
+
+#[test]
+fn reveals_bug_a_draft_loaded_before_undo_deletes_a_card_types_cards() {
+    save_css_after_undo(|nt| drop(nt.templates.pop()));
+}
+
+/// Gives the note a reviewed card at ord 3, one past the three card types, as an `.apkg` import
+/// can (ANALYSIS §20.1, orphan cards).
+fn orphan(col: &mut Collection, nid: NoteId) -> CardId {
+    let mut card = col.get_cards_of_note(nid).unwrap().remove(0);
+    card.id = CardId(0);
+    card.template_idx = 3;
+    card.reps = 7;
+    col.add_card(&mut card).unwrap();
+    card.id
+}
+
+fn ord_and_reps(col: &Collection, nid: NoteId, cid: CardId) -> Option<(u16, u32)> {
+    let cards = col.get_cards_of_note(nid).unwrap();
+    let card = cards.into_iter().find(|c| c.id == cid)?;
+    Some((card.template_idx, card.reps))
+}
+
+/// Anki removes only cards of ords `0..previous_len` (rslib/src/notetype/schemachange.rs:37),
+/// so the card keeps its history and becomes the added card type's.
+#[test]
+fn reveals_bug_adding_a_card_type_deletes_a_card_without_one() {
+    let (mut col, clock) = col_with_clock();
+    let (ntid, nid) = abc(&mut col, &clock);
+    let cid = orphan(&mut col, nid);
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    let mut added = template("Card 4", "{{A}} {{B}}");
+    added.config.a_format = "{{FrontSide}}".into();
+    nt.templates.push(added);
+    assert_eq!(col.notetype_update_card_removals(&nt).unwrap(), 0);
+    col.update_notetype(nt).unwrap();
+    assert_eq!(ord_and_reps(&col, nid, cid), Some((3, 7)));
+    assert_eq!(ords(&col, nid), [0, 1, 2, 3]);
+}
+
+#[test]
+fn reveals_bug_reordering_or_removing_card_types_deletes_a_card_without_one() {
+    for remove in [false, true] {
+        let (mut col, clock) = col_with_clock();
+        let (ntid, nid) = abc(&mut col, &clock);
+        let cid = orphan(&mut col, nid);
+        let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+        if remove {
+            nt.templates.remove(0);
+        } else {
+            nt.templates.swap(0, 1);
+        }
+        let counted = col.notetype_update_card_removals(&nt).unwrap();
+        assert_eq!(counted, u32::from(remove));
+        col.update_notetype(nt).unwrap();
+        assert_eq!(ord_and_reps(&col, nid, cid), Some((3, 7)), "{remove}");
+    }
+}
+
+/// Changes a note of "From" (Front, Back; Forward, Reverse) to a type with these names, with the
+/// default mapping: its fields after, and the new ords of the old cards that are left.
+fn change_by_default(new_fields: &[&str], new_templates: &[&str]) -> (Vec<String>, Vec<u16>) {
+    let mut col = col();
+    let make = |name: &str, fields: &[&str], templates: &[&str]| Notetype {
+        name: name.into(),
+        fields: fields.iter().map(|f| field(f)).collect(),
+        templates: templates
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let mut t = template(t, &format!("{i} {{{{{}}}}}", fields[0]));
+                t.config.a_format = "{{FrontSide}}".into();
+                t
+            })
+            .collect(),
+        ..Notetype::default()
+    };
+    let from = col
+        .add_notetype(make("From", &["Front", "Back"], &["Forward", "Reverse"]))
+        .unwrap()
+        .output;
+    let to = col
+        .add_notetype(make("To", new_fields, new_templates))
+        .unwrap()
+        .output;
+    let nid = add(&mut col, from, &["front", "back"]);
+    let before = col.get_cards_of_note(nid).unwrap();
+    let defaults = col.notetype_change_defaults(from, to).unwrap();
+    col.change_notetype(ChangeNotetypeRequest {
+        current_schema: defaults.current_schema,
+        note_ids: vec![nid],
+        old_notetype_id: from,
+        new_notetype_id: to,
+        new_fields: defaults.new_fields,
+        new_templates: defaults.new_templates,
+    })
+    .unwrap();
+    let after = col.get_cards_of_note(nid).unwrap();
+    // Where the old Forward and Reverse cards are now.
+    let ords = before
+        .iter()
+        .filter_map(|old| after.iter().find(|c| c.id == old.id))
+        .map(|c| c.template_idx)
+        .collect();
+    (fields(&col, nid), ords)
+}
+
+/// Anki rslib/src/notetype/notetypechange.rs:122-210.
+#[test]
+fn change_defaults_match_by_name_then_fill_the_gaps_in_order() {
+    let swapped = change_by_default(&["Back", "Front"], &["Reverse", "Forward"]);
+    assert_eq!(swapped, (vec!["back".into(), "front".into()], vec![1, 0]));
+    // "New" comes first but Back is taken by name, so it gets the unused Front.
+    let gap = change_by_default(&["New", "Back", "Third"], &["New", "Forward"]);
+    assert_eq!(
+        gap,
+        (
+            vec!["front".into(), "back".into(), String::new()],
+            vec![1, 0]
+        )
+    );
+    // Names compare exactly, as Anki's map keys do: "back" isn't "Back".
+    let case = change_by_default(&["back", "x"], &["Forward"]);
+    assert_eq!(case, (vec!["front".into(), "back".into()], vec![0]));
+}
+
+#[test]
+fn change_defaults_leave_card_types_out_when_either_side_is_cloze() {
+    let col = col();
+    let id = |kind| {
+        let name = col.stock_notetype(kind).unwrap().name;
+        col.get_notetype_by_name(&name).unwrap().unwrap().id
+    };
+    let (basic, cloze) = (id(StockNotetypeKind::Basic), id(StockNotetypeKind::Cloze));
+    let to = col.notetype_change_defaults(basic, cloze).unwrap();
+    // Front, Back to Text, Back Extra: no name in common, so in order.
+    assert_eq!(to.new_fields, [Some(0), Some(1)]);
+    assert_eq!(to.new_templates, None);
+    let from = col.notetype_change_defaults(cloze, basic).unwrap();
+    assert_eq!(from.new_templates, None);
+    let same = col.notetype_change_defaults(basic, basic).unwrap();
+    assert_eq!(same.new_templates, Some(vec![Some(0)]));
+}
+
+// NOTETYPE-SAFE: Change Note Type's mapping names positions in the layout it was made for, and
+// cards without a card type outlive it.
+
+/// The default mapping from "ABC" to a copy of it, as the dialog holds it.
+fn change_request(
+    col: &mut Collection,
+    ntid: NotetypeId,
+    nid: NoteId,
+    to: NotetypeId,
+) -> ChangeNotetypeRequest {
+    let defaults = col.notetype_change_defaults(ntid, to).unwrap();
+    ChangeNotetypeRequest {
+        current_schema: defaults.current_schema,
+        note_ids: vec![nid],
+        old_notetype_id: ntid,
+        new_notetype_id: to,
+        new_fields: defaults.new_fields,
+        new_templates: defaults.new_templates,
+    }
+}
+
+fn swap_first_fields(col: &mut Collection, id: NotetypeId) {
+    let mut nt = col.get_notetype(id).unwrap().unwrap();
+    nt.fields.swap(0, 1);
+    col.update_notetype(nt).unwrap();
+}
+
+/// Confirms a mapping after the fields of the source or target type moved. Anki refuses it
+/// ("schema changed", rslib/src/notetype/notetypechange.rs:216-219).
+fn confirm_a_stale_mapping(swap_target: bool) {
+    let (mut col, clock) = col_with_clock();
+    let (from, nid) = abc(&mut col, &clock);
+    let to = col.clone_notetype(from, "Copy").unwrap().output;
+    let request = change_request(&mut col, from, nid, to);
+    clock.advance_secs(10);
+    swap_first_fields(&mut col, if swap_target { to } else { from });
+    let before = fields(&col, nid);
+    let changed = col.change_notetype(request);
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!((note.notetype_id, &note.fields), (from, &before));
+    let err = changed.unwrap_err();
+    assert_eq!(err.kind, crate::error::AppErrorKind::Conflict);
+    assert_eq!(err.details.unwrap()["code"], "notetypeChanged");
+    // A mapping made for what is stored now goes through.
+    let request = change_request(&mut col, from, nid, to);
+    col.change_notetype(request).unwrap();
+}
+
+#[test]
+fn reveals_bug_change_notetype_applies_a_mapping_of_an_older_source_layout() {
+    confirm_a_stale_mapping(false);
+}
+
+#[test]
+fn reveals_bug_change_notetype_applies_a_mapping_of_an_older_target_layout() {
+    confirm_a_stale_mapping(true);
+}
+
+/// The mapping was made while the fields were swapped; undo swaps them back.
+#[test]
+fn reveals_bug_change_notetype_applies_a_mapping_made_before_undo() {
+    let (mut col, clock) = col_with_clock();
+    let (from, nid) = abc(&mut col, &clock);
+    let to = col.clone_notetype(from, "Copy").unwrap().output;
+    clock.advance_secs(10);
+    swap_first_fields(&mut col, from);
+    let request = change_request(&mut col, from, nid, to);
+    col.undo().unwrap();
+    let changed = col.change_notetype(request);
+    assert_eq!(fields(&col, nid), ["a", "b", "c"]);
+    assert_eq!(
+        changed.unwrap_err().kind,
+        crate::error::AppErrorKind::Conflict
+    );
+}
+
+/// Anki's `TemplateMap.removed` covers only `0..old_template_count`
+/// (rslib/src/notetype/notetypechange.rs:64-66), so the card keeps its ord and history, whether
+/// card types move, go, or the new type has one more at its ord.
+#[test]
+fn reveals_bug_change_notetype_deletes_a_card_without_a_card_type() {
+    for map in [
+        vec![Some(0), Some(1), Some(2)],
+        vec![Some(1), Some(0), None],
+        vec![Some(0), Some(1), Some(2), None],
+    ] {
+        let (mut col, clock) = col_with_clock();
+        let (from, nid) = abc(&mut col, &clock);
+        let cid = orphan(&mut col, nid);
+        let mut target = col.get_notetype(from).unwrap().unwrap();
+        target.id = NotetypeId(0);
+        target.name = "Target".into();
+        if map.len() == 4 {
+            let mut added = template("Card 4", "{{A}} {{B}}");
+            added.config.a_format = "{{FrontSide}}".into();
+            target.templates.push(added);
+        }
+        let to = col.add_notetype(target).unwrap().output;
+        let stored = col.get_card(cid).unwrap().unwrap();
+        clock.advance_secs(10);
+        let mut request = change_request(&mut col, from, nid, to);
+        request.new_templates = Some(map.clone());
+        col.change_notetype(request).unwrap();
+        assert_eq!(ord_and_reps(&col, nid, cid), Some((3, 7)), "{map:?}");
+        assert_eq!(ords(&col, nid), [0, 1, 2, 3], "{map:?}");
+        // Not rewritten: Anki touches only the remapped cards.
+        assert_eq!(col.get_card(cid).unwrap().unwrap(), stored, "{map:?}");
+    }
 }

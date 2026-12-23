@@ -135,6 +135,9 @@ struct MathJaxState {
     next_id: u32,
     /// For each open cloze, the expression it was opened in.
     cloze_regions: Vec<Option<u32>>,
+    /// For `\(` and `\[`: no closer follows, so later openers are plain text without looking
+    /// for one again.
+    unclosed: [bool; 2],
 }
 
 impl MathJaxState {
@@ -156,17 +159,20 @@ impl MathJaxState {
     fn consume_delimiter(&mut self, text: &str) -> Option<usize> {
         match self.current {
             None => {
-                for (open, close) in [(r"\(", r"\)"), (r"\[", r"\]")] {
+                for (kind, (open, close)) in
+                    [(r"\(", r"\)"), (r"\[", r"\]")].into_iter().enumerate()
+                {
+                    let Some(rest) = text.strip_prefix(open) else {
+                        continue;
+                    };
                     // An unterminated delimiter is plain text, so it can't swallow the
                     // cloze's closing marker.
-                    if text
-                        .strip_prefix(open)
-                        .is_some_and(|rest| rest.contains(close))
-                    {
+                    if !self.unclosed[kind] && rest.contains(close) {
                         self.current = Some((close, self.next_id));
                         self.next_id += 1;
                         return Some(open.len());
                     }
+                    self.unclosed[kind] = true;
                 }
                 None
             }

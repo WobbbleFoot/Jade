@@ -205,6 +205,8 @@ export const commands = {
 	notetypesRemove: (id: NotetypeId, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notetypes_remove", { id }, options)),
 	/**  Change Note Type with mapping. (core step P02.08) */
 	notetypesChange: (request: ChangeNotetypeRequest, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notetypes_change", { request }, options)),
+	/**  The mapping Change Note Type starts from. (NOTETYPE-SAFE) */
+	notetypesChangeDefaults: (oldNotetypeId: NotetypeId, newNotetypeId: NotetypeId, options?: InvokeOptions) => typedError<NotetypeChangeDefaults, AppError>(__TAURI_INVOKE("notetypes_change_defaults", { oldNotetypeId, newNotetypeId }, options)),
 	/**
 	 *  Schema change and per-item name problems for an unsaved draft (pure, no collection lock).
 	 *  (SCHEMA-CHECK-CORE, CCR-SCHEMA-1)
@@ -861,6 +863,8 @@ export type CellValue =
 
 /**  Mapping for "Change Note Type" (P02.08): for each new field/template, the old index or `None`. */
 export type ChangeNotetypeRequest = {
+	/**  `schema_modified()` when the mapping was made ([`NotetypeChangeDefaults::current_schema`]). */
+	currentSchema: TimestampMillis,
 	noteIds: NoteId[],
 	oldNotetypeId: NotetypeId,
 	newNotetypeId: NotetypeId,
@@ -1761,6 +1765,18 @@ export type Notetype = {
 	templates: CardTemplate[],
 };
 
+/**
+ *  The mapping Change Note Type starts from, in [`ChangeNotetypeRequest`]'s shape: items with the
+ *  same name line up, then the rest in order.
+ */
+export type NotetypeChangeDefaults = {
+	/**  The schema the mapping belongs to; send it back with the request. */
+	currentSchema: TimestampMillis,
+	newFields: (number | null)[],
+	/**  `None` when either note type is cloze: card types can't be mapped then. */
+	newTemplates: (number | null)[] | null,
+};
+
 /**  Note type options (ANALYSIS §11.3). */
 export type NotetypeConfig = {
 	kind: NotetypeKind,
@@ -2587,6 +2603,7 @@ export type MockCommandHandlers = {
     notetypesClone: (args: { id: NotetypeId; newName: string }) => OpOutput<NotetypeId> | Promise<OpOutput<NotetypeId>>,
     notetypesRemove: (args: { id: NotetypeId }) => OpOutput<null> | Promise<OpOutput<null>>,
     notetypesChange: (args: { request: ChangeNotetypeRequest }) => OpOutput<null> | Promise<OpOutput<null>>,
+    notetypesChangeDefaults: (args: { oldNotetypeId: NotetypeId; newNotetypeId: NotetypeId }) => NotetypeChangeDefaults | Promise<NotetypeChangeDefaults>,
     notetypesCheckDraft: (args: { original: Notetype; draft: Notetype }) => NotetypeDraftCheck | Promise<NotetypeDraftCheck>,
     renderCard: (args: { cardId: CardId; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     renderNotePreview: (args: { note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
@@ -2781,6 +2798,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "notetypes_clone": return mockCommandHandler(mockHandlers.notetypesClone, "notetypes_clone", args);
             case "notetypes_remove": return mockCommandHandler(mockHandlers.notetypesRemove, "notetypes_remove", args);
             case "notetypes_change": return mockCommandHandler(mockHandlers.notetypesChange, "notetypes_change", args);
+            case "notetypes_change_defaults": return mockCommandHandler(mockHandlers.notetypesChangeDefaults, "notetypes_change_defaults", args);
             case "notetypes_check_draft": return mockCommandHandler(mockHandlers.notetypesCheckDraft, "notetypes_check_draft", args);
             case "render_card": return mockCommandHandler(mockHandlers.renderCard, "render_card", args);
             case "render_note_preview": return mockCommandHandler(mockHandlers.renderNotePreview, "render_note_preview", args);

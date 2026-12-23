@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notetypes-change-defaults"
+description = "Enables the notetypes_change_defaults command without any pre-configured scope."
+commands.allow = ["notetypes_change_defaults"]
+
+[[permission]]
+identifier = "deny-notetypes-change-defaults"
+description = "Denies the notetypes_change_defaults command without any pre-configured scope."
+commands.deny = ["notetypes_change_defaults"]
