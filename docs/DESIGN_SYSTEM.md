@@ -269,7 +269,7 @@ Hover and pressed are colour shifts: the `press` utility lays a `--fill-2` wash 
 - **Dialog and sheet.** `section-title`, a `reading` explanation, pills; the destructive pill on the right.
 - **Empty state.** `section-title`, one `reading` sentence in `--label-2`, one primary pill, centred in the free space.
 - **Skeleton.** Mirrors the screen's tiles (same radius, same positions), so content arriving does not shift the layout. Shown only after 150 ms.
-- **Charts.** Tick labels `fine`, legends and captions `ui`, tile titles `tile-title`. Series colours and their contrast tests are unchanged.
+- **Charts.** Tick labels `fine`, legends and captions `ui`, tile titles `tile-title`. An axis that reaches 10,000 uses short labels throughout ("2K", "1.5M"), while the tooltip, the data table and the spoken summary keep the full number; a chart of whole numbers has whole ticks only. A small control (Count / Time) sits at the end of the title's row and wraps below it when there is no room. Series colours and their contrast tests are unchanged.
 - **`<kbd>` hints.** `fine`.
 - **Links.** `--accent-text`; inside prose they are underlined, so colour is never the only cue.
 
@@ -465,7 +465,7 @@ Look: the grouped form of §3, as Deck options (§5.6), with three differences (
 - no footnotes or hint paragraphs: every explanation sits behind an info hover (§3) beside its setting's name, its group's title, or (Plugins) the tab title. Messages about state (a feature that is off, an empty list, a failure) stay visible.
 
 ### 5.10 Onboarding (first launch)
-Three short slides (what spaced repetition is, how answering works, what the numbers mean) → choose **Import a deck** / **Try the sample deck** / **Start empty**. New collections enable FSRS with default parameters (presets imported from Anki keep their own settings). Never show onboarding again unless chosen from Help.
+Three short slides (what spaced repetition is, how answering works, what the numbers mean) → choose **Import a deck** / **Try the sample deck** / **Start empty**. New collections enable FSRS with default parameters (presets imported from Anki keep their own settings). Never show onboarding again unless chosen from Help. The keyboard starts on Next on a slide, so Return goes on and never skips, and on the first choice after the slides; focus never leaves the dialog when a button disappears.
 
 Look: each slide has a `display` headline, one `lead` sentence and one primary pill; the three starting choices are tiles. The gallery renders the slides themselves, so they are in the visual baselines.
 
