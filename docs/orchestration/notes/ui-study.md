@@ -207,3 +207,4 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Bash guard refused `python3 - <<EOF` and chained commands again: use Edit.
 - MATHJAX: in `card-frame/`, name an asset with `new URL("pkg/file.js", import.meta.url)`, not `?url`: a `?url` module lives in node_modules, so the `startup` chunk group would take it and tie the frame to the app's chunk.
 - A Playwright page that loads the card frame under a CSP needs the `local-network-access` permission in Chromium, or the frame never says `ready`.
+- MATHJAX fix: a host that shows a changing card keeps one `CardFrame` and passes the new `card`; a `key` per card reloads MathJax each time. For re-reads use `useAsync(fn, false)` with `refresh` in an effect.
