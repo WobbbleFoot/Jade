@@ -798,6 +798,8 @@ How an error Anki 26.09.4 raises maps to Jade's `AppErrorKind` (PARITY-ERROR-KIN
 
 A stock note type plus an editor: the user draws shapes (rect/ellipse/polygon/text) over an image; each shape group becomes a cloze ordinal encoded as `image-occlusion:` cloze text (§13). Coordinates are **normalised 0–1** relative to the image. Modes: "hide all, guess one" vs "hide one, guess one" — the `oi=1` property ("occlude inactive") keeps the *other* shapes masked too; without it only the active shape is hidden. Rendering draws the masks on a canvas over the image in the card.
 
+How a stored shape is read (`ts/routes/image-occlusion/review.ts`, `shapes/`; IO-PARITY): positions are rounded to whole canvas pixels. An **ellipse's** `left`/`top` are the corner of its box, so its centre is `left + rx`, `top + ry`. `angle` is in 1/10000 of a turn, clockwise about (`left`, `top`) (`1250` = 45°). A **polygon** lies where its `left`/`top` say: its points are shifted there, because moving a group leaves them stale; its `angle` is ignored. **Text** is Arial, `fs` × picture height (40 px without it) × `scale`, on a white box, `fill` or black, and normally `c0`, which makes no card. An inactive shape shows only with its own `oi=1`, in its own `fill` unless that is `#ffeba2`; an active shape ignores `fill`. Colours and borders come from custom properties on `#image-occlusion-canvas` (`--active-`, `--inactive-`, `--highlight-shape-color` and `-border`). Where a deck sets none, Jade keeps its own look: tomato, dim grey and a dashed gold outline.
+
 ---
 
 ## 20. Import and export formats

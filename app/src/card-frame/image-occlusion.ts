@@ -6,8 +6,11 @@
  *   - question: the active shape is masked; inactive shapes too when `data-occludeInactive=1`;
  *   - answer: the active shape is outlined (revealed), inactive ones stay masked if asked to;
  *   - `#toggle` shows or hides every mask.
- * Colours come from the CSS custom properties `--io-mask`, `--io-inactive`, `--io-highlight` so a
- * card's CSS can restyle them; the fallbacks are plain colour names.
+ * Shapes are read and drawn as Anki does (IO-PARITY; ts/routes/image-occlusion/review.ts, shapes/):
+ * whole canvas pixels, an ellipse placed by its box's corner, angles in 1/10000 of a turn, a polygon
+ * moved to its own left/top. Colours and borders are the deck's: Anki's custom properties on the
+ * canvas (`--active-shape-color`, `--active-shape-border`, …), then Jade's `--io-mask`,
+ * `--io-inactive`, `--io-highlight`, then plain colour names.
  */
 
 import { FRAME_STRINGS } from "./frame-strings";
@@ -25,7 +28,10 @@ export interface Mask {
   ry: number;
   points: [number, number][];
   text: string;
+  scale: number;
+  /** Part of the picture's height; 0 when the label has none. */
   fontSize: number;
+  /** Clockwise, in radians. */
   angle: number;
   fill: string | null;
   occludeInactive: boolean;
@@ -41,6 +47,12 @@ const KIND_BY_CLASS: [string, MaskKind][] = [
 function n(el: HTMLElement, key: string): number {
   const v = Number.parseFloat(el.dataset[key] ?? "");
   return Number.isFinite(v) ? v : 0;
+}
+
+/** Anki's `storedToAngle`, in radians: 10000 is a full turn; anything but a number is no turn. */
+function angleOf(el: HTMLElement): number {
+  const v = Number(el.dataset["angle"] ?? 0);
+  return Number.isFinite(v) ? ((v % 10000) / 10000) * 2 * Math.PI : 0;
 }
 
 /** Parses the rendered shape divs. Unknown or malformed shapes are skipped. */
@@ -68,8 +80,9 @@ export function readMasks(root: ParentNode): Mask[] {
       ry: n(el, "ry"),
       points,
       text: el.dataset["text"] ?? "",
+      scale: n(el, "scale") || 1,
       fontSize: n(el, "fontSize"),
-      angle: n(el, "angle"),
+      angle: angleOf(el),
       fill: el.dataset["fill"] ?? null,
       occludeInactive: el.dataset["occludeinactive"] === "1",
     });
@@ -79,54 +92,123 @@ export function readMasks(root: ParentNode): Mask[] {
 
 /** Which masks are painted, and how, on this side. */
 export function visibleMasks(masks: readonly Mask[], side: "question" | "answer"): Mask[] {
-  const oi = masks.some((m) => m.occludeInactive);
   return masks.filter((m) => {
-    if (m.kind === "inactive") return oi;
+    if (m.kind === "inactive") return m.occludeInactive;
     if (m.kind === "highlight") return side === "answer";
     return true;
   });
 }
 
-function colour(doc: Document, name: string, fallback: string): string {
-  const v = doc.defaultView?.getComputedStyle(doc.documentElement).getPropertyValue(name).trim();
-  if (!v) return fallback;
-  return v;
+/** How one kind of mask is painted; no `fill` or no `border` leaves that part out. */
+interface Look {
+  fill: string | null;
+  border: { width: number; color: string; dashed: boolean } | null;
 }
 
-function paint(ctx: CanvasRenderingContext2D, m: Mask, w: number, h: number, doc: Document): void {
-  ctx.save();
-  const fill =
-    m.kind === "inactive"
-      ? colour(doc, "--io-inactive", "dimgray")
-      : (m.fill ?? colour(doc, "--io-mask", "tomato"));
-  ctx.translate(m.left * w, m.top * h);
-  ctx.rotate((m.angle * Math.PI) / 180);
-  ctx.translate(-m.left * w, -m.top * h);
+/** Anki's default mask colour: a mask stored with it has no colour of its own. */
+const ANKI_MASK = "#ffeba2";
+const LOOKS: Record<MaskKind, { anki: string; border: string; own: string; fallback: string }> = {
+  active: { anki: "active", border: "#212121", own: "--io-mask", fallback: "tomato" },
+  inactive: { anki: "inactive", border: "#212121", own: "--io-inactive", fallback: "dimgray" },
+  highlight: { anki: "highlight", border: "#ff8e8e", own: "--io-highlight", fallback: "gold" },
+};
+
+/**
+ * The look of `kind` from the canvas's own style, where Anki's note type sets it. A deck that sets
+ * neither variable of that kind gets Jade's look: no border, or a dashed outline for the answer.
+ */
+function lookOf(canvas: HTMLCanvasElement, kind: MaskKind): Look {
+  const style = canvas.ownerDocument.defaultView?.getComputedStyle(canvas);
+  const read = (name: string) => style?.getPropertyValue(name).trim() ?? "";
+  const { anki, border, own, fallback } = LOOKS[kind];
+  const deckColour = read(`--${anki}-shape-color`);
+  const deckBorder = read(`--${anki}-shape-border`);
+  const colour = deckColour || read(own) || fallback;
+  if (!deckColour && !deckBorder) {
+    if (kind !== "highlight") return { fill: colour, border: null };
+    const width = Math.max(2, canvas.width * 0.004);
+    return { fill: null, border: { width, color: colour, dashed: true } };
+  }
+  const [size = "", color = border] = deckBorder.split(" ").filter(Boolean);
+  const width = Number.parseFloat(size);
+  return {
+    // Without its own colour a revealed shape stays clear, as in Anki.
+    fill: kind === "highlight" ? deckColour || null : colour,
+    border: { width: Number.isFinite(width) ? width : 1, color, dashed: false },
+  };
+}
+
+/** Traces the shape's outline in whole canvas pixels. */
+function trace(ctx: CanvasRenderingContext2D, m: Mask, w: number, h: number): void {
+  const px = (v: number) => Math.round(v * w);
+  const py = (v: number) => Math.round(v * h);
   ctx.beginPath();
-  if (m.shape === "rect") ctx.rect(m.left * w, m.top * h, m.width * w, m.height * h);
-  else if (m.shape === "ellipse")
-    ctx.ellipse(m.left * w, m.top * h, m.rx * w, m.ry * h, 0, 0, Math.PI * 2);
-  else if (m.shape === "polygon") {
-    m.points.forEach(([x, y], i) => {
-      if (i === 0) ctx.moveTo(x * w, y * h);
-      else ctx.lineTo(x * w, y * h);
+  if (m.shape === "rect") ctx.rect(px(m.left), py(m.top), px(m.width), py(m.height));
+  else if (m.shape === "ellipse") {
+    const [rx, ry] = [px(m.rx), py(m.ry)];
+    ctx.ellipse(px(m.left) + rx, py(m.top) + ry, rx, ry, 0, 0, Math.PI * 2);
+  } else {
+    const points = m.points.map(([x, y]) => [px(x), py(y)] as const);
+    // Anki leaves the points as they were when a group is moved: left/top say where they belong.
+    const dx = px(m.left) - Math.min(...points.map(([x]) => x));
+    const dy = py(m.top) - Math.min(...points.map(([, y]) => y));
+    points.forEach(([x, y], i) => {
+      if (i === 0) ctx.moveTo(x + dx, y + dy);
+      else ctx.lineTo(x + dx, y + dy);
     });
     ctx.closePath();
   }
-  if (m.kind === "highlight") {
-    ctx.lineWidth = Math.max(2, w * 0.004);
-    ctx.strokeStyle = colour(doc, "--io-highlight", "gold");
-    ctx.setLineDash([ctx.lineWidth * 3, ctx.lineWidth * 2]);
-    if (m.shape === "text") ctx.strokeText(m.text, m.left * w, m.top * h);
-    else ctx.stroke();
-  } else if (m.shape === "text") {
-    ctx.fillStyle = fill;
-    ctx.font = `${Math.max(m.fontSize, 0.02) * h}px sans-serif`;
-    ctx.textBaseline = "top";
-    ctx.fillText(m.text, m.left * w, m.top * h);
-  } else {
-    ctx.fillStyle = fill;
-    ctx.fill();
+}
+
+/** Turns the canvas about (x, y). */
+function turn(ctx: CanvasRenderingContext2D, angle: number, x: number, y: number): void {
+  if (!angle) return;
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.translate(-x, -y);
+}
+
+/** A label: its text on a white box, the same on both sides, never in a mask's colour. */
+function paintText(ctx: CanvasRenderingContext2D, m: Mask, w: number, h: number): void {
+  ctx.font = `${m.fontSize ? m.fontSize * h : 40}px Arial`;
+  ctx.textBaseline = "top";
+  ctx.scale(m.scale, m.scale);
+  const x = Math.round(m.left * w) / m.scale;
+  const y = Math.round(m.top * h) / m.scale;
+  const lines = m.text.split("\n");
+  const letter = ctx.measureText("M");
+  const lineHeight = 1.5 * (letter.actualBoundingBoxAscent + letter.actualBoundingBoxDescent);
+  const width = Math.max(...lines.map((line) => ctx.measureText(line).width));
+  const padding = 5;
+  turn(ctx, m.angle, x, y);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x, y, width + padding, lines.length * lineHeight + padding);
+  ctx.fillStyle = m.fill ?? "#000000";
+  lines.forEach((line, i) => {
+    ctx.fillText(line, x, y + i * lineHeight);
+  });
+}
+
+function paint(ctx: CanvasRenderingContext2D, m: Mask, look: Look, w: number, h: number): void {
+  if (m.shape === "polygon" && m.points.length === 0) return;
+  ctx.save();
+  if (m.shape === "text") paintText(ctx, m, w, h);
+  else {
+    // Anki stores no angle for polygons and ignores one that is there.
+    if (m.shape !== "polygon") turn(ctx, m.angle, Math.round(m.left * w), Math.round(m.top * h));
+    trace(ctx, m, w, h);
+    const own = m.kind === "inactive" && m.fill !== ANKI_MASK ? m.fill : null;
+    const fill = own ?? look.fill;
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (look.border?.width) {
+      ctx.lineWidth = look.border.width;
+      ctx.strokeStyle = look.border.color;
+      if (look.border.dashed) ctx.setLineDash([ctx.lineWidth * 3, ctx.lineWidth * 2]);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -154,7 +236,12 @@ export function setupImageOcclusion(doc: Document, side?: "question" | "answer")
     canvas.height = h;
     const ctx = canvas.getContext("2d");
     if (!ctx || hidden) return;
-    for (const m of masks) paint(ctx, m, w, h, doc);
+    const looks = {
+      active: lookOf(canvas, "active"),
+      inactive: lookOf(canvas, "inactive"),
+      highlight: lookOf(canvas, "highlight"),
+    };
+    for (const m of masks) paint(ctx, m, looks[m.kind], w, h);
   };
   if (img.complete) draw();
   else img.addEventListener("load", draw, { once: true });

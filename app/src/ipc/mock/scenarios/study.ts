@@ -57,7 +57,7 @@ const IO_NOTE = 1_790_000_900_000;
 /** Occlusion field: c1 = rect (left), c2 = ellipse (right), both hide-all-guess-one (`oi=1`). */
 const IO_OCCLUSION =
   "{{c1::image-occlusion:rect:left=.1:top=.25:width=.3:height=.2:oi=1}}" +
-  "{{c2::image-occlusion:ellipse:left=.7:top=.5:rx=.12:ry=.15:oi=1}}";
+  "{{c2::image-occlusion:ellipse:left=.58:top=.35:rx=.12:ry=.15:oi=1}}";
 /** A 400x300 picture with a red and a blue area under the two shapes (pixel-checkable). */
 const IO_IMAGE = `<img src="data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#e8f0ff"/><rect x="40" y="75" width="120" height="60" fill="#d00000"/><ellipse cx="280" cy="150" rx="48" ry="45" fill="#0000d0"/></svg>',
