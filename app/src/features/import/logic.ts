@@ -220,6 +220,12 @@ export function importedNoteIds(log: ImportLog): NoteId[] {
   return [...log.new, ...log.updated].map((n) => n.id);
 }
 
+/** The Browse search that shows exactly the notes this import added or updated; null for none. */
+export function importedSearch(log: ImportLog): string | null {
+  const ids = importedNoteIds(log);
+  return ids.length === 0 ? null : `nid:${ids.join(",")}`;
+}
+
 /** Fraction 0–1 for a progress event, `null` (indeterminate) when the total is unknown. */
 export function fraction(current: number, total: number | null): number | null {
   if (total === null || total <= 0) return null;

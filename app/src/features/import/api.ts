@@ -28,6 +28,7 @@ export type TransferApi = Pick<
   | "exportListBackups"
   | "decksGet"
   | "decksGetAll"
+  | "browserSearchPage"
   | "notetypesNames"
   | "notetypesGet"
   | "jobsCancel"

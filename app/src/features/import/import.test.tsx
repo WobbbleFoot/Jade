@@ -78,8 +78,14 @@ describe("Import", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show in Folder" }));
     expect(files.reveal).toHaveBeenCalledWith("/backups/backup-2026-11-18.colpkg");
     await userEvent.click(screen.getByRole("button", { name: "Browse Imported" }));
-    const ids = onBrowse.mock.calls[0]?.[0] as number[];
-    expect(ids.length).toBeGreaterThan(0);
+    // Exactly the notes the log lists as added or updated, as a search Browse can run.
+    const log = await importApkg.mock.results[0]?.value;
+    if (log?.status !== "ok") throw new Error("mock");
+    const { new: added, updated } = log.data.output;
+    expect(added.length + updated.length).toBeGreaterThan(0);
+    expect(onBrowse).toHaveBeenCalledExactlyOnceWith(
+      `nid:${[...added, ...updated].map((n) => n.id).join(",")}`,
+    );
   });
 
   it("shows live progress and cancels through jobsCancel", async () => {
@@ -277,6 +283,33 @@ describe("Import", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Replace your whole collection?");
     await userEvent.click(screen.getByRole("button", { name: "Replace Collection" }));
     expect(await screen.findByText("Collection replaced")).toBeInTheDocument();
+  });
+
+  it("a restore says how many cards there are now, not how many media files core copied", async () => {
+    // `import_colpkg` answers with the media count.
+    const importColpkg: TransferApi["importColpkg"] = () =>
+      Promise.resolve({ status: "ok", data: 3 });
+    const browserSearchPage = vi.fn<TransferApi["browserSearchPage"]>(() =>
+      Promise.resolve({ status: "ok", data: { ids: [1], total: 1234 } }),
+    );
+    const show = (over: Partial<TransferApi>) =>
+      renderThemed(
+        <ImportFlow
+          initialPath="/x/all.colpkg"
+          api={withApi({ importColpkg, ...over })}
+          files={fakeFiles()}
+        />,
+      );
+    const view = show({ browserSearchPage });
+    await userEvent.click(screen.getByRole("button", { name: "Replace Collection" }));
+    expect(await screen.findByText("Your collection now has 1,234 cards.")).toBeInTheDocument();
+    expect(browserSearchPage.mock.calls[0]?.slice(0, 2)).toEqual(["", "cards"]);
+    view.unmount();
+    // The count is an extra: without it the restore still says it is done, and no wrong number.
+    show({ browserSearchPage: () => Promise.reject(new Error("gone")) });
+    await userEvent.click(screen.getByRole("button", { name: "Replace Collection" }));
+    expect(await screen.findByText("Collection replaced")).toBeInTheDocument();
+    expect(screen.queryByText(/Your collection now has/)).toBeNull();
   });
 
   describe("CSV", () => {

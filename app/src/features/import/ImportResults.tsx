@@ -5,10 +5,10 @@ import { Button } from "../../design/primitives/Button";
 import { Disclosure, DisclosureGroup } from "../../design/primitives/Disclosure";
 import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { cx } from "../../design/primitives/cx";
-import type { BackupInfo, ImportLog, LogNote, NoteId } from "../../ipc/bindings";
+import type { BackupInfo, ImportLog, LogNote } from "../../ipc/bindings";
 import type { FileBridge, TransferApi } from "./api";
 import type { ImportOutcome } from "./ImportSheet";
-import { importedNoteIds, logExtras, type ImportSummary, summarize } from "./logic";
+import { importedSearch, logExtras, type ImportSummary, summarize } from "./logic";
 import { Footer, useLoad } from "./shared";
 import { STRINGS } from "./strings";
 
@@ -47,10 +47,10 @@ export function ImportResults({
   outcome: ImportOutcome;
   api: TransferApi;
   files: FileBridge;
-  onBrowse?: ((ids: NoteId[]) => void) | undefined;
+  onBrowse?: ((search: string) => void) | undefined;
   onDone?: (() => void) | undefined;
 }) {
-  const ids = outcome.kind === "log" ? importedNoteIds(outcome.log) : [];
+  const imported = outcome.kind === "log" ? importedSearch(outcome.log) : null;
   return (
     <div className="flex max-h-[70vh] min-h-0 flex-col gap-4" aria-live="polite">
       <h3 className="flex items-center gap-2 text-reading font-semibold text-label">
@@ -60,7 +60,9 @@ export function ImportResults({
       {outcome.kind === "log" ? (
         <LogView log={outcome.log} />
       ) : (
-        <p className="text-reading text-label-2">{S.replacedBody(outcome.cards)}</p>
+        outcome.cards !== null && (
+          <p className="text-reading text-label-2">{S.replacedBody(outcome.cards)}</p>
+        )
       )}
       <ImportBackup
         path={outcome.kind === "log" ? outcome.log.backupPath : undefined}
@@ -68,10 +70,10 @@ export function ImportResults({
         files={files}
       />
       <Footer>
-        {onBrowse && ids.length > 0 && (
+        {onBrowse && imported !== null && (
           <Button
             onClick={() => {
-              onBrowse(ids);
+              onBrowse(imported);
             }}
           >
             {S.browse}

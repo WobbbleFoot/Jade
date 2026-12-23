@@ -15,7 +15,6 @@ import type {
   CsvMetadata,
   ImportAnkiPackageOptions,
   ImportLog,
-  NoteId,
   UpdateCondition,
 } from "../../ipc/bindings";
 import { collectionEpoch, useCollectionEpoch } from "../../ipc/collection-epoch";
@@ -43,13 +42,13 @@ const C = STRINGS.common;
 
 export interface ImportProps {
   /** A file to start with (drag-and-drop, File → Import with a path, double-clicked file). */
-  initialPath?: string | null;
+  initialPath?: string | null | undefined;
   /** Whether `initialPath` can't fill the sheet: the user is choosing a file, or it has one. */
-  onTaken?: (taken: boolean) => void;
+  onTaken?: ((taken: boolean) => void) | undefined;
   api?: TransferApi;
   files?: FileBridge;
-  /** Opens the Browser on these notes. */
-  onBrowse?: (noteIds: NoteId[]) => void;
+  /** Opens Browse on this search (the imported notes). */
+  onBrowse?: ((search: string) => void) | undefined;
   /** Closes the surrounding sheet. */
   onClose?: () => void;
 }
@@ -61,7 +60,13 @@ export type ImportOutcome =
       log: ImportLog;
       /** The collection it went into (`collectionEpoch`). */ into: number;
     }
-  | { kind: "replaced"; cards: number };
+  | { kind: "replaced"; /** Cards in the collection now; null when it could not be asked. */ cards: number | null };
+
+/** Every card of the open collection. A restore answers with the number of media files instead. */
+async function cardCount(api: TransferApi): Promise<number | null> {
+  const r = await api.browserSearchPage("", "cards", "sortField", false, 0, 1).catch(() => null);
+  return r?.status === "ok" ? r.data.total : null;
+}
 
 export function ImportSheet({
   open,
@@ -266,7 +271,7 @@ export function ImportFlow({
         start(async (jobId) => {
           const r = await api.importColpkg(path, jobId);
           return r.status === "ok"
-            ? { status: "ok", data: { kind: "replaced", cards: r.data } }
+            ? { status: "ok", data: { kind: "replaced", cards: await cardCount(api) } }
             : r;
         });
       }}

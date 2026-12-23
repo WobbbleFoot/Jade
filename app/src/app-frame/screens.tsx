@@ -27,7 +27,7 @@ import {
   Settings,
   SquareStack,
 } from "lucide-react";
-import { type ComponentType, createElement, lazy, type ReactNode, Suspense } from "react";
+import { type ComponentProps, type ComponentType, createElement, lazy, type ReactNode, Suspense } from "react";
 import type { ExportTarget } from "../features/import/target";
 import { pinnedDeck } from "../features/stats/pinned-deck";
 import type { NoteId } from "../ipc/bindings";
@@ -395,7 +395,10 @@ export interface OverlayProps {
 export type OverlayId = "import" | "export" | "cardInfo" | "newFilteredDeck" | "customStudy";
 export type OverlayRegistry = Partial<Record<OverlayId, ComponentType<OverlayProps>>>;
 
-const ImportSheet = feature<OverlayProps>("../features/import/ImportSheet.tsx", "ImportSheet");
+// Typed by the sheet itself, so a prop the frame gives it another meaning doesn't compile.
+const ImportSheet = feature<
+  ComponentProps<typeof import("../features/import/ImportSheet").ImportSheet>
+>("../features/import/ImportSheet.tsx", "ImportSheet");
 const ExportSheet = feature<OverlayProps>("../features/import/ExportSheet.tsx", "ExportSheet");
 // The sheet chrome (Base UI dialog) loads with Card Info, not with the frame.
 const CardInfo = feature<{ cardId: number | null }>(
