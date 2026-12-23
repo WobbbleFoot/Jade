@@ -1,6 +1,6 @@
 # Report STUDY-WIRE-A2 — type in the answer, in Study
 **Agent:** ui-study · **Branch:** agent/ui-study/STUDY-WIRE-A2 · **Base:** main@ba2f941a
-**Status:** PARTIAL. Everything that needs neither a Playwright slot nor A1 is built. Open: G1, the switch to A1's binding, and then the `type-answer` e2e run with the pictures.
+**Status:** DONE, connected to A1 (f3715a5e) and merged with main c7b81ebb. The quick gate line is in Checks.
 
 ## Summary
 - **Typed text:** kept per card in the session, outside the snapshot. ↩ in the box, Space, Show Answer and the Study menu all reveal with it. Undo and the next card clear it. An edit while the answer shows is compared again with the new text.
@@ -8,18 +8,21 @@
 - **Frame:** new `focus` message, and `keepTyped` on a redraw of the same question. ↩ is ignored during IME composition (`isComposing` or key code 229) and while held. A box without a label is named "Type the answer". The styles are the designer's, in `frame.html` before the note's CSS.
 - **Focus:** the box gets it once per card when drawn, not from another control, and only after an open sheet or the palette has closed. After ↩ it goes to Good.
 - **Status line:** the approved wording, plain text from the tokens.
-- **Not connected yet:** `ipcStudyApi` has no `typedAnswer` until A1's binding exists, so the app reveals typed cards without a comparison today.
+- **Connected:** `ipcStudyApi.typedAnswer` calls `render_typed_answer`; the status line follows A1's token rules. One addition: an expected answer with no text (only a picture) says "Answer shown" only.
+- **WebKit:** no script may focus the box in a frame the user hasn't acted in. There the frame gets the focus, and the first key that types goes into the box (`refused` in runtime.ts). The caret shows from that key on. An input method can't start on it: in that frame the first key arrives as a plain letter (S).
+- **Cap:** typed text over 10,000 characters is dropped by the host (`MAX_TYPED`; the limit existed, unnamed). The frame trims to it, so a long paste can still be submitted.
 
 ## Checks
 - Vitest: `src/card-frame src/features/study src/i18n src/features/insights src/features/browse` 1087 passed, before the last small refactor (`hasTypeBox` moved to `protocol.ts`). After it: card-frame, `study/session*` and `Reviewer.typed` ran, 265 of 266; the one failure was the new CardFrame test's key order, since fixed (CardFrame.test 31 passed).
 - `tsc` and eslint clean on the changed files.
-- Quick gate: G0 PASS, G8 PASS, **G1 NOT COMPLETED**. I stopped its Vitest twice (245 s and 110 s in, no test had failed) because available memory fell to 3.4 GB and 2.7 GB. The log says "G1 FAIL" for that reason. The first run was started at 5.7 GB available, under the 6 GB floor: my mistake.
+- Quick gate at 0fb7e8f1 (my own files, two workers), its first complete run: `GATES quick: PASS G0 G8 · SKIP — · FAIL G1 (691s)`. All 3373 tests in 163 files passed. G1 fails on one unhandled error outside this step: `features/add/api.ts:472` calls `setCheck` from a timer after `features/add/add-switch.test.ts` was torn down ("window is not defined"). Follow-up for the owner of `features/add`. Two earlier runs were stopped by me for memory; the first was started at 5.7 GB, under the 6 GB floor. The master runs the gate from now on.
 - Guards proved by removing them: the held ↩ on Good, the active-slot check and the "card has a box" check each turn a test red.
 - After the 2 s limit (red, then green): `study/session*` and `Reviewer.typed` 93 passed; `tsc`, eslint and prettier clean on the two files. G1 was not tried again: 5.2 GB available, under the 6 GB the master asked for. **G1 is still open.**
 - Playwright slot, 2026-12-22 (ET), 2 workers, one spec at a time:
-  - **Focus probe:** 8 of 8. Focusing the iframe first, then the box, works in Chromium and WebKit, with and without a click on the page before it, so the fallback isn't needed. In Chromium the frame can't take focus by itself. In WebKit it can, so the old focus on every render could have taken it for a prefetched card. The probe is deleted (it is in 5cfd94eb). Playwright's WebKit is not the WebKitGTK webview itself.
+  - **Focus probe: its WebKit result was WRONG.** It passed 8 of 8, but Playwright's `evaluate` counts as a user gesture in WebKit and `postMessage` carried it into the frame. In the app WebKit refuses the focus (traced: `userActivation` false, refused for 1 s of retries; the same call from `evaluate` works). The fallback is therefore needed and built.
   - `study/reveal` 8 of 8, `study/reviewer` 5 of 5, `study/card-fill` 6 of 6.
   - `study/card-frames`: Chromium 2 of 2, WebKit FAILED once ("the probe's card line" missing at change 3). Repeated 6 times in WebKit: my branch failed 2, `app/src` of newer origin/main failed 4, same message. It is not from this branch.
+  - `study/type-answer`: first run 0 of 12, and it found two real bugs: focus was left on the screen's hidden h1, and the WebKit refusal above. After the fixes 12 of 12. The WebKit forced-colours case is now skipped: its pictures were identical to the light ones, since Playwright's WebKit ignores that emulation. NOT rerun after merging f3715a5e and c7b81ebb.
 - **Gallery height (P15.04g regression):** the status `<p>` is absolute and had no positioned parent inside the scroller. Fixed with `relative` on the card area. `study/status-region.spec.ts`: 1219 vs 873 px before, equal after. `study-reviewer-worst` failed in all 3 looks before; all 19 `study-reviewer*` pictures match after, none updated.
 
 ## Ordinary cards
@@ -41,10 +44,14 @@ Skills loaded: tdd, accessibility-compliance, verification-before-completion.
 4. A comparison that hasn't answered within 2 s (`COMPARE_LIMIT_MS`) counts as failed: the answer shows without it and a late result is dropped (master).
 5. "Type the answer" is an English string in `frame-strings.ts`, like the frame's other labels.
 
+6. The wrong answer in the e2e spec is A1's `dashes_only_for_pure_insertions` HTML verbatim. That test asserts no tokens, so I wrote them from the same runs in the core's documented order.
+
+## Screenshots
+`docs/orchestration/reports/assets/STUDY-WIRE-A2/type-answer-<engine>-<look>-<state>.png`: Chromium light, dark and forced; WebKit light and dark; each wrong, right and empty.
+
 ## Requests to master
-- Slots, listed in the final message.
-- When A1 is merged: add `typedAnswer` to `ipcStudyApi`, and `mockTypedAnswer` as the mock's handler.
+- CARD-BASE-CSS: the box's centring, font and size.
 - Follow-up: `card-frames.spec.ts` is unreliable in WebKit on a loaded machine (main too).
 
 ## Risks noticed
-- The focus result is from Playwright's WebKit. Check once in the real Linux app.
+- Check typing into the first card once in the real Linux app (WebKitGTK), with an input method too.
