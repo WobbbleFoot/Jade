@@ -69,6 +69,16 @@ check_depends() { # label, the package's dependency list, names...
   done
 }
 
+# A misspelt dependency makes the package impossible to install, so ask the distribution's own list.
+check_apt_names() { # names...
+  local name
+  if ! command -v apt-cache >/dev/null; then echo "  note  no apt-cache here: the .deb's audio package names are not looked up"; return; fi
+  for name in "$@"; do
+    if apt-cache policy "$name" 2>/dev/null | grep -qE '^ +Candidate: [^(]'; then pass "apt knows $name"
+    else fail "deb: apt has no package named $name (a wrong name in tauri.conf.json bundle.linux.deb, or run 'apt-get update' first)"; fi
+  done
+}
+
 for deb in "$bundle"/deb/*.deb; do
   [ -e "$deb" ] || continue
   t="$work/deb"; mkdir -p "$t"
@@ -77,6 +87,9 @@ for deb in "$bundle"/deb/*.deb; do
   check_tree "deb ($(basename "$deb"))" "$t"
   control="$(ar p "$deb" control.tar.gz | tar xzO --wildcards '*control')"
   check_depends "deb" "$(sed -n 's/^Depends: //p' <<<"$control")" gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+  # Every GStreamer package it names, the alternatives of a recommendation included.
+  mapfile -t names < <(sed -nE 's/^(Depends|Recommends): //p' <<<"$control" | grep -oE 'gstreamer[a-z0-9.+-]+' | sort -u)
+  check_apt_names "${names[@]}"
 done
 
 for rpm in "$bundle"/rpm/*.rpm; do
@@ -92,6 +105,7 @@ for rpm in "$bundle"/rpm/*.rpm; do
   check_tree "rpm ($(basename "$rpm"))" "$t"
   if command -v rpm >/dev/null; then
     check_depends "rpm" "$(rpm -qpR "$rpm" 2>/dev/null | tr '\n' ' ')" gstreamer1-plugins-base gstreamer1-plugins-good
+    echo "  note  the .rpm's package names are Fedora's; only a Fedora system can look them up"
   else echo "  note  no rpm command: the .rpm's dependencies are not checked"; fi
 done
 
@@ -101,6 +115,11 @@ for app in "$bundle"/appimage/*.AppImage; do
   cp "$app" "$t/app.AppImage" && chmod +x "$t/app.AppImage"
   (cd "$t" && ./app.AppImage --appimage-extract >/dev/null 2>&1)
   check_tree AppImage "$t/squashfs-root"
+  # Without them a card with a sound takes the page down (LINUX-AUDIO-DEPS).
+  for plugin in autodetect wavparse mpg123 ogg vorbis opus; do
+    if [ -n "$(find "$t/squashfs-root" -name "libgst$plugin.so" -print -quit)" ]; then pass "carries the GStreamer plugin $plugin"
+    else fail "AppImage: no GStreamer plugin $plugin (install the plugins on the build machine, docs/BUILDING.md)"; fi
+  done
 done
 
 echo

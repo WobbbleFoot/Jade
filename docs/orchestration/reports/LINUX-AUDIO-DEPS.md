@@ -26,3 +26,13 @@ The built card frame in WebKitGTK 2.54.5 (Arch), GStreamer limited to a chosen s
 ## Requests to master
 - **README:** it has no Linux section for users, only a "Development" line. The text belongs in `docs/BUILDING.md`, "Platform prerequisites", Linux (not in my grant): "Card sounds need GStreamer's base and good plugins: `gstreamer1.0-plugins-base gstreamer1.0-plugins-good` (Debian, Ubuntu), `gstreamer1-plugins-base gstreamer1-plugins-good` (Fedora), `gst-plugins-base gst-plugins-good` (Arch). Without them a card with a sound can blank the window."
 - **AppImage:** it declares no dependencies. `bundle.linux.appimage.bundleMediaFramework: true` ships the plugins, for about 15 to 35 MB more by Tauri's own description. Your decision.
+
+## Revision 1 (master's answers)
+- **AppImage:** `bundleMediaFramework` is on. `repo_checks.py` asserts the option (red, then green). `linux.sh` also looks inside a built AppImage for the output, wav, mp3, ogg, vorbis and opus plugins.
+- **The AppImage copies the plugins from the machine that builds it**, so the fork-build job in ci.yml now installs both sets, as `docs/BUILDING.md` says.
+- **Package names, .deb:** `linux.sh` asks `apt-cache policy` for every GStreamer package the built `.deb` depends on or recommends, and fails naming the one apt doesn't know.
+- **Package names, .rpm: can't be proven here.** The runner is Ubuntu and has no Fedora package list. The check only sees that the names are in the package. A Fedora machine or container would have to install it.
+- `docs/BUILDING.md`: the plugins are in the three Linux package lists, with why.
+- **Tried with made-up packages and a stand-in `apt-cache`:** known names pass; an unknown name, a name with no candidate and an AppImage without one plugin each fail. No real package was built, and the option's effect is unproven until the fork-build job runs.
+
+Request: `tools/doctor.sh` lines 45, 47 and 49 print the same package lists without the plugins (not in my grant).

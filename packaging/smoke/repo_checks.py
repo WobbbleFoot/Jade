@@ -60,6 +60,9 @@ def main() -> int:
         depends = bundle["linux"][fmt].get("depends", [])
         for part in ("base", "good"):
             check(f"{prefix}-plugins-{part}" in depends, f"the .{fmt} depends on {prefix}-plugins-{part}")
+    # An AppImage declares no dependencies, so it has to carry the plugins itself.
+    media = bundle["linux"].get("appimage", {}).get("bundleMediaFramework")
+    check(media is True, "the AppImage carries the audio plugins (bundleMediaFramework)")
 
     print("legal files")
     resources = bundle.get("resources", {})

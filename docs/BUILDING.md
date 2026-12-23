@@ -31,21 +31,25 @@ Debian / Ubuntu (22.04+):
 ```sh
 sudo apt-get update
 sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
-  libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+  libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 ```
 
 Fedora:
 ```sh
 sudo dnf install webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel \
-  librsvg2-devel libxdo-devel patchelf rpm-build
+  librsvg2-devel libxdo-devel patchelf rpm-build \
+  gstreamer1-plugins-base gstreamer1-plugins-good
 sudo dnf group install c-development
 ```
 
 Arch:
 ```sh
 sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu-gtk-module \
-  libappindicator-gtk3 librsvg xdotool patchelf
+  libappindicator-gtk3 librsvg xdotool patchelf gst-plugins-base gst-plugins-good
 ```
+
+**Card sounds** need GStreamer's base and good plugins, the last two packages in each list. Without them a card with a sound can blank the window. The `.deb` and `.rpm` depend on them; the AppImage carries a copy of the build machine's, so they must be installed when you build one.
 
 `patchelf` is only needed for AppImage bundles, and `rpm-build` (or `rpm-tools` on Arch) only for `.rpm` bundles. If the window is blank on NVIDIA drivers, run with `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 
@@ -97,7 +101,7 @@ Plain `pnpm -C app tauri build` also works and is unsigned too.
 
 **Time and disk.** A cold release build takes about **15–40 minutes**, depending on the machine; incremental rebuilds are much faster. Plan for about **10 GB of `target/`** per checkout (debug and release together), plus `node_modules`. `tools/doctor.sh` fails if less than 15 GB is free (override with `JADE_MIN_FREE_GB`). Set `CARGO_TARGET_DIR` to build on another disk. The bundlers stage packages in the temp directory; if `/tmp` is a small tmpfs and bundling fails with "Disk quota exceeded" or "No space left", run with `TMPDIR=$PWD/target/tmp` (create it first).
 
-**Network.** `pnpm install` and the first `cargo` build download dependencies from the npm registry and crates.io. On Linux, **AppImage** bundling also downloads `linuxdeploy`, its AppImage plugin and `AppRun` from their public GitHub releases at build time. Tauri does not let you pin those tool versions, and it reuses the copies cached under `~/.cache/tauri/` on later builds. For an offline or reproducible build, skip the AppImage:
+**Network.** `pnpm install` and the first `cargo` build download dependencies from the npm registry and crates.io. On Linux, **AppImage** bundling also downloads `linuxdeploy`, its AppImage and GStreamer plugins and `AppRun` from their public GitHub releases at build time. Tauri does not let you pin those tool versions, and it reuses the copies cached under `~/.cache/tauri/` on later builds. For an offline or reproducible build, skip the AppImage:
 
 ```sh
 tools/build-release.sh --bundles deb,rpm
