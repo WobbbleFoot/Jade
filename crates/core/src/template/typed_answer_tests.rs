@@ -608,6 +608,74 @@ fn hostile_font_names_stay_a_font_name() {
     }
 }
 
+/// The text a box carries, times the number of type fields, is bounded before anything is built.
+/// On the question that text is the font (at most 256 characters) or an unknown field's name.
+#[test]
+fn many_boxes_with_a_long_text_show_the_template_error() {
+    let name = "n".repeat(1024 * 1024);
+    let q = format!("{{{{Front}}}}[[type:{name}]]{}", "[[type:x]]".repeat(40));
+    let r = basic("F", "B", &q, "{{Back}}");
+    assert!(
+        r.question_html.contains("data-code=\"outputTooLarge\""),
+        "{} bytes",
+        r.question_html.len()
+    );
+    assert!(r.question_html.contains("Front template"));
+    assert_eq!(r.answer_html, "B");
+}
+
+/// A font name over 256 characters counts as none, in the box and in the comparison.
+#[test]
+fn an_overlong_font_name_counts_as_none() {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(1_710_000_000)).unwrap();
+    let mut render = |font: &str| {
+        let mut back = NoteField {
+            name: "Back".into(),
+            ..NoteField::default()
+        };
+        back.config.font_name = font.into();
+        back.config.font_size = 9;
+        let nt = Notetype {
+            fields: vec![back],
+            templates: vec![CardTemplate {
+                config: CardTemplateConfig {
+                    q_format: "{{type:Back}}".repeat(40),
+                    a_format: "{{type:Back}}".into(),
+                    ..CardTemplateConfig::default()
+                },
+                ..CardTemplate::default()
+            }],
+            ..Notetype::default()
+        };
+        let note = Note {
+            fields: vec!["B".into()],
+            ..Note::default()
+        };
+        let r = col.render_notetype_preview(&nt, &note, 0, FULL).unwrap();
+        assert_eq!(nt.fields[0].config.font_name, font);
+        let answer = render_typed_answer(&r.answer_html, "B").html;
+        (r.question_html, answer)
+    };
+    // Counted in characters, not bytes.
+    let longest = "明".repeat(256);
+    let (question, answer) = render(&longest);
+    let style = format!("style=\"font-family: '{longest}'; font-size: 9px");
+    assert_eq!(question.matches(&style).count(), 40);
+    assert!(answer.contains(&style));
+
+    for font in ["明".repeat(257), "x".repeat(1024 * 1024)] {
+        let (question, answer) = render(&font);
+        assert_eq!(
+            question.matches("style=\"font-size: 9px;\"").count(),
+            40,
+            "{}",
+            question.chars().take(300).collect::<String>()
+        );
+        assert!(question.len() < 10_000);
+        assert!(answer.starts_with("\n<div style=\"font-size: 9px\">"));
+    }
+}
+
 /// From 200 expected characters on, Anki's matcher (the `difflib` crate 0.4.0) looks up popular
 /// characters only, the opposite of Python's difflib. `typed_answer_anki.tsv` was written by
 /// `Collection.compare_answer` of the real Anki 26.09.4: mode, expected, typed, HTML.

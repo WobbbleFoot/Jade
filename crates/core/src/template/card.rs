@@ -15,14 +15,14 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use regex::{Captures, Regex};
+use regex::{NoExpand, Regex};
 
 use super::av::{extract_av_tags, strip_av_tags};
-use super::render::{render_question, within_output_limit};
+use super::render::{error_html, render_question, within_output_limit};
 use super::typeanswer::{self, TypeAnswerOptions, escape_html};
 use super::{
-    ParsedTemplate, RenderContext, RenderOptions, RenderedCard, TypedAnswer, field_is_empty,
-    render_template,
+    ParsedTemplate, RenderContext, RenderOptions, RenderedCard, TemplateError, TypedAnswer,
+    field_is_empty, render_template,
 };
 use crate::cloze::extract_cloze_for_typing;
 use crate::error::{AppError, Result};
@@ -122,10 +122,8 @@ pub(super) fn render(
 
     // Only now, as in Anki: LaTeX in a type field's expected text is compared as written.
     let (question_box, answer_box) = type_boxes(&question_html, notetype, &ctx);
-    let question_html = replace_type_placeholders(&question_html, &question_box);
-    let answer_html = replace_type_placeholders(&answer_html, &answer_box);
-    let question_html = within_output_limit(question_html, false);
-    let answer_html = within_output_limit(answer_html, true);
+    let question_html = replace_type_placeholders(&question_html, &question_box, false);
+    let answer_html = replace_type_placeholders(&answer_html, &answer_box, true);
 
     let card = RenderedCard {
         question_html,
@@ -220,7 +218,16 @@ fn type_field(question_html: &str, notetype: &Notetype, ctx: &RenderContext) -> 
     if expected.is_empty() {
         return TypeField::Nothing;
     }
-    let (font, size) = (&field.config.font_name, field.config.font_size);
+    let font = match field
+        .config
+        .font_name
+        .char_indices()
+        .nth(MAX_FONT_NAME_CHARS)
+    {
+        Some(_) => "",
+        None => &field.config.font_name,
+    };
+    let size = field.config.font_size;
     TypeField::Typed {
         style: font_style(font, &size.to_string()),
         placeholder: format!(
@@ -272,17 +279,21 @@ fn escape_css_string(text: &str) -> String {
     out
 }
 
-/// The result may be past the output limit, but not by more than one box; the caller refuses it.
-fn replace_type_placeholders(html: &str, with: &str) -> String {
-    let mut added = 0;
+/// Puts `with` in place of every type placeholder, or gives the inline error if the side would
+/// then be past the output limit. The size is worked out before anything is built: the number of
+/// placeholders is the template's, the length of `with` the field's.
+fn replace_type_placeholders(html: &str, with: &str, answer_side: bool) -> String {
+    let (count, replaced) = TYPE_PLACEHOLDER
+        .find_iter(html)
+        .fold((0_usize, 0), |(n, len), m| (n + 1, len + m.len()));
+    let size = count
+        .saturating_mul(with.len())
+        .saturating_add(html.len() - replaced);
+    if size > MAX_RENDERED_BYTES {
+        return error_html(&TemplateError::OutputTooLarge, answer_side);
+    }
     TYPE_PLACEHOLDER
-        .replace_all(html, |_: &Captures<'_>| {
-            if added > MAX_RENDERED_BYTES {
-                return "";
-            }
-            added += with.len();
-            with
-        })
+        .replace_all(html, NoExpand(with))
         .into_owned()
 }
 
@@ -302,6 +313,10 @@ static TYPE_RESULT: LazyLock<Regex> = LazyLock::new(|| {
 
 /// The question/answer separator, matched as exactly this text (Anki).
 const ANSWER_RULE: &str = "<hr id=answer>";
+
+/// A longer font name counts as none when a card is shown (the stored one stays): it is written
+/// into every type box, and no real font has such a name.
+const MAX_FONT_NAME_CHARS: usize = 256;
 
 /// The size Anki gives a new field, in px.
 const DEFAULT_FONT_SIZE: &str = "20";
