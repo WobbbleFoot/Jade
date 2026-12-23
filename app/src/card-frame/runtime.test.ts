@@ -43,6 +43,18 @@ function fakeAudio() {
   };
 }
 
+/**
+ * A runtime listens for as long as its document lives, and here every test shares one document:
+ * without this, the runtimes of earlier tests answer a test's keys too.
+ */
+beforeEach(() => {
+  const add = vi.spyOn(document, "addEventListener");
+  return () => {
+    for (const [type, listener] of add.mock.calls) document.removeEventListener(type, listener);
+    add.mockRestore();
+  };
+});
+
 function setup() {
   document.head.innerHTML = "";
   document.body.innerHTML = "";
