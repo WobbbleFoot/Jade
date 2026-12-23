@@ -49,6 +49,7 @@ export function ItemList(props: ItemListProps) {
         <li
           // Index keys: names are being edited, ordinals are null for new items.
           key={idx}
+          data-selected={idx === selected ? "" : undefined}
           draggable={props.canReorder}
           onDragStart={(e) => {
             e.dataTransfer.setData(DRAG_TYPE, String(idx));

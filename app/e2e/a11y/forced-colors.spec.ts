@@ -474,6 +474,42 @@ for (const scheme of ["light", "dark"] as const) {
       await expectEditorFrame(page, frameOf(stepper), stepper, "stepper");
     });
 
+    test("selected note type and field rows show (P15.06)", async ({ page }) => {
+      await openForced(page, "notetypes", scheme);
+      const row = page.getByRole("list", { name: "Note types" }).getByRole("button").nth(2);
+      await expect(row).not.toHaveAttribute("aria-current", "true");
+      await expectStateShows(page, row, () => row.click(), "selected note type");
+      await expect(row).toHaveAttribute("aria-current", "true");
+      const fields = page.getByRole("list", { name: "Fields" }).getByRole("listitem");
+      await expect(fields.nth(1)).toBeVisible();
+      for (const chosen of [0, 1]) {
+        await fields.nth(chosen).getByRole("textbox").click();
+        await expect.poll(async () => (await outlineOf(fields.nth(chosen))).style).toBe("solid");
+        expect((await outlineOf(fields.nth(1 - chosen))).style, "the other row").toBe("none");
+      }
+    });
+
+    test("pressed buttons and the current sidebar button are filled (P15.06)", async ({ page }) => {
+      const colours = (el: Locator) =>
+        el.evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color]);
+      await openForced(page, "icon-button", scheme);
+      const on = [await systemColour(page, "Highlight"), await systemColour(page, "HighlightText")];
+      const bold = page.getByRole("button", { name: "Bold" });
+      expect(await colours(bold.and(page.locator('[aria-pressed="true"]')))).toEqual(on);
+      expect((await colours(bold.and(page.locator('[aria-pressed="false"]'))))[0]).not.toBe(on[0]);
+      await openForced(page, "toolbar", scheme);
+      expect(await colours(page.getByRole("button", { name: "Filter" }).first())).toEqual(on);
+      await openForced(page, "sidebar-button", scheme);
+      const settings = page.getByRole("button", { name: "Settings" });
+      expect(await colours(settings.nth(1))).toEqual(on);
+      expect((await colours(settings.nth(0)))[0], "at rest").not.toBe(on[0]);
+      // A breadcrumb's current page is text, not a filled control: it stays plain.
+      await openForced(page, "insights-deck", scheme);
+      const crumb = page.locator('li[aria-current="page"]').first();
+      await expect(crumb).toBeVisible();
+      expect((await colours(crumb))[0], "breadcrumb").not.toBe(on[0]);
+    });
+
     test("card template editor: edge and focus ring (P15.04f)", async ({ page }) => {
       await openForced(page, "notetypes", scheme);
       await page.getByRole("tab", { name: "Cards" }).click();
