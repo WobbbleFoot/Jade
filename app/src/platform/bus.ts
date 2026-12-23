@@ -36,6 +36,11 @@ export interface RegisterOptions {
    * frame's collection Undo stays under Study's own, even when Study mounted first.
    */
   fallback?: boolean;
+  /**
+   * The handler acts on nothing an open sheet covers (it opens another window), so it runs under one
+   * even for an action that isn't in `UNDER_A_SHEET`: the same action may be a screen's elsewhere.
+   */
+  underSheet?: boolean;
 }
 
 export interface CommandBus {
@@ -139,6 +144,7 @@ function nativeEditUndo(action: "undo" | "redo"): boolean {
 
 export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
   const handlers = new Map<MenuAction, ActionHandler[]>();
+  const sheetSafe = new WeakSet<ActionHandler>();
   const listeners = new Set<(context: ActionContext) => void>();
   const watchers = new Set<() => void>();
   const editUndo = options.editUndo ?? nativeEditUndo;
@@ -161,7 +167,8 @@ export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
   };
 
   return {
-    register(action, handler, { fallback = false } = {}) {
+    register(action, handler, { fallback = false, underSheet = false } = {}) {
+      if (underSheet) sheetSafe.add(handler);
       const stack = handlers.get(action) ?? [];
       if (fallback) stack.unshift(handler);
       else stack.push(handler);
@@ -180,14 +187,18 @@ export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
       // A-V1-GAPS: an action this build does not ship reaches nothing, whoever sends it.
       if (!actionShipped(action)) return false;
       const context: ActionContext = { action, source };
-      const covered = source !== "program" && !UNDER_A_SHEET.has(action) && modalOpen();
+      const handler = handlers.get(action)?.at(-1);
+      const covered =
+        source !== "program" &&
+        !UNDER_A_SHEET.has(action) &&
+        !(handler && sheetSafe.has(handler)) &&
+        modalOpen();
       if (!covered) for (const listener of listeners) listener(context);
       // A field's own undo works in a sheet too.
       if ((action === "undo" || action === "redo") && isEditableTarget(activeElement())) {
         if (editUndo(action)) return true;
       }
       if (covered) return false;
-      const handler = handlers.get(action)?.at(-1);
       if (!handler) return false;
       try {
         const result = handler(context);
@@ -277,7 +288,9 @@ export function installKeyboardShortcuts(
       if (commandKey && nativeMenu && !isPageKey(action)) return;
       if ((!commandKey || CARD_CHORDS.has(action)) && isEditableTarget(event.target)) return;
       if (!bus.handles(action) && action !== "undo" && action !== "redo") return;
-      if (bus.dispatch(action, "keyboard")) event.preventDefault();
+      // Find is taken when a sheet stops it too, or WebView2 opens its own Find bar.
+      if (bus.dispatch(action, "keyboard") || (action === "find" && modalOpen()))
+        event.preventDefault();
       return;
     }
   };

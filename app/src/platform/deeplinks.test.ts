@@ -13,6 +13,14 @@ describe("parseDeepLink", () => {
     });
   });
 
+  it("decodes the name the shell encoded (HARD_NAME in shell/open.rs)", () => {
+    const encoded = "%E6%97%A5%E6%9C%AC%E8%AA%9E%20100%25%20%231%20%26%20%C3%BCber%2B.csv";
+    expect(parseDeepLink(`jade://import?file=C%3A%5CMy%20Files%5C${encoded}`)).toEqual({
+      kind: "import",
+      file: "C:\\My Files\\日本語 100% #1 & über+.csv",
+    });
+  });
+
   it("parses study links into a deck name", () => {
     expect(parseDeepLink("jade://study/Japanese%3A%3AVocab")).toEqual({
       kind: "study",

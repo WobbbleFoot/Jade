@@ -2,14 +2,14 @@
 //!
 //! Every rejected request is a plain 404 (no hint whether the file exists elsewhere).
 
+use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use tauri::async_runtime::{Receiver, Sender, channel};
+use tauri::async_runtime::{Sender, channel};
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 
 use super::csp::{MEDIA_RESPONSE_CSP, UrlForm};
@@ -43,30 +43,87 @@ const LARGE_WAITING: u64 = 1024 * 1024 * 1024;
 /// What a waiting request counts for at least, so that many tiny ones are bounded too.
 const LEAST_WAITING: u64 = 64 * 1024;
 
-/// Lets a few requests ([`READS_AT_ONCE`] by default) in at a time, first come first served. The
-/// others wait without a thread or a buffer. It is a bounded channel that never carries a message:
-/// a place in it is reserved, and dropping the reservation gives it back.
-pub struct ReadSlots {
-    places: Sender<()>,
-    /// Keeps the channel open.
-    _open: Receiver<()>,
+/// Lets a few requests in at a time, first come first served. The others wait without a thread or a
+/// buffer. The engines don't tell us when the page that asked is gone, so what waits is bounded: a
+/// card can't leave a queue that outlives it for long. When it is full the oldest request waiting
+/// is refused, not the new one, which may be the next card's (LANES-FAIR): nothing asks twice.
+pub struct ReadSlots(Arc<Mutex<Queue>>);
+
+struct Queue {
+    free: usize,
+    /// Oldest first, each with the bytes it counts for. A [`Slot`] sent lets it in; dropping the
+    /// sender refuses it.
+    waiting: VecDeque<(u64, Sender<Slot>)>,
+    waiting_bytes: u64,
+    most_waiting: u64,
 }
 
-impl Default for ReadSlots {
-    fn default() -> Self {
-        Self::new(READS_AT_ONCE)
+impl Queue {
+    fn next(&mut self) -> Option<Sender<Slot>> {
+        let (bytes, turn) = self.waiting.pop_front()?;
+        self.waiting_bytes -= bytes;
+        Some(turn)
+    }
+}
+
+fn lock(queue: &Mutex<Queue>) -> MutexGuard<'_, Queue> {
+    queue.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A place among the requests let in. Dropping it lets the next one in.
+pub struct Slot(Arc<Mutex<Queue>>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let next = {
+            let mut queue = lock(&self.0);
+            let next = queue.next();
+            if next.is_none() {
+                queue.free += 1;
+            }
+            next
+        };
+        if let Some(turn) = next {
+            // If nobody waits for it any more, the slot comes back and is dropped: the one after.
+            let _ = turn.try_send(Slot(Arc::clone(&self.0)));
+        }
     }
 }
 
 impl ReadSlots {
-    fn new(at_once: usize) -> Self {
-        let (places, _open) = channel(at_once);
-        Self { places, _open }
+    fn new(at_once: usize, most_waiting: u64) -> Self {
+        Self(Arc::new(Mutex::new(Queue {
+            free: at_once,
+            waiting: VecDeque::new(),
+            waiting_bytes: 0,
+            most_waiting,
+        })))
     }
 
-    /// Waits for a slot. It is free again when the result is dropped.
-    pub fn take(&self) -> impl Future<Output = impl Send + use<>> + Send + use<> {
-        self.places.clone().reserve_owned()
+    /// Queues at once for a slot to send `bytes`. The future gives the slot, or `None` when newer
+    /// requests took its place.
+    pub fn enter(&self, bytes: u64) -> impl Future<Output = Option<Slot>> + Send + use<> {
+        let bytes = bytes.max(LEAST_WAITING);
+        let (turn, mut granted) = channel(1);
+        let mut queue = lock(&self.0);
+        let slot = if queue.free > 0 {
+            queue.free -= 1;
+            Some(Slot(Arc::clone(&self.0)))
+        } else {
+            queue.waiting.push_back((bytes, turn));
+            queue.waiting_bytes += bytes;
+            while queue.waiting_bytes > queue.most_waiting {
+                drop(queue.next());
+            }
+            None
+        };
+        drop(queue);
+        async move {
+            match slot {
+                Some(slot) => Some(slot),
+                None => granted.recv().await,
+            }
+        }
     }
 }
 
@@ -111,52 +168,17 @@ impl Pace {
     }
 }
 
-/// One queue of requests with its own slots. The engines don't tell us when the page that
-/// asked is gone, so what waits is bounded: a card can't leave a queue that outlives it for long.
+/// One queue of requests with its own slots.
 pub struct Lane {
-    slots: ReadSlots,
+    pub slots: ReadSlots,
     /// The level of [`Pace`] at which its requests start to pause.
     free: u64,
-    waiting: Arc<AtomicU64>,
-    most_waiting: u64,
-}
-
-/// Bytes counted as waiting in a lane until this is dropped.
-struct Waiting(Arc<AtomicU64>, u64);
-
-impl Drop for Waiting {
-    fn drop(&mut self) {
-        self.0.fetch_sub(self.1, Ordering::Relaxed);
-    }
 }
 
 impl Lane {
-    fn new(slots: ReadSlots, free: u64, most_waiting: u64) -> Self {
-        Self {
-            slots,
-            free,
-            waiting: Arc::default(),
-            most_waiting,
-        }
-    }
-
-    /// Queues for a slot to send `bytes`, or `None` when too much waits already.
-    pub fn enter(
-        &self,
-        bytes: u64,
-    ) -> Option<impl Future<Output = impl Send + use<>> + Send + use<>> {
-        let bytes = bytes.max(LEAST_WAITING);
-        let before = self.waiting.fetch_add(bytes, Ordering::Relaxed);
-        let waiting = Waiting(Arc::clone(&self.waiting), bytes);
-        if before + bytes > self.most_waiting {
-            return None;
-        }
-        let slot = self.slots.take();
-        Some(async move {
-            let slot = slot.await;
-            drop(waiting);
-            slot
-        })
+    fn new(at_once: usize, free: u64, most_waiting: u64) -> Self {
+        let slots = ReadSlots::new(at_once, most_waiting);
+        Self { slots, free }
     }
 }
 
@@ -166,7 +188,8 @@ impl Lane {
 /// for everything up to the end again (WebKitGTK can't be given less, it takes that for the end of
 /// the file), so they start to pause later.
 pub struct Lanes {
-    /// For [`expected`], which waits for the collection.
+    /// For [`expected`], which waits for the collection. Every request passes here, so as many may
+    /// wait as in the lane for small answers.
     pub looks: ReadSlots,
     pace: Pace,
     small: Lane,
@@ -176,13 +199,12 @@ pub struct Lanes {
 
 impl Default for Lanes {
     fn default() -> Self {
-        let small = ReadSlots::new(SMALL_READS_AT_ONCE);
         Self {
-            looks: ReadSlots::default(),
+            looks: ReadSlots::new(READS_AT_ONCE, SMALL_WAITING),
             pace: Pace::default(),
-            small: Lane::new(small, SMALL_FREE_BYTES, SMALL_WAITING),
-            large: Lane::new(ReadSlots::default(), FREE_BYTES, LARGE_WAITING),
-            seeks: Lane::new(ReadSlots::default(), SEEK_FREE_BYTES, LARGE_WAITING),
+            small: Lane::new(SMALL_READS_AT_ONCE, SMALL_FREE_BYTES, SMALL_WAITING),
+            large: Lane::new(READS_AT_ONCE, FREE_BYTES, LARGE_WAITING),
+            seeks: Lane::new(READS_AT_ONCE, SEEK_FREE_BYTES, LARGE_WAITING),
         }
     }
 }
@@ -227,7 +249,7 @@ pub fn expected(req: &Request<Vec<u8>>, locate: impl FnOnce(&str) -> Option<Path
     }
 }
 
-/// The answer when a [`Lane`] is full.
+/// The answer to a request that waited in a full queue when a newer one came ([`ReadSlots`]).
 pub fn too_busy() -> Response<Vec<u8>> {
     status(StatusCode::SERVICE_UNAVAILABLE)
 }
@@ -834,15 +856,15 @@ mod tests {
     fn only_a_few_files_are_read_at_once() {
         use std::pin::pin;
         use std::task::{Context, Poll, Waker};
-        let slots = ReadSlots::default();
+        let slots = ReadSlots::new(READS_AT_ONCE, LARGE_WAITING);
         let mut held: Vec<_> = (0..READS_AT_ONCE)
-            .map(|_| tauri::async_runtime::block_on(slots.take()))
+            .map(|_| tauri::async_runtime::block_on(slots.enter(1)).unwrap())
             .collect();
-        let mut next = pin!(slots.take());
+        let mut next = pin!(slots.enter(1));
         let mut cx = Context::from_waker(Waker::noop());
         assert!(next.as_mut().poll(&mut cx).is_pending());
         held.pop();
-        assert!(matches!(next.as_mut().poll(&mut cx), Poll::Ready(_)));
+        assert!(matches!(next.as_mut().poll(&mut cx), Poll::Ready(Some(_))));
     }
 
     /// Ordinary cards never wait; asking for huge files without end settles at the steady rate.
@@ -910,34 +932,122 @@ mod tests {
         use std::task::{Context, Poll, Waker};
         let lanes = Lanes::default();
         let mut cx = Context::from_waker(Waker::noop());
-        let mut queued: Vec<_> = (0..1000)
-            .filter_map(|_| lanes.large.enter(MAX_BODY))
-            .map(Box::pin)
+        let queued: Vec<_> = (0..1000)
+            .map(|_| Box::pin(lanes.large.slots.enter(MAX_BODY)))
             .collect();
-        assert_eq!(queued.len() as u64, LARGE_WAITING / MAX_BODY);
-        let sending: Vec<_> = queued
-            .iter_mut()
-            .map(|turn| turn.as_mut().poll(&mut cx))
-            .filter(Poll::is_ready)
-            .collect();
+        let (mut sending, mut waiting, mut refused) = (Vec::new(), Vec::new(), 0);
+        for mut turn in queued {
+            match turn.as_mut().poll(&mut cx) {
+                Poll::Ready(Some(slot)) => sending.push(slot),
+                Poll::Ready(None) => refused += 1,
+                Poll::Pending => waiting.push(turn),
+            }
+        }
         assert_eq!(sending.len(), READS_AT_ONCE);
+        assert_eq!(waiting.len() as u64, LARGE_WAITING / MAX_BODY);
+        assert_eq!(refused, 1000 - sending.len() - waiting.len());
 
         let picture = Expected {
             bytes: 100_000,
             seek: false,
         };
-        let mut turn = pin!(lanes.lane(&picture).enter(picture.bytes).unwrap());
-        assert!(turn.as_mut().poll(&mut cx).is_ready());
+        let mut turn = pin!(lanes.lane(&picture).slots.enter(picture.bytes));
+        assert!(matches!(turn.as_mut().poll(&mut cx), Poll::Ready(Some(_))));
 
-        // The two being sent no longer count as waiting, so there is room for as many.
-        assert!(lanes.large.enter(MAX_BODY).is_some());
-        drop(queued);
-        assert_eq!(lanes.large.waiting.load(Ordering::Relaxed), 0);
+        // Nobody waits any more: the slots pass them all by and are free again.
+        drop(waiting);
+        drop(sending);
+        let queue = lock(&lanes.large.slots.0);
+        assert_eq!((queue.free, queue.waiting_bytes), (READS_AT_ONCE, 0));
+        assert!(queue.waiting.is_empty());
+        drop(queue);
 
-        // Tiny files are bounded by their number.
-        let tiny = (0..100_000).filter_map(|_| lanes.small.enter(1));
-        let tiny = tiny.collect::<Vec<_>>().len() as u64;
-        assert_eq!(tiny, SMALL_WAITING / LEAST_WAITING);
+        // Tiny files are bounded by their number, also in the queue every request passes first.
+        for slots in [&lanes.small.slots, &lanes.looks] {
+            let _turns: Vec<_> = (0..100_000).map(|_| slots.enter(0)).collect();
+            let waiting = lock(&slots.0).waiting.len() as u64;
+            assert_eq!(waiting, SMALL_WAITING / LEAST_WAITING);
+        }
+    }
+
+    /// LANES-FAIR: a card fills a queue and the next card's picture, loaded ahead, comes last. Nothing
+    /// asks for it again, so it is answered; the oldest request still waiting gives way.
+    #[test]
+    fn a_full_queue_refuses_its_oldest_request_not_the_newest() {
+        use std::task::{Context, Poll, Waker};
+        let f = fixture("media-fair");
+        sparse(&f, "big.png", b"\x89PNG\r\n\x1a\n", SMALL_BODY);
+        let lanes = Lanes::default();
+        let mut cx = Context::from_waker(Waker::noop());
+        let enter = |name: &str| {
+            let expected = looked_up(&f, name, None);
+            lanes.lane(&expected).slots.enter(expected.bytes)
+        };
+        let mut flood: Vec<_> = (1..=40)
+            .map(|n| Box::pin(enter(&format!("big.png?{n}"))))
+            .collect();
+        let mut picture = Box::pin(enter("%C3%A9.png"));
+
+        // Eight are being sent; the ninth has waited longest.
+        let mut sending = VecDeque::new();
+        let mut refused = Vec::new();
+        for (n, turn) in (1..).zip(&mut flood) {
+            match turn.as_mut().poll(&mut cx) {
+                Poll::Ready(Some(slot)) => sending.push_back(slot),
+                Poll::Ready(None) => refused.push(n),
+                Poll::Pending => {}
+            }
+        }
+        assert_eq!(refused, [9]);
+        // The others go first, then the picture.
+        for turn in &mut flood[9..] {
+            assert!(picture.as_mut().poll(&mut cx).is_pending());
+            sending.pop_front();
+            let Poll::Ready(Some(slot)) = turn.as_mut().poll(&mut cx) else {
+                panic!("a request that waits its turn is let in");
+            };
+            sending.push_back(slot);
+        }
+        sending.pop_front();
+        assert!(matches!(
+            picture.as_mut().poll(&mut cx),
+            Poll::Ready(Some(_))
+        ));
+    }
+
+    /// LANES-FAIR: the same in the queue every request passes first, for a great many tiny files.
+    #[test]
+    fn many_tiny_files_do_not_shut_the_door_on_the_next_card() {
+        use std::task::{Context, Poll, Waker};
+        let lanes = Lanes::default();
+        let mut cx = Context::from_waker(Waker::noop());
+        let flood: Vec<_> = (0..100_000).map(|_| lanes.looks.enter(0)).collect();
+        let picture = lanes.looks.enter(0);
+        let (mut slots, mut before) = (VecDeque::new(), 0);
+        for turn in flood {
+            let mut turn = Box::pin(turn);
+            loop {
+                match turn.as_mut().poll(&mut cx) {
+                    Poll::Ready(Some(slot)) => {
+                        slots.push_back(slot);
+                        before += 1;
+                    }
+                    Poll::Ready(None) => {}
+                    Poll::Pending => {
+                        drop(slots.pop_front().unwrap());
+                        continue;
+                    }
+                }
+                break;
+            }
+        }
+        drop(slots);
+        let mut picture = Box::pin(picture);
+        assert!(matches!(
+            picture.as_mut().poll(&mut cx),
+            Poll::Ready(Some(_))
+        ));
+        assert!(before <= 5_000, "{before} looks went first");
     }
 
     /// Ten jumps in a row, all over a file of 90 MB, cost no pause, and small answers none after

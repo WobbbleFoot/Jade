@@ -1,0 +1,16 @@
+{
+  "guid": "tJLW*v}/qP",
+  "fields": [
+    "{{c1::image-occlusion:rect:left=.5:top=.1:angle=1250:width=.2:height=.1:oi=1}}<br>{{c2::image-occlusion:ellipse:left=.1:top=.1:rx=.1:ry=.1:fill=#00ff00:oi=1}}<br>{{c3::image-occlusion:polygon:left=.6:top=.6:points=.1,.5 .3,.5 .3,.7:oi=1}}<br>{{c4::image-occlusion:rect:left=.1:top=.8:width=.1:height=.1}}<br>{{c0::image-occlusion:text:left=.75:top=.1:text=Vein:scale=2.:fs=.05:oi=1}}<br>",
+    "<img src=\"heart.png\">",
+    "<b>Heart</b>",
+    "see p. 4",
+    ""
+  ],
+  "tags": [
+    "anatomy"
+  ],
+  "cards": 4,
+  "image_sha1_input": "iVBORw0KGgoAAAANSUhEUgAAAZAAAAEsCAIAAABi1XKVAAAC90lEQVR42u3UQQ0AAAjEsPOvDBF4AR2QJlWwx1I9ACdEAsCwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCDEsFwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIMSwXAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAAw5IAMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsADDUgEwLADDAgwLwLAADAswLADDAjAswLAADAvAsIDPFr+TPq0hSPr+AAAAAElFTkSuQmCC",
+  "notetype": "Image Occlusion"
+}

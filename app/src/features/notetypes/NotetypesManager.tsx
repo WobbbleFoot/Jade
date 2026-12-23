@@ -134,7 +134,7 @@ export function NotetypesManager({
                 {items.map((nt) => (
                   <li
                     key={nt.id}
-                    className={`group flex min-h-(--row-list) items-center rounded-sm ${
+                    className={`group flex min-h-(--row-list) shrink-0 items-center rounded-sm ${
                       nt.id === selected ? "bg-accent text-accent-fg" : "text-label hover:bg-fill-3"
                     }`}
                   >
@@ -164,7 +164,12 @@ export function NotetypesManager({
                           label={STRINGS.list.actionsFor(nt.name)}
                           size="sm"
                           variant="plain"
-                          className={nt.id === selected ? "text-accent-fg" : "text-label-2"}
+                          // `!`: cx joins classes without merging, and `plain` has its own colour.
+                          className={
+                            nt.id === selected
+                              ? "text-accent-fg! focus-visible:outline-accent-fg focus-visible:-outline-offset-2"
+                              : "text-label-2"
+                          }
                         >
                           <MoreIcon />
                         </IconButton>
@@ -671,7 +676,8 @@ function Editor({
           {STRINGS.detail.save}
         </Button>
         <div className="basis-full">
-          <TabList label={STRINGS.detail.tabs}>
+          {/* The header draws the one hairline, as in Settings. */}
+          <TabList label={STRINGS.detail.tabs} className="border-b-0!">
             <Tab value="fields">{STRINGS.detail.fields}</Tab>
             <Tab value="cards">{STRINGS.detail.cards}</Tab>
             <Tab value="options">{STRINGS.detail.options}</Tab>

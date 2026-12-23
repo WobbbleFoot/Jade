@@ -448,7 +448,7 @@ describe("Deck overview", () => {
   it("shows the completion state with the next study day", async () => {
     setup(1, { api: doneApi(info()) });
     const done = await screen.findByRole("region", { name: "Done for today" });
-    expect(within(done).getByText(/New cards arrive tomorrow at/)).toBeInTheDocument();
+    expect(within(done).getByText(/The next study day starts tomorrow at/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Study Now" })).not.toBeInTheDocument();
     expect(within(done).getByRole("button", { name: "Custom Study…" })).toBeInTheDocument();
   });
@@ -461,7 +461,7 @@ describe("Deck overview", () => {
     try {
       setup(1, { api: doneApi(info({ nextDayWhen: "today" })) });
       const done = await screen.findByRole("region", { name: "Done for today" });
-      expect(within(done).getByText(/New cards arrive today at/)).toBeInTheDocument();
+      expect(within(done).getByText(/The next study day starts today at/)).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

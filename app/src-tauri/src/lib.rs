@@ -41,6 +41,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .constant("APP_ID", jade_core::brand::APP_ID)
         // Template keywords that aren't note fields (field-name completion; NOTETYPE-LINT-CORE).
         .constant("SPECIAL_FIELDS", jade_core::notetype::SPECIAL_FIELDS)
+        // One limit for a media file, picked or dropped (DROP-WORDS).
+        .constant("MAX_MEDIA_FILE_BYTES", shell::dropped::MAX_MEDIA_FILE_BYTES)
         .error_handling(ErrorHandlingMode::Result)
         // One TS type per Rust type (no _Serialize/_Deserialize split); optional fields become `?:`.
         .disable_serde_phases()
@@ -86,7 +88,10 @@ pub(crate) fn shell_builder<R: tauri::Runtime>(builder: tauri::Builder<R>) -> ta
 pub fn run() {
     let builder = specta_builder();
     #[allow(unused_mut)]
-    let mut app = tauri::Builder::default();
+    let mut app = tauri::Builder::default()
+        // Files and links given to the app wait here until the UI asks for them (P09.06). Before
+        // any plugin: single-instance can call back while the first window is still being built.
+        .manage(shell::open::PendingLinks::default());
 
     #[cfg(all(desktop, not(target_os = "macos")))]
     {
@@ -98,8 +103,7 @@ pub fn run() {
         // paths and stop the app from starting. The system keeps one instance itself and hands
         // files and links to it as `RunEvent::Opened` (below); the profile lock covers the rest.
         app = app.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            let _ = shell::windows::open_or_focus(app, commands::windows::WindowKind::Main);
-            shell::open::deliver(app, shell::open::links_from_args(argv.into_iter().skip(1)));
+            shell::open::second_launch(app, argv.into_iter().skip(1));
         }));
     }
 
@@ -156,17 +160,10 @@ pub fn run() {
                 eprintln!("could not open the last profile: {}", err.message);
             }
             app.manage(state);
-            // Packages/links given on the first launch wait until the UI asks for them (P09.06).
-            app.manage(shell::open::PendingLinks::default());
             // Installers register the scheme from tauri.conf.json; this also covers dev runs and
-            // the AppImage on Linux/Windows.
+            // the AppImage.
             #[cfg(any(target_os = "linux", target_os = "windows"))]
-            {
-                use tauri_plugin_deep_link::DeepLinkExt;
-                if let Err(err) = app.deep_link().register_all() {
-                    eprintln!("could not register the jade:// scheme: {err}");
-                }
-            }
+            shell::open::register_scheme(app.handle());
             shell::open::deliver(
                 app.handle(),
                 shell::open::links_from_args(std::env::args().skip(1)),
@@ -180,23 +177,21 @@ pub fn run() {
             commands::config::resume_pending_fsrs_on_open(app.handle());
             // Day rollover + automatic backups (P09.07).
             profile::periodic::spawn(app.handle().clone());
+            // Last: from here on another launch may open or focus a window.
+            shell::open::setup_finished(app.handle());
             Ok(())
+        })
+        .on_page_load(|webview, load| {
+            shell::open::on_page_load(webview.app_handle(), webview.label(), load.event());
         })
         .on_window_event(|window, event| {
             // Main window closes and quits (SYNC-ON-CLOSE-P).
             shell::close::on_window_event(window, event);
-            // Drag & drop onto any window: packages → Import (P09.06), other files → the field
-            // they landed on (DROP-MEDIA). The page gets no drop of its own: Tauri's handler
-            // takes every one.
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) =
-                event
-            {
-                shell::dropped::announce(window, paths, *position);
-                shell::open::deliver(
-                    window.app_handle(),
-                    shell::open::links_from_drop(paths.iter().map(|p| p.as_path())),
-                );
-            }
+            // Tauri's handler takes every file drop, so the page gets none of its own. What Import
+            // can open goes there, from any window; links wait while main is closed (P09.06).
+            shell::open::on_window_event(window, event);
+            // Every other file goes to the page it was dropped on (DROP-MEDIA).
+            shell::dropped::on_window_event(window, event);
         })
         .build(app_context())
         .map(|app| {
@@ -204,13 +199,7 @@ pub fn run() {
                 // macOS hands opened files and URLs to the running app (P09.06).
                 #[cfg(any(target_os = "macos", target_os = "ios"))]
                 if let tauri::RunEvent::Opened { urls } = &event {
-                    let links = urls
-                        .iter()
-                        .filter_map(|url| match url.to_file_path() {
-                            Ok(path) => shell::open::links_from_drop([path.as_path()]).pop(),
-                            Err(()) => shell::open::accept_external(url.as_str()),
-                        })
-                        .collect();
+                    let links = shell::open::links_from_opened(urls);
                     shell::open::deliver(handle, links);
                 }
                 // macOS Dock icon: bring main back when no window is visible, including main

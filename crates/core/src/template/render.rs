@@ -264,7 +264,7 @@ pub(super) fn within_output_limit(html: String, answer_side: bool) -> String {
 }
 
 /// The inline error that replaces a side. `data-code` lets the card frame localise it.
-fn error_html(err: &TemplateError, answer_side: bool) -> String {
+pub(super) fn error_html(err: &TemplateError, answer_side: bool) -> String {
     let header = if answer_side {
         "Back template has a problem:"
     } else {

@@ -311,3 +311,29 @@ fn angle_fill_fs_written_in_anki_order_and_round_trip() {
     // Writing what was read gives the same bytes.
     assert_eq!(occlusions_to_text(&parsed, true), text);
 }
+
+/// Anki leaves a polygon's points as they were when its group is moved and stores only the new
+/// left/top (IO-PARITY; shapes/to-cloze.ts, review.ts `getPolygonOffset`): the shape is where
+/// left/top say, so it is read there, and saving it doesn't move it.
+#[test]
+fn a_polygon_is_read_where_its_left_and_top_say() {
+    let read = |text: &str| shape_from_cloze(&parse_image_cloze(text).unwrap()).unwrap();
+    let stale = read("polygon:left=.6:top=.55:points=.1,.5 .3,.5 .3,.7:fill=#00ff00");
+    let want = "{{c1::image-occlusion:polygon:left=.6:top=.55:points=.6,.55 .8,.55 .8,.75:fill=#00ff00}}<br>";
+    let write = |shape: OcclusionShape| {
+        let shapes = vec![shape];
+        occlusions_to_text(&[Occlusion { ordinal: 1, shapes }], false)
+    };
+    assert_eq!(write(stale), want);
+    let inner = want
+        .trim_start_matches("{{c1::image-occlusion:")
+        .trim_end_matches("}}<br>");
+    assert_eq!(write(read(inner)), want);
+    // Points that already lie at left/top are not touched, to the last bit.
+    let OcclusionShape::Polygon { points, .. } =
+        read("polygon:left=.1:top=.2:points=.3333,.2 .1,.7")
+    else {
+        panic!("a polygon")
+    };
+    assert_eq!(points, [(0.3333, 0.2), (0.1, 0.7)]);
+}

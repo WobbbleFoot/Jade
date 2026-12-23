@@ -70,7 +70,10 @@ pub fn register_only<R: Runtime>(
                 let app = ctx.app_handle().clone();
                 let lanes = Arc::clone(&lanes);
                 tauri::async_runtime::spawn(async move {
-                    let look = lanes.looks.take().await;
+                    let Some(look) = lanes.looks.enter(0).await else {
+                        responder.respond(media::too_busy());
+                        return;
+                    };
                     let looked = tauri::async_runtime::spawn_blocking(move || {
                         let expected = media::expected(&request, |name| media_path(&app, name));
                         drop(look);
@@ -79,11 +82,11 @@ pub fn register_only<R: Runtime>(
                     let Ok((app, request, expected)) = looked.await else {
                         return;
                     };
-                    let Some(turn) = lanes.lane(&expected).enter(expected.bytes) else {
+                    let turn = lanes.lane(&expected).slots.enter(expected.bytes);
+                    let Some(slot) = turn.await else {
                         responder.respond(media::too_busy());
                         return;
                     };
-                    let slot = turn.await;
                     tauri::async_runtime::spawn_blocking(move || {
                         let res = media::serve(&request, |name| media_path(&app, name));
                         let sent = res.body().len();

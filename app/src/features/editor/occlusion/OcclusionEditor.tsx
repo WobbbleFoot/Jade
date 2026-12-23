@@ -76,8 +76,8 @@ function ShapeEl({ item, selected }: { item: Item; selected: boolean }) {
   if ("ellipse" in s) {
     return (
       <ellipse
-        cx={s.ellipse.left ?? 0}
-        cy={s.ellipse.top ?? 0}
+        cx={(s.ellipse.left ?? 0) + (s.ellipse.rx ?? 0)}
+        cy={(s.ellipse.top ?? 0) + (s.ellipse.ry ?? 0)}
         rx={s.ellipse.rx ?? 0}
         ry={s.ellipse.ry ?? 0}
         {...common}

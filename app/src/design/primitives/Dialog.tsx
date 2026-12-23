@@ -92,8 +92,12 @@ export interface ModalCommonProps {
   footer?: ReactNode | undefined;
   /** Width class. Default `md`. */
   size?: DialogSize | undefined;
-  /** Element focused on open (default: the first focusable element). */
-  initialFocus?: RefObject<HTMLElement | null> | undefined;
+  /**
+   * Element focused on open (default: the first focusable element). `"surface"`: the dialog itself,
+   * for content that loads after it opens and then focuses its own first field; otherwise Cancel,
+   * the only control until then, would take the focus.
+   */
+  initialFocus?: RefObject<HTMLElement | null> | "surface" | undefined;
   /** Close on a click outside. Default false for sheets, true for dialogs. */
   dismissible?: boolean | undefined;
   className?: string | undefined;

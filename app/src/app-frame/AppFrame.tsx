@@ -37,7 +37,9 @@ import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
 import { commands, type MenuAction, type NoteId } from "../ipc/bindings";
 import { useCollectionEpoch } from "../ipc/collection-epoch";
+import { call } from "../ipc/queries";
 import { NARROW_QUERY } from "../design/breakpoints";
+import type { ImportLink } from "../platform/deeplinks";
 import { leaving, wouldLose } from "../platform/leave";
 import { useNarrowWindow } from "./useNarrowWindow";
 import {
@@ -47,6 +49,7 @@ import {
   dialogName,
   featureEnabled,
   modalOpen,
+  openWindow,
   shortcutToString,
 } from "../platform";
 import menuTable from "../platform/actions.json";
@@ -134,6 +137,7 @@ const OVERLAY_ACTIONS: Readonly<Record<OverlayId, MenuAction>> = {
   export: "export",
   cardInfo: "openCardInfo",
   newFilteredDeck: "newFilteredDeck",
+  filteredDeckOptions: "openDeckOptions",
   customStudy: "customStudy",
 };
 
@@ -266,15 +270,15 @@ export function AppFrame({
     if (overlayNow.current === null) go();
     else leaving(go);
   };
-  /** The file the Import sheet was opened at from outside; `importTaken`: it can't take another. */
-  const [importFile, setImportFile] = useState<string | null>(null);
+  /** What the Import sheet was opened at from outside; `importTaken`: it can't take another. */
+  const [importLink, setImportLink] = useState<ImportLink | null>(null);
   const importTaken = useRef(false);
-  /** Import at `file` (DEEPLINK-WIRE): an open sheet with no file yet takes it, nothing else gives way. */
-  const openImportAt = (file: string): boolean => {
+  /** Import at `link` (DEEPLINK-WIRE): an open sheet with no file yet takes it, nothing else gives way. */
+  const openImportAt = (link: ImportLink): boolean => {
     const onShow = overlayNow.current === "import";
     if (onShow ? importTaken.current : inTheWay() !== null) return false;
     importTaken.current = true;
-    setImportFile(file);
+    setImportLink(link);
     if (!onShow) {
       setPaletteOpen(false);
       setOverlay("import");
@@ -285,6 +289,10 @@ export function AppFrame({
   const [cardInfoId, setCardInfoId] = useState<number | undefined>(undefined);
   /** The notes the Export sheet was opened on (Browse's Export Selection), if any. */
   const [exportNotes, setExportNotes] = useState<NoteId[] | undefined>(undefined);
+  /** The filtered deck Deck Options was opened on (OPTIONS-WINDOW-a). */
+  const [filteredDeckId, setFilteredDeckId] = useState<number | undefined>(undefined);
+  /** Counts Custom Study's raises of today's limits, for Study's end screen. */
+  const [limitsRaised, setLimitsRaised] = useState(0);
   const bus = useCommandBus();
   const appearance = useOptionalAppearance();
   const os = platform ?? appearance?.resolved.platform ?? detectPlatform();
@@ -703,7 +711,7 @@ export function AppFrame({
         if (overlayNow.current === "import") return; // on show already, maybe with a file
         replaceOverlay("import", () => {
           importTaken.current = false;
-          setImportFile(null);
+          setImportLink(null);
         });
       },
     }),
@@ -718,6 +726,34 @@ export function AppFrame({
     ...(overlayRegistry.newFilteredDeck && {
       newFilteredDeck: () => {
         replaceOverlay("newFilteredDeck");
+      },
+    }),
+    // Deck Options is a window for a normal deck; a filtered deck has no such options but its own
+    // sheet (the reference's `display_options_for_deck`, qt/aqt/deckoptions.py).
+    ...(overlayRegistry.filteredDeckOptions && {
+      openDeckOptions: () => {
+        void filteredCurrentDeck()
+          .then((deck) => {
+            if (deck === null) return openWindow("deckOptions");
+            if (overlayNow.current === "filteredDeckOptions") return;
+            const open = inTheWay();
+            if (open !== null) {
+              toast.show({
+                id: "unavailable-openDeckOptions",
+                title: STRINGS.toast.closeFirst(open, overlayName("filteredDeckOptions")),
+              });
+              return;
+            }
+            setFilteredDeckId(deck);
+            setOverlay("filteredDeckOptions");
+          })
+          .catch(() => {
+            toast.show({
+              id: "deck-options-failed",
+              title: STRINGS.toast.deckOptionsFailed,
+              kind: "error",
+            });
+          });
       },
     }),
     // Custom study applies to the open deck or the one being studied; elsewhere it says to open one.
@@ -995,6 +1031,7 @@ export function AppFrame({
             const entry = studyOnShow();
             if (entry !== null) restudy(entry);
           }}
+          limitsRaised={limitsRaised}
           onOpenStats={(deckId) => {
             // The deck is handed to Statistics in the route, as its search. Only its name is read;
             // nothing is written, so no undo entry and "Study" still starts where it did. An
@@ -1058,17 +1095,27 @@ export function AppFrame({
         <Suspense fallback={null}>
           <Overlay
             open
-            deckId={overlay === "customStudy" ? customStudyDeck : routeDeck}
+            deckId={
+              overlay === "customStudy"
+                ? customStudyDeck
+                : overlay === "filteredDeckOptions"
+                  ? filteredDeckId
+                  : routeDeck
+            }
+            onLimitsRaised={() => {
+              setLimitsRaised((n) => n + 1);
+            }}
             cardId={cardInfoId}
             {...(overlay === "export" &&
               exportNotes && { target: { kind: "notes", noteIds: exportNotes } })}
             {...(overlay === "import" && {
-              initialPath: importFile,
+              initialPath: importLink?.kind === "import" ? importLink.file : null,
+              refused: importLink?.kind === "refused" ? importLink.name : null,
               onTaken: (taken: boolean) => {
                 importTaken.current = taken;
                 // The sheet has no file: the one it was opened at is done with, so the same file
                 // can be handed over again.
-                if (!taken) setImportFile(null);
+                if (!taken) setImportLink(null);
                 // The picker was cancelled: a file that arrived meanwhile fills the sheet.
                 if (!taken)
                   void import("../platform/deeplinks").then((m) => {
@@ -1108,7 +1155,7 @@ export function AppFrame({
         onSampleCreated={(deckId) => {
           go("deck", String(deckId));
         }}
-        links={{ inTheWay, onImportFile: openImportAt, onStudy: studyFromLink }}
+        links={{ inTheWay, onImport: openImportAt, onStudy: studyFromLink }}
       />
       <ToastViewport label={STRINGS.toast.region} closeLabel={STRINGS.toast.close} />
     </div>
@@ -1165,6 +1212,17 @@ function MenuEntries({
  */
 function screenKey(state: NavigationState, route: Route): string {
   return route.screen === "study" ? `${routeKey(route)}#${entryKey(state)}` : routeKey(route);
+}
+
+/**
+ * The current deck's id if it is a filtered deck, else null (the options window shows the current
+ * deck, or Default when none is stored). Throws when it can't be read.
+ */
+async function filteredCurrentDeck(): Promise<number | null> {
+  const current = await call("configGetJson", "curDeck");
+  if (typeof current !== "number") return null;
+  const deck = await call("decksGet", current);
+  return deck?.kind.filtered ? deck.id : null;
 }
 
 /** The full "A::B" name of a deck, or "" when it is unreadable. */

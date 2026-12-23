@@ -83,9 +83,12 @@ export const STRINGS = {
   toast: {
     region: t("frame.toast.region"),
     close: t("frame.toast.close"),
+    deckOptionsFailed: t("frame.toast.deckOptionsFailed"),
     openDeckFirst: t("frame.toast.openDeckFirst"),
     unavailable: (title: string) => t("frame.toast.unavailable", { title }),
     closeFirst: (sheet: string, title: string) => t("frame.toast.closeFirst", { sheet, title }),
+    /** What waits, when a link names a deck this collection doesn't have. */
+    linkedDeck: t("frame.toast.linkedDeck"),
   },
   window: {
     placeholder: t("frame.window.placeholder"),

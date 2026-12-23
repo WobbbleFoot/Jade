@@ -1,7 +1,8 @@
 """Bundle budget numbers for G7 (SIZE-1): `bundle_budget.py <dist>` prints `startup total` bytes.
 
 startup = the main entry chunk + every chunk it imports statically + the CSS index.html links.
-total   = every .js and .css file in the build.
+total   = every .js and .css file in the build, except MathJax (`tex-svg-full-*.js`), a file only cards with
+formulas load: g07-performance.sh gives it a line and a cap of its own (MATHJAX).
 
 `bundle_budget.py <dist> --first-screen [Chunk]` (SIZE-2) prints `startup total first_screen`:
 first_screen = startup + the default screen's lazy chunk (default `TodayScreen`) and everything
@@ -19,7 +20,12 @@ def size(name):
     return os.path.getsize(os.path.join(assets, name))
 
 
-total = sum(size(f) for f in os.listdir(assets) if f.endswith((".js", ".css")))
+MATHJAX = "tex-svg-full-"
+total = sum(
+    size(f)
+    for f in os.listdir(assets)
+    if f.endswith((".js", ".css")) and not f.startswith(MATHJAX)
+)
 html = open(os.path.join(root, "index.html"), encoding="utf-8").read()
 seen = set()
 

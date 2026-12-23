@@ -12,9 +12,11 @@ import hashlib
 import json
 import pathlib
 import sys
+import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TAURI = ROOT / "app" / "src-tauri"
+MIME = "{http://www.freedesktop.org/standards/shared-mime-info}"
 
 # sha256 of Tauri's template icons (as created by `tauri init`, P00.01). Ours must differ.
 TEMPLATE_ICONS = {
@@ -50,6 +52,21 @@ def main() -> int:
     check(exts == ["apkg", "colpkg"], f"associations are .apkg and .colpkg (got {exts})")
     for a in bundle.get("fileAssociations", []):
         check(bool(a.get("mimeType")), f"{a['ext']} has a MIME type (Linux .desktop MimeType)")
+    # Linux knows a type only by its definition; the .desktop entry just names it (LINUX-MIME).
+    linux = json.loads((TAURI / "tauri.linux.conf.json").read_text(encoding="utf-8"))["bundle"]["linux"]
+    for fmt in ("deb", "rpm", "appimage"):
+        src = linux[fmt]["files"].get("/usr/share/mime/packages/jade-flashcards.xml", "")
+        types = ET.parse(TAURI / src).getroot() if src else ET.Element("missing")
+        found = {t.get("type"): t for t in types.iter(f"{MIME}mime-type")}
+        for a in bundle.get("fileAssociations", []):
+            t = found.get(a.get("mimeType"))
+            globs = [g.get("pattern") for g in t.iter(f"{MIME}glob")] if t is not None else []
+            check(globs == [f"*.{e}" for e in a["ext"]], f"the .{fmt} defines {a.get('mimeType')} as {a['ext']}")
+    # The bundler's own launcher entry has a bare Exec, which drops links and files (START-LINKS).
+    for fmt in ("deb", "rpm"):
+        template = linux[fmt].get("desktopTemplate")
+        lines = (TAURI / template).read_text(encoding="utf-8").splitlines() if template else []
+        check("Exec={{exec}} %U" in lines, f"the .{fmt} launcher passes links and files on")
     schemes = conf.get("plugins", {}).get("deep-link", {}).get("desktop", {}).get("schemes", [])
     check(schemes == ["jade"], f"deep-link scheme is jade (got {schemes})")
 

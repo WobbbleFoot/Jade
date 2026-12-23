@@ -16,6 +16,7 @@ import { commands, mockCommands, type MockCommandHandlers } from "../ipc/binding
 import type { MockStore } from "../ipc/mock/base";
 import { buildMockHandlers } from "../ipc/mock/install";
 import App from "../App";
+import { NoteEditor } from "../features/editor/NoteEditor";
 import { peekStudyScope } from "../features/study/scope";
 import { tauriFiles } from "../features/import/api";
 import { applyProfileSwitch, createQueryClient, IpcQueryProvider } from "../ipc/queries";
@@ -61,7 +62,27 @@ function FakeStudy({ param }: ScreenContext) {
   );
 }
 
+/** A screen with a note field, as Browse and Study's Edit sheet have in the main window. */
+function FakeEditor() {
+  const [values, setValues] = useState([""]);
+  return (
+    <>
+      <NoteEditor
+        fields={[{ name: "Front" }]}
+        values={values}
+        onValuesChange={setValues}
+        tags={[]}
+        onTagsChange={() => undefined}
+        sticky={[false]}
+        onStickyChange={() => undefined}
+      />
+      <output>{values[0]}</output>
+    </>
+  );
+}
+
 const SCREENS: ScreenRegistry = {
+  browse: () => <FakeEditor />,
   today: () => <h1>today screen</h1>,
   deck: ({ param }: ScreenContext) => <h1>{`deck ${param ?? ""}`}</h1>,
   study: (context: ScreenContext) => <FakeStudy {...context} />,
@@ -115,6 +136,17 @@ const running = async (options?: Parameters<typeof launch>[0]) => {
   await settle();
   return view;
 };
+/** The shell's event for files Import can't open, dropped on `at`. */
+async function dropOn(at: Element, names: string[]) {
+  const had = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+  document.elementFromPoint = () => at;
+  await settle(); // the listeners attach in an effect
+  await act(async () => {
+    await emit("files_dropped", { dropId: 1, names, x: 10, y: 10 });
+  });
+  if (had) Object.defineProperty(document, "elementFromPoint", had);
+  else Reflect.deleteProperty(document, "elementFromPoint");
+}
 const settle = () =>
   act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -197,6 +229,23 @@ describe("a file opened from outside", () => {
     });
   });
 
+  it.each(["/x/words 100% #1.csv", "C:\\Meine Wörter\\日本語.TSV", "/x/notes.txt"])(
+    "a text file, %s: Import opens on its columns and imports nothing by itself",
+    async (path) => {
+      const columns = vi.spyOn(commands, "importCsvMetadata");
+      const importCsv = vi.spyOn(commands, "importCsv");
+      await running();
+      await arrive(fileLink(path));
+      const name = path.split(/[/\\]/).pop() ?? "";
+      expect(await within(await sheet()).findByText(name)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(columns.mock.calls[0]?.[0]).toBe(path);
+      });
+      await settle();
+      expect(importCsv).not.toHaveBeenCalled();
+    },
+  );
+
   it("no profile is open: the sheet opens and the import says it didn't finish", async () => {
     const closed = () => {
       // eslint-disable-next-line @typescript-eslint/only-throw-error -- typed command error
@@ -225,6 +274,51 @@ describe("a file opened from outside", () => {
     await arrive(fileLink("/x/photo.png"));
     expect(within(await sheet()).getByRole("alert")).toHaveTextContent("photo.png");
   });
+
+  it("a photo on a field in the main window is added there, and no sheet opens", async () => {
+    const add = vi.fn(() => [{ kind: "stored" as const, name: "cat-1.png" }]);
+    backend({ editorAddDroppedMedia: add });
+    await running({ route: { screen: "browse" } });
+    const field = await screen.findByRole("textbox", { name: "Front" });
+    await dropOn(field, ["cat.png"]);
+    expect(await screen.findByText('<img src="cat-1.png">')).toBeInTheDocument();
+    await settle();
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a photo beside the fields: the sheet says it once, and nothing is added", async () => {
+    const add = vi.fn(() => []);
+    backend({ editorAddDroppedMedia: add });
+    await running({ route: { screen: "browse" } });
+    await screen.findByRole("textbox", { name: "Front" });
+    await dropOn(document.body, ["cat.png", "dog.png"]);
+    const dialog = await sheet();
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("cat.png");
+    await userEvent.keyboard("{Escape}");
+    await settle();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it.each(["Spanish.apkg", "words.csv"])(
+    "a folder named %s beside the fields: the sheet refuses it and reads nothing",
+    async (name) => {
+      const read = vi.spyOn(commands, "importCsvMetadata");
+      await running();
+      await dropOn(document.body, [name]);
+      const dialog = await sheet();
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(`“${name}” can’t be imported.`);
+      expect(within(dialog).queryByRole("button", { name: "Import" })).toBeNull();
+      await settle();
+      expect(read).not.toHaveBeenCalled();
+      // It keeps its place like a file: the next one waits.
+      await arrive(fileLink("/x/French.apkg"));
+      await says("Close Import to open French.apkg.");
+      await userEvent.keyboard("{Escape}");
+      expect(within(await sheet()).getByText("French.apkg")).toBeInTheDocument();
+    },
+  );
 
   it("over a study session: the sheet opens and the session stays", async () => {
     await running({ route: { screen: "study", param: "Japanese" } });
@@ -535,6 +629,46 @@ describe("a study link", () => {
     await says("Close Export to open Japanese.");
     await userEvent.keyboard("{Escape}");
     await heading("study Japanese");
+  });
+
+  it.each([
+    ["an unknown deck", studyLink(`Your account is locked, call us ${"now ".repeat(400)}`)],
+    ["a name that can't be decoded", "jade://study/%E0%A4%A"],
+  ])("%s waits for an open sheet without a word of the link", async (_, url) => {
+    await running();
+    dispatch("export");
+    await screen.findByRole("dialog", { name: "Export" });
+    await arrive(url);
+    await says("Close Export to open the linked deck.");
+    expect(document.body).not.toHaveTextContent("account");
+  });
+
+  it("the decks can't be read: a waiting link isn't named either", async () => {
+    await running();
+    dispatch("export");
+    await screen.findByRole("dialog", { name: "Export" });
+    vi.spyOn(commands, "decksGetAll").mockRejectedValue(new Error("backend down"));
+    await arrive(studyLink("Japanese"));
+    await says("Close Export to open the linked deck.");
+  });
+
+  it("a thousand behind a sheet leave the newest; a file keeps its place", async () => {
+    await running();
+    dispatch("export");
+    await screen.findByRole("dialog", { name: "Export" });
+    const many = Array.from({ length: 999 }, (_, n) => studyLink(`Deck ${String(n)}`));
+    await arrive(fileLink("/x/French.apkg"), ...many, studyLink("Japanese"));
+    await userEvent.keyboard("{Escape}");
+    expect(within(await sheet()).getByText("French.apkg")).toBeInTheDocument();
+    await says("Close Import to open Japanese.");
+    await userEvent.keyboard("{Escape}");
+    await heading("study Japanese");
+    await settle();
+    expect(screen.queryByText("Couldn’t open this deck")).toBeNull();
+    // Well before its own 4 s are over (it leaves with an animation).
+    await waitFor(() => {
+      expect(screen.queryByText("Close Import to open Japanese.")).toBeNull();
+    });
   });
 
   it.each([

@@ -16,6 +16,8 @@ const EXEMPT = [
   /^ipc\//,
   /^test\//,
   /(^|\/)__fixtures__\//,
+  // The reference's own mask colours, drawn on a card's canvas: no app token exists in the card.
+  /^card-frame\/image-occlusion\.ts$/,
 ];
 
 function files(dir: string): string[] {

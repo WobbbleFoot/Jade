@@ -7,7 +7,8 @@
 //! PARITY-IO). Numbers are written with 4 decimals and leading/trailing zeros trimmed
 //! (`0.5` → `.5`, `0` → `.0000`). Property order:
 //! rect `left top width height`; ellipse `left top rx ry`; polygon `left top points`
-//! (`x,y x,y …`, left/top = bounding-box corner); text `left top text scale`.
+//! (`x,y x,y …`, left/top = bounding-box corner); text `left top text scale`. An ellipse's left/top
+//! are its box's corner too, never its centre.
 
 use super::{Occlusion, OcclusionShape};
 use crate::cloze::image::ImageClozeShape;
@@ -100,10 +101,7 @@ fn shape_text(shape: &OcclusionShape) -> String {
             let (left, top) = if points.is_empty() {
                 (0.0, 0.0)
             } else {
-                (
-                    points.iter().map(|p| p.0).fold(f32::INFINITY, f32::min),
-                    points.iter().map(|p| p.1).fold(f32::INFINITY, f32::min),
-                )
+                corner(points)
             };
             base(&mut out, left, top, angle);
             let pts: Vec<String> = points
@@ -169,6 +167,29 @@ fn string<'a>(shape: &'a ImageClozeShape, name: &str) -> &'a str {
         .map_or("", |(_, v)| v.as_str())
 }
 
+/// The top-left corner of the box around `points` (infinite for none).
+fn corner(points: &[(f32, f32)]) -> (f32, f32) {
+    (
+        points.iter().map(|p| p.0).fold(f32::INFINITY, f32::min),
+        points.iter().map(|p| p.1).fold(f32::INFINITY, f32::min),
+    )
+}
+
+/// The points moved to the shape's own left/top, where Anki draws them (review.ts
+/// `getPolygonOffset`): moving a group in Anki updates left/top and leaves the points stale.
+/// Moved points get the 4 decimals they are written with, so a save changes nothing more.
+fn placed_points(points: Vec<(f32, f32)>, left: f32, top: f32) -> Vec<(f32, f32)> {
+    let (x0, y0) = corner(&points);
+    if (x0, y0) == (left, top) {
+        return points;
+    }
+    let shift = |v: f32, from: f32, to: f32| ((v - from + to) * 10_000.0).round() / 10_000.0;
+    points
+        .iter()
+        .map(|&(x, y)| (shift(x, x0, left), shift(y, y0, top)))
+        .collect()
+}
+
 /// A parsed cloze shape as an editor shape; `None` for unknown shape kinds.
 pub(crate) fn shape_from_cloze(shape: &ImageClozeShape) -> Option<OcclusionShape> {
     let n = |name| number(shape, name);
@@ -197,13 +218,17 @@ pub(crate) fn shape_from_cloze(shape: &ImageClozeShape) -> Option<OcclusionShape
             fill: opt("fill"),
         },
         "polygon" => OcclusionShape::Polygon {
-            points: string(shape, "points")
-                .split(' ')
-                .filter_map(|pair| {
-                    let (x, y) = pair.split_once(',')?;
-                    Some((x.parse().ok()?, y.parse().ok()?))
-                })
-                .collect(),
+            points: placed_points(
+                string(shape, "points")
+                    .split(' ')
+                    .filter_map(|pair| {
+                        let (x, y) = pair.split_once(',')?;
+                        Some((x.parse().ok()?, y.parse().ok()?))
+                    })
+                    .collect(),
+                n("left"),
+                n("top"),
+            ),
             angle: opt("angle"),
             fill: opt("fill"),
         },

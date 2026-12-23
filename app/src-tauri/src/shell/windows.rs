@@ -210,7 +210,7 @@ fn open_or_focus_here<R: Runtime>(
         .title(title)
         .inner_size(geometry.width, geometry.height)
         .min_inner_size(geometry.min_width, geometry.min_height);
-    let window = chrome(builder).build()?;
+    let window = super::open::building(app, || chrome(builder).build())?;
     if kind == WindowKind::Main {
         // A new main: a background stay left by the one before it (a hide that lost the race
         // with its destroy) must not let its watchdog destroy this one (SYNC-CLOSE-BG-b-r1 D2).
@@ -284,7 +284,7 @@ fn effects(effect: tauri::window::Effect) -> tauri::utils::config::WindowEffects
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::Value;
 
@@ -636,7 +636,7 @@ mod tests {
         assert_eq!(body.matches(".effects(").count(), 1, "{body}");
     }
 
-    fn mock_app() -> tauri::App<tauri::test::MockRuntime> {
+    pub(crate) fn mock_app() -> tauri::App<tauri::test::MockRuntime> {
         let app = tauri::test::mock_builder()
             .build(effect_free(crate::app_context()))
             .unwrap();
@@ -661,7 +661,7 @@ mod tests {
         seen
     }
 
-    fn mock_window(app: &tauri::App<tauri::test::MockRuntime>, kind: WindowKind) {
+    pub(crate) fn mock_window(app: &tauri::App<tauri::test::MockRuntime>, kind: WindowKind) {
         WebviewWindowBuilder::new(app, label(kind), Default::default())
             .build()
             .unwrap();

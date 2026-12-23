@@ -41,6 +41,7 @@ export const STRINGS = {
     pickBody: t("import.import.pickBody"),
     choose: t("import.import.choose"),
     chooseOther: t("import.import.chooseOther"),
+    refused: (name: string) => t("import.import.refused", { name }),
     unsupported: (name: string) => t("import.import.unsupported", { name }),
     kind: {
       apkg: t("import.import.kind.apkg"),

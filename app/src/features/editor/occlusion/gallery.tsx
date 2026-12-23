@@ -17,7 +17,7 @@ const IMAGE =
 
 const filled: Occlusion[] = [
   { ordinal: 1, shapes: [{ rect: { left: 0.1, top: 0.1, width: 0.25, height: 0.2 } }] },
-  { ordinal: 2, shapes: [{ ellipse: { left: 0.5, top: 0.5, rx: 0.15, ry: 0.15 } }] },
+  { ordinal: 2, shapes: [{ ellipse: { left: 0.35, top: 0.35, rx: 0.15, ry: 0.15 } }] },
   {
     ordinal: 3,
     shapes: [
