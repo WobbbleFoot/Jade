@@ -586,11 +586,10 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: pnpm -C app install --frozen-lockfile && pnpm -C app exec vite build
-      - name: WebRTC, preconnect and card media in WebView2, report-only (SEC-WIN-STUN, SEC-CARD-NET-b1, CARD-MEDIA-BASE)
+      - name: WebRTC, preconnect and card media in WebView2 (SEC-WIN-STUN, SEC-CARD-NET-b1, CARD-MEDIA-BASE)
         # The only proof on real WebView2 that a card can't send over WebRTC: STUN, TURN (UDP, TCP)
-        # and forged ICE candidates (UDP, TCP). Once green, delete `continue-on-error` to require it.
+        # and forged ICE candidates (UDP, TCP). Required since 2026-12-23: a leak fails the run.
         if: ${{ runner.os == 'Windows' && !cancelled() }}
-        continue-on-error: true
         timeout-minutes: 8
         run: |
           code=0
