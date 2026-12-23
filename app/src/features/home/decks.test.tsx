@@ -776,10 +776,10 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
     expect(show.mock.calls.filter(([o]) => o.title === REFRESH_FAILED)).toHaveLength(1);
   });
 
-  /** IMPORT-LIMITS: 100 levels is the deepest tree the core sends (`MAX_NESTING`). */
+  /** IMPORT-LIMITS: 99 levels is the deepest tree the core sends (`MAX_NESTING`). */
   it("shows every level of the deepest tree the core sends", async () => {
     let deck: DeckTreeNodeWithCounts[] = [];
-    for (let level = 99; level >= 0; level--) {
+    for (let level = 98; level >= 0; level--) {
       const name = `Level ${String(level + 1)}`;
       deck = [{ ...EMPTY_DECK, deckId: 5000 + level, name, level, children: deck }];
     }
@@ -788,8 +788,38 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
       api: { ...commands, studyDeckTree: () => Promise.resolve({ status: "ok", data: root }) },
     });
     await tree();
-    expect(screen.getAllByRole("treeitem")).toHaveLength(100);
-    expect(row("Level 100")).toHaveAttribute("aria-level", "100");
+    expect(screen.getAllByRole("treeitem")).toHaveLength(99);
+    expect(row("Level 99")).toHaveAttribute("aria-level", "99");
+  });
+
+  /** IMPORT-LIMITS: a deck past the limit is shown with every level below its parent's row. */
+  it("renames a deck shown with several levels, keeping its parent", async () => {
+    const deck = (deckId: number, name: string, children: DeckTreeNodeWithCounts[] = []) => ({
+      ...EMPTY_DECK,
+      deckId,
+      name,
+      children,
+    });
+    const root = deck(0, "", [deck(1, "P", [deck(2, "B"), deck(3, "B::A")])]);
+    const decksRename = vi.fn<typeof commands.decksRename>(() =>
+      Promise.resolve({ status: "error", error: { kind: "InvalidInput", message: "stop here" } }),
+    );
+    const { user } = setup({
+      api: {
+        ...commands,
+        decksRename,
+        studyDeckTree: () => Promise.resolve({ status: "ok", data: root }),
+      },
+    });
+    await tree();
+    await user.click(row("B::A"));
+    await user.keyboard("{Enter}");
+    const field = screen.getByRole("textbox", { name: "Deck name" });
+    await user.clear(field);
+    await user.type(field, "B::Z{Enter}");
+    await waitFor(() => {
+      expect(decksRename).toHaveBeenCalledWith(3, "P::B::Z");
+    });
   });
 
   it("refreshes Today's kept page after a delete here, so its next visit never shows the deck", async () => {

@@ -239,8 +239,8 @@ describe("selects at every branch", () => {
     expect(lintMessage({ kind: "unexpectedClose", name: "X", expected: "Y" })).toBe(
       "Found \u2068{{/X}}\u2069 where \u2068{{/Y}}\u2069 was expected.",
     );
-    expect(lintMessage({ kind: "sectionsTooDeep", limit: 100 })).toBe(
-      "Sections can be nested at most 100 deep.",
+    expect(lintMessage({ kind: "sectionsTooDeep", limit: 99 })).toBe(
+      "Sections can be nested at most 99 deep.",
     );
     expect(lintMessage({ kind: "unclosedTag" })).toBe("A {{ isn’t closed with }}.");
     expect(lintMessage({ kind: "noFrontField" })).toBe(

@@ -1191,7 +1191,7 @@ export type DeckMap = {
 /**  A node of the deck hierarchy (no counts; see `scheduler::queue::DeckTreeNodeWithCounts`). */
 export type DeckTreeNode = {
 	deckId: DeckId,
-	/**  Last name component. */
+	/**  Last name component. A deck past the nesting limit has all the levels below its parent node. */
 	name: string,
 	/**  Depth from the root (top-level decks are 0). */
 	level: number,
