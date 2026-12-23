@@ -10,6 +10,13 @@
 - **Status line:** the approved wording, plain text from the tokens.
 - **Not connected yet:** `ipcStudyApi` has no `typedAnswer` until A1's binding exists, so the app reveals typed cards without a comparison today.
 
+## Checks
+- Vitest: `src/card-frame src/features/study src/i18n src/features/insights src/features/browse` 1087 passed, before the last small refactor (`hasTypeBox` moved to `protocol.ts`). After it: card-frame, `study/session*` and `Reviewer.typed` ran, 265 of 266; the one failure was the new CardFrame test's key order, since fixed (CardFrame.test 31 passed).
+- `tsc` and eslint clean on the changed files.
+- Quick gate: G0 PASS, G8 PASS, **G1 NOT COMPLETED**. I stopped its Vitest twice (245 s and 110 s in, no test had failed) because available memory fell to 3.4 GB and 2.7 GB. The log says "G1 FAIL" for that reason. The first run was started at 5.7 GB available, under the 6 GB floor: my mistake.
+- Guards proved by removing them: the held ↩ on Good, the active-slot check and the "card has a box" check each turn a test red.
+- Playwright: NOT RUN.
+
 ## Ordinary cards
 Same reveal in the same task, no call, no focus request, the same render payloads. Tests: "an ordinary card reveals at once…" (session), "never for a card without a box…" (Reviewer), "sends an ordinary card exactly what it always did" (CardFrame). The motion and jitter Playwright specs (`study/reveal`, `reviewer`, `card-frames`, `card-fill`) are unchanged and NOT RUN: they need a slot.
 
