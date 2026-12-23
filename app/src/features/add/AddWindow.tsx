@@ -5,7 +5,7 @@
  * Undo / Edit toast, and a History menu of the last 30 notes added.
  */
 import type { Editor } from "@tiptap/core";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CardFrame } from "../../card-frame/CardFrame";
 import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
@@ -132,15 +132,23 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
   const [focusField, setFocusField] = useState<number | undefined>(0);
   const [generation, setGeneration] = useState(0);
 
-  // Start the first note once note types and decks are known.
+  const [occlusionEdited, setOcclusionEdited] = useState(false);
+  const occlusionEditedNow = useRef(occlusionEdited);
+  useLayoutEffect(() => {
+    occlusionEditedNow.current = occlusionEdited;
+  }, [occlusionEdited]);
+
+  // Shows what the window was opened for, once note types and decks are known and each time they
+  // are read again (it was opened again). A note being added is left alone until that is over.
   const base = a.base.state === "ok" ? a.base.data : null;
+  const shownFor = useRef<typeof base>(null);
   useEffect(() => {
-    if (!base) return;
-    const first = base.notetypes.find((n) => n.id === base.curNotetype) ?? base.notetypes[0];
-    if (first) void a.start(first.id);
-    // Only when the base data (re)loads.
+    if (!base || a.adding || shownFor.current === base) return;
+    shownFor.current = base;
+    void a.open(() => occlusionEditedNow.current);
+    // Only for new base data, or data that waited for an add.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base]);
+  }, [base, a.adding]);
 
   // Where the fields are, and the field the user was last in (its index in the draft).
   const fieldsRef = useRef<HTMLDivElement>(null);
@@ -163,7 +171,6 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
 
   const occlusion = a.draft !== null && isOcclusionNotetype(a.draft.notetype);
   // Closing the window (or quitting) with a note that isn't added yet asks first.
-  const [occlusionEdited, setOcclusionEdited] = useState(false);
   const leave = useLeaveGuard(occlusion ? occlusionEdited : a.draft !== null && typed(a.draft), {
     busy: a.adding,
   });

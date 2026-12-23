@@ -493,16 +493,18 @@ describe("Deck overview", () => {
       expect(screen.queryByRole("button", { name: "Add Cards" })).not.toBeInTheDocument();
     });
 
-    it("Add cards makes this deck current, then opens the Add window", async () => {
+    it("Add cards opens the Add window for this deck, and leaves the current deck alone", async () => {
+      const open = vi.spyOn(commands, "windowsOpen");
       const setCurrent = vi.fn(commands.decksSetCurrent);
-      const { user, dispatched } = setup(1, {
+      const { user } = setup(1, {
         api: treeApi(() => 0, { decksSetCurrent: setCurrent }),
       });
       await user.click(await screen.findByRole("button", { name: "Add Cards" }));
       await waitFor(() => {
-        expect(dispatched).toEqual(["openAdd"]);
+        expect(open.mock.calls).toEqual([["add", 1]]);
       });
-      expect(setCurrent).toHaveBeenCalledWith(1);
+      expect(setCurrent).not.toHaveBeenCalled();
+      open.mockRestore();
     });
 
     it("Import… opens the import flow", async () => {
@@ -512,15 +514,17 @@ describe("Deck overview", () => {
     });
 
     it("Add cards is the first tab stop of the state and Return activates it", async () => {
-      const { user, dispatched } = setup(1, { api: treeApi(() => 0) });
+      const open = vi.spyOn(commands, "windowsOpen");
+      const { user } = setup(1, { api: treeApi(() => 0) });
       await screen.findByRole("button", { name: "Add Cards" });
       await user.tab(); // Back to Decks
       await user.tab();
       expect(screen.getByRole("button", { name: "Add Cards" })).toHaveFocus();
       await user.keyboard("{Enter}");
       await waitFor(() => {
-        expect(dispatched).toEqual(["openAdd"]);
+        expect(open.mock.calls).toEqual([["add", 1]]);
       });
+      open.mockRestore();
     });
   });
 });

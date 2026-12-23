@@ -2,7 +2,8 @@
  * Window helpers (P09.05). The Rust window manager owns open-or-focus and size/position
  * persistence; each window loads `index.html?window=<label>` (no parameter = main).
  */
-import { commands, type DeckId, type MenuAction, type WindowKind } from "../ipc/bindings";
+import { isTauri } from "@tauri-apps/api/core";
+import { commands, type DeckId, events, type MenuAction, type WindowKind } from "../ipc/bindings";
 
 const LABELS: Readonly<Record<WindowKind, string>> = {
   main: "main",
@@ -47,4 +48,17 @@ export const WINDOW_ACTIONS: Readonly<Partial<Record<MenuAction, WindowKind>>> =
 export async function openWindow(kind: WindowKind, deck: DeckId | null = null): Promise<void> {
   const result = await commands.windowsOpen(kind, deck);
   if (result.status === "error") throw new Error(result.error.message);
+}
+
+/**
+ * Runs `handler` each time this window is opened again while it is open; the page then reads
+ * `windowsTarget`. Resolves to unlisten once it listens: a page reads its target only after that,
+ * so it misses none.
+ */
+export async function onWindowTarget(handler: () => void): Promise<() => void> {
+  if (!isTauri()) return () => undefined;
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  return events.windowTargetChanged(getCurrentWindow()).listen(() => {
+    handler();
+  });
 }

@@ -1,0 +1,433 @@
+/**
+ * OPTIONS-WINDOW f: what the Add window shows for the deck it is opened for (`windows_target`),
+ * also when it is already open. Nothing typed: that deck's defaults, or the usual ones when no
+ * deck is named. Something typed: only a named deck changes anything, and only the deck.
+ */
+import { clearMocks } from "@tauri-apps/api/mocks";
+import type { Editor } from "@tiptap/core";
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ToastViewport } from "../../design/primitives";
+import { toast } from "../../design/primitives/toast-store";
+import { renderThemed } from "../../design/testing";
+import { commands, type DeckId, type Notetype } from "../../ipc/bindings";
+import type { MockStore } from "../../ipc/mock/base";
+import { installMockIpc } from "../../ipc/mock/install";
+import { type FakeWindow, fakeWindow } from "../../platform/test-window";
+import { AddWindow } from "./AddWindow";
+import type { AddApi } from "./api";
+
+let win: FakeWindow;
+let store: MockStore;
+/** What `windows_target` answers. */
+let target: DeckId | null;
+let addToCurrentDeck: boolean;
+
+vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
+  isTauri: () => true,
+}));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => win.api }));
+
+const BASIC = 1_700_000_000_001;
+const REVERSED = 1_700_000_000_002;
+const CLOZE = 1_700_000_000_003;
+const SPANISH = 1004;
+const BIOLOGY = 1005;
+
+// jsdom has no layout: ProseMirror's scroll-into-view asks for rects.
+beforeAll(() => {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+});
+beforeEach(() => {
+  store = installMockIpc("?dataset=typical");
+  win = fakeWindow();
+  target = null;
+  addToCurrentDeck = true;
+  store.config.set("curModel", BASIC);
+  store.config.set(`_deck_${BIOLOGY}_lastNotetype`, CLOZE);
+});
+afterEach(() => {
+  act(() => {
+    toast.dismiss();
+  });
+  clearMocks();
+});
+
+function renderAdd(over: Partial<AddApi> = {}) {
+  const api: AddApi = {
+    ...commands,
+    windowsTarget: () => Promise.resolve({ status: "ok", data: target }),
+    configGetPreferences: async () => {
+      const r = await commands.configGetPreferences();
+      return r.status === "ok" ? { status: "ok", data: { ...r.data, addToCurrentDeck } } : r;
+    },
+    ...over,
+  };
+  renderThemed(
+    <>
+      <AddWindow api={api} />
+      <ToastViewport label="Notifications" closeLabel="Dismiss" />
+    </>,
+  );
+}
+
+const field = (name: string) =>
+  screen.findByRole<HTMLElement & { editor?: Editor }>("textbox", { name }, { timeout: 10_000 });
+const deckBox = () => screen.getByRole("combobox", { name: "Deck" });
+const typeBox = () => screen.getByRole("combobox", { name: "Note type" });
+/** Lets every answer that is not held back arrive and render. */
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+async function type(name: string, text: string) {
+  const { editor } = await field(name);
+  if (!editor) throw new Error(`no editor for ${name}`);
+  await act(async () => {
+    editor.chain().focus().selectAll().insertContent(text).run();
+    await Promise.resolve();
+  });
+}
+async function pick(box: HTMLElement, name: string) {
+  await userEvent.click(box);
+  await userEvent.click(await screen.findByRole("option", { name }));
+  await settle();
+}
+/** The window is opened again: for `deck`, or with none named (Ctrl+N). */
+async function openAgain(deck: DeckId | null) {
+  target = deck;
+  act(() => {
+    win.emit("window_target_changed");
+  });
+  await settle();
+}
+const clickAdd = async () => {
+  await waitFor(() => {
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+};
+function hold() {
+  let release: () => void = () => undefined;
+  const until = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { until, release };
+}
+/** A filtered deck in the collection; returns its id. */
+function filteredDeck(): DeckId {
+  const like = store.decks.find((d) => d.id === SPANISH);
+  if (!like) throw new Error("no Spanish deck");
+  store.decks.push({ ...like, id: 77, name: "Cram", kind: { filtered: {} as never } });
+  return 77;
+}
+
+describe("opening Add for a deck", { timeout: 30_000 }, () => {
+  it.each([true, false])(
+    "shows that deck and its usual note type (add to current deck: %s)",
+    async (on) => {
+      addToCurrentDeck = on;
+      store.currentDeckId = SPANISH;
+      store.config.set(`_nt_${BASIC}_lastDeck`, SPANISH);
+      store.config.set(`_nt_${CLOZE}_lastDeck`, SPANISH);
+      target = BIOLOGY;
+      renderAdd();
+      await field("Text");
+      expect(typeBox()).toHaveValue("Cloze");
+      expect(deckBox()).toHaveValue("Biology");
+    },
+  );
+
+  it.each(["deleted", "filtered"])("a %s deck counts as none", async (which) => {
+    store.currentDeckId = SPANISH;
+    target = which === "deleted" ? 987_654 : filteredDeck();
+    renderAdd();
+    await field("Front");
+    expect(typeBox()).toHaveValue("Basic");
+    expect(deckBox()).toHaveValue("Spanish");
+  });
+
+  it("listens before it reads the deck, so none named meanwhile is missed", async () => {
+    let listening = 0;
+    renderAdd({
+      windowsTarget: () => {
+        listening = win.targetListeners;
+        return Promise.resolve({ status: "ok", data: target });
+      },
+    });
+    await field("Front");
+    expect(listening).toBe(1);
+  });
+});
+
+describe("opening Add again while it is open", { timeout: 30_000 }, () => {
+  it("for a deck, nothing typed: that deck with its usual note type", async () => {
+    store.currentDeckId = SPANISH;
+    renderAdd();
+    await field("Front");
+    expect(deckBox()).toHaveValue("Spanish");
+    await openAgain(BIOLOGY);
+    await field("Text");
+    expect(typeBox()).toHaveValue("Cloze");
+    expect(deckBox()).toHaveValue("Biology");
+  });
+
+  it.each([true, false])(
+    "for a deck, something typed: only the deck changes (add to current deck: %s)",
+    async (on) => {
+      addToCurrentDeck = on;
+      store.config.set(`_nt_${BASIC}_lastDeck`, SPANISH);
+      renderAdd();
+      await field("Front");
+      await userEvent.click(screen.getByRole("button", { name: "Keep Back after adding" }));
+      await type("Front", "la casa");
+      await type("Back", "the house");
+      await userEvent.type(screen.getByRole("combobox", { name: "Tags" }), "viaje ");
+      await openAgain(BIOLOGY);
+      expect(deckBox()).toHaveValue("Biology");
+      expect(typeBox()).toHaveValue("Basic");
+      expect(await field("Front")).toHaveTextContent("la casa");
+      expect(await field("Back")).toHaveTextContent("the house");
+      expect(screen.getByRole("button", { name: /\bviaje$/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Keep Back after adding" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    },
+  );
+
+  it("with no deck, nothing typed: the defaults again, as they are now", async () => {
+    renderAdd();
+    await field("Front");
+    await pick(typeBox(), "Basic (and reversed card)");
+    await pick(deckBox(), "Japanese");
+    store.currentDeckId = BIOLOGY;
+    await openAgain(null);
+    await field("Text");
+    expect(typeBox()).toHaveValue("Cloze");
+    expect(deckBox()).toHaveValue("Biology");
+  });
+
+  it("with no deck, something typed: nothing changes", async () => {
+    renderAdd();
+    await type("Front", "la casa");
+    await pick(deckBox(), "Japanese");
+    store.currentDeckId = BIOLOGY;
+    await openAgain(null);
+    expect(deckBox()).toHaveValue("Japanese");
+    expect(typeBox()).toHaveValue("Basic");
+    expect(await field("Front")).toHaveTextContent("la casa");
+  });
+
+  it.each([BIOLOGY, null])("text only in the second field stays (deck: %s)", async (deck) => {
+    renderAdd();
+    await type("Back", "the house");
+    await openAgain(deck);
+    expect(typeBox()).toHaveValue("Basic");
+    expect(await field("Back")).toHaveTextContent("the house");
+  });
+
+  it.each([true, false])("shows a deck made after Add opened (typed: %s)", async (typedFirst) => {
+    renderAdd();
+    await field("Front");
+    if (typedFirst) await type("Front", "la casa");
+    const added = await commands.decksAdd("Chemistry");
+    if (added.status !== "ok") throw new Error("deck not added");
+    const made = store.decks.find((d) => d.name === "Chemistry");
+    await openAgain(made?.id ?? null);
+    expect(deckBox()).toHaveValue("Chemistry");
+    expect((await field("Front")).textContent).toBe(typedFirst ? "la casa" : "");
+  });
+
+  it.each(["deleted", "filtered"])("a %s deck changes nothing typed", async (which) => {
+    store.currentDeckId = SPANISH;
+    renderAdd();
+    await type("Front", "la casa");
+    await openAgain(which === "deleted" ? 987_654 : filteredDeck());
+    expect(deckBox()).toHaveValue("Spanish");
+    expect(await field("Front")).toHaveTextContent("la casa");
+  });
+
+  it("while a note is being added: that note keeps its deck, the next one gets the new one", async () => {
+    const gate = hold();
+    const notesAdd = vi.fn<AddApi["notesAdd"]>(async (...args) => {
+      await gate.until;
+      return commands.notesAdd(...args);
+    });
+    store.currentDeckId = SPANISH;
+    renderAdd({ notesAdd });
+    await type("Front", "la casa");
+    await clickAdd();
+    await openAgain(BIOLOGY);
+    expect(deckBox()).toHaveValue("Spanish");
+    expect(await field("Front")).toHaveTextContent("la casa");
+    gate.release();
+    await field("Text");
+    expect(notesAdd.mock.calls.map(([note, deck]) => [note.fields[0], deck])).toEqual([
+      ["la casa", SPANISH],
+    ]);
+    expect(deckBox()).toHaveValue("Biology");
+    expect(typeBox()).toHaveValue("Cloze");
+    expect((await field("Text")).textContent).toBe("");
+  });
+
+  it("while a note is being added that core then refuses: the text stays, on the new deck", async () => {
+    const gate = hold();
+    renderAdd({
+      notesAdd: async () => {
+        await gate.until;
+        return { status: "error", error: { kind: "Db", message: "x" } };
+      },
+    });
+    await type("Front", "la casa");
+    await clickAdd();
+    await openAgain(BIOLOGY);
+    gate.release();
+    await settle();
+    expect(deckBox()).toHaveValue("Biology");
+    expect(typeBox()).toHaveValue("Basic");
+    expect(await field("Front")).toHaveTextContent("la casa");
+  });
+
+  it("text typed while the deck's note type loads stays, on the new deck", async () => {
+    const gate = hold();
+    renderAdd({
+      notetypesGet: async (id) => {
+        if (id === CLOZE) await gate.until;
+        return commands.notetypesGet(id);
+      },
+    });
+    await field("Front");
+    await openAgain(BIOLOGY);
+    await type("Front", "la casa");
+    gate.release();
+    await settle();
+    expect(deckBox()).toHaveValue("Biology");
+    expect(await field("Front")).toHaveTextContent("la casa");
+  });
+
+  it("a note type picked just before keeps the text and doesn't bring back its own deck", async () => {
+    const gate = hold();
+    addToCurrentDeck = false;
+    store.config.set(`_nt_${REVERSED}_lastDeck`, SPANISH);
+    renderAdd({
+      notetypesGet: async (id) => {
+        if (id === REVERSED) await gate.until;
+        return commands.notetypesGet(id);
+      },
+    });
+    await type("Front", "la casa");
+    await pick(typeBox(), "Basic (and reversed card)");
+    await openAgain(BIOLOGY);
+    gate.release();
+    await settle();
+    expect(typeBox()).toHaveValue("Basic (and reversed card)");
+    expect(deckBox()).toHaveValue("Biology");
+    expect(await field("Front")).toHaveTextContent("la casa");
+  });
+
+  it("says so when the decks can't be read again, and keeps the note", async () => {
+    let fail = false;
+    renderAdd({
+      decksGetAll: () =>
+        fail
+          ? Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } })
+          : commands.decksGetAll(),
+    });
+    await type("Front", "la casa");
+    fail = true;
+    await openAgain(BIOLOGY);
+    expect((await screen.findAllByText(/couldn’t load/)).length).toBeGreaterThan(0);
+    expect(await field("Front")).toHaveTextContent("la casa");
+  });
+
+  it("Try Again after a picked note type couldn't load keeps the text", async () => {
+    let fail = true;
+    renderAdd({
+      notetypesGet: (id) =>
+        fail && id === CLOZE
+          ? Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } })
+          : commands.notetypesGet(id),
+    });
+    await type("Front", "la casa");
+    await pick(typeBox(), "Cloze");
+    fail = false;
+    await userEvent.click(await screen.findByRole("button", { name: "Try Again" }));
+    expect(await field("Front")).toHaveTextContent("la casa");
+  });
+});
+
+describe("an image occlusion note when Add is opened again", { timeout: 30_000 }, () => {
+  const OCCLUSION = 9;
+  /** Add with Image Occlusion as the usual note type; Biology's is still Cloze. */
+  async function renderOcclusion() {
+    const cloze = await commands.notetypesGet(CLOZE);
+    const blank = await commands.notesNew(CLOZE);
+    if (cloze.status !== "ok" || !cloze.data || blank.status !== "ok") throw new Error("no cloze");
+    const nt: Notetype = {
+      ...cloze.data,
+      id: OCCLUSION,
+      name: "Image Occlusion",
+      config: { ...cloze.data.config, originalStockKind: "imageOcclusion" },
+    };
+    store.config.set("curModel", OCCLUSION);
+    renderAdd({
+      notetypesNames: async () => {
+        const r = await commands.notetypesNames();
+        const own = { id: OCCLUSION, name: nt.name, useCount: 0 };
+        return r.status === "ok" ? { status: "ok", data: [own, ...r.data] } : r;
+      },
+      notetypesGet: (id) =>
+        id === OCCLUSION ? Promise.resolve({ status: "ok", data: nt }) : commands.notetypesGet(id),
+      notesNew: (id) =>
+        id === OCCLUSION
+          ? Promise.resolve({ status: "ok", data: { ...blank.data, notetypeId: OCCLUSION } })
+          : commands.notesNew(id),
+      mediaAddFile: () => Promise.resolve({ status: "ok", data: "cat.png" }),
+    });
+    await screen.findByText("Add an image to start", {}, { timeout: 10_000 });
+  }
+  const chooseImage = async () => {
+    await userEvent.upload(
+      screen.getByLabelText("Choose Image…", { selector: "input" }),
+      new File([new Uint8Array([1])], "cat.png", { type: "image/png" }),
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    });
+  };
+
+  it("nothing edited: the deck with its usual note type", async () => {
+    await renderOcclusion();
+    await openAgain(BIOLOGY);
+    await field("Text");
+    expect(typeBox()).toHaveValue("Cloze");
+    expect(deckBox()).toHaveValue("Biology");
+  });
+
+  it("an edited one stays and is saved to the new deck", async () => {
+    const save = vi.spyOn(commands, "notesAddImageOcclusion");
+    await renderOcclusion();
+    await chooseImage();
+    await openAgain(BIOLOGY);
+    expect(typeBox()).toHaveValue("Image Occlusion");
+    expect(deckBox()).toHaveValue("Biology");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ image: "cat.png" }), BIOLOGY);
+    });
+    save.mockRestore();
+  });
+
+  it("an edited one stays as it is with no deck named", async () => {
+    await renderOcclusion();
+    await chooseImage();
+    store.currentDeckId = BIOLOGY;
+    await openAgain(null);
+    expect(typeBox()).toHaveValue("Image Occlusion");
+    expect(deckBox()).toHaveValue("Default");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+});

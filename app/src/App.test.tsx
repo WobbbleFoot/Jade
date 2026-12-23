@@ -85,7 +85,7 @@ describe("secondary windows mount their screen (R27)", () => {
     expect(await screen.findByText(PLACEHOLDER)).toBeInTheDocument();
   });
 
-  it("add opens on the current deck (DeckOverview sets it before openAdd)", async () => {
+  it("add opens on the current deck when no deck was named", async () => {
     // The mock's decks_set_current stores the deck; config_get_json("curDeck") reports it.
     openWindow("add", (h) => {
       void (h.decksSetCurrent as (a: { id: number }) => unknown)({ id: 1005 });
