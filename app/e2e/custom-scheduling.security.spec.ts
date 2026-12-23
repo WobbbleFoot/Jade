@@ -139,6 +139,21 @@ test("the script cannot reach the app, IPC, the DOM or the network @security", a
   expect(frameAccess).toBe("blocked:SecurityError|allow-scripts");
 });
 
+// SEC-CUSTOM-SCRIPT-WEBRTC: why a script can't open a peer connection. The constructor exists in
+// windows only, and the script never leaves its worker. The app page is the control: without WebRTC
+// there, its absence in the worker would prove nothing.
+test("the script has no WebRTC in its worker @security", async ({ page }) => {
+  expect(await page.evaluate("typeof RTCPeerConnection")).toBe("function");
+  const { reply } = await run(
+    page,
+    `const g = customData.good;
+     g.worker = typeof WorkerGlobalScope;
+     g.rtc = typeof RTCPeerConnection + "," + typeof webkitRTCPeerConnection;`,
+  );
+  expect(reply).toMatchObject({ ok: true });
+  expect(reply.customData?.good).toEqual({ worker: "function", rtc: "undefined,undefined" });
+});
+
 test("an endless script is terminated at the time limit @security", async ({ page }) => {
   // The frame is warmed with an empty run first, so the bound times only the endless run, not
   // the srcdoc frame load (FLAKE-CUSTOM-SCRIPT-WEBKIT). Worker start-up still counts, as each run

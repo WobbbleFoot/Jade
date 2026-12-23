@@ -213,6 +213,21 @@ jobs:
           grep '^SUMMARY ' motion-self-test.log >> "$GITHUB_STEP_SUMMARY" || true
           grep '^RESULT: ' motion-self-test.log >> "$GITHUB_STEP_SUMMARY" || true
           exit "$code"
+      - name: WebRTC and preconnect in real webviews under xvfb, report-only (SEC-CARD-NET-b1)
+        # Cards must not reach the network. The control windows show that this engine has WebRTC
+        # and does preconnect; without that, the "off" tests fail instead of passing for nothing.
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          # WebKitGTK's WebRTC needs GStreamer's webrtcbin and libnice plugins.
+          sudo timeout 300 apt-get update && sudo timeout 300 apt-get install -y xvfb gstreamer1.0-plugins-bad gstreamer1.0-nice
+          code=0
+          xvfb-run -a cargo nextest run -p jade-app --lib --run-ignored only -E 'test(/webrtc_proof/)' -j1 --no-fail-fast --success-output immediate 2>&1 | tee webrtc.log || code=$?
+          echo "WebRTC proof, Linux, exit $code:" >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^ *(SUMMARY|PASS|FAIL) ' webrtc.log >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
 
   app:
     name: app (eslint, tsc, prettier, vitest, bundle)
@@ -517,6 +532,28 @@ jobs:
             echo "::error::hidden_ipc_probe x$runs: $pass/$runs PASS (exit codes:$codes)"
             exit 1
           fi
+      - name: WebRTC and preconnect in WebView2, report-only (SEC-CARD-NET-b1)
+        if: ${{ runner.os == 'Windows' && !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          code=0
+          cargo nextest run -p jade-app --lib --run-ignored only -E 'test(/webrtc_proof/)' -j1 --no-fail-fast --success-output immediate 2>&1 | tee webrtc.log || code=$?
+          echo "WebRTC proof, Windows, exit $code:" >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^ *(SUMMARY|PASS|FAIL) ' webrtc.log >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
+      - name: WebRTC and preconnect in WKWebView, report-only (SEC-CARD-NET-b1)
+        # Measures only: nothing blocks either on macOS yet. The second run sets a WebKit user
+        # default for that process alone, to see whether the key does anything.
+        if: ${{ runner.os == 'macOS' && !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          code=0
+          cargo run -p jade-app --example webrtc_probe 2>&1 | tee webrtc.log || code=$?
+          cargo run -p jade-app --example webrtc_probe -- -WebKitDebugPeerConnectionEnabled NO 2>&1 | tee -a webrtc.log || code=$?
+          grep -E '^(SUMMARY|RESULT)' webrtc.log >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
       - name: webview motion probe, report-only (WEBVIEW-MOTION-PROBE)
         # Screen-change frame times in WKWebView / WebView2 (A-NAV-JITTER). A hosted runner has
         # no real display GPU path, so read the numbers as indicative. Never fails the job.

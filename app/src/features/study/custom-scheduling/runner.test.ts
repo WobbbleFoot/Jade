@@ -224,6 +224,8 @@ describe("worker source (P14.02b)", () => {
   it("the sandbox document is opaque-origin ready and blocks connections", () => {
     expect(SANDBOX_CSP).toContain("connect-src 'none'");
     expect(SANDBOX_CSP).toContain("default-src 'none'");
+    // connect-src doesn't cover WebRTC (SEC-CUSTOM-SCRIPT-WEBRTC).
+    expect(SANDBOX_CSP.split("; ")).toContain("webrtc 'block'");
     expect(sandboxDocument()).toContain(SANDBOX_CSP);
   });
 });

@@ -14,9 +14,17 @@ pub mod menu;
 pub mod navigation;
 pub mod open;
 pub mod webrtc;
+// Not on macOS: only `examples/webrtc_probe.rs` runs it there.
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod webrtc_harness;
+#[cfg(test)]
+mod webrtc_proof;
 #[cfg(test)]
 mod webview_proof;
 pub mod windows;
+
+#[cfg(all(test, any(windows, target_os = "linux")))]
+use crate::protocols;
 
 /// The two shortcut/menu flavours of DESIGN_SYSTEM §6: macOS (⌘, full App menu) and everything
 /// else (Ctrl).

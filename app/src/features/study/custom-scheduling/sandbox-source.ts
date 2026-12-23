@@ -114,10 +114,14 @@ if (__loaded) {
 /** Time a worker may take to start before the run is abandoned (not script time). */
 export const WORKER_BOOT_TIMEOUT_MS = 1000;
 
-/** CSP of the sandbox document (and so of its blob workers). */
+/**
+ * CSP of the sandbox document (and so of its blob workers). `connect-src` doesn't cover WebRTC;
+ * `webrtc 'block'` is defence in depth only, as Chromium 159 ignores it. What keeps a script off
+ * WebRTC is that workers have no `RTCPeerConnection` (SEC-CUSTOM-SCRIPT-WEBRTC, tested in e2e).
+ */
 export const SANDBOX_CSP =
   "default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; connect-src 'none'; " +
-  "img-src 'none'; style-src 'none'; font-src 'none'; media-src 'none'; frame-src 'none'; " +
+  "webrtc 'block'; img-src 'none'; style-src 'none'; font-src 'none'; media-src 'none'; frame-src 'none'; " +
   "form-action 'none'; base-uri 'none'";
 
 /**
