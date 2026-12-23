@@ -717,7 +717,7 @@ export function AppFrame({
       },
     }),
     // Deck Options is a window for a normal deck; a filtered deck has no such options but its own
-    // sheet (Anki's `display_options_for_deck`, qt/aqt/deckoptions.py).
+    // sheet (the reference's `display_options_for_deck`, qt/aqt/deckoptions.py).
     ...(overlayRegistry.filteredDeckOptions && {
       openDeckOptions: () => {
         void filteredCurrentDeck()
