@@ -126,3 +126,76 @@ describe("Bold, Italic and Underline turn off again", () => {
   });
 });
 
+describe("plain-text paste", () => {
+  it("keeps blank lines and line breaks as <br>, and indentation as &nbsp;", () => {
+    const editor = make("");
+    paste(editor, "one\n\ntwo\r\n  three\n\tfour");
+    expect(getFieldHtml(editor)).toBe("one<br><br>two<br>&nbsp; three<br>&nbsp;&nbsp;&nbsp; four");
+  });
+
+  // Reference: processText in ts/routes/editor/rich-text-input/data-transfer.ts.
+  it.each([
+    ["a b", "a b"],
+    ["a  b", "a&nbsp; b"],
+    ["a   b", "a&nbsp;&nbsp; b"],
+    [" a", " a"],
+    ["a\tb", "a&nbsp;&nbsp;&nbsp; b"],
+    ["a\n", "a<br>"],
+    ["\na", "<br>a"],
+    ["1 < 2 & 3", "1 &lt; 2 &amp; 3"],
+  ])("writes %j as %j", (text, html) => {
+    expect(plainTextToHtml(text)).toBe(html);
+    const editor = make("");
+    paste(editor, text);
+    expect(getFieldHtml(editor)).toBe(html);
+  });
+
+  it("goes in at the caret, inside the block and the formatting it stands in", () => {
+    const block = make('<div class="k">start end</div>');
+    select(block, " ");
+    paste(block, "1\n2");
+    expect(getFieldHtml(block)).toBe('<div class="k">start1<br>2end</div>');
+
+    const list = make("<ul><li>ab</li></ul>");
+    select(list, "b");
+    paste(list, "1\n\n2");
+    expect(getFieldHtml(list)).toBe("<ul><li>a1<br><br>2</li></ul>");
+
+    const bold = make("<b>ab</b>");
+    select(bold, "b");
+    paste(bold, "1\n2");
+    expect(getFieldHtml(bold)).toBe("<b>a1<br>2</b>");
+  });
+
+  it("follows a format just turned off at the caret", () => {
+    const editor = make("");
+    editor.commands.toggleBold();
+    type(editor, "a");
+    editor.commands.toggleBold();
+    paste(editor, "b\nc");
+    expect(getFieldHtml(editor)).toBe("<b>a</b>b<br>c");
+  });
+
+  it("replaces a whole selected field", () => {
+    const editor = make("old<div>text</div>");
+    selectAll(editor);
+    paste(editor, "a\n\nb");
+    expect(getFieldHtml(editor)).toBe("a<br><br>b");
+  });
+
+  it("never reads the text as HTML", () => {
+    const editor = make("");
+    paste(editor, "<img src=x>\n<b>b</b>");
+    expect(getFieldHtml(editor)).toBe("&lt;img src=x&gt;<br>&lt;b&gt;b&lt;/b&gt;");
+    expect(editor.view.dom.querySelector("b, img[src]")).toBeNull();
+  });
+
+  it("text that is a formula or a sound becomes one, as when the field is opened again", () => {
+    const editor = make("");
+    paste(editor, "\\(x < 1\\)\n[sound:a.mp3]");
+    const html = getFieldHtml(editor);
+    expect(html).toBe("\\(x &lt; 1\\)<br>[sound:a.mp3]");
+    expect(editor.getJSON()).toEqual(make(html).getJSON());
+  });
+});
+

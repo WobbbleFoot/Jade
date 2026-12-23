@@ -6,6 +6,8 @@
 import { Editor, Extension } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { history, redo, undo } from "@tiptap/pm/history";
+import { Fragment, Slice } from "@tiptap/pm/model";
+import { Plugin } from "@tiptap/pm/state";
 import { type CarrierLedger, CarrierCheck } from "./carrier-check";
 import { FieldCloze } from "./cloze";
 import { FieldFormatting } from "./formatting";
@@ -24,6 +26,30 @@ export const FieldHistory = Extension.create({
     "Mod-Shift-z": ({ editor }) => redo(editor.state, editor.view.dispatch),
     "Mod-y": ({ editor }) => redo(editor.state, editor.view.dispatch),
   }),
+});
+
+/**
+ * Text without HTML (a plain paste, a text-only clipboard, dropped text) goes in at the caret as
+ * the field HTML it stands for (`plainTextToHtml`), with the formatting a typed letter would get.
+ * ProseMirror's own reading makes a `<p>` per line and drops blank lines.
+ */
+const PlainTextPaste = Extension.create({
+  name: "plainTextPaste",
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      props: {
+        clipboardTextParser(text, $context, _plain, view) {
+          const { schema, storedMarks } = view.state;
+          const marks = storedMarks ?? $context.marks();
+          const nodes = parseFieldBlocks(plainTextToHtml(text)).flatMap((block) =>
+            (block.content ?? []).map((node) => schema.nodeFromJSON(node).mark(marks)),
+          );
+          const line = schema.node("paragraph", null, nodes);
+          return new Slice(Fragment.from(line), 1, 1);
+        },
+      },
+    }),
+  ],
 });
 
 export interface FieldEditorOptions {
@@ -67,6 +93,7 @@ export function createFieldEditor(options: FieldEditorOptions = {}): Editor {
       FieldFormatting,
       FieldCloze.configure({ otherFields: options.otherFields ?? (() => []) }),
       FieldHistory,
+      PlainTextPaste,
       // Clipboard HTML is cleaned before ProseMirror parses it. The ledger check acts only on the
       // very slice it parsed: a plugin after it that returns a new slice from `transformPasted`
       // turns the check off (fail-safe: a stored tel:, ftp: or file: target pastes under the
