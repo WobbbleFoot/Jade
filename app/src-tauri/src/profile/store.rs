@@ -21,6 +21,9 @@ pub const BACKUP_DIR: &str = "backups";
 pub const INDEX_FILE: &str = "profiles.json";
 /// Start of the hidden folder name a removed profile gets until it is deleted.
 const REMOVED_PREFIX: &str = ".removed-";
+/// Start of the second name a backup has while it is being restored (not `.athena-*`: the next
+/// backup deletes such files by their age).
+pub(crate) const PINNED_PREFIX: &str = ".restoring-";
 /// Longest accepted profile name, in characters.
 const MAX_NAME_CHARS: usize = 64;
 
@@ -277,8 +280,8 @@ impl ProfileStore {
     }
 
     /// Removes a profile: from here on it is gone from the list and the index. Returns its folder,
-    /// under a hidden name, for the caller to delete ([`ProfileStore::delete_removed`] finishes a
-    /// delete that was cut off). The caller ensures it is not open.
+    /// under a hidden name, for the caller to delete ([`ProfileStore::clean_up`] finishes a delete
+    /// that was cut off). The caller ensures it is not open.
     pub fn remove(&self, name: &str) -> Result<PathBuf, AppError> {
         self.require(name)?;
         let dir = self.profiles_dir().join(name);
@@ -300,9 +303,22 @@ impl ProfileStore {
         Ok(hidden)
     }
 
-    /// Deletes what an earlier run left of removed profiles.
-    pub fn delete_removed(&self) {
+    /// Finishes what an earlier run was stopped in: removed profiles are deleted, and a backup that
+    /// was being restored has only its own name again.
+    pub fn clean_up(&self) {
         delete_folders(&self.profiles_dir(), REMOVED_PREFIX);
+        for name in self.names().unwrap_or_default() {
+            let backups = self.profiles_dir().join(name).join(BACKUP_DIR);
+            for entry in fs::read_dir(&backups).into_iter().flatten().flatten() {
+                if let Some(own) = entry
+                    .file_name()
+                    .to_string_lossy()
+                    .strip_prefix(PINNED_PREFIX)
+                {
+                    unpin(&entry.path(), &backups.join(own));
+                }
+            }
+        }
     }
 
     /// Deletes the copies core makes to try a file with a `-journal` on
@@ -321,6 +337,15 @@ impl ProfileStore {
         index.last_opened.insert(name.to_owned(), now_secs);
         self.write_index(&index)
     }
+}
+
+/// Takes the second name `pinned` from a backup, which keeps its `own` name or gets it back.
+pub(crate) fn unpin(pinned: &Path, own: &Path) {
+    let _ = if own.exists() {
+        fs::remove_file(pinned)
+    } else {
+        fs::rename(pinned, own)
+    };
 }
 
 /// Deletes the folders in `parent` whose names start with `prefix`. What can't be deleted now is

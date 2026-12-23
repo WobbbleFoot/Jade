@@ -3,8 +3,10 @@
 //! All methods block (SQLite, filesystem): commands call them through
 //! [`AppState::run_blocking`] / [`with_col`], which use `spawn_blocking`.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use jade_core::backup::keep_closed_copy;
 use jade_core::collection::CollectionBuilder;
 use jade_core::time::Clock;
 use jade_core::{AppError, AppErrorKind, Collection};
@@ -88,7 +90,7 @@ impl AppState {
     /// (periodic tasks, P09.07).
     pub fn with_profile_blocking<T>(
         &self,
-        f: impl FnOnce(&str, &std::path::Path, &mut Collection) -> Result<T, AppError>,
+        f: impl FnOnce(&str, &Path, &mut Collection) -> Result<T, AppError>,
     ) -> Result<T, AppError> {
         let mut slot = self.slot()?;
         let open = slot
@@ -110,7 +112,7 @@ impl AppState {
     }
 
     /// Folder of the open profile (per-profile settings such as plugin approvals live here).
-    pub fn current_dir(&self) -> Result<std::path::PathBuf, AppError> {
+    pub fn current_dir(&self) -> Result<PathBuf, AppError> {
         let name = self
             .current()?
             .ok_or_else(|| AppError::new(AppErrorKind::NotFound, "no profile is open"))?;
@@ -145,7 +147,20 @@ impl AppState {
     }
 
     fn open_into(&self, slot: &mut Slot, name: &str) -> Result<(), AppError> {
-        let next = match self.open_profile(name) {
+        let next = self
+            .lock_profile(name)
+            .and_then(|lock| self.open_locked(name, lock));
+        self.take_over(slot, name, next)
+    }
+
+    /// Puts `next`, the outcome of opening `name`, into the slot and closes what was there.
+    fn take_over(
+        &self,
+        slot: &mut Slot,
+        name: &str,
+        next: Result<OpenProfile, AppError>,
+    ) -> Result<(), AppError> {
+        let next = match next {
             Ok(next) => next,
             Err(err) => {
                 // Without `reason` there is no such profile.
@@ -169,11 +184,11 @@ impl AppState {
         Ok(())
     }
 
-    fn open_profile(&self, name: &str) -> Result<OpenProfile, AppError> {
+    /// Takes the profile's lock. Nobody else has its collection open then.
+    fn lock_profile(&self, name: &str) -> Result<CollectionLock, AppError> {
         let dir = self.0.store.dir(name)?;
-        let new = self.0.store.is_new(name)?;
         if !dir.is_dir() {
-            let details = if new {
+            let details = if self.0.store.is_new(name)? {
                 serde_json::json!({ "profile": name })
             } else {
                 serde_json::json!({ "profile": name, "reason": "missing" })
@@ -188,15 +203,61 @@ impl AppState {
             None => err.with_details(serde_json::json!({ "reason": "unreadable" })),
         })?;
         self.0.store.delete_trial_copies(name)?;
+        Ok(lock)
+    }
+
+    fn open_locked(&self, name: &str, lock: CollectionLock) -> Result<OpenProfile, AppError> {
         let col = CollectionBuilder::new(self.0.store.collection_path(name)?)
             .clock(self.0.clock.clone())
-            .create(new)
+            .create(self.0.store.is_new(name)?)
             .build()?;
         Ok(OpenProfile {
             name: name.to_owned(),
             col,
             _lock: lock,
         })
+    }
+
+    /// Replaces the collection of the open profile, or of the one that could not be opened when
+    /// none is. `swap` does it: it gets the collection file and the safety copy just made of it.
+    ///
+    /// The slot and the profile's lock are held from the safety copy until the profile is open
+    /// again, so a quit or a switch waits and no other process gets in between. Whatever fails,
+    /// what is on disk is opened again.
+    ///
+    /// The safety copy is a normal backup. When that can't be made, it is a copy of the file as it
+    /// is, which is also returned; without one nothing is replaced (`details.reason = "noCopy"`).
+    pub fn replace_collection<T>(
+        &self,
+        swap: impl FnOnce(&Path, &Path) -> Result<T, AppError>,
+    ) -> Result<(T, Option<PathBuf>), AppError> {
+        let mut slot = self.slot()?;
+        let name = match (&slot.open, &slot.failed) {
+            (Some(open), _) => open.name.clone(),
+            (None, Some(failed)) => failed.clone(),
+            (None, None) => return Err(AppError::not_found("no profile is open")),
+        };
+        let file = self.0.store.collection_path(&name)?;
+        let backups = self.0.store.backup_dir(&name)?;
+        let (lock, backup) = match slot.open.take() {
+            Some(open) => back_up_and_close(open, &backups),
+            None => (self.lock_profile(&name)?, Ok(None)),
+        };
+        let replaced = backup.and_then(|backup| {
+            let raw_copy = match backup {
+                Some(_) => None,
+                None => keep_closed_copy(&file, &backups, self.0.clock.now_secs())?,
+            };
+            // Neither: there is no file. Core then needs no safety copy and never reads this.
+            let nothing = backups.join("nothing-to-copy");
+            let safety = backup.as_ref().or(raw_copy.as_ref()).unwrap_or(&nothing);
+            Ok((swap(&file, safety)?, raw_copy))
+        });
+        let opened = self.open_locked(&name, lock);
+        let opened = self.take_over(&mut slot, &name, opened);
+        let replaced = replaced?;
+        opened?;
+        Ok(replaced)
     }
 
     /// Closes the open collection with a backup (quit). A no-op if none is open.
@@ -269,7 +330,7 @@ impl AppState {
         Ok(())
     }
 
-    fn take_out(&self, name: &str) -> Result<std::path::PathBuf, AppError> {
+    fn take_out(&self, name: &str) -> Result<PathBuf, AppError> {
         let slot = self.slot()?;
         if slot.open.as_ref().is_some_and(|p| p.name == name) {
             return Err(
@@ -285,6 +346,28 @@ impl AppState {
         }
         self.0.store.remove(name)
     }
+}
+
+/// Closes `open` for a restore after a forced backup, and keeps its lock. `None`: no backup could be
+/// made, and the files are as they were, for a copy of them.
+fn back_up_and_close(
+    open: OpenProfile,
+    backups: &Path,
+) -> (CollectionLock, Result<Option<PathBuf>, AppError>) {
+    let OpenProfile {
+        mut col,
+        _lock: lock,
+        ..
+    } = open;
+    let backup = match col.maybe_backup(backups, true) {
+        Ok(backup) => col.close().map(|()| backup),
+        Err(err) => {
+            eprintln!("no normal backup before the restore: {}", err.message);
+            // A checkpoint would write into a file that may be damaged.
+            col.close().map(|()| None)
+        }
+    };
+    (lock, backup)
 }
 
 /// For steps whose failure must not stop a switch, a rename or a quit.

@@ -63,7 +63,7 @@ export type ImportOutcome =
       log: ImportLog;
       /** The collection it went into (`collectionEpoch`). */ into: number;
     }
-  | { kind: "replaced"; cards: number };
+  | { kind: "replaced"; rawCopyPath: string | null };
 
 export function ImportSheet({
   open,
@@ -269,7 +269,7 @@ export function ImportFlow({
         start(async (jobId) => {
           const r = await api.importColpkg(path, jobId);
           return r.status === "ok"
-            ? { status: "ok", data: { kind: "replaced", cards: r.data } }
+            ? { status: "ok", data: { kind: "replaced", rawCopyPath: r.data.rawCopyPath } }
             : r;
         });
       }}

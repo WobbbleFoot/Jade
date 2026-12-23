@@ -63,5 +63,6 @@ export const STRINGS = {
     restored: t("profiles.backups.restored"),
     restoreFailed: t("profiles.backups.restoreFailed"),
     safetyFailed: t("profiles.backups.safetyFailed"),
+    rawCopyKept: t("profiles.backups.rawCopyKept"),
   },
 } as const;

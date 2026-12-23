@@ -455,8 +455,73 @@ fn a_delete_that_was_cut_off_is_finished_at_the_next_start() {
     store.create("Third").unwrap();
     assert_ne!(store.remove("Third").unwrap(), hidden);
 
-    store.delete_removed();
+    store.clean_up();
     assert!(!hidden.exists());
     let left = std::fs::read_dir(dir.path().join("profiles")).unwrap();
     assert_eq!(left.count(), 1);
+}
+
+#[test]
+fn a_quit_a_switch_and_another_process_wait_for_a_restore() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let dir = used_profile("replace-waits");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Second").unwrap();
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let restore = {
+        let st = st.clone();
+        std::thread::spawn(move || {
+            st.replace_collection(|file, safety| {
+                started_tx.send((file.exists(), safety.exists())).unwrap();
+                release_rx.recv().unwrap();
+                Ok(())
+            })
+        })
+    };
+    assert_eq!(started_rx.recv().unwrap(), (true, true));
+
+    let err = launch(&dir).open(DEFAULT_PROFILE).unwrap_err();
+    assert_eq!(
+        reason(&err),
+        "inUse",
+        "the lock is held while nothing is open"
+    );
+    let switch = {
+        let st = st.clone();
+        std::thread::spawn(move || st.open("Second").and_then(|()| st.current()))
+    };
+    let quit = {
+        let st = st.clone();
+        std::thread::spawn(move || st.close())
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!switch.is_finished() && !quit.is_finished());
+    release_tx.send(()).unwrap();
+    assert_eq!(restore.join().unwrap().unwrap().1, None, "a normal backup");
+    switch.join().unwrap().unwrap();
+    quit.join().unwrap().unwrap();
+    // Closed properly, whichever came first.
+    launch(&dir).open(DEFAULT_PROFILE).unwrap();
+}
+
+#[test]
+fn a_restore_that_was_cut_off_leaves_no_second_name() {
+    let dir = used_profile("pinned");
+    let backups = folder(&dir, DEFAULT_PROFILE).join(BACKUP_DIR);
+    let own = std::path::PathBuf::from(&list_backups(&backups).unwrap()[0].path);
+    let name = own.file_name().unwrap().to_string_lossy().into_owned();
+    let second = backups.join(format!(".restoring-{name}"));
+    let store = ProfileStore::new(dir.path()).unwrap();
+
+    std::fs::copy(&own, &second).unwrap();
+    store.clean_up();
+    assert!(own.exists() && !second.exists());
+    // Its own name was thinned away meanwhile.
+    std::fs::rename(&own, &second).unwrap();
+    store.clean_up();
+    assert!(own.exists() && !second.exists());
 }

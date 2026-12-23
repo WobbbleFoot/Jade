@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { renderThemed } from "../../design/testing";
 import { APP_NAME } from "../../config/brand";
-import { commands, type ExportScope } from "../../ipc/bindings";
+import { type AppError, commands, type ExportScope } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { FileBridge, TransferApi } from "./api";
 import { ExportFlow, ExportSheet } from "./ExportSheet";
@@ -277,6 +277,39 @@ describe("Import", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Replace your whole collection?");
     await userEvent.click(screen.getByRole("button", { name: "Replace Collection" }));
     expect(await screen.findByText("Collection replaced")).toBeInTheDocument();
+  });
+
+  // DAMAGED-WAY-OUT: the newest backup is then not of the collection that was replaced.
+  it("shows the copy kept of a collection that could not be backed up, not a backup", async () => {
+    const rawCopyPath = "/backups/unrepaired-2026-11-18.db";
+    const importColpkg = () =>
+      Promise.resolve({ status: "ok" as const, data: { mediaFiles: 0, rawCopyPath } });
+    const files = fakeFiles();
+    renderThemed(
+      <ImportFlow initialPath="/x/all.colpkg" api={withApi({ importColpkg })} files={files} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Replace Collection" }));
+    expect(
+      await screen.findByText(/a copy of the old collection file was kept/),
+    ).toBeInTheDocument();
+    // The only one: no older backup beside it.
+    await userEvent.click(screen.getByRole("button", { name: "Show in Folder" }));
+    expect(files.reveal).toHaveBeenCalledWith(rawCopyPath);
+  });
+
+  it("blames the missing copy, not the file, when nothing could be replaced", async () => {
+    const error: AppError = { kind: "Io", message: "x", details: { reason: "noCopy" } };
+    const importColpkg = () => Promise.resolve({ status: "error" as const, error });
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/all.colpkg"
+        api={withApi({ importColpkg })}
+        files={fakeFiles()}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Replace Collection" }));
+    const alert = await screen.findByText(/couldn’t back up your collection/);
+    expect(alert).toBeInTheDocument();
   });
 
   describe("CSV", () => {

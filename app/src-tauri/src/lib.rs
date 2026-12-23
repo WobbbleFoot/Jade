@@ -151,8 +151,8 @@ pub fn run() {
             }
             let root = app.path().app_data_dir()?;
             let store = profile::ProfileStore::new(root).map_err(|err| err.message)?;
-            let removed = store.clone();
-            tauri::async_runtime::spawn_blocking(move || removed.delete_removed());
+            let leftovers = store.clone();
+            tauri::async_runtime::spawn_blocking(move || leftovers.clean_up());
             let state = profile::AppState::new(store, Arc::new(jade_core::time::SystemClock));
             // A failed open (e.g. locked by another process) leaves no collection open; the
             // profile UI can still list, create and switch.
