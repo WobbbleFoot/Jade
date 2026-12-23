@@ -7,8 +7,11 @@
 //   read from several commands. `SCREEN_AGGREGATES` in invalidation.ts names the other
 //   namespaces each reads, so their invalidations reach it too.
 // - `useMutationOp(run, { undoToast })` for mutations: applies `invalidateFor(changes)` to
-//   this window and shows an undo toast; other windows refresh via the `op_changes` event
-//   (`useOpChangesListener`, installed once by `IpcQueryProvider`).
+//   this window and shows an undo toast.
+// - Every change also comes back as an `op_changes` event, to the window that made it too
+//   (`useOpChangesListener`, installed once by `IpcQueryProvider`), so a screen is right even when
+//   nobody applied the change here. A read that must not hear of this window's own changes says
+//   `meta: { ownOps: false }`; a screen with its own state listens with `useOpApplied`.
 import {
   QueryClient,
   QueryClientProvider,
@@ -19,12 +22,19 @@ import {
   type UseQueryOptions,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { createElement, useEffect, useState, type ReactNode } from "react";
+import { createElement, useEffect, useRef, useState, type ReactNode } from "react";
 import { toastOp } from "./undo-offer";
 import { showUndoRefused } from "../app-frame/undo-refusal";
-import { nextCollection } from "./collection-epoch";
-import { commands, events, type AppError, type OpChanges, type OpOutput } from "./bindings";
-import { invalidateFor, shouldApplyBroadcast, type QueryKeyPrefix } from "./invalidation";
+import { collectionEpoch, nextCollection } from "./collection-epoch";
+import {
+  commands,
+  events,
+  type AppError,
+  type Op,
+  type OpChanges,
+  type OpOutput,
+} from "./bindings";
+import { broadcastFrom, invalidateFor, matchesPrefix, type QueryKeyPrefix } from "./invalidation";
 
 type Commands = typeof commands;
 
@@ -211,11 +221,86 @@ export const useExportListBackups = hook("exportListBackups");
 export const useSyncStatus = hook("syncStatus");
 export const useMaintenanceEmptyCardsReport = hook("maintenanceEmptyCardsReport");
 
+/** Counts events and refreshes in the order they happen (never a time: two can share one). */
+let order = 0;
+/** When `applyChanges` last refreshed each prefix, per client. */
+const refreshed = new WeakMap<QueryClient, Map<string, { prefix: QueryKeyPrefix; at: number }>>();
+
 /** Invalidates every query made stale by `changes`. */
 export async function applyChanges(client: QueryClient, changes: OpChanges): Promise<void> {
-  await Promise.all(
-    invalidateFor(changes).map((prefix) => client.invalidateQueries({ queryKey: [...prefix] })),
-  );
+  const stale = invalidateFor(changes);
+  const seen = refreshed.get(client) ?? new Map<string, { prefix: QueryKeyPrefix; at: number }>();
+  refreshed.set(client, seen);
+  const at = ++order;
+  for (const prefix of stale) seen.set(prefix.join("/"), { prefix, at });
+  await Promise.all(stale.map((prefix) => client.invalidateQueries({ queryKey: [...prefix] })));
+}
+
+/** How long a window collects its own `op_changes` before it applies them as one. */
+export const OWN_OPS_MS = 50;
+
+/**
+ * Applies this window's own `op_changes`, merged. Whoever made a change usually refreshes what it
+ * made stale once the command answers, just after the event: a prefix refreshed since the event
+ * was read after the change was saved, so it is right and is not read again.
+ */
+function ownOps(client: QueryClient) {
+  let waiting: { changes: OpChanges; at: number; collection: number }[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    timer = undefined;
+    // A change to a collection closed since has nothing left to refresh.
+    const events = waiting.filter((e) => e.collection === collectionEpoch());
+    waiting = [];
+    const since = [...(refreshed.get(client)?.values() ?? [])];
+    const stale = events.flatMap(({ changes, at }) =>
+      invalidateFor(changes).filter(
+        (prefix) => !since.some((r) => r.at > at && matchesPrefix(prefix, r.prefix)),
+      ),
+    );
+    if (stale.length === 0) return;
+    // One pass over the cache, so a query under two of the prefixes is read once.
+    void client.invalidateQueries({
+      predicate: (query) =>
+        query.meta?.["ownOps"] !== false &&
+        stale.some((prefix) => matchesPrefix(query.queryKey, prefix)),
+    });
+  };
+  return {
+    add: (changes: OpChanges) => {
+      waiting.push({ changes, at: ++order, collection: collectionEpoch() });
+      timer ??= setTimeout(flush, OWN_OPS_MS);
+    },
+    drop: () => {
+      clearTimeout(timer);
+      timer = undefined;
+      waiting = [];
+    },
+  };
+}
+
+type OpListener = (changes: OpChanges, op: Op, own: boolean) => void;
+const opListeners = new Set<OpListener>();
+
+/**
+ * Calls `listener` for each change to the collection, whichever window made it (`own`: this one),
+ * once per change and as soon as its event is here. For screens that keep their own state; what
+ * they read through the query cache refreshes by itself.
+ */
+export function useOpApplied(listener: OpListener): void {
+  const latest = useRef(listener);
+  useEffect(() => {
+    latest.current = listener;
+  });
+  useEffect(() => {
+    const call: OpListener = (...args) => {
+      latest.current(...args);
+    };
+    opListeners.add(call);
+    return () => {
+      opListeners.delete(call);
+    };
+  }, []);
 }
 
 /** Already-translated strings for the undo toast (the caller owns i18n). */
@@ -314,7 +399,8 @@ export function useOpenProfile(): UseMutationResult<null, CommandError, string> 
 }
 
 /**
- * Refreshes this window when another window commits an op or the study day rolls over.
+ * Refreshes this window when an op is committed, here or in another window, when the study day
+ * rolls over and when another collection opens.
  * The window API loads on demand (SIZE-2: a static import put ~18 KB in the startup chunk); the
  * listeners were always registered asynchronously, so nothing can be missed that wasn't before.
  */
@@ -322,6 +408,7 @@ export function useOpChangesListener(client: QueryClient): void {
   useEffect(() => {
     let cancelled = false;
     const pending: Promise<() => void>[] = [];
+    const own = ownOps(client);
     void import("@tauri-apps/api/webviewWindow").then(({ getCurrentWebviewWindow }) => {
       if (cancelled) return;
       let win: ReturnType<typeof getCurrentWebviewWindow>;
@@ -333,10 +420,11 @@ export function useOpChangesListener(client: QueryClient): void {
         return; // not running inside Tauri (tests, plain browser)
       }
       pending.push(
-        events.opChanges(win).listen((event) => {
-          if (shouldApplyBroadcast(event.payload.originWindow, current)) {
-            void applyChanges(client, event.payload.changes);
-          }
+        events.opChanges(win).listen(({ payload: { changes, op, originWindow } }) => {
+          const mine = broadcastFrom(originWindow, current) === "own";
+          if (mine) own.add(changes);
+          else void applyChanges(client, changes);
+          for (const tell of [...opListeners]) tell(changes, op, mine);
         }),
         // P09.07: a new study day makes counts, queues and due dates stale.
         events.dayRolledOver(win).listen(() => {
@@ -350,6 +438,7 @@ export function useOpChangesListener(client: QueryClient): void {
     });
     return () => {
       cancelled = true;
+      own.drop();
       for (const p of pending) {
         void p.then((unlisten) => {
           try {
