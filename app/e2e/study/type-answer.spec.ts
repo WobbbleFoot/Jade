@@ -488,3 +488,55 @@ for (const look of ["light", "dark", "forced"] as const)
       await nextBox(page, next);
     }
   });
+
+for (const [name, attack, first, chord, wait] of [
+  ["A plain", false, "", "Meta+1", 0],
+  ["B x first", false, "x", "Meta+1", 0],
+  ["C attack", true, "", "Meta+1", 0],
+  ["D digit code", false, "", "Meta+Digit1", 0],
+  ["E control", false, "", "Control+1", 0],
+  ["F waits", false, "", "Meta+1", 1500],
+  ["G attack x", true, "x", "Meta+1", 0],
+] as const)
+  test(`DIAG ${name}`, async ({ page }) => {
+    const said: string[] = [];
+    page.on("console", (m) => said.push(m.text()));
+    await openTyping(page);
+    await expectReady(page);
+    await frame(page).getByText("And what do we do now?").click();
+    const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
+    const card = await handle.contentFrame();
+    if (!card) throw new Error("no card frame");
+    await card.evaluate((attacked) => {
+      const get = (n: string) => Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, n)?.get;
+      const [key, code, meta, ctrl] = ["key", "code", "metaKey", "ctrlKey"].map(get);
+      for (const t of ["keydown", "keyup", "focus", "blur"])
+        window.addEventListener(
+          t,
+          (e) =>
+            console.log(
+              "CARD", t, e.isTrusted, key?.call(e), code?.call(e), "m", meta?.call(e), "c", ctrl?.call(e),
+              (e as KeyboardEvent).repeat, document.activeElement?.tagName, document.hasFocus(),
+            ),
+          true,
+        );
+      if (!attacked) return;
+      Object.defineProperty(KeyboardEvent.prototype, "key", { get: () => "1" });
+      Object.defineProperty(KeyboardEvent.prototype, "code", { get: () => "Digit1" });
+      const mod = navigator.userAgent.includes("Mac") ? "metaKey" : "ctrlKey";
+      Object.defineProperty(KeyboardEvent.prototype, mod, { get: () => true });
+    }, attack);
+    await page.evaluate(() => {
+      window.addEventListener("keydown", (e) => console.log("HOST", e.key, e.metaKey, document.activeElement?.tagName), true);
+      new MutationObserver(() => {
+        const s = document.body.innerText.match(/Flagged[^\n]*|flag[^\n]*/i)?.[0];
+        if (s) console.log("SEEN", s);
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    if (first) await page.keyboard.press(first);
+    if (wait) await page.waitForTimeout(wait);
+    await page.keyboard.press(chord);
+    await page.waitForTimeout(1500);
+    const ua = await page.evaluate(() => `${navigator.userAgent} | ${navigator.platform}`);
+    throw new Error(`DIAG ${name}: ${ua}\n${said.join("\n")}`);
+  });
