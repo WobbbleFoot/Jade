@@ -84,7 +84,7 @@ describe("OcclusionEditor", () => {
 
   it("creates a mask from the keyboard-reachable Add button", async () => {
     const f = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Add polygon" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add Polygon" }));
     expect(last(f)).toHaveLength(3);
     expect(screen.getByRole("status")).toHaveTextContent("Polygon added");
   });
