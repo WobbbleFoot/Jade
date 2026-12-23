@@ -13,6 +13,7 @@ use super::lint::lint_templates;
 use super::schema::{Repair, prepared_for_save};
 use super::validate::check_templates;
 use super::*;
+use crate::limits::MAX_NESTING;
 use crate::time::TimestampSecs;
 
 fn field(name: &str) -> NoteField {
@@ -178,6 +179,20 @@ fn unexpected_close_is_reported() {
             name: "Back".into(),
             expected: Some("Front".into())
         }]
+    );
+}
+
+#[test]
+fn sections_nested_past_the_limit_are_named() {
+    let limit = u32::try_from(MAX_NESTING).unwrap();
+    let nested = |depth: usize| {
+        let (open, close) = ("{{#Front}}".repeat(depth), "{{/Front}}".repeat(depth));
+        format!("{open}x{close}")
+    };
+    assert_eq!(back_issues(&nested(MAX_NESTING)), []);
+    assert_eq!(
+        back_issues(&nested(MAX_NESTING + 1)),
+        [SectionsTooDeep { limit }]
     );
 }
 

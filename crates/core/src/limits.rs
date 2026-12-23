@@ -1,12 +1,12 @@
 //! How deep content from outside may be nested (IMPORT-LIMITS). The caps on the package
 //! file itself (entries, sizes) are in `import_export/package/limits.rs`.
 //!
-//! Names are walked by recursive code (trees, serialising, dropping, the
+//! Names, templates and searches are walked by recursive code (trees, serialising, dropping, the
 //! UI), and a thread has 2 MiB of stack, so their nesting is limited where they come in. Trees
 //! built from stored rows apply the same limit, so a collection that is already deeper still
 //! opens.
 
-/// Most levels of a deck name or a tag.
+/// Most levels of a deck name, a tag, template sections or search groups.
 ///
 /// Anki has one such limit: adding a deck fails when more than 11 levels are missing
 /// (`rslib/src/decks/addupdate.rs:150-167`). It never limits the total, so a hierarchy built step

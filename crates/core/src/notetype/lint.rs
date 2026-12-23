@@ -9,6 +9,7 @@
 
 use serde::Serialize;
 
+use crate::limits::MAX_NESTING;
 use crate::template::{ParsedTemplate, SectionSigil, TemplateError, has_unclosed_handle};
 
 use super::Notetype;
@@ -42,6 +43,8 @@ pub enum TemplateIssue {
         name: String,
         expected: Option<String>,
     },
+    /// Sections are nested more than `limit` deep. The side doesn't parse (`templateParse`).
+    SectionsTooDeep { limit: u32 },
     /// A `{{` that is never closed (renders as text). A Jade hint: save allows it.
     UnclosedTag,
     /// The front names no field (special fields and `{{}}` count). Save: `noFrontField`.
@@ -135,6 +138,9 @@ fn parse_issue(err: TemplateError) -> TemplateIssue {
         } => TemplateIssue::UnexpectedClose {
             name: closed,
             expected: currently_open,
+        },
+        TemplateError::SectionsTooDeep => TemplateIssue::SectionsTooDeep {
+            limit: u32::try_from(MAX_NESTING).unwrap_or(u32::MAX),
         },
         // The parser never returns these (render-time errors); map them to the nearest issue.
         TemplateError::EmptyKey => TemplateIssue::UnknownField {

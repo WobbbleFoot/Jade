@@ -1,4 +1,4 @@
-//! IMPORT-LIMITS (SEC-PASS wave 1: H1, C2): content nested far beyond real use
+//! IMPORT-LIMITS (SEC-PASS wave 1: H1, C2, C3): content nested far beyond real use
 //! never stops the app. Whatever recurses runs on a thread with the app's 2 MiB stack, where an
 //! overflow aborts the test process. The media map's cap is tested with the package reader.
 
@@ -9,12 +9,15 @@ use std::sync::Arc;
 use super::{MAX_NESTING, flatten_levels};
 use crate::collection::{Collection, CollectionBuilder};
 use crate::decks::{Deck, NativeDeckName};
+use crate::error::AppErrorKind;
 use crate::ids::{DeckId, NoteId, Usn};
 use crate::import_export::package::test_writer::{Method, TestDir, write_zip, zstd};
 use crate::import_export::{ImportAnkiPackageOptions, import_colpkg};
 use crate::progress::JobContext;
+use crate::search::{SearchOrder, normalize_search};
 use crate::stats::InsightsPeriod;
 use crate::tags::TagTreeNode;
+use crate::template::{RenderContext, RenderOptions, render_template, template_field_refs};
 use crate::time::{FixedClock, TimestampSecs};
 
 /// Rust's default for a new thread, which the app doesn't change.
@@ -526,4 +529,89 @@ fn check_database_flattens_tags_that_are_already_too_deep() {
     assert_eq!(registered[0].name, flat);
     let again = col.check_database(&JobContext::none()).unwrap().output;
     assert!(again.problems.is_empty(), "{:?}", again.problems);
+}
+
+// ---- C3: templates and searches ----
+
+fn sections(depth: usize) -> String {
+    format!("{}x{}", "{{#F}}".repeat(depth), "{{/F}}".repeat(depth))
+}
+
+fn context(field: &str) -> RenderContext {
+    RenderContext {
+        fields: [("F".to_owned(), field.to_owned())].into(),
+        card_ord: 1,
+        ..RenderContext::default()
+    }
+}
+
+#[test]
+fn deeply_nested_sections_are_an_ordinary_template_error() {
+    on_app_stack(|| {
+        for template in [sections(REPORTED), "{{^F}}".repeat(REPORTED)] {
+            let html = render_template(&template, &context("y")).unwrap();
+            assert!(html.contains("data-code=\"sectionsTooDeep\""), "{html}");
+            let err = template_field_refs(&template).unwrap_err();
+            assert_eq!(err.kind, AppErrorKind::TemplateError);
+            assert_eq!(err.details.unwrap()["code"], "sectionsTooDeep");
+        }
+        let html = render_template(&sections(MAX_NESTING), &context("y")).unwrap();
+        assert_eq!(html, "x");
+    });
+}
+
+/// Basic with these templates, stored without the checks of a normal save, as an import does.
+fn store_basic(col: &mut Collection, front: &str, back: &str) {
+    let mut basic = col.get_notetype_by_name("Basic").unwrap().unwrap();
+    basic.templates[0].config.q_format = front.to_owned();
+    basic.templates[0].config.a_format = back.to_owned();
+    col.transact_no_undo(|col| col.storage.put_notetype(&basic))
+        .unwrap();
+}
+
+#[test]
+fn a_stored_note_type_with_deep_sections_only_shows_the_error() {
+    let mut col = col();
+    let note = add_note(&mut col, DeckId::DEFAULT, "q", &[]);
+    let front = sections(REPORTED).replace('F', "Front");
+    store_basic(&mut col, &front, "{{FrontSide}}");
+    let html = on_app_stack(|| {
+        add_note(&mut col, DeckId::DEFAULT, "q2", &[]);
+        col.check_database(&JobContext::none()).unwrap();
+        let card = col.get_cards_of_note(note).unwrap()[0].id;
+        let card = col.render_card(card, RenderOptions::default()).unwrap();
+        card.question_html
+    });
+    assert!(html.contains("data-code=\"sectionsTooDeep\""), "{html}");
+}
+
+#[test]
+fn deeply_nested_searches_are_an_ordinary_search_error() {
+    let mut col = col();
+    add_note(&mut col, DeckId::DEFAULT, "dog", &[]);
+    on_app_stack(|| {
+        for open in ["(", "-("] {
+            let nested = |depth: usize| {
+                let close = ")".repeat(depth);
+                format!("{}dog{close}", open.repeat(depth))
+            };
+            let err = col
+                .search_cards(&nested(REPORTED), SearchOrder::None)
+                .unwrap_err();
+            assert_eq!(err.kind, AppErrorKind::SearchError);
+            assert_eq!(err.details.unwrap()["reason"], "nestedTooDeep");
+            normalize_search(&nested(REPORTED)).unwrap_err();
+
+            // A filtered deck from a package reaches the same parser.
+            let mut filtered = col.get_or_create_filtered_deck(DeckId(0)).unwrap();
+            filtered.config.search_terms.truncate(1);
+            filtered.config.search_terms[0].search = nested(REPORTED);
+            let err = col.add_or_update_filtered_deck(filtered).unwrap_err();
+            assert_eq!(err.kind, AppErrorKind::SearchError);
+
+            // Up to the limit it is a normal search (an even number of negations cancels out).
+            let found = col.search_cards(&nested(MAX_NESTING), SearchOrder::None);
+            assert_eq!(found.unwrap().len(), 1, "{open}");
+        }
+    });
 }
