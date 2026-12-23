@@ -125,9 +125,9 @@ describe("Card Detail: the card and the answer toggle", () => {
     const user = userEvent.setup();
     renderDetail();
     await screen.findByTitle("Card, question");
-    await user.click(screen.getByRole("button", { name: "Show answer" }));
+    await user.click(screen.getByRole("button", { name: "Show Answer" }));
     expect(screen.getByTitle("Card, answer")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Show question" }));
+    await user.click(screen.getByRole("button", { name: "Show Question" }));
     expect(screen.getByTitle("Card, question")).toBeInTheDocument();
   });
 
@@ -244,9 +244,9 @@ describe("Card Detail: previous and next", () => {
     const { onNavigate } = renderDetail();
     await screen.findByTitle("Card, question");
     expect(screen.getByText("Card 2 of 3")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Next card" }));
+    await user.click(screen.getByRole("button", { name: "Next Card" }));
     expect(onNavigate).toHaveBeenLastCalledWith(12);
-    await user.click(screen.getByRole("button", { name: "Previous card" }));
+    await user.click(screen.getByRole("button", { name: "Previous Card" }));
     expect(onNavigate).toHaveBeenLastCalledWith(10);
   });
 
@@ -255,7 +255,7 @@ describe("Card Detail: previous and next", () => {
     const user = userEvent.setup();
     const { onNavigate } = renderDetail({ cardId: 12 });
     await screen.findByTitle("Card, question");
-    const next = screen.getByRole("button", { name: "Next card" });
+    const next = screen.getByRole("button", { name: "Next Card" });
     expect(next).toHaveAttribute("aria-disabled", "true");
     next.focus();
     await user.keyboard("{Enter}");
@@ -269,7 +269,7 @@ describe("Card Detail: previous and next", () => {
     const user = userEvent.setup();
     const { onNavigate } = renderDetail();
     await screen.findByTitle("Card, question");
-    screen.getByRole("button", { name: "Show answer" }).focus();
+    screen.getByRole("button", { name: "Show Answer" }).focus();
     await user.keyboard("{ArrowRight}");
     expect(onNavigate).toHaveBeenLastCalledWith(12);
     await user.keyboard("{ArrowLeft}");
@@ -281,7 +281,7 @@ describe("Card Detail: previous and next", () => {
     const user = userEvent.setup();
     const { onNavigate } = renderDetail({}, "rtl");
     await screen.findByTitle("Card, question");
-    screen.getByRole("button", { name: "Show answer" }).focus();
+    screen.getByRole("button", { name: "Show Answer" }).focus();
     await user.keyboard("{ArrowLeft}");
     expect(onNavigate).toHaveBeenLastCalledWith(12);
     await user.keyboard("{ArrowRight}");
@@ -293,7 +293,7 @@ describe("Card Detail: previous and next", () => {
     const user = userEvent.setup();
     const { onNavigate } = renderDetail();
     await screen.findByTitle("Card, question");
-    screen.getByRole("button", { name: "Show answer" }).focus();
+    screen.getByRole("button", { name: "Show Answer" }).focus();
     await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
     expect(onNavigate).not.toHaveBeenCalled();
   });
@@ -303,7 +303,7 @@ describe("Card Detail: previous and next", () => {
     renderDetail({ cardId: 99 });
     await screen.findByTitle("Card, question");
     expect(screen.queryByText(/Card \d+ of/)).toBeNull();
-    expect(screen.getByRole("button", { name: "Next card" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Next Card" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
@@ -353,7 +353,7 @@ describe("Card Detail: Full card info and states", () => {
     expect(await screen.findByText(errorSentence("Db"))).toBeInTheDocument();
     expect(screen.getByText("Details")).toBeInTheDocument();
     failing = false;
-    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Try Again" }));
     expect(await screen.findByRole("group", { name: "Card statistics" })).toBeInTheDocument();
   });
 });
@@ -412,7 +412,7 @@ describe("Card Detail inside Insights", () => {
       "Card",
     ]);
     expect(screen.getByText(/^Card \d of 4$/)).toHaveTextContent("Card 2 of 4");
-    await user.click(screen.getByRole("button", { name: "Next card" }));
+    await user.click(screen.getByRole("button", { name: "Next Card" }));
     expect(screen.getByText(/^Card \d of 4$/)).toHaveTextContent("Card 3 of 4");
     await user.click(screen.getByRole("link", { name: "Full card info" }));
     expect(onOpenCardInfo).toHaveBeenCalledTimes(1);

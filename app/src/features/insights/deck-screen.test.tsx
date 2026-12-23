@@ -352,7 +352,7 @@ describe("Insights Deck screen: states", () => {
     expect(within(alert).getByText("Details")).toBeInTheDocument();
     expect(alert).toHaveTextContent("SQLITE_BUSY");
     failing = false;
-    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try Again" }));
     expect(
       await screen.findByRole("group", { name: "How often you remember" }),
     ).toBeInTheDocument();
@@ -482,7 +482,7 @@ describe("Insights Deck screen: retention help text (INSIGHTS-RETENTION-TOOLTIP)
     renderDeck();
     const retention = await screen.findByRole("group", { name: "How often you remember" });
     const help = within(retention).getByRole("button", {
-      name: /Answers inside a short learning step aren't counted/,
+      name: /Answers inside a short learning step aren’t counted/,
     });
     expect(help.getAttribute("aria-label")).toBe(STRINGS.retentionHelp);
     expect(STRINGS.retentionHelp).not.toMatch(/Learning steps are excluded/);

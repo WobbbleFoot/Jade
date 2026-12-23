@@ -398,7 +398,12 @@ describe("StudyScreen Redo after an edit", { timeout: 30_000 }, () => {
 
   function setup() {
     const { handlers } = buildMockHandlers("typical");
-    const undoOut = { output: null, op: "answerCard" as const, changes: {} as never };
+    const undoOut = {
+      output: null,
+      op: "answerCard" as const,
+      changes: {} as never,
+      undoStep: null,
+    };
     mockCommands({
       ...handlers,
       // The fake queue's notes are not in the mock collection: edit a real one.

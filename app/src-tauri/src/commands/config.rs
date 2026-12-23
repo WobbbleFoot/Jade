@@ -121,7 +121,7 @@ pub async fn config_get_json(
     with_col(&state, move |col| col.get_config_json(&key)).await
 }
 
-/// Sets a raw JSON value. (core step P01.03)
+/// Sets a raw JSON value; with `undoable` false there is no undo entry and Undo/Redo stay as they are. (core step P01.03)
 #[tauri::command]
 #[specta::specta]
 pub async fn config_set_json(
@@ -129,8 +129,27 @@ pub async fn config_set_json(
     state: State<'_, AppState>,
     key: String,
     value: serde_json::Value,
+    undoable: bool,
 ) -> Result<jade_core::ops::OpOutput<()>, AppError> {
-    mutate(&window, &state, move |col| col.set_config_json(&key, value)).await
+    set_json(&window, &state, key, value, undoable).await
+}
+
+/// The body of `config_set_json` for any runtime, so a test can run it in a mock window.
+pub(super) async fn set_json<R: tauri::Runtime>(
+    window: &tauri::Window<R>,
+    state: &AppState,
+    key: String,
+    value: serde_json::Value,
+    undoable: bool,
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
+    mutate(window, state, move |col| {
+        if undoable {
+            col.set_config_json(&key, value)
+        } else {
+            col.set_config_json_no_undo(&key, value)
+        }
+    })
+    .await
 }
 
 #[cfg(test)]

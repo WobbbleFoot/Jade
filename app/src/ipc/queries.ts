@@ -21,6 +21,7 @@ import {
 } from "@tanstack/react-query";
 import { createElement, useEffect, useState, type ReactNode } from "react";
 import { toastOp } from "./undo-offer";
+import { showUndoRefused } from "../app-frame/undo-refusal";
 import { commands, events, type AppError, type OpChanges, type OpOutput } from "./bindings";
 import { invalidateFor, shouldApplyBroadcast, type QueryKeyPrefix } from "./invalidation";
 
@@ -252,8 +253,13 @@ export function useMutationOp<V, T>(
       if (!spec) return;
       toastOp(out, spec.title, {
         label: spec.undoLabel,
-        onUndo: () => {
-          void call("collectionUndo", null).then((undone) => applyChanges(client, undone.changes));
+        onUndo: (step) => {
+          call("collectionUndo", null, step).then(
+            (undone) => applyChanges(client, undone.changes),
+            (e: unknown) => {
+              if (!(e instanceof CommandError && showUndoRefused(e.appError))) throw e;
+            },
+          );
         },
       });
     },

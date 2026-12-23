@@ -54,6 +54,7 @@ describe("Check Database", () => {
           data: {
             output: { problems: [], integrityOk: false },
             op: "checkDatabase" as const,
+            undoStep: null,
             changes: {} as never,
           },
         }),
@@ -71,7 +72,7 @@ describe("Check Database", () => {
       },
     });
     renderThemed(<CheckDatabasePanel api={api} autoStart />);
-    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Try Again" }));
     await waitFor(() => {
       expect(calls).toBe(2);
     });
@@ -134,6 +135,7 @@ describe("Check Media", () => {
             },
             changes: NO_CHANGES,
             op: "checkMedia" as const,
+            undoStep: null,
           },
         }),
     });
@@ -171,6 +173,7 @@ describe("Check Media", () => {
           output: { ...report, renamed: [["a:b.png", "ab.png"]] },
           changes: changes("notes", "noteText", "browserTable"),
           op: "skipUndo",
+          undoStep: null,
         },
       },
       STRINGS.checkMedia.renamed(1),
@@ -184,7 +187,7 @@ describe("Check Media", () => {
     const stale = await staleAfter(
       {
         status: "ok",
-        data: { output: report, changes: NO_CHANGES, op: "checkMedia" },
+        data: { output: report, changes: NO_CHANGES, op: "checkMedia", undoStep: null },
       },
       STRINGS.checkMedia.okTitle,
     );
@@ -269,7 +272,7 @@ describe("job states (MAINTENANCE-MOUNT)", () => {
     expect(await screen.findByText("Check cancelled")).toBeInTheDocument();
     expect(screen.getByText("Your collection was not changed.")).toBeInTheDocument();
     expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Run again" }));
+    await userEvent.click(screen.getByRole("button", { name: "Run Again" }));
     expect(await screen.findByText("Fixed 4 problems")).toBeInTheDocument();
   });
 
@@ -277,7 +280,7 @@ describe("job states (MAINTENANCE-MOUNT)", () => {
     renderThemed(<CheckMediaPanel api={withApi({ mediaCheck: interrupted as never })} />);
     expect(await screen.findByText("Scan stopped")).toBeInTheDocument();
     expect(screen.getByText(/may already have been renamed/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run again" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run Again" })).toBeInTheDocument();
   });
 
   it("every job runs under an id the core issued; import shares the one helper", async () => {

@@ -61,9 +61,13 @@ type UndoData = Pick<MockStore, "decks" | "cards" | "notes" | "tags" | "config">
 
 interface UndoEntry {
   changes: OpChanges;
+  /** Core's entry number: new for every push, a redo's too, and never used again. */
+  step: number;
   /** The data to swap in on undo, then on redo; absent when the op only records its name. */
   data?: UndoData;
 }
+
+let lastUndoStep = 0;
 
 const undoData = ({ decks, cards, notes, tags, config }: MockStore): UndoData => ({
   decks,
@@ -122,13 +126,14 @@ export function op<T>(
   const changed = changes(...keys);
   store.undo.push(which);
   store.redo = [];
-  store.undoEntries.set(store.undo.length, { changes: changed });
-  return { output, changes: changed, op: which };
+  const step = ++lastUndoStep;
+  store.undoEntries.set(store.undo.length, { changes: changed, step });
+  return { output, changes: changed, op: which, undoStep: step };
 }
 
 /** An op that changed nothing: like core's `transact`, no undo entry and Redo stays. */
 export function unchanged<T>(which: Op, output: T): OpOutput<T> {
-  return { output, changes: { ...NO_CHANGES }, op: which };
+  return { output, changes: { ...NO_CHANGES }, op: which, undoStep: null };
 }
 
 /** Runs an op whose Undo and Redo really put the data back, as core's row images do. */
@@ -154,7 +159,15 @@ function replay(store: MockStore, depth: number, which: Op): OpOutput<null> {
     output: null,
     changes: { ...changed, studyQueues: changed.studyQueues || changed.cards, mtime: true },
     op: which,
+    undoStep: null,
   };
+}
+
+/** Core's refusals of an undo or redo: a `Conflict` with its reason, and nothing changed. */
+function refuse(message: string, reason: string): never {
+  const error: AppError = { kind: "Conflict", message, details: { reason } };
+  // eslint-disable-next-line @typescript-eslint/only-throw-error
+  throw error;
 }
 
 /** Makes a command fail with an `AppError` (resolves to `{ status: "error", error }`). */
@@ -534,15 +547,23 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     windowsCloseSyncBackground: () => false,
 
     // Undo
-    collectionUndo: () => {
+    collectionUndo: ({ refuseOp, onlyStep }) => {
+      const top = store.undo.at(-1);
+      if (top !== undefined && top === refuseOp) refuse("undo refused for this op", "refusedOp");
+      const step = top === undefined ? undefined : store.undoEntries.get(store.undo.length)?.step;
+      if (onlyStep !== null && onlyStep !== step) refuse("a newer change was made", "notLatest");
       const last = store.undo.pop() ?? fail("InvalidInput", "nothing to undo");
       store.redo.push(last);
       return replay(store, store.undo.length + 1, last);
     },
-    collectionRedo: () => {
+    collectionRedo: ({ refuseOp }) => {
+      const top = store.redo.at(-1);
+      if (top !== undefined && top === refuseOp) refuse("undo refused for this op", "refusedOp");
       const last = store.redo.pop() ?? fail("InvalidInput", "nothing to redo");
       store.undo.push(last);
-      return replay(store, store.undo.length, last);
+      const entry = store.undoEntries.get(store.undo.length);
+      if (entry) entry.step = ++lastUndoStep;
+      return { ...replay(store, store.undo.length, last), undoStep: entry?.step ?? null };
     },
     collectionUndoStatus: () => ({
       undo: store.undo.at(-1) ?? null,
@@ -648,9 +669,15 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       return op(store, "updateConfig", null, "config");
     },
     configGetJson: ({ key }) => store.config.get(key) ?? null,
-    configSetJson: ({ key, value }) => {
+    configSetJson: ({ key, value, undoable }) => {
       if (JSON.stringify(store.config.get(key)) === JSON.stringify(value))
         return unchanged("updateConfig", null);
+      if (!undoable) {
+        store.config.set(key, value);
+        // Core's entries hold only the rows their op wrote; these hold the whole config.
+        for (const entry of store.undoEntries.values()) entry.data?.config.set(key, value);
+        return { ...unchanged("updateConfig", null), changes: changes("config") };
+      }
       return undoing(store, () => {
         store.config.set(key, value);
         return op(store, "updateConfig", null, "config");
@@ -687,6 +714,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       },
       changes: { ...NO_CHANGES },
       op: "checkMedia",
+      undoStep: null,
     }),
     mediaTrashUnused: ({ names }) => op(store, "checkMedia", names.length),
     mediaRestoreTrash: () => 0,

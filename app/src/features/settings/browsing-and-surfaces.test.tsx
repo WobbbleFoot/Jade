@@ -72,7 +72,7 @@ describe("Settings surfaces (§5.9 leftovers)", () => {
   });
 
   it("lists card statistics rows as a plain group inside the Insights tile", async () => {
-    await commands.configSetJson(INSIGHTS_KEYS.enabled, true);
+    await commands.configSetJson(INSIGHTS_KEYS.enabled, true, true);
     renderThemed(<InsightsSection api={commands} />);
     const list = await screen.findByRole("list", { name: "Card statistics" });
     expect(list.className).not.toMatch(/\brounded-sm\b/);

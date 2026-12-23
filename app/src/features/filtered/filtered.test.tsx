@@ -15,7 +15,7 @@ import { STRINGS } from "./strings";
 configure({ asyncUtilTimeout: 5000 });
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const op = <T,>(output: T) =>
-  ok({ output, changes: {} as never, op: "buildFilteredDeck" as const });
+  ok({ output, changes: {} as never, op: "buildFilteredDeck" as const, undoStep: null });
 
 beforeEach(() => {
   installMockIpc();

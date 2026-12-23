@@ -1,6 +1,7 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createContext, use, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Button } from "../../design/primitives/Button";
-import { MODAL_FOOTER } from "../../design/primitives/Dialog";
+import { MODAL_FOOTER, Sheet, type SheetProps } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { ProgressBar } from "../../design/primitives/Progress";
 import type { AppError, Progress } from "../../ipc/bindings";
@@ -44,6 +45,47 @@ export function useLoad<T>(key: string | null, fn: () => Promise<Result<T>>): Lo
   return entry?.key === key ? entry.value : { state: "loading" };
 }
 
+const StepFocusContext = createContext<RefObject<HTMLDivElement | null> | null>(null);
+
+/**
+ * A sheet whose steps replace each other: `useStepFocus` inside it finds the sheet, and Escape
+ * while a job runs doesn't close it, which would lose the result (the job's own Cancel ends it).
+ */
+export function StepSheet({
+  onOpenChange,
+  children,
+  ...props
+}: SheetProps & { onOpenChange: (open: boolean) => void }) {
+  const content = useRef<HTMLDivElement>(null);
+  const change = (next: boolean) => {
+    if (next || !content.current?.querySelector("[data-job-running]")) onOpenChange(next);
+  };
+  return (
+    <Sheet {...props} onOpenChange={change}>
+      <StepFocusContext value={content}>
+        <div ref={content} className="contents">
+          {children}
+        </div>
+      </StepFocusContext>
+    </Sheet>
+  );
+}
+
+/**
+ * When `step` changes, the pressed button left with its step: focus goes to the sheet, so Tab goes
+ * on inside it, and a held Enter presses nothing in the new step (WCAG 2.4.3).
+ */
+export function useStepFocus(step: string) {
+  const content = use(StepFocusContext);
+  const shown = useRef(step);
+  useLayoutEffect(() => {
+    if (shown.current === step) return;
+    shown.current = step;
+    if (document.activeElement === document.body)
+      content?.current?.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+  }, [step, content]);
+}
+
 /** Sheet footer row. */
 export function Footer({ children }: { children: ReactNode }) {
   return <div className={MODAL_FOOTER}>{children}</div>;
@@ -69,7 +111,7 @@ export function JobProgress({
       ? STRINGS.common.progressOf(progress.current, progress.total)
       : null;
   return (
-    // `data-job-running`: closing the dialog now would lose the result (ImportSheet, DeepLinkMount).
+    // `data-job-running`: closing the dialog now would lose the result (StepSheet, DeepLinkMount).
     <div data-job-running="" className="flex flex-col gap-4">
       <div className="flex flex-col gap-2 py-4" aria-live="polite">
         <ProgressBar label={label} value={value === null ? null : value * 100} />

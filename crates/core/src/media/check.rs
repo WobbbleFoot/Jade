@@ -322,6 +322,7 @@ impl Collection {
             },
             changes,
             op,
+            undo_step: None,
         })
     }
 

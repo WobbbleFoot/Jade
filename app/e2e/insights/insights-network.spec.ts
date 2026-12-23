@@ -28,7 +28,7 @@ test("Insights: the whole flow makes no request off the app origin and opens no 
   await page.getByRole("radio", { name: "This week" }).click();
   await expect(page.getByRole("radio", { name: "This week" })).toBeChecked();
   await openInsightsLevel(page, "card");
-  await page.getByRole("button", { name: "Show answer" }).click();
+  await page.getByRole("button", { name: "Show Answer" }).click();
   await expect(page.getByTitle("Card, answer")).toBeVisible();
   await page.getByRole("link", { name: "Full card info" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
