@@ -27,8 +27,11 @@ if in_lane rust-test && { $every || rust_tests_changed; }; then
   elif ! $every && [ -n "$PATHS" ] && ! rust_changed; then pkgs="$(input_readers)"; fi
   # TEST-OPT C: at quick level, a nextest pass on this exact tree, toolchain and environment (from
   # check-fast or an earlier quick gate) is reused; merge and checkpoint level always run.
+  # --tests at quick level (GATE-LEAN): every test, but not the programs no test needs (jade-app's
+  # examples, and so its rlib). Merge level builds them all and links the real app (below).
+  targets=(); [ "$LEVEL" = quick ] && targets=(--tests)
   # shellcheck disable=SC2086
-  nextest=(cargo nextest run $pkgs --no-tests=pass --no-fail-fast)
+  nextest=(cargo nextest run $pkgs "${targets[@]}" --no-tests=pass --no-fail-fast)
   case " $pkgs " in *" --workspace "* | *" jade-app "*) jade_app_ran=true ;; esac
   if stamp_begin "${nextest[@]}"; then
     summary+=("rust ${STAMP_NOTE:+$STAMP_NOTE }(reused)")
@@ -53,6 +56,12 @@ if in_lane rust-test && { $every || rust_tests_changed; }; then
       echo "nextest_pkgs=$pkgs" >>"$RAN"
     fi
   fi
+  # The real app must build and link (its [[bin]] has test = false, so nextest never builds it).
+  # --examples keeps the dev-dependencies' features on: the link is then the only new unit.
+  if $full && $jade_app_ran; then
+    # shellcheck disable=SC2086
+    run_logged g1-app-link cargo build $pkgs --bin jade-app --examples || fail "the real app does not build and link"
+  fi
 fi
 # Whole-tree Rust scans (TEST-OPT-1ab-FOLLOW 1; LOG 2026-12-03 DECISION TEST-OPT-1ab-FOLLOW): jade-app's CSP
 # tests read all of app/src, so any change can break them, but building jade-app's tests is heavy.
@@ -71,7 +80,7 @@ if [ "$LEVEL" = quick ] && in_lane rust-test; then
   elif [ -z "${GATES_SCANS:-}" ]; then
     scan_note="scans: skipped (GATES_SCANS unset)"
   else
-        scans=(cargo nextest run -p jade-app --no-tests=fail --no-fail-fast
+        scans=(cargo nextest run -p jade-app --tests --no-tests=fail --no-fail-fast
           -E 'test(frontend_source_makes_no_outbound_requests) | test(only_tests_use_fixture_folders)')
         run_logged g1-scans "${scans[@]}" || fail "whole-tree scans (app/src-tauri/src/protocols/csp.rs)"
         n=$(sed 's/\x1b\[[0-9;]*m//g' "$LOGDIR/g1-scans.log" | grep -oE '[0-9]+ tests? run' | tail -1 | grep -oE '^[0-9]+' || echo 0)

@@ -2,6 +2,8 @@
 # Self-test for lib.sh's GATE_ID default (DISK-GUARD-2): a gate script run on its own (bash
 # tools/gates/g08-brand-legal.sh) used to stop at "GATE_ID: unbound variable" in pass/skip/fail.
 # Its id now comes from the file name (g08-* → G8, gnn-* → GN); run.sh's GATE_ID still wins.
+# Also: lib.sh refuses to run while JADE_WRITE_BINDINGS is set (GATE-LEAN), so no gate can rewrite
+# bindings.ts instead of finding it stale.
 # Run: bash tools/gates/tests/gate_id.sh
 set -euo pipefail
 
@@ -22,5 +24,8 @@ stub gnn-nightly.sh 'skip'
 stub helper.sh 'pass'
 [ "$(got bash "$SCRATCH/helper.sh")" = "gate PASS" ] || fail "other name: $(got bash "$SCRATCH/helper.sh")"
 [ "$(got GATE_ID=G1 bash "$SCRATCH/g05-contracts.sh")" = "G1 PASS — ok" ] || fail "run.sh's GATE_ID did not win"
+
+out=$(got JADE_WRITE_BINDINGS=1 bash "$SCRATCH/g05-contracts.sh")
+[[ "$out" == *"JADE_WRITE_BINDINGS is set"* && "$out" != *PASS* ]] || fail "a gate ran with JADE_WRITE_BINDINGS set: $out"
 
 echo "gate_id: OK"

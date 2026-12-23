@@ -502,6 +502,10 @@ jobs:
           tool: cargo-nextest
       - name: cargo nextest
         run: cargo nextest run --workspace --no-tests=pass --no-fail-fast
+      - name: the real app links (GATE-LEAN)
+        # The bin has test = false, so nextest skips it. Windows links the icon and version
+        # resource into bins only: no lib test or example covers it.
+        run: cargo build --workspace --bin jade-app --examples
       - name: hidden-window IPC probe unit tests (SYNC-CLOSE-BG)
         run: cargo test -p jade-app --example hidden_ipc_probe
       - name: hidden-window IPC probe (SYNC-CLOSE-BG)
