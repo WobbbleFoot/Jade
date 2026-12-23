@@ -114,6 +114,8 @@ it.each([true, false])("a close during a save waits for it (saved: %s)", async (
   } else {
     expect(await question()).toBeInTheDocument();
     expect(win.closed).toBe(false);
+    // The question covers the sheet; staying shows the text again.
+    await answer("Keep Editing");
     expect((await box()).value).toContain("draft");
   }
 });

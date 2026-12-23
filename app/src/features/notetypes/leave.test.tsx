@@ -246,11 +246,12 @@ describe("asked for while a save is running", () => {
     const g = await slowSave(false);
     for (const tab of ["Fields", "Cards", "Options"]) {
       await user.click(screen.getByRole("tab", { name: tab }));
-      expect((await screen.findByRole("tabpanel")).closest("[inert]"), tab).not.toBeNull();
+      const panel = await screen.findByRole("tabpanel", { name: tab });
+      expect(panel.closest("[inert]"), tab).not.toBeNull();
     }
     await g.open();
     await screen.findByText("Couldn’t save the note type");
-    expect(screen.getByRole("tabpanel").closest("[inert]")).toBeNull();
+    expect(screen.getByRole("tabpanel", { name: "Options" }).closest("[inert]")).toBeNull();
   });
 
   it("a pick asks once the save failed", async () => {

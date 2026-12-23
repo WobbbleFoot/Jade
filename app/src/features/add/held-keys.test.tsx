@@ -2,7 +2,6 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import type { Editor } from "@tiptap/core";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { toast } from "../../design/primitives/toast-store";
 import { renderThemed } from "../../design/testing";
 import { commands } from "../../ipc/bindings";

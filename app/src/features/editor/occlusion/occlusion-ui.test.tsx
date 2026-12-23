@@ -219,7 +219,11 @@ describe("OcclusionNoteEditor", () => {
         api={api({ notesUpdateImageOcclusion: update as never })}
       />,
     );
-    const mask = await screen.findByRole("button", { name: /^Rectangle 1/ }, { timeout: 10_000 });
+    const mask = await screen.findByRole(
+      "button",
+      { name: /^Rectangle 1, group/ },
+      { timeout: 10_000 },
+    );
     const header = screen.getByRole("textbox", { name: "Header" });
     expect(mask.closest("[inert]")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Save" }));

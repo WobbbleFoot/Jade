@@ -17,7 +17,7 @@ export interface HeldKeys {
 
 function insert(text: string): void {
   const el = document.activeElement;
-  const editor = (el as (Element & { editor?: Editor }) | null)?.editor;
+  const editor = (el as { editor?: Editor } | null)?.editor;
   if (editor) editor.view.dispatch(editor.state.tr.insertText(text));
   else if (el instanceof HTMLTextAreaElement) {
     el.setRangeText(text, el.selectionStart, el.selectionEnd, "end");
