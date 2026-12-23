@@ -63,7 +63,7 @@ function escapeAttr(s: string): string {
 export function withReplayButtons(html: string): string {
   return html.replace(PLAY_MARKER, (_m, side: string, idx: string) => {
     const label = escapeAttr(FRAME_STRINGS.replay);
-    return `<button type="button" class="replay-button soundLink" data-jade-play="${side}:${idx}" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true" class="playImage"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button>`;
+    return `<button type="button" class="replay-button soundLink" data-jade-play="${side}:${idx}" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true" class="playImage"><circle cx="12" cy="12" r="11"/><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button>`;
   });
 }
 
@@ -233,10 +233,28 @@ export function createFrameRuntime({
   qa.dir = "auto"; // the reference reviewer (tools/parity, qt/aqt/reviewer.py:338)
   doc.body.appendChild(qa);
 
+  /** A table or code line that runs past the card's edge, where it would be cut off, scrolls instead. */
+  function scrollWide(): void {
+    // A right-to-left card overflows to the left, which only the element with that direction counts.
+    if ([doc.body, qa].every((el) => el.scrollWidth <= el.clientWidth)) return;
+    const card = doc.body.getBoundingClientRect();
+    const range = doc.createRange();
+    for (const el of Array.from(qa.querySelectorAll<HTMLElement>("table, pre"))) {
+      if (el.parentElement?.closest("[data-jade-scroll]")) continue;
+      range.selectNodeContents(el);
+      const { left, right, width } = range.getBoundingClientRect();
+      // No width: hidden, and `[data-jade-scroll]` would show it.
+      if (width === 0 || (left >= card.left && right <= card.right)) continue;
+      el.dataset["jadeScroll"] = "";
+      el.tabIndex = 0; // the keyboard can scroll it
+    }
+  }
+
   /** The content size, or null while the frame has no width (hidden, collapsed, dragged shut). */
   function measure(): { height: number; answerTop: number | null } | null {
     // At zero width every word wraps: the height would be nonsense and stretch the host's stage.
     if ((doc.defaultView?.innerWidth ?? 1) < 1) return null;
+    scrollWide();
     // The body's margins (20 px in frame.html, as in the reference reviewer) are part of the frame's height. Not
     // `documentElement.scrollHeight`: that never drops below the viewport, so a card could not shrink.
     const margins = doc.defaultView?.getComputedStyle(doc.body);

@@ -17,6 +17,11 @@
         margin: 20px;
         /* contain child margins so body.scrollHeight is the content height */
         display: flow-root;
+        overflow-wrap: break-word;
+        background-size: cover;
+        background-repeat: no-repeat;
+        background-position: top;
+        background-attachment: fixed;
         /* Default text follows the scheme the runtime sets; note type CSS can override. */
         color: CanvasText;
       }
@@ -52,6 +57,91 @@
       mjx-container[display="true"] {
         overflow-x: auto;
         overflow-y: hidden;
+      }
+      /* The reference's rules under every card (CARD-BASE-CSS; tools/parity, ts/reviewer/reviewer.scss and
+         ts/routes/image-occlusion/review.scss). Same selectors, so a deck's own CSS wins as it does there. Its 95vh
+         limits are left out: this frame is as tall as its content, so vh would measure the card itself. */
+      hr {
+        background-color: #737373;
+        margin: 1em 0;
+        border: none;
+        height: 1px;
+      }
+      img {
+        max-width: 100%;
+      }
+      li {
+        text-align: start;
+      }
+      pre {
+        text-align: left;
+      }
+      button {
+        margin: 1em 0.5em;
+      }
+      .replay-button {
+        display: inline-flex;
+        vertical-align: middle;
+        margin: 3px;
+        /* The reference's is a link, ours a real button. */
+        padding: 0;
+        border: 0;
+        background: none;
+      }
+      .replay-button svg {
+        width: 40px;
+        height: 40px;
+      }
+      .replay-button svg circle {
+        fill: #fff;
+        stroke: #414141;
+      }
+      .replay-button svg path {
+        fill: #414141;
+      }
+      .drawing {
+        zoom: 50%;
+      }
+      /* Night colours beat a deck's `.card`, as in the reference; the colours are the app's, else the stock
+         note types' own. A deck's `.card.nightMode` still wins, and so do the `--card-*` colours a Jade note
+         type sets in its own night block (core notetype/stock.rs), which may be edited. */
+      body.nightMode {
+        background-color: var(--card-bg, var(--jade-card-bg, #1c1c1e));
+        color: var(--card-fg, var(--jade-card-fg, #f5f5f7));
+      }
+      .nightMode .latex {
+        filter: invert(100%);
+      }
+      .nightMode img.drawing {
+        filter: invert(1) hue-rotate(180deg);
+      }
+      /* Jade's own: a table or code line that would be cut off (runtime.ts scrollWide). */
+      [data-jade-scroll] {
+        display: block;
+        width: fit-content;
+        max-width: 100%;
+        overflow-x: auto;
+      }
+      #image-occlusion-container {
+        position: relative;
+        margin: 0 auto;
+      }
+      /* Only once image-occlusion.ts has given the container the picture's shape; `:where` adds no weight. */
+      #image-occlusion-container:where([data-jade-fit]) img {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        max-width: unset;
+        max-height: unset;
+      }
+      #image-occlusion-canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
       }
     </style>
   </head>
