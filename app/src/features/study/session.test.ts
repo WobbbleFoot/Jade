@@ -491,6 +491,8 @@ describe("StudySession", () => {
     t.session.answer("good");
     await settle();
     expect(t.snap().phase).toBe("error");
+    // Not "Something you entered isn't valid": there is nothing to correct.
+    expect(t.snap().error).toBe(errorSentence("Internal"));
     expect(t.calls.queuedCards).toBe(fetches);
   });
 

@@ -640,7 +640,11 @@ export class StudySession {
 
   private fail(error: unknown): void {
     console.warn("study: could not go on", error);
-    this.set({ phase: "error", error: errorSentence(appErrorOf(error)?.kind ?? "Internal") });
+    const kind = appErrorOf(error)?.kind;
+    // An answer the core refuses twice is `InvalidInput`, but the user entered nothing here that
+    // they could correct: the general sentence fits ("Try again; … restart the app").
+    const said = kind === undefined || kind === "InvalidInput" ? "Internal" : kind;
+    this.set({ phase: "error", error: errorSentence(said) });
   }
 
   private async prepare(queued: QueuedCard): Promise<PreparedCard> {
