@@ -1,7 +1,7 @@
 import { createContext, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { Button } from "../../design/primitives/Button";
-import { MODAL_FOOTER } from "../../design/primitives/Dialog";
+import { MODAL_FOOTER, Sheet, type SheetProps } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { ProgressBar } from "../../design/primitives/Progress";
 import type { AppError, Progress } from "../../ipc/bindings";
@@ -47,15 +47,27 @@ export function useLoad<T>(key: string | null, fn: () => Promise<Result<T>>): Lo
 
 const StepFocusContext = createContext<RefObject<HTMLDivElement | null> | null>(null);
 
-/** Wraps a sheet's steps, so `useStepFocus` inside them can find the sheet. */
-export function StepFocus({ children }: { children: ReactNode }) {
+/**
+ * A sheet whose steps replace each other: `useStepFocus` inside it finds the sheet, and Escape
+ * while a job runs doesn't close it, which would lose the result (the job's own Cancel ends it).
+ */
+export function StepSheet({
+  onOpenChange,
+  children,
+  ...props
+}: SheetProps & { onOpenChange: (open: boolean) => void }) {
   const content = useRef<HTMLDivElement>(null);
+  const change = (next: boolean) => {
+    if (next || !content.current?.querySelector("[data-job-running]")) onOpenChange(next);
+  };
   return (
-    <StepFocusContext value={content}>
-      <div ref={content} className="contents">
-        {children}
-      </div>
-    </StepFocusContext>
+    <Sheet {...props} onOpenChange={change}>
+      <StepFocusContext value={content}>
+        <div ref={content} className="contents">
+          {children}
+        </div>
+      </StepFocusContext>
+    </Sheet>
   );
 }
 
@@ -99,7 +111,7 @@ export function JobProgress({
       ? STRINGS.common.progressOf(progress.current, progress.total)
       : null;
   return (
-    // `data-job-running`: closing the dialog now would lose the result (ImportSheet, DeepLinkMount).
+    // `data-job-running`: closing the dialog now would lose the result (StepSheet, DeepLinkMount).
     <div data-job-running="" className="flex flex-col gap-4">
       <div className="flex flex-col gap-2 py-4" aria-live="polite">
         <ProgressBar label={label} value={value === null ? null : value * 100} />

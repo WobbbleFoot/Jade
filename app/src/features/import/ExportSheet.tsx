@@ -6,7 +6,6 @@
 import { CircleCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
-import { Sheet } from "../../design/primitives/Dialog";
 import { useDelayedFlag } from "../../design/primitives/Skeleton";
 import { RadioGroup, Radio } from "../../design/primitives/Radio";
 import { TILE_ON_SHEET } from "../../design/primitives/Tile";
@@ -29,7 +28,7 @@ import { Group, ToggleRow } from "./controls";
 import { type ExportFormat, exportFileName, formatsFor } from "./logic";
 import { Loading } from "../maintenance/shared";
 import { useJob } from "../maintenance/useJob";
-import { Footer, JobProgress, Problem, StepFocus, useLoad, useStepFocus } from "./shared";
+import { Footer, JobProgress, Problem, StepSheet, useLoad, useStepFocus } from "./shared";
 import { STRINGS } from "./strings";
 
 const E = STRINGS.export;
@@ -86,17 +85,15 @@ export function ExportSheet({
   ...props
 }: ExportProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={E.title} size="md">
-      <StepFocus>
-        <ExportFlow
-          {...props}
-          open={open}
-          onClose={() => {
-            onOpenChange(false);
-          }}
-        />
-      </StepFocus>
-    </Sheet>
+    <StepSheet open={open} onOpenChange={onOpenChange} title={E.title} size="md">
+      <ExportFlow
+        {...props}
+        open={open}
+        onClose={() => {
+          onOpenChange(false);
+        }}
+      />
+    </StepSheet>
   );
 }
 

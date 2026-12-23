@@ -696,4 +696,77 @@ describe("focus stays in the sheet when a step replaces the pressed button", () 
     renderThemed(<ExportSheet open onOpenChange={vi.fn()} files={files} />);
     await pressAndFail("Export…");
   });
+
+  /** The save dialog's answers and the file check, held until the test gives them. */
+  async function pressBusyExport() {
+    const picks: ((path: string | null) => void)[] = [];
+    const files = fakeFiles();
+    files.pickSave.mockImplementation(() => new Promise((resolve) => picks.push(resolve)));
+    const inspect = () => Promise.resolve({ status: "ok" as const, data: "latest" as const });
+    renderThemed(
+      <ExportSheet
+        open
+        onOpenChange={vi.fn()}
+        api={withApi({ importInspectPackage: inspect })}
+        files={files}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Export…" });
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    });
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveFocus();
+    // The name without its extension is taken: the save dialog opens again.
+    picks[0]?.("/out/deck");
+    await waitFor(() => {
+      expect(picks).toHaveLength(2);
+    });
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveFocus();
+    return { button, answer: (path: string | null) => picks[1]?.(path) };
+  }
+
+  it("Export: while busy, through a reopened save dialog, to the result", async () => {
+    const { answer } = await pressBusyExport();
+    answer("/out/deck.apkg");
+    expect(await screen.findByText("Export complete")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("Export: a reopened save dialog that is cancelled leaves focus on Export…", async () => {
+    const { button, answer } = await pressBusyExport();
+    answer(null);
+    await waitFor(() => {
+      expect(button).not.toHaveAttribute("aria-busy");
+    });
+    expect(button).toHaveFocus();
+  });
+});
+
+it("Escape during an export doesn't close the sheet; its result shows, and Escape closes that (P15.06)", async () => {
+  let finish: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const exportApkg = vi.fn(async (...args: Parameters<typeof commands.exportApkg>) => {
+    await held;
+    return commands.exportApkg(...args);
+  });
+  const change = vi.fn();
+  renderThemed(
+    <ExportSheet open onOpenChange={change} api={withApi({ exportApkg })} files={fakeFiles()} />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+  await waitFor(() => {
+    expect(exportApkg).toHaveBeenCalled();
+  });
+  await userEvent.keyboard("{Escape}");
+  expect(change).not.toHaveBeenCalled();
+  finish();
+  expect(await screen.findByText("Export complete")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  expect(change).toHaveBeenCalledWith(false);
 });

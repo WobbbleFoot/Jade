@@ -7,7 +7,6 @@ import { FileUp, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Badge } from "../../design/primitives/Badge";
 import { Button } from "../../design/primitives/Button";
-import { Sheet } from "../../design/primitives/Dialog";
 import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -32,7 +31,7 @@ import {
   type ImportKind,
 } from "./logic";
 import { ImportResults } from "./ImportResults";
-import { Footer, JobProgress, Problem, StepFocus, useLoad, useStepFocus } from "./shared";
+import { Footer, JobProgress, Problem, StepSheet, useLoad, useStepFocus } from "./shared";
 import { STRINGS } from "./strings";
 
 const S = STRINGS.import;
@@ -59,24 +58,15 @@ export function ImportSheet({
   onOpenChange,
   ...props
 }: ImportProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const content = useRef<HTMLDivElement>(null);
-  // Escape while an import runs would lose its result; the job's own Cancel ends it.
-  const change = (next: boolean) => {
-    if (next || !content.current?.querySelector("[data-job-running]")) onOpenChange(next);
-  };
   return (
-    <Sheet open={open} onOpenChange={change} title={S.title} size="lg">
-      <div ref={content} className="contents">
-        <StepFocus>
-          <ImportFlow
-            {...props}
-            onClose={() => {
-              onOpenChange(false);
-            }}
-          />
-        </StepFocus>
-      </div>
-    </Sheet>
+    <StepSheet open={open} onOpenChange={onOpenChange} title={S.title} size="lg">
+      <ImportFlow
+        {...props}
+        onClose={() => {
+          onOpenChange(false);
+        }}
+      />
+    </StepSheet>
   );
 }
 
