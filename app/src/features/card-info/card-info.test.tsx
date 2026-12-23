@@ -314,3 +314,46 @@ describe("Card Info in the new look", () => {
     expect(dialog.querySelectorAll("[data-tile]").length).toBeGreaterThanOrEqual(4);
   });
 });
+
+// PASS-A R2-5, R2-8, R2-14.
+describe("Card Info, last pass before v1", () => {
+  const pending: CardInfoApi = { statsCard: () => new Promise(() => undefined) };
+
+  it("the window host shows its title, once, while the card loads", async () => {
+    setup({ api: pending });
+    const status = await screen.findByRole("status", { name: /loading/i });
+    const title = screen.getByRole("heading", { level: 1, name: "Card Info" });
+    // Above the placeholder tiles, as above the real ones.
+    expect(title.compareDocumentPosition(status)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getAllByRole("heading")).toHaveLength(1);
+  });
+
+  it("the sheet host holds the header's place without a second title", async () => {
+    setup({ api: pending, host: "sheet", onEdit: vi.fn() });
+    const status = await screen.findByRole("status", { name: /loading/i });
+    expect(status.previousElementSibling?.tagName).toBe("HEADER");
+    expect(status.previousElementSibling?.querySelector(".animate-pulse")).not.toBeNull();
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("Try Again is the error state's one filled button", async () => {
+    setup({
+      api: {
+        statsCard: () => Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } }),
+      },
+    });
+    expect(await screen.findByRole("button", { name: "Try Again" })).toHaveAttribute(
+      "data-variant",
+      "primary",
+    );
+  });
+
+  it("shows the deck's path as Study does, never the raw name", async () => {
+    setup();
+    await screen.findByRole("table", { name: "Review history" });
+    expect(term("Deck")).toBe("Japanese › Vocab N5");
+    expect(screen.getByText(/ · Japanese › Vocab N5$/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("::");
+  });
+});
