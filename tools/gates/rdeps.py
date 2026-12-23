@@ -55,8 +55,10 @@ EXTERNAL_INPUTS = [
     ("Cargo.lock", "jade-app", QUICK_AND_MERGE),  # frame_ipc.rs reads it (also selects --workspace)
     ("tools/parity/anki-ref/rslib/src/search/note_due_order.sql", "jade-core", QUICK_AND_MERGE),  # sqlwriter_tests.rs include_str! (NOTES-DUE-SORT-EXACT port differential)
 ]
-# Generated or scratch locations tests write or read back: never an input.
-SCRATCH = ("target/",)
+# Generated or scratch locations tests write or read back: never an input. `app/dist` is the built
+# frontend: only the ignored real-webview tests read it (card_media_proof.rs), and its source,
+# `app/src/`, is declared above.
+SCRATCH = ("target/", "app/dist/")
 
 
 def external_readers(path, level="merge"):
@@ -234,7 +236,7 @@ def check_inputs(root):
                             if (p == tail or p.endswith("/" + tail)) and not (p == crate_dir or p.startswith(crate_dir + "/")):
                                 found.append(p)
                     for rel in found:
-                        if rel == crate_dir or rel.startswith(crate_dir + "/") or rel.startswith(SCRATCH):
+                        if rel == crate_dir or rel.startswith(crate_dir + "/") or (rel + "/").startswith(SCRATCH):
                             continue
                         covered = any(
                             c == crate and (rel == p.rstrip("/") or rel.startswith(p) or p.startswith(rel + "/"))
