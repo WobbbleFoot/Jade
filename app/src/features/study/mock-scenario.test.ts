@@ -41,3 +41,29 @@ describe("study mock scenario", () => {
     expect(third.new + third.review).toBe(total - 1);
   });
 });
+
+// STUDY-WIRE: the Typing deck's wrong answers are the core's own output, copied from its tests.
+describe("typed answers in the mock (?typeAnswer=1)", () => {
+  it.each([
+    ["wrong", "y ahora qe vamosa hacer", 9, "vamos</span><span class=typeMissed>-</span>"],
+    ["right", "¿Y ahora qué vamos a hacer?", 1, "<span class=typeGood>¿Y ahora qué"],
+    ["empty", "", 1, "<code id=typeans>¿Y ahora qué vamos a hacer?</code>"],
+  ])("%s", async (_name, typed, tokens, html) => {
+    vi.stubGlobal("location", { search: "?typeAnswer=1" });
+    try {
+      const { handlers, store } = buildMockHandlers("typical");
+      const card = store.cards.find((c) => c.deckId === store.currentDeckId);
+      const rendered = await handlers.renderCard({
+        cardId: card?.id ?? 0,
+        options: { browser: false, partial: false },
+      });
+      expect(rendered.questionHtml).toContain('id="typeans"');
+      const out = await handlers.renderTypedAnswer({ answerHtml: rendered.answerHtml, typed });
+      expect(out.tokens).toHaveLength(tokens);
+      expect(out.html).toContain(html);
+      expect(out.html).not.toContain("data-expected");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

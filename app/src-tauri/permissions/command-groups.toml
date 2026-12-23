@@ -45,7 +45,7 @@ permissions = ["allow-config-set-bool", "allow-config-set-json", "allow-config-s
 [[set]]
 identifier = "cmds-render"
 description = "Card and note rendering for previews."
-permissions = ["allow-notetypes-render-preview", "allow-render-card", "allow-render-compare-answer", "allow-render-note-preview"]
+permissions = ["allow-notetypes-render-preview", "allow-render-card", "allow-render-note-preview", "allow-render-typed-answer"]
 
 [[set]]
 identifier = "cmds-notes"

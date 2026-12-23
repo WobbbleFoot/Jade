@@ -216,8 +216,8 @@ export const commands = {
 	renderNotePreview: (note: Note, templateIdx: number, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("render_note_preview", { note, templateIdx, options }, _options)),
 	/**  Renders a card from an unsaved note type (note type manager preview). (CCR-20) */
 	notetypesRenderPreview: (notetype: Notetype, note: Note, templateIdx: number, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("notetypes_render_preview", { notetype, note, templateIdx, options }, _options)),
-	/**  Type-in answer diff. (core step P02.09) */
-	renderCompareAnswer: (expected: string, provided: string, options: TypeAnswerOptions, _options?: InvokeOptions) => typedError<DiffToken[], AppError>(__TAURI_INVOKE("render_compare_answer", { expected, provided, options }, _options)),
+	/**  Fills the type-in comparison into a rendered card's answer HTML. (STUDY-WIRE A1) */
+	renderTypedAnswer: (answerHtml: string, typed: string, options?: InvokeOptions) => typedError<TypedAnswer, AppError>(__TAURI_INVOKE("render_typed_answer", { answerHtml, typed }, options)),
 	/**  Answers a card. (core step P03.07) */
 	schedulerAnswerCard: (answer: CardAnswer, options?: InvokeOptions) => typedError<OpOutput<AnswerResult>, AppError>(__TAURI_INVOKE("scheduler_answer_card", { answer }, options)),
 	/**  Current state and outcomes. (core step P03.06) */
@@ -2383,11 +2383,17 @@ export type TrueRetentionTable = {
 	allTime: TrueRetentionRow,
 };
 
-export type TypeAnswerOptions = {
-	/**  `nc`: ignore combining characters. */
-	ignoreCombining: boolean,
-	/**  `ci`: case-insensitive. */
-	caseInsensitive: boolean,
+/**  The answer side with the type-in comparison filled in (STUDY-WIRE A1). */
+export type TypedAnswer = {
+	/**  Card HTML for the card frame only (ADR-0006). */
+	html: string,
+	/**
+	 *  The same comparison as plain text. Correct: exactly one `Good`. Expected text: `Good` +
+	 *  `Missed`. Typed text: `Good` + `Bad`, except that with `nc`/`ci` a `Good` run has the
+	 *  expected answer's marks and case. Nothing typed: one `Missed`. No comparison on this card
+	 *  (or nothing expected and nothing typed): empty.
+	 */
+	tokens: DiffToken[],
 };
 
 export type UnburyDeckMode = "all" | "schedOnly" | "userOnly";
@@ -2568,7 +2574,7 @@ export type MockCommandHandlers = {
     renderCard: (args: { cardId: CardId; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     renderNotePreview: (args: { note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     notetypesRenderPreview: (args: { notetype: Notetype; note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
-    renderCompareAnswer: (args: { expected: string; provided: string; options: TypeAnswerOptions }) => DiffToken[] | Promise<DiffToken[]>,
+    renderTypedAnswer: (args: { answerHtml: string; typed: string }) => TypedAnswer | Promise<TypedAnswer>,
     schedulerAnswerCard: (args: { answer: CardAnswer }) => OpOutput<AnswerResult> | Promise<OpOutput<AnswerResult>>,
     schedulerStates: (args: { cardId: CardId }) => SchedulingStates | Promise<SchedulingStates>,
     schedulerBuryOrSuspend: (args: { cardIds: CardId[]; mode: BuryOrSuspendMode }) => OpOutput<number> | Promise<OpOutput<number>>,
@@ -2762,7 +2768,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "render_card": return mockCommandHandler(mockHandlers.renderCard, "render_card", args);
             case "render_note_preview": return mockCommandHandler(mockHandlers.renderNotePreview, "render_note_preview", args);
             case "notetypes_render_preview": return mockCommandHandler(mockHandlers.notetypesRenderPreview, "notetypes_render_preview", args);
-            case "render_compare_answer": return mockCommandHandler(mockHandlers.renderCompareAnswer, "render_compare_answer", args);
+            case "render_typed_answer": return mockCommandHandler(mockHandlers.renderTypedAnswer, "render_typed_answer", args);
             case "scheduler_answer_card": return mockCommandHandler(mockHandlers.schedulerAnswerCard, "scheduler_answer_card", args);
             case "scheduler_states": return mockCommandHandler(mockHandlers.schedulerStates, "scheduler_states", args);
             case "scheduler_bury_or_suspend": return mockCommandHandler(mockHandlers.schedulerBuryOrSuspend, "scheduler_bury_or_suspend", args);

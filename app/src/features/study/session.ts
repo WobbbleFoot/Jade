@@ -25,7 +25,9 @@ import type {
   QueuedCards,
   Rating,
   RenderedCard,
+  TypedAnswer,
 } from "../../ipc/bindings";
+import { hasTypeBox } from "../../card-frame/protocol";
 import { AnswerTimer } from "./answer-timer";
 import { chosenAnswer, type CustomizedStates } from "./custom-scheduling/runner";
 import { markAnswer } from "./perf";
@@ -37,13 +39,26 @@ export interface StudyApi {
   render(cardId: CardId): Promise<RenderedCard>;
   /** `leeched` (CCR-12) says the answer turned the card into a leech. */
   answer(answer: CardAnswer): Promise<AnswerResult | undefined>;
+  /**
+   * STUDY-WIRE: the answer's HTML with the comparison of `typed` and the expected answer filled
+   * into its type-in place, and the comparison itself.
+   */
+  typedAnswer?(answerHtml: string, typed: string): Promise<TypedAnswer>;
   /** P14.02b: the custom scheduling script (config `cardStateCustomizer`), "" when unset. */
   customScript?(): Promise<string>;
 }
 
 export interface AnswerResult {
   leeched: boolean;
+  /** The answer's own entry in the collection's undo queue; none = it can't be undone by itself. */
+  undoStep?: number | null;
 }
+
+/** The answer has a place for the comparison (the core's `<code id="typeans" data-expected=…>`). */
+const hasComparison = (card: RenderedCard): boolean =>
+  hasTypeBox(card) &&
+  card.answerHtml.includes('id="typeans"') &&
+  card.answerHtml.includes('data-expected="');
 
 export interface PreparedCard {
   queued: QueuedCard;
@@ -65,6 +80,11 @@ export interface StudySnapshot {
   /** Three card-frame slots; `active` shows `current`. */
   slots: Readonly<Slots>;
   active: SlotIndex;
+  /**
+   * STUDY-WIRE: the shown answer's comparison and the text it was made from. Null on the question,
+   * for a card with nothing to compare, and when the comparison failed.
+   */
+  typedAnswer: (TypedAnswer & { typed: string }) | null;
   /** Bumped every time a new card is shown (drives transitions and perf marks). */
   shownSeq: number;
   /** Cards answered in this session, oldest first. */
@@ -115,6 +135,9 @@ export interface StudySessionOptions {
 /** A-P11.04: grading keys from the card frame need the answer shown this long. */
 export const FRAME_GRADE_DELAY_MS = 250;
 
+/** How long a reveal waits for the typed answer's comparison before it goes on without it. */
+export const COMPARE_LIMIT_MS = 2000;
+
 const EMPTY_COUNTS: QueueCounts = { new: 0, learning: 0, review: 0 };
 
 const rotate = (i: SlotIndex, by: 1 | 2): SlotIndex => ((i + by) % 3) as SlotIndex;
@@ -145,6 +168,7 @@ export class StudySession {
     counts: EMPTY_COUNTS,
     slots: [null, null, null],
     active: 0,
+    typedAnswer: null,
     shownSeq: 0,
     history: [],
     lastRating: null,
@@ -188,10 +212,16 @@ export class StudySession {
   private backstopArmed = true;
   /** Answers undone in this session, newest last, for Redo (`undoAnswer`, `redoAnswer`). */
   private readonly undone: QueuedCard[] = [];
+  /** The undo step of the last answer given; null until it is saved (`lastAnswerStep`). */
+  private answerStep: number | null = null;
   /** Collection Undos/Redos in flight (`whileReverting`): no answer is taken while one is. */
   private reverting = 0;
   /** When the answer side of the current card was shown (A-P11.04). */
   private revealedAt: number | null = null;
+  /** What is in the shown question's type-in box. Not in the snapshot: typing redraws nothing. */
+  private typed = "";
+  /** The `shownSeq` whose reveal waits for its comparison. */
+  private comparing: number | null = null;
 
   constructor(
     private readonly api: StudyApi,
@@ -249,6 +279,7 @@ export class StudySession {
       current: null,
       next: null,
       slots: [null, null, null],
+      typedAnswer: null,
       lastRating: null,
       error: null,
     });
@@ -309,12 +340,22 @@ export class StudySession {
         this.prepare(current.queued),
         next ? this.prepare(next.queued) : Promise.resolve(null),
       ]);
+      const gone = () =>
+        gen !== this.generation || this.snapshot.current?.queued.card.id !== current.queued.card.id;
+      if (gone()) return;
+      // An edited card is compared with its new text, and both are shown in one step.
+      let typedAnswer: StudySnapshot["typedAnswer"] = null;
+      if (this.snapshot.phase === "answer" && hasComparison(cur.rendered)) {
+        typedAnswer = await this.compare(cur.rendered);
+        if (gone() || this.getSnapshot().phase !== "answer") return;
+      }
       const now = this.snapshot;
-      if (gen !== this.generation || now.current?.queued.card.id !== current.queued.card.id) return;
+      if (!now.current) return;
       const slots: Slots = [...now.slots];
       slots[now.active] = { queued: now.current.queued, rendered: cur.rendered };
       const patch: Partial<StudySnapshot> = {
         current: { queued: now.current.queued, rendered: cur.rendered },
+        typedAnswer,
         slots,
       };
       const slot = rotate(now.active, 1);
@@ -347,10 +388,22 @@ export class StudySession {
 
   reveal(): void {
     this.hurryPaint?.();
-    if (this.snapshot.phase === "question") {
-      this.revealedAt = this.now();
-      this.set({ phase: "answer" });
-    }
+    const { phase, current, shownSeq } = this.snapshot;
+    if (phase !== "question") return;
+    // Only a card with something to compare waits for the core; every other one reveals at once.
+    if (current && this.api.typedAnswer && hasComparison(current.rendered))
+      void this.revealCompared(shownSeq);
+    else this.showAnswer(null);
+  }
+
+  /**
+   * The text in the shown question's type-in box, on every change (STUDY-WIRE). Ignored once the
+   * card is being revealed, and for a card without a box.
+   */
+  type(text: string): void {
+    const { phase, current, shownSeq } = this.snapshot;
+    if (phase !== "question" || !current || this.comparing === shownSeq) return;
+    if (hasTypeBox(current.rendered)) this.typed = text;
   }
 
   /**
@@ -384,6 +437,7 @@ export class StudySession {
       millisecondsTaken: Math.round(this.timer.elapsed(this.now())),
       customData,
     };
+    this.answerStep = null;
     this.onAnswer?.(queued.card.id, rating);
     // A failed answer (and the ones queued after it) was never written: history drops back here.
     const historyBefore = this.snapshot.history.length;
@@ -396,7 +450,7 @@ export class StudySession {
     if (this.snapshot.next) {
       this.advanceTo(this.snapshot.next, given);
     } else {
-      this.set({ phase: "loading", current: null, ...given });
+      this.set({ phase: "loading", current: null, typedAnswer: null, ...given });
     }
 
     const gen = this.generation;
@@ -407,6 +461,7 @@ export class StudySession {
       try {
         const result = await this.send(answer, queued);
         saved = true;
+        this.answerStep = result?.undoStep ?? null;
         // A saved answer ends the collection's redo chain, so an undone answer can't come back.
         // One that failed wrote nothing: Redo still restores the undone answer.
         this.changed();
@@ -498,6 +553,11 @@ export class StudySession {
     }
   }
 
+  /** The undo step of the answer given last: the one the undo chip names. Read it after `idle()`. */
+  lastAnswerStep(): number | null {
+    return this.answerStep;
+  }
+
   /**
    * The collection undid an answer (the reviewer's Undo, op `answerCard`): it leaves the history,
    * so the session bar no longer counts it, and waits for a Redo. Nothing when this session has no
@@ -541,6 +601,47 @@ export class StudySession {
   }
 
   // ───────────────────────────── internals ─────────────────────────────
+
+  private showAnswer(typedAnswer: StudySnapshot["typedAnswer"]): void {
+    this.revealedAt = this.now();
+    this.set({ phase: "answer", typedAnswer });
+  }
+
+  /** Reveals card `seq` with what was typed compared; again if the card is edited meanwhile. */
+  private async revealCompared(seq: number): Promise<void> {
+    if (this.comparing === seq) return;
+    this.comparing = seq;
+    for (;;) {
+      const rendered = this.snapshot.current?.rendered;
+      if (!rendered) return;
+      const typedAnswer = await this.compare(rendered);
+      if (this.snapshot.shownSeq !== seq || this.snapshot.phase !== "question") return;
+      if (this.snapshot.current?.rendered !== rendered) continue;
+      this.showAnswer(typedAnswer);
+      return;
+    }
+  }
+
+  /**
+   * The comparison of what was typed with `card`'s answer; null when it failed or took longer than
+   * `COMPARE_LIMIT_MS` (its late answer then goes nowhere).
+   */
+  private async compare(card: RenderedCard): Promise<StudySnapshot["typedAnswer"]> {
+    const typed = this.typed;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<undefined>((resolve) => {
+      timer = setTimeout(resolve, COMPARE_LIMIT_MS, undefined);
+    });
+    try {
+      const result = await Promise.race([this.api.typedAnswer?.(card.answerHtml, typed), limit]);
+      return result ? { ...result, typed } : null;
+    } catch {
+      // The answer matters more than its comparison: it is shown without one.
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   private fail(error: unknown): void {
     this.set({ phase: "error", error: message(error) });
@@ -600,9 +701,11 @@ export class StudySession {
     this.runCustomizer(card.queued);
     this.timer.start(this.now());
     this.revealedAt = null;
+    this.typed = "";
     this.set({
       ...extra,
       phase: "question",
+      typedAnswer: null,
       current: card,
       next: null,
       slots,

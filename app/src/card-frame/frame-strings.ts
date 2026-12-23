@@ -2,5 +2,6 @@
 export const FRAME_STRINGS = {
   replay: "Replay audio",
   frameTitle: "Card",
+  typeBox: "Type the answer",
   occlusionImage: "Image with hidden areas",
 } as const;
