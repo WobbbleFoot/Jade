@@ -28,6 +28,7 @@ use crate::time::{FixedClock, TimestampSecs};
 
 const MEMORY: &str = include_str!("testdata/fsrs_memory.json");
 const DERIVED: &str = include_str!("testdata/fsrs_derived.json");
+const SET_DECK: &str = include_str!("testdata/fsrs_set_deck.json");
 const RESCHEDULE: &str = include_str!("testdata/fsrs_reschedule.json");
 const RESCHEDULE_FUZZ: &str = include_str!("testdata/fsrs_reschedule_fuzz.json");
 const TRAINING: &str = include_str!("testdata/fsrs_training.json");
@@ -337,6 +338,100 @@ fn derived_states_match_anki() {
             {
                 failures.push(format!("{name} {button}: {memory:?} vs Anki ({s}, {d})"));
             }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// ANALYSIS §6.2, §8.3 (FSRS-MEMORY): Change Deck adjusts the steps left to the new deck's
+/// preset, forgets the old preset's FSRS data and, with FSRS on, works it out again with the new
+/// parameters and retention (Anki card/mod.rs:201-205, :252-274, :370-424). One undo step.
+#[test]
+fn set_deck_matches_anki() {
+    let doc = fixture(SET_DECK);
+    let mut failures = Vec::new();
+    for sc in doc["scenarios"].as_array().unwrap() {
+        let name = sc["name"].as_str().unwrap();
+        let input = &sc["input"];
+        let mut col = collection();
+        edit_preset(&mut col, |c| {
+            c.fsrs_params_6 = super::DEFAULT_PARAMS.to_vec();
+            c.learn_steps = vec![1.0, 10.0];
+            c.relearn_steps = vec![10.0];
+        });
+        let target = col.add_deck("Target").unwrap().output;
+        if input["samePreset"] == false {
+            let preset = &input["target"];
+            let mut inner = col.config_for_deck(target).unwrap().inner;
+            inner.learn_steps = f32s(&preset["learnSteps"]);
+            inner.relearn_steps = f32s(&preset["relearnSteps"]);
+            inner.fsrs_params_6 = f32s(&preset["fsrsParams"]);
+            inner.desired_retention = preset["retention"].as_f64().unwrap() as f32;
+            let id = col.add_deck_config("Target", None).unwrap().output;
+            let mut config = col.get_deck_config(id).unwrap().unwrap();
+            config.inner = inner;
+            col.update_deck_config(config).unwrap();
+            let mut deck = col.get_deck(target).unwrap().unwrap();
+            if let crate::decks::DeckKind::Normal(normal) = &mut deck.kind {
+                normal.config_id = id;
+            }
+            col.update_deck(deck).unwrap();
+        }
+        let cards = input["cards"].as_array().unwrap();
+        let ids = add_cards(&mut col, cards.len());
+        for (i, c) in cards.iter().enumerate() {
+            craft(&mut col, ids[i], &c["card"]);
+            insert_entries(&mut col, ids[i], i, &c["entries"]);
+            if c["card"]["filtered"] == true {
+                into_filtered_deck(&mut col, ids[i]);
+            }
+            let mut card = col.get_card(ids[i]).unwrap().unwrap();
+            card.data = crate::cards::CardData::from_json(&input["stale"].to_string());
+            col.transact(Op::SkipUndo, |col| col.update_card(&card))
+                .unwrap();
+        }
+        if input["fsrs"] == false {
+            col.set_bool(BoolKey::Fsrs, false).unwrap();
+        }
+        let before: Vec<Card> = ids
+            .iter()
+            .map(|id| col.get_card(*id).unwrap().unwrap())
+            .collect();
+        let moved = col.set_deck(&ids, target).unwrap().output;
+        assert_eq!(i64::from(moved), int(&sc["output"], "moved"), "{name}");
+        for (i, c) in cards.iter().enumerate() {
+            let at = format!("{name}/{}", c["name"].as_str().unwrap());
+            let expected = &sc["output"]["after"][i];
+            let card = col.get_card(ids[i]).unwrap().unwrap();
+            assert_eq!((card.deck_id, card.original_deck_id), (target, DeckId(0)));
+            for (key, actual) in [
+                ("left", i64::from(card.remaining_steps)),
+                ("queue", card.queue as i64),
+            ] {
+                if actual != int(expected, key) {
+                    failures.push(format!("{at}: {key} {actual} vs Anki {}", expected[key]));
+                }
+            }
+            for (key, actual) in [
+                ("s", card.data.fsrs_stability),
+                ("d", card.data.fsrs_difficulty),
+                ("dr", card.data.fsrs_desired_retention),
+                ("decay", card.data.fsrs_decay),
+            ] {
+                let wanted = expected[key].as_f64().map(|v| v as f32);
+                let same = match (actual, wanted) {
+                    (Some(a), Some(w)) => (a - w).abs() <= 1e-3 * w.max(1.0),
+                    (a, w) => a.is_none() && w.is_none(),
+                };
+                if !same {
+                    failures.push(format!("{at}: {key} {actual:?} vs Anki {wanted:?}"));
+                }
+            }
+        }
+        col.undo().unwrap();
+        for card in before {
+            let id = card.id;
+            assert_eq!(col.get_card(id).unwrap(), Some(card), "{name}: undo");
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
