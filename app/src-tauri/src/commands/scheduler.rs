@@ -737,7 +737,7 @@ mod tests {
         assert!(!jobs.is_running(7), "job id released after completion");
         // Compute with no history returns the documented defaults (FSRS-6: 21 parameters).
         let request = FsrsTrainingRequest {
-            preset_id: DeckConfigId::DEFAULT,
+            preset_id: jade_core::ids::DeckConfigId::DEFAULT,
             search: String::new(),
             ignore_before: String::new(),
             relearn_steps: vec![10.0],
