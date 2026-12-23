@@ -7,6 +7,11 @@ import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defaultAllowedOrigins, defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { buildStamp } from "./src/config/build-stamp";
+import {
+  SANDBOX_PATH,
+  SANDBOX_RESPONSE_CSP,
+  sandboxDocument,
+} from "./src/features/study/custom-scheduling/sandbox-source";
 
 const host = process.env["TAURI_DEV_HOST"];
 
@@ -91,6 +96,35 @@ function preloadDefaultScreen(): Plugin {
   };
 }
 
+/**
+ * The custom scheduling script's sandbox page (SCRIPT-SANDBOX-CSP), generated from
+ * `sandboxDocument()`: a file in the build, which the card protocol serves with its CSP, and a
+ * route on the dev server with the same CSP.
+ */
+function scriptSandbox(): Plugin {
+  return {
+    name: "jade:script-sandbox",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url !== SANDBOX_PATH) {
+          next();
+          return;
+        }
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.setHeader("Content-Security-Policy", SANDBOX_RESPONSE_CSP);
+        res.end(sandboxDocument());
+      });
+    },
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: SANDBOX_PATH.slice(1),
+        source: sandboxDocument(),
+      });
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   // React Compiler 1.0 provides automatic memoisation (ADR-0011).
@@ -101,6 +135,7 @@ export default defineConfig(({ mode }) => ({
     tailwindcss(),
     preloadDefaultScreen(),
     buildStampMeta(),
+    scriptSandbox(),
   ],
 
   define: { __JADE_BUILD__: JSON.stringify(JADE_BUILD) },
