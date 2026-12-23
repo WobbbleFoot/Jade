@@ -45,6 +45,7 @@ EXTERNAL_INPUTS = [
     ("packaging/sync-server/Dockerfile", "jade-sync-server", QUICK_AND_MERGE),  # deploy_kit.rs (SYNC-SIGTERM)
     ("app/src/", "jade-app", MERGE),  # CSP test scans the sources; actions.json; ipc/bindings.ts
     ("app/index.html", "jade-app", MERGE),  # CSP test
+    ("crates/testkit/fixtures/parity/packages/io_shapes.apkg", "jade-app", MERGE),  # card_media_proof.rs (real webview)
     # The card security spec's fixtures, pinned to the shipped rules by Rust tests (SEC-CARD-NET).
     ("app/e2e/fixtures/card-frame-csp.txt", "jade-app", QUICK_AND_MERGE),  # protocols/csp.rs
     ("app/e2e/fixtures/script-sandbox-csp.txt", "jade-app", QUICK_AND_MERGE),  # protocols/csp.rs

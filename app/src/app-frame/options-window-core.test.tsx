@@ -116,7 +116,7 @@ describe("on the core's own answers", { timeout: 60_000 }, () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /^Custom Study/ }));
     const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
-    await user.click(await within(dialog).findByRole("button", { name: "OK" }));
+    await user.click(await within(dialog).findByRole("button", { name: "Change Limit" }));
     expect(await screen.findByRole("button", { name: /Show Answer/ })).toBeInTheDocument();
     expect(t.customStudy).toHaveBeenCalledTimes(1);
     expect(t.customStudy.mock.calls[0]?.[0]).toMatchObject({ deckId: CORE.normalDeck.id });
