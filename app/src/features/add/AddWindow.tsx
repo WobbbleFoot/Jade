@@ -135,10 +135,12 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
   const [occlusionEdited, setOcclusionEdited] = useState(false);
   const [occlusionSaving, setOcclusionSaving] = useState(false);
   const saving = a.adding || occlusionSaving;
-  const occlusionEditedNow = useRef(occlusionEdited);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  // What the user has on hand that isn't in the draft.
+  const pending = useRef(false);
   useLayoutEffect(() => {
-    occlusionEditedNow.current = occlusionEdited;
-  }, [occlusionEdited]);
+    pending.current = occlusionEdited || dialogOpen;
+  }, [occlusionEdited, dialogOpen]);
 
   // Shows what the window was opened for, once note types and decks are known and each time they
   // are read again (it was opened again). A note being added is left alone until that is over.
@@ -147,7 +149,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
   useEffect(() => {
     if (!base || saving || shownFor.current === base) return;
     shownFor.current = base;
-    void a.open(() => occlusionEditedNow.current);
+    void a.open(() => pending.current);
     // Only for new base data, or data that waited for a save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, saving]);
@@ -419,6 +421,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                 sticky={d.sticky}
                 onStickyChange={a.setSticky}
                 mediaApi={api}
+                onDialogChange={setDialogOpen}
                 fieldsKey={a.layoutRevision}
                 // After a move to changed fields the effect above places the focus.
                 focusField={d.movedFrom ? undefined : focusField}
