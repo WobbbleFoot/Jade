@@ -121,6 +121,21 @@ describe("Deck options saved while studying", { timeout: 30_000 }, () => {
     expect(await good(8)).toBeInTheDocument();
   });
 
+  it("a note edited in another window is drawn anew on the side it is on; one here is not", async () => {
+    const t = await mount();
+    await t.user.keyboard(" ");
+    const button = await good(8);
+    const renders = t.calls.render;
+    const edit = { notes: true, noteText: true, browserTable: true, mtime: true };
+    // Study's own Edit sheet draws the card again itself.
+    await tell(edit, "main");
+    expect(t.calls.render).toBe(renders);
+    await tell(edit, "browse");
+    expect(t.calls.render).toBeGreaterThan(renders);
+    expect(screen.getByRole("button", { name: "Good, in 8 days" })).toBe(button);
+    expect(t.reads).not.toHaveBeenCalled();
+  });
+
   it("on the end screen: a raised limit brings the new cards, anything else leaves it", async () => {
     const t = await mount(1);
     await t.user.keyboard(" ");

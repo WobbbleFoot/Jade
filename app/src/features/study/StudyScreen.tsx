@@ -133,7 +133,10 @@ export function StudyScreen({
   // Deck Options (its own window) or an Undo in another window: the queue is stale. This window's
   // answers say `studyQueues` too, and its other changes restart the session themselves.
   useOpApplied((changes, _op, own) => {
-    if (!own && (changes.deckConfig || changes.studyQueues)) void session.refreshQueue();
+    if (own) return;
+    // Its note was edited there, or its note type: the card on show is drawn again, on its side.
+    if (changes.notes || changes.noteText || changes.notetypes) void session.refreshCurrent();
+    if (changes.deckConfig || changes.studyQueues) void session.refreshQueue();
   });
   // The sitting's start, asked once as Study opens (before the first queue read, never waited
   // for); Keep going keeps it, so the end screen counts the whole sitting.

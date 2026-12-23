@@ -298,7 +298,8 @@ export class StudySession {
   /**
    * Re-renders the shown card (and the prefetched one) after its note was edited or the edit was
    * undone. Unlike `start()` this keeps the phase, so the side the user was on stays visible, and
-   * does not touch the queue order, counts or the answer timer.
+   * does not touch the queue order, counts or the answer timer. A card that renders the same as
+   * before keeps its frame, so nothing flashes and no audio plays again.
    */
   async refreshCurrent(): Promise<void> {
     const { current, next, phase } = this.snapshot;
@@ -312,18 +313,21 @@ export class StudySession {
       const now = this.snapshot;
       if (gen !== this.generation || now.current?.queued.card.id !== current.queued.card.id) return;
       const slots: Slots = [...now.slots];
-      slots[now.active] = { queued: now.current.queued, rendered: cur.rendered };
-      const patch: Partial<StudySnapshot> = {
-        current: { queued: now.current.queued, rendered: cur.rendered },
-        slots,
-      };
+      const patch: Partial<StudySnapshot> = {};
+      const same = (a: PreparedCard, b: PreparedCard) =>
+        JSON.stringify(a.rendered) === JSON.stringify(b.rendered);
+      if (!same(cur, now.current)) {
+        const fresh = { queued: now.current.queued, rendered: cur.rendered };
+        slots[now.active] = fresh;
+        patch.current = fresh;
+      }
       const slot = rotate(now.active, 1);
-      if (nxt && now.next?.queued.card.id === nxt.queued.card.id) {
+      if (nxt && now.next?.queued.card.id === nxt.queued.card.id && !same(nxt, now.next)) {
         const fresh = { queued: now.next.queued, rendered: nxt.rendered };
         slots[slot] = fresh;
         patch.next = fresh;
       }
-      this.set(patch);
+      if (patch.current || patch.next) this.set({ ...patch, slots });
     } catch {
       // Keep showing the previous render; the edit itself already succeeded.
     }
