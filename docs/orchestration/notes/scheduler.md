@@ -141,3 +141,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `get_queued_cards_inner`: `truncate(fetch_limit)` only when `!intraday_learning_only` (Anki `queue/mod.rs:104`; branch 97-102 has no `take`). Intraday-only = every now entry, then every ahead entry, no main, no cap. Counts unaffected (computed before).
 - Fixture ops for `learning_session` may be `["fetch", at, limit, intraday_only]`; the 2-item form means limit 100, flag false, so old scenarios are unchanged. New scenario goes at the END of `LS_SCENARIOS`.
 - Tool traps: the worktree guard refuses `cp`/`git show` chains mixed with cargo in one command; save the fix as a patch in the scratchpad and use `git apply -R` / `git apply` for the revert-red.
+
+## FSRS-MEMORY
+- `refresh_fsrs_data(card, preset, model, retention)` in `fsrs/memory_state.rs` is what FSRS stores on a card; the recompute and Change Deck share it. The caller writes the card.
+- `storage.time_of_last_review` = Anki's `time_of_last_review.sql`. Don't filter revlog rows by hand for "last review": cram is easy to forget.
+- `reviews_for_fsrs` returns one item outside training. Training items are capped at 512 reviews (`MAX_TRAINING_REVIEWS`), above the trainer's `max_seq_len` of 256.
+- `Fsrs::preset_params` passes over a set the model refuses. Every finite set of 21 is accepted: `FSRS::new` clips it.
+- `FsrsTrainingRequest` = what the options screen shows, saved or not. Core never reads the stored preset for training settings.
+- Real Anki 26.09.4 for fixtures: `TZ=UTC ANKI_TEST_MODE=1 .claude/tmp/anki-26.09.4/python tools/parity/generate_fsrs_history.py <dir> memory derived set_deck` (main checkout; not `python3 -I`, the system Anki is newer).
