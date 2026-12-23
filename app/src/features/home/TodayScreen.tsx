@@ -58,6 +58,12 @@ type Load =
 
 const HEATMAP_WEEKS = 12;
 
+/** Layout the loaded screen and its placeholders share, so nothing moves when the data lands. */
+const LONG_VIEW = "flex min-w-0 flex-col gap-3";
+const DECKS = "@container flex flex-col gap-4";
+const DECKS_ROW = "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2";
+const DECK_TILES = "grid grid-cols-1 gap-3 @xl:grid-cols-2";
+
 export function TodayScreen({
   api = defaultApi,
   onOpenDeck,
@@ -155,6 +161,22 @@ export function TodayScreen({
     </Tile>
   );
 
+  /** The "Decks" row's button. The loading screen holds the row's place with the same one. */
+  const newDeckLink = (
+    <Button
+      variant="plain"
+      icon={<Plus />}
+      // Its label, not its padding, ends on the tiles' edge.
+      className="-me-4"
+      disabled={load.state === "loading"}
+      onClick={() => {
+        newDeck.setOpen(true);
+      }}
+    >
+      {STRINGS.decks.newDeck}
+    </Button>
+  );
+
   let body;
   if (load.state === "loading") {
     // Shaped like the screen: the hero's slots, then two deck tiles (shown after 150 ms).
@@ -173,10 +195,30 @@ export function TodayScreen({
             </p>
           ),
           action: null,
+          // The streak and the map, held from the first frame in their own type and gaps. `h-28`
+          // is the map's height: seven days of 14 px, each with its 2 px gap (HeatmapCalendar).
+          side: (
+            <div aria-hidden="true" data-long-view="" className={LONG_VIEW}>
+              <div className="flex h-[1lh] items-center text-display">
+                {showSkeleton && <Skeleton className="h-[0.8em] w-32" />}
+              </div>
+              <div className="flex flex-col gap-2">
+                <div className="flex h-[1lh] items-center text-ui">
+                  {showSkeleton && <Skeleton className="h-[0.8em] w-24" />}
+                </div>
+                <div className="h-28">{showSkeleton && <Skeleton className="h-28 w-48" />}</div>
+              </div>
+            </div>
+          ),
         })}
         {showSkeleton && (
-          <div aria-hidden="true" className="@container">
-            <div className="grid grid-cols-1 gap-3 pt-16 @xl:grid-cols-2">
+          <div aria-hidden="true" className={DECKS}>
+            {/* The row itself, unseen: its height comes from its text and button. */}
+            <div className={`${DECKS_ROW} invisible`}>
+              <span className="text-section-title">{STRINGS.decks.heading}</span>
+              {newDeckLink}
+            </div>
+            <div className={DECK_TILES}>
               <Skeleton className="h-44 rounded-xl" />
               <Skeleton className="h-44 rounded-xl" />
             </div>
@@ -283,7 +325,7 @@ export function TodayScreen({
             </Button>
           ),
           side: longView && (
-            <div className="flex min-w-0 flex-col gap-3">
+            <div data-long-view="" className={LONG_VIEW}>
               {load.streak > 0 && (
                 <p className="flex flex-wrap items-baseline gap-x-2">
                   <span className="text-display text-label tabular-nums">
@@ -307,30 +349,15 @@ export function TodayScreen({
           ),
         })}
 
-        <section aria-labelledby="today-decks" className="@container flex flex-col gap-4">
-          <div
-            data-enter="2"
-            className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2"
-          >
+        <section aria-labelledby="today-decks" className={DECKS}>
+          <div data-enter="2" className={DECKS_ROW}>
             <h2 id="today-decks" className="text-section-title text-label">
               {STRINGS.decks.heading}
             </h2>
-            <Button
-              variant="plain"
-              icon={<Plus />}
-              onClick={() => {
-                newDeck.setOpen(true);
-              }}
-            >
-              {STRINGS.decks.newDeck}
-            </Button>
+            {newDeckLink}
           </div>
           {decks.tiles.length > 0 && (
-            <ul
-              aria-label={STRINGS.decks.due}
-              data-enter="3"
-              className="grid grid-cols-1 gap-3 @xl:grid-cols-2"
-            >
+            <ul aria-label={STRINGS.decks.due} data-enter="3" className={DECK_TILES}>
               {decks.tiles.map((deck) => (
                 <DeckTile
                   key={deck.deckId}
