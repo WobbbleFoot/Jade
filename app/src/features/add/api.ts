@@ -81,6 +81,7 @@ interface Base {
   decks: Deck[];
   tags: string[];
   addToCurrent: boolean;
+  /** The current deck, or the one suggested for this window. */
   curDeck: DeckId | null;
   /** The deck the window was opened for ("Add Cards" on a deck), if it is one notes can go to. */
   target: DeckId | null;
@@ -151,13 +152,17 @@ async function loadBase(api: AddApi): Promise<Result<Base>> {
   if (nts.status === "error") return nts;
   if (decks.status === "error") return decks;
   const normal = decks.data.filter((d) => "normal" in d.kind);
+  const asked = opened.status === "ok" ? opened.data : null;
+  const forDeck = normal.find((d) => d.id === asked?.deck)?.id ?? null;
   const data: Base = {
     notetypes: nts.data,
     decks: normal,
     tags: tags.status === "ok" ? tags.data.map((t) => t.name) : [],
     addToCurrent: prefs.status === "ok" ? prefs.data.addToCurrentDeck : true,
-    curDeck: cur.status === "ok" ? num(cur.data) : null,
-    target: opened.status === "ok" ? (normal.find((d) => d.id === opened.data)?.id ?? null) : null,
+    // A deck only suggested (a plain Add on its page) stands in for the current one, as in Anki,
+    // where opening a deck makes it current.
+    curDeck: (asked?.suggested ? forDeck : null) ?? (cur.status === "ok" ? num(cur.data) : null),
+    target: asked?.suggested ? null : forDeck,
     curNotetype: curNt.status === "ok" ? num(curNt.data) : null,
     lastDecks: last.status === "ok" ? record(last.data) : {},
     stickyMemory: stickyCfg.status === "ok" ? stickyRecord(stickyCfg.data) : {},

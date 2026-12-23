@@ -24,7 +24,11 @@ describe("window actions (WIRE-DECKOPTIONS)", () => {
     expect(bus.handles("openDeckOptions")).toBe(true);
     expect(bus.dispatch("openDeckOptions", "program")).toBe(true);
     await vi.waitFor(() => {
-      expect(windowsOpen).toHaveBeenCalledWith({ window: "deckOptions", deck: null });
+      expect(windowsOpen).toHaveBeenCalledWith({
+        window: "deckOptions",
+        deck: null,
+        suggested: false,
+      });
     });
     off();
   });
@@ -41,7 +45,11 @@ describe("window actions (WIRE-DECKOPTIONS)", () => {
       new KeyboardEvent("keydown", { key: "o", code: "KeyO", bubbles: true, cancelable: true }),
     );
     await vi.waitFor(() => {
-      expect(windowsOpen).toHaveBeenCalledWith({ window: "deckOptions", deck: null });
+      expect(windowsOpen).toHaveBeenCalledWith({
+        window: "deckOptions",
+        deck: null,
+        suggested: false,
+      });
     });
     off();
   });
@@ -51,6 +59,8 @@ describe("window actions (WIRE-DECKOPTIONS)", () => {
     const windowsOpen = vi.fn(handlers.windowsOpen);
     mockCommands({ ...handlers, windowsOpen });
     await openWindow("add", 7);
-    expect(windowsOpen).toHaveBeenCalledWith({ window: "add", deck: 7 });
+    expect(windowsOpen).toHaveBeenLastCalledWith({ window: "add", deck: 7, suggested: false });
+    await openWindow("add", 7, true);
+    expect(windowsOpen).toHaveBeenLastCalledWith({ window: "add", deck: 7, suggested: true });
   });
 });

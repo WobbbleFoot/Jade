@@ -86,7 +86,7 @@ async function mount({ cards, scope, current = STUDIED, windowsOpen = () => null
       await waitFor(() => {
         expect(open).toHaveBeenCalled();
       });
-      expect(open.mock.calls).toEqual([[{ window: "deckOptions", deck }]]);
+      expect(open.mock.calls).toEqual([[{ window: "deckOptions", deck, suggested: false }]]);
       expect(setCurrent).not.toHaveBeenCalled();
     },
     expectNoneOpened: () => {

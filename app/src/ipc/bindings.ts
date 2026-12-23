@@ -379,10 +379,10 @@ export const commands = {
 	syncFullSyncSummary: (options?: InvokeOptions) => typedError<FullSyncSummary, AppError>(__TAURI_INVOKE("sync_full_sync_summary", undefined, options)),
 	/**
 	 *  Opens the window, or focuses it (unminimising and showing it) if it is already open. `deck` is
-	 *  the deck it is opened for (Add, Deck Options), if one was named: its page reads it with
-	 *  `windows_target`, again at each `window_target_changed` event.
+	 *  the deck it is opened for (Add, Deck Options), if one was named, or only `suggested`: its page
+	 *  reads both with `windows_target`, again at each `window_target_changed` event.
 	 */
-	windowsOpen: (window: WindowKind, deck: DeckId | null, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_open", { window, deck }, options)),
+	windowsOpen: (window: WindowKind, deck: DeckId | null, suggested: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_open", { window, deck, suggested }, options)),
 	/**
 	 *  Sync on close (SYNC-CLOSE-BG-b): the main page asks to run its incremental close sync behind a
 	 *  hidden window (`background`), or to be shown again (a full sync started, or destroying failed).
@@ -400,7 +400,7 @@ export const commands = {
 	 *  The deck this window was last opened for (`windows_open`), or null when none was named. Listen
 	 *  for `window_target_changed` before the first call, so no change is missed.
 	 */
-	windowsTarget: (options?: InvokeOptions) => typedError<DeckId | null, AppError>(__TAURI_INVOKE("windows_target", undefined, options)),
+	windowsTarget: (options?: InvokeOptions) => typedError<WindowTarget | null, AppError>(__TAURI_INVOKE("windows_target", undefined, options)),
 };
 
 /** Events */
@@ -2371,6 +2371,16 @@ export type WindowKind = "main" | "add" | "browse" | "noteTypes" | "settings" | 
 /**  The About window: version, licence, source offer, credits, notices (P16.01). */
 "about";
 
+/**  The deck a window was opened for (CCR-WINDOW-TARGET-2). */
+export type WindowTarget = {
+	deck: DeckId,
+	/**
+	 *  Only the deck the user was looking at (a plain Add on a deck's page), not one they asked
+	 *  for: it stands in for the current deck, and nothing typed moves to it.
+	 */
+	suggested: boolean,
+};
+
 /**
  *  An open window was opened again and should read what to show (`windows_target`), OPTIONS-WINDOW
  *  b. Sent to that window only.
@@ -2588,10 +2598,10 @@ export type MockCommandHandlers = {
     syncRegister: (args: { serverUrl: string; username: string; password: string }) => null | Promise<null>,
     syncWhoami: () => SyncIdentity | null | Promise<SyncIdentity | null>,
     syncFullSyncSummary: () => FullSyncSummary | Promise<FullSyncSummary>,
-    windowsOpen: (args: { window: WindowKind; deck: DeckId | null }) => null | Promise<null>,
+    windowsOpen: (args: { window: WindowKind; deck: DeckId | null; suggested: boolean }) => null | Promise<null>,
     windowsCloseSyncBackground: (args: { background: boolean }) => boolean | Promise<boolean>,
     windowsCancelQuit: () => null | Promise<null>,
-    windowsTarget: () => DeckId | null | Promise<DeckId | null>,
+    windowsTarget: () => WindowTarget | null | Promise<WindowTarget | null>,
 };
 
 /**

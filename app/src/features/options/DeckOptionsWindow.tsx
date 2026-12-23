@@ -28,8 +28,8 @@ async function targetDeck(): Promise<DeckId | null> {
   try {
     const target = await commands.windowsTarget();
     if (target.status === "error" || target.data === null) return null;
-    const deck = await commands.decksGet(target.data);
-    return deck.status === "ok" && deck.data ? target.data : null;
+    const deck = await commands.decksGet(target.data.deck);
+    return deck.status === "ok" && deck.data ? target.data.deck : null;
   } catch {
     return null;
   }

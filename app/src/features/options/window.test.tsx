@@ -63,9 +63,11 @@ const closed = () =>
   waitFor(() => {
     expect(win.closed).toBe(true);
   });
+/** What `windowsTarget` answers for a window opened for `deck`. */
+const named = (deck: DeckId | null) => ok(deck === null ? null : { deck, suggested: false });
 /** The window is asked for again, for `deck`. */
 const openFor = async (deck: DeckId | null) => {
-  vi.spyOn(commands, "windowsTarget").mockResolvedValue(ok(deck));
+  vi.spyOn(commands, "windowsTarget").mockResolvedValue(named(deck));
   act(() => {
     win.emit("window_target_changed");
   });
@@ -281,12 +283,12 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
   };
 
   it("shows the deck it was opened for, else the current deck", async () => {
-    vi.spyOn(commands, "windowsTarget").mockResolvedValue(ok(B));
+    vi.spyOn(commands, "windowsTarget").mockResolvedValue(named(B));
     await openWindow("Biology");
   });
 
   it.each([
-    ["is gone", () => vi.spyOn(commands, "windowsTarget").mockResolvedValue(ok(999))],
+    ["is gone", () => vi.spyOn(commands, "windowsTarget").mockResolvedValue(named(999))],
     ["can't be asked for", () => vi.spyOn(commands, "windowsTarget").mockResolvedValue(failed)],
     [
       "can't be asked for (thrown)",
@@ -295,7 +297,7 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
     [
       "can't be read",
       () => {
-        vi.spyOn(commands, "windowsTarget").mockResolvedValue(ok(B));
+        vi.spyOn(commands, "windowsTarget").mockResolvedValue(named(B));
         const real = commands.decksGet;
         vi.spyOn(commands, "decksGet").mockImplementation((id) =>
           id === B ? Promise.resolve(failed) : real(id),
@@ -424,10 +426,10 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
       });
       return real(event, handler);
     };
-    const target = vi.spyOn(commands, "windowsTarget").mockResolvedValue(ok(A));
+    const target = vi.spyOn(commands, "windowsTarget").mockResolvedValue(named(A));
     renderThemed(<DeckOptionsWindow />);
     await settle();
-    target.mockResolvedValue(ok(B));
+    target.mockResolvedValue(named(B));
     act(() => {
       listening();
     });
@@ -440,7 +442,7 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
       await new Promise<void>((resolve) => {
         first = resolve;
       });
-      return ok(A);
+      return named(A);
     });
     renderThemed(<DeckOptionsWindow />);
     await settle();

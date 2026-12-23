@@ -43,19 +43,24 @@ export function useStudyDeck(
   };
 }
 
+/** Opens Add for `id` at once; `failed` is said when no window opens. See `openWindow`. */
+export function openAddFor(id: DeckId, failed: string, suggested = false): void {
+  openWindow("add", id, suggested).catch(() => {
+    toast.show({ title: failed, kind: "error" });
+  });
+}
+
 /**
- * "Add Cards" on a deck: Add opens for it. The deck is made current first, so a plain Add later
- * goes to it too; Add opens for it even when that fails. `failed` is said when no window opens.
+ * "Add Cards" on a deck: Add opens for it. The deck is made current too, so a plain Add later goes
+ * to it as well. Never waited for: a sync or an export can hold the collection for a minute.
  */
-export async function addCardsTo(
+export function addCardsTo(
   api: Pick<HomeApi, "decksSetCurrent">,
   id: DeckId,
   failed: string,
-): Promise<void> {
-  await api.decksSetCurrent(id).catch(() => null);
-  await openWindow("add", id).catch(() => {
-    toast.show({ title: failed, kind: "error" });
-  });
+): void {
+  openAddFor(id, failed);
+  void api.decksSetCurrent(id).catch(() => null);
 }
 
 /**
