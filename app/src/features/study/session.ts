@@ -27,6 +27,7 @@ import type {
   Rating,
   RenderedCard,
 } from "../../ipc/bindings";
+import { hasTypeBox } from "../../card-frame/protocol";
 import { AnswerTimer } from "./answer-timer";
 import { chosenAnswer, type CustomizedStates } from "./custom-scheduling/runner";
 import { markAnswer } from "./perf";
@@ -55,10 +56,6 @@ export interface TypedAnswer {
   html: string;
   tokens: DiffToken[];
 }
-
-/** The question has a type-in box (the core's `<input id="typeans">`, STUDY-WIRE). */
-export const hasTypeBox = (card: RenderedCard): boolean =>
-  card.questionHtml.includes('id="typeans"');
 
 /** The answer has a place for the comparison (the core's `<code id="typeans" data-expected=…>`). */
 const hasComparison = (card: RenderedCard): boolean =>
@@ -304,7 +301,7 @@ export class StudySession {
       let typedAnswer: StudySnapshot["typedAnswer"] = null;
       if (this.snapshot.phase === "answer" && hasComparison(cur.rendered)) {
         typedAnswer = await this.compare(cur.rendered);
-        if (gone() || this.snapshot.phase !== "answer") return;
+        if (gone() || this.getSnapshot().phase !== "answer") return;
       }
       const now = this.snapshot;
       if (!now.current) return;

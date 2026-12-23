@@ -18,6 +18,7 @@ import {
   type FrameToHost,
   type HostToFrame,
   type RenderPayload,
+  hasTypeBox,
   parseFrameMessage,
   sanitizeCardColors,
 } from "./protocol";
@@ -418,8 +419,8 @@ export function CardFrame({
     const colors = appCardColors();
     if (colors) payload.colors = colors;
     if (lookOnly) payload.lookOnly = true;
-    // Only a question has a box to keep (STUDY-WIRE).
-    if (sameSide && s === "question") payload.keepTyped = true;
+    // Only a question with a box has something to keep (STUDY-WIRE).
+    if (sameSide && s === "question" && hasTypeBox(c)) payload.keepTyped = true;
     iframe.current?.contentWindow?.postMessage({ v: 1, type: "render", payload }, "*");
   }, [booted, rendering]);
 

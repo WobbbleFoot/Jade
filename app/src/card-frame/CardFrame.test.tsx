@@ -210,7 +210,10 @@ describe("CardFrame", () => {
   // STUDY-WIRE A2: the filled-in answer comes beside the card, so the card's identity (and with it
   // the frame's "is this still the same card") never changes at the reveal.
   describe("type in the answer (STUDY-WIRE)", () => {
-    type Sent = { type: string; payload?: RenderPayload };
+    interface Sent {
+      type: string;
+      payload?: RenderPayload;
+    }
     const renders = (sent: { mock: { calls: unknown[][] } }) =>
       sent.mock.calls
         .map((c) => c[0] as Sent)
@@ -243,17 +246,39 @@ describe("CardFrame", () => {
     });
 
     it("tells the frame to keep the typed text only for the same card and side", () => {
+      const typed = { ...card, questionHtml: '<div>Q</div><input id="typeans">' };
+      const same = { side: "question", platform: "mac", autoplay: false } as const;
+      const { sent, fromFrame, rerender } = mount({ card: typed, autoplay: false });
+      const keep = () => renders(sent).at(-1)?.keepTyped;
+      fromFrame({ v: 1, type: "ready" });
+      expect(keep()).toBeUndefined();
+      rerender(<CardFrame card={typed} theme="dark" {...same} />);
+      expect(keep()).toBe(true);
+      rerender(<CardFrame card={{ ...typed }} theme="dark" fontScale={1.5} {...same} />);
+      expect(keep()).toBe(true);
+      const edited = { ...typed, questionHtml: '<div>Q2</div><input id="typeans">' };
+      rerender(<CardFrame card={edited} theme="dark" fontScale={1.5} {...same} />);
+      expect(keep()).toBeUndefined();
+    });
+
+    it("sends an ordinary card exactly what it always did", () => {
       const { sent, fromFrame, rerender } = mount({ autoplay: false });
       fromFrame({ v: 1, type: "ready" });
-      expect(renders(sent).at(-1)?.keepTyped).toBeUndefined();
-      const same = { side: "question", platform: "mac", autoplay: false } as const;
-      rerender(<CardFrame card={card} theme="dark" {...same} />);
-      expect(renders(sent).at(-1)?.keepTyped).toBe(true);
-      rerender(<CardFrame card={{ ...card }} theme="dark" fontScale={1.5} {...same} />);
-      expect(renders(sent).at(-1)?.keepTyped).toBe(true);
-      const edited = { ...card, questionHtml: "<div>Q2</div>" };
-      rerender(<CardFrame card={edited} theme="dark" fontScale={1.5} {...same} />);
-      expect(renders(sent).at(-1)?.keepTyped).toBeUndefined();
+      rerender(
+        <CardFrame card={card} side="question" theme="dark" platform="mac" autoplay={false} />,
+      );
+      rerender(
+        <CardFrame card={card} side="answer" theme="dark" platform="mac" autoplay={false} />,
+      );
+      expect(renders(sent)).toHaveLength(3);
+      const known = "html css side ord theme platform fontScale avTags autoplay mediaBase seq";
+      for (const p of renders(sent))
+        expect(
+          Object.keys(p)
+            .filter((k) => k !== "colors" && k !== "lookOnly")
+            .sort(),
+        ).toEqual(known.split(" ").sort());
+      expect(renders(sent).at(-1)?.html).toBe(card.answerHtml);
     });
 
     it("focusTypeBox moves focus to the frame, then asks it to focus the box", () => {

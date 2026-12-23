@@ -544,7 +544,8 @@ describe("typed comparison style (STUDY-WIRE)", () => {
       css: ".typeBad { background: rgb(1, 2, 3); }",
       html: '<span class="typeBad">b</span>',
     });
-    const el = document.querySelector(".typeBad") as Element;
+    const el = document.querySelector(".typeBad");
+    if (!el) throw new Error("no comparison");
     expect(getComputedStyle(el).backgroundColor).toBe("rgb(1, 2, 3)");
     expect(/<style>([\s\S]*?)<\/style>/.exec(frameHtml)?.[1]).not.toContain("!important");
   });

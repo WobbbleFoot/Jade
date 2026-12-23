@@ -57,7 +57,10 @@ for (const click of [false, true])
   for (const variant of ["frame", "host+frame"] as const)
     test(`${variant}, host clicked first: ${String(click)}`, async ({ page, browserName }) => {
       const seen = await probe(page, variant, click, "allow-scripts");
-      console.warn(`[probe] ${browserName} ${variant} click=${String(click)}`, JSON.stringify(seen));
+      console.warn(
+        `[probe] ${browserName} ${variant} click=${String(click)}`,
+        JSON.stringify(seen),
+      );
       // Only the design's own path must hold; the others are recorded.
       if (variant === "host+frame") expect(seen.value).toBe("a 3");
     });

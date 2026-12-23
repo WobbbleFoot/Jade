@@ -7,7 +7,7 @@
  * other due cards, kind "learning", with learning-step intervals); other ratings remove it from
  * today's queue. Counts follow the queue, so the reviewer's counts and underline are realistic.
  */
-import type { Card, Note, QueuedCard, QueueCounts, RenderedCard } from "../../bindings";
+import type { Card, DiffToken, Note, QueuedCard, QueueCounts, RenderedCard } from "../../bindings";
 import { baseHandlers, fail, type MockStore, op } from "../base";
 import { NOW_SECS, statesFor, TODAY } from "../fixtures";
 import type { Scenario } from "./types";
@@ -191,11 +191,143 @@ function addLongQueue(store: MockStore): void {
   });
 }
 
+const TYPE_DECK = 1008;
+const TYPE_NOTE = 1_790_000_950_000;
+const TYPE_INPUT =
+  '<input type="text" id="typeans" autocomplete="off" autocapitalize="off" spellcheck="false">';
+/**
+ * `?typeAnswer=1`: front, expected answer and the back template's shape. `stock` is the built-in
+ * "Basic (type in the answer)"; `imported` is the usual shared-deck back, `{{FrontSide}}`, a rule
+ * and `{{type:nc:Back}}`. The last card is ordinary.
+ */
+const TYPE_CARDS: [front: string, back: string, shape: "stock" | "imported" | "plain"][] = [
+  ["dog", "perro", "stock"],
+  ["tomorrow", "mañana", "imported"],
+  ["butterfly", "mariposa", "stock"],
+  ["house", "casa", "plain"],
+];
+
+const escapeText = (s: string): string =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function renderTypeCard([front, back, shape]: (typeof TYPE_CARDS)[number]) {
+  if (shape === "plain")
+    return { questionHtml: front, answerHtml: `${front}<hr id="answer">${back}` };
+  const nc = shape === "imported" ? " data-nc" : "";
+  const place = `<code id="typeans" data-expected="${escapeText(back)}"${nc}></code>`;
+  return {
+    questionHtml: `${front}\n\n${TYPE_INPUT}`,
+    answerHtml: `${front}\n\n<hr id="answer">\n\n${place}`,
+  };
+}
+
+/** `?typeAnswer=1`: adds a "Typing" deck (three typed cards, one ordinary) and makes it current. */
+function addTypeDeck(store: MockStore): void {
+  const basic = store.notetypes.find((n) => n.name === "Basic");
+  const deck = store.decks.find((d) => d.id === 1004);
+  const newCard = store.cards.find((c) => c.queue === "new");
+  if (!basic || !deck || !newCard) return;
+  store.decks.push({ ...structuredClone(deck), id: TYPE_DECK, name: "Typing" });
+  TYPE_CARDS.forEach(([front, back], k) => {
+    const noteId = TYPE_NOTE + k * 10;
+    store.notes.push({
+      id: noteId,
+      guid: `typeAnswer${String(k)}`,
+      notetypeId: basic.id,
+      mtime: NOW_SECS,
+      usn: -1,
+      tags: [],
+      fields: [front, back],
+      sortField: front,
+      checksum: null,
+    });
+    store.cards.push({
+      ...structuredClone(newCard),
+      id: noteId + 1,
+      noteId,
+      deckId: TYPE_DECK,
+      templateIdx: 0,
+      due: 1000 + k,
+      flags: 0,
+    });
+  });
+  store.currentDeckId = TYPE_DECK;
+}
+
+const unmark = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "");
+
+/**
+ * Stands in for the core's `render_typed_answer` (the real rules and their tests are in
+ * `crates/core/src/template/typeanswer.rs`): a longest-common-subsequence diff in the reference's
+ * markup, enough to show right, wrong and missing letters.
+ */
+export function mockTypedAnswer(
+  answerHtml: string,
+  typed: string,
+): { html: string; tokens: DiffToken[] } {
+  const place = /<code id="typeans" data-expected="([^"]*)"( data-nc)?><\/code>/.exec(answerHtml);
+  if (!place) return { html: answerHtml, tokens: [] };
+  const expected = (place[1] ?? "")
+    .replace(/&quot;/g, '"')
+    .replace(/&gt;/g, ">")
+    .replace(/&lt;/g, "<")
+    .replace(/&amp;/g, "&");
+  const fold = place[2] ? unmark : (s: string) => s;
+  const a = Array.from(fold(typed));
+  const shown = Array.from(expected);
+  const b = shown.map(fold);
+  const fill = (inner: string) =>
+    answerHtml.replace(place[0], () => `<code id="typeans">${inner}</code>`);
+  const span = (cls: string, text: string) =>
+    text && `<span class="${cls}">${escapeText(text)}</span>`;
+  if (typed === "") return { html: fill(escapeText(expected)), tokens: [{ missed: expected }] };
+  if (a.join("") === b.join(""))
+    return { html: fill(span("typeGood", expected)), tokens: [{ good: expected }] };
+  const common = (i: number, j: number): number =>
+    i === a.length || j === b.length
+      ? 0
+      : a[i] === b[j]
+        ? 1 + common(i + 1, j + 1)
+        : Math.max(common(i + 1, j), common(i, j + 1));
+  const tokens: DiffToken[] = [];
+  let typedLine = "";
+  let expectedLine = "";
+  for (let i = 0, j = 0; i < a.length || j < b.length;) {
+    let good = "";
+    while (i < a.length && j < b.length && a[i] === b[j]) {
+      good += shown[j] ?? "";
+      i += 1;
+      j += 1;
+    }
+    let bad = "";
+    let missed = "";
+    while ((i < a.length || j < b.length) && !(a[i] === b[j] && i < a.length)) {
+      if (i < a.length && (j === b.length || common(i + 1, j) >= common(i, j + 1))) {
+        bad += a[i] ?? "";
+        i += 1;
+      } else {
+        missed += shown[j] ?? "";
+        j += 1;
+      }
+    }
+    if (good) tokens.push({ good });
+    if (bad) tokens.push({ bad });
+    if (missed) tokens.push({ missed });
+    const dashes = bad ? "" : "-".repeat(Array.from(missed).length);
+    typedLine += span("typeGood", good) + span("typeBad", bad) + span("typeMissed", dashes);
+    expectedLine += span("typeGood", good) + span("typeMissed", missed);
+  }
+  const arrow = '<br><span id="typearrow">&darr;</span><br>';
+  return { html: fill(`${typedLine}${arrow}${expectedLine}`), tokens };
+}
+
 export const studyScenario: Scenario = (store) => {
   const search = "location" in globalThis ? globalThis.location.search : "";
   const io = search.includes("io=1");
   if (io) addIoDeck(store);
   if (new URLSearchParams(search).get("studyQueue") === "long") addLongQueue(store);
+  const typing = search.includes("typeAnswer=1");
+  if (typing) addTypeDeck(store);
   const base = baseHandlers(store);
   /** Cards answered Again this session, with the second they are due again, sorted by due. */
   let learning: { id: number; due: number }[] = [];
@@ -246,6 +378,15 @@ export const studyScenario: Scenario = (store) => {
         if (card?.noteId !== IO_NOTE) return base.renderCard(args);
         const nt = store.notetypes.find((n) => n.id === IO_NOTETYPE);
         return ioCard(card.templateIdx, nt?.config.css ?? "");
+      },
+    }),
+    ...(typing && {
+      renderCard: (args: Parameters<typeof base.renderCard>[0]) => {
+        const card = store.cards.find((c) => c.id === args.cardId);
+        const note = store.notes.find((n) => n.id === card?.noteId);
+        const typed = TYPE_CARDS.find(([front]) => front === note?.fields[0]);
+        const plain = base.renderCard(args) as RenderedCard;
+        return typed && card?.deckId === TYPE_DECK ? { ...plain, ...renderTypeCard(typed) } : plain;
       },
     }),
     studyQueuedCards: ({ fetchLimit }) => {

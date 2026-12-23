@@ -26,7 +26,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { CardPlatform } from "../../card-frame/protocol";
+import { type CardPlatform, hasTypeBox } from "../../card-frame/protocol";
 import type * as FrameProbe from "../../design/frame-probe";
 import { CardFrame, type CardFrameHandle, sameRenderedCard } from "../../card-frame/CardFrame";
 import type { TtsEngine } from "../../card-frame/tts";
@@ -73,7 +73,7 @@ import {
 } from "./keys";
 import { markNextShown } from "./perf";
 import { RATING_FILL } from "./rating-fill";
-import { hasTypeBox, type SlotIndex, type StudySession, type StudySnapshot } from "./session";
+import type { SlotIndex, StudySession, StudySnapshot } from "./session";
 import { STUDY_STRINGS } from "./strings";
 
 const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
@@ -285,6 +285,11 @@ function useCardProbe(
   );
   return fade;
 }
+
+/** A dialog, sheet, alert or the palette, until it starts to close (Base UI's `data-closed`). */
+const OPEN_LAYER = ["dialog", "alertdialog"]
+  .map((role) => `[role="${role}"]:not([data-closed])`)
+  .join();
 
 type SlotRole = "active" | "next" | "outgoing";
 
@@ -677,19 +682,38 @@ function CardStage({
       host.style.height = showing ? `${String(reported.current[snap.active] ?? height)}px` : "";
   });
   // STUDY-WIRE: a question with a type-in box gets the keyboard once it is drawn, one time per
-  // card, unless the user is on something else (a sheet, a menu, another control).
-  const wantsTyping =
-    snap.phase === "question" && showing && activeCard !== undefined && hasTypeBox(activeCard);
+  // card, unless the user is on another control. While a sheet or the palette is open (the palette
+  // that ran Study Now may still hold the focus) it waits: closing moves the focus, then it looks
+  // again, after the event, when the focus has landed.
+  const wantsTyping = snap.phase === "question" && showing && hasTypeBox(activeCard);
   const typingAsked = useRef(-1);
   useEffect(() => {
-    if (!wantsTyping || typingAsked.current === snap.shownSeq) return;
-    typingAsked.current = snap.shownSeq;
-    const at = document.activeElement;
-    const free =
-      focusIsLost() ||
-      at?.closest("[data-answer-bar]") ||
-      hostRef.current?.closest("[data-screen-scroller]")?.contains(at);
-    if (free && !sheetOpen && !modalOpen()) frameRef.current?.focusTypeBox();
+    if (!wantsTyping || sheetOpen || typingAsked.current === snap.shownSeq) return;
+    const listening = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      if (document.querySelector(OPEN_LAYER)) return;
+      listening.abort();
+      typingAsked.current = snap.shownSeq;
+      const at = document.activeElement;
+      const free =
+        focusIsLost() ||
+        at?.closest("[data-answer-bar]") != null ||
+        hostRef.current?.closest("[data-screen-scroller]")?.contains(at);
+      if (free) frameRef.current?.focusTypeBox();
+    };
+    const later = () => {
+      clearTimeout(timer);
+      timer = setTimeout(look);
+    };
+    const { signal } = listening;
+    document.addEventListener("focusin", later, { signal });
+    document.addEventListener("focusout", later, { signal });
+    look();
+    return () => {
+      listening.abort();
+      clearTimeout(timer);
+    };
   }, [wantsTyping, snap.shownSeq, sheetOpen, frameRef, hostRef]);
 
   return (

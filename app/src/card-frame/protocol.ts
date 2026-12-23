@@ -60,6 +60,10 @@ export interface RenderPayload {
   keepTyped?: boolean;
 }
 
+/** The question has a type-in box: the core writes `<input id="typeans">` (STUDY-WIRE). */
+export const hasTypeBox = (card: { questionHtml: string }): boolean =>
+  card.questionHtml.includes('id="typeans"');
+
 export type HostToFrame =
   | { v: 1; type: "render"; payload: RenderPayload }
   | { v: 1; type: "audio:replay" }

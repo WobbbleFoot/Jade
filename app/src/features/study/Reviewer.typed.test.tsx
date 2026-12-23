@@ -107,14 +107,23 @@ describe("type in the answer (STUDY-WIRE)", () => {
   it.each([
     ["Show Answer", () => fireEvent.click(showAnswer())],
     ["Space on the page", () => fireEvent.keyDown(document.body, { key: " " })],
-    ["the Study menu", (bus: Bus) => act(() => void bus.dispatch("showAnswer", "menu"))],
+    [
+      "the Study menu",
+      (bus: Bus) => {
+        act(() => {
+          bus.dispatch("showAnswer", "menu");
+        });
+      },
+    ],
   ])("%s reads the box too", async (_name, reveal) => {
     const t = await mount();
     typeIn(frameOf("active").win, "perro");
     reveal(t.bus);
     await flush();
     expect(t.compared.map((c) => c.typed)).toEqual(["perro"]);
-    expect(status()).toHaveTextContent(/^Answer shown\. You typed perro\. The answer is Answer 1\.$/);
+    expect(status()).toHaveTextContent(
+      /^Answer shown\. You typed perro\. The answer is Answer 1\.$/,
+    );
   });
 
   it("an empty box says only the answer", async () => {
@@ -199,7 +208,39 @@ describe("type in the answer (STUDY-WIRE)", () => {
       expect(t.active().focusAsked()).toBe(0);
     });
 
-    it("not from under an open dialog", async () => {
+    // The palette that ran "Study Now", or the time-limit sheet, may still have the focus when the
+    // card is drawn: the box waits for it to close, and then for focus to come back here.
+    it.each([
+      ["dialog", {}],
+      ["dialog", { "data-command-palette": "" }],
+      ["alertdialog", {}],
+    ])("not from under an open %s %o, but once it has closed", async (role, attrs) => {
+      const dialog = document.createElement("div");
+      const inside = document.createElement("button");
+      dialog.append(inside);
+      dialog.setAttribute("role", role);
+      for (const [k, v] of Object.entries(attrs)) dialog.setAttribute(k, v);
+      const t = await mount({
+        before: () => {
+          document.body.append(dialog);
+          inside.focus();
+        },
+      });
+      expect(inside).toHaveFocus();
+      expect(t.active().focusAsked()).toBe(0);
+      // Closing: it plays its exit while focus is already back in the reviewer.
+      dialog.setAttribute("data-closed", "");
+      act(() => {
+        showAnswer().focus();
+      });
+      await vi.waitFor(() => {
+        expect(t.active().focusAsked()).toBe(1);
+      });
+      expect(document.activeElement).toBe(frameOf("active").el);
+      dialog.remove();
+    });
+
+    it("a card revealed while a dialog had the focus is left alone afterwards", async () => {
       const dialog = document.createElement("div");
       dialog.setAttribute("role", "dialog");
       const t = await mount({
@@ -207,8 +248,17 @@ describe("type in the answer (STUDY-WIRE)", () => {
           document.body.append(dialog);
         },
       });
+      act(() => {
+        t.session.reveal();
+      });
+      await flush();
       dialog.remove();
+      act(() => {
+        good().focus();
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
       expect(t.active().focusAsked()).toBe(0);
+      expect(good()).toHaveFocus();
     });
 
     it("never for a card without a box: the page keeps the focus and the keys", async () => {
