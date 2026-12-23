@@ -61,6 +61,7 @@ const isTag = (v: unknown): v is string | null =>
   v === null || (typeof v === "string" && /^[a-z][a-z0-9]*$/.test(v));
 const isWs = (v: unknown): v is string => typeof v === "string" && isWhitespace(v);
 const isDepth = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
+const isRun = (v: unknown): v is number => v === 0 || v === 1;
 
 // An element with a carrier is the editor's own: what it shows is never read back as stored.
 const htmlAttrsSpec = (type: string) => ({
@@ -349,6 +350,12 @@ function elementMark(name: string, tags: readonly string[], fallbackTag: string)
         default: 0,
         rendered: false,
         parseHTML: (el: HTMLElement): number => carried(el, name, "depth", isDepth) ?? 0,
+      },
+      // Keeps the mark apart from an identical neighbour's (see `markFor` in parse.ts).
+      run: {
+        default: 0,
+        rendered: false,
+        parseHTML: (el: HTMLElement): number => carried(el, name, "run", isRun) ?? 0,
       },
     }),
     // A link is only a link with a target; the carrier rule covers the editor's own links.

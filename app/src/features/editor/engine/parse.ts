@@ -70,11 +70,18 @@ function textTokens(text: string, marks: JsonMark[]): JSONContent[] {
   return out;
 }
 
-/** `depth` = source nesting depth, used by the serializer to break nesting ties. */
-function markFor(el: Element, depth: number): JsonMark | null {
+/**
+ * `depth` = source nesting depth, used by the serializer to break nesting ties. `run` tells the
+ * element from an identical one that ends right before it (`before`, the last inline node so far):
+ * 0, or 1 next to a 0. Without it `<kbd>Ctrl</kbd><kbd>C</kbd>` would be one mark over `CtrlC`.
+ */
+function markFor(el: Element, depth: number, before: JSONContent | undefined): JsonMark | null {
   const type = MARK_FOR_TAG[el.localName];
   if (type === undefined) return null;
-  return { type, attrs: { tag: el.localName, htmlAttrs: attrsOf(el), depth } };
+  const mark = { type, attrs: { tag: el.localName, htmlAttrs: attrsOf(el), depth, run: 0 } };
+  const twin = before?.marks?.find((m) => m.attrs?.["depth"] === depth && sameMark(m, mark));
+  if (twin?.attrs?.["run"] === 0) mark.attrs.run = 1;
+  return mark;
 }
 
 function sameMark(a: JsonMark, b: JsonMark): boolean {
@@ -82,9 +89,12 @@ function sameMark(a: JsonMark, b: JsonMark): boolean {
   return a.type === b.type && key(a) === key(b);
 }
 
-/** Converts inline DOM nodes (no block elements among them) to inline JSON nodes. */
-function parseInline(nodes: readonly Node[], marks: JsonMark[]): JSONContent[] {
-  const out: JSONContent[] = [];
+/** Converts inline DOM nodes (no block elements among them) to inline JSON nodes, added to `out`. */
+function parseInline(
+  nodes: readonly Node[],
+  marks: JsonMark[],
+  out: JSONContent[] = [],
+): JSONContent[] {
   for (const node of nodes) {
     if (node.nodeType === TEXT_NODE) {
       const text = node.nodeValue ?? "";
@@ -105,14 +115,14 @@ function parseInline(nodes: readonly Node[], marks: JsonMark[]): JSONContent[] {
       out.push(withMarks({ type: "image", attrs: { htmlAttrs: attrsOf(el) } }, marks));
       continue;
     }
-    const mark = markFor(el, marks.length);
+    const mark = markFor(el, marks.length, out.at(-1));
     // Empty or block-holding formatting elements can't be marks: keep them verbatim.
     if (mark === null || el.childNodes.length === 0 || hasBlockDescendant(el)) {
       out.push(rawInline(el.outerHTML, marks));
       continue;
     }
     const inner = marks.some((m) => sameMark(m, mark)) ? marks : [...marks, mark];
-    out.push(...parseInline(Array.from(el.childNodes), inner));
+    parseInline(Array.from(el.childNodes), inner, out);
   }
   return out;
 }
