@@ -10,7 +10,7 @@ use crate::error::Result;
 use crate::ids::{DeckId, NoteId, NotetypeId, Usn};
 use crate::ops::{Op, OpOutput};
 use crate::progress::JobContext;
-use crate::time::TimestampSecs;
+use crate::time::{TimestampMillis, TimestampSecs};
 
 /// Anki's field/template `config.id` (proto `NoteFieldConfig.id` tag 9, `CardTemplateConfig.id`
 /// tag 8): a random full-range `i64` (rslib/src/notetype/fields.rs:41, templates.rs:96). Our IPC
@@ -199,6 +199,8 @@ pub struct NotetypeNameIdUse {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeNotetypeRequest {
+    /// `schema_modified()` when the mapping was made ([`NotetypeChangeDefaults::current_schema`]).
+    pub current_schema: TimestampMillis,
     pub note_ids: Vec<NoteId>,
     pub old_notetype_id: NotetypeId,
     pub new_notetype_id: NotetypeId,
@@ -212,9 +214,17 @@ pub struct ChangeNotetypeRequest {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NotetypeChangeDefaults {
+    /// The schema the mapping belongs to; send it back with the request.
+    pub current_schema: TimestampMillis,
     pub new_fields: Vec<Option<u32>>,
     /// `None` when either note type is cloze: card types can't be mapped then.
     pub new_templates: Option<Vec<Option<u32>>>,
+}
+
+/// The refusal of a copy or mapping loaded before a note type changed.
+fn notetype_changed() -> crate::error::AppError {
+    crate::error::AppError::conflict("a note type changed after it was loaded; load it again")
+        .with_details(serde_json::json!({ "code": "notetypeChanged" }))
 }
 
 mod check;
@@ -631,10 +641,7 @@ impl Collection {
             let mut notetype = notetype;
             let original = col.storage.get_notetype(notetype.id)?;
             if original.as_ref().is_some_and(|o| o.mtime != notetype.mtime) {
-                return Err(crate::error::AppError::conflict(
-                    "the note type changed after it was loaded; load it again",
-                )
-                .with_details(serde_json::json!({ "code": "notetypeChanged" })));
+                return Err(notetype_changed());
             }
             assign_config_ids(&mut notetype, original.as_ref());
             col.update_notetype_schema(&notetype, schema::SchemaSave::UserOp, &JobContext::none())
@@ -672,7 +679,10 @@ impl Collection {
         self.change_defaults_inner(old, new)
     }
 
-    /// Changes the note type of notes with field/template mapping.
+    /// Changes the note type of notes with field/template mapping. The mapping names positions, so
+    /// one made before the schema changed (`request.current_schema` isn't the stored stamp) is
+    /// refused with `Conflict` (`details.code = "notetypeChanged"`) before anything is written, as
+    /// in Anki (rslib/src/notetype/notetypechange.rs:216-219).
     pub fn change_notetype(&mut self, request: ChangeNotetypeRequest) -> Result<OpOutput<()>> {
         self.transact(Op::ChangeNotetype, |col| {
             col.change_notetype_inner(&request, SchemaSave::UserOp, &JobContext::none())

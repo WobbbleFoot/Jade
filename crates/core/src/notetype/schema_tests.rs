@@ -489,6 +489,7 @@ fn change_notetype_maps_fields_and_templates() {
 
     // A ← Back, B ← nothing (Front dropped), C ← nothing; T1 ← Card 2, T2 ← nothing.
     col.change_notetype(ChangeNotetypeRequest {
+        current_schema: col.schema_modified().unwrap(),
         note_ids: vec![nid],
         old_notetype_id: from,
         new_notetype_id: to,
@@ -517,6 +518,7 @@ fn change_notetype_rejects_notes_of_another_type() {
     let b = basic_reversed(&mut col);
     let nid = add(&mut col, b, &["x", "y"]);
     let err = col.change_notetype(ChangeNotetypeRequest {
+        current_schema: col.schema_modified().unwrap(),
         note_ids: vec![nid],
         old_notetype_id: a,
         new_notetype_id: b,
@@ -754,6 +756,7 @@ fn change_to_basic_reversed(col: &mut Collection) -> (NotetypeId, NotetypeId, No
 
 fn change(col: &mut Collection, from: NotetypeId, to: NotetypeId, nid: NoteId) {
     col.change_notetype(ChangeNotetypeRequest {
+        current_schema: col.schema_modified().unwrap(),
         note_ids: vec![nid],
         old_notetype_id: from,
         new_notetype_id: to,
@@ -934,6 +937,7 @@ fn change_by_default(new_fields: &[&str], new_templates: &[&str]) -> (Vec<String
     let before = col.get_cards_of_note(nid).unwrap();
     let defaults = col.notetype_change_defaults(from, to).unwrap();
     col.change_notetype(ChangeNotetypeRequest {
+        current_schema: defaults.current_schema,
         note_ids: vec![nid],
         old_notetype_id: from,
         new_notetype_id: to,
@@ -986,4 +990,80 @@ fn change_defaults_leave_card_types_out_when_either_side_is_cloze() {
     assert_eq!(from.new_templates, None);
     let same = col.notetype_change_defaults(basic, basic).unwrap();
     assert_eq!(same.new_templates, Some(vec![Some(0)]));
+}
+
+// NOTETYPE-SAFE: Change Note Type's mapping names positions in the layout it was made for, and
+// cards without a card type outlive it.
+
+/// The default mapping from "ABC" to a copy of it, as the dialog holds it.
+fn change_request(
+    col: &mut Collection,
+    ntid: NotetypeId,
+    nid: NoteId,
+    to: NotetypeId,
+) -> ChangeNotetypeRequest {
+    let defaults = col.notetype_change_defaults(ntid, to).unwrap();
+    ChangeNotetypeRequest {
+        current_schema: defaults.current_schema,
+        note_ids: vec![nid],
+        old_notetype_id: ntid,
+        new_notetype_id: to,
+        new_fields: defaults.new_fields,
+        new_templates: defaults.new_templates,
+    }
+}
+
+fn swap_first_fields(col: &mut Collection, id: NotetypeId) {
+    let mut nt = col.get_notetype(id).unwrap().unwrap();
+    nt.fields.swap(0, 1);
+    col.update_notetype(nt).unwrap();
+}
+
+/// Confirms a mapping after the fields of the source or target type moved. Anki refuses it
+/// ("schema changed", rslib/src/notetype/notetypechange.rs:216-219).
+fn confirm_a_stale_mapping(swap_target: bool) {
+    let (mut col, clock) = col_with_clock();
+    let (from, nid) = abc(&mut col, &clock);
+    let to = col.clone_notetype(from, "Copy").unwrap().output;
+    let request = change_request(&mut col, from, nid, to);
+    clock.advance_secs(10);
+    swap_first_fields(&mut col, if swap_target { to } else { from });
+    let before = fields(&col, nid);
+    let changed = col.change_notetype(request);
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!((note.notetype_id, &note.fields), (from, &before));
+    let err = changed.unwrap_err();
+    assert_eq!(err.kind, crate::error::AppErrorKind::Conflict);
+    assert_eq!(err.details.unwrap()["code"], "notetypeChanged");
+    // A mapping made for what is stored now goes through.
+    let request = change_request(&mut col, from, nid, to);
+    col.change_notetype(request).unwrap();
+}
+
+#[test]
+fn reveals_bug_change_notetype_applies_a_mapping_of_an_older_source_layout() {
+    confirm_a_stale_mapping(false);
+}
+
+#[test]
+fn reveals_bug_change_notetype_applies_a_mapping_of_an_older_target_layout() {
+    confirm_a_stale_mapping(true);
+}
+
+/// The mapping was made while the fields were swapped; undo swaps them back.
+#[test]
+fn reveals_bug_change_notetype_applies_a_mapping_made_before_undo() {
+    let (mut col, clock) = col_with_clock();
+    let (from, nid) = abc(&mut col, &clock);
+    let to = col.clone_notetype(from, "Copy").unwrap().output;
+    clock.advance_secs(10);
+    swap_first_fields(&mut col, from);
+    let request = change_request(&mut col, from, nid, to);
+    col.undo().unwrap();
+    let changed = col.change_notetype(request);
+    assert_eq!(fields(&col, nid), ["a", "b", "c"]);
+    assert_eq!(
+        changed.unwrap_err().kind,
+        crate::error::AppErrorKind::Conflict
+    );
 }

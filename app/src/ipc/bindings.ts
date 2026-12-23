@@ -835,6 +835,8 @@ export type CellValue =
 
 /**  Mapping for "Change Note Type" (P02.08): for each new field/template, the old index or `None`. */
 export type ChangeNotetypeRequest = {
+	/**  `schema_modified()` when the mapping was made ([`NotetypeChangeDefaults::current_schema`]). */
+	currentSchema: TimestampMillis,
 	noteIds: NoteId[],
 	oldNotetypeId: NotetypeId,
 	newNotetypeId: NotetypeId,
@@ -1681,6 +1683,8 @@ export type Notetype = {
  *  same name line up, then the rest in order.
  */
 export type NotetypeChangeDefaults = {
+	/**  The schema the mapping belongs to; send it back with the request. */
+	currentSchema: TimestampMillis,
 	newFields: (number | null)[],
 	/**  `None` when either note type is cloze: card types can't be mapped then. */
 	newTemplates: (number | null)[] | null,

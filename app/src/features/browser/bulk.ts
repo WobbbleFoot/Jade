@@ -19,6 +19,7 @@ import {
 } from "../../ipc/bindings";
 import { toastOp } from "../../ipc/undo-offer";
 import type { Result } from "../maintenance/api";
+import { isOutOfDate } from "../notetypes/outOfDate";
 import { ACTIONS } from "./actions-strings";
 
 export type BulkApi = Pick<
@@ -109,7 +110,8 @@ export function useBulkOp(api: BulkApi, onDone: () => void) {
     setBusy(false);
     if (r.status === "error") {
       setError(r.error);
-      toast.show({ title: ACTIONS.failed, kind: "error" });
+      const title = isOutOfDate(r.error) ? ACTIONS.outOfDate : ACTIONS.failed;
+      toast.show({ title, kind: "error" });
       return false;
     }
     const output = r.data.output;

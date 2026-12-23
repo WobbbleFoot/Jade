@@ -19,6 +19,7 @@ import {
   TagsDialog,
 } from "./BulkDialogs";
 import { toast } from "../../design/primitives/toast-store";
+import { isOutOfDate } from "../notetypes/outOfDate";
 import type { Result } from "../maintenance/api";
 import { type BulkApi, useBulkOp } from "./bulk";
 import { FLAGS } from "./model";
@@ -448,19 +449,24 @@ export function useBulkActions({
         onClose={close}
         busy={op.busy}
         from={notetype}
-        onConfirm={(to, fields, templates) => {
+        onConfirm={(to, fields, templates, currentSchema) => {
           const from = notetype;
           if (!from) return;
           void withIds(
             "notes",
-            (ids) =>
-              api.notetypesChange({
+            async (ids) => {
+              const r = await api.notetypesChange({
+                currentSchema,
                 noteIds: ids,
                 oldNotetypeId: from.id,
                 newNotetypeId: to,
                 newFields: fields,
                 newTemplates: templates,
-              }),
+              });
+              // Made for a layout that is gone: the dialog starts over from the stored one.
+              if (r.status === "error" && isOutOfDate(r.error)) void loadNotetype();
+              return r;
+            },
             () => ACTIONS.done.notetype(selectedCount),
           );
         }}

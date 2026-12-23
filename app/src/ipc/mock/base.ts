@@ -878,6 +878,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       const [from, to] = [type(oldNotetypeId), type(newNotetypeId)];
       const cloze = from.config.kind === "cloze" || to.config.kind === "cloze";
       return {
+        currentSchema: 1_700_000_000_000,
         newFields: defaultMap(from.fields, to.fields),
         newTemplates: cloze ? null : defaultMap(from.templates, to.templates),
       };

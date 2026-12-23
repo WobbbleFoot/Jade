@@ -1,12 +1,16 @@
 /** NOTETYPE-SAFE: the Change Note Type dialog starts from core's name-first mapping, every time. */
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
+import { ToastViewport } from "../../design/primitives";
+import { toast } from "../../design/primitives/toast-store";
 import { renderThemed } from "../../design/testing";
-import { commands, type Notetype } from "../../ipc/bindings";
-import type { MockStore } from "../../ipc/mock/base";
+import { type ChangeNotetypeRequest, commands, type Notetype } from "../../ipc/bindings";
+import { changes, type MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
+import type { BrowserApi } from "./api";
+import { Browser } from "./Browser";
 import type { BulkApi } from "./bulk";
 import { NotetypeDialog } from "./BulkDialogs";
 
@@ -15,6 +19,9 @@ beforeEach(() => {
   store = installMockIpc("?dataset=typical");
 });
 afterEach(() => {
+  act(() => {
+    toast.dismiss();
+  });
   clearMocks();
 });
 
@@ -75,6 +82,8 @@ function Host({
     />
   );
 }
+/** The schema stamp the mock's mappings are made for. */
+const SCHEMA = 1_700_000_000_000;
 const confirmButton = () => screen.getByRole("button", { name: "Change Note Type" });
 async function pick(name: string) {
   await userEvent.click(await screen.findByRole("combobox", { name: "New note type" }));
@@ -91,7 +100,7 @@ it("lines up fields and card types with the same name", async () => {
   renderThemed(<Host first={from} onConfirm={onConfirm} />);
   await pick("Swapped");
   await userEvent.click(confirmButton());
-  expect(onConfirm).toHaveBeenCalledWith(12, [1, 0], [1, 0]);
+  expect(onConfirm).toHaveBeenCalledWith(12, [1, 0], [1, 0], SCHEMA);
 });
 
 it("starts over each time it opens", async () => {
@@ -110,7 +119,7 @@ it("starts over each time it opens", async () => {
   expect(confirmButton()).toBeDisabled();
   await pick("Target");
   await userEvent.click(confirmButton());
-  expect(onConfirm).toHaveBeenCalledWith(13, [0, 1], [0]);
+  expect(onConfirm).toHaveBeenCalledWith(13, [0, 1], [0], SCHEMA);
 });
 
 it("a slow answer for an earlier choice doesn't replace the chosen type's mapping", async () => {
@@ -138,5 +147,95 @@ it("a slow answer for an earlier choice doesn't replace the chosen type's mappin
     await commands.notetypesGet(12);
   });
   await userEvent.click(confirmButton());
-  expect(onConfirm).toHaveBeenCalledWith(13, [1, 0], [0]);
+  expect(onConfirm).toHaveBeenCalledWith(13, [1, 0], [0], SCHEMA);
 });
+
+it("names the source's fields as they are when the mapping is made", async () => {
+  const opened = addType(11, "From", ["Front", "Back"], ["Card 1"]);
+  addType(12, "Target", ["Front", "Back"], ["Card 1"]);
+  // Another window swapped the source's fields after the dialog got hold of it.
+  store.notetypes = store.notetypes.map((n) =>
+    n.id === 11 ? { ...n, fields: [...n.fields].reverse().map((f, ord) => ({ ...f, ord })) } : n,
+  );
+  const onConfirm = vi.fn();
+  renderThemed(<Host first={opened} onConfirm={onConfirm} />);
+  await pick("Target");
+  expect(screen.getByRole("combobox", { name: "Front" })).toHaveTextContent("Front");
+  expect(screen.getByRole("combobox", { name: "Back" })).toHaveTextContent("Back");
+  await userEvent.click(confirmButton());
+  expect(onConfirm).toHaveBeenCalledWith(12, [1, 0], [0], SCHEMA);
+});
+
+it("starts over when a note type changed before the mapping was confirmed", async () => {
+  addType(12, "Target", ["Front", "Back"], ["Card 1"]);
+  /** Core's schema stamp; it refuses a mapping made for another one. */
+  let schema = 100;
+  const change = vi.fn((request: ChangeNotetypeRequest) =>
+    Promise.resolve(
+      request.currentSchema === schema
+        ? {
+            status: "ok" as const,
+            data: {
+              output: null,
+              changes: changes("notes"),
+              op: "changeNotetype" as const,
+              undoStep: 7,
+            },
+          }
+        : {
+            status: "error" as const,
+            error: {
+              kind: "Conflict" as const,
+              message: "RAW",
+              details: { code: "notetypeChanged" },
+            },
+          },
+    ),
+  );
+  const api: BrowserApi = {
+    ...commands,
+    notetypesChange: change,
+    // A new object for each call, as over IPC; the mock hands out the one it stores.
+    notetypesGet: async (id) => structuredClone(await commands.notetypesGet(id)),
+    notetypesChangeDefaults: async (...args) => {
+      const r = await commands.notetypesChangeDefaults(...args);
+      return r.status === "ok" ? { ...r, data: { ...r.data, currentSchema: schema } } : r;
+    },
+  };
+  renderThemed(
+    <>
+      <Browser api={api} />
+      <ToastViewport label="Notifications" closeLabel="Dismiss" />
+    </>,
+  );
+  const grid = await screen.findByRole("grid", { name: "Cards" });
+  await waitFor(() => {
+    expect(within(grid).getAllByRole("row").length).toBeGreaterThan(2);
+  });
+  const row = within(grid).getAllByRole("row")[1];
+  if (!row) throw new Error("no row");
+  await userEvent.click(row);
+  await waitFor(() => {
+    expect(row).toHaveAttribute("aria-selected", "true");
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Actions" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: /Change Note Type/ }));
+  await screen.findByText(/^From “/);
+  await pick("Target");
+  schema = 200;
+  await userEvent.click(confirmButton());
+  expect(
+    (await screen.findAllByText(/^A note type changed while this was open/)).length,
+  ).toBeGreaterThan(0);
+  expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ currentSchema: 100 }));
+  // The refused mapping is gone; picking the type again makes one core takes.
+  await waitFor(() => {
+    expect(confirmButton()).toBeDisabled();
+  });
+  await pick("Target");
+  await userEvent.click(confirmButton());
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog", { name: "Change Note Type" })).toBeNull();
+  });
+  expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ currentSchema: 200 }));
+}, 30_000);

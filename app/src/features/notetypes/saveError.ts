@@ -7,6 +7,7 @@
  */
 import { errorSentence } from "../../i18n/errors";
 import type { AppError, SectionSigil, Value } from "../../ipc/bindings";
+import { isOutOfDate } from "./outOfDate";
 import { isolate, lintMessage, SAVE_ERROR, STRINGS } from "./strings";
 
 type Obj = Readonly<Record<string, Value>>;
@@ -94,12 +95,6 @@ function cardTypeSentence(details: Obj, cardNames?: readonly string[]): string |
     default:
       return null;
   }
-}
-
-/** The stored note type changed after the refused copy was loaded (core `update_notetype`). */
-export function isOutOfDate(error: AppError): boolean {
-  const details = error.details ?? null;
-  return error.kind === "Conflict" && isObj(details) && details["code"] === "notetypeChanged";
 }
 
 /**

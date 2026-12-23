@@ -234,6 +234,7 @@ impl Collection {
         let old_templates: Vec<&str> = old.templates.iter().map(|t| t.name.as_str()).collect();
         let new_templates: Vec<&str> = new.templates.iter().map(|t| t.name.as_str()).collect();
         Ok(NotetypeChangeDefaults {
+            current_schema: self.schema_modified()?,
             new_fields: default_map(&old_fields, &new_fields),
             // Cloze ords are cloze numbers: nothing to map (notetypechange.rs:126-130).
             new_templates: (!old.is_cloze() && !new.is_cloze())
@@ -445,6 +446,9 @@ impl Collection {
         mode: SchemaSave,
         job: &JobContext,
     ) -> Result<()> {
+        if request.current_schema != self.schema_modified()? {
+            return Err(super::notetype_changed());
+        }
         let old = self.require_nt(request.old_notetype_id)?;
         let new = self.require_nt(request.new_notetype_id)?;
         if request.new_fields.len() != new.fields.len() {

@@ -14,6 +14,7 @@ export const ACTIONS = {
   undo: t("browser.actions.undo"),
   cancel: t("browser.actions.cancel"),
   failed: t("browser.actions.failed"),
+  outOfDate: t("browser.actions.outOfDate"),
   stale: t("browser.actions.stale"),
   noSelection: t("browser.actions.noSelection"),
 
