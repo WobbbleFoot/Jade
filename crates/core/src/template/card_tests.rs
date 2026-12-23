@@ -1014,6 +1014,54 @@ fn note_preview_fill_empty_option() {
     assert!(opts.fill_empty);
 }
 
+/// UNCHECKED-AREAS 57: a picture shows whatever its name, on every surface: Study, Insights and
+/// the browser render a card; Add and the note type editor render previews (Anki
+/// `escape_media_filenames`, qt/aqt/main.py:640-643).
+#[test]
+fn media_paths_are_encoded_wherever_a_card_is_shown() {
+    let mut col = col();
+    let back = r#"{{FrontSide}}<hr id=answer>{{Back}}<img src="_logo #2.png">"#;
+    let nt = add_notetype(
+        &mut col,
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &[("{{Front}} {{type:Back}}", back)],
+    );
+    let fields = [r#"<img src="Q#1.png">"#, "<img src='50%.png'>"];
+    let card = add(&mut col, nt, &fields)[0];
+    let mut note = col.new_note(nt).unwrap();
+    note.fields = fields.map(str::to_owned).to_vec();
+    let notetype = col.get_notetype(nt).unwrap().unwrap();
+    let browser = RenderOptions {
+        browser: true,
+        ..FULL
+    };
+    for (surface, shown) in [
+        ("card", col.render_card(card, FULL).unwrap()),
+        ("browser", col.render_card(card, browser).unwrap()),
+        ("add", col.render_note_preview(&note, 0, FULL).unwrap()),
+        (
+            "note type",
+            col.render_notetype_preview(&notetype, &note, 0, FULL)
+                .unwrap(),
+        ),
+    ] {
+        let (q, a) = (shown.question_html, shown.answer_html);
+        assert!(q.contains(r#"<img src="Q%231.png">"#), "{surface}: {q}");
+        for picture in [
+            r#"<img src="Q%231.png">"#,
+            "<img src='50%25.png'>",
+            r#"<img src="_logo%20%232.png">"#,
+        ] {
+            assert!(a.contains(picture), "{surface}: {a}");
+        }
+        assert!(!a.contains("Q#1") && !a.contains("'50%."), "{surface}: {a}");
+    }
+    // The typed answer is compared with the field as written.
+    let answer = col.render_card(card, FULL).unwrap().answer_html;
+    assert!(answer.contains("data-expected=\"&lt;img src=&#x27;50%.png"));
+}
+
 /// The scanner finds exactly what the pattern it replaces finds.
 #[test]
 fn av_tags_are_found_as_the_pattern_does() {

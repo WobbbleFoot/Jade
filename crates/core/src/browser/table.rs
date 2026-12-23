@@ -332,7 +332,7 @@ impl Collection {
 
     /// Question and answer text of a card (browser templates when present).
     fn qa_text(&mut self, card: CardId) -> Result<(String, String)> {
-        let rendered = self.render_card(
+        let rendered = self.render_card_text(
             card,
             RenderOptions {
                 browser: true,

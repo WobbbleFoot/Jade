@@ -575,6 +575,107 @@ fn underscored_references_match_the_reference() {
     }
 }
 
+/// Anki's own cases (`rslib/src/text.rs:691-709`), then the names that need more than its set.
+#[test]
+fn media_paths_are_encoded_as_anki_does() {
+    for (name, encoded) in [
+        ("foo.jpg", "foo.jpg"),
+        ("bar baz", "bar%20baz"),
+        ("sub/path.jpg", "sub/path.jpg"),
+        ("日本語", "日本語"),
+        ("a=b", "a=b"),
+        ("a&b", "a&b"),
+        ("Q#1.png", "Q%231.png"),
+        ("a`b<c.png", "a%60b%3Cc.png"),
+        ("a\tb\u{7f}.png", "a%09b%7F.png"),
+        // An escape stays one, as in Anki; a `%` that starts none is a plain `%`.
+        ("a%20b.png", "a%20b.png"),
+        ("50%.png", "50%25.png"),
+        ("5%é.png", "5%25é.png"),
+        ("100%", "100%25"),
+        ("%4", "%254"),
+        // The `#` of a character reference is not part of the name.
+        ("it&#39;s #1.png", "it&#39;s%20%231.png"),
+        ("a&#x27;b.png", "a&#x27;b.png"),
+        ("a&#b.png", "a&%23b.png"),
+        ("a&#x.png", "a&%23x.png"),
+        // Remote pictures are not ours.
+        ("https://x.org/a b#c.png", "https://x.org/a b#c.png"),
+        ("HTTP://x.org/a b#c.png", "HTTP://x.org/a b#c.png"),
+    ] {
+        let html = format!("<img src=\"{name}\">");
+        let once = encode_media_paths(&html);
+        assert_eq!(once, format!("<img src=\"{encoded}\">"));
+        assert_eq!(encode_media_paths(&once), once, "encoding twice: {name}");
+    }
+}
+
+#[test]
+fn media_paths_are_found_in_every_media_tag_and_nowhere_else() {
+    for (html, expected) in [
+        ("<img src='a#b.png'>", "<img src='a%23b.png'>"),
+        ("<img src=a#b.png>", "<img src=a%23b.png>"),
+        ("<img src=it's#1.png alt=x>", "<img src=it's%231.png alt=x>"),
+        ("<IMG\nSRC = \"a b\"/>", "<IMG\nSRC = \"a%20b\"/>"),
+        (
+            "<audio src=\"a#.mp3\"></audio><video controls src=\"b#.mp4\">",
+            "<audio src=\"a%23.mp3\"></audio><video controls src=\"b%23.mp4\">",
+        ),
+        (
+            "<object data=\"a#.svg\"><source src=\"b#.ogg\">",
+            "<object data=\"a%23.svg\"><source src=\"b%23.ogg\">",
+        ),
+        // The description keeps the name as written (Anki encodes it as well).
+        (
+            "<img alt=\"a#b.png > x\" src=\"a#b.png\" title='src=\"c d\"'>",
+            "<img alt=\"a#b.png > x\" src=\"a%23b.png\" title='src=\"c d\"'>",
+        ),
+        ("é<img src=\"é#.png\">é", "é<img src=\"é%23.png\">é"),
+        (
+            "<img src=\"a b.png\" <b>x</b>",
+            "<img src=\"a%20b.png\" <b>x</b>",
+        ),
+    ] {
+        assert_eq!(encode_media_paths(html), expected);
+    }
+    for same in [
+        "",
+        "a # b",
+        "<a href=\"#top\">50%</a>",
+        "<image src=\"a b\"><imgsrc=\"a b\">",
+        "<img>",
+        "<img src>",
+        "<img src=>",
+        "<img src=\"\">",
+        "<img alt=\"a b\">",
+        "<img src=\"a b.png",
+        "<img src=a#b.png",
+        "<img ",
+        "<",
+    ] {
+        assert!(
+            matches!(encode_media_paths(same), Cow::Borrowed(text) if text == same),
+            "{same}"
+        );
+    }
+}
+
+#[test]
+fn a_long_media_path_is_encoded_wherever_the_character_is() {
+    for at in [0, 1, 62, 63, 64, 65, 127, 128, 199] {
+        let (before, after) = ("é".repeat(at), "a".repeat(200 - at));
+        // `&#39;` keeps its `#` also where the blocks of the first check meet.
+        let html = format!("<img src=\"{before}&#39;{after}#\">");
+        let shown = format!("<img src=\"{before}&#39;{after}%23\">");
+        assert_eq!(encode_media_paths(&html), shown, "{at}");
+        let plain = format!("<img src=\"{before}&#39;{after}\">");
+        assert!(
+            matches!(encode_media_paths(&plain), Cow::Borrowed(_)),
+            "{at}"
+        );
+    }
+}
+
 /// Every text of up to `longest` of these pieces.
 pub(crate) fn texts_of(pieces: &[&str], longest: usize) -> Vec<String> {
     let mut all = vec![String::new()];

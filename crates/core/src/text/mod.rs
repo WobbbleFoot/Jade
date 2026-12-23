@@ -16,11 +16,13 @@ use sha1::{Digest, Sha1};
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
 mod entities;
+mod media_paths;
 mod media_rewrite;
 pub(crate) mod spans;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub(crate) use media_paths::encode_media_paths;
 pub(crate) use media_rewrite::rewrite_media_refs;
 
 /// Kinds of media references found in HTML.

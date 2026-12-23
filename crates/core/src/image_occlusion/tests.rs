@@ -191,7 +191,8 @@ fn rendering_snapshot_has_frame_data_attributes() {
     assert!(q.contains(
         r#"<div class="cloze-inactive" data-ordinal="2" data-shape="text" data-left=".4" data-top=".9" data-text="a&#x3A;b&#x5C;c" data-scale="1." data-occludeInactive="1" ></div>"#
     ), "{q}");
-    assert!(q.contains(r#"<img src="heart &amp; lungs.png">"#));
+    // Shown cards have encoded media paths (Anki `encode_iri_paths`, rslib/src/text.rs:546-600).
+    assert!(q.contains(r#"<img src="heart%20&amp;%20lungs.png">"#));
     let a = &card.answer_html;
     assert!(
         a.contains(r#"<div class="cloze-highlight" data-ordinal="1" data-shape="ellipse""#),
