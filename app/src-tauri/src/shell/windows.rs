@@ -215,6 +215,7 @@ fn open_or_focus_here<R: Runtime>(
 /// a new window at a closed one's address is taken for it and gets neither. `set_menu` first takes
 /// the menu off this address, which drops that entry. It is done here, and not when a window
 /// closes, because a close can be refused (unsaved work) and then the window must keep its menu.
+/// GTK then prints one "gtk_accel_group_detach" warning: the closed window's shortcuts went with it.
 #[cfg(target_os = "linux")]
 fn attach_menu<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) -> tauri::Result<()> {
     if let Some(menu) = app.menu() {
