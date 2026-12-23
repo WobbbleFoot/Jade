@@ -1,5 +1,5 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
@@ -15,7 +15,7 @@ import {
 import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
 import { changes, type MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
-import { createCommandBus } from "../../platform";
+import { createCommandBus, installKeyboardShortcuts } from "../../platform";
 import { enterStep, watchLateEnterMarks } from "../../test/enter-marks";
 import type { FilteredApi } from "../filtered/api";
 import { peekStudyScope, requestStudyScope, resetStudyScope } from "../study/scope";
@@ -265,6 +265,38 @@ describe("Deck overview", () => {
     await user.click(screen.getByRole("button", { name: "Browse Deck" }));
     expect((await screen.findAllByText("Couldn’t open this deck")).length).toBeGreaterThan(0);
     expect(dispatched).toEqual([]);
+  });
+
+  describe("Deck Options from anywhere on the page is this deck's, not the one studied last", () => {
+    it.each([
+      ["a finished deck", 1, () => doneApi(info()), "Done for today"],
+      ["a deck with cards due", 1004, () => commands, "Cards due today"],
+    ] as const)("%s: the O key and the menu", async (_, id, apiOf, region) => {
+      store.currentDeckId = 1001;
+      const open = vi.spyOn(commands, "windowsOpen");
+      const { bus } = setup(id, { api: apiOf() });
+      const offKeys = installKeyboardShortcuts(bus, window, {
+        platform: "linux",
+        nativeMenu: false,
+      });
+      await screen.findByRole("region", { name: region });
+      fireEvent.keyDown(document.body, { key: "o", code: "KeyO" });
+      await waitFor(() => {
+        expect(open.mock.calls).toEqual([["deckOptions", id, false]]);
+      });
+      act(() => {
+        bus.dispatch("openDeckOptions", "menu");
+      });
+      await waitFor(() => {
+        expect(open.mock.calls).toEqual([
+          ["deckOptions", id, false],
+          ["deckOptions", id, false],
+        ]);
+      });
+      expect([store.currentDeckId, store.undo]).toEqual([1001, []]);
+      offKeys();
+      open.mockRestore();
+    });
   });
 
   it("opening a deck's page writes nothing, and leaves Study's scope alone", async () => {

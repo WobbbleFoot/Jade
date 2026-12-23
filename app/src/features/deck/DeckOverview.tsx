@@ -36,6 +36,7 @@ import { SCREEN } from "../home/layout";
 import { CommandError } from "../../ipc/queries";
 import { toastOp } from "../../ipc/undo-offer";
 import { showUndoRefused } from "../../app-frame/undo-refusal";
+import { openWindow } from "../../platform/windows";
 import { deckOverviewKey, settleOp, useWarmQuery } from "../home/warm";
 import { defaultApi, type DeckApi } from "./api";
 import { DeckMoreMenu, DescriptionSheet, RenameDeckDialog } from "./DeckMore";
@@ -262,7 +263,12 @@ export function DeckOverview({
   const suggestAdd = () => {
     openAddFor(deckId, STRINGS.empty.addFailed, true);
   };
-  useActionHandlers(load.state === "ok" && load.node.filtered ? {} : { openAdd: suggestAdd });
+  // Deck Options (O, the menu, the palette) is this deck's too, not the one studied last.
+  useActionHandlers(
+    load.state === "ok" && load.node.filtered
+      ? {}
+      : { openAdd: suggestAdd, openDeckOptions: () => openWindow("deckOptions", deckId) },
+  );
   // ↩ studies (DESIGN_SYSTEM §5.2) unless focus is on something that uses Enter itself.
   useEffect(() => {
     if (!okId || done) return;
