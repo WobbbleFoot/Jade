@@ -184,6 +184,20 @@ describe("Table", () => {
     expect(selection.size).toBe(200_000);
   });
 
+  // The owner's shortcuts (the Browser's Add Tags and Remove Tags) use A with more modifiers.
+  it.each([
+    ["Mod+Shift+A", { key: "A", shiftKey: true }],
+    ["Mod+Alt+A", { key: "a", altKey: true }],
+    ["Mod+Alt+Shift+A", { key: "A", altKey: true, shiftKey: true }],
+  ])("leaves %s to the owner: selection unchanged, default not prevented", async (_name, init) => {
+    const user = userEvent.setup();
+    renderThemed(<Example count={10} />);
+    await user.click(row(2));
+    const notPrevented = fireEvent.keyDown(grid(), { code: "KeyA", ctrlKey: true, ...init });
+    expect(selectedIndices()).toEqual([2]);
+    expect(notPrevented).toBe(true);
+  });
+
   it("sorts from the header and cycles the direction", async () => {
     const user = userEvent.setup();
     const onSortChange = vi.fn();
