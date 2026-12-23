@@ -863,6 +863,8 @@ export type CheckDatabaseOutput = {
 	problems: ([string, number])[],
 	/**  `PRAGMA integrity_check` passed. */
 	integrityOk: boolean,
+	/**  The copy of the collection from before the check, when no normal backup could be made. */
+	rawCopyPath: string | null,
 };
 
 /**

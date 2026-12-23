@@ -8,6 +8,7 @@ crates/core/src/backup/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, 
 crates/core/src/backup/mod.rs: pub fn maybe_backup(&mut self, backup_folder: &Path, force: bool) -> Result<Option<PathBuf>>
 crates/core/src/backup/mod.rs: pub fn maybe_backup_with( &mut self, backup_folder: &Path, force: bool, limits: BackupLimits, ) -> Result<Option<PathBuf>>
 crates/core/src/backup/mod.rs: pub fn list_backups(backup_folder: &Path) -> Result<Vec<BackupInfo>>
+crates/core/src/backup/raw_copy.rs: pub fn keep_raw_copy(&self, folder: &Path) -> Result<PathBuf>
 crates/core/src/brand.rs: pub const APP_NAME: &str = "Jade";
 crates/core/src/brand.rs: pub const APP_ID: &str = "io.github.wobbblefoot.athena";
 crates/core/src/browser/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum BrowserMode { Cards, Notes, }
@@ -100,7 +101,7 @@ crates/core/src/config/mod.rs: pub fn next_new_card_position(&mut self) -> Resul
 crates/core/src/config/mod.rs: pub fn backup_limits(&self) -> Result<BackupLimits>
 crates/core/src/config/mod.rs: pub fn get_preferences(&self) -> Result<Preferences>
 crates/core/src/config/mod.rs: pub fn set_preferences(&mut self, prefs: Preferences) -> Result<OpOutput<()>>
-crates/core/src/dbcheck/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CheckDatabaseOutput { pub problems: Vec<(String, u32)>, pub integrity_ok: bool, }
+crates/core/src/dbcheck/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CheckDatabaseOutput { pub problems: Vec<(String, u32)>, pub integrity_ok: bool, pub raw_copy_path: Option<String>, }
 crates/core/src/dbcheck/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct EmptyCardsNote { pub note_id: NoteId, pub card_ids: Vec<CardId>, pub will_delete_note: bool, }
 crates/core/src/dbcheck/mod.rs: pub fn check_database(&mut self, job: &JobContext) -> Result<OpOutput<CheckDatabaseOutput>>
 crates/core/src/dbcheck/mod.rs: pub fn empty_cards_report(&self) -> Result<Vec<EmptyCardsNote>>

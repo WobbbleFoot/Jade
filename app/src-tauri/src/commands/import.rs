@@ -36,8 +36,8 @@ pub async fn import_inspect_package(
 }
 
 /// The phase a job that backs up first starts with, a key of the import sheet's `PROGRESS` map
-/// (app/src/features/import/strings.ts).
-const BACKUP_LABEL: &str = "progress.backup";
+/// (app/src/features/import/strings.ts) and of Check Database's `PHASES` (features/maintenance).
+pub(super) const BACKUP_LABEL: &str = "progress.backup";
 /// How long to wait before asking again while another backup into the folder is running.
 const BACKUP_BUSY_RETRY: Duration = Duration::from_millis(50);
 
@@ -56,6 +56,34 @@ pub(super) async fn after_backup<T: Send + 'static>(
     check: impl FnOnce() -> Result<(), AppError> + Send + 'static,
     run: impl FnOnce(&mut Collection, &JobContext, &Path) -> Result<T, AppError> + Send + 'static,
 ) -> Result<T, AppError> {
+    let mut run = Some(run);
+    in_one_hold(state, jobs, job_id, send, check, move |col, folder, job| {
+        job.report(BACKUP_LABEL, 0, None);
+        let Some(backup) = forced_backup(col, folder, job)? else {
+            return Ok(None);
+        };
+        job.check_cancelled()?;
+        let run = run
+            .take()
+            .ok_or_else(|| AppError::internal("the job has already run"))?;
+        run(col, job, &backup).map(Some)
+    })
+    .await
+}
+
+/// Runs `attempt` as job `job_id` in one hold of the open profile's collection, with its backup
+/// folder. `attempt` returns `None` when another backup into the folder is running, before it has
+/// changed anything: the collection is let go for a moment and `attempt` is called again.
+pub(super) async fn in_one_hold<T: Send + 'static>(
+    state: &AppState,
+    jobs: &JobRegistry,
+    job_id: u32,
+    send: impl Fn(&Progress) + Send + Sync + 'static,
+    check: impl FnOnce() -> Result<(), AppError> + Send + 'static,
+    mut attempt: impl FnMut(&mut Collection, &Path, &JobContext) -> Result<Option<T>, AppError>
+    + Send
+    + 'static,
+) -> Result<T, AppError> {
     let guard = jobs.start(job_id)?;
     let job = job_context(&guard, send);
     state
@@ -65,23 +93,14 @@ pub(super) async fn after_backup<T: Send + 'static>(
                 .current()?
                 .ok_or_else(|| AppError::not_found("no profile is open"))?;
             check()?;
-            let mut run = Some(run);
             loop {
-                let done = s.with_profile_blocking(|open, backups, col| {
+                let done = s.with_profile_blocking(|open, folder, col| {
                     if open != profile {
                         return Err(AppError::conflict(
                             "another profile was opened before the job started",
                         ));
                     }
-                    job.report(BACKUP_LABEL, 0, None);
-                    let Some(backup) = forced_backup(col, backups, &job)? else {
-                        return Ok(None);
-                    };
-                    job.check_cancelled()?;
-                    let run = run
-                        .take()
-                        .ok_or_else(|| AppError::internal("the job has already run"))?;
-                    run(col, &job, &backup).map(Some)
+                    attempt(col, folder, &job)
                 })?;
                 if let Some(done) = done {
                     return Ok(done);
@@ -94,7 +113,7 @@ pub(super) async fn after_backup<T: Send + 'static>(
 
 /// A forced backup of `col`; `None` while another backup into `folder` is running (its snapshot
 /// is older than this job). The build reads the snapshot, never `col`, and checks for a cancel.
-fn forced_backup(
+pub(super) fn forced_backup(
     col: &mut Collection,
     folder: &Path,
     job: &JobContext,

@@ -268,6 +268,31 @@ fn chosen_columns_replace_the_header_columns() {
     assert_eq!(meta.field_columns, vec![Some(1), Some(2)]);
 }
 
+/// The proposed deck follows the deck column that is used, not the header's: without one the
+/// cards go to the current deck, and the sheet must say so (security read of IMPORT-SAFETY).
+#[test]
+fn the_deck_follows_the_chosen_deck_column() {
+    let mut col = col();
+    let current = col.current_deck_id().unwrap();
+    let mut deck_with = |text: &str, deck_column| {
+        let columns = CsvRoleColumns {
+            deck_column,
+            ..CsvRoleColumns::default()
+        };
+        let f = file(text);
+        let meta = col
+            .get_csv_metadata(&f.0, None, None, Some(columns))
+            .unwrap();
+        (meta.deck_column, meta.deck_id)
+    };
+    let header = "#separator:tab\n#deck column:3\nq\ta\tSpanish\n";
+    assert_eq!(deck_with(header, None), (None, Some(current)));
+    assert_eq!(deck_with(header, Some(3)), (Some(3), None));
+    // The other way round: a column chosen where the header has none.
+    let plain = "#separator:tab\nq\ta\tSpanish\n";
+    assert_eq!(deck_with(plain, Some(3)), (Some(3), None));
+}
+
 // --- import ---
 
 #[test]
