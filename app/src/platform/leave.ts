@@ -83,8 +83,11 @@ function holdClose(onRequest: () => void): { release: () => Promise<void> } {
   };
 }
 
-/** Commits the text field being edited, and gives it focus back for a user who stays. */
-function commitField(): void {
+/**
+ * Commits the text field being edited (some commit only when they lose focus) and gives it focus
+ * back, for a user who stays or keeps typing. What it changed has rendered on return.
+ */
+export function commitField(): void {
   const field = document.activeElement;
   if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
   flushSync(() => {

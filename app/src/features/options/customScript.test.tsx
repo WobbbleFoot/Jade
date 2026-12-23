@@ -825,8 +825,8 @@ describe("Custom scheduling section, review round 2", { timeout: 20_000 }, () =>
     const secondId = added.status === "ok" ? added.data.output : 0;
     const deck = await firstDeck();
     const reschedule = vi.fn(okReschedule);
-    const update = vi.fn<OptionsApi["decksConfigUpdate"]>((c) =>
-      c.id === secondId ? fail() : commands.decksConfigUpdate(c),
+    const update = vi.fn<OptionsApi["decksConfigUpdate"]>((c, base) =>
+      c.id === secondId ? fail() : commands.decksConfigUpdate(c, base),
     );
     const api = withApi({
       decksConfigUpdate: update,

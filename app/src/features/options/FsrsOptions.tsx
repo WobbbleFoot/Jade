@@ -211,7 +211,7 @@ function ParamsText({
   params: readonly (number | null)[];
   onCommit: (p: number[]) => void;
 }) {
-  const [draft, setDraft] = useState(() => formatParams(params));
+  const { draft, setDraft, typed, setFocused } = useTypedText(formatParams(params), parseParams);
   const parsed = parseParams(draft);
   const error = parsed.ok
     ? null
@@ -230,9 +230,12 @@ function ParamsText({
         invalid={!parsed.ok}
         className="w-72 font-mono text-ui"
         onValueChange={setDraft}
+        onFocus={() => {
+          setFocused(true);
+        }}
         onBlur={() => {
-          // Untouched text is rounded, so committing it would count as an edit.
-          if (parsed.ok && draft !== formatParams(params)) {
+          setFocused(false);
+          if (parsed.ok && typed) {
             onCommit(parsed.params);
             setDraft(formatParams(parsed.params));
           }
@@ -444,14 +447,12 @@ export function FsrsOptions({
       )}
       <WorkloadChart api={api} c={c} retention={retention} params={inner.fsrsParams6} />
 
-      <div key={JSON.stringify(inner.fsrsParams6)}>
-        <ParamsText
-          params={inner.fsrsParams6}
-          onCommit={(p) => {
-            if (JSON.stringify(p) !== JSON.stringify(inner.fsrsParams6)) edit({ fsrsParams6: p });
-          }}
-        />
-      </div>
+      <ParamsText
+        params={inner.fsrsParams6}
+        onCommit={(p) => {
+          if (JSON.stringify(p) !== JSON.stringify(inner.fsrsParams6)) edit({ fsrsParams6: p });
+        }}
+      />
       <OptionRow
         text={{ label: S.ignoreBefore.label, note: S.ignoreBefore.note, info: S.ignoreBefore.info }}
         error={dateOk ? undefined : S.ignoreBefore.invalid}

@@ -13,7 +13,7 @@ import { Menu, MenuItem, MenuSeparator } from "../../design/primitives/Menu";
 import { Select } from "../../design/primitives/Select";
 import { TextField } from "../../design/primitives/TextField";
 import type { DeckId } from "../../ipc/bindings";
-import { useLeaveGuard } from "../../platform/leave";
+import { commitField, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import {
   defaultApi,
@@ -27,6 +27,7 @@ import {
 import { CustomScript } from "./CustomScript";
 import { FsrsOptions } from "./FsrsOptions";
 import { uniquePresetName } from "./logic";
+import { UnreadableContext } from "./rows";
 import {
   Advanced,
   Audio,
@@ -113,7 +114,7 @@ function PresetBar({
     const active = document.activeElement;
     if (active instanceof HTMLButtonElement && active.disabled && bar.current?.contains(active))
       title.current?.focus({ preventScroll: true });
-  }, [c.dirty, c.busy, title]);
+  }, [c.unsaved, c.busy, title]);
   const presets = c.loaded?.presets ?? [];
   const preset = c.preset;
   if (!preset) return null;
@@ -222,7 +223,7 @@ function PresetBar({
         <Button
           variant="secondary"
           onClick={() => {
-            if (c.dirty) setGuard(true);
+            if (c.unsaved) setGuard(true);
             else onClose();
           }}
         >
@@ -233,7 +234,7 @@ function PresetBar({
         variant="primary"
         // Rescheduling is part of a save: Save keeps focus until all of it is done.
         loading={c.busy === "saving" || c.busy === "rescheduling"}
-        disabled={!c.dirty || c.busy !== null || c.saveBlocked}
+        disabled={!c.unsaved || c.busy !== null || c.saveBlocked}
         onClick={() => {
           void c.save();
         }}
@@ -342,16 +343,19 @@ export function DeckOptions({
   deckId,
   api = defaultApi,
   today = UNKNOWN_TODAY,
+  reopened,
   onClose,
 }: {
   deckId: DeckId;
   api?: OptionsApi;
   /** Today's day number for today-only limits (see `TodaySource`). */
   today?: TodaySource;
+  /** How often the window was opened again for this deck (see `useDeckOptions`). */
+  reopened?: number;
   /** Shows a Cancel button guarded by "Save changes?" when there are unsaved edits. */
   onClose?: () => void;
 }) {
-  const c = useDeckOptions(api, deckId, today);
+  const c = useDeckOptions(api, deckId, today, reopened);
   // The steps and the FSRS parameters commit on blur.
   const leave = useLeaveGuard(c.unsaved, {
     busy: c.busy !== null,
@@ -394,6 +398,11 @@ function OptionsView({
 }) {
   const w = STRINGS.window;
   const title = useRef<HTMLHeadingElement>(null);
+  // As it is after the field being edited has committed.
+  const latest = useRef(c);
+  useLayoutEffect(() => {
+    latest.current = c;
+  });
 
   if (c.state.state === "error") {
     return (
@@ -431,8 +440,10 @@ function OptionsView({
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
+      commitField();
+      const now = latest.current;
       // A script over the cap is not blocked here: Save says why it wrote nothing.
-      if (c.dirty && c.busy === null) void c.save();
+      if (now.unsaved && now.busy === null) void now.save();
     }
   };
 
@@ -472,19 +483,22 @@ function OptionsView({
           <h1 ref={title} tabIndex={-1} className="text-section-title text-label">
             {w.title(c.deck.name)}
           </h1>
-          {/* Remount sections when the preset changes so step editors reset their text. */}
-          <div key={c.preset.id} className="flex flex-col gap-6">
-            <DailyLimits c={c} />
-            <NewCards inner={inner} edit={edit} />
-            <Lapses inner={inner} edit={edit} />
-            <DisplayOrder inner={inner} edit={edit} />
-            <FsrsOptions api={api} c={c} inner={inner} edit={edit} />
-            <Burying inner={inner} edit={edit} />
-            <Audio inner={inner} edit={edit} />
-            <Timers inner={inner} edit={edit} />
-            <AutoAdvance inner={inner} edit={edit} />
-            <EasyDays inner={inner} edit={edit} />
-            <Advanced inner={inner} edit={edit} />
+          {/* Remount sections when the preset changes, or the edits are dropped, so the text
+              fields start again. */}
+          <div key={`${c.preset.id}-${c.generation}`} className="flex flex-col gap-6">
+            <UnreadableContext value={c.markUnreadable}>
+              <DailyLimits c={c} />
+              <NewCards inner={inner} edit={edit} />
+              <Lapses inner={inner} edit={edit} />
+              <DisplayOrder inner={inner} edit={edit} />
+              <FsrsOptions api={api} c={c} inner={inner} edit={edit} />
+              <Burying inner={inner} edit={edit} />
+              <Audio inner={inner} edit={edit} />
+              <Timers inner={inner} edit={edit} />
+              <AutoAdvance inner={inner} edit={edit} />
+              <EasyDays inner={inner} edit={edit} />
+              <Advanced inner={inner} edit={edit} />
+            </UnreadableContext>
           </div>
           {/* Collection-wide, so outside the per-preset remount: caret, scroll and undo stay. */}
           {/* Read-only for the whole save, its reschedule included. */}

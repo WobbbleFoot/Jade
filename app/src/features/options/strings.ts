@@ -29,6 +29,7 @@ export const STRINGS = {
       skipped: t("options.window.saveScriptSkipped", { limit: SCRIPT_LIMIT_KB }),
       failed: t("options.window.saveScriptFailed"),
       changed: t("options.window.saveScriptChanged"),
+      unreadable: t("options.window.saveUnreadable"),
     },
     /** The options were saved; only the reschedule after it failed. */
     rescheduleFailed: t("options.window.rescheduleFailed"),
