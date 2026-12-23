@@ -528,7 +528,7 @@ The three numbers shown on the deck list and study screen are **New (blue)**, **
 
 - **Suspend** (`queue = −1`): hidden until manually unsuspended. Unsuspending restores `queue` from `type` (new→0, learn→1 or 3 depending on whether `due` looks like a timestamp, review→2).
 - **Bury** (`queue = −2` sibling, `−3` manual): hidden until the next study day. Unbury happens at day rollover (Anki tracks `lastUnburied`).
-- **Sibling burying**: when a card is answered, its siblings that are new / review / interday learning are buried if `bury_new` / `bury_reviews` / `bury_interday_learning` is on. While *gathering*, the builder also skips a sibling if one of the same note is already queued and the bury mode says so.
+- **Sibling burying**: when a card is answered, its siblings that are new / review / interday learning are buried if `bury_new` / `bury_reviews` / `bury_interday_learning` is on, **except siblings in a queue gathered before the answered card's** (order: intraday learning and previews, interday learning, review, new; §9.1). So answering a new card never buries reviews or interday learning, and answering a review never buries interday learning: they stay in today's queue [`scheduler/bury_and_suspend.rs:132-165`; verified with real Anki 26.09.4, `answer_effects.json`]. While *gathering*, the builder also skips a sibling if one of the same note is already queued and the bury mode says so.
 - **Flags**: low 3 bits of `cards.flags`, settable in the reviewer (Ctrl/⌘+1..7) and the browser; searchable (`flag:1`).
 - **Mark**: toggles the `marked` tag on the *note*.
 - **Leeches**: §6.4.

@@ -546,7 +546,7 @@ fn siblings_are_buried_per_preset() {
         [
             CardQueue::Learn,
             CardQueue::SchedBuried,
-            CardQueue::SchedBuried,
+            CardQueue::Review,
             CardQueue::DayLearn,
             CardQueue::Learn,
         ]
@@ -565,7 +565,46 @@ fn siblings_are_buried_per_preset() {
     );
     answer(&mut col, cards[0].id, Rating::Good);
     assert_eq!(card(&col, cards[1].id).queue, CardQueue::New);
-    assert_eq!(card(&col, cards[2].id).queue, CardQueue::SchedBuried);
+    assert_eq!(card(&col, cards[2].id).queue, CardQueue::DayLearn);
+}
+
+/// Every bury option on, one sibling per queue: what survives depends on the answered card's
+/// queue (learning 0, interday learning 1, review 2, new 3; Anki bury_and_suspend.rs:146-165).
+#[test]
+fn earlier_gathered_siblings_are_not_buried() {
+    use CardQueue::{DayLearn, Learn, New, Review, SchedBuried};
+    let clock = FixedClock::at_secs(NOW);
+    for (ctype, queue, day_learn, review) in [
+        (CardType::Learn, Learn, SchedBuried, SchedBuried),
+        (CardType::Learn, DayLearn, SchedBuried, SchedBuried),
+        (CardType::Review, Review, DayLearn, SchedBuried),
+        (CardType::New, New, DayLearn, Review),
+    ] {
+        let mut col = col_at(&clock);
+        set_preset(&mut col, |c| {
+            c.bury_new = true;
+            c.bury_reviews = true;
+            c.bury_interday_learning = true;
+        });
+        let day = today(&col);
+        let due = if queue == Learn { NOW as i32 } else { day };
+        let (_, cards) = add_note(
+            &mut col,
+            &[
+                (ctype, queue, due),
+                (CardType::New, New, 1),
+                (CardType::Learn, DayLearn, day),
+                (CardType::Review, Review, day),
+            ],
+        );
+        answer(&mut col, cards[0].id, Rating::Good);
+        let queues: Vec<CardQueue> = cards[1..].iter().map(|c| card(&col, c.id).queue).collect();
+        assert_eq!(
+            queues,
+            [SchedBuried, day_learn, review],
+            "{queue:?} answered"
+        );
+    }
 }
 
 /// ADR-0003, ANALYSIS §6.6: one undo restores the card, siblings, note tags, revlog and

@@ -11,6 +11,7 @@ mod apkg_mtime;
 mod content;
 mod csv_first_field;
 mod csv_guid;
+mod effects;
 mod filtered;
 mod manual;
 mod packages;
@@ -26,6 +27,11 @@ fn next_states() {
 #[test]
 fn answer_sequences() {
     scheduler::answer_sequences();
+}
+
+#[test]
+fn answer_effects() {
+    effects::answer_effects();
 }
 
 #[test]
