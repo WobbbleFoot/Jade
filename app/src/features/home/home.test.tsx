@@ -92,6 +92,10 @@ const ringCentre = () => {
   return centre;
 };
 
+/** The labels of the filled buttons on the screen (§3: one per view). */
+const primaries = () =>
+  [...document.querySelectorAll('[data-variant="primary"]')].map((el) => el.textContent);
+
 beforeEach(() => {
   store = installMockIpc("?dataset=typical");
 });
@@ -452,6 +456,8 @@ describe("Today screen", () => {
     const { user } = setup({ api });
     expect(await screen.findByText("Couldn’t load your decks")).toBeInTheDocument();
     const title = screen.getByRole("heading", { level: 1 });
+    // The one filled button: the next step (§3).
+    expect(primaries()).toEqual(["Try Again"]);
     // A second failure: the title stays where it is, and the button says it is working.
     let answer: (v: Awaited<ReturnType<HomeApi["studyDeckTree"]>>) => void = () => undefined;
     api.studyDeckTree = () =>
