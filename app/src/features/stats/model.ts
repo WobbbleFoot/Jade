@@ -67,10 +67,10 @@ export function dayLabel(day: number): string {
   return day > 0 ? STRINGS.axis.dayAhead(day) : STRINGS.axis.dayAgo(-day);
 }
 
-/** Compact span for histogram buckets: "5d", "3mo", "2y". */
+/** Compact span for histogram buckets: "5d", "1.5mo", "2y". */
 export function spanLabel(days: number): string {
   if (days < 30) return STRINGS.axis.days(Math.round(days));
-  if (days < 365) return STRINGS.axis.months(Math.round(days / 30));
+  if (days < 365) return STRINGS.axis.months(Math.round((days / 30) * 10) / 10);
   return STRINGS.axis.years(Math.round((days / 365) * 10) / 10);
 }
 
