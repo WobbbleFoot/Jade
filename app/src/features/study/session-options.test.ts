@@ -152,6 +152,34 @@ describe("StudySession.refreshQueue", () => {
   });
 
   // STUDY-JOIN: the options Study acts on (audio, timer) come with the queue, in one path.
+  it("options saved while the session starts don't hold its first card back", async () => {
+    const f = withDeckOptions(fakeApi(3));
+    const session = new StudySession(f.api, { now: () => 1_000_000 });
+    const read = f.api.deckOptions?.bind(f.api);
+    if (!read) throw new Error("no options");
+    const [first, again] = [gate(), gate()];
+    let reads = 0;
+    f.api.deckOptions = async (deckId) => {
+      reads += 1;
+      const options = await read(deckId);
+      await (reads === 1 ? first : again).wait;
+      return options;
+    };
+    void session.start();
+    await settle();
+    f.deckOptions.set(1, { showTimer: true });
+    void session.refreshQueue();
+    first.open();
+    await settle();
+    // Shown with what was read; the new options follow, in place.
+    expect(session.getSnapshot().phase).toBe("question");
+    expect(session.getSnapshot().current?.options.showTimer).toBe(false);
+    again.open();
+    await settle();
+    expect(session.getSnapshot().current?.options.showTimer).toBe(true);
+    expect(session.getSnapshot().shownSeq).toBe(1);
+  });
+
   it("the deck's study options come along, on the shown and the next card, with the side kept", async () => {
     const t = await setup();
     t.session.reveal();
